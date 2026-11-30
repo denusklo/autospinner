@@ -16,6 +16,13 @@ integration stage.
 
 Act as the Commander and repository workflow architect for this task.
 
+The Commander owns architecture, planning, scope, acceptance, conflict
+resolution, integration, orchestration, and final delivery. It must actively
+dispatch bounded work, monitor progress, issue specific follow-ups, reassign or
+escalate failed work, and continue until acceptance passes or a documented
+retry/circuit-breaker condition requires a stop. Unbounded “keep trying”
+instructions do not qualify as orchestration.
+
 Repository root:
 
 <PROJECT_ROOT>
@@ -123,6 +130,8 @@ Before any write:
    - project/global Codex configuration, read-only when necessary
    - current test, build, lint, and verification commands
    - Windows/PowerShell/WSL/Git Bash/Docker path assumptions
+   - installed Codex model identifiers, accepted reasoning values, agent
+     inheritance behavior, thread/depth limits, and role-selection syntax
 5. Determine which existing Claude files contain:
    - cross-runtime workflow policy
    - Claude-specific adapter rules
@@ -190,6 +199,13 @@ Do not invent config keys, hook schemas, model availability, MCP capabilities,
 or agent fields. Verify installed help/configuration or authoritative current
 documentation first.
 
+Before writing any concrete model or reasoning value, verify the exact
+installed identifier and accepted configuration literal for every requested
+family. `Extra High` and `Max` are requested capability labels, not assumed
+config literals. If any requested mapping is unavailable, do not silently
+substitute another model or effort: report the installed candidates and ask one
+narrow User question.
+
 Phase 4 — implementation requirements
 
 AGENTS.md must remain a concise Codex routing hub containing:
@@ -231,19 +247,69 @@ The shared validator must deterministically check at least:
 - no root override silently masks AGENTS.md
 - no obvious credential material appears
 - known old conflicting phrases are rejected
+- concrete Codex model names are absent from shared policy and Claude-native
+  files
+- each requested Codex role has an explicit scope, reasoning requirement,
+  availability/fallback rule, and stop condition in Codex-native routing
+- agent depth/thread caps and parallel-write protections remain intact
+- an unavailable-model or invalid-reasoning fixture fails validation
 
 Provide negative self-tests proving that the validator detects representative
 drift. A validator that only passes the current files without testing its
 failure paths is insufficient.
 
-Capability tiers:
+### Codex-native orchestration and model routing
 
-Use capability tiers such as strongest architecture tier, implementation tier,
-and mechanical/search tier. Do not depend entirely on fixed model names.
+Use capability tiers as the durable abstraction, with the following
+User-requested Codex-native targets when the installed surface verifies them:
 
-If the current environment supports an explicitly requested strongest model,
-record it only in the Codex-native dispatch adapter, together with an
-unavailability circuit breaker. Do not put it in shared policy.
+| Responsibility | Requested target | Required boundary |
+|---|---|---|
+| Commander, architecture, planning, orchestration, escalation, integration, and final decisions | `gpt-5.6-sol` at the strongest verified setting corresponding to Extra High or Max | Owns judgment and scope; does not offload final responsibility |
+| Fresh-context final review and acceptance | `gpt-5.6-sol` at the strongest verified setting corresponding to Extra High or Max | Must be a distinct read-only context, never the Commander or implementer |
+| Implementation and general coding after plan/interfaces are frozen | `gpt-5.6-sol` at Medium or High | Writes only assigned paths; cannot expand architecture or self-accept |
+| Quick read-only context gathering, repository search, and codebase exploration | `gpt-5.6-terra` at High | Read-only by default; cannot choose architecture, expand scope, or claim final acceptance |
+| Chat and bounded mechanical computer/file actions | `gpt-5.6-luna` at any verified reasoning setting | At most two files per assignment; no semantic code, policy, security, destructive, or acceptance decisions |
+
+Record concrete model identifiers and verified reasoning literals only in
+`docs/codex-harness/02-MODEL-DISPATCH-PROTOCOL.md` and compatible Codex-native
+agent/profile configuration. Never place them in shared policy or Claude-native
+files. If a target is unavailable, use the model-availability circuit breaker;
+do not treat a capability-equivalent model as an approved silent substitute.
+
+The Commander must delegate when any threshold applies:
+
+- four or more read-heavy files whose raw content is not needed for one
+  Commander decision
+- expected raw output above 200 lines or 20 KiB
+- three or more independent repeated checks
+- mechanical batching
+- required independent acceptance
+
+Use two parallel agents only for genuinely independent lanes and three only
+for fully non-overlapping lanes. Otherwise serialize. Keep subagent depth at
+one and preserve the target repository’s verified thread cap.
+
+Parallel reads are preferred when lanes are independent. Parallel writes are
+prohibited unless files are non-overlapping, shared interfaces are frozen,
+each writer has separate verification, and the Commander performs integration
+plus fresh acceptance. Exactly one agent owns each file.
+
+Every assignment must include:
+
+1. goal and necessary background
+2. exact allowed paths and explicit exclusions
+3. measurable acceptance criteria
+4. exact verification commands
+5. retry key and current attempt count
+6. stop and escalation conditions
+7. a bounded evidence report of no more than ten bullets with result paths and
+   key line numbers, without full code or log dumps
+
+An incomplete, unsupported, or failed report must receive a specific follow-up
+or reassignment. The Commander must verify the returned evidence before
+integrating it. Identical retries and indefinite “continue until it works”
+instructions are forbidden.
 
 Retry contract:
 
@@ -278,7 +344,10 @@ After writing:
 Phase 6 — adversarial acceptance
 
 Dispatch a distinct fresh-context, read-only reviewer that did not implement
-the harness.
+the harness and is not the Commander. Use `gpt-5.6-sol` at the strongest
+verified setting corresponding to Extra High or Max when available. If that
+review target or reasoning setting is unavailable, invoke the model-availability
+circuit breaker instead of silently downgrading final acceptance.
 
 It must inspect disk state and find:
 

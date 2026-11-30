@@ -195,7 +195,9 @@
  *                                                # prefer --move-ms near the drop threshold.
  *   node phone/autospin.js --steps-per-cell 10   # touch points per cell (default 10 = 18px steps)
  *   node phone/autospin.js --check            # capture + recognize, write phone/check.html
- *                                             # (screenshot with recognition overlaid) — no solve, no touch
+ *                                             # (captured board beside detected 6x5 grid) — no solve, no touch
+ *   node phone/autospin.js --raw-board-log    # legacy comma-separated BOARD_ROW<n>/
+ *                                             # BOARD_AFTER_ROW<n>/FINAL_ROW<n> output
  *   node phone/autospin.js --board my.txt     # manual board (skips recognition), then spin
  *   node phone/autospin.js --board my.txt --dry
  *   node phone/autospin.js --start 5,1        # pin the drag's START cell (col,row,
@@ -550,9 +552,12 @@ const SIGNATURES = [
   // briar skull badge diluting green and still matches at ~9. Nearest
   // competitor is Heart+thorn(bright) at 16.4 — modest margin, and r-b here
   // (+29) overlaps the Heart family's range (+15.7..+27), so the thorn-cell
-  // family discriminator could NOT rescue this pair; the signature point is
-  // the only separator. Live Heart* cells keep their own points (16.6 vs
-  // 0.5 on this board's (5,3)).
+  // family discriminator could NOT rescue this pair. The predicted knife-
+  // edge was hit the SAME DAY: a briar-badged Heart+thorn measured
+  // (132.1,108.9,117.2) — 12.2 from this point vs 14.2 from its own — and
+  // was stolen. Raw distance cannot separate this pair at all; the
+  // shield-rim region probe in classifyBoardCell (fireShieldRimFrac) is the
+  // real separator, this point only routes candidates into that race.
   { type: 1, thorn: true, shield: true, rgb: [136.7, 115.4, 107.9] }, // Fire + shield + thorn
 ];
 const MAX_SIG_DIST = 60;
@@ -762,6 +767,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cellLabel = c => c.hurricane ? 'Hurricane'
   : (c.unknownBase ? 'Shock?' : TYPE_NAMES[c.type] + (c.electric ? '^' : '') + (c.iced ? '~' : '') + (c.frozen ? '#' : '') + (c.noSolvable ? '%' : '') + (c.edgeNoClear ? '$' : '') + (c.shield ? '+' : '') + (c.curse ? '&' : '') + (c.briar ? '!' : '')) + (c.thorn ? '*' : '') + (c.go ? '@' : '');
 
+// Fixed-width terminal board renderer shared by recognition, settle errors,
+// simulated post-drag boards, and final reads. The legacy comma rows remain
+// available for scripts via --raw-board-log.
+function logBoard(title, labelRows, rawPrefix, rawLabelRows = labelRows) {
+  if (process.argv.includes('--raw-board-log')) {
+    rawLabelRows.forEach((row, gy) => console.log(`[TOS] ${rawPrefix}${gy}=${row.join(',')}`));
+    return;
+  }
+  const cellWidth = Math.max(10, ...labelRows.flat().map(s => String(s).length));
+  const rule = '-'.repeat(cellWidth + 2);
+  console.log(`[TOS] ${title}`);
+  console.log('[TOS]       +' + labelRows[0].map(() => rule).join('+') + '+');
+  console.log('[TOS]       |' + labelRows[0].map((_, gx) => ` ${String('c' + gx).padEnd(cellWidth)} |`).join(''));
+  console.log('[TOS]       +' + labelRows[0].map(() => rule).join('+') + '+');
+  labelRows.forEach((row, gy) => {
+    console.log(`[TOS] r${gy}    |` + row.map(label => ` ${String(label).padEnd(cellWidth)} |`).join(''));
+  });
+  console.log('[TOS]       +' + labelRows[0].map(() => rule).join('+') + '+');
+}
+
 // ---------- capture + recognition ----------
 
 function captureRaw() {
@@ -802,6 +827,31 @@ function cellStats(img, cx, cy, half = PATCH_HALF, step = PATCH_STEP) {
     }
   }
   return { rgb: [r / n, g / n, b / n], darkPct: dark / n };
+}
+
+// Fire+shield+thorn vs Heart+thorn separator (live 2026-07-12, P69/P71):
+// these two are inseparable by whole-cell average (a briar-badged Heart
+// measured 12.2 from the Fire+shield+thorn point vs 14.2 from its own), but
+// the shield sprite has a saturated-RED bottom rim the Heart rune completely
+// lacks. Sampled in the bottom-LEFT quadrant only: the briar skull badge
+// sits bottom-right and erases the rim there (measured: full-bottom red
+// fraction drops 0.235→0.032 on a briar-badged shield cell, while the
+// bottom-left quadrant keeps 0.111). Ground truth across two live boards,
+// 10 cells: Fire+shield+thorn 0.111-0.204, Heart+thorn 0.000-0.003 —
+// threshold 0.05 has >2x margin both ways. ⚠️ Calibrated with the briar
+// badge only ever seen bottom-right; a badge overlaying the bottom-LEFT
+// corner would break this (revisit with --cell override if seen live).
+function fireShieldRimFrac(img, cx, cy) {
+  let n = 0, red = 0;
+  for (let dy = 20; dy <= 80; dy += 2) {
+    for (let dx = -80; dx <= -20; dx += 2) {
+      const i = img.off + ((cy + dy) * img.w + (cx + dx)) * 4;
+      const r = img.buf[i], g = img.buf[i + 1], b = img.buf[i + 2];
+      n++;
+      if (r > 170 && g < 75 && b < 75) red++;
+    }
+  }
+  return red / n;
 }
 
 function cellCornerStats(img, cx, cy) {
@@ -1254,6 +1304,33 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
   const stats = cellStats(img, cx, cy);
   if (hurricaneColumns && hurricaneColumns.has(gx)) return hurricaneCell(stats);
   let c = classify(stats, skipGlow);
+  // Fire+shield+thorn vs Heart+thorn tie-break (P71): whenever the raw
+  // nearest-match race between the Fire+shield+thorn point and the nearest
+  // Heart+thorn point is close (same 30-unit gate as the Dark/Heart family
+  // discriminator in classify()), decide by the shield's red bottom rim
+  // instead — raw distance genuinely cannot separate this pair (see the
+  // SIGNATURES comment and fireShieldRimFrac). Runs here, not in classify(),
+  // because the rim probe needs the image, which classify() never sees.
+  // ⚠️ If a Heart+shield+thorn variant ever appears live (unmeasured), the
+  // rim probe will read its shield rim and report Fire — that's the L8
+  // unknown-variant gap, not a failure of this tie-break.
+  if (!c.frozen && !c.electric && c.thorn && (c.type === 1 && c.shield || c.type === 5)) {
+    let dFire = Infinity, dHeart = Infinity, heartSig = null, fireSig = null;
+    for (const s of SIGNATURES) {
+      if (s.disabled || !s.thorn) continue;
+      const d = Math.hypot(stats.rgb[0] - s.rgb[0], stats.rgb[1] - s.rgb[1], stats.rgb[2] - s.rgb[2]);
+      if (s.type === 1 && s.shield && d < dFire) { dFire = d; fireSig = s; }
+      if (s.type === 5 && !s.shield && d < dHeart) { dHeart = d; heartSig = s; }
+    }
+    if (fireSig && heartSig && Math.abs(dFire - dHeart) < 30 && Math.min(dFire, dHeart) <= MAX_SIG_DIST) {
+      const rim = fireShieldRimFrac(img, cx, cy);
+      const isFire = rim > 0.05;
+      c.type = isFire ? 1 : 5;
+      c.shield = isFire;
+      c.dist = isFire ? dFire : dHeart;
+      c.frozen = false; c.iced = false;
+    }
+  }
   if (c.dist > MAX_SIG_DIST && isGoOverlayStats(stats)) {
     const edge = classifyGoCoveredCell(cellCornerStats(img, cx, cy));
     if (edge.dist <= MAX_SIG_DIST) c = {...edge, go: true};
@@ -1478,9 +1555,7 @@ async function waitForStableBoard(timeoutMs = 30000, allowUnknownShocks = false)
   // Dump the last capture so the log shows WHY it never settled (new rune
   // variant -> SETTLE_UNKNOWN gives the measured value to add to SIGNATURES)
   if (last) {
-    last.forEach((row, gy) => {
-      console.log('[TOS] SETTLE_LAST_ROW' + gy + '=' + row.map(cellLabel).join(','));
-    });
+    logBoard('BOARD — LAST SETTLE ATTEMPT', last.map(row => row.map(cellLabel)), 'SETTLE_LAST_ROW');
     const unk = [];
     last.forEach((row, gy) => row.forEach((c, gx) => {
       if (cellUnknown(c)) unk.push(`(${gx},${gy})d=${distStr(c)}rgb=(${c.rgb})dark=${Math.round(c.darkPct * 100)}%`);
@@ -1832,34 +1907,84 @@ function writeCheckHtml(cells, sealedCols, outFile) {
   capturePng(pngFile);
   const b64 = fs.readFileSync(pngFile).toString('base64');
   const SCALE = 0.5;
-  let overlays = '';
+  const sourceLeft = COLS[0] - 90;
+  const sourceTop = ROWS[0] - 90;
+  const sourceRight = COLS[COLS.length - 1] + 90;
+  const sourceBottom = ROWS[ROWS.length - 1] + 90;
+  const boardWidth = (sourceRight - sourceLeft) * SCALE;
+  const boardHeight = (sourceBottom - sourceTop) * SCALE;
+  const cellSize = 180 * SCALE;
+  const escapeHtml = value => String(value)
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const badgeNames = c => [
+    c.briar && 'BRIAR', c.thorn && 'SEALED', c.electric && 'ELECTRIC',
+    c.iced && 'ICED', c.frozen && 'FROZEN', c.noSolvable && 'NO-SOLVE',
+    c.edgeNoClear && 'FIRE', c.shield && 'SHIELD', c.curse && 'CURSE',
+    c.go && 'GO', cellUnknown(c) && 'UNRELIABLE',
+  ].filter(Boolean);
+  let capturedCells = '';
+  let detectedCells = '';
   for (let gy = 0; gy < 5; gy++) {
     for (let gx = 0; gx < 6; gx++) {
       const c = cells[gy][gx];
       const suspect = cellUnknown(c);
-      const left = (COLS[gx] - 90) * SCALE, top = (ROWS[gy] - 90) * SCALE, size = 180 * SCALE;
       const color = c.hurricane ? '#d8d8d8' : TYPE_CSS[c.type];
-      overlays += `<div class="cell${suspect ? ' suspect' : ''}" style="left:${left}px;top:${top}px;width:${size}px;height:${size}px;border-color:${color}">` +
-        `<span style="background:${color}">${cellLabel(c)}</span>` +
-        `<small>d=${distStr(c)}</small></div>`;
+      const name = c.hurricane ? 'Hurricane' : (c.unknownBase ? 'Shock?' : TYPE_NAMES[c.type]);
+      const badges = badgeNames(c).map(badge => `<span>${escapeHtml(badge)}</span>`).join('');
+      capturedCells += `<div class="capture-cell${suspect ? ' suspect' : ''}" style="left:${gx * cellSize}px;top:${gy * cellSize}px;border-color:${color}">` +
+        `<small class="coord">${gx},${gy}</small><strong>${escapeHtml(cellLabel(c))}</strong></div>`;
+      detectedCells += `<div class="detected-cell${suspect ? ' suspect' : ''}" style="--type-color:${color}">` +
+        `<small class="coord">c${gx}, r${gy}</small><strong>${escapeHtml(name)}</strong>` +
+        `<div class="badges">${badges}</div><small class="distance">d=${escapeHtml(distStr(c))}</small></div>`;
     }
   }
   const html = `<!doctype html><meta charset="utf-8"><title>TOS recognition check</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-body{font-family:sans-serif;background:#222;color:#eee;margin:16px}
-.wrap{position:relative;width:${1080 * SCALE}px}
-.wrap img{width:100%;display:block}
-.board{position:absolute;left:0;top:${1240 * SCALE}px}
-.cell{position:absolute;border:3px solid;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between}
-.cell span{font-size:12px;font-weight:bold;color:#000;padding:1px 3px;align-self:flex-start}
-.cell small{font-size:10px;color:#fff;text-shadow:0 0 3px #000;align-self:flex-end;padding:1px 3px}
-.cell.suspect{border-width:6px;border-color:#fff !important;animation:blink .6s infinite alternate}
-@keyframes blink{to{opacity:.3}}
+*{box-sizing:border-box}
+body{font-family:Inter,Segoe UI,sans-serif;background:#11151b;color:#e9edf3;margin:0;padding:24px}
+main{max-width:1160px;margin:0 auto}
+h1{font-size:24px;margin:0 0 8px}
+h2{font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:#aeb8c7;margin:0 0 10px}
+p{color:#bec7d4;line-height:1.5;margin:0 0 18px}
+.compare{display:flex;gap:24px;align-items:flex-start}
+.pane{min-width:${boardWidth}px}
+.board-frame{width:${boardWidth}px;height:${boardHeight}px;border:1px solid #465265;border-radius:8px;overflow:hidden;background:#080b10;box-shadow:0 10px 28px #0008}
+.captured-board{position:relative}
+.captured-board>img{position:absolute;width:${1080 * SCALE}px;max-width:none;left:${-sourceLeft * SCALE}px;top:${-sourceTop * SCALE}px}
+.capture-cell{position:absolute;width:${cellSize}px;height:${cellSize}px;border:2px solid;display:flex;flex-direction:column;justify-content:space-between;padding:4px;box-shadow:inset 0 0 0 1px #0008}
+.capture-cell .coord{align-self:flex-start;background:#090c11cc;border-radius:3px;padding:1px 4px;color:#fff}
+.capture-cell strong{align-self:center;background:#090c11dd;border-radius:4px;padding:2px 5px;font-size:11px;color:#fff;text-shadow:0 1px 2px #000}
+.detected-board{display:grid;grid-template-columns:repeat(6,${cellSize}px);grid-template-rows:repeat(5,${cellSize}px)}
+.detected-cell{position:relative;min-width:0;padding:7px 6px 5px;border:1px solid #343e4d;background:linear-gradient(145deg,#1d2530,#141a22);box-shadow:inset 0 4px 0 var(--type-color);display:flex;flex-direction:column;align-items:center;text-align:center}
+.detected-cell .coord{position:absolute;top:7px;left:6px;color:#78869a;font-size:9px}
+.detected-cell>strong{margin-top:15px;font-size:14px;color:var(--type-color)}
+.badges{display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:2px;margin-top:5px;min-height:24px}
+.badges span{font-size:8px;line-height:1.3;padding:1px 3px;border:1px solid #5d6a7d;border-radius:3px;color:#dce3ed;background:#283241}
+.distance{margin-top:auto;color:#8e9bad;font-size:9px}
+.suspect{border-color:#fff!important;animation:blink .65s infinite alternate}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:#9eabba;margin:14px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;border:2px solid #fff;vertical-align:-1px}
+details{margin-top:24px;color:#bec7d4}
+summary{cursor:pointer;font-weight:600}
+.full-screen{display:block;width:${1080 * SCALE}px;max-width:100%;margin-top:12px;border:1px solid #465265;border-radius:8px}
+@keyframes blink{to{opacity:.4}}
+@media(max-width:1180px){.compare{flex-direction:column}.pane{min-width:0}.board-frame{max-width:100%}}
 </style>
-<p>Each box = recognized rune or blocked hurricane zone (border color = type, * = thorn). d = color distance
-(lower is more confident; blinking white = above threshold ${MAX_SIG_DIST}, unreliable).
-Sealed columns detected: <b>[${sealedCols.join(', ')}]</b></p>
-<div class="wrap"><img src="data:image/png;base64,${b64}"><div class="board">${overlays}</div></div>`;
+<main><h1>TOS recognition check</h1>
+<p>The captured board and detected board use the same 6×5 dimensions for direct cell-by-cell comparison.
+Color borders identify the rune type; detected modifiers use full names. Sealed columns: <b>[${sealedCols.join(', ')}]</b>.</p>
+<div class="compare">
+  <section class="pane"><h2>Captured board</h2><div class="board-frame captured-board">
+    <img src="data:image/png;base64,${b64}" alt="Captured game board">${capturedCells}
+  </div></section>
+  <section class="pane"><h2>Detected board</h2><div class="board-frame detected-board">${detectedCells}</div></section>
+</div>
+<div class="legend"><span><i></i>Blinking white = unreliable</span><span>d = classifier distance (lower is more confident)</span>
+<span>limits: normal ${MAX_SIG_DIST}, briar ${MAX_BRIAR_DIST}, edge hazard ${MAX_EDGE_HAZARD_DIST}</span></div>
+<details><summary>Show full captured screenshot</summary><img class="full-screen" src="data:image/png;base64,${b64}" alt="Full captured game screen"></details>
+</main>`;
   fs.writeFileSync(outFile, html);
 }
 
@@ -2082,9 +2207,7 @@ async function main() {
     cells.forEach((row, gy) => row.forEach((c, gx) => {
       if (cellUnknown(c)) unknowns.push(`(${gx},${gy})d=${distStr(c)}rgb=(${c.rgb})dark=${Math.round(c.darkPct * 100)}%`);
     }));
-    cells.forEach((row, gy) => {
-      console.log('[TOS] BOARD_ROW' + gy + '=' + row.map(cellLabel).join(','));
-    });
+    logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
 
     if (afterSpinKill) {
       // Deliberately ignores every other flag/solver: this is just a probe
@@ -2927,17 +3050,22 @@ async function main() {
     // a hazard position or a cursed rune — a WARNING here would mean a real
     // algorithm bug, distinct from a drag-execution fidelity gap (see
     // PROJECT-FACTS P22/L34).
-    cells.forEach((row, gy) => {
-      console.log('[TOS] BOARD_AFTER_ROW' + gy + '=' + row.map((c, gx) => {
+    const afterDragLabels = cells.map((row, gy) => row.map((c, gx) => {
         if (c.hurricane) return 'Hurricane';
         const v = sol.board.get(gx, gy);
         const cursed = v >= CURSE_BASE;
         const shielded = !cursed && v >= SHIELD_BASE;
         const baseVal = cursed ? v - CURSE_BASE : (shielded ? v - SHIELD_BASE : v);
         const t = v === FROZEN ? 'Frozen' : (TYPE_NAMES[baseVal] ?? '?');
-        return t + (shielded ? '+' : '') + (cursed ? '&' : '') + (c.edgeNoClear ? '$' : '') + (c.noSolvable ? '%' : '');
-      }).join(','));
-    });
+        return t + (shielded ? '+' : '') + (cursed ? '&' : '')
+          + (c.edgeNoClear ? '$' : '') + (c.noSolvable ? '%' : '')
+          + (c.briar ? '!' : '') + (c.thorn ? '*' : '');
+      }));
+    // Exact pre-table BOARD_AFTER_ROW compatibility: those legacy rows did
+    // not carry positional briar/thorn suffixes. Keep the richer markers in
+    // the aligned human display without silently changing script input.
+    const afterDragRawLabels = afterDragLabels.map(row => row.map(label => label.replace(/[!*]+$/, '')));
+    logBoard('BOARD — AFTER DRAG, BEFORE DISSOLVE', afterDragLabels, 'BOARD_AFTER_ROW', afterDragRawLabels);
     const afterSim = BoardSimulator.resolve(sol.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
     const firstWaveCells = afterSim.groups.slice(0, afterSim.firstCombos).flatMap(g => g.cells);
     console.log('[TOS] FIRST_WAVE_CLEARED=' + firstWaveCells.map(([x, y]) => `${x},${y}`).join(' '));
@@ -3216,9 +3344,7 @@ async function main() {
   if (!dry && !checkOnly && !afterSpinKill && !process.argv.includes('--no-final')) {
     console.log('[TOS] WAIT=post-spin settle (cascades/skyfall/attack animations); pass --no-final to skip this report');
     const fin = await waitForStableBoard(30000, !!argValue('--shock-bases'));
-    fin.forEach((row, gy) => {
-      console.log('[TOS] FINAL_ROW' + gy + '=' + row.map(cellLabel).join(','));
-    });
+    logBoard('BOARD — FINAL', fin.map(row => row.map(cellLabel)), 'FINAL_ROW');
   }
 }
 

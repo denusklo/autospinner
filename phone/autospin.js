@@ -28,6 +28,7 @@
  *   fire-trail constraint (P15) — drop it if the current stage doesn't have
  *   that mechanic. Swap in whatever flags the current stage needs; the outer
  *   `for /L` loop structure is what's reusable.
+ *   node phone/autospin.js --puzzle auto --dry # detect and solve an exact outlined match; see docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --confirm          # print recognized board + path, then
  *                                             # wait for Enter before actually spinning.
@@ -2065,6 +2066,27 @@ function askYesNo(msg) {
 }
 
 async function main() {
+  if (process.argv.slice(2).some(s => s.startsWith('--puzzle'))) {
+    return require('./puzzle-mode').runPuzzle(process.argv.slice(2), {
+      capture() {
+        const activity = execSync('adb shell dumpsys activity activities', { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+        if (!activity.split('\n').some(line => /(?:mResumedActivity|topResumedActivity).*com\.madhead\.tos\.zh\//.test(line))) {
+          throw Error('Tower of Saviors is not the resumed activity (no touch)');
+        }
+        return captureRaw();
+      },
+      types(img) {
+        const hurricane = detectHurricaneColumns(img);
+        return Array.from({ length: 30 }, (_, k) => {
+          const c = classifyBoardCell(img, k % 6, Math.floor(k / 6), 2, false, hurricane);
+          if (cellUnknown(c) || ['go','electric','iced','frozen','thorn','shield','curse','briar','hurricane','noSolvable','edgeNoClear'].some(key => c[key])) {
+            throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} (no touch)`);
+          }
+          return c.type;
+        });
+      },
+    });
+  }
   const dry = process.argv.includes('--dry');
   const checkOnly = process.argv.includes('--check');
   const afterSpinKill = process.argv.includes('--after-spin-kill');

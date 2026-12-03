@@ -175,3 +175,20 @@
 - Confidence: High for the archived outcome. Raw capture latency on the arena phone is not verified.
 - Related files: `.agents/skills/tos-phone-tour/scripts/drag.py`, `.agents/skills/tos-phone-tour/references/battle.md`
 - Expiration or review condition: Review if the capture format, timing rule, ticket debit, or task credit changes.
+
+## CH-20261203-008 — MaaTouch headers and exit 137 do not confirm a drag
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: In three no-touch trials, the installed injector printed `^ 10 1080 2340 255` and `$ 255`, but no acknowledgment of `c` or a tagged 50 ms wait. All three streams printed `Killed` and exited 137 after stdin closed.
+- Root cause: The header shows readiness, not command completion. Each separate `u 0` / `c` release file produced `Ignore touch event, it was generated for a different device size` and exit 137. The exact build and source of the kill signal are not verified.
+- Failed approach: Require a tagged acknowledgment before touch, trust a release from a fresh injector, or infer move delivery from the process exit code.
+- Evidence: `phone/screenshots/skill-task-20261203/maatouch-probe/{actions.log,pair-1.json,pair-2.json,pair-3.json}`. In an earlier arena battle, the old tool reported an error but `phone/screenshots/arena-run-20261203-192938/fire-after.jpg` showed seven combos.
+- Correct approach: Attempt release once on the original stream. Close it and observe fresh board frames. Require a change outside the animated mask and a stable changed region for at least one second.
+- Prevention mechanism: Use exit 1 only before touch-down. After a touch-down attempt, uncertainty gives exit 3. Inspect the phone. Never resend the drag or the release.
+- Verification: Offline mocks used the probe header and exit 137. A changed, stable board gave exit 0. An unchanged board and a board that never stabilized gave exit 3. No new phone access.
+- Generalization scope: These probe facts apply to the installed injector on this phone. Screen observations do not prove the exact route, physical release, or battle result.
+- Confidence: High for the archived probe output. Live performance of the screen check is not verified.
+- Related files: `.agents/skills/tos-phone-tour/scripts/{drag.py,test_guards.py}`, `.agents/skills/tos-phone-tour/references/battle.md`
+- Expiration or review condition: Review if the injector, board geometry, or capture path changes.

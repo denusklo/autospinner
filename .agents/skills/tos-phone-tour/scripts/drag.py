@@ -1,5 +1,6 @@
 """Compare two boards offline, or send one guarded MaaTouch drag."""
 from contextlib import contextmanager
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
@@ -13,6 +14,8 @@ from threading import Thread
 MAATOUCH = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'
 HEADER_TIMEOUT = 5.0
 MAX_CAPTURE_AGE = 3.0
+OBSERVE_SECONDS = 8.0
+STABLE_SECONDS = 1.0
 RAW_WIDTH, RAW_HEIGHT = 540, 1170
 RAW_BYTES = RAW_WIDTH * RAW_HEIGHT * 3
 RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=raw-frames '
@@ -26,36 +29,45 @@ def adb_command():
     return ["adb", "-s", serial]
 
 
-def device_ready(adb):
-    power = sp.check_output(adb + ["shell", "dumpsys power"], timeout=15)
+def timeout_for(limit, deadline):
+    if deadline is None:
+        return limit
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise ValueError('Screen observation window expired.')
+    return min(limit, left)
+
+
+def device_ready(adb, deadline=None):
+    power = sp.check_output(adb + ["shell", "dumpsys power"], timeout=timeout_for(15, deadline))
     if not re.search(rb"\bmWakefulness=Awake\b", power):
         raise ValueError("Phone is not awake. Do not unlock it.")
-    focus = sp.check_output(adb + ["shell", "dumpsys window | grep mCurrentFocus"], timeout=15)
+    focus = sp.check_output(adb + ["shell", "dumpsys window | grep mCurrentFocus"], timeout=timeout_for(15, deadline))
     if not re.search(rb"\scom\.madhead\.tos\.zh/", focus):
         raise ValueError("Game is not in the foreground.")
 
 
-def capture_ready(adb):
-    device_ready(adb)
+def capture_ready(adb, deadline=None):
+    device_ready(adb, deadline)
     # The recorder's fixed output size cannot establish the device coordinate system.
-    displays = sp.check_output(adb + ['shell', 'dumpsys window displays'], timeout=15)
+    displays = sp.check_output(adb + ['shell', 'dumpsys window displays'], timeout=timeout_for(15, deadline))
     sections = re.split(rb'(?m)^\s*Display: mDisplayId=(\d+)\b', displays)
     primary = [text for number, text in zip(sections[1::2], sections[2::2]) if number == b'0']
     if len(primary) != 1 or re.findall(rb'\bcur=(\d+x\d+)\b', primary[0]) != [b'1080x2340']:
-        raise ValueError('Expected a current 1080x2340 primary display. No touch.')
+        raise ValueError('Expected a current 1080x2340 primary display.')
 
 
 def raw_frame(raw):
     import cv2
     import numpy as np
     if len(raw) != RAW_BYTES:
-        raise ValueError(f'Expected {RAW_BYTES} raw RGB bytes, got {len(raw)}. No touch.')
+        raise ValueError(f'Expected {RAW_BYTES} raw RGB bytes, got {len(raw)}.')
     rgb = np.frombuffer(raw, np.uint8).reshape(RAW_HEIGHT, RAW_WIDTH, 3)
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
-def capture_raw(adb):
-    return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=30)
+def capture_raw(adb, deadline=None):
+    return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=timeout_for(30, deadline))
 
 
 def board(frame, archive=False):
@@ -219,29 +231,23 @@ def wait_for_header(stdout):
 
 
 @contextmanager
-def maatouch_stream(adb):
+def maatouch_stream(adb, attempt):
     proc = sp.Popen(adb + ['shell', MAATOUCH], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
     try:
         wait_for_header(proc.stdout)
-        yield proc.stdin
-    except BaseException:
-        if proc.poll() is None:
-            proc.kill()
-        raise
+        yield proc
     finally:
         try:
             proc.stdin.close()
         finally:
             try:
-                proc.wait(timeout=10)
+                proc.wait(timeout=3)
             except sp.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-                raise
+                attempt.stream_wait_timeout = True
+                proc.kill()  # Only this ADB client. Do not open another touch stream.
+                proc.wait(timeout=2)  # Continue only if cleanup succeeds. Keep the original deadline.
             finally:
                 proc.stdout.close()
-    if proc.returncode != 0:
-        raise ValueError('MaaTouch did not exit normally. Do not retry.')
 
 
 def write_packet(stream, packet):
@@ -249,30 +255,106 @@ def write_packet(stream, packet):
         raise OSError('Incomplete MaaTouch write. Do not retry.')
 
 
-def release_once(adb):
-    # Only the fresh process reads the release file. Never store or replay a drag here.
-    command = ('f=$(mktemp /data/local/tmp/tos-release.XXXXXX) || exit 1; '
-               'trap \'rm -f "$f"\' EXIT; '
-               'printf \'u 0\\nc\\n\' > "$f" && ' + MAATOUCH + ' < "$f"')
+@dataclass
+class Attempt:
+    down: bool = False
+    confirmed: bool = False
+    stream_wait_timeout: bool = False
+    samples: int = 0
+    saw_change: bool = False
+    stable_s: float = 0.0
+    last_raw: bytes = b''
+
+    def exit_code(self):
+        if not self.down:
+            return 1
+        return 0 if self.confirmed else 3
+
+
+def observe_board(adb, before, animated, attempt, deadline):
+    import numpy as np
+    candidate = None
+    since = None
+    while time.monotonic() < deadline:
+        capture_ready(adb, deadline)
+        started = time.monotonic()
+        raw = capture_raw(adb, deadline)
+        current = board(raw_frame(raw))
+        if time.monotonic() >= deadline:
+            break  # A late frame cannot supply observation evidence.
+        if not np.any(current != current[0, 0]):
+            raise ValueError('Uniform post-release board region; no usable observation.')
+        attempt.samples += 1
+        attempt.last_raw = raw
+        changed = bool(changed_cells(before, current, animated))
+        attempt.saw_change |= changed
+        attempt.stable_s = 0.0
+        if not changed:
+            candidate = None  # A transient change followed by the original board is not confirmation.
+        elif candidate is None or not np.array_equal(candidate, current):
+            candidate = current
+            since = time.monotonic()  # End of the first capture, not the start of its transfer.
+        else:
+            attempt.stable_s = started - since  # Lower bound on the separation of two fresh frames.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if attempt.stable_s >= STABLE_SECONDS:
+            attempt.confirmed = True
+            return
+        time.sleep(min(0.20, remaining))
+    raise ValueError('No stable changed board within the observation window.')
+
+
+def emit(stream, message):
+    """Report a status without changing the touch outcome, including at interpreter shutdown."""
+    if stream is None:
+        return 'stream unavailable'
     try:
-        sp.run(adb + ['shell', command], stdin=sp.DEVNULL, stdout=sp.DEVNULL, check=True, timeout=10)
-    except (OSError, sp.SubprocessError) as error:
-        raise OSError('One-shot release failed. Inspect the phone. Do not retry the drag.') from error
+        print(message, file=stream, flush=True)
+    except (OSError, ValueError) as error:
+        # CPython retries buffered output at shutdown and can replace the exit code with 120.
+        if stream is sys.__stdout__ or stream is sys.__stderr__:
+            try:
+                fd = stream.fileno()
+                with open(os.devnull, 'wb') as sink:
+                    os.dup2(sink.fileno(), fd)
+            except (OSError, ValueError):
+                pass
+        return str(error) or type(error).__name__
+    return None
 
 
-def send_once(adb, path, reference, gate, animated=(), log=print):
+def audit_warning(log, message):
+    message = f'Audit error: {message}'
+    emit(sys.stderr, message)
+    try:
+        log(message)
+    except (OSError, ValueError) as error:
+        emit(sys.stderr, f'Cannot record audit error in actions.log: {error}')
+
+
+def record(log, message):
+    try:
+        log(message)
+    except (OSError, ValueError) as error:
+        audit_warning(log, f'actions.log: {error} | {message}')
+
+
+def send_once(adb, path, reference, gate, attempt, animated=(), log=print):
     coords = iter(checked_points(path, animated))
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
-    raw = age = None
-    down_attempted = False
+    raw = age = proc = None
     try:
-        with maatouch_stream(adb) as stream:
+        device_ready(adb)
+        with maatouch_stream(adb, attempt) as proc:
             capture_ready(adb)
             started = time.monotonic()
             try:
                 raw = capture_raw(adb)
-                bad = changed_cells(reference, board(raw_frame(raw)), animated)
+                before = board(raw_frame(raw))
+                bad = changed_cells(reference, before, animated)
             finally:
                 # Include transfer, decode, and comparison. Defer all disk I/O until after release.
                 age = time.monotonic() - started
@@ -280,25 +362,32 @@ def send_once(adb, path, reference, gate, animated=(), log=print):
                 raise ValueError(f"Board changed: {bad}. No touch.")
             if age > MAX_CAPTURE_AGE:
                 raise ValueError(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
-            down_attempted = True  # A partial write can reach the phone.
+            attempt.down = True  # A partial write can reach the phone.
             try:
-                write_packet(stream, down)
+                write_packet(proc.stdin, down)
                 for x, y in coords:
                     time.sleep(0.015)
-                    write_packet(stream, f"m 0 {x} {y} 100\nc\n".encode())
+                    write_packet(proc.stdin, f"m 0 {x} {y} 100\nc\n".encode())
             finally:
-                write_packet(stream, b"u 0\nc\n")
-                time.sleep(0.3)
+                write_packet(proc.stdin, b'u 0\nc\n')  # Exactly one release attempt, on this stream only.
+                deadline = time.monotonic() + OBSERVE_SECONDS
+                time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
+        observe_board(adb, before, animated, attempt, deadline)
     finally:
-        try:
-            if down_attempted:
-                release_once(adb)
-        finally:
-            if age is not None:
-                log(f'{gate.name} | capture_age_s={age:.6f} | down_attempted={down_attempted}')
-            if raw is not None:
-                with gate.open('xb') as out:
-                    out.write(raw)
+        if attempt.stream_wait_timeout:
+            record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
+        if age is not None:
+            record(log, f'{gate.name} | capture_age_s={age:.6f} | down_attempted={attempt.down} '
+                        f'| stream_exit={proc.returncode} | samples={attempt.samples} '
+                        f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f}')
+        for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
+            if data:
+                try:
+                    with dest.open('xb') as out:
+                        if out.write(data) != len(data):
+                            raise OSError('Incomplete frame archive')
+                except (OSError, ValueError) as error:
+                    audit_warning(log, f'{dest.name}: {error}')
 
 
 def main(args):
@@ -338,19 +427,27 @@ def main(args):
 
     gate = run / f"drag-gate-{time.time_ns()}.raw"
     listed = ' '.join(f'{x},{y}' for x, y in animated) or 'none'
-    log(f"{gate.name} | {ref.name} | {plan.name} | animated={listed} | guard one drag from {path[0]}, {len(path)-1} moves")
+    record(log, f"{gate.name} | {ref.name} | {plan.name} | animated={listed} | guard one drag from {path[0]}, {len(path)-1} moves")
+    attempt = Attempt()
+    detail = ''
     try:
-        send_once(adb, path, reference, gate, animated, log)
-    except (OSError, ValueError, sp.SubprocessError) as error:
-        log(f"{gate.name} | {error} | do not retry")
-        raise
-    log("Drag sent. Inspect the result. Do not retry.")
-    print("sent")
-    return 0
+        send_once(adb, path, reference, gate, attempt, animated, log)
+    except (Exception, KeyboardInterrupt) as error:
+        detail = f' {type(error).__name__}: {error}'.rstrip('.') + '.'
+    code = attempt.exit_code()
+    state = {0: 'Changed board remained stable; screen check passed.', 1: 'Refused before touch.',
+             3: 'Touch-down attempted; drag outcome uncertain.'}[code]
+    message = f'{state}{detail} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
+    record(log, f'{gate.name} | exit={code} | {message}')
+    issue = emit(sys.stderr if code else sys.stdout, message)
+    if issue is not None:
+        audit_warning(log, f'Final status output for exit {code}: {issue}')
+    return code
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except (OSError, ValueError, sp.SubprocessError) as error:
-        sys.exit(str(error))
+        emit(sys.stderr, str(error))
+        sys.exit(1)

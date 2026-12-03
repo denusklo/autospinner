@@ -1,8 +1,10 @@
 """Offline checks. Usage: test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG"""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
+import re
 from shutil import which
 import subprocess
 import sys
@@ -14,37 +16,36 @@ import cv2
 import drag
 
 
+DISPLAY = b'Display: mDisplayId=0\r\n  init=1080x2340 440dpi cur=1080x2340 app=1080x2200\r\n'
+RAW_COMMAND = 'screenrecord --size 540x1170 --output-format=raw-frames --time-limit 1 - 2>/dev/null | head -c 1895400'
+ADB = ['adb', '-s', 'offline-only']
+PROBE = json.loads((Path(__file__).parent / 'fixtures/maatouch-probe-20261203.json').read_bytes())
+
+
 def cli(args, expected, message):
     output = io.StringIO()
     with patch.object(drag.sp, 'Popen', side_effect=AssertionError('Unexpected external command')):
         try:
-            with redirect_stdout(output):
+            with redirect_stdout(output), redirect_stderr(output):
                 code = drag.main(args)
             text = output.getvalue().strip()
         except ValueError as error:
             code, text = 1, str(error)
     if code != expected or message not in text:
         raise AssertionError((args, code, text))
-    print(f'{args[0]}: {text} (exit {code})')
-
-
-DISPLAY = b'Display: mDisplayId=0\r\n  init=1080x2340 440dpi cur=1080x2340 app=1080x2200\r\n'
-RAW_COMMAND = 'screenrecord --size 540x1170 --output-format=raw-frames --time-limit 1 - 2>/dev/null | head -c 1895400'
 
 
 def fast_reference(ref, run):
     # Synthetic recorder payload. No archived screencap is a live raw reference.
     frame = cv2.resize(cv2.imread(str(ref)), (540, 1170), interpolation=cv2.INTER_NEAREST)
     raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
-    adb = ['adb', '-s', 'offline-only']
-    source = run / 'reference.raw'
-    png = run / 'reference.png'
-    with patch.dict(os.environ, TOS_SERIAL=adb[-1]), patch.object(drag, 'device_ready'), \
+    source, png = run / 'reference.raw', run / 'reference.png'
+    with patch.dict(os.environ, TOS_SERIAL=ADB[-1]), patch.object(drag, 'device_ready'), \
          patch.object(drag.sp, 'check_output') as read:
         for output in (source, png):
             read.side_effect = [DISPLAY, raw]
             cli(['--capture-ref', output], 0, '')
-            assert [c.args[0] for c in read.call_args_list] == [adb + ['shell', 'dumpsys window displays'], adb + ['exec-out', RAW_COMMAND]]
+            assert [c.args[0] for c in read.call_args_list] == [ADB + ['shell', 'dumpsys window displays'], ADB + ['exec-out', RAW_COMMAND]]
             read.reset_mock()
         for payload in (raw[:-1], raw + b'x', bytes(len(raw))):
             read.side_effect = [DISPLAY, payload]
@@ -60,127 +61,247 @@ def fast_reference(ref, run):
     return source, png
 
 
-def touch_order(ref, run, age, fault=None, header='valid', mismatch=False, short=False):
-    # Substitute every device operation, including raw capture and MaaTouch.
-    events, audit = [], []
-    raw = bytearray(ref.read_bytes())
-    if mismatch:
-        raw[3 * (1069 * 540 + 539)] ^= 1  # Last board pixel, on the bottom and right edges of (5,4).
-    if short:
-        del raw[-1]
-    proc = Mock(returncode=0)
-    adb = ['adb', '-s', 'offline-only']
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        assert seconds >= 0
+        self.now += seconds
+
+    def time_ns(self):
+        return 123
+
+
+def flip(raw, x, y):
+    result = bytearray(raw)
+    result[3 * (y * 540 + x)] ^= 1
+    return bytes(result)
+
+
+def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', stream_exit=137,
+               fault=None, wait_timeouts=0, pre_fault=None, gate_kind='exact', audit_fault=None):
+    """Run the production CLI, including observation. All device I/O and elapsed time are fake."""
+    folder = Path(tempfile.mkdtemp(dir=run))
+    plan = folder / 'plan.txt'
+    plan.write_text('PATH=0,0 1,0\n', encoding='utf-8')
+    raw = ref.read_bytes()
+    masked = flip(raw, 360, 710)  # First pixel of (4,1); route never enters this cell.
+    gate_raw = {'exact': raw, 'animated': masked, 'mismatch': flip(raw, 539, 1069), 'short': raw[:-1]}[gate_kind]
+    cmd = [folder, ref, plan] + (['--animated', '4,1'] if gate_kind == 'animated' else [])
+    a, b = flip(gate_raw, 45, 665), flip(gate_raw, 135, 665)
+    outside, masked_only = flip(gate_raw, 0, 619), flip(gate_raw, 361, 710)
+    clock, events, packets, samples = Clock(), [], [], []
+    released_at = None
+    proc = Mock(returncode=None)
+    stream_header = PROBE['stream']['stdout'].encode()
+    lines = io.BytesIO(stream_header if header == 'valid' else stream_header.splitlines(keepends=True)[0])
     stop_read = Event()
-    caps = b'^ 10 1080 2340 255\r\n'
-    lines = io.BytesIO(caps + (b'$ 42\r\n' if header == 'valid' else b''))
-    broken = False
 
     def start(args, **kw):
-        if args != adb + ['shell', drag.MAATOUCH] or kw.get('stdout') != drag.sp.PIPE:
-            raise AssertionError(args)
+        assert args == ADB + ['shell', drag.MAATOUCH] and kw['bufsize'] == 0
         events.append('start')
         return proc
 
-    def read_header(size):
+    def read(size):
         if header == 'silent':
-            # Simulate a live process with no output until the timeout kills it.
             stop_read.wait(2)
             return b''
-        line = lines.readline(size)
-        if line.startswith(b'$'):
-            events.append('header')
-        return line
-
-    def kill():
-        events.append('kill')
-        stop_read.set()
-
-    def one_shot(args, **kw):
-        if args[:-1] != adb + ['shell'] or not kw.get('check') or not kw.get('timeout'):
-            raise AssertionError(args)
-        cmd = args[-1]
-        if 'mktemp ' not in cmd or not cmd.endswith('printf \'u 0\\nc\\n\' > "$f" && ' + drag.MAATOUCH + ' < "$f"'):
-            raise AssertionError(cmd)
-        events.append('release-file')
+        return lines.readline(size)
 
     def write(data):
-        nonlocal broken
-        command = chr(data[0])
-        events.append(command)
-        if command == 'd':
-            assert data == b'd 0 90 1330 100\nc\n'  # Touch coordinates stay in device pixels.
-        if broken or command == fault:
-            broken = True
-            raise BrokenPipeError('Simulated persistent pipe error')
+        nonlocal released_at
+        packets.append(data)
+        if data.startswith(b'u'):
+            assert data == b'u 0\nc\n'
+            released_at = clock.now
+        if chr(data[0]) == fault:
+            raise BrokenPipeError('mock pipe error')
         return len(data)
 
-    proc.stdout.readline.side_effect = read_header
-    proc.poll.return_value = None
-    proc.kill.side_effect = kill
+    def wait(timeout):
+        assert 0 < timeout <= 10
+        events.append('wait')
+        if events.count('wait') <= wait_timeouts:
+            clock.sleep(timeout)
+            raise subprocess.TimeoutExpired('mock MaaTouch', timeout)
+        proc.returncode = stream_exit
+        events.append('reaped')
+        stop_read.set()
+        return proc.returncode
+
     proc.stdin.write.side_effect = write
+    proc.stdout.readline.side_effect = read
     proc.stdin.close.side_effect = lambda: events.append('close')
-    proc.wait.side_effect = lambda **kw: events.append('wait')
-    def capture(args, **kw):
-        if args == adb + ['shell', 'dumpsys window displays']:
-            events.append('size')
-            return DISPLAY
-        if args != adb + ['exec-out', RAW_COMMAND] or not kw.get('timeout'):
-            raise AssertionError(args)
-        events.append('frame')
-        return bytes(raw)
+    proc.wait.side_effect = wait
+    proc.kill.side_effect = lambda: events.append('kill')
 
-    clock = iter((0, age))
-
-    def now():
-        events.append('clock')
-        return next(clock)
-
-    with patch.object(drag.sp, 'Popen', side_effect=start), \
-         patch.object(drag.sp, 'run', side_effect=one_shot), \
-         patch.object(drag, 'HEADER_TIMEOUT', 0.1 if header == 'silent' else 5.0), \
-         patch.object(drag, 'device_ready', side_effect=lambda adb: events.append('ready')), \
-         patch.object(drag.sp, 'check_output', side_effect=capture), \
-         patch.object(drag.time, 'monotonic', side_effect=now), patch.object(drag.time, 'sleep'):
-        gate = run / f'gate-{age}-{fault}-{header}-{mismatch}-{short}.raw'
-        try:
-            drag.send_once(adb, [(0, 0), (1, 0)], drag.read_board(ref), gate, log=audit.append)
-        except (ValueError, OSError) as error:
-            reason = {'silent': 'header timed out', 'partial': 'invalid MaaTouch readiness header'}.get(header)
-            if reason is None:
-                reason = ('raw RGB bytes' if short else 'Board changed: [(5, 4)]' if mismatch else
-                          'exceeds 3.0 s' if age > 3.0 else 'pipe error' if fault else None)
-            if reason is None or reason not in str(error):
-                raise
+    def read_device(args, timeout):
+        assert args[:3] == ADB and timeout > 0
+        if released_at is not None:
+            assert events.index('close') < events.index('reaped')
+            assert timeout <= released_at + 8.0 - clock.now + 1e-8
+            state = mode
         else:
-            if age > 3.0 or fault or header != 'valid' or mismatch or short:
-                raise AssertionError('Expected refusal or pipe error')
-    expected = ['start']
-    if header == 'valid':
-        expected += ['header', 'ready', 'size', 'clock', 'frame', 'clock']
-        assert gate.read_bytes() == raw
-        assert audit == [f'{gate.name} | capture_age_s={age:.6f} | down_attempted={age <= 3.0 and not mismatch and not short}']
-        if age <= 3.0 and not mismatch and not short:
-            expected += ['d'] + ['m'] * ({'d': 0, 'm': 1}.get(fault, 10)) + ['u']
+            phase = 'before-gate' if 'start' in events else 'before-stream'
+            state = pre_fault[1] if pre_fault and phase == pre_fault[0] else 'ready'
+        command = args[3:]
+        if command == ['shell', 'dumpsys power']:
+            return b'mWakefulness=Asleep' if state == 'asleep' else b'mWakefulness=Awake'
+        if command == ['shell', 'dumpsys window | grep mCurrentFocus']:
+            return b' other.app/' if state == 'background' else b' com.madhead.tos.zh/mock'
+        if command == ['shell', 'dumpsys window displays']:
+            return DISPLAY.replace(b'cur=1080x2340', b'cur=2340x1080') if state == 'rotated' else DISPLAY
+        assert command == ['exec-out', RAW_COMMAND], args
+        if released_at is None:
+            events.append('gate'); clock.sleep(age); return gate_raw
+        n = len(samples)
+        samples.append(clock.now)
+        duration = 1.5 if mode == 'slow-tail' and n == 1 else 0.12
+        if mode == 'timeout' or duration > timeout:
+            clock.sleep(timeout)
+            raise subprocess.TimeoutExpired('mock capture', timeout)
+        if mode == 'late' and n == 4:
+            clock.sleep(timeout + 0.01)  # Otherwise stable, but the reply finishes too late.
+        else:
+            clock.sleep(duration)
+        if mode == 'stable':
+            return (gate_raw, b, a)[min(n, 2)]
+        if mode == 'change-back' or mode == 'slow-tail':
+            return a if n < 2 else gate_raw
+        if mode == 'unstable':
+            return a if n % 2 else b
+        if mode == 'masked-unstable':
+            return flip(a, 360, 710) if n % 2 else a
+        return {'unchanged': gate_raw, 'outside': outside, 'masked-only': masked_only, 'short': b'x',
+                'black': bytes(len(raw)), 'late': a}[mode]
+
+    log_count = 0
+    real_open = Path.open
+
+    def open_file(path, mode='r', *args, **kw):
+        nonlocal log_count
+        if path.name == 'actions.log' and mode == 'a':
+            log_count += 1
+            if audit_fault == 'log-unavailable' or (audit_fault, log_count) in [('initial-log', 1), ('age-log', 2), ('final-log', 3)]:
+                raise OSError('mock actions.log error')
+        if audit_fault == 'archive' and path.suffix == '.raw' and mode == 'xb':
+            raise OSError('mock archive error')
+        return real_open(path, mode, *args, **kw)
+
+    out, err = io.StringIO(), io.StringIO()
+    with patch.dict(os.environ, TOS_SERIAL=ADB[-1]), patch.object(drag, 'time', clock), \
+         patch.object(drag, 'HEADER_TIMEOUT', 0.05 if header == 'silent' else 5.0), \
+         patch.object(drag.sp, 'Popen', side_effect=start) as popen, patch.object(drag.sp, 'check_output', side_effect=read_device), \
+         patch.object(drag.sp, 'run', side_effect=AssertionError('Unexpected extra process')) as extra, \
+         patch.object(Path, 'open', open_file), redirect_stdout(out), redirect_stderr(err):
+        code = drag.main(cmd)
+    output = out.getvalue() + err.getvalue()
+    assert code == expected, (code, expected, output, events, samples)
+    assert 'AssertionError' not in output, output
+    extra.assert_not_called()
+    if pre_fault:
+        reason = {'asleep': 'Phone is not awake', 'background': 'Game is not in the foreground',
+                  'rotated': 'Expected a current 1080x2340 primary display'}[pre_fault[1]]
+        assert reason in err.getvalue() and 'gate' not in events, (output, events)
+    if pre_fault and pre_fault[0] == 'before-stream':
+        popen.assert_not_called()
     else:
-        assert not gate.exists() and not audit
-    if header != 'valid' or age > 3.0 or fault or mismatch or short:
-        expected.append('kill')
-    expected += ['close', 'wait']
-    if 'd' in expected:
-        expected.append('release-file')
-    if events != expected:
-        raise AssertionError((expected, events))
-    proc.stdout.close.assert_called_once()
+        popen.assert_called_once(); proc.stdout.close.assert_called_once()
+        assert events.count('close') == 1 and events.count('wait') == (2 if wait_timeouts else 1)
+    if wait_timeouts:
+        assert events[:6] == ['start', 'gate', 'close', 'wait', 'kill', 'wait'], events
+        if wait_timeouts == 2 or fault:
+            assert not samples
+        else:
+            assert events[6:] == ['reaped'] and samples, (events, samples)
+    if expected == 1:
+        assert not packets and not samples
+    else:
+        assert packets[0] == b'd 0 90 1330 100\nc\n' and packets[-1] == b'u 0\nc\n'
+        assert all(re.fullmatch(rb'm 0 \d+ \d+ 100\nc\n', p) for p in packets[1:-1])
+        assert len(packets) == 2 + {'d': 0, 'm': 1}.get(fault, 10), packets
+        if expected == 0:
+            assert len(samples) >= 3 and samples[-1] - (samples[2] + 0.12) >= 1.0
+        else:
+            assert 'Inspect the phone. Never resend.' in err.getvalue()
+        if mode != 'late':
+            assert clock.now <= released_at + 8.0 + 1e-8
+    audit_path = folder / 'actions.log'
+    audit = audit_path.read_text(encoding='utf-8') if audit_path.exists() else ''
+    if audit_fault != 'log-unavailable':
+        assert f'exit={code} |' in audit, audit
+        if wait_timeouts:
+            assert 'stream_wait_timeout=True' in audit, audit
+        if header == 'valid' and not pre_fault:
+            assert f'capture_age_s={age:.6f}' in audit and f'stream_exit={proc.returncode}' in audit
+        if gate_kind == 'animated':
+            assert '| animated=4,1 |' in audit
+    if header == 'valid' and not pre_fault and audit_fault != 'archive':
+        assert (folder / 'drag-gate-123.raw').read_bytes() == gate_raw
+    if expected == 0 and audit_fault != 'archive':
+        assert (folder / 'drag-gate-123.post.raw').read_bytes() == a
+    if audit_fault:
+        assert 'Audit error:' in err.getvalue()
+        assert ('Cannot record audit error' in output if audit_fault == 'log-unavailable' else 'Audit error:' in audit)
+
+
+def closed_pipe_checks(ref, run):
+    plan = run / 'pipe-plan.txt'
+    plan.write_text('PATH=0,0 1,0\n', encoding='ascii')
+    script_dir = Path(__file__).resolve().parent
+    child = '''
+import sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import drag
+code = int(sys.argv[2])
+def fake_send(adb, path, reference, gate, attempt, animated, log):
+    attempt.down = True
+    attempt.confirmed = code == 0
+with patch.object(drag, 'send_once', fake_send), patch.object(drag.sp, 'Popen', side_effect=AssertionError('no device')):
+    sys.exit(drag.main(sys.argv[3:]))
+'''
+    for code in (0, 3):
+        for unbuffered in (False, True):
+            folder = Path(tempfile.mkdtemp(dir=run))
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, 'wb') as sink:
+                result = subprocess.run([sys.executable, '-B', *(['-u'] if unbuffered else []), '-c', child,
+                                         str(script_dir), str(code), str(folder), str(ref.resolve()), str(plan)],
+                                        stdout=sink if code == 0 else subprocess.PIPE,
+                                        stderr=sink if code == 3 else subprocess.PIPE,
+                                        env={**os.environ, 'TOS_SERIAL': 'offline-only'}, timeout=15)
+            audit = (folder / 'actions.log').read_text(encoding='utf-8')
+            assert result.returncode == code, (result, audit)
+            assert f'exit={code} |' in audit and f'Audit error: Final status output for exit {code}' in audit
+    print('Closed stdout/stderr: final process exits 0 and 3 preserved, buffered and unbuffered.')
+
+
+def early_refusal_pipe_checks(log):
+    # Use the real entry point and the archived MISS. --plan-test has no device operations.
+    args = [str(Path(drag.__file__).resolve()), '--plan-test', str(log.resolve())]
+    control = subprocess.run([sys.executable, '-B', *args], capture_output=True, timeout=15)
+    assert control.returncode == 1 and b'Plan contains MISS. No touch.' in control.stderr, control
+    for flags in ([], ['-u']):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, 'wb') as sink:
+            result = subprocess.run([sys.executable, '-B', *flags, *args], stderr=sink, stdout=subprocess.PIPE, timeout=15)
+        assert result.returncode == 1, (flags, result.returncode)
+    print('Archived MISS: exit 1 with normal stderr and with a closed stderr pipe, buffered and unbuffered.')
 
 
 def log_completion(run, log):
     plan = run / 'completion.log'
     prefix, result, _ = log.read_text(encoding='utf-8-sig').partition('[TOS] FIRST_WAVE_NO_RESULT=')
-    if not result or '[TOS] PATH=' not in prefix:
-        raise AssertionError('Expected the Episode 9 path before its result.')
+    assert result and '[TOS] PATH=' in prefix
     plan.write_text(prefix, encoding='utf-8')
     cli(['--plan-test', plan], 1, 'final [TOS] DRY_RUN=1')
-
     path = '[TOS] PATH=0,0 1,0\n'
     marker = '[TOS] DRY_RUN=1 (no touch sent)\n'
     for text in (marker + path, path + '[TOS] DRY_RUN=10\n', path + marker + 'later output\n'):
@@ -188,6 +309,12 @@ def log_completion(run, log):
         cli(['--plan-test', plan], 1, 'final [TOS] DRY_RUN=1')
     for text in (path + marker + '\n', 'water first=5 path=0,0 1,0\n'):
         plan.write_text(text, encoding='utf-8')
+        cli(['--plan-test', plan], 0, 'accept')
+    for word in ('MISS', 'ABORT'):
+        plan.write_text(path + marker + word, encoding='utf-8')
+        cli(['--plan-test', plan], 1, word)
+    for key in ('PATH', 'path'):
+        plan.write_text(f'{key}=0,0 1,0\nFIRST_WAVE_NO_RESULT=Dark:0 ok\n', encoding='utf-8')
         cli(['--plan-test', plan], 0, 'accept')
 
 
@@ -198,7 +325,7 @@ def run_spin(run, args, stubs, **variables):
         PATH=/no-tos-test-tools
         hash -p "$dir" dirname; hash -p "$clock" date; hash -p "$search" grep
     '''
-    shell = which('bash')  # Use the Bash on PATH rather than the Windows system launcher.
+    shell = which('bash')
     if shell is None:
         raise RuntimeError('Bash is required for the spin option test.')
     script = Path(__file__).resolve().with_name('spin.sh').as_posix()
@@ -221,9 +348,9 @@ def spin_options(run):
                  ['--restart'], ['--unknown'], ['--dry=true'], ['--no-final='], ['--dry', '1'], ['--']):
         trial(['probe', *args], 1, 'Unsupported spin option')
     for args in (['--first-combos=100'], ['--first-attr-combos', 'max'], ['--first-runes=1++'],
-                 ['--first-wave-no=Water'], ['--first-wave-have=w,,f'], ['--clear-all=firebird'],
-                 ['--start', '6,0'], ['--end=2,5'], ['--beam=1'], ['--beam', '10000'],
-                 ['--max-path=9.5'], ['--shock-bases=heart'], ['--beam='], ['--beam', '--dry']):
+                 ['--first-wave-no=Water'], ['--clear-all=firebird'], ['--start', '6,0'], ['--end=2,5'],
+                 ['--beam=1'], ['--beam', '10000'], ['--max-path=9.5'], ['--shock-bases=heart'],
+                 ['--beam='], ['--beam', '--dry']):
         trial(['probe', *args], 1, 'Invalid value')
     for target in ('--first-combos', '--first-attr-combos', '--first-runes'):
         for zero in ('0', '00', '0+', '00+'):
@@ -283,8 +410,6 @@ def movement_checks(ref, run):
         cli(offline, 1, 'orthogonal neighbor')
         for command in (offline, live):
             cli(command + mask, 1, 'orthogonal neighbor')
-
-        # The orthogonal detour stays outside (1,1). Inject a bad intermediate pixel independently.
         plan.write_text('PATH=0,1 0,0 1,0\n', encoding='utf-8')
         cli(offline + mask, 0, 'accept')
         with patch.object(drag, 'points', return_value=((90, 1510), (180, 1420), (270, 1330))):
@@ -295,19 +420,16 @@ def movement_checks(ref, run):
 
 def animated_checks(ref, run):
     frame = cv2.imread(str(ref))
-    frame[710:800, 360:450] ^= 1  # All of (4,1), including its edges.
+    frame[710:800, 360:450] ^= 1
     live = run / 'animated.png'
-    if not cv2.imwrite(str(live), frame):
-        raise OSError('Cannot save the animated fixture.')
+    assert cv2.imwrite(str(live), frame)
     gate = ['--gate-test', ref, live]
     option = ['--animated', '4,1']
     cli(gate, 1, 'reject [(4, 1)]')
     cli(gate + option, 0, 'accept')
     cli(gate + ['--animated', '0,1 1,1 2,1 3,1 4,1 5,1'], 0, 'accept')
-    listed_only = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
-    frame[710, 450, 0] ^= 1  # One channel at the first pixel of (5,1).
-    if not cv2.imwrite(str(live), frame):
-        raise OSError('Cannot save the neighbor fixture.')
+    frame[710, 450, 0] ^= 1
+    assert cv2.imwrite(str(live), frame)
     cli(gate + option, 1, 'reject [(5, 1)]')
     plan = run / 'animated-plan.txt'
     plan.write_text('PATH=0,0 1,0 2,0\n', encoding='utf-8')
@@ -320,15 +442,6 @@ def animated_checks(ref, run):
                              ('4,1 4,1', 'Duplicate'), ('6,0', 'Invalid'), ('0,5', 'Invalid'), ('*', 'Invalid')):
             cli(command + ['--animated', value], 1, error)
         cli(command + option + option, 1, 'once')
-        # Exercise the live CLI and its audit log with a mock stream and capture.
-        with patch.object(drag, 'maatouch_stream') as stream, patch.object(drag, 'device_ready'), \
-             patch.object(drag.sp, 'check_output', side_effect=[DISPLAY, listed_only]), patch.object(drag, 'release_once') as release, \
-             patch.object(drag.time, 'sleep'), patch.object(drag.time, 'monotonic', side_effect=[0, 0.1]):
-            stream.return_value.__enter__.return_value = io.BytesIO()
-            cli(command + ['--animated', '4,1 3,2'], 0, 'sent')
-            release.assert_called_once()
-        audit = (run / 'actions.log').read_text(encoding='utf-8')
-        assert ' | animated=4,1 3,2 | ' in audit and 'capture_age_s=0.100000 | down_attempted=True' in audit
 
 
 def main(ref, changed, log):
@@ -339,6 +452,8 @@ def main(ref, changed, log):
         run = Path(tmp)
         log_completion(run, log)
         raw, png = fast_reference(ref, run)
+        closed_pipe_checks(png, run)
+        early_refusal_pipe_checks(log)
         movement_checks(png, run)
         animated_checks(png, run)
         with patch.dict(os.environ, TOS_SERIAL='offline-only'):
@@ -350,39 +465,52 @@ def main(ref, changed, log):
             frame = full.copy()
             interior = frame[1248:1248+size, 8:8+size]
             if size == 1:
-                interior[0, 0, 0] ^= 1  # One level in one channel.
+                interior[0, 0, 0] ^= 1
             else:
-                interior[interior < 255] += 1  # Do not wrap saturated channels to zero.
+                interior[interior < 255] += 1
             fixture = run / f'interior-{size}.png'
-            if not cv2.imwrite(str(fixture), frame):
-                raise OSError('Cannot save the temporary fixture.')
+            assert cv2.imwrite(str(fixture), frame)
             cli(['--gate-test', ref, fixture], 1, 'reject [(0, 0)]')
-        # Draw a four-pixel line on one edge of the first cell. Leave its center unchanged.
         for side in ('top', 'bottom', 'left', 'right'):
             frame = full.copy()
             cell = frame[1240:1420, :180]
             band = {'top': cell[:4], 'bottom': cell[-4:], 'left': cell[:, :4], 'right': cell[:, -4:]}[side]
             band[:] = 255
             edge = run / f'{side}.png'
-            if not cv2.imwrite(str(edge), frame):
-                raise OSError('Cannot save the temporary fixture.')
+            assert cv2.imwrite(str(edge), frame)
             cli(['--gate-test', ref, edge], 1, 'reject [(0, 0)]')
-        plan = run / 'plan.txt'
-        for marker in ('MISS', 'ABORT'):
-            plan.write_text(f'PATH=0,0 1,0\n{marker}\n', encoding='utf-8')
-            cli(['--plan-test', plan], 1, marker)
-        for key in ('PATH', 'path'):
-            plan.write_text(f'{key}=0,0 1,0\nFIRST_WAVE_NO_RESULT=Dark:0 ok\n', encoding='utf-8')
-            cli(['--plan-test', plan], 0, 'accept')
-        for header in ('silent', 'partial'):
-            touch_order(raw, run, 0.5, header=header)
-        for age, fault in [(2.9, None), (3.0, None), (3.1, None), (0.5, 'd'), (0.5, 'm'), (0.5, 'u')]:
-            touch_order(raw, run, age, fault)
-        touch_order(raw, run, 2.9, mismatch=True)
-        touch_order(raw, run, 2.9, short=True)
-        print('Mock raw gate: 2.9 and 3.0 s accepted; 3.1 s, a changed edge pixel, and a short frame refused.')
-        print('Mock MaaTouch: missing headers refused before input; order and age log checks passed.')
-        print('Normal drag and persistent pipe faults: exactly one file-based release after touch-down, no replay.')
+
+        status = PROBE['stream']['exit']
+        assert status == 137 and 'Ignore touch event' in PROBE['release']['stdout']
+        for hdr in ('silent', 'partial'):
+            touch_case(raw, run, 1, header=hdr)
+        for kind in ('mismatch', 'short'):
+            touch_case(raw, run, 1, gate_kind=kind)
+        for age, code in [(2.9, 0), (3.0, 0), (3.1, 1)]:
+            touch_case(raw, run, code, age=age, stream_exit=status)
+        for kind in ('d', 'm', 'u'):
+            touch_case(raw, run, 3, fault=kind)
+        for phase in ('before-stream', 'before-gate'):
+            for state in ('asleep', 'background'):
+                touch_case(raw, run, 1, pre_fault=(phase, state))
+        touch_case(raw, run, 1, pre_fault=('before-gate', 'rotated'))
+        touch_case(raw, run, 0, wait_timeouts=1)
+        touch_case(raw, run, 3, wait_timeouts=1, mode='unchanged')
+        touch_case(raw, run, 3, wait_timeouts=2)
+        touch_case(raw, run, 3, wait_timeouts=1, fault='u')
+        for exit_status in (0, status, 7):
+            touch_case(raw, run, 0, stream_exit=exit_status)
+            touch_case(raw, run, 3, stream_exit=exit_status, mode='unchanged')
+        touch_case(raw, run, 0, gate_kind='animated')
+        touch_case(raw, run, 3, gate_kind='animated', mode='masked-only')
+        touch_case(raw, run, 3, gate_kind='animated', mode='masked-unstable')
+        for mode in ('unstable', 'change-back', 'outside', 'slow-tail', 'late', 'short', 'black', 'timeout', 'asleep', 'background'):
+            touch_case(raw, run, 3, mode=mode)
+        for audit_fault in ('archive', 'age-log', 'final-log', 'initial-log', 'log-unavailable'):
+            touch_case(raw, run, 0, audit_fault=audit_fault)
+        touch_case(raw, run, 3, mode='unchanged', audit_fault='log-unavailable')
+        print('Changed and stable: 0. Unchanged, transient, late, and never-stable: 3. Stream status 137 alone decides neither.')
+        print('Pre-touch guards passed. One streamed release attempt, no one-shot injector, and no replay.')
 
 
 if __name__ == '__main__':

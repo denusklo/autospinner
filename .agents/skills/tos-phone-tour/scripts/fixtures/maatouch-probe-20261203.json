@@ -1,0 +1,13 @@
+{
+  "source": "phone/screenshots/skill-task-20261203/maatouch-probe/pair-{1,2,3}.json",
+  "stream": {
+    "stdout": "^ 10 1080 2340 255\r\n$ 255\r\n",
+    "stderr": "Killed \r\n",
+    "exit": 137
+  },
+  "release": {
+    "stdout": "^ 10 1080 2340 255\r\n$ 255\r\n[server] WARN: Ignore touch event, it was generated for a different device size\r\n",
+    "stderr": "Killed \r\n",
+    "exit": 137
+  }
+}

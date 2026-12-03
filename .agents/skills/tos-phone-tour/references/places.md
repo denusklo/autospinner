@@ -1,0 +1,57 @@
+# City map and other places
+
+These locations apply to the observed 1080x2340 screen. Seasonal icons can change. Use the current label and screenshot, not the coordinates alone. Local city evidence: `phone/screenshots/places-20261203-105138/`.
+
+## City map (主畫面)
+
+On the normal bottom bar, BATTLE (540,2172) returns to the city. 背包 (271,2196) opens 召喚獸背包. See the [backpack skill](../../tos-backpack/SKILL.md).
+
+| Place | Observed tap | What opens | Risk or exit |
+|---|---|---|---|
+| 額外任務 | (125,372) | Quest board: 初階 / 中階 / 高階 / 簽到, points, and rewards such as 黑金召喚券. | Some tasks require stamina or summons. Close X (989,96). |
+| Collaboration PV | (329,384) | YouTube, outside the game. | Avoid during a tour. If open, use Android BACK. Drag any remaining video window off the bottom edge. Inspect the game again. |
+| 盛宴聖果 | (530,372) | Daily chest. Choose one reward from 12:00. Observed storage: 0/6. | For inspection, close X (1006,84) without a selection. |
+| 訓練所 S2 | (132,576) | 召喚師訓練所: 建構試煉, 資訊中心, 補給商店, 每週試煉, 挑戰試煉. | X leads to 召喚師自設關卡. Its back arrow leads to 活動. |
+| 限時任務賞 | (329,576) | Login reward notice, then an event quest board such as 聖果與毒龍任務賞. | Tasks include stamina and summons. Close X (989,96). |
+| 元素連鎖 | (530,576) | An enemy grid with 開始戰鬥. | No bottom bar. Do not start the fight during inspection. Use the back arrow (108,293). |
+| 時光旅塔 | (883,948) | 神魔戰鬥通行證 and its task list. | Entry claims completed tasks automatically. 刷新 and 商店兌換: not verified. Close X (989,79). |
+| 靈罩塔 | (197,1272) | The label did not open the tower. | Use 活動 › 大型活動 instead. |
+| 召喚師基地 | (902,1296) | First visit: five tutorial pages. Next (1027,1169), then 確定 (557,1987). Tabs: 休息房間 / 功能房間 / 朋友房間. | Rooms train skill EXP or produce resources. Friend gifts give stamina and friend points. Expansion toolkits come from 以諾塔 stages. 解鎖【下一層】: not verified. Close X (994,72). |
+| 新故事 | (560,1423) | 主線故事, 副線, and 以諾時代. | Distinguish 劇情 from 戰鬥 before entry. |
+| 交錯命途 | (552,1728) | 尋覓聖果之力, with 古神遺跡, 任務, a center item control, and 召喚. | **The item control replaces BATTLE at (540,2172). Do not tap it.** Close X (989,79). |
+| 深淵祭壇 / 召喚 | (984,2196) | 封印召喚 banner and pity counter. | One 魔法石封印 costs 5 Magic Stones. Ten cost 50. Summons require explicit approval. Use the back arrow (108,293). |
+| 商店 | (811,2196) | Shops include 元素球商店, 魔石商店, 禮包商店, 珍念時光商店, 公會鑰匙商店, 喚靈商店, 元素商店, 貨幣商店, and expansion items. | Purchases spend currency and require explicit approval. Close paid offers with X only. |
+| 隊伍 | (96,2196) | 編輯隊伍, leader skill text, and 分享隊伍. | Inspect only. Each team change requires explicit approval. |
+| ≡ menu | (991,79) | 獎賞, 遊戲公告, 聊天室, 狂歡命運儀, 社群, 掃描, 設定, 其他. | Tap ≡ again to close. |
+
+## Events hub (活動)
+
+From 召喚師自設關卡, use the back arrow. Inspect the tab before selecting an event. The tabs are near y=505. Evidence: `ev.jpg`.
+
+| Tab | Observed x | Contents |
+|---|---|---|
+| 古神遺跡 | 150 | Limited dungeons, including SPECIAL 週四資源關, RECOMMENDED, CALAMITOUS, and ULTIMATE rows. |
+| 大型活動 | 390 | 元素連鎖, 初心試煉塔 (新手適用), 靈罩塔, 每月挑戰, 召喚師自設關卡, 龍刻遊玩模式. |
+| 遺跡特許 | 690 | 遠古遺跡 card collection. Observed progress: 30/275. |
+| 育成訓練 | 930 | 敵技訓練 (初階/進階), 靈魂之日, 龍刻之日, 元素之日, 黃金之日 (EXTRA), 貪婪之日 (EXTRA). |
+
+## First login of the game day
+
+Inspect each notice before using its control. Do not apply the entire sequence as a tap batch.
+
+1. 你有新情報: OK only.
+2. Stream or merchandise advert: X at the top right.
+3. 活動 list: X (994,80).
+4. 遊戲公告 login notice: 確定 (540,1577).
+5. 簽到獎賞: 確定 (540,1310).
+6. 瘋頭月禮包: close with **X (970,293) only**. Never tap 購買.
+7. Quest reward or collaboration notice: 確定. Do not open 前往連結 or 官方網站.
+
+## Story routes
+
+- Open 新故事. For 主線故事, use the center control. Select the visible seal (嶄新第 1 封印 at (365,1340)). Swipe the seal cards horizontally. Tap the center card (540,1200), then the chapter row (525,490). Inspect the stage list. The back arrow (108,293) moves up one level here.
+- In 嶄新第 1 封印, 倨傲貫穿 contains 第一間章 眾生傲慢. 突破第一層 contains 攻略以諾塔 I and 攻略以諾塔 II. The main menu showed 嶄新第 1..4 封印.
+- For 副線, use (202,1838) in 新故事. For 以諾時代, use (878,1838). Subsequent routes and costs: not verified. Read the live preview.
+- The observed 劇情 stages cost nothing and give +10 stamina. Chapter completion gives 1 Magic Stone. 獎賞 can also contain a summoner card.
+- If 返回選單 does not respond during the result animation, capture the screen. Retry once only if the same control remains after the animation.
+- A level-up screen can intercept 返回選單. Capture the screen. Retry only after the level-up screen closes and the control is visible again.

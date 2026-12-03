@@ -1,0 +1,46 @@
+---
+name: tos-phone-tour
+description: Guide a Tower of Saviors player through the Traditional Chinese Android game over Wi-Fi ADB. Use for city tours, main and side stories, 以諾時代, events, stage research, and authorized battles.
+---
+
+# Tower of Saviors phone tour
+
+## Connect and record
+
+1. Use `adb devices -l` and `adb mdns services`. Connect only to the identified phone. If its identity is unclear, ask. Do not scan the network.
+2. Set `TOS_SERIAL` to the verified serial. Pin each ADB command with `adb -s "$TOS_SERIAL"`. For direct Node commands, also set `export ANDROID_SERIAL="$TOS_SERIAL"`.
+3. Before **every action batch**, use `adb -s "$TOS_SERIAL" shell dumpsys power`. Continue only with `mWakefulness=Awake` and `com.madhead.tos.zh` in the foreground. Never unlock the secure lock screen. Ask the user to unlock it.
+4. Create a new local run folder under `phone/screenshots/`. Give each action a unique sequence number. Capture the full screen with `adb -s "$TOS_SERIAL" exec-out screencap -p` and a binary-safe redirect. Keep the captures and logs local by default.
+5. Inspect a fresh screenshot. Identify the Chinese title and visible control. Scale preview coordinates to the original screen size. Do not reuse coordinates from another run without a fresh inspection.
+6. Tap one visible control. Record the time, observation, intended action, coordinates, and actual result. Inspect the result before the next action. After a timeout, inspect the screen and log first. The tap can succeed before the timeout.
+
+## Navigate
+
+Use the [city map, event tabs, and story routes](references/places.md). The Back control can return to the city.
+
+- **主線故事:** Open 新故事. Distinguish free 劇情 from 戰鬥. Match the cost to the approval before battle.
+- **副線:** Use the 副線 control in 新故事. Inspect the stage and cost before entry.
+- **以諾時代:** Use the 以諾時代 control in 新故事. Do not assume main-story costs apply.
+- **活動:** Open the applicable tab. Inspect the event and cost. Do not start an unapproved fight.
+- **City places:** Use the map for exits and risks. 時光旅塔 can claim rewards on entry. The PV icon leaves the game.
+- **商店:** Inspect the shop only. Each purchase requires explicit approval.
+- **召喚:** Inspect the banner only. Each summon requires explicit approval, even with a ticket.
+- **隊伍:** Inspect the current team. Each team change requires explicit approval.
+- **≡ menu:** Inspect the labels. Close with ≡. Do not change settings or claim rewards during an inspection.
+
+For inventory and duplicate checks, use the [backpack skill](../tos-backpack/SKILL.md).
+
+## Research a stage
+
+1. Match the live chapter, episode, and difficulty to the [Traditional Chinese wiki](https://tos.fandom.com/zh/wiki/神魔之塔_繁中維基). The card label is not necessarily the chapter title. For example, 倨傲貫穿 links to 第一間章 眾生傲慢.
+2. Request `https://tos.fandom.com/zh/api.php?action=parse&page=<chapter title>&prop=wikitext&format=json`. URL-encode the title as UTF-8. Plain page HTML returned HTTP 403.
+3. In `{{關卡數據|...|es=N,M}}`, read the enemy skill IDs for each wave. `stage=` identifies a wave. `{{雙血}}` identifies two boss HP bars.
+4. Request `敵人技能/<N>` with `prop=text`. Read 維基通稱 and 技能描述 for each ID. Report the verified cost, waves, and skills. If the sources disagree, stop and report the difference.
+
+## Battle and approval
+
+Use the [battle playbook](references/battle.md) for helper selection, shield settings, and guarded drags. Inspect the stage preview before spending stamina.
+
+- Accept a user limit such as “battles until stamina ≈ N.” Record the authorized stages and limit. Compare the next cost with the remaining budget before each entry. Stop if the limit is unclear or the next entry would cross it.
+- Without a budget, obtain approval for the specific fight. A stamina budget does not authorize refills or other spending.
+- Magic Stones, purchases, summons, and team changes always require explicit approval. Close paid offers with **X only**.

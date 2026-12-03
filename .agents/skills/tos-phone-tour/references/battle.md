@@ -1,0 +1,94 @@
+# Battle playbook
+
+## Prepare one battle
+
+1. Match the stage, difficulty, cost, and enemy skills to the live preview and wiki. Confirm the user's stamina approval.
+2. Inspect the current team. The observed team was 1-1 with Pandora as leader. Do not change teams without explicit approval.
+3. From the stage list, tap the verified stage (525,483). On the next screen, tap the ally slot (962,558).
+4. In 選擇戰友, inspect the first helper (512,260). Confirm the official helper 希望吞蝕・潘朵拉. Tap 選擇 (678,1392).
+5. Inspect the final preview and remaining stamina. Only then tap 確定 (889,2234). Capture the first wave.
+
+Use a new run folder for each battle. The [scripts](../scripts/) require `TOS_SERIAL` except for offline tests. Use Bash, ADB, FFmpeg, Node, and Python with NumPy and OpenCV. For the historical prep coordinates, compare each control with a fresh full-size screenshot first.
+
+- `snap.sh RUN_DIR NAME`: save a full PNG. For a fast navigation preview, use `fast.py OUT.jpg`.
+- `step.sh RUN_DIR N X Y LABEL`: capture before and after one tap. Use a unique action number and describe the visible control. Inspect the result and record the observation in `actions.log`.
+- `prep.sh RUN_DIR`: one tap per call, in the order above. Inspect each result before the next call. If a control moved, stop. Do not advance on the basis of filenames alone.
+- `enter.sh RUN_DIR`: use only at the approved 確定 screen. This separate action spends stamina.
+- `spin.sh RUN_DIR NAME [options]`: use for one ordinary turn on a verified board. It sets `--step-ms 12`. Inspect the solver log and result image. Do not repeat a move after a timeout.
+
+## Allowed spin options
+
+Use an existing `RUN_DIR`. Start `NAME` with a lowercase ASCII letter or digit. After that, use only lowercase ASCII letters, digits, `_`, or `-`. The maximum length is 32 characters. An option cannot serve as the name.
+
+Only `--dry` and `--no-final` are switches. Use each as an exact token without a value. For the options below, use `--option VALUE` or `--option=VALUE`. Do not add spaces inside a value. Use each option only once, including switches. For several rune types, use one comma list, for example `--first-wave-no=w,f`.
+
+Do not combine `--first-runes` with `--first-combos` or `--first-attr-combos`. A rune target does not enforce the combo target. The script refuses both combinations before device access.
+
+| Option | Accepted value |
+|---|---|
+| `--first-combos` | One or two digits with an optional final `+`, or `max`. |
+| `--first-attr-combos`, `--first-runes` | One or two digits with an optional final `+`. |
+| `--first-wave-no`, `--first-wave-have`, `--clear-all` | A comma-separated list of letters (`w`, `f`, `g`, `l`, `d`, `h`) or full names (`water`, `fire`, `wood`, `light`, `dark`, `heart`). Use one notation per list. |
+| `--start`, `--end` | `c,r`: one column digit from 0 to 5 and one row digit from 0 to 4. |
+| `--beam` | Two to four digits. |
+| `--max-path` | One or two digits. |
+| `--shock-bases` | One or more letters from `w`, `f`, `g`, `l`, `d`, `h`, separated by commas. No full names. |
+
+The script refuses all other input before device access. This includes `--rounds`, `--check`, `--confirm`, `--after-spin-kill`, and `--board`, even with `--dry`. For a board file, use the separate [dry-run and guarded drag procedure](#plan-from-a-full-png).
+
+## Match the skill to the solver setting
+
+`X` means the specified rune type. Pandora needs at least five total combos for the large multiplier. Cascades count for the leader, but not for first-batch conditions.
+
+| Enemy skill | Setting or action |
+|---|---|
+| 反首消X符石盾 / 連擊零化【X】 | `--first-wave-no X` prevents a first-batch match of X. |
+| 三屬盾 / 五屬盾 | Use `--first-wave-have=w,f,g` or `--first-wave-have=w,f,g,l,d`. Match the listed colors in the same first batch. |
+| 累積 N X 符石盾 | Use `--clear-all X` each turn. Remove `--first-combos` while the shield prevents damage. With fewer than three X runes, play for combos to refill the board. Inspect the remaining count after each turn. |
+| 固定 N 連擊盾 / ≥N Combo | Use `--first-combos N` for exactly N. Use `--first-combos N+` for at least N. |
+| 首消全X盾 | Use `--clear-all X` to clear every X in the first batch. |
+| 十字盾 | Use `--puzzle cross --dry`. A Heart cross satisfies the cross shield. Evidence: `phone/screenshots/enota5-20261203-100740/after-cross.jpg`. |
+| 十字盾【≥1組X】 | Use `--puzzle cross --puzzle-type X --dry`. Specify the required color. |
+| 拼圖盾 + 首殺盾 | Use `--puzzle auto --dry` for the fixed outline. Compare the detected mask with the screenshot. Plan with the verified mask, color, and `--first-combos 5+`. |
+| 泡沫符石 (6951) | Mark each bubble with `x!` in the board file. Use the [first-wave neighbor check](#bubble-runes) before a guarded drag. |
+| 電擊 N 顆 | Use a board file with `^` on each shocked cell. Avoid those cells along the route and clear them with a match. |
+| 碎裂 | Use a board file with `x!` on each shattered position. Do not touch or dissolve those cells. Expect fewer first-batch combos. |
+| 始終盾 / 指定起點終點 | Use `--start c,r --end c,r` with the visible start and end cells. |
+
+## Plan from a full PNG
+
+1. Capture the current board as `REF_PNG`. Keep it with the plan in the run folder. Do not use a preview JPG as the reference.
+2. For a fixed outline, use `node phone/autospin.js --puzzle auto --puzzle-image "$REF_PNG" --dry`. Compare `PUZZLE_MASK` with the outline. The observed mask was L-shaped.
+3. If a specific color and five combos are necessary, use `--puzzle "$MASK" --puzzle-type "$COLOR" --first-combos 5+` with the same image and `--dry`. For a cross, substitute `--puzzle cross`. **Puzzle and cross CLI modes stay `--dry` only.**
+4. For an uncertain puzzle cell, use the [puzzle fallback](#non-gold-outlines-and-uncertain-puzzle-cells). For ordinary board recognition, inspect a zoomed crop of each uncertain cell. Transcribe the base type and overlays from the PNG. Use `node phone/autospin.js --board "$BOARD" --dry` with the required shield settings. Do not guess a base type. Examples: `phone/screenshots/enota3-20261202-234518/boss-board.txt` and `phone/screenshots/enota6-20261203-101435/board.txt`.
+5. Save the complete solver output as `PLAN`. For a `[TOS]` log, require `[TOS] DRY_RUN=1` on the last nonblank line. The marker can include `(no touch sent)`. If the marker is missing, reject the log even if it contains a path. A standalone plan such as `water first=N path=...` does not require this marker. Read every `*_RESULT` line. Send only when all say `ok`. Reject the entire log if any line contains `MISS` or `ABORT`, even after a valid `PATH=` line. Do not extract the path to bypass a refusal. Require a successful dry run and a single route. Inspect its start, path, shield condition, and combo count. For the fixed-outline example, see `phone/screenshots/enota4-20261203-001504/pz5-water.log`.
+6. Only for the approved live turn, use `python drag.py RUN_DIR REF_PNG PLAN` from the scripts directory. Supply paths relative to that directory or use absolute paths. Confirm that the board accepts input. The script waits up to five seconds for both MaaTouch header lines (`^` and `$`). Without a complete header, it stops before input. After the header, it checks power and foreground, then captures a fresh PNG. It compares each full cell and applies a stricter check to all four edges. Any detected change stops the drag. The capture must be at most 1.0 s old at touch-down, including transfer and comparison time. A slow capture can stop a valid move. Do not bypass the check.
+7. The script sends the accepted path once with MaaTouch. After every touch-down attempt, a fresh MaaTouch process reads a release-only file exactly once. This applies to a successful drag and to a broken pipe. The file contains only `u 0` and `c`, never the path. If the release fails, stop and inspect the phone. Never retry a drag. Capture and inspect the result. If the board changed, discard the plan and inspect a new capture.
+
+Offline checks: `python drag.py --gate-test REF_PNG LIVE_PNG` compares boards. It prints `accept` or `reject` with the affected cells. `python drag.py --plan-test PLAN` checks a complete solver log without sending input. Use `python test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG` for the regression tests. Supply `pz.png`, `after-pz.png`, and the Episode 9 `bd.log`. None of these checks use ADB.
+
+## Bubble runes
+
+A bubble prevents dissolution, conversion, and explosion of its rune. A clear directly above, below, left, or right frees the bubble. A diagonal clear does not count. If any bubble remains, team attack is zero.
+
+1. From the reference PNG, mark each bubble cell with `x!` in the `--board` file.
+2. Use `--dry` with several `--beam` and `--max-path` settings. For each candidate, inspect `FIRST_WAVE_CLEARED`.
+3. For **each** bubble, require at least one of its four direct neighbors in that list. Discard the route if any bubble lacks a cleared neighbor.
+4. Use one guarded drag for the accepted route. Episode 7 ended in victory after one boss move: `phone/screenshots/enota7-20261203-112122/b1.jpg`.
+
+## Non-gold outlines and uncertain puzzle cells
+
+- **Outline error:** On the thin dotted outline in Episode 7, `--puzzle auto --dry` reported `Puzzle outline border is partial or ambiguous`. Read the mask from the current PNG. If the frame is unclear, stop. The manual mask for that column was `--puzzle '1,0;1,1;1,2;1,3;1,4'`. Use the same `--puzzle-image` and `--dry` options. Do not reuse the example mask for another outline.
+- **Cell error:** Image mode refused an “uncertain or modified” cell. The rune at `0,2` was enhanced. Transcribe the base types of all 30 cells from the PNG in row order. If a type or an overlay's effect on the route is unclear, stop.
+- **Offline route search:** `planPuzzle` alone found no route for this board. Use the A* rune mover in `phone/screenshots/enota7-20261203-112122/line-run.py` as a reference. Set the start cells and goal mask from the current board. Extend the base route with random adjacent moves. Accept only a route that `verifyPuzzle(types, mask, path, {type})` in `phone/puzzle-route.js` confirms. Inspect the first-batch combo count before a guarded drag. The verified Water line gave five first-batch combos in 44 moves (`verified.log` in the same folder).
+
+## After the result
+
+At level 400 to 401, the level-up screen intercepted taps on 返回選單. Capture the screen. Retry once only after the level-up screen closes and 返回選單 is visible again. Stamina was above the cap and did not increase. Read the actual stamina before the next budget decision.
+
+## Phone and tool hazards
+
+- Before every action batch, require `mWakefulness=Awake` and the game in the foreground. A sleeping phone can return a black image, all `Wood!`, or “did not settle.” Never unlock the secure lock screen. Ask the user. The previous `stay_on_while_plugged_in = 7` setting does not prove the phone is awake.
+- A full PNG over Wi-Fi can take about 30 seconds. A 540x1170 raw screenrecord frame takes about two seconds. Use the 450-pixel-wide JPG for navigation only.
+- In Git Bash, use `MSYS_NO_PATHCONV=1` for `adb pull` with `/sdcard/...`. Avoid escaped Windows paths in `node -e`. One such command created a stray file.
+- On animated boards, `--check` or settle can take more than 60 seconds. Use `timeout`. Inspect the log and a new screen before any further action.

@@ -41,16 +41,39 @@ def image(png):
     return frame[1240:2140, :1080]
 
 
-def changed_cells(reference, live):
+def take_animated_option(args):
+    if '--animated' not in args:
+        return args, ()
+    i = args.index('--animated')
+    if args.count('--animated') != 1 or i + 1 == len(args):
+        raise ValueError('Use --animated once with one quoted list of cells.')
+    tokens = str(args[i + 1]).split()
+    if not 1 <= len(tokens) <= 6:
+        raise ValueError('List 1 to 6 animated cells.')
+    if not all(re.fullmatch(r'[0-5],[0-4]', token) for token in tokens):
+        raise ValueError('Invalid animated cell. Use column,row, from 0,0 to 5,4.')
+    if len(set(tokens)) != len(tokens):
+        raise ValueError('Duplicate animated cell.')
+    cells = tuple(tuple(map(int, token.split(','))) for token in tokens)
+    return args[:i] + args[i + 2:], cells
+
+
+def check_steps(path):
+    if any(abs(a-c) + abs(b-d) != 1 for (a, b), (c, d) in zip(path, path[1:])):
+        raise ValueError('Each move must go to an orthogonal neighbor. No touch.')
+
+
+def changed_cells(reference, live, animated=()):
     import cv2
     delta = cv2.absdiff(reference, live)
     bad = []
     for y in range(5):
         for x in range(6):
+            if (x, y) in animated:
+                continue
             cell = delta[180*y:180*(y+1), 180*x:180*(x+1)]
-            # Allow one intensity level inside a cell. Require an exact match on each edge.
-            edges = (cell[:8], cell[-8:], cell[:, :8], cell[:, -8:])
-            if cell.max() > 1 or any(band.any() for band in edges):
+            # The two archived captures of the same board had zero channel difference.
+            if cell.any():
                 bad.append((x, y))
     return bad
 
@@ -74,8 +97,7 @@ def route(text):
     if len(cells) < 2 or not all(re.fullmatch(r"[0-5],[0-4]", cell) for cell in cells):
         raise ValueError("Invalid board path.")
     path = [tuple(map(int, cell.split(","))) for cell in cells]
-    if any(max(abs(a-c), abs(b-d)) != 1 for (a, b), (c, d) in zip(path, path[1:])):
-        raise ValueError("Each move must go to an adjacent cell.")
+    check_steps(path)
     return path
 
 
@@ -90,6 +112,21 @@ def points(path):
             yield 90+180*x+18*j*(u-x), 1330+180*y+18*j*(v-y)
         previous = direction
     yield 90+180*path[-1][0], 1330+180*path[-1][1]
+
+
+def checked_points(path, animated):
+    check_steps(path)
+    for cell in path:
+        if cell in animated:
+            raise ValueError(f'Animated cell {cell} is on the planned path. No touch.')
+    coords = tuple(points(path))
+    if animated:
+        for x, y in coords:
+            # The board starts at (0,1240). Each 180-pixel cell includes its top and left edges.
+            cell = (x // 180, (y - 1240) // 180)
+            if cell in animated:
+                raise ValueError(f'Touch point {(x, y)} is in animated cell {cell}. No touch.')
+    return coords
 
 
 def wait_for_header(stdout):
@@ -166,8 +203,8 @@ def release_once(adb):
         raise OSError('One-shot release failed. Inspect the phone. Do not retry the drag.') from error
 
 
-def send_once(adb, path, reference, gate):
-    coords = points(path)
+def send_once(adb, path, reference, gate, animated=()):
+    coords = iter(checked_points(path, animated))
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
     png = None
@@ -178,7 +215,7 @@ def send_once(adb, path, reference, gate):
             # Count transfer and comparison time as part of the frame age.
             started = time.monotonic()
             png = sp.check_output(adb + ["exec-out", "screencap", "-p"], timeout=50)
-            bad = changed_cells(reference, image(png))
+            bad = changed_cells(reference, image(png), animated)
             if bad:
                 raise ValueError(f"Board changed: {bad}. No touch.")
             if time.monotonic() - started > 1.0:
@@ -203,23 +240,25 @@ def send_once(adb, path, reference, gate):
 
 
 def main(args):
+    args, animated = take_animated_option(args)
     if args[:1] == ["--gate-test"]:
         if len(args) != 3:
-            raise ValueError("Usage: drag.py --gate-test REF_PNG LIVE_PNG")
-        bad = changed_cells(*(image(Path(p).read_bytes()) for p in args[1:]))
+            raise ValueError('Usage: drag.py --gate-test REF_PNG LIVE_PNG [--animated "c,r ..."]')
+        reference, live = (image(Path(p).read_bytes()) for p in args[1:])
+        bad = changed_cells(reference, live, animated)
         print(f"reject {bad}" if bad else "accept")
         return int(bool(bad))
 
     if args[:1] == ["--plan-test"]:
         if len(args) != 2:
-            raise ValueError("Usage: drag.py --plan-test PLAN")
-        route(Path(args[1]).read_text(encoding="utf-8-sig"))
+            raise ValueError('Usage: drag.py --plan-test PLAN [--animated "c,r ..."]')
+        checked_points(route(Path(args[1]).read_text(encoding="utf-8-sig")), animated)
         print("accept")
         return 0
 
     adb = adb_command()
     if len(args) != 3:
-        raise ValueError("Usage: drag.py RUN_DIR REF_PNG PLAN")
+        raise ValueError('Usage: drag.py RUN_DIR REF_PNG PLAN [--animated "c,r ..."]')
     run, ref, plan = map(Path, args)
     path = route(plan.read_text(encoding="utf-8-sig"))
     reference = image(ref.read_bytes())
@@ -231,9 +270,10 @@ def main(args):
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
 
     gate = run / f"drag-gate-{time.time_ns()}.png"
-    log(f"{gate.name} | {ref.name} | {plan.name} | guard one drag from {path[0]}, {len(path)-1} moves")
+    listed = ' '.join(f'{x},{y}' for x, y in animated) or 'none'
+    log(f"{gate.name} | {ref.name} | {plan.name} | animated={listed} | guard one drag from {path[0]}, {len(path)-1} moves")
     try:
-        send_once(adb, path, reference, gate)
+        send_once(adb, path, reference, gate, animated)
     except (OSError, ValueError, sp.SubprocessError) as error:
         log(f"{gate.name} | {error} | do not retry")
         raise

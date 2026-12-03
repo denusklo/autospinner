@@ -4,7 +4,7 @@ These locations apply to the observed 1080x2340 screen. Seasonal icons can chang
 
 ## City map (主畫面)
 
-On the normal bottom bar, BATTLE (540,2172) returns to the city. 背包 (271,2196) opens 召喚獸背包. See the [backpack skill](../../tos-backpack/SKILL.md).
+On the normal bottom bar, BATTLE (540,2172) returns to the city. If the city is already open, BATTLE does nothing. 背包 (271,2196) opens 召喚獸背包. See the [backpack skill](../../tos-backpack/SKILL.md).
 
 | Place | Observed tap | What opens | Risk or exit |
 |---|---|---|---|
@@ -24,9 +24,13 @@ On the normal bottom bar, BATTLE (540,2172) returns to the city. 背包 (271,219
 | 隊伍 | (96,2196) | 編輯隊伍, leader skill text, and 分享隊伍. | Inspect only. Each team change requires explicit approval. |
 | ≡ menu | (991,79) | 獎賞, 遊戲公告, 聊天室, 狂歡命運儀, 社群, 掃描, 設定, 其他. | Tap ≡ again to close. |
 
+## Returning-player tasks (回鍋任務)
+
+Open 額外任務. The help screen calls this time-limited program 回鍋任務. Rewards include 黑金限定角色「霸王入陣・項羽」. On 2026-12-03, all 初階 tasks and 簽到 days 1 through 5 showed CLEAR. 中階 and 高階 remained open. Their tasks include spending 1000 or 3000 stamina, guild activities, arena battles, summons, and hell stages. A task is not approval to spend stamina or summon. Evidence: `phone/screenshots/stamina-20261203-125651/q5.jpg`, `q6.jpg`, and `q7.jpg`.
+
 ## Events hub (活動)
 
-From 召喚師自設關卡, use the back arrow. Inspect the tab before selecting an event. The tabs are near y=505. Evidence: `ev.jpg`.
+From the city, open 訓練所 S2 (132,576). Tap X (994,84). On 召喚師自設關卡, use the back arrow (108,293) to reach 活動. Inspect the tab before selecting an event. The tabs are near y=505. Evidence: `ev.jpg`.
 
 | Tab | Observed x | Contents |
 |---|---|---|
@@ -34,6 +38,8 @@ From 召喚師自設關卡, use the back arrow. Inspect the tab before selecting
 | 大型活動 | 390 | 元素連鎖, 初心試煉塔 (新手適用), 靈罩塔, 每月挑戰, 召喚師自設關卡, 龍刻遊玩模式. |
 | 遺跡特許 | 690 | 遠古遺跡 card collection. Observed progress: 30/275. |
 | 育成訓練 | 930 | 敵技訓練 (初階/進階), 靈魂之日, 龍刻之日, 元素之日, 黃金之日 (EXTRA), 貪婪之日 (EXTRA). |
+
+Under 育成訓練, open 靈魂之日 and inspect 沉積的原髓. The stamina costs are 初級: 30, 高級: 45, and 超級: 60. The 超級 clear on 2026-12-03 gave five max-level soul cards. Inspect the available backpack space before another approved entry. The cards are dismantle candidates only. Obtain explicit approval for the exact cards before dismantling. Evidence: `phone/screenshots/stamina-20261203-125651/pair.jpg` (dungeon list) and `phone/screenshots/soul-20261203-130721/res.jpg` (result).
 
 ## First login of the game day
 
@@ -51,6 +57,7 @@ Inspect each notice before using its control. Do not apply the entire sequence a
 
 - Open 新故事. For 主線故事, use the center control. Select the visible seal (嶄新第 1 封印 at (365,1340)). Swipe the seal cards horizontally. Tap the center card (540,1200), then the chapter row (525,490). Inspect the stage list. The back arrow (108,293) moves up one level here.
 - In 嶄新第 1 封印, 倨傲貫穿 contains 第一間章 眾生傲慢. 突破第一層 contains 攻略以諾塔 I and 攻略以諾塔 II. The main menu showed 嶄新第 1..4 封印.
+- On 困難, 攻略以諾塔 I costs 25 to 30 stamina. Ordinary enemies have 0.4 to 1.1 billion HP. Bosses have about 4 billion HP and 45 million defense. In 主線故事 › 嶄新第 2 封印 › 第二間章, enemies have 6 to 79 billion HP. Both routes were beyond the observed team's strength. Inspect the live stats before considering either route.
 - For 副線, use (202,1838) in 新故事. For 以諾時代, use (878,1838). Subsequent routes and costs: not verified. Read the live preview.
 - The observed 劇情 stages cost nothing and give +10 stamina. Chapter completion gives 1 Magic Stone. 獎賞 can also contain a summoner card.
 - If 返回選單 does not respond during the result animation, capture the screen. Retry once only if the same control remains after the animation.

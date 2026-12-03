@@ -10,6 +10,7 @@ shopt -u nocasematch
 
 options=()
 declare -A seen=()
+target='(0?[1-9]|[1-9][0-9])[+]?'
 letters='[wfgldh](,[wfgldh])*'
 color='(water|fire|wood|light|dark|heart)'
 while (( $# )); do
@@ -17,8 +18,8 @@ while (( $# )); do
   key=${arg%%=*}
   case $key in
     --no-final|--dry) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;
-    --first-combos) pattern='^([0-9]{1,2}[+]?|max)$' ;;
-    --first-attr-combos|--first-runes) pattern='^[0-9]{1,2}[+]?$' ;;
+    --first-combos) pattern="^($target|max)$" ;;
+    --first-attr-combos|--first-runes) pattern="^${target}$" ;;
     --first-wave-no|--first-wave-have|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
     --start|--end) pattern='^[0-5],[0-4]$' ;;
     --beam) pattern='^[0-9]{2,4}$' ;;
@@ -52,6 +53,19 @@ rc=0
 (set -C; timeout 180 node "$root/phone/autospin.js" "${options[@]}" --step-ms 12 > "$d/$name.log" 2>&1) || rc=$?
 record "$d" "$name | solver exit $rc | do not retry automatically"
 grep -E 'SOLVE ms|SPIN=done|ABORT=' "$d/$name.log" || true
+if (( rc == 0 )); then
+  failure=''
+  if grep -Fq 'ABORT' "$d/$name.log"; then
+    failure='Solver log contains ABORT.'
+  elif [[ ! ${seen[--dry]+x} ]] && ! grep -Eq '^\[TOS\] SPIN=done([[:space:]]|$)' "$d/$name.log"; then
+    failure='Live solver log lacks SPIN=done.'
+  fi
+  if [[ -n $failure ]]; then
+    rc=1
+    printf '%s Do not retry.\n' "$failure" >&2
+    record "$d" "$name | $failure Do not retry."
+  fi
+fi
 sleep 9
 snap_pair "$d/$name"
 record "$d" "$name.png | captured after solver"

@@ -14,6 +14,8 @@ description: Guide a Tower of Saviors player through the Traditional Chinese And
 5. Inspect a fresh screenshot. Identify the Chinese title and visible control. Scale preview coordinates to the original screen size. Do not reuse coordinates from another run without a fresh inspection.
 6. Tap one visible control. Record the time, observation, intended action, coordinates, and actual result. Inspect the result before the next action. After a timeout, inspect the screen and log first. The tap can succeed before the timeout.
 
+For a [screen or warning check](references/places.md#read-screen-text), use [ocr.py](scripts/ocr.py) on a saved image with the repository `.venv` Python. OCR does not authorize an action.
+
 ## Navigate
 
 Use the [city map, event tabs, and story routes](references/places.md). The Back control can return to the city.

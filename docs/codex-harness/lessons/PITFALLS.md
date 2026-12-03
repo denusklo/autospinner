@@ -124,3 +124,37 @@
 - Confidence: High for the recorded cell, route, and offline verifier. Do not assume all modified cells are safe to model as base runes.
 - Related files: `phone/autospin.js`, `phone/puzzle-route.js`, `.agents/skills/tos-phone-tour/references/battle.md`
 - Expiration or review condition: Review when image mode or the puzzle planner changes its support for modified cells.
+
+## CH-20261203-005 — Git selected the wrong GitHub account for a push
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: GitHub returned HTTP 403 on a push to `denusklo/autospinner`.
+- Root cause: Windows Credential Manager supplied the `denjzs` account instead of `denusklo`.
+- Failed approach: Use `git push` with the default credential helper. Local commit authorship does not select a push account.
+- Evidence: `phone/screenshots/skill-task-20261203/TASK-5.md`, part C, records the 403 and the command that worked.
+- Correct approach: Only for an explicitly approved push from this repository, use `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' -c credential.username=denusklo push https://denusklo@github.com/denusklo/autospinner.git master`.
+- Prevention mechanism: Confirm the approved account, remote, and branch first. Keep the helper change local to the command. Never print credentials.
+- Verification: Use `gh api repos/denusklo/autospinner/commits/SHA --jq '[.author.login,.committer.login]'` with the intended SHA. For `0469e06`, both logins were `denusklo` (exit 0). These fields identify the commit author and committer, not the push account. No push in this work order.
+- Generalization scope: HTTPS pushes to this repository from this Windows setup. A 403 on another repository can have a different cause.
+- Confidence: High for the recorded incident and the remote commit metadata.
+- Related files: `AGENTS.md`, `phone/screenshots/skill-task-20261203/TASK-5.md`
+- Expiration or review condition: Review if the remote owner, active GitHub account, or credential helper changes.
+
+## CH-20261203-006 — The 分解 confirmation does not always show a rarity warning
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: The eight-duplicate selection showed `分解內容包含稀有或有潛力的封印卡`. The five-soul-card selection did not.
+- Root cause: The warning depends on the selection. It is not a fixed part of the confirmation screen. The full game rule is not verified.
+- Failed approach: Treat a missing warning as proof that a selection is safe or approved.
+- Evidence: Compare `phone/screenshots/dismantle8b-20261203-000956/004-after.png` with `phone/screenshots/dismantle-souls-20261203-142654/003-after.png`. The latter selection contained three 精華搜捕者 and two 金果蛾龍.
+- Correct approach: Confirm the exact approved cards and inspect the dialog. Stop and ask the user if a rarity warning appears. Without approval, stop even if no warning appears.
+- Prevention mechanism: Use OCR only as an additional warning check. A missing text match does not authorize 確定.
+- Verification: The archived eight-card and five-card dialogs show different text. `test_ocr.py` found the warning and 確定 in the eight-card PNG (exit 0). No phone access.
+- Generalization scope: The observed 分解 dialog for these two selections. Do not infer rarity or value for another card from this observation.
+- Confidence: High for the two saved dialogs. The warning criteria for other selections are not verified.
+- Related files: `.agents/skills/tos-backpack/SKILL.md`, `.agents/skills/tos-phone-tour/references/places.md`, `.agents/skills/tos-phone-tour/scripts/test_ocr.py`
+- Expiration or review condition: Review if the confirmation screen or warning text changes.

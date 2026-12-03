@@ -9,13 +9,24 @@
 5. On 戰鬥準備, open 關卡資訊 (792,941). Inspect each wave's enemies: HP, attack, defense, CD, and skills. Compare these values with the wiki for the same stage and difficulty. Evidence: `phone/screenshots/soul-20261203-130721/info.jpg`.
 6. Inspect the final preview and remaining stamina. Only then tap 確定 (889,2234). Capture the first wave.
 
-Use a new run folder for each battle. The [scripts](../scripts/) require `TOS_SERIAL` except for offline tests. Use Bash, ADB, FFmpeg, Node, and Python with NumPy and OpenCV. For the historical prep coordinates, compare each control with a fresh full-size screenshot first.
+Use a new run folder for each battle. The [live scripts](../scripts/) require `TOS_SERIAL`. Offline tests and OCR do not access the phone. Use Bash, ADB, FFmpeg, Node, and Python with NumPy and OpenCV. For the historical prep coordinates, compare each control with a fresh full-size screenshot first.
 
 - `snap.sh RUN_DIR NAME`: save a full PNG. For a fast navigation preview, use `fast.py OUT.jpg`.
 - `step.sh RUN_DIR N X Y LABEL`: capture before and after one tap. Use a unique action number and describe the visible control. Inspect the result and record the observation in `actions.log`.
 - `prep.sh RUN_DIR`: one tap per call, in the order above. Inspect each result before the next call. If a control moved, stop. Do not advance on the basis of filenames alone.
 - `enter.sh RUN_DIR`: use only at the approved 確定 screen. This separate action spends stamina.
 - `spin.sh RUN_DIR NAME [options]`: use for one ordinary turn on a verified board. It sets `--step-ms 12`. Inspect the solver log and result image. The wrapper returns a nonzero status for `ABORT`, even when the solver exits 0. A live turn also requires a `[TOS] SPIN=done` line. A dry run does not require that line. A missing marker does not prove that the phone received no input. Do not repeat the move.
+
+### Check the preparation screen with OCR
+
+From the repository root, use this example for the archived Episode 4 preparation screen:
+
+```bash
+image=phone/screenshots/enota4-20261203-001504/p4-after.png
+.venv/Scripts/python .agents/skills/tos-phone-tour/scripts/ocr.py "$image" --expect '隊伍資訊' --expect '關卡資訊' --expect '第四話 莫名的危機'
+```
+
+For a new check, use a fresh capture and the expected stage name. If any label is missing, stop. Read the title 戰鬥準備 visually: OCR misses it in this example. Inspect the stage, difficulty, cost, and any warning in the full image. Stop at a warning. Do not use a text match as permission to enter. See [screen text and warnings](places.md#read-screen-text) for cropped checks and OCR errors.
 
 ## Allowed spin options
 

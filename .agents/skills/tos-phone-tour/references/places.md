@@ -24,9 +24,19 @@ On the normal bottom bar, BATTLE (540,2172) returns to the city. If the city is 
 | 隊伍 | (96,2196) | 編輯隊伍, leader skill text, and 分享隊伍. | Inspect only. Each team change requires explicit approval. |
 | ≡ menu | (991,79) | 獎賞, 遊戲公告, 聊天室, 狂歡命運儀, 社群, 掃描, 設定, 其他. | Tap ≡ again to close. |
 
+## Read screen text
+
+From the repository root, use `.venv/Scripts/python .agents/skills/tos-phone-tour/scripts/ocr.py IMAGE --json` to read a local image. Each box contains the raw text, confidence score, and four corners in input-image pixels. For a full 1080x2340 capture, add `--region x1,y1,x2,y2` to inspect one area. The right and bottom limits are exclusive.
+
+Use `--expect TEXT` once for each required label. All labels must match. The helper compares normalized Simplified Chinese within each box. It ignores spaces and punctuation and accepts edit similarity of at least 0.8. OCR can read 隊 as 隧, 選 as 遥, or 潛 as 潜. If a required label is missing (exit 1), stop and inspect the image.
+
+For a 分解 dialog, use `--expect "稀有或有潛力"`. A match means stop and ask the user. A missing match does **not** mean the selection is safe. Inspect the full dialog and portraits. Require approval for the exact cards, even if no warning appears. Never tap 確定 based on OCR alone.
+
 ## Returning-player tasks (回鍋任務)
 
 Open 額外任務. The help screen calls this time-limited program 回鍋任務. Rewards include 黑金限定角色「霸王入陣・項羽」. On 2026-12-03, all 初階 tasks and 簽到 days 1 through 5 showed CLEAR. 中階 and 高階 remained open. Their tasks include spending 1000 or 3000 stamina, guild activities, arena battles, summons, and hell stages. A task is not approval to spend stamina or summon. Evidence: `phone/screenshots/stamina-20261203-125651/q5.jpg`, `q6.jpg`, and `q7.jpg`.
+
+The progress record for 2026-12-03 at 14:30 shows 25/100 points. For 中階, the stamina bar indicated about 650 of 1000. Summons were 1/5, guild tasks 0/5, and arena battles 0/5. Two 遺跡特許 hell stages remained open. 高階 had similar targets at two to three times the 中階 totals. The summon task spends Magic Stones and requires explicit approval. See `phone/screenshots/dismantle-souls-20261203-142654/q2.jpg` and `q3.jpg` for the progress bars.
 
 ## Events hub (活動)
 

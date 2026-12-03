@@ -16,7 +16,7 @@
 - Under `Commands`, require `Command`, integer `Exit code`, and `Result`; state `none` explicitly where permitted.
 - Forbid complete logs, large code dumps, secrets, unsupported completion claims, and recursive delegation.
 - A report is not independent acceptance unless it comes from the distinct read-only `fresh-context-reviewer` role.
-- Use only the approved role routes: Commander/planning/review Sol `max`, coding Sol `high`, exploration/search Terra `high`, and small mechanical Luna `medium`.
+- Use only the approved role routes: Commander/planning Sol `max`, review Astra `xhigh`, coding Sol `high`, exploration/search Terra `high`, and small mechanical Luna `medium`.
 
 ## 2. Template — Research and repository search
 
@@ -115,7 +115,7 @@ Do not dump full files or logs. Do not let the refactor become a feature.
 ## 5. Template — Code review
 
 ```text
-ROLE: fresh-context-reviewer (gpt-5.6-sol, max; read-only)
+ROLE: fresh-context-reviewer (gpt-6.2-astra, xhigh; read-only)
 
 PARENT OBJECTIVE: {{what change is being reviewed}}
 CONTEXT: {{acceptance criteria and risk level; exclude implementer rationale}}
@@ -144,7 +144,7 @@ Do not modify files. Do not dump complete logs or code. Report findings before s
 ## 6. Template — Fresh-context acceptance
 
 ```text
-ROLE: fresh-context-reviewer (gpt-5.6-sol, max; mandatory, read-only)
+ROLE: fresh-context-reviewer (gpt-6.2-astra, xhigh; mandatory, read-only)
 
 PARENT OBJECTIVE: {{approved task}}
 CONTEXT: Judge only disk state, objective, and acceptance criteria. Do not trust the parent summary.
@@ -299,7 +299,7 @@ Do not add features or dump the file/log.
 ## 12. Worked example — Review
 
 ```text
-ROLE: fresh-context-reviewer (gpt-5.6-sol, max)
+ROLE: fresh-context-reviewer (gpt-6.2-astra, xhigh)
 PARENT OBJECTIVE: Accept or reject a change to algorithm.js and its verify.js checks.
 CONTEXT: Judge the User-approved behavior, solver correctness, and regression evidence from disk; ignore implementation rationale initially.
 IN-SCOPE PATHS: algorithm.js, verify.js, current diff, relevant PROJECT-FACTS section

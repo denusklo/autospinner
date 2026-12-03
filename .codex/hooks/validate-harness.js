@@ -192,7 +192,7 @@ function runValidation() {
     'coding-worker': { sandbox: 'workspace-write', model: 'gpt-5.6-sol', effort: 'high' },
     'harness-explorer': { sandbox: 'read-only', model: 'gpt-5.6-terra', effort: 'high' },
     'harness-worker': { sandbox: 'workspace-write', model: 'gpt-5.6-luna', effort: 'medium' },
-    'fresh-context-reviewer': { sandbox: 'read-only', model: 'gpt-5.6-sol', effort: 'max' }
+    'fresh-context-reviewer': { sandbox: 'read-only', model: 'gpt-6.2-astra', effort: 'xhigh' }
   };
   for (const [name, expected] of Object.entries(agents)) {
     const relative = `.codex/agents/${name}.toml`;

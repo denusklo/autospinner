@@ -56,3 +56,71 @@
 - Confidence: high for root cause and deterministic fixture behavior; actual Codex hook loading still requires a new trusted session.
 - Related files: `.codex/hooks.json`, `.codex/hooks/pre-tool-use-guard.js`, `.codex/hooks/completion-evidence-guard.js`, `.codex/agents/fresh-context-reviewer.toml`
 - Expiration or review condition: Review after first trusted-session execution or a Codex hook schema change.
+
+## CH-20261203-001 — Git Bash changed a pi slash command into a path
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: review
+- Symptom: The reviewer replied to a chat message instead of starting a new session.
+- Root cause: MSYS converted `/new` to `C:/Program Files/Git/new` before Herdr received the argument. Shell quotes did not prevent conversion.
+- Failed approach: `herdr agent prompt w1:p9 "/new"` did not reset the session. `/model openai/gpt-6.2-astra:xhigh` returned `No matching models`.
+- Evidence: `phone/screenshots/skill-task-20261203/TASK-2.md`, part B. After a successful `/new`, the footer showed `gpt-6.1-sol • medium`.
+- Correct approach: Use `MSYS_NO_PATHCONV=1` for each slash command. Send `/new`, then `/model gpt-6.2-astra`, then `/thinking xhigh`.
+- Prevention mechanism: Use the Herdr reviewer procedure in `AGENTS.md`. Do not send the brief until the pane confirms the new session, zero usage, and the required model and effort.
+- Verification: In Git Bash, `node -p 'process.argv[1]' /new` printed `C:/Program Files/Git/new`. With `MSYS_NO_PATHCONV=1`, it printed `/new`. Both exited 0.
+- Generalization scope: Git Bash arguments to native Windows programs. This does not establish a reset or model change in any other pane.
+- Confidence: High for path conversion. The model and footer observations come from the recorded reviewer session.
+- Related files: `AGENTS.md`, `phone/screenshots/skill-task-20261203/TASK-2.md`
+- Expiration or review condition: Review after a change to MSYS, Herdr, pi command syntax, or the reviewer model.
+
+## CH-20261203-002 — A solver path preceded a failed shield result
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: The commander sent the Episode 9 boss route despite `FIRST_WAVE_NO_RESULT=Dark:6 MISS`.
+- Root cause: A `PATH=` line describes a candidate. It appears before the solver reports whether the candidate satisfies the shield.
+- Failed approach: Send the candidate without reading the rest of the log.
+- Evidence: `phone/screenshots/enota9-20261203-114650/bd.log:17,29-30` contains the path, then `MISS` and `ABORT`.
+- Correct approach: Inspect the complete log. Require every result to say `ok` and the final dry-run marker to be present. Do not extract a path from a refused log.
+- Prevention mechanism: `drag.py` refuses `MISS`, `ABORT`, and any `[TOS]` log without its final `DRY_RUN=1` marker.
+- Verification: `drag.py --plan-test` refused `bd.log` (1). `test_guards.py` also rejects a copy cut before `FIRST_WAVE_NO_RESULT`.
+- Generalization scope: Autospin logs for guarded drags. A standalone plan has a different format and still requires route verification.
+- Confidence: High. The saved log and offline refusal cover the same incident.
+- Related files: `.agents/skills/tos-phone-tour/scripts/drag.py`, `.agents/skills/tos-phone-tour/scripts/test_guards.py`
+- Expiration or review condition: Review when the solver changes its result lines or dry-run marker.
+
+## CH-20261203-003 — A sleeping phone produced a false board
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: A black capture produced `Wood!` in every cell or the message `did not settle`.
+- Root cause: The phone was asleep. Recognition had no visible board to read.
+- Failed approach: Interpret the output as a board or a solver failure without inspecting the capture.
+- Evidence: `phone/screenshots/skill-task-20261203/FACTS.md`, section D, records the screen-off capture and recognition symptoms.
+- Correct approach: Require `mWakefulness=Awake` before each action batch. Inspect a fresh capture with the game in the foreground. Never unlock a secure lock screen. Ask the user.
+- Prevention mechanism: The phone tour requires an awake phone. The device checks in `snap.sh` and `drag.py` stop before capture or input if the phone is asleep.
+- Verification: An offline `device_ready` test supplied `mWakefulness=Asleep`. The guard refused after the power check, before capture. No phone access.
+- Generalization scope: Screen-based recognition on the observed Android phone. An awake phone alone does not prove the board is ready.
+- Confidence: High for the recorded screen-off case and the guard. Other recognition failures can have other causes.
+- Related files: `.agents/skills/tos-phone-tour/SKILL.md`, `.agents/skills/tos-phone-tour/scripts/snap.sh`, `.agents/skills/tos-phone-tour/scripts/drag.py`
+- Expiration or review condition: Review when Android power reporting or the capture procedure changes.
+
+## CH-20261203-004 — Image-based puzzle mode refused an enhanced rune
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: Episode 7 puzzle planning stopped with `Uncertain or modified puzzle cell 0,2 (no touch)`.
+- Root cause: Image mode rejects uncertain or modified cells. The captured cell contained an enhanced rune.
+- Failed approach: Use the screenshot as solver input after image mode refused to assign a reliable type.
+- Evidence: `phone/screenshots/enota7-20261203-112122/pz-water.log:1` and `phone/screenshots/skill-task-20261203/FACTS.md`, section F.
+- Correct approach: Transcribe all 30 base types from the PNG. Stop if a type or an overlay effect is unclear. Use `planPuzzle` for a fixed mask or `planCross` for a cross. Verify each candidate with `verifyPuzzle` using the mask, path, and required type and combo count.
+- Prevention mechanism: Keep puzzle CLI modes dry-only. If the search finds nothing, do not send a route. In Episode 7, an A* route with extensions passed `verifyPuzzle` after `planPuzzle` found none.
+- Verification: `node phone/test-puzzle-route.js` passed eight offline tests (0). Episode 7 `verified.log` records the Water line with five first-batch combos.
+- Generalization scope: Typed puzzle boards with known base types and overlay effects. A verified route does not prove the live board still matches the PNG.
+- Confidence: High for the recorded cell, route, and offline verifier. Do not assume all modified cells are safe to model as base runes.
+- Related files: `phone/autospin.js`, `phone/puzzle-route.js`, `.agents/skills/tos-phone-tour/references/battle.md`
+- Expiration or review condition: Review when image mode or the puzzle planner changes its support for modified cells.

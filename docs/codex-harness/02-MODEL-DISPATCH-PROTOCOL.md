@@ -19,7 +19,7 @@ Use these exact values unless the User approves a policy change:
 - Parallel writes are prohibited by default.
 - `TIER_A_CODEX_TARGET = gpt-5.6-sol` with `model_reasoning_effort = max`.
 - `COMMANDER_PLANNING_CODEX_ROUTE=gpt-5.6-sol:max`.
-- `REVIEW_CODEX_ROUTE=gpt-5.6-sol:max`.
+- `REVIEW_CODEX_ROUTE=gpt-6.2-astra:xhigh`.
 - `CODING_CODEX_ROUTE=gpt-5.6-sol:high`.
 - `EXPLORATION_SEARCH_CODEX_ROUTE=gpt-5.6-terra:high`.
 - `SMALL_MECHANICAL_CODEX_ROUTE=gpt-5.6-luna:medium`.
@@ -53,7 +53,7 @@ Must not:
 
 ### Tier B — Specialist
 
-Required application-coding route: `coding-worker` on `gpt-5.6-sol` at `high`. Required independent-review route: `fresh-context-reviewer` on `gpt-5.6-sol` at `max`.
+Required application-coding route: `coding-worker` on `gpt-5.6-sol` at `high`. Required independent-review route: `fresh-context-reviewer` on `gpt-6.2-astra` at `xhigh`.
 
 Owns bounded work such as:
 
@@ -247,7 +247,7 @@ When model availability changes:
 5. Preserve the old result and compare scope compliance, error rate, evidence quality, latency, and cost.
 6. Require User approval if dispatch authority, safety, review independence, or recursive depth would change.
 
-The approved 2026-07-13 mapping is Commander/planning/review on Sol `max`, coding on Sol `high`, exploration/search on Terra `high`, and small mechanical work on Luna `medium`. Roll back by restoring the untouched pre-migration backups and re-running native/shared validation; never roll back by silently selecting a different route.
+The current approved mapping is Commander/planning on Sol `max`, review on `gpt-6.2-astra` `xhigh` (User-approved 2026-12-01), coding on Sol `high`, exploration/search on Terra `high`, and small mechanical work on Luna `medium`. Roll back by restoring the untouched pre-migration backups and re-running native/shared validation; never roll back by silently selecting a different route.
 
 If `TIER_A_CODEX_TARGET` is unavailable when an escalation is required, use CB-08: present the verified available candidates and migration trade-offs, ask one narrow User question, and do not silently treat an equivalent model as the approved Tier A destination.
 

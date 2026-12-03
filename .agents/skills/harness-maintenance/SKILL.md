@@ -34,7 +34,9 @@ Edit only files explicitly assigned under:
 - `.agents/skills/harness-maintenance/**`
 - `docs/codex-harness/**`
 
-Create one sibling `.bak.<YYYYMMDD-HHMMSS>` before the first session modification of any pre-existing file. Do not back up a file first created in the same session.
+Before you edit an existing harness file, compare its index and working tree versions with `HEAD`. If both match, Git history holds the previous version. No sibling backup is necessary.
+
+Treat existing untracked files as uncommitted. For uncommitted changes without an approved commit, first make one untouched sibling `.bak.YYYYMMDD-HHMMSS` copy. Do not back up a file first created in the same session. See [shared policy, section 3](../../../docs/shared-harness/REPOSITORY-POLICY.md#3-repository-boundary-and-safety).
 
 ## Forbidden files and actions
 
@@ -66,7 +68,7 @@ Do not combine operations when separate acceptance/review would be clearer.
 3. Read [the knowledge protocol](../../../docs/codex-harness/05-KNOWLEDGE-ITERATION-PROTOCOL.md) and classify K1, K2, or K3.
 4. Stop for K3 unless the User approved the exact proposal.
 5. Read the selected checklist section only.
-6. Back up allowed pre-existing files before editing.
+6. Apply the backup rule under Allowed files before the first edit.
 7. Apply the smallest evidence-backed patch with no application changes.
 8. Read back every changed file.
 9. Run the required checks below plus operation-specific checks.

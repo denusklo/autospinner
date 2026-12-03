@@ -1,10 +1,10 @@
 # Shared Repository Agent Policy
 
 **Status:** COMPLETE
-**Purpose:** Define the repository-wide workflow invariants that Codex and Claude Code must apply identically.
+**Purpose:** Define the repository-wide workflow invariants for pi and the legacy Codex and Claude Code adapters.
 **Intended readers:** Every coding agent, Commander, worker, reviewer, and harness maintainer in this repository.
 **Source-of-truth status:** Sole authority for cross-runtime safety, retry, review, commit, evidence, and knowledge-routing invariants. Native adapters may add stricter runtime-specific rules but may not weaken or contradict this file.
-**Native entry points:** [Codex `AGENTS.md`](../../AGENTS.md), [Claude `CLAUDE.md`](../../CLAUDE.md)
+**Native entry points:** [pi workspace instructions](../../AGENTS.md), [legacy Codex runbook](../../CODEX-RUNBOOK.md), [legacy Claude entry point](../../CLAUDE.md)
 **Detailed adapters:** [Codex dispatch](../codex-harness/02-MODEL-DISPATCH-PROTOCOL.md), [Claude dispatch](../../.claude/harness/01-MODEL-DISPATCH.md)
 
 ## 1. Machine-checkable constants
@@ -20,7 +20,7 @@ These tokens are literal and are validated by `validate-shared-harness.js`:
 - `SHARED_FACTS_LOADING=TARGETED_ONLY`
 - `SHARED_PARALLEL_WRITES=PROHIBITED_BY_DEFAULT`
 
-Changing any token is a policy change requiring explicit User approval, timestamped backups of every existing file modified, deterministic validation, and fresh-context review.
+Changing any token is a policy change requiring explicit User approval, preservation of the previous file versions under section 3, deterministic validation, and fresh-context review.
 
 ## 2. Authority and precedence
 
@@ -29,7 +29,7 @@ Apply instructions in this order:
 1. System/developer policy.
 2. Current explicit User instructions.
 3. This shared policy for cross-runtime invariants.
-4. The runtime's native repository entry point for runtime-specific rules: `AGENTS.md` for Codex or `CLAUDE.md` for Claude Code.
+4. The runtime's native repository entry point for runtime-specific rules: `AGENTS.md` for pi; its legacy runbook link for Codex; `CLAUDE.md` for Claude Code.
 5. Runtime-specific adapter documents and configuration.
 6. The bounded task work order.
 
@@ -46,7 +46,8 @@ When a native adapter conflicts with this policy, follow this policy, stop any c
 - Never reset, clean, stash, restore, move, overwrite, or reinterpret unrelated User work.
 - Destructive Git, recursive deletion, production/deployment actions, credential changes, dependency changes, security weakening, and out-of-repository writes require the applicable User circuit breaker.
 - Harness-only work must not modify application source, tests, generated phone/browser evidence, dependencies, production state, or global configuration.
-- Before modifying an existing harness file, create one untouched sibling backup named `<filename>.bak.<YYYYMMDD-HHMMSS>`. New files need no backup during their creation session.
+- Before you edit an existing harness file, compare its index and working tree versions with `HEAD`. If both match, Git history holds the previous version. No sibling backup is necessary. Treat an existing file absent from `HEAD` as uncommitted.
+- For uncommitted changes without an approved commit, first make one untouched sibling `.bak.YYYYMMDD-HHMMSS` copy. If the user explicitly requests a commit instead, make sure it contains the previous version before you edit. Approval alone does not save a version. Files you create in this session do not require backups in this session.
 - Do not commit unless the User explicitly requests a commit. Approval to edit policy does not grant commit authority.
 
 ## 4. Shared task lifecycle
@@ -157,7 +158,9 @@ Before asking, inspect all locally obtainable evidence. Present concrete options
 
 | Surface | Owner | May contain |
 |---|---|---|
-| `AGENTS.md`, `.codex/**`, `.agents/skills/**`, `docs/codex-harness/**` | Codex adapter | Codex tools, models, hooks, agents, skills, templates, and detailed Codex procedures |
+| `AGENTS.md` | Pi workspace | Active project instructions, reviewer route, and legacy runtime routing |
+| `.agents/skills/**`, `docs/game/` | Project workflows | Shared skills and runtime-neutral game knowledge index |
+| `CODEX-RUNBOOK.md`, `.codex/**`, `docs/codex-harness/**` | Legacy Codex adapter | Codex tools, models, hooks, agents, templates, and detailed Codex procedures |
 | `CLAUDE.md`, `.claude/settings*.json`, `.claude/harness/01` through `05` | Claude adapter | Claude models, Agent API, permissions, tools, templates, and detailed Claude procedures |
 | Application code/tests/docs and targeted facts/recognition sources | Shared application layer | Current behavior, test evidence, application facts, recognition semantics |
 | This file and `validate-shared-harness.js` | Shared control layer | Cross-runtime invariants and deterministic drift detection |

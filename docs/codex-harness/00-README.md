@@ -45,7 +45,7 @@ Then classify the task and read only the row that applies.
 | `.codex/agents/coding-worker.toml` | Bounded application implementation/refactoring on Sol `high` | Coding specialist role |
 | `.codex/agents/harness-explorer.toml` | Read-only evidence mapping on Terra `high` | Exploration/search role |
 | `.codex/agents/harness-worker.toml` | Small harness/mechanical writes on Luna `medium` | Mechanical worker role |
-| `.codex/agents/fresh-context-reviewer.toml` | Read-only independent acceptance on Sol `max` | Reviewer role |
+| `.codex/agents/fresh-context-reviewer.toml` | Read-only independent acceptance on Astra `xhigh` | Reviewer role |
 | `.agents/skills/harness-maintenance/` | Repeated bounded maintenance workflow | Procedure; policy remains in document 05 |
 
 Hooks are defined only in `.codex/hooks.json`, never duplicated inline in project config.

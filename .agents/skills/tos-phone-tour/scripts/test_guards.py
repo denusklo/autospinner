@@ -28,10 +28,46 @@ def cli(args, expected, message):
     print(f'{args[0]}: {text} (exit {code})')
 
 
-def touch_order(ref, run, age, fault=None, header='valid'):
-    # Substitute every device operation, including screencap and MaaTouch.
-    events = []
-    png = ref.read_bytes()
+DISPLAY = b'Display: mDisplayId=0\r\n  init=1080x2340 440dpi cur=1080x2340 app=1080x2200\r\n'
+RAW_COMMAND = 'screenrecord --size 540x1170 --output-format=raw-frames --time-limit 1 - 2>/dev/null | head -c 1895400'
+
+
+def fast_reference(ref, run):
+    # Synthetic recorder payload. No archived screencap is a live raw reference.
+    frame = cv2.resize(cv2.imread(str(ref)), (540, 1170), interpolation=cv2.INTER_NEAREST)
+    raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+    adb = ['adb', '-s', 'offline-only']
+    source = run / 'reference.raw'
+    png = run / 'reference.png'
+    with patch.dict(os.environ, TOS_SERIAL=adb[-1]), patch.object(drag, 'device_ready'), \
+         patch.object(drag.sp, 'check_output') as read:
+        for output in (source, png):
+            read.side_effect = [DISPLAY, raw]
+            cli(['--capture-ref', output], 0, '')
+            assert [c.args[0] for c in read.call_args_list] == [adb + ['shell', 'dumpsys window displays'], adb + ['exec-out', RAW_COMMAND]]
+            read.reset_mock()
+        for payload in (raw[:-1], raw + b'x', bytes(len(raw))):
+            read.side_effect = [DISPLAY, payload]
+            invalid = run / 'invalid.raw'
+            cli(['--capture-ref', invalid], 1, 'raw RGB bytes' if len(payload) != len(raw) else 'Black reference')
+            assert not invalid.exists()
+        for geometry in (b'', DISPLAY.replace(b'cur=1080x2340', b'cur=2340x1080') + DISPLAY.replace(b'Id=0', b'Id=1')):
+            read.side_effect = [geometry]
+            cli(['--capture-ref', invalid], 1, 'Expected a current 1080x2340 primary display')
+    assert source.read_bytes() == raw and (cv2.imread(str(png)) == frame).all()
+    cli(['--gate-test', source, png], 0, 'accept')
+    cli(['--gate-test', source, ref], 1, 'Capture sizes differ')
+    return source, png
+
+
+def touch_order(ref, run, age, fault=None, header='valid', mismatch=False, short=False):
+    # Substitute every device operation, including raw capture and MaaTouch.
+    events, audit = [], []
+    raw = bytearray(ref.read_bytes())
+    if mismatch:
+        raw[3 * (1069 * 540 + 539)] ^= 1  # Last board pixel, on the bottom and right edges of (5,4).
+    if short:
+        del raw[-1]
     proc = Mock(returncode=0)
     adb = ['adb', '-s', 'offline-only']
     stop_read = Event()
@@ -71,6 +107,8 @@ def touch_order(ref, run, age, fault=None, header='valid'):
         nonlocal broken
         command = chr(data[0])
         events.append(command)
+        if command == 'd':
+            assert data == b'd 0 90 1330 100\nc\n'  # Touch coordinates stay in device pixels.
         if broken or command == fault:
             broken = True
             raise BrokenPipeError('Simulated persistent pipe error')
@@ -83,34 +121,49 @@ def touch_order(ref, run, age, fault=None, header='valid'):
     proc.stdin.close.side_effect = lambda: events.append('close')
     proc.wait.side_effect = lambda **kw: events.append('wait')
     def capture(args, **kw):
-        if args[-3:] != ['exec-out', 'screencap', '-p']:
+        if args == adb + ['shell', 'dumpsys window displays']:
+            events.append('size')
+            return DISPLAY
+        if args != adb + ['exec-out', RAW_COMMAND] or not kw.get('timeout'):
             raise AssertionError(args)
         events.append('frame')
-        return png
+        return bytes(raw)
+
+    clock = iter((0, age))
+
+    def now():
+        events.append('clock')
+        return next(clock)
 
     with patch.object(drag.sp, 'Popen', side_effect=start), \
          patch.object(drag.sp, 'run', side_effect=one_shot), \
          patch.object(drag, 'HEADER_TIMEOUT', 0.1 if header == 'silent' else 5.0), \
          patch.object(drag, 'device_ready', side_effect=lambda adb: events.append('ready')), \
          patch.object(drag.sp, 'check_output', side_effect=capture), \
-         patch.object(drag.time, 'monotonic', side_effect=[0, age]), patch.object(drag.time, 'sleep'):
+         patch.object(drag.time, 'monotonic', side_effect=now), patch.object(drag.time, 'sleep'):
+        gate = run / f'gate-{age}-{fault}-{header}-{mismatch}-{short}.raw'
         try:
-            drag.send_once(adb, [(0, 0), (1, 0)], drag.image(png), run / f'gate-{age}-{fault}-{header}.png')
+            drag.send_once(adb, [(0, 0), (1, 0)], drag.read_board(ref), gate, log=audit.append)
         except (ValueError, OSError) as error:
             reason = {'silent': 'header timed out', 'partial': 'invalid MaaTouch readiness header'}.get(header)
             if reason is None:
-                reason = 'older than' if age > 1 else 'pipe error' if fault else None
+                reason = ('raw RGB bytes' if short else 'Board changed: [(5, 4)]' if mismatch else
+                          'exceeds 3.0 s' if age > 3.0 else 'pipe error' if fault else None)
             if reason is None or reason not in str(error):
                 raise
         else:
-            if age > 1 or fault or header != 'valid':
+            if age > 3.0 or fault or header != 'valid' or mismatch or short:
                 raise AssertionError('Expected refusal or pipe error')
     expected = ['start']
     if header == 'valid':
-        expected += ['header', 'ready', 'frame']
-        if age <= 1:
+        expected += ['header', 'ready', 'size', 'clock', 'frame', 'clock']
+        assert gate.read_bytes() == raw
+        assert audit == [f'{gate.name} | capture_age_s={age:.6f} | down_attempted={age <= 3.0 and not mismatch and not short}']
+        if age <= 3.0 and not mismatch and not short:
             expected += ['d'] + ['m'] * ({'d': 0, 'm': 1}.get(fault, 10)) + ['u']
-    if header != 'valid' or age > 1 or fault:
+    else:
+        assert not gate.exists() and not audit
+    if header != 'valid' or age > 3.0 or fault or mismatch or short:
         expected.append('kill')
     expected += ['close', 'wait']
     if 'd' in expected:
@@ -242,7 +295,7 @@ def movement_checks(ref, run):
 
 def animated_checks(ref, run):
     frame = cv2.imread(str(ref))
-    frame[1420:1600, 720:900] ^= 1  # All of (4,1), including its edges.
+    frame[710:800, 360:450] ^= 1  # All of (4,1), including its edges.
     live = run / 'animated.png'
     if not cv2.imwrite(str(live), frame):
         raise OSError('Cannot save the animated fixture.')
@@ -251,8 +304,8 @@ def animated_checks(ref, run):
     cli(gate, 1, 'reject [(4, 1)]')
     cli(gate + option, 0, 'accept')
     cli(gate + ['--animated', '0,1 1,1 2,1 3,1 4,1 5,1'], 0, 'accept')
-    listed_only = live.read_bytes()
-    frame[1420, 900, 0] ^= 1  # One channel at the first pixel of (5,1).
+    listed_only = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+    frame[710, 450, 0] ^= 1  # One channel at the first pixel of (5,1).
     if not cv2.imwrite(str(live), frame):
         raise OSError('Cannot save the neighbor fixture.')
     cli(gate + option, 1, 'reject [(5, 1)]')
@@ -269,13 +322,13 @@ def animated_checks(ref, run):
         cli(command + option + option, 1, 'once')
         # Exercise the live CLI and its audit log with a mock stream and capture.
         with patch.object(drag, 'maatouch_stream') as stream, patch.object(drag, 'device_ready'), \
-             patch.object(drag.sp, 'check_output', return_value=listed_only), patch.object(drag, 'release_once') as release, \
+             patch.object(drag.sp, 'check_output', side_effect=[DISPLAY, listed_only]), patch.object(drag, 'release_once') as release, \
              patch.object(drag.time, 'sleep'), patch.object(drag.time, 'monotonic', side_effect=[0, 0.1]):
             stream.return_value.__enter__.return_value = io.BytesIO()
             cli(command + ['--animated', '4,1 3,2'], 0, 'sent')
             release.assert_called_once()
-        if ' | animated=4,1 3,2 | ' not in (run / 'actions.log').read_text(encoding='utf-8'):
-            raise AssertionError('Missing animated cells in the action log.')
+        audit = (run / 'actions.log').read_text(encoding='utf-8')
+        assert ' | animated=4,1 3,2 | ' in audit and 'capture_age_s=0.100000 | down_attempted=True' in audit
 
 
 def main(ref, changed, log):
@@ -285,8 +338,11 @@ def main(ref, changed, log):
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
         log_completion(run, log)
-        movement_checks(ref, run)
-        animated_checks(ref, run)
+        raw, png = fast_reference(ref, run)
+        movement_checks(png, run)
+        animated_checks(png, run)
+        with patch.dict(os.environ, TOS_SERIAL='offline-only'):
+            cli([run, ref, run / 'animated-plan.txt'], 1, '540x1170 capture from --capture-ref')
         spin_options(run)
         spin_outcomes(run)
         full = cv2.imread(str(ref))
@@ -319,10 +375,13 @@ def main(ref, changed, log):
             plan.write_text(f'{key}=0,0 1,0\nFIRST_WAVE_NO_RESULT=Dark:0 ok\n', encoding='utf-8')
             cli(['--plan-test', plan], 0, 'accept')
         for header in ('silent', 'partial'):
-            touch_order(ref, run, 0.5, header=header)
-        for age, fault in [(0.5, None), (1.01, None), (0.5, 'd'), (0.5, 'm'), (0.5, 'u')]:
-            touch_order(ref, run, age, fault)
-        print('Mock MaaTouch: missing headers refused before input; order and age checks passed.')
+            touch_order(raw, run, 0.5, header=header)
+        for age, fault in [(2.9, None), (3.0, None), (3.1, None), (0.5, 'd'), (0.5, 'm'), (0.5, 'u')]:
+            touch_order(raw, run, age, fault)
+        touch_order(raw, run, 2.9, mismatch=True)
+        touch_order(raw, run, 2.9, short=True)
+        print('Mock raw gate: 2.9 and 3.0 s accepted; 3.1 s, a changed edge pixel, and a short frame refused.')
+        print('Mock MaaTouch: missing headers refused before input; order and age log checks passed.')
         print('Normal drag and persistent pipe faults: exactly one file-based release after touch-down, no replay.')
 
 

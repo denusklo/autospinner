@@ -158,3 +158,20 @@
 - Confidence: High for the two saved dialogs. The warning criteria for other selections are not verified.
 - Related files: `.agents/skills/tos-backpack/SKILL.md`, `.agents/skills/tos-phone-tour/references/places.md`, `.agents/skills/tos-phone-tour/scripts/test_ocr.py`
 - Expiration or review condition: Review if the confirmation screen or warning text changes.
+
+## CH-20261203-007 — The Wi-Fi PNG exceeded the drag time limit; arena withdrawal used a ticket
+
+- Status: CONFIRMED
+- Date: 2026-12-03
+- Task type: operations
+- Symptom: The arena plan and saved board matched. The old gate refused the drag: `Capture is older than 1.0 s. No touch.`
+- Root cause: The one-second limit included the full PNG transfer and comparison. A Wi-Fi PNG capture can take 2 to 30 seconds. The old log did not record the exact age.
+- Failed approach: Treat 離開戰鬥 as a harmless return to the lobby after a refusal. At round 0, withdrawal gave `Defeated`, score 0. Tickets fell from 5/5 to 4/5. The 回鍋任務 counter for 競技場戰鬥 5 次 stayed at 0/5.
+- Evidence: `phone/screenshots/arena-task/LIVE-ISSUES.md` and `phone/screenshots/arena-run-20261203-184447/{actions.log,13-after.jpg,18-after.jpg}`.
+- Correct approach: Capture the reference before planning with `drag.py --capture-ref`. Use the same raw recorder for the live gate. **Never withdraw from an arena battle.** After a refusal, leave the battle untouched and report the reason. Do not retry the drag.
+- Prevention mechanism: Compare each unmasked board pixel and refuse a capture older than 3.0 seconds. Record the measured age in `actions.log`.
+- Verification: The archived arena board and plan passed their offline checks. Mock captures at 2.9 s passed. A capture at 3.1 s and a one-channel edge change each stopped before touch-down. No live timing test.
+- Generalization scope: This arena withdrawal did not count. Task credit for a defeat after normal play is not verified.
+- Confidence: High for the archived outcome. Raw capture latency on the arena phone is not verified.
+- Related files: `.agents/skills/tos-phone-tour/scripts/drag.py`, `.agents/skills/tos-phone-tour/references/battle.md`
+- Expiration or review condition: Review if the capture format, timing rule, ticket debit, or task credit changes.

@@ -12,6 +12,11 @@ from threading import Thread
 
 MAATOUCH = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'
 HEADER_TIMEOUT = 5.0
+MAX_CAPTURE_AGE = 3.0
+RAW_WIDTH, RAW_HEIGHT = 540, 1170
+RAW_BYTES = RAW_WIDTH * RAW_HEIGHT * 3
+RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=raw-frames '
+               f'--time-limit 1 - 2>/dev/null | head -c {RAW_BYTES}')
 
 
 def adb_command():
@@ -30,15 +35,64 @@ def device_ready(adb):
         raise ValueError("Game is not in the foreground.")
 
 
-def image(png):
+def capture_ready(adb):
+    device_ready(adb)
+    # The recorder's fixed output size cannot establish the device coordinate system.
+    displays = sp.check_output(adb + ['shell', 'dumpsys window displays'], timeout=15)
+    sections = re.split(rb'(?m)^\s*Display: mDisplayId=(\d+)\b', displays)
+    primary = [text for number, text in zip(sections[1::2], sections[2::2]) if number == b'0']
+    if len(primary) != 1 or re.findall(rb'\bcur=(\d+x\d+)\b', primary[0]) != [b'1080x2340']:
+        raise ValueError('Expected a current 1080x2340 primary display. No touch.')
+
+
+def raw_frame(raw):
     import cv2
     import numpy as np
-    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise ValueError("Expected a PNG capture.")
-    frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-    if frame is None or frame.shape != (2340, 1080, 3):
-        raise ValueError("Expected a full 1080x2340 capture.")
-    return frame[1240:2140, :1080]
+    if len(raw) != RAW_BYTES:
+        raise ValueError(f'Expected {RAW_BYTES} raw RGB bytes, got {len(raw)}. No touch.')
+    rgb = np.frombuffer(raw, np.uint8).reshape(RAW_HEIGHT, RAW_WIDTH, 3)
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+def capture_raw(adb):
+    return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=30)
+
+
+def board(frame, archive=False):
+    if frame is not None and frame.shape == (RAW_HEIGHT, RAW_WIDTH, 3):
+        return frame[620:1070, :]
+    if archive and frame is not None and frame.shape == (2340, 1080, 3):
+        return frame[1240:2140, :]
+    raise ValueError('Expected a 540x1170 capture from --capture-ref. No touch.')
+
+
+def read_board(path, archive=False):
+    import cv2
+    import numpy as np
+    data = path.read_bytes()
+    if path.suffix.lower() == '.raw':
+        return board(raw_frame(data))
+    if path.suffix.lower() != '.png' or not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('Expected a raw RGB capture or lossless PNG.')
+    return board(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR), archive)
+
+
+def capture_reference(adb, out):
+    import cv2
+    if out.suffix.lower() not in ('.raw', '.png'):
+        raise ValueError('Use --capture-ref OUT.raw or OUT.png.')
+    capture_ready(adb)
+    raw = capture_raw(adb)
+    frame = raw_frame(raw)
+    if not board(frame).any():
+        raise ValueError('Black reference board. No touch.')
+    if out.suffix.lower() == '.png':
+        ok, png = cv2.imencode('.png', frame)
+        if not ok:
+            raise ValueError('Cannot encode the reference PNG.')
+        raw = png.tobytes()
+    with out.open('xb') as dest:
+        dest.write(raw)
 
 
 def take_animated_option(args):
@@ -65,13 +119,16 @@ def check_steps(path):
 
 def changed_cells(reference, live, animated=()):
     import cv2
+    if reference.shape != live.shape:
+        raise ValueError('Capture sizes differ. Do not resize the reference. No touch.')
+    size = reference.shape[1] // 6
     delta = cv2.absdiff(reference, live)
     bad = []
     for y in range(5):
         for x in range(6):
             if (x, y) in animated:
                 continue
-            cell = delta[180*y:180*(y+1), 180*x:180*(x+1)]
+            cell = delta[size*y:size*(y+1), size*x:size*(x+1)]
             # The two archived captures of the same board had zero channel difference.
             if cell.any():
                 bad.append((x, y))
@@ -203,23 +260,26 @@ def release_once(adb):
         raise OSError('One-shot release failed. Inspect the phone. Do not retry the drag.') from error
 
 
-def send_once(adb, path, reference, gate, animated=()):
+def send_once(adb, path, reference, gate, animated=(), log=print):
     coords = iter(checked_points(path, animated))
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
-    png = None
+    raw = age = None
     down_attempted = False
     try:
         with maatouch_stream(adb) as stream:
-            device_ready(adb)
-            # Count transfer and comparison time as part of the frame age.
+            capture_ready(adb)
             started = time.monotonic()
-            png = sp.check_output(adb + ["exec-out", "screencap", "-p"], timeout=50)
-            bad = changed_cells(reference, image(png), animated)
+            try:
+                raw = capture_raw(adb)
+                bad = changed_cells(reference, board(raw_frame(raw)), animated)
+            finally:
+                # Include transfer, decode, and comparison. Defer all disk I/O until after release.
+                age = time.monotonic() - started
             if bad:
                 raise ValueError(f"Board changed: {bad}. No touch.")
-            if time.monotonic() - started > 1.0:
-                raise ValueError("Capture is older than 1.0 s. No touch.")
+            if age > MAX_CAPTURE_AGE:
+                raise ValueError(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
             down_attempted = True  # A partial write can reach the phone.
             try:
                 write_packet(stream, down)
@@ -234,17 +294,24 @@ def send_once(adb, path, reference, gate, animated=()):
             if down_attempted:
                 release_once(adb)
         finally:
-            if png is not None:
-                with gate.open("xb") as out:
-                    out.write(png)
+            if age is not None:
+                log(f'{gate.name} | capture_age_s={age:.6f} | down_attempted={down_attempted}')
+            if raw is not None:
+                with gate.open('xb') as out:
+                    out.write(raw)
 
 
 def main(args):
+    if args[:1] == ['--capture-ref']:
+        if len(args) != 2:
+            raise ValueError('Usage: drag.py --capture-ref OUT.raw|OUT.png')
+        capture_reference(adb_command(), Path(args[1]))
+        return 0
     args, animated = take_animated_option(args)
     if args[:1] == ["--gate-test"]:
         if len(args) != 3:
-            raise ValueError('Usage: drag.py --gate-test REF_PNG LIVE_PNG [--animated "c,r ..."]')
-        reference, live = (image(Path(p).read_bytes()) for p in args[1:])
+            raise ValueError('Usage: drag.py --gate-test REFERENCE LIVE_FRAME [--animated "c,r ..."]')
+        reference, live = (read_board(Path(p), archive=True) for p in args[1:])
         bad = changed_cells(reference, live, animated)
         print(f"reject {bad}" if bad else "accept")
         return int(bool(bad))
@@ -258,10 +325,10 @@ def main(args):
 
     adb = adb_command()
     if len(args) != 3:
-        raise ValueError('Usage: drag.py RUN_DIR REF_PNG PLAN [--animated "c,r ..."]')
+        raise ValueError('Usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]')
     run, ref, plan = map(Path, args)
     path = route(plan.read_text(encoding="utf-8-sig"))
-    reference = image(ref.read_bytes())
+    reference = read_board(ref)
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
 
@@ -269,11 +336,11 @@ def main(args):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
 
-    gate = run / f"drag-gate-{time.time_ns()}.png"
+    gate = run / f"drag-gate-{time.time_ns()}.raw"
     listed = ' '.join(f'{x},{y}' for x, y in animated) or 'none'
     log(f"{gate.name} | {ref.name} | {plan.name} | animated={listed} | guard one drag from {path[0]}, {len(path)-1} moves")
     try:
-        send_once(adb, path, reference, gate, animated)
+        send_once(adb, path, reference, gate, animated, log)
     except (OSError, ValueError, sp.SubprocessError) as error:
         log(f"{gate.name} | {error} | do not retry")
         raise

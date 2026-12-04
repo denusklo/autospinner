@@ -26,17 +26,25 @@ On the normal bottom bar, BATTLE (540,2172) returns to the city. If the city is 
 
 ## Read screen text
 
+Use `screen.py IMAGE --json` with the repository `.venv` Python. OCR is required for stamina, its timer, stones, coins, tickets, backpack usage, souls, and selection counts. A `null` field means unknown. Use cropped OCR for visible numbers that lack a structured field.
+
+Before **every confirmation**, scan a fresh full screenshot for warnings with `screen.py IMAGE --json`. Inspect the full image, even if `warnings` is `[]`. Compare the action, target, and cost with the user's approval. For any warning, mismatch, or unreadable required value, stop and inspect the image. OCR never authorizes a tap. The optional after-tap warning scan cannot replace this check.
+
 From the repository root, use `.venv/Scripts/python .agents/skills/tos-phone-tour/scripts/ocr.py IMAGE --json` to read a local image. Each box contains the raw text, confidence score, and four corners in input-image pixels. For a full 1080x2340 capture, add `--region x1,y1,x2,y2` to inspect one area. The right and bottom limits are exclusive.
 
-Use `--expect TEXT` once for each required label. All labels must match. The helper compares normalized Simplified Chinese within each box. It ignores spaces and punctuation and accepts edit similarity of at least 0.8. OCR can read 隊 as 隧, 選 as 遥, or 潛 as 潜. If a required label is missing (exit 1), stop and inspect the image.
+For read-only name or label checks, give `ocr.py` one `--expect TEXT` per label. Never use its exit code as a tap gate. The helper compares normalized Simplified Chinese within each box. It ignores spaces and punctuation and accepts edit similarity of at least 0.8. OCR can read 隊 as 隧, 選 as 遥, or 潛 as 潜. If a required label is missing (exit 1), stop and inspect the image.
 
-For a 分解 dialog, use `--expect "稀有或有潛力"`. A match means stop and ask the user. A missing match does **not** mean the selection is safe. Inspect the full dialog and portraits. Require approval for the exact cards, even if no warning appears. Never tap 確定 based on OCR alone.
+For a 分解 dialog, inspect the full-screen warning scan for `稀有` and `潛力`. A match means stop and ask the user. A missing match does **not** mean the selection is safe. Inspect the full dialog and portraits. Require approval for the exact cards, even if no warning appears. Never tap 確定 based on OCR alone.
 
 ## Returning-player tasks (回鍋任務)
 
 Open 額外任務. The help screen calls this time-limited program 回鍋任務. Rewards include 黑金限定角色「霸王入陣・項羽」. On 2026-12-03, all 初階 tasks and 簽到 days 1 through 5 showed CLEAR. 中階 and 高階 remained open. Their tasks include spending 1000 or 3000 stamina, guild activities, arena battles, summons, and hell stages. A task is not approval to spend stamina or summon. Evidence: `phone/screenshots/stamina-20261203-125651/q5.jpg`, `q6.jpg`, and `q7.jpg`.
 
 The progress record for 2026-12-03 at 14:30 shows 25/100 points. For 中階, the stamina bar indicated about 650 of 1000. Summons were 1/5, guild tasks 0/5, and arena battles 0/5. Two 遺跡特許 hell stages remained open. 高階 had similar targets at two to three times the 中階 totals. The summon task spends Magic Stones and requires explicit approval. See `phone/screenshots/dismantle-souls-20261203-142654/q2.jpg` and `q3.jpg` for the progress bars.
+
+**Later readings, not current progress:** On 2026-12-03 after the three event clears, both stamina counters showed 760 (of 1,000 and 3,000). Arena was 4/5, 一秒分離術 was 0/1, and points were 25/100. After another 90 stamina, 850/1,000 was an estimate only. The December 4 relic clears did not show the final task counters. Read the current board before another entry. [Task readings](../../../../phone/screenshots/arena-task/STONES-REPORT.md), [later estimate](../../../../phone/screenshots/arena-task/STAMINA-2-REPORT.md). Evidence can be local-only.
+
+**Stamina recovery:** On 2026-12-04, two [timed readings](../../../../phone/screenshots/arena-task/DROPS-REPORT.md) showed one point per **eight minutes**. The elapsed time was 10:16. The countdown changed from 06:05 to 03:49 as stamina increased by one. Use the current countdown for the next point. Arena tickets use a separate [noon reset](arena.md).
 
 ## Events hub (活動)
 
@@ -50,6 +58,8 @@ From the city, open 訓練所 S2 (132,576). Tap X (994,84). On 召喚師自設�
 | 育成訓練 | 930 | 敵技訓練 (初階/進階), 靈魂之日, 龍刻之日, 元素之日, 黃金之日 (EXTRA), 貪婪之日 (EXTRA). |
 
 Under 育成訓練, open 靈魂之日 and inspect 沉積的原髓. The stamina costs are 初級: 30, 高級: 45, and 超級: 60. The 超級 clear on 2026-12-03 gave five max-level soul cards. Inspect the available backpack space before another approved entry. The cards are dismantle candidates only. Obtain explicit approval for the exact cards before dismantling. Evidence: `phone/screenshots/stamina-20261203-125651/pair.jpg` (dungeon list) and `phone/screenshots/soul-20261203-130721/res.jpg` (result).
+
+The observed 元素連鎖 grid had five rows and five columns. The 訓練所 S2 screen showed PHASE I to III. 限時任務賞 included seven login days, five summons, and stamina tasks at 200 and 1,500. 交錯命途 showed 15 reward rows. These were seasonal displays, not current targets. See the [dated stages and relic fees](stages.md) before budgeting a battle.
 
 ## First login of the game day
 

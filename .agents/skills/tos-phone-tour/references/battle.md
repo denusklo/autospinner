@@ -7,26 +7,53 @@
 3. From the stage list, tap the verified stage (525,483). On the next screen, tap the ally slot (962,558).
 4. In 選擇戰友, inspect the first helper (512,260). Confirm the official helper 希望吞蝕・潘朵拉. Tap 選擇 (678,1392).
 5. On 戰鬥準備, open 關卡資訊 (792,941). Inspect each wave's enemies: HP, attack, defense, CD, and skills. Compare these values with the wiki for the same stage and difficulty. Evidence: `phone/screenshots/soul-20261203-130721/info.jpg`.
-6. Inspect the final preview and remaining stamina. Only then tap 確定 (889,2234). Capture the first wave.
+6. Read stamina with `screen.py` on a screen that shows BATTLE. Before 確定, scan the preparation screen and inspect it as specified below. Capture the first wave after approved entry.
 
-Use a new run folder for each battle. The [live scripts](../scripts/) require `TOS_SERIAL`. Offline tests and OCR do not access the phone. Use Bash, ADB, FFmpeg, Node, and Python with NumPy and OpenCV. For the historical prep coordinates, compare each control with a fresh full-size screenshot first.
+Use a new run folder for each battle. The [live scripts](../scripts/) require `TOS_SERIAL`. Offline tests and OCR on saved images do not access the phone. Use Bash, ADB, FFmpeg, Node, and Python with NumPy and OpenCV. For the historical prep coordinates, compare each control with a fresh full-size screenshot first.
 
 - `snap.sh RUN_DIR NAME`: save a full PNG. For a fast navigation preview, use `fast.py OUT.jpg`.
-- `step.sh RUN_DIR N X Y LABEL`: capture before and after one tap. Use a unique action number and describe the visible control. Inspect the result and record the observation in `actions.log`.
+- `step.sh RUN_DIR N X Y LABEL [--scan-warnings]`: capture the screen, check the foreground, tap once, and capture the result. The optional scan prints `WARNINGS=...` from the after-PNG. It cannot send input or change the tap result. Inspect the image and record the observation in `actions.log`.
 - `prep.sh RUN_DIR`: one tap per call, in the order above. Inspect each result before the next call. If a control moved, stop. Do not advance on the basis of filenames alone.
-- `enter.sh RUN_DIR`: use only at the approved 確定 screen. This separate action spends stamina.
+- `enter.sh RUN_DIR`: this separate action taps once at (889,2234) and spends stamina. It does not read the stage title. First compare the stage, difficulty, cost, and visible 確定 at that location with the approval.
 - `spin.sh RUN_DIR NAME [options]`: use for one ordinary turn on a verified board. It sets `--step-ms 12`. Inspect the solver log and result image. The wrapper returns a nonzero status for `ABORT`, even when the solver exits 0. A live turn also requires a `[TOS] SPIN=done` line. A dry run does not require that line. A missing marker does not prove that the phone received no input. Do not repeat the move.
 
 ### Check the preparation screen with OCR
 
-From the repository root, use this example for the archived Episode 4 preparation screen:
+Use OCR for stamina, its timer, stones, coins, tickets, backpack usage, souls, and selection counts. Before **every confirm**, scan a fresh full screenshot with `screen.py IMAGE --json`. Inspect the image and compare the visible labels and costs with the user's approval. For any warning, mismatch, or unreadable required value, stop and inspect the image. If the screen changes, repeat both checks. OCR never authorizes a tap.
+
+Use `ocr.py --expect` only to read a name or label. This archived Episode 4 example sends no input:
 
 ```bash
 image=phone/screenshots/enota4-20261203-001504/p4-after.png
 .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/ocr.py "$image" --expect '隊伍資訊' --expect '關卡資訊' --expect '第四話 莫名的危機'
 ```
 
-For a new check, use a fresh capture and the expected stage name. If any label is missing, stop. Read the title 戰鬥準備 visually: OCR misses it in this example. Inspect the stage, difficulty, cost, and any warning in the full image. Stop at a warning. Do not use a text match as permission to enter. See [screen text and warnings](places.md#read-screen-text) for cropped checks and OCR errors.
+OCR missed the heading 戰鬥準備 in this example. Never connect the OCR exit code to a tap command. See [screen text and warnings](places.md#read-screen-text) for cropped readings.
+
+### What the OCR measurements show
+
+- **Recorded phone observations ([OCR-LIVE.md](../../../../phone/screenshots/arena-task/OCR-LIVE.md)):** Full-screen OCR took 1.859 to 3.180 s, excluding capture. It read 907/905 slots, 41,282 souls, and the selection count of 1. The cropped name check read 銀曉信徒 in 1.766 s, including startup. OCR did not identify the selected portrait or establish that a button was disabled. Two dialog scans omitted 選 from `分解已選定的 1 張封印卡？`. The former exact-text gate refused the confirm. No confirm tap occurred.
+- **Offline benchmark ([45 archived PNGs](../../../../phone/screenshots/skill-task-20261203/OCR-BENCH.md)):** Median 1.73 s per image, excluding capture and startup. Exact readings: stamina 7/7, timer 2/2, tickets 13/13, backpack 2/2, coins 7/7, stones 19/21. Buttons scored 20/22 and titles only 1/4. One recorded card-name fragment matched. All 11 labeled warning checks matched. False warnings: 購買 0/4, 稀有/潛力 0/1, 魔法石 0/1. These denominators cover only the named categories. Neither measurement establishes tap safety.
+
+### Compare each captured battle board (shadow only)
+
+Use `shadow_board.py` on **every saved battle board**, including boards captured during an approved live turn. Use the repository `.venv` from the root. The tool reads a full 1080x2340 PNG or a 540x1170 capture. It sends no input. Inspect the image first: the tool cannot distinguish a board from a dialog or a moving board.
+
+```bash
+.venv/Scripts/python -B phone/tools/shadow_board.py "$PNG" --board "$BOARD" --recognizer-log "$LOG"
+```
+
+Both comparison arguments are optional. Give only references for the **same board before the move**. The parser accepts one `BOARD — DETECTED` table or one raw `BOARD_ROW0` to `BOARD_ROW4` block. It does not use a simulated result. Use a capture log, not a solver plan. The shadow tool refuses logs with solver or board-file markers. An unmarked rune supplies only its base. `^` means shocked and `%` means no dissolve. Unsupported overlays and combinations stay unscored. Inspect their saved crops. A hidden placeholder is not a verified color.
+
+The output gives 30 predictions and a similarity score, not a probability. `phone/datasets/cells/shadow.jsonl` records the image hash, model hash, comparisons, and any disagreement crops. A training frame is not an accuracy test. **The classifier never decides a move.** If readings disagree, inspect the full PNG and retain the crop for labeling. Prefer the [verified board-file procedure](#plan-from-a-full-png) for that turn. If the board or effect is uncertain, stop. Never turn predictions into solver input or bypass a drag guard.
+
+**Ask when unsure:** Stop moving if a rune or overlay is uncertain, or a new state appears. Use `phone/tools/ask_user.py RUN CELL... --image FRAME.png` on the saved screen. Show the question to the user and wait. Record each user-confirmed new state here as a scoped rule before using it in a plan. Include its handling and evidence ID. If handling is unknown, do not guess. A label never authorizes a move.
+
+Use the [offline feedback loop and human review page](feedback-loop.md) after each session. Review disagreements, unknowns, and outcome flags. The older `train_cell_classifier.py --append` builds a legacy baseline, not a promoted version. Use `retrain.py` for versioned updates against the fixed holdout. Neither model supplies solver input.
+
+### Later OCR observations (2026-12-04)
+
+In ten card details, OCR gave only two complete names after script normalization. It read the selection count of ten but could not associate that count with the four visible warning portraits. On the relic collection page, OCR read 31/275 as backpack usage. On the Celestial receipt it flagged `獲贈1粒魔法石`: a gift, not a cost. Read the title and field label on the image. A total coin balance is not the battle reward. [Local measurements](../../../../phone/screenshots/arena-task/OCR-LIVE.md).
 
 ## Allowed spin options
 
@@ -58,6 +85,7 @@ The script refuses all other input before device access. This includes `--rounds
 | 三屬盾 / 五屬盾 | Use `--first-wave-have=w,f,g` or `--first-wave-have=w,f,g,l,d`. Match the listed colors in the same first batch. |
 | 累積 N X 符石盾 | Use `--clear-all X` each turn. Remove `--first-combos` while the shield prevents damage. With fewer than three X runes, play for combos to refill the board. Inspect the remaining count after each turn. |
 | 固定 N 連擊盾 / ≥N Combo | Use `--first-combos N` for exactly N. Use `--first-combos N+` for at least N. |
+| Enemy skill 581 | On the enemy attack turn, fewer than seven **total** combos costs 100% HP. This is not a seven-first-batch shield. With 潘朵拉盒子, three inner groups predict 21 counted combos. See the [dated team skills and clear](stages.md). |
 | 首消全X盾 | Use `--clear-all X` to clear every X in the first batch. |
 | 十字盾 | Use `--puzzle cross --dry`. A Heart cross satisfies the cross shield. Evidence: `phone/screenshots/enota5-20261203-100740/after-cross.jpg`. |
 | 十字盾【≥1組X】 | Use `--puzzle cross --puzzle-type X --dry`. Specify the required color. |
@@ -76,9 +104,9 @@ The script refuses all other input before device access. This includes `--rounds
 3. If a specific color and five combos are necessary, use `--puzzle "$MASK" --puzzle-type "$COLOR" --first-combos 5+` with the same image and `--dry`. For a cross, substitute `--puzzle cross`. **Puzzle and cross CLI modes stay `--dry` only.**
 4. For an uncertain puzzle cell, use the [puzzle fallback](#non-gold-outlines-and-uncertain-puzzle-cells). For ordinary board recognition, inspect a zoomed crop of each uncertain cell. Transcribe the base type and overlays from the PNG. Use `node phone/autospin.js --board "$BOARD" --dry` with the required shield settings. Do not guess a base type. Examples: `phone/screenshots/enota3-20261202-234518/boss-board.txt` and `phone/screenshots/enota6-20261203-101435/board.txt`.
 5. Save the complete solver output as `PLAN`. For a `[TOS]` log, require `[TOS] DRY_RUN=1` on the last nonblank line. The marker can include `(no touch sent)`. If the marker is missing, reject the log even if it contains a path. A standalone plan such as `water first=N path=...` does not require this marker. Read every `*_RESULT` line. Send only when all say `ok`. Reject the entire log if any line contains `MISS` or `ABORT`, even after a valid `PATH=` line. Do not extract the path to bypass a refusal. Require a successful dry run and a single route. Inspect its start, path, shield condition, and combo count. For the fixed-outline example, see `phone/screenshots/enota4-20261203-001504/pz5-water.log`.
-6. Only for the approved turn, use `python drag.py RUN_DIR FAST_REF PLAN` from the scripts directory. Confirm that the board accepts input. The script waits up to five seconds for both MaaTouch header lines (`^` and `$`). It checks power, foreground, and the current 1080x2340 primary display. The script opens one MaaTouch stream. It does not request an acknowledgment. Before touch-down, it captures one fresh frame with the same raw recorder as the reference. The board starts at `(0,620)` in this frame. Each cell is 90x90 pixels. Except for [explicit animated cells](#animated-cells), every channel must match, including the cell edges. Touch coordinates stay in full device pixels. The three-second limit starts **before capture** and ends immediately before the first touch-down write. It includes transfer, decoding, and comparison. See `capture_age_s` and `down_attempted` in `actions.log`. If the frame is too old or any guard refuses, stop. Never withdraw from an arena battle to clear a refusal.
+6. **Before every send, visually compare a fresh screen with the planning reference and the complete dry plan.** Inspect all 30 rune types, overlays, start, route, and masked cells, including their neighbors. Confirm that the board accepts input. If any detail differs or cannot be read, stop. Neither the pixel gate nor a shadow prediction establishes identity. Only for the approved turn, use `python drag.py RUN_DIR FAST_REF PLAN` from the scripts directory. The script waits up to five seconds for both MaaTouch header lines (`^` and `$`). It checks power, foreground, and the current 1080x2340 primary display. The script opens one MaaTouch stream. It does not request an acknowledgment. Before touch-down, it captures one fresh frame with the same raw recorder as the reference. The board starts at `(0,620)` in this frame. Each cell is 90x90 pixels. The gate compares pixels in each cell. It skips only the [off-path animation cells](#animated-cells) that you list. Touch coordinates stay in full device pixels. The three-second limit starts **before capture** and ends immediately before the first touch-down write. It includes transfer, decoding, and comparison. See `capture_age_s` and `down_attempted` in `actions.log`. If the frame is too old or any guard refuses, stop. Never withdraw from an arena battle to clear a refusal.
 7. Send the accepted path only once. The script attempts `u 0` and `c` once on the same stream, including after a write error. It allows 0.3 seconds for the release, closes stdin, and waits with a timeout. There is no separate release file, second injector, or replay.
-8. Read the screen check. The script uses fresh 540x1170 frames for up to eight seconds from the release write. The board must differ from the actual pre-drag frame outside any listed animated cells. The **entire** changed board region must then match across samples at least one second apart. A change during that interval restarts the timer. Transfer time alone does not count. A return to the original board resets the check. Continuous animation can prevent confirmation. Do not enlarge the mask or repeat the drag.
+8. Read the screen check. The script uses fresh 540x1170 frames for up to eight seconds from the release write. At least one unmasked cell must exceed the pixel limit relative to the actual gate frame. A small shimmer or a masked-only change does not count. A large visual change is not proof of a rune swap. The **entire** changed board must then match pixel for pixel across samples at least one second apart. A change during that interval restarts the timer. Transfer time alone does not count. A return to the original board resets the check. Continuous animation can prevent confirmation. Do not enlarge the mask or repeat the drag.
 
 | Live `drag.py` exit | What it means | What to do |
 |---|---|---|
@@ -90,18 +118,32 @@ The stream exit status is diagnostic only. Status 137 can accompany either a cha
 
 **Installed injector, 2026-12-03:** In three live no-touch trials, MaaTouch printed `^ 10 1080 2340 255` and `$ 255`. Neither `c` alone nor a tagged 50 ms wait followed by `c` produced a response. All three streams printed `Killed` on stderr and exited 137 after stdin closed. Each separate `u 0` / `c` file produced `Ignore touch event, it was generated for a different device size` and exit 137. None confirmed a release. These observations explain why the guard uses screen evidence instead of acknowledgments or a second injector. The [probe log](../../../../phone/screenshots/skill-task-20261203/maatouch-probe/actions.log) records commands and timings. No live drag was attempted.
 
-The measured noise floor was **0 levels per 8-bit color channel**. The archived `pz.png` and `drag-gate.png` in `phone/screenshots/enota4-20261203-001504/` were separate captures with identical board pixels. Pixels outside the board differed. Do not increase the tolerance for animation.
+**What the gate measures:** It samples the central 90×90 **capture pixels** of each cell. This covers the entire 90×90 fast cell. In a full-size archived PNG, it covers the central quarter of a 180×180 cell. The gate never resizes or mixes captures. A pixel counts if any absolute BGR channel difference exceeds 60. A cell counts if more than 2,025 of its 8,100 pixels change (over 25%). Exactly 60 or exactly 25% does not exceed the corresponding limit. One changed unmasked cell refuses the drag. The gate does not use a rune classifier.
 
-Offline checks: `python drag.py --gate-test FAST_REF LIVE_FRAME` compares the reference with the saved `drag-gate-*.raw`. It also accepts two archived 1080x2340 PNGs for offline comparison only. Do not mix capture sizes. It prints `accept` or `reject` with the affected cells. `python drag.py --plan-test PLAN` checks a complete solver log without sending input. Use `python test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG` for the regression tests. Supply `pz.png`, `after-pz.png`, and the Episode 9 `bd.log`. None of these checks use ADB.
+**Known gap:** Adjacent animated cells can hide a swap or a small overlay change. Masked cells are not compared. Even in an unmasked cell, a corner mark can change too few pixels to count. A passing gate cannot replace the visual check before every send. If you cannot distinguish the runes or effects, plan manually or wait a turn. Do not add masks to clear a refusal.
+
+| Archived pair | Largest unmasked changed fraction | Result against 25% |
+|---|---:|---|
+| Celestial locks, fast reference and raw gate | 17.469% | Accept all 30, no mask |
+| Gold boss, full PNGs, `--animated "1,1"` | 0.012% | Accept. Without the mask the shocked Heart reached 27.815%. |
+| Episode 4, `pz.png` vs `drag-gate.png` | 0% | Accept |
+| Episode 4, `pz.png` vs `after-pz.png` | 100% | Refuse, 19 cells above 25% |
+| Celestial-local, eight full-size reference/gate pairs | 21.840% | Accept all eight with the recorded masks |
+
+**Live record, not a new live test:** The [Celestial-local log](../../../../phone/screenshots/celestial-local-20261204-0919/actions.log) records eight sends in 天體運行的規律 and the Complete screen. The operator inspected each board. Only wave 3 used masks, at `(3,1)` and `(0,2)`. That run used the full-size local PNG tool, not this fast-capture implementation. In offline replay, all eight post-move images differed from their own references. They are not unchanged-board controls.
+
+The [recorded Celestial attempt](../../../../phone/screenshots/celestial-20261204-0735/actions.log) refused before touch-down. Passing the archived pair does not establish the current board, authorize a drag, or confirm a live result.
+
+Offline checks: `python drag.py --gate-test FAST_REF LIVE_FRAME` compares the reference with the saved `drag-gate-*.raw`. It also accepts two archived 1080x2340 PNGs for offline comparison only. Do not mix capture sizes. It prints `accept` or `reject` with the affected cells. `python drag.py --plan-test PLAN` checks a complete solver log without sending input. Use `python test_tolerant_gate.py` for the archived animation, threshold, and swap tests. `rune_gate.py` is an unused experiment, not an alternative dispatch path. Use `python test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG` for the other guard tests. Supply `pz.png`, `after-pz.png`, and the Episode 9 `bd.log`. None of these checks use ADB.
 
 ## Animated cells
 
-Use the exact comparison first. At the 黃金之日 精英級 boss, the animated shocked Heart at `1,1` caused a refusal. See `boss.txt`, `bd.log`, and `actions.log` in `phone/screenshots/gold-20261203-134922/`.
+Start with no mask. Ordinary lock shimmer passed the archived lock test without one. The archived 黃金之日 精英級 shocked Heart at `1,1` needs a mask for that pair.
 
-1. Inspect the reference and a fresh full PNG. Identify the animation and confirm the same board, rune types, and effects. Candidates include shocked (`^`) or shattered (`x!`) cells, fog, bubbles, and sparkling enhanced runes. If the contents or effect of a cell are unclear, stop.
+1. Identify each animation visually and verify its base, effect, and solver representation. If you cannot establish the board state, stop.
 2. Name each animated cell in the board file used for the plan. Use its zero-based `column,row` and its effect. A separate comment line such as `# 1,1 shocked Heart` can identify the cell. Keep the correct rune and overlay in the grid. `drag.py` does not read the board file. Compare it with the explicit list yourself.
-3. List at most six distinct cells. The path must avoid every listed cell, including its start and end. For the example, use `python drag.py --plan-test PLAN --animated "1,1"` and `python drag.py --gate-test FAST_REF LIVE_FRAME --animated "1,1"`. Use the coordinates from the current board, not from the example.
-4. For an approved drag, use `python drag.py RUN_DIR FAST_REF PLAN --animated "1,1"`. For multiple cells, use one quoted list with spaces between coordinates. The script records the list in `actions.log`. It skips each listed cell, including its edges. Every unlisted pixel on the board must still match. If another cell differs, stop. Do not expand the list to clear a refusal.
+3. List at most six distinct animated cells. Visually inspect the boundaries between adjacent effects. The path must avoid every listed cell, including its start and end. Use `--plan-test` and `--gate-test` with the same quoted list. Take the coordinates from the current board.
+4. For an approved drag, use `python drag.py RUN_DIR FAST_REF PLAN --animated "1,1"`. For multiple cells, use one quoted list with spaces between coordinates. The script records the list in `actions.log`. The gate skips the listed positions, not their neighbors. Whole-board stability after release still includes them. If the gate refuses, stop.
 
 ## Bubble runes
 

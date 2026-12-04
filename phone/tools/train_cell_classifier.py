@@ -1,15 +1,15 @@
 """Offline 1-nearest-neighbor baseline. Hold out each verified run in turn. No live inference."""
 from collections import Counter
-import csv
+import argparse
 from hashlib import sha256
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from rune_data import BASES, VARIANTS, append_board, records
+
 DATA = Path(__file__).resolve().parents[1] / 'datasets/cells'
-BASES = ('water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown')
-VARIANTS = ('normal', 'enhanced', 'shocked', 'no_dissolve', 'fog_unknown')
 
 
 def features(cell):
@@ -34,8 +34,12 @@ def matrix(title, names, truth, guesses):
 
 
 def main():
-    with (DATA / 'manifest.csv').open(encoding='utf-8', newline='') as file:
-        rows = list(csv.DictReader(file))
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--append', nargs=2, type=Path, metavar=('PNG','LABELS'), help='Append one manually labeled 6x5 board before training.')
+    args = p.parse_args()
+    if args.append:
+        append_board(DATA, *args.append)
+    rows = records(DATA)
     vectors, hashes = [], []
     for row in rows:
         cell = cv2.imread(str(DATA / row['crop']))
@@ -85,6 +89,12 @@ def main():
     print(f'Known base: {sum(bases[i] == pred_base[i] for i in known)}/{len(known)}')
     hits = sum(a == p for a, p in zip(actual, predicted))
     print(f'Overall joint: {hits}/{len(actual)} ({hits/len(actual):.1%}). Verified test cells only.')
+    # Refit on all rows for shadow inference only, after the independent fold measurements.
+    temp = DATA/'model.tmp.npz'
+    np.savez_compressed(temp, version=1, x=x, base=[r['base'] for r in rows], variant=[r['variant'] for r in rows],
+                        frame_hash=[r['frame_sha256'] for r in rows])
+    temp.replace(DATA/'model.npz')
+    print(f'Saved {len(x)} shadow reference vectors to {DATA / "model.npz"}.')
 
 
 if __name__ == '__main__':

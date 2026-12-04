@@ -61,7 +61,7 @@ def clean_types(frame):
 
 
 def board_tokens(path):
-    rows = [line.split() for line in path.read_text(encoding='utf-8-sig').splitlines()
+    rows = [re.split(r'[\s,]+', line.strip()) for line in path.read_text(encoding='utf-8-sig').splitlines()
             if line.strip() and not line.lstrip().startswith('#')]
     if len(rows) != 5 or any(len(row) != 6 for row in rows):
         raise ValueError(f'Expected five rows of six tokens: {path}')

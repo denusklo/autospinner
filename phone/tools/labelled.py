@@ -11,7 +11,7 @@ import struct
 import tempfile
 import warnings
 
-from review_queue import BASES, HANDLING, REVIEW, item, sheet
+from review_queue import BASES, HANDLING, REVIEW, item, rune_label, sheet, state_names
 
 FIELDS=('crop','type','state','handling','card_name','source','verified_by','time','remarks',
         'sample','run_hash','frame','detail_hash','slot','pixel_hash','png_hash')
@@ -62,8 +62,10 @@ def validate(r):
         if r['source']=='outcome-verified': raise ValueError('A battle outcome cannot identify a portrait.')
         if text(r['card_name'])=='unknown' or r['state'] or r['handling']: raise ValueError('Expected a verified card name.')
         if r['source']=='ocr-detail-verified' and not r['detail_hash']: raise ValueError('Missing card detail.')
-    elif r['source']=='ocr-detail-verified' or r['type'] not in BASES or not text(r['state'],80) or r['card_name'] or r['handling'] not in HANDLING:
-        raise ValueError('Invalid verified rune label.')
+    else:
+        if r['source']=='ocr-detail-verified' or r['type'] not in BASES or r['card_name'] or r['handling'] not in HANDLING:
+            raise ValueError('Invalid verified rune label.')
+        for name in state_names(r['state']): text(name,80)
 
 
 def catalogue(root):
@@ -109,8 +111,11 @@ def put(root,r,raw):
             same=all(r[k]==old[k] for k in semantics)
             if old['pixel_hash']!=r['pixel_hash']: raise ValueError('Verified pixels changed.')
             if old['source']=='user-verified' and r['source']!='user-verified': return False
-            if same and (old['source']=='user-verified' or r['source']!='user-verified'): return False
-            if old['source']==r['source']=='user-verified' and datetime.fromisoformat(r['time'])<datetime.fromisoformat(old['time']): return False
+            if old['source']==r['source']=='user-verified':
+                incoming,previous=(datetime.fromisoformat(row['time']) for row in (r,old))
+                if incoming<previous or (same and incoming==previous): return False
+                if incoming==previous: raise ValueError('Two different user answers have the same verification time.')
+            elif same and r['source']!='user-verified': return False
             if not same and r['source']!='user-verified': raise ValueError('Verified labels disagree. Ask the user.')
             # Keep the original PNG when the encoder version changes.
             r=dict(r,crop=old['crop'],png_hash=old['png_hash'])
@@ -175,7 +180,7 @@ def persist(review,line,root):
             base,name='portrait',label
         else:
             base,state,handling=(line[k] for k in ('base','state','handling'))
-            if label!=base+':'+{'fogged':'fog_unknown'}.get(state,state): raise ValueError('Inconsistent user annotation.')
+            if label!=rune_label(base,state): raise ValueError('Inconsistent user annotation.')
     elif manual and src=='outcome':
         from retrain import admission
         entry=admission(review,line)
@@ -215,7 +220,7 @@ def training(root,kind):
         if card!=(kind=='portraits'): continue
         raw=image(root,r); crop=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
         if crop is None or sha(crop.tobytes())!=r['pixel_hash']: raise ValueError('Invalid labelled pixels.')
-        label=r['card_name'] if card else r['type']+':'+{'fogged':'fog_unknown'}.get(r['state'],r['state'])
+        label=r['card_name'] if card else rune_label(r['type'],r['state'])
         if not card:
             try: explicit(label)
             except ValueError: continue  # Retain the verified state without changing the model taxonomy.

@@ -7,8 +7,22 @@ from pathlib import Path
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
-from labelled import catalogue, sample_key
-from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, human_label, item, ordered, sheet
+from labelled import catalogue, image as verified_image, sample_key
+from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, human_label, item, ordered, sheet, state_names
+
+ARCHIVED_EXAMPLES=Path(__file__).with_name('fixtures')/'review-states'
+STATE_HINTS={
+    'normal':'Plain color symbol. Use the ordinary match rule unless the current skill names this color or position.',
+    'enhanced':'Bright rune with a highlighted symbol. Read the shield text for an enhanced-rune requirement.',
+    'frozen':'Ice crystals cover the rune. Skill 491 lets you clear it this turn, but freezes survivors for three turns.',
+    'fogged':'Gray fog hides the color. Read the fog skill before you select a route. Do not guess the base.',
+    'shocked':'Electric light crosses the rune. Read 電擊 for the contact restriction and the required clear.',
+    'locked':'The rune has a lock shimmer. Skill 1750 permits matches but reduces attack for each lock cleared.',
+    'weathered':'A white mark crosses the center. Read the weathering skill for the effect of contact.',
+    'bubble':'A translucent sphere covers the rune. Under skill 6951, clear a direct neighbor of each bubble.',
+    'shattered':'Cracks cross a dark, broken cell. The 碎裂 rule excludes that position from the route and matches.',
+    'new':'A visible mark is not on this list. Name it and read its skill text, or choose Unknown for handling.',
+}
 
 CSS='''*{box-sizing:border-box}body{margin:0;background:#e9edf3;color:#162840;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1000px;margin:auto;padding:18px}header{display:flex;align-items:baseline;gap:1em;border-bottom:2px solid #607493}h1{font:600 28px Georgia,serif;margin:.3em 0}h2{font-size:18px;margin:0}.desk{display:grid;grid-template-columns:minmax(180px,340px) 1fr;gap:24px;margin-top:18px}.screen{background:#24384e;display:block;width:100%;max-height:74vh}.lens{display:flex;align-items:center;gap:18px}.lens img{width:112px;image-rendering:pixelated;border:3px solid #674481}p{max-width:60ch}fieldset{border:0;padding:0;margin:16px 0}label{display:block;margin:8px 0;font-weight:600}select,input,textarea{display:block;padding:8px;margin-top:3px;max-width:100%;width:100%;font:inherit;background:white;color:inherit;border:1px solid #607493}nav{display:flex;align-items:center;gap:18px;margin:16px 0}button{font:inherit;padding:8px 22px;background:#344d71;color:white;border:0;cursor:pointer}a{color:#324d78}:focus-visible{outline:3px solid #945f00;outline-offset:2px}small{overflow-wrap:anywhere}.hint{color:#485971}textarea{min-height:65px}@media(max-width:620px){.desk{grid-template-columns:1fr}.screen{max-height:42vh}}'''
 
@@ -16,14 +30,46 @@ CSS='''*{box-sizing:border-box}body{margin:0;background:#e9edf3;color:#162840;fo
 def esc(s): return escape(str(s or ''),quote=True)
 
 
+def state_choices(verified,current,key):
+    # Prefer a single-state example. Break ties with provenance and a stable sample ID.
+    examples={}
+    for row in sorted(verified.values(),key=lambda r:(';' in r['state'],r['verified_by']!='user',r['sample'])):
+        if row['type']!='portrait':
+            for name in state_names(row['state']): examples.setdefault(name if name in STATES else 'new',row)
+    selected={name if name in STATES else 'new' for name in current}
+    parts=['<fieldset><legend>Rune states (select at least one)</legend><div class="states">']
+    for state in STATES:
+        if state in examples:
+            r=examples[state]; src='/example/verified/'+r['sample']; caption='Verified: '+r['state']
+        elif state=='new':
+            src=f'/image/{key}/crop'; caption='Current item, not a verified example'
+        else:
+            src='/example/archive/'+state; caption='Archived example: '+state
+        checked=' checked' if state in selected else ''
+        parts.append(f'<label class="choice"><input type="checkbox" name="state" value="{state}"{checked}>'
+                     f'<img width="54" height="54" src="{src}" alt="{esc(caption)}" title="{esc(caption)}">'
+                     f'<span><b>{state.title()}</b><small>{STATE_HINTS[state]}</small>'
+                     + (f'<small>{esc(caption)}</small>' if state=='new' else '')+'</span></label>')
+    return ''.join(parts)+'</div></fieldset>'
+
+
+def example_bytes(review,source,key):
+    if source=='archive' and key in STATES and key!='new': return (ARCHIVED_EXAMPLES/(key+'.png')).read_bytes()
+    if source=='verified':
+        root=review.parent/'labelled'; row=catalogue(root)[key]
+        if row['type']!='portrait': return verified_image(root,row)
+    raise ValueError('Unknown rune example.')
+
+
 def select(name,title,opts,current):
     return f'<label>{title}<select required name="{name}"><option value="">Choose…</option>'+''.join(
-        f'<option value="{esc(v)}"'+(' selected' if v==current else '')+f'>{esc(v.title())}</option>' for v in opts)+'</select></label>'
+        f'<option value="{esc(v)}"'+(' selected' if v==current else '')+f'>{esc(v.capitalize())}</option>' for v in opts)+'</select></label>'
 
 
 def page(review,key,token):
     queue=ordered(review); ids=[k for k,_ in queue]; saved=sheet(review)
-    head='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rune and portrait review</title><style>'+CSS+'</style><main>'
+    style=CSS+'''legend{font-weight:600}.states{display:grid;gap:5px}.choice{display:grid;grid-template-columns:1.2em 54px 1fr;gap:10px;align-items:center;margin:0;padding:5px;border:1px solid #c5cfda;cursor:pointer}.choice:has(:checked){background:#fff;border-color:#324d78}.choice input{margin:0}.choice img{border-radius:4px}.choice small{display:block;font-weight:400;line-height:1.35}'''
+    head='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rune and portrait review</title><style>'+style+'</style><main>'
     verified=catalogue(review.parent/'labelled')
     head+=f'<p>Verified samples in the portable dataset: {len(verified)}.</p>'
     if not ids: return head+'<h1>No items to review</h1><p>Collect a saved turn or add a question first.</p></main></html>'
@@ -41,8 +87,12 @@ def page(review,key,token):
     out+=f'<form method="post" action="/save"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{key}">'
     if card: out+=f'<label>Card name<input required maxlength="160" name="name" value="{esc(entry.get("label") or r.get("ocr"))}"></label>'
     else:
-        state=entry.get('state'); out+=select('base','Rune type',BASES,entry.get('base'))+select('state','State',STATES,state if not state or state in STATES else 'new')
-        out+=f'<label>Name of new state<input name="new_state" maxlength="80" value="{esc(state if state not in STATES else "")}"></label>'+select('handling','Handling',HANDLING,entry.get('handling'))
+        states=state_names(entry['state']) if entry.get('state') else []
+        out+=select('base','Rune type',BASES,entry.get('base'))+state_choices(verified,states,key)
+        custom=next((s for s in states if s not in STATES),'')
+        out+=f'<label>Name of new state<input name="new_state" maxlength="80" value="{esc(custom)}"></label>'
+        if entry.get('handling'): out+=f'<small>Previous handling: {esc(entry["handling"])}. Choose a rule to save.</small>'
+        out+=select('handling','Handling',HANDLING,None)
     out+=f'<p>Save only verified game names and states. Save writes only to the local review sheet. Offline import can publish verified labels and crops. Remarks stay local.</p><label>Remarks<textarea name="remarks" maxlength="1500">{esc(entry.get("remarks"))}</textarea></label>'
     out+='<nav><button type="submit">Save</button>'
     if i+1<len(ids): out+=f'<a href="/?id={ids[i+1]}">Skip</a>'
@@ -82,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             u=urlsplit(self.path)
             if u.path=='/': self.reply(200,page(self.server.review,parse_qs(u.query).get('id',[None])[0],self.server.token),'text/html; charset=utf-8')
+            elif u.path.startswith('/example/'):
+                _,_,source,key=u.path.split('/'); self.reply(200,example_bytes(self.server.review,source,key),'image/png')
             elif u.path.startswith('/image/'):
                 _,_,key,target=u.path.split('/'); raw,mime=image_bytes(self.server.review,key,target,self.server.archive); self.reply(200,raw,mime)
             elif u.path=='/end': self.reply(200,'<p>End of this review pass. <a href="/">Return to the queue</a>.</p>','text/html; charset=utf-8')
@@ -93,9 +145,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n=int(self.headers.get('Content-Length',0));
             if not 0<n<=16384 or self.headers.get_content_type()!='application/x-www-form-urlencoded': return self.send_error(400)
-            values=parse_qs(self.rfile.read(n).decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=12)
-            if any(len(v)!=1 for v in values.values()): raise ValueError('Duplicate form field.')
-            form={k:v[0] for k,v in values.items()}
+            values=parse_qs(self.rfile.read(n).decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=len(STATES)+7)
+            if any(len(v)!=1 for k,v in values.items() if k!='state'): raise ValueError('Duplicate form field.')
+            form={k:v if k=='state' else v[0] for k,v in values.items()}
             if not secrets.compare_digest(form.pop('token',''),self.server.token): return self.send_error(403)
             key=form.pop('id'); ids=[k for k,_ in ordered(self.server.review)]; i=ids.index(key)
             human_label(self.server.review,key,form)
@@ -111,8 +163,9 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--port',type=int,default=8765); p.add_argument('--rules',action='store_true',help='Print user-confirmed new states for the commander to document.'); a=p.parse_args()
     if a.rules:
         for key,r in sheet(REVIEW).items():
-            if r.get('who')=='user' and r.get('state') and r['state'] not in STATES:
-                print(f"{key} | {r['state']} | {r['handling']} | {r['remarks']} | {r['evidence']}")
+            if r.get('who')=='user' and r.get('state'):
+                for name in state_names(r['state']):
+                    if name not in STATES: print(f"{key} | {name} | {r['handling']} | {r['remarks']} | {r['evidence']}")
         raise SystemExit(0)
     with server(a.port) as http:
         print(f'Open http://127.0.0.1:{http.server_port}/ (Ctrl+C to stop).',flush=True)

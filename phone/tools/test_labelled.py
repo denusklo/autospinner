@@ -42,6 +42,25 @@ def exercise(data):
     refuses(lambda:lab.persist(review,dict(human,evidence=str(proof)),public))
     assert lab.persist(review,human,public)
     [saved]=lab.catalogue(public).values(); assert saved['source']=='user-verified' and not lab.persist(review,row,public)
+    # Re-import in nonchronological order. A repeated confirmation must supersede the middle correction.
+    history=data/'history'; first=dict(human,time='2026-12-01T00:00:00+00:00')
+    last=dict(first,time='2026-12-03T00:00:00+00:00'); middle=dict(human,time='2026-12-02T00:00:00+00:00',
+        base='heart',label='heart:normal',state='normal',handling='clear only if useful')
+    assert lab.persist(review,first,history) and lab.persist(review,last,history)
+    assert not lab.persist(review,middle,history) and not lab.persist(review,last,history)
+    refuses(lambda:lab.persist(review,dict(middle,time=last['time']),history))
+    [latest]=lab.catalogue(history).values(); assert (latest['time'],latest['type'])==(last['time'],'water')
+    # Each state has its own name limit. A compound label must not become a single model label.
+    name='x'*80; combo=human_label(review,key,dict(base='unknown',state=['new','shocked','fogged'],new_state=name,handling='unknown'))
+    assert (combo['state'],combo['label'])==('fogged;shocked;'+name,'unknown:fog_unknown;shocked;'+name)
+    multi=data/'multi'
+    assert lab.persist(review,combo,multi) and not lab.persist(review,combo,multi)
+    [copy]=lab.catalogue(multi).values(); assert copy['state']==combo['state'] and not list(lab.training(multi,'cells'))
+    refuses(lambda:lab.persist(review,dict(combo,label='unknown:shocked'),multi))
+    for bad_state in ('fogged;;shocked','fogged;=private','fogged;shocked;shocked','x'*81):
+        refuses(lambda:lab.validate(dict(copy,state=bad_state)))
+    # Restore the synthetic single-state queue answer for the model-correction checks below.
+    human=human_label(review,key,dict(base='water',state='shocked',handling='do not touch'))
     assert len(list((public/'crops').iterdir()))==1
     assert 'PRIVATE TEST NOTE' not in (public/'labels.csv').read_text(encoding='utf-8')
     # A copied dataset and no review queue still supply the original pixels and holdout group.

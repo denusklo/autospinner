@@ -66,7 +66,7 @@
 - Root cause: MSYS converted `/new` to `C:/Program Files/Git/new` before Herdr received the argument. Shell quotes did not prevent conversion.
 - Failed approach: `herdr agent prompt w1:p9 "/new"` did not reset the session. `/model openai/gpt-6.2-astra:xhigh` returned `No matching models`.
 - Evidence: `phone/screenshots/skill-task-20261203/TASK-2.md`, part B. After a successful `/new`, the footer showed `gpt-6.1-sol • medium`.
-- Correct approach: Use `MSYS_NO_PATHCONV=1` for each slash command. Send `/new`, then `/model gpt-6.2-astra`, then `/thinking xhigh`.
+- Correct approach: Use `MSYS_NO_PATHCONV=1` for each slash command. For current provider selection after `/new`, follow the [pi session procedure](../../../AGENTS.md#verification-and-independent-review). See `CH-20261204-001` below.
 - Prevention mechanism: Use the Herdr reviewer procedure in `AGENTS.md`. Do not send the brief until the pane confirms the new session, zero usage, and the required model and effort.
 - Verification: In Git Bash, `node -p 'process.argv[1]' /new` printed `C:/Program Files/Git/new`. With `MSYS_NO_PATHCONV=1`, it printed `/new`. Both exited 0.
 - Generalization scope: Git Bash arguments to native Windows programs. This does not establish a reset or model change in any other pane.
@@ -192,3 +192,37 @@
 - Confidence: High for the archived probe output. Live performance of the screen check is not verified.
 - Related files: `.agents/skills/tos-phone-tour/scripts/{drag.py,test_guards.py}`, `.agents/skills/tos-phone-tour/references/battle.md`
 - Expiration or review condition: Review if the injector, board geometry, or capture path changes.
+
+## CH-20261204-001 — The pi model name alone did not identify the subscription provider
+
+- Status: CONFIRMED
+- Date: 2026-12-04
+- Task type: review
+- Symptom: The picker showed only `[openai]` entries without `/reload`. Two direct model commands returned `No matching models`.
+- Root cause: The picker had not loaded the subscription entries. The model name alone did not distinguish `[openai]` from `[openai-codex]`.
+- Failed approach: `/model openai-codex/gpt-6.2-astra` and `/model openai/gpt-6.2-astra:xhigh` did not select the subscription model.
+- Evidence: The user supplied the picker observations, unsuccessful commands, and verified selection sequence in Work order 11 (2026-12-04).
+- Correct approach: After `/new` and `/reload`, enter `/model 6.2-astra`. Press Tab for `all`. Highlight `gpt-6.2-astra [openai-codex]`, press Enter, then send `/thinking xhigh`.
+- Prevention mechanism: Withhold the brief until the pane shows `New session started`, zero cost, and `(openai-codex) gpt-6.2-astra • xhigh`.
+- Verification: The user verified the picker and footer in a pi session. This documentation update did not start a pane or repeat the live check.
+- Generalization scope: The pi reviewer and all delegated pi panes. This is not a native Codex or Claude provider setting.
+- Confidence: High for the user-verified sequence. Do not assume the picker order is fixed.
+- Related files: `AGENTS.md`, `docs/shared-harness/REPOSITORY-POLICY.md`
+- Expiration or review condition: Review if pi changes provider discovery, picker scope, or footer format.
+
+## CH-20261204-002 — Exact pixels and rune identity checks refused animated boards
+
+- Status: CONFIRMED
+- Date: 2026-12-04
+- Task type: recognition
+- Symptom: The exact gate refused all 30 shimmering locks. The later identity gate refused unchanged ordinary Heart, Water, and Light cells before touch-down.
+- Root cause: Animation changes pixels without changing the layout. In `w1t2r-final-send.log`, the base and variant labels actually matched in both frames. The additional local color check still refused three cells. A different opening frame produced 30 uncertain readings.
+- Failed approach: Require pixel equality, or rely on a classifier and small local color limits to establish every rune's identity.
+- Evidence: `phone/screenshots/celestial-20261204-0735/locks-send.log`, `phone/screenshots/celestial-go-20261204-0904/{actions.log,w1t1-send.log,w1t2-1-send.log,w1t2r-final-send.log}` and `phone/screenshots/celestial-local-20261204-0919/actions.log`.
+- Correct approach: Before every send, visually compare all runes, effects, and the complete path with a fresh screen. Use the tolerant pixel comparison on captures from the same recorder. Stop if the board is unclear.
+- Prevention mechanism: `drag.py` refuses if any unmasked 90×90 sample has more than 25% of pixels with a channel difference above 60. Each mask must stay off the entire path. Never replay a drag after attempted touch-down.
+- Verification: The earlier full-size local tool sent eight drags in 天體運行的規律. The run ended at Complete. Offline tests of the skill accepted eight reference/gate pairs and refused a single rune replacement. No live skill test in this change.
+- Generalization scope: Animation can hide differences, especially in adjacent masked cells. A small corner mark or same-color swap can pass. A passing gate is not a board reading.
+- Confidence: High for the archived pairs. These results do not establish a live safety rate.
+- Related files: `.agents/skills/tos-phone-tour/scripts/{drag.py,test_tolerant_gate.py}`, `.agents/skills/tos-phone-tour/references/battle.md`
+- Expiration or review condition: Review if the capture size, sample size, thresholds, or game effects change.

@@ -1,9 +1,17 @@
 phone/screen.raw
 phone/*.png
-phone/screenshots/*.png
+/phone/screenshots/
 phone/check.html
 phone/spin_script.txt
 .claude/settings.local.json
 *.bak.*
 .venv/
-/phone/datasets/cells/
+__pycache__/
+# Keep raw evidence, review items, and model stores local.
+/phone/datasets/*
+!/phone/datasets/labelled/
+/phone/datasets/labelled/*
+!/phone/datasets/labelled/labels.csv
+!/phone/datasets/labelled/crops/
+/phone/datasets/labelled/crops/*
+!/phone/datasets/labelled/crops/*.png

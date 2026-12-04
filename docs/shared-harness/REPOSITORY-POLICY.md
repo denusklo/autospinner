@@ -91,6 +91,8 @@ Shared dispatch invariants:
 
 Capability tiers describe responsibility. Each runtime adapter owns concrete model identifiers, agent invocation syntax, tool/MCP names, shell syntax, hooks, and permissions. A model or tool name from one runtime must not be copied into the other runtime's adapter as shared policy.
 
+For the pi reviewer and every delegated pi pane, verify the subscription provider, model, and thinking level before sending a brief. Follow the [pi session procedure](../../AGENTS.md#verification-and-independent-review). The native Codex and Claude routes do not change.
+
 Every work order includes goal/background, exact scope/exclusions, acceptance criteria, commands, retry state, stop conditions, and a bounded reporting format.
 
 ## 6. Retry and escalation

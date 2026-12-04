@@ -1,0 +1,1041 @@
+"""Offline turn-loop tests. All device I/O is a mock, including the injector."""
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
+from io import StringIO
+import itertools
+import json
+from pathlib import Path
+import subprocess as sp
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+
+import drag
+import turn
+
+
+class TurnTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.dir = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.frame = np.full((1170,540,3), 45, np.uint8)
+        self.frame[620:1070] = cv2.imread(str(turn.HERE/'fixtures/turn-plain.png'))
+        self.ref = self.dir/'ref.png'
+        turn.save_png(self.ref, self.frame)
+        self.args = [str(self.dir), '--wave-ref', str(self.ref)]
+        self.hud = dict(hp=[120,200], enemy_cd=[2], cd_complete=True, warnings=[], buttons=[], dialog=[],
+                        transition=False, result=False)
+        self.rows = '\n'.join('[TOS] BOARD_ROW%d=' % i + ','.join(turn.NAMES[k] for k in turn.PLAIN[i*6:i*6+6])
+                              for i in range(5))
+        self.plan = self.rows + '\n[TOS] PATH=1,0 1,1\n[TOS] DRY_RUN=1 (no touch sent)\n'
+        self.mock = lambda target, **kw: self.stack.enter_context(patch(target, **kw))
+        self.env = self.stack.enter_context(patch.dict('os.environ', TOS_SERIAL='mock-usb'))
+        self.ready = self.mock('drag.capture_ready')
+        self.focus = self.mock('drag.device_ready')
+        self.frames = []
+
+        def capture(adb):
+            self.assertEqual(adb, ['adb','-s','mock-usb'])
+            frame = self.frames.pop(0) if self.frames else self.frame
+            self.last_frame = frame
+            return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+
+        self.mock('drag.capture_raw', side_effect=capture)
+        self.mock('turn.screen.engine')
+        self.scan = self.mock('turn.scan', return_value=self.hud)
+        self.shadow = self.mock('turn.shadow')
+        self.mock('time.sleep')
+        self.write = Mock(side_effect=lambda packet: len(packet))
+        self.opens = 0
+
+        @contextmanager
+        def stream(adb, attempt):
+            self.assertEqual(adb, ['adb','-s','mock-usb'])
+            self.opens += 1
+            yield Mock(stdin=Mock(write=self.write), returncode=0)
+
+        self.mock('drag.maatouch_stream', side_effect=stream)
+
+        def observe(adb, before, animated, attempt, deadline, post_sample):
+            self.assertTrue(attempt.down)
+            changed = self.next_board(self.last_frame)
+            post_sample(cv2.cvtColor(changed, cv2.COLOR_BGR2RGB).tobytes())
+            attempt.confirmed = True
+
+        self.observe = self.mock('drag.observe_board', side_effect=observe)
+
+    @staticmethod
+    def next_board(frame):
+        after = frame.copy()
+        cells = turn.tiles(drag.board(after))
+        gallery = turn.atlas()
+        def color(tile):
+            return next(k for k,t in gallery if np.array_equal(tile,t))
+        first = color(cells[0])
+        cells[0][:] = next(t for t in cells[1:] if color(t) != first)
+        return after
+
+    def cli(self, *extra):
+        out = StringIO()
+        with redirect_stdout(out):
+            code = turn.main(self.args + list(extra))
+        result = json.loads(out.getvalue())
+        self.assertEqual(code, result['exit'])
+        return result
+
+    def independent_cli(self, *args):
+        # Each subcase represents a separate battle. cli() itself always uses the supplied run directory.
+        run = tempfile.mkdtemp(dir=self.dir)
+        with patch.object(self, 'args', [run, *self.args[1:]]):
+            return self.cli(*args)
+
+    def solver(self, text=None, code=0):
+        def solve(cmd, input, stdout, **kw):
+            if '--inspect-cells' in cmd:
+                self.assertEqual(cmd[:2], ['node',str(turn.PHONE/'autospin.js')])
+                return SUBPROCESS_RUN(cmd, input=input, stdout=stdout, **kw)
+            self.assertIn('--dry', cmd)
+            self.assertIn('--turn-frame', cmd)
+            self.assertEqual(len(input), 1080*2340*4)
+            stdout.write((self.plan if text is None else text).encode())
+            return Mock(returncode=code)
+        return self.mock('turn.sp.run', side_effect=solve)
+
+    def test_two_turns_and_result_real_dry_solver(self):
+        # The only real subprocess is the archived-frame Node solver. No ADB executable is used.
+        next_frame = self.frame.copy()
+        next_frame[620:710,:180] = self.frame[620:710,:180].reshape(90,2,90,3)[:,::-1].reshape(90,180,3)
+        self.frames = [self.frame, self.frame, next_frame, next_frame, self.frame]
+        self.scan.side_effect = [self.hud]*4 + [dict(self.hud, result=True, hp=None, buttons=['返回選單'])]
+        result = self.cli('--first-combos','2+','--first-wave-no','l','--max-turns','2')
+        self.assertEqual((result['exit'],result['sent'],self.opens), (0,2,2), result)
+        records = [json.loads(s) for s in Path(result['log']).read_text().splitlines()]
+        self.assertEqual([r['reason'] for r in records], ['changed_board_stable']*2+['stage_finished'])
+        for r in records[:2]:
+            self.assertTrue(r['down_attempted'])
+            self.assertEqual(set(r['seconds']), {'ready','capture','screen','wave','shadow','solve','plain_cells','drag_and_settle','post_screen'})
+        self.assertEqual(self.observe.call_count, 2)
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 2)
+        self.assertEqual(sum(c.args[0].startswith(b'u ') for c in self.write.call_args_list), 2)
+
+    def test_max_turns(self):
+        self.solver()
+        self.frames = [self.frame,self.frame,self.next_board(self.frame)]
+        result = self.cli()
+        self.assertEqual((result['exit'], result['reason'], self.opens), (2,'max_turns',1))
+
+    def test_final_capture_still_refuses_special_or_unknown_cells(self):
+        base = self.archived_frame('t1')
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        for ice in (True,False):
+            marked = base.copy()
+            if ice:
+                turn.tiles(drag.board(marked))[0][:] = turn.tiles(drag.board(self.archived_frame('t2')))[5]
+            else:
+                marked[620,0] ^= 1
+            self.frames = [base,base,marked]
+            self.write.reset_mock()
+            r = self.independent_cli()
+            self.assertEqual((r['exit'],r['sent']),(2,1),r)
+            self.assertRegex(r['reason'],'final_board:.*(unknown.or.special|ABORT=)')
+            self.assertFalse((Path(r['log']).parent/'turn-002.log').exists())
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+
+    def same_layout_variant(self):
+        frame = self.frame.copy()
+        # Different Light artwork, identical color and cell position.
+        drag.board(frame)[:90,:90] = turn.screen.read_frame(turn.HERE/'fixtures/turn-pandora-light.png')
+        self.assertFalse(np.array_equal(frame,self.frame))
+        return frame
+
+    def test_unchanged_after_move_even_if_pixels_differ(self):
+        self.solver()
+        for after,confirmed in ((self.same_layout_variant(),True),(self.frame,False)):
+            def observe(adb,b,anim,attempt,deadline,sample):
+                sample(cv2.cvtColor(after,cv2.COLOR_BGR2RGB).tobytes())
+                attempt.confirmed = confirmed
+                if not confirmed:
+                    raise ValueError('No stable changed board within the observation window.')
+            self.observe.side_effect = observe
+            self.frames = [self.frame,self.frame]
+            self.write.reset_mock()
+            r = self.independent_cli('--max-turns','2')
+            self.assertEqual((r['exit'],r['reason'],r['down_attempted'],r['screen_confirmed']),
+                             (2,'board unchanged after move',True,confirmed),r)
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+            self.assertFalse((Path(r['log']).parent/'turn-002.log').exists())
+
+    def test_fresh_planning_or_limit_capture_reverted_to_previous_layout(self):
+        self.solver()
+        for limit in ('1','2'):
+            self.frames = [self.frame,self.frame,self.same_layout_variant()]
+            r = self.independent_cli('--max-turns',limit)
+            self.assertEqual((r['exit'],r['sent'],r['reason']),(2,1,'board unchanged after move'),r)
+
+    def test_same_layout_and_route_refused_but_different_route_allowed(self):
+        self.solver()
+        self.frames = [self.frame,self.frame,self.next_board(self.frame)]
+        self.assertEqual(self.cli()['reason'],'max_turns')
+        variant = self.same_layout_variant()
+        self.frames = [variant]
+        self.write.reset_mock()
+        r = self.cli()
+        self.assertEqual((r['exit'],r['sent'],r['reason']),(2,0,'same route already attempted for this layout'),r)
+        self.write.assert_not_called()
+        self.plan = self.plan.replace('PATH=1,0 1,1','PATH=2,0 2,1')
+        self.frames = [variant,variant,self.next_board(variant)]
+        r = self.cli()
+        self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
+
+    def test_history_listing_error_never_permits_a_send(self):
+        self.solver()
+        self.frames = [self.frame,self.frame,self.next_board(self.frame)]
+        first = self.cli()
+        self.assertEqual((first['sent'],first['reason']),(1,'max_turns'))
+        prior = Path(first['log']).parent
+        self.write.reset_mock()
+        self.frames = [self.frame]
+        self.assertEqual(self.cli()['reason'],'same route already attempted for this layout')
+        self.write.assert_not_called()
+        listdir = Path.iterdir
+        for target in (self.dir,prior):
+            for partial in (False,True):
+                def denied(path):
+                    if path == target:
+                        if partial:
+                            yield next(listdir(path))
+                        raise PermissionError('directory listing denied')
+                    yield from listdir(path)
+                with self.subTest(target=target,partial=partial), patch.object(Path,'iterdir',denied):
+                    self.frames = [self.frame]
+                    r = self.cli()
+                    self.assertEqual((r['exit'],r['sent'],r['reason']),
+                                     (2,0,f'prior move outcome unknown: cannot list {target.name}'),r)
+                    self.assertFalse(r['down_attempted'])
+                    self.assertEqual(self.opens,1)  # Only the original drag opened a stream.
+                    self.write.assert_not_called()
+        self.frames = [self.frame]
+        self.assertEqual(self.cli()['reason'],'same route already attempted for this layout')
+        self.write.assert_not_called()
+
+    def test_return_to_earlier_layout_does_not_repeat_the_route(self):
+        a = self.frame
+        b = self.next_board(a)
+        again = self.same_layout_variant()
+        gallery = turn.atlas()
+        path = [(1,0),(1,1)]
+        plans = [(path,turn.inspect_cells(f,gallery,20)) for f in (a,b,again)]
+        self.assertNotEqual(plans[0],plans[1])
+        self.assertEqual(plans[0],plans[2])
+        changes = iter((b,again))
+        def observe(adb,before,anim,attempt,deadline,sample):
+            sample(cv2.cvtColor(next(changes),cv2.COLOR_BGR2RGB).tobytes())
+            attempt.confirmed = True
+        self.observe.side_effect = observe
+        self.frames = [a,a,b,b,again]
+        with patch('turn.dry',side_effect=plans):
+            r = self.cli('--max-turns','3')
+        self.assertEqual((r['sent'],r['exit'],r['reason']),(2,2,'same route already attempted for this layout'),r)
+        self.assertEqual(self.opens,2)
+
+    def test_pre_touch_refusal_does_not_consume_move(self):
+        self.solver()
+        late = self.frame.copy()
+        late[600,130] ^= 1
+        self.frames = [self.frame,late]
+        self.assertEqual(self.cli()['reason'],'hp_hud_changed')
+        self.write.assert_not_called()
+        self.frames = [self.frame,self.frame,self.next_board(self.frame)]
+        r = self.cli()
+        self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
+
+    def test_flags_and_serial_before_capture(self):
+        for args in [('--rounds','2'),('--shock-bases','h'),('--puzzle','cross'),('--first-combos','0'),
+                     ('--first-combos','2','--first-combos=5+'),('--first-combos=1','--first-runes=3'),
+                     ('--beam','20 --confirm'),('--max-turns','0'),('--min-hp-percent','0'),('--stop-cd','1')]:
+            self.assertEqual(self.cli(*args)['exit'], 1, args)
+        with patch.dict('os.environ', TOS_SERIAL=''):
+            self.assertIn('TOS_SERIAL', self.cli()['reason'])
+        self.ready.assert_not_called()
+
+    def test_all_repeated_limits_refuse_before_device_access(self):
+        adb = self.mock('drag.adb_command')
+        for extra in [(f'--wave-ref={self.ref}',), ('--max-turns','1','--max-turns=100'),
+                      ('--min-hp-percent=90','--min-hp-percent','1'), ('--stop-cd=5','--stop-cd=1'),
+                      ('--enemy-count','3','--enemy-count=1'), ('--solver-seconds=5','--solver-seconds','120')]:
+            with self.subTest(extra=extra):
+                r = self.cli(*extra)
+                self.assertEqual(r['exit'],1)
+                self.assertIn('Repeated option:',r['reason'])
+        adb.assert_not_called()
+
+    def test_hud_refusals_before_solver(self):
+        for update, reason, args in [({'hp':None},'unknown_team_hp',[]), ({'hp':[300,100]},'unknown_team_hp',[]),
+                ({'hp':[99,200]},'low_team_hp',[]), ({'result':True,'warnings':['魔法石']},'warning_or_unreadable_scan',[]),
+                ({'warnings':None},'warning_or_unreadable_scan',[]), ({'buttons':['取消']},'dialog_or_menu',[]),
+                ({'dialog':['ok']},'dialog_or_menu',[]), ({'transition':True},'wave_transition',[]),
+                ({'enemy_cd':[1]},'enemy_cd_limit',['--stop-cd','1','--enemy-count','1']),
+                ({'cd_complete':False},'unknown_enemy_cd',['--stop-cd','1','--enemy-count','1']),
+                ({'enemy_cd':[2]},'unknown_enemy_cd',['--stop-cd','1','--enemy-count','2'])]:
+            with self.subTest(reason=reason):
+                self.scan.return_value = dict(self.hud, **update)
+                r = self.independent_cli(*args)
+                self.assertEqual((r['exit'],r['reason']), (2,reason))
+        self.shadow.assert_not_called()
+        self.write.assert_not_called()
+
+    def test_explicit_max_path_limits_actual_route(self):
+        base = self.archived_frame('t1')
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        self.frames = [base]*3
+        r = self.independent_cli('--first-combos=3+', '--max-path=1')
+        log = (Path(r['log']).parent/'turn-001.log').read_text(encoding='utf-8')
+        moves = len(drag.route(log))-1
+        self.assertGreater(moves, 1)  # Real target planner can extend its search beyond the CLI limit.
+        self.assertEqual((r['exit'],r['reason'],r['sent'],self.opens),(2,f'max_path_exceeded:{moves}>1',0,0))
+        self.write.assert_not_called()
+        self.solver()  # A verified one-edge control may reach the injector at that same limit.
+        self.frames = [base]*3
+        self.assertEqual(self.independent_cli('--max-path','1')['sent'],1)
+
+    def test_missing_cd_is_advisory_by_default(self):
+        self.assertEqual(turn.hud_state(dict(self.hud, enemy_cd=None), turn.options(self.args)), 'battle')
+
+    def test_sleep_and_lost_foreground(self):
+        for reason in ['Phone is not awake.', 'Game is not in the foreground.']:
+            self.ready.side_effect = ValueError(reason)
+            self.assertEqual(self.independent_cli()['reason'], reason)
+        self.scan.assert_not_called()
+        self.write.assert_not_called()
+
+    def test_refused_dry_logs(self):
+        for text in ['path=0,0 1,0', self.plan.rstrip()+'\ntrailer', self.plan.replace('1,1','4,4'),
+                     self.plan.replace('BOARD_ROW2','LAST_ROW2'), self.plan.replace('PATH=', 'PATH=1,0 1,1\nPATH='),
+                     self.plan+'[TOS] ANY_RESULT=MISS', self.plan+'ABORT', 'board did not settle within 30s',
+                     '[TOS] SETTLE_UNKNOWN=0,0', '[TOS] WARNING=x\n'+self.plan,
+                     '[TOS] SOMETHING_RESULT=unreadable\n'+self.plan]:
+            with self.subTest(text=text[-60:]), self.assertRaises(turn.Stop):
+                turn.parse_plan(0,text)
+        for token in ['Shock?','Water^','fog','Wood#','lock','bubble','weathered','shattered','puzzle','GO','Water@','end']:
+            with self.subTest(token=token), self.assertRaisesRegex(turn.Stop, 'unknown_or_special'):
+                turn.parse_plan(0,self.plan.replace('Light',token,1))
+        self.solver('[TOS] FIRST_ATTR_COMBOS_RESULT=MISS\n'+self.plan)
+        self.assertEqual(self.cli()['exit'],2)
+        self.write.assert_not_called()
+
+    def test_recognizer_timeout_and_error(self):
+        proc = self.solver(code=1)
+        self.assertEqual(self.independent_cli()['exit'],1)
+        proc.side_effect = sp.TimeoutExpired('node',1)
+        r = self.independent_cli()
+        self.assertEqual((r['exit'],r['reason']), (2,'solver_timeout'))
+        self.write.assert_not_called()
+
+    def test_plain_solver_labels_are_not_sufficient(self):
+        self.solver()
+        # A narrow outline and a small corner badge leave the base color readable.
+        for ys,xs in [(slice(620,624),slice(0,90)),(slice(702,710),slice(82,90))]:
+            masked = self.frame.copy()
+            masked[ys,xs] = 255
+            self.frames = [masked]
+            self.assertIn('unknown_or_special_cell:', self.independent_cli()['reason'])
+        self.write.assert_not_called()
+
+    def test_real_effect_crops_refuse_even_if_solver_reports_plain(self):
+        gallery = turn.atlas()
+        labels = [turn.NAMES[k] for k in turn.PLAIN]
+        samples = [('enota3-20261202-234518/boss',1,2), ('arena-run-20261203-192938/fire-full',5,1),
+                   ('relics-20261204-1121/rank1/t2',0,0), ('celestial-20261204-0735/locks-ref',0,0),
+                   ('enota9-20261203-114650/boss',3,2), ('enota7-20261203-112122/boss',1,1),
+                   ('enota6-20261203-101435/boss',1,1), ('enota4-20261203-001504/pz',4,1)]
+        for stem, x, y in samples:
+            frame = cv2.resize(cv2.imread(str(turn.PHONE/'screenshots'/(stem+'.png'))), (540,1170), interpolation=cv2.INTER_AREA)
+            board = drag.board(self.frame).copy()
+            board[:90,:90] = turn.tiles(drag.board(frame))[6*y+x]
+            for base in turn.NAMES.values():
+                with self.subTest(stem=stem,base=base), self.assertRaisesRegex(turn.Stop,'unknown_or_special_cell:0,0'):
+                    turn.ordinary(board, [base,*labels[1:]], gallery)
+
+    def archived_frame(self, stem):
+        path = turn.PHONE/'screenshots/relics-20261204-1121/rank1'/f'{stem}.png'
+        return cv2.resize(turn.screen.read_frame(path), (540,1170), interpolation=cv2.INTER_AREA)
+
+    def test_real_pandora_board_and_skull_with_ice(self):
+        board = self.archived_frame('t1')
+        self.assertTrue(np.array_equal(turn.atlas()[-1][1], turn.tiles(drag.board(board))[12]))
+        self.ref.unlink()
+        turn.save_png(self.ref, board)
+        self.frames = [board,board,self.next_board(board)]
+        result = self.cli()
+        self.assertEqual((result['sent'], result['reason']), (1,'max_turns'), result)
+        # Use an actual ice-plus-skull tile on an otherwise accepted board. No corner mask.
+        ice_skull = turn.tiles(drag.board(self.archived_frame('t2')))[5]
+        for color in turn.NAMES.values():
+            marked = drag.board(board).copy()
+            marked[180:270,:90] = ice_skull
+            labels = [turn.NAMES[k] for k in turn.PLAIN]
+            labels[12] = color
+            with self.subTest(color=color), self.assertRaisesRegex(turn.Stop,'unknown_or_special_cell:0,2'):
+                turn.ordinary(marked, labels, turn.atlas())
+        self.write.reset_mock()
+        before = self.archived_frame('t2')
+        self.ref.unlink()
+        turn.save_png(self.ref, before)
+        self.frames = [before,before,before]
+        self.assertEqual(self.cli()['exit'], 2)
+        self.write.assert_not_called()
+
+    def test_all_pandora_colors_have_whole_tile_evidence(self):
+        base = self.archived_frame('t1')
+        rank = 'relics-20261204-1121/rank1/'
+        refs = [('Water','celestial-local-20261204-0919/w4/ref.png',6), ('Fire',rank+'w8-ref.png',12),
+                ('Wood',rank+'w5-ref.png',23), ('Dark',rank+'w4-ref.png',0), ('Heart',rank+'w8-ref.png',11)]
+        for label, source, index in refs:
+            with self.subTest(label=label):
+                image = cv2.resize(turn.screen.read_frame(turn.PHONE/'screenshots'/source), (540,1170), interpolation=cv2.INTER_AREA)
+                tile = turn.tiles(drag.board(image))[index]
+                self.assertTrue(any(k == label and np.array_equal(t,tile) for k,t in turn.atlas()))
+                marked = base.copy()
+                drag.board(marked)[180:270,360:450] = tile
+                self.ref.unlink()
+                turn.save_png(self.ref, base)
+                self.frames = [marked,marked,self.next_board(marked)]
+                r = self.cli()
+                self.assertEqual((r['sent'],r['reason']), (1,'max_turns'),r)
+                self.assertEqual(next(s for s in (Path(r['log']).parent/'turn-001.log').read_text(encoding='utf-8').splitlines()
+                                      if s.startswith('[TOS] BOARD_ROW2=')).split('=')[1].split(',')[4],label)
+
+    def test_recognized_low_contrast_outline_never_dispatches(self):
+        base = self.archived_frame('t1')
+        base[620:1070] = drag.board(self.frame)
+        tiles = turn.tiles(drag.board(base))
+        for dest, src in ((8,25),(20,25),(14,10),(15,6),(13,3)):
+            tiles[dest][:] = tiles[src]
+        marked = base.copy()
+        # BGR values from the reviewer's boundary samples around index 14. All other pixels stay plain.
+        fixes = [(200,185,23),(200,267,18),(177,200,21),(183,200,18),(267,200,18),(273,200,23),
+                 (210,185,18),(210,267,16),(177,210,18),(183,210,14),(267,210,23),(273,210,27),
+                 (240,177,23),(240,185,18),(240,267,21),(240,275,23),(177,240,18),(183,240,18),
+                 (267,240,18),(273,240,25),(250,185,18),(250,267,21),(250,275,23),(177,250,18),
+                 (183,250,18),(267,250,18),(273,250,27)]
+        for x,y,b in fixes:
+            drag.board(marked)[y,x] = [b,45,67 if (x,y)==(273,250) else 65]
+        self.assertEqual(cv2.absdiff(marked,base).max(),16)
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        self.frames = [base,base,self.next_board(base)]
+        self.assertEqual(self.cli()['reason'],'max_turns')
+        self.write.reset_mock()
+        self.frames = [marked]*3
+        r = self.cli()
+        self.assertIn('ABORT=puzzle_outline cells=14',r['reason'])
+        self.assertEqual((r['exit'],r['sent']), (2,0))
+        self.write.assert_not_called()
+
+    def test_post_release_wave_latches_before_another_plan(self):
+        base = self.archived_frame('t1')
+        changed = base.copy()
+        changed[620:710,:180] = base[620:710,:180].reshape(90,2,90,3)[:,::-1].reshape(90,180,3)
+        banner = changed.copy()
+        cv2.putText(banner,'Battle 02/08',(220,180),cv2.FONT_HERSHEY_SIMPLEX,.56,(155,)*3,1,cv2.LINE_AA)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        self.observe.side_effect = OBSERVE_BOARD  # Exercise timed captures in the actual guard.
+        for transient in (False, True):
+            run = self.dir/str(transient)
+            run.mkdir()
+            self.args[0], self.args[-1] = str(run), str(self.ref)
+            after = []
+            def grab(adb,deadline=None):
+                if deadline is None:
+                    f = base if not after else changed
+                else:
+                    f = changed if transient and after else banner
+                    after.append(f)
+                return cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes()
+            self.write.reset_mock()
+            clock = itertools.count(0,.12)
+            with patch('drag.capture_raw',side_effect=grab), patch('time.monotonic',side_effect=lambda:next(clock)):
+                r = self.cli('--max-turns','2')
+            self.assertGreaterEqual(len(after),2)
+            self.assertTrue(r['screen_confirmed'])
+            self.assertEqual((r['exit'],r['sent'],r['reason']), (2,1,'post_release:wave_transition'))
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+            self.assertTrue(np.array_equal(turn.screen.read_frame(Path(r['log']).parent/'turn-001.post-event.png'), banner))
+
+    def test_post_release_retains_frozen_rune_before_second_plan(self):
+        base = self.archived_frame('t1')
+        after = base.copy()
+        cells = turn.tiles(drag.board(after))
+        cells[0][:],cells[1][:] = cells[1].copy(),cells[0].copy()
+        frozen = after.copy()
+        turn.tiles(drag.board(frozen))[0][:] = turn.tiles(drag.board(self.archived_frame('t2')))[5]
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.observe.side_effect = OBSERVE_BOARD
+        for transient in (False,True):
+            steps = iter([base,base,after,after,base])
+            samples = []
+            def capture(adb,deadline=None):
+                if deadline is None:
+                    f = next(steps)
+                else:
+                    f = after if transient and len(samples) >= 2 else frozen
+                    samples.append(f)
+                return cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes()
+            clock = itertools.count(0,.1)
+            self.write.reset_mock()
+            with patch('drag.capture_raw',side_effect=capture), patch('time.monotonic',side_effect=lambda:next(clock)):
+                r = self.independent_cli('--max-turns','2')
+            self.assertGreaterEqual(len(samples),4)
+            self.assertEqual((r['exit'],r['sent'],r['screen_confirmed']),(2,1,True),r)
+            self.assertTrue(r['reason'].startswith('post_release:'),r)
+            self.assertRegex(r['reason'], 'unknown_or_special_cell:0,0|ABORT=unknown-or-special 0,0')
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+            out = Path(r['log']).parent
+            self.assertFalse((out/'turn-002.log').exists())
+            self.assertTrue(np.array_equal(turn.screen.read_frame(out/'turn-001.post-event.png'),frozen))
+
+    def test_entire_native_w5_board(self):
+        base = self.archived_frame('w5-ref')
+        rank = turn.PHONE/'screenshots/relics-20261204-1121/rank1'
+        self.assertTrue(np.array_equal(base,turn.screen.read_frame(rank/'w5-ref.png')))
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.frames = [base,base,self.next_board(base)]
+        r = self.cli()
+        self.assertEqual((r['exit'],r['sent'],self.opens,r['reason']),(2,1,1,'max_turns'),r)
+        self.assertTrue(any(c.args[0].startswith(b'd ') for c in self.write.call_args_list))
+
+    def test_native_idle_phases_through_planning_gate_and_post(self):
+        src = turn.PHONE/'screenshots/relics-20261204-1121/arena'
+        plan = turn.screen.read_frame(src/'light2-ref.png')
+        gate = drag.raw_frame((src/'drag-gate-1796359398999076900.raw').read_bytes())
+        self.assertFalse(np.array_equal(plan[:620],gate[:620]))
+        self.assertTrue(np.array_equal(drag.board(plan),drag.board(gate)))
+        self.ref.unlink()
+        turn.save_png(self.ref,gate)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.frames = [plan,gate,self.next_board(plan)]
+        r = self.cli()
+        self.assertEqual((r['exit'],r['sent'],self.opens,r['reason']),(2,1,1,'max_turns'),r)
+        # An additional prompt inside a verified animation must not inherit its permission.
+        self.write.reset_mock()
+        for x,y in ((220,180),(24,546)):
+            prompt = gate.copy()
+            cv2.putText(prompt,'OK',(x,y),cv2.FONT_HERSHEY_SIMPLEX,.45,(105,)*3,1,cv2.LINE_AA)
+            self.frames = [plan,prompt]
+            r = self.independent_cli()
+            self.assertEqual((r['sent'],r['reason']),(0,'wave_stage_or_dialog_changed'),r)
+            self.write.assert_not_called()
+
+    def test_held_out_water_edge_variant_on_ordinary_board(self):
+        src = turn.PHONE/'screenshots/stamina2-20261203-230904'
+        self.assertEqual((src/'w4a.txt').read_text().split()[17],'w')
+        # The gallery crop came from the PNG. Read the held-out raw capture for this replay.
+        held = drag.raw_frame((src/'drag-gate-1796312023503380500.raw').read_bytes())
+        water = turn.tiles(drag.board(held))[17]
+        base = turn.screen.read_frame(turn.PHONE/'screenshots/relics-20261204-1121/arena/light2-ref.png')
+        variant = base.copy()
+        dest = turn.tiles(drag.board(variant))[17]
+        self.assertEqual(np.argwhere(np.any(dest != water,axis=2)).tolist(),[[0,x] for x in range(43,47)])
+        dest[:] = water
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        self.frames = [variant,variant,self.next_board(variant)]
+        r = self.independent_cli()
+        self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
+        dest[0,45] ^= 1  # A different edge is not a verified variant.
+        self.frames = [variant]*3
+        self.write.reset_mock()
+        self.assertEqual(self.independent_cli()['reason'],'unknown_or_special_cell:5,2')
+        self.write.assert_not_called()
+
+    def test_light2_live_planning_gate_and_hp_strip(self):
+        src = turn.PHONE/'screenshots/relics-20261204-1121/arena'
+        ref,live = [turn.screen.read_frame(src/f'light2-{n}.png') for n in ('ref','live')]
+        self.assertEqual(np.count_nonzero(np.any(ref[593:620]!=live[593:620],axis=2)),89)
+        self.assertTrue(np.array_equal(ref[596:620],live[596:620]))
+        self.ref.unlink()
+        turn.save_png(self.ref,ref)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        for planning,gate in ((live,ref),(ref,live)):
+            self.frames = [planning,gate,self.next_board(live)]
+            r = self.independent_cli()
+            self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
+        for row in (594,602):
+            prompt = live.copy()
+            cv2.putText(prompt,'OK',(140,row+3),cv2.FONT_HERSHEY_SIMPLEX,.40,(105,)*3,1,cv2.LINE_AA)
+            self.frames = [ref,prompt]
+            self.write.reset_mock()
+            self.assertEqual(self.independent_cli()['sent'],0)
+            self.write.assert_not_called()
+
+    def test_post_hp_update_not_a_wave_change_but_gate_is_exact(self):
+        base = self.archived_frame('w5-ref')
+        damaged = base.copy()
+        damaged[597:620,385:397] = base[597:620,397:409]
+        tiles = turn.tiles(drag.board(damaged))
+        tiles[0][:],tiles[1][:] = tiles[1].copy(),tiles[0].copy()
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        reader = OCR_ENGINE()
+        self.assertEqual(SCAN(damaged,reader)['hp'],(205633,205643))
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        end = self.next_board(damaged)
+        post = [damaged,end]
+        def observe(adb,before,anim,attempt,deadline,post_sample):
+            post_sample(cv2.cvtColor(post.pop(0),cv2.COLOR_BGR2RGB).tobytes())
+            attempt.confirmed = True
+        self.observe.side_effect = observe
+        self.frames = [base,base,damaged,damaged,end]
+        r = self.independent_cli('--min-hp-percent','60','--max-turns','2')
+        self.assertEqual((r['exit'],r['sent'],r['reason']),(2,2,'max_turns'),r)
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),2)
+        for bad,reason in ((damaged.copy(),'post_release:low_team_hp'),(damaged.copy(),'post_release:hp_hud_changed')):
+            floor = '100' if reason.endswith('low_team_hp') else '60'
+            if floor == '60':
+                bad[604,383] ^= 1  # Extra pixels near a valid digit change have no matching source.
+            self.frames = [base,base]
+            post[:] = [bad]
+            self.assertEqual(self.independent_cli('--min-hp-percent',floor)['reason'],reason)
+        # Damage with no board change in the fresh pre-touch sample must send zero packets.
+        gate = base.copy()
+        gate[596:620] = damaged[596:620]
+        self.frames = [base,gate]
+        self.write.reset_mock()
+        self.assertEqual(self.independent_cli('--min-hp-percent','60')['reason'],'hp_hud_changed')
+        self.write.assert_not_called()
+
+    def test_native_hp_fill_and_digits_need_matching_values_and_pixels(self):
+        src = turn.PHONE/'screenshots/relics-20261204-1121/arena'
+        frames = [turn.screen.read_frame(src/n) for n in ('light2-ref.png','water4-ref.png')]
+        strips = [f[596:620] for f in frames]
+        hp = [(311521,315000),(315000,315000)]
+        for i in (0,1):
+            self.assertTrue(turn.hp_update(strips[i],strips[1-i],hp[i],hp[1-i]))
+            self.assertFalse(turn.hp_update(strips[i],strips[1-i],hp[i],(300000,315000)))
+        added = strips[1].copy()
+        added[4,100] ^= 1
+        self.assertFalse(turn.hp_update(strips[0],added,*hp))
+
+    def test_arena_receipt_stops_without_input(self):
+        src = turn.PHONE/'screenshots/arena-run-20261203-193524/b3/result.png'
+        result = cv2.resize(turn.screen.read_frame(src),(540,1170),interpolation=cv2.INTER_AREA)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.frames = [result]
+        r = self.cli()
+        self.assertEqual((r['exit'],r['sent'],self.opens,r['reason']),(0,0,0,'stage_finished'),r)
+        # Removing either the score or the return control invalidates the receipt.
+        for y,Y in ((563,605),(1118,1152)):
+            partial = result.copy()
+            partial[y:Y] = 0
+            self.frames = [partial]
+            r = self.independent_cli()
+            self.assertEqual((r['exit'],r['sent'],self.opens),(2,0,0),r)
+        self.write.assert_not_called()
+
+    def test_dialog_over_recognizable_receipt_stops_without_touch(self):
+        src = turn.PHONE/'screenshots/arena-run-20261203-193524/b3/result.png'
+        over = cv2.resize(turn.screen.read_frame(src),(540,1170),interpolation=cv2.INTER_AREA)
+        # Full-screen OCR misses this faint control; the arena receipt itself remains legible.
+        cv2.putText(over,'OK',(220,700),cv2.FONT_HERSHEY_SIMPLEX,.45,(105,)*3,1,cv2.LINE_AA)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        data = SCAN(over,reader)
+        self.assertTrue(data['result'])
+        self.assertIn('ok',data['dialog'])
+        self.frames = [over]
+        r = self.cli()
+        self.assertEqual((r['exit'],r['sent'],r['reason']),(2,0,'dialog_or_menu'),r)
+        self.write.assert_not_called()
+        samples = turn.PostSamples()
+        samples.add(cv2.cvtColor(over,cv2.COLOR_BGR2RGB).tobytes())
+        with self.assertRaisesRegex(turn.Stop,'post_release:dialog_or_menu'):
+            samples.inspect(reader,turn.options(self.args),self.frame,{},self.dir/'overlay.png',turn.atlas())
+
+    def test_connection_retry_dialog_vetoes_receipt_initial_and_post_release(self):
+        clean = cv2.resize(turn.screen.read_frame(turn.PHONE/'screenshots/arena-run-20261203-193524/b3/result.png'),
+                           (540,1170),interpolation=cv2.INTER_AREA)
+        overlay = clean.copy()
+        # This is the reviewer's rendered connection panel. No system font is needed at test time.
+        overlay[684:814,99:442] = turn.screen.read_frame(turn.HERE/'fixtures/turn-retry-dialog.png')
+        self.assert_receipt_handoff(clean,overlay,'重試')
+
+    def test_level_up_panel_vetoes_receipt_initial_and_post_release(self):
+        folder = turn.PHONE/'screenshots/enota7-20261203-112122'
+        panel,clean = [cv2.resize(turn.screen.read_frame(folder/name),(540,1170),interpolation=cv2.INTER_AREA)
+                       for name in ('010-before.png','012-before.png')]
+        self.assert_receipt_handoff(clean,cv2.addWeighted(panel,.75,clean,.25,0),'LEVEL UP!')
+
+    def assert_receipt_handoff(self, clean, overlay, caption):
+        battle = self.archived_frame('w5-ref')
+        self.ref.unlink()
+        turn.save_png(self.ref,battle)
+        reader = OCR_ENGINE()
+        scans = []
+        def scan(f,_):
+            data = SCAN(f,reader)
+            scans.append(data)
+            return data
+        self.scan.side_effect = scan
+        for post in (False,True):
+            for frame,blocked in ((overlay,True),(clean,False)):
+                with self.subTest(post=post,blocked=blocked,caption=caption):
+                    self.frames = [battle,battle] if post else [frame]
+                    def observe(adb,before,anim,attempt,deadline,sample):
+                        self.assertTrue(attempt.down)
+                        sample(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB).tobytes())
+                        attempt.confirmed = True
+                    self.observe.side_effect = observe
+                    self.write.reset_mock()
+                    r = self.independent_cli('--max-turns','2')
+                    self.assertTrue(scans[-1]['result'])  # The receipt remains readable behind the overlay.
+                    reason = ('post_release:' if post else '')+'dialog_or_menu' if blocked else 'stage_finished'
+                    self.assertEqual((r['exit'],r['sent'],r['reason']),(2 if blocked else 0,int(post),reason),r)
+                    self.assertEqual(turn.screen.normalize(caption) in scans[-1]['dialog'],blocked)
+                    self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),int(post))
+                    if not post:
+                        self.write.assert_not_called()
+
+    def test_post_receipt_requires_final_receipt_and_no_later_dialog(self):
+        base = self.archived_frame('w5-ref')
+        src = turn.PHONE/'screenshots'
+        result,dialog = [cv2.resize(turn.screen.read_frame(src/n),(540,1170),interpolation=cv2.INTER_AREA) for n in
+                         ('arena-run-20261203-193524/b3/result.png','enota4-20261203-001504/dialog.png')]
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.observe.side_effect = OBSERVE_BOARD
+        observed = []
+        def capture(adb,deadline=None):
+            f = base
+            if deadline is not None:
+                f = dialog if observed else result
+                observed.append(f)
+            return cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes()
+        clock = itertools.count(0,.1)
+        with patch('drag.capture_raw',side_effect=capture), patch('time.monotonic',side_effect=lambda:next(clock)):
+            r = self.cli('--max-turns','3')
+        self.assertEqual([f is dialog for f in observed],[False,True,True,True,True])
+        self.assertEqual((r['exit'],r['sent'],r['reason']),(2,1,'post_release:unknown_team_hp'),r)
+        self.assertTrue(np.array_equal(turn.screen.read_frame(Path(r['log']).parent/'turn-001.post-event.png'),dialog))
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+        for seq,final in (([result,result],'finished'),([result,base,result],'battle_after_receipt'),
+                          ([base,result,base],'battle_after_receipt'),([result,dialog,result],'unknown_team_hp')):
+            samples = turn.PostSamples()
+            for f in seq:
+                samples.add(cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes())
+            record = {}
+            image = self.dir/('receipt-'+str(len(list(self.dir.glob('receipt*'))))+'.png')
+            args = (reader,turn.options(self.args),base,record,image,turn.atlas())
+            if final == 'finished':
+                self.assertEqual(samples.inspect(*args),'finished')
+            else:
+                with self.assertRaisesRegex(turn.Stop,'post_release:'+final): samples.inspect(*args)
+            self.assertEqual(record['post_event']['state'],final)
+            self.assertEqual(record['post_event']['sample'],3 if seq[0] is base else 2)
+
+    def test_first_unsafe_sample_preserves_reason_and_image_before_later_ocr(self):
+        self.solver()
+        src = turn.PHONE/'screenshots'
+        dialog,clean = [cv2.resize(turn.screen.read_frame(src/name),(540,1170),interpolation=cv2.INTER_AREA)
+                        for name in ('enota4-20261203-001504/dialog.png','enota7-20261203-112122/012-before.png')]
+        def observe(adb,before,anim,attempt,deadline,sample):
+            for f in (first_frame,self.frame):
+                sample(cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes())
+            attempt.confirmed = True
+        self.observe.side_effect = observe
+        receipt = dict(self.hud,result=True,hp=None,buttons=['返回選單'])
+        for first,first_frame,state,number in ((dict(self.hud,dialog=['ok']),dialog,'dialog_or_menu',1),
+                                               (receipt,clean,'screen_unreadable',2)):
+            with self.subTest(state=state):
+                self.scan.reset_mock()
+                self.scan.side_effect = [self.hud,first,RuntimeError('OCR unavailable')]
+                self.write.reset_mock()
+                r = self.independent_cli('--max-turns','2')
+                self.assertEqual((r['exit'],r['sent'],r['reason']),(2,1,'post_release:'+state),r)
+                self.assertTrue(r['screen_confirmed'])
+                self.assertEqual(self.scan.call_count,1+number)
+                log = Path(r['log'])
+                event = json.loads(log.read_text(encoding='utf-8'))['post_event']
+                self.assertEqual((event['sample'],event['state']),(number,state))
+                if number == 1:
+                    self.assertEqual(event['screen']['dialog'],['ok'])
+                else:
+                    self.assertIn('OCR unavailable',event['error'])
+                saved = turn.screen.read_frame(log.with_name('turn-001.post-event.png'))
+                self.assertTrue(np.array_equal(saved,first_frame if number == 1 else self.frame))
+                self.assertFalse(log.with_name('turn-002.log').exists())
+                self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+
+    def test_enemy_cd_update_after_release_preserves_scene_and_gate(self):
+        base = self.archived_frame('w5-ref')
+        after = self.next_board(base)
+        after[223:248,149:200] = self.archived_frame('t1')[223:248,188:239]
+        end = after.copy()
+        turn.tiles(drag.board(end))[2][:] = turn.tiles(drag.board(after))[1]
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        for f,cd in ((base,2),(after,1)):
+            data = SCAN(f,reader)
+            self.assertEqual((data['enemy_cd'],data['hp']),([cd],(205643,205643)))
+        def observe(adb,b,anim,attempt,deadline,post_sample):
+            post_sample(cv2.cvtColor(post.pop(0),cv2.COLOR_BGR2RGB).tobytes())
+            attempt.confirmed = True
+        self.observe.side_effect = observe
+        post = [after,end]
+        self.frames = [base,base,after,after,end]
+        r = self.independent_cli('--max-turns','2')
+        self.assertEqual((r['exit'],r['sent'],r['reason']),(2,2,'max_turns'),r)
+        for y,x in ((234,168),(350,100)):
+            unknown = after.copy()
+            unknown[y,x] ^= 1
+            self.frames = [base,base]
+            post[:] = [unknown]
+            self.assertEqual(self.independent_cli()['reason'],'post_release:wave_stage_or_dialog_changed')
+        self.frames = [base,base]
+        post[:] = [after]
+        flags = ('--stop-cd','1','--enemy-count','1')
+        self.assertEqual(self.independent_cli(*flags)['reason'],'post_release:enemy_cd_limit')
+        # A fully readable counter above the configured limit must not cause a wave handoff.
+        above = after.copy()
+        above[223:248,149:200] = self.archived_frame('t1')[223:248,34:85]
+        self.frames = [base,base,above]
+        post[:] = [above]
+        r = self.independent_cli(*flags)
+        self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
+        gate = base.copy()
+        gate[223:248] = after[223:248]
+        self.frames = [base,gate]
+        self.write.reset_mock()
+        self.assertEqual(self.independent_cli()['reason'],'wave_stage_or_dialog_changed')
+        self.write.assert_not_called()
+
+    def test_post_observation_capacity_fails_closed(self):
+        samples = turn.PostSamples()
+        for _ in range(2):
+            with self.assertRaisesRegex(turn.Stop,'incomplete_post_observation'):
+                samples.inspect(None,None,None,{},None,[])
+            for i in range(13):
+                samples.add(bytes([i]))
+        self.assertEqual(len(samples.frames),12)
+
+    def test_sparse_dotted_puzzle_outline_never_dispatches(self):
+        for dot_length, contrast in ((1,255),(2,255),(1,32)):
+            marked = self.frame.copy()
+            board = drag.board(marked)
+            dots = np.zeros(board.shape[:2],bool)
+            for y in range(4,434,5):
+                for x in (92,177):
+                    dots[y:y+dot_length,x] = True
+            for x in range(94,177,5):
+                for y in (2,447):
+                    dots[y,x:x+dot_length] = True
+            if contrast == 255:
+                board[dots] = 255
+            else:
+                board[dots] = np.where(board[dots] < 128, board[dots]+contrast, board[dots]-contrast)
+            if dot_length == 1:
+                self.assertEqual(np.any(marked != self.frame,axis=2).sum(),206)
+            self.frames = [marked,marked,marked]
+            result = self.independent_cli()
+            self.assertEqual(result['exit'],2)
+            self.assertIn('unknown_or_special_cell:', result['reason'])
+            self.write.assert_not_called()
+
+    def test_gate_rejects_new_dialog_and_wave_with_zero_packets(self):
+        base = self.archived_frame('t1')
+        self.ref.unlink()
+        turn.save_png(self.ref, base)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda frame,_: SCAN(frame,reader)
+        for text, scale, shade, key in [('OK',.55,165,'dialog'), ('Battle 02/08',.56,155,'transition')]:
+            live = base.copy()
+            cv2.putText(live,text,(220,180),cv2.FONT_HERSHEY_SIMPLEX,scale,(shade,)*3,1,cv2.LINE_AA)
+            with self.subTest(text=text):
+                self.assertTrue(SCAN(live,reader)[key])
+                self.frames = [base,live]
+                r = self.independent_cli()
+                self.assertEqual((r['exit'],r['reason'],r['sent']), (2,'wave_stage_or_dialog_changed',0))
+                self.write.assert_not_called()
+        self.assertEqual(self.opens,2)  # Both refusals occurred inside the final pre-touch gate.
+
+    def test_prompt_and_malformed_banner_already_on_planning_frame(self):
+        base = self.archived_frame('t1')
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        for banner in (False,True):
+            live = base.copy()
+            font = cv2.FONT_HERSHEY_SIMPLEX
+            if banner:
+                width = cv2.getTextSize('Battle 02',font,.55,1)[0][0]
+                for text,x in [('Battle 02',220),('/08',220+width+14)]:
+                    cv2.putText(live,text,(x,180),font,.55,(135,)*3,1,cv2.LINE_AA)
+                self.assertTrue(SCAN(live,reader)['transition'])
+            else:
+                cv2.putText(live,'OK',(220,180),font,.45,(105,)*3,1,cv2.LINE_AA)
+                im = cv2.resize(live,(1080,2340),interpolation=cv2.INTER_CUBIC)
+                self.assertTrue(any(t.upper() == 'OK' and s > .9 for t,s,_,_ in turn.screen.rows(reader,im[320:382,410:670])))
+            self.frames = [live]*3  # A final gate on the planning frame alone would match.
+            r = self.independent_cli()
+            self.assertEqual((r['exit'],r['sent'],self.opens),(2,0,0))
+            self.assertEqual(r['reason'], 'wave_transition' if banner else 'wave_stage_or_dialog_changed')
+            self.write.assert_not_called()
+
+    def test_non_gold_column_outlines_against_known_tiles(self):
+        base = self.archived_frame('t1')
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        for dotted, expected_pixels in ((True,824),(False,3176)):
+            live = base.copy()
+            b = drag.board(live)
+            mask = np.zeros(b.shape[:2],np.uint8)
+            if dotted:
+                for y in range(4,434,5):
+                    for x in (92,177): mask[y:y+2,x:x+2] = 1
+                for x in range(94,177,5):
+                    for y in (2,447): mask[y:y+2,x:x+2] = 1
+            else:
+                cv2.rectangle(mask,(92,2),(177,447),1,2)
+            b[mask==1] = np.clip(b[mask==1].astype(np.int16)+[23,12,0],0,255)
+            delta = cv2.absdiff(base,live).max(axis=2)
+            self.assertEqual((np.count_nonzero(delta),delta.max()),(expected_pixels,23))
+            self.frames = [live]*3
+            r = self.independent_cli()
+            self.assertEqual((r['exit'],r['sent'],self.opens),(2,0,0))
+            self.assertIn('unknown_or_special_cell:',r['reason'])
+            self.write.assert_not_called()
+
+    def test_planning_transition_after_confirmed_drag(self):
+        base = self.archived_frame('t1')
+        self.ref.unlink()
+        turn.save_png(self.ref,base)
+        banner = base.copy()
+        cv2.putText(banner,'Battle 02/08',(220,180),cv2.FONT_HERSHEY_SIMPLEX,.56,(155,)*3,1,cv2.LINE_AA)
+        reader = OCR_ENGINE()
+        self.scan.side_effect = lambda f,_: SCAN(f,reader)
+        self.frames = [base,base,banner]
+        r = self.cli('--max-turns','2')
+        self.assertEqual((r['exit'],r['sent'],r['reason']), (2,1,'wave_transition'))
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+
+    def test_stale_board_hp_enemy_and_wave(self):
+        self.solver()
+        for y, reason, flags in [(100,'wave_stage_or_dialog_changed',[]), (622,'board_did_not_settle',[]),
+                                 (600,'hp_hud_changed',[]), (231,'enemy_cd_region_changed',
+                                  ['--stop-cd','1','--enemy-count','1'])]:
+            live = self.frame.copy()
+            if y == 100:
+                live[y:y+60,140:220] = 240
+                self.frames = [live]
+                self.assertEqual(self.independent_cli()['reason'],reason)
+            else:
+                live[y,130] = 240
+            self.frames = [self.frame,live]
+            self.assertEqual(self.independent_cli(*flags)['reason'],reason)
+        self.write.assert_not_called()
+
+    def test_no_retry_after_uncertain_send(self):
+        self.solver()
+        self.observe.side_effect = ValueError('did not settle')
+        result = self.cli('--max-turns','3')
+        self.assertTrue(result['reason'].startswith('drag_uncertain_do_not_resend:'))
+        self.assertEqual((result['exit'],self.opens), (2,1))
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+
+    def test_audit_and_status_failure_after_down_never_replays(self):
+        self.solver()
+        observer = self.observe.side_effect
+        real_open = Path.open
+
+        def fail_log(path,*args,**kwargs):
+            if path.name == 'turns.jsonl':
+                raise OSError('no space')
+            return real_open(path,*args,**kwargs)
+
+        class ClosedOutput:
+            def write(self, _):
+                raise BrokenPipeError('closed')
+
+        for confirmed in (False,True):
+            run = self.dir/str(confirmed)
+            run.mkdir()
+            self.args[0] = str(run)
+            self.observe.side_effect = observer if confirmed else ValueError('no stable board')
+            self.write.reset_mock()
+            stderr = StringIO()
+            with patch.object(Path,'open',fail_log), redirect_stdout(ClosedOutput()), redirect_stderr(stderr):
+                code = turn.main(self.args + ['--max-turns','2'])
+            r = json.loads(stderr.getvalue())
+            self.assertEqual((code,r['exit'],r['down_attempted'],r['screen_confirmed'],r['sent']),
+                             (2,2,True,confirmed,int(confirmed)))
+            self.assertTrue(r['reason'].startswith('changed_board_stable' if confirmed else 'drag_uncertain'))
+            self.assertIn('do_not_resend', r['reason'])
+            self.assertIn('no space', r['audit_error'])
+            backup = Path(r['log']).with_name('actions.log').read_text(encoding='utf-8').splitlines()[-1]
+            self.assertEqual(json.loads(backup),r)
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
+            self.assertEqual(sum(c.args[0].startswith(b'u ') for c in self.write.call_args_list),1)
+
+    def test_missing_post_frame_audit_stops_after_confirmed_change(self):
+        self.solver()
+        observer = self.observe.side_effect
+
+        def confirm(*args):
+            observer(*args)
+            args[3].last_raw = b'test'
+
+        self.observe.side_effect = confirm
+        real_open = Path.open
+
+        def fail_post(path,*args,**kwargs):
+            if path.name.endswith('.post.raw'):
+                raise OSError('no space')
+            return real_open(path,*args,**kwargs)
+
+        with patch.object(Path,'open',fail_post), redirect_stderr(StringIO()):
+            result = self.cli('--max-turns','2')
+        self.assertEqual((result['exit'],result['sent'],result['screen_confirmed'],self.opens),(2,1,True,1))
+        self.assertIn('no space',result['audit_error'])
+
+    def test_read_battle_fields_from_screen_rows(self):
+        full = [('205643/205643',.99,780,1217), ('Battle 04/08',.85,500,600)]
+        with patch('turn.screen.rows', side_effect=[full, [], [], [], [('CD 2',.95,100,471)]]):
+            data = SCAN(self.frame, None)
+        self.assertEqual(data['hp'], (205643,205643))
+        self.assertEqual(data['enemy_cd'],[2])
+        self.assertTrue(data['transition'])
+        receipt = [('omplete',.94,550,638), ('獲得Exp',.94,270,852), ('返回選單',.95,180,2266)]
+        for rows, done in [(receipt,True), (receipt[:1],False), (receipt[1:],False)]:
+            with patch('turn.screen.rows', side_effect=itertools.chain([rows],itertools.repeat([]))):
+                self.assertEqual(SCAN(self.frame,None)['result'],done)
+
+
+SUBPROCESS_RUN = sp.run
+SCAN = turn.scan
+OCR_ENGINE = turn.screen.engine
+OBSERVE_BOARD = drag.observe_board
+if __name__ == '__main__':
+    unittest.main()

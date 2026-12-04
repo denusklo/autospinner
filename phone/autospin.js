@@ -30,6 +30,7 @@
  *   `for /L` loop structure is what's reusable.
  *   node phone/autospin.js --puzzle auto --dry # detect and solve an exact outlined match; see docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
+ *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB
  *   node phone/autospin.js --confirm          # print recognized board + path, then
  *                                             # wait for Enter before actually spinning.
  *                                             # By default, re-captures the board on
@@ -1440,8 +1441,7 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
 // staying at ~1 capture regardless of board content, so the CONFIRM prompt
 // (2026-07-10, User-reported "sometimes it takes quite a while to start
 // dragging") is instant instead of blocking on the full burst.
-function readBoardFromScreen(quick = false) {
-  const img = captureRaw();
+function readBoardFromScreen(quick = false, img = captureRaw()) {
   const noSolvableType = noSolvableTypeOverride();
   const hurricaneColumns = detectHurricaneColumns(img);
   const cells = [];
@@ -2066,7 +2066,47 @@ function askYesNo(msg) {
 }
 
 async function main() {
-  if (process.argv.slice(2).some(s => s.startsWith('--puzzle'))) {
+  const args = process.argv.slice(2);
+  let turnCells;
+  if (args.some(s => s.startsWith('--turn-frame'))) {
+    // This mode has no capture fallback, manual overrides, prompts or live options.
+    if (!args.includes('--dry') || !args.includes('--turn-frame') || !args.every(s =>
+      ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells'].includes(s) ||
+      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all)=[a-z0-9+,]+$/.test(s))) {
+      throw Error('Use --turn-frame only with --dry and ordinary solver targets');
+    }
+    const buf = fs.readFileSync(0);
+    if (buf.length !== 1080 * 2340 * 4) throw Error('Incomplete turn frame');
+    // Only a frame with no detected puzzle edges is eligible for ordinary play.
+    const { detectOutline } = require('./puzzle-outline');
+    try {
+      const outline = detectOutline((x, y) => {
+        const i = (1080 * y + x) * 4;
+        return [buf[i], buf[i + 1], buf[i + 2]];
+      }, { allowMissing: true });
+      if (outline !== null) {
+        console.log(`[TOS] ABORT=puzzle_outline cells=${outline.join(',')}`);
+        return;
+      }
+    } catch (e) {
+      console.log(`[TOS] ABORT=puzzle_outline_uncertain: ${e.message}`);
+      return;
+    }
+    turnCells = readBoardFromScreen(true, {buf, w:1080, h:2340, off:0});
+    for (const [y, row] of turnCells.entries()) for (const [x, c] of row.entries()) {
+      if (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c))) {
+        console.log(`[TOS] ABORT=unknown-or-special ${x},${y}:${cellLabel(c)}`);
+        return;
+      }
+    }
+    if (args.includes('--inspect-cells')) {
+      console.log('[TOS] ORDINARY_CELLS=' + turnCells.flat().map(cell => cellLabel(cell)).join(','));
+      return; // Post-release inspection has no route, solver, or device I/O.
+    }
+  } else if (args.includes('--inspect-cells')) {
+    throw Error('Use --inspect-cells only with --turn-frame --dry');
+  }
+  if (args.some(s => s.startsWith('--puzzle'))) {
     return require('./puzzle-mode').runPuzzle(process.argv.slice(2), {
       capture() {
         const activity = execSync('adb shell dumpsys activity activities', { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
@@ -2101,8 +2141,8 @@ async function main() {
   for (let round = 1; round <= rounds; round++) {
     if (rounds > 1) console.log(`[TOS] ROUND=${round}/${rounds}`);
 
-    const cells = boardFile ? readBoardFromFile(boardFile)
-      : await waitForStableBoard(30000, !!argValue('--shock-bases'));
+    const cells = turnCells ?? (boardFile ? readBoardFromFile(boardFile)
+      : await waitForStableBoard(30000, !!argValue('--shock-bases')));
 
     // --shock-bases override: bright shocks (esp. Light) defeat pixel base
     // detection (L15). Supply the base elements for the detected electric

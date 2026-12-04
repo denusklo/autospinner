@@ -55,6 +55,58 @@ Use the [offline feedback loop and human review page](feedback-loop.md) after ea
 
 In ten card details, OCR gave only two complete names after script normalization. It read the selection count of ten but could not associate that count with the four visible warning portraits. On the relic collection page, OCR read 31/275 as backpack usage. On the Celestial receipt it flagged `獲贈1粒魔法石`: a gift, not a cost. Read the title and field label on the image. A total coin balance is not the battle reward. [Local measurements](../../../../phone/screenshots/arena-task/OCR-LIVE.md).
 
+## Fast turn loop
+
+Use `turn.py` only inside an approved battle, on a researched ordinary wave. Do not start it on a shield that needs a special route, a skill, a hidden rune type, or 潘朵拉盒子. It never enters or leaves a stage. No OCR reading, model prediction, or previous turn grants approval.
+
+At wave setup, identify the stage, difficulty, enemy, and phase. Save one native fast PNG with `drag.py --capture-ref` and verify the wave on that image. Keep this reference for the entire invocation. Do not use a resized screenshot. Choose flags for **this wave only**. The reference identifies the expected scene by its pixels, not by a persistent wave number. Visually identical phases are not distinguishable. If the phase is ambiguous, handle it outside the loop.
+
+From the repository root, for example:
+
+```bash
+# Set TOS_SERIAL only after identifying the device. The usual USB serial is d6c36aba.
+py=.venv/Scripts/python
+tools=.agents/skills/tos-phone-tour/scripts
+"$py" -B "$tools/turn.py" "$RUN_DIR" --wave-ref "$WAVE_PNG" \
+  --first-combos 5+ --first-wave-no l --max-turns 4 --min-hp-percent 60
+```
+
+Use each option only once. A duplicate wave reference or stop limit refuses the command before device access. The turn limit defaults to one. The default HP floor is 50%. Unknown HP stops the loop. Enemy CD readings are advisory unless you specify both `--stop-cd N` and `--enemy-count N_ENEMIES`. With that limit, an incomplete reading or a CD at or below the limit stops the loop. `--solver-seconds` sets the dry solver timeout (default 20). The supported solver options are the five first-batch targets, `--clear-all`, `--beam`, and `--max-path` listed below. With an explicit `--max-path N`, the loop counts moves in the final route. If there are more than N moves, it stops before opening the touch stream. Do not supply live, manual board, mask, or skill options.
+
+Each turn uses a serial-pinned fast capture, a full warning scan, and one dry plan from that capture. A separate shadow reading records evidence only. Each complete tile must match a verified example of its color pixel for pixel. This rejects unfamiliar artwork and faint non-gold outlines that an average or a color threshold can miss. The dry solver also uses the puzzle detector before ordinary recognition. Only a frame without detected outline edges can continue. A closed, partial, or ambiguous outline stops the loop regardless of the pixel difference from a plain cell.
+
+The gallery includes two complete boards from native 540×1170 captures: `relics-20261204-1121/rank1/w5-ref.png` and `relics-20261204-1121/arena/light2-ref.png`. A separate Water example comes from `stamina2-20261203-230904/w4a-ref.png`, cell `(5,2)`. Its top edge differs from the arena Water example. Each example must still match the entire tile. The gallery also contains Pandora-marked tiles of all six colors. No part of the corner mark is masked. An ice-covered skull or an unverified tile still stops the loop. The following reference cells use `column,row` coordinates under `phone/screenshots/`:
+
+| Marked rune | Source PNG and cell |
+|---|---|
+| Water | `celestial-local-20261204-0919/w4/ref.png` `(0,1)` |
+| Fire, Heart | `relics-20261204-1121/rank1/w8-ref.png` `(0,2)`, `(5,1)` respectively |
+| Wood | `relics-20261204-1121/rank1/w5-ref.png` `(5,3)` |
+| Light | `relics-20261204-1121/rank1/t1.png` `(0,2)`. This frame also supplies the plain tile gallery. |
+| Dark | `relics-20261204-1121/rank1/w4-ref.png` `(0,0)` |
+
+The loop identifies a move by two ordered lists: the 30 rune colors in row order and the route coordinates. It sends a given route at most once for that layout. A different layout can use the same route. Before touch-down, a refusal stops the loop without recording the move as attempted. After touch-down, even an uncertain drag counts as an attempt. Use one controller at a time and keep the same `RUN_DIR` for the battle. On a later invocation, the loop reads the saved plans and touch outcomes from that directory. If the loop cannot list the battle directory or read a prior turn audit, it stops before touch. Inspect the audit rather than retrying the route.
+
+The loop sends the verified plan through `drag.py`. At planning time, it compares the scene with the approved wave reference. Before touch-down, it compares the scene with the planning frame. Both comparisons require exact scene pixels or verified idle animation. The enemy or party panel can change if both complete panel images belong to the same reviewed animation group in `scripts/fixtures/turn-idle.json`. The party panel includes rows 593 to 595, above the HP bar. There are no ignored pixels. A new prompt inside an animated panel still stops the loop. The current group covers three archived phases of the arena Light encounter, not all idle animations. An unrecognized phase requires handoff. The loop never learns a new phase from the device.
+
+The first HP strip must match the approved reference. After release, HP can change without a wave change. The new reading must meet the HP floor and have the same maximum HP. The pixels must match a verified HP strip or the changed digits must match glyphs from the original counter. All other changed pixels cause a handoff. OCR alone cannot approve the change. Before touch, the entire HP strip must still match the planning frame exactly.
+
+After release, an enemy CD can change at the same position without a wave change. Both complete counter images must match verified examples of the respective readings. The rest of the enemy panel must still match the reference or verified idle animation. `scripts/fixtures/turn-cd.png` contains 51×25 crops from `relics-20261204-1121/rank1/{w5-ref,t1,w5turn,w4-ref}.png`. An unknown change requires handoff, even when `--stop-cd` is absent. A configured CD limit still applies. The pre-touch check does not permit a new counter value.
+
+Any OCR reading containing `Battle` stops the loop, even with an unreadable counter. The pre-touch gate still requires an exact board match. The two samples must be at least one second apart. The existing three-second capture-age limit includes this comparison.
+
+After release, the observer stores each distinct frame once and records the order in which screens appeared, including returns to earlier frames. A stable pixel change can confirm the drag, but it does not prove the rune layout changed. The loop recognizes the final post-release layout and compares its colors with the pre-move layout. If they match, it stops with exit `2` and `board unchanged after move`. A change in artwork alone does not count. The same comparison applies to the next planning frame and the turn-limit frame. Each retained battle screen must pass the puzzle detector, the cell detector, and the whole-tile gallery. Even one frozen tile, wave banner, or unknown state stops the loop, regardless of later samples. A receipt must be the last observed state for a successful finish. On an apparent receipt, additional OCR strips look for prompts that the full-screen scan can miss. A dialog over a readable receipt still requires handoff. Both `重試` (Retry) and `LEVEL UP!` take precedence over Complete. The loop does not tap either panel. A return to battle after a receipt also requires handoff. Missing samples or more than 12 distinct frames stop the loop. For a complete set of samples, the loop stops inspection at the first unsafe screen. It records the sample number and reason in `turns.jsonl` and saves the screen in `*.post-event.png` when available. Do not loosen the checks or add a mask to continue.
+
+| Exit | Meaning and next action |
+|---|---|
+| `0` | The screen shows Complete and the return control, with no battle HP. A story receipt also needs the reward field. An arena receipt needs the arena heading, total score label and value, and arena HP label. The loop sends no input on either receipt. |
+| `2` | Read the JSON `reason`. Stops include sleep, lost focus, a warning or dialog, low or unknown HP, a CD limit, a changed wave or stage, and the turn limit. An unknown or special cell, unsettled board, solver timeout, `MISS`, `ABORT`, invalid plan, missing final dry marker, or drag refusal also stops the loop. |
+| `1` | A configuration, capture, solver process, or file error stopped the loop. Inspect the evidence before any further action. |
+
+The final JSON gives the path to `turns.jsonl`. Each line includes the turn, step times, readings, and outcome. The same folder contains the reference for each plan, the complete solver log when available, and the drag evidence. `sent` counts only drags with a confirmed screen change. An unchanged recognized layout still stops the loop. Check `down_attempted` even when `sent` is zero. If a log write fails after touch-down, the loop stops with exit `2`. Read `screen_confirmed` to distinguish a stable changed board from an uncertain drag. If `turns.jsonl` is unavailable, look in `actions.log`. If standard output is unavailable, look at standard error. A missing record does not mean no touch occurred. **Never resend the move or release after an uncertain drag.**
+
+On handoff, inspect a fresh screen, the stopped turn, and the approval. Handle special turns with the visual checks in [Plan from a full PNG](#plan-from-a-full-png). Never withdraw or tap a dialog to clear a refusal. At the turn limit, the loop examines the final board without planning a move. The wave reference identifies the expected scene only. A refusal does not retire the reference or reserve the board. If the wave changes, inspect it and select a verified reference and flags for that wave. The 15 to 25 second goal per turn has no live timing verification.
+
 ## Allowed spin options
 
 Use an existing `RUN_DIR`. Start `NAME` with a lowercase ASCII letter or digit. After that, use only lowercase ASCII letters, digits, `_`, or `-`. The maximum length is 32 characters. An option cannot serve as the name.
@@ -135,6 +187,12 @@ The stream exit status is diagnostic only. Status 137 can accompany either a cha
 The [recorded Celestial attempt](../../../../phone/screenshots/celestial-20261204-0735/actions.log) refused before touch-down. Passing the archived pair does not establish the current board, authorize a drag, or confirm a live result.
 
 Offline checks: `python drag.py --gate-test FAST_REF LIVE_FRAME` compares the reference with the saved `drag-gate-*.raw`. It also accepts two archived 1080x2340 PNGs for offline comparison only. Do not mix capture sizes. It prints `accept` or `reject` with the affected cells. `python drag.py --plan-test PLAN` checks a complete solver log without sending input. Use `python test_tolerant_gate.py` for the archived animation, threshold, and swap tests. `rune_gate.py` is an unused experiment, not an alternative dispatch path. Use `python test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG` for the other guard tests. Supply `pz.png`, `after-pz.png`, and the Episode 9 `bd.log`. None of these checks use ADB.
+
+### 瘋拆禮物夜, wave 3: 凍結圍城 (491)
+
+On December 4, 2026, the user identified the ice in the [first-turn frame](../../../../phone/screenshots/relics-20261204-1121/rank1/t2.png). On this turn, all 30 runes can match. Use their base colors in the dry plan. Clear as many ice-covered runes as possible on the freeze turn. Each ice-covered rune that remains cannot match for the next three turns. Do not apply the first-turn rule to a later turn without examining the new board.
+
+The user also identified the purple skull at `(5,0)` as the Pandora team's 災害 position mark. Treat a rune with this Pandora mark as its normal color. The skull itself does not prevent contact or a match. If ice or another effect is also present, apply its rule separately. [User question and cell IDs](../../../../phone/datasets/review/questions/question-45f35b5c79e648c5555cc88d.md): `(5,0)` for ice with the skull and `(0,0)` for ice alone.
 
 ## Animated cells
 

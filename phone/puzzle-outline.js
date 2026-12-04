@@ -26,7 +26,7 @@ function isOutlineGold(rgb) {
     && r + g - 2 * b >= 45;
 }
 
-function detectOutline(pixel) {
+function detectOutline(pixel, { allowMissing = false } = {}) {
   if (typeof pixel !== 'function') {
     throw new Error('Puzzle outline pixel must be a function');
   }
@@ -80,7 +80,10 @@ function detectOutline(pixel) {
     }
   }
 
-  if (edges.length === 0) throw new Error('Puzzle outline is missing');
+  if (edges.length === 0) {
+    if (allowMissing) return null;
+    throw new Error('Puzzle outline is missing');
+  }
 
   const adjacency = new Map();
   function connect(vertex, edgeIndex) {

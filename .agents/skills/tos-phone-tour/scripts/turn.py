@@ -1,0 +1,654 @@
+"""Play ordinary turns in one approved wave. Stop on any uncertain observation."""
+import argparse
+import hashlib
+from contextlib import contextmanager
+from functools import lru_cache
+import json
+from pathlib import Path
+import re
+import subprocess as sp
+import sys
+import time
+from uuid import uuid4
+
+import cv2
+import numpy as np
+
+import drag
+import screen
+
+HERE = Path(__file__).resolve().parent
+PHONE = HERE.parents[3] / 'phone'
+NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
+PLAIN = 'ldwhlf hwfwll ldwfgw wghldd wllhfl'.replace(' ', '')
+TARGET = r'(?:0?[1-9]|[1-9][0-9])\+?'
+COLORS = r'(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)'
+FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'first-runes': TARGET,
+         'first-wave-no': COLORS, 'first-wave-have': COLORS, 'clear-all': COLORS,
+         'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}'}
+
+
+class Stop(Exception):
+    pass
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def options(args):
+    p = Parser(description=__doc__, allow_abbrev=False)
+    p.add_argument('run_dir', type=Path)
+    p.add_argument('--wave-ref', required=True, type=Path, help='Verified fast PNG of the expected enemy and stage.')
+    p.add_argument('--max-turns', type=int, default=1)
+    p.add_argument('--min-hp-percent', type=int, default=50)
+    p.add_argument('--stop-cd', type=int, help='Stop at this CD or lower. Refuse an incomplete CD reading.')
+    p.add_argument('--enemy-count', type=int, help='Verified number of enemies for --stop-cd.')
+    p.add_argument('--solver-seconds', type=int, default=20)
+    for name in FLAGS:
+        p.add_argument('--' + name, action='append')
+    # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
+    seen = set()
+    for token in args:
+        if token == '--':
+            break
+        if token.startswith('--'):
+            name = token.partition('=')[0]
+            if name in seen:
+                raise ValueError('Repeated option: ' + name)
+            seen.add(name)
+    a = p.parse_args(args)
+    if not a.run_dir.is_dir() or not a.wave_ref.is_file():
+        raise ValueError('Use an existing run directory and wave reference.')
+    if not (1 <= a.max_turns <= 100 and 1 <= a.min_hp_percent <= 100 and 1 <= a.solver_seconds <= 120
+            and (a.stop_cd is None or 1 <= a.stop_cd <= 99)):
+        raise ValueError('Invalid turn limit, HP floor, CD limit or solver timeout.')
+    if (a.stop_cd is None) != (a.enemy_count is None) or (a.enemy_count is not None and not 1 <= a.enemy_count <= 6):
+        raise ValueError('Use --stop-cd with --enemy-count 1 to 6.')
+    if a.first_runes and (a.first_combos or a.first_attr_combos):
+        raise ValueError('Select either a rune target or a combo target.')
+    a.flags = []
+    for name, pattern in FLAGS.items():
+        values = getattr(a, name.replace('-', '_'))
+        if values is not None:
+            if len(values) != 1 or not re.fullmatch(pattern, values[0], re.ASCII):
+                raise ValueError('Invalid or repeated --' + name)
+            a.flags.append(f'--{name}={values[0]}')
+    a.move_limit = int(a.max_path[0]) if a.max_path else None
+    return a
+
+
+def scan(frame, reader):
+    im = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_CUBIC)
+    full = screen.rows(reader, im)
+
+    def crop(x, y, X, Y):
+        return screen.rows(reader, im[y:Y, x:X], x, y)
+
+    data = screen.parse(full, *(crop(*bounds) for bounds in screen.CROPS.values()))
+    hp_rows = crop(550, 1186, 1040, 1244)
+    hp = {tuple(map(int, text.replace(' ', '').split('/'))) for text, score, x, y in full + hp_rows
+          if 600 <= x <= 1000 and 1190 <= y <= 1240 and score >= .90
+          and re.fullmatch(r'[0-9]{1,8}/[1-9][0-9]{0,7}', text.replace(' ', ''))}
+    data['hp'] = hp.pop() if len(hp) == 1 else None
+    cd_rows = crop(0, 430, 1080, 505)
+    cds = [re.fullmatch(r'CD\s*([0-9]{1,2})', t, re.I) if s >= .80 else None for t, s, _, _ in cd_rows]
+    data['cd_positions'] = sorted((round(x/2),int(m[1])) for m,(_,_,x,_) in zip(cds,cd_rows) if m)
+    data['enemy_cd'] = [value for _,value in data['cd_positions']] or None
+    data['cd_complete'] = bool(cds) and all(cds)
+    labels = [(screen.normalize(t), x, y) for t, s, x, y in full if s >= .75]
+    def caption(text, x1, x2, y1, y2):
+        return any(t == screen.normalize(text) and x1 < x < x2 and y1 < y < y2 for t,x,y in labels)
+
+    story = caption('獲得Exp', 0, 480, 740, 950)
+    arena = (caption('競技場', 380, 700, 335, 400) and caption('總分', 160, 380, 1120, 1205)
+             and any(re.fullmatch('[0-9]+', t) and 670 < x < 950 and 1120 < y < 1205 for t,x,y in labels)
+             and caption('競技場HP', 160, 420, 1205, 1300))
+    data['result'] = (any(t in ('complete', 'omplete') and 300 < x < 800 and 500 < y < 750 for t,x,y in labels)
+                      and (story or arena) and caption('返回選單', 70, 320, 2190, 2320) and data['hp'] is None)
+    # A receipt can remain readable behind a prompt. Use overlapping strips only as extra vetoes.
+    veto_rows = list(full)
+    if data['result']:
+        for y in range(0,2340,360):
+            veto_rows.extend(crop(0,y,1080,y+480))
+        veto = screen.parse(veto_rows, [], [])
+        data['warnings'] = list(dict.fromkeys(data['warnings'] + veto['warnings']))
+        data['buttons'] = list(dict.fromkeys(data['buttons'] + veto['buttons']))
+    words = tuple(map(screen.normalize,('確定', '取消', '是否', '繼續', '復活', '關閉', '離開', '確認', '重試', 'LEVEL UP')))
+    data['dialog'] = [t for text,s,_,_ in veto_rows if s >= .75 for t in [screen.normalize(text)]
+                      if any(w in t for w in words) or t in ('ok','yes','no','confirm','cancel','retry')]
+    # Battle itself is sufficient for refusal. OCR punctuation and digits are not reliable.
+    data['transition'] = any('battle' in screen.normalize(t) for t,_,_,_ in veto_rows)
+    return data
+
+
+def hud_state(data, a):
+    if data['warnings'] != []:
+        raise Stop('warning_or_unreadable_scan')
+    result = data['result']
+    if data['dialog'] or set(data['buttons']) - ({'返回選單', '戰鬥準備'} if result else set()):
+        raise Stop('dialog_or_menu')
+    if data['transition']:
+        raise Stop('wave_transition')
+    if result:
+        return 'finished'
+    if not data['hp'] or data['hp'][0] > data['hp'][1]:
+        raise Stop('unknown_team_hp')
+    if 100 * data['hp'][0] < a.min_hp_percent * data['hp'][1]:
+        raise Stop('low_team_hp')
+    if a.stop_cd is not None:
+        if data['enemy_cd'] and min(data['enemy_cd']) <= a.stop_cd:
+            raise Stop('enemy_cd_limit')
+        if not data['cd_complete'] or len(data['enemy_cd'] or []) != a.enemy_count:
+            raise Stop('unknown_enemy_cd')
+    return 'battle'
+
+
+@lru_cache(maxsize=1)
+def idle_phases():
+    return json.loads((HERE/'fixtures/turn-idle.json').read_text(encoding='utf-8'))
+
+
+# Reviewed complete HP strips, including the fill, frame, digits, and denominator.
+# Sources: relics-20261204-1121/arena/{light2,water4}-ref.png, in that order.
+HP_STRIPS = {'b470e945d1957e1c6b181b519e9d8f41dff6da6f2c0bc43890894d515a3d98bb': (311521,315000),
+             '6e5e4cebb6219d7507403303b18d684b9cfd69aeb56e848debd716da3d938284': (315000,315000)}
+
+
+def hp_digit_starts(strip, text):
+    # Each digit and slash has one dark top stroke in this native font. Refuse other layouts.
+    x = np.flatnonzero(strip[3,260:500].max(axis=1) < 128) + 260
+    strokes = np.split(x,np.flatnonzero(np.diff(x) > 1)+1)
+    if len(strokes) == len(text) and all(2 <= len(s) <= 11 for s in strokes):
+        return [int(s[0]) for s in strokes]
+    return []
+
+
+def hp_update(before, after, old, new):
+    if old is None or new is None or old[1] != new[1] or old[0] == new[0]:
+        return False
+    if all(HP_STRIPS.get(hashlib.sha256(strip.tobytes()).hexdigest()) == tuple(hp)
+           for strip,hp in ((before,old),(after,new))):
+        return True
+    # For small damage or healing, the fill can stay at the same pixel. Accept a digit change
+    # only if the observed pixels come from that same glyph in the verified original counter.
+    a,b = (f'{hp[0]}/{hp[1]}' for hp in (old,new))
+    if len(a) != len(b) or not np.array_equal(before[0],after[0]):
+        return False
+    src,dst = hp_digit_starts(before,a),hp_digit_starts(after,b)
+    if not src or not dst:
+        return False
+    unexplained = np.any(before[1:] != after[1:],axis=(0,2))
+    for i,(left,right) in enumerate(zip(a,b)):
+        if left == right:
+            if src[i] != dst[i]:
+                return False
+            continue
+        # No broad text mask: prove every changed column against a donor of the expected digit.
+        x = np.arange(max(0,min(src[i],dst[i])-5), min(540,max(src[i],dst[i])+13))
+        for j,c in enumerate(a):
+            if c != right:
+                continue
+            donor = x + src[j] - dst[i]
+            if donor.min() < 0 or donor.max() >= 540:
+                continue
+            matches = np.all(after[1:,x] == before[1:,donor],axis=(0,2))
+            if np.all(matches[(x >= dst[i]) & (x < dst[i]+6)]):
+                unexplained[x[matches]] = False
+                break
+        else:
+            return False
+    return not np.any(unexplained)
+
+
+@lru_cache(maxsize=1)
+def cd_gallery():
+    values = (2,1,3,2,1,3,2,2,3,1)
+    strip = screen.read_frame(HERE/'fixtures/turn-cd.png')
+    if strip.shape != (25,51*len(values),3):
+        raise ValueError('Invalid enemy CD gallery.')
+    return tuple(zip(values,np.hsplit(strip,len(values))))
+
+
+def with_verified_counters(ref, frame, old, new):
+    # OCR locates the counters. Only complete, verified pixel patches can explain a change.
+    panel = frame[120:503]
+    if not old or not new or len(old) != len(new) or old == new:
+        return panel
+    changes = []
+    for (ox,ov),(nx,nv) in zip(old,new):
+        if abs(ox-nx) > 4:
+            return panel
+        if ov == nv:
+            continue
+        center = (ox+nx)//2
+        for x in range(max(0,center-29),min(490,center-20)):
+            before,after = (f[223:248,x:x+51] for f in (ref,frame))
+            if (any(v == ov and np.array_equal(before,t) for v,t in cd_gallery())
+                    and any(v == nv and np.array_equal(after,t) for v,t in cd_gallery())):
+                if changes and x < changes[-1]+51:
+                    return panel
+                changes.append(x)
+                break
+        else:
+            return panel
+    if changes:
+        panel = panel.copy()
+        for x in changes:
+            panel[103:128,x:x+51] = ref[223:248,x:x+51]
+    return panel
+
+
+def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
+    # The party animation ends at row 595. Row 596 starts the HP bar and number.
+    before,after = ref[596:620],frame[596:620]
+    if np.array_equal(before,after):
+        if old_hp is not None and tuple(old_hp) != tuple(new_hp):
+            raise Stop('hp_reading_changed_without_pixels')
+    elif not hp_update(before,after,old_hp,new_hp):
+        raise Stop('hp_hud_changed')
+    for y,Y in ((0,120), (1070,1170)):
+        if not np.array_equal(ref[y:Y], frame[y:Y]):
+            raise Stop('wave_stage_or_dialog_changed')
+    groups = idle_phases()
+    for name,y,Y in (('enemy',120,503), ('party',503,596)):
+        live = with_verified_counters(ref,frame,old_cd,new_cd) if name == 'enemy' else frame[y:Y]
+        if np.array_equal(ref[y:Y], live):
+            continue
+        pair = {hashlib.sha256(panel.tobytes()).hexdigest() for panel in (ref[y:Y],live)}
+        groups = [group for group in groups if pair.issubset(group[name])]
+        if not groups:
+            raise Stop('wave_stage_or_dialog_changed')
+
+
+def tiles(board):
+    return [board[y:y+90, x:x+90] for y in range(0,450,90) for x in range(0,540,90)]
+
+
+def atlas():
+    image = screen.read_frame(HERE / 'fixtures/turn-plain.png')
+    if image.shape != (450,540,3):
+        raise ValueError('Invalid plain-rune reference.')
+    skull = screen.read_frame(HERE / 'fixtures/turn-pandora-light.png')
+    other = screen.read_frame(HERE / 'fixtures/turn-pandora-other.png')
+    if skull.shape != (90,90,3) or other.shape != (90,450,3):
+        raise ValueError('Invalid Pandora-mark reference.')
+    marked = [(NAMES[k], cell) for k,cell in zip('wfgdh', np.hsplit(other,5), strict=True)]
+    native = screen.read_frame(HERE / 'fixtures/turn-native.png')
+    if native.shape != (900,540,3):
+        raise ValueError('Invalid native-rune references.')
+    # Native RGB captures, not downscaled full-resolution PNGs. Each source board has 30 verified cells.
+    layouts = ('hdghgh fwldhd gdfdhg dhhfwg hwllfl', 'ddflgg wffhgl ldwhhw hdglld fwffdl')
+    plain = [(NAMES[k], cell) for k,cell in zip(PLAIN, tiles(image), strict=True)]
+    for layout, board in zip(layouts,np.vsplit(native,2),strict=True):
+        plain.extend((NAMES[k], cell) for k,cell in zip(layout.replace(' ',''), tiles(board), strict=True))
+    water = screen.read_frame(HERE / 'fixtures/turn-water-edge.png')
+    if water.shape != (90,90,3):
+        raise ValueError('Invalid native Water reference.')
+    return plain + [('Water',water)] + marked + [('Light', skull)]
+
+
+def ordinary(board, labels, gallery):
+    # Require a close visual match for the *whole* cell, including all four edges.
+    # Compare only with exemplars of the dry recognizer's color. Never supply a solver label.
+    for i, (cell, label) in enumerate(zip(tiles(board), labels, strict=True)):
+        for base, example in gallery:
+            if base != label:
+                continue
+            # A hue or contrast cutoff cannot establish the absence of a non-gold outline.
+            # Match all pixels. Do not accept a ring of small differences as ordinary artwork.
+            if np.array_equal(cell, example):
+                break
+        else:
+            raise Stop(f'unknown_or_special_cell:{i%6},{i//6}')
+
+
+def frame_input(frame):
+    image = cv2.resize(frame, (1080,2340), interpolation=cv2.INTER_NEAREST)
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGBA).tobytes()
+
+
+def inspect_cells(frame, gallery, timeout):
+    # Use the planning detector, including its puzzle veto, but do not request a route.
+    proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells'],
+                  input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
+    text = proc.stdout.decode('utf-8').strip()
+    match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z,]+)',text)
+    if proc.returncode or not match:
+        raise Stop('cells_refused:' + text[:200])
+    labels = match[1].split(',')
+    if len(labels) != 30:
+        raise Stop('incomplete_cell_inspection')
+    ordinary(drag.board(frame), labels, gallery)
+    return tuple(labels)
+
+
+def dry(frame, flags, timeout, log):
+    # Node reads this exact image from stdin. It cannot capture another board in this mode.
+    with log.open('xb') as f:
+        try:
+            proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--raw-board-log', *flags],
+                          input=frame_input(frame), stdout=f, stderr=sp.STDOUT,
+                          timeout=timeout, check=False)
+        except sp.TimeoutExpired as e:
+            raise Stop('solver_timeout') from e
+    text = log.read_text(encoding='utf-8-sig')
+    return parse_plan(proc.returncode, text)
+
+
+def parse_plan(code, text):
+    refusal = re.search(r'^.*(?:ABORT|MISS|WARNING|SETTLE_|did not settle|UNKNOWN_CELLS|INFEASIBLE).*$', text, re.I | re.M)
+    if refusal:
+        raise Stop('solver_refused:' + refusal[0][:200])
+    if code != 0:
+        raise RuntimeError(f'Solver exit {code}.')
+    if not re.search(r'(?m)^\[TOS\] DRY_RUN=1(?: \(no touch sent\))?\s*\Z', text):
+        raise Stop('missing_final_dry_marker')
+    rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
+    if [r for r,_ in rows] != list('01234') or any(len(s.split(',')) != 6 for _,s in rows):
+        raise Stop('incomplete_recognition')
+    labels = [v for _,s in rows for v in s.split(',')]
+    if any(t not in NAMES.values() for t in labels):
+        raise Stop('unknown_or_special_solver_cell')
+    try:
+        return drag.route(text), labels
+    except ValueError as e:
+        raise Stop(str(e)) from e
+
+
+def prior_moves(run_dir, current):
+    """Read completed touch attempts from the battle audit. A plan alone is not an attempt."""
+    def entries(directory):
+        # glob can silently skip an unreadable directory. Consume the entire listing or stop.
+        try:
+            return list(directory.iterdir())
+        except OSError as e:
+            raise Stop(f'prior move outcome unknown: cannot list {directory.name}') from e
+
+    used = set()
+    for folder in entries(run_dir):
+        if folder == current or not folder.match('turn-loop-*'):
+            continue
+        files = entries(folder)
+        if not files:
+            continue
+        plans = {p.stem:p for p in files if p.match('turn-*.log')}
+        audit_path = folder/'turns.jsonl'
+        try:
+            with audit_path.open(encoding='utf-8') as audit:
+                for line in audit:
+                    row = json.loads(line)
+                    if type(row['turn']) is not int or type(row['down_attempted']) is not bool:
+                        raise ValueError('Invalid turn or touch outcome.')
+                    plan = plans.pop(f"turn-{row['turn']:03}", None)
+                    if row['down_attempted']:
+                        if plan is None:
+                            raise ValueError('Attempted move without a saved plan.')
+                        path,labels = parse_plan(0,plan.read_text(encoding='utf-8-sig'))
+                        used.add((tuple(labels),tuple(path)))
+            if plans:
+                raise ValueError('Plan without a recorded touch outcome.')
+        except (OSError, ValueError, KeyError, TypeError, Stop) as e:
+            raise Stop(f'prior move outcome unknown: inspect {folder.name}') from e
+    return used
+
+
+UNCHANGED = 'board unchanged after move'
+
+
+def save_png(path, frame):
+    ok, png = cv2.imencode('.png', frame)
+    if not ok:
+        raise OSError('Cannot encode the capture.')
+    with path.open('xb') as f:
+        f.write(png.tobytes())
+
+
+def shadow(image):
+    # Keep the required shadow record separate. Its labels are never read by the loop.
+    sp.run([sys.executable, '-B', str(PHONE/'tools/shadow_board.py'), str(image)], check=True,
+           stdout=sp.DEVNULL, timeout=20)
+
+
+@contextmanager
+def timed(record, name):
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        record['seconds'][name] = round(time.monotonic() - start, 3)
+
+
+def append_record(path, record):
+    line = json.dumps(record) + '\n'
+    with path.open('a', encoding='utf-8') as f:
+        if f.write(line) != len(line):
+            raise OSError('Incomplete log write.')
+
+
+def audit_stop(status, issue):
+    status['audit_error'] = issue
+    if status['screen_confirmed']:
+        status.update(exit=2, reason='changed_board_stable_audit_error_do_not_resend')
+    elif not status['down_attempted']:
+        status.update(exit=1, reason='audit_error: ' + status['reason'])
+    # An uncertain drag already has exit 2 and a no-resend reason. Preserve both.
+
+
+class PostSamples:
+    """Keep distinct full frames in capture order. OCR must not extend the drag observation deadline."""
+    def __init__(self):
+        self.frames = {}
+        self.order = []
+        self.count = 0
+        self.overflow = False
+
+    def add(self, raw):
+        self.count += 1
+        if raw not in self.frames and len(self.frames) >= 12:
+            self.overflow = True
+            return
+        index = self.frames.setdefault(raw,len(self.frames))
+        if not self.order or self.order[-1][1] != index:
+            self.order.append((self.count,index))  # A repeated frame can be the final observation.
+
+    def inspect(self, reader, a, ref, record, image, gallery, ref_hp=None, ref_cd=None):
+        if self.overflow or not self.frames:
+            raise Stop('incomplete_post_observation')
+        frames = tuple(self.frames)
+        readings = {}
+        receipt = False
+        error = None
+        for sample,index in self.order:
+            raw = frames[index]
+            if index not in readings:
+                data = None
+                try:
+                    frame = drag.raw_frame(raw)
+                    data = scan(frame, reader)
+                    state = hud_state(data, a)
+                    if state == 'battle':
+                        same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
+                        data['layout'] = inspect_cells(frame, gallery, a.solver_seconds)
+                except Stop as e:
+                    state = str(e)
+                    break
+                except Exception as e:
+                    state, error = 'screen_unreadable', f'{type(e).__name__}: {e}'
+                    break
+                readings[index] = state,data
+            state,data = readings[index]
+            if state == 'battle' and receipt:
+                state = 'battle_after_receipt'
+                break
+            receipt |= state == 'finished'
+        else:
+            sample = self.count  # Include consecutive copies of the final sample.
+        if state != 'battle':
+            record['post_event'] = dict(sample=sample, state=state, screen=data)
+            if error is not None:
+                record['post_event']['error'] = error
+            try:
+                save_png(image, drag.raw_frame(raw))
+            except (OSError, ValueError, cv2.error) as e:
+                record['post_image_error'] = str(e)
+            if state != 'finished':
+                raise Stop('post_release:' + state)
+        else:
+            record['post_layout'] = data['layout']  # Final sample, not an earlier animation frame.
+        return state
+
+
+def run(a, adb, output):
+    with a.wave_ref.open('rb') as src:
+        if src.read(8) != b'\x89PNG\r\n\x1a\n':
+            raise ValueError('Use a lossless PNG for the wave reference.')
+    ref = screen.read_frame(a.wave_ref)
+    drag.board(ref)  # Only native fast frames have this geometry.
+    reader, gallery = screen.engine(), atlas()
+    sent = 0
+    used = previous_layout = None
+    ref_hp = ref_cd = None
+    while True:
+        stem = f'turn-{sent+1:03}'
+        image = output / (stem + '.png')
+        plan = output / (stem + '.log')
+        record = dict(turn=sent+1, sent=sent, seconds={}, flags=a.flags, image=image.name,
+                      wave_ref=str(a.wave_ref), down_attempted=False)
+        attempt = drag.Attempt()
+        post = PostSamples()
+        audit_issue = None
+        start = time.monotonic()
+        try:
+            with timed(record, 'ready'):
+                drag.capture_ready(adb)
+            with timed(record, 'capture'):
+                frame = drag.raw_frame(drag.capture_raw(adb))
+                save_png(image, frame)
+                captured = time.monotonic()
+            with timed(record, 'screen'):
+                data = scan(frame, reader)
+                record['screen'] = data
+                state = hud_state(data, a)
+            if state == 'finished':
+                code, reason = 0, 'stage_finished'
+            else:
+                with timed(record, 'wave'):
+                    same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
+                    if ref_hp is None:
+                        ref_hp = tuple(data['hp'])  # The first accepted HP strip matched the reference exactly.
+                        ref_cd = data.get('cd_positions')
+                board = drag.board(frame)
+                if sent == a.max_turns:
+                    with timed(record, 'final_cells'):
+                        try:
+                            layout = inspect_cells(frame, gallery, a.solver_seconds)
+                        except Stop as e:
+                            raise Stop('final_board:' + str(e)) from e
+                    raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')
+                with timed(record, 'shadow'):
+                    shadow(image)
+                with timed(record, 'solve'):
+                    path, labels = dry(frame, a.flags, a.solver_seconds, plan)
+                    moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
+                    if a.move_limit is not None and moves > a.move_limit:
+                        raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
+                with timed(record, 'plain_cells'):
+                    ordinary(board, labels, gallery)
+                layout = tuple(labels)
+                if layout == previous_layout:
+                    raise Stop(UNCHANGED)
+                if used is None:
+                    used = prior_moves(a.run_dir, output)
+                move = (layout, tuple(path))
+                if move in used:
+                    raise Stop('same route already attempted for this layout')
+
+                def veto(live):
+                    # This is the same fresh capture used by the injector. No intervening I/O.
+                    if a.stop_cd is not None and not np.array_equal(frame[225:250], live[225:250]):
+                        raise Stop('enemy_cd_region_changed')
+                    # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
+                    same_scene(frame, live)
+                    if not np.array_equal(board, drag.board(live)):
+                        raise Stop('board_did_not_settle')
+
+                def log(message):
+                    nonlocal audit_issue
+                    if message.startswith('Audit error:'):
+                        audit_issue = message  # Includes a gate or post-frame archive error.
+                    try:
+                        with (output/'actions.log').open('a', encoding='utf-8') as f:
+                            print(stem, message, file=f)
+                    except (OSError, ValueError) as error:
+                        audit_issue = f'actions.log: {error}'
+                        raise
+
+                with timed(record, 'drag_and_settle'):
+                    time.sleep(max(0, captured + 1 - time.monotonic()))
+                    log(f'{image.name} | {plan.name} | send at most once')
+                    drag.send_once(adb, path, board, output/(stem+'.gate.raw'), attempt,
+                                   log=log, frame_veto=veto, post_sample=post.add)
+                    if not attempt.confirmed:
+                        raise Stop('drag_not_confirmed')
+                code, reason = None, 'changed_board_stable'
+        except (Stop, ValueError, sp.TimeoutExpired) as e:
+            code, reason = 2, str(e)
+        except (Exception, KeyboardInterrupt) as e:
+            code, reason = 1, f'{type(e).__name__}: {e}'
+        if attempt.down:
+            used.add(move)  # A partial touch counts. A refusal before touch does not.
+            previous_layout = layout
+        if attempt.down and (post.frames or attempt.confirmed):
+            try:
+                with timed(record, 'post_screen'):
+                    state = post.inspect(reader, a, ref, record, output/(stem+'.post-event.png'), gallery, ref_hp, ref_cd)
+                if state == 'finished' and attempt.confirmed and code is None:
+                    code, reason = 0, 'stage_finished'
+                elif state == 'battle' and record['post_layout'] == previous_layout:
+                    code, reason = 2, UNCHANGED
+            except (Exception, KeyboardInterrupt) as e:
+                code, reason = 2, str(e) or 'post_screen_unreadable'
+        if attempt.confirmed:
+            sent += 1
+        elif attempt.down and reason != UNCHANGED:
+            code, reason = 2, 'drag_uncertain_do_not_resend: ' + reason
+        # Establish the physical outcome before any fallible audit or status I/O.
+        status = dict(exit=code, reason=reason, sent=sent, down_attempted=attempt.down,
+                      screen_confirmed=attempt.confirmed, log=str(output/'turns.jsonl'))
+        if 'post_event' in record:
+            status['post_state'] = record['post_event']['state']
+        if audit_issue is not None:
+            audit_stop(status, audit_issue)
+        record.update(status, total_s=round(time.monotonic()-start, 3))
+        try:
+            append_record(output/'turns.jsonl', record)
+        except (OSError, ValueError, KeyboardInterrupt) as error:
+            audit_stop(status, f'turns.jsonl: {type(error).__name__}: {error}')
+            # Keep the no-resend status even if both files are unavailable.
+            try:
+                append_record(output/'actions.log', status)
+            except (OSError, ValueError, KeyboardInterrupt) as fallback:
+                status['fallback_error'] = str(fallback)
+        if status['exit'] is not None:
+            return status
+
+
+def main(args):
+    try:
+        a = options(args)
+        adb = drag.adb_command()
+        output = a.run_dir / ('turn-loop-' + uuid4().hex)
+        output.mkdir()
+        result = run(a, adb, output)
+    except (Exception, KeyboardInterrupt) as e:
+        result = dict(exit=1, reason=f'{type(e).__name__}: {e}')
+    message = json.dumps(result)
+    if drag.emit(sys.stdout, message) is not None:
+        drag.emit(sys.stderr, message)
+    return result['exit']
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -285,7 +285,7 @@ class Attempt:
         return 0 if self.confirmed else 3
 
 
-def observe_board(adb, gate_board, animated, attempt, deadline):
+def observe_board(adb, gate_board, animated, attempt, deadline, post_sample=None):
     import numpy as np
     candidate = None
     since = None
@@ -296,6 +296,8 @@ def observe_board(adb, gate_board, animated, attempt, deadline):
         current = board(raw_frame(raw))
         if time.monotonic() >= deadline:
             break  # A late frame cannot supply observation evidence.
+        if post_sample is not None:
+            post_sample(raw)  # Retain the full frame for inspection, not just its board crop.
         changed = bool(changed_cells(gate_board, current, animated))
         attempt.samples += 1
         attempt.last_raw = raw
@@ -353,7 +355,7 @@ def record(log, message):
         audit_warning(log, f'actions.log: {error} | {message}')
 
 
-def send_once(adb, path, reference, gate, attempt, animated=(), log=print):
+def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, post_sample=None):
     coords = iter(checked_points(path, animated))
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
@@ -365,8 +367,11 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print):
             started = time.monotonic()
             try:
                 raw = capture_raw(adb)
-                before = board(raw_frame(raw))
+                frame = raw_frame(raw)
+                before = board(frame)
                 bad, detail = compare_boards(reference, before, animated)
+                if frame_veto is not None and not bad:
+                    frame_veto(frame)  # An extra refusal only, inside the existing capture-age limit.
             finally:
                 # Include transfer, decode, and comparison. Defer all disk I/O until after release.
                 age = time.monotonic() - started
@@ -384,7 +389,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print):
                 write_packet(proc.stdin, b'u 0\nc\n')  # Exactly one release attempt, on this stream only.
                 deadline = time.monotonic() + OBSERVE_SECONDS
                 time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
-        observe_board(adb, before, animated, attempt, deadline)
+        observe_board(adb, before, animated, attempt, deadline, post_sample)
     finally:
         if attempt.stream_wait_timeout:
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')

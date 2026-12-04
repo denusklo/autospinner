@@ -1,0 +1,15 @@
+[
+  {
+    "source": "relics-20261204-1121/arena: light2-ref.png, light2-live.png, drag-gate-1796359398999076900.raw",
+    "enemy": [
+      "3cb1b7415e862059a5aaf23c43faeeb4f166452617495d70be9999cf10675127",
+      "25c0a7935e7b0f7922c3a0c990c447b67d8c13498cf988828bfddb0526ed91ff",
+      "cfaa51381c3b54bccbcf64aa214ec8ca90aac884876d37e86f0615cbe4ed4972"
+    ],
+    "party": [
+      "ba5d1f40e7a267190ba368ad5a1027a450c80a07e933c986a3aa3ae59a862c48",
+      "193095c4e8294efb202dd3460a25c5e0b51229d74cf26d6ad3bbfd8183ad6c39",
+      "052b931f2ad07d313b014a246054933dd354ababdd22f76bf00b73f52473e59e"
+    ]
+  }
+]

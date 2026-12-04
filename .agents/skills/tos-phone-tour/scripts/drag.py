@@ -18,6 +18,9 @@ OBSERVE_SECONDS = 8.0
 STABLE_SECONDS = 1.0
 RAW_WIDTH, RAW_HEIGHT = 540, 1170
 RAW_BYTES = RAW_WIDTH * RAW_HEIGHT * 3
+PATCH = 90
+CHANNEL_DELTA = 60
+MAX_CHANGED_PIXELS = PATCH * PATCH // 4
 RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=raw-frames '
                f'--time-limit 1 - 2>/dev/null | head -c {RAW_BYTES}')
 
@@ -129,22 +132,33 @@ def check_steps(path):
         raise ValueError('Each move must go to an orthogonal neighbor. No touch.')
 
 
-def changed_cells(reference, live, animated=()):
+def patch_counts(reference, live):
+    """Count changed pixels in the central 90x90 capture pixels of each cell."""
     import cv2
+    import numpy as np
     if reference.shape != live.shape:
         raise ValueError('Capture sizes differ. Do not resize the reference. No touch.')
+    if reference.shape not in ((450,540,3),(900,1080,3)) or any(b.dtype != np.uint8 for b in (reference,live)):
+        raise ValueError('Unexpected board geometry or pixel format.')
+    if any(not np.any(b != b[0,0]) for b in (reference,live)):
+        raise ValueError('Uniform board region. No usable comparison.')
     size = reference.shape[1] // 6
-    delta = cv2.absdiff(reference, live)
-    bad = []
-    for y in range(5):
-        for x in range(6):
-            if (x, y) in animated:
-                continue
-            cell = delta[size*y:size*(y+1), size*x:size*(x+1)]
-            # The two archived captures of the same board had zero channel difference.
-            if cell.any():
-                bad.append((x, y))
-    return bad
+    start = (size - PATCH) // 2
+    crop = slice(start, start + PATCH)
+    diff = cv2.absdiff(reference, live).reshape(5, size, 6, size, 3)
+    hot = (diff[:,crop,:,crop,:] > CHANNEL_DELTA).any(axis=4)
+    return hot.sum(axis=(1,3))
+
+
+def compare_boards(reference, live, animated=()):
+    counts = patch_counts(reference, live)
+    bad = [(x,y) for y in range(5) for x in range(6) if (x,y) not in animated and counts[y,x] > MAX_CHANGED_PIXELS]
+    detail = ', '.join(f'{x},{y}: {counts[y,x]}/{PATCH*PATCH}' for x,y in bad)
+    return bad, detail
+
+
+def changed_cells(reference, live, animated=()):
+    return compare_boards(reference, live, animated)[0]
 
 
 def route(text):
@@ -271,7 +285,7 @@ class Attempt:
         return 0 if self.confirmed else 3
 
 
-def observe_board(adb, before, animated, attempt, deadline):
+def observe_board(adb, gate_board, animated, attempt, deadline):
     import numpy as np
     candidate = None
     since = None
@@ -282,11 +296,9 @@ def observe_board(adb, before, animated, attempt, deadline):
         current = board(raw_frame(raw))
         if time.monotonic() >= deadline:
             break  # A late frame cannot supply observation evidence.
-        if not np.any(current != current[0, 0]):
-            raise ValueError('Uniform post-release board region; no usable observation.')
+        changed = bool(changed_cells(gate_board, current, animated))
         attempt.samples += 1
         attempt.last_raw = raw
-        changed = bool(changed_cells(before, current, animated))
         attempt.saw_change |= changed
         attempt.stable_s = 0.0
         if not changed:
@@ -354,12 +366,12 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print):
             try:
                 raw = capture_raw(adb)
                 before = board(raw_frame(raw))
-                bad = changed_cells(reference, before, animated)
+                bad, detail = compare_boards(reference, before, animated)
             finally:
                 # Include transfer, decode, and comparison. Defer all disk I/O until after release.
                 age = time.monotonic() - started
             if bad:
-                raise ValueError(f"Board changed: {bad}. No touch.")
+                raise ValueError(f'Board comparison refused {bad}. {detail}. No touch.')
             if age > MAX_CAPTURE_AGE:
                 raise ValueError(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
             attempt.down = True  # A partial write can reach the phone.
@@ -401,8 +413,8 @@ def main(args):
         if len(args) != 3:
             raise ValueError('Usage: drag.py --gate-test REFERENCE LIVE_FRAME [--animated "c,r ..."]')
         reference, live = (read_board(Path(p), archive=True) for p in args[1:])
-        bad = changed_cells(reference, live, animated)
-        print(f"reject {bad}" if bad else "accept")
+        bad, detail = compare_boards(reference, live, animated)
+        print(f'reject {bad}: {detail}' if bad else 'accept')
         return int(bool(bad))
 
     if args[:1] == ["--plan-test"]:

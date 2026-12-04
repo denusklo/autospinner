@@ -13,11 +13,27 @@ from rapidocr_onnxruntime import RapidOCR
 CONVERTER = OpenCC('t2s')
 
 
+def load_corrections(path):
+    rules={}
+    for line in path.read_text(encoding='utf-8-sig').splitlines():
+        if not line or line.startswith('#'): continue
+        wrong,right,evidence=line.split('\t')
+        if not all((wrong,right,evidence)) or wrong in rules: raise ValueError('Invalid OCR correction.')
+        rules[wrong]=right
+    return rules
+
+
+RULES=load_corrections(Path(__file__).with_name('ocr_corrections.tsv'))
+
+
+def corrected(text):
+    for wrong,right in RULES.items(): text=text.replace(wrong,right)
+    return text
+
+
 def normalize(text):
-    text = CONVERTER.convert(unicodedata.normalize('NFKC', text)).casefold()
-    text = ''.join(c for c in text if c.isalnum())
-    # RapidOCR reads 隊伍 as 隧伍 on the preparation screen. Keep raw box text unchanged.
-    return text.replace('隧伍', '队伍')
+    text = CONVERTER.convert(corrected(unicodedata.normalize('NFKC', text))).casefold()
+    return ''.join(c for c in text if c.isalnum())
 
 
 def contains(line, target):

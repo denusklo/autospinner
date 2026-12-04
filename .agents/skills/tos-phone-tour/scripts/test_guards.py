@@ -13,6 +13,7 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 import cv2
+import numpy as np
 import drag
 
 
@@ -82,18 +83,36 @@ def flip(raw, x, y):
     return bytes(result)
 
 
+def replace_cell(raw, dst, source=None):
+    frame = np.frombuffer(raw, np.uint8).reshape(1170,540,3).copy()
+    def tile(at):
+        x,y=at
+        return frame[620+90*y:710+90*y,90*x:90*x+90]
+    cell=tile(dst)
+    if source is None:  # Textured but unreadable monochrome pattern, not a rune.
+        cell[:]=(((np.indices((90,90))[0]//12)%2)*170+30)[:,:,None]
+    else:
+        cell[:]=tile(source).copy()
+    return frame.tobytes()
+
+
 def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', stream_exit=137,
-               fault=None, wait_timeouts=0, pre_fault=None, gate_kind='exact', audit_fault=None):
+               fault=None, wait_timeouts=0, pre_fault=None, gate_kind='exact', audit_fault=None, archived_gate=None,
+               compare_seconds=0.0, archived_post=None, path=((0,0),(1,0)), mask=()):
     """Run the production CLI, including observation. All device I/O and elapsed time are fake."""
     folder = Path(tempfile.mkdtemp(dir=run))
     plan = folder / 'plan.txt'
-    plan.write_text('PATH=0,0 1,0\n', encoding='utf-8')
+    plan.write_text('PATH='+' '.join(f'{x},{y}' for x,y in path)+'\n', encoding='utf-8')
     raw = ref.read_bytes()
-    masked = flip(raw, 360, 710)  # First pixel of (4,1); route never enters this cell.
-    gate_raw = {'exact': raw, 'animated': masked, 'mismatch': flip(raw, 539, 1069), 'short': raw[:-1]}[gate_kind]
-    cmd = [folder, ref, plan] + (['--animated', '4,1'] if gate_kind == 'animated' else [])
-    a, b = flip(gate_raw, 45, 665), flip(gate_raw, 135, 665)
-    outside, masked_only = flip(gate_raw, 0, 619), flip(gate_raw, 361, 710)
+    masked = replace_cell(raw,(4,1))  # Large change in one off-path cell.
+    gate_raw = {'exact': raw, 'animated': masked, 'mismatch': replace_cell(raw,(5,4),(0,0)), 'short': raw[:-1]}[gate_kind]
+    if archived_gate is not None: gate_raw = archived_gate
+    if gate_kind == 'animated': mask=((4,1),)
+    cmd = [folder, ref, plan] + (['--animated',' '.join(f'{x},{y}' for x,y in mask)] if mask else [])
+    post_source = raw if gate_kind == 'short' else gate_raw  # A short gate must stop before observation.
+    a, b = replace_cell(post_source,(0,0),(2,0)), replace_cell(post_source,(1,0),(2,0))
+    outside = flip(gate_raw, 0, 619)
+    masked_only = raw if gate_kind == 'animated' else gate_raw
     clock, events, packets, samples = Clock(), [], [], []
     released_at = None
     proc = Mock(returncode=None)
@@ -168,6 +187,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
             clock.sleep(timeout + 0.01)  # Otherwise stable, but the reply finishes too late.
         else:
             clock.sleep(duration)
+        if archived_post is not None:
+            return archived_post  # Repeat this independent saved frame after the mock release.
         if mode == 'stable':
             return (gate_raw, b, a)[min(n, 2)]
         if mode == 'change-back' or mode == 'slow-tail':
@@ -176,7 +197,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
             return a if n % 2 else b
         if mode == 'masked-unstable':
             return flip(a, 360, 710) if n % 2 else a
-        return {'unchanged': gate_raw, 'outside': outside, 'masked-only': masked_only, 'short': b'x',
+        return {'unchanged': gate_raw, 'shimmer-only': raw, 'outside': outside, 'masked-only': masked_only, 'short': b'x',
                 'black': bytes(len(raw)), 'late': a}[mode]
 
     log_count = 0
@@ -192,8 +213,11 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
             raise OSError('mock archive error')
         return real_open(path, mode, *args, **kw)
 
+    compare = drag.compare_boards
+    def timed_compare(*args):
+        clock.sleep(compare_seconds); return compare(*args)
     out, err = io.StringIO(), io.StringIO()
-    with patch.dict(os.environ, TOS_SERIAL=ADB[-1]), patch.object(drag, 'time', clock), \
+    with patch.object(drag,'compare_boards',side_effect=timed_compare), patch.dict(os.environ, TOS_SERIAL=ADB[-1]), patch.object(drag, 'time', clock), \
          patch.object(drag, 'HEADER_TIMEOUT', 0.05 if header == 'silent' else 5.0), \
          patch.object(drag.sp, 'Popen', side_effect=start) as popen, patch.object(drag.sp, 'check_output', side_effect=read_device), \
          patch.object(drag.sp, 'run', side_effect=AssertionError('Unexpected extra process')) as extra, \
@@ -221,11 +245,13 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     if expected == 1:
         assert not packets and not samples
     else:
-        assert packets[0] == b'd 0 90 1330 100\nc\n' and packets[-1] == b'u 0\nc\n'
+        x,y=path[0]
+        assert packets[0] == f'd 0 {90+180*x} {1330+180*y} 100\nc\n'.encode() and packets[-1] == b'u 0\nc\n'
         assert all(re.fullmatch(rb'm 0 \d+ \d+ 100\nc\n', p) for p in packets[1:-1])
         assert len(packets) == 2 + {'d': 0, 'm': 1}.get(fault, 10), packets
         if expected == 0:
-            assert len(samples) >= 3 and samples[-1] - (samples[2] + 0.12) >= 1.0
+            first_stable = 0 if archived_post is not None else 2
+            assert len(samples) >= 3 and samples[-1] - (samples[first_stable] + 0.12) >= 1.0
         else:
             assert 'Inspect the phone. Never resend.' in err.getvalue()
         if mode != 'late':
@@ -237,13 +263,13 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         if wait_timeouts:
             assert 'stream_wait_timeout=True' in audit, audit
         if header == 'valid' and not pre_fault:
-            assert f'capture_age_s={age:.6f}' in audit and f'stream_exit={proc.returncode}' in audit
+            assert f'capture_age_s={age+compare_seconds:.6f}' in audit and f'stream_exit={proc.returncode}' in audit
         if gate_kind == 'animated':
             assert '| animated=4,1 |' in audit
     if header == 'valid' and not pre_fault and audit_fault != 'archive':
         assert (folder / 'drag-gate-123.raw').read_bytes() == gate_raw
     if expected == 0 and audit_fault != 'archive':
-        assert (folder / 'drag-gate-123.post.raw').read_bytes() == a
+        assert (folder / 'drag-gate-123.post.raw').read_bytes() == (a if archived_post is None else archived_post)
     if audit_fault:
         assert 'Audit error:' in err.getvalue()
         assert ('Cannot record audit error' in output if audit_fault == 'log-unavailable' else 'Audit error:' in audit)
@@ -420,15 +446,15 @@ def movement_checks(ref, run):
 
 def animated_checks(ref, run):
     frame = cv2.imread(str(ref))
-    frame[710:800, 360:450] ^= 1
+    frame[710:800,360:450] ^= 128  # Every pixel in the cell differs by more than 60.
     live = run / 'animated.png'
     assert cv2.imwrite(str(live), frame)
     gate = ['--gate-test', ref, live]
     option = ['--animated', '4,1']
     cli(gate, 1, 'reject [(4, 1)]')
     cli(gate + option, 0, 'accept')
-    cli(gate + ['--animated', '0,1 1,1 2,1 3,1 4,1 5,1'], 0, 'accept')
-    frame[710, 450, 0] ^= 1
+    cli(['--gate-test', ref, ref, *option], 0, 'accept')
+    frame[710:800,450:540] ^= 128
     assert cv2.imwrite(str(live), frame)
     cli(gate + option, 1, 'reject [(5, 1)]')
     plan = run / 'animated-plan.txt'
@@ -470,7 +496,7 @@ def main(ref, changed, log):
                 interior[interior < 255] += 1
             fixture = run / f'interior-{size}.png'
             assert cv2.imwrite(str(fixture), frame)
-            cli(['--gate-test', ref, fixture], 1, 'reject [(0, 0)]')
+            cli(['--gate-test', ref, fixture], 0, 'accept')
         for side in ('top', 'bottom', 'left', 'right'):
             frame = full.copy()
             cell = frame[1240:1420, :180]
@@ -478,7 +504,7 @@ def main(ref, changed, log):
             band[:] = 255
             edge = run / f'{side}.png'
             assert cv2.imwrite(str(edge), frame)
-            cli(['--gate-test', ref, edge], 1, 'reject [(0, 0)]')
+            cli(['--gate-test', ref, edge], 0, 'accept')  # Outside the full-size center patch.
 
         status = PROBE['stream']['exit']
         assert status == 137 and 'Ignore touch event' in PROBE['release']['stdout']

@@ -5,6 +5,8 @@ description: Guide a Tower of Saviors player through the Traditional Chinese And
 
 # Tower of Saviors phone tour
 
+Git preserves the [stage records](references/stages.md), [arena rules](references/arena.md), and [verified labels and small crops](../../../phone/datasets/labelled/) after commit. Full captures, review notes, and model files stay local. Evidence links to these files can be local-only. An agent session is not an archive. Start each new session from the references, not the previous chat.
+
 ## Connect and record
 
 1. Use `adb devices -l` and `adb mdns services`. Connect only to the identified phone. If its identity is unclear, ask. Do not scan the network.
@@ -14,7 +16,13 @@ description: Guide a Tower of Saviors player through the Traditional Chinese And
 5. Inspect a fresh screenshot. Identify the Chinese title and visible control. Scale preview coordinates to the original screen size. Do not reuse coordinates from another run without a fresh inspection.
 6. Tap one visible control. Record the time, observation, intended action, coordinates, and actual result. Inspect the result before the next action. After a timeout, inspect the screen and log first. The tap can succeed before the timeout.
 
-For a [screen or warning check](references/places.md#read-screen-text), use [ocr.py](scripts/ocr.py) on a saved image with the repository `.venv` Python. OCR does not authorize an action.
+### Required OCR checks
+
+- Use the repository `.venv` Python with [screen.py](scripts/screen.py). Use OCR for stamina, its timer, Magic Stones, coins, arena tickets, backpack usage, souls, and selection counts. Save the reading from `screen.py IMAGE --json` with the full image. `null` means unknown, not zero.
+- **Before every 確定, OK, or other confirmation**, scan a fresh full screenshot with `screen.py IMAGE --json`. During approved phone use, `screen.py --live --run-dir RUN_DIR --json` saves a fresh PNG and its readings. Neither mode sends input.
+- Inspect the image even if `warnings` is `[]`. Compare the visible action, target, count, and cost with the user's approval. If there is a warning, a mismatch, or an unreadable value, stop and inspect the image. Do not tap while a discrepancy remains. If the screen changes, repeat the scan and visual check.
+- OCR never authorizes or triggers a tap. Use `step.sh RUN_DIR N X Y LABEL` only for an independently approved action. The optional `--scan-warnings` prints warnings **after** that tap. It does not replace the pre-confirm scan. If a tap or capture gives an error, inspect the phone. Do not repeat the tap.
+- Read each card name on its detail screen. For names, use `card_name` or [cropped OCR](references/places.md#read-screen-text). `ocr.py --expect` helps read a name. It is never a tap gate. A portrait or partial name cannot establish identity.
 
 ## Navigate
 
@@ -42,6 +50,8 @@ For inventory and duplicate checks, use the [backpack skill](../tos-backpack/SKI
 ## Battle and approval
 
 Use the [battle playbook](references/battle.md) for helper selection, shield settings, and guarded drags. Inspect the stage preview before spending stamina.
+
+**Agent brief:** If a rune, portrait, or new state is uncertain, stop moving and ask the user. Use `phone/tools/ask_user.py` on the saved frame. Send the resulting question and image links. Wait for the answer. Use the [human review page and offline feedback loop](references/feedback-loop.md) after each session. A label does not authorize input.
 
 - Accept a user limit such as “battles until stamina ≈ N.” Record the authorized stages and limit. Compare the next cost with the remaining budget before each entry. Stop if the limit is unclear or the next entry would cross it.
 - Without a budget, obtain approval for the specific fight. A stamina budget does not authorize refills or other spending.

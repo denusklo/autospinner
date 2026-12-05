@@ -115,7 +115,8 @@ def scan(frame, reader):
         veto = screen.parse(veto_rows, [], [])
         data['warnings'] = list(dict.fromkeys(data['warnings'] + veto['warnings']))
         data['buttons'] = list(dict.fromkeys(data['buttons'] + veto['buttons']))
-    words = tuple(map(screen.normalize,('確定', '取消', '是否', '繼續', '復活', '關閉', '離開', '確認', '重試', 'LEVEL UP')))
+    words = tuple(map(screen.normalize,('確定', '取消', '是否', '繼續', '復活', '關閉', '離開', '確認', '重試',
+                                        'LEVEL UP', '獲得召喚師', '領取')))
     data['dialog'] = [t for text,s,_,_ in veto_rows if s >= .75 for t in [screen.normalize(text)]
                       if any(w in t for w in words) or t in ('ok','yes','no','confirm','cancel','retry')]
     # Battle itself is sufficient for refusal. OCR punctuation and digits are not reliable.
@@ -311,8 +312,11 @@ def frame_input(frame):
 
 def inspect_cells(frame, gallery, timeout):
     # Use the planning detector, including its puzzle veto, but do not request a route.
-    proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells'],
-                  input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
+    try:
+        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells'],
+                      input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
+    except sp.TimeoutExpired as e:
+        raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z,]+)',text)
     if proc.returncode or not match:
@@ -593,7 +597,7 @@ def run(a, adb, output):
                     if not attempt.confirmed:
                         raise Stop('drag_not_confirmed')
                 code, reason = None, 'changed_board_stable'
-        except (Stop, ValueError, sp.TimeoutExpired) as e:
+        except (Stop, drag.GuardRefusal) as e:
             code, reason = 2, str(e)
         except (Exception, KeyboardInterrupt) as e:
             code, reason = 1, f'{type(e).__name__}: {e}'

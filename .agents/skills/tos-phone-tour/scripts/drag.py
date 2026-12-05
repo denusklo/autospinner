@@ -25,6 +25,10 @@ RAW_COMMAND = (f'screenrecord --size {RAW_WIDTH}x{RAW_HEIGHT} --output-format=ra
                f'--time-limit 1 - 2>/dev/null | head -c {RAW_BYTES}')
 
 
+class GuardRefusal(ValueError):
+    """A safety check refused input. Capture and decode errors are not refusals."""
+
+
 def adb_command():
     serial = os.environ.get("TOS_SERIAL")
     if not serial:
@@ -44,10 +48,10 @@ def timeout_for(limit, deadline):
 def device_ready(adb, deadline=None):
     power = sp.check_output(adb + ["shell", "dumpsys power"], timeout=timeout_for(15, deadline))
     if not re.search(rb"\bmWakefulness=Awake\b", power):
-        raise ValueError("Phone is not awake. Do not unlock it.")
+        raise GuardRefusal("Phone is not awake. Do not unlock it.")
     focus = sp.check_output(adb + ["shell", "dumpsys window | grep mCurrentFocus"], timeout=timeout_for(15, deadline))
     if not re.search(rb"\scom\.madhead\.tos\.zh/", focus):
-        raise ValueError("Game is not in the foreground.")
+        raise GuardRefusal("Game is not in the foreground.")
 
 
 def capture_ready(adb, deadline=None):
@@ -57,7 +61,7 @@ def capture_ready(adb, deadline=None):
     sections = re.split(rb'(?m)^\s*Display: mDisplayId=(\d+)\b', displays)
     primary = [text for number, text in zip(sections[1::2], sections[2::2]) if number == b'0']
     if len(primary) != 1 or re.findall(rb'\bcur=(\d+x\d+)\b', primary[0]) != [b'1080x2340']:
-        raise ValueError('Expected a current 1080x2340 primary display.')
+        raise GuardRefusal('Expected a current 1080x2340 primary display.')
 
 
 def raw_frame(raw):
@@ -141,7 +145,7 @@ def patch_counts(reference, live):
     if reference.shape not in ((450,540,3),(900,1080,3)) or any(b.dtype != np.uint8 for b in (reference,live)):
         raise ValueError('Unexpected board geometry or pixel format.')
     if any(not np.any(b != b[0,0]) for b in (reference,live)):
-        raise ValueError('Uniform board region. No usable comparison.')
+        raise GuardRefusal('Uniform board region. No usable comparison.')
     size = reference.shape[1] // 6
     start = (size - PATCH) // 2
     crop = slice(start, start + PATCH)
@@ -239,9 +243,9 @@ def wait_for_header(stdout):
     reader.start()
     reader.join(HEADER_TIMEOUT)
     if reader.is_alive():
-        raise ValueError('MaaTouch readiness header timed out. No touch.')
+        raise GuardRefusal('MaaTouch readiness header timed out. No touch.')
     if not ready:
-        raise ValueError('Missing or invalid MaaTouch readiness header. No touch.')
+        raise GuardRefusal('Missing or invalid MaaTouch readiness header. No touch.')
 
 
 @contextmanager
@@ -376,9 +380,9 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 # Include transfer, decode, and comparison. Defer all disk I/O until after release.
                 age = time.monotonic() - started
             if bad:
-                raise ValueError(f'Board comparison refused {bad}. {detail}. No touch.')
+                raise GuardRefusal(f'Board comparison refused {bad}. {detail}. No touch.')
             if age > MAX_CAPTURE_AGE:
-                raise ValueError(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
+                raise GuardRefusal(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
             attempt.down = True  # A partial write can reach the phone.
             try:
                 write_packet(proc.stdin, down)

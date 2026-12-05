@@ -308,10 +308,35 @@ class TurnTests(unittest.TestCase):
     def test_missing_cd_is_advisory_by_default(self):
         self.assertEqual(turn.hud_state(dict(self.hud, enemy_cd=None), turn.options(self.args)), 'battle')
 
+    def test_capture_fault_is_an_error_only_before_touch(self):
+        self.solver()
+        self.observe.side_effect = OBSERVE_BOARD
+        valid = cv2.cvtColor(self.frame,cv2.COLOR_BGR2RGB).tobytes()
+        for phase,good in (('initial',0),('gate',1),('post',2)):
+            for fault,reason in ((bytes(12),'got 12'),(sp.TimeoutExpired('recorder',30),'timed out')):
+                with self.subTest(phase=phase,reason=reason):
+                    self.write.reset_mock()
+                    with patch('drag.capture_raw',side_effect=[valid]*good+[fault]) as capture:
+                        r = self.independent_cli('--max-turns','2')
+                    touched = phase == 'post'
+                    self.assertEqual((r['exit'],r['sent'],r['down_attempted'],r['screen_confirmed']),
+                                     (2 if touched else 1,0,touched,False),r)
+                    self.assertIn(reason,r['reason'])
+                    self.assertEqual(r['reason'].startswith('drag_uncertain_do_not_resend:'),touched)
+                    self.assertEqual(capture.call_count,good+1)
+                    self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),int(touched))
+                    if not touched:
+                        self.write.assert_not_called()
+
     def test_sleep_and_lost_foreground(self):
-        for reason in ['Phone is not awake.', 'Game is not in the foreground.']:
-            self.ready.side_effect = ValueError(reason)
-            self.assertEqual(self.independent_cli()['reason'], reason)
+        self.ready.side_effect = CAPTURE_READY
+        self.focus.side_effect = DEVICE_READY
+        # Use the real readiness guards with mock ADB replies.
+        for replies,reason in (([b'mWakefulness=Asleep'],'Phone is not awake. Do not unlock it.'),
+                               ([b'mWakefulness=Awake',b'other app'],'Game is not in the foreground.')):
+            with patch('drag.sp.check_output',side_effect=replies):
+                r = self.independent_cli()
+            self.assertEqual((r['exit'],r['reason']), (2,reason))
         self.scan.assert_not_called()
         self.write.assert_not_called()
 
@@ -684,6 +709,12 @@ class TurnTests(unittest.TestCase):
                        for name in ('010-before.png','012-before.png')]
         self.assert_receipt_handoff(clean,cv2.addWeighted(panel,.75,clean,.25,0),'LEVEL UP!')
 
+    def test_summoner_reward_panel_vetoes_receipt_initial_and_post_release(self):
+        folder = turn.PHONE/'screenshots/enota7-20261203-112122'
+        panel,clean = [cv2.resize(turn.screen.read_frame(folder/name),(540,1170),interpolation=cv2.INTER_AREA)
+                       for name in ('011-before.png','012-before.png')]
+        self.assert_receipt_handoff(clean,cv2.addWeighted(panel,.75,clean,.25,0),'獲得召喚師')
+
     def assert_receipt_handoff(self, clean, overlay, caption):
         battle = self.archived_frame('w5-ref')
         self.ref.unlink()
@@ -1036,6 +1067,8 @@ class TurnTests(unittest.TestCase):
 SUBPROCESS_RUN = sp.run
 SCAN = turn.scan
 OCR_ENGINE = turn.screen.engine
+CAPTURE_READY = drag.capture_ready
+DEVICE_READY = drag.device_ready
 OBSERVE_BOARD = drag.observe_board
 if __name__ == '__main__':
     unittest.main()

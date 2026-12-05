@@ -1,0 +1,6 @@
+wood:normal 0.984 | water:normal 0.854 | wood:normal 1.000 | heart:normal 0.927 | water:normal 0.878 | heart:normal 1.000
+dark:normal 1.000 | wood:normal 1.000 | dark:enhanced 0.851 | heart:normal 1.000 | wood:normal 1.000 | water:normal 1.000
+water:normal 0.988 | water:normal 0.905 | dark:normal 1.000 | fire:normal 0.839 | heart:normal 0.891 | water:normal 1.000
+fire:normal 0.890 | fire:normal 0.496 | water:normal 0.837 | wood:normal 0.999 | fire:normal 1.000 | dark:normal 1.000
+dark:normal 0.758 | dark:normal 0.463 | water:normal 0.872 | fire:normal 0.998 | wood:normal 0.788 | water:normal 0.951
+Shadow only. Confidence = 1/(1+distance), not a probability. Training frame: False

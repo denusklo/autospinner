@@ -2067,11 +2067,20 @@ function askYesNo(msg) {
 
 async function main() {
   const args = process.argv.slice(2);
+  // --cell-rgb is an offline inspection add-on: it needs the offline frame mode in full, and is
+  // rejected before any device access or subprocess otherwise (it must never reach ADB).
+  // Any spelling counts (--cell-rgb=true, --cell_rgb, --CELL-RGB, repeated): only the exact, single flag
+  // together with the three offline flags is accepted; everything else is rejected up front.
+  const cellRgbArgs = args.filter(a => /^--cell[-_]?rgb/i.test(a));
+  if (cellRgbArgs.length && (cellRgbArgs.length !== 1 || cellRgbArgs[0] !== '--cell-rgb' ||
+      !['--turn-frame', '--dry', '--inspect-cells'].every(f => args.includes(f)))) {
+    throw Error('Use --cell-rgb only with --turn-frame --dry --inspect-cells');
+  }
   let turnCells;
   if (args.some(s => s.startsWith('--turn-frame'))) {
     // This mode has no capture fallback, manual overrides, prompts or live options.
     if (!args.includes('--dry') || !args.includes('--turn-frame') || !args.every(s =>
-      ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells'].includes(s) ||
+      ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb'].includes(s) ||
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all)=[a-z0-9+,]+$/.test(s))) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
@@ -2095,6 +2104,11 @@ async function main() {
     turnCells = readBoardFromScreen(true, {buf, w:1080, h:2340, off:0});
     for (const [y, row] of turnCells.entries()) for (const [x, c] of row.entries()) {
       if (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c))) {
+        // Only with --inspect-cells --cell-rgb (freeze_live): the label and mean colour of every cell,
+        // so a caller can judge an enhanced rune that a single frame reads as an electric candidate.
+        if (args.includes('--inspect-cells') && args.includes('--cell-rgb')) {
+          console.log('[TOS] CELL_RGB=' + turnCells.flat().map(k => `${cellLabel(k)}:${(k.rgb || []).map(Math.round).join('.')}:${cellUnknown(k) ? 1 : 0}`).join(','));
+        }
         console.log(`[TOS] ABORT=unknown-or-special ${x},${y}:${cellLabel(c)}`);
         return;
       }

@@ -288,6 +288,24 @@ def hue_ok(img, c, letter):
     return any(a <= h <= b for a, b in HUE[letter])
 
 
+# Enhanced runes (white sparkle) match like normal runes. Mean colours of the enhanced signatures in
+# phone/autospin.js (no enhanced Wood is known there); a single frame reads them as an electric
+# candidate ("Water^"), because the flicker test needs several frames.
+ENHANCED_RGB = {'w': (118, 193, 239), 'f': (246, 101, 67), 'l': (241, 188, 51), 'd': (225, 77, 237),
+                'h': (253, 183, 204)}
+ELECTRIC_RGB = ((172, 248, 247), (191, 251, 250))
+ENHANCED_TOL = 15.0
+# MaaTouch ends with exit 137 (it kills itself) after our stdin close; the phone prints "Killed".
+# Verified on the phone with header-only sessions (no touch packets): rc 137 every time.
+MAATOUCH_END_CODES = (0, None, 137)
+EOF_WAIT = 3.0  # seconds to read MaaTouch's status stream through EOF after the close
+
+
+class Board(list):
+    """A board of letters; .enhanced maps (col, row) -> letter for cells read as enhanced runes."""
+    enhanced = {}
+
+
 def parse_shadow(text):
     rows = [l for l in text.splitlines() if l.count('|') == 5][:5]
     if len(rows) != 5:
@@ -298,8 +316,9 @@ def parse_shadow(text):
         for c in row.split('|'):
             label, conf = c.strip().rsplit(' ', 1)
             base, _, variant = label.partition(':')
-            # Only ordinary runes are planned; shocked, locked and other variants are unknown.
-            cells.append((LETTER.get(base, '?') if variant == 'normal' else '?', float(conf)))
+            # Ordinary and enhanced runes are planned; shocked, locked and other variants are unknown.
+            letter = LETTER.get(base, '?') if variant in ('normal', 'enhanced') else '?'
+            cells.append((letter, float(conf), variant))
         out.append(cells)
     return out
 
@@ -314,27 +333,77 @@ def classify(png, img, overlay, timeout=20):
     cells = parse_shadow(res.stdout)
     if cells is None:
         return None
-    board = []
+    board = Board()
+    board.enhanced = {}
     for r in range(5):
         row = []
         for c in range(6):
-            t, conf = cells[r][c]
+            t, conf, variant = cells[r][c]
             ok = hue_ok(img, (c, r), t) if (c, r) in overlay else conf >= .55
             row.append(t if ok and t != '?' else '?')
+            if ok and t != '?' and variant == 'enhanced':
+                board.enhanced[(c, r)] = t
         board.append(row)
     return board
 
 
-def autospin_ordinary(img, timeout=30):
-    """Second, independent reader: autospin must see 30 ordinary runes (no locks, shocks,
-    puzzle outline or other special cells). Returns the letters or None."""
-    rgba = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA).tobytes()
+def enhanced_as_candidate(label_rgb, letter):
+    """True if a cell that a single frame reads as the electric candidate 'Water^' is really the
+    enhanced rune of LETTER: its mean colour must sit on that enhanced signature and be nearer to
+    it than to either electric signature."""
+    parts = label_rgb.split(':')
+    if len(parts) not in (2, 3) or (len(parts) == 3 and parts[2] != '0'):
+        return False  # an unknown cell is never an enhanced rune
+    label, rgb = parts[0], parts[1]
+    sig = ENHANCED_RGB.get(letter)
     try:
-        res = sp.run(['node', str(ROOT / 'phone/autospin.js'), '--turn-frame', '--dry', '--inspect-cells'],
-                     input=rgba, capture_output=True, timeout=timeout)
+        rgb = tuple(int(v) for v in rgb.split('.'))
+    except ValueError:
+        return False
+    if label != 'Water^' or sig is None or len(rgb) != 3:
+        return False
+    d = math.dist(rgb, sig)
+    return d <= ENHANCED_TOL and all(d < math.dist(rgb, e) for e in ELECTRIC_RGB)
+
+
+def autospin_ordinary(img, timeout=30, enhanced=None):
+    """Second, independent reader: autospin must see 30 ordinary runes (no locks, shocks,
+    puzzle outline or other special cells). Returns the letters or None.
+    ENHANCED {(col,row): letter}: cells that the shadow reader called enhanced. Autospin reads such a
+    cell in one frame as the electric candidate 'Water^' and aborts; then (and only then) its
+    per-cell colours are checked against the enhanced signature of that letter. Every other cell
+    must still be an ordinary rune."""
+    rgba = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA).tobytes()
+    cmd = ['node', str(ROOT / 'phone/autospin.js'), '--turn-frame', '--dry', '--inspect-cells']
+    if enhanced:
+        cmd.append('--cell-rgb')
+    try:
+        res = sp.run(cmd, input=rgba, capture_output=True, timeout=timeout)
     except sp.TimeoutExpired:
         return None
     m = re.search(rb'ORDINARY_CELLS=([A-Za-z,]+)', res.stdout)
+    if res.returncode == 0 and not m and enhanced:
+        raw = re.search(rb'CELL_RGB=(\S+)', res.stdout)
+        entries = raw[1].decode().split(',') if raw else []
+        if len(entries) != 30:
+            return None
+        board = []
+        for r in range(5):
+            row = []
+            for c in range(6):
+                entry = entries[r * 6 + c]
+                fields = entry.split(':')
+                if len(fields) != 3 or fields[2] != '0':
+                    return None  # autospin calls this cell unknown (or the line is malformed): refuse
+                name = fields[0].lower()
+                if name in LETTER:
+                    row.append(LETTER[name])
+                elif (c, r) in enhanced and enhanced_as_candidate(entry, enhanced[(c, r)]):
+                    row.append(enhanced[(c, r)])
+                else:
+                    return None
+            board.append(row)
+        return board
     if res.returncode != 0 or not m:
         return None
     names = m[1].decode().lower().split(',')
@@ -672,7 +741,8 @@ def run(args, dev=None):
         idle = classify(rd / 'idle.png', pre, overlay=set())
         if idle is None or any('?' in r for r in idle):
             raise Refused('Idle board is not fully recognized (or has non-ordinary runes).')
-        if autospin_ordinary(pre) != idle:
+        enh = getattr(idle, 'enhanced', None)
+        if autospin_ordinary(pre, **({'enhanced': enh} if enh else {})) != idle:
             raise Refused('autospin does not confirm 30 ordinary runes matching the board reading.')
         if idle[S[1]][S[0]] == idle[N[1]][N[0]]:
             raise Refused('Start and step cells have the same rune; a missed step could not be detected.')
@@ -694,7 +764,10 @@ def run(args, dev=None):
     def injector_ok():
         lines = getattr(mt, 'status_lines', None)
         if lines is not None and not lines.empty():
-            raise OSError(f'MaaTouch message: {lines.get_nowait()!r}')
+            msg = lines.get_nowait()
+            if msg is None:
+                raise OSError('MaaTouch status stream ended early (EOF)')
+            raise OSError(f'MaaTouch message: {msg!r}')
 
     def write(s, check=True):
         """Write one whole packet. A partial write is completed (same packet, no replay)."""
@@ -823,7 +896,8 @@ def run(args, dev=None):
             board = classify(rd / 'frozen.png', frozen, overlay, timeout=left(20))
             log('revealed board: ' + (' / '.join(''.join(r) for r in board) if board else 'none'))
             if board and not any('?' in r for r in board):
-                other = autospin_ordinary(frozen, timeout=left(30))
+                enh = getattr(board, 'enhanced', None)
+                other = autospin_ordinary(frozen, timeout=left(30), **({'enhanced': enh} if enh else {}))
                 bad = ['unreadable'] if other is None else [
                     (c, r) for r in range(5) for c in range(6)
                     if other[r][c] != board[r][c]]
@@ -906,14 +980,47 @@ def run(args, dev=None):
                             f'(rm -rf /data/local/tmp/freeze-session-{pid})')
                         st['failed'] = True
                 elif step == 'close' and mt is not None:
+                    # A process that is gone BEFORE our close died on its own: a successful pipe write
+                    # proves nothing about the touch. Uncertain (exit 3); UP is never resent.
+                    early = getattr(mt, 'poll', lambda: None)()
+                    if early is not None:
+                        log(f'MaaTouch exited early (code {early}) before the stdin close')
+                        st['failed'] = True
+                    # EOF (or a message) already in the status queue before our close: the stream ended on its
+                    # own, so the process is dying or dead whatever poll() says.
+                    lines0 = getattr(mt, 'status_lines', None)
+                    while lines0 is not None and not lines0.empty():
+                        pre = lines0.get_nowait()
+                        if pre is None:
+                            log('MaaTouch status stream reached EOF before the stdin close')
+                        elif pre:
+                            log(f'injector message before the close: {pre}')
+                        st['failed'] = True
                     mt.stdin.close()
-                    if mt.wait(timeout=10) not in (0, None):
+                    rc = mt.wait(timeout=10)
+                    # 137 is MaaTouch's normal end after the stdin close; with a DOWN it counts only
+                    # after a confirmed UP, and only if no early exit was seen. Any other code is real
+                    # uncertainty.
+                    if rc not in MAATOUCH_END_CODES or (rc == 137 and st['down'] and not st['up_ok']):
                         st['failed'] = True
                     lines = getattr(mt, 'status_lines', None)
-                    while lines is not None and not lines.empty():
-                        msg = lines.get_nowait()
-                        if msg:  # MaaTouch prints nothing after its header in normal use
-                            log(f'injector message: {msg}')
+                    if lines is not None:
+                        # read the status through EOF: messages fail the run; no EOF in time is uncertain
+                        end = time.monotonic() + EOF_WAIT
+                        eof = False
+                        while True:
+                            try:
+                                msg = lines.get(timeout=max(0.01, end - time.monotonic()))
+                            except queue.Empty:
+                                break
+                            if msg is None:
+                                eof = True
+                                break
+                            if msg:  # MaaTouch prints nothing after its header in normal use
+                                log(f'injector message: {msg}')
+                                st['failed'] = True
+                        if not eof:
+                            log('MaaTouch status stream did not reach EOF after the close')
                             st['failed'] = True
                 elif step == 'record' and rec:
                     try:

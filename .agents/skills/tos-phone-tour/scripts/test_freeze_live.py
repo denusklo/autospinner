@@ -16,7 +16,9 @@ import freeze_live as fl
 from freeze_probe import first_batch
 
 FX = Path(__file__).resolve().parent / 'fixtures/freeze-live'
+ROOT_DIR = Path(__file__).resolve().parents[4]
 REAL_ORDINARY = fl.autospin_ordinary
+REAL_CLASSIFY = fl.classify
 SOLVER = ['--beam', '400', '--max-path', '30']
 
 
@@ -50,6 +52,8 @@ class FakeTouch:
             b = b[:len(b) // 2]  # accept half; the caller must send the rest
         t = b.decode()
         self.dev.raw.append(t)
+        if self.dev.eof_at and t.startswith(self.dev.eof_at):
+            self.status_lines.put(None)  # EOF seen by the reader thread while the pipe still accepts data
         if self.dev.injector_late and t.startswith('d'):
             self.status_lines.put(self.dev.injector_late)
         if t.split():
@@ -59,6 +63,12 @@ class FakeTouch:
 
     def close(self):
         self.dev.events.append('close')
+        q = getattr(self, 'status_lines', None)
+        if q is not None and not self.dev.no_eof:
+            q.put(None)  # the reader thread of the real session puts None at EOF
+
+    def poll(self):
+        return self.dev.early_exit if 'close' not in self.dev.events else self.dev.mt_exit
 
     def wait(self, timeout=None):
         if self.dev.wait_interrupt:
@@ -78,7 +88,7 @@ class FakeDevice:
                  wait_interrupt=False, touch_raises=False, zero_write=False, guard_fail=None,
                  rec_pid='999', injector=None, png_interrupt=False, frozen_timeout=False,
                  arm_ok=True, rec_alive=True, disarm_ok=True, push_ok=True, cont_delay=0,
-                 write_delay=0, injector_late=None, arm_delay=0, guard_busy=False, disarm_delay=0, phone=None, reserve_unconfirmed=False):
+                 write_delay=0, injector_late=None, arm_delay=0, guard_busy=False, disarm_delay=0, phone=None, reserve_unconfirmed=False, early_exit=None, no_eof=False, eof_at=None):
         self.events, self.shell, self.stream, self.timeouts, self.raw = [], [], [], [], []
         self.zero_write, self.guard_fail, self.prechecks, self.rec_pid = zero_write, guard_fail, 0, rec_pid
         self.injector, self.png_interrupt, self.frozen_timeout = injector, png_interrupt, frozen_timeout
@@ -87,6 +97,7 @@ class FakeDevice:
         self.injector_late, self.arm_delay = injector_late, arm_delay
         self.guard_busy, self.disarm_delay = guard_busy, disarm_delay
         self.reserve_unconfirmed = reserve_unconfirmed
+        self.early_exit, self.no_eof, self.eof_at = early_exit, no_eof, eof_at
         self.sessions = {}
         self.phone = phone if phone is not None else {}  # shared by two fake runs on the same phone
         pre_down = frame(hud, pre_down_shade)
@@ -1494,6 +1505,223 @@ kill -9 $D
                                       '--serial', 'x']), 3)
         finally:
             fl.run, fl.Device = orig_run, orig_dev
+
+
+class Work20e(Base):
+    """First live run (2026-12-06): exit code after a normal MaaTouch end; enhanced runes."""
+
+    def test_maatouch_normal_end_137_after_up_is_not_a_failure(self):
+        # Header-only sessions on the phone ended with rc 137 ("Killed") every time.
+        self.assertIn(137, fl.MAATOUCH_END_CODES)
+        fl.autospin_ordinary = lambda img, timeout=30, **k: None  # reveal: no route, released in place
+        dev = FakeDevice(mt_exit=137)
+        self.assertEqual(fl.run(args('reveal', self.tmp), dev), 4, 'released in place, turn used')
+        self.assert_safe_end(dev)
+        fl.weathered = lambda *a: []
+        fl.autospin_ordinary = lambda img, timeout=30, **k: [r[:] for r in self.board]
+        self.reads = 0
+        self.assertEqual(fl.run(args('weather', self.tmp), FakeDevice(mt_exit=137)), 0)
+
+    def test_other_exit_codes_and_a_failed_up_stay_uncertain(self):
+        fl.autospin_ordinary = lambda img, timeout=30, **k: None
+        for rc in (1, 2, -9, 143, 255):
+            self.reads = 0
+            self.assertEqual(fl.run(args('reveal', self.tmp), FakeDevice(mt_exit=rc)), 3, rc)
+        self.reads = 0
+        dev = FakeDevice(mt_exit=137, zero_write=True)  # DOWN refused: real uncertainty
+        self.assertEqual(fl.run(args('reveal', self.tmp), dev), 3)
+
+    def test_shadow_enhanced_variant_is_its_base_colour(self):
+        row = lambda first: ' | '.join([first] + ['fire:normal 1.000'] * 5)
+        text = chr(10).join([row('dark:enhanced 0.851')] + [row('wood:normal 1.000')] * 4)
+        cells = fl.parse_shadow(text)
+        self.assertEqual(cells[0][0][:2], ('d', 0.851))
+        self.assertEqual(cells[0][0][2], 'enhanced')
+        for variant in ('shocked', 'locked', 'weathered', 'frozen', 'other'):
+            c = fl.parse_shadow(chr(10).join([row(f'dark:{variant} 0.9')] + [row('wood:normal 1.000')] * 4))
+            self.assertEqual(c[0][0][0], '?', variant)
+
+    def _live_frame(self):
+        """The saved live frame, with the cell above the held finger, (1,3), replaced by the pixels of
+        (0,3): autospin calls that finger-overlay cell unknown, which is a separate problem."""
+        img = cv2.imread(str(FX / 'enhanced-dark-frozen.png'))
+        x0, y0 = fl.cell_center((0, 3))
+        x1, y1 = fl.cell_center((1, 3))
+        img[y1 - 90:y1 + 90, x1 - 90:x1 + 90] = img[y0 - 90:y0 + 90, x0 - 90:x0 + 90]
+        return img
+
+    def _classify_pinned(self, img, overlay):
+        """The real classifier logic (hue check, confidence rule) on the shadow output pinned in a fixture:
+        the local model is ignored by git and every run would append to the real shadow.jsonl log."""
+        text = (FX / 'enhanced-dark-frozen.shadow.txt').read_text(encoding='utf-8')
+        orig = fl.sp.run
+        calls = []
+
+        def run(cmd, *a, **k):
+            calls.append(cmd)
+            if any('shadow_board.py' in str(x) for x in cmd):
+                return argparse.Namespace(stdout=text, returncode=0)
+            return orig(cmd, *a, **k)
+        fl.sp.run = run
+        try:
+            b = REAL_CLASSIFY(self.tmp / 'frame.png', img, overlay)
+        finally:
+            fl.sp.run = orig
+        self.assertEqual(len(calls), 1)
+        return b
+
+    def test_real_enhanced_dark_cell_from_the_live_run(self):
+        # probe2/frozen.png of the first live run: cell (2,1) is an enhanced Dark rune.
+        img = self._live_frame()
+        b = self._classify_pinned(img, {(1, 4), (1, 3)})
+        self.assertEqual(b[1][2], 'd')
+        self.assertEqual(b.enhanced, {(2, 1): 'd'})
+        self.assertFalse(any('?' in r for r in b), [''.join(r) for r in b])
+        # the independent reader reads that cell as the electric candidate in one frame
+        self.assertIsNone(REAL_ORDINARY(img), 'without the enhanced hint the board is refused')
+        self.assertEqual(REAL_ORDINARY(img, enhanced=b.enhanced), [r[:] for r in b])
+
+    def test_unknown_cell_on_the_live_frame_is_still_refused(self):
+        # The untouched frame has an unknown cell above the held finger: refused even with the hint.
+        img = cv2.imread(str(FX / 'enhanced-dark-frozen.png'))
+        self.assertIsNone(REAL_ORDINARY(img, enhanced={(2, 1): 'd'}))
+
+    def test_unknown_flag_blocks_the_enhanced_fallback(self):
+        # Medium (r13): autospin rejected (0,0) as unknown but still printed a colour for it.
+        names = ['Wood:35.178.104:1'] + ['Fire:213.36.16:0'] * 29
+        names[8] = 'Water^:225.77.237:0'  # enhanced Dark at (2,1)
+        orig = fl.sp.run
+        try:
+            fl.sp.run = lambda *a, **k: argparse.Namespace(
+                returncode=0, stdout=('[TOS] CELL_RGB=' + ','.join(names) + '\n[TOS] ABORT=x\n').encode())
+            self.assertIsNone(REAL_ORDINARY(frame('hud-pve.png'), enhanced={(2, 1): 'd'}))
+            names[0] = 'Wood:35.178.104:0'
+            got = REAL_ORDINARY(frame('hud-pve.png'), enhanced={(2, 1): 'd'})
+            self.assertEqual(got[1][2], 'd')
+            names[5] = 'Fire:213.36.16'  # a malformed entry (no unknown flag) is refused too
+            self.assertIsNone(REAL_ORDINARY(frame('hud-pve.png'), enhanced={(2, 1): 'd'}))
+            self.assertFalse(fl.enhanced_as_candidate('Water^:225.77.237:1', 'd'))
+        finally:
+            fl.sp.run = orig
+
+    def test_crop_of_the_enhanced_cell_pasted_elsewhere(self):
+        img = self._live_frame()
+        crop = cv2.imread(str(FX / 'enhanced-dark-cell.png'))
+        self.assertEqual(crop.shape[:2], (180, 180))
+        x, y = fl.cell_center((5, 4))
+        img[y - 90:y + 90, x - 90:x + 90] = crop
+        got = REAL_ORDINARY(img, enhanced={(2, 1): 'd', (5, 4): 'd'})
+        self.assertIsNotNone(got)
+        self.assertEqual(got[4][5], 'd')
+        self.assertEqual(got[1][2], 'd')
+        self.assertIsNone(REAL_ORDINARY(img, enhanced={(2, 1): 'd'}), 'the pasted cell needs its own hint')
+
+    def test_cell_rgb_alone_never_reaches_adb(self):
+        # High (r13): --cell-rgb without the offline frame mode must be rejected before any subprocess.
+        import subprocess
+        pre = self.tmp / 'block.js'
+        pre.write_text("const cp = require('child_process');\n"
+                       "for (const k of ['exec','execSync','execFile','execFileSync','spawn','spawnSync','fork'])\n"
+                       "  cp[k] = () => { console.log('SUBPROCESS_BLOCKED ' + k); process.exit(77); };\n",
+                       encoding='utf-8')
+        auto = str(ROOT_DIR / 'phone/autospin.js')
+        full = ['--turn-frame', '--dry', '--inspect-cells']
+        for extra in (['--cell-rgb'], ['--cell-rgb', '--dry'], ['--cell-rgb', '--turn-frame', '--dry'],
+                      ['--cell-rgb', '--inspect-cells'], ['--cell-rgb', '--turn-frame', '--inspect-cells'],
+                      # other spellings (r14): value forms, other separators and case, repeats, prefixes
+                      ['--cell-rgb=true'], ['--cell-rgb=1'], ['--cell-rgb='], ['--cell_rgb'], ['--CELL-RGB'],
+                      ['--cellrgb'], ['--cell-rgbx'], ['--Cell_Rgb=true', '--dry'],
+                      ['--cell-rgb=true'] + full, ['--cell_rgb'] + full, ['--cell-rgb', '--cell-rgb'] + full,
+                      ['--cell-rgb', '--cell-rgb=1'] + full):
+            r = subprocess.run(['node', '-r', str(pre), auto] + extra, input=b'', capture_output=True, timeout=60)
+            out = (r.stdout + r.stderr).decode(errors='replace')
+            self.assertNotEqual(r.returncode, 0, extra)
+            self.assertNotIn('SUBPROCESS_BLOCKED', out, extra)
+            self.assertIn('--cell-rgb only with', out, extra)
+        # with all three flags it stays offline: an empty frame is refused, again without a subprocess
+        r = subprocess.run(['node', '-r', str(pre), auto, '--turn-frame', '--dry', '--inspect-cells', '--cell-rgb'],
+                           input=b'', capture_output=True, timeout=60)
+        out = (r.stdout + r.stderr).decode(errors='replace')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn('SUBPROCESS_BLOCKED', out)
+        self.assertIn('Incomplete turn frame', out)
+
+    def test_maatouch_death_before_the_close_is_uncertain(self):
+        # Medium (r13): UP was written to a pipe, but the process was gone before the close.
+        fl.autospin_ordinary = lambda img, timeout=30, **k: None
+        for rc in (137, 0, 1):
+            self.reads = 0
+            dev = FakeDevice(mt_exit=137, early_exit=rc)
+            self.assertEqual(fl.run(args('reveal', self.tmp), dev), 3, rc)
+            self.assertEqual(dev.events.count('u'), 1, 'UP is never resent')
+
+    def test_eof_in_the_status_queue_before_the_close_is_uncertain(self):
+        # Medium (r14): EOF arrived (reader thread) before the close, poll() still says running.
+        fl.autospin_ordinary = lambda img, timeout=30, **k: None
+        for where in ('d', 'u'):  # EOF before UP, EOF after UP
+            self.reads = 0
+            dev = FakeDevice(mt_exit=137, eof_at=where)
+            self.assertEqual(fl.run(args('reveal', self.tmp), dev), 3, where)
+            self.assertEqual(dev.events.count('u'), 1, 'exactly one UP')
+        self.reads = 0
+        self.assertEqual(fl.run(args('reveal', self.tmp), FakeDevice(mt_exit=137)), 4, 'normal end is still 4')
+
+    def test_status_stream_must_reach_eof_after_the_close(self):
+        fl.autospin_ordinary = lambda img, timeout=30, **k: None
+        self.reads = 0
+        fl.EOF_WAIT = 0.2
+        try:
+            self.assertEqual(fl.run(args('reveal', self.tmp), FakeDevice(mt_exit=137, no_eof=True)), 3)
+            self.reads = 0
+            self.assertEqual(fl.run(args('reveal', self.tmp), FakeDevice(mt_exit=137)), 4, 'with EOF: normal end')
+        finally:
+            fl.EOF_WAIT = 3.0
+
+    def test_enhanced_candidate_rule_is_strict(self):
+        ok = fl.enhanced_as_candidate
+        self.assertTrue(ok('Water^:225.77.237', 'd'))
+        self.assertTrue(ok('Water^:220.80.230', 'd'))
+        self.assertFalse(ok('Water^:225.77.237', 'w'), 'wrong colour')
+        self.assertFalse(ok('Water^:172.248.247', 'w'), 'a real electric colour')
+        self.assertFalse(ok('Water^:191.251.250', 'd'))
+        self.assertFalse(ok('Water^:200.77.237', 'd'), 'too far from the signature')
+        self.assertFalse(ok('Heart&:225.77.237', 'd'), 'a curse is not an enhanced rune')
+        self.assertFalse(ok('Water!:225.77.237', 'd'), 'a briar is not an enhanced rune')
+        self.assertFalse(ok('Water^:225.77.237', 'g'), 'no enhanced Wood signature is known')
+        self.assertFalse(ok('Water^:bad', 'd'))
+
+    def test_other_special_cells_still_refuse_with_the_enhanced_hint(self):
+        names = ['Water^:225.77.237:0'] + ['Fire:213.36.16:0'] * 28 + ['Heart&:199.98.131:0']
+        orig = fl.sp.run
+        try:
+            fl.sp.run = lambda *a, **k: argparse.Namespace(
+                returncode=0, stdout=('[TOS] CELL_RGB=' + ','.join(names) + '\n[TOS] ABORT=x\n').encode())
+            self.assertIsNone(REAL_ORDINARY(frame('hud-pve.png'), enhanced={(0, 0): 'd'}))
+            names[-1] = 'Fire:213.36.16:0'
+            got = REAL_ORDINARY(frame('hud-pve.png'), enhanced={(0, 0): 'd'})
+            self.assertEqual(got[0][0], 'd')
+            self.assertIsNone(REAL_ORDINARY(frame('hud-pve.png'), enhanced={(1, 0): 'd'}), 'hint for another cell')
+            self.assertIsNone(REAL_ORDINARY(frame('hud-pve.png'), enhanced={}), 'no hint: refused')
+        finally:
+            fl.sp.run = orig
+
+    def test_reveal_run_accepts_a_board_with_an_enhanced_rune(self):
+        board = [r[:] for r in self.board]
+        enhanced = {(2, 1): board[1][2]}
+        fl.autospin_ordinary = lambda img, timeout=30, enhanced=None: (
+            [r[:] for r in board] if enhanced == {(2, 1): board[1][2]} else None)
+        orig = fl.classify
+
+        def cls(png, img, overlay, timeout=20):
+            b = fl.Board([r[:] for r in board])
+            b.enhanced = dict(enhanced)
+            return b
+        fl.classify = cls
+        try:
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('reveal', self.tmp), dev), 0)
+        finally:
+            fl.classify = orig
 
 
 class Weather(Base):

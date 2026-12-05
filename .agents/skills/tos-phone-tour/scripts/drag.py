@@ -29,6 +29,10 @@ class GuardRefusal(ValueError):
     """A safety check refused input. Capture and decode errors are not refusals."""
 
 
+class ObservationExpired(ValueError):
+    """The observation window ended without confirmation, not because capture failed."""
+
+
 def adb_command():
     serial = os.environ.get("TOS_SERIAL")
     if not serial:
@@ -41,7 +45,7 @@ def timeout_for(limit, deadline):
         return limit
     left = deadline - time.monotonic()
     if left <= 0:
-        raise ValueError('Screen observation window expired.')
+        raise ObservationExpired('Screen observation window expired.')
     return min(limit, left)
 
 
@@ -321,7 +325,7 @@ def observe_board(adb, gate_board, animated, attempt, deadline, post_sample=None
             attempt.confirmed = True
             return
         time.sleep(min(0.20, remaining))
-    raise ValueError('No stable changed board within the observation window.')
+    raise ObservationExpired('No stable changed board within the observation window.')
 
 
 def emit(stream, message):

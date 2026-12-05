@@ -522,6 +522,7 @@ def run(a, adb, output):
                       wave_ref=str(a.wave_ref), down_attempted=False)
         attempt = drag.Attempt()
         post = PostSamples()
+        observation_complete = False
         audit_issue = None
         start = time.monotonic()
         try:
@@ -596,7 +597,11 @@ def run(a, adb, output):
                                    log=log, frame_veto=veto, post_sample=post.add)
                     if not attempt.confirmed:
                         raise Stop('drag_not_confirmed')
+                observation_complete = True
                 code, reason = None, 'changed_board_stable'
+        except drag.ObservationExpired as e:
+            observation_complete = True
+            code, reason = 2, str(e)
         except (Stop, drag.GuardRefusal) as e:
             code, reason = 2, str(e)
         except (Exception, KeyboardInterrupt) as e:
@@ -610,10 +615,14 @@ def run(a, adb, output):
                     state = post.inspect(reader, a, ref, record, output/(stem+'.post-event.png'), gallery, ref_hp, ref_cd)
                 if state == 'finished' and attempt.confirmed and code is None:
                     code, reason = 0, 'stage_finished'
-                elif state == 'battle' and record['post_layout'] == previous_layout:
+                elif observation_complete and state == 'battle' and record['post_layout'] == previous_layout:
                     code, reason = 2, UNCHANGED
             except (Exception, KeyboardInterrupt) as e:
-                code, reason = 2, str(e) or 'post_screen_unreadable'
+                post_reason = str(e) or 'post_screen_unreadable'
+                if observation_complete:
+                    code, reason = 2, post_reason
+                else:
+                    record['post_inspection_reason'] = post_reason  # Keep the original drag fault as the handoff reason.
         if attempt.confirmed:
             sent += 1
         elif attempt.down and reason != UNCHANGED:

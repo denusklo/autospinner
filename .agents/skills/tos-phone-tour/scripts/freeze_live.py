@@ -1,0 +1,982 @@
+"""Live freeze probe for PvE battles only. Arena battles are refused.
+
+Touch the start cell, step one cell, hold, pause the game process (su kill -STOP),
+read the frozen screen, plan from the held cell, resume (kill -CONT), finish the route.
+
+Modes
+  weather  Skills 185/204: find newly weathered runes; the route never touches them.
+  reveal   Skill 285: read the board that the first step reveals.
+  orbs     Skill 703: plan exactly N first-batch combos. The log names a new answer file per
+           attempt (RUN/orbs-answer-<token>.txt); the agent counts the orbs on RUN/frozen.png
+           while the game is paused and writes 3, 4 or 5 there.
+
+usage: freeze_live.py MODE --run DIR --start C,R --step C,R [--record] [-- SOLVER OPTIONS]
+
+Exit codes: 0 route sent; 1 refused before touch; 3 uncertain after touch (inspect,
+never resend); 4 released in place after one step (turn used, no route).
+"""
+import argparse
+import math
+import os
+import queue
+import re
+import subprocess as sp
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from drag import points, route
+from freeze_probe import crack_mask, first_batch
+
+ROOT = Path(__file__).resolve().parents[4]
+FX = Path(__file__).resolve().parent / 'fixtures/freeze-live'
+PKG = 'com.madhead.tos.zh'
+MAATOUCH = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'
+LETTER = dict(water='w', fire='f', wood='g', light='l', dark='d', heart='h')
+HUE = {'f': [(0, 12), (175, 180)], 'l': [(15, 35)], 'g': [(40, 85)], 'w': [(90, 125)],
+       'd': [(130, 155)], 'h': [(158, 174)]}
+FREEZE_LIMIT = 20.0      # seconds frozen, weather and reveal
+ORB_WAIT = 40.0          # extra seconds for the agent's orb answer
+HEADER_WAIT = 6.0
+MAX_MOVES = 34           # live routes of 28-34 moves finished inside the move timer
+MOVE_BUDGET = 5.0         # base move time; a longer limit must be given with --move-budget
+PACKET_COST = 0.02       # estimated seconds per touch packet
+PRE_STOP_BUDGET = 3.0     # seconds from DOWN to a confirmed STOP; later: release in place
+MAX_GAP = 0.5            # seconds between touch packets after CONT; longer means a stall
+# Offline solver options only. Values must match the pattern.
+SOLVER_OPTS = {
+    '--first-combos': r'(?:[1-9][0-9]?\+?|max)', '--first-attr-combos': r'[1-9][0-9]?\+?',
+    '--first-runes': r'[1-9][0-9]?\+?', '--beam': r'[0-9]{2,4}', '--max-path': r'[0-9]{1,2}',
+    '--first-wave-no': r'[wfgldh](?:,[wfgldh])*', '--first-wave-have': r'[wfgldh](?:,[wfgldh])*',
+    '--clear-all': r'[wfgldh](?:,[wfgldh])*', '--shock-bases': r'[wfgldh](?:,[wfgldh])*',
+}
+
+
+GUARD_PATH = '/data/local/tmp/freeze-guard.sh'
+# Phone-side guard. 'run' is the background job; its command line is the tag
+# "freeze-guard.sh run PID SECONDS". The PID file lets arm/disarm find and kill it.
+GUARD_SH = r"""# usage: freeze-guard.sh arm|disarm|stop|cont|check|reserve|release|run PID SECONDS TOKEN
+# TOKEN names one attempt. Every verb runs under an exclusive flock on a lock file, so STOP,
+# CONT, the timer and arm/disarm run one at a time. The kernel releases the lock when the last
+# holder exits; a live slow holder keeps it. A lock error stops the command: nothing is signalled
+# without the lock (the timer retries). The token file holds the attempt state:
+#   TOKEN            active: armed, a STOP may be outstanding
+#   expired:TOKEN    the timer sent CONT          off:TOKEN   the attempt sent CONT or disarmed
+# arm is refused (GUARD_BUSY) while another attempt is active, so a second run cannot cancel the
+# only timer of a stopped game. STOP needs the active token (EXPIRED otherwise). CONT needs the
+# active token, or the terminal state of the SAME attempt; any other state gives NOT_OWNER.
+# reserve/release: ONE touch session per game PID (an atomic mkdir, no timer lock; kept by the host
+# from before DOWN until after UP). A second run gets BUSY_SESSION. A stale reservation (host died)
+# is cleared by hand: rm -rf /data/local/tmp/freeze-session-PID.
+# Legacy terminal values 'off' / 'expired' (no token) count as idle only with no live guard and no
+# stopped game; they never acknowledge a CONT.
+# check prints IDLE only if no guard, no lock holder, no active token and the game is not stopped.
+# The lock is taken with a group redirect: { flock -x 9; ...; } 9>FILE (Android mksh closes
+# an fd that was opened with a plain exec before it starts flock).
+P=$2
+T=/data/local/tmp/freeze-guard-$P
+tok() { cat $T.tok 2>/dev/null; }
+S=/data/local/tmp/freeze-session-$P
+game_stopped() {
+  ST=$(sed 's/^.*) //;s/ .*//' /proc/$P/stat 2>/dev/null)
+  [ "$ST" = T ] || [ "$ST" = t ]
+}
+# terminal state of the token file: empty, tokenised terminal, or legacy value with nothing live
+terminal() {
+  case "$cur" in
+  ''|off:*|expired:*) return 0 ;;
+  off|expired) if guard_alive || game_stopped; then return 1; fi; return 0 ;;
+  esac
+  return 1
+}
+guard_alive() {
+  G=$(cat $T.pid 2>/dev/null)
+  [ -n "$G" ] && tr '\0' ' ' < /proc/$G/cmdline 2>/dev/null | grep -q "freeze-guard.sh run $P "
+}
+killguard() {
+  if guard_alive; then kill -9 $G; fi
+  rm -f $T.pid
+}
+main() {
+  cur=$(tok)
+  case "$1" in
+  run)
+    if [ "$cur" = "$4" ]; then kill -CONT "$P"; echo expired:$4 > $T.tok; fi
+    ;;
+  stop)
+    if [ "$cur" = "$4" ]; then kill -STOP "$P" && echo SIGNAL_OK; else echo EXPIRED; fi
+    ;;
+  cont)
+    if [ "$cur" = "$4" ]; then
+      if kill -CONT "$P"; then echo off:$4 > $T.tok; killguard; R=SIGNAL_OK; else R=SIGNAL_FAIL; fi
+    elif [ "$cur" = expired:$4 ] || [ "$cur" = off:$4 ]; then
+      R=SIGNAL_OK
+    else
+      R=NOT_OWNER
+    fi
+    echo $R
+    ;;
+  disarm)
+    if [ "$cur" = "$4" ]; then echo off:$4 > $T.tok; killguard; R=DISARMED
+    elif [ "$cur" = expired:$4 ] || [ "$cur" = off:$4 ]; then killguard; R=DISARMED
+    else R=NOT_OWNER; fi
+    echo $R
+    ;;
+  check)
+    if guard_alive; then echo BUSY_GUARD; return 0; fi
+    if game_stopped; then echo BUSY_STOPPED; return 0; fi
+    if ! terminal; then echo BUSY_TOKEN; return 0; fi
+    echo IDLE
+    ;;
+  arm)
+    if ! terminal; then echo GUARD_BUSY; return 0; fi
+    echo "$4" > $T.tok
+    if [ "$(tok)" != "$4" ]; then echo TOKEN_FAIL; exit 1; fi
+    killguard
+    nohup sh "$0" run "$P" "$3" "$4" >/dev/null 2>&1 9>&- &
+    G=$!
+    echo $G > $T.pid
+    sleep 0.2
+    if tr '\0' ' ' < /proc/$G/cmdline 2>/dev/null | grep -q "freeze-guard.sh run $P " \
+       && [ "$(cat $T.pid 2>/dev/null)" = "$G" ] && [ "$(tok)" = "$4" ]; then
+      R=GUARD=$G
+    else
+      R=GUARD_FAIL
+      # no working timer: clear this attempt under the lock, so nothing stays active
+      killguard
+      echo off:$4 > $T.tok
+    fi
+    echo $R
+    ;;
+  esac
+  return 0
+}
+runlocked() {
+  { flock $LOCKOPT 9 || return 9; main "$@"; return 0; } 9>$T.flk
+}
+case "$1" in
+reserve)
+  if mkdir $S 2>/dev/null; then
+    # success only if the owner token is really on the phone; undo the incomplete reservation
+    if echo "$4" > $S/tok 2>/dev/null && [ "$(cat $S/tok 2>/dev/null)" = "$4" ]; then
+      echo RESERVED
+    else
+      rm -rf $S
+      echo RESERVE_FAIL
+    fi
+  else
+    echo BUSY_SESSION
+  fi
+  exit 0
+  ;;
+release)
+  if [ "$(cat $S/tok 2>/dev/null)" = "$4" ]; then
+    rm -rf $S
+    if [ -e $S ]; then echo RELEASE_FAIL; else echo RELEASED; fi
+  else
+    echo NOT_OWNER
+  fi
+  exit 0
+  ;;
+esac
+LOCKOPT=-x
+[ "$1" = check ] && LOCKOPT=-n
+if [ "$1" = run ]; then
+  sleep "$3"
+  n=0
+  until runlocked "$@"; do
+    n=$((n+1))
+    [ $n -ge 300 ] && break
+    sleep 1
+  done
+else
+  runlocked "$@"
+  if [ $? -ne 0 ]; then
+    if [ "$1" = check ]; then echo BUSY_LOCK; else echo LOCK_FAIL; fi
+  fi
+fi
+"""
+
+
+class Refused(Exception):
+    """Refusal before any touch."""
+
+
+class NoPause(Exception):
+    """The game was not paused; release in place."""
+
+
+def cell(text):
+    m = re.fullmatch(r'([0-5]),([0-4])', text)
+    if not m:
+        raise argparse.ArgumentTypeError('cell must be C,R with C 0-5 and R 0-4')
+    return int(m[1]), int(m[2])
+
+
+def solver_flags(tokens, mode):
+    out, seen = [], set()
+    it = iter(tokens)
+    for tok in it:
+        key, _, val = tok.partition('=')
+        if key not in SOLVER_OPTS or key in seen:
+            raise Refused(f'Solver option not allowed: {key}')
+        if mode == 'orbs' and key == '--first-combos':
+            raise Refused('orbs mode sets --first-combos from the orb answer.')
+        if mode == 'orbs' and key == '--first-runes':
+            raise Refused('orbs mode sets --first-combos from the orb answer; it cannot be combined with --first-runes.')
+        if not val:
+            val = next(it, '')
+        if not re.fullmatch(SOLVER_OPTS[key], val):
+            raise Refused(f'Bad value for {key}: {val!r}')
+        seen.add(key)
+        out += [key, val]
+    if '--first-runes' in seen and seen & {'--first-combos', '--first-attr-combos'}:
+        raise Refused('Cannot combine --first-runes with --first-combos or --first-attr-combos '
+                      '(as spin.sh). Select the required target.')
+    return out
+
+
+def cell_center(c):
+    return 90 + 180 * c[0], 1330 + 180 * c[1]
+
+
+_COIN = None
+
+
+def is_pve(img):
+    """PvE battles show the gold coin icon at the top left; the arena shows a trophy and score.
+    The coin must match the saved coin template at its fixed place."""
+    global _COIN
+    if img is None or img.shape[:2] != (2340, 1080):
+        return False
+    if _COIN is None:
+        _COIN = cv2.cvtColor(cv2.imread(str(FX / 'coin.png')), cv2.COLOR_BGR2GRAY)
+    roi = cv2.cvtColor(img[195:275, 100:300], cv2.COLOR_BGR2GRAY)
+    if float(roi.std()) < 1:
+        return False
+    score = cv2.matchTemplate(roi, _COIN, cv2.TM_CCOEFF_NORMED).max()
+    return bool(score >= 0.85)
+
+
+def crack_scores(img):
+    crops = [img[1330 + 180 * r - 60:1330 + 180 * r + 60, 90 + 180 * c - 60:90 + 180 * c + 60]
+             for r in range(5) for c in range(6)]
+    return np.array([(crack_mask(x) != 0).mean() for x in crops]).reshape(5, 6)
+
+
+def weathered(pre, frozen, held):
+    a, b = crack_scores(pre), crack_scores(frozen)
+    return [(c, r) for r in range(5) for c in range(6)
+            if (c, r) != held and b[r, c] > .07 and b[r, c] - a[r, c] > .05]
+
+
+def hue_ok(img, c, letter):
+    if letter not in HUE:
+        return False
+    x, y = cell_center(c)
+    p = cv2.cvtColor(img[y - 55:y + 55, x - 55:x + 55], cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    m = p[(p[:, 1] > 120) & (p[:, 2] > 120)]
+    if len(m) < 2000:
+        return False
+    h = float(np.median(m[:, 0]))
+    return any(a <= h <= b for a, b in HUE[letter])
+
+
+def parse_shadow(text):
+    rows = [l for l in text.splitlines() if l.count('|') == 5][:5]
+    if len(rows) != 5:
+        return None
+    out = []
+    for row in rows:
+        cells = []
+        for c in row.split('|'):
+            label, conf = c.strip().rsplit(' ', 1)
+            base, _, variant = label.partition(':')
+            # Only ordinary runes are planned; shocked, locked and other variants are unknown.
+            cells.append((LETTER.get(base, '?') if variant == 'normal' else '?', float(conf)))
+        out.append(cells)
+    return out
+
+
+def classify(png, img, overlay, timeout=20):
+    """Board letters. Ordinary cells need confidence >= .55; overlay cells always need hue agreement."""
+    try:
+        res = sp.run([sys.executable, str(ROOT / 'phone/tools/shadow_board.py'), str(png)],
+                     capture_output=True, text=True, timeout=timeout)
+    except sp.TimeoutExpired:
+        return None  # no reading in time: no route
+    cells = parse_shadow(res.stdout)
+    if cells is None:
+        return None
+    board = []
+    for r in range(5):
+        row = []
+        for c in range(6):
+            t, conf = cells[r][c]
+            ok = hue_ok(img, (c, r), t) if (c, r) in overlay else conf >= .55
+            row.append(t if ok and t != '?' else '?')
+        board.append(row)
+    return board
+
+
+def autospin_ordinary(img, timeout=30):
+    """Second, independent reader: autospin must see 30 ordinary runes (no locks, shocks,
+    puzzle outline or other special cells). Returns the letters or None."""
+    rgba = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA).tobytes()
+    try:
+        res = sp.run(['node', str(ROOT / 'phone/autospin.js'), '--turn-frame', '--dry', '--inspect-cells'],
+                     input=rgba, capture_output=True, timeout=timeout)
+    except sp.TimeoutExpired:
+        return None
+    m = re.search(rb'ORDINARY_CELLS=([A-Za-z,]+)', res.stdout)
+    if res.returncode != 0 or not m:
+        return None
+    names = m[1].decode().lower().split(',')
+    if len(names) != 30 or any(n not in LETTER for n in names):
+        return None
+    return [[LETTER[names[r * 6 + c]] for c in range(6)] for r in range(5)]
+
+
+def board_mismatch(frozen_board, expected, marks=()):
+    """Cells where the frozen board disagrees with the expected board after the step.
+    Unknown cells count as disagreement, except weathered cells, which may read as '?'."""
+    if frozen_board is None:
+        return ['unreadable']
+    bad = []
+    for r in range(5):
+        for c in range(6):
+            got = frozen_board[r][c]
+            if (c, r) in marks and got == '?':
+                continue
+            if got != expected[r][c]:
+                bad.append((c, r))
+    return bad
+
+
+class Device:
+    def __init__(self, serial):
+        self.a = ['adb', '-s', serial]
+        self._guard_pushed = False
+        self.guard_token = None
+        self.sessions = {}  # PID -> token of this run's touch session
+        self.tokens = {}  # PID -> token of the attempt that this run armed
+
+    def sh(self, cmd, timeout=15):
+        return sp.run(self.a + ['shell', cmd], capture_output=True, text=True, timeout=timeout).stdout
+
+    def signal(self, sig, pid, timeout=15):
+        """Send STOP or CONT; True only when the device confirms success."""
+        tok = self.tokens.get(str(pid))
+        if tok and sig in ('STOP', 'CONT'):
+            # Through the guard script: the phone orders STOP against expiry for this attempt.
+            return 'SIGNAL_OK' in self._guard(sig.lower(), pid, 0, timeout, token=tok)
+        out = self.sh(f'su -c "kill -{sig} {pid} && echo SIGNAL_OK"', timeout=timeout)
+        return 'SIGNAL_OK' in out
+
+    def push_guard(self, timeout=15):
+        """Copy the guard script to the phone once per run (LF line ends, no shell quoting)."""
+        if self._guard_pushed:
+            return True
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'freeze-guard.sh'
+            f.write_bytes(GUARD_SH.encode('ascii'))
+            r = sp.run(self.a + ['push', str(f), GUARD_PATH], capture_output=True, timeout=timeout)
+        self._guard_pushed = r.returncode == 0
+        return self._guard_pushed
+
+    def _guard(self, verb, pid, seconds=0, timeout=15, token=None):
+        # One level of single quotes only: adb joins the words, the phone shell parses them once.
+        self.guard_token = token or str(time.time_ns())
+        return self.sh(f"su -c 'sh {GUARD_PATH} {verb} {int(pid)} {int(seconds)} {self.guard_token}'",
+                       timeout=timeout)
+
+    def arm_guard(self, pid, seconds, timeout=15):
+        """Dead-man switch on the phone, armed BEFORE STOP: a background job sends CONT
+        after SECONDS even if this host hangs. Any older guard for the PID is replaced.
+        The job is tagged 'freeze-guard.sh run PID' and its PID is kept in a PID file.
+        Returns the guard PID, or None when the phone does not confirm it."""
+        if not self.push_guard(timeout=timeout):
+            return None
+        token = str(time.time_ns())
+        self.tokens[str(pid)] = token  # kept on a timeout too, so cleanup can still disarm it
+        m = re.search(r'GUARD=(\d+)', self._guard('arm', pid, seconds, timeout, token=token))
+        if not m:
+            self.tokens.pop(str(pid), None)
+            return None
+        return m[1]  # STOP, CONT and disarm reuse the token
+
+    def reserve_session(self, pid, timeout=10):
+        """Reserve the game PID for ONE touch session (until release_session). True if reserved."""
+        if not self.push_guard(timeout=timeout):
+            return False
+        token = str(time.time_ns())
+        self.sessions[str(pid)] = token  # saved BEFORE the request: an uncertain reply can be undone
+        try:
+            out = self._guard('reserve', pid, 0, timeout, token=token)
+        except (sp.TimeoutExpired, TimeoutError, OSError):
+            out = ''
+        if 'RESERVED' in out and 'BUSY' not in out and 'FAIL' not in out:
+            return True
+        if 'BUSY_SESSION' in out:  # certain: somebody else holds it, nothing of ours
+            self.sessions.pop(str(pid), None)
+            return False
+        # uncertain (timeout, lost reply, shell error): try to undo with our token
+        try:
+            rel = self._guard('release', pid, 0, timeout, token=token)
+        except (sp.TimeoutExpired, TimeoutError, OSError):
+            rel = ''
+        if 'RELEASED' in rel or 'NOT_OWNER' in rel:  # undone, or never ours
+            self.sessions.pop(str(pid), None)
+        return False  # else the token stays: the caller reports the PID for a manual clean-up
+
+    def release_session(self, pid, timeout=10):
+        tok = self.sessions.get(str(pid))
+        if not tok:
+            return False
+        out = self._guard('release', pid, 0, timeout, token=tok)
+        if 'RELEASED' in out:
+            self.sessions.pop(str(pid), None)
+            return True
+        return False
+
+    def guard_idle(self, pid, timeout=10):
+        """True only when the phone reports no guard, no lock holder, no active token and a game
+        process that is not stopped. Anything else: refuse (strict rule)."""
+        if not self.push_guard(timeout=timeout):
+            return False
+        return 'IDLE' in self._guard('check', pid, 0, timeout, token='x')
+
+    def disarm_guard(self, pid, timeout=10):
+        """Remove the guard of THIS attempt. True when the phone confirms: DISARMED, or
+        NOT_OWNER (a newer attempt owns the PID; its guard is left alone)."""
+        tok = self.tokens.get(str(pid))
+        if not tok or not self.push_guard(timeout=timeout):
+            return False
+        out = self._guard('disarm', pid, 0, timeout, token=tok)
+        if 'DISARMED' in out:
+            self.tokens.pop(str(pid), None)
+            return True
+        return 'NOT_OWNER' in out
+
+    def record_alive(self, rec_pid, name):
+        out = self.sh(f'tr "\\0" " " < /proc/{rec_pid}/cmdline 2>/dev/null')
+        return 'screenrecord' in out and name in out
+
+    def png(self, path, timeout=20):
+        data = sp.check_output(self.a + ['exec-out', 'screencap', '-p'], timeout=timeout)
+        Path(path).write_bytes(data)
+        return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+
+    def touch(self):
+        """Start MaaTouch. Return the process after a complete, valid header, else None."""
+        p = sp.Popen(self.a + ['shell', MAATOUCH], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+        lines = queue.Queue()
+
+        def reader():
+            buf = b''
+            while True:
+                ch = p.stdout.read(1)
+                if not ch:
+                    lines.put(None)
+                    return
+                buf += ch
+                if ch == b'\n':
+                    lines.put(buf.decode(errors='replace').strip())
+                    buf = b''
+        threading.Thread(target=reader, daemon=True).start()
+        if header_ok(lines, HEADER_WAIT):
+            p.status_lines = lines  # later injector messages are checked at cleanup
+            return p
+        p.kill()
+        return None
+
+    def record_start(self, name):
+        pid = self.sh(f'nohup screenrecord --time-limit 120 /sdcard/{name} >/dev/null 2>&1 & echo $!').strip()
+        return pid if pid.isdigit() else None
+
+    def record_stop(self, pid, name, out):
+        """Stop only our recorder (checked by its unique file name), pull, then delete the phone copy.
+        Returns the local path, or a message with the remote path on failure."""
+        def status():
+            out = self.sh(f'if [ -e /proc/{pid} ]; then tr "\\0" " " < /proc/{pid}/cmdline; echo; '
+                          f'echo PROC_EXISTS; else echo PROC_GONE; fi')
+            if 'PROC_GONE' in out:
+                return 'gone'
+            if 'PROC_EXISTS' in out:
+                ident = out.split('PROC_EXISTS')[0].strip()
+                if not ident:
+                    return 'unknown'  # process exists, identity unreadable
+                return 'ours' if name in ident else 'gone'  # the PID now belongs to another process
+            return 'unknown'
+        state = status()
+        if state == 'ours':
+            self.sh(f'kill -INT {pid}')
+            for _ in range(20):
+                time.sleep(0.5)
+                state = status()
+                if state != 'ours':
+                    break
+        if state != 'gone':
+            return f'recorder exit not confirmed; remote copy kept at /sdcard/{name}'
+        r = sp.run(self.a + ['pull', f'/sdcard/{name}', str(out)], capture_output=True, timeout=60)
+        if r.returncode == 0 and Path(out).exists() and Path(out).stat().st_size > 0:
+            gone = self.sh(f'rm -f /sdcard/{name}; if [ -e /sdcard/{name} ]; then echo STILL; else echo REMOVED; fi')
+            if 'REMOVED' in gone:
+                return str(out)
+            return f'{out} (saved, but the phone copy was NOT removed: /sdcard/{name})'
+
+        return f'not saved; remote copy kept at /sdcard/{name}'
+
+
+def header_ok(lines, wait):
+    """MaaTouch header: '^ contacts width height pressure' then '$ pid'."""
+    end = time.monotonic() + wait
+    caps = False
+    while time.monotonic() < end:
+        try:
+            line = lines.get(timeout=max(0.01, end - time.monotonic()))
+        except queue.Empty:
+            return False
+        if line is None:
+            return False
+        m = re.fullmatch(r'\^\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)', line)
+        if m:
+            contacts, w, h, pressure = map(int, m.groups())
+            if caps or contacts < 1 or pressure < 100 or (w, h) != (1080, 2340):
+                return False
+            caps = True
+        elif re.fullmatch(r'\$\s+([1-9]\d*)', line):
+            return caps
+        elif not re.fullmatch(r'v\s+\d+', line):
+            return False  # malformed header record
+    return False
+
+
+def plan(board, start, run, solver, blocked=(), exact=None, timeout=60):
+    """Dry-run autospin from START on a typed board. Return a verified path or None."""
+    rows = [' '.join(board[r][c] + ('!' if (c, r) in blocked else '') for c in range(6)) for r in range(5)]
+    tag = exact or 'plan'
+    bf = Path(run) / f'board-{tag}.txt'
+    bf.write_text('\n'.join(rows) + '\n', encoding='ascii')
+    cmd = ['node', str(ROOT / 'phone/autospin.js'), '--board', str(bf), '--dry',
+           '--start', f'{start[0]},{start[1]}'] + solver
+    if exact is not None:
+        cmd += ['--first-combos', str(exact)]
+    env = dict(os.environ, ANDROID_SERIAL='none-offline-plan', TOS_SERIAL='none-offline-plan')
+    try:
+        res = sp.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    except sp.TimeoutExpired:
+        return None  # no plan in time: no route
+    text = res.stdout or ''
+    if res.returncode != 0 or not re.search(r'(?m)^\[TOS\] DRY_RUN=1', text):
+        (Path(run) / f'plan-{tag}.log').write_text(text, encoding='utf-8')
+        return None
+    (Path(run) / f'plan-{tag}.log').write_text(text, encoding='utf-8')
+    try:
+        path = route(text)
+    except ValueError:
+        return None
+    if path[0] != tuple(start) or set(blocked) & set(path):
+        return None
+    cap = int(solver[solver.index('--max-path') + 1]) if '--max-path' in solver else MAX_MOVES
+    if len(path) - 1 > min(cap, MAX_MOVES):
+        return None  # longer than the requested limit: the move timer could cut it short
+    if exact is not None and first_batch([''.join(r) for r in board], path) != exact:
+        return None
+    return path
+
+
+def precheck(dev, pid_expected=None, timeout=15):
+    if 'mWakefulness=Awake' not in dev.sh('dumpsys power', timeout=timeout):
+        raise Refused('Screen is not awake.')
+    focus = dev.sh('dumpsys window | grep mCurrentFocus', timeout=timeout)
+    if not re.search(rf'\s{re.escape(PKG)}/', focus):
+        raise Refused('Tower of Saviors is not focused.')
+    pids = dev.sh(f'pidof {PKG}', timeout=timeout).split()
+    if len(pids) != 1 or not pids[0].isdigit():
+        raise Refused(f'Expected one game process, got {pids}.')
+    if pid_expected and pids[0] != pid_expected:
+        raise Refused('The game process changed.')
+    return pids[0]
+
+
+def same_board(a, b):
+    """Every one of the 30 cells must be unchanged (per-cell mean difference)."""
+    for r in range(5):
+        for c in range(6):
+            x, y = cell_center((c, r))
+            d = cv2.absdiff(a[y - 70:y + 70, x - 70:x + 70], b[y - 70:y + 70, x - 70:x + 70])
+            if float(d.mean()) > 6.0:
+                return False
+    return True
+
+
+def send_route(write, pts, active, budget):
+    """Send the route packets. The turn budget and the packet gap are checked after the sleep and
+    after every write, the last one included; an overrun raises (the caller releases once, exit 3)."""
+    last = time.monotonic()
+    for px, py in pts:
+        if active() > budget:
+            raise RuntimeError('turn time budget used up; no more moves')
+        time.sleep(0.015)
+        if active() > budget:
+            raise RuntimeError('turn time budget used up after the sleep; no more moves')
+        if time.monotonic() - last > MAX_GAP:
+            raise RuntimeError('stall during the route; release in place')
+        write(f'm 0 {px} {py} 100\nc\n')
+        if active() > budget:
+            raise RuntimeError('turn time budget used up by a write; route not trusted')
+        if time.monotonic() - last > MAX_GAP:  # the write time counts in the gap
+            raise RuntimeError('stall in a move write; no more moves')
+        last = time.monotonic()
+
+
+def run(args, dev=None):
+    """Single thread. While the game is paused, every blocking call gets a timeout no longer
+    than the time left before one deadline; after the deadline no route is sent."""
+    rd = Path(args.run)
+    rd.mkdir(parents=True, exist_ok=True)
+
+    def log(s):
+        try:
+            with (rd / 'actions.log').open('a', encoding='utf-8') as f:
+                print(datetime.now().astimezone().isoformat(), '|', s, file=f)
+            print(s, flush=True)
+        except Exception:  # noqa: BLE001 - logging never blocks cleanup
+            pass
+
+    if not args.serial:
+        raise Refused('Set TOS_SERIAL / --serial to the verified phone.')
+    S, N = tuple(args.start), tuple(args.step)
+    if not (0 <= S[0] <= 5 and 0 <= S[1] <= 4 and 0 <= N[0] <= 5 and 0 <= N[1] <= 4):
+        raise Refused('Cells must be on the 6x5 board.')
+    if abs(S[0] - N[0]) + abs(S[1] - N[1]) != 1:
+        raise Refused('The step must go to a neighbour cell.')
+    solver = solver_flags(args.solver, args.mode)
+    budget = getattr(args, 'move_budget', MOVE_BUDGET)
+    if not (isinstance(budget, (int, float)) and math.isfinite(budget) and budget > 0):
+        raise Refused('The move budget must be a finite positive number of seconds.')
+    dev = dev or Device(args.serial)
+    pid = precheck(dev)
+    pre = dev.png(rd / 'idle.png')
+    if not is_pve(pre):
+        raise Refused('Not a PvE battle screen (no gold coin icon). Arena use is refused.')
+    expected = None
+    if args.mode != 'reveal':
+        idle = classify(rd / 'idle.png', pre, overlay=set())
+        if idle is None or any('?' in r for r in idle):
+            raise Refused('Idle board is not fully recognized (or has non-ordinary runes).')
+        if autospin_ordinary(pre) != idle:
+            raise Refused('autospin does not confirm 30 ordinary runes matching the board reading.')
+        if idle[S[1]][S[0]] == idle[N[1]][N[0]]:
+            raise Refused('Start and step cells have the same rune; a missed step could not be detected.')
+        expected = [r[:] for r in idle]
+        expected[S[1]][S[0]], expected[N[1]][N[0]] = idle[N[1]][N[0]], idle[S[1]][S[0]]
+
+    existing = []
+    if args.mode == 'weather':
+        a0 = crack_scores(pre)
+        existing = [(c, r) for r in range(5) for c in range(6) if a0[r, c] > .07]
+        if S in existing or N in existing:
+            raise Refused(f'Start or step cell is already weathered: {existing}')
+    limit = FREEZE_LIMIT + (ORB_WAIT if args.mode == 'orbs' else 0)
+    st = dict(down=False, stop_tried=False, cont_ok=False, cont_tries=0, up_ok=False,
+              failed=False, route_sent=False, record_failed=False, stop_ok=False, disarm=False, reserved=False)
+    mt = rec = None
+    rec_name = f'freeze-probe-{int(time.time() * 1000)}.mp4'
+
+    def injector_ok():
+        lines = getattr(mt, 'status_lines', None)
+        if lines is not None and not lines.empty():
+            raise OSError(f'MaaTouch message: {lines.get_nowait()!r}')
+
+    def write(s, check=True):
+        """Write one whole packet. A partial write is completed (same packet, no replay)."""
+        if check:
+            injector_ok()
+        data = memoryview(s.encode())
+        for _ in range(50):
+            n = mt.stdin.write(data)
+            if n is None:
+                n = len(data)
+            if n <= 0:
+                break
+            data = data[n:]
+            if not len(data):
+                return
+        raise OSError('MaaTouch did not accept the whole packet')
+
+    def resume(why, timeout=15):
+        """One shared budget of three CONT attempts for all paths."""
+        while st['stop_tried'] and not st['cont_ok'] and st['cont_tries'] < 3:
+            st['cont_tries'] += 1
+            try:
+                st['cont_ok'] = dev.signal('CONT', pid, timeout=timeout)
+            except BaseException as e:  # noqa: BLE001 - also Ctrl+C: keep trying
+                st['failed'] = True
+                log(f'CONT attempt {st["cont_tries"]} failed: {e!r}')
+        if st['stop_tried']:
+            log(f'CONT ({why}) confirmed={st["cont_ok"]}')
+        return st['cont_ok'] or not st['stop_tried']
+
+    try:
+        if args.record:
+            rec = dev.record_start(rec_name)
+            time.sleep(0.5)
+            if not rec or not dev.record_alive(rec, rec_name):
+                raise Refused('Screen recording did not start.')
+        if not dev.push_guard(timeout=10):
+            raise Refused('Could not install the phone-side guard script.')
+        if not dev.reserve_session(pid, timeout=10):
+            if getattr(dev, 'sessions', {}).get(str(pid)):
+                raise Refused('The reservation reply is uncertain and could not be undone. Clear it by hand: '
+                              f'rm -rf /data/local/tmp/freeze-session-{pid}')
+            raise Refused('Another touch session holds the game process (or the reservation could not be made).')
+        st['reserved'] = True  # kept through UP; released in cleanup
+        if not dev.guard_idle(pid, timeout=10):
+            raise Refused('A guard, a lock, an active attempt or a stopped game exists for the game process.')
+        mt = dev.touch()
+        if mt is None:
+            raise Refused('No valid MaaTouch header.')
+        # Final guards right before DOWN; the 3 s age includes transfer and checks.
+        t_cap = time.monotonic()
+        pid = precheck(dev, pid)
+        again = dev.png(rd / 'pre-down.png', timeout=3)
+        if not is_pve(again) or not same_board(pre, again):
+            raise Refused('Screen changed before touch.')
+        precheck(dev, pid)
+        if time.monotonic() - t_cap > 3.0:
+            raise Refused('Pre-touch capture is too old.')
+        x, y = cell_center(S)
+        injector_ok()  # the last status check; a known refusal sends no packet at all (exit 1)
+        t_down = time.monotonic()
+        st['down'] = True  # armed right before the first write: cleanup always releases
+        args.touched = True
+        write(f'd 0 {x} {y} 100\nc\n', check=False)
+        for px, py in list(points([S, N])):
+            time.sleep(0.015)
+            write(f'm 0 {px} {py} 100\nc\n')
+        time.sleep(0.35)
+        deadline = time.monotonic() + limit
+        left = lambda cap: max(0.05, min(cap, deadline - time.monotonic()))
+        try:
+            guard = dev.arm_guard(pid, limit + 1, timeout=max(0.5, min(5, PRE_STOP_BUDGET - (time.monotonic() - t_down))))
+        except (sp.TimeoutExpired, TimeoutError) as e:
+            log(f'guard arm timed out: {e!r}')
+            guard = None
+            st['disarm'] = True  # best effort after UP
+        if not guard:
+            log('phone-side guard not confirmed -> no pause, release in place')
+            raise NoPause()
+        if time.monotonic() - t_down > PRE_STOP_BUDGET:
+            log('guard armed too late for a safe pause -> release in place')
+            st['disarm'] = True  # after UP: the finger is released first
+            raise NoPause()
+        st['stop_tried'] = True  # armed before the command: cleanup always resumes
+        # STOP goes through the guard script (ordered against expiry); its timeout is the real
+        # time left in the pre-STOP budget. With (almost) nothing left, do not pause at all.
+        stop_left = PRE_STOP_BUDGET - (time.monotonic() - t_down)
+        if stop_left < 0.05:
+            log('no time left for a safe pause -> release in place')
+            st['disarm'] = True  # after UP
+            st['stop_tried'] = False
+            raise NoPause()
+        if not dev.signal('STOP', pid, timeout=min(stop_left, left(15))):
+            raise RuntimeError('STOP not confirmed')
+        st['stop_ok'] = True
+        pre_active = time.monotonic() - t_down  # running game time before the pause
+        log(f'STOP sent, held at {N} after step from {S}; limit {limit:.0f} s')
+        rest = []
+        late_stop = pre_active > PRE_STOP_BUDGET
+        frozen = None
+        if late_stop:
+            log(f'STOP confirmed {pre_active:.1f} s after DOWN (limit {PRE_STOP_BUDGET} s): '
+                'no capture, no planning, no wait -> resume and release')
+        else:
+            try:
+                frozen = dev.png(rd / 'frozen.png', timeout=left(20))
+            except (sp.TimeoutExpired, TimeoutError) as e:
+                log(f'frozen capture failed in time: {e!r}')
+                frozen = None
+        overlay = {N, (N[0], N[1] - 1)}
+        if late_stop:
+            pass
+        elif frozen is None:
+            log('no frozen frame -> release in place')
+        elif not is_pve(frozen):
+            log('frozen frame is not a PvE battle -> release in place')
+        elif args.mode == 'weather':
+            marks = sorted(set(weathered(pre, frozen, N)) | set(existing))
+            log(f'weathered cells (before and new): {marks}')
+            bad = board_mismatch(classify(rd / 'frozen.png', frozen, overlay, timeout=left(20)), expected, marks)
+            if bad:
+                log(f'frozen board disagrees with the expected board at {bad} -> release in place')
+            else:
+                rest = plan(expected, N, rd, solver, blocked=marks, timeout=left(60)) or []
+        elif args.mode == 'reveal':
+            board = classify(rd / 'frozen.png', frozen, overlay, timeout=left(20))
+            log('revealed board: ' + (' / '.join(''.join(r) for r in board) if board else 'none'))
+            if board and not any('?' in r for r in board):
+                other = autospin_ordinary(frozen, timeout=left(30))
+                bad = ['unreadable'] if other is None else [
+                    (c, r) for r in range(5) for c in range(6)
+                    if other[r][c] != board[r][c]]
+                if bad:
+                    log(f'independent reader disagrees on the revealed board at {bad} -> release in place')
+                else:
+                    rest = plan(board, N, rd, solver, timeout=left(60)) or []
+        else:
+            token = f'{int(time.time() * 1000)}'
+            answer = rd / f'orbs-answer-{token}.txt'   # new name per attempt: no stale answers
+            log(f'frozen frame {rd / "frozen.png"}; write the orb count (3, 4 or 5) to {answer}')
+            bad = board_mismatch(classify(rd / 'frozen.png', frozen, overlay, timeout=left(20)), expected)
+            if bad:
+                log(f'frozen board disagrees with the expected board at {bad} -> release in place')
+            else:
+                plans = {n: plan(expected, N, rd, solver, exact=n, timeout=left(60)) for n in (3, 4, 5)}
+                log('plans ready for N=' + ','.join(str(n) for n, p in plans.items() if p))
+                a = ''
+                while True:
+                    if answer.exists():
+                        a = answer.read_text(encoding='ascii', errors='replace').strip()
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+                    time.sleep(max(0.0, min(0.3, deadline - time.monotonic())))
+                if a in ('3', '4', '5') and plans[int(a)]:
+                    rest = plans[int(a)]
+                    log(f'orb answer N={a}')
+                else:
+                    log(f'no usable orb answer ({a!r})')
+        if time.monotonic() >= deadline:
+            log('deadline passed -> release in place')
+            rest = []
+        log(f'route: {len(rest) - 1 if rest else 0} more moves')
+        t_cont = time.monotonic()  # the clock includes the CONT attempts and their replies
+        if not resume('done', timeout=10):
+            raise RuntimeError('CONT not confirmed; no route')
+        if st['failed']:
+            raise RuntimeError('CONT was interrupted; no route')
+        if rest:
+            precheck(dev, pid, timeout=2.0)
+            if time.monotonic() >= deadline or time.monotonic() - t_cont > 2.5:
+                raise RuntimeError('too slow after CONT; no route')
+            pts = list(points(rest))
+            active = lambda: pre_active + (time.monotonic() - t_cont)  # game time since DOWN
+            if active() + len(pts) * PACKET_COST > budget:
+                log(f'route needs about {len(pts) * PACKET_COST:.1f} s, only {budget - active():.1f} s left '
+                    f'in the turn budget -> release in place')
+                rest = []
+        if rest:
+            st['route_sent'] = True
+            last = time.monotonic()
+            send_route(write, pts, active, budget)
+    except NoPause:
+        pass  # finger is down, game never paused: clean release in place (exit 4)
+    except Refused:
+        if not st['down']:
+            raise
+        st['failed'] = True
+    except BaseException as e:  # noqa: BLE001 - after touch: uncertain, never resend
+        log(f'error: {e!r}')
+        st['failed'] = True
+    finally:
+        for step in ('cont', 'up', 'disarm', 'close', 'release', 'record'):
+            try:
+                if step == 'cont':
+                    resume('cleanup')
+                    if st['cont_ok'] and st['stop_ok']:
+                        st['disarm'] = True  # CONT already cancelled the guard; confirm after UP
+                elif step == 'up' and st['down'] and mt is not None:
+                    write('u 0\nc\n', check=False)
+                    st['up_ok'] = True
+                    time.sleep(0.3)
+                elif step == 'disarm' and st['disarm']:
+                    if not dev.disarm_guard(pid):
+                        log('guard disarm not confirmed')
+                elif step == 'release' and st['reserved']:
+                    if not dev.release_session(pid):
+                        log('session reservation not released: clear it by hand '
+                            f'(rm -rf /data/local/tmp/freeze-session-{pid})')
+                        st['failed'] = True
+                elif step == 'close' and mt is not None:
+                    mt.stdin.close()
+                    if mt.wait(timeout=10) not in (0, None):
+                        st['failed'] = True
+                    lines = getattr(mt, 'status_lines', None)
+                    while lines is not None and not lines.empty():
+                        msg = lines.get_nowait()
+                        if msg:  # MaaTouch prints nothing after its header in normal use
+                            log(f'injector message: {msg}')
+                            st['failed'] = True
+                elif step == 'record' and rec:
+                    try:
+                        time.sleep(6 if st['down'] else 0)
+                    except BaseException as e:  # noqa: BLE001 - still stop the recorder
+                        st['failed'] = True
+                        log(f'interrupted in the recorder delay: {e!r}')
+                    msg = dev.record_stop(rec, rec_name, rd / 'probe.mp4')
+                    log('recording: ' + msg)
+                    if not msg.startswith(str(rd / 'probe.mp4')) or 'NOT removed' in msg:
+                        st['record_failed'] = True
+            except BaseException as e:  # noqa: BLE001 - also Ctrl+C: finish every step
+                log(f'cleanup {step} failed: {e!r}')
+                if step == 'close' and mt is not None:
+                    try:
+                        mt.kill()
+                    except Exception:  # noqa: BLE001
+                        pass
+                if step == 'record':
+                    st['record_failed'] = True
+                    log(f'remote recording kept at /sdcard/{rec_name}')
+                else:
+                    st['failed'] = True
+    if not st['down']:
+        outcome = 1
+    elif st['failed'] or not st['up_ok'] or (st['stop_tried'] and not st['cont_ok']):
+        outcome = 3
+    elif args.record and st['record_failed']:
+        outcome = 3  # requested evidence is missing
+    else:
+        outcome = 0 if st['route_sent'] else 4
+    log(f'outcome {outcome}; no retry')
+    return outcome
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    solver = argv[argv.index('--') + 1:] if '--' in argv else []
+    own = argv[:argv.index('--')] if '--' in argv else argv
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('mode', choices=['weather', 'reveal', 'orbs'])
+    p.add_argument('--run', required=True)
+    p.add_argument('--start', required=True, type=cell)
+    p.add_argument('--step', required=True, type=cell)
+    p.add_argument('--serial', default=os.environ.get('TOS_SERIAL'))
+    p.add_argument('--move-budget', type=float, default=MOVE_BUDGET,
+                   help='Seconds of running game time for the whole turn: the move time of the current '
+                        'team and stage (default %(default)s, the base time).')
+    p.add_argument('--record', action='store_true', help='Screen-record the move to RUN/probe.mp4.')
+    a = p.parse_args(own)
+    a.solver = solver
+    try:
+        return run(a)
+    except Refused as e:
+        print(f'refused before touch: {e}', flush=True)
+        return 1
+    except KeyboardInterrupt:
+        if getattr(a, 'touched', False):
+            print('interrupted after touch: inspect the screen, never resend', flush=True)
+            return 3
+        print('interrupted before touch', flush=True)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

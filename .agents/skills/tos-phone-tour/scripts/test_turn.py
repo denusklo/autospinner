@@ -161,7 +161,7 @@ class TurnTests(unittest.TestCase):
                 sample(cv2.cvtColor(after,cv2.COLOR_BGR2RGB).tobytes())
                 attempt.confirmed = confirmed
                 if not confirmed:
-                    raise ValueError('No stable changed board within the observation window.')
+                    raise drag.ObservationExpired('No stable changed board within the observation window.')
             self.observe.side_effect = observe
             self.frames = [self.frame,self.frame]
             self.write.reset_mock()
@@ -327,6 +327,58 @@ class TurnTests(unittest.TestCase):
                     self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),int(touched))
                     if not touched:
                         self.write.assert_not_called()
+
+    def test_capture_fault_after_unchanged_sample_preserves_no_resend(self):
+        self.solver()
+        self.observe.side_effect = OBSERVE_BOARD
+        valid = cv2.cvtColor(self.frame,cv2.COLOR_BGR2RGB).tobytes()
+        cases = ((bytes(12),'got 12'), (sp.TimeoutExpired('recorder',30),'timed out'), (None,None))
+        for fault,detail in cases:
+            with self.subTest(detail=detail):
+                now = 0.0
+                samples = 0
+                def capture(adb,deadline=None):
+                    nonlocal now,samples
+                    if deadline is not None:
+                        samples += 1
+                        self.assertLessEqual(samples,2)
+                        if samples == 2:
+                            if isinstance(fault,Exception):
+                                raise fault
+                            if fault is not None:
+                                return fault
+                            now = deadline  # Normal expiry. This late frame supplies no evidence.
+                    return valid
+                self.write.reset_mock()
+                with patch('drag.capture_raw',side_effect=capture), patch('time.monotonic',side_effect=lambda:now):
+                    r = self.independent_cli('--max-turns','2')
+                self.assertEqual((samples,r['exit'],r['sent'],r['down_attempted'],r['screen_confirmed']),
+                                 (2,2,0,True,False),r)
+                if fault is None:
+                    self.assertEqual(r['reason'],'board unchanged after move')
+                else:
+                    self.assertTrue(r['reason'].startswith('drag_uncertain_do_not_resend:'),r)
+                    self.assertIn(detail,r['reason'])
+                log = Path(r['log'])
+                row = json.loads(log.read_text(encoding='utf-8'))
+                self.assertEqual(row['reason'],r['reason'])
+                self.assertEqual(row['post_layout'],[turn.NAMES[c] for c in turn.PLAIN])
+                self.assertFalse(log.with_name('turn-002.log').exists())
+                for packet in (b'd ',b'u '):
+                    self.assertEqual(sum(c.args[0].startswith(packet) for c in self.write.call_args_list),1)
+
+    def test_capture_fault_preserves_earlier_dialog_as_evidence(self):
+        self.solver()
+        self.observe.side_effect = OBSERVE_BOARD
+        self.scan.side_effect = [self.hud,dict(self.hud,dialog=['ok'])]
+        valid = cv2.cvtColor(self.frame,cv2.COLOR_BGR2RGB).tobytes()
+        with patch('drag.capture_raw',side_effect=[valid]*3+[sp.TimeoutExpired('recorder',30)]):
+            r = self.cli('--max-turns','2')
+        self.assertEqual((r['exit'],r['sent'],r['post_state']), (2,0,'dialog_or_menu'))
+        self.assertRegex(r['reason'],r'^drag_uncertain_do_not_resend: .*recorder.*timed out')
+        row = json.loads(Path(r['log']).read_text(encoding='utf-8'))
+        self.assertEqual(row['post_inspection_reason'],'post_release:dialog_or_menu')
+        self.assertEqual(self.opens,1)
 
     def test_sleep_and_lost_foreground(self):
         self.ready.side_effect = CAPTURE_READY

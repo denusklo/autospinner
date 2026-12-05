@@ -1,0 +1,27 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD â€” DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Wood       | Heart      | Light      | Light      | Fire       | Heart      |
+[TOS] r1    | Water      | Dark       | Heart      | Light      | Dark       | Wood       |
+[TOS] r2    | Water      | Wood       | Water      | Fire       | Light      | Fire       |
+[TOS] r3    | Heart      | Wood       | Fire       | Fire       | Light      | Heart      |
+[TOS] r4    | Heart      | Light      | Heart      | Light      | Dark       | Heart      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] PIN=start:3,2 end:any
+[TOS] WORKERS=15 (beam sharded ~40/worker; --workers 1 for exact sequential)
+[TOS] SOLVE ms=532 engine=DoraSolver start=3,2 moves=26 first=4 firstAttr=3 firstRunes=12 combos=7 chains=2 weight=37
+[TOS] PATH=3,2 3,3 4,3 4,4 5,4 5,3 4,3 4,2 3,2 3,3 3,4 2,4 1,4 1,3 1,2 0,2 0,1 0,0 1,0 1,1 0,1 0,0 1,0 2,0 3,0 3,1 4,1
+[TOS] BOARD â€” AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Dark       | Light      | Light      | Light      | Fire       | Heart      |
+[TOS] r1    | Heart      | Wood       | Heart      | Dark       | Fire       | Wood       |
+[TOS] r2    | Water      | Water      | Water      | Light      | Fire       | Fire       |
+[TOS] r3    | Heart      | Wood       | Fire       | Light      | Light      | Dark       |
+[TOS] r4    | Heart      | Wood       | Light      | Heart      | Heart      | Heart      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=1,0 2,0 3,0 4,0 4,1 4,2 0,2 1,2 2,2 3,4 4,4 5,4
+[TOS] DRY_RUN=1 (no touch sent)

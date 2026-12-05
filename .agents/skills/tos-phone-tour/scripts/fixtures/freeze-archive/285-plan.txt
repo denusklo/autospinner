@@ -1,0 +1,27 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD â€” DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Heart      | Water      | Light      | Light      | Wood       | Fire       |
+[TOS] r1    | Wood       | Heart      | Water      | Fire       | Wood       | Dark       |
+[TOS] r2    | Dark       | Wood       | Water      | Water      | Dark       | Dark       |
+[TOS] r3    | Light      | Light      | Wood       | Water      | Light      | Light      |
+[TOS] r4    | Light      | Water      | Dark       | Dark       | Heart      | Fire       |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] PIN=start:3,2 end:any
+[TOS] WORKERS=15 (beam sharded ~40/worker; --workers 1 for exact sequential)
+[TOS] SOLVE ms=342 engine=DoraSolver start=3,2 moves=28 first=4 firstAttr=4 firstRunes=13 combos=7 chains=3 weight=40
+[TOS] PATH=3,2 3,1 4,1 4,0 5,0 5,1 5,2 4,2 3,2 3,3 2,3 2,2 3,2 3,1 4,1 4,0 3,0 2,0 1,0 1,1 0,1 0,2 0,3 1,3 1,4 2,4 3,4 4,4 5,4
+[TOS] BOARD â€” AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Heart      | Heart      | Water      | Light      | Light      | Dark       |
+[TOS] r1    | Dark       | Wood       | Water      | Wood       | Fire       | Dark       |
+[TOS] r2    | Light      | Wood       | Water      | Wood       | Fire       | Dark       |
+[TOS] r3    | Light      | Water      | Water      | Wood       | Light      | Light      |
+[TOS] r4    | Light      | Dark       | Dark       | Heart      | Fire       | Water      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=2,0 2,1 2,2 2,3 5,0 5,1 5,2 3,1 3,2 3,3 0,2 0,3 0,4
+[TOS] DRY_RUN=1 (no touch sent)

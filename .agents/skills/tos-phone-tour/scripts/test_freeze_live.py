@@ -2615,6 +2615,193 @@ class Demo22(Base):
         self.assertFalse(seen[1].demo)
 
 
+class Fresh24(Base):
+    """Work order 24: --fresh-limit (pre-touch capture timeout and age) and the Wi-Fi serial form."""
+
+    def slow_device(self, png_cost=0.0, pre_check_cost=0.0, post_check_cost=0.0):
+        """A fake phone on a fake clock: the pre-touch PNG, the check before it and the check after it cost
+        seconds on the clock. A PNG that costs more than its timeout raises TimeoutExpired like adb would."""
+        offset = [0.0]
+        real = time.monotonic
+
+        class Slow(FakeDevice):
+            def sh(inner, cmd, timeout=15):
+                out = super(Slow, inner).sh(cmd, timeout)
+                if 'dumpsys power' in cmd:
+                    if inner.prechecks == 2:
+                        offset[0] += pre_check_cost
+                    if inner.prechecks == 3:
+                        offset[0] += post_check_cost
+                return out
+
+            def png(inner, path, timeout=20):
+                if inner.npng == 1:  # the pre-touch capture (second PNG of the run)
+                    inner.pre_touch_timeout = timeout
+                    offset[0] += min(png_cost, timeout)
+                    if png_cost > timeout:
+                        inner.npng += 1
+                        raise fl.sp.TimeoutExpired('adb', timeout)
+                return super(Slow, inner).png(path, timeout)
+        base = real()  # frozen: the host's real elapsed time never enters the pre-DOWN interval
+
+        def sleep(seconds):
+            offset[0] += seconds  # simulated, instant
+
+        fl.time = argparse.Namespace(sleep=sleep, monotonic=lambda: base + offset[0], time=time.time,
+                                     time_ns=time.time_ns)
+        return Slow()
+
+    def tearDown(self):
+        fl.time = time
+        super().tearDown()
+
+    def run_with(self, dev, **kw):
+        fl.weathered = lambda *a: []
+        self.reads = 0
+        return fl.run(args('weather', self.tmp, **kw), dev)
+
+    def test_default_is_three_seconds_and_unchanged(self):
+        self.assertEqual(fl.FRESH_LIMIT, 3.0)
+        dev = FakeDevice()
+        self.run_with(dev)
+        self.assertIn(('png', 3.0), dev.timeouts)
+        # a 2.9 s capture passes, a 5.9 s capture is refused before touch (exit 1)
+        dev = self.slow_device(png_cost=2.9)
+        self.assertEqual(self.run_with(dev), 0)
+        self.assertEqual(dev.pre_touch_timeout, 3.0)
+        dev = self.slow_device(png_cost=5.9)
+        self.assertEqual(self.run_with(dev), 1)
+        self.assertNotIn('d', dev.events)
+        self.assertEqual(dev.raw, [])
+
+    def test_eight_seconds_accepts_a_wifi_capture_of_5_9_seconds(self):
+        dev = self.slow_device(png_cost=5.9)
+        code = self.run_with(dev, fresh_limit=8.0)
+        self.assertEqual(code, 0)
+        self.assertEqual(dev.pre_touch_timeout, 8.0, 'the capture timeout is the chosen limit')
+        self.assertIn('fresh limit 8 s', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+        self.assert_safe_end(dev)
+
+    def test_age_is_measured_from_before_the_request(self):
+        # PNG 5.9 s (inside the 8 s timeout) but the check before it took 4 s: the age is 9.9 s.
+        dev = self.slow_device(png_cost=5.9, pre_check_cost=4.0)
+        with self.assertRaisesRegex(fl.Refused, 'too old'):
+            self.run_with(dev, fresh_limit=8.0)
+        self.assertNotIn('d', dev.events)
+        self.assertEqual(dev.raw, [])
+        # a slow check AFTER the capture counts too
+        dev = self.slow_device(png_cost=5.9, post_check_cost=3.0)
+        with self.assertRaisesRegex(fl.Refused, 'too old'):
+            self.run_with(dev, fresh_limit=8.0)
+        self.assertEqual(dev.raw, [])
+        # with 10 s the same 9.9 s age is accepted
+        dev = self.slow_device(png_cost=5.9, pre_check_cost=4.0)
+        self.assertEqual(self.run_with(dev, fresh_limit=10.0), 0)
+
+    def test_other_rules_stay_with_a_long_limit(self):
+        # per-cell unchanged-board check, PvE gate and focus re-check still refuse
+        fl.weathered = lambda *a: []
+        for kw, name in ((dict(cell_change=(0, 0)), 'cell'), (dict(pre_down_shade=90), 'board'),
+                         (dict(guard_fail='focus'), 'focus'), (dict(guard_fail='pids'), 'pid')):
+            self.reads = 0
+            dev = FakeDevice(**kw)
+            with self.assertRaises(fl.Refused, msg=name):
+                fl.run(args('weather', self.tmp, fresh_limit=10.0), dev)
+            self.assertEqual(dev.raw, [], name)
+        self.reads = 0
+        dev = FakeDevice('hud-arena.png')
+        with self.assertRaises(fl.Refused):
+            fl.run(args('weather', self.tmp, fresh_limit=10.0), dev)
+        self.assertEqual(dev.raw, [])
+
+    def test_out_of_range_or_non_finite_values_refuse_before_touch(self):
+        for bad in (0.99, 0, -1, 10.01, 11, 100, float('nan'), float('inf'), float('-inf'), None, '3', True, [3],
+                    10 ** 400, -10 ** 400, 2 ** 1024):
+            dev = FakeDevice()
+            self.reads = 0
+            with self.assertRaises(fl.Refused, msg=repr(bad)):
+                fl.run(args('weather', self.tmp, fresh_limit=bad), dev)
+            self.assertEqual(dev.raw, [])
+            self.assertEqual(dev.npng, 0, 'refused before any phone call')
+            self.assertEqual(dev.events, [], repr(bad))
+        for good in (1.0, 1, 3, 3.0, 5.9, 8, 10.0, 10):
+            self.assertEqual(fl.check_fresh_limit(good), float(good))
+        for huge in (10 ** 400, -10 ** 400, 2 ** 1024, float('nan')):
+            with self.assertRaises(fl.Refused, msg=repr(huge)):  # Refused, never OverflowError
+                fl.check_fresh_limit(huge)
+
+    def test_command_line_option(self):
+        seen = []
+        orig = fl.run
+        fl.run = lambda a, dev=None: seen.append(a) or 1
+        base = ['weather', '--run', str(self.tmp), '--start', '2,2', '--step', '3,2', '--serial', 'x']
+        try:
+            fl.main(base)
+            fl.main(base + ['--fresh-limit', '8'])
+            fl.main(base + ['--fresh-limit=nan'])
+        finally:
+            fl.run = orig
+        self.assertEqual(seen[0].fresh_limit, 3.0)
+        self.assertEqual(seen[1].fresh_limit, 8.0)
+        # nan reaches run(), which refuses (exit 1 in main)
+        self.assertEqual(fl.main(base + ['--fresh-limit=nan', '--run', str(self.tmp)]), 1)
+        self.assertEqual(fl.main(base + ['--fresh-limit', '11']), 1)
+
+    OK_SERIALS = ('d6c36aba', 'emulator-5554', '192.168.0.3:5555', '10.0.0.1:1', '255.255.255.255:65535',
+                  'adb-ABC123._adb-tls-connect._tcp', 'phone.local:5555', 'my-phone:5555', 'a.b.c.example.org:65535',
+                  '[fd00::1]:5555', '[::1]:5037', '[2001:db8::8a2e:370:7334]:5555', '[::ffff:192.168.0.3]:5555')
+    BAD_SERIALS = ('', ' ', 'a b', ';rm -rf /', '$(id)', '192.168.0.3:', ':5555', '192.168.0.3:0', '192.168.0.3:65536',
+                   '300.1.1.1:5555', '192.168.0.3:5555 ', '-s', '--help', None, 5555,
+                   '192.168.0.3',              # a bare address needs its port
+                   '1.2.3.4', '0.0.0.0',
+                   '\u0661\u0669\u0662.168.0.3:5555',   # non-ASCII digits
+                   '192.168.0.3:\u0665\u0665\u0665\u0665', '[fd00::1]', '[fd00::1]:0', '[fd00::g]:5555',
+                   '[fd00::1', 'fd00::1]:5555', 'fd00::1:5555', 'phone.local:', 'phone..local:5555',
+                   '-phone.local:5555', 'phone_local:5555', 'phone.local:5555;id', 'phone local:5555',
+                   'h\u00f6st:5555', 'ph\u2024one.local:5555')
+
+    def test_wifi_serial_forms(self):
+        for ok in self.OK_SERIALS:
+            self.assertTrue(fl.valid_serial(ok), ok)
+        for bad in self.BAD_SERIALS:
+            self.assertFalse(fl.valid_serial(bad), repr(bad))
+
+    def test_valid_serials_reach_adb_unchanged_and_pinned(self):
+        # the exact string is the single argument after -s (host names and IPv6 endpoints included)
+        for ok in self.OK_SERIALS:
+            self.assertEqual(fl.Device(ok).a, ['adb', '-s', ok], ok)
+        fl.weathered = lambda *a: []
+        for ok in ('192.168.0.3:5555', 'phone.local:5555', '[fd00::1]:5555'):
+            self.reads = 0
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, serial=ok), dev), 0, ok)
+
+    def test_invalid_serials_refuse_before_any_phone_call(self):
+        for bad in ('a b', '192.168.0.3:99999', 'x;y', '192.168.0.3', '[fd00::1]', 'phone.local:0'):
+            self.reads = 0
+            dev = FakeDevice()
+            with self.assertRaises(fl.Refused, msg=bad):
+                fl.run(args('weather', self.tmp, serial=bad), dev)
+            self.assertEqual(dev.npng, 0)
+            self.assertEqual(dev.events, [])
+        # the missing serial is still refused
+        with self.assertRaises(fl.Refused):
+            fl.run(args('weather', self.tmp, serial=None), FakeDevice())
+
+    def test_the_fake_clock_ignores_real_elapsed_time(self):
+        # Low (r1): 2.9 s and 9.9 s cases pass even if the host is slow (the clock moves only by the costs)
+        real_sleep = time.sleep
+        for kw, limit in ((dict(png_cost=2.9), 3.0), (dict(png_cost=5.9, pre_check_cost=4.0), 10.0)):
+            dev = self.slow_device(**kw)
+            orig_png = dev.png
+
+            def png(path, timeout=20, orig=orig_png):
+                real_sleep(0.3)  # a slow host: PNG output, comparison and scheduling take real time
+                return orig(path, timeout)
+            dev.png = png
+            self.assertEqual(self.run_with(dev, fresh_limit=limit), 0, kw)
+
+
 class Weather(Base):
     def test_route_avoids_weathered_cell(self):
         self.board = board('w7-board.txt')

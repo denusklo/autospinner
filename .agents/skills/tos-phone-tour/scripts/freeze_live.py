@@ -16,6 +16,7 @@ Exit codes: 0 route sent; 1 refused before touch; 3 uncertain after touch (inspe
 never resend); 4 released in place after one step (turn used, no route).
 """
 import argparse
+import ipaddress
 import json
 import math
 import os
@@ -49,6 +50,8 @@ HEADER_WAIT = 6.0
 MAX_MOVES = 34           # live routes of 28-34 moves finished inside the move timer
 MOVE_BUDGET = 5.0         # base move time; a longer limit must be given with --move-budget
 PACKET_COST = 0.02       # estimated seconds per touch packet
+FRESH_LIMIT = 3.0         # default: pre-DOWN capture timeout and capture age, seconds
+FRESH_MIN, FRESH_MAX = 1.0, 10.0  # --fresh-limit range (Wi-Fi ADB: one PNG takes about 5.9 s)
 PRE_STOP_BUDGET = 3.0     # seconds from DOWN to a confirmed STOP; later: release in place
 MAX_GAP = 0.5            # seconds between touch packets after CONT; longer means a stall
 # Offline solver options only. Values must match the pattern.
@@ -212,6 +215,49 @@ class Refused(Exception):
 
 class NoPause(Exception):
     """The game was not paused; release in place."""
+
+
+USB_SERIAL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
+BARE_IPV4 = re.compile(r'[0-9]+(?:\.[0-9]+){3}')
+HOST_NAME = re.compile(r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*')
+PORT = re.compile(r'[0-9]{1,5}')
+
+
+def valid_serial(text):
+    """What may follow `adb -s`: a USB serial (also emulator and mDNS names), or an endpoint HOST:PORT with an
+    IPv4 address, a bracketed IPv6 address ([fd00::1]:5555) or a host name (phone.local:5555); ASCII only, the port
+    1-65535. A bare IPv4 address without a port is refused. Anything else is not passed to adb."""
+    if not isinstance(text, str) or not text.isascii():
+        return False
+    if BARE_IPV4.fullmatch(text):
+        return False  # an address needs its port
+    if USB_SERIAL.fullmatch(text):
+        return True
+    host, sep, port = text.rpartition(':')
+    if not sep or not PORT.fullmatch(port) or not 1 <= int(port) <= 65535:
+        return False
+    if host.startswith('[') and host.endswith(']'):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            return False
+        return True
+    if BARE_IPV4.fullmatch(host):
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            return False
+        return True
+    return len(host) <= 253 and bool(HOST_NAME.fullmatch(host))
+
+
+def check_fresh_limit(value):
+    """The pre-DOWN capture timeout and age limit: a finite number from FRESH_MIN to FRESH_MAX seconds."""
+    # compare with the range first: nan fails every comparison, and a huge int must not reach isfinite
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not FRESH_MIN <= value <= FRESH_MAX \
+            or not math.isfinite(value):
+        raise Refused(f'--fresh-limit must be a finite number from {FRESH_MIN:g} to {FRESH_MAX:g} seconds.')
+    return float(value)
 
 
 def cell(text):
@@ -821,6 +867,10 @@ def run(args, dev=None):
 
     if not args.serial:
         raise Refused('Set TOS_SERIAL / --serial to the verified phone.')
+    if not valid_serial(args.serial):
+        raise Refused('The serial must be a USB serial or a Wi-Fi ADB serial IP:PORT.')
+    fresh = check_fresh_limit(getattr(args, 'fresh_limit', FRESH_LIMIT))
+    log(f'fresh limit {fresh:g} s (pre-touch capture timeout and capture age)')
     S, N = tuple(args.start), tuple(args.step)
     if not (0 <= S[0] <= 5 and 0 <= S[1] <= 4 and 0 <= N[0] <= 5 and 0 <= N[1] <= 4):
         raise Refused('Cells must be on the 6x5 board.')
@@ -1020,15 +1070,16 @@ def run(args, dev=None):
         mt = dev.touch()
         if mt is None:
             raise Refused('No valid MaaTouch header.')
-        # Final guards right before DOWN; the 3 s age includes transfer and checks.
+        # Final guards right before DOWN; the age (default 3 s, --fresh-limit) starts before the first check and
+        # request, and includes the transfer and the checks.
         t_cap = time.monotonic()
         pid = precheck(dev, pid)
-        again = dev.png(rd / 'pre-down.png', timeout=3)
+        again = dev.png(rd / 'pre-down.png', timeout=fresh)
         if not is_pve(again) or not same_board(pre, again):
             raise Refused('Screen changed before touch.')
         precheck(dev, pid)
-        if time.monotonic() - t_cap > 3.0:
-            raise Refused('Pre-touch capture is too old.')
+        if time.monotonic() - t_cap > fresh:
+            raise Refused(f'Pre-touch capture is too old (more than {fresh:g} s).')
         x, y = cell_center(S)
         injector_ok()  # the last status check; a known refusal sends no packet at all (exit 1)
         t_down = time.monotonic()
@@ -1382,7 +1433,11 @@ def main(argv=None):
     p.add_argument('--run', required=True)
     p.add_argument('--start', required=True, type=cell)
     p.add_argument('--step', required=True, type=cell)
-    p.add_argument('--serial', default=os.environ.get('TOS_SERIAL'))
+    p.add_argument('--serial', default=os.environ.get('TOS_SERIAL'),
+                   help='USB serial or Wi-Fi ADB serial IP:PORT (always pinned).')
+    p.add_argument('--fresh-limit', type=float, default=FRESH_LIMIT, metavar='SECONDS',
+                   help=f'Timeout and age limit of the pre-touch capture, %(default)s s by default, {FRESH_MIN:g} to '
+                        f'{FRESH_MAX:g} s. Raise it for slow links (Wi-Fi ADB: one PNG takes about 5.9 s).')
     p.add_argument('--move-budget', type=float, default=MOVE_BUDGET,
                    help='Seconds of running game time for the whole turn: the move time of the current '
                         'team and stage (default %(default)s, the base time).')

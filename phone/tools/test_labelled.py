@@ -59,6 +59,18 @@ def exercise(data):
     refuses(lambda:lab.persist(review,dict(combo,label='unknown:shocked'),multi))
     for bad_state in ('fogged;;shocked','fogged;=private','fogged;shocked;shocked','x'*81):
         refuses(lambda:lab.validate(dict(copy,state=bad_state)))
+    # Before these choices existed, a user could save one as a custom name. Its CSV stays valid.
+    ext=data/'expanded'; migrated=dict(human,state='shield;briar',label='water:shield;briar')
+    assert lab.persist(review,migrated,ext)
+    reordered=dict(migrated,state='briar;shield',label='water:briar;shield')
+    assert not lab.persist(review,reordered,ext)  # The same time and states are not a conflict.
+    [prior]=lab.catalogue(ext).values(); assert prior['state']=='shield;briar'
+    for choice in ('briar','thorn','shield','curse','iced','hurricane','burning','hidden','elf_mark',
+                   'disaster_mark','no_solvable','edge_no_clear','puzzle_outline','go','end','disguised'):
+        entry=human_label(review,key,dict(base='water',state=choice,handling='unknown'))
+        assert lab.persist(review,entry,ext)
+        [fresh]=lab.catalogue(ext).values(); assert fresh['state']==choice and fresh['time']==entry['time']
+        assert not list(lab.training(ext,'cells')),choice
     # Restore the synthetic single-state queue answer for the model-correction checks below.
     human=human_label(review,key,dict(base='water',state='shocked',handling='do not touch'))
     assert len(list((public/'crops').iterdir()))==1

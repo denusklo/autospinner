@@ -15,3 +15,10 @@ __pycache__/
 !/phone/datasets/labelled/crops/
 /phone/datasets/labelled/crops/*
 !/phone/datasets/labelled/crops/*.png
+# Publish only the inventory snapshot and its interior portraits, not the scan journal.
+!/phone/datasets/cards/
+/phone/datasets/cards/*
+!/phone/datasets/cards/inventory.csv
+!/phone/datasets/cards/crops/
+/phone/datasets/cards/crops/*
+!/phone/datasets/cards/crops/*.png

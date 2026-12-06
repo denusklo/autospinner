@@ -12,7 +12,10 @@ REPO=Path(__file__).resolve().parents[2]
 REVIEW=REPO/'phone/datasets/review'
 FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks')
 BASES=('water','fire','wood','light','dark','heart','unknown')
-STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bubble','shattered','new')
+# CSV identifiers. Keep existing spellings and the custom-name option last.
+STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bubble','shattered',
+        'briar','thorn','shield','curse','iced','hurricane','burning','edge_no_clear','no_solvable',
+        'hidden','disguised','elf_mark','disaster_mark','go','end','puzzle_outline','new')
 ORDINARY='normal (no special rule)'
 HANDLING=(ORDINARY,'clear only if useful','must clear','must not clear','do not touch','unknown')
 

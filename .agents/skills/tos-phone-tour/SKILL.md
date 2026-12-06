@@ -49,7 +49,7 @@ For inventory and duplicate checks, use the [backpack skill](../tos-backpack/SKI
 
 ## Battle and approval
 
-Use the [battle playbook](references/battle.md) for helper selection, shield settings, and guarded drags. Inspect the stage preview before spending stamina. For enemy skills that show only after the move starts (weathering 185/204, 問號珠 285, 光球 703), use the PvE-only [freeze probe](references/battle.md#freeze-probe). Never use it in the arena.
+Use the [battle playbook](references/battle.md) for helper selection, shield settings, and guarded drags. Inspect the stage preview before spending stamina. For enemy skills that show only after the move starts (weathering 185/204, 問號珠 285, 光球 703), use the PvE-only [freeze probe](references/battle.md#freeze-probe). Add `--demo` to prove 204 or 703 repeatedly without killing the enemy (see [demo mode](references/battle.md#demo-mode)). Never use it in the arena.
 
 **Agent brief:** If a rune, portrait, or new state is uncertain, stop moving and ask the user. Use `phone/tools/ask_user.py` on the saved frame. Send the resulting question and image links. Wait for the answer. Use the [human review page and offline feedback loop](references/feedback-loop.md) after each session. A label does not authorize input.
 

@@ -1,5 +1,7 @@
-"""Serve the local human review queue. Python standard library only."""
+"""Serve the local human review queue with the standard-library HTTP server."""
 import argparse
+from datetime import datetime
+from io import BytesIO
 from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -7,20 +9,38 @@ from pathlib import Path
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
-from labelled import catalogue, image as verified_image, sample_key
-from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, human_label, item, ordered, sheet, state_names
+from PIL import Image
+
+from labelled import catalogue, image as verified_image, require_item_evidence, sample_key, text
+from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, human_label, item, ordered, rune_label, sheet, state_names
 
 ARCHIVED_EXAMPLES=Path(__file__).with_name('fixtures')/'review-states'
 STATE_HINTS={
     'normal':'Plain color symbol. Use the ordinary match rule unless the current skill names this color or position.',
     'enhanced':'Bright rune with a highlighted symbol. Read the shield text for an enhanced-rune requirement.',
-    'frozen':'Ice crystals cover the rune. Skill 491 lets you clear it this turn, but freezes survivors for three turns.',
+    'frozen':'Ice covers the rune. Under skill 491 a survivor cannot match for three turns. Older labels also used Frozen for first-turn ice.',
     'fogged':'Gray fog hides the color. Read the fog skill before you select a route. Do not guess the base.',
     'shocked':'Electric light crosses the rune. Read 電擊 for the contact restriction and the required clear.',
     'locked':'The rune has a lock shimmer. Skill 1750 permits matches but reduces attack for each lock cleared.',
     'weathered':'A white mark crosses the center. Read the weathering skill for the effect of contact.',
     'bubble':'A translucent sphere covers the rune. Under skill 6951, clear a direct neighbor of each bubble.',
     'shattered':'Cracks cross a dark, broken cell. The 碎裂 rule excludes that position from the route and matches.',
+    'briar':'A dark rose or thorn ring covers the tile. You can cross it and match there, but must not end the drag there.',
+    'thorn':'A black thorn fence marks a sealed column. Runes can move through the column but cannot match inside it.',
+    'shield':'A pale shield rim covers the rune. The shield travels with it. Read the skill for how many shields must remain.',
+    'curse':'A pink flower badge sits in the top-right corner. It travels with the rune. Avoid clearing that rune.',
+    'iced':'New ice crystals cover a rune that can still match. Under skill 491, clear it on this turn before it freezes.',
+    'hurricane':'A gray cyclone hides a column. Its cells cannot match, start a drag, or form part of a route.',
+    'burning':'A fire trail marks cells touched during the drag. Read the skill for how long each position burns.',
+    'edge_no_clear':'Flames cover a fixed position. Avoid dissolving its rune, even in a cascade. This hazard is not limited to edge columns.',
+    'no_solvable':'A prohibition ring and slash cover a rune. Read the skill to identify the color that must not dissolve.',
+    'hidden':'A question mark or gray substitute symbol hides the color. Do not guess the base from that symbol.',
+    'disguised':'The rune looks like another color. Select this only if separate evidence confirms the disguise.',
+    'elf_mark':'An Elf race emblem marks the rune. The emblem alone does not mean that the rune is enhanced.',
+    'disaster_mark':'A purple skull marks Pandora’s 災害 position. It does not change the rune color or cancel another effect.',
+    'go':'A GO marker identifies the required starting tile. Read the start and end conditions for this wave.',
+    'end':'The end marker identifies an allowed release tile. It is not the GO marker.',
+    'puzzle_outline':'A border or dotted line marks the puzzle shape. Read the shield text for the required color and shape.',
     'new':'A visible mark is not on this list. Name it and read its skill text, or choose Unknown for handling.',
 }
 
@@ -30,27 +50,93 @@ CSS='''*{box-sizing:border-box}body{margin:0;background:#e9edf3;color:#162840;fo
 def esc(s): return escape(str(s or ''),quote=True)
 
 
-def state_choices(verified,current,key):
-    # Prefer a single-state example. Break ties with provenance and a stable sample ID.
-    examples={}
-    for row in sorted(verified.values(),key=lambda r:(';' in r['state'],r['verified_by']!='user',r['sample'])):
-        if row['type']!='portrait':
-            for name in state_names(row['state']): examples.setdefault(name if name in STATES else 'new',row)
+STATE_TITLES={'thorn':'Thorn (sealed column)','shocked':'Shocked (electric)','edge_no_clear':'Fiery no-clear position',
+              'no_solvable':'No-solvable color ring','hidden':'Hidden (question mark)','disaster_mark':'Pandora mark (災害)',
+              'go':'GO (start)','end':'End marker'}
+
+
+def local_crop(review,key,meta):
+    raw=(review/'items'/key/'crop.png').read_bytes()
+    size=180 if meta['kind']=='cells' else 116
+    try:
+        with Image.open(BytesIO(raw),formats=['PNG']) as im:
+            if im.size!=(size,size) or im.mode!='RGB' or im.is_animated:
+                raise ValueError('Unexpected review crop format.')
+            if sha256(im.tobytes('raw','BGR')).hexdigest()!=meta['crop_hash']:
+                raise ValueError('Review crop pixels changed.')
+    except Image.DecompressionBombError as exc:
+        raise ValueError('Unexpected review crop size.') from exc
+    return raw  # Serve the bytes that passed the pixel check, not a second file read.
+
+
+def example_candidates(review,verified,queue,saved,issues):
+    versions={}
+    def add(sample,user,when,key,base,state,handling):
+        stamp=datetime.fromisoformat(when)
+        if stamp.utcoffset() is None: raise ValueError('Missing verification time offset.')
+        versions.setdefault(sample,{}).setdefault((user,stamp),[]).append((key,base,state,handling))
+    for sample,r in verified.items():
+        if r['type']!='portrait':
+            add(sample,r['verified_by']=='user',r['time'],'',r['type'],r['state'],r['handling'])
+    for key,meta in queue:
+        r=saved[key]
+        if meta['kind']!='cells' or r.get('source') not in ('user','user-chat'): continue
+        try:
+            state=r.get('state') or ''; base=r.get('base'); handling=r.get('handling')
+            require_item_evidence(review,meta,r.get('evidence'))
+            if (r.get('who')!='user' or base not in BASES
+                    or handling not in HANDLING or r.get('label')!=rune_label(base,state)):
+                raise ValueError('Incomplete or inconsistent user answer.')
+            for name in state_names(state): text(name,80)
+            add(sample_key(meta),True,r.get('time') or '',key,base,state,handling)
+        except ValueError: issues.add(key)
+
+    # Pick one verification per sample before assigning that sample to any state.
+    candidates=[]
+    for sample,answers in versions.items():
+        rank=max(answers); latest=answers[rank]
+        if len({(b,frozenset(state_names(s)),h) for _,b,s,h in latest})!=1:
+            issues.update(key or sample for key,_,_,_ in latest)
+            continue  # No winner for conflicting answers at the same instant.
+        for key,_,state,_ in latest:
+            candidates.append((';' in state,not rank[0],bool(key),sample,key,state))
+    # Prefer single-state examples, user answers, and portable copies of equal answers.
+    return [(sample,key,state) for _,_,_,sample,key,state in sorted(candidates)]
+
+
+def state_choices(review,verified,current,queue,saved):
+    issues=set(); examples={}; items=dict(queue)
+    def offer(state,src,caption,frame):
+        for name in state_names(state):
+            # This documented skill-491 frame shows the first turn, before the ice hardens.
+            # Its original user labels say 'frozen'. Change only which example is displayed.
+            if name=='frozen' and frame=='22cb1e39d8e396ff2390fe15b805104435432f69f046b5c920996b67b7c8438b':
+                examples.setdefault('iced',(src,'First turn of skill 491 (legacy Frozen label)'))
+            else: examples.setdefault(name if name in STATES else 'new',(src,caption))
+    for sample,key,state in example_candidates(review,verified,queue,saved,issues):
+        try:
+            if key:
+                local_crop(review,key,items[key]); offer(state,f'/image/{key}/crop','Local user example: '+state,items[key]['frame'])
+            else:
+                row=verified[sample]; verified_image(review.parent/'labelled',row)
+                offer(state,'/example/verified/'+sample,'Verified: '+state,row['frame'])
+        except (OSError,ValueError): issues.add(key or sample)
+
     selected={name if name in STATES else 'new' for name in current}
     parts=['<fieldset><legend>Rune states (select at least one)</legend><div class="states">']
     for state in STATES:
-        if state in examples:
-            r=examples[state]; src='/example/verified/'+r['sample']; caption='Verified: '+r['state']
-        elif state=='new':
-            src=f'/image/{key}/crop'; caption='Current item, not a verified example'
-        else:
-            src='/example/archive/'+state; caption='Archived example: '+state
+        src,caption=examples.get(state,(None,''))
+        if not src and (ARCHIVED_EXAMPLES/(state+'.png')).is_file():
+            src='/example/archive/'+state; caption='Saved example: '+state
         checked=' checked' if state in selected else ''
-        parts.append(f'<label class="choice"><input type="checkbox" name="state" value="{state}"{checked}>'
-                     f'<img width="54" height="54" src="{src}" alt="{esc(caption)}" title="{esc(caption)}">'
-                     f'<span><b>{state.title()}</b><small>{STATE_HINTS[state]}</small>'
-                     + (f'<small>{esc(caption)}</small>' if state=='new' else '')+'</span></label>')
-    return ''.join(parts)+'</div></fieldset>'
+        preview=(f'<img width="54" height="54" src="{src}" alt="{esc(caption)}" title="{esc(caption)}">'
+                 if src else '<small>No example yet</small>')
+        title=STATE_TITLES.get(state,state.replace('_',' ').capitalize())
+        parts.append(f'<label class="choice"><input type="checkbox" name="state" value="{state}"{checked}>{preview}'
+                     f'<span><b>{title}</b><small>{STATE_HINTS[state]}</small>'
+                     + (f'<small>{esc(caption)}</small>' if src and state=='new' else '')+'</span></label>')
+    notice=('<p>Review these records before use as examples: '+', '.join(esc(k) for k in sorted(issues))+'.</p>') if issues else ''
+    return ''.join(parts)+'</div></fieldset>'+notice
 
 
 def example_bytes(review,source,key):
@@ -87,8 +173,9 @@ def page(review,key,token):
     out+=f'<form method="post" action="/save"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{key}">'
     if card: out+=f'<label>Card name<input required maxlength="160" name="name" value="{esc(entry.get("label") or r.get("ocr"))}"></label>'
     else:
-        states=state_names(entry['state']) if entry.get('state') else []
-        out+=select('base','Rune type',BASES,entry.get('base'))+state_choices(verified,states,key)
+        try: states=state_names(entry['state']) if entry.get('state') else []
+        except ValueError: states=[]  # Leave a malformed answer unchecked for repair.
+        out+=select('base','Rune type',BASES,entry.get('base'))+state_choices(review,verified,states,queue,saved)
         custom=next((s for s in states if s not in STATES),'')
         out+=f'<label>Name of new state<input name="new_state" maxlength="80" value="{esc(custom)}"></label>'
         if entry.get('handling'): out+=f'<small>Previous handling: {esc(entry["handling"])}. Choose a rule to save.</small>'
@@ -104,15 +191,17 @@ def page(review,key,token):
 
 def image_bytes(review,key,target,archive):
     r=item(review,key)
-    if target=='crop': path=review/'items'/key/'crop.png'
-    elif target in ('screen','detail'):
+    if target=='crop':
+        if r['kind']=='cells': require_item_evidence(review,r,r['files']['pre'])
+        return local_crop(review,key,r),'image/png'
+    if target in ('screen','detail'):
         k=('grid' if r['kind']=='portraits' else 'pre') if target=='screen' else 'detail'
         if k not in r['files']: raise ValueError('No such image.')
         path=Path(r['files'][k]).resolve()
         if not path.is_relative_to(archive.resolve()) or path.suffix.lower() not in ('.png','.jpg','.jpeg'): raise ValueError('Not an archive image.')
     else: raise ValueError('Unknown image.')
     raw=path.read_bytes()
-    if target!='crop' and sha256(raw).hexdigest()!=r['frame' if target=='screen' else 'detail_hash']: raise ValueError('Source image changed.')
+    if sha256(raw).hexdigest()!=r['frame' if target=='screen' else 'detail_hash']: raise ValueError('Source image changed.')
     if raw.startswith(b'\x89PNG\r\n\x1a\n'): return raw,'image/png'
     if raw.startswith(b'\xff\xd8\xff'): return raw,'image/jpeg'
     raise ValueError('Not an image.')

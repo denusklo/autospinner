@@ -16,9 +16,11 @@ Exit codes: 0 route sent; 1 refused before touch; 3 uncertain after touch (inspe
 never resend); 4 released in place after one step (turn used, no route).
 """
 import argparse
+import json
 import math
 import os
 import queue
+import shutil
 import re
 import subprocess as sp
 import sys
@@ -595,10 +597,14 @@ class Device:
             return f'recorder exit not confirmed; remote copy kept at /sdcard/{name}'
         r = sp.run(self.a + ['pull', f'/sdcard/{name}', str(out)], capture_output=True, timeout=60)
         if r.returncode == 0 and Path(out).exists() and Path(out).stat().st_size > 0:
-            gone = self.sh(f'rm -f /sdcard/{name}; if [ -e /sdcard/{name} ]; then echo STILL; else echo REMOVED; fi')
+            try:
+                gone = self.sh(f'rm -f /sdcard/{name}; if [ -e /sdcard/{name} ]; then echo STILL; else echo REMOVED; fi')
+                err = ''
+            except (sp.TimeoutExpired, TimeoutError, OSError) as e:  # the pull is confirmed; keep its path
+                gone, err = '', f' - removal failed: {e!r}'
             if 'REMOVED' in gone:
                 return str(out)
-            return f'{out} (saved, but the phone copy was NOT removed: /sdcard/{name})'
+            return f'{out} (saved, but the phone copy was NOT removed: /sdcard/{name}{err})'
 
         return f'not saved; remote copy kept at /sdcard/{name}'
 
@@ -686,6 +692,97 @@ def same_board(a, b):
     return True
 
 
+DEMO_MAX_MOVES = 8  # a demo route is short
+# Enhanced runes (white sparkle) score about 0.08 on the crack detector with no crack at all. In a demo, an
+# idle mark on a cell that the shadow reader called enhanced and that scores below this is artwork, not a
+# weather mark; an enhanced cell at or above it stays blocked and is reported as uncertain.
+ENHANCED_ART_MAX = 0.12
+# Only artwork that is VERIFIED clean is exempt: the crack mask of the cell must stay inside the mask of a saved
+# clean enhanced rune of the same colour (a reference crop exists for Dark only). Any other pattern, however
+# faint, is ambiguous (a 60 % crack on enhanced Dark scores 0.107, below the cutoff).
+ENHANCED_REF = {'d': 'enhanced-dark-cell.png'}  # 180 x 180 crop of one cell, in FX
+ENHANCED_EXTRA_MAX = 20  # pixels of a 120 x 120 cell crop that may lie outside the reference art (clean: 0)
+_ENH_MASKS = {}
+RUNE_NAME = dict(w='water', f='fire', g='wood', l='light', d='dark', h='heart')
+
+
+def copy_evidence(rd, src, dst):
+    """Copy RUN/src to RUN/dst (atomically). Returns (dst, None), or (None, error text) when it failed."""
+    try:
+        tmp = Path(rd) / (dst + '.tmp')
+        shutil.copy2(Path(rd) / src, tmp)
+        os.replace(tmp, Path(rd) / dst)
+        return dst, None
+    except OSError as e:
+        return None, repr(e)
+
+
+def enhanced_ref_mask(letter):
+    """Crack mask (120 x 120, dilated by 5) of the saved clean enhanced rune of LETTER, or None."""
+    if letter not in ENHANCED_REF:
+        return None
+    if letter not in _ENH_MASKS:
+        crop = cv2.imread(str(FX / ENHANCED_REF[letter]))
+        if crop is None or crop.shape[:2] != (180, 180):
+            _ENH_MASKS[letter] = None
+        else:
+            m = (crack_mask(crop[30:150, 30:150]) != 0).astype(np.uint8)
+            _ENH_MASKS[letter] = cv2.dilate(m, np.ones((5, 5), np.uint8)) != 0
+    return _ENH_MASKS[letter]
+
+
+def verified_clean_art(img, cell, letter):
+    """True only if the crack mask of the cell lies inside the reference artwork of an enhanced rune."""
+    ref = enhanced_ref_mask(letter)
+    if ref is None:
+        return False
+    x, y = cell_center(cell)
+    mask = crack_mask(img[y - 60:y + 60, x - 60:x + 60]) != 0
+    return int((mask & ~ref).sum()) <= ENHANCED_EXTRA_MAX
+
+
+def safe_route(board, start, targets, max_moves=DEMO_MAX_MOVES, blocked=()):
+    """Shortest route from START into the nearest cell of TARGETS that makes no match on the way.
+    BOARD is the letters after the step (the held rune on START). BLOCKED cells are never entered and
+    the route ends at its first contact with a target. Breadth first over (held cell, board layout)
+    states, so a route may pass a cell again when the board has changed. Every state on the way, the
+    last swap into the target included, must have zero combos; the result is replayed once more.
+    Returns the path (START first) or None."""
+    blocked = {tuple(b) for b in blocked}
+    targets = {tuple(t) for t in targets} - blocked  # a blocked cell is never a target
+    start = tuple(start)
+    cur = [list(r) for r in board]
+    count = lambda b: first_batch([''.join(r) for r in b], [start])  # combos of a board as it stands
+    if not targets or start in targets or start in blocked or count(cur) != 0 or max_moves < 1:
+        return None
+    layout = lambda pos, b: (pos, ''.join(''.join(r) for r in b))
+    seen = {layout(start, cur)}
+    frontier = [([start], cur)]
+    for _ in range(int(max_moves)):
+        nxt = []
+        for path, b in frontier:
+            x, y = path[-1]
+            for step in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if not (0 <= step[0] <= 5 and 0 <= step[1] <= 4) or step in blocked:
+                    continue
+                nb = [r[:] for r in b]
+                nb[y][x], nb[step[1]][step[0]] = nb[step[1]][step[0]], nb[y][x]
+                if count(nb) != 0:  # a match after this swap: dead end
+                    continue
+                key = layout(step, nb)
+                if key in seen:
+                    continue
+                seen.add(key)
+                cand = path + [step]
+                if step in targets:
+                    rows = [''.join(r) for r in board]
+                    ok = all(first_batch(rows, cand[:k + 1]) == 0 for k in range(1, len(cand)))
+                    return cand if ok else None
+                nxt.append((cand, nb))
+        frontier = nxt
+    return None
+
+
 def send_route(write, pts, active, budget):
     """Send the route packets. The turn budget and the packet gap are checked after the sleep and
     after every write, the last one included; an overrun raises (the caller releases once, exit 3)."""
@@ -711,6 +808,8 @@ def run(args, dev=None):
     than the time left before one deadline; after the deadline no route is sent."""
     rd = Path(args.run)
     rd.mkdir(parents=True, exist_ok=True)
+    demo_id = f'demo-{int(time.time() * 1000)}'  # unique per attempt: summary, plan and evidence names
+    evidence = {}
 
     def log(s):
         try:
@@ -728,12 +827,19 @@ def run(args, dev=None):
     if abs(S[0] - N[0]) + abs(S[1] - N[1]) != 1:
         raise Refused('The step must go to a neighbour cell.')
     solver = solver_flags(args.solver, args.mode)
+    demo_on = bool(getattr(args, 'demo', False))
+    if demo_on and args.mode == 'reveal':
+        raise Refused('--demo works in weather and orbs modes only.')
     budget = getattr(args, 'move_budget', MOVE_BUDGET)
     if not (isinstance(budget, (int, float)) and math.isfinite(budget) and budget > 0):
         raise Refused('The move budget must be a finite positive number of seconds.')
     dev = dev or Device(args.serial)
     pid = precheck(dev)
     pre = dev.png(rd / 'idle.png')
+    if demo_on:  # evidence under the attempt ID: the next turn overwrites idle.png and frozen.png
+        evidence['idle_image'], err = copy_evidence(rd, 'idle.png', f'{demo_id}-idle.png')
+        if evidence['idle_image'] is None:
+            raise Refused(f'Demo: the idle image could not be saved ({err}).')
     if not is_pve(pre):
         raise Refused('Not a PvE battle screen (no gold coin icon). Arena use is refused.')
     expected = None
@@ -746,18 +852,115 @@ def run(args, dev=None):
             raise Refused('autospin does not confirm 30 ordinary runes matching the board reading.')
         if idle[S[1]][S[0]] == idle[N[1]][N[0]]:
             raise Refused('Start and step cells have the same rune; a missed step could not be detected.')
+        if demo_on:
+            # The release in place (or the safe route) must not cost the enemy anything: the idle board and
+            # the board after the opening swap must have no match at all.
+            idle_rows = [''.join(r) for r in idle]
+            if first_batch(idle_rows, [S]) != 0:
+                raise Refused('Demo: the idle board already has a match.')
+            if first_batch(idle_rows, [S, N]) != 0:
+                raise Refused('Demo: the opening swap would make a combo.')
         expected = [r[:] for r in idle]
         expected[S[1]][S[0]], expected[N[1]][N[0]] = idle[N[1]][N[0]], idle[S[1]][S[0]]
 
     existing = []
+    artwork = uncertain = []
     if args.mode == 'weather':
         a0 = crack_scores(pre)
         existing = [(c, r) for r in range(5) for c in range(6) if a0[r, c] > .07]
+        if demo_on:
+            enh = getattr(idle, 'enhanced', None) or {}
+            artwork = [m for m in existing if m in enh and a0[m[1], m[0]] < ENHANCED_ART_MAX
+                       and verified_clean_art(pre, m, enh[m])]
+            uncertain = [m for m in existing if m in enh and m not in artwork]
+            existing = [m for m in existing if m not in artwork]  # uncertain cells stay blocked
         if S in existing or N in existing:
             raise Refused(f'Start or step cell is already weathered: {existing}')
+    demo = dict(mode=args.mode, demo=True, id=demo_id, start=list(S), step=list(N),
+                weathered_new=None, weathered_existing=None, weathered_runes=None, weathered_rune_names=None,
+                weathered_artwork=None, weathered_uncertain=None, weathered_unreliable=None, evidence_errors=[],
+                orb_count=None, best_path=None, best_first_combos=None, best_solver_combos=None,
+                best_plan_file=None, proposed_path=None, sent_path=None, transmission='none',
+                packets_total=None, packets_sent=0, reason=None, final_error=None, causes=[], outcome=None,
+                idle_image=None, frozen_image=None, video=None, summary_file=None) if demo_on else None
+    if demo is not None and args.mode == 'weather':
+        # idle marks (and their rune types) are known before DOWN; weathered_new stays null until a frozen
+        # observation exists
+        demo['weathered_existing'] = [list(m) for m in sorted(set(existing))]
+        demo['weathered_artwork'] = [list(m) for m in sorted(artwork)]    # enhanced art, not weathering
+        demo['weathered_uncertain'] = [list(m) for m in sorted(uncertain)]  # enhanced and high: blocked
+        demo['weathered_runes'] = {f'{c},{r}': expected[r][c] for c, r in sorted(set(existing))}
+        demo['weathered_rune_names'] = {k: RUNE_NAME.get(v, v) for k, v in demo['weathered_runes'].items()}
+    demo_limit = DEMO_MAX_MOVES
+    if '--max-path' in solver:
+        demo_limit = min(DEMO_MAX_MOVES, int(solver[solver.index('--max-path') + 1]))
     limit = FREEZE_LIMIT + (ORB_WAIT if args.mode == 'orbs' else 0)
     st = dict(down=False, stop_tried=False, cont_ok=False, cont_tries=0, up_ok=False,
               failed=False, route_sent=False, record_failed=False, stop_ok=False, disarm=False, reserved=False)
+    def fail(why):
+        """Mark the turn uncertain and keep the cause (demo summary: final_error)."""
+        st['failed'] = True
+        if demo is not None:
+            demo['causes'].append(why)
+
+    def note(reason):
+        """Demo: remember the first cause of a release or error (later notes do not replace it)."""
+        if demo is not None and not demo.get('reason'):
+            demo['reason'] = reason
+
+    def save_best(src, dst):
+        """Copy a dry-run plan log to a unique demo file, atomically; returns its name or None."""
+        try:
+            tmp = rd / (dst + '.tmp')
+            tmp.write_text((rd / src).read_text(encoding='utf-8'), encoding='utf-8')
+            os.replace(tmp, rd / dst)
+            return dst
+        except OSError as e:
+            log(f'demo plan not saved: {e!r}')
+            return None
+
+    def solver_combos(name):
+        try:
+            m = re.search(r'\[TOS\] SOLVE .*?\bcombos=(\d+)', (rd / name).read_text(encoding='utf-8'))
+            return int(m[1]) if m else None
+        except OSError:
+            return None
+
+    def record_marks(new, old):
+        runes = {f'{c},{r}': expected[r][c] for c, r in sorted(set(new) | set(old))}
+        demo.update(weathered_new=[list(m) for m in new], weathered_existing=[list(m) for m in old],
+                    weathered_runes=runes, weathered_rune_names={k: RUNE_NAME.get(v, v) for k, v in runes.items()})
+
+    def demo_weather(best, new, old):
+        """Demo: save the best route as a dry run, send only a short safe route into a NEW weathered cell."""
+        if not best:
+            note('the dry solver refused: no validated best route')
+            log('demo: no validated best route -> release in place')
+            return []
+        rows = [''.join(r) for r in expected]
+        plan_file = save_best('plan-plan.log', f'{demo_id}-best-plan.log')
+        demo.update(best_path=[list(c) for c in best], best_first_combos=first_batch(rows, best),
+                    best_plan_file=plan_file, best_solver_combos=solver_combos('plan-plan.log'))
+        log(f'demo best route (not sent): {best}; first-batch combos (replay) {demo["best_first_combos"]}, '
+            f'solver combos {demo["best_solver_combos"]}; new weathered cells and rune types before the step: '
+            f'{ {k: v for k, v in demo["weathered_runes"].items() if list(map(int, k.split(","))) in demo["weathered_new"]} }')
+        if plan_file is None:
+            note('the best plan could not be saved')
+            log('demo: the best plan was not saved -> release in place')
+            return []
+        if not new:
+            note('no newly detected weathered cell (existing marks do not prove skill 204)')
+            log('demo: no new weathered cell -> release in place')
+            return []
+        safe = safe_route(expected, N, new, max_moves=demo_limit, blocked=old)
+        if safe is None:
+            note(f'no safe route of at most {demo_limit} moves into a new weathered cell')
+            log('demo: no safe route into a new weathered cell -> release in place')
+            return []
+        demo['proposed_path'] = [list(c) for c in safe]
+        log(f'demo safe route into the new weathered cell {safe[-1]}: {safe}; zero combos on every prefix')
+        return safe
+
     mt = rec = None
     rec_name = f'freeze-probe-{int(time.time() * 1000)}.mp4'
 
@@ -792,7 +995,7 @@ def run(args, dev=None):
             try:
                 st['cont_ok'] = dev.signal('CONT', pid, timeout=timeout)
             except BaseException as e:  # noqa: BLE001 - also Ctrl+C: keep trying
-                st['failed'] = True
+                fail(f'CONT attempt {st["cont_tries"]} failed: {e!r}')
                 log(f'CONT attempt {st["cont_tries"]} failed: {e!r}')
         if st['stop_tried']:
             log(f'CONT ({why}) confirmed={st["cont_ok"]}')
@@ -845,9 +1048,11 @@ def run(args, dev=None):
             guard = None
             st['disarm'] = True  # best effort after UP
         if not guard:
+            note('the phone-side guard was not confirmed')
             log('phone-side guard not confirmed -> no pause, release in place')
             raise NoPause()
         if time.monotonic() - t_down > PRE_STOP_BUDGET:
+            note('the guard was armed too late for a safe pause')
             log('guard armed too late for a safe pause -> release in place')
             st['disarm'] = True  # after UP: the finger is released first
             raise NoPause()
@@ -856,6 +1061,7 @@ def run(args, dev=None):
         # time left in the pre-STOP budget. With (almost) nothing left, do not pause at all.
         stop_left = PRE_STOP_BUDGET - (time.monotonic() - t_down)
         if stop_left < 0.05:
+            note('no time left for a safe pause')
             log('no time left for a safe pause -> release in place')
             st['disarm'] = True  # after UP
             st['stop_tried'] = False
@@ -868,30 +1074,55 @@ def run(args, dev=None):
         rest = []
         late_stop = pre_active > PRE_STOP_BUDGET
         frozen = None
+        evidence_fail = None
         if late_stop:
             log(f'STOP confirmed {pre_active:.1f} s after DOWN (limit {PRE_STOP_BUDGET} s): '
                 'no capture, no planning, no wait -> resume and release')
         else:
             try:
                 frozen = dev.png(rd / 'frozen.png', timeout=left(20))
+                if demo is not None:
+                    evidence['frozen_image'], evidence_fail = copy_evidence(rd, 'frozen.png',
+                                                                            f'{demo_id}-frozen.png')
             except (sp.TimeoutExpired, TimeoutError) as e:
                 log(f'frozen capture failed in time: {e!r}')
                 frozen = None
         overlay = {N, (N[0], N[1] - 1)}
         if late_stop:
-            pass
+            note('STOP was confirmed too late')
+        elif evidence_fail:
+            demo['evidence_errors'].append(f'frozen image: {evidence_fail}')
+            note('the frozen image could not be saved')
+            log(f'demo: the frozen image could not be saved ({evidence_fail}) -> release in place')
         elif frozen is None:
+            note('no frozen frame')
             log('no frozen frame -> release in place')
         elif not is_pve(frozen):
+            note('the frozen frame is not a PvE battle')
             log('frozen frame is not a PvE battle -> release in place')
         elif args.mode == 'weather':
-            marks = sorted(set(weathered(pre, frozen, N)) | set(existing))
+            new_marks = sorted(set(weathered(pre, frozen, N)) - set(existing))  # an idle mark is never new
+            unreliable = []
+            if demo is not None and S in new_marks:
+                # The opening swap moved the other rune onto the start cell: its artwork alone can raise the
+                # score there, so no comparison on that cell is reliable. Never a target; kept blocked.
+                unreliable = [S]
+                new_marks = [m for m in new_marks if m != S]
+            marks = sorted(set(new_marks) | set(existing) | set(unreliable))
             log(f'weathered cells (before and new): {marks}')
+            if demo is not None:
+                record_marks(new_marks, sorted(set(existing)))
+                demo['weathered_unreliable'] = [list(m) for m in unreliable]
             bad = board_mismatch(classify(rd / 'frozen.png', frozen, overlay, timeout=left(20)), expected, marks)
             if bad:
+                note(f'the frozen board disagrees with the expected board at {bad}')
                 log(f'frozen board disagrees with the expected board at {bad} -> release in place')
             else:
-                rest = plan(expected, N, rd, solver, blocked=marks, timeout=left(60)) or []
+                best = plan(expected, N, rd, solver, blocked=marks, timeout=left(60)) or []
+                if demo is None:
+                    rest = best
+                else:
+                    rest = demo_weather(best, new_marks, sorted(set(existing) | set(unreliable)))
         elif args.mode == 'reveal':
             board = classify(rd / 'frozen.png', frozen, overlay, timeout=left(20))
             log('revealed board: ' + (' / '.join(''.join(r) for r in board) if board else 'none'))
@@ -911,10 +1142,14 @@ def run(args, dev=None):
             log(f'frozen frame {rd / "frozen.png"}; write the orb count (3, 4 or 5) to {answer}')
             bad = board_mismatch(classify(rd / 'frozen.png', frozen, overlay, timeout=left(20)), expected)
             if bad:
+                note(f'the frozen board disagrees with the expected board at {bad}')
                 log(f'frozen board disagrees with the expected board at {bad} -> release in place')
             else:
-                plans = {n: plan(expected, N, rd, solver, exact=n, timeout=left(60)) for n in (3, 4, 5)}
-                log('plans ready for N=' + ','.join(str(n) for n, p in plans.items() if p))
+                # demo: read the answer first, then solve only that N with the time that is left
+                plans = {} if demo is not None else {
+                    n: plan(expected, N, rd, solver, exact=n, timeout=left(60)) for n in (3, 4, 5)}
+                if demo is None:
+                    log('plans ready for N=' + ','.join(str(n) for n, p in plans.items() if p))
                 a = ''
                 while True:
                     if answer.exists():
@@ -923,13 +1158,40 @@ def run(args, dev=None):
                     if time.monotonic() >= deadline:
                         break
                     time.sleep(max(0.0, min(0.3, deadline - time.monotonic())))
-                if a in ('3', '4', '5') and plans[int(a)]:
+                if demo is not None:
+                    if a in ('3', '4', '5'):
+                        n = int(a)
+                        demo['orb_count'] = n  # the observation, whether or not a plan exists
+                        log(f'orb answer N={a}')
+                        exact = plan(expected, N, rd, solver, exact=n, timeout=left(60))
+                        if not exact:
+                            note(f'no validated exact-{n} plan')
+                            log(f'demo: no validated exact-{n} plan -> release in place')
+                        else:
+                            plan_file = save_best(f'plan-{n}.log', f'{demo_id}-best-orbs-{n}.log')
+                            demo.update(best_path=[list(c) for c in exact], best_plan_file=plan_file,
+                                        best_first_combos=first_batch([''.join(r) for r in expected], exact),
+                                        best_solver_combos=solver_combos(f'plan-{n}.log'))
+                            if plan_file is None:
+                                note('the exact plan could not be saved')
+                            else:
+                                note('demo: the exact-N route is saved, not sent')
+                                log('demo: exact-N route saved, not sent -> release in place')
+                    else:
+                        note(f'no usable orb answer ({a!r})')
+                        log(f'no usable orb answer ({a!r})')
+                elif a in ('3', '4', '5') and plans[int(a)]:
                     rest = plans[int(a)]
                     log(f'orb answer N={a}')
                 else:
                     log(f'no usable orb answer ({a!r})')
         if time.monotonic() >= deadline:
+            note('the freeze deadline passed')
             log('deadline passed -> release in place')
+            rest = []
+        if demo is not None and rest and len(rest) - 1 > demo_limit:
+            note(f'the route is longer than the limit of {demo_limit} moves')
+            log('demo: the route exceeds the move limit -> release in place')
             rest = []
         log(f'route: {len(rest) - 1 if rest else 0} more moves')
         t_cont = time.monotonic()  # the clock includes the CONT attempts and their replies
@@ -944,22 +1206,35 @@ def run(args, dev=None):
             pts = list(points(rest))
             active = lambda: pre_active + (time.monotonic() - t_cont)  # game time since DOWN
             if active() + len(pts) * PACKET_COST > budget:
+                note('the route does not fit in the turn budget')
                 log(f'route needs about {len(pts) * PACKET_COST:.1f} s, only {budget - active():.1f} s left '
                     f'in the turn budget -> release in place')
                 rest = []
         if rest:
             st['route_sent'] = True
             last = time.monotonic()
-            send_route(write, pts, active, budget)
+            if demo is not None:
+                demo.update(transmission='started', packets_total=len(pts), packets_sent=0)
+
+            def counted(text):
+                write(text)
+                if demo is not None:
+                    demo['packets_sent'] += 1
+                    if demo['packets_sent'] == demo['packets_total']:  # the last full write succeeded; a
+                        demo.update(transmission='complete', sent_path=demo['proposed_path'])  # later timing error is separate
+            send_route(counted, pts, active, budget)
+            if demo is not None:  # complete only after every packet was written
+                demo.update(transmission='complete', sent_path=demo['proposed_path'])
     except NoPause:
         pass  # finger is down, game never paused: clean release in place (exit 4)
-    except Refused:
+    except Refused as e:
         if not st['down']:
             raise
-        st['failed'] = True
+        fail(f'refused after the touch: {e}')
     except BaseException as e:  # noqa: BLE001 - after touch: uncertain, never resend
         log(f'error: {e!r}')
-        st['failed'] = True
+        note(f'error: {e!r}')
+        fail(f'error: {e!r}')
     finally:
         for step in ('cont', 'up', 'disarm', 'close', 'release', 'record'):
             try:
@@ -978,14 +1253,14 @@ def run(args, dev=None):
                     if not dev.release_session(pid):
                         log('session reservation not released: clear it by hand '
                             f'(rm -rf /data/local/tmp/freeze-session-{pid})')
-                        st['failed'] = True
+                        fail('the session reservation was not released')
                 elif step == 'close' and mt is not None:
                     # A process that is gone BEFORE our close died on its own: a successful pipe write
                     # proves nothing about the touch. Uncertain (exit 3); UP is never resent.
                     early = getattr(mt, 'poll', lambda: None)()
                     if early is not None:
                         log(f'MaaTouch exited early (code {early}) before the stdin close')
-                        st['failed'] = True
+                        fail(f'MaaTouch exited early (code {early}) before the stdin close')
                     # EOF (or a message) already in the status queue before our close: the stream ended on its
                     # own, so the process is dying or dead whatever poll() says.
                     lines0 = getattr(mt, 'status_lines', None)
@@ -993,16 +1268,18 @@ def run(args, dev=None):
                         pre = lines0.get_nowait()
                         if pre is None:
                             log('MaaTouch status stream reached EOF before the stdin close')
-                        elif pre:
-                            log(f'injector message before the close: {pre}')
-                        st['failed'] = True
+                            fail('MaaTouch status stream reached EOF before the stdin close')
+                        else:
+                            if pre:
+                                log(f'injector message before the close: {pre}')
+                            fail(f'injector message before the close: {pre!r}')
                     mt.stdin.close()
                     rc = mt.wait(timeout=10)
                     # 137 is MaaTouch's normal end after the stdin close; with a DOWN it counts only
                     # after a confirmed UP, and only if no early exit was seen. Any other code is real
                     # uncertainty.
                     if rc not in MAATOUCH_END_CODES or (rc == 137 and st['down'] and not st['up_ok']):
-                        st['failed'] = True
+                        fail(f'MaaTouch exit code {rc}' + (' without a confirmed UP' if rc == 137 else ''))
                     lines = getattr(mt, 'status_lines', None)
                     if lines is not None:
                         # read the status through EOF: messages fail the run; no EOF in time is uncertain
@@ -1018,20 +1295,25 @@ def run(args, dev=None):
                                 break
                             if msg:  # MaaTouch prints nothing after its header in normal use
                                 log(f'injector message: {msg}')
-                                st['failed'] = True
+                                fail(f'injector message: {msg!r}')
                         if not eof:
                             log('MaaTouch status stream did not reach EOF after the close')
-                            st['failed'] = True
+                            fail('MaaTouch status stream did not reach EOF after the close')
                 elif step == 'record' and rec:
                     try:
                         time.sleep(6 if st['down'] else 0)
                     except BaseException as e:  # noqa: BLE001 - still stop the recorder
-                        st['failed'] = True
+                        fail(f'interrupted in the recorder delay: {e!r}')
                         log(f'interrupted in the recorder delay: {e!r}')
-                    msg = dev.record_stop(rec, rec_name, rd / 'probe.mp4')
+                    video_out = rd / (f'{demo_id}-probe.mp4' if demo is not None else 'probe.mp4')
+                    msg = dev.record_stop(rec, rec_name, video_out)
                     log('recording: ' + msg)
-                    if not msg.startswith(str(rd / 'probe.mp4')) or 'NOT removed' in msg:
+                    if demo is not None and msg.startswith(str(video_out)) and video_out.exists():
+                        evidence['video'] = video_out.name  # saved locally, whatever happened on the phone
+                    if not msg.startswith(str(video_out)) or 'NOT removed' in msg:
                         st['record_failed'] = True
+                        if demo is not None:
+                            demo['causes'].append(f'recording failed: {msg}')
             except BaseException as e:  # noqa: BLE001 - also Ctrl+C: finish every step
                 log(f'cleanup {step} failed: {e!r}')
                 if step == 'close' and mt is not None:
@@ -1041,9 +1323,11 @@ def run(args, dev=None):
                         pass
                 if step == 'record':
                     st['record_failed'] = True
+                    if demo is not None:
+                        demo['causes'].append(f'cleanup {step} failed: {e!r}')
                     log(f'remote recording kept at /sdcard/{rec_name}')
                 else:
-                    st['failed'] = True
+                    fail(f'cleanup {step} failed: {e!r}')
     if not st['down']:
         outcome = 1
     elif st['failed'] or not st['up_ok'] or (st['stop_tried'] and not st['cont_ok']):
@@ -1052,6 +1336,39 @@ def run(args, dev=None):
         outcome = 3  # requested evidence is missing
     else:
         outcome = 0 if st['route_sent'] else 4
+    if demo is not None and st['down']:
+        demo['outcome'] = outcome
+        if demo['transmission'] == 'started':
+            demo['transmission'] = 'interrupted'  # partial or uncertain: see packets_sent / packets_total
+        derived = []
+        if outcome == 3:  # causes that are visible only in the flags
+            if not st['up_ok']:
+                derived.append('UP was not confirmed')
+            if st['stop_tried'] and not st['cont_ok']:
+                derived.append('CONT was not confirmed')
+            if args.record and st['record_failed'] and not any('record' in c for c in demo['causes']):
+                derived.append('the requested recording is missing')
+            demo['final_error'] = '; '.join(demo['causes'] + derived) or 'uncertain end (no single cause recorded)'
+        demo.update(idle_image=evidence.get('idle_image'), frozen_image=evidence.get('frozen_image'),
+                    video=evidence.get('video'))
+        if not demo['reason']:
+            if outcome == 3:
+                demo['reason'] = ('the route was transmitted completely, but the turn ended uncertain'
+                                  if demo['transmission'] == 'complete' else 'uncertain end after the touch')
+            else:
+                demo['reason'] = ('the safe route was sent completely' if demo['transmission'] == 'complete'
+                                  else 'released in place')
+        name = f'{demo_id}-summary.json'
+        demo['summary_file'] = name
+        try:
+            tmp = rd / (name + '.tmp')
+            tmp.write_text(json.dumps(demo, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+            os.replace(tmp, rd / name)  # published whole or not at all
+            log(f'demo summary: {rd / name}')
+        except Exception as e:  # noqa: BLE001 - missing evidence makes the demo turn uncertain
+            log(f'demo summary not written: {e!r}')
+            if outcome in (0, 4):
+                outcome = 3
     log(f'outcome {outcome}; no retry')
     return outcome
 
@@ -1069,6 +1386,9 @@ def main(argv=None):
     p.add_argument('--move-budget', type=float, default=MOVE_BUDGET,
                    help='Seconds of running game time for the whole turn: the move time of the current '
                         'team and stage (default %(default)s, the base time).')
+    p.add_argument('--demo', action='store_true',
+                   help='weather/orbs: save the best route as a dry run but send only a short safe route '
+                        '(weather) or release in place (orbs); writes RUN/demo-ID-summary.json (unique per turn).')
     p.add_argument('--record', action='store_true', help='Screen-record the move to RUN/probe.mp4.')
     a = p.parse_args(own)
     a.solver = solver

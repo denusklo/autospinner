@@ -1,5 +1,7 @@
 """Offline tests for freeze_live.py. Fake device; the solver runs for real on saved boards."""
 import argparse
+import shutil
+import json
 import os
 import queue
 import re
@@ -46,6 +48,10 @@ class FakeTouch:
         b = bytes(b)
         if self.dev.zero_write:
             return 0
+        if self.dev.slow_at and b.startswith(b'm') and 'CONT' in self.dev.events:
+            self.dev.mcount += 1
+            if self.dev.mcount == self.dev.slow_at[0]:
+                time.sleep(self.dev.slow_at[1])  # one slow write, e.g. the last one
         if self.dev.write_delay and b.startswith(b'm') and 'CONT' in self.dev.events:
             time.sleep(self.dev.write_delay)
         if self.dev.short_write and len(b) > 2:
@@ -88,7 +94,7 @@ class FakeDevice:
                  wait_interrupt=False, touch_raises=False, zero_write=False, guard_fail=None,
                  rec_pid='999', injector=None, png_interrupt=False, frozen_timeout=False,
                  arm_ok=True, rec_alive=True, disarm_ok=True, push_ok=True, cont_delay=0,
-                 write_delay=0, injector_late=None, arm_delay=0, guard_busy=False, disarm_delay=0, phone=None, reserve_unconfirmed=False, early_exit=None, no_eof=False, eof_at=None):
+                 write_delay=0, injector_late=None, arm_delay=0, guard_busy=False, disarm_delay=0, phone=None, reserve_unconfirmed=False, early_exit=None, no_eof=False, eof_at=None, frozen_shade=0, video_bytes=b'fake video', slow_at=None, video_remove_fail=False, video_partial=False):
         self.events, self.shell, self.stream, self.timeouts, self.raw = [], [], [], [], []
         self.zero_write, self.guard_fail, self.prechecks, self.rec_pid = zero_write, guard_fail, 0, rec_pid
         self.injector, self.png_interrupt, self.frozen_timeout = injector, png_interrupt, frozen_timeout
@@ -98,13 +104,16 @@ class FakeDevice:
         self.guard_busy, self.disarm_delay = guard_busy, disarm_delay
         self.reserve_unconfirmed = reserve_unconfirmed
         self.early_exit, self.no_eof, self.eof_at = early_exit, no_eof, eof_at
+        self.video_bytes = video_bytes
+        self.slow_at, self.video_remove_fail, self.mcount = slow_at, video_remove_fail, 0
+        self.video_partial = video_partial
         self.sessions = {}
         self.phone = phone if phone is not None else {}  # shared by two fake runs on the same phone
         pre_down = frame(hud, pre_down_shade)
         if cell_change:
             x, y = fl.cell_center(cell_change)
             pre_down[y - 50:y + 50, x - 50:x + 50] = (40, 200, 40)
-        self.frames = [frame(hud), pre_down, frame(frozen_hud or hud)]
+        self.frames = [frame(hud), pre_down, frame(frozen_hud or hud, frozen_shade)]
         self.header, self.png_error_at, self.npng = header, png_error_at, 0
         self.cont_ok, self.stop_ok, self.mt_exit = cont_ok, stop_ok, mt_exit
         self.stop_delay, self.cont_raises = stop_delay, cont_raises
@@ -215,6 +224,11 @@ class FakeDevice:
 
     def record_stop(self, pid, name, out):
         self.events.append('rec-stop')
+        Path(out).write_bytes(self.video_bytes)
+        if self.video_partial:  # a failed pull that left a partial local file
+            return f'not saved; remote copy kept at /sdcard/{name}'
+        if self.video_remove_fail:
+            return f'{out} (saved, but the phone copy was NOT removed: /sdcard/{name})'
         return str(out)
 
     def after_cont(self):
@@ -580,7 +594,7 @@ class Recorder(Base):
 
 
 class Orbs(Base):
-    def run_orbs(self, answer, delay=0.5):
+    def run_orbs(self, answer, delay=0.5, **kw):
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
         dev = FakeDevice()
         if answer is not None:
@@ -598,7 +612,7 @@ class Orbs(Base):
                         return
                     time.sleep(0.05)
             threading.Thread(target=later, daemon=True).start()
-        return fl.run(args('orbs', self.tmp), dev), dev
+        return fl.run(args('orbs', self.tmp, **kw), dev), dev
 
     def test_missing_answer_releases(self):
         code, dev = self.run_orbs(None)
@@ -1722,6 +1736,883 @@ class Work20e(Base):
             self.assertEqual(fl.run(args('reveal', self.tmp), dev), 0)
         finally:
             fl.classify = orig
+
+
+class Demo22(Base):
+    """Work order 22: --demo (weather and orbs)."""
+
+    run_orbs = Orbs.run_orbs
+
+    def w7(self):
+        self.board = board('w7-board.txt')
+        self.swap = ((5, 0), (4, 0))
+        return dict(start=(5, 0), step=(4, 0))
+
+    def expected(self):
+        e = [r[:] for r in self.board]
+        e[0][5], e[0][4] = e[0][4], e[0][5]
+        return e
+
+    def summaries(self):
+        return sorted(self.tmp.glob('demo-*-summary.json'))
+
+    def summary(self):
+        files = self.summaries()
+        self.assertEqual(len(files), 1, files)
+        return json.loads(files[0].read_text(encoding='utf-8'))
+
+    def test_safe_route_is_verified_by_replay(self):
+        self.w7()
+        e = self.expected()
+        rows = [''.join(r) for r in e]
+        path = fl.safe_route(e, (4, 0), [(4, 1), (2, 3)])
+        self.assertEqual(path, [(4, 0), (4, 1)])
+        # every prefix, including the last swap into the target, makes zero combos
+        for k in range(1, len(path)):
+            self.assertEqual(first_batch(rows, path[:k + 1]), 0)
+        # try every single target: the result is None or a verified route that stops on first contact
+        longer = 0
+        for tx in range(6):
+            for ty in range(5):
+                tgt = (tx, ty)
+                if tgt == (4, 0):
+                    continue
+                got = fl.safe_route(e, (4, 0), [tgt, (0, 4)])
+                if got is None:
+                    continue
+                self.assertEqual(got[0], (4, 0))
+                self.assertIn(got[-1], (tgt, (0, 4)))
+                self.assertFalse({tgt, (0, 4)} & set(got[:-1]), 'never crosses a target before its end')
+                self.assertLessEqual(len(got) - 1, fl.DEMO_MAX_MOVES)
+                for k in range(1, len(got)):
+                    self.assertEqual(first_batch(rows, got[:k + 1]), 0, (tgt, got))
+                direct = [(4, 0), tgt]
+                if abs(tgt[0] - 4) + abs(tgt[1]) == 1 and first_batch(rows, direct) != 0:
+                    longer += 1  # the direct swap would match, the route went another way
+        # a target whose direct swap matches is never entered directly
+        unsafe = [t for t in ((3, 0), (5, 0), (4, 1)) if first_batch(rows, [(4, 0), t]) != 0]
+        for t in unsafe:
+            got = fl.safe_route(e, (4, 0), [t])
+            self.assertTrue(got is None or got != [(4, 0), t])
+        self.assertIsNone(fl.safe_route(e, (4, 0), []))
+        self.assertIsNone(fl.safe_route(e, (4, 0), [(4, 0)]))
+
+    def test_weather_demo_sends_only_the_safe_route(self):
+        kw = self.w7()
+        fl.weathered = lambda pre, frozen, held: [(4, 1), (2, 3)]
+        dev = FakeDevice()
+        code = fl.run(args('weather', self.tmp, demo=True, **kw), dev)
+        self.assertEqual(code, 0, 'safe route sent')
+        self.assert_safe_end(dev)
+        sm = self.summary()
+        self.assertEqual(sm['sent_path'], [[4, 0], [4, 1]])
+        self.assertEqual(sm['outcome'], 0)
+        self.assertTrue(sm['demo'])
+        e = self.expected()
+        self.assertEqual(sm['weathered_runes'], {'4,1': e[1][4], '2,3': e[3][2]})
+        self.assertEqual(sm['weathered_rune_names']['4,1'], fl.RUNE_NAME[e[1][4]])
+        # the best route was computed and saved, but it is not what was sent
+        self.assertTrue(sm['best_path'] and sm['best_path'] != sm['sent_path'])
+        self.assertEqual(sm['best_first_combos'], first_batch([''.join(r) for r in e], [tuple(c) for c in sm['best_path']]))
+        self.assertTrue((self.tmp / sm['best_plan_file']).exists())
+        self.assertIn('[TOS] DRY_RUN=1', (self.tmp / sm['best_plan_file']).read_text(encoding='utf-8'))
+        sent = [f'm 0 {x} {y} 100\nc\n' for x, y in fl.points([tuple(c) for c in sm['sent_path']])] + ['u 0\nc\n']
+        self.assertEqual(dev.after_cont(), sent, 'the stream is the safe route and the release only')
+        best = [f'm 0 {x} {y} 100\nc\n' for x, y in fl.points([tuple(c) for c in sm['best_path']])]
+        self.assertNotEqual(dev.after_cont()[:len(best)], best)
+        self.assertIn('demo best route', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_weather_demo_without_a_weathered_cell_releases(self):
+        kw = self.w7()
+        fl.weathered = lambda *a: []
+        dev = FakeDevice()
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **kw), dev), 4)
+        self.assert_no_route(dev)
+        self.assert_safe_end(dev)
+        sm = self.summary()
+        self.assertIsNone(sm['sent_path'])
+        self.assertEqual(sm['outcome'], 4)
+        self.assertIn('no newly detected weathered cell', sm['reason'])
+
+    def test_weather_demo_with_no_safe_route_releases(self):
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1)]
+        orig = fl.safe_route
+        fl.safe_route = lambda *a, **k: None
+        try:
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **kw), dev), 4)
+        finally:
+            fl.safe_route = orig
+        self.assert_no_route(dev)
+        self.assertEqual(self.summary()['outcome'], 4)
+
+    def test_weather_demo_keeps_the_safety_rules(self):
+        # the demo route still goes through the budget and the usual refusals
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(guard_busy=True)
+        with self.assertRaises(fl.Refused):
+            fl.run(args('weather', self.tmp, demo=True, **kw), dev)
+        self.assertEqual(dev.raw, [])
+        self.reads = 0
+        dev = FakeDevice(cont_ok=False)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        self.assert_no_route(dev)
+
+    def test_demo_is_refused_in_reveal_mode(self):
+        dev = FakeDevice()
+        with self.assertRaises(fl.Refused):
+            fl.run(args('reveal', self.tmp, demo=True), dev)
+        self.assertEqual(dev.raw, [])
+
+    def test_orbs_demo_saves_the_exact_route_and_releases(self):
+        code, dev = self.run_orbs('3', demo=True)
+        self.assertEqual(code, 4, 'release in place')
+        self.assert_no_route(dev)
+        self.assert_safe_end(dev)
+        sm = self.summary()
+        self.assertEqual(sm['orb_count'], 3)
+        self.assertIsNone(sm['sent_path'])
+        self.assertEqual(sm['outcome'], 4)
+        self.assertEqual(sm['best_first_combos'], 3, 'the saved route makes exactly N first-batch combos')
+        self.assertTrue(sm['best_plan_file'].endswith('-best-orbs-3.log'))
+        self.assertTrue((self.tmp / sm['best_plan_file']).exists())
+        # without --demo the same answer sends the route (exit 0)
+        self.reads = 0
+        shutil.rmtree(self.tmp)
+        self.tmp.mkdir()
+        code, dev = self.run_orbs('3')
+        self.assertEqual(code, 0)
+
+    def test_orbs_demo_without_an_answer_releases_and_writes_a_summary(self):
+        code, dev = self.run_orbs(None, demo=True)
+        self.assertEqual(code, 4)
+        self.assertEqual(self.summary()['outcome'], 4)
+
+    # ---- round 1 findings (REVIEW-22-FINDINGS-r1) ----
+    def test_demo_refuses_an_opening_swap_that_makes_a_combo(self):
+        # High: both fixture cases, zero packets, exit 1 (Refused).
+        for mode, board_name, start, step in (('orbs', '703-board.txt', (3, 1), (4, 1)),
+                                              ('weather', 'w7-board.txt', (3, 0), (3, 1))):
+            self.board = board(board_name)
+            rows = [''.join(r) for r in self.board]
+            self.assertGreater(first_batch(rows, [start, step]), 0, 'the fixture swap really makes a combo')
+            self.reads = 0
+            dev = FakeDevice()
+            with self.assertRaisesRegex(fl.Refused, 'Demo'):
+                fl.run(args(mode, self.tmp, demo=True, start=start, step=step), dev)
+            self.assertEqual(dev.raw, [])
+            self.assertNotIn('open', dev.events)
+            self.assertNotIn('reserve', dev.events)
+        # without --demo the same swap is not refused here (ordinary probe behaviour is unchanged)
+        self.board = board('w7-board.txt')
+        self.reads = 0
+        fl.weathered = lambda *a: []
+        dev = FakeDevice()
+        fl.run(args('weather', self.tmp, start=(3, 0), step=(3, 1)), dev)
+        self.assertIn('d', dev.events)
+
+    def test_demo_refuses_an_idle_board_with_a_match(self):
+        self.board = board('w7-board.txt')
+        self.board[0][0] = self.board[0][1] = self.board[0][2] = 'w'
+        dev = FakeDevice()
+        with self.assertRaisesRegex(fl.Refused, 'idle board already has a match'):
+            fl.run(args('weather', self.tmp, demo=True, start=(5, 0), step=(4, 0)), dev)
+        self.assertEqual(dev.raw, [])
+
+    def test_solver_refusal_releases_and_records_the_cause(self):
+        # High: --first-combos 30 cannot be met; nothing is sent.
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1), (2, 3)]
+        dev = FakeDevice()
+        code = fl.run(args('weather', self.tmp, demo=True, solver=['--beam', '400', '--max-path', '30',
+                                                                      '--first-combos', '30'], **kw), dev)
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        sm = self.summary()
+        self.assertIsNone(sm['best_plan_file'])
+        self.assertIsNone(sm['sent_path'])
+        self.assertIn('dry solver refused', sm['reason'])
+        # the weathered cells that were seen stay recorded
+        self.assertEqual(sm['weathered_new'], [[2, 3], [4, 1]])
+
+    def test_plan_save_failure_releases_and_records_the_cause(self):
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1)]
+        real = fl.os.replace
+
+        def replace(src, dst):
+            if 'best-plan' in str(dst):
+                raise OSError('disk full')
+            return real(src, dst)
+        fl.os.replace = replace
+        try:
+            dev = FakeDevice()
+            code = fl.run(args('weather', self.tmp, demo=True, **kw), dev)
+        finally:
+            fl.os.replace = real
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        sm = self.summary()
+        self.assertIsNone(sm['best_plan_file'])
+        self.assertIn('could not be saved', sm['reason'])
+
+    def test_max_path_limits_the_contact_route(self):
+        # High: --max-path 1 and a target 5 moves away: only UP after CONT.
+        kw = self.w7()
+        fl.weathered = lambda *a: [(2, 3)]
+        dev = FakeDevice()
+        code = fl.run(args('weather', self.tmp, demo=True, solver=['--beam', '400', '--max-path', '1'], **kw), dev)
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        sm = self.summary()
+        self.assertIsNone(sm['proposed_path'])
+        self.assertIn('at most 1 moves', sm['reason'])
+        self.assertIsNone(fl.safe_route(self.expected(), (4, 0), [(2, 3)], max_moves=1))
+        # and the limit is enforced again right before sending
+        fl.weathered = lambda *a: [(4, 1)]
+        orig = fl.safe_route
+        fl.safe_route = lambda *a, **k: [(4, 0), (3, 0), (2, 0)]  # a bad search result: 2 moves
+        try:
+            self.reads = 0
+            dev = FakeDevice()
+            code = fl.run(args('weather', self.tmp, demo=True, solver=['--beam', '400', '--max-path', '1'],
+                               **self.w7()), dev)
+        finally:
+            fl.safe_route = orig
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+
+    def test_sent_path_only_after_complete_transmission(self):
+        # Medium: budget refusal, interrupted transmission, and a complete one.
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice()
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, move_budget=0.01, **kw), dev), 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        sm = self.summary()
+        self.assertIsNone(sm['sent_path'])
+        self.assertEqual(sm['proposed_path'], [[4, 0], [4, 1]])
+        self.assertEqual(sm['transmission'], 'none')
+        self.assertIn('turn budget', sm['reason'])
+        # interrupted after 3 packets
+        for f in self.tmp.glob('demo-*'):
+            f.unlink()
+        self.reads = 0
+        orig = fl.send_route
+
+        def partial(write, pts, active, budget):
+            for t in pts[:3]:
+                write(f'm 0 {t[0]} {t[1]} 100\nc\n')
+            raise RuntimeError('stall')
+        fl.send_route = partial
+        try:
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        finally:
+            fl.send_route = orig
+        sm = self.summary()
+        self.assertIsNone(sm['sent_path'])
+        self.assertEqual(sm['transmission'], 'interrupted')
+        self.assertEqual(sm['packets_sent'], 3)
+        self.assertGreater(sm['packets_total'], 3)
+        self.assertEqual(len([t for t in dev.after_cont() if t.startswith('m ')]), 3)
+        # complete
+        for f in self.tmp.glob('demo-*'):
+            f.unlink()
+        self.reads = 0
+        dev = FakeDevice()
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 0)
+        sm = self.summary()
+        self.assertEqual(sm['sent_path'], sm['proposed_path'])
+        self.assertEqual(sm['transmission'], 'complete')
+        self.assertEqual(sm['packets_sent'], sm['packets_total'])
+
+    def test_two_turns_in_one_run_directory_keep_both_records(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        recs = []
+        for i in range(2):
+            self.reads = 0
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 0)
+            time.sleep(0.01)
+        files = self.summaries()
+        self.assertEqual(len(files), 2)
+        plans = set()
+        for f in files:
+            sm = json.loads(f.read_text(encoding='utf-8'))
+            self.assertEqual(sm['summary_file'], f.name)
+            self.assertTrue((self.tmp / sm['best_plan_file']).exists())
+            self.assertIn(sm['id'], sm['best_plan_file'])
+            plans.add(sm['best_plan_file'])
+        self.assertEqual(len(plans), 2, 'each turn keeps its own plan file')
+        self.assertFalse(list(self.tmp.glob('*.tmp')), 'no temporary file is left')
+
+    def test_summary_write_error_is_reported_and_leaves_no_stale_file(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        real = fl.os.replace
+
+        def replace(src, dst):
+            if str(dst).endswith('-summary.json'):
+                raise OSError('read-only')
+            return real(src, dst)
+        fl.os.replace = replace
+        try:
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        finally:
+            fl.os.replace = real
+        self.assertEqual(self.summaries(), [])
+        self.assertIn('demo summary not written', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_old_marks_do_not_prove_skill_204(self):
+        kw = self.w7()
+        fl.weathered = lambda *a: []  # no NEW mark
+        orig = fl.crack_scores
+        fl.crack_scores = lambda img: np.where(np.arange(30).reshape(5, 6) == 10, .3, 0.0)  # existing (4,1)
+        try:
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **kw), dev), 4)
+            self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+            sm = self.summary()
+            self.assertEqual(sm['weathered_existing'], [[4, 1]])
+            self.assertEqual(sm['weathered_new'], [])
+            self.assertIn('no newly detected', sm['reason'])
+            # an old mark nearer than a new one: the route goes to the new one and never touches the old one
+            for f in self.tmp.glob('demo-*'):
+                f.unlink()
+            self.reads = 0
+            fl.weathered = lambda *a: [(2, 3)]
+            dev = FakeDevice()
+            code = fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev)
+        finally:
+            fl.crack_scores = orig
+        sm = self.summary()
+        self.assertEqual(sm['weathered_new'], [[2, 3]])
+        self.assertEqual(sm['weathered_existing'], [[4, 1]])
+        if sm['proposed_path']:
+            self.assertEqual(sm['proposed_path'][-1], [2, 3])
+            self.assertNotIn([4, 1], sm['proposed_path'])
+        self.assertIn(code, (0, 4))
+        self.assertIsNone(fl.safe_route(self.expected(), (4, 0), [(2, 3)], blocked=[(4, 1), (3, 0), (5, 0), (4, 2)]),
+                          'blocked cells are never entered')
+
+    def test_safe_route_may_pass_a_cell_again_when_the_board_changed(self):
+        rows = 'ffwffg/gffwfw/ggwwgw/wgfggf/wwgwwg'.split('/')
+        board_ = [list(r) for r in rows]
+        path = fl.safe_route(board_, (5, 1), [(3, 0)])
+        self.assertEqual(path, [(5, 1), (4, 1), (3, 1), (3, 2), (4, 2), (4, 1), (4, 0), (3, 0)])
+        self.assertEqual(len(path) - 1, 7)
+        self.assertLessEqual(len(path) - 1, fl.DEMO_MAX_MOVES)
+        for k in range(1, len(path)):
+            self.assertEqual(first_batch(rows, path[:k + 1]), 0)
+        self.assertIsNone(fl.safe_route(board_, (5, 1), [(3, 0)], max_moves=6))
+        self.assertEqual(path.count((4, 1)), 2, 'the route passes (4,1) twice')
+
+    def test_orbs_demo_solves_only_the_answered_count(self):
+        calls = []
+        real = fl.plan
+
+        def spy(*a, **k):
+            calls.append(k.get('exact'))
+            return real(*a, **k)
+        fl.plan = spy
+        try:
+            code, dev = self.run_orbs('5', demo=True)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4)
+        self.assertEqual(calls, [5], 'one exact solve, for the answer only')
+        sm = self.summary()
+        self.assertEqual(sm['orb_count'], 5)
+        # ordinary orbs mode is unchanged: all three counts are solved before the answer is read
+        calls.clear()
+        fl.plan = spy
+        try:
+            self.reads = 0
+            code, dev = self.run_orbs('5')
+        finally:
+            fl.plan = real
+        self.assertEqual(sorted(c for c in calls if c), [3, 4, 5])
+
+    def test_summary_fields_exist_and_record_observations_without_a_plan(self):
+        keys = {'mode', 'demo', 'id', 'start', 'step', 'weathered_new', 'weathered_existing', 'weathered_runes',
+                'weathered_rune_names', 'weathered_artwork', 'weathered_uncertain', 'weathered_unreliable', 'evidence_errors', 'orb_count', 'best_path', 'best_first_combos', 'best_solver_combos',
+                'best_plan_file', 'proposed_path', 'sent_path', 'transmission', 'packets_total', 'packets_sent',
+                'reason', 'final_error', 'causes', 'outcome', 'idle_image', 'frozen_image', 'video', 'summary_file'}
+        # orbs: a valid answer, no plan
+        real = fl.plan
+        fl.plan = lambda *a, **k: None
+        try:
+            code, dev = self.run_orbs('3', demo=True)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4)
+        sm = self.summary()
+        self.assertEqual(set(sm), keys)
+        self.assertEqual(sm['orb_count'], 3)
+        self.assertIsNone(sm['best_plan_file'])
+        self.assertIn('no validated exact-3 plan', sm['reason'])
+        # orbs: no usable answer
+        for f in self.tmp.glob('demo-*'):
+            f.unlink()
+        self.reads = 0
+        code, dev = self.run_orbs(None, demo=True)
+        sm = self.summary()
+        self.assertIsNone(sm['orb_count'])
+        self.assertIn('no usable orb answer', sm['reason'])
+        # weather: the frozen board disagrees; the marks that were seen are still recorded
+        for f in self.tmp.glob('demo-*'):
+            f.unlink()
+        kw = self.w7()
+        fl.weathered = lambda *a: [(2, 3)]
+        orig = fl.classify
+
+        def cls(png, img, overlay, timeout=20):
+            b = orig(png, img, overlay)
+            if self.reads > 1:
+                b[4][0] = 'd' if b[4][0] != 'd' else 'w'
+            return b
+        fl.classify = cls
+        self.reads = 0
+        dev = FakeDevice()
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **kw), dev), 4)
+        sm = self.summary()
+        self.assertEqual(set(sm), keys)
+        self.assertEqual(sm['weathered_new'], [[2, 3]])
+        self.assertIn('frozen board disagrees', sm['reason'])
+        self.assertEqual(sm['weathered_runes'], {'3,2'.replace('3,2', '2,3'): self.expected()[3][2]})
+
+    def test_error_after_the_touch_is_recorded_as_the_reason(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(cont_ok=False)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertIn('CONT not confirmed', sm['reason'])
+        self.assertEqual(sm['outcome'], 3)
+
+    def test_first_batch_and_solver_combos_are_separate_fields(self):
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice()
+        fl.run(args('weather', self.tmp, demo=True, **kw), dev)
+        sm = self.summary()
+        self.assertNotIn('best_combos', sm)
+        log_text = (self.tmp / sm['best_plan_file']).read_text(encoding='utf-8')
+        self.assertEqual(sm['best_solver_combos'], int(re.search(r'\[TOS\] SOLVE .*?\bcombos=(\d+)', log_text)[1]))
+        self.assertEqual(sm['best_first_combos'], first_batch([''.join(r) for r in self.expected()],
+                                                             [tuple(c) for c in sm['best_path']]))
+        text = (self.tmp / 'actions.log').read_text(encoding='utf-8')
+        self.assertIn('first-batch combos (replay)', text)
+        self.assertNotIn('predicted combos', text)
+
+    # ---- round 2 findings (REVIEW-22-FINDINGS-r2) ----
+    def _crack_sequence(self, *arrays):
+        """crack_scores is called for the idle frame (existing marks), then by the detector for idle and frozen."""
+        seq = list(arrays)
+        return lambda img: seq.pop(0)
+
+    def _scores(self, **cells):
+        a = np.zeros((5, 6))
+        for key, v in cells.items():
+            c, r = int(key[1]), int(key[3])
+            a[r, c] = v
+        return a
+
+    def test_brighter_idle_mark_is_not_a_new_target(self):
+        # Medium (r2): (4,1) is an idle mark (0.083) that gets brighter (0.175); the detector says "new".
+        fl.crack_scores_orig = fl.crack_scores
+        idle, frozen = self._scores(c4r1=.083), self._scores(c4r1=.175)
+        try:
+            fl.crack_scores = self._crack_sequence(idle, idle, frozen)
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 4)
+            self.assertEqual(dev.after_cont(), ['u 0\nc\n'], 'only UP after CONT')
+            sm = self.summary()
+            self.assertEqual(sm['weathered_existing'], [[4, 1]])
+            self.assertEqual(sm['weathered_new'], [])
+            self.assertIn('no newly detected', sm['reason'])
+            # with a separate new mark (2,3) the route may go there, never through or into (4,1)
+            for f in self.tmp.glob('demo-*'):
+                f.unlink()
+            self.reads = 0
+            frozen2 = self._scores(c4r1=.175, c2r3=.2)
+            fl.crack_scores = self._crack_sequence(idle, idle, frozen2)
+            dev = FakeDevice()
+            code = fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev)
+        finally:
+            fl.crack_scores = fl.crack_scores_orig
+        sm = self.summary()
+        self.assertEqual(sm['weathered_new'], [[2, 3]])
+        self.assertEqual(sm['weathered_existing'], [[4, 1]])
+        if sm['proposed_path']:
+            self.assertEqual(sm['proposed_path'][-1], [2, 3])
+            self.assertNotIn([4, 1], sm['proposed_path'])
+        self.assertIn(code, (0, 4))
+
+    def test_blocked_cells_have_priority_over_targets(self):
+        e = self.expected() if self.w7() else None
+        self.assertIsNone(fl.safe_route(e, (4, 0), [(4, 1)], blocked=[(4, 1)]))
+        got = fl.safe_route(e, (4, 0), [(4, 1)])
+        self.assertEqual(got, [(4, 0), (4, 1)], 'without the block it is a target')
+
+    def test_each_turn_keeps_its_own_evidence(self):
+        # Medium (r2): frozen.png, idle.png and the video are saved under the attempt ID.
+        turns = []
+        for marks, shade, video in (([(4, 1)], 40, b'video one'), ([(2, 3)], 90, b'video two')):
+            self.reads = 0
+            fl.weathered = lambda *a, m=marks: m
+            dev = FakeDevice(frozen_shade=shade, video_bytes=video)
+            code = fl.run(args('weather', self.tmp, demo=True, record=True, **self.w7()), dev)
+            self.assertIn(code, (0, 4))
+            turns.append((dev, video))
+            time.sleep(0.01)
+        files = self.summaries()
+        self.assertEqual(len(files), 2)
+        seen = set()
+        for f, (dev, video) in zip(files, turns):
+            sm = json.loads(f.read_text(encoding='utf-8'))
+            for key in ('idle_image', 'frozen_image', 'video'):
+                self.assertTrue(sm[key] and sm[key].startswith(sm['id']), (key, sm[key]))
+                self.assertTrue((self.tmp / sm[key]).exists())
+                seen.add(sm[key])
+            self.assertTrue(np.array_equal(cv2.imread(str(self.tmp / sm['frozen_image'])), dev.frames[2]),
+                            'the frozen image is the one of this turn')
+            self.assertTrue(np.array_equal(cv2.imread(str(self.tmp / sm['idle_image'])), dev.frames[0]))
+            self.assertEqual((self.tmp / sm['video']).read_bytes(), video)
+        self.assertEqual(len(seen), 6, 'six distinct evidence files')
+        self.assertFalse((self.tmp / 'probe.mp4').exists(), 'demo videos never use the shared name')
+        self.assertFalse(list(self.tmp.glob('*.tmp')))
+
+    def test_a_turn_without_a_frozen_capture_has_no_frozen_image(self):
+        self.reads = 0
+        dev = FakeDevice(frozen_timeout=True)
+        fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev)
+        sm = self.summary()
+        self.assertIsNone(sm['frozen_image'], 'no stale image of an earlier turn is claimed')
+        self.assertTrue(sm['idle_image'])
+
+    def test_exit_3_records_the_cause_for_an_injector_exit_code(self):
+        # Medium (r2): the route was transmitted, the injector exited with code 1.
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(mt_exit=1)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertEqual(sm['transmission'], 'complete')
+        self.assertIn('MaaTouch exit code 1', sm['final_error'])
+        self.assertNotIn('sent completely', sm['reason'])
+        self.assertIn('uncertain', sm['reason'])
+        sent = [f'm 0 {x} {y} 100\nc\n' for x, y in fl.points([tuple(c) for c in sm['sent_path']])] + ['u 0\nc\n']
+        self.assertEqual(dev.after_cont(), sent, 'no extra packet')
+
+    def test_exit_3_records_the_cause_for_a_focus_loss_after_cont(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(focus_lost_after_cont=True)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertIn('not focused', sm['final_error'])
+        self.assertEqual(sm['transmission'], 'none')
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        self.assertTrue(sm['causes'])
+
+    def test_exit_3_causes_for_cleanup_steps(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(early_exit=137, mt_exit=137)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        self.assertIn('exited early', self.summary()['final_error'])
+        for f in self.tmp.glob('demo-*'):
+            f.unlink()
+        self.reads = 0
+        dev = FakeDevice(cont_ok=False)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        self.assertIn('CONT', self.summary()['final_error'])
+
+    def test_idle_marks_are_known_before_the_frozen_observation(self):
+        # Low (r2): a timeout on the frozen capture; the idle mark was known before DOWN.
+        orig = fl.crack_scores
+        fl.crack_scores = lambda img: self._scores(c4r1=.3)
+        try:
+            dev = FakeDevice(frozen_timeout=True)
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 4)
+        finally:
+            fl.crack_scores = orig
+        sm = self.summary()
+        self.assertEqual(sm['weathered_existing'], [[4, 1]])
+        self.assertIsNone(sm['weathered_new'], 'null until a frozen observation exists')
+        self.assertEqual(sm['weathered_runes'], {'4,1': self.expected()[1][4]})
+        self.assertEqual(sm['weathered_rune_names'], {'4,1': fl.RUNE_NAME[self.expected()[1][4]]})
+
+    # ---- round 3 findings (REVIEW-22-FINDINGS-r3) ----
+    ENH = (4, 1)  # the enhanced rune of these tests: below the held cell (4,0)
+
+    def _enh_base(self, cell=None, crop_at=None):
+        """A blank PvE frame with the real clean enhanced-Dark cell pasted at CELL."""
+        cell = cell or self.ENH
+        img = frame('hud-pve.png')
+        crop = cv2.imread(str(FX / 'enhanced-dark-cell.png'))
+        x, y = fl.cell_center(cell)
+        img[y - 90:y + 90, x - 90:x + 90] = crop
+        return img
+
+    def _cracks(self, img, cell=None, alpha=1.0, until=None):
+        """White strokes (a stand-in for the archived W7 crack pixels), blended at ALPHA."""
+        cell = cell or self.ENH
+        x, y = fl.cell_center(cell)
+        over = img.copy()
+        for k in range(14):
+            cv2.line(over, (x - 70 + 8 * k, y - 60), (x - 20 + 8 * k, y + 60), (255, 255, 255), 5)
+            if until and fl.crack_scores(cv2.addWeighted(over, alpha, img, 1 - alpha, 0))[cell[1], cell[0]] > until:
+                break
+        return cv2.addWeighted(over, alpha, img, 1 - alpha, 0)
+
+    def _enh_classifier(self, enhanced):
+        """Board reads: the idle read, then the frozen read with the step applied (so no board mismatch)."""
+        orig = fl.classify
+
+        def cls(png, img, overlay, timeout=20):
+            self.reads += 1
+            b = fl.Board([r[:] for r in self.board])
+            if self.reads > 1:
+                (a, c), (d, e) = self.swap
+                b[c][a], b[e][d] = b[e][d], b[c][a]
+            b.enhanced = dict(enhanced)
+            return b
+        fl.classify = cls
+        fl.autospin_ordinary = lambda img, timeout=30, **k: [r[:] for r in self.board]
+        return orig
+
+    def _run_enh(self, pre, frozen, enhanced):
+        kw = self.w7()
+        self.reads = 0
+        orig = self._enh_classifier(enhanced)
+        try:
+            dev = FakeDevice()
+            dev.frames = [pre, pre, frozen]
+            code = fl.run(args('weather', self.tmp, demo=True, **kw), dev)
+        finally:
+            fl.classify = orig
+        return code, dev
+
+    def test_clean_enhanced_artwork_with_a_new_crack_reaches_the_cell(self):
+        # Medium (r3) + Low (r4): clean artwork 0.083 -> 0.161; the frozen read has the step applied.
+        pre = self._enh_base()
+        frozen = self._cracks(pre, until=.16)
+        base = fl.crack_scores(pre)[1, 4]
+        self.assertTrue(.07 < base < fl.ENHANCED_ART_MAX)
+        self.assertGreater(fl.crack_scores(frozen)[1, 4], .15)
+        self.assertTrue(fl.verified_clean_art(pre, self.ENH, 'd'))
+        code, dev = self._run_enh(pre, frozen, {self.ENH: 'd'})
+        sm = self.summary()
+        self.assertEqual(code, 0, sm['reason'])
+        self.assertEqual(sm['weathered_artwork'], [[4, 1]])
+        self.assertEqual(sm['weathered_existing'], [])
+        self.assertEqual(sm['weathered_new'], [[4, 1]])
+        self.assertEqual(sm['sent_path'], [[4, 0], [4, 1]], 'the contact route to the cracked cell is sent')
+        self.assertEqual(sm['transmission'], 'complete')
+        self.assertNotIn('frozen board disagrees', sm['reason'])
+
+    def test_faint_crack_on_enhanced_artwork_is_uncertain_not_clean(self):
+        # Medium (r4): a 50 % crack scores 0.109 (below the 0.12 cutoff) but is not the clean artwork.
+        pre = self._cracks(self._enh_base(), alpha=.5)
+        score = fl.crack_scores(pre)[1, 4]
+        self.assertTrue(.07 < score < fl.ENHANCED_ART_MAX, score)
+        self.assertFalse(fl.verified_clean_art(pre, self.ENH, 'd'))
+        frozen = self._cracks(self._enh_base(), until=.16)
+        code, dev = self._run_enh(pre, frozen, {self.ENH: 'd'})
+        sm = self.summary()
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'], 'only UP after CONT')
+        self.assertEqual(sm['weathered_artwork'], [])
+        self.assertEqual(sm['weathered_uncertain'], [[4, 1]])
+        self.assertEqual(sm['weathered_existing'], [[4, 1]], 'blocked')
+        self.assertEqual(sm['weathered_new'], [])
+        self.assertNotIn('frozen board disagrees', sm['reason'])
+
+    def test_enhanced_cell_with_a_high_idle_score_stays_blocked_and_uncertain(self):
+        pre = self._cracks(self._enh_base(), until=.16)
+        code, dev = self._run_enh(pre, pre, {self.ENH: 'd'})
+        sm = self.summary()
+        self.assertEqual(code, 4)
+        self.assertEqual(sm['weathered_uncertain'], [[4, 1]])
+        self.assertEqual(sm['weathered_existing'], [[4, 1]])
+        self.assertEqual(sm['weathered_new'], [])
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        self.assertNotIn('frozen board disagrees', sm['reason'])
+
+    def test_artwork_reference_exists_for_dark_only(self):
+        pre = self._enh_base()
+        self.assertTrue(fl.verified_clean_art(pre, self.ENH, 'd'))
+        for letter in 'wfglh':
+            self.assertFalse(fl.verified_clean_art(pre, self.ENH, letter), 'no reference: stays uncertain')
+        # the art shifted by one or two pixels is still clean
+        shifted = frame('hud-pve.png')
+        x, y = fl.cell_center(self.ENH)
+        shifted[y - 90 + 2:y + 90 + 2, x - 90 + 1:x + 90 + 1] = cv2.imread(str(FX / 'enhanced-dark-cell.png'))
+        self.assertTrue(fl.verified_clean_art(shifted, self.ENH, 'd'))
+
+    def test_the_artwork_of_the_swapped_rune_is_not_a_new_mark(self):
+        # Medium (r4): the enhanced rune moves from the step cell (4,0) onto the start cell (5,0); no crack.
+        pre = self._enh_base(cell=(4, 0))
+        frozen = frame('hud-pve.png')
+        x, y = fl.cell_center((5, 0))
+        frozen[y - 90:y + 90, x - 90:x + 90] = cv2.imread(str(FX / 'enhanced-dark-cell.png'))
+        self.assertEqual(fl.crack_scores(pre)[0, 5], 0)
+        self.assertGreater(fl.crack_scores(frozen)[0, 5], .07)
+        self.assertEqual(fl.weathered(pre, frozen, (4, 0)), [(5, 0)], 'the detector alone calls it new')
+        code, dev = self._run_enh(pre, frozen, {(4, 0): 'd'})
+        sm = self.summary()
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'], 'only UP after CONT')
+        self.assertEqual(sm['weathered_new'], [])
+        self.assertEqual(sm['weathered_unreliable'], [[5, 0]])
+        self.assertEqual(sm['weathered_artwork'], [[4, 0]])
+        self.assertIn('no newly detected', sm['reason'])
+
+    def test_enhanced_rule_does_not_touch_ordinary_idle_marks(self):
+        # a brighter ordinary old mark (not enhanced) is still existing, as before
+        orig = fl.crack_scores
+        idle, frozen = self._scores(c4r1=.083), self._scores(c4r1=.175)
+        try:
+            fl.crack_scores = self._crack_sequence(idle, idle, frozen)
+            dev = FakeDevice()
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 4)
+        finally:
+            fl.crack_scores = orig
+        sm = self.summary()
+        self.assertEqual(sm['weathered_existing'], [[4, 1]])
+        self.assertEqual(sm['weathered_artwork'], [])
+        self.assertEqual(sm['weathered_unreliable'], [])
+
+    def test_removal_timeout_keeps_the_pulled_local_video(self):
+        # Low (r4): the pull is confirmed, the removal on the phone times out.
+        d = fl.Device('d6c36aba')
+        out = self.tmp / 'v.mp4'
+
+        def sh(cmd, timeout=15):
+            if 'PROC_EXISTS' in cmd:
+                return 'PROC_GONE'
+            if 'rm -f' in cmd:
+                raise fl.sp.TimeoutExpired('adb', 10)
+            return ''
+        d.sh = sh
+        orig = fl.sp.run
+
+        def pull(*a, **k):
+            out.write_bytes(b'pulled video')
+            return argparse.Namespace(returncode=0)
+        fl.sp.run = pull
+        try:
+            msg = d.record_stop('9', 'fp-1.mp4', out)
+        finally:
+            fl.sp.run = orig
+        self.assertTrue(msg.startswith(str(out)))
+        self.assertIn('NOT removed', msg)
+        self.assertIn('removal failed', msg)
+        # run level: the summary links the local video and reports the cleanup error
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(video_bytes=b'saved video', video_remove_fail=True)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, record=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertEqual((self.tmp / sm['video']).read_bytes(), b'saved video')
+        self.assertIn('NOT removed', sm['final_error'])
+
+    def test_a_partial_pull_is_not_linked(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(video_partial=True)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, record=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertIsNone(sm['video'], 'a partial local file is not evidence')
+        self.assertTrue(list(self.tmp.glob('demo-*-probe.mp4')), 'the partial file exists on disk')
+        self.assertIn('recording failed', sm['final_error'])
+
+    def test_idle_image_copy_failure_refuses_before_down(self):
+        real = fl.shutil.copy2
+
+        def copy2(src, dst, *a, **k):
+            if 'idle' in str(dst):
+                raise OSError('disk full')
+            return real(src, dst, *a, **k)
+        fl.shutil.copy2 = copy2
+        try:
+            dev = FakeDevice()
+            with self.assertRaisesRegex(fl.Refused, 'idle image could not be saved'):
+                fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev)
+        finally:
+            fl.shutil.copy2 = real
+        self.assertEqual(dev.raw, [])
+        self.assertNotIn('open', dev.events)
+
+    def test_frozen_image_copy_failure_releases_in_place_and_the_next_turn_is_fine(self):
+        fl.weathered = lambda *a: [(4, 1)]
+        real = fl.shutil.copy2
+        fail_once = [True]
+
+        def copy2(src, dst, *a, **k):
+            if 'frozen' in str(dst) and fail_once[0]:
+                fail_once[0] = False
+                raise OSError('disk full')
+            return real(src, dst, *a, **k)
+        fl.shutil.copy2 = copy2
+        try:
+            dev1 = FakeDevice(frozen_shade=40)
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev1), 4)
+            self.assertEqual(dev1.after_cont(), ['u 0\nc\n'], 'no route without evidence')
+            time.sleep(0.01)
+            self.reads = 0
+            dev2 = FakeDevice(frozen_shade=90)
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev2), 0)
+        finally:
+            fl.shutil.copy2 = real
+        first, second = [json.loads(f.read_text(encoding='utf-8')) for f in self.summaries()]
+        self.assertIsNone(first['frozen_image'])
+        self.assertTrue(first['evidence_errors'] and 'disk full' in first['evidence_errors'][0])
+        self.assertIn('frozen image could not be saved', first['reason'])
+        self.assertEqual(first['proposed_path'], None, 'nothing was planned from an unsaved observation')
+        self.assertTrue(second['frozen_image'] and (self.tmp / second['frozen_image']).exists())
+        self.assertEqual(second['evidence_errors'], [])
+
+    def test_slow_final_write_is_complete_and_exit_3(self):
+        # Low (r3): all packets were written; the timing error is separate.
+        fl.weathered = lambda *a: [(4, 1)]
+        dev0 = FakeDevice()
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev0), 0)
+        total = self.summary()['packets_total']
+        for f in self.tmp.glob('demo-*'):
+            f.unlink()
+        self.reads = 0
+        dev = FakeDevice(slow_at=(total, 0.8))
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertEqual(sm['packets_sent'], sm['packets_total'])
+        self.assertEqual(sm['transmission'], 'complete')
+        self.assertEqual(sm['sent_path'], sm['proposed_path'])
+        self.assertIn('stall', sm['final_error'])
+        moves = [t for t in dev.after_cont() if t.startswith('m ')]
+        self.assertEqual(len(moves), total, 'no packet beyond the route')
+        self.assertEqual(dev.after_cont()[-1], 'u 0\nc\n')
+
+    def test_video_path_is_recorded_when_only_the_phone_cleanup_failed(self):
+        # Low (r3): the local video exists; the remote copy could not be removed.
+        fl.weathered = lambda *a: [(4, 1)]
+        dev = FakeDevice(video_bytes=b'saved video', video_remove_fail=True)
+        self.assertEqual(fl.run(args('weather', self.tmp, demo=True, record=True, **self.w7()), dev), 3)
+        sm = self.summary()
+        self.assertTrue(sm['video'])
+        self.assertEqual((self.tmp / sm['video']).read_bytes(), b'saved video')
+        self.assertIn('NOT removed', sm['final_error'])
+
+    def test_demo_flag_on_the_command_line(self):
+        seen = []
+        orig = fl.run
+        fl.run = lambda a, dev=None: seen.append(a) or 1
+        try:
+            fl.main(['weather', '--run', str(self.tmp), '--start', '2,2', '--step', '3,2', '--demo', '--serial', 'x'])
+            fl.main(['weather', '--run', str(self.tmp), '--start', '2,2', '--step', '3,2', '--serial', 'x'])
+        finally:
+            fl.run = orig
+        self.assertTrue(seen[0].demo)
+        self.assertFalse(seen[1].demo)
 
 
 class Weather(Base):

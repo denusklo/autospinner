@@ -105,10 +105,14 @@ def put(root,r,raw):
     with lock.open('x'): pass
     try:
         rows=catalogue(root); old=rows.get(r['sample'])
-        semantics=('type','state','handling','card_name')
+        # Former custom states can move in checkbox order when they become named choices.
+        # Compare their meanings without rewriting an existing CSV or dropping any marks.
+        def identity(row):
+            states=frozenset(state_names(row['state'])) if row['type']!='portrait' else frozenset()
+            return row['type'],states,row['card_name']
         if old:
             image(root,old)
-            same=all(r[k]==old[k] for k in semantics)
+            same=identity(r)==identity(old) and r['handling']==old['handling']
             if old['pixel_hash']!=r['pixel_hash']: raise ValueError('Verified pixels changed.')
             if old['source']=='user-verified' and r['source']!='user-verified': return False
             if old['source']==r['source']=='user-verified':
@@ -120,7 +124,7 @@ def put(root,r,raw):
             # Keep the original PNG when the encoder version changes.
             r=dict(r,crop=old['crop'],png_hash=old['png_hash'])
         for other in rows.values():
-            if other is not old and other['pixel_hash']==r['pixel_hash'] and any(other[k]!=r[k] for k in ('type','state','card_name')):
+            if other is not old and other['pixel_hash']==r['pixel_hash'] and identity(other)!=identity(r):
                 raise ValueError('Conflicting labels for identical pixels. Resolve before publication.')
         p=root/r['crop']; p.parent.mkdir(exist_ok=True)
         if not p.resolve().is_relative_to(root.resolve()): raise ValueError('Invalid labelled crop destination.')
@@ -165,15 +169,29 @@ def publish_crop(root,i,path,*,base,state,handling,name,source,when):
     return put(root,r,raw)
 
 
+def require_item_evidence(review,i,evidence):
+    """A relative citation starts at the review directory, not the working directory."""
+    if evidence:
+        names=('pre',) if i['kind']=='cells' else ('grid','detail')
+        try:
+            proof=(review/evidence).resolve()
+            sources={Path(i['files'][k]).resolve() for k in names if k in i['files']}
+            if proof in sources and proof.is_file():
+                if i['kind']=='cells' and sha(proof.read_bytes())!=i['frame']:
+                    raise ValueError('Source frame changed.')
+                return
+        except (OSError,RuntimeError) as exc:
+            raise ValueError('Cannot read the cited image.') from exc
+    raise ValueError('Cite the saved image for this item.')
+
+
 def persist(review,line,root):
     i=item(review,line['id']); src=line.get('source') or ''
     manual=any(line.get(k) for k in ('label','source','evidence')); card=i['kind']=='portraits'; now=datetime.now(timezone.utc).isoformat()
     base=state=handling=name=''
     if manual and src in ('user','user-chat'):
         if line.get('who')!='user' or not line.get('time') or not line.get('evidence'): raise ValueError('Missing user verification.')
-        proof=(review/line['evidence']).resolve()
-        sources={Path(i['files'][k]).resolve() for k in ('pre','grid','detail') if k in i['files']}
-        if proof not in sources or not proof.is_file(): raise ValueError('Cite the saved image for this item.')
+        require_item_evidence(review,i,line['evidence'])
         now=line['time']; source='user-verified'; label=line['label']
         if card:
             if label=='unknown': return False

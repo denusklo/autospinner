@@ -23,18 +23,133 @@ def archive_examples():
     refs={
         'normal':(ep3,'boss','boss-board',0,0,'w'), 'shocked':(ep3,'boss','boss-board',1,2,'g^'),
         'enhanced':(fire,'fire-full','fire-board',0,2,'f'), 'weathered':(fire,'fire-full','fire-board',5,1,'gx!'),
-        'frozen':('relics-20261204-1121/rank1','t2','w3-board',0,0,'h'),
+        'iced':('relics-20261204-1121/rank1','t2','w3-board',0,0,'h'),
         'locked':('celestial-20261204-0735','locks-ref','locks',0,0,'h'),
         'fogged':('enota9-20261203-114650','boss','boss',3,2,'d!'),
         'bubble':('enota7-20261203-112122','boss','boss',1,1,'lx!'),
         'shattered':('enota6-20261203-101435','boss','board',1,1,'hx!'),
     }
-    assert refs.keys()==set(q.STATES)-{'new'}
+    # The older, board-file-backed examples retain their source positions.
+    assert set(refs)<set(q.STATES)
     for state,(run,stem,board,x,y,token) in refs.items():
         src=f.ARCHIVE/run; assert board_tokens(src/(board+'.txt'))[6*y+x]==token
         im=cv2.imread(str(src/(stem+'.png'))); side=im.shape[1]//6; top=1240*side//180+y*side
         expected=cv2.resize(im[top:top+side,x*side:(x+1)*side],(64,64),interpolation=cv2.INTER_AREA)
         assert np.array_equal(cv2.imread(str(ui.ARCHIVED_EXAMPLES/(state+'.png'))),expected),state
+
+
+# Additional fixtures come from visually reviewed cells. Never publish them as user answers.
+# July: rose at P60's (1,0), shield rim, flames, and cyclone. December: the active
+# Pandora box, held ice after the freeze turn, verified 災害, skill 285, start/end pins, puzzle rim.
+EXAMPLE_SOURCES={
+    'briar':('screenshots/20260712-151544_after-spin.png',1,0),
+    'shield':('screenshots/20260712-190008_after-spin.png',1,3),
+    'edge_no_clear':('screenshots/20260712-160600_after-spin.png',0,2),
+    'hurricane':('hurricane_a.png',0,2),
+    'elf_mark':('screenshots/w5-20261206-021439/w5.png',2,0),
+    'puzzle_outline':('screenshots/enota4-20261203-001504/pz.png',4,2),
+    'frozen':('datasets/cells/disagreements/89ffaa477a7c3d15fecb4d257a4131916a54ac0436f1cac692b485377916ab37/1-2.png',None,None),
+    'thorn':('datasets/cells/disagreements/466a3c6e33cfd279c98e0440cc190ed740a4e39fa00a177ae97169d2ba660210/0-1.png',None,None),
+    'hidden':('datasets/cells/disagreements/a09992b080a9598c6b3de02bbb59d1ad30100732f9f22595bb698e8ec238f3ff/0-2.png',None,None),
+    'disaster_mark':('datasets/cells/enota8-20261203-113338/boss/5-2.png',None,None),
+    'go':('datasets/cells/enota8-20261203-113338/boss/0-0.png',None,None),
+    'end':('datasets/cells/enota8-20261203-113338/boss/5-4.png',None,None),
+}
+
+
+def extra_examples():
+    import cv2
+    import numpy as np
+    for state,(source,x,y) in EXAMPLE_SOURCES.items():
+        im=cv2.imread(str(q.REPO/'phone'/source)); assert im is not None,source
+        if x is not None:
+            side=im.shape[1]//6; top=1240*side//180+y*side; im=im[top:top+side,x*side:(x+1)*side]
+        expected=cv2.resize(im,(64,64),interpolation=cv2.INTER_AREA)
+        assert np.array_equal(cv2.imread(str(ui.ARCHIVED_EXAMPLES/(state+'.png'))),expected),state
+
+
+def example_regressions(root):
+    """Use two different cells. No private archive files are necessary for this test."""
+    import cv2
+    import numpy as np
+    run=root/'run'; run.mkdir(); review=root/'review'; portable=root/'labelled'
+    im=np.zeros((2340,1080,3),np.uint8); im[:,180:360]=(90,60,30)
+    assert cv2.imwrite(str(run/'ref.png'),im)
+    _,(key,other)=ask_user.ask(run,['0,0','1,0'],review=review)
+    fields=dict(base='fire',state='normal',handling='unknown')
+    first=q.human_label(review,key,fields)
+    assert retrain.labelled.persist(review,dict(first,time='2026-12-05T08:00:00+08:00'),portable)
+    sample=ui.sample_key(q.item(review,key)); published='/example/verified/'+sample; local=f'/image/{key}/crop'
+    q.human_label(review,key,dict(fields,state='curse',remarks='Synthetic correction.'),'user-chat')
+    later='2026-12-05T01:00:00+00:00'  # Later than 08:00 at UTC+8.
+    def update(**kwargs): q.change(review,lambda rows: rows[key].update(kwargs))
+    def choice(html,name): return html.split('name="state" value="'+name+'"',1)[1].split('</label>',1)[0]
+    h=ui.server(0,review,run); t=Thread(target=h.serve_forever,daemon=True); t.start()
+    def request(method,path,data=None,headers=None):
+        c=HTTPConnection(*h.server_address,timeout=5)
+        try:
+            c.request(method,path,data,headers or {}); response=c.getresponse(); return response.status,response.read()
+        finally: c.close()
+    def page(item=other):
+        code,raw=request('GET','/?id='+item); assert code==200; return raw.decode()
+    try:
+        update(time=later)
+        source=run/'ref.png'
+        for n,evidence in enumerate((source.resolve().as_posix(),'../run/ref.png')):
+            update(evidence=evidence); html=page()
+            assert local in choice(html,'curse') and published not in html, evidence
+            assert '/example/archive/normal' in choice(html,'normal') and 'Review these records' not in html
+            assert retrain.labelled.persist(review,q.sheet(review)[key],root/f'import-{n}')
+        # Same basename and a valid PNG, but not the frame recorded for this item.
+        other_run=root/'other-run'; other_run.mkdir()
+        assert cv2.imwrite(str(other_run/'ref.png'),255-im)
+        update(evidence='../other-run/ref.png'); html=page()
+        assert published in choice(html,'normal') and 'No example yet' in choice(html,'curse')
+        assert key in html.split('Review these records',1)[1].split('</p>',1)[0]
+        try: retrain.labelled.persist(review,q.sheet(review)[key],root/'wrong-import')
+        except ValueError as exc: assert 'Cite the saved image' in str(exc)
+        else: raise AssertionError('Import accepted evidence from another frame.')
+        assert not (root/'wrong-import').exists()
+        update(evidence=str(source))
+        assert local in choice(page(),'curse') and request('GET',local)[0]==200
+        # Only the top of the source screenshot changes. The reviewed rune pixels stay the same.
+        original_frame=source.read_bytes(); changed=im.copy(); changed[0,0]=(1,2,3)
+        assert cv2.imwrite(str(source),changed)
+        try:
+            html=page()
+            assert published in choice(html,'normal') and 'No example yet' in choice(html,'curse')
+            assert key in html.split('Review these records',1)[1].split('</p>',1)[0]
+            assert request('GET',local)[0]==404  # Even a link from the earlier page must refuse.
+            try: retrain.labelled.persist(review,q.sheet(review)[key],root/'changed-import')
+            except ValueError as exc: assert str(exc)=='Source frame changed.'
+            else: raise AssertionError('Import accepted a replacement at the cited path.')
+            assert not (root/'changed-import').exists()
+        finally: source.write_bytes(original_frame)
+        assert local in choice(page(),'curse') and request('GET',local)[0]==200
+        update(time='2026-12-04T23:59:59+00:00'); html=page()
+        assert published in choice(html,'normal') and 'No example yet' in choice(html,'curse')
+        update(time='2026-12-05T00:00:00+00:00'); html=page()
+        assert published not in html and 'No example yet' in choice(html,'curse')
+        assert key in html.split('Review these records',1)[1].split('</p>',1)[0]
+        update(time=later); crop=review/'items'/key/'crop.png'; original=crop.read_bytes()
+        assert request('GET',local)==(200,original)
+        crop.write_bytes((review/'items'/other/'crop.png').read_bytes())  # Valid PNG, wrong reviewed pixels.
+        assert request('GET',local)[0]==404  # Refuse even a link from the earlier intact page.
+        html=page(); assert 'No example yet' in choice(html,'curse') and published not in html and local not in html
+        crop.write_bytes(original)
+        update(state='curse;;briar',label='fire:curse;;briar'); html=page()
+        assert key in html.split('Review these records',1)[1].split('</p>',1)[0]
+        assert published in choice(html,'normal') and 'No example yet' in choice(html,'curse')
+        assert ' checked' not in page(key)  # Repair requires an explicit choice.
+        before=(review/'labels.csv').read_bytes(); catalogue_before=(portable/'labels.csv').read_bytes()
+        data=urlencode(dict(fields,id=key,token=h.token,state='curse;;briar'))
+        assert request('POST','/save',data,{'Content-Type':'application/x-www-form-urlencoded'})[0]==400
+        try: retrain.labelled.persist(review,q.sheet(review)[key],portable)
+        except ValueError: pass
+        else: raise AssertionError('Import accepted a malformed state.')
+        assert (review/'labels.csv').read_bytes()==before and (portable/'labels.csv').read_bytes()==catalogue_before
+    finally: h.shutdown(); t.join(); h.server_close()
+    print('PASS: latest answer per sample, verified local pixels, and repair notice for an invalid chat row.')
 
 
 def exercise(root):
@@ -44,6 +159,9 @@ def exercise(root):
     assert all(k in md.read_text() for k in ids) and len(q.sheet(review))==2
     assert key in ui.page(review,key,'token') and 'x="180" y="1240"' in ui.page(review,key,'token')
     assert all(ui.STATE_HINTS[s] in ui.page(review,key,'token') for s in q.STATES)
+    required={'briar','thorn','shield','curse','shocked','iced','frozen','hurricane','burning','hidden','elf_mark',
+              'disaster_mark','no_solvable','edge_no_clear','puzzle_outline','go','end','disguised'}
+    assert required<=set(q.STATES) and set(ui.STATE_HINTS)==set(q.STATES)
     # The original four-column CSV still loads. No handling value is implicit.
     with (review/'labels.csv').open('w',newline='') as out:
         w=csv.DictWriter(out,fieldnames=q.FIELDS[:4]); w.writeheader(); w.writerows({'id':k} for k in ids)
@@ -56,23 +174,35 @@ def exercise(root):
         assert q.sheet(review)[ids[1]]['handling']==handling
         old=ui.page(review,ids[1],'token'); check_handling(old)
         assert 'Previous handling: '+handling in old and 'name="state" value="normal" checked' in old
+    # An old custom answer now has a named checkbox. A missing, unlabelled or automatic crop is not an example.
+    q.human_label(review,ids[1],dict(base='fire',state='curse',handling='unknown'))
+    def curse_choice(): return ui.page(review,ids[1],'token').split('value="curse" checked>',1)[1].split('</label>',1)[0]
+    assert f'/image/{ids[1]}/crop' in curse_choice()
+    crop=review/'items'/ids[1]/'crop.png'; original=crop.read_bytes(); crop.unlink()
+    try: assert 'No example yet' in curse_choice() and '<img' not in curse_choice()
+    finally: crop.write_bytes(original)
+    q.human_label(review,ids[1],dict(base='fire',state='normal',handling='unknown'))
     def files(): return {p.relative_to(root).as_posix():f.digest(p) for p in root.rglob('*') if p.is_file()}
     before=files()
     h=ui.server(0,review,root/'archive'); t=Thread(target=h.serve_forever,daemon=True); t.start()
     def req(method,path,data=None,headers=None):
         c=HTTPConnection('127.0.0.1',h.server_port,timeout=3); c.request(method,path,data,headers or {}); resp=c.getresponse(); result=resp.status,resp.read(); c.close(); return result
-    form=dict(id=key,base='light',state=['new','frozen','enhanced'],new_state='test-only halo',handling='do not touch',remarks='Test only: <sample>')
-    compound='enhanced;frozen;test-only halo'
+    form=dict(id=key,base='light',state=['new','briar','thorn'],new_state='test-only halo',handling='do not touch',remarks='Test only: <sample>')
+    compound='briar;thorn;test-only halo'
     typ={'Content-Type':'application/x-www-form-urlencoded'}
     try:
         assert h.server_address[0]=='127.0.0.1'
         status,html=req('GET','/?id='+key); assert status==200
-        previews=re.findall(rb'<input type="checkbox" name="state" value="(\w+)"[^>]*><img[^>]* src="([^"]+)"',html)
-        assert [s.decode() for s,url in previews]==list(q.STATES)
-        for s,url in previews:
-            code,png=req('GET',url.decode()); assert code==200 and png.startswith(b'\x89PNG')
-            if s==b'new': assert url.decode()==f'/image/{key}/crop' and b'not a verified example' in html
-            else: assert png==(ui.ARCHIVED_EXAMPLES/(s.decode()+'.png')).read_bytes()
+        choices=re.findall(rb'<input type="checkbox" name="state" value="(\w+)"[^>]*>(.*?)</label>',html)
+        assert [s.decode() for s,_ in choices]==list(q.STATES)
+        for s,choice in choices:
+            url=re.search(rb'<img[^>]* src="([^"]+)"',choice)
+            path=ui.ARCHIVED_EXAMPLES/(s.decode()+'.png')
+            if s==b'normal': assert url[1].decode()==f'/image/{ids[1]}/crop'  # Local human label.
+            elif path.is_file(): assert url[1].decode()=='/example/archive/'+s.decode()
+            else: assert url is None and b'No example yet' in choice; continue
+            code,png=req('GET',url[1].decode()); assert code==200 and png.startswith(b'\x89PNG')
+            if s!=b'normal': assert png==path.read_bytes()
         for path in ('/example/archive/new','/example/archive/../labels.csv','/example/verified/not-a-sample'):
             assert req('GET',path)[0]==404
         assert req('GET','/image/'+key+'/screen')[1].startswith(b'\x89PNG')
@@ -87,11 +217,11 @@ def exercise(root):
                         dict(handling='use state default'),dict(handling=['unknown',q.ORDINARY])]:
             assert post(dict(form,**invalid))==400,invalid
         assert files()==before
-        assert post(dict(form,state=list(q.STATES)))==303  # All ten checkboxes fit in one POST.
+        assert post(dict(form,state=list(q.STATES)))==303  # Every checkbox fits in one POST.
         assert q.sheet(review)[key]['state']==';'.join((*q.STATES[:-1],form['new_state']))
         assert post(form)==303
         html=req('GET','/?id='+key)[1].decode(); check_handling(html)
-        assert re.findall(r'name="state" value="(\w+)" checked',html)==['enhanced','frozen','new']
+        assert re.findall(r'name="state" value="(\w+)" checked',html)==['briar','thorn','new']
         assert 'name="new_state" maxlength="80" value="test-only halo"' in html
     finally: h.shutdown(); t.join(); h.server_close()
     after=files(); assert after.keys()==before.keys() and {k for k in before if before[k]!=after[k]}=={'review/labels.csv'}
@@ -137,5 +267,6 @@ def exercise(root):
 
 
 if __name__=='__main__':
-    archive_examples()
+    with tempfile.TemporaryDirectory() as tmp: example_regressions(Path(tmp))
+    archive_examples(); extra_examples()
     with tempfile.TemporaryDirectory() as tmp: exercise(Path(tmp))

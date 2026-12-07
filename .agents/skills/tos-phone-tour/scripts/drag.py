@@ -1,6 +1,8 @@
 """Compare two boards offline, or send one guarded MaaTouch drag."""
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -11,11 +13,16 @@ import sys
 import time
 from datetime import datetime
 from threading import Thread
+import json
+import touch_profile
+from touch_profile import points
 from zlib import crc32
 
 
 MAATOUCH = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'
 HEADER_TIMEOUT = 5.0
+ATTEMPT_SECONDS = 180.0
+MAX_PACKET_GAP = 1.0
 MAX_CAPTURE_AGE = 3.0
 OBSERVE_SECONDS = 8.0
 STABLE_SECONDS = 1.0
@@ -195,12 +202,12 @@ def read_board(path, archive=False):
     return board(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR), archive)
 
 
-def capture_reference(adb, out):
+def capture_reference(adb, out, deadline=None):
     import cv2
     if out.suffix.lower() not in ('.raw', '.png'):
         raise ValueError('Use --capture-ref OUT.raw or OUT.png.')
-    capture_ready(adb)
-    raw = capture_raw(adb)
+    capture_ready(adb, deadline)
+    raw = capture_raw(adb, deadline)
     frame = raw_frame(raw)
     if not board(frame).any():
         raise ValueError('Black reference board. No touch.')
@@ -287,25 +294,25 @@ def route(text):
     return path
 
 
-def points(path):
-    previous = None
-    for (x, y), (u, v) in zip(path, path[1:]):
-        direction = (u-x, v-y)
-        if previous is not None and previous != direction:
-            for _ in range(4):
-                yield 90+180*x, 1330+180*y
-        for j in range(10):
-            yield 90+180*x+18*j*(u-x), 1330+180*y+18*j*(v-y)
-        previous = direction
-    yield 90+180*path[-1][0], 1330+180*path[-1][1]
+def release_rows(text, path):
+    """Predict the layout after swaps, before any matches dissolve or new runes fall."""
+    rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
+    colors = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
+    if [k for k, _ in rows] != list('01234'):
+        return None
+    grid = [[colors.get(c) for c in row.strip().split(',')] for _,row in rows]
+    if any(len(row) != 6 or not all(row) for row in grid): return None
+    for (x,y),(u,v) in zip(path,path[1:]):
+        grid[y][x], grid[v][u] = grid[v][u], grid[y][x]
+    return [''.join(row) for row in grid]
 
 
-def checked_points(path, animated):
+def checked_points(path, animated, profile=touch_profile.CONSERVATIVE):
     check_steps(path)
     for cell in path:
         if cell in animated:
             raise ValueError(f'Animated cell {cell} is on the planned path. No touch.')
-    coords = tuple(points(path))
+    coords = tuple(points(path, profile))
     if animated:
         for x, y in coords:
             # The board starts at (0,1240). Each 180-pixel cell includes its top and left edges.
@@ -321,20 +328,11 @@ def wait_for_header(stdout):
 
     def read_header():
         nonlocal ready
-        caps = False
         try:
-            for _ in range(64):
-                line = stdout.readline(1024)
-                if not line.endswith(b'\n'):
-                    return
-                line = line.strip()
-                if line.startswith(b'^'):
-                    caps = bool(re.fullmatch(rb'\^(?:\s+\d+){4}', line))
-                    if not caps:
-                        return
-                elif line.startswith(b'$'):
-                    ready = caps and bool(re.fullmatch(rb'\$\s+\d+', line))
-                    return
+            caps = re.fullmatch(rb'\^ (\d+) 1080 2340 (\d+)\r?\n', stdout.readline(1024))
+            if not caps or int(caps[1]) < 1 or int(caps[2]) < 100:
+                return
+            ready = bool(re.fullmatch(rb'\$ [1-9]\d*\r?\n', stdout.readline(1024)))
         except (OSError, ValueError):
             return  # Cleanup can close the pipe after a timeout.
 
@@ -347,24 +345,127 @@ def wait_for_header(stdout):
         raise GuardRefusal('Missing or invalid MaaTouch readiness header. No touch.')
 
 
+def nonblocking_input(pipe):
+    """Never wait for the receiver to make room. A short write is an uncertain outcome."""
+    if os.name != 'nt':
+        os.set_blocking(pipe.fileno(), False)
+        return
+    # Python 3.10 on Windows cannot use os.set_blocking on a pipe.
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+    set_mode = ctypes.WinDLL('kernel32', use_last_error=True).SetNamedPipeHandleState
+    word = wintypes.DWORD
+    set_mode.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(word)] * 3)]
+    set_mode.restype = wintypes.BOOL
+    if not set_mode(msvcrt.get_osfhandle(pipe.fileno()), ctypes.byref(word(1)), None, None):  # PIPE_NOWAIT
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+@lru_cache(maxsize=1)
+def windows_peek():
+    import ctypes
+    from ctypes import wintypes
+    peek = ctypes.WinDLL('kernel32', use_last_error=True).PeekNamedPipe
+    peek.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                     ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD)]
+    peek.restype = wintypes.BOOL
+    return peek
+
+
+def require_quiet_pipe(pipe, *, expect_eof=False):
+    """Require silence while open and an empty EOF after cleanup. Never discard a warning byte."""
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+        count = wintypes.DWORD()
+        ok = windows_peek()(msvcrt.get_osfhandle(pipe.fileno()), None, 0, None, ctypes.byref(count), None)
+        if ok and not count.value and not expect_eof:
+            return
+        if not ok and expect_eof and ctypes.get_last_error() == 109:  # ERROR_BROKEN_PIPE
+            return
+    else:
+        import select
+        readable = bool(select.select([pipe], [], [], 0)[0])
+        if not readable and not expect_eof:
+            return
+        if readable and expect_eof and pipe.read(1) == b'':  # Only reader, unbuffered pipe.
+            return
+    raise GuardRefusal('Unexpected MaaTouch output or pipe state after the PID. Do not resend.')
+
+
 @contextmanager
 def maatouch_stream(adb, attempt):
     proc = sp.Popen(adb + ['shell', MAATOUCH], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
     try:
-        wait_for_header(proc.stdout)
-        yield proc
-    finally:
         try:
-            proc.stdin.close()
+            nonblocking_input(proc.stdin)
+            wait_for_header(proc.stdout)
+            proc.check_status = lambda: require_quiet_pipe(proc.stdout)
+            yield proc
+            proc.check_status()  # EOF is not normal until we close stdin.
         finally:
             try:
-                proc.wait(timeout=3)
-            except sp.TimeoutExpired:
-                attempt.stream_wait_timeout = True
-                proc.kill()  # Only this ADB client. Do not open another touch stream.
-                proc.wait(timeout=2)  # Continue only if cleanup succeeds. Keep the original deadline.
+                proc.stdin.close()
             finally:
-                proc.stdout.close()
+                try:
+                    proc.wait(timeout=3)
+                except sp.TimeoutExpired:
+                    attempt.stream_wait_timeout = True
+                    proc.kill()  # Only the owned ADB client. Never open another stream.
+                    proc.wait(timeout=2)
+        require_quiet_pipe(proc.stdout, expect_eof=True)  # A warning can arrive in response to UP or close.
+    finally:
+        proc.stdout.close()
+
+
+class TurnStream:
+    """One lazy, pinned stream for one turn loop. Never reconnect or send input on close."""
+    def __init__(self, adb):
+        self.stack = ExitStack()
+        self.adb = tuple(adb)
+        self.proc = self.last = None
+        self.closed = False
+        self.cleanup = Attempt()
+
+    def close(self):
+        if self.closed: return
+        self.closed = True
+        self.stack.close()
+
+    def finish(self):
+        issue = None
+        try:
+            if self.proc is not None and not self.closed: self.check()
+        except (ValueError, OSError, KeyboardInterrupt) as e:
+            issue = str(e) or type(e).__name__
+        finally:
+            try:
+                self.close()
+            except (ValueError, OSError, sp.SubprocessError, KeyboardInterrupt) as e:
+                issue = f'MaaTouch cleanup: {type(e).__name__}: {e}'
+        if self.cleanup.stream_wait_timeout: return 'MaaTouch cleanup timed out.'
+        return issue
+
+    def check(self):
+        if self.closed or self.proc.poll() is not None:
+            raise GuardRefusal('MaaTouch closed. Do not reconnect.')
+        self.proc.check_status()
+
+    @contextmanager
+    def borrow(self, adb, attempt):
+        if self.closed or tuple(adb) != self.adb or (self.last is not None and not self.last.confirmed):
+            raise GuardRefusal('Cannot reuse an uncertain or different touch session.')
+        self.last = attempt
+        if self.proc is None:
+            self.proc = self.stack.enter_context(maatouch_stream(adb, self.cleanup))
+        try:
+            self.check()
+            yield self.proc
+        except BaseException:
+            self.close()  # Do not keep an uncertain contact open during post-turn inspection.
+            raise
 
 
 def write_packet(stream, packet):
@@ -380,6 +481,7 @@ class Attempt:
     samples: int = 0
     saw_change: bool = False
     stable_s: float = 0.0
+    down_to_up_ms: float = None
     last_raw: bytes = b''
     observer: str = 'raw'
 
@@ -396,42 +498,50 @@ def png_board_digest(native):
 
 
 def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before):
-    """Compare native board digests before spending the budget on one full PNG."""
+    """Transfer one PNG at a time while fresh native probes measure board stability."""
     import cv2
-    previous = None
-    rejected = native_before  # Do not transfer the unchanged gate board over a slow link.
+    previous = verified = rejected = transfer = None
     since = 0.0
-    while time.monotonic() < deadline:
-        capture_ready(adb, deadline)
-        started = time.monotonic()
-        if previous is not None and previous != rejected and started - since >= STABLE_SECONDS:
-            native = capture_png(adb, deadline)
-            if time.monotonic() >= deadline:
-                break
-            attempt.samples += 1
-            fast = fast_png(native)
-            attempt.last_raw = cv2.cvtColor(fast, cv2.COLOR_BGR2RGB).tobytes()
-            if png_board_digest(native) != previous:
-                previous = None  # The board changed before the PNG. Start a new interval.
-            else:
-                current = board(fast)
-                changed = set(changed_cells(gate_board, current, animated))
-                changed.intersection_update(changed_cells(png_before, current, animated))
-                if changed and time.monotonic() < deadline:
-                    attempt.saw_change = attempt.confirmed = True
-                    attempt.stable_s = started - since
-                    return
-                rejected = previous  # No unmasked change for these exact native pixels.
-        else:
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        while time.monotonic() < deadline:
+            capture_ready(adb, deadline)
+            started = time.monotonic()
             digest = native_board_digest(adb, deadline)
             received = time.monotonic()
             if received >= deadline:
                 break
             attempt.samples += 1
             if digest != previous:
-                previous, since = digest, received
-                attempt.stable_s = 0.0
-        time.sleep(min(0.20, max(0, deadline - time.monotonic())))
+                previous, since, verified = digest, received, None
+            # Lower bound between two native captures, not the duration of the download.
+            attempt.stable_s = max(0.0, started - since) if digest != native_before else 0.0
+            if transfer is not None and transfer.done():
+                native = transfer.result()
+                transfer = None
+                attempt.samples += 1
+                fast = fast_png(native)
+                attempt.last_raw = cv2.cvtColor(fast, cv2.COLOR_BGR2RGB).tobytes()
+                if png_board_digest(native) != digest:
+                    # The PNG saw another board. Its capture time within the transfer is unknown.
+                    previous = verified = None
+                    attempt.stable_s = 0.0
+                elif digest != native_before:
+                    current = board(fast)
+                    changed = set(changed_cells(gate_board, current, animated))
+                    if changed.intersection(changed_cells(png_before, current, animated)):
+                        verified = digest
+                        attempt.saw_change = True
+                    else:
+                        rejected = digest
+            if time.monotonic() >= deadline:
+                break
+            if digest == verified and attempt.stable_s >= STABLE_SECONDS:
+                attempt.confirmed = True
+                return
+            if transfer is None and previous is not None and digest not in (native_before, rejected, verified):
+                capture_ready(adb, deadline)
+                transfer = worker.submit(capture_png, adb, deadline)
+            time.sleep(min(0.20, max(0, deadline - time.monotonic())))
     raise ObservationExpired('No stable changed board within the observation window.')
 
 
@@ -516,8 +626,11 @@ def record(log, message):
         audit_warning(log, f'actions.log: {error} | {message}')
 
 
-def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, post_sample=None):
-    coords = iter(checked_points(path, animated))
+def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, post_sample=None,
+              *, session=None, profile=None, expires=None):
+    limit = expires if expires is not None else time.monotonic() + ATTEMPT_SECONDS
+    profile = profile or touch_profile.selected()
+    coords = iter(checked_points(path, animated, profile))
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
     raw = age = proc = None
@@ -526,18 +639,20 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
     if attempt.observer == 'png' and post_sample is not None:
         attempt.observer = 'recorder-callback'  # Its scene and tile references are recorder pixels.
     try:
-        device_ready(adb)
-        with maatouch_stream(adb, attempt) as proc:
+        device_ready(adb, limit)
+        if time.monotonic() + HEADER_TIMEOUT >= limit:
+            raise GuardRefusal('Insufficient time for the touch stream. No touch.')
+        with (session.borrow(adb, attempt) if session else maatouch_stream(adb, attempt)) as proc:
             if attempt.observer in ('png', 'recorder-callback'):
-                capture_ready(adb)
-                png = capture_png(adb, time.monotonic() + OBSERVE_SECONDS)
+                capture_ready(adb, limit)
+                png = capture_png(adb, min(limit, time.monotonic() + OBSERVE_SECONDS))
                 observation['png_before'] = board(fast_png(png))
-                capture_ready(adb)
-                observation['native_before'] = native_board_digest(adb, time.monotonic() + OBSERVE_SECONDS)
-            capture_ready(adb)
+                capture_ready(adb, limit)
+                observation['native_before'] = native_board_digest(adb, min(limit, time.monotonic() + OBSERVE_SECONDS))
+            capture_ready(adb, limit)
             started = time.monotonic()
             try:
-                raw = capture_raw(adb)
+                raw = capture_raw(adb, limit)
                 frame = raw_frame(raw)
                 before = board(frame)
                 bad, detail = compare_boards(reference, before, animated)
@@ -550,26 +665,49 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 age = time.monotonic() - started
             if bad:
                 raise GuardRefusal(f'Board comparison refused {bad}. {detail}. No touch.')
+            check_status = session.check if session else proc.check_status
+            check_status()
+            down_at = time.monotonic()
+            age = down_at - started  # Include the stream status check before the first packet.
             if age > MAX_CAPTURE_AGE:
                 raise GuardRefusal(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
+            if down_at >= limit:
+                raise GuardRefusal('Live attempt expired. No touch.')
+            packet_limit = min(limit, down_at + MAX_PACKET_GAP)
             attempt.down = True  # A partial write can reach the phone.
             try:
                 write_packet(proc.stdin, down)
                 for x, y in coords:
-                    time.sleep(0.015)
+                    time.sleep(profile.pause_ms / 1000)
+                    check_status()  # Never send another MOVE after a protocol warning.
+                    now = time.monotonic()
+                    if now >= packet_limit:
+                        raise TimeoutError('Movement deadline expired. No further MOVE.')
+                    packet_limit = min(limit, now + MAX_PACKET_GAP)
                     write_packet(proc.stdin, f"m 0 {x} {y} 100\nc\n".encode())
             finally:
-                write_packet(proc.stdin, b'u 0\nc\n')  # Exactly one release attempt, on this stream only.
-                deadline = time.monotonic() + OBSERVE_SECONDS
+                write_packet(proc.stdin, b'u 0\nc\n')  # One nonblocking release attempt even after a fault.
+                released_at = time.monotonic()
+                deadline = min(limit, released_at + OBSERVE_SECONDS)
+                attempt.down_to_up_ms = round((released_at - down_at) * 1000, 3)
                 time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
+            if released_at >= packet_limit:  # Includes the last move and UP.
+                raise TimeoutError('Release missed the movement deadline. Do not resend.')
+        if session: session.check()
         observe_board(adb, before, animated, attempt, deadline, post_sample, **observation)
+        if session:
+            try:
+                session.check()
+            except (GuardRefusal, OSError, KeyboardInterrupt):
+                attempt.confirmed = False
+                raise
     finally:
         if attempt.stream_wait_timeout:
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
         if age is not None:
             record(log, f'{gate.name} | capture_age_s={age:.6f} | down_attempted={attempt.down} '
-                        f'| stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
-                        f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f}')
+                        f'| profile={profile.name} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
+                        f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f} | down_to_up_ms={attempt.down_to_up_ms}')
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:
                 try:
@@ -595,6 +733,22 @@ def main(args):
         print(f'reject {bad}: {detail}' if bad else 'accept')
         return int(bool(bad))
 
+    if args[:1] == ['--route-timing']:
+        if len(args) != 2 and not (len(args) == 4 and args[2] == '--observed-board'):
+            raise ValueError('Usage: drag.py --route-timing PLAN [--observed-board ROWS.txt]')
+        text = Path(args[1]).read_text(encoding='utf-8-sig'); path = route(text)
+        predicted = release_rows(text, path); match = None
+        if len(args) == 4:
+            rows = Path(args[3]).read_text(encoding='utf-8-sig').splitlines()
+            if predicted is None or len(rows) != 5 or any(not re.fullmatch('[wfgldh]{6}', row) for row in rows):
+                raise ValueError('Comparison requires all 30 ordinary colors in the plan and observed release board.')
+            match = predicted == rows
+        for p in dict.fromkeys((touch_profile.CONSERVATIVE, touch_profile.FAST, touch_profile.selected())):
+            moves = len(checked_points(path, animated, p)) - 1
+            print(json.dumps(dict(profile=p.name, cell_moves=len(path)-1, move_packets=moves,
+                                  total_packets=moves+2, scheduled_ms=moves*p.pause_ms,
+                                  predicted_release_rows=predicted, observed_match=match)))
+        return 2 if match is False else 0
     if args[:1] == ["--plan-test"]:
         if len(args) != 2:
             raise ValueError('Usage: drag.py --plan-test PLAN [--animated "c,r ..."]')
@@ -611,6 +765,10 @@ def main(args):
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
 
+    return execute_plan(adb, run, ref, plan, path, reference, animated)
+
+
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -621,7 +779,7 @@ def main(args):
     attempt = Attempt()
     detail = ''
     try:
-        send_once(adb, path, reference, gate, attempt, animated, log)
+        send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=frame_veto, expires=expires)
     except (Exception, KeyboardInterrupt) as error:
         detail = f' {type(error).__name__}: {error}'.rstrip('.') + '.'
     code = attempt.exit_code()

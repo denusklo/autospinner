@@ -7,6 +7,7 @@ from shutil import which
 import struct
 import subprocess
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -60,9 +61,10 @@ class WifiTests(unittest.TestCase):
         self.assertEqual(list(self.run.glob('scratch-*')), [])
         return reply
 
-    def test_slow_episode4_png_is_bound_to_fresh_native_board(self):
+    def slow_episode4(self, change_at, *, flicker=False):
         scene = SHOTS/'enota4-20261203-001504'
-        before = drag.board(drag.fast_png(cv2.imread(str(scene/'pz.png'))))
+        original = cv2.imread(str(scene/'pz.png')); gate_digest = drag.png_board_digest(original)
+        before = drag.board(drag.fast_png(original))
         native = cv2.imread(str(scene/'after-pz.png'))
         other_hud = native.copy(); other_hud[:200] ^= 255
         header = struct.pack('<IIII', 1080, 2340, 1, 1)
@@ -73,17 +75,72 @@ class WifiTests(unittest.TestCase):
         def read(cmd, timeout):
             self.assertLessEqual(timeout, 8 - clock.now)
             if cmd == WIFI + ['exec-out', drag.BOARD_PROBE]:
-                probes.append(clock.now); clock.sleep(.05); return proof
+                start = clock.now; probes.append(start); clock.sleep(min(.05, timeout))
+                if start < change_at or flicker and 6.55 <= start < 7.15:
+                    return header + gate_digest
+                return proof
             self.assertEqual(cmd, WIFI + ['exec-out', 'screencap', '-p'])
-            downloads.append(clock.now); self.assertGreater(timeout, 5.9)
+            downloads.append(clock.now)
+            if timeout <= 5.9:
+                clock.sleep(timeout); raise subprocess.TimeoutExpired(cmd, timeout)
             clock.sleep(5.9); return full
         a = drag.Attempt(down=True)
         with patch.object(drag, 'time', clock), patch.object(drag, 'capture_ready', side_effect=lambda *_: clock.sleep(.09)), \
-             patch.object(drag.sp, 'check_output', read):
-            drag.observe_board(WIFI, before, (), a, 8, png_before=before)
-        self.assertEqual((a.exit_code(),len(downloads)), (0,1))
-        self.assertGreaterEqual(downloads[0] - (probes[0] + .05), 1)
+             patch.object(drag, 'ThreadPoolExecutor', clock.png_worker), patch.object(drag.sp, 'check_output', read):
+            if flicker:
+                with self.assertRaises((drag.ObservationExpired, subprocess.TimeoutExpired)):
+                    drag.observe_board(WIFI, before, (), a, 8, png_before=before, native_before=gate_digest)
+                self.assertEqual(a.exit_code(), 3)
+                self.assertEqual(len(downloads), 1)
+                self.assertTrue(any(downloads[0] < 6.55 <= p < 7.15 < downloads[0] + 5.9 for p in probes))
+                self.assertLess(a.stable_s, 1); return
+            drag.observe_board(WIFI, before, (), a, 8, png_before=before, native_before=gate_digest)
+        self.assertEqual((a.exit_code(), len(downloads)), (0, 1))
+        candidate = next(p for p in probes if p >= change_at)
+        self.assertAlmostEqual(downloads[0] - candidate, .05 + .09)
+        in_flight = [p for p in probes if downloads[0] < p < downloads[0] + 5.9]
+        self.assertGreaterEqual(in_flight[-1] - (in_flight[0] + .05), 1)
+        self.assertGreaterEqual(a.stable_s, 1)
         self.assertLess(clock.now, 8); self.assertEqual(a.last_raw, rgb(drag.fast_png(native)))
+
+    def test_slow_episode4_png_is_bound_to_fresh_native_board(self): self.slow_episode4(0)
+    def test_delayed_change_with_slow_transfer(self): self.slow_episode4(1.50)
+    def test_late_flicker_during_transfer_restarts_stability(self): self.slow_episode4(1.50, flicker=True)
+
+    def test_mismatched_png_cannot_lend_its_interval_to_the_next_download(self):
+        scene = SHOTS/'enota4-20261203-001504'
+        gate = cv2.imread(str(scene/'pz.png')); before = drag.board(drag.fast_png(gate))
+        changed = cv2.imread(str(scene/'after-pz.png')); digest = drag.png_board_digest(changed)
+        clock = Clock(); clock.sleep(6); a = drag.Attempt(down=True); replies = iter([gate, changed])
+        def capture(*_):
+            frame = next(replies)
+            if frame is gate: clock.sleep(1.2)
+            return frame
+        with patch.object(drag, 'time', clock), patch.object(drag, 'ThreadPoolExecutor', clock.png_worker), \
+             patch.object(drag, 'capture_ready'), patch.object(drag, 'native_board_digest', return_value=digest), \
+             patch.object(drag, 'capture_png', side_effect=capture), self.assertRaises(drag.ObservationExpired):
+            drag.observe_board(WIFI, before, (), a, 8, png_before=before, native_before=drag.png_board_digest(gate))
+        self.assertEqual(a.exit_code(), 3); self.assertEqual(clock.now, 8)
+
+    def test_png_worker_does_not_block_native_probe(self):
+        scene = SHOTS/'enota4-20261203-001504'
+        native = cv2.imread(str(scene/'after-pz.png')); digest = drag.png_board_digest(native)
+        gate = cv2.imread(str(scene/'pz.png')); before = drag.board(drag.fast_png(gate))
+        downloading, polled = Event(), Event()
+        def transfer(*_):
+            downloading.set()
+            self.assertTrue(polled.wait(4), 'No fresh probe while the PNG request was open')
+            return native
+        def probe(*_):
+            if downloading.is_set(): polled.set()
+            return digest
+        a = drag.Attempt(down=True)
+        with patch.object(drag, 'capture_png', side_effect=transfer) as captured, patch.object(drag, 'capture_ready'), \
+             patch.object(drag, 'native_board_digest', side_effect=probe):
+            drag.observe_board(WIFI, before, (), a, drag.time.monotonic() + 8,
+                               png_before=before, native_before=drag.png_board_digest(gate))
+        captured.assert_called_once(); self.assertTrue(polled.is_set()); self.assertEqual(a.exit_code(), 0)
+        self.assertGreaterEqual(a.stable_s, 1)
 
     def test_invalid_native_proof_refuses(self):
         path = self.run/'native'; path.write_bytes(bytes(drag.NATIVE_BYTES + 11))

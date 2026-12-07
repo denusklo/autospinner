@@ -53,6 +53,60 @@ class Numbers(unittest.TestCase):
         dest = self.run_dir / 'export'; inv.export(self.run_dir, dest)
         self.assertEqual([row['name'] for row in wiki.accepted(dest / 'inventory.csv')], [r['name']])
 
+    def agreed_slot(self):
+        for f in ('0001-grid.png', '0001-detail.png'):
+            shutil.copyfile(SLOT1 / f, self.run_dir / f)
+        with patch.object(wiki, 'request_url', return_value=rendered(TABLE)):
+            r = inv.record(self.run_dir, 1, '0001-grid.png', '0001-detail.png', 0, 0, None, 'detail',
+                           self.reader, cache=self.cache, fetch=True)
+        self.assertEqual(r['status'], 'agreed')
+        return r
+
+    def number_note(self, number):
+        detail = inv.load(self.run_dir)['rows']['1']['detail_sha256']
+        note = self.run_dir / 'number.txt'
+        note.write_text(f'slot=1\ndetail_sha256={detail}\ncard_id={number}\n', encoding='utf-8')
+        return note
+
+    def test_agreed_number_conflict_returns_to_page_review(self):
+        run = self.run_dir; queue = run.parent / 'review'; r = self.agreed_slot()
+        other = (ARCH / 'drops-20261204-0128/wiki-stats.txt').read_text(encoding='utf-8').split('## 貝貝豬\n')[1].splitlines()[0]
+        with patch.object(wiki, 'request_url', return_value=rendered(other)):
+            self.assertEqual(wiki.wiki_for_number(2372, self.cache, True)['race'], '強化素材')
+        inv.export(run, run / 'first', queue=queue); first = (run / 'first/inventory.csv').read_bytes()
+        note = self.number_note(2372)
+        with patch.object(wiki, 'request_url', side_effect=AssertionError('Offline review')):
+            inv.review(run, 1, note.name, None, ['card_id=2372'], cache=self.cache)
+            inv.export(run, run / 'pending', queue=queue)
+            row, = wiki.inventory_rows(run / 'pending/inventory.csv')
+            self.assertEqual(tuple(row[k] for k in ('status', 'name', 'card_id', 'race', 'attribute', 'rarity')),
+                             ('pending', '', '', '', '', ''))
+            self.assertEqual(row['source'], note.name + '#' + inv.digest(note.read_bytes()))
+            state = inv.load(run)['rows']['1']
+            self.assertEqual(state['ocr_card_id'], 2704)
+            self.assertEqual(state['review_notes'], [[note.name, inv.digest(note.read_bytes())]])
+            key = inv.questions(run, queue, cache=self.cache)['1'].split('?id=')[1]
+            self.assertEqual(inv.answers(run, queue, cache=self.cache), 0)
+            inv.review_queue.human_label(queue, key, {'name': '貝貝豬'})
+            self.assertEqual(inv.answers(run, queue, cache=self.cache), 1)
+            inv.export(run, run / 'answered', queue=queue)
+        row, = wiki.accepted(run / 'answered/inventory.csv')
+        self.assertEqual(tuple(row[k] for k in ('name', 'card_id', 'race', 'attribute', 'rarity')),
+                         ('貝貝豬', '2372', '', '', '5'))
+        self.assertIn(note.name + '#' + inv.digest(note.read_bytes()), row['source'])
+        self.assertNotIn(r['source'], row['source'])
+        self.assertEqual((run / 'first/inventory.csv').read_bytes(), first)
+
+    def test_old_agreed_number_note_blocks_export_before_writes(self):
+        run = self.run_dir; self.agreed_slot(); note = self.number_note(2372)
+        state = inv.load(run); r = state['rows']['1']; checksum = inv.digest(note.read_bytes())
+        r.update(ocr_card_id=2704, card_id='2372', review_notes=[[note.name, checksum]])
+        r['source'] += '; ' + note.name + '#' + checksum
+        inv.store(run, state); journal = (run / 'progress.json').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'number note'):
+            inv.export(run, run / 'unsafe', queue=run.parent / 'review')
+        self.assertFalse((run / 'unsafe').exists()); self.assertEqual((run / 'progress.json').read_bytes(), journal)
+
     def test_batch_rechecks_legacy_slot_before_publishing(self):
         # Build a legacy checkpoint from the saved images, not from the active scan journal.
         grid, detail = '0001-grid.png', '0001-detail.png'
@@ -309,6 +363,55 @@ class Numbers(unittest.TestCase):
         inv.export(run, dest, queue=queue)
         row, = wiki.accepted(dest / 'inventory.csv')
         self.assertEqual((row['name'], row['card_id'], row['race'], row['attribute']), ('假面士Decade', '', '', ''))
+
+    def test_cache_number_command_then_offline_note_without_page_save(self):
+        run = self.run_dir; queue, key = self.pending_answer(card_id=''); page = inv.review_queue.sheet(queue)[key]
+        note = self.number_note(2704)
+        def apply():
+            inv.review(run, 1, note.name, None, ['card_id=2704'], cache=self.cache)
+        def cli(*args):
+            with patch.object(sys, 'argv', ['inventory.py', 'cache-number', str(run), '1', *args]), patch.object(inv, 'NUMBER_CACHE', self.cache):
+                return inv.main()
+        with patch.object(wiki, 'request_url', side_effect=AssertionError('No implicit network')):
+            with self.assertRaisesRegex(ValueError, 'number note'):
+                cli('--fetch')  # No saved note for this slot yet.
+            apply(); inv.export(run, run / 'uncached', queue=queue)
+            row, = wiki.accepted(run / 'uncached/inventory.csv'); self.assertEqual((row['card_id'], row['race']), ('', ''))
+            with self.assertRaisesRegex(ValueError, 'cache'):
+                cli()
+        before = (run / 'progress.json').read_bytes(); raw = note.read_bytes()
+        self.assertFalse(self.cache.exists())
+        with patch.object(wiki, 'request_url', return_value=rendered(TABLE)) as api:
+            note.write_bytes(raw + b'\n')
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                cli('--fetch')
+            api.assert_not_called(); note.write_bytes(raw)
+            self.assertEqual(cli('--fetch'), 0); api.assert_called_once()
+            self.assertEqual(parse_qs(urlsplit(api.call_args.args[0]).query)['text'], ['{{2704|圖鑑}}'])
+        self.assertEqual((run / 'progress.json').read_bytes(), before)
+        with patch.object(wiki, 'request_url', side_effect=AssertionError('Local cache only')):
+            self.assertEqual(cli(), 0); apply(); inv.export(run, run / 'reapplied', queue=queue)
+        row, = wiki.accepted(run / 'reapplied/inventory.csv')
+        self.assertEqual(tuple(row[k] for k in ('name', 'card_id', 'race', 'attribute', 'rarity')),
+                         ('假面騎士Decade', '2704', '人類', '暗', '6'))
+        self.assertEqual(row['source'].count(note.name + '#'), 1)
+        self.assertEqual(inv.load(run)['rows']['1']['review_notes'], [[note.name, inv.digest(raw)]])
+        self.assertEqual(inv.review_queue.sheet(queue)[key], page)
+
+    def test_cached_rarity_does_not_survive_a_withdrawal_or_override_a_note(self):
+        run = self.run_dir; queue, key = self.pending_answer(ocr_name='', rarity='')
+        def exported_rarity(dest):
+            inv.export(run, run / dest, queue=queue)
+            return wiki.inventory_rows(run / dest / 'inventory.csv')[0]['rarity']
+        self.assertEqual(exported_rarity('matched'), '6')
+        for name, dest, expected in [('unknown', 'withdrawn', ''), ('假面士Decade', 'typo', ''), ('假面騎士Decade', 'restored', '6')]:
+            inv.review_queue.human_label(queue, key, {'name': name}); inv.answers(run, queue, cache=self.cache)
+            self.assertEqual(exported_rarity(dest), expected)
+        r = inv.load(run)['rows']['1']; note = run / 'stars.txt'
+        note.write_text(f"slot=1\ndetail_sha256={r['detail_sha256']}\nrarity=4\n", encoding='utf-8')
+        inv.review(run, 1, note.name, None, ['rarity=4'], cache=self.cache)
+        inv.review_queue.human_label(queue, key, {'name': r['name']}); inv.answers(run, queue, cache=self.cache)
+        self.assertEqual(exported_rarity('noted'), '4')
 
     def test_number_note_without_cache_cannot_confirm_id(self):
         self.assert_number_note_csv('假面騎士Decade', ('', '', ''), ['race', 'attribute'], cached=False)

@@ -62,6 +62,22 @@ class PlanTests(unittest.TestCase):
             with self.subTest(skill=skill):
                 w['skills']=[{'id':skill,'rule':'Test skill.'}]; self.invalid()
 
+    def test_1926_requires_wood_in_effective_exclusion(self):
+        self.data=sp.load(sp.PLANS/'penance.json'); solver=self.data['waves'][0]['solver']
+        del solver['first-wave-no']; self.invalid()
+        for allowed in ('g','d,g','heart,wood'):
+            self.data['defaults']['first-wave-no']=allowed
+            self.path.write_text(json.dumps(self.data)); sp.load(self.path)
+        solver['first-wave-no']='h'; self.invalid()  # The wave overrides the default, not the reverse.
+
+    def test_enhanced_and_plain_three_color_require_different_evidence(self):
+        self.data=sp.load(sp.PLANS/'pursuit.json'); w=self.data['waves'][7]; w['mode']='ordinary'; self.invalid()
+        w['skills'][0]['id']=1926; w['solver']['first-wave-no']='wood'; self.invalid()  # Independent of wiki ID.
+        self.data=sp.load(sp.PLANS/'momoyama.json'); w=self.data['waves'][3]
+        w['solver']['first-wave-have']='water,fire'; self.invalid()
+        w['solver']['first-wave-have']='water,fire,wood'; self.path.write_text(json.dumps(self.data)); sp.load(self.path)
+        w['skills'][0].pop('requirement'); self.invalid()  # Unclassified null-ID skill cannot authorize a turn.
+
     def test_total_combo_condition_is_not_a_first_batch_option(self):
         self.data=sp.load(sp.PLANS/'penance.json'); w=self.data['waves'][1]
         self.assertNotIn('first-combos',w['solver']); self.assertEqual(w.pop('min_total_combos'),6)

@@ -17,6 +17,7 @@ import numpy as np
 import drag
 import screen
 import stage_plan
+import wave_id
 
 HERE = Path(__file__).resolve().parent
 PHONE = HERE.parents[3] / 'phone'
@@ -39,7 +40,7 @@ def options(args):
     p.add_argument('run_dir', type=Path)
     p.add_argument('--wave-ref', type=Path, help='Verified fast PNG of the expected enemy and stage.')
     p.add_argument('--plan', type=Path, help='Validated stage plan. Does not authorize entry.')
-    p.add_argument('--wave', type=int, help='Starting wave verified by the operator.')
+    p.add_argument('--wave', type=int, help='Verified starting wave. Omit to identify it on a fresh screen.')
     p.add_argument('--wave-refs', type=Path, help='Directory of verified STAGE-wN.png references for this encounter.')
     p.add_argument('--max-turns', type=int, default=1)
     p.add_argument('--min-hp-percent', type=int, default=50)
@@ -63,13 +64,13 @@ def options(args):
     a.stage = None
     if a.plan is not None:
         a.stage = stage_plan.load(a.plan)
-        if a.wave is None or not 1 <= a.wave <= len(a.stage['waves']): raise ValueError('Specify a wave in the plan.')
+        if a.wave is not None and not 1 <= a.wave <= len(a.stage['waves']): raise ValueError('Specify a wave in the plan.')
         if any('--'+f in seen for f in FLAGS): raise ValueError('Do not mix plan and command-line solver options.')
         if a.wave_refs is not None:
             if a.wave_ref is not None or not a.wave_refs.is_dir(): raise ValueError('Specify one reference source.')
-            a.wave_ref = reference_path(a,a.wave)
+            if a.wave is not None: a.wave_ref = reference_path(a,a.wave)
     elif a.wave is not None or a.wave_refs is not None: raise ValueError('--wave and --wave-refs require --plan.')
-    if not a.stage or a.stage['waves'][a.wave-1]['mode']=='ordinary':
+    if not a.stage or (a.wave is not None and a.stage['waves'][a.wave-1]['mode']=='ordinary'):
         if a.wave_ref is None or not a.wave_ref.is_file(): raise ValueError('Use a verified PNG for the starting wave.')
     if not (1 <= a.max_turns <= 100 and 1 <= a.min_hp_percent <= 100 and 1 <= a.solver_seconds <= 120
             and (a.stop_cd is None or 1 <= a.stop_cd <= 99)):
@@ -88,7 +89,7 @@ def options(args):
     a.move_limit = int(a.max_path[0]) if a.max_path else None
     a.cli_hp_floor = a.min_hp_percent
     a.min_total_combos = None
-    if a.stage: apply_wave(a,a.wave)
+    if a.stage and a.wave is not None: apply_wave(a,a.wave)
     return a
 
 
@@ -149,6 +150,7 @@ def scan(frame, reader):
                       if any(w in t for w in words) or t in ('ok','yes','no','confirm','cancel','retry')]
     # Battle itself is sufficient for refusal. OCR punctuation and digits are not reliable.
     data['transition'] = any('battle' in screen.normalize(t) for t,_,_,_ in veto_rows)
+    data.update(wave_id.observations(full))
     return data
 
 
@@ -512,10 +514,11 @@ class PostSamples:
                 frame = drag.raw_frame(raw)
                 if index not in readings: readings[index] = scan(frame, reader)
                 data = readings[index]
-                state = hud_state(data,a,defer_floor=book is not None)
+                state = book.screen_state(frame,data,post=True) if book else hud_state(data,a)
                 if state == 'battle':
                     if book: book.inspect(frame,data)  # Recheck wave and HP history even on a repeated sample.
                     else: same_scene(ref,frame,ref_hp,data['hp'],ref_cd,data.get('cd_positions'))
+                if state in ('battle','banner'):
                     if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds)
                     data['layout'] = layouts[index]
             except Stop as e:
@@ -524,7 +527,7 @@ class PostSamples:
             except Exception as e:
                 state, error = 'screen_unreadable', f'{type(e).__name__}: {e}'
                 break
-            if state == 'battle' and receipt:
+            if state in ('battle','banner') and receipt:
                 state = 'battle_after_receipt'
                 break
             receipt |= state == 'finished'
@@ -538,9 +541,9 @@ class PostSamples:
                 save_png(image, drag.raw_frame(raw))
             except (OSError, ValueError, cv2.error) as e:
                 record['post_image_error'] = str(e)
-            if state != 'finished':
+            if state not in ('finished','banner'):
                 raise Stop('post_release:' + state)
-        else:
+        if state in ('battle','banner'):
             record['post_layout'] = data['layout']  # Final sample, not an earlier animation frame.
         return state
 
@@ -554,25 +557,27 @@ def read_ref(path):
     return ref
 
 
-# Penance W1 and W2: center of the enemy artwork in high1-20261206-011111/penance/{w1,t2}.png.
-# These reviewed identities are independent of the operator's reference filenames and plan text.
-ENCOUNTERS = {
-    ('penance',1,('獅吼震森 ‧ 木法沙',)): 'd3f2f31e7c09f938d28fcf493a9a7bd20d8af8944818c75d45928e927889409a',
-    ('penance',2,('奪霸凶猴 ‧ 猿真',)): '20b9b9d6dcb79541fce78b42f0b6ccfdb0f4af651678211b019becd15e2caced',
-}
+# Penance W1 and W2: complete HP strips from high1-20261206-011111/penance/{w1,t2}.png, in entry order.
+PENANCE_ENTRY_HP = (
+    ('8d81f939d6e795bad38f3381b5ffafc5d00516ceba72fb693b7b5a6788b86834',(205643,205643)),
+    ('3215698158952a89b07f302ef4f9cd07928ee721ac0f87443273b139fd9f3463',(197375,205643)),
+)
 
 
-def encounter(stage,n,frame):
-    key=(stage['id'],n,tuple(stage['waves'][n-1]['enemies']))
-    art=hashlib.sha256(frame[260:415,150:395].tobytes()).hexdigest()
-    return art if ENCOUNTERS.get(key)==art else None
+# Independent pins from the reviewed Penance plan and the original W1/W2 enemy regions.
+# Never substitute hashes supplied with a plan copy for these checks.
+PENANCE_ENTRY_CONTEXT = ('703cee062449931648b9586d1d8e1931f0444d1caed3f303b7300eea0c0887e9',
+                         'e4dc7a4e12707fa89032e2cdc44411cb3721641905b4891f611d845b973c57f2')
+PENANCE_ENTRY_ART = ('d3f2f31e7c09f938d28fcf493a9a7bd20d8af8944818c75d45928e927889409a',
+                     '20b9b9d6dcb79541fce78b42f0b6ccfdb0f4af651678211b019becd15e2caced')
 
 
 class WaveBook:
-    """Only an explicitly supplied, distinct next scene can advance a plan."""
-    def __init__(self,a,ref):
+    """Advance only to an independently identified, verified next scene after a confirmed drag."""
+    def __init__(self,a,ref,library=None):
         self.a=a; self.refs={a.wave:ref}; self.hp=self.cd=None; self.advance_from=None
-        self.last_hp=None
+        self.last_hp=None; self.observed_wave=a.wave; self.pending=None
+        self.library=library if library is not None else wave_id.Library(a.plan,a.stage)
         if a.wave_refs:
             for n in range(1,len(a.stage['waves'])+1):
                 path=reference_path(a,n)
@@ -586,15 +591,48 @@ class WaveBook:
             if identities & keys: raise ValueError('Ambiguous wave references. Use --wave-ref for one verified wave.')
             identities.update(keys)
 
+    def screen_state(self,frame,data,*,post=False):
+        if not data['transition']:
+            state=hud_state(data,self.a,defer_floor=True)
+            if self.pending and state!='battle': raise Stop('unsettled_wave_transition')
+            return state
+        # No banner can be a planning frame. Do not skip a warning, menu, CD or HP veto.
+        if hud_state(dict(data,transition=False),self.a,defer_floor=True)!='battle': raise Stop('wave_transition')
+        n,signals=self.library.identify(frame,data); data['wave_evidence']=signals
+        if n is None or n!=self.a.wave+1 or self.advance_from!=self.a.wave: raise Stop('wave_transition')
+        self.observed_wave=n; w=self.a.stage['waves'][n-1]
+        if w['mode']!='ordinary': raise Stop(stage_plan.handoff(self.a.stage,w))
+        if not post or self.library.rows.get(n,{}).get('banner')!=wave_id.fingerprint(frame): raise Stop('unverified_wave_banner')
+        strip,hp=self.last_hp; same_hp(strip,frame[596:620],hp,data['hp'])
+        require_hp_floor(data['hp'],max(self.a.cli_hp_floor,w['min_hp_percent']))
+        self.pending=n; return 'banner'  # Read-only. The next settled frame still needs a complete scene reference.
+
     def inspect(self,frame,data):
         a=self.a; n=a.wave; ref=self.refs[n]; nxt=self.refs.get(n+1)
-        if (self.advance_from==n and nxt is not None and np.array_equal(frame[:620],nxt[:620])
-                and np.array_equal(frame[1070:],nxt[1070:])):
-            old=encounter(a.stage,n,ref); new=encounter(a.stage,n+1,frame)
-            if not old or not new or old==new: raise Stop('next_wave_identity_unverified')
+        target,signals=self.library.identify(frame,data,self.pending); data['wave_evidence']=signals
+        if signals.get('refusal'): raise Stop('next_wave_identity_unverified')
+        exact=(np.array_equal(frame[:620],nxt[:620]) and np.array_equal(frame[1070:],nxt[1070:]) if nxt is not None
+               else self.library.rows.get(n+1,{}).get('scene')==wave_id.scene(frame))
+        if exact or (target is not None and target!=n):
+            if self.advance_from!=n or target!=n+1: raise Stop('next_wave_identity_unverified')
+            self.observed_wave=target
+            w=a.stage['waves'][target-1]
+            if w['mode']!='ordinary': raise Stop(stage_plan.handoff(a.stage,w))
+            if not exact: raise Stop('wave_stage_or_dialog_changed')
+            recorded=nxt is None
+            if recorded: nxt=frame.copy()  # All non-board bytes matched the recorded scene fingerprint.
+            self.refs[target]=nxt; self.pending=None
             strip,hp=self.last_hp
-            same_hp(strip,frame[596:620],hp,data['hp'])
+            after=frame[596:620]
+            pair=tuple((hashlib.sha256(s.tobytes()).hexdigest(),tuple(reading)) for s,reading in ((strip,hp),(after,data['hp'])))
+            penance=((a.stage['id'],n)==('penance',1) and pair==PENANCE_ENTRY_HP
+                     and tuple(wave_id.context(a.stage,i) for i in (1,2))==PENANCE_ENTRY_CONTEXT
+                     and tuple(wave_id.fingerprint(f[260:415,150:395]) for f in (ref,frame))==PENANCE_ENTRY_ART)
+            if not (penance or self.library.entry_hp(n,ref,strip,hp,frame,data['hp'])):
+                same_hp(strip,after,hp,data['hp'])
             apply_wave(a,n+1); ref=nxt; self.hp=self.cd=None
+            if recorded: a.wave_ref=wave_id.library_path(a.plan,a.stage)/f'w{target}/reference.json'
+        elif any(v!=n for v in signals.values()): raise Stop('unconfirmed_wave_change')
         same_scene(ref,frame,self.hp,data['hp'],self.cd,data.get('cd_positions'))
         require_hp_floor(data['hp'],a.min_hp_percent)
         if self.hp is None: self.hp=tuple(data['hp']); self.cd=data.get('cd_positions')
@@ -602,9 +640,43 @@ class WaveBook:
 
 
 def run(a, adb, output):
-    ref=read_ref(a.wave_ref)
-    book=WaveBook(a,ref) if a.stage else None
-    reader, gallery = screen.engine(), atlas()
+    profile = drag.touch_profile.selected()
+    if a.max_turns == 1:
+        return run_turns(a, adb, output, profile, None)
+    session = drag.TurnStream(adb)
+    status = None
+    try:
+        status = run_turns(a, adb, output, profile, session)
+        return status
+    finally:
+        issue = session.finish()
+        if issue and status is not None:
+            status.update(exit=2, reason=f'{status["reason"]}: {issue} Do not resend.')
+            drag.record(lambda msg: append_record(output/'actions.log', msg), status['reason'])
+
+
+def run_turns(a, adb, output, profile, session):
+    reader, gallery = screen.engine(), atlas(); library=None
+    if a.stage and a.wave is None:
+        library=wave_id.Library(a.plan,a.stage)
+        drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'starting-wave.png',initial)
+        data=scan(initial,reader)
+        if hud_state(dict(data,transition=False),a,defer_floor=True)!='battle': raise Stop('not_a_settled_start')
+        n,signals=library.identify(initial,data)
+        if data['transition']:
+            if n and a.stage['waves'][n-1]['mode']!='ordinary': raise Stop(stage_plan.handoff(a.stage,a.stage['waves'][n-1]))
+            raise Stop('not_a_settled_start:'+json.dumps({'wave':n,'signals':signals}))
+        if n is None: raise Stop('starting_wave_unverified:'+json.dumps(signals))
+        apply_wave(a,n); require_hp_floor(data['hp'],a.min_hp_percent)
+        if a.wave_ref is not None and (not a.wave_refs or a.wave_ref.exists()):
+            ref=read_ref(a.wave_ref); same_scene(ref,initial)
+        elif library.rows.get(n,{}).get('scene')==wave_id.scene(initial):
+            ref=initial; a.wave_ref=wave_id.library_path(a.plan,a.stage)/f'w{n}/reference.json'
+        else: raise Stop('starting_scene_unverified')
+        book=WaveBook(a,ref,library); book.inspect(initial,data)
+        inspect_cells(initial,gallery,a.solver_seconds)  # A later capture cannot clear a transient unsafe tile.
+    else:
+        ref=read_ref(a.wave_ref); book=WaveBook(a,ref) if a.stage else None
     sent = 0
     used = previous_layout = None
     ref_hp = ref_cd = None
@@ -613,7 +685,7 @@ def run(a, adb, output):
         image = output / (stem + '.png')
         plan = output / (stem + '.log')
         record = dict(turn=sent+1, sent=sent, seconds={}, flags=a.flags, image=image.name,
-                      wave_ref=str(a.wave_ref), down_attempted=False)
+                      wave_ref=str(a.wave_ref), touch_profile=profile.name, down_attempted=False)
         if book: record.update(stage=a.stage['id'],wave=a.wave)
         attempt = drag.Attempt()
         post = PostSamples()
@@ -630,7 +702,7 @@ def run(a, adb, output):
             with timed(record, 'screen'):
                 data = scan(frame, reader)
                 record['screen'] = data
-                state = hud_state(data,a,defer_floor=book is not None)
+                state = book.screen_state(frame,data) if book else hud_state(data,a)
             if state == 'finished':
                 code, reason = 0, 'stage_finished'
             else:
@@ -692,7 +764,7 @@ def run(a, adb, output):
                     time.sleep(max(0, captured + 1 - time.monotonic()))
                     log(f'{image.name} | {plan.name} | send at most once')
                     drag.send_once(adb, path, board, output/(stem+'.gate.raw'), attempt,
-                                   log=log, frame_veto=veto, post_sample=post.add)
+                                   log=log, frame_veto=veto, post_sample=post.add, profile=profile, session=session)
                     if not attempt.confirmed:
                         raise Stop('drag_not_confirmed')
                 observation_complete = True
@@ -715,7 +787,7 @@ def run(a, adb, output):
                     if book: record['post_wave'] = a.wave
                 if state == 'finished' and attempt.confirmed and code is None:
                     code, reason = 0, 'stage_finished'
-                elif observation_complete and state == 'battle' and record['post_layout'] == previous_layout:
+                elif observation_complete and state in ('battle','banner') and record['post_layout'] == previous_layout:
                     code, reason = 2, UNCHANGED
             except (Exception, KeyboardInterrupt) as e:
                 post_reason = str(e) or 'post_screen_unreadable'
@@ -730,7 +802,7 @@ def run(a, adb, output):
         # Establish the physical outcome before any fallible audit or status I/O.
         status = dict(exit=code, reason=reason, sent=sent, down_attempted=attempt.down,
                       screen_confirmed=attempt.confirmed, log=str(output/'turns.jsonl'))
-        if book: status.update(stage=a.stage['id'],wave=record['wave'],current_wave=a.wave)
+        if book: status.update(stage=a.stage['id'],wave=record['wave'],current_wave=book.observed_wave)
         if 'post_event' in record:
             status['post_state'] = record['post_event']['state']
         if audit_issue is not None:

@@ -1,5 +1,5 @@
 """Offline checks. Usage: test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG"""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
 import json
@@ -77,6 +77,21 @@ class Clock:
 
     def time_ns(self):
         return 123
+
+    @contextmanager
+    def png_worker(self, max_workers):
+        # Model a capture at submission. Its bytes or error arrive after the simulated transfer.
+        assert max_workers == 1
+        def submit(fn, *args):
+            start = self.now; future = Mock()
+            try:
+                future.result.return_value = fn(*args)
+            except (ValueError, subprocess.SubprocessError) as exc:
+                future.result.side_effect = exc
+            end, self.now = self.now, start
+            future.done.side_effect = lambda: self.now >= end
+            return future
+        yield Mock(submit=submit)
 
 
 def flip(raw, x, y):
@@ -163,6 +178,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         if events.count('wait') <= wait_timeouts:
             clock.sleep(timeout)
             raise subprocess.TimeoutExpired('mock MaaTouch', timeout)
+        if mode == 'delayed-png' and released_at is not None:
+            clock.sleep(.20)  # With the release wait, cleanup costs 0.50 s.
         proc.returncode = stream_exit
         events.append('reaped')
         stop_read.set()
@@ -184,6 +201,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
             phase = 'before-gate' if 'start' in events else 'before-stream'
             state = pre_fault[1] if pre_fault and phase == pre_fault[0] else 'ready'
         command = args[3:]
+        if state == 'delayed-png' and command[0] == 'shell':
+            clock.sleep(min(.03, timeout))  # Three calls per readiness check.
         if command == ['shell', 'dumpsys power']:
             return b'mWakefulness=Asleep' if state == 'asleep' else b'mWakefulness=Awake'
         if command == ['shell', 'dumpsys window | grep mCurrentFocus']:
@@ -215,7 +234,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         if wifi:
             data = {'short': a, 'native-flicker': a, 'stable': (gate_raw, b, a)[min(n, 2)],
                     'change-back': a if not n else gate_raw, 'masked-only': masked_only,
-                    'unchanged': gate_raw, 'late': a, 'slow-png': a, 'mismatch-proof': a if probe else b}[mode]
+                    'unchanged': gate_raw, 'late': a, 'slow-png': a, 'mismatch-proof': a if probe else b,
+                    'delayed-png': a if samples[-1] >= released_at + 1.50 else gate_raw}[mode]
             png = screencap(data, mode == 'native-flicker' and bool(n % 2))
             if probe:
                 native = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
@@ -253,6 +273,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         clock.sleep(compare_seconds); return compare(*args)
     out, err = io.StringIO(), io.StringIO()
     with patch.object(drag,'compare_boards',side_effect=timed_compare), patch.dict(os.environ, TOS_SERIAL=adb[-1], TOS_DRAG_OBSERVER='auto'), patch.object(drag, 'time', clock), \
+         patch.object(drag, 'ThreadPoolExecutor', clock.png_worker), \
+         patch.object(drag, 'nonblocking_input'), patch.object(drag, 'require_quiet_pipe'), \
          patch.object(drag, 'HEADER_TIMEOUT', 0.05 if header == 'silent' else 5.0), \
          patch.object(drag.sp, 'Popen', side_effect=start) as popen, patch.object(drag.sp, 'check_output', side_effect=read_device), \
          patch.object(drag.sp, 'run', side_effect=AssertionError('Unexpected extra process')) as extra, \
@@ -286,6 +308,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         assert len(packets) == 2 + {'d': 0, 'm': 1}.get(fault, 10), packets
         if expected == 0:
             first_stable = 0 if archived_post is not None or mode == 'slow-png' else 2
+            if mode == 'delayed-png':
+                first_stable = next(i for i,t in enumerate(samples) if t >= released_at + 1.50)
             assert len(samples) >= 3 and samples[-1] - (samples[first_stable] + (0.05 if wifi else 0.12)) >= 1.0
         else:
             assert 'Inspect the phone. Never resend.' in err.getvalue()
@@ -322,7 +346,7 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 import drag
 code = int(sys.argv[2])
-def fake_send(adb, path, reference, gate, attempt, animated, log):
+def fake_send(adb, path, reference, gate, attempt, animated, log, *, frame_veto=None, expires=None):
     attempt.down = True
     attempt.confirmed = code == 0
 with patch.object(drag, 'send_once', fake_send), patch.object(drag.sp, 'Popen', side_effect=AssertionError('no device')):
@@ -381,7 +405,7 @@ def log_completion(run, log):
         cli(['--plan-test', plan], 0, 'accept')
 
 
-def run_spin(run, args, stubs, **variables):
+def run_spin(run, args, stubs, *, script=None, **variables):
     # Do not expose ADB, Node, or FFmpeg to the wrapper, even if a mock is incomplete.
     setup = '''
         dir=$(type -P dirname) && clock=$(type -P date) && search=$(type -P grep) || exit 98
@@ -391,7 +415,7 @@ def run_spin(run, args, stubs, **variables):
     shell = which('bash')
     if shell is None:
         raise RuntimeError('Bash is required for the spin option test.')
-    script = Path(__file__).resolve().with_name('spin.sh').as_posix()
+    script = (script or Path(__file__).resolve().with_name('spin.sh')).as_posix()
     env = {**os.environ, 'TOS_SERIAL': 'offline-only', 'BASH_ENV': '', **variables}
     return subprocess.run([shell, '--noprofile', '--norc', '-c', setup + stubs + '\nsource "$0"', script, '.', *args],
                           cwd=run, env=env, capture_output=True, text=True, timeout=10)
@@ -434,33 +458,40 @@ def spin_options(run):
 
 
 def spin_outcomes(run):
+    tools = run/'mock-tree/.agents/skills/tos-phone-tour/scripts'; tools.mkdir(parents=True)
+    for filename in ('spin.sh', 'snap.sh'):
+        (tools/filename).write_bytes(Path(__file__).with_name(filename).read_bytes())
+    py = run/'mock-tree/.venv/bin/python'; py.parent.mkdir(parents=True)
+    py.write_bytes(b'#!/bin/bash\n[[ $1 == -B && $2 == */spin_one.py ]] || exit 98\nprintf "%s\\n" "$@" > "$4.args"\nexit "$MOCK_RC"\n'); py.chmod(0o755)
     stubs = '''
         timeout() {
             case "$1:$2" in
-                180:node) printf '%s' "$MOCK_LOG"; return "$MOCK_RC" ;;
                 15:adb) case "${*:5}" in
                     'shell dumpsys power') echo mWakefulness=Awake ;;
                     'shell dumpsys window | grep mCurrentFocus') echo 'focus com.madhead.tos.zh/mock' ;;
                     *) return 98 ;;
                 esac ;;
-                50:adb) printf 'mock capture' ;;
+                50:adb) case ${MOCK_SNAP_ERROR:-} in
+                    empty) return 0 ;; error) return 73 ;; *) printf 'mock capture' ;; esac ;;
                 *) return 98 ;;
             esac
         }
         sleep() { :; }; ffmpeg() { : > "${!#}"; }
     '''
-    done = '[TOS] SPIN=done points=40\r\n'
-    dry = '[TOS] DRY_RUN=1 (no touch sent)\n'
-    abort = '[TOS] ABORT=first-combos (no touch sent)\n'
-    for i, (options, log, solver_rc, expected) in enumerate((
-            ([], done, 0, 0), (['--dry'], dry, 0, 0), ([], abort + done, 0, 1),
-            (['--dry'], abort + dry, 0, 1), ([], '', 0, 1), ([], dry, 0, 1),
-            ([], '[TOS] SPIN=done-not-complete\n', 0, 1), ([], done, 37, 37))):
+    for i, (options, expected) in enumerate([([],0), (['--dry'],0), (['--first-combos=3+'],1), ([],3)]):
         name = f'outcome-{i}'
-        result = run_spin(run, [name, *options], stubs, MOCK_LOG=log, MOCK_RC=str(solver_rc))
-        if result.returncode != expected or (run / f'{name}.log').read_bytes() != log.encode():
-            raise AssertionError((name, expected, result.returncode, result.stderr))
-    print('Mock solver: live and dry success, ABORT, missing live marker, and solver error passed.')
+        result = run_spin(run, [name, *options], stubs, script=tools/'spin.sh', MOCK_RC=str(expected))
+        assert result.returncode == expected, (name, result.stderr)
+        assert (run/f'{name}.args').read_text().splitlines()[2:] == ['.', name, *options]
+        assert (run/f'{name}.png').exists() == (expected == 0)
+    for fault,code in [('error',73),('empty',1)]:
+        name = 'snap-'+fault
+        result = run_spin(run, [name], stubs, script=tools/'spin.sh', MOCK_RC='0', MOCK_SNAP_ERROR=fault)
+        assert result.returncode == 0 and 'do not repeat' in result.stderr.lower(), (result.returncode,result.stderr)
+        audit = (run/'actions.log').read_text()
+        assert f'{name} | follow-up capture failed (exit {code}) | executor exit 0' in audit, audit
+        assert audit.count(name+' | guarded spin exit') == 1 and name+'.png | captured' not in audit
+    print('The wrapper preserved the touch result, including after a follow-up capture error.')
 
 
 def movement_checks(ref, run):
@@ -575,7 +606,8 @@ def main(ref, changed, log):
         with patch.dict(os.environ, TOS_DRAG_OBSERVER='png'):
             assert drag.post_observer(ADB) == 'png'
         touch_case(raw, run, 0, wifi=True)
-        touch_case(raw, run, 0, mode='slow-png', wifi=True, png_seconds=5.9)
+        for mode in ('slow-png', 'delayed-png'):
+            touch_case(raw, run, 0, mode=mode, wifi=True, png_seconds=5.9)
         touch_case(raw, run, 3, mode='mismatch-proof', wifi=True)
         touch_case(raw, run, 1, wifi=True, mode='wrong-png-gate')
         touch_case(raw, run, 3, wifi=True, gate_kind='animated', mode='masked-only')

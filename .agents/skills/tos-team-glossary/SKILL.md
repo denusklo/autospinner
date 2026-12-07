@@ -61,7 +61,7 @@ After a user revises a saved name on the **Answered** page, use `answers RUN` ag
 
 For an older run with questions in `RUN/review`, use `questions RUN` before you open the existing link. This registers the original item in the main queue. Names come from the page, not notes. If the user enters `unknown`, `answers RUN` leaves the slot pending.
 
-A page answer confirms the name only. For an identified number, the observed race and attribute must each match the wiki record. A disputed field stays blank in the CSV. Without a matching wiki record, unconfirmed fields stay blank. `status.metadata_review` lists the fields by slot. A metadata note can resolve them separately. A new name import keeps a field confirmed by a note for the same slot and detail.
+A page answer confirms the name only. For an identified number, the observed race and attribute must each match the wiki record. If the rarity reading is blank, the scanner uses the cached rarity for the confirmed ID and name. A slot-bound rarity note takes precedence. A disputed race or attribute stays blank in the CSV. Without a matching wiki record, unconfirmed fields stay blank. `status.metadata_review` lists the fields by slot. A metadata note can resolve them separately. A new name import keeps a field confirmed by a note for the same slot and detail.
 
 Before export, the scanner compares imported page names and save times with the current queue. If they differ, export stops before it writes files. For an older page import without a metadata check, save the name on the page again before you use `answers RUN`.
 
@@ -75,7 +75,19 @@ rarity=5
 
 Use `review RUN 1 note.txt --field 'rarity=5'`. Do not include a name or repeat a field. You can add one `source=...` line. Do not use the wiki maximum level or minimum CD as the current value for a copy.
 
-If you add a `card_id` note after a page answer, `review` compares the number with the local cache before it saves the checkpoint. The cached name must match the imported name. Without a match, the CSV leaves the ID blank. The note stays in the journal. An unconfirmed race or attribute stays blank unless its original reading matches the cached trait. A separate page save is not necessary. If export reports an unchecked number note from an older checkpoint, use `review` with that note again.
+If the slot is `agreed`, any `card_id` note returns it to `pending`. The note stays with the slot, but the previous wiki entry no longer identifies the copy. Use `questions RUN`, inspect the saved evidence, and enter the name on the page. Then use `answers RUN`.
+
+If you add a `card_id` note after a page answer, `review` compares the number with the local cache before it saves the checkpoint. The cached name must match the imported name. Without a match, the CSV leaves the ID blank. The note stays in the journal. An unconfirmed race or attribute stays blank unless its original reading matches the cached trait. A separate page save is not necessary. If export reports an unchecked number note from an older checkpoint, apply the number correction again.
+
+**If the noted number has no cached entry:** `cache-number RUN SLOT` reads only the local cache. With separate network approval, add `--fetch`. This command requests only the number in the latest slot-bound number note. It does not change the page answer or the checkpoint. For an answered slot with a number-only note, use these commands:
+
+```bash
+# Authorized online pass only. Here 1 is the slot, not the card number.
+"$PY" -B "$S/inventory.py" cache-number "$RUN" 1 --fetch
+# Offline again. Use the saved note for this slot. Export to a new directory.
+"$PY" -B "$S/inventory.py" review "$RUN" 1 number.txt --field 'card_id=2704'
+"$PY" -B "$S/inventory.py" export "$RUN" "$RUN/export-after-number"
+```
 
 `progress.json` stores a unique scan ID. Keep older checkpoints without an ID for reference and start a new scan. An identical pair for the same slot is safe to process again. A changed pair, changed count/sort, or duplicate cell stops the scan. Another slot cannot reuse a detail under a new filename or the same grid cell with a slightly different center. After an interruption, run `status`; inspect the physical phone and establish the same row and neighbors before continuing. Otherwise start a new snapshot. If a process died with `.inventory.lock` present, confirm that no operator is active before removing only that stale lock. Do not edit the journal or replace a capture.
 

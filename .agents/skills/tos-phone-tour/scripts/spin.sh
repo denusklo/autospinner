@@ -45,28 +45,22 @@ if [[ ${seen[--first-runes]+x} && ( ${seen[--first-combos]+x} || ${seen[--first-
   die 'Cannot combine --first-runes with --first-combos or --first-attr-combos. Select the required target.'
 fi
 unused "$d/$name.log"; unused "$d/$name.png"; unused "$d/$name.jpg"
-root=$(cd -- "$tools/../../../.." && pwd)
-export ANDROID_SERIAL="$TOS_SERIAL"
+unused "$d/$name.ref.raw"
 device_ready
-record "$d" "$name | autospin ${options[*]} --step-ms 12 | $name.log"
+py=$(repo_python "$tools")
+record "$d" "$name | guarded spin ${options[*]} | $name.log"
 rc=0
-(set -C; timeout 180 node "$root/phone/autospin.js" "${options[@]}" --step-ms 12 > "$d/$name.log" 2>&1) || rc=$?
-record "$d" "$name | solver exit $rc | do not retry automatically"
-grep -E 'SOLVE ms|SPIN=done|ABORT=' "$d/$name.log" || true
-if (( rc == 0 )); then
-  failure=''
-  if grep -Fq 'ABORT' "$d/$name.log"; then
-    failure='Solver log contains ABORT.'
-  elif [[ ! ${seen[--dry]+x} ]] && ! grep -Eq '^\[TOS\] SPIN=done([[:space:]]|$)' "$d/$name.log"; then
-    failure='Live solver log lacks SPIN=done.'
-  fi
-  if [[ -n $failure ]]; then
-    rc=1
-    printf '%s Do not retry.\n' "$failure" >&2
-    record "$d" "$name | $failure Do not retry."
-  fi
+"$py" -B "$tools/spin_one.py" "$d" "$name" "${options[@]}" || rc=$?
+record "$d" "$name | guarded spin exit $rc | do not retry automatically" || true
+grep -E 'SOLVE ms|ABORT=' "$d/$name.log" || true
+if (( rc != 0 )); then exit "$rc"; fi
+# snap_pair can call exit. Keep its status separate from the executor result.
+if (sleep 9 && snap_pair "$d/$name"); then
+  record "$d" "$name.png | captured after guarded spin" || true
+else
+  snap_rc=$?
+  msg="$name | follow-up capture failed (exit $snap_rc) | executor exit $rc | do not repeat the move"
+  printf '%s\n' "$msg" >&2 || true
+  record "$d" "$msg" || true
 fi
-sleep 9
-snap_pair "$d/$name"
-record "$d" "$name.png | captured after solver"
 exit "$rc"

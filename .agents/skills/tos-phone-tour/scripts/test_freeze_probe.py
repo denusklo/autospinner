@@ -95,7 +95,7 @@ class ArchiveTests(unittest.TestCase):
             root = Path(tmp)
             scripts = root/'.agents/skills/tos-phone-tour/scripts'
             shutil.copytree(probe.FIXTURES, scripts/'fixtures/freeze-archive')
-            for name in ('freeze_probe.py', 'drag.py'):
+            for name in ('freeze_probe.py', 'drag.py', 'touch_profile.py'):
                 shutil.copy(probe.HERE/name, scripts/name)
             tools = root/'phone/tools'
             tools.mkdir(parents=True)

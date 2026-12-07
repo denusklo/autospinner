@@ -141,8 +141,8 @@ def identify(values, cache, fetch):
     for k in ('attribute', 'race'):
         if values[k] != card[k]:
             return {}, f'No agreement on {k}: detail={values[k] or "?"}, wiki={card[k]}.'
-    return dict(name=card['name'], rarity=card['rarity'], attribute=card['attribute'], race=card['race'],
-                source=card['url'], status='agreed'), ''
+    return dict(name=card['name'], rarity=card['rarity'], ocr_rarity=values.get('rarity', ''),
+                attribute=card['attribute'], race=card['race'], source=card['url'], status='agreed'), ''
 
 
 def retry_identity(run, old, cache, fetch, reader=None):
@@ -273,6 +273,10 @@ def questions(run, queue=review_queue.REVIEW, *, cache=NUMBER_CACHE, fetch=False
     return progress(state)['questions']
 
 
+def note_sources(r):
+    return '; '.join(ref + '#' + checksum for ref, checksum in r.get('review_notes', []))
+
+
 def noted_identity(run, r):
     noted = {}
     for ref, checksum in r.get('review_notes', []):
@@ -280,7 +284,7 @@ def noted_identity(run, r):
         if digest(raw) != checksum:
             raise ValueError('Saved answer changed.')
         fields = metadata_fields(r, raw)
-        noted.update((k, fields[k]) for k in ('card_id', 'race', 'attribute') if k in fields)
+        noted.update((k, fields[k]) for k in ('card_id', 'race', 'attribute', 'rarity') if k in fields)
     # Withdrawing a name clears the export ID, not the number in its verified note.
     if any(str(r[k]) != v for k, v in noted.items() if k != 'card_id' or r[k]):
         raise ValueError('Stored metadata does not match the latest slot-bound note.')
@@ -312,6 +316,9 @@ def accept_answer(r, name, cache, noted=None):
         else:
             r[field] = ''
             unresolved.append(field)
+    if 'rarity' not in noted:
+        reading = r.setdefault('ocr_rarity', r.get('rarity', ''))
+        r['rarity'] = reading or (card['rarity'] if card else '')
     r.update(name=name, status='answered', metadata_review=unresolved)
 
 
@@ -351,12 +358,18 @@ def answers(run, queue=review_queue.REVIEW, *, cache=NUMBER_CACHE):
         check_question(run, r, item)
         if not index.recognition(key, item) or entry['evidence'] != item['files']['grid']:
             raise ValueError('Expected a page answer to the exact card-name question.')
+        noted = noted_identity(run, r)
         if name:
-            accept_answer(r, name, cache, noted_identity(run, r))
+            accept_answer(r, name, cache, noted)
             r['reason'] = ''
         else:
             r.setdefault('ocr_card_id', r['card_id'])
+            if 'ocr_rarity' in r and 'rarity' not in noted:
+                r['rarity'] = r['ocr_rarity']
             r.update(name='', status='pending', card_id='', reason='The user withdrew the card name.')
+        if not source:
+            notes = note_sources(r)
+            sep = '; ' if notes else ''
         r['source'] = url + ' ' + entry['time'] + sep + notes
         count += 1
     if count:
@@ -407,11 +420,38 @@ def review(run, slot, answer, name, corrections, *, cache=NUMBER_CACHE):
         if k in r.get('metadata_review', []):
             r['metadata_review'].remove(k)
     ref, checksum = p.relative_to(run).as_posix(), digest(raw)
-    r.setdefault('review_notes', []).append([ref, checksum])
-    if check_number:
+    notes = r.setdefault('review_notes', [])
+    if not notes or notes[-1] != [ref, checksum]:
+        notes.append([ref, checksum])
+        r['source'] += ('; ' if r['source'] else '') + ref + '#' + checksum
+    if 'card_id' in fields and r['status'] == 'agreed':
+        # A number note is not a second automatic identification. Require a page answer.
+        noted = noted_identity(run, r)
+        for field in ('race', 'attribute'):
+            if field not in noted:
+                r.setdefault('ocr_' + field, r[field])
+                r[field] = ''
+        if 'rarity' not in noted:
+            r['rarity'] = r.get('ocr_rarity', '')
+        r.update(status='pending', name='', card_id='', source='', reason='Confirm the name after the number note.')
+    elif check_number:
         accept_answer(r, r['name'], cache, noted_identity(run, r))
-    r['source'] += ('; ' if r['source'] else '') + ref + '#' + checksum
     store(run, state)
+
+
+def cache_number(run, slot, cache, fetch):
+    slot = portraits.inventory_slot(slot)
+    r = load(run)['rows'][slot]
+    if r['slot'] != slot:
+        raise ValueError('Wrong slot in the checkpoint.')
+    evidence(run, r)
+    number = noted_identity(run, r).get('card_id')
+    if not number:
+        raise ValueError('This slot has no number note.')
+    card = wiki_for_number(number, cache, fetch)
+    if not card:
+        raise ValueError(f'No cached entry for No. {number}. Use --fetch only with network approval.')
+    return card
 
 
 def progress(state):
@@ -438,6 +478,9 @@ def publish(path, data):
 
 
 def check_export_answers(run, rows, queue):
+    for slot, r in rows.items():
+        if r['status'] == 'agreed' and r.get('review_notes') and 'card_id' in noted_identity(run, r):
+            raise ValueError(f'Slot {slot}: use review with the number note again, then use questions.')
     # An imported withdrawal is pending but still has a page revision in its source.
     imported = [(s, r) for s, r in rows.items() if r.get('review_id') and (r['status'] == 'answered' or r.get('source'))]
     if not imported:
@@ -474,7 +517,7 @@ def export(run, dest, *, queue=review_queue.REVIEW):
     writer = csv.DictWriter(buf, FIELDS, extrasaction='ignore', lineterminator='\n')
     writer.writeheader()
     for _, r in sorted(state['rows'].items(), key=lambda item: int(item[0])):
-        writer.writerow(dict(r, scan_id=state['scan_id']))
+        writer.writerow(dict(r, source=r['source'] or note_sources(r), scan_id=state['scan_id']))
     data = buf.getvalue().encode()
     if target.exists() and target.read_bytes() != data:
         raise ValueError('Archive the previous snapshot first or export to a new directory.')
@@ -512,18 +555,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='cmd', required=True)
     sub.add_parser('capture').add_argument('png', type=Path)
-    for cmd in ('record', 'questions', 'answers', 'review', 'export', 'status'):
+    for cmd in ('record', 'questions', 'answers', 'review', 'export', 'status', 'cache-number'):
         q = sub.add_parser(cmd)
         q.add_argument('run', type=Path)
-        if cmd in ('record', 'review'):
+        if cmd in ('record', 'review', 'cache-number'):
             q.add_argument('slot', type=int)
         if cmd == 'record':
             q.add_argument('grid'); q.add_argument('detail'); q.add_argument('col', type=int); q.add_argument('row', type=int)
             q.add_argument('--center-y', type=int); q.add_argument('--layout', choices=('popup', 'detail'), required=True)
             q.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries.')
             q.add_argument('--portrait', action='store_true', help='Save an advisory portrait reading.')
-        elif cmd == 'questions':
-            q.add_argument('--fetch', action='store_true', help='Try missing wiki entries before you publish questions.')
+        elif cmd in ('questions', 'cache-number'):
+            q.add_argument('--fetch', action='store_true', help='Fetch a missing numbered wiki entry.')
         elif cmd == 'review':
             q.add_argument('note'); q.add_argument('--field', action='append', default=[])
         elif cmd == 'export':
@@ -540,7 +583,9 @@ def main():
     with lock.open('x'):
         pass
     try:
-        if a.cmd == 'export':
+        if a.cmd == 'cache-number':
+            print(json.dumps(cache_number(run, a.slot, NUMBER_CACHE, a.fetch), ensure_ascii=False))
+        elif a.cmd == 'export':
             export(run, a.dest)
         elif a.cmd == 'questions':
             print(json.dumps(questions(run, fetch=a.fetch), ensure_ascii=False))
@@ -562,5 +607,5 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     try:
         sys.exit(main())
-    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+    except (ValueError, OSError, KeyError, HTTPException, subprocess.SubprocessError) as exc:
         sys.exit(str(exc))

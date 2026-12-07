@@ -1,0 +1,60 @@
+"""Plan from one saved reference. Only the guarded Python executor can send the route."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+import drag
+import turn
+
+
+SETTLE_SECONDS = 0.800
+
+
+def run(folder, name, flags):
+    if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
+        raise ValueError('Expected a run directory and a simple spin name.')
+    drag.touch_profile.selected()  # Refuse an invalid profile before device access.
+    adb = drag.adb_command()
+    ref, plan = folder/(name+'.ref.raw'), folder/(name+'.log')
+    dry = '--dry' in flags
+    options = [s for s in flags if s != '--dry']
+    expires = time.monotonic() + drag.ATTEMPT_SECONDS
+    with plan.open('xb') as out:
+        drag.capture_reference(adb, ref, expires)
+        settled_at = time.monotonic() + SETTLE_SECONDS
+        frame = drag.raw_frame(ref.read_bytes())
+        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *options]
+        result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
+                                timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
+    if result.returncode:
+        return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
+    path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'))
+    before = drag.board(frame)
+    turn.ordinary(before, labels, turn.atlas())
+    if dry:
+        return 0
+    def veto(live):
+        # Only the exact board pixels already accepted by the solver and ordinary() can authorize DOWN.
+        if not np.array_equal(before, drag.board(live)):
+            raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
+
+    # Count solver time, but not reference or final-frame transfer, toward the settle interval.
+    remaining = settled_at - time.monotonic()
+    if settled_at >= expires:
+        raise drag.GuardRefusal('Insufficient time for a settled capture. No touch.')
+    if remaining > 0:
+        time.sleep(remaining)
+    if not settled_at <= time.monotonic() < expires:
+        raise drag.GuardRefusal('Final capture is outside the allowed interval. No touch.')
+    return drag.execute_plan(adb, folder, ref, plan, path, before, frame_veto=veto, expires=expires)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(run(Path(sys.argv[1]), sys.argv[2], sys.argv[3:]))
+    except (OSError, ValueError, turn.Stop, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr); sys.exit(1)

@@ -82,3 +82,28 @@ Inspect each notice before using its control. Do not apply the entire sequence a
 - The observed 劇情 stages cost nothing and give +10 stamina. Chapter completion gives 1 Magic Stone. 獎賞 can also contain a summoner card.
 - If 返回選單 does not respond during the result animation, capture the screen. Retry once only if the same control remains after the animation.
 - A level-up screen can intercept 返回選單. Capture the screen. Retry only after the level-up screen closes and the control is visible again.
+
+## December 7 update: 2026.700, 1080×2340
+
+| Path | Observed tap | Screen, risk, and exit |
+|---|---|---|
+| 回鍋任務 › 高階 › stamina details | (920,866) | Shows exact progress. Tap the empty margin (60,1585) to close details. X (989,98) closes the board. A free arena receipt can cover the board after login. |
+| City › guild castle | (166,1590) | Opens TOP 100 公會. 任務 (943,1484) showed a key-cap notice instead of a list. 確定 (540,1276) returned to the hall without spending keys. |
+| Guild hall › 成員 / 展覽室 | (316,1490) / (227,1665) | Member ranking: Back (108,296). Exhibition list: the normal BATTLE bar (542,2174) returned to the city. |
+| City › 召喚師基地 | (904,1295) | Opens 休息房間. 功能房間 (541,189) showed B1 練技房間1. 朋友房間 (902,187) showed decorated rooms, gift controls and a 0/30 gift limit. Avoid the unlock, gift and resource controls. |
+
+[City layout](../../../../phone/screenshots/tour-live-20261207-171628/r06-after.jpg): 心動之約 now occupies the former 交錯命途 position. 收集角色進度資訊 occupies the former PV position. The previous training, task-reward and element shortcuts at y=576 were not visible. The bottom-right button has new collaboration artwork. Do not use old seasonal coordinates without reading their current labels.
+
+| Additional route (2026.700) | Observed tap | Result and risk |
+|---|---|---|
+| City › 時光旅塔 › 任務 | (899,947), then (996,569) | Entry showed the reward track. The task tab showed four active tasks, refresh controls, and timed slots. Do not press 刷新 or 領取 during inspection. |
+| 時光旅塔 › 商店兌換 | (901,2232) | Opens 通行證商店. The 旅塔印花 tab showed 30 stamps per card, with one purchase available per card. X (1003,74) returns to the pass. Its X (1003,72) returns to the city. No item was selected. |
+| ≡ › 設定 / 其他 | ≡ (993,81); 設定 (928,1144), 其他 (928,1279) | Settings includes system, preference and music tabs. 確定 (540,1836) closed unchanged settings. 其他 lists reward codes, contacts, game information and other services. Avoid changes. |
+| ≡ › 獎賞 | (926,352) | 目標獎賞, 限時獎賞 and 往日獎賞. Do not tap reward rows or 自動領取. The ≡ menu remains available. |
+| ≡ › 社群 › 朋友 / 信箱 | 社群 (931,885), 朋友 (367,506), 朋友列表 (391,724); 信箱 (348,1149) | Back (108,295) exits each friend list level. Avoid batch deletion, requests and Facebook sync. Mail X (1003,74) returns to 社群. Do not select threads. |
+| 商店 › 公會鎖匙商店 | 商店 (813,2203), shop (804,1281) | Current shop banner: 限時商店. The key shop lists 靈魂石, 練技素材 and 進化素材. The key ratio is not backpack usage. The normal bottom bar exits without buying. |
+| 背包 › owned card | Hold a verified slot for 900 ms, e.g. (326,551). Android BACK exits. | The normal backpack popup for an identified card shows card-specific controls. No. 216 showed 強化合成 and 潛能解放; No. 2306 showed 突破等級. Tap the empty margin to close. Never use this shortcut in selection mode. |
+| City › 心動之約 › 古神遺跡 | (540,1737), then (108,2236) | Current event venue has a center 精靈觀測 control, not BATTLE. Use the lower-left 古神遺跡 for the event tabs. |
+| Events › 育成訓練 / 遺跡特許 | (933,506) / (672,511) | Daily resources and relic collection. Scroll the relic grid from (530,1900) to (530,710) for 地獄遺跡. No portrait tap or unlock is necessary. The normal BATTLE control returns to the city. |
+| 大型活動 › 召喚師自設關卡 | (403,506), then (542,1516) | Four events on December 7. No 元素連鎖 or 靈罩塔 entry. The dark 召喚師訓練所 control (890,1838) did not open. Back (108,295) returned to 大型活動. |
+| Guild hall › 公會代表 | (842,1665) | Shows the representative and equipped item. Tap empty margin (52,1809) to close. Avoid 更改公會代表. |

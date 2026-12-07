@@ -6,28 +6,10 @@
  * path -> MaaTouch (minitouch protocol on stdin).
  *
  * Usage:
- *   node phone/autospin.js                    # capture -> recognize -> solve -> spin
- *   node phone/autospin.js --rounds 5         # spin 5 turns; waits for the board to
- *                                             # settle (2 identical captures) between spins
- *
- *   Repeated-grinding loop (cmd.exe, NOT PowerShell/bash — %i needs doubling
- *   to %%i inside a .bat file): runs the command 10 times in sequence (1
- *   through 10 inclusive), continuing to the next iteration even if a run
- *   fails/aborts (unlike --rounds, which is one in-process run that stops the
- *   whole batch on an unhandled error). Each iteration is a fresh process, so
- *   a crash/ABORT/stuck board on one iteration doesn't take down the rest —
- *   preferred over --rounds for long unattended sessions for that reason.
- * 
- *     for /L %i in (1,1,10) do node phone/autospin.js --beam 6400 --max-path 120 --no-final --move-ms 60 --fire-route
- * 
- *   Flags used here: --beam/--max-path widen the search for harder boards;
- *   --no-final skips the post-spin settle report (faster loop, since the next
- *   iteration's own board capture re-confirms state anyway); --move-ms 60 is
- *   a faster per-cell drag speed than the 240ms default (raise if runes start
- *   dropping — see PROJECT-FACTS P8/P18); --fire-route applies the AutoDora
- *   fire-trail constraint (P15) — drop it if the current stage doesn't have
- *   that mechanic. Swap in whatever flags the current stage needs; the outer
- *   `for /L` loop structure is what's reusable.
+ *   Automated callers must use spin.sh or turn.py. Direct live Node input is deprecated.
+ *   node phone/autospin.js --legacy-live      # manual legacy input only
+ *   For multiple approved turns, use turn.py on a verified wave. See
+ *   .agents/skills/tos-phone-tour/references/battle.md. Do not retry an uncertain move.
  *   node phone/autospin.js --puzzle auto --dry # detect and solve an exact outlined match; see docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB
@@ -323,7 +305,31 @@
  * x=90+180*gx, row centers y=1330+180*gy. MaaTouch coords are 1:1 screen px.
  * Facts base: .claude/harness/PROJECT-FACTS.md section 5.
  */
-const { execSync, spawn } = require('child_process');
+const { execSync, execFileSync, spawn } = require('child_process');
+let manualSerial;
+function bindManualDevice() {
+  const serial = process.env.TOS_SERIAL || '';
+  const endpoint = /^([0-9.]+):([0-9]{1,5})$/.exec(serial);
+  const usb = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(serial) && !/^\d+(?:\.\d+){3}$/.test(serial);
+  if (!usb && !(endpoint && require('net').isIPv4(endpoint[1]) && +endpoint[2] > 0 && +endpoint[2] <= 65535)) {
+    throw Error('Set TOS_SERIAL to the verified USB serial or IPv4:PORT. No touch.');
+  }
+  if (process.env.ANDROID_SERIAL && process.env.ANDROID_SERIAL !== serial) {
+    throw Error('TOS_SERIAL and ANDROID_SERIAL differ. No touch.');
+  }
+  // All ADB children, including shell captures and cleanup commands, inherit this ADB selector.
+  process.env.ANDROID_SERIAL = serial;
+  if (execFileSync('adb', ['-s', serial, 'get-serialno'], {encoding: 'utf8', timeout: 5000}).trim() !== serial) {
+    throw Error('ADB did not confirm TOS_SERIAL. No touch.');
+  }
+  manualSerial = serial;
+}
+function manualTouch(fromFile = false) {
+  if (!manualSerial) throw Error('Manual touch requires a verified serial.');
+  const cmd = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App';
+  return spawn('adb', ['-s', manualSerial, 'shell', cmd + (fromFile ? ' < /data/local/tmp/tos_spin.txt' : '')],
+    {stdio: [fromFile ? 'ignore' : 'pipe', 'ignore', 'ignore']});
+}
 const fs = require('fs');
 const path = require('path');
 const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE } = require('../algorithm.js');
@@ -1709,7 +1715,7 @@ async function executeTouchPath(screenPath, stepMs, screenshotAfterSpin) {
   // Hygiene: a lingering injector from a killed session could still hold or
   // replay touch state — clear the field before every drag (root available).
   try { execSync('adb shell su -c "pkill -f MaaTouch"', { stdio: 'pipe' }); } catch { /* none running */ }
-  const p = spawn('adb', ['shell', 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const p = manualTouch();
   await sleep(1500); // MaaTouch boot
   const w = s => p.stdin.write(s + '\n');
   const t0 = await dispatchTouchPath(w, screenPath, stepMs);
@@ -1739,7 +1745,7 @@ async function executeTouchPath(screenPath, stepMs, screenshotAfterSpin) {
   fs.writeFileSync(localScript, 'u 0\nc\n');
   execSync(`adb push "${localScript}" /data/local/tmp/tos_spin.txt`, { stdio: 'pipe' });
   await new Promise(resolve => {
-    const q = spawn('adb', ['shell', 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App < /data/local/tmp/tos_spin.txt'], { stdio: ['ignore', 'ignore', 'ignore'] });
+    const q = manualTouch(true);
     const timer = setTimeout(() => { q.kill(); resolve(); }, 8000);
     q.once('exit', () => { clearTimeout(timer); resolve(); });
   });
@@ -1774,7 +1780,7 @@ async function executeTouchPath(screenPath, stepMs, screenshotAfterSpin) {
  */
 async function executeMultiDragPath(screenPaths, stepMs, screenshotAfterSpin, pauseMs = 150) {
   try { execSync('adb shell su -c "pkill -f MaaTouch"', { stdio: 'pipe' }); } catch { /* none running */ }
-  const p = spawn('adb', ['shell', 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const p = manualTouch();
   await sleep(1500); // MaaTouch boot — ONCE for the whole batch
   const w = s => p.stdin.write(s + '\n');
   let totalMs = 0;
@@ -1799,7 +1805,7 @@ async function executeMultiDragPath(screenPaths, stepMs, screenshotAfterSpin, pa
   fs.writeFileSync(localScript, 'u 0\nc\n');
   execSync(`adb push "${localScript}" /data/local/tmp/tos_spin.txt`, { stdio: 'pipe' });
   await new Promise(resolve => {
-    const q = spawn('adb', ['shell', 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App < /data/local/tmp/tos_spin.txt'], { stdio: ['ignore', 'ignore', 'ignore'] });
+    const q = manualTouch(true);
     const timer = setTimeout(() => { q.kill(); resolve(); }, 8000);
     q.once('exit', () => { clearTimeout(timer); resolve(); });
   });
@@ -1882,7 +1888,7 @@ async function killRestartContinue() {
  */
 async function executeTouchPathAndKill(screenPath, stepMs) {
   try { execSync('adb shell su -c "pkill -f MaaTouch"', { stdio: 'pipe' }); } catch { /* none running */ }
-  const p = spawn('adb', ['shell', 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const p = manualTouch();
   await sleep(1500); // MaaTouch boot
   const w = s => p.stdin.write(s + '\n');
   const t0 = await dispatchTouchPath(w, screenPath, stepMs);
@@ -2077,10 +2083,13 @@ async function main() {
     throw Error('Use --cell-rgb only with --turn-frame --dry --inspect-cells');
   }
   let turnCells;
-  if (args.some(s => s.startsWith('--turn-frame'))) {
+  const spinFrame = args.includes('--spin-frame');
+  if (args.some(s => s.startsWith('--turn-frame') || s.startsWith('--spin-frame'))) {
     // This mode has no capture fallback, manual overrides, prompts or live options.
-    if (!args.includes('--dry') || !args.includes('--turn-frame') || !args.every(s =>
-      ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb'].includes(s) ||
+    if (!args.includes('--dry') || !args.includes(spinFrame ? '--spin-frame' : '--turn-frame') || !args.every(s =>
+      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final'] :
+        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb']).includes(s) ||
+      (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all)=[a-z0-9+,]+$/.test(s))) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
@@ -2145,6 +2154,14 @@ async function main() {
   const checkOnly = process.argv.includes('--check');
   const afterSpinKill = process.argv.includes('--after-spin-kill');
   const screenshotAfterSpin = process.argv.includes('--screenshot-after-spin');
+  // --after-spin-kill precedes --check in the legacy path. A check flag must not enable a drag.
+  if (!dry && (!checkOnly || afterSpinKill) && !args.includes('--legacy-live')) {
+    throw Error('Direct live input is deprecated. Use spin.sh or turn.py. Manual use requires --legacy-live.');
+  }
+  if (args.includes('--legacy-live')) {
+    if (dry || checkOnly) throw Error('Do not combine --legacy-live with --dry or --check.');
+    bindManualDevice();
+  }
   const boardFile = argValue('--board');
   let rounds = Math.max(1, Math.floor(Number(argValue('--rounds') ?? 1) || 1));
   if ((dry || checkOnly || boardFile) && rounds > 1) {

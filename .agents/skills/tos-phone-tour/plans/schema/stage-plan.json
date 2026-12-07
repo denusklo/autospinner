@@ -153,6 +153,13 @@
                 "rule": {
                   "type": "string",
                   "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "requirement": {
+                  "type": "string",
+                  "enum": [
+                    "first-water-fire-wood",
+                    "enhanced-water-fire-wood"
+                  ]
                 }
               },
               "additionalProperties": false,

@@ -35,6 +35,7 @@ import cv2
 import numpy as np
 
 from drag import points, route
+import touch_profile
 from freeze_probe import crack_mask, first_batch
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -679,8 +680,32 @@ def header_ok(lines, wait):
     return False
 
 
-def plan(board, start, run, solver, blocked=(), exact=None, timeout=60):
-    """Dry-run autospin from START on a typed board. Return a verified path or None."""
+PLAN_TEXT = {}  # (run dir, tag) -> solver log text kept in memory while the game is paused (plan(defer=True))
+
+
+def bounded_call(fn, deadline):
+    """Run FN in a daemon thread and wait for it at most until DEADLINE (monotonic). Returns (result, timed_out);
+    an exception of FN (also Ctrl+C-like ones) is raised here. A late FN is abandoned, its result is discarded."""
+    box = {}
+
+    def work():
+        try:
+            box['res'] = fn()
+        except BaseException as e:  # noqa: BLE001 - re-raised in the caller
+            box['exc'] = e
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    if 'exc' in box:
+        raise box['exc']
+    if 'res' in box:
+        return box['res'], False
+    return None, True
+
+
+def plan(board, start, run, solver, blocked=(), exact=None, timeout=60, defer=False):
+    """Dry-run autospin from START on a typed board. Return a verified path or None.
+    DEFER: keep the solver log in PLAN_TEXT instead of writing plan-TAG.log (the caller writes it after UP)."""
     rows = [' '.join(board[r][c] + ('!' if (c, r) in blocked else '') for c in range(6)) for r in range(5)]
     tag = exact or 'plan'
     bf = Path(run) / f'board-{tag}.txt'
@@ -695,10 +720,15 @@ def plan(board, start, run, solver, blocked=(), exact=None, timeout=60):
     except sp.TimeoutExpired:
         return None  # no plan in time: no route
     text = res.stdout or ''
+    def keep(text_):
+        if defer:
+            PLAN_TEXT[(str(Path(run)), str(tag))] = text_
+        else:
+            (Path(run) / f'plan-{tag}.log').write_text(text_, encoding='utf-8')
     if res.returncode != 0 or not re.search(r'(?m)^\[TOS\] DRY_RUN=1', text):
-        (Path(run) / f'plan-{tag}.log').write_text(text, encoding='utf-8')
+        keep(text)
         return None
-    (Path(run) / f'plan-{tag}.log').write_text(text, encoding='utf-8')
+    keep(text)
     try:
         path = route(text)
     except ValueError:
@@ -794,10 +824,26 @@ def lookup_agent_answer(path):
     and exists only if the stripped text is exactly 3, 4 or 5 (one rule for the selection and its record)."""
     try:
         text = Path(path).read_text(encoding='ascii', errors='replace').strip()
-    except OSError:
-        return False, None, None, ''
+    except FileNotFoundError:
+        return False, None, None, ''  # only this means "no answer yet"
+    except OSError as e:  # locked, denied, a directory, a broken volume: the file is THERE but cannot be read
+        return True, None, None, f'unreadable: {type(e).__name__}'
     observed = int(text) if re.fullmatch(r'[+-]?[0-9]{1,6}', text) else None
     return True, observed, (int(text) if text in ('3', '4', '5') else None), text
+
+
+def bounded_lookup(path, deadline):
+    """lookup_agent_answer in a daemon thread that the host waits for at most until DEADLINE (monotonic): a read
+    that stalls (a slow or hung volume) cannot hold the release. On timeout the answer counts as unreadable."""
+    remaining = deadline - time.monotonic()
+    timed_out = (True, None, None, 'unreadable: lookup timed out')
+    if remaining <= 0:
+        return timed_out
+    box = {}
+    worker = threading.Thread(target=lambda: box.update(res=lookup_agent_answer(path)), daemon=True)
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    return box.get('res', timed_out)
 
 
 def read_agent_answer(path):
@@ -911,7 +957,7 @@ class RouteCancelled(Exception):
     """The route was withdrawn before its first packet (nothing was sent): release in place."""
 
 
-def send_route(write, pts, active, budget, before_first=None):
+def send_route(write, pts, active, budget, before_first=None, *, pause_ms=15):
     """Send the route packets. The turn budget and the packet gap are checked after the sleep and
     after every write, the last one included; an overrun raises (the caller releases once, exit 3).
     BEFORE_FIRST runs once at the first write boundary (after the first sleep, right before the first
@@ -921,11 +967,11 @@ def send_route(write, pts, active, budget, before_first=None):
     for px, py in pts:
         if active() > budget:
             raise RuntimeError('turn time budget used up; no more moves')
-        time.sleep(0.015)
+        time.sleep(pause_ms / 1000)
         if active() > budget:
             raise RuntimeError('turn time budget used up after the sleep; no more moves')
         if first and before_first is not None:
-            before_first()
+            before_first(last + MAX_GAP)
         first = False
         if time.monotonic() - last > MAX_GAP:
             raise RuntimeError('stall during the route; release in place')
@@ -945,18 +991,43 @@ def run(args, dev=None):
     demo_id = f'demo-{int(time.time() * 1000)}'  # unique per attempt: summary, plan and evidence names
     evidence = {}
 
-    def log(s):
+    defer_log = False
+    pending_log = []
+
+    def emit(stamp, s, show=True):
         try:
             with (rd / 'actions.log').open('a', encoding='utf-8') as f:
-                print(datetime.now().astimezone().isoformat(), '|', s, file=f)
-            print(s, flush=True)
-        except Exception:  # noqa: BLE001 - logging never blocks cleanup
+                print(stamp.astimezone().isoformat(), '|', s, file=f)
+        except Exception:  # noqa: BLE001 - a log error must not interrupt cleanup
             pass
+        if show:
+            try:
+                print(s, flush=True)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def log(s):
+        entry = (datetime.now(), s)
+        if defer_log:
+            # paused: no file access. The console line (the orb prompt with the answer path included) is shown
+            # at once; the log file gets the line after CONT and UP.
+            try:
+                print(s, flush=True)
+            except Exception:  # noqa: BLE001
+                pass
+            pending_log.append(entry)
+        else:
+            emit(*entry)
 
     if not args.serial:
         raise Refused('Set TOS_SERIAL / --serial to the verified phone.')
     if not valid_serial(args.serial):
         raise Refused('The serial must be a USB serial or a Wi-Fi ADB serial IP:PORT.')
+    try:
+        profile = touch_profile.selected()
+    except ValueError as e:
+        raise Refused(str(e)) from e
+    log(f'touch profile {profile.name}')
     fresh = check_fresh_limit(getattr(args, 'fresh_limit', FRESH_LIMIT))
     log(f'fresh limit {fresh:g} s (pre-touch capture timeout and capture age)')
     S, N = tuple(args.start), tuple(args.step)
@@ -1053,18 +1124,24 @@ def run(args, dev=None):
         if rec_ is None:
             return
         handle = orb_evidence.get('handle')
-        if rec_['detector'].get('pending') and handle is not None and handle.done():
-            # the worker finished since the decision: keep what it returned, a count or its own error
-            rec_['detector'] = handle.box['res']
-            log(f'orb detector late result: count {rec_["detector"].get("count")}, '
-                f'confident {rec_["detector"].get("confident")}'
-                + (f' ({rec_["detector"].get("reason")})' if rec_['detector'].get('reason') else ''))
+
+        def late_detector():
+            if rec_['detector'].get('pending') and handle is not None and handle.done():
+                # the worker finished since the decision: keep what it returned, a count or its own error
+                rec_['detector'] = handle.box['res']
+                log(f'orb detector late result: count {rec_["detector"].get("count")}, '
+                    f'confident {rec_["detector"].get("confident")}'
+                    + (f' ({rec_["detector"].get("reason")})' if rec_['detector'].get('reason') else ''))
+        late_detector()
         path = orb_evidence.get('answer_path')
         if path is not None:  # one more read for the evidence, separate from every decision
-            after, _, after_text = read_agent_answer(path)
-            if Path(path).exists():
+            present_after, after, _, after_text = bounded_lookup(path, time.monotonic() + 2.0)
+            if present_after:  # the status of THIS lookup: a rename right after it discards nothing
                 rec_['agent_answer_after'] = after
                 rec_['agent_answer_after_text'] = after_text
+                if after_text.startswith('unreadable:'):
+                    rec_['agent_read_error'] = after_text
+        late_detector()  # the worker may have finished while the lookup was running: poll again, no waiting
         count = rec_['detector'].get('count')
         seen = [(t, v) for t, v in (('at the decision', rec_['agent_answer']),
                                     ('after the planning', rec_.get('agent_answer_reread')),
@@ -1088,23 +1165,72 @@ def run(args, dev=None):
         if demo is not None and not demo.get('reason'):
             demo['reason'] = reason
 
-    def save_best(src, dst):
-        """Copy a dry-run plan log to a unique demo file, atomically; returns its name or None."""
-        try:
-            tmp = rd / (dst + '.tmp')
-            tmp.write_text((rd / src).read_text(encoding='utf-8'), encoding='utf-8')
-            os.replace(tmp, rd / dst)
-            return dst
-        except OSError as e:
-            log(f'demo plan not saved: {e!r}')
-            return None
+    plan_tags = []     # plans of this turn whose log text waits in memory
+    demo_copies = []   # (tag, demo file name, note): a demo copy of a plan log, written after UP
+    frozen_pending = False  # the frozen frame was captured: its demo copy is made after UP
 
-    def solver_combos(name):
-        try:
-            m = re.search(r'\[TOS\] SOLVE .*?\bcombos=(\d+)', (rd / name).read_text(encoding='utf-8'))
-            return int(m[1]) if m else None
-        except OSError:
+    def planned(tag, *a, **k):
+        """A plan inside the freeze window: the whole call (solver, board file, everything) is bounded by the
+        freeze deadline, and the log text stays in memory (written after UP by write_plan_files)."""
+        res, late = bounded_call(lambda: plan(*a, defer=True, **k), deadline)
+        if late:
+            note('the plan did not finish before the freeze deadline')
+            log(f'plan {tag} did not finish before the deadline -> no route')
             return None
+        plan_tags.append(str(tag))
+        return res
+
+    def solver_combos_text(text):
+        m = re.search(r'\[TOS\] SOLVE .*?\bcombos=(\d+)', text or '')
+        return int(m[1]) if m else None
+
+    def write_plan_files():
+        """After the release: the plan logs and the demo copies. A demo copy that cannot be saved makes the turn
+        uncertain (exit 3: the evidence is missing); the route decision was already made from the validated plan."""
+        texts = {}
+        for tag in dict.fromkeys(plan_tags):
+            text = PLAN_TEXT.pop((str(rd), tag), None)
+            if text is None:  # a plan that wrote its own log (or a test double): use what is on disk
+                try:
+                    text = (rd / f'plan-{tag}.log').read_text(encoding='utf-8')
+                except OSError:
+                    text = None
+            else:
+                try:
+                    (rd / f'plan-{tag}.log').write_text(text, encoding='utf-8')
+                except OSError as e:
+                    log(f'plan log {tag} not written: {e!r}')
+            texts[tag] = text
+        for tag, dst, done_note in demo_copies:
+            text = texts.get(str(tag))
+            try:
+                if text is None:
+                    raise OSError('no plan text')
+                tmp = rd / (dst + '.tmp')
+                tmp.write_text(text, encoding='utf-8')
+                os.replace(tmp, rd / dst)
+                if demo is not None:  # the link and the message only after the rename succeeded
+                    demo['best_plan_file'] = dst
+                    demo['best_solver_combos'] = solver_combos_text(text)
+                    if done_note:
+                        note(done_note)
+            except BaseException as e:  # noqa: BLE001 - also an interrupt: record it, finish the cleanup
+                log(f'demo plan not saved: {e!r}')
+                if demo is not None:
+                    demo['evidence_errors'].append(f'best plan: {e!r}')
+                    demo['best_plan_file'] = None
+                fail(f'the demo plan {dst} could not be saved: {e!r}')
+        if demo is not None and frozen_pending:
+            try:
+                name, err = copy_evidence(rd, 'frozen.png', f'{demo_id}-frozen.png')
+            except BaseException as e:  # noqa: BLE001
+                name, err = None, repr(e)
+            if name:
+                evidence['frozen_image'] = name
+            else:
+                log(f'demo: the frozen image could not be saved ({err})')
+                demo['evidence_errors'].append(f'frozen image: {err}')
+                fail(f'the frozen image could not be saved: {err}')
 
     def record_marks(new, old):
         runes = {f'{c},{r}': expected[r][c] for c, r in sorted(set(new) | set(old))}
@@ -1118,16 +1244,31 @@ def run(args, dev=None):
             log('demo: no validated best route -> release in place')
             return []
         rows = [''.join(r) for r in expected]
-        plan_file = save_best('plan-plan.log', f'{demo_id}-best-plan.log')
+        plan_file = f'{demo_id}-best-plan.log'
+        text = PLAN_TEXT.get((str(rd), 'plan'))
+
+        def save_copy():
+            body = text if text is not None else (rd / 'plan-plan.log').read_text(encoding='utf-8')
+            tmp = rd / (plan_file + '.tmp')
+            tmp.write_text(body, encoding='utf-8')
+            os.replace(tmp, rd / plan_file)
+            return body
+        try:
+            body, late = bounded_call(save_copy, deadline)  # the weather route needs this saved plan: bounded
+            err = 'did not finish before the freeze deadline' if late else None
+        except OSError as e:
+            body, err = None, repr(e)
         demo.update(best_path=[list(c) for c in best], best_first_combos=first_batch(rows, best),
-                    best_plan_file=plan_file, best_solver_combos=solver_combos('plan-plan.log'))
-        log(f'demo best route (not sent): {best}; first-batch combos (replay) {demo["best_first_combos"]}, '
-            f'solver combos {demo["best_solver_combos"]}; new weathered cells and rune types before the step: '
-            f'{ {k: v for k, v in demo["weathered_runes"].items() if list(map(int, k.split(","))) in demo["weathered_new"]} }')
-        if plan_file is None:
-            note('the best plan could not be saved')
-            log('demo: the best plan was not saved -> release in place')
+                    best_plan_file=None if err else plan_file,
+                    best_solver_combos=None if err else solver_combos_text(body))
+        if err:
+            demo['evidence_errors'].append(f'best plan: {err}')
+            note('the best plan could not be saved before the deadline')
+            log(f'demo: the best plan was not saved ({err}) -> release in place')
             return []
+        log(f'demo best route (not sent): {best}; first-batch combos (replay) {demo["best_first_combos"]}, '
+            f'new weathered cells and rune types before the step: '
+            f'{ {k: v for k, v in demo["weathered_runes"].items() if list(map(int, k.split(","))) in demo["weathered_new"]} }')
         if not new:
             note('no newly detected weathered cell (existing marks do not prove skill 204)')
             log('demo: no new weathered cell -> release in place')
@@ -1170,6 +1311,9 @@ def run(args, dev=None):
 
     def resume(why, timeout=15):
         """One shared budget of three CONT attempts for all paths."""
+        nonlocal defer_log
+        if args.mode == 'orbs':
+            defer_log = True  # includes cleanup paths that never reached the answer prompt
         while st['stop_tried'] and not st['cont_ok'] and st['cont_tries'] < 3:
             st['cont_tries'] += 1
             try:
@@ -1216,8 +1360,8 @@ def run(args, dev=None):
         st['down'] = True  # armed right before the first write: cleanup always releases
         args.touched = True
         write(f'd 0 {x} {y} 100\nc\n', check=False)
-        for px, py in list(points([S, N])):
-            time.sleep(0.015)
+        for px, py in points([S, N], profile):
+            time.sleep(profile.pause_ms / 1000)
             write(f'm 0 {px} {py} 100\nc\n')
         time.sleep(0.35)
         deadline = time.monotonic() + limit
@@ -1238,6 +1382,7 @@ def run(args, dev=None):
             st['disarm'] = True  # after UP: the finger is released first
             raise NoPause()
         st['stop_tried'] = True  # armed before the command: cleanup always resumes
+        defer_log = True  # the game is about to be paused: no log file access until CONT and UP
         # STOP goes through the guard script (ordered against expiry); its timeout is the real
         # time left in the pre-STOP budget. With (almost) nothing left, do not pause at all.
         stop_left = PRE_STOP_BUDGET - (time.monotonic() - t_down)
@@ -1255,26 +1400,19 @@ def run(args, dev=None):
         rest = []
         late_stop = pre_active > PRE_STOP_BUDGET
         frozen = None
-        evidence_fail = None
         if late_stop:
             log(f'STOP confirmed {pre_active:.1f} s after DOWN (limit {PRE_STOP_BUDGET} s): '
                 'no capture, no planning, no wait -> resume and release')
         else:
             try:
                 frozen = dev.png(rd / 'frozen.png', timeout=left(20))
-                if demo is not None:
-                    evidence['frozen_image'], evidence_fail = copy_evidence(rd, 'frozen.png',
-                                                                            f'{demo_id}-frozen.png')
+                frozen_pending = demo is not None  # copied under the attempt ID after the release
             except (sp.TimeoutExpired, TimeoutError) as e:
                 log(f'frozen capture failed in time: {e!r}')
                 frozen = None
         overlay = {N, (N[0], N[1] - 1)}
         if late_stop:
             note('STOP was confirmed too late')
-        elif evidence_fail:
-            demo['evidence_errors'].append(f'frozen image: {evidence_fail}')
-            note('the frozen image could not be saved')
-            log(f'demo: the frozen image could not be saved ({evidence_fail}) -> release in place')
         elif frozen is None:
             note('no frozen frame')
             log('no frozen frame -> release in place')
@@ -1299,7 +1437,7 @@ def run(args, dev=None):
                 note(f'the frozen board disagrees with the expected board at {bad}')
                 log(f'frozen board disagrees with the expected board at {bad} -> release in place')
             else:
-                best = plan(expected, N, rd, solver, blocked=marks, timeout=left(60)) or []
+                best = planned('plan', expected, N, rd, solver, blocked=marks, timeout=left(60)) or []
                 if demo is None:
                     rest = best
                 else:
@@ -1316,11 +1454,12 @@ def run(args, dev=None):
                 if bad:
                     log(f'independent reader disagrees on the revealed board at {bad} -> release in place')
                 else:
-                    rest = plan(board, N, rd, solver, timeout=left(60)) or []
+                    rest = planned('plan', board, N, rd, solver, timeout=left(60)) or []
         else:
             token = f'{int(time.time() * 1000)}'
             answer = rd / f'orbs-answer-{token}.txt'   # new name per attempt: no stale answers
             log(f'frozen frame {rd / "frozen.png"}; write the orb count (3, 4 or 5) to {answer}')
+            defer_log = True  # the agent has the path; diagnostics must not delay CONT or UP
             bad = board_mismatch(classify(rd / 'frozen.png', frozen, overlay, timeout=left(20)), expected)
             if bad:
                 note(f'the frozen board disagrees with the expected board at {bad}')
@@ -1338,7 +1477,8 @@ def run(args, dev=None):
                         handle=det_handle, answer_path=answer,
                         rec=dict(token=token, mode=orb_detector, detector=det_handle.get(0),
                                  agent_answer=None, agent_answer_valid=None, agent_answer_reread=None,
-                                 agent_answer_late=None, agent_answer_after=None, cancelled_before_send=False,
+                                 agent_answer_late=None, agent_answer_after=None, agent_read_error=None,
+                                 cancelled_before_send=False,
                                  answer=None, answer_source=None, agree=None, conflicts=[], review_item=None))
                     if demo is not None:
                         demo['orb_detector'] = orb_evidence['rec']
@@ -1364,7 +1504,7 @@ def run(args, dev=None):
                         note('the freeze deadline passed before the solve')
                         log(f'no exact-{n} solve after the deadline')
                         return None
-                    return plan(expected, N, rd, solver, exact=n, timeout=left(60))
+                    return planned(n, expected, N, rd, solver, exact=n, timeout=left(60))
                 # demo: read the answer first, then solve only that N with the time that is left
                 plans = {} if (demo is not None or expired) else {n: solve(n) for n in (3, 4, 5)}
                 if demo is None and not expired:
@@ -1374,6 +1514,14 @@ def run(args, dev=None):
                     expired = True  # the planning used the time: no further file read, resume and release first
                     note('the freeze deadline passed during the planning')
                     log('deadline passed after the planning -> no answer read, resume and release')
+                def read_error(text):
+                    """An unreadable answer file (locked, denied, hung) is no answer and no absence: no route."""
+                    if text.startswith('unreadable:'):
+                        if orb_evidence.get('rec') is not None:
+                            orb_evidence['rec']['agent_read_error'] = text
+                        note(f'the agent answer file could not be read ({text}): no decision')
+                        log(f'agent answer file unreadable ({text}) -> no route, release in place')
+
                 def observe(field, number, valid_=None):
                     """Save an observation the moment the read returns, whether or not the decision completes."""
                     rec_ = orb_evidence.get('rec')
@@ -1383,8 +1531,9 @@ def run(args, dev=None):
                             rec_['agent_answer_valid'] = valid_ is not None
                 if not expired:
                     if auto_n:  # the detector selects; the agent file is only read, after the planning time
-                        present, observed, valid, text = lookup_agent_answer(answer)
+                        present, observed, valid, text = bounded_lookup(answer, deadline)
                         observe('agent_answer', observed, valid)
+                        read_error(text)
                         if time.monotonic() >= deadline:  # the lookup used the time: resume and release first
                             expired = True
                             note('the freeze deadline passed during the answer lookup')
@@ -1398,9 +1547,10 @@ def run(args, dev=None):
                         while True:
                             if time.monotonic() >= deadline:
                                 break  # not even a read after the deadline
-                            present, observed, valid, text = lookup_agent_answer(answer)  # one lookup per pass
+                            present, observed, valid, text = bounded_lookup(answer, deadline)  # one lookup per pass
                             if present:
                                 observe('agent_answer', observed, valid)
+                                read_error(text)
                                 if time.monotonic() >= deadline:
                                     expired = True
                                     note('the freeze deadline passed during the answer lookup')
@@ -1420,23 +1570,21 @@ def run(args, dev=None):
                             note(f'no validated exact-{n} plan')
                             log(f'demo: no validated exact-{n} plan -> release in place')
                         else:
-                            plan_file = save_best(f'plan-{n}.log', f'{demo_id}-best-orbs-{n}.log')
-                            demo.update(best_path=[list(c) for c in exact], best_plan_file=plan_file,
+                            plan_file = f'{demo_id}-best-orbs-{n}.log'  # written after UP; linked once it exists
+                            demo_copies.append((n, plan_file, 'demo: the exact-N route is saved, not sent'))
+                            demo.update(best_path=[list(c) for c in exact], best_plan_file=None,
                                         best_first_combos=first_batch([''.join(r) for r in expected], exact),
-                                        best_solver_combos=solver_combos(f'plan-{n}.log'))
-                            if plan_file is None:
-                                note('the exact plan could not be saved')
-                            else:
-                                note('demo: the exact-N route is saved, not sent')
-                                log('demo: exact-N route saved, not sent -> release in place')
+                                        best_solver_combos=solver_combos_text(PLAN_TEXT.get((str(rd), str(n)))))
+                            log('demo: exact-N route computed, saved after the release, not sent -> release in place')
                     else:
                         note(f'no usable orb answer ({a!r})')
                         log(f'no usable orb answer ({a!r})')
                 if selected_by == 'detector' and time.monotonic() < deadline:
                     # the agent may have answered while the plans (or the demo solve) ran: one more lookup
                     # (not after the deadline: the post-release read keeps that evidence)
-                    present, reread, valid2, text = lookup_agent_answer(answer)
+                    present, reread, valid2, text = bounded_lookup(answer, deadline)
                     observe('agent_answer_reread', reread)
+                    read_error(text)
                     if time.monotonic() >= deadline:
                         expired = True
                         note('the freeze deadline passed during the answer lookup')
@@ -1475,50 +1623,50 @@ def run(args, dev=None):
             rest = []
         log(f'route: {len(rest) - 1 if rest else 0} more moves')
         t_cont = time.monotonic()  # the clock includes the CONT attempts and their replies
+        cont_deadline = t_cont + 2.5
         if not resume('done', timeout=10):
             raise RuntimeError('CONT not confirmed; no route')
         if st['failed']:
             raise RuntimeError('CONT was interrupted; no route')
         if rest:
             precheck(dev, pid, timeout=2.0)
-            if time.monotonic() >= deadline or time.monotonic() - t_cont > 2.5:
+            if time.monotonic() >= min(deadline, cont_deadline):
                 raise RuntimeError('too slow after CONT; no route')
-            pts = list(points(rest))
+            pts = list(points(rest, profile))
+            packet_cost = PACKET_COST + max(0, profile.pause_ms - 15) / 1000
             active = lambda: pre_active + (time.monotonic() - t_cont)  # game time since DOWN
-            if active() + len(pts) * PACKET_COST > budget:
+            route_deadline = t_cont + budget - pre_active - len(pts) * packet_cost
+            if time.monotonic() >= route_deadline:
                 note('the route does not fit in the turn budget')
-                log(f'route needs about {len(pts) * PACKET_COST:.1f} s, only {budget - active():.1f} s left '
+                log(f'route needs about {len(pts) * packet_cost:.1f} s, only {budget - active():.1f} s left '
                     f'in the turn budget -> release in place')
                 rest = []
         if rest:
-            def first_write_gate():
-                """The last cancel point, at the first write boundary: the agent file is read FIRST, then the three
-                time checks (deadline, 2.5 s after CONT, time for the whole route) run after the last file access."""
+            def first_write_gate(gap_deadline):
+                """Do not wait for an answer past the last safe start time."""
                 if orb_evidence.get('selected'):
                     sel_path, sel_n = orb_evidence['selected']
                     rec_ = orb_evidence['rec']
-                    if time.monotonic() >= deadline:  # not even a lookup after the deadline
-                        note('the freeze deadline passed before the first move')
-                        log('deadline passed at the first write boundary -> no route, release in place')
+                    cutoff = min(deadline, cont_deadline, gap_deadline, route_deadline)
+                    present, late_obs, late_valid, late_text = bounded_lookup(sel_path, cutoff)
+                    rec_['agent_answer_late'] = late_obs
+                    if late_text.startswith('unreadable:'):
+                        rec_['agent_read_error'] = late_text
+                        reason = f'the agent answer file could not be read ({late_text})'
+                    elif present and late_valid != sel_n:
+                        reason = f'orb detector auto ({sel_n}) and a late agent answer ({late_text!r}) disagree'
+                    elif time.monotonic() >= cutoff:
+                        reason = 'the time limit for the first move passed'
+                    else:
+                        reason = None
+                    if reason is not None:
+                        rec_.update(cancelled_before_send=True, answer=None, answer_source=None)
+                        note(reason)
+                        log(f'{reason} -> no route, release in place')
                         raise RouteCancelled()
-                    present, late_obs, late_valid, late_text = lookup_agent_answer(sel_path)
-                    if late_obs is not None:
-                        rec_['agent_answer_late'] = late_obs  # saved at once
-                    if time.monotonic() >= deadline:
-                        note('the freeze deadline passed during the last answer lookup')
-                        log('deadline passed after the last answer lookup -> no route, release in place')
-                        raise RouteCancelled()
-                    if present and late_valid != sel_n:  # the status of THIS read: no later path check
-                        rec_.update(agent_answer_late=late_obs, cancelled_before_send=True, answer=None,
-                                    answer_source=None)
-                        note(f'the agent answer ({late_text!r}) appeared before the first move and contradicts the '
-                             f'detector ({sel_n}): route cancelled')
-                        log(f'orb detector auto ({sel_n}) and a late agent answer ({late_text!r}) disagree -> no route, '
-                            'release in place')
-                        raise RouteCancelled()
-                if time.monotonic() >= deadline or time.monotonic() - t_cont > 2.5:
+                if time.monotonic() >= min(deadline, cont_deadline):
                     raise RuntimeError('too slow before the first move; no route')
-                if active() + len(pts) * PACKET_COST > budget:
+                if time.monotonic() >= route_deadline:
                     note('the route does not fit in the turn budget')
                     log('route does not fit in the turn budget at the first move -> release in place')
                     raise RouteCancelled()
@@ -1534,7 +1682,7 @@ def run(args, dev=None):
                     if demo['packets_sent'] == demo['packets_total']:  # the last full write succeeded; a
                         demo.update(transmission='complete', sent_path=demo['proposed_path'])  # later timing error is separate
             try:
-                send_route(counted, pts, active, budget, before_first=first_write_gate)
+                send_route(counted, pts, active, budget, before_first=first_write_gate, pause_ms=profile.pause_ms)
                 if demo is not None:  # complete only after every packet was written
                     demo.update(transmission='complete', sent_path=demo['proposed_path'])
             except RouteCancelled:
@@ -1550,7 +1698,7 @@ def run(args, dev=None):
         note(f'error: {e!r}')
         fail(f'error: {e!r}')
     finally:
-        for step in ('cont', 'up', 'orb_evidence', 'disarm', 'close', 'release', 'record'):
+        for step in ('cont', 'up', 'plan_files', 'orb_evidence', 'disarm', 'close', 'release', 'record'):
             try:
                 if step == 'cont':
                     resume('cleanup')
@@ -1560,7 +1708,12 @@ def run(args, dev=None):
                     write('u 0\nc\n', check=False)
                     st['up_ok'] = True
                     time.sleep(0.3)
+                elif step == 'plan_files':
+                    write_plan_files()
                 elif step == 'orb_evidence':
+                    defer_log = False  # both CONT and UP have had their attempts
+                    for entry in pending_log:
+                        emit(*entry, show=False)
                     write_orb_evidence()
                 elif step == 'disarm' and st['disarm']:
                     if not dev.disarm_guard(pid):

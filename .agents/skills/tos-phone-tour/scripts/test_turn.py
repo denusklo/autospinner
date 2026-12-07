@@ -37,7 +37,7 @@ class TurnTests(unittest.TestCase):
         self.focus = self.mock('drag.device_ready')
         self.frames = []
 
-        def capture(adb):
+        def capture(adb, deadline=None):
             self.assertEqual(adb, ['adb','-s','mock-usb'])
             frame = self.frames.pop(0) if self.frames else self.frame
             self.last_frame = frame
@@ -55,7 +55,7 @@ class TurnTests(unittest.TestCase):
         def stream(adb, attempt):
             self.assertEqual(adb, ['adb','-s','mock-usb'])
             self.opens += 1
-            yield Mock(stdin=Mock(write=self.write), returncode=0)
+            yield Mock(stdin=Mock(write=self.write), poll=Mock(return_value=None), returncode=None)
 
         self.mock('drag.maatouch_stream', side_effect=stream)
 
@@ -111,7 +111,7 @@ class TurnTests(unittest.TestCase):
         self.frames = [self.frame, self.frame, next_frame, next_frame, self.frame]
         self.scan.side_effect = [self.hud]*4 + [dict(self.hud, result=True, hp=None, buttons=['返回選單'])]
         result = self.cli('--first-combos','2+','--first-wave-no','l','--max-turns','2')
-        self.assertEqual((result['exit'],result['sent'],self.opens), (0,2,2), result)
+        self.assertEqual((result['exit'],result['sent'],self.opens), (0,2,1), result)
         records = [json.loads(s) for s in Path(result['log']).read_text().splitlines()]
         self.assertEqual([r['reason'] for r in records], ['changed_board_stable']*2+['stage_finished'])
         for r in records[:2]:
@@ -129,17 +129,21 @@ class TurnTests(unittest.TestCase):
             r=self.cli('--plan',str(plans/(file+'.json')),'--wave',str(n))
             self.assertEqual(r['exit'],2,r); self.assertIn(f'W{n}:{mode}',r['reason'])
             self.assertFalse(r['down_attempted'])
-        for extra in [('--wave','1'),('--plan',str(plans/'penance.json')),('--plan',str(plans/'pursuit.json'),'--wave','9'),
+        for extra in [('--wave','1'),('--plan',str(plans/'penance.json'),'--wave','0'),('--plan',str(plans/'pursuit.json'),'--wave','9'),
                       ('--plan',str(plans/'momoyama.json'),'--wave','4','--wave-ref',str(self.ref),'--first-wave-have','d')]:
             self.assertEqual(self.cli(*extra)['exit'],1,extra)
         adb.assert_not_called()
 
     def plan_refs(self, *, prepare=None):
         refs=self.dir/'verified'; refs.mkdir(exist_ok=True)
-        stage=turn.stage_plan.load(turn.stage_plan.PLANS/'penance.json'); archive=turn.PHONE/'screenshots/high1-20261206-011111/penance'
-        second=self.next_board(self.frame)
-        for dst,stem in ((self.frame,'w1'),(second,'t2')):
-            dst[260:415,150:395]=turn.screen.read_frame(archive/(stem+'.png'))[260:415,150:395]
+        stage=turn.stage_plan.load(turn.stage_plan.PLANS/'penance.json'); second=self.next_board(self.frame)
+        enemies=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-enemies.png'),2)
+        import shutil
+        shipped=turn.stage_plan.PLANS/'penance/refs'
+        shutil.copytree(shipped,self.dir/'penance/refs',dirs_exist_ok=True)
+        for n,(dst,enemy) in enumerate(zip((self.frame,second),enemies,strict=True),1):
+            dst[260:415,150:395]=enemy
+            dst[250:281,82:108]=turn.screen.read_frame(shipped/f'w{n}/badge.png')
         if prepare: prepare(stage,self.frame,second)
         for n,img in enumerate((self.frame,second),1):
             path=refs/f'penance-w{n}.png'; path.unlink(missing_ok=True); turn.save_png(path,img)
@@ -148,16 +152,19 @@ class TurnTests(unittest.TestCase):
         return second
 
     def test_plan_advances_only_to_verified_next_wave_after_confirmed_drag(self):
-        second=self.plan_refs(); self.frames=[self.frame,self.frame,second,second,self.frame]
+        def archived_hp(stage,old,new):
+            old[596:620],new[596:620]=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        second=self.plan_refs(prepare=archived_hp); self.frames=[self.frame,self.frame,second,second,self.frame]
         def solve(frame,flags,timeout,log,minimum):
             labels=turn.inspect_cells(frame,turn.atlas(),timeout)
             log.write_text(self.plan,encoding='utf-8'); return [(1,0),(1,1)],labels
         solve=self.mock('turn.dry',side_effect=solve)
         def observe(adb,b,animated,attempt,deadline,sample):
-            f=second if self.opens==1 else self.next_board(second)
+            f=second if self.observe.call_count==1 else self.next_board(second)
             sample(cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=True
         self.observe.side_effect=observe
-        self.scan.side_effect=[self.hud]*4+[dict(self.hud,result=True,hp=None,buttons=['返回選單'])]
+        self.scan.side_effect=([dict(self.hud,hp=(205643,205643))]+[dict(self.hud,hp=(197375,205643))]*3
+                               +[dict(self.hud,result=True,hp=None,buttons=['返回選單'])])
         r=self.cli('--max-turns','2'); self.assertEqual((r['exit'],r['sent'],r['wave']),(0,2,2),r)
         self.assertEqual([set(c.args[1]) for c in solve.call_args_list],
                          [{'--first-wave-have=d','--first-wave-no=g'},{'--first-wave-no=h','--first-wave-have=d','--max-path=27'}])
@@ -167,6 +174,7 @@ class TurnTests(unittest.TestCase):
 
     def test_plan_next_agent_wave_latches_before_new_solver(self):
         second=self.plan_refs(prepare=lambda stage,old,new: stage['waves'][1].update(mode='agent')); self.solver()
+        second[20,20]^=1  # The two signals identify the handoff. This is not a verified scene for a drag.
         def observe(adb,b,animated,attempt,deadline,sample):
             sample(cv2.cvtColor(second,cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=True
         self.observe.side_effect=observe
@@ -196,13 +204,14 @@ class TurnTests(unittest.TestCase):
             self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
 
     def test_plan_preserves_hp_evidence_and_selects_the_identified_floor(self):
-        src=turn.PHONE/'screenshots/relics-20261204-1121/arena'
-        full,damaged=[turn.screen.read_frame(src/n)[596:620] for n in ('water4-ref.png','light2-ref.png')]
-        high=(315000,315000); low=(311521,315000)
+        full,damaged=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        high=(205643,205643); low=(197375,205643)
+        changed=damaged.copy(); changed[0,50]^=1
         self.solver()
         for before,after,reading,old_floor,new_floor,cli,reason in (
                 (full,full,(180,200),50,80,50,'hp_reading_changed_without_pixels'),
-                (full,damaged,(220500,315000),90,50,50,'hp_hud_changed'),
+                (full,damaged,(197374,205643),90,50,50,'hp_hud_changed'),
+                (full,changed,low,90,50,50,'hp_hud_changed'),
                 (full,damaged,low,100,50,50,'max_turns'),
                 (full,damaged,low,50,100,50,'low_team_hp'),
                 (full,damaged,low,50,50,100,'low_team_hp')):
@@ -219,7 +228,10 @@ class TurnTests(unittest.TestCase):
                 r=self.independent_cli('--min-hp-percent',str(cli),'--max-turns','1')
                 expected=('' if delayed or reason=='max_turns' else 'post_release:')+reason
                 self.assertEqual((r['sent'],r['reason']),(1,expected),r)
-                if reason=='max_turns': self.assertEqual(r['current_wave'],2)
+                self.assertEqual(r['current_wave'],2,r)  # Identification is not permission to send.
+                first=json.loads(Path(r['log']).read_text().splitlines()[0])
+                self.assertEqual((first['wave'],first['down_attempted']),(1,True))
+                if reason!='max_turns': self.assertEqual(r['wave'],1)
 
     def test_plan_unsupported_skill_ordinary_refused_before_device_access(self):
         adb=self.mock('drag.adb_command'); file=self.dir/'changed.json'
@@ -230,10 +242,56 @@ class TurnTests(unittest.TestCase):
             self.assertEqual(r['exit'],1,r); self.assertIn('unsupported enemy skill',r['reason'])
         adb.assert_not_called(); self.write.assert_not_called()
 
+    def test_plan_contradictory_shields_stop_before_device_access(self):
+        adb=self.mock('drag.adb_command'); file=self.dir/'contradiction.json'
+        for name,n in [('penance',1),('pursuit',8)]:
+            stage=turn.stage_plan.load(turn.stage_plan.PLANS/(name+'.json')); w=stage['waves'][n-1]
+            if name=='penance': del w['solver']['first-wave-no']
+            else: w['mode']='ordinary'
+            file.write_text(json.dumps(stage)); r=self.cli('--plan',str(file),'--wave',str(n))
+            self.assertEqual(r['exit'],1,r); self.assertIn('Wood' if name=='penance' else 'handoff',r['reason'])
+        adb.assert_not_called(); self.ready.assert_not_called(); self.assertEqual(self.opens,0)
+
+    def test_plan_entry_hp_is_not_a_general_hud_exception(self):
+        full,damaged=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        high=(205643,205643); low=(197375,205643)
+        self.assertFalse(turn.hp_update(full,damaged,high,low))  # Same-wave rules must not change.
+        second=self.plan_refs(); a=turn.options(self.args); book=turn.WaveBook(a,self.frame)
+        self.frame[596:620]=damaged; second[596:620]=full; book.refs[2]=second
+        book.inspect(self.frame,dict(self.hud,hp=low)); book.advance_from=1
+        with self.assertRaisesRegex(turn.Stop,'hp_hud_changed'): book.inspect(second,dict(self.hud,hp=high))
+        self.assertEqual(a.wave,1)  # A reversed pair cannot enable W2.
+
+    def test_plan_entry_hit_requires_previous_enemy_art(self):
+        full,damaged=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        second=self.plan_refs(); self.frame[turn.wave_id.ART]^=1; self.frame[596:620]=full; second[596:620]=damaged
+        a=turn.options(self.args); book=turn.WaveBook(a,self.frame); book.refs[2]=second
+        book.inspect(self.frame,dict(self.hud,hp=(205643,205643))); book.advance_from=1
+        with self.assertRaisesRegex(turn.Stop,'hp_hud_changed'): book.inspect(second,dict(self.hud,hp=(197375,205643)))
+
+    def test_plan_entry_hit_refuses_substitute_encounter_even_with_matching_local_refs(self):
+        from test_wave_id import evidence
+        hp=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        for case in ('stage','art','both'):
+            a=turn.options(self.args+['--plan',str(turn.stage_plan.PLANS/'penance.json'),'--wave','1'])
+            s=a.stage; a.plan=self.dir/case/'plan.json'; a.plan.parent.mkdir()
+            first=self.frame.copy(); second=self.next_board(first)
+            enemies=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-enemies.png'),2)
+            if case!='art': s['name']='Another stage'; s['path']=['Another path']
+            for n,(im,strip,enemy) in enumerate(zip((first,second),hp,enemies),1):
+                if case!='art': s['waves'][n-1]['enemies']=[f'Other encounter {n}']
+                im[260:415,150:395]=enemy; im[596:620]=strip
+                if case!='stage': im[350,300]^=127
+                _,_,source=evidence('penance',n); turn.wave_id.badge(im,82)[:]=turn.wave_id.badge(source,82)
+                turn.wave_id.record(a.plan,s,n,im,skill=('1926','3248')[n-1],x=82)
+            book=turn.WaveBook(a,first); book.inspect(first,dict(self.hud,hp=(205643,205643))); book.advance_from=1
+            with self.assertRaisesRegex(turn.Stop,'hp_hud_changed'): book.inspect(second,dict(self.hud,hp=(197375,205643)))
+            self.assertEqual((book.observed_wave,a.wave),(2,1)); self.write.assert_not_called()
+
     def test_plan_penance_w2_archived_total_combos(self):
         a=turn.options(self.args+['--plan',str(turn.stage_plan.PLANS/'penance.json'),'--wave','2'])
-        archive=turn.PHONE/'screenshots/high1-20261206-011111/penance'
-        frame=drag.raw_frame((archive/'drag-gate-1796492309377745100.raw').read_bytes()); log=self.dir/'archived.log'
+        frame=self.frame.copy(); frame[620:1070]=turn.screen.read_frame(turn.HERE/'fixtures/penance-w2-board.png')
+        log=self.dir/'archived.log'
         path,_=turn.dry(frame,a.flags,30,log,a.min_total_combos); text=log.read_text(encoding='utf-8')
         self.assertRegex(text,r' first=[0-5] .* combos=[6-9] '); self.assertLessEqual(len(path)-1,27)
         self.assertRegex(text,r'FIRST_WAVE_HAVE_RESULT=Dark:[3-9] ok'); self.assertIn('FIRST_WAVE_NO_RESULT=Heart:0 ok',text)
@@ -247,6 +305,97 @@ class TurnTests(unittest.TestCase):
             with patch.object(self,'plan',f'[TOS] SOLVE {summary}\n'+self.plan):
                 self.solver(); r=self.independent_cli(); self.assertIn(reason,r['reason']); self.assertEqual(r['sent'],0)
         self.write.assert_not_called()
+
+    def test_auto_start_no_wave_or_private_reference(self):
+        from test_wave_id import complete_fixture_preview,evidence
+        s,_,w4=evidence('momoyama',4); complete_fixture_preview(s); w4[620:1070]=self.frame[620:1070]; plan=self.dir/'custom.json'
+        plan.write_text(json.dumps(s)); turn.wave_id.record(plan,s,4,w4,skill='first-water-fire-wood',x=144)
+        self.args=[str(self.dir),'--plan',str(plan)]; self.solver(); self.frames=[w4,w4,w4,self.next_board(w4)]
+        r=self.cli(); self.assertEqual((r['exit'],r['sent'],r['wave'],r['reason']),(2,1,4,'max_turns'),r)
+        record=json.loads(Path(r['log']).read_text().splitlines()[0]); self.assertIn('--first-wave-have=w,f,g',record['flags'])
+        self.assertEqual(record['screen']['wave_evidence'],dict(enemy_art=4,skill_badge=4))
+        for pixel,reason in [((250,144),'starting_wave_unverified'),((20,20),'starting_scene_unverified')]:
+            corrupt=w4.copy(); corrupt[pixel]^=1; self.frames=[corrupt]; self.write.reset_mock()
+            r=self.independent_cli(); self.assertEqual(r['sent'],0,r); self.assertIn(reason,r['reason']); self.write.assert_not_called()
+
+    def test_auto_start_transient_frozen_tile_stops_before_down(self):
+        from test_wave_id import evidence
+        s,_,clean=evidence('penance',1); clean[620:1070]=self.frame[620:1070]
+        plan=self.dir/'plan.json'; plan.write_text(json.dumps(s)); turn.wave_id.record(plan,s,1,clean,skill='1926',x=82)
+        unsafe=clean.copy(); turn.tiles(drag.board(unsafe))[0][:]=turn.screen.read_frame(turn.HERE/'fixtures/turn-frozen-skull.png')
+        self.args=[str(self.dir),'--plan',str(plan)]; self.solver(); self.frames=[unsafe,clean,clean]
+        r=self.cli(); self.assertRegex(r['reason'],'unknown_or_special_cell:0,0|unknown-or-special 0,0'); self.assertEqual(r['sent'],0)
+        self.assertEqual(len(self.frames),2); self.write.assert_not_called()
+
+    def test_auto_start_refuses_old_team_or_helper_scene(self):
+        from test_wave_id import evidence
+        s,_,f=evidence('penance',1); f[620:1070]=self.frame[620:1070]; plan=self.dir/'copy.json'
+        turn.wave_id.record(plan,s,1,f,skill='1926',x=82); self.args=[str(self.dir),'--plan',str(plan)]
+        for field in ('team','helper'):
+            changed=dict(s); changed[field]='Different '+field; plan.write_text(json.dumps(changed))
+            self.assertFalse(turn.wave_id.Library(plan,changed).rows); self.frames=[f,f,f]
+            r=self.independent_cli(); self.assertEqual((r['exit'],r['sent']),(2,0),r); self.assertIn('starting_wave_unverified',r['reason'])
+            self.write.assert_not_called()
+
+    def test_auto_start_counter_reports_special_without_solving(self):
+        from test_wave_id import evidence
+        _,_,frame=evidence('pursuit',4); self.frames=[frame]; self.args=[str(self.dir),'--plan',str(turn.stage_plan.PLANS/'pursuit.json')]
+        self.scan.return_value=dict(self.hud,transition=True,wave_counters=[(4,8)])
+        r=self.cli(); self.assertIn('plan_handoff:pursuit:W4:freeze-orbs',r['reason']); self.assertEqual(r['sent'],0); self.write.assert_not_called()
+
+    def test_auto_momoyama_uses_recorded_next_scene_in_one_run(self):
+        from test_wave_id import complete_fixture_preview,evidence
+        s,_,second=evidence('momoyama',4); complete_fixture_preview(s); second[620:1070]=self.next_board(self.frame)[620:1070]
+        plan=self.dir/'custom.json'; plan.write_text(json.dumps(s)); turn.wave_id.record(plan,s,4,second,skill='first-water-fire-wood',x=144)
+        self.args+=['--plan',str(plan),'--wave','3']; self.frames=[self.frame,self.frame,second,second,self.frame]
+        def solve(frame,flags,timeout,log,minimum):
+            labels=turn.inspect_cells(frame,turn.atlas(),timeout); log.write_text(self.plan); return [(1,0),(1,1)],labels
+        dry=self.mock('turn.dry',side_effect=solve)
+        def observe(adb,b,animated,attempt,deadline,sample):
+            f=second if self.observe.call_count==1 else self.next_board(second)
+            sample(cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=True
+        self.observe.side_effect=observe; self.scan.side_effect=[self.hud]*4+[dict(self.hud,result=True,hp=None,buttons=['返回選單'])]
+        r=self.cli('--max-turns','2'); self.assertEqual((r['exit'],r['sent'],r['wave']),(0,2,4),r)
+        self.assertNotIn('--first-wave-have=w,f,g',dry.call_args_list[0].args[1]); self.assertIn('--first-wave-have=w,f,g',dry.call_args_list[1].args[1])
+
+    def test_auto_counter_is_no_touch_and_requires_settled_reference(self):
+        from test_wave_id import evidence
+        s,_,f=evidence('momoyama',4); f[620:1070]=self.next_board(self.frame)[620:1070]
+        banner=self.next_board(self.frame); banner[turn.wave_id.BANNER]=turn.screen.read_frame(turn.stage_plan.PLANS/'pursuit/refs/w4/counter.png')
+        plan=self.dir/'custom.json'; plan.write_text(json.dumps(s)); turn.wave_id.record(plan,s,4,f,banner=banner)  # Artwork alone is insufficient.
+        self.args+=['--plan',str(plan),'--wave','3']; self.solver()
+        for failure,reason in [('', 'max_turns'),('warning','post_release:warning_or_unreadable_scan'),
+                               ('scene','wave_stage_or_dialog_changed'),('skipped','post_release:wave_transition'),
+                               ('banner','post_release:unverified_wave_banner'),('unstable','drag_uncertain_do_not_resend')]:
+            settled=f.copy(); sample=banner.copy(); self.write.reset_mock()
+            if failure=='scene': settled[22,11]^=1
+            if failure=='banner': sample[700,10]^=1
+            self.frames=[self.frame,self.frame,settled]; n=5 if failure=='skipped' else 4
+            self.scan.side_effect=[self.hud,dict(self.hud,transition=True,wave_counters=[(n,8)],warnings=['stop'] if failure=='warning' else []),self.hud]
+            def observe(adb,b,animated,attempt,deadline,post):
+                post(cv2.cvtColor(sample,cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=failure!='unstable'
+            self.observe.side_effect=observe; r=self.independent_cli('--max-turns','1'); self.assertIn(reason,r['reason'],r)
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1,r)
+            if not failure: self.assertEqual(r['current_wave'],4)
+
+    def test_auto_banner_transient_frozen_or_final_unchanged_stops_before_another_down(self):
+        from test_wave_id import evidence
+        s,_,settled=evidence('momoyama',4); settled[620:1070]=self.next_board(self.frame)[620:1070]; self.solver()
+        for case in ('frozen','unchanged'):
+            plan=self.dir/case/'plan.json'; plan.parent.mkdir(); plan.write_text(json.dumps(s)); banner=self.frame.copy()
+            banner[turn.wave_id.BANNER]=turn.screen.read_frame(turn.stage_plan.PLANS/'pursuit/refs/w4/counter.png')
+            if case=='frozen': turn.tiles(drag.board(banner))[0][:]=turn.screen.read_frame(turn.HERE/'fixtures/turn-frozen-skull.png')
+            turn.wave_id.record(plan,s,4,settled,banner=banner); self.args=[str(self.dir),'--plan',str(plan),'--wave','3','--wave-ref',str(self.ref)]
+            self.frames=[self.frame,self.frame,settled,settled]; self.scan.side_effect=[self.hud,dict(self.hud,transition=True,wave_counters=[(4,8)]),self.hud]
+            def observe(adb,b,animated,attempt,deadline,post):
+                post(cv2.cvtColor(banner,cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=True
+                if case=='frozen': post(cv2.cvtColor(settled,cv2.COLOR_BGR2RGB).tobytes())
+            self.write.reset_mock(); self.observe.side_effect=observe; r=self.independent_cli('--max-turns','2')
+            self.assertEqual((r['exit'],r['sent']),(2,1),r)
+            if case=='frozen': self.assertRegex(r['reason'],'unknown_or_special_cell:0,0|unknown-or-special 0,0')
+            else: self.assertEqual(r['reason'],turn.UNCHANGED)
+            self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1,r)
+            self.assertFalse((Path(r['log']).parent/'turn-002.log').exists())
 
     def test_plan_never_selects_later_wave_on_wrong_initial_frame(self):
         second=self.plan_refs(); self.frames=[second]
@@ -391,7 +540,9 @@ class TurnTests(unittest.TestCase):
         with patch('turn.dry',side_effect=plans):
             r = self.cli('--max-turns','3')
         self.assertEqual((r['sent'],r['exit'],r['reason']),(2,2,'same route already attempted for this layout'),r)
-        self.assertEqual(self.opens,2)
+        self.assertEqual(self.opens,1)
+        self.assertEqual(sum(call.args[0].startswith(b'd ') for call in self.write.call_args_list),2)
+        self.assertEqual(sum(call.args[0] == b'u 0\nc\n' for call in self.write.call_args_list),2)
 
     def test_pre_touch_refusal_does_not_consume_move(self):
         self.solver()
@@ -488,7 +639,7 @@ class TurnTests(unittest.TestCase):
                 samples = 0
                 def capture(adb,deadline=None):
                     nonlocal now,samples
-                    if deadline is not None:
+                    if self.write.called and deadline is not None:
                         samples += 1
                         self.assertLessEqual(samples,2)
                         if samples == 2:
@@ -682,7 +833,7 @@ class TurnTests(unittest.TestCase):
             self.args[0], self.args[-1] = str(run), str(self.ref)
             after = []
             def grab(adb,deadline=None):
-                if deadline is None:
+                if not self.write.called or deadline is None:
                     f = base if not after else changed
                 else:
                     f = changed if transient and after else banner
@@ -714,7 +865,7 @@ class TurnTests(unittest.TestCase):
             steps = iter([base,base,after,after,base])
             samples = []
             def capture(adb,deadline=None):
-                if deadline is None:
+                if not self.write.called or deadline is None:
                     f = next(steps)
                 else:
                     f = after if transient and len(samples) >= 2 else frozen
@@ -959,7 +1110,7 @@ class TurnTests(unittest.TestCase):
         observed = []
         def capture(adb,deadline=None):
             f = base
-            if deadline is not None:
+            if self.write.called and deadline is not None:
                 f = dialog if observed else result
                 observed.append(f)
             return cv2.cvtColor(f,cv2.COLOR_BGR2RGB).tobytes()
@@ -1188,6 +1339,20 @@ class TurnTests(unittest.TestCase):
             self.frames = [self.frame,live]
             self.assertEqual(self.independent_cli(*flags)['reason'],reason)
         self.write.assert_not_called()
+
+    def test_one_turn_warning_after_down_stops_before_first_move(self):
+        self.solver()
+        def status():
+            if self.write.called: raise drag.GuardRefusal('MaaTouch rejected the input')
+        @contextmanager
+        def stream(adb, attempt):
+            yield Mock(stdin=Mock(write=self.write), check_status=status, returncode=None)
+        with patch.object(drag,'maatouch_stream',side_effect=stream) as opened:
+            result = self.cli('--max-turns','1')
+        opened.assert_called_once(); self.observe.assert_not_called()
+        self.assertEqual((result['exit'],result['sent'],result['screen_confirmed']),(2,0,False),result)
+        self.assertIn('drag_uncertain_do_not_resend',result['reason'])
+        self.assertEqual([call.args[0][:1] for call in self.write.call_args_list],[b'd',b'u'])
 
     def test_no_retry_after_uncertain_send(self):
         self.solver()

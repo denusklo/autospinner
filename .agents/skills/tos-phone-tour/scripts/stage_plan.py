@@ -26,7 +26,9 @@ def string(pattern): return dict(type='string', pattern='^'+pattern+'$')
 TEXT = string(r'[^\s\x00-\x1f][^\x00-\x1f]{0,399}')
 SOLVER = obj({key:string(pattern) for key,pattern in FLAGS.items()}, [])
 MODES = ['ordinary','agent','puzzle-dry','freeze-weather','freeze-orbs']
-WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(obj(dict(id={'type':['integer','null'],'minimum':1}, rule=TEXT))),
+SKILL = obj(dict(id={'type':['integer','null'],'minimum':1}, rule=TEXT,
+                 requirement={'type':'string','enum':['first-water-fire-wood','enhanced-water-fire-wood']}), ['id','rule'])
+WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(SKILL),
                 mode=dict(type='string', enum=MODES), solver=SOLVER, min_hp_percent=num(1,100),
                 untouchable=arr(TEXT), skills_to_use=arr(TEXT), note=TEXT))
 # Optional result gate, not a solver flag. Version 1 plans without it remain valid.
@@ -72,6 +74,16 @@ def load(path):
         if w['mode']=='ordinary':
             ids={s['id'] for s in w['skills'] if s['id'] is not None}
             if ids-{1926,3248}: raise ValueError(f'Wave {i}: unsupported enemy skill ID requires handoff.')
+            if 1926 in ids and not {'g','wood'}.intersection(flags.get('first-wave-no','').split(',')):
+                raise ValueError('Skill 1926 requires first-batch Wood exclusion.')
+            for skill in w['skills']:
+                req=skill.get('requirement')
+                if req=='enhanced-water-fire-wood' or (skill['id'] is None and req is None):
+                    raise ValueError(f'Wave {i}: this shield requires handoff.')
+                if req=='first-water-fire-wood':
+                    have=set(flags.get('first-wave-have','').split(','))
+                    if not ({'w','f','g'}<=have or {'water','fire','wood'}<=have):
+                        raise ValueError('The three-color shield requires first-batch Water, Fire, and Wood.')
             if 3248 in ids and w.get('min_total_combos',0)<6: raise ValueError('Skill 3248 requires at least six total combos.')
         if plan['kind']=='arena' and w['mode'].startswith('freeze-'): raise ValueError('Never use a freeze probe in the arena.')
     return plan

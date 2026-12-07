@@ -1,5 +1,7 @@
 """Offline tests for freeze_live.py. Fake device; the solver runs for real on saved boards."""
 import argparse
+import contextlib
+import io
 import shutil
 import sys
 import json
@@ -10,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import cv2
@@ -252,6 +255,11 @@ def args(mode, run, **kw):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # The orb prompt (with the answer path) is shown on the console at once; its log file line is written
+        # after the release. The fake agents therefore read the path from the captured console, like the real one.
+        self._stdout = io.StringIO()
+        self._redirect = contextlib.redirect_stdout(self._stdout)
+        self._redirect.__enter__()
         self.tmp = Path(tempfile.mkdtemp())
         self.saved = (fl.classify, fl.weathered, fl.FREEZE_LIMIT, fl.ORB_WAIT, fl.first_batch, fl.autospin_ordinary)
         self.board = board('703-board.txt')
@@ -270,6 +278,7 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         fl.classify, fl.weathered, fl.FREEZE_LIMIT, fl.ORB_WAIT, fl.first_batch, fl.autospin_ordinary = self.saved
+        self._redirect.__exit__(None, None, None)
 
     def assert_safe_end(self, dev):
         ev = dev.events
@@ -606,15 +615,12 @@ class Orbs(Base):
         if answer is not None:
             def later():
                 end = time.time() + 30
+                seen = len(re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue()))  # prompts of earlier runs in this test
                 while time.time() < end:
-                    try:
-                        m = re.search(r'write the orb count \(3, 4 or 5\) to (\S+)',
-                                      (self.tmp / 'actions.log').read_text(encoding='utf-8'))
-                    except OSError:
-                        m = None
-                    if m:
+                    found = re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue())
+                    if len(found) > seen:  # the prompt of THIS run
                         time.sleep(delay)
-                        Path(m[1]).write_text(answer)
+                        Path(found[-1]).write_text(answer)
                         return
                     time.sleep(0.05)
             threading.Thread(target=later, daemon=True).start()
@@ -652,6 +658,15 @@ class Orbs(Base):
         self.assertEqual(first_batch([''.join(r) for r in after], path), 3)
         expected = [f'm 0 {x} {y} 100\nc\n' for x, y in fl.points(path)] + ['u 0\nc\n']
         self.assertEqual(dev.after_cont(), expected)
+
+    def test_fast_profile_applies_to_opening_and_resumed_route(self):
+        with patch.dict(os.environ, TOS_DRAG_PROFILE='fast'):
+            code, dev = self.run_orbs('3')
+        self.assertEqual(code, 0); self.assert_safe_end(dev)
+        path = fl.route((self.tmp/'plan-3.log').read_text(encoding='utf-8'))
+        moves = lambda cells: [f'm 0 {x} {y} 100\nc\n' for x, y in fl.points(cells, fl.touch_profile.FAST)]
+        self.assertEqual(dev.after_cont(), moves(path) + ['u 0\nc\n'])
+        self.assertEqual([p for _,p in dev.stream if p.startswith('m ')], moves(self.swap) + moves(path))
 
     def test_replay_rejects_wrong_count(self):
         fl.first_batch = lambda rows, path: 4  # the solver log says 3, the replay disagrees
@@ -1943,7 +1958,8 @@ class Demo22(Base):
         # the weathered cells that were seen stay recorded
         self.assertEqual(sm['weathered_new'], [[2, 3], [4, 1]])
 
-    def test_plan_save_failure_releases_and_records_the_cause(self):
+    def test_weather_demo_needs_the_saved_plan_before_contact(self):
+        # Medium (r10): a failed save releases in place; no contact route is authorized.
         kw = self.w7()
         fl.weathered = lambda *a: [(4, 1)]
         real = fl.os.replace
@@ -1959,10 +1975,84 @@ class Demo22(Base):
         finally:
             fl.os.replace = real
         self.assertEqual(code, 4)
-        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'], 'no move packet without the saved plan')
         sm = self.summary()
         self.assertIsNone(sm['best_plan_file'])
+        self.assertTrue(any('disk full' in e for e in sm['evidence_errors']))
         self.assertIn('could not be saved', sm['reason'])
+        self.assertEqual(sm['transmission'], 'none')
+
+    def test_weather_demo_plan_save_is_bounded_by_the_deadline(self):
+        kw = self.w7()
+        fl.weathered = lambda *a: [(4, 1)]
+        real_write = Path.write_text
+        gate = threading.Event()
+
+        def write_text(self_, *a, **k):
+            if 'best-plan' in self_.name:
+                gate.wait(6)  # a stalled volume
+            return real_write(self_, *a, **k)
+        Path.write_text = write_text
+        fl.FREEZE_LIMIT = 1.0
+        start = time.monotonic()
+        try:
+            dev = FakeDevice()
+            code = fl.run(args('weather', self.tmp, demo=True, **kw), dev)
+        finally:
+            gate.set()
+            Path.write_text = real_write
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        self.assertLess(time.monotonic() - start, 5.0, 'the host did not wait for the stalled save')
+        self.assertIn('did not finish before the freeze deadline', json.dumps(self.summary()['evidence_errors']))
+
+    def test_orbs_demo_plan_copy_failure_after_the_release_is_exit_3_and_not_linked(self):
+        # Low (r10): the link and the message exist only after the rename succeeded.
+        real = fl.os.replace
+
+        def replace(src, dst):
+            if 'best-orbs' in str(dst):
+                raise OSError('disk full')
+            return real(src, dst)
+        fl.os.replace = replace
+        try:
+            code, dev = self.run_orbs('3', demo=True)
+        finally:
+            fl.os.replace = real
+        self.assertEqual(code, 3)
+        self.assertEqual([t for t in dev.after_cont() if t.startswith('m ')], [])
+        sm = self.summary()
+        self.assertIsNone(sm['best_plan_file'])
+        self.assertTrue(any('disk full' in e for e in sm['evidence_errors']))
+        self.assertNotIn('is saved', sm['reason'] or '')
+        # an interrupt in the final rename: no link to a missing file, the error is recorded
+        for f in self.tmp.glob('*'):
+            f.unlink()
+
+        def interrupt(src, dst):
+            if 'best-orbs' in str(dst):
+                raise KeyboardInterrupt
+            return real(src, dst)
+        fl.os.replace = interrupt
+        self.reads = 0
+        try:
+            code, dev = self.run_orbs('3', demo=True)
+        finally:
+            fl.os.replace = real
+        self.assertEqual(code, 3)
+        sm = self.summary()
+        self.assertIsNone(sm['best_plan_file'])
+        self.assertTrue(any('KeyboardInterrupt' in e for e in sm['evidence_errors']))
+        self.assertNotIn('is saved', sm['reason'] or '')
+        # success: linked, and the file exists
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        code, dev = self.run_orbs('3', demo=True)
+        self.assertEqual(code, 4)
+        sm = self.summary()
+        self.assertTrue((self.tmp / sm['best_plan_file']).exists())
+        self.assertIn('is saved', sm['reason'])
 
     def test_max_path_limits_the_contact_route(self):
         # High: --max-path 1 and a target 5 moves away: only UP after CONT.
@@ -2549,7 +2639,8 @@ class Demo22(Base):
         self.assertEqual(dev.raw, [])
         self.assertNotIn('open', dev.events)
 
-    def test_frozen_image_copy_failure_releases_in_place_and_the_next_turn_is_fine(self):
+    def test_frozen_image_copy_failure_after_the_release_is_exit_3_and_the_next_turn_is_fine(self):
+        # The copy is made after UP (round 11: no storage access while the game is paused).
         fl.weathered = lambda *a: [(4, 1)]
         real = fl.shutil.copy2
         fail_once = [True]
@@ -2562,8 +2653,7 @@ class Demo22(Base):
         fl.shutil.copy2 = copy2
         try:
             dev1 = FakeDevice(frozen_shade=40)
-            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev1), 4)
-            self.assertEqual(dev1.after_cont(), ['u 0\nc\n'], 'no route without evidence')
+            self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev1), 3)
             time.sleep(0.01)
             self.reads = 0
             dev2 = FakeDevice(frozen_shade=90)
@@ -2573,8 +2663,7 @@ class Demo22(Base):
         first, second = [json.loads(f.read_text(encoding='utf-8')) for f in self.summaries()]
         self.assertIsNone(first['frozen_image'])
         self.assertTrue(first['evidence_errors'] and 'disk full' in first['evidence_errors'][0])
-        self.assertIn('frozen image could not be saved', first['reason'])
-        self.assertEqual(first['proposed_path'], None, 'nothing was planned from an unsaved observation')
+        self.assertIn('frozen image could not be saved', first['final_error'])
         self.assertTrue(second['frozen_image'] and (self.tmp / second['frozen_image']).exists())
         self.assertEqual(second['evidence_errors'], [])
 
@@ -2841,11 +2930,15 @@ class Orb25(Base):
         self._real_plan = fl.plan
         cls = type(self)
 
-        def cached(board_, start, run, solver, blocked=(), exact=None, timeout=60):
+        def cached(board_, start, run, solver, blocked=(), exact=None, timeout=60, defer=False):
             hit = cls._plans.get(exact)
             if hit is None or tuple(start) != (3, 2) or [r[:] for r in board_] != hit[3] or blocked:
-                return cls._real_plan_fn(board_, start, run, solver, blocked=blocked, exact=exact, timeout=timeout)
-            (Path(run) / f'plan-{exact}.log').write_text(hit[1], encoding='utf-8')
+                return cls._real_plan_fn(board_, start, run, solver, blocked=blocked, exact=exact, timeout=timeout,
+                                         defer=defer)
+            if defer:
+                fl.PLAN_TEXT[(str(Path(run)), str(exact))] = hit[1]
+            else:
+                (Path(run) / f'plan-{exact}.log').write_text(hit[1], encoding='utf-8')
             (Path(run) / f'board-{exact}.txt').write_text(hit[2], encoding='utf-8')
             return list(hit[0]) if hit[0] else hit[0]
         cls._real_plan_fn = self._real_plan
@@ -3141,7 +3234,7 @@ class Orb25(Base):
 
         def plan(*a, **k):
             if not wrote:
-                path = re.search(r'to (\S+orbs-answer-\d+\.txt)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))[1]
+                path = re.findall(r'to (\S+orbs-answer-\d+\.txt)', self._stdout.getvalue())[-1]
                 Path(path).write_text(text)
                 wrote.append(path)
             return real(*a, **k)
@@ -3246,14 +3339,12 @@ class Orb25(Base):
 
     def _answer_when_asked(self, text, delay=0.3):
         end = time.time() + 30
+        seen = len(re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue()))
         while time.time() < end:
-            try:
-                m = re.search(r'write the orb count \(3, 4 or 5\) to (\S+)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
-            except OSError:
-                m = None
-            if m:
+            found = re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue())
+            if len(found) > seen:
                 time.sleep(delay)
-                Path(m[1]).write_text(text)
+                Path(found[-1]).write_text(text)
                 return
             time.sleep(0.05)
 
@@ -3335,7 +3426,7 @@ class Orb25(Base):
 
         def plan(*a, **k):
             if k.get('exact') == 4:
-                path = re.search(r'to (\S+orbs-answer-\d+\.txt)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))[1]
+                path = re.findall(r'to (\S+orbs-answer-\d+\.txt)', self._stdout.getvalue())[-1]
                 Path(path).write_text('5')
             return real(*a, **k)
         fl.plan = plan
@@ -3422,7 +3513,7 @@ class Orb25(Base):
 
     # ---- round 3 findings of the review (REVIEW-25-FINDINGS-r3)
     def _agent_file(self):
-        return re.search(r'to (\S+orbs-answer-\d+\.txt)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))[1]
+        return re.findall(r'to (\S+orbs-answer-\d+\.txt)', self._stdout.getvalue())[-1]
 
     def _run_with_cont_hook(self, text, **kw):
         """Run an orbs turn on the four-orb frame; the agent writes TEXT while CONT is on its way."""
@@ -4182,6 +4273,542 @@ class Orb25(Base):
         self.assertTrue(rec['review_item'])
         sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
         self.assertEqual(sm['orb_detector']['detector']['count'], 4)
+
+    # ---- round 7 findings of the review (REVIEW-25-FINDINGS-r7)
+    def test_only_a_missing_file_is_absent(self):
+        # Medium (r7): a locked / denied / unreadable file is THERE but unreadable, never "no answer".
+        f = self.tmp / 'a.txt'
+        self.assertEqual(fl.lookup_agent_answer(f), (False, None, None, ''))
+        f.write_text('5')
+        real = Path.read_text
+
+        def locked(self_, *a, **k):
+            if self_.name == 'a.txt':
+                raise PermissionError('locked')
+            return real(self_, *a, **k)
+        Path.read_text = locked
+        try:
+            res = fl.lookup_agent_answer(f)
+        finally:
+            Path.read_text = real
+        self.assertEqual(res, (True, None, None, 'unreadable: PermissionError'))
+        d = self.tmp / 'adir.txt'
+        d.mkdir()
+        res = fl.lookup_agent_answer(d)
+        self.assertTrue(res[0])
+        self.assertTrue(res[3].startswith('unreadable:'), res)
+
+    def test_a_locked_answer_file_at_the_first_move_cancels_the_route(self):
+        # the reviewer's case: agreed on 4, then 5 written during CONT and locked until the first packet
+        real = Path.read_text
+        locked = [False]
+
+        def read_text(self_, *a, **k):
+            if self_.name.startswith('orbs-answer-') and locked[0]:
+                raise PermissionError('locked by the agent')
+            return real(self_, *a, **k)
+        dev = self._auto_turn()
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                Path(self._agent_file()).write_text('5')
+                locked[0] = True
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        Path.read_text = read_text
+        try:
+            # the lock is released after UP (the post-release read can see the answer)
+            real_up = dev.touch
+
+            def touch():
+                t = real_up()
+                real_close = t.close
+
+                def close():
+                    locked[0] = False
+                    real_close()
+                t.close = close
+                return t
+            dev.touch = touch
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            Path.read_text = real
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [], 'an unreadable answer is no permission to send')
+        rec = self.record()
+        self.assertIn('PermissionError', rec['agent_read_error'])
+        self.assertTrue(rec['cancelled_before_send'])
+        self.assertIsNone(rec['answer'])
+
+    def test_an_unreadable_answer_blocks_the_decision_in_both_modes(self):
+        real = Path.read_text
+
+        def read_text(self_, *a, **k):
+            if self_.name.startswith('orbs-answer-'):
+                raise PermissionError('denied')
+            return real(self_, *a, **k)
+        Path.read_text = read_text
+        try:
+            # shadow: the agent file exists (the helper thread wrote it with write_text, which is not patched)
+            code, dev = self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
+        finally:
+            Path.read_text = real
+        self.assertEqual(code, 4, 'shadow: no route from an unreadable answer')
+        self.assertEqual(self.stream(dev), [])
+        self.assertIn('PermissionError', self.record()['agent_read_error'])
+
+    def test_a_stalled_read_does_not_hold_the_release(self):
+        # Medium (r7): the host waits for the file I/O at most until the freeze deadline.
+        gate = threading.Event()
+        real_lookup = fl.lookup_agent_answer
+        calls = []
+
+        def stalled(path):
+            calls.append(1)
+            gate.wait(8)  # a hung volume
+            return real_lookup(path)
+        for mode in ('auto', 'shadow'):
+            for f in self.tmp.glob('*'):
+                f.unlink()
+            calls.clear()
+            gate.clear()
+            fl.lookup_agent_answer = stalled
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.5, 2.0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            cont_at = []
+            orig = dev.signal
+            t0 = [None]
+
+            def signal(sig, pid, timeout=15, orig=orig):
+                if sig == 'CONT':
+                    cont_at.append(time.monotonic())
+                return orig(sig, pid, timeout)
+            dev.signal = signal
+            self.reads = 0
+            start = time.monotonic()
+            try:
+                code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
+            finally:
+                gate.set()
+                fl.lookup_agent_answer = real_lookup
+            self.assertEqual(code, 4, mode)
+            self.assertEqual(self.stream(dev), [], mode)
+            self.assertTrue(calls, mode)
+            # the 8 s stall did not delay CONT: the deadline (2.5 s after STOP) plus slack, far below 8 s
+            self.assertLess(cont_at[0] - start, 6.0, mode)
+            self.assertLess(time.monotonic() - start, 7.5, mode)
+
+    def test_a_stalled_first_move_lookup_does_not_hold_cont_and_up(self):
+        gate = threading.Event()
+        real_lookup = fl.lookup_agent_answer
+        dev = self._auto_turn()
+
+        def stalled(path):
+            if 'CONT' in dev.events and 'u' not in dev.events:
+                gate.wait(8)
+            return real_lookup(path)
+        fl.lookup_agent_answer = stalled
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 1.5
+        start = time.monotonic()
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            gate.set()
+            fl.lookup_agent_answer = real_lookup
+        self.assertIn(code, (3, 4))
+        self.assertEqual(self.stream(dev), [])
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        self.assertLess(time.monotonic() - start, 7.5)
+
+    def test_bounded_lookup(self):
+        f = self.tmp / 'b.txt'
+        f.write_text('4')
+        self.assertEqual(fl.bounded_lookup(f, time.monotonic() + 5), (True, 4, 4, '4'))
+        self.assertEqual(fl.bounded_lookup(self.tmp / 'none.txt', time.monotonic() + 5), (False, None, None, ''))
+        # no time left: no lookup at all
+        calls = []
+        real = fl.lookup_agent_answer
+        fl.lookup_agent_answer = lambda p: calls.append(1) or real(p)
+        try:
+            res = fl.bounded_lookup(f, time.monotonic() - 1)
+        finally:
+            fl.lookup_agent_answer = real
+        self.assertEqual(calls, [])
+        self.assertEqual(res, (True, None, None, 'unreadable: lookup timed out'))
+        # a stalled read returns at the deadline
+        gate = threading.Event()
+        fl.lookup_agent_answer = lambda p: (gate.wait(5), (True, 4, 4, '4'))[1]
+        t0 = time.monotonic()
+        try:
+            res = fl.bounded_lookup(f, time.monotonic() + 0.3)
+        finally:
+            gate.set()
+            fl.lookup_agent_answer = real
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertEqual(res[3], 'unreadable: lookup timed out')
+
+    def test_the_post_release_lookup_keeps_a_disagreement_that_it_read(self):
+        # Low (r7): the file is renamed right after the post-UP lookup; the 5 that was read must stay.
+        agent = self._agent_writes_during_planning('4')
+        real_lookup = fl.lookup_agent_answer
+        dev = self._auto_turn()
+        state = {'done': False}
+
+        def lookup(path):
+            if 'u' in dev.events and not state['done']:
+                Path(path).write_text('5')  # the correction arrives just before the post-UP lookup
+                res = real_lookup(path)
+                Path(path).unlink()  # renamed away right after it: a later exists() would say "none"
+                state['done'] = True
+                return res
+            return real_lookup(path)
+        fl.lookup_agent_answer = lookup
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto', demo=True), dev)
+        finally:
+            fl.lookup_agent_answer = real_lookup
+            fl.plan = agent
+        self.assertEqual(code, 4)
+        rec = self.record()
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertEqual(sm['orb_detector']['agent_answer_after'], 5)
+
+    # Round 8: one slow volume serves both the answer and actions.log.
+    def _volume_stall(self, mode, after_cont):
+        dev = self._auto_turn()
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = (20, 40) if after_cont else (2, 0)
+        times, early_logs = {}, []
+        released = threading.Event()
+
+        class Events(list):
+            def append(self, event):
+                super().append(event)
+                if event in ('STOP', 'CONT', 'u'):
+                    times[event] = time.monotonic()
+                if event == 'u':
+                    released.set()
+        dev.events = Events()
+        real_open = Path.open
+        rd = self.tmp / mode
+
+        def slow_open(path, *a, **kw):
+            if path.parent != rd:  # a fake agent from another turn can still have a write in progress
+                return real_open(path, *a, **kw)
+            answer = path.name.startswith('orbs-answer-')
+            if answer and (not after_cont or 'CONT' in times) and not released.is_set():
+                times.setdefault('stall', time.monotonic())
+            if (answer or path.name == 'actions.log') and 'stall' in times and not released.is_set():
+                if not answer:
+                    early_logs.append('after CONT' if 'CONT' in times else 'before CONT')
+                released.wait(max(0, times['stall'] + 3.35 - time.monotonic()))
+            return real_open(path, *a, **kw)
+
+        try:
+            with patch.object(Path, 'open', slow_open):
+                code = fl.run(args('orbs', rd, orb_detector=mode, move_budget=9.0), dev)
+        finally:
+            released.set()
+        self.assertIn('stall', times)
+        self.assertEqual(early_logs, [], 'no log access from the stalled read through UP')
+        self.assertEqual(code, 4)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        self.assert_safe_end(dev)
+        rec = json.loads(next(rd.glob('orb-detector-*.json')).read_text(encoding='utf-8'))
+        self.assertIn('timed out', rec['agent_read_error'])
+        self.assertIn('timed out', (rd / 'actions.log').read_text(encoding='utf-8'))
+        return times
+
+    def test_long_freeze_does_not_extend_the_first_packet_wait(self):
+        times = self._volume_stall('auto', after_cont=True)
+        self.assertLess(times['u'] - times['CONT'], fl.MAX_GAP + 0.4)
+
+    def test_answer_timeout_logs_only_after_release_in_both_modes(self):
+        for mode in ('auto', 'shadow'):
+            with self.subTest(mode=mode):
+                times = self._volume_stall(mode, after_cont=False)
+                self.assertLessEqual(times['CONT'], times['u'])
+                self.assertLess(times['u'] - times['STOP'], 3.0, 'UP before the guard')
+
+    def test_first_lookup_reserves_route_time_and_counts_the_cont_reply(self):
+        profile = fl.touch_profile.CONSERVATIVE
+        route_cost = len(list(fl.points(self._plans[4][0], profile))) * fl.PACKET_COST
+        opening = 0.35 + 11 * 0.015  # 11 opening packets, then the pre-STOP delay
+        for case, cont_delay, budget, expected in [('CONT', 2.3, 60, 0.2),
+                                                   ('route', 0, opening + route_cost + 0.1, 0.1)]:
+            with self.subTest(case=case):
+                dev = self._auto_turn(limit=56)
+                now, waits = [100.0], []
+                def advance(s):
+                    now[0] += s
+                clock = argparse.Namespace(monotonic=lambda: now[0], sleep=advance, time=time.time)
+                original_signal = dev.signal
+                def signal(sig, pid, timeout=15):
+                    if sig == 'CONT':
+                        advance(cont_delay)
+                    return original_signal(sig, pid, timeout)
+                dev.signal = signal
+                def answer(path, until):
+                    if 'CONT' in dev.events and 'u' not in dev.events:
+                        waits.append(until - now[0])
+                        return True, None, None, 'unreadable: lookup timed out'
+                    return False, None, None, ''
+                with patch.object(fl, 'time', clock), patch.object(fl, 'bounded_lookup', answer), \
+                     patch.object(fl.touch_profile, 'selected', return_value=profile):
+                    self.assertEqual(fl.run(args('orbs', self.tmp / case, orb_detector='auto', move_budget=budget), dev), 4)
+                self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+                self.assertEqual(len(waits), 1)
+                self.assertAlmostEqual(waits[0], expected - 0.015)  # the first sleep also used time
+
+    # ---- round 9 findings of the review (REVIEW-25-FINDINGS-r9)
+    def _stall_plan_files(self, seconds, only=('plan-',)):
+        """A storage stall on the plan logs and their demo copies (plan-N.log, plan-plan.log, *-best-*.log)."""
+        real_write = Path.write_text
+        marks = []
+
+        def write_text(self_, *a, **k):
+            if any(self_.name.startswith(o) or '-best-' in self_.name for o in only) and self_.suffix in ('.log', '.tmp'):
+                marks.append((self_.name, time.monotonic()))
+                time.sleep(seconds)
+            return real_write(self_, *a, **k)
+        Path.write_text = write_text
+        return real_write, marks
+
+    def test_plan_files_are_written_after_the_release_not_during_the_freeze(self):
+        # Medium (r9): a storage stall on a plan log must not delay CONT and UP.
+        for mode in ('auto', 'shadow'):
+            for f in self.tmp.glob('*'):
+                f.unlink()
+            fl.PLAN_TEXT.clear()
+            real_write, marks = self._stall_plan_files(1.2)
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            events = []
+            orig = dev.signal
+
+            def signal(sig, pid, timeout=15, orig=orig, events=events):
+                events.append((sig, time.monotonic()))
+                return orig(sig, pid, timeout)
+            dev.signal = signal
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            self.reads = 0
+            t = threading.Thread(target=self._answer_when_asked, args=('4', 0.1), daemon=True)
+            if mode == 'shadow':
+                t.start()
+            try:
+                code = fl.run(args('orbs', self.tmp, orb_detector=mode, demo=True), dev)
+            finally:
+                Path.write_text = real_write
+            self.assertEqual(code, 4, mode)
+            cont_at = [x[1] for x in events if x[0] == 'CONT'][0]
+            self.assertTrue(marks, f'{mode}: the plan files were written (after the release)')
+            self.assertTrue(all(m[1] >= cont_at for m in marks), f'{mode}: no plan file I/O before CONT')
+            sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+            if sm['best_plan_file']:
+                self.assertTrue((self.tmp / sm['best_plan_file']).exists(), mode)
+                self.assertTrue((self.tmp / 'plan-4.log').exists(), mode)
+
+    def test_a_normal_auto_turn_writes_its_plan_logs_after_up(self):
+        # non-demo auto with 3/4/5 plans: nothing of the plan logs is written before CONT
+        fl.PLAN_TEXT.clear()
+        real_write, marks = self._stall_plan_files(0.0)
+        dev = self._auto_turn()
+        order = []
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            order.append(sig)
+            marks.append((f'<{sig}>', time.monotonic()))
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            Path.write_text = real_write
+        self.assertEqual(code, 0)
+        names = [m[0] for m in marks]
+        cont = names.index('<CONT>')
+        self.assertFalse([n for n in names[:cont] if n.startswith('plan-')], 'no plan log before CONT')
+        for n in (3, 4, 5):
+            self.assertTrue((self.tmp / f'plan-{n}.log').exists(), n)
+
+    def test_the_whole_plan_call_is_bounded_by_the_deadline(self):
+        # a plan() that hangs on file access cannot hold the release: the host abandons it at the deadline
+        gate = threading.Event()
+        real = fl.plan
+
+        def hung(*a, **k):
+            gate.wait(10)
+            return real(*a, **k)
+        fl.plan = hung
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.5, 1.0
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        start = time.monotonic()
+        try:
+            code = fl.run(args('orbs', self.tmp), dev)
+        finally:
+            gate.set()
+            fl.plan = real
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        self.assertLess(time.monotonic() - start, 8.0, 'the 10 s hang did not delay the release')
+        self.assertIn('did not finish before the deadline', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_bounded_call(self):
+        self.assertEqual(fl.bounded_call(lambda: 7, time.monotonic() + 5), (7, False))
+        gate = threading.Event()
+        t0 = time.monotonic()
+        self.assertEqual(fl.bounded_call(lambda: gate.wait(5), time.monotonic() + 0.3), (None, True))
+        gate.set()
+        self.assertLess(time.monotonic() - t0, 1.5)
+        with self.assertRaises(KeyboardInterrupt):
+            fl.bounded_call(lambda: (_ for _ in ()).throw(KeyboardInterrupt()), time.monotonic() + 5)
+        # no time left: the call is not waited for
+        self.assertEqual(fl.bounded_call(lambda: time.sleep(0.3) or 1, time.monotonic() - 1), (None, True))
+
+    def test_plan_defer_keeps_the_log_in_memory(self):
+        fl.PLAN_TEXT.clear()
+        b = board('703-board.txt')
+        b[2][2], b[2][3] = b[2][3], b[2][2]
+        path = fl.plan(b, (3, 2), self.tmp, SOLVER, exact=3, defer=True)
+        self.assertTrue(path)
+        self.assertFalse((self.tmp / 'plan-3.log').exists(), 'nothing written to the run folder yet')
+        self.assertTrue((self.tmp / 'board-3.txt').exists(), 'the solver input is needed on disk')
+        self.assertIn('[TOS] DRY_RUN=1', fl.PLAN_TEXT[(str(self.tmp), '3')])
+        # the default still writes at once
+        fl.plan(b, (3, 2), self.tmp, SOLVER, exact=4)
+        self.assertTrue((self.tmp / 'plan-4.log').exists())
+
+    def test_a_detector_that_finishes_during_the_post_release_lookup_is_kept(self):
+        # Low (r9): shadow, no answer at the decision, 5 written during CONT, detector done during the lookup.
+        gate = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate.wait(60), detect_orig(frozen))[1]
+        real_lookup = fl.lookup_agent_answer
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                Path(self._agent_file()).write_text('5')
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+
+        def lookup(path):
+            if 'u' in dev.events:  # the post-release lookup: the detector finishes while it runs
+                gate.set()
+                time.sleep(0.8)
+            return real_lookup(path)
+        fl.lookup_agent_answer = lookup
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.6, 0.0
+        self.reads = 0
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='shadow'), dev)
+        finally:
+            gate.set()
+            fl.lookup_agent_answer = real_lookup
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 4)
+        rec = self.record()
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertEqual(rec['detector']['count'], 4, 'the late result was polled again before the comparison')
+        self.assertNotIn('pending', rec['detector'])
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'])
+
+    # ---- round 10 findings of the review (REVIEW-25-FINDINGS-r10)
+    def test_no_log_file_access_while_the_game_is_paused(self):
+        # Medium (r10): from the STOP attempt on the log file is not touched until CONT; the console shows every
+        # line at once (the agent gets the answer path in time); the file gets the lines after the release.
+        for mode in ('auto', 'shadow'):
+            for f in self.tmp.glob('*'):
+                f.unlink()
+            real_open = Path.open
+            paused_opens = []
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+
+            def opened(self_, *a, **k):
+                if self_.name == 'actions.log' and 'STOP' in dev.events and 'CONT' not in dev.events:
+                    paused_opens.append(1)
+                return real_open(self_, *a, **k)
+            Path.open = opened
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 3.0
+            self.reads = 0
+            try:
+                code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
+            finally:
+                Path.open = real_open
+            self.assertEqual(code, {'auto': 0, 'shadow': 4}[mode], mode)  # auto sends its route, shadow has no agent
+            self.assertEqual(paused_opens, [], f'{mode}: no log file access between STOP and CONT')
+            self.assertIn('write the orb count', self._stdout.getvalue(), f'{mode}: the prompt is on the console')
+            written = (self.tmp / 'actions.log').read_text(encoding='utf-8')
+            self.assertIn('STOP sent', written, 'the deferred lines are written after the release')
+            self.assertIn('write the orb count', written)
+
+    def test_the_prompt_stall_cannot_delay_release(self):
+        # the reviewer's case: the log open for the prompt stalls longer than the guard allows
+        real_open = Path.open
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        stalled = []
+
+        def opened(self_, *a, **k):
+            if self_.name == 'actions.log' and 'STOP sent' not in ''.join(stalled) and 'CONT' not in dev.events \
+                    and 'STOP' in dev.events:
+                stalled.append('x')
+                time.sleep(3.0)
+            return real_open(self_, *a, **k)
+        Path.open = opened
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.5, 1.0
+        cont = []
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                cont.append(time.monotonic())
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        self.reads = 0
+        stop_at = []
+        orig2 = dev.signal
+
+        def signal2(sig, pid, timeout=15):
+            if sig == 'STOP':
+                stop_at.append(time.monotonic())
+            return orig2(sig, pid, timeout)
+        dev.signal = signal2
+        try:
+            code = fl.run(args('orbs', self.tmp), dev)
+        finally:
+            Path.open = real_open
+        self.assertEqual(code, 4)
+        self.assertEqual(stalled, [], 'no log open between STOP and CONT')
+        self.assertLess(cont[0] - stop_at[0], 2.5, 'CONT within the freeze limit plus slack, not after a stall')
+
+    def test_the_frozen_image_copy_is_made_after_the_release(self):
+        order = []
+        real = fl.shutil.copy2
+        dev = FakeDevice()
+
+        def copy2(src, dst, *a, **k):
+            if 'frozen' in str(dst):
+                order.append(('CONT' in dev.events, 'u' in dev.events))
+                time.sleep(0.3)
+            return real(src, dst, *a, **k)
+        fl.shutil.copy2 = copy2
+        fl.weathered = lambda *a: [(4, 1)]
+        try:
+            code = fl.run(args('weather', self.tmp, demo=True, **Demo22.w7(self)), dev)
+        finally:
+            fl.shutil.copy2 = real
+        self.assertIn(code, (0, 4))
+        self.assertEqual(order, [(True, True)], 'copied after CONT and UP')
 
     def test_agent_answer_during_planning_is_not_attributed_to_the_detector(self):
         # Medium (r1): auto selects 4, the agent writes 5 while the plans are computed.

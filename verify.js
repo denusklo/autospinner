@@ -107,7 +107,7 @@ for (let i = 0; i < BOARDS.length; i++) {
 console.log(`A/B cascade-aware combos: legacy=${oldTotal} DoraSolver=${newTotal}`);
 check('A/B DoraSolver >= legacy pipeline', newTotal >= oldTotal, true);
 
-// --- Sealed columns (real-game special mode, PROJECT-FACTS P6/P9): runes in
+// --- Sealed columns (real-game special mode): runes in
 // sealed columns can be dragged but never dissolve ---
 
 // S1: run of 3 spanning col 0 clears normally; sealing col 0 leaves a pair -> nothing clears
@@ -212,7 +212,7 @@ check('S8 deterministic across runs', JSON.stringify(s8a.path), JSON.stringify(s
 check('S8 pairPotential counts pairs (sealA row0 pair after sealing col 0)',
   new DoraSolver(sealA, {sealedColumns: [0]}).pairPotential(sealA) >= 1, true);
 
-// --- TargetPlanner: near-guaranteed first-wave targets (PROJECT-FACTS P10) ---
+// --- TargetPlanner: near-guaranteed first-wave targets ---
 
 // S9: a real board (live 2026-07-07) where DoraSolver@beam800 found only
 // first=2 — the planner must construct first=5, and prove N=7 impossible
@@ -405,7 +405,7 @@ const nsClearPlanner = new TargetPlanner(noBound, {clearTypes: [1], noSolvableTy
 check('NS6 clear-all planner rejects no-solvable clear target',
   nsClearPlanner.reason, 'no-feasible-target');
 
-// --- Priority cells (electric runes, P11): first-wave clearing rewarded,
+// --- Priority cells (electric runes): first-wave clearing rewarded,
 // cell itself untouchable (NO_PICKUP|NO_SWAP) but still dissolvable ---
 
 // S13: electric Wood at (3,2) sits under a ready vertical wood triple
@@ -562,7 +562,7 @@ const sp14tp = new TargetPlanner(hardBoard, {sealedColumns: [0, 5], minFirstComb
 check('SP14 TargetPlanner never completes on an avoided cell (or correctly reports no route)',
   sp14tp.reason !== 'ok' || !(sp14tp.solution.path[sp14tp.solution.path.length - 1].x === 1 && sp14tp.solution.path[sp14tp.solution.path.length - 1].y === 4), true);
 
-// --- Clear-all-of-type via coverage planner (PROJECT-FACTS P14) ---
+// --- Clear-all-of-type via coverage planner ---
 // DoraSolver can't gather a scattered scarce type into its dissolving group(s);
 // TargetPlanner constructs coverage lines and routes them.
 
@@ -627,7 +627,7 @@ check('FR + clear-all: all Darks cleared',
   BoardSimulator.resolve(frClear.board).firstClearedByType[4], 4);
 check('FR + clear-all: path fire-legal', fireRouteInvariant(frClear.path, 6), true);
 
-// --- Frozen runes (P16): per-rune FROZEN value 6 — moves/falls like any rune,
+// --- Frozen runes: per-rune FROZEN value 6 — moves/falls like any rune,
 // --- never matches. Draggable and pass-through (User confirmed).
 // IC1: 3 frozen in a row are NOT a combo, and an frozen rune between two same-
 // color runes keeps them from ever being one run.
@@ -725,7 +725,7 @@ const tmFire = new DoraSolver(tmSolBoard(), {beamWidth: 400, maxPath: 20, twoMat
 check('TM composes with fire-route (path fire-legal + honest)',
   fireRouteInvariant(tmFire.path, 6) && BoardSimulator.resolve(tmFire.board, {twoMatch: [5]}).totalCombos === tmFire.comboCount, true);
 
-// --- Positional hazard cells (P22, fixed 2026-07-10, L34): a cell that must
+// --- Positional hazard cells (fixed 2026-07-10): a cell that must
 // NEVER dissolve in ANY wave, but — unlike sealedColumns/CELL_FLAGS.NO_DISSOLVE
 // — is NOT structurally excluded from matching. Runs form NORMALLY (hazard
 // cell fully eligible, exactly like the real game); a board where any wave's
@@ -742,7 +742,7 @@ check('HZ1 normal run STILL includes the hazard cell (not trimmed)',
 check('HZ1 hazardViolated=true when a group touches the hazard position', hz1.hazardViolated, true);
 
 // HZ2: same board, no hazardPositions given -> no regression (false, not
-// undefined/thrown), and behavior identical to the pre-P22 baseline.
+// undefined/thrown), and behavior identical to the baseline.
 const hz2 = BoardSimulator.resolve(sealA, {});
 check('HZ2 no hazardPositions -> hazardViolated is false (no regression)', hz2.hazardViolated, false);
 check('HZ2 totalCombos unaffected when hazardPositions absent', hz2.totalCombos, 1);
@@ -781,7 +781,7 @@ if (hz5.solution) {
   check('HZ5 TargetPlanner clear-all: no solution is an acceptable outcome under a hard hazard constraint', true, true);
 }
 
-// --- Shielded runes (P24, corrected 2026-07-10 as P30/L40): a PER-RUNE
+// --- Shielded runes (corrected 2026-07-10 as): a PER-RUNE
 // status that travels WITH the dragged rune (same in-band board-value trick
 // as FROZEN — SHIELD_BASE + baseType, values 7..12). UNLIKE FROZEN, a
 // shielded rune matches and dissolves COMPLETELY NORMALLY (merges with plain
@@ -850,8 +850,8 @@ check('SH5 shield composes with --first-wave-no (neither constraint violated)',
 // SH6: TargetPlanner clear-all correctly finds NO solution when the demand
 // requires dissolving the board's only shielded rune of that color (clearing
 // ALL hearts necessarily zeroes the one shielded heart's shield count) —
-// proves neither mandatory demand (clear-all completeness, P14; shield
-// min-1, P30) is silently dropped in favor of the other.
+// proves neither mandatory demand (clear-all completeness,; shield
+// min-1) is silently dropped in favor of the other.
 const sh6Board = mk([
   [SHIELD_BASE + 5, 1, 2, 3, 4, 0],
   [2, 3, 4, 0, 1, 2],
@@ -863,7 +863,7 @@ const sh6 = new TargetPlanner(sh6Board, {clearTypes: [5], beamWidth: 200, maxPat
 check('SH6 TargetPlanner clear-all cannot satisfy a demand requiring the only shielded rune of that color to dissolve',
   sh6.solution, null);
 
-// --- --first-wave-have + reserve floor (P32, User-requested 2026-07-10):
+// --- --first-wave-have + reserve floor (User-requested 2026-07-10):
 // every listed type must clear >=1 rune in wave 1 (mirror of
 // firstWaveNoTypes). When a sibling type is infeasible this round (too few
 // on the board), autospin.js drops it and passes the survivors as
@@ -911,7 +911,7 @@ const fh4 = new DoraSolver(mk([
 const fh4Independent = BoardSimulator.resolve(fh4.board, {reserveTypes: [0]});
 check('FH4 DoraSolver never returns a reserve-violating board', fh4.moves.length === 0 || !fh4Independent.reserveViolated, true);
 
-// --- Cursed runes (P37, corrected P38 — User live-corrected: "the curse
+// --- Cursed runes (corrected — User live-corrected: "the curse
 // badge will follow the rune unlike fire-hazard mechanic"). PER-RUNE
 // travelling status (CURSE_BASE + baseType, same in-band family as shield/
 // FROZEN), matches and dissolves completely normally, but a board where the
@@ -976,7 +976,7 @@ const cu4 = new DoraSolver(mk(cu4Raw), {beamWidth: 200, maxPath: 20}).solve();
 const cu4Independent = BoardSimulator.resolve(cu4.board);
 check('CU4 DoraSolver never returns a curse-violating board', cu4.moves.length === 0 || !cu4Independent.curseViolated, true);
 
-// --- TargetPlanner.planHaveTargets/solveHave (P32/P33, User-requested
+// --- TargetPlanner.planHaveTargets/solveHave (User-requested
 // 2026-07-10): requiring several DIFFERENT types to each dissolve
 // simultaneously in wave 1 is a much tighter target than DoraSolver's
 // greedy beam steering reliably finds (live repro: 5 types, only 2/5
@@ -1007,7 +1007,7 @@ const hv3 = new TargetPlanner(hv1Board, {firstWaveHaveTypes: [0], noSolvableType
 check('HV3 planHaveTargets refuses a type that is also in noSolvableTypes', hv3.length, 0);
 
 // HV4: solveHave(targetsOverride) reproduces the same run as planning fresh
-// (P10/P18-style targetsOverride reproducibility, used by phone/parallel.js
+// (style targetsOverride reproducibility, used by phone/parallel.js
 // to shard have-coverage targets across worker threads).
 const hv4Planner = new TargetPlanner(hv1Board, {firstWaveHaveTypes: [0, 2], beamWidth: 200, maxPath: 20});
 const hv4Full = hv4Planner.solveHave();
@@ -1017,7 +1017,7 @@ check('HV4 solveHave(targetsOverride) reproduces the planned-targets run', [hv4S
 // --- Mandatory-vs-optional demand priority (bug found 2026-07-09 live: a
 // board where --clear-all + --first-combos max returned 0/5 cleared even
 // though a 5/5-clearing solution existed in the same beam). clearTypes is a
-// MANDATORY demand (P14); minFirstCombos/minFirstRunes are optional targets.
+// MANDATORY demand; minFirstCombos/minFirstRunes are optional targets.
 // Before the fix, `pick = bestQualified ?? best` fell straight to the fully-
 // unconstrained best (which can violate clear-all) whenever the optional
 // target was unreachable jointly with clear-all — even if a clear-all-only
@@ -1093,7 +1093,7 @@ check('PW4 targetsOverride reproduces the planned-targets run',
 
 // AC1: resolve() counts only non-Heart wave-1 groups. Row 0 holds a Heart
 // triple and a Water triple; every column falls by exactly 1 so no cascade
-// can form (F12).
+// can form.
 const acResolve = BoardSimulator.resolve(mk([
   [5,5,5,0,0,0],
   [1,2,3,4,1,2],
@@ -1260,7 +1260,7 @@ const tcBoard1 = () => mk([
     cr2.groups.slice(0, cr2.firstCombos).some(g => g.type === 4 && g.cells.length === 3), false);
 }
 
-// WG2: deterministic construction — composes with --convert (P46): forcing
+// WG2: deterministic construction — composes with --convert: forcing
 // 4 touched cells (incl. start, count>=path length) to type 0 along a
 // straight row produces exactly one 4-cell group of that type.
 {
@@ -1304,7 +1304,7 @@ const tcBoard1 = () => mk([
 }
 
 // --- 排珠 rearrangement mode (RearrangeSolver / decomposeRearrangement,
-// P50): multi-drag repositioning with no dissolve until a final full
+// multi-drag repositioning with no dissolve until a final full
 // cascade. The ground-truth check that matters most is REA4/REA6: replaying
 // the decomposed drag sequence must EXACTLY reproduce the chosen target
 // board (this is what a real device execution needs to be correct). ---
@@ -1495,8 +1495,7 @@ const REA_BOARD = () => mk([
 
 // REA9: conversion composes with --clear-all — the real (post-conversion)
 // board is what gets checked, and CAN legitimately clear MORE than the
-// original demand total (same "bonus, not requirement" rule as P48's
-// single-drag --convert + --clear-all fix) without being flagged wrong.
+// original demand total (same "bonus, not requirement" rule as the single-drag --convert + --clear-all fix) without being flagged wrong.
 {
   const board9 = REA_BOARD();
   const rs9 = new RearrangeSolver(board9, { clearTypes: [0], rearrangeBeamWidth: 60, rearrangeMaxSteps: 15 });
@@ -1507,7 +1506,7 @@ const REA_BOARD = () => mk([
   check('REA9 clear-all still satisfied on the REAL post-conversion board', sim9.firstClearedByType[0] >= origWaterTotal, true);
 }
 
-// --- RearrangeCoveragePlanner (P52): constructive full/partial-coverage
+// --- RearrangeCoveragePlanner: constructive full/partial-coverage
 // tiling for --rearrange, escalated when RearrangeSolver's swap-beam alone
 // misses a demand (e.g. --first-runes 30, the whole-board-dissolve case a
 // beam search over swaps struggles to stumble onto by chance). ---
@@ -1568,7 +1567,7 @@ const REA_BOARD = () => mk([
 }
 
 // CP4: composes with --first-wave-no — this is the case that caught a real
-// bug during this feature's own development (L57): a color EXCLUDED from
+// bug during this feature's own development: a color EXCLUDED from
 // deliberate placement is 100% leftover, and a naive leftover-fill can
 // accidentally string 3+ of it together, violating the very demand meant
 // to keep it out of wave 1. Must succeed AND must never let the forbidden
@@ -1630,11 +1629,11 @@ const REA_BOARD = () => mk([
 }
 
 // --- decomposeRearrangement multi-candidate first-drag search under
-// --convert (P55, supersedes the P54 "provably safe" approach, which had a
+// --convert (supersedes the "provably safe" approach, which had a
 // genuine math error: it only accounted for INTERMEDIATE cells' original
 // values being destroyed by forced conversion, missing that the drag's own
 // DESTINATION cell's original value is ALSO destroyed — so a truly
-// zero-disruption drag is far rarer than P54 assumed, and search-and-verify
+// zero-disruption drag is far rarer than assumed, and search-and-verify
 // beats trying to prove safety in closed form). ---
 
 // DC1: the multi-candidate search is NEVER worse than the "no forced
@@ -1696,7 +1695,7 @@ const REA_BOARD = () => mk([
 
 // DC3: with convertType null, decomposeRearrangement's behavior is
 // UNCHANGED (single-pass, no candidate search overhead) — regression
-// guard that the P55 wrapper doesn't alter the no-convert path at all.
+// guard that the wrapper doesn't alter the no-convert path at all.
 {
   const dcBoard3 = mk([
     [0, 1, 0, 2, 0, 3],
@@ -1710,12 +1709,12 @@ const REA_BOARD = () => mk([
   const dcDecomposed3 = decomposeRearrangement(dcBoard3, dcResult3.board, dcResult3.movableCells);
   let matches3 = true;
   for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) if (dcDecomposed3.board.get(x, y) !== dcResult3.board.get(x, y)) matches3 = false;
-  check('DC3 no-convert path still reproduces the target exactly (unaffected by P55)', matches3, true);
+  check('DC3 no-convert path still reproduces the target exactly', matches3, true);
 }
 
-// --- solveRearrangeConvertAware (P56): convert-AWARE joint solver — bakes
+// --- solveRearrangeConvertAware: convert-AWARE joint solver — bakes
 // the forced first-drag conversion into TARGET SELECTION itself, rather
-// than choosing a target first and patching around conversion (P54/P55,
+// than choosing a target first and patching around conversion (
 // exhaustively proven to have a real ceiling). GUARANTEED exactly
 // realizable once a satisfying candidate is found (see algorithm.js doc).
 // Tests below use SMALL solver params (beam/steps/candidates/attempts) —
@@ -1724,12 +1723,12 @@ const REA_BOARD = () => mk([
 // seconds to tens of seconds per call; small params keep the SUITE fast
 // while still exercising every structural guarantee. Full-strength timing
 // and the true exact-target recovery are documented with live evidence in
-// PROJECT-FACTS P56, not re-proven here on every regression run.
+// not re-proven here on every regression run.
 
 // CA1: ground truth — the result is EXACTLY reproducible by physically
 // replaying its own drags (first drag with real conversion applied, the
-// rest as plain swaps), on the board that originally motivated P56 (P54/
-// P55 topped out at 29/30 on this exact board; this is not a claim that a
+// rest as plain swaps), on the board that originally motivated (/
+// topped out at 29/30 on this exact board; this is not a claim that a
 // SMALL-budget CA1 run also reaches 30 — only that whatever it DOES
 // return is real and correct).
 {
@@ -1778,7 +1777,7 @@ const REA_BOARD = () => mk([
   check('CA2 clear-all composes with conversion (ALL darks cleared)', ca2Sim.firstClearedByType[4], darkTotal);
 }
 
-// --- P59: convert-aware speed pass — firstRunes bound, candidate
+// --- convert-aware speed pass — firstRunes bound, candidate
 // ordering, and the planner-first/budget-pruned loop. The bound must be an
 // OVERESTIMATE-safe cap (never below what any rearrangement can actually
 // dissolve in wave 1); pruning correctness rests entirely on that
@@ -1823,7 +1822,7 @@ const REA_BOARD = () => mk([
 
   // PB3: the pruned loop still finds a satisfying exact full-clear when one
   // exists (the 2026-07-11 live success board), and the result replays
-  // exactly — the planner-first fast path must not break the P56 replay
+  // exactly — the planner-first fast path must not break the replay
   // guarantee.
   const pbOk = mk([
     [3, 2, 1, 2, 0, 1],
@@ -1878,11 +1877,11 @@ const REA_BOARD = () => mk([
   check('PB4 best-effort result replays exactly', pb4Matches, true);
 }
 
-// --- Regression: PROJECT-FACTS §4a smoke test must stay stable ---
+// --- Regression: smoke test must stay stable ---
 const smoke = mk([[0,0,0,1,2,3],[1,2,3,4,5,0],[2,3,4,5,0,1],[3,4,5,0,1,2],[4,5,0,1,2,3]]);
 check('REG MatchFinder smoke score', new MatchFinder(smoke).calculateScore().score, 55);
 
-// --- Repo invariants (replace prose rules in CLAUDE.md / PROJECT-FACTS / LESSONS) ---
+// --- Repo invariants (replace prose rules in CLAUDE.md / /) ---
 {
   const fs = require('fs');
   const pth = require('path');
@@ -1893,7 +1892,7 @@ check('REG MatchFinder smoke score', new MatchFinder(smoke).calculateScore().sco
   check('INV algorithm.js does not require worker_threads (must load in the browser)',
     /require\(\s*['"](node:)?worker_threads['"]\s*\)|from\s+['"](node:)?worker_threads['"]/.test(algoSrc), false);
   const elapsedS = (Date.now() - __verifyStart) / 1000;
-  check('INV verify.js runtime budget (< 180 s; LESSONS L60)', elapsedS < 180, true);
+  check('INV verify.js runtime budget (< 180 s)', elapsedS < 180, true);
 }
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);

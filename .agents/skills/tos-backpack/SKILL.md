@@ -17,7 +17,7 @@ Use the [phone tour connection and capture rules](../tos-phone-tour/SKILL.md#con
 
 ## Label portraits without selecting cards
 
-If a card identity or state is uncertain, stop and ask: `phone/tools/ask_user.py RUN --card COL,ROW --slot SLOT` with the saved grid and detail. A name is not approval to keep or dismantle a card. Procedure: [feedback loop](../tos-phone-tour/references/feedback-loop.md).
+If a card identity or state is uncertain, stop and ask: `phone/tools/ask_user.py RUN --card COL,ROW --slot SLOT` with the saved grid and detail. A name is not approval to keep or dismantle a card.
 
 1. Start from a fresh full grid with no selection. Columns and rows start at zero; slot numbers are one-based inventory slots, not visible rows. Skip clipped portraits; measure the real centre after a scroll.
 2. Long-press **one** portrait for 900 ms. Never tap to select. Save the detail image. Stop if the screen or selection changes.

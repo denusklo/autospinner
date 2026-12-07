@@ -41,7 +41,6 @@ DevTools resizes the viewport and the simulator's canvas may blank out on resize
 
 ## Developing
 
-Developer rules, verified project facts, and workflow docs live in `CLAUDE.md` and
-`.claude/harness/` — start there. The one-line version: run `node verify.js` after touching
-`algorithm.js`, and never trust a board fact you haven't checked against
-`.claude/harness/PROJECT-FACTS.md`.
+Agent rules live in `AGENTS.md` (pi and Codex) and `CLAUDE.md` (Claude Code); game knowledge starts at
+`docs/game/README.md`. Most rules are enforced by checks: run `node docs/shared-harness/harness-check.js`
+and `node verify.js` after touching `algorithm.js`.

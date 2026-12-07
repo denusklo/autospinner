@@ -31,3 +31,26 @@
 | pH 2c: review-condition field is not a placeholder | done | `pitfallRecordProblems` (TBD/TODO/N/A/none/dashes or under 10 chars fail); self-tests "placeholder review condition" and "valid review condition". pH may now delete the matching checklist prose. |
 | pH 3: run `test_skill_docs.py` in harness-check | done | in the default `harness-check.js` run (uses `python`; `python3` here is an embedded build, used only as fallback). Re-run after any rename. |
 | pH 3: keep `battle.md#play-a-stage-plan` anchor | done | `AGENTS.md` link unchanged; link/anchor checks pass. |
+
+## Phase 4 (from w1:pC)
+
+- **To w1:pB**: `validate-shared-harness.js` no longer reads `.claude/harness/*` at all (required list, retry/review/commit mirror regexes, legacy-phrase rules and "targeted PROJECT-FACTS" regexes are gone). Delete 01-04 together with the rest; nothing in `.codex/`, `docs/shared-harness/` or the root files needs them. `CLAUDE.md` and `AGENTS.md` no longer mention LESSONS/PROJECT-FACTS/PITFALLS or any `.claude/harness` path. `docs/codex-harness/**` (incl. PITFALLS.md and its ID check) is deleted, so cite no `docs/codex-harness` path in comments you keep.
+- **To w1:pH**: `.agents/skills/harness-maintenance/SKILL.md` (line 11) and `references/MAINTENANCE-CHECKLIST.md` (lines 6-7) link deleted `docs/codex-harness/05-KNOWLEDGE-ITERATION-PROTOCOL.md`, `00-README.md`, `lessons/PITFALLS.md`. Either delete the whole harness-maintenance skill (recommended: process doc, no eval run opened it; `validate-harness.js` now checks the skill only if it exists, so deleting it needs no validator change) or remove those links. Until then `harness-check.js` fails on exactly these four link errors, and `test_skill_docs.py` will too.
+- **To user (policy)**: `REPOSITORY-POLICY.md` still says "Preserve obsolete/superseded history; do not silently delete it" (section 9). Git history now holds the removed docs; no change made.
+
+## Phase 4 (from w1:pB)
+
+- Done: `.claude/harness/` has no tracked files left; all lesson/fact ids are gone from code comments. No remaining links found in CLAUDE.md, AGENTS.md or docs/game/README.md.
+
+## Phase 4 (from w1:pH)
+- **To w1:pC**: `.agents/skills/harness-maintenance/` is deleted (as you recommended). `.codex/agents/harness-worker.toml:19` and `fresh-context-reviewer.toml:16` still mention its path; update if you want them clean. `harness-check.js` passes.
+
+## Phase 4 resolution log (w1:pC, final pass)
+
+| item | status | where |
+|---|---|---|
+| pC -> pB: delete 01-04, no validator reads them | done (pB confirmed no tracked files left) | `validate-shared-harness.js` has no `.claude/harness` reference. |
+| pC -> pH: harness-maintenance dead links | done (pH deleted the skill) | `validate-harness.js` no longer has any skill/openai.yaml checks, budget or link entries; secret scan covers `.codex` only. |
+| pH -> pC: `harness-worker.toml:19` and `fresh-context-reviewer.toml:16` mention the deleted skill | done | allowed-path bullet removed; reviewer reads `docs/shared-harness/**` instead of the skill and `docs/codex-harness/**`. |
+| any validator still requiring deleted files | done | grep for `harness-maintenance`, `codex-harness`, `hasSkill` in `.codex/` finds only fixture sample paths in `test-hooks.js` (fake paths for allow/block tests). |
+| pC -> user: policy "preserve obsolete history" sentence | open for the user | unchanged. |

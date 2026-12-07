@@ -2,7 +2,7 @@
 Status: COMPLETE
 Purpose: Execute deterministic allowed and blocked samples against hook scripts without executing payload commands.
 Readers: Harness maintainers and independent reviewers.
-Source of truth: .codex/hooks/README.md.
+Source of truth: the hook scripts in this directory.
 */
 'use strict';
 
@@ -83,7 +83,7 @@ const subagentPass = `Status: PASS
 Summary:
 - Bounded investigation passed.
 Evidence:
-- docs/codex-harness/02-MODEL-DISPATCH-PROTOCOL.md:139
+- AGENTS.md:1
 Commands:
 - Command: node .codex/hooks/validate-harness.js
   Exit code: 0

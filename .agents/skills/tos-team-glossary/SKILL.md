@@ -5,7 +5,7 @@ description: Inspect an ordinary Tower of Saviors backpack, identify distinct ow
 
 # Card inventory and team glossary
 
-[inventory.csv](../../../phone/datasets/cards/inventory.csv) is a **dated snapshot**, not current ownership. See the [card glossary](references/glossary.md) and [team reference](references/teams.md). A fresh full scan belongs to the authorized phone operator. Command details: `scripts/inventory.py --help`, `teams.py`, `glossary.py` and `test_*.py`.
+[inventory.csv](../../../phone/datasets/cards/inventory.csv) is a **dated snapshot**, not current ownership. A fresh full scan belongs to the authorized phone operator. Command details: `scripts/inventory.py --help`, `teams.py`, `glossary.py` and `test_*.py`.
 
 ## Capture one copy at a time
 
@@ -25,7 +25,13 @@ description: Inspect an ordinary Tower of Saviors backpack, identify distinct ow
 - A blank name is fine. Publish pending slots as one review batch with `questions RUN`; the user saves each exact name on the page at `http://127.0.0.1:8765`, then `answers RUN` imports it. A page answer confirms the name only. Disputed race, attribute or rarity stays blank in the CSV; use `review` only to correct metadata of an identified card from the saved detail, never the wiki maximum level or CD.
 - Exports are immutable: export to a new directory after each new slot or answer, never merge slots across dates, and preserve the old CSV and crops before publishing to `phone/datasets/cards/`. A partial export is not a complete account. Keep full images, account identifiers and answers local.
 - After an interruption run `status`, inspect the physical phone and re-establish the same row and neighbors, or start a new snapshot. A stale `.inventory.lock` may be removed only after confirming no operator is active. Never edit the journal or replace a capture.
-- The team builder and glossary exit `2` when something needs review. Publish reviewed per-card facts to [glossary.md](references/glossary.md) and observed teams to [teams.md](references/teams.md). No command equips a team or starts a battle.
+- The team builder and glossary exit `2` when something needs review. No command equips a team or starts a battle.
+
+## Glossary and teams
+
+- Do not infer a card's effect from its name. When source and image disagree, keep them separate. A missing team-skill section means unknown; a variant, a redirect to another name or a conflicting number needs review. Never apply another form's skills.
+- Team screens: open 隊伍 only for an approved inspection; never press replace, copy, delete, share or save. `teams.py screen` reads numbers only; bind names to a verified card detail or mark them unknown and ask. A helper is not an inventory slot. An old screenshot is never the current team.
+- Candidates (`teams.py candidate`) are a relative comparison within one snapshot, not proof of low damage or enough defense. Use one snapshot only, exclude unresolved names, materials and helpers, and never substitute a similar name (蒼璧 is not 蒼壁). A recommendation is not approval to equip.
 
 ## Offline checks
 

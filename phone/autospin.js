@@ -85,7 +85,7 @@
  *   node phone/autospin.js --rearrange --first-runes 30
  *                                                # dissolve the WHOLE board in wave 1. If
  *                                                # RearrangeSolver's swap-beam misses,
- *                                                # RearrangeCoveragePlanner (P52) escalates
+ * # RearrangeCoveragePlanner escalates
  *                                                # automatically — it TILES the movable
  *                                                # region directly (no routing needed, unlike
  *                                                # single-drag mode: any constructed
@@ -132,7 +132,7 @@
  *                                                # local optimum, not a bug), TargetPlanner
  *                                                # CONSTRUCTS coverage the same way it does
  *                                                # for --clear-all (one small group per type,
- *                                                # not full clearance). Live example (P33):
+ * # not full clearance). Live example:
  *                                                # --first-wave-have=w,g,f,l,d (5 types,
  *                                                # sealed cols 0/5) only got 2/5 via
  *                                                # DoraSolver alone at --beam 6400; the
@@ -165,7 +165,7 @@
  *   node phone/autospin.js --beam 800            # wider beam search (default 200; slower, finds more)
  *   node phone/autospin.js --max-path 40         # longer drag budget (default 30 moves)
  *   node phone/autospin.js --workers 4           # beam search shards across N worker threads
- *                                                # (default: CPU cores - 1; P18). --workers 1 =
+ * # (default: CPU cores - 1). --workers 1 =
  *                                                # exact sequential solve. Sharded results can
  *                                                # differ slightly from sequential either way;
  *                                                # for clear-all keep total --beam ~16000 so
@@ -271,7 +271,7 @@
  * dissolve even at a match of 3+, but CAN be picked up and dragged/passed
  * through freely, and the shield TRAVELS WITH THE RUNE when dragged (User-
  * confirmed) — NOT positional like sealed columns. Modeled the same way as
- * the FROZEN ice mechanic (P16): the solver board gets the per-rune FROZEN
+ * the FROZEN ice mechanic: the solver board gets the per-rune FROZEN
  * value at that cell (never matches, moves/falls normally), while the
  * display label keeps the real element (`Wood+`). Auto-detected via a
  * dedicated signature; only confirmed on Wood so far — other elements are
@@ -286,10 +286,10 @@
  * f=Fire g=Wood(green) l=Light d=Dark h=Heart or digits 0-5. Suffixes
  * (combinable): `*` thorn/sealed-column marker, `!` locked (cannot pick up or
  * drag through: CELL_FLAGS NO_PICKUP|NO_SWAP), `x` this cell cannot dissolve
- * (CELL_FLAGS NO_DISSOLVE), `^` electric (P11: interrupts the drag if touched
+ * (CELL_FLAGS NO_DISSOLVE), `^` electric (interrupts the drag if touched
  * or passed through, still dissolves with its base element, and clearing it
  * first-wave gets a big solver bonus — token g^ = electric Wood), `#` frozen
- * (ice mechanic, P16: an ICED rune is fully normal — dissolvable — but if it
+ * (ice mechanic: an ICED rune is fully normal — dissolvable — but if it
  * survives a spin round it FREEZES for 3 rounds: can move / be dragged /
  * pass-through, the ice travels WITH the rune, but it cannot dissolve until
  * the freeze expires. `#` marks the FROZEN state, solved as the per-rune
@@ -303,7 +303,7 @@
  *
  * Device facts (Mi 9T Pro, 1080x2340): board cells are 180px; column centers
  * x=90+180*gx, row centers y=1330+180*gy. MaaTouch coords are 1:1 screen px.
- * Facts base: .claude/harness/PROJECT-FACTS.md section 5.
+ * Real-game channel: demo account only; board geometry and signatures below.
  */
 const { execSync, execFileSync, spawn } = require('child_process');
 let manualSerial;
@@ -369,16 +369,16 @@ const CARD_BADGE_X = [34, 214, 394, 574, 754, 934];
 const CARD_BADGE_Y = 1042;
 const CARD_PATCH_HALF = 10, CARD_PATCH_STEP = 2;
 // Drag pacing: PC-side deadline-scheduled writes. The held rune TRAILS the
-// finger and cuts corners at speed (into shock cells — P11); human-like
+// finger and cuts corners at speed (into shock cells); human-like
 // pacing plus turn dwells (gridPathToScreenPath) keep it on the finger's
 // path. Instant injection is only safe on hazard-free boards.
 const STEP_MS = 24;          // per touch point -> 240ms/move at 10 points/cell
 const STEPS_PER_CELL = 10;   // 18px per event on 180px cells
 
-// Rune encoding per PROJECT-FACTS F2: 0=Water 1=Fire 2=Wood 3=Light 4=Dark 5=Heart.
-// Signatures calibrated from live screenshots (Mi 9T Pro, 2026-07-07, P5).
+// Rune encoding: 0=Water 1=Fire 2=Wood 3=Light 4=Dark 5=Heart.
+// Signatures calibrated from live screenshots (Mi 9T Pro, 2026-07-07).
 // Thorn = black web overlay shown on runes sitting in sealed columns.
-// HARD RULE (LESSONS L2/L8): every entry must be a LIVE-MEASURED patch average.
+// HARD RULE: every entry must be a LIVE-MEASURED patch average.
 // Never extrapolate — a wrong signature misreads silently, an absent one makes
 // the unknown-guard refuse to spin and print the measured rgb/dark% to add here.
 // Known-missing variant (never observed yet): enhanced (white sparkle) Wood.
@@ -398,24 +398,24 @@ const SIGNATURES = [
   { type: 0, thorn: false, electric: true, rgb: [191, 251, 250] }, // Electric rune (flicker phase B)
   // ICED pre-freeze state: still dissolves as its base element this turn, but
   // should be prioritized because survivors become FROZEN for later rounds.
-  // DISABLED 2026-07-10 (L51, PROJECT-FACTS P45): unlike every other
+  // DISABLED 2026-07-10: unlike every other
   // calibration this session, these 3 had no "User-confirmed at (x,y)"
   // citation — just a bare "live 2026-07-10" comment. A live board's plain
   // Water cell (5,0) matched Iced Water by a WIDE, confident margin (dist
   // 23.9 vs 51.2+ to any real Water variant — not a narrow tiebreak like the
   // Dark/Heart pair), and the User confirmed they have never actually seen a
-  // genuine iced-then-frozen rune. Same root cause as L37 (frozen entries
-  // mislabeled at capture time): kept `disabled:true` with the historical
+  // genuine iced-then-frozen rune. Same root cause as the frozen entries
+  // (mislabeled at capture time): kept `disabled:true` with the historical
   // rgb so a future GENUINELY confirmed sighting (one that later turns into
   // a frozen shell, closing the loop end to end) can be compared and
   // re-enabled, rather than losing the data and recalibrating from zero.
   { type: 4, thorn: false, iced: true, disabled: true, rgb: [168, 110, 225] }, // Iced Dark, live 2026-07-10 — UNCONFIRMED, see disable note above
   { type: 5, thorn: false, iced: true, disabled: true, rgb: [190, 140, 206] }, // Iced Heart, live 2026-07-10 — UNCONFIRMED, see disable note above
   { type: 0, thorn: false, iced: true, disabled: true, rgb: [115, 162, 217] }, // Iced Water, live 2026-07-10 — UNCONFIRMED, see disable note above
-  // Dim plain-Water variant (live 2026-07-10, User-confirmed, L51): after
+  // Dim plain-Water variant (live 2026-07-10, User-confirmed): after
   // disabling the unconfirmed Iced-Water entry above, this same cell's
   // NEXT-nearest match was the disabled-adjacent-but-still-ENABLED "Frozen
-  // Fire shell round 1" signature (176,171,210, P16, dist 49.3, well under
+  // Fire shell round 1" signature (176,171,210, dist 49.3, well under
   // MAX_SIG_DIST) — worse than iced (would have blocked a normal Water from
   // dissolving at all). The cell genuinely renders dimmer than the
   // enhanced-Water cluster on this board (r+10/g-24/b-28 vs (118,193,239))
@@ -423,9 +423,9 @@ const SIGNATURES = [
   // animation flicker. No structural cause found (not a thorn/corner/edge
   // positional effect: sibling row-0/col-5 cells read normally). Adding the
   // measured value directly as a 3rd plain-Water reference point, same
-  // per-instance-variance pattern as L27/L47/L50.
+  // per-instance-variance pattern.
   { type: 0, thorn: false, rgb: [128.7, 164.8, 197.6] }, // Water (dim variant)
-  // FROZEN rune (ice mechanic, P16). Two states: an ICED rune is fully normal
+  // FROZEN rune (ice mechanic). Two states: an ICED rune is fully normal
   // and dissolvable (dissolve it that round or it freezes!); if it survives a
   // spin round it becomes FROZEN for 3 rounds — can move/drag/pass-through
   // (the ice travels WITH the rune) but cannot dissolve. This signature is
@@ -439,7 +439,7 @@ const SIGNATURES = [
   // solver board instead of a positional flag; the placeholder type here is
   // display-only. Measured live 2026-07-08.
   { type: 1, thorn: false, frozen: true, rgb: [176, 171, 210] },     // Frozen (shell, round 1 of 3)
-  // SOFT-DISABLED 2026-07-10 (live User report, LESSONS L37), NOT deleted —
+  // SOFT-DISABLED 2026-07-10 (live User report), NOT deleted —
   // `disabled:true` makes classify() skip these as match candidates while
   // keeping the historical rgb/comment, so a future genuine sighting can be
   // compared against them (and re-enabled by removing the flag) instead of
@@ -452,7 +452,7 @@ const SIGNATURES = [
   // thorn:false entry was reachable for a thorn-darkened cell. Colliding with
   // two DIFFERENT unrelated confirmed types is strong evidence both samples
   // were themselves mislabeled plain thorn cells, not real frozen
-  // calibrations — re-verify with the User (not just visual impression, L8)
+  // calibrations — re-verify with the User (not just visual impression)
   // before re-enabling either.
   { type: 1, thorn: false, frozen: true, disabled: true, rgb: [178, 112, 123] }, // Frozen Fire shell, 2 rounds left, brighter crystal, live 2026-07-10
   { type: 1, thorn: true, frozen: true, disabled: true, rgb: [114, 112, 130] },  // Frozen + thorn/fence overlay, live 2026-07-09
@@ -466,9 +466,9 @@ const SIGNATURES = [
   // SHIELD overlay (new mechanic, live 2026-07-10, User-stated): a per-cell
   // status — cannot dissolve even at a match of 3+, but CAN be picked up and
   // dragged/passed through freely. Structurally identical to the existing
-  // sealed/fence NO_DISSOLVE semantics (P6/P9), just positional-per-rune
+  // sealed/fence NO_DISSOLVE semantics, just positional-per-rune
   // instead of whole-column, and confirmed a HARD engine-level block (unlike
-  // the fire-hazard's post-hoc rejection, P23/L34) — reuses CELL_FLAGS
+  // the fire-hazard's post-hoc rejection) — reuses CELL_FLAGS
   // NO_DISSOLVE directly, no new solver semantics needed. Visually: a pale
   // translucent shield-shaped border + white shamrock watermark over the
   // base rune; NOT a darkening overlay (measured dark%~1, vs thorn's >20%) so
@@ -477,7 +477,7 @@ const SIGNATURES = [
   // ~104-unit distance from plain Wood, well past MAX_SIG_DIST, so it needs
   // its own signature entry rather than being recovered via chromaticity.
   // Only confirmed on Wood so far — shield on other elements is UNMEASURED
-  // (unknown-guard will refuse and print rgb per L8, same as every other
+  // (unknown-guard will refuse and print rgb, same as every other
   // unmeasured variant in this table).
   { type: 2, thorn: false, shield: true, rgb: [101, 190, 113] }, // Wood + shield
   // Shield + thorn/fence combo (live 2026-07-10, User-confirmed at (5,1)/
@@ -488,9 +488,9 @@ const SIGNATURES = [
   // (88,123,93)/(87,123,93) agree tightly, consistent with thorn darkening
   // the plain-shield rgb by roughly the same ratio seen on other types.
   { type: 2, thorn: true, shield: true, rgb: [88, 123, 93] }, // Wood + shield + thorn
-  // Shielded Dark (live 2026-07-10, User-confirmed on 9 cells, L47). Two
+  // Shielded Dark (live 2026-07-10, User-confirmed on 9 cells). Two
   // distinct plain clusters on the same board (per-instance brightness
-  // variance, same phenomenon as L27's card badges), both dark%~0 like all
+  // variance, same phenomenon as the earlier card badges), both dark%~0 like all
   // shield variants. Without these entries the cells silently matched the
   // ICED signatures (Dark~/Heart~) — wrong element AND wrong solver
   // semantics. The thorn variant sits only ~20 raw units from live thorn-
@@ -499,7 +499,7 @@ const SIGNATURES = [
   { type: 4, shield: true, rgb: [185, 112, 207] },             // Dark + shield (cluster A)
   { type: 4, shield: true, rgb: [215, 151, 230] },             // Dark + shield (cluster B, brighter)
   { type: 4, thorn: true, shield: true, rgb: [133, 114, 140] }, // Dark + shield + thorn
-  // Bright-drifted thorn palette (live 2026-07-10, L47): this stage renders
+  // Bright-drifted thorn palette (live 2026-07-10): this stage renders
   // thorn cells ~38 units brighter than the original thorn calibration —
   // live confirmed Water*/Heart* cells sat dist 38.9 from their own
   // signatures, close enough that the shield-Dark+thorn point above stole a
@@ -513,7 +513,7 @@ const SIGNATURES = [
   // Dark+thorn (132,89,134) matched Dark+SHIELD+thorn at dist 26 (false
   // `+`), and bright plain Fire+thorn (129,92,83) matched the suspect
   // "Frozen Fire + thorn, 2 rounds left" entry at 18.5 (false `#` — that
-  // entry's L37 suspicion note strikes again; left enabled per minimal
+  // entry's suspicion note strikes again; left enabled per minimal
   // change, but this is its second offense). With these points each plain
   // read matches its own at ~0-1.
   { type: 4, thorn: true, rgb: [132, 89, 134] },   // Dark + thorn (bright stage)
@@ -521,14 +521,14 @@ const SIGNATURES = [
   // Adding the Fire point above STOLE the same stage's Light+thorn cells
   // ((5,3)/(5,4), previously matching the original Light+thorn point at
   // 35.3 by luck; the Fire point sat 25.8) — caught by comparing the full
-  // board against the pre-change output (L38's re-check-the-siblings
+  // board against the pre-change output (the earlier re-check-the-siblings
   // lesson). Each now matches its own point at ~0; Fire/Light bright-thorn
   // sit 26.3 apart — comfortable.
   { type: 3, thorn: true, rgb: [137, 116, 76] },   // Light + thorn (bright stage)
-  // Bright plain Wood+thorn (live 2026-07-10, User-confirmed, L50): a plain
+  // Bright plain Wood+thorn (live 2026-07-10, User-confirmed): a plain
   // thorn-Wood cell measured (78,103,78) while its SIBLING on the same board
   // measured (64,113,65) (spot-on the original Wood* signature) — per-
-  // instance brightness variance (L27 phenomenon), NOT a uniform stage
+  // instance brightness variance, NOT a uniform stage
   // drift. The bright instance sat 27.1 from Wood+shield+thorn vs 28.4 from
   // plain Wood* — misread as shielded by 1.3 units. Whitish-pixel-fraction
   // was probed as a shield discriminator and does NOT separate (plain
@@ -546,16 +546,16 @@ const SIGNATURES = [
   // Fire+shield (live 2026-07-12, User-confirmed at (3,0)/(4,1)/(3,3), all
   // measuring an identical (221.7,162.2,141)): sat 53 from Heart+shield —
   // inside MAX_SIG_DIST, so it silently misread as Heart until this entry
-  // existed (same gap as P56's missing Heart+shield). Shield coverage now:
+  // existed (same gap as the earlier missing Heart+shield). Shield coverage now:
   // Wood/Dark/Heart/Fire (+thorn variants for Wood/Dark/Fire); Water/Light
-  // shield still unmeasured — unknown-guard refuses per L8.
+  // shield still unmeasured — unknown-guard refuses.
   { type: 1, shield: true, rgb: [221.7, 162.2, 141] }, // Fire + shield
   // Fire+shield+thorn (live 2026-07-12, User-reported at (5,0)/(5,1)/(0,1),
   // crops confirm white shield + orange flame under the thorn web): the
   // plain Fire+shield point above sits ~97 away once thorn-darkened, so
   // nearest-match fell through to Heart+thorn(bright) at dist 16-18 —
   // silently wrong element, third time this exact shield+thorn gap has
-  // opened (Wood L47, Dark L47, now Fire). Point = mean of the two clean
+  // opened (Wood, Dark, now Fire). Point = mean of the two clean
   // cells (137.0,115.7,108.0)/(136.3,115.1,107.7); the third cell carries a
   // briar skull badge diluting green and still matches at ~9. Nearest
   // competitor is Heart+thorn(bright) at 16.4 — modest margin, and r-b here
@@ -612,7 +612,7 @@ const EDGE_HAZARD_SIGNATURES = [
   // lands chroma-dist 0.028 from the Heart entry directly above — the
   // documented Heart/Water ambiguity zone now includes Fire from a
   // brighter-lit stage. Each true class still matches its own point at ~0;
-  // a sample landing BETWEEN them can guess wrong (accepted, same P22
+  // a sample landing BETWEEN them can guess wrong (accepted, same
   // trade-off: better than blocking settling) — `--cell x,y=t` is the
   // universal per-run correction when the eye disagrees.
   { type: 1, rgb: [166, 88, 57], chroma: chroma([166, 88, 57]) }, // Fire (0,0), User-confirmed 2026-07-12 (bright stage)
@@ -640,7 +640,7 @@ const MAX_EDGE_HAZARD_DIST = 0.08;
 // board keeps the cell's ordinary type.
 //
 // COMPLETE per-base palette (2026-07-12, reconciled across THREE live boards
-// + a direct User re-confirmation — see LESSONS L70): the briar tint maps
+// + a direct User re-confirmation): the briar tint maps
 // 1:1 to the base element and is rock-stable per cell (±3 units across 15
 // captures over ~10s, no animation). Earlier sessions each rebuilt this
 // table from ONE board's labels and threw away the previous board's
@@ -654,7 +654,7 @@ const MAX_EDGE_HAZARD_DIST = 0.08;
 // Thorn/sealed-column variants are darkened DIFFERENTLY (not a fixed
 // multiple) — each needs its own live-measured entry; Heart+thorn and
 // Wood+thorn measured so far, the other four refuse via the unknown-guard
-// until seen (L8). Briar detection itself stays structural (darkPct>0.45).
+// until seen. Briar detection itself stays structural (darkPct>0.45).
 const BRIAR_SIGNATURES = [
   { type: 0, rgb: [51, 25, 34] },              // Water briar (boards A+C, User re-confirmed)
   { type: 1, rgb: [71, 9, 7] },                // Fire briar (boards B+C)
@@ -662,7 +662,7 @@ const BRIAR_SIGNATURES = [
   { type: 3, rgb: [67, 22, 6] },               // Light briar (boards B+C)
   { type: 4, rgb: [66, 9, 33] },               // Dark briar (boards A+C)
   // Second Dark cluster (board H (2,4), User-confirmed 2026-07-12): plain
-  // Dark briar showed per-instance brightness variance (L27 phenomenon) —
+  // Dark briar showed per-instance brightness variance —
   // (71,13,36) sat 6.8-7.1 from the point above and was correctly refused;
   // nearest OTHER type from here is Heart at 9.9, so no silent cross-type
   // flip, but runner-up warnings may fire for samples landing between.
@@ -670,10 +670,10 @@ const BRIAR_SIGNATURES = [
   { type: 5, rgb: [74, 18, 28] },              // Heart briar (boards A+B+C)
   { type: 5, thorn: true, rgb: [60, 15, 20] }, // Heart briar + thorn (board B (0,4))
   { type: 2, thorn: true, rgb: [49, 20, 13] }, // Wood briar + thorn (board C (0,4), User-confirmed)
-  // ⚠️ KNOWN AMBIGUOUS PAIR (2026-07-12, board D, User-confirmed, L71): Dark
+  // ⚠️ KNOWN AMBIGUOUS PAIR (2026-07-12, board D, User-confirmed): Dark
   // and Heart briar+thorn measure only ~4.8 apart (whole-cell) and ~4.5
   // apart even at cell CORNERS — a genuine sensor limit (same class as
-  // P22's edge-hazard Heart/Water pair), NOT a threshold problem. Both
+  // the earlier edge-hazard Heart/Water pair), NOT a threshold problem. Both
   // entries stay so nearest-match picks the closer one; when the runner-up
   // of a DIFFERENT type is within the same tolerance, a BRIAR_AMBIGUOUS
   // warning is logged and --briar-base can correct the specific cell.
@@ -727,7 +727,7 @@ function hasBriarOverlay(stats) {
 // above — the UI icon's colors are brighter/more saturated than in-board
 // runes; a badge Dark sample is ~115 units from the board Dark signature,
 // well past MAX_SIG_DIST, so reusing SIGNATURES would misclassify). Same
-// nearest-signature convention: HARD RULE (L8) every entry is a LIVE patch
+// nearest-signature convention: HARD RULE every entry is a LIVE patch
 // average, never extrapolated. Dark confirmed by the User directly (3 cards,
 // same element, notably different brightness/saturation per card — this
 // game renders Dark's badge with real per-character variance, not one fixed
@@ -758,7 +758,7 @@ const TYPE_NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'];
 const TYPE_LETTERS = ['w', 'f', 'g', 'l', 'd', 'h'];
 const TYPE_CSS = ['#44a0e0', '#e03020', '#30c040', '#d0a020', '#a040d0', '#e060a0'];
 
-// Edge-hazard cells (P22) are classified against a DIFFERENT signature table
+// Edge-hazard cells are classified against a DIFFERENT signature table
 // in CHROMATICITY units (MAX_EDGE_HAZARD_DIST=0.035, vs the board's raw-RGB
 // MAX_SIG_DIST=60) — a flat MAX_SIG_DIST check would silently pass a truly
 // unknown edge-hazard base whose chromaticity distance is actually large.
@@ -812,7 +812,7 @@ function captureRaw() {
 // `adb exec-out` streams the PNG straight to stdout in ONE adb invocation —
 // unlike `adb shell screencap -p <path>` + a separate `adb pull` (two full
 // adb round-trips: device-side write, then a separate transfer), this skips
-// the on-device file entirely (bug found + fixed 2026-07-12, L65: the old
+// the on-device file entirely (bug found + fixed 2026-07-12,: the old
 // two-step approach was the main cost of --screenshot-after-spin's hold
 // time). `exec-out` (unlike plain `adb shell`) does not allocate a PTY, so
 // binary output isn't corrupted by newline translation — no encoding needs
@@ -837,7 +837,7 @@ function cellStats(img, cx, cy, half = PATCH_HALF, step = PATCH_STEP) {
   return { rgb: [r / n, g / n, b / n], darkPct: dark / n };
 }
 
-// Fire+shield+thorn vs Heart+thorn separator (live 2026-07-12, P69/P71):
+// Fire+shield+thorn vs Heart+thorn separator (live 2026-07-12):
 // these two are inseparable by whole-cell average (a briar-badged Heart
 // measured 12.2 from the Fire+shield+thorn point vs 14.2 from its own), but
 // the shield sprite has a saturated-RED bottom rim the Heart rune completely
@@ -976,7 +976,7 @@ function hasNoSolvableOverlay(img, cx, cy) {
 
 /**
  * Secondary, lower-threshold green check for a cell that ALSO has the fire
- * overlay (P22): a cell can carry BOTH the no-solvable ring AND the fire
+ * overlay: a cell can carry BOTH the no-solvable ring AND the fire
  * texture at once (User-confirmed live 2026-07-10), and the flame obscures
  * most of the ring — hasNoSolvableOverlay's wide-area percentage thresholds
  * never cross (measured live: darkGreenPct ~0.012 on 3 confirmed dual-hazard
@@ -1002,8 +1002,8 @@ function hasGreenTintUnderFire(img, cx, cy) {
 // a small circular badge in the cell's TOP-RIGHT corner — magenta/pink ring,
 // white background, red chrysanthemum-flower icon — distinct from the
 // pre-existing plain black-circle/white-butterfly badge on every OTHER cell
-// (P22: confirmed cosmetic, correctly ignored). User-confirmed semantics
-// match the fire-hazard mechanic exactly (P22/P23): dissolvable at a normal
+// (confirmed cosmetic, correctly ignored). User-confirmed semantics
+// match the fire-hazard mechanic exactly: dissolvable at a normal
 // match of 3+, but the dissolve should be AVOIDED across every cascade wave
 // (not just wave 1); fully draggable/pass-through, touching is fine. User
 // was NOT sure this stays locked to one element in future battles (this
@@ -1013,14 +1013,14 @@ function hasGreenTintUnderFire(img, cx, cy) {
 // mechanism rather than adding a new one. Live-measured badge-patch average
 // (offset +52,-52 from cell center, half=18): (206,101,167) on 4/5 samples;
 // the 5th sample (also thorn-sealed, whose overlay dims everything ~0.55x
-// per P5) measured (181,98,150), dist ~30 from the signature — still a
+// measured (181,98,150), dist ~30 from the signature — still a
 // comfortable margin from the plain-badge cluster (measured (109-114,
 // 106-113,89-100) across 16 samples spanning thorn/non-thorn/every visible
 // element, dist ~120+ from the curse signature).
 const CURSE_BADGE_RGB = [206, 101, 167];
 const MAX_CURSE_BADGE_DIST = 55;
 // A HEART rune's own top-right lobe fills the badge patch with almost the
-// same pink as the curse badge (live 2026-07-10, L49): every Heart on a
+// same pink as the curse badge (live 2026-07-10): every Heart on a
 // curse-free board measured (239-241,130-133,199-202) — dist 54-59 from
 // CURSE_BADGE_RGB, straddling the 55 threshold (one Heart at 54.2 was
 // falsely flagged cursed). Fix: the patch must be NEARER the badge
@@ -1074,7 +1074,7 @@ function hasEdgeNoClearOverlay(img, cx, cy) {
 }
 
 /**
- * Shield detection UNDER the fire-hazard overlay (2026-07-12, P66 update):
+ * Shield detection UNDER the fire-hazard overlay (2026-07-12):
  * whole-cell and narrow-patch color/brightness metrics are useless here (a
  * shielded and an unshielded hazard cell were indistinguishable in every
  * whole-region probe), but the shield's pale BOTTOM POINT protrudes below
@@ -1115,7 +1115,7 @@ function classifyEdgeHazardBase(img, cx, cy) {
  * Classify the element badge of card `cardIdx` (0-indexed, 0-5) via nearest
  * CARD_SIGNATURES match. Same unknown-guard convention as board cells: a
  * distance past MAX_CARD_SIG_DIST means no calibrated signature is close
- * enough — the caller must refuse rather than guess (L8).
+ * enough — the caller must refuse rather than guess.
  */
 function readCardBadge(img, cardIdx) {
   const stats = cellStats(img, CARD_BADGE_X[cardIdx], CARD_BADGE_Y, CARD_PATCH_HALF, CARD_PATCH_STEP);
@@ -1127,7 +1127,7 @@ function readCardBadge(img, cardIdx) {
   return { type: best ? best.type : -1, dist: bestDist, rgb: stats.rgb.map(Math.round) };
 }
 
-// Electric glow rule (P11): arcs push at least TWO channels near-white —
+// Electric glow rule: arcs push at least TWO channels near-white —
 // cyan arcs (wood/water base): g+b high, dims to (98,233,218); magenta arcs
 // (dark base): r+b high, g swings 135-207. Enhanced runes light up only ONE
 // channel pair partially (enhanced dark (225,77,237) is the near-miss — it
@@ -1136,7 +1136,7 @@ function readCardBadge(img, cardIdx) {
 const isElectricGlow = rgb => ((rgb[0] > 210 ? 1 : 0) + (rgb[1] > 210 ? 1 : 0) + (rgb[2] > 205 ? 1 : 0)) >= 2;
 
 function classify(stats, skipGlow = false) {
-  // Electric runes (P11): near-white cyan, flickering arcs. Interrupt the
+  // Electric runes: near-white cyan, flickering arcs. Interrupt the
   // spin when touched or passed through. NOTE: single-frame whiteness can be
   // a GHOST (arc flare bleeding from a neighboring shock) — final electric
   // status requires persistence across frames (readBoardFromScreen).
@@ -1144,7 +1144,7 @@ function classify(stats, skipGlow = false) {
   // it once a glow candidate has FAILED the flicker test, so an enhanced
   // (bright) rune is classified by its real color instead of leaking through
   // as the type:0 placeholder this early-return would otherwise return
-  // (LESSONS L18 — an enhanced Heart was misread as electric, then as Water).
+  // (an enhanced Heart was misread as electric, then as Water).
   if (!skipGlow && isElectricGlow(stats.rgb)) {
     return { type: 0, thorn: false, electric: true, dist: 0, rgb: stats.rgb.map(Math.round), darkPct: stats.darkPct };
   }
@@ -1154,21 +1154,21 @@ function classify(stats, skipGlow = false) {
     const d = Math.hypot(stats.rgb[0] - sig.rgb[0], stats.rgb[1] - sig.rgb[1], stats.rgb[2] - sig.rgb[2]);
     if (d < bestDist) { bestDist = d; best = sig; }
   }
-  // Two independent thorn signals: nearest signature + dark-pixel share (P5).
+  // Two independent thorn signals: nearest signature + dark-pixel share.
   // Trust the dark-pixel metric when they disagree.
   const thorn = stats.darkPct > 0.2;
   let type = best.type;
-  // Dark-family vs Heart family discriminator for thorn cells (LESSONS
-  // L38/L39/L46/L47 — this exact pair has misread 4 times). Whole-cell
+  // Dark-family vs Heart family discriminator for thorn cells (
+  // — this exact pair has misread 4 times). Whole-cell
   // raw-RGB nearest-match is UNRELIABLE here: thorn-Dark, thorn-Heart and
   // thorn-shield-Dark all sit within ~20-45 units of each other, and adding
-  // the shield-Dark+thorn signature (L47) put a Dark-family point only ~20
+  // the shield-Dark+thorn signature put a Dark-family point only ~20
   // units from live confirmed Heart* cells. The feature that separates the
   // FAMILIES cleanly across every live data point ever recorded is r-b
   // (purple runes have blue>red, pink runes red>blue): Dark family -9..-2
   // (incl. shield variants), Heart family +15.7..+27 — an ~18-unit gap.
-  // (The previous g-b signal had overlapping ranges and failed once, L46.)
-  // Per L39, only invoked when the cross-family raw race is CLOSE; gate=30
+  // (The previous g-b signal had overlapping ranges and failed once,.)
+  // Only invoked when the cross-family raw race is CLOSE; gate=30
   // chosen from live data: races needing the override measured gap 10-27,
   // confident same-family matches measured 36+. Both family distances are
   // MIN over all active signatures of that family so shield variants
@@ -1204,7 +1204,7 @@ function classifyNormal(stats) {
 }
 
 /**
- * Base element of an electric rune (P11/L16) via TEMPORAL MINIMUM. The arcs
+ * Base element of an electric rune via TEMPORAL MINIMUM. The arcs
  * only ADD light, so the per-pixel minimum across many frames strips the
  * transient glare and leaves the base. Then subtract the lowest channel (the
  * white/glare floor) and read the residual hue — this cleanly separates all
@@ -1240,23 +1240,23 @@ function electricBase(imgs, cx, cy) {
   if (chroma < 20) return -1; // too washed to call
   if (b < 1) {                 // blue is floor -> warm (Wood/Light/Fire)
     if (g > r) return 2;                 // Wood
-    // Light/Fire cutoff LOWERED 0.30->0.12 (live 2026-07-10, LESSONS L44,
-    // same pattern as the L42 Dark/Heart fix): a User-confirmed live Light
+    // Light/Fire cutoff LOWERED 0.30->0.12 (live 2026-07-10,
+    // same pattern as the Dark/Heart fix): a User-confirmed live Light
     // shock at (1,3) was resampled 9 times across independent 18-frame
     // captures — g/r = 0.176, 0.438, 0.509, 0.445, 0.419, 0.243, 0.292,
     // 0.416, 0.441 — genuinely noisy, with the observed floor (0.176) itself
     // already below the old 0.30 cutoff (3 of 9 samples misclassified as
     // Fire). 0.12 clears the observed Light floor with margin; the original
-    // Fire reference (residual g/r near 0, L16) is UNVERIFIED this session —
+    // Fire reference (residual g/r near 0) is UNVERIFIED this session —
     // no live Fire shock was available to resample, so this margin is a
-    // one-sided estimate, same caveat as P34's Dark reference.
+    // one-sided estimate, same caveat as the earlier Dark reference.
     return g / r > 0.12 ? 3 : 1;         // Light (yellow) vs Fire (red)
   }
   if (g < 1) {                 // green floor -> Dark / Heart / Fire-shock
     // A Fire SHOCK's arc lifts blue over green (green becomes floor) but the
     // residual stays nearly pure red: b/r ~0.04-0.18. Heart sits ~0.47, Dark
-    // ~1.2 (original L16 calibration). Cutoff RAISED 0.75->1.05 in two steps
-    // (live 2026-07-10, LESSONS L42): a User-confirmed live Heart shock at
+    // ~1.2 (original calibration). Cutoff RAISED 0.75->1.05 in two steps
+    // (live 2026-07-10): a User-confirmed live Heart shock at
     // (3,4) was resampled 6 times across independent 18-frame captures and
     // measured b/r = 0.791, 0.869, 0.980, 0.867, 0.895, 0.976 — a genuinely
     // NOISY signal (not a single miscalibrated constant), with 2 of 6 samples
@@ -1265,13 +1265,13 @@ function electricBase(imgs, cx, cy) {
     // reference (1.2, UNVERIFIED this session — no live Dark shock was
     // available to resample; if a real Dark shock is ever misread as Heart,
     // that reference itself likely needs re-measuring this session, same
-    // pattern as the thorn-color drift seen elsewhere today, L37-L39).
+    // pattern as the thorn-color drift seen elsewhere today).
     const br = b / (r || 1);
     if (br > 1.05) return 4;              // Dark (blue comparable to/above red)
     if (br > 0.30) return 5;             // Heart (pink)
     return 1;                            // Fire (red, blue only mildly lifted)
   }
-  // Red floor: assumed Water-only until live 2026-07-10 (LESSONS L43) — a
+  // Red floor: assumed Water-only until live 2026-07-10 — a
   // User-confirmed Wood shock at (2,3) also landed here (residual r=0,
   // g=88.4, b=25.7), not the "blue-floor" case the Wood branch above assumed
   // was the only route to Wood. Water's own red-floor residual (measured
@@ -1283,7 +1283,7 @@ function electricBase(imgs, cx, cy) {
 }
 
 // The no-solvable prohibition-ring overlay locks a single element for the
-// whole stage (P22) — its color can't be reliably recovered from the ring's
+// whole stage — its color can't be reliably recovered from the ring's
 // translucent tint (see hasNoSolvableOverlay call site), so the type is an
 // explicit default, overridable with --no-solvable-type=X (letter/name/digit,
 // same convention as --clear-all/--2-match) rather than a per-cell guess.
@@ -1301,18 +1301,18 @@ function noSolvableTypeOverride() {
 /**
  * Full layered classification for one board cell against a single captured
  * frame: base signature match -> go-overlay -> no-solvable ring -> edge fire
- * hazard (P22). Shared by BOTH the normal first pass below AND the electric-
+ * hazard. Shared by BOTH the normal first pass below AND the electric-
  * burst reclassification pass, which used to call plain classify() directly
  * and silently DISCARD every overlay layer for every non-electric cell on
  * the board the moment ANY cell anywhere looked like an electric candidate
- * (bug found live 2026-07-10 — see LESSONS L32). skipGlow mirrors classify().
+ * (bug found live 2026-07-10). skipGlow mirrors classify.
  */
 function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurricaneColumns = null) {
   const cx = COLS[gx], cy = ROWS[gy];
   const stats = cellStats(img, cx, cy);
   if (hurricaneColumns && hurricaneColumns.has(gx)) return hurricaneCell(stats);
   let c = classify(stats, skipGlow);
-  // Fire+shield+thorn vs Heart+thorn tie-break (P71): whenever the raw
+  // Fire+shield+thorn vs Heart+thorn tie-break: whenever the raw
   // nearest-match race between the Fire+shield+thorn point and the nearest
   // Heart+thorn point is close (same 30-unit gate as the Dark/Heart family
   // discriminator in classify()), decide by the shield's red bottom rim
@@ -1320,7 +1320,7 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
   // SIGNATURES comment and fireShieldRimFrac). Runs here, not in classify(),
   // because the rim probe needs the image, which classify() never sees.
   // ⚠️ If a Heart+shield+thorn variant ever appears live (unmeasured), the
-  // rim probe will read its shield rim and report Fire — that's the L8
+  // rim probe will read its shield rim and report Fire — that's the
   // unknown-variant gap, not a failure of this tie-break.
   if (!c.frozen && !c.electric && c.thorn && (c.type === 1 && c.shield || c.type === 5)) {
     let dFire = Infinity, dHeart = Infinity, heartSig = null, fireSig = null;
@@ -1357,7 +1357,7 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
     c.thorn = briarBase.thorn;
     c.briar = true;
     // A different-element runner-up inside the same tolerance = the known
-    // Dark/Heart briar+thorn sensor limit (L71) — flag it so main() can log
+    // Dark/Heart briar+thorn sensor limit — flag it so main can log
     // BRIAR_AMBIGUOUS and the User can correct with --briar-base if needed.
     if (briarBase.runnerDist <= MAX_BRIAR_DIST) {
       c.briarAmbiguous = { runnerType: briarBase.runnerType, dist: briarBase.dist, runnerDist: briarBase.runnerDist };
@@ -1368,7 +1368,7 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
   if (!c.frozen && hasNoSolvableOverlay(img, cx, cy)) {
     // The prohibition ring is a TRANSLUCENT TINT of the underlying gem's own
     // color (verified live 2026-07-10 via zoomed crop: green ring on a Wood
-    // gem, not a fixed color), but unlike the fire overlay (P22) there is no
+    // gem, not a fixed color), but unlike the fire overlay there is no
     // clean gap showing pure base color — the ring's white outline/slash
     // lines dilute the whole-cell average pervasively. Measured live: raw-RGB
     // nearest match landed on Wood but at dist~98 (past MAX_SIG_DIST);
@@ -1400,7 +1400,7 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
     // show the fire texture; direct pixel comparison confirmed a green
     // ring/cross visible through the flame gaps, absent on a genuinely
     // fire-only cell). When noSolvable already fired, its type is a
-    // reliable STAGE-WIDE CONSTANT (P22) — don't let classifyEdgeHazardBase
+    // reliable STAGE-WIDE CONSTANT — don't let classifyEdgeHazardBase
     // clobber it, especially since EDGE_HAZARD_SIGNATURES has no Wood entry
     // at all, so a Wood+fire cell would always misclassify as whichever of
     // Fire/Light/Dark/Heart is nearest (observed: Light).
@@ -1436,8 +1436,8 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
   return c;
 }
 
-// quick=true skips the 18-frame electric-burst confirmation below (LESSONS
-// L53): a full read normally costs one capture, but any electric-glow
+// quick=true skips the 18-frame electric-burst confirmation below (
+// a full read normally costs one capture, but any electric-glow
 // candidate anywhere on the board balloons that to 18 captures (needed for
 // accurate electric-type classification). That precision is wasted on a
 // "did the board obviously change" staleness check — it only needs to
@@ -1463,8 +1463,8 @@ function readBoardFromScreen(quick = false, img = captureRaw()) {
   }
   if (anyCandidate && !quick) {
     // Electric anywhere -> capture a burst. Persistence across frames rejects
-    // one-frame neighbor-flare ghosts (P11); the burst also feeds electricBase
-    // the temporal minimum it needs to read the base under glare (L16). ~10
+    // one-frame neighbor-flare ghosts; the burst also feeds electricBase
+    // the temporal minimum it needs to read the base under glare. ~10
     // frames converges the min; the arcs move fast so short spacing is fine.
     // ~18 frames: fewer under-converges the temporal min and pulls Light's
     // residual down toward Fire's (measured: 10 frames misread a Light shock
@@ -1485,14 +1485,14 @@ function readBoardFromScreen(quick = false, img = captureRaw()) {
           maxDelta = Math.max(maxDelta, Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]));
         }
         // Electric confirmation = glow candidate in >=2 frames AND FLICKER.
-        // Flicker is the sole reliable discriminator: P11 shocks swing maxDelta
+        // Flicker is the sole reliable discriminator: shocks swing maxDelta
         // up to ~60 across a burst, while every normal AND enhanced rune is
         // frame-stable (<=15). The old "|| meanMin > 90" fallback assumed no
         // enhanced rune lifts all channels — false for enhanced (white-sparkle)
         // Heart, measured live at (244,172,210): a glow candidate (r,b over
         // threshold) with all channels high (meanMin 172) yet dead-stable
         // (maxDelta ~7). It was misread as an electric Heart, flagged
-        // NO_PICKUP, and blocked --start on that cell (LESSONS L18). Requiring
+        // NO_PICKUP, and blocked --start on that cell. Requiring
         // flicker removes the false positive and leaves real shocks (which do
         // flicker) detected.
         if (candFrames >= 2 && maxDelta > 25) {
@@ -1503,14 +1503,14 @@ function readBoardFromScreen(quick = false, img = captureRaw()) {
           cells[gy][gx] = c;
         } else {
           // not electric: classify from the least-white FRAME to dodge flares
-          // (bug found live 2026-07-10, L32: this used to classify() the
+          // (bug found live 2026-07-10,: this used to classify the
           // stats directly, discarding the go-overlay/no-solvable/edge-hazard
           // layers for EVERY non-electric cell on the board the moment ANY
           // cell anywhere looked like a candidate — now routed through the
           // same classifyBoardCell() as the first pass, on the chosen frame).
           // skipGlow=true so a bright glow-candidate that failed the flicker
           // test is matched to its real signature (enhanced Heart -> Heart),
-          // not returned as the type:0 electric placeholder (L18).
+          // not returned as the type:0 electric placeholder.
           let bestIdx = 0, bestVal = Infinity;
           for (let k = 0; k < statsPerFrame.length; k++) {
             const v = Math.min(statsPerFrame[k].rgb[1], statsPerFrame[k].rgb[2]);
@@ -1618,13 +1618,13 @@ function inferSealedColumns(cells) {
  * cuts corners diagonally through cells the finger never visits. So dwell
  * (hold position) at every turn, and longer when the cell neighbors a cell
  * in `dwellCells`, letting the trailing rune settle before direction
- * changes. Two distinct reasons feed the same cell list (P11/P22): an
+ * changes. Two distinct reasons feed the same cell list: an
  * electric cell forbids touching it at all — cutting a corner through it is
  * an instant interrupt; a fire-hazard cell allows touching/dragging through
  * freely, but a corner-cut swap can still drift the ACTUAL final rune
  * arrangement away from the verified-safe PLANNED one (User-reported live
  * 2026-07-10: a hazard cell's rune dissolved on a real spin even though the
- * planned path was independently confirmed to never dissolve it — see P22).
+ * planned path was independently confirmed to never dissolve it).
  * The dwell MECHANISM (settle before turning) fixes both; only the reason
  * differs, so callers just pass the union of both cell sets.
  */
@@ -1672,9 +1672,9 @@ function cardDragPrefix(cardIdx, stepsPerCell = STEPS_PER_CELL) {
 }
 
 /**
- * Paced stdin dispatch + unconditional release (LESSONS L11/L12/L17).
+ * Paced stdin dispatch + unconditional release.
  *
- * CRITICAL (L17): the busy-wait to each deadline MUST yield (setImmediate)
+ * CRITICAL: the busy-wait to each deadline MUST yield (setImmediate)
  * each spin, else libuv never flushes the stdin pipe and adb ships the whole
  * drag as a ~0.4ms burst -> the game sees an instant jump and drops the rune
  * (the false "too fast" threshold). Old note below (frame-sampling theory)
@@ -1690,7 +1690,7 @@ function cardDragPrefix(cardIdx, stepsPerCell = STEPS_PER_CELL) {
  * impossible regardless of what happened to the streaming session.
  */
 // Paced down+move dispatch shared by executeTouchPath and the
-// --after-spin-kill hold variant below — the deadline/yield pacing (L17) is
+// --after-spin-kill hold variant below — the deadline/yield pacing is
 // identical either way; only what happens after the last point differs
 // (release vs. hold-and-kill).
 async function dispatchTouchPath(w, screenPath, stepMs) {
@@ -1704,7 +1704,7 @@ async function dispatchTouchPath(w, screenPath, stepMs) {
     // libuv flushes the stdin pipe to adb between points. A pure busy-wait
     // (which happened whenever lead <= 20, i.e. fast speeds) never yields, so
     // Node batched every write and the device received them as one 0.4ms
-    // burst -> the game saw an instant jump and dropped the rune (L17).
+    // burst -> the game saw an instant jump and dropped the rune.
     while (performance.now() < deadline) { await new Promise(setImmediate); }
     w(`m 0 ${screenPath[i].x} ${screenPath[i].y} 100`); w('c');
   }
@@ -1720,7 +1720,7 @@ async function executeTouchPath(screenPath, stepMs, screenshotAfterSpin) {
   const w = s => p.stdin.write(s + '\n');
   const t0 = await dispatchTouchPath(w, screenPath, stepMs);
   // Capture BEFORE releasing, while still held at the final point — NOT after
-  // release (bug found + fixed 2026-07-11, L64, from a SECOND live User
+  // release (bug found + fixed 2026-07-11, from a SECOND live User
   // report: even capturing immediately after 'u 0' still showed "4 Combo!!"
   // already playing). The game starts resolving/dissolving the instant it
   // sees the release, and that cascade animation runs faster than an adb
@@ -1753,7 +1753,7 @@ async function executeTouchPath(screenPath, stepMs, screenshotAfterSpin) {
 }
 
 /**
- * --rearrange (P50): dispatch SEVERAL SEPARATE drags in one MaaTouch
+ * --rearrange: dispatch SEVERAL SEPARATE drags in one MaaTouch
  * session, reusing dispatchTouchPath per drag. Spawning MaaTouch has a
  * ~1.5s boot cost (executeTouchPath's `await sleep(1500)`) — calling
  * executeTouchPath once per drag would pay that on EVERY drag (a 20-drag
@@ -2176,7 +2176,7 @@ async function main() {
       : await waitForStableBoard(30000, !!argValue('--shock-bases')));
 
     // --shock-bases override: bright shocks (esp. Light) defeat pixel base
-    // detection (L15). Supply the base elements for the detected electric
+    // detection. Supply the base elements for the detected electric
     // cells (row-major order): one letter applies to all, or a comma list
     // maps in order. e.g. --shock-bases l  or  --shock-bases w,l,d
     const shockArg = argValue('--shock-bases');
@@ -2193,11 +2193,11 @@ async function main() {
       console.log(`[TOS] SHOCK_BASES_OVERRIDE=${elecCells.length} cell(s) set to [${bases.join(',')}]`);
     }
 
-    // sealedCols computed BEFORE display (moved 2026-07-12, LESSONS L68):
+    // sealedCols computed BEFORE display (moved 2026-07-12):
     // inferSealedColumns only needs the >=3-per-column threshold from
     // UNAFFECTED cells to reach the right answer even when another overlay
     // (briar/fire-hazard) has wiped a few cells' own thorn flag — same
-    // ambiguity as L35 (fire+thorn), now recurring for briar+thorn. Once
+    // ambiguity as fire+thorn, now recurring for briar+thorn. Once
     // sealedCols is known (inferred OR forced via --sealed), it is COLUMN-
     // INDEX ground truth — the solver's own sealedColumns enforcement
     // already uses column membership, not the per-cell c.thorn flag, so
@@ -2217,7 +2217,7 @@ async function main() {
     }
 
     // --briar-base x,y=t (repeatable): correct one briar cell's base element
-    // when the known Dark/Heart briar+thorn ambiguity (L71) picks wrong —
+    // when the known Dark/Heart briar+thorn ambiguity picks wrong —
     // applied BEFORE the board display and board build so both see the
     // corrected type.
     for (let i = 0; i < process.argv.length; i++) {
@@ -2346,14 +2346,14 @@ async function main() {
       + ' (hard blocked: cannot dissolve, pick up, enter, touch, or pass through)');
     const edgeNoClearCells = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.edgeNoClear) edgeNoClearCells.push(`${gx},${gy}`); }));
-    // {x,y} form for the solver's hazardPositions option (P22, fixed
-    // 2026-07-10, L34): matches form NORMALLY (not structurally excluded —
+    // {x,y} form for the solver's hazardPositions option (fixed
+    // 2026-07-10): matches form NORMALLY (not structurally excluded —
     // see the flagGrid comment below for why), and any board where a wave's
     // dissolve touches one of these positions is rejected as a candidate
     // final answer, in ALL cascade waves, not just the first.
     const hazardPositions = edgeNoClearCells.map(s => { const [x, y] = s.split(',').map(Number); return { x, y }; });
     if (edgeNoClearCells.length) console.log('[TOS] EDGE_NO_CLEAR_CELLS=' + edgeNoClearCells.join(' ') + ' (must never dissolve, any wave — enforced via solver hazardPositions)');
-    // Curse cells (P37, corrected P38 — User live-corrected: the curse
+    // Curse cells (corrected — User live-corrected: the curse
     // effect travels WITH the dragged rune, NOT a fixed board position, so
     // it is NOT part of hazardPositions — encoded via CURSE_BASE in
     // board.fromArray below instead, same in-band-value family as shield.
@@ -2365,7 +2365,7 @@ async function main() {
     if (curseCells.length) console.log('[TOS] CURSE_CELLS=' + curseCells.join(' ') + ' (must never dissolve, any wave — travels WITH the rune, enforced via solver CURSE_BASE board value, not position; User unsure if locked to one element in future battles)');
     const shieldCellsList = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.shield) shieldCellsList.push(`${gx},${gy}`); }));
-    if (shieldCellsList.length) console.log('[TOS] SHIELD_CELLS=' + shieldCellsList.join(' ') + ' (dissolves normally, travels with the rune; solver enforces >=1 shielded rune of each color must survive every wave — not a full freeze, P30)');
+    if (shieldCellsList.length) console.log('[TOS] SHIELD_CELLS=' + shieldCellsList.join(' ') + ' (dissolves normally, travels with the rune; solver enforces >=1 shielded rune of each color must survive every wave — not a full freeze)');
     // Briar cells (2026-07-12, User-stated): POSITIONAL (stays with the cell,
     // unlike shield/curse) — touching/dragging through and dissolving are
     // both fine, the ONLY rule is the drag must not END on one of these
@@ -2375,7 +2375,7 @@ async function main() {
     const avoidEndCellsDetected = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.briar) avoidEndCellsDetected.push({ x: gx, y: gy }); }));
     if (avoidEndCellsDetected.length) console.log('[TOS] BRIAR_CELLS=' + avoidEndCellsDetected.map(p => `${p.x},${p.y}`).join(' ') + ' (drag must not END here; touching/dragging through and dissolving are fine — enforced via solver avoidEndCells, unless --end overrides it below)');
-    // Surface the known Dark/Heart briar+thorn sensor limit (L71) instead of
+    // Surface the known Dark/Heart briar+thorn sensor limit instead of
     // silently picking: distances this close mean the visual should be
     // trusted over the classifier — correct with --briar-base if wrong.
     cells.forEach((row, gy) => row.forEach((c, gx) => {
@@ -2388,7 +2388,7 @@ async function main() {
     // cell is completely fine (User-clarified: unlike an electric shock cell,
     // where touching itself is forbidden); the risk is purely EXECUTION
     // FIDELITY — the held rune TRAILS the finger and can cut corners at
-    // speed (P11), so the ACTUAL swap sequence the device performs can
+    // speed, so the ACTUAL swap sequence the device performs can
     // diverge from the verified-safe PLANNED sequence, landing a different
     // rune arrangement than intended near the hazard cell. Extra dwell at
     // turns near a hazard cell reduces that drift, the same way it already
@@ -2429,7 +2429,7 @@ async function main() {
     // positional flags below additionally make them completely immovable.
     // Shielded runes (User-confirmed live 2026-07-10: the shield travels WITH
     // the dragged rune, not the cell) are NOT frozen (bug found + fixed
-    // 2026-07-10, P30/L40 — corrected from the original FROZEN modeling,
+    // 2026-07-10, — corrected from the original FROZEN modeling,
     // which the User confirmed was too strict: "the shielded rune can be
     // dissolve actually, but we can't dissolve all — if board has zero
     // shield rune, the card cannot attack"). Encoded as SHIELD_BASE + type
@@ -2440,7 +2440,7 @@ async function main() {
     // count reaching zero. `cells[y][x].type`/label still show the real
     // element (Wood+) for display; only the SOLVER board substitutes the
     // shielded value.
-    // Cursed runes (P37, corrected P38 — User live-corrected: "the curse
+    // Cursed runes (corrected — User live-corrected: "the curse
     // badge will follow the rune unlike fire-hazard mechanic") are the same
     // in-band-value family, own range CURSE_BASE + type (14th-19th board
     // value) so they're distinguishable from shielded runes. Matches and
@@ -2477,7 +2477,7 @@ async function main() {
       board.set(dragFromCol, 0, badge.type);
     }
 
-    // Electric runes (P11): cannot be picked up or dragged through (interrupt
+    // Electric runes: cannot be picked up or dragged through (interrupt
     // the spin) but DO dissolve with their base element — and clearing them is
     // top priority (they block attacking until dissolved).
     const priorityCells = [];
@@ -2489,14 +2489,14 @@ async function main() {
       if (c.hurricane) {
         f |= CELL_FLAGS.NO_DISSOLVE | CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
       }
-      // Shield (P24/P30): NOT modeled with CELL_FLAGS here (positional —
+      // Shield: NOT modeled with CELL_FLAGS here (positional —
       // stays with the grid cell, not the rune). User confirmed the shield
       // travels WITH the specific rune when dragged, so it needs the same
-      // in-band per-rune board-value trick as FROZEN (P16) — but UNLIKE
+      // in-band per-rune board-value trick as FROZEN — but UNLIKE
       // FROZEN, a shielded rune dissolves completely normally; only the
       // whole-board "don't drop a color's shield count to zero" rule is
       // enforced (via SHIELD_BASE, see board.fromArray below).
-      // NOT CELL_FLAGS.NO_DISSOLVE (bug found + fixed 2026-07-10, L34): that
+      // NOT CELL_FLAGS.NO_DISSOLVE (bug found + fixed 2026-07-10): that
       // structurally EXCLUDES the cell from ever joining a run, which the
       // User confirmed live is the WRONG model — the real game lets a run
       // sweep the hazard cell in along with same-type neighbors (a 4-run
@@ -2510,7 +2510,7 @@ async function main() {
       }
       return f;
     }));
-    // Frozen runes (P16) are NOT flagged: they are draggable and pass-through
+    // Frozen runes are NOT flagged: they are draggable and pass-through
     // (User confirmed), and the ice travels with the rune — handled by the
     // per-rune FROZEN board value above, which positional flags can't model.
     const frozenList = [];
@@ -2656,7 +2656,7 @@ async function main() {
       }
       console.log(`[TOS] WANT_GROUP_TARGET=${TYPE_NAMES[wantGroupType]}:${wantGroupSize} (best-effort — any cascade wave, exact size; won't abort if unreachable)`);
     }
-    // --rearrange (排珠, P50, User-requested): multiple SEPARATE drags,
+    // --rearrange (排珠, User-requested): multiple SEPARATE drags,
     // no dissolve until the stage timer expires, unlimited drag budget, no
     // gravity between releases. Solving becomes "find the best PERMUTATION
     // of the existing runes" (RearrangeSolver), not "find the best drag
@@ -2735,7 +2735,7 @@ async function main() {
       // Exclude frozen/hurricane cells: their .type is a display placeholder
       // — on the solver board they are FROZEN and can never dissolve, so
       // they are not part of a clear-all demand (frozen melts in a later
-      // round). Shielded cells ARE included (P30): they dissolve normally,
+      // round). Shielded cells ARE included: they dissolve normally,
       // same as any other rune of their color — see BoardSimulator.resolve's
       // shieldViolated for the SEPARATE "not all can dissolve" constraint.
       const totals = clearTypes.map(t => ({ t, n: cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane).length }));
@@ -2760,7 +2760,7 @@ async function main() {
       }
     }
     // --first-wave-have TYPES (or "all"): the first wave must dissolve AT
-    // LEAST ONE rune of EACH listed type (P32, User-requested) — unlike
+    // LEAST ONE rune of EACH listed type (User-requested) — unlike
     // --clear-all, it doesn't need to clear every rune of the type, just
     // >=1. If a listed type has too few runes on the board to EVER form a
     // legal group this round (< 2 for a 2-match type, else < 3), the joint
@@ -2791,7 +2791,7 @@ async function main() {
       // Per-type feasibility vs BOTH structural conflicts a "clear >=1 of
       // this type" demand can hit: (a) too few dissolvable runes to form a
       // min-run group at all (cursed runes can NEVER dissolve, so they don't
-      // count as usable); (b) the shield floor (P30): the group must leave
+      // count as usable); (b) the shield floor: the group must leave
       // >=1 shielded rune of the type, so it may use at most shieldCount-1
       // shielded runes — feasible only if plain >= minRun - (shieldCount-1).
       // On a board where ALL runes of a demanded type are shielded (live
@@ -2838,7 +2838,7 @@ async function main() {
       }
     }
     // Pre-solve feasibility for --first-attr-combos (same principle as the
-    // FIRST_WAVE_HAVE gate, P41/L48: model EVERY hard constraint, not just a
+    // FIRST_WAVE_HAVE gate,: model EVERY hard constraint, not just a
     // count floor): per attribute type, dissolvable runes exclude frozen/
     // hurricane/cursed, the shield floor keeps 1 shielded rune per color
     // undissolvable in net terms, and types banned from wave 1 contribute 0.
@@ -2862,9 +2862,9 @@ async function main() {
     // is PARTITIONED per worker (beamWidth/N each), so results can differ
     // slightly from --workers 1 in either direction — wall time ~1/N.
     // RearrangeSolver itself (plain --rearrange, no --convert) is still
-    // sequential-only (P50) — the single-component beam search has no
+    // sequential-only — the single-component beam search has no
     // natural item-list to shard the way DoraSolver/TargetPlanner do.
-    // --rearrange + --convert DOES shard now (P57): solveRearrangeConvertAware's
+    // --rearrange + --convert DOES shard now: solveRearrangeConvertAware's
     // conversionCandidates loop distributes across a persistent worker pool.
     const workers = Math.max(1, Number(argValue('--workers') ?? 0) || defaultWorkers());
     if (!rearrangeMode || convertType !== null) {
@@ -2892,10 +2892,10 @@ async function main() {
         rearrangeBeamWidth, rearrangeMaxSteps,
       };
       if (convertType !== null) {
-        // P56 (2026-07-11, User-requested: guarantee perfection — teach the
+        // (2026-07-11, User-requested: guarantee perfection — teach the
         // solver to build a target that ALREADY accounts for the forced
         // first-drag conversion, rather than choosing a target first and
-        // patching around conversion afterward (P54/P55, proven by
+        // patching around conversion afterward (proven by
         // exhaustive testing to have a real ceiling — the target itself may
         // structurally have no compatible first drag, so no amount of
         // first-drag cleverness recovers it). solveRearrangeConvertAware
@@ -2909,7 +2909,7 @@ async function main() {
         // up to `conversionCandidates` (default 24) tried candidates costs
         // a full solve, so this can take several seconds to tens of
         // seconds depending on the board/demand.
-        // --workers (P57, 2026-07-11, User-requested): distributes the
+        // --workers (2026-07-11, User-requested): distributes the
         // conversionCandidates loop across worker_threads via a persistent
         // pool (phone/parallel.js) — a small sequential prefix runs
         // in-process first (cheap insurance for the common case where an
@@ -2918,7 +2918,7 @@ async function main() {
         // Measured live: no regression on easy/early-success boards, real
         // ~2-2.8x speedup at workers=4/8 on genuinely hard boards where
         // every candidate must be tried (171.6s -> 85.2s -> 61.6s). See
-        // LESSONS.md L61/L62 for the two earlier designs that DIDN'T work
+        // for the two earlier designs that DIDN'T work
         // and why, before assuming a bigger workers count is automatically
         // better.
         const conversionCandidates = Number(argValue('--rearrange-conversion-candidates') ?? 0) || undefined;
@@ -2946,7 +2946,7 @@ async function main() {
         const rs = new RearrangeSolver(board, rearrangeOptions);
         const result = rs.solve();
         // Missed-demand check, mirroring the single-drag DoraSolver
-        // escalation trigger (L58): must run against the REAL final board
+        // escalation trigger: must run against the REAL final board
         // (post-decompose), not an aspirational target.
         const rsClearTotals = t => board.grid.reduce((n, row) => n + row.filter(v => v === t || v === SHIELD_BASE + t || v === CURSE_BASE + t).length, 0);
         const demandMissed = sim =>
@@ -3013,7 +3013,7 @@ async function main() {
       // escalates internally (300 -> 2000 -> 8000 -> ... up to this ceiling),
       // so passing the full --beam here is safe and correct — a hard dual
       // start+end pin can genuinely need beam 8000+ to route at all (a fixed
-      // cap of 2000 silently MISSed a solvable 5/5 case, L25-adjacent bug).
+      // cap of 2000 silently MISSed a solvable 5/5 case).
       const res = await solveMaxFirstCombosParallel(board, {
         sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
         beamWidth: Number(argValue('--beam') ?? 200),
@@ -3049,7 +3049,7 @@ async function main() {
     const clearAllMissed = () => {
       if (clearTypes.length === 0) return false;
       const sim = BoardSimulator.resolve(sol.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
-      // Count shielded/cursed cells of type t too (P30/P37: both dissolve
+      // Count shielded/cursed cells of type t too (both dissolve
       // normally — shield forbids the per-color count reaching zero, curse
       // forbids the specific rune ever dissolving, but either way they're
       // still "owed" runes of that color for clear-all counting purposes).
@@ -3069,7 +3069,7 @@ async function main() {
 
     // Guarantee escalation: if beam search misses the first-combo target OR a
     // clear-all demand, the planner constructs it (or proves it impossible).
-    // Not applicable to --rearrange (P50): RearrangeSolver already searches
+    // Not applicable to --rearrange: RearrangeSolver already searches
     // permutations directly, and TargetPlanner's drag-PATH routing doesn't
     // apply to a multi-drag rearrangement — RearrangeSolver's own best-effort
     // result stands as-is (same "no dedicated planner yet" scope decision
@@ -3077,7 +3077,7 @@ async function main() {
     if (!rearrangeMode && !maxMode && minFirstRunes === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
       // plannerBeam is a CEILING: solveClearAllParallel escalates internally
       // (300 -> 2000 -> 8000 -> ... up to this value), so it stays fast on
-      // easy/no-pin cases (L22: routes at 300) while still succeeding on a
+      // easy/no-pin cases (routes at 300) while still succeeding on a
       // hard dual start+end pin that needs far more width to route at all
       // (measured live: 2000/4000 routing-failed, 8000 succeeded on a
       // solvable 5/5 case — a flat 2000 cap silently MISSed it).
@@ -3130,9 +3130,9 @@ async function main() {
 
     // Post-drag board (sol.board — the raw arrangement right after the drag
     // completes, BEFORE any dissolve/gravity). Hazard/no-solvable markers are
-    // POSITIONAL (stay with the cell, not the rune — P9/P22), so they're
+    // POSITIONAL (stay with the cell, not the rune), so they're
     // read from the ORIGINAL `cells` recognition, not from sol.board itself.
-    // Curse (P37, corrected P38) is DIFFERENT — it travels WITH the rune, so
+    // Curse (corrected) is DIFFERENT — it travels WITH the rune, so
     // its `&` marker below is decoded from the SOLVER board value (like
     // shield's `+`), not from the original cell — showing where the cursed
     // rune actually ends up POST-drag, which may differ from where the badge
@@ -3142,7 +3142,7 @@ async function main() {
     // EVERY cascade wave, not just the first) that the plan never dissolves
     // a hazard position or a cursed rune — a WARNING here would mean a real
     // algorithm bug, distinct from a drag-execution fidelity gap (see
-    // PROJECT-FACTS P22/L34).
+    //
     const afterDragLabels = cells.map((row, gy) => row.map((c, gx) => {
         if (c.hurricane) return 'Hurricane';
         const v = sol.board.get(gx, gy);
@@ -3192,7 +3192,7 @@ async function main() {
       console.log('[TOS] RESERVE_RESULT=' + reserveDetail.join(',') + ' ' + (afterSim.reserveViolated ? 'MISS' : 'ok'));
     }
 
-    // General empty-solution guard (P22/L34): unlike the start/end-pin abort
+    // General empty-solution guard: unlike the start/end-pin abort
     // below, this fires even with NO pins set. hazardPositions is enforced
     // unconditionally now (not an opt-in demand), so it's possible — though
     // rare — for EVERY reachable arrangement within --max-path to violate it,
@@ -3238,7 +3238,7 @@ async function main() {
     // sol.board — the final arrangement), which is why the demand failed
     // there. The DEMAND TOTAL, however, must come from the ORIGINAL
     // recognized board (same as clearTypeTotals/CLEAR_ALL_TARGET/
-    // clearAllMissed), NOT sol.board (L52, P48): "drags conserve runes" was
+    // clearAllMissed), NOT sol.board: "drags conserve runes" was
     // true for every prior feature (positions move, types don't) but
     // --convert breaks it — it actively changes rune TYPES mid-drag, so
     // counting the total from sol.board would silently inflate the demand
@@ -3253,7 +3253,7 @@ async function main() {
         let total = 0;
         for (const row of board.grid) {
           for (const v of row) {
-            if (v === t || v === SHIELD_BASE + t || v === CURSE_BASE + t) total++; // shielded/cursed runes of type t are owed too (P30/P37)
+            if (v === t || v === SHIELD_BASE + t || v === CURSE_BASE + t) total++; // shielded/cursed runes of type t are owed too
           }
         }
         let trapped = 0;
@@ -3356,7 +3356,7 @@ async function main() {
       // fresh solve+confirm loop anyway (e.g. read jitter on a busy/animated
       // board, not a real change).
       if (!boardFile && !process.argv.includes('--no-stale-check')) {
-        // quick=true (L53): skip the 18-frame electric-burst confirmation —
+        // quick=true: skip the 18-frame electric-burst confirmation —
         // this check only needs to notice a GROSS change, not classify
         // electric cells precisely. Because of that, an electric cell on
         // either side is compared by electric-ness only (not exact type):

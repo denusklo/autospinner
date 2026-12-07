@@ -4,8 +4,7 @@
 **Purpose:** Define the repository-wide workflow invariants for pi and the legacy Codex and Claude Code adapters.
 **Intended readers:** Every coding agent, Commander, worker, reviewer, and harness maintainer in this repository.
 **Source-of-truth status:** Sole authority for cross-runtime safety, retry, review, commit, evidence, and knowledge-routing invariants. Native adapters may add stricter runtime-specific rules but may not weaken or contradict this file.
-**Native entry points:** [pi workspace instructions](../../AGENTS.md), [legacy Codex runbook](../../CODEX-RUNBOOK.md), [legacy Claude entry point](../../CLAUDE.md)
-**Detailed adapters:** [Codex dispatch](../codex-harness/02-MODEL-DISPATCH-PROTOCOL.md), [Claude dispatch](../../.claude/harness/01-MODEL-DISPATCH.md)
+**Native entry points:** [pi workspace instructions](../../AGENTS.md), [legacy Claude entry point](../../CLAUDE.md)
 
 ## 1. Machine-checkable constants
 
@@ -148,10 +147,6 @@ Before asking, inspect all locally obtainable evidence. Present concrete options
 ## 9. Knowledge ownership
 
 - Current code and verified runtime observations own application behavior.
-- `.claude/harness/PROJECT-FACTS.md` stores verified application facts. Search first and read only the owning section.
-- `.claude/harness/06-RECOGNITION-PROTOCOL.md` stores recognition workflow, reconciled with current code and User-confirmed semantics.
-- `.claude/harness/LESSONS.md` remains historical application/Claude evidence. Do not load it wholesale.
-- `docs/codex-harness/lessons/PITFALLS.md` stores cross-runtime/Codex workflow pitfalls in structured confirmed/provisional form.
 - Runtime-specific tool incidents may remain in their adapter's evidence store only when clearly scoped.
 - Never duplicate one invariant in two stores with different authority or wording. Native mirrors must be validator-checked against this policy.
 - Preserve obsolete/superseded history; do not silently delete it.
@@ -162,8 +157,8 @@ Before asking, inspect all locally obtainable evidence. Present concrete options
 |---|---|---|
 | `AGENTS.md` | Pi workspace | Active project instructions, reviewer route, and legacy runtime routing |
 | `.agents/skills/**`, `docs/game/` | Project workflows | Shared skills and runtime-neutral game knowledge index |
-| `CODEX-RUNBOOK.md`, `.codex/**`, `docs/codex-harness/**` | Legacy Codex adapter | Codex tools, models, hooks, agents, templates, and detailed Codex procedures |
-| `CLAUDE.md`, `.claude/settings*.json`, `.claude/harness/01` through `05` | Claude adapter | Claude models, Agent API, permissions, tools, templates, and detailed Claude procedures |
+| `.codex/**` | Legacy Codex adapter | Codex tools, models, hooks, agents, templates, and detailed Codex procedures |
+| `CLAUDE.md`, `.claude/settings*.json` | Claude adapter | Claude models, Agent API, permissions, tools, templates, and detailed Claude procedures |
 | Application code/tests/docs and targeted facts/recognition sources | Shared application layer | Current behavior, test evidence, application facts, recognition semantics |
 | This file and `validate-shared-harness.js` | Shared control layer | Cross-runtime invariants and deterministic drift detection |
 

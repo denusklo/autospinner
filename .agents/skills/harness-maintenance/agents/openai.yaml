@@ -1,9 +1,0 @@
-# Status: COMPLETE
-# Purpose: UI metadata for the harness-maintenance skill.
-# Readers: Codex skill discovery UI and harness reviewers.
-# Source of truth: ../SKILL.md; this file supplies presentation metadata only.
-# Related: ../SKILL.md
-interface:
-  display_name: "Harness Maintenance"
-  short_description: "Validate and maintain repository Codex harness"
-  default_prompt: "Use $harness-maintenance to validate this repository's Codex harness and report policy drift."

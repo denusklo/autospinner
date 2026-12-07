@@ -2,8 +2,8 @@
 Status: COMPLETE
 Purpose: Deny detectable out-of-repository writes, traversal, hook disabling, and high-risk commands.
 Readers: Codex hook runtime, harness maintainers, and reviewers.
-Source of truth: docs/codex-harness/01-HARNESS-LEAK-DIAGNOSIS.md HL-03.
-Related: .codex/hooks/README.md and test-hooks.js.
+Source of truth: this file and .codex/hooks.json.
+Related: test-hooks.js.
 */
 'use strict';
 

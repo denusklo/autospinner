@@ -17,7 +17,7 @@ OCR (`ocr.py --expect`) reads a name or label. Never connect an OCR exit code to
 
 Run `phone/tools/shadow_board.py` on every saved battle board; inspect the image first, since the tool cannot tell a board from a dialog or a moving board. It sends no input. Give comparison references only for the **same board before the move**, from a capture log, not a solver plan. The classifier never decides a move. If readings disagree, inspect the full PNG and keep the crop for labeling. If the board or an effect is uncertain, stop. Never turn predictions into solver input or bypass a drag guard.
 
-**Ask when unsure:** stop if a rune or overlay is uncertain or a new state appears; use `phone/tools/ask_user.py RUN CELL... --image FRAME.png`, wait for the user, and add a scoped rule here for each user-confirmed new state before planning around it. Review disagreements after each session ([feedback loop](feedback-loop.md)).
+**Ask when unsure:** stop if a rune or overlay is uncertain or a new state appears; use `phone/tools/ask_user.py RUN CELL... --image FRAME.png`, wait for the user, and add a scoped rule here for each user-confirmed new state before planning around it. Review disagreements after each session with `phone/tools/feedback.py`, `review_ui.py` and `retrain.py` (`--help`); see [Rune states](#rune-states-and-saved-rules).
 
 ## Play a stage plan
 
@@ -127,6 +127,25 @@ A bubble prevents dissolution, conversion and explosion of its rune. A clear dir
 - **Outline error:** a thin dotted outline made `--puzzle auto --dry` report `Puzzle outline border is partial or ambiguous`. Read the mask from the current PNG and give it manually (`--puzzle 'c,r;c,r;...'` with the same `--puzzle-image`); do not reuse an example mask for another outline. Stop if the frame is unclear.
 - **Cell error:** image mode refuses an "uncertain or modified" cell (for example an enhanced rune). Transcribe the base types of all 30 cells in row order from the PNG. Stop if a type, or an overlay's effect on the route, is unclear.
 - **No route found:** if `planPuzzle` finds none, extend a base route with random adjacent moves and accept only a route that `verifyPuzzle` in `phone/puzzle-route.js` confirms. Check the first-batch combo count before a guarded drag.
+
+## Arena (競技場)
+
+Use **挑戰競技場**, not 晉階試煉, for the 競技場戰鬥 task. **Never withdraw** (a withdrawal uses a ticket and gives no score or task credit). Preparation (戰鬥準備) spends no ticket; one entry costs one ticket; stop at zero tickets or an unclear cost and never buy a refill. Tickets reset at noon. Inspect each defender's skills (the tower color does not tell them) and read each wave against the shield table; do not use 刷新 (cost unverified). Choose an approved helper; no mercenary and no team change. After a result read the remaining tickets and the task bar; stop if the counter did not advance. 戰力點: zero HP costs 30% of the points, zero points loses; there is no stone revival or 龍刻. Rank uses remaining points, turns, highest combo, last-turn damage and clear time.
+
+## Team and stage rules
+
+- Before entry check title, difficulty, cost, NEW/CLEAR and backpack space. A first-clear reward is not a repeat reward. A relic (遺跡特許) coin fee applies on entry; stamina approval does not authorize it. A 神木之芽 is not a Magic Stone.
+- **潘朵拉盒子** is a turn-start 龍脈儀 team ability, not a portrait skill or 龍刻脈動. Inspect the gauge before use. For three turns the outer columns cannot dissolve or explode and each real combo adds six counted combos; use `--sealed 0,5` only while it is active. An Elf mark alone is not enhancement. Five total combos give the leader pair its large multiplier. A damage estimate alone does not establish a clear.
+- Locked runes move and match; do not mark them `!`. Inspect each active-skill portrait after a reset; saved CD readings are not readiness.
+
+## Rune states and saved rules
+
+If a rune, card or effect is uncertain, stop input and ask. Only the user's answer on the review page counts (not chat, a model, an outcome, or an answer to an older prompt). Do not edit `review/labels.csv` or transcribe chat. Manual agent labels need `source=visual`, an explicit `base:variant` and an evidence file. Models are advisory and never authorize a tap.
+
+- **Briar** (fixed to the tile): the route may cross but not end on it. **Thorn** is the black fence. **Shocked** is one state. **Iced** is the matchable first turn of skill 491; **Frozen** is the later ice shell. **Burning** marks the fire trail. `edgeNoClear` and `noSolvable` are different effects. **Shield** and **Curse** travel with the rune. A **Hurricane** covers a column. A question mark hides the base; a disguised rune imitates another color and needs independent evidence.
+- Handling rules: normal, clear only if useful, must clear, must not clear, do not touch, unknown. When the user confirms a **new state**, add a scoped rule here (name, appearance, cells, handling, evidence) before planning around it.
+- `phone/tools/known_states.py` reads saved answers and does not recognize new marks. `--crop` alone always stops; add `--disguise-ruled-out` only with independent evidence for **this cell** (whole 180x180 cell, never masked or resized). With evidence for the base and **all** states use `--cell BASE STATES`. Exit 1 or a null token means stop. Conflicts (equal-time answers, identical pixels with different labels, conflicting handling) mean stop.
+- An enhanced rune, Elf emblem or Pandora skull keeps its base color. `do not touch` (`!`) forbids pickup and swap but permits matches; use it only for ordinary states and weathering. Shattered, shocked and frozen cells and combinations such as `frozen;weathered` stop. Never turn `must clear` into ordinary handling.
 
 ## Phone and tool hazards
 

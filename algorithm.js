@@ -1,7 +1,7 @@
 // TOS Auto Spinner - Rune Movement Algorithm
 
 /**
- * Per-cell constraint flags for real-game board effects (PROJECT-FACTS P9).
+ * Per-cell constraint flags for real-game board effects.
  * Passed as a 5x6 bitmask grid `flags[y][x]`; flags are POSITIONAL — they
  * stay with the cell, not the rune (matches the sealed-column observation;
  * per-rune travelling effects use a different mechanism — see FROZEN below).
@@ -14,7 +14,7 @@ const CELL_FLAGS = {
 };
 
 /**
- * Frozen rune (PROJECT-FACTS P16 ice mechanic): a PER-RUNE travelling effect,
+ * Frozen rune (ice mechanic): a PER-RUNE travelling effect,
  * unlike the positional CELL_FLAGS above. In-game an ICED rune is fully
  * normal and dissolvable, but if it survives a spin round it FREEZES for 3
  * rounds. A frozen rune moves, swaps, and falls like any other rune (the ice
@@ -34,7 +34,7 @@ const FROZEN = 6;
 const ATTR_TYPES = [0, 1, 2, 3, 4];
 
 /**
- * Shielded rune (PROJECT-FACTS P24, corrected 2026-07-10 — see P30/L40): a
+ * Shielded rune (corrected 2026-07-10): a
  * PER-RUNE travelling status, same family as FROZEN above (travels WITH the
  * dragged rune, so it needs the same in-band board-value trick — a plain
  * positional Set can't follow a rune through a drag path). UNLIKE frozen,
@@ -54,7 +54,7 @@ const ATTR_TYPES = [0, 1, 2, 3, 4];
 const SHIELD_BASE = 7;
 
 /**
- * Cursed rune (PROJECT-FACTS P37, corrected P38: originally modeled
+ * Cursed rune (corrected: originally modeled
  * POSITIONALLY like the fire-hazard mechanic — WRONG, per live User
  * correction: "the curse badge will follow the rune unlike fire-hazard
  * mechanic"). Same PER-RUNE travelling family as shield/FROZEN above, so it
@@ -64,7 +64,7 @@ const SHIELD_BASE = 7;
  * same color), but a board where a cursed cell's rune actually gets swept
  * into ANY wave's dissolving group is simply forbidden as an answer — same
  * "matches normally, reject the outcome" posture as the ORIGINAL
- * hazardPositions fix (P22/P23/L34), just tracked by RUNE IDENTITY (this
+ * hazardPositions fix, just tracked by RUNE IDENTITY (this
  * board value) instead of a fixed board COORDINATE, since the User confirmed
  * this effect travels with the dragged rune through swaps/gravity, a plain
  * position Set cannot follow that.
@@ -145,9 +145,9 @@ function firstWaveNoOk(sim, types) {
   return true;
 }
 
-// --first-wave-have (P32): the mirror image of firstWaveNoOk — every listed
+// --first-wave-have: the mirror image of firstWaveNoOk — every listed
 // type must clear AT LEAST ONE rune in wave 1 (not necessarily all of it,
-// unlike clearTypes/P14). Callers are expected to pass an already-feasible
+// unlike clearTypes/). Callers are expected to pass an already-feasible
 // list (autospin.js drops types with too few runes on the board before
 // calling the solver, per the CLEAR_ALL_INFEASIBLE-style interactive prompt).
 function firstWaveHaveOk(sim, types) {
@@ -1014,14 +1014,13 @@ class RuneSolver {
  * L/T-shaped connected matches into one combo via flood fill, (c) simulates
  * clear -> gravity -> cascade chains. No skyfall: cleared cells stay empty
  * (spec §7 states skyfall is animation-only for solving).
- * Rune encoding is this project's (0=Water..5=Heart), NOT the spec's — see
- * PROJECT-FACTS.md F9.
+ * Rune encoding is this project's (0=Water..5=Heart), NOT the spec's (docs/autodora-algorithm-spec.md swaps Water and Fire).
  */
 class BoardSimulator {
   /**
    * Find combo groups on a static board.
    * @param {number[]} sealedColumns columns whose runes can be dragged but
-   *   never dissolve (real-game special mode, PROJECT-FACTS P6/P9); sealed
+   * never dissolve (real-game special mode); sealed
    *   cells break runs and never join groups.
    * @param {number[][]|null} flags per-cell CELL_FLAGS bitmask grid; cells
    *   with NO_DISSOLVE behave like sealed cells. Composes with sealedColumns.
@@ -1138,7 +1137,7 @@ class BoardSimulator {
    * Mutates a clone; the input board is untouched.
    * @param {Iterable<number>|null} options.hazardPositions x*10+y packed
    *   positions that must NEVER appear in any dissolving group, in ANY
-   *   cascade wave (P22) — matched using NORMAL (unmodified) run rules, not
+   * cascade wave — matched using NORMAL (unmodified) run rules, not
    *   a structural exclusion; see hazardViolated below.
    * @returns {{totalCombos, firstCombos, firstRunes, firstClearedByType, chains, groups, boardAfter, hazardViolated, shieldViolated, shieldRemaining, shieldTotal}}
    *   firstRunes = total orbs dissolved in the FIRST wave (some bosses, e.g.
@@ -1150,14 +1149,14 @@ class BoardSimulator {
    *   outcome, not merely a suboptimal one.
    *   shieldViolated = true if, for some type t, the board started with
    *   shieldTotal[t] > 0 and ended with shieldRemaining[t] === 0 across all
-   *   cascade waves (P30) — a shielded rune CAN dissolve normally, it's only
+   * cascade waves — a shielded rune CAN dissolve normally, it's only
    *   forbidden to reduce a color's shield count to zero (User-stated: "if
    *   board has zero shield rune, the card cannot attack").
    *   reserveViolated = true if, for some type t in options.reserveTypes, its
    *   on-board count dropped below its OWN min-run threshold (2 for a
    *   twoMatch type, else 3) across all cascade waves combined — i.e. this
    *   wave didn't just clear some of type t, it left too few to ever form
-   *   another whole combo of it. Used by `--first-wave-have` (P32): when a
+   * another whole combo of it. Used by `--first-wave-have`: when a
    *   co-listed type can't be achieved this round (too few on the board),
    *   the achievable types must not be drained past their own combo floor,
    *   so a future spin can still form a fresh combo of them once the
@@ -1168,8 +1167,8 @@ class BoardSimulator {
     const flags = options.flags ?? null;
     const twoMatch = options.twoMatch ?? null;
     const noSolvableTypes = options.noSolvableTypes ?? null;
-    // Positional "never dissolve here" hazard cells (P22, fixed 2026-07-10 —
-    // see LESSONS L34). UNLIKE sealedColumns/CELL_FLAGS.NO_DISSOLVE, this is
+    // Positional "never dissolve here" hazard cells (fixed 2026-07-10).
+    // UNLIKE sealedColumns/CELL_FLAGS.NO_DISSOLVE, this is
     // NOT a structural match-finding exclusion: the User confirmed live that
     // the real game does NOT break a run at a hazard cell — a run of 4
     // touching one hazard cell dissolves ALL 4, hazard cell included, same
@@ -1195,12 +1194,12 @@ class BoardSimulator {
     const firstClearedByType = Array(6).fill(0);
     const allGroups = [];
     let hazardViolated = false;
-    // Curse mechanic (P37, corrected P38): a PER-RUNE "never dissolve" —
+    // Curse mechanic (corrected): a PER-RUNE "never dissolve" —
     // checked the same place/way as shield's decrement below (BEFORE the
     // cell is cleared to -1), since a cursed rune can travel through
     // gravity/cascades to a different cell than where it started.
     let curseViolated = false;
-    // Shield mechanic (P24, corrected P30/L40): count per-type shielded
+    // Shield mechanic (corrected): count per-type shielded
     // runes present at the start, decrement as they're actually swept into a
     // dissolving group (checked BEFORE the cell is cleared to -1, below).
     const shieldTotal = Array(6).fill(0);
@@ -1211,7 +1210,7 @@ class BoardSimulator {
       }
     }
     const shieldRemaining = shieldTotal.slice();
-    // Reserve-floor types (P32, --first-wave-have's partial-infeasibility
+    // Reserve-floor types (--first-wave-have's partial-infeasibility
     // fallback): track total cleared per type across ALL waves (not just
     // wave 1 — a type drained via later cascades is just as unavailable next
     // round), compared against its own min-run threshold at the end.
@@ -1286,7 +1285,7 @@ class BoardSimulator {
 
 /**
  * Beam-search solver ported from docs/autodora-algorithm-spec.md (DoraHeart V2),
- * adapted to this project: rune encoding 0=Water..5=Heart (PROJECT-FACTS F9),
+ * adapted to this project: rune encoding 0=Water..5=Heart,
  * board grid[y][x] 6 wide x 5 high, 4-directional by default (8-dir is spec
  * default but diagonal drags are UNVERIFIED on the louisalflame simulator —
  * enable via moveMode: 8 only after a real-browser test).
@@ -1310,7 +1309,7 @@ class DoraSolver {
     // Per-cell CELL_FLAGS bitmask grid (positional; composes with sealedColumns)
     this.flags = options.flags ?? null;
     // Cells whose FIRST-WAVE clearing is heavily rewarded (e.g. electric runes,
-    // P11: they interrupt drags and block attacking until dissolved). First
+    // they interrupt drags and block attacking until dissolved). First
     // wave only — after gravity their coordinates no longer identify them.
     this.priorityCells = options.priorityCells ?? [];
     // Target for FIRST-wave combos (before cascades). When > 0 the beam is
@@ -1417,19 +1416,19 @@ class DoraSolver {
     // dissolve after gravity/cascades; only the opening dissolve is blocked.
     this.firstWaveNoTypes = [...new Set(options.firstWaveNoTypes ?? [])];
     // Rune types that must EACH clear at least one rune in the FIRST wave
-    // (P32, `--first-wave-have`) — mirror image of firstWaveNoTypes. Callers
+    // (`--first-wave-have`) — mirror image of firstWaveNoTypes. Callers
     // (autospin.js) are expected to have already dropped any type that's
     // provably infeasible this round (too few on the board), same pattern as
     // clearTypes' CLEAR_ALL_INFEASIBLE prompt.
     this.firstWaveHaveTypes = [...new Set(options.firstWaveHaveTypes ?? [])];
     // Types that must not be drained below their own min-run threshold
-    // across ANY wave (P32's partial-infeasibility fallback: when a sibling
+    // across ANY wave (partial-infeasibility fallback: when a sibling
     // --first-wave-have type can't be achieved this round, the achievable
     // ones must keep enough on the board for a future combo, not just be
     // freely consumed). Threaded straight into BoardSimulator.resolve.
     this.reserveTypes = [...new Set(options.reserveTypes ?? [])];
-    // POSITIONAL cells that must never dissolve, in ANY wave (P22, fixed
-    // 2026-07-10, L34) — see BoardSimulator.resolve's hazardPositions doc.
+    // POSITIONAL cells that must never dissolve, in ANY wave (fixed
+    // 2026-07-10) — see BoardSimulator.resolve's hazardPositions doc.
     // UNLIKE sealedColumns/flags, this does NOT exclude the cell from
     // matching; a violating board is simply forbidden as a final answer
     // (calculateWeight forces weight=-Infinity and solve() never lets it
@@ -1461,7 +1460,7 @@ class DoraSolver {
         for (let x = 0; x < board.width; x++) {
           const v = board.get(x, y);
           // Shielded runes ARE owed here (baseType) — they dissolve normally
-          // (P30); only true FROZEN runes never dissolve and stay un-owed.
+          // only true FROZEN runes never dissolve and stay un-owed.
           const bt = baseType(v);
           if (bt >= 0 && bt < FROZEN) this.clearTypeTotals[bt]++;
         }
@@ -1560,16 +1559,16 @@ class DoraSolver {
    */
   calculateWeight(board) {
     const sim = BoardSimulator.resolve(board, {sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes, hazardPositions: this.hazardPositions, reserveTypes: this.reserveTypes.length > 0 ? this.reserveTypes : null});
-    // A hazard violation (P22) is not merely suboptimal — it's forbidden.
+    // A hazard violation is not merely suboptimal — it's forbidden.
     // -Infinity keeps it out of the beam naturally (never wins a searchScore
     // comparison) AND out of best/bestQualified/bestHardOnly (see solve()'s
     // explicit `!sim.hazardViolated` gate below — weight alone isn't enough
     // if EVERY reachable state happens to violate it).
-    // Same treatment for a shield violation (P30): reducing a color's
+    // Same treatment for a shield violation: reducing a color's
     // shielded-rune count to zero is forbidden, not merely suboptimal.
-    // Same again for a reserve violation (P32): draining a --first-wave-have
+    // Same again for a reserve violation: draining a --first-wave-have
     // sibling type below its own combo floor is forbidden, not suboptimal.
-    // Same again for a curse violation (P37/P38): a cursed rune dissolving,
+    // Same again for a curse violation: a cursed rune dissolving,
     // in ANY wave, is forbidden, not suboptimal.
     if (sim.hazardViolated || sim.shieldViolated || sim.reserveViolated || sim.curseViolated) return {weight: -Infinity, sim};
     const t = this.tunable;
@@ -1594,7 +1593,7 @@ class DoraSolver {
 
   /**
    * Steering + soft-qualification for one already-resolved candidate board
-   * (extracted 2026-07-10, L54/P50, from solve()'s beam-expansion loop as a
+   * (extracted 2026-07-10, from solve's beam-expansion loop as a
    * PURE mechanical move — same formulas, same `this.` field reads, zero
    * behavior change; verify.js's full suite re-passing after the extraction
    * is the proof). Exists as its own method so RearrangeSolver (a permutation
@@ -1815,7 +1814,7 @@ class DoraSolver {
           const endOk = (this.endCells === null || this.endCells.some(e => nx === e.x && ny === e.y))
             && (this.avoidEndCells === null || !this.avoidEndCells.has(nx * 10 + ny));
           // hazardOk/shieldOk/reserveOk/curseOk gate EVERY tier
-          // unconditionally (P22/P30/P32/P37): a hazard, shield, reserve-
+          // unconditionally: a hazard, shield, reserve-
           // floor, or curse violation is forbidden, not merely undesirable,
           // so it must never become best/bestQualified/bestHardOnly even
           // when no other demand is active. Weight alone (-Infinity in
@@ -1908,7 +1907,7 @@ class DoraSolver {
 }
 
 /**
- * Two-phase first-wave-combo planner (PROJECT-FACTS P10). DoraSolver's beam
+ * Two-phase first-wave-combo planner. DoraSolver's beam
  * search finds first-wave targets only when the setup is shallow; this class
  * trades total-weight optimization for a NEAR-GUARANTEE on first-wave combos:
  *
@@ -1966,13 +1965,13 @@ class TargetPlanner {
     this.twoMatch = options.twoMatch ?? null; // types dissolving at run of 2
     this.noSolvableTypes = [...new Set(options.noSolvableTypes ?? [])];
     this.firstWaveNoTypes = [...new Set(options.firstWaveNoTypes ?? [])];
-    // --first-wave-have (P32) and its reserve-floor fallback — VERIFICATION-
+    // --first-wave-have and its reserve-floor fallback — VERIFICATION-
     // ONLY here (same reasoning as firstWaveNoTypes/hazardPositions): a
     // routed target that doesn't satisfy the demand, or that drains a
     // reserve-floor type too far, is rejected rather than steered around.
     this.firstWaveHaveTypes = [...new Set(options.firstWaveHaveTypes ?? [])];
     this.reserveTypes = [...new Set(options.reserveTypes ?? [])];
-    // POSITIONAL never-dissolve hazard cells (P22) — VERIFICATION-ONLY here,
+    // POSITIONAL never-dissolve hazard cells — VERIFICATION-ONLY here,
     // same reasoning as clearTypes just below: a routed target that happens
     // to sweep a hazard cell into a dissolve is rejected, never constructed.
     this.hazardPositions = options.hazardPositions
@@ -1988,7 +1987,7 @@ class TargetPlanner {
       for (let y = 0; y < board.height; y++) {
         for (let x = 0; x < board.width; x++) {
           const v = board.get(x, y);
-          const bt = baseType(v); // shielded runes ARE owed (P30); frozen never are
+          const bt = baseType(v); // shielded runes ARE owed; frozen never are
           if (bt >= 0 && bt < FROZEN) this.clearTypeTotals[bt]++;
         }
       }
@@ -2220,7 +2219,7 @@ class TargetPlanner {
    *         | 'routing-failed' (targets exist; no drag path found — try a
    *           wider beamWidth / longer maxPath)
    */
-  // ---- clear-all-of-type via coverage lines (PROJECT-FACTS P14) ----
+  // ---- clear-all-of-type via coverage lines ----
   // DoraSolver's beam can't gather every rune of a scattered scarce type into
   // one dissolving group (C=4,5 MUST be a single group), so it MISSes clear-all
   // (measured: 3/5 even at beam 16000, no pins). The fix is CONSTRUCTIVE but
@@ -2341,7 +2340,7 @@ class TargetPlanner {
                 : {solution: null, reason: 'routing-failed', targetsTried: tried};
   }
 
-  // ---- first-wave-have via minimal coverage (PROJECT-FACTS P32/P33) ----
+  // ---- first-wave-have via minimal coverage ----
   // Requiring N DIFFERENT types to each dissolve at least once in wave 1 is
   // a much tighter simultaneous target than DoraSolver's greedy beam steering
   // reliably finds (measured live: 5 types, only 2/5 achieved at beam 6400 —
@@ -2352,8 +2351,8 @@ class TargetPlanner {
   // types + routeToTarget machinery as planClearAllTargets/solveClearAll.
 
   /** Single min-run-length line placements of `type` — candidates for "at
-   * least one dissolve" (P32), as opposed to coverageSets' full-count
-   * partition (clear-all, P14). */
+   * least one dissolve", as opposed to coverageSets' full-count
+   * partition (clear-all). */
   haveSets(type) {
     const minRun = this.twoMatch && [...this.twoMatch].includes(type) ? 2 : 3;
     return this.linePlacements(type, minRun);
@@ -2431,7 +2430,7 @@ class TargetPlanner {
     if (this.clearTypes.length > 0) return this.solveClearAll();
     // first-wave-have across several DIFFERENT types is a much tighter
     // simultaneous target than DoraSolver's greedy steering reliably finds
-    // (P32/P33) — same constructive-coverage escape hatch as clear-all.
+    // — same constructive-coverage escape hatch as clear-all.
     if (this.firstWaveHaveTypes.length > 0) return this.solveHave();
     const targets = this.planTargets();
     if (targets.length === 0) return {solution: null, reason: 'no-feasible-target', targetsTried: 0};
@@ -2467,7 +2466,7 @@ class TargetPlanner {
 }
 
 /**
- * 排珠 rearrangement mode (P50, 2026-07-10, User-requested + User-confirmed
+ * 排珠 rearrangement mode (2026-07-10, User-requested + User-confirmed
  * design). A card skill: runes can be dragged to ANY position and released
  * WITHOUT triggering a dissolve — only when the stage's timer expires does a
  * normal full cascade resolve run. User-confirmed model: multiple SEPARATE
@@ -2495,14 +2494,14 @@ class TargetPlanner {
  * actual executable sequence of drags (decomposeRearrangement below).
  *
  * Movability: a cell can participate in ANY swap unless CELL_FLAGS.NO_SWAP
- * is set on it (hurricane/locked cells — P9/P29). NO_PICKUP does NOT reduce
+ * is set on it (hurricane/locked cells). NO_PICKUP does NOT reduce
  * reachability here (unlike single-drag solving): a NO_PICKUP cell's rune
  * can still be relocated by a DIFFERENT drag that swaps something else INTO
  * it, displacing it out — NO_PICKUP only restricts which cell a PHYSICAL
  * drag may START from, and decomposeRearrangement never needs to start a
  * drag on a NO_PICKUP cell to relocate its contents (see BFS donor search:
  * a NO_PICKUP cell is only ever the DESTINATION of the final swap in a
- * chain, never required to be the drag's start). Sealed columns (P6) do NOT
+ * chain, never required to be the drag's start). Sealed columns do NOT
  * restrict movability at all (only dissolve, which BoardSimulator.resolve
  * already models) — a rune can be dragged into or out of a sealed column
  * freely under this mode, same as ordinary dragging.
@@ -2513,9 +2512,9 @@ class TargetPlanner {
  * construction, not a search limitation.
  */
 // Connected components of swappable cells (4-directional grid adjacency,
-// restricted to non-NO_SWAP cells). Extracted as a module function (L55-
+// restricted to non-NO_SWAP cells). Extracted as a module function (
 // style pure refactor — RearrangeSolver.movableComponents() now delegates
-// here unchanged) so RearrangeCoveragePlanner (P52) can reuse it without
+// here unchanged) so RearrangeCoveragePlanner can reuse it without
 // needing a RearrangeSolver instance.
 function computeMovableComponents(board, flags) {
   const w = board.width, h = board.height;
@@ -2672,14 +2671,14 @@ class RearrangeSolver {
 }
 
 /**
- * Enumerate CANDIDATE first-drag paths under --convert (P55, 2026-07-11 —
- * supersedes P54's findSafeFirstDrag, which had a real math error: it
+ * Enumerate CANDIDATE first-drag paths under --convert (2026-07-11 —
+ * supersedes the earlier findSafeFirstDrag, which had a real math error: it
  * assumed a drag whose left-behind cells all have TARGET===convertType is
  * automatically zero-disruption, but that's false. Rigorous check: forcing
  * a cell to convertType DESTROYS whatever original value it held (the
  * `board.set` in applyDragSwap overwrites it BEFORE the swap can preserve
  * it — this happens even at the drag's own DESTINATION cell, not just
- * intermediates, which P54's proof missed). A destroyed value only causes
+ * intermediates, which the earlier proof missed). A destroyed value only causes
  * zero net disruption if it exactly matches what's being conjured
  * (convertType) in aggregate across the whole path — a condition strong
  * enough that it's rarely satisfiable by construction, so proving safety
@@ -2767,7 +2766,7 @@ function enumerateCandidateFirstDrags(originalBoard, targetBoard, movableCells, 
  * is used ONLY to decide a safe PROCESSING ORDER, not to constrain paths.
  *
  * --convert composition (2026-07-10, User-requested + User-confirmed
- * design): the touch-conversion card skill (P46) can be layered on top —
+ * design): the touch-conversion card skill can be layered on top —
  * "only the FIRST drag converts, and the touched-rune count can be
  * infinite (--convert TYPE:max)". Only the first PHYSICAL drag actually
  * generated (not the first leaf processed — some leaves already match
@@ -2778,7 +2777,7 @@ function enumerateCandidateFirstDrags(originalBoard, targetBoard, movableCells, 
  * RearrangeSolver already chose the target board, it is a pure EXECUTION
  * side-effect on top of an already-fixed plan — same "bonus, not a
  * requirement" model as single-drag --convert composing with --clear-all
- * (P48): the search never needs to know about it.
+ * the search never needs to know about it.
  *
  * Consequence for the leaf-pruning invariant above: forcing some of the
  * first drag's LEFT-BEHIND cells to convertType is a genuine rune-TYPE
@@ -2790,7 +2789,7 @@ function enumerateCandidateFirstDrags(originalBoard, targetBoard, movableCells, 
  * handled by skipping that leaf's fix entirely (best-effort: it keeps
  * whatever value conversion left it with) rather than crashing.
  *
- * INTERNAL helper (P55) — not exported directly. `forcedFirstPath`, when
+ * INTERNAL helper — not exported directly. `forcedFirstPath`, when
  * given, is executed as drag #1 with conversion applied (used by the
  * public `decomposeRearrangement` below to try several candidate first
  * drags and keep whichever performs best); when null, ordinary leaf-
@@ -2826,7 +2825,7 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
   // Spanning tree(s) via BFS from an arbitrary root per connected component
   // (a component here can only be entered from within — grid-adjacency
   // restricted to movableSet — so BFS naturally stays inside one component).
-  // Built BEFORE any drags (including the P54 pre-pass below) so `pruned`/
+  // Built BEFORE any drags (including the pre-pass below) so `pruned`/
   // `degree` bookkeeping starts from one consistent structure and every
   // "this cell is done" event — whether from the pre-pass or the main
   // loop — goes through the SAME pruneCell() and stays correctly reflected.
@@ -2860,7 +2859,7 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
   // Mark a cell DONE: remove it from further consideration (never a donor,
   // never an intermediate, never re-visited) and correctly propagate the
   // removal to the spanning tree's degree bookkeeping — this is the exact
-  // step a bug (L59) omitted for the P54 pre-pass's cells, letting a LATER
+  // step a bug omitted for the pre-pass's cells, letting a LATER
   // drag route straight through an already-fixed cell and destroy it. Both
   // the pre-pass and the main loop below call this SAME function so the
   // invariant ("not-yet-pruned cells' multiset === target's multiset over
@@ -2875,7 +2874,7 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
     }
   };
 
-  // P55: if the caller (decomposeRearrangement's multi-candidate search)
+  // if the caller (decomposeRearrangement's multi-candidate search)
   // supplied a specific FIRST drag to try, execute it here with conversion
   // applied, then pruneCell() every cell on its path (all of them end up
   // EXACTLY matching their target: donor+intermediates become
@@ -2944,8 +2943,8 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
         // (not skippable) — if no forcedFirstPath was supplied or it
         // didn't fully resolve here (drags.length still 0), this loop's
         // own first constructed drag must still apply it, exactly like
-        // the original P51 behavior, accepting whatever disruption
-        // follows (P55's caller tries several forced candidates
+        // the original behavior, accepting whatever disruption
+        // follows (the caller tries several forced candidates
         // specifically to avoid landing here with a bad outcome, but this
         // fallback always exists as the floor).
         const applyConvert = convertType !== null && drags.length === 0;
@@ -2971,15 +2970,15 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
  * Decompose a target rearrangement into an executable SEQUENCE of separate
  * drags (排珠, RearrangeSolver's companion) — public entry point.
  *
- * --convert composition (P55, 2026-07-11, User-requested + User-steered:
+ * --convert composition (2026-07-11, User-requested + User-steered:
  * "why don't make it like, what is the best path of first-convert-N that
  * will make the board fulfill {demand}... is it not possible? or too much
  * combination?"): when convertType is active, an EARLIER version of this
- * (P54) tried to derive a "provably safe" first drag in closed form — that
+ * tried to derive a "provably safe" first drag in closed form — that
  * had a genuine math error (see enumerateCandidateFirstDrags' doc: forcing
  * a cell to convertType destroys its original value even at the drag's
  * OWN destination, which the earlier proof missed) and made results WORSE
- * on live testing (L59), not better. Direct search-and-verify, per the
+ * on live testing, not better. Direct search-and-verify, per the
  * User's own suggestion, replaced it: try several PLAUSIBLE candidate
  * first drags (`enumerateCandidateFirstDrags`, capped at `limit`) PLUS the
  * "no forced choice" baseline (ordinary leaf-pruning picks drag #1
@@ -2992,7 +2991,7 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
  * candidates, each individually O(cells) to decompose — fast, ~30 cells
  * max, so trying a dozen costs nothing noticeable) and is NOT guaranteed
  * to find a zero-disruption drag if none exists among the candidates
- * tried — but it can never do WORSE than the pre-P54 baseline (that
+ * tried — but it can never do WORSE than the baseline (that
  * baseline is always one of the candidates), and empirically recovers the
  * full target whenever a workable first drag exists among the ones tried.
  *
@@ -3009,7 +3008,7 @@ function decomposeRearrangementOnce(originalBoard, targetBoard, movableCells, co
  *   conversion is active. Callers doing any post-decomposition demand
  *   check (--clear-all, --want-group, etc.) must use THIS board, never
  *   targetBoard, or they'd be checking an arrangement that no longer
- *   exists after real conversion happened (P48/P53).
+ * exists after real conversion happened.
  */
 function decomposeRearrangement(originalBoard, targetBoard, movableCells, convertType = null, convertCount = 0) {
   if (convertType === null || convertCount <= 0) {
@@ -3021,7 +3020,7 @@ function decomposeRearrangement(originalBoard, targetBoard, movableCells, conver
   // decomposeRearrangement call — cheap for ONE call, but compounds badly
   // across a test suite exercising this path repeatedly (measured live:
   // raising this to movableCells.length blew verify.js's runtime from
-  // seconds to 4+ minutes with ZERO correctness benefit — P56's
+  // seconds to 4+ minutes with ZERO correctness benefit — the earlier
   // solveRearrangeConvertAware now supersedes this function as the
   // GUARANTEED-correct path for anything that truly needs the exact
   // target; this internal search stays a cheap best-effort fallback).
@@ -3044,18 +3043,18 @@ function decomposeRearrangement(originalBoard, targetBoard, movableCells, conver
 
 /**
  * Constructive full/partial-coverage planner for 排珠 rearrangement mode
- * (P52, 2026-07-11, User-requested: "TargetPlanner works for RearrangeSolver
+ * (2026-07-11, User-requested: "TargetPlanner works for RearrangeSolver
  * also... so we can achieve --first-runes 30"). Unlike TargetPlanner (single-
  * drag mode), this planner does NOT need to approximately ROUTE toward a
  * target — decomposeRearrangement can realize ANY constructed permutation of
- * a movable component's runes EXACTLY (P50's leaf-pruning guarantee), so the
+ * a movable component's runes EXACTLY (the leaf-pruning guarantee), so the
  * only real work is CONSTRUCTION: given the runes actually present in a
  * connected movable component, tile as much of it as possible into valid
  * same-color runs (>=minRun per color), then verify the assembled candidate
  * board with an independent BoardSimulator.resolve() against every active
  * demand — same "construct plausible candidates, verify independently,
  * reject if it doesn't hold up" discipline as every other planner in this
- * codebase (TargetPlanner's routeToTarget verification, P14/P32/33).
+ * codebase (TargetPlanner's routeToTarget verification).
  *
  * Escalation trigger (phone/autospin.js): invoked ONLY when RearrangeSolver's
  * own beam search over swaps misses an active demand (minFirstCombos/
@@ -3087,7 +3086,7 @@ function decomposeRearrangement(originalBoard, targetBoard, movableCells, conver
  *   copy; see phone/autospin.js's escalation-failure log wording.
  * - priorityCells (DoraSolver's first-wave-priority weight bonus, used for
  *   electric/iced runes) is not threaded through --rearrange at all yet (a
- *   pre-existing P50 gap, not new to this planner) — not addressed here.
+ * pre-existing gap, not new to this planner) — not addressed here.
  */
 class RearrangeCoveragePlanner {
   constructor(board, options = {}) {
@@ -3106,7 +3105,7 @@ class RearrangeCoveragePlanner {
     this.wantGroupSize = options.wantGroupSize ?? 0;
     this.minFirstRunes = options.minFirstRunes ?? 0;
     this.exactFirstRunes = options.exactFirstRunes ?? false;
-    // Default raised 50000->300000 after live testing (L57): an uneven
+    // Default raised 50000->300000 after live testing: an uneven
     // color distribution (5,6,6,6,4,3 across 30 cells) needed up to ~730K
     // attempts on an unlucky restart, but as few as ~24K on a lucky one —
     // search speed is ~1us/attempt (measured), so 300000 stays well under
@@ -3169,7 +3168,7 @@ class RearrangeCoveragePlanner {
    * dead ends) before ever trying a column-based one that would succeed
    * immediately; e.g. 5-per-color on a 5-tall board tiles trivially as one
    * color per COLUMN, but a right-first search may never reach it in
-   * budget. Caught live in this project's own pre-ship testing (L57).
+   * budget. Caught live in this project's own pre-ship testing.
    * @returns {{covered: Map<cellKey, type>|null, coveredCount: number,
    *   attempts: number}} cellKey = x*10+y (matches this file's existing
    *   hazardPositions/curse convention); a covered value of -1 means "left
@@ -3225,7 +3224,7 @@ class RearrangeCoveragePlanner {
           // uses all 5 cleanly, since any run length >=minRun is a valid
           // dissolving group). Set dedups when they're equal.
           const maxLen = Math.min(strip.length, remaining[t]);
-          // maxLen FIRST (L57): for full-coverage tiling, consuming ALL
+          // maxLen FIRST: for full-coverage tiling, consuming ALL
           // remaining supply of a color in one run is almost always better
           // than the minimum-length run — trying `need` first commits to a
           // short run and recurses deep into that choice (leaving an
@@ -3267,7 +3266,7 @@ class RearrangeCoveragePlanner {
     const movableCells = components.flat();
     let totalAttempts = 0;
 
-    // Direction/color-order restarts (L57): a single fixed exploration
+    // Direction/color-order restarts: a single fixed exploration
     // order can exhaustively fail every tiling reachable in that order
     // (burning the whole attempts budget) before ever trying an order that
     // succeeds immediately — e.g. always-rightward-first search can miss a
@@ -3313,7 +3312,7 @@ class RearrangeCoveragePlanner {
         assignedCells.add(key);
         leftoverCounts[t]--;
       }
-      // Greedy geometric anti-adjacency leftover fill (L57 — a round-robin
+      // Greedy geometric anti-adjacency leftover fill (a round-robin
       // fill was tried first and FAILED live in this project's own testing:
       // a firstWaveNoTypes color, being 100% excluded from deliberate
       // placement, ends up as the OVERWHELMING majority of the leftover
@@ -3377,9 +3376,9 @@ class RearrangeCoveragePlanner {
 
 /**
  * Generate candidate FIRST-DRAG conversion corridors for --rearrange +
- * --convert (P56, 2026-07-11, User-requested: "guarantee perfection —
+ * --convert (2026-07-11, User-requested: "guarantee perfection —
  * teach the solver to build a target that already accounts for the forced
- * conversion from the start", explicitly accepted as bigger than P52,
+ * conversion from the start", explicitly accepted as bigger than,
  * correctness prioritized over speed for v1).
  *
  * Each candidate is a straight-line path [p0 (donor/start), p1, ..., pm
@@ -3427,12 +3426,12 @@ function enumerateConversionCandidates(board, movableCells, maxCandidates = 24) 
 
 /**
  * Construct the board that results from applying a conversion candidate's
- * FORCED FIRST DRAG (P56) — i.e. what the board looks like immediately
+ * FORCED FIRST DRAG — i.e. what the board looks like immediately
  * after drag #1, before any further (unrestricted, freely re-plannable)
  * drags. Matches applyDragSwap's real mechanics exactly: every cell in the
  * path EXCEPT THE LAST becomes convertType — the drag's own donor/start
- * cell IS forced too, a detail P54's original (flawed) proof missed, see
- * L59 — and the LAST cell (destination) receives the donor's ORIGINAL
+ * cell IS forced too, a detail the original (flawed) proof missed,
+ * — and the LAST cell (destination) receives the donor's ORIGINAL
  * value, carried through unconverted.
  * @param {Array<{x,y}>} path donor-first order, as enumerateConversionCandidates returns
  */
@@ -3446,7 +3445,7 @@ function buildConvertedBoard(originalBoard, path, convertType) {
 
 /**
  * UPPER bound on how many runes ANY single first wave can dissolve on any
- * rearrangement of `board` (P59 speed pass for solveRearrangeConvertAware —
+ * rearrangement of `board` (speed pass for solveRearrangeConvertAware —
  * the firstRunes sibling of computeMaxFirstCombosBound). Two independent
  * caps, both deliberately OVERESTIMATE-safe (the bound may exceed what is
  * actually reachable, but must never undercut it — pruning correctness
@@ -3461,7 +3460,7 @@ function buildConvertedBoard(originalBoard, path, convertType) {
  *   - position cap: cells where dissolution can never HAPPEN (sealed
  *     columns, NO_DISSOLVE flags, hazardPositions) don't count as
  *     dissolution room, no matter what rune is rearranged into them.
- * The shield survivor-floor (P30) is deliberately NOT modeled (it could
+ * The shield survivor-floor is deliberately NOT modeled (it could
  * only LOWER the true maximum — ignoring it keeps the bound an
  * overestimate, just a slightly looser one).
  */
@@ -3510,15 +3509,15 @@ function orderConversionCandidatesByBound(board, candidatePaths, options) {
 }
 
 /**
- * Convert-AWARE joint solver for --rearrange + --convert (P56, 2026-07-11
- * — supersedes P55's "choose target, then patch first-drag around it"
+ * Convert-AWARE joint solver for --rearrange + --convert (2026-07-11
+ * — supersedes the earlier "choose target, then patch first-drag around it"
  * approach, which exhaustive testing PROVED has a real ceiling: since a
  * target chosen ignorant of conversion may structurally have no
  * compatible first drag at all, no amount of first-drag cleverness can
  * always recover it).
  *
  * Reframing (User-proposed direction, directly implemented): drags AFTER
- * the first are completely unrestricted (P50's full-permutation
+ * the first are completely unrestricted (the earlier full-permutation
  * guarantee) — so conversion isn't a disruption to route around, it's
  * simply part of the STARTING POSITION for target selection. For each
  * candidate first-drag corridor (enumerateConversionCandidates), build the
@@ -3531,13 +3530,13 @@ function orderConversionCandidatesByBound(board, candidatePaths, options) {
  * GUARANTEE: the kept result is EXACTLY realizable with zero further risk
  * — the chosen first drag is executed for real (converting exactly what
  * buildConvertedBoard simulated), and everything after it is a NORMAL,
- * conversion-free decomposeRearrangement call, so the ORIGINAL P50 leaf-
- * pruning proof applies without any of P54/P55's caveats (no later drag
+ * conversion-free decomposeRearrangement call, so the ORIGINAL leaf-
+ * pruning proof applies without any of the earlier caveats (no later drag
  * can ever be starved of a value that conversion consumed, because the
  * "available supply" for phase 2 IS exactly the post-conversion board by
  * construction, not an aspiration about it).
  *
- * COST (P59 speed pass, 2026-07-12 — the pass the original
+ * COST (speed pass, 2026-07-12 — the pass the original
  * correctness-first version explicitly deferred): a full solve (cheap
  * RearrangeSolver pass, sometimes an expensive RearrangeCoveragePlanner
  * escalation, measured up to ~36s/candidate live on beam 160/steps 60)
@@ -3574,7 +3573,7 @@ function solveRearrangeConvertAware(board, options = {}) {
     (options.clearTypes ?? []).some(t => sim.firstClearedByType[t] < clearTotals(t)) ||
     (options.firstWaveHaveTypes ?? []).some(t => sim.firstClearedByType[t] === 0);
 
-  // P59 speed pass (2026-07-12, live-profiled): on the User's real 370s
+  // speed pass (2026-07-12, live-profiled): on the User's real 370s
   // ABORT board, the per-candidate cost split was RearrangeSolver ~31-35s
   // (the caller's rearrangeBeamWidth/rearrangeMaxSteps apply INSIDE every
   // candidate solve) vs RearrangeCoveragePlanner ~0.4s — and on the
@@ -3675,7 +3674,7 @@ function solveRearrangeConvertAware(board, options = {}) {
 }
 
 /**
- * Find the MAXIMUM achievable first-wave combo count on a board (P10):
+ * Find the MAXIMUM achievable first-wave combo count on a board:
  * upper-bound it from movable rune counts and resolvable-cell geometry, take
  * the DoraSolver result as the baseline, then let TargetPlanner construct
  * each higher N from the bound downward. Returns the best solution found —
@@ -3684,7 +3683,7 @@ function solveRearrangeConvertAware(board, options = {}) {
  */
 /**
  * Upper bound on achievable first-wave combos from movable rune counts and
- * resolvable-cell geometry (P10). Shared with phone/parallel.js's
+ * resolvable-cell geometry. Shared with phone/parallel.js's
  * solveMaxFirstCombosParallel so the two never drift out of sync.
  */
 function computeMaxFirstCombosBound(board, options = {}) {

@@ -24,7 +24,7 @@ Treat existing untracked files as uncommitted. For uncommitted changes without a
 - For backpack inspections, duplicate audits, and card operations, use the [backpack skill](.agents/skills/tos-backpack/SKILL.md).
 - Check the exact stage and difficulty before battle. Obtain approval before spending stamina or currency. Require approval for the exact cards and operation before a transfer, sale, fusion or dismantling. A duplicate is not permission to remove a card.
 - For recognition changes, capture the board first with `node phone/autospin.js --check`. This writes local artifacts. Ask the user about ambiguous game semantics before changing the solver.
-- For workflow failures, search [recorded pitfalls](docs/codex-harness/lessons/PITFALLS.md). Keep changes to the bounded task and stop after the shared retry budget.
+- For workflow failures, keep changes to the bounded task and stop after the shared retry budget.
 
 ## Verification and independent review
 
@@ -39,7 +39,7 @@ Use a fresh read-only **pi** reviewer for final acceptance of writes or external
 3. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/model 6.2-astra'`. In the picker, press Tab (`herdr agent send-keys "$pane" tab`) to switch the scope to `all`.
 4. Use the arrow keys to highlight **`gpt-6.2-astra [openai-codex]`**. Read the highlighted row before pressing Enter (`herdr agent send-keys "$pane" enter`). Do not select by row number.
 5. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/thinking xhigh'`. Read the pane with `herdr agent read "$pane" --source recent-unwrapped --lines 80`. Before sending any brief, confirm the new-session message, zero cost, and the exact footer **`(openai-codex) gpt-6.2-astra • xhigh`**.
-6. If any check fails, withhold the brief. Close an open picker with `herdr agent send-keys "$pane" esc`. Record the mismatch in [PITFALLS.md](docs/codex-harness/lessons/PITFALLS.md). Retry once from `/new`. If verification still fails, report a blocker without sending the brief.
+6. If any check fails, withhold the brief. Close an open picker with `herdr agent send-keys "$pane" esc`. Report the mismatch. Retry once from `/new`. If verification still fails, report a blocker without sending the brief.
 
 Pass the reviewer the goal, file scope, pre-existing changes, acceptance criteria, commands and results. Restrict tools to read-only access where possible. If shell access is necessary for Git, restrict the brief to read-only commands and disclose that this is procedural, not a sandbox. Preserve the shared limits on delegation depth, concurrency and parallel writes.
 
@@ -51,7 +51,7 @@ This file supplies instructions, not tool interception. The checks above run fro
 
 ## Legacy runtimes
 
-Only when actually running Codex, use the [legacy Codex runbook](CODEX-RUNBOOK.md). Claude Code retains its own `CLAUDE.md`. Do not apply either runtime's model defaults, hook bindings or CLI commands to pi. Leave their files in place while validators, historical evidence or recovery procedures depend on them.
+Codex runtime config lives in `.codex/`; Claude Code retains its own `CLAUDE.md`. Do not apply either runtime's model defaults, hook bindings or CLI commands to pi. Leave their files in place while validators depend on them.
 
 ## 13. Completion report format
 

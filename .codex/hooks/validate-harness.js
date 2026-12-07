@@ -1,9 +1,8 @@
 /*
 Status: COMPLETE
-Purpose: Validate harness presence, syntax subset, links, limits, agents, skill, identifiers, hook wiring, and secret patterns.
+Purpose: Validate Codex config, agents, hook wiring, router limits, links, and secret patterns.
 Readers: Harness maintainers, workers, reviewers, and future CI.
-Source of truth: docs/codex-harness/01-HARNESS-LEAK-DIAGNOSIS.md HL-01 through HL-03.
-Related: .codex/hooks/README.md.
+Source of truth: .codex/config.toml, .codex/agents/*.toml, .codex/hooks.json and the hook scripts here.
 */
 'use strict';
 const fs = require('fs');
@@ -15,24 +14,8 @@ const REQUIRED = [
   'AGENTS.md', '.codex/config.toml', '.codex/hooks.json',
   '.codex/agents/coding-worker.toml', '.codex/agents/harness-explorer.toml',
   '.codex/agents/harness-worker.toml', '.codex/agents/fresh-context-reviewer.toml',
-  '.codex/hooks/README.md',
   '.codex/hooks/pre-tool-use-guard.js', '.codex/hooks/completion-evidence-guard.js',
-  '.codex/hooks/test-hooks.js', '.codex/hooks/validate-harness.js',
-  '.agents/skills/harness-maintenance/SKILL.md',
-  '.agents/skills/harness-maintenance/references/MAINTENANCE-CHECKLIST.md',
-  '.agents/skills/harness-maintenance/agents/openai.yaml',
-  'docs/codex-harness/00-README.md', 'docs/codex-harness/01-HARNESS-LEAK-DIAGNOSIS.md',
-  'docs/codex-harness/02-MODEL-DISPATCH-PROTOCOL.md',
-  'docs/codex-harness/03-JUDGMENT-EXTERNALIZATION-MATRIX.md',
-  'docs/codex-harness/04-DISPATCH-PROMPT-TEMPLATES.md',
-  'docs/codex-harness/05-KNOWLEDGE-ITERATION-PROTOCOL.md',
-  'docs/codex-harness/06-HANDOFF-TO-FUTURE-SESSIONS.md',
-  'docs/codex-harness/lessons/README.md', 'docs/codex-harness/lessons/PITFALLS.md'
-];
-const PITFALL_FIELDS = [
-  'Status', 'Date', 'Task type', 'Symptom', 'Root cause', 'Failed approach', 'Evidence',
-  'Correct approach', 'Prevention mechanism', 'Verification', 'Generalization scope',
-  'Confidence', 'Related files', 'Expiration or review condition'
+  '.codex/hooks/test-hooks.js', '.codex/hooks/validate-harness.js'
 ];
 const SECRET_PATTERNS = [
   ['private key block', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],
@@ -121,53 +104,8 @@ function links(file, text) {
   }
   return result;
 }
-function collectIds(text) {
-  const patterns = [/^###\s+(AP-\d{2})\b/gm, /^\|\s*(TC-\d{2})\s*\|/gm,
-    /^\|\s*(CB-\d{2})\s*\|/gm, /^\|\s*(DG-\d{2})\s*\|/gm,
-    /^##\s+(CH-\d{8}-\d{3})\b/gm];
-  const found = [];
-  for (const pattern of patterns) { let match; while ((match = pattern.exec(text)) !== null) found.push(match[1]); }
-  return found;
-}
 function secretFindings(relative, text) {
   return SECRET_PATTERNS.filter(item => item[1].test(text)).map(item => `${relative}: possible ${item[0]}`);
-}
-
-function validatePitfalls(text, errors) {
-  const records = text.split(/^##\s+(?=CH-\d{8}-\d{3})/m).slice(1);
-  for (const record of records) {
-    const id = (record.match(/^(CH-\d{8}-\d{3})/) || [null, 'unknown'])[1];
-    for (const field of PITFALL_FIELDS) {
-      const safe = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (!(new RegExp(`^- ${safe}:\\s*\\S`, 'm')).test(record)) errors.push(`${id}: missing field ${field}`);
-    }
-    const state = (record.match(/^- Status:\s*(\S+)/m) || [null, ''])[1];
-    if (!['CONFIRMED', 'PROVISIONAL', 'OBSOLETE', 'SUPERSEDED'].includes(state)) errors.push(`${id}: invalid status`);
-    errors.push(...pitfallRecordProblems(id, record));
-  }
-}
-const PITFALL_PATH = 'docs/codex-harness/lessons/PITFALLS.md';
-const PLACEHOLDER = /^(?:tbd|todo|n\/a|na|none|unknown|-+|\.+|\?+)$/i;
-function pitfallIds(text) { return [...text.matchAll(/^##\s+(CH-\d{8}-\d{3})\b/gm)].map(match => match[1]); }
-// Per-record rules beyond the required-field check: no repeated field, review condition is not a placeholder.
-function pitfallRecordProblems(id, record) {
-  const problems = [];
-  for (const field of PITFALL_FIELDS) {
-    const hits = record.split('\n').filter(line => line.startsWith(`- ${field}:`));
-    if (hits.length > 1) problems.push(`${id}: duplicate field ${field}`);
-  }
-  const review = (record.match(/^- Expiration or review condition:\s*(.*)$/m) || [null, ''])[1].trim().replace(/\.$/, '');
-  if (review && (PLACEHOLDER.test(review) || review.length < 10)) problems.push(`${id}: review condition is a placeholder`);
-  return problems;
-}
-// Compaction must not drop a record that exists in git HEAD.
-function missingPitfallIds(headText, currentText) {
-  const current = new Set(pitfallIds(currentText));
-  return pitfallIds(headText).filter(id => !current.has(id));
-}
-function headFile(relative) {
-  const result = require('child_process').spawnSync('git', ['-c', 'safe.directory=C:/Projects/autospinner', 'show', `HEAD:${relative}`], { cwd: ROOT, encoding: 'utf8' });
-  return result.status === 0 ? result.stdout : null;
 }
 
 function validateBudget(relative, limits, errors, warnings) {
@@ -232,10 +170,6 @@ function runValidation() {
     } catch (error) { errors.push(error.message); }
   }
 
-  const diagnosis = read('docs/codex-harness/01-HARNESS-LEAK-DIAGNOSIS.md');
-  check(/Deploy four narrow project agents/i.test(diagnosis) && /application coding worker/i.test(diagnosis), 'diagnosis must describe all four project agents');
-  check(/Confirm four agent files contain the approved model\/effort routes/i.test(diagnosis), 'diagnosis agent verification count or route check drift');
-
   try {
     const hooks = JSON.parse(read('.codex/hooks.json'));
     check(Object.keys(hooks).length === 1 && Boolean(hooks.hooks), 'hooks.json must contain only hooks');
@@ -247,34 +181,8 @@ function runValidation() {
     check(/commandWindows/.test(serialized), 'Windows hook command missing');
   } catch (error) { errors.push(`hooks.json invalid: ${error.message}`); }
 
-  const skill = read('.agents/skills/harness-maintenance/SKILL.md');
-  const frontmatter = skill.match(/^---\s*\n([\s\S]*?)\n---/);
-  check(Boolean(frontmatter), 'SKILL.md frontmatter missing');
-  if (frontmatter) {
-    const keys = rows(frontmatter[1]).map(line => (line.match(/^([A-Za-z0-9_-]+):/) || [null, null])[1]).filter(Boolean);
-    check(keys.length === 2 && keys.includes('name') && keys.includes('description'), 'SKILL.md frontmatter must contain only name and description');
-    check(/^name:\s*harness-maintenance\s*$/m.test(frontmatter[1]), 'SKILL.md name invalid');
-    check(/when|use|trigger/i.test((frontmatter[1].match(/^description:\s*(.*)$/m) || [null, ''])[1]), 'SKILL.md trigger context missing');
-  }
-  check(/Allowed files/i.test(skill) && /Forbidden files/i.test(skill) && /Verification/i.test(skill), 'SKILL.md scope or verification missing');
-
-  const yaml = read('.agents/skills/harness-maintenance/agents/openai.yaml');
-  check(/display_name:\s*\x22Harness Maintenance\x22/.test(yaml), 'openai.yaml display_name missing');
-  const short = (yaml.match(/short_description:\s*\x22([^\x22]+)\x22/) || [null, ''])[1];
-  check(short.length >= 25 && short.length <= 64, 'openai.yaml short_description must be 25-64 characters');
-  check(/default_prompt:\s*\x22[^\x22]*\$harness-maintenance[^\x22]*\x22/.test(yaml), 'openai.yaml default_prompt must mention the skill');
-
   validateBudget('AGENTS.md', { lines: 300, bytes: 24 * 1024, maxLine: 500, warnLines: 220, warnBytes: 16 * 1024 }, errors, warnings);
-  validateBudget('docs/codex-harness/lessons/PITFALLS.md', { lines: 400, bytes: 48 * 1024, maxLine: 500, warnLines: 300, warnBytes: 36 * 1024 }, errors, warnings);
-  validateBudget('.agents/skills/harness-maintenance/SKILL.md', { lines: 250, bytes: 20 * 1024, maxLine: 500, warnLines: 150, warnBytes: 12 * 1024 }, errors, warnings);
-  for (const relative of REQUIRED.filter(item => item.startsWith('docs/codex-harness/') && item.endsWith('.md'))) {
-    validateBudget(relative, { lines: 450, bytes: 32 * 1024, maxLine: 500 }, errors, warnings);
-  }
-
-  const markdown = [full('AGENTS.md'), full('.codex/hooks/README.md'),
-    full('.agents/skills/harness-maintenance/SKILL.md'),
-    full('.agents/skills/harness-maintenance/references/MAINTENANCE-CHECKLIST.md'),
-    ...walk(full('docs/codex-harness'), file => file.endsWith('.md'))];
+  const markdown = [full('AGENTS.md'), full('CLAUDE.md')];
   for (const file of markdown) {
     for (const link of links(file, fs.readFileSync(file, 'utf8'))) {
       if (link.error) { errors.push(`${path.relative(ROOT, file)}: ${link.error}`); continue; }
@@ -294,28 +202,11 @@ function runValidation() {
     }
   }
 
-  const idCounts = new Map();
-  for (const file of markdown) {
-    for (const id of collectIds(fs.readFileSync(file, 'utf8'))) idCounts.set(id, (idCounts.get(id) || 0) + 1);
-  }
-  for (const [id, count] of idCounts) if (count !== 1) errors.push(`duplicate identifier ${id}`);
-  check([...idCounts.keys()].filter(id => id.startsWith('AP-')).length >= 10, 'fewer than 10 AP criteria');
-  check([...idCounts.keys()].filter(id => id.startsWith('TC-')).length === 10, 'TC criteria count must be 10');
-  check([...idCounts.keys()].filter(id => id.startsWith('CB-')).length >= 10, 'fewer than 10 CB criteria');
-  check([...idCounts.keys()].filter(id => id.startsWith('DG-')).length === 15, 'DG count must be 15');
-  validatePitfalls(read(PITFALL_PATH), errors);
-  const pitfallsAtHead = headFile(PITFALL_PATH);
-  if (pitfallsAtHead !== null) for (const id of missingPitfallIds(pitfallsAtHead, read(PITFALL_PATH))) errors.push(`${id}: pitfall record from git HEAD was removed (compaction must keep IDs)`);
-
-  const policy = [read('AGENTS.md'), read('docs/codex-harness/02-MODEL-DISPATCH-PROTOCOL.md'),
-    read('docs/codex-harness/03-JUDGMENT-EXTERNALIZATION-MATRIX.md'),
-    read('docs/codex-harness/04-DISPATCH-PROMPT-TEMPLATES.md')].join('\n');
-  check(/RETRY_BUDGET\s*=\s*2 materially different repair attempts per capability tier/.test(policy), 'canonical retry token missing');
-  check(!/\b(?:3|three)\s+(?:materially different\s+)?(?:repair|diagnostic)?\s*attempts\b/i.test(policy), 'conflicting three-attempt rule found');
+  check(!/\b(?:3|three)\s+(?:materially different\s+)?(?:repair|diagnostic)?\s*attempts\b/i.test(read('AGENTS.md')), 'conflicting three-attempt rule found');
   check(!/148 checks|verify_hazard\.js/i.test(read('AGENTS.md')), 'root router repeats stale verification data');
 
   const secretFiles = new Set([full('AGENTS.md')]);
-  for (const relative of ['.codex', '.agents/skills/harness-maintenance', 'docs/codex-harness']) {
+  for (const relative of ['.codex']) {
     const directory = full(relative);
     if (!fs.existsSync(directory)) continue;
     for (const file of walk(directory, item => /\.(?:md|toml|json|js|ya?ml|txt)$/i.test(item) || path.basename(item).includes('.bak.'))) {
@@ -343,12 +234,7 @@ function selfTest() {
   expectThrow(() => parseTomlSubset('name = bare-word', 'fixture'), 'invalid TOML');
   expectThrow(() => JSON.parse('{invalid'), 'invalid JSON');
   expect(secretFindings('fixture', `sk-${'A'.repeat(24)}`).length === 1, 'secret pattern');
-  expect(collectIds('### AP-01 — one\n### AP-01 — duplicate').length === 2, 'duplicate ID');
   expect(metrics('a\n'.repeat(10)).lines > 9, 'budget metric');
-  expect(missingPitfallIds('## CH-20260101-001 a\n## CH-20260101-002 b', '## CH-20260101-001 a').join() === 'CH-20260101-002', 'pitfall ID preservation');
-  expect(pitfallRecordProblems('X', '- Status: CONFIRMED\n- Status: OBSOLETE\n').length === 1, 'duplicate pitfall field');
-  expect(pitfallRecordProblems('X', '- Expiration or review condition: TBD\n').length === 1, 'placeholder review condition');
-  expect(pitfallRecordProblems('X', '- Expiration or review condition: Review after the next MSYS change.\n').length === 0, 'valid review condition');
   if (failures.length) {
     console.error(`VALIDATOR_SELF_TEST FAIL ${failures.join('; ')}`);
     process.exit(1);
@@ -373,5 +259,4 @@ else {
   console.log(`HARNESS_VALIDATION PASS checks=${result.checks} warnings=${result.warnings.length}`);
 }
 
-module.exports = { collectIds, links, metrics, parseTomlSubset, runValidation,
-  secretFindings, status: fileStatus, validatePitfalls };
+module.exports = { links, metrics, parseTomlSubset, runValidation, secretFindings, status: fileStatus };

@@ -6,7 +6,7 @@ Chrome MV3 extension (vanilla JS, no build step) that reads the orb-spinning sim
 
 SHARED_POLICY_AUTHORITY=docs/shared-harness/REPOSITORY-POLICY.md
 
-The shared repository policy at [docs/shared-harness/REPOSITORY-POLICY.md](docs/shared-harness/REPOSITORY-POLICY.md) owns all cross-runtime invariants: safety, retry, review, commit, evidence, scope, and knowledge-routing rules. This file plus `.claude/harness/01`–`05` are the Claude Code adapter and may be stricter, never weaker.
+The shared repository policy at [docs/shared-harness/REPOSITORY-POLICY.md](docs/shared-harness/REPOSITORY-POLICY.md) owns all cross-runtime invariants: safety, retry, review, commit, evidence, scope, and knowledge-routing rules. This file is the Claude Code adapter and may be stricter, never weaker.
 
 After changing shared-harness or adapter files run `node docs/shared-harness/harness-check.js` (it runs `validate-shared-harness.js` in both modes and the other harness checks). It must pass.
 
@@ -19,10 +19,9 @@ After changing shared-harness or adapter files run `node docs/shared-harness/har
 
 ## Hard rules
 
-- **R1 Search first, load targeted**: read only the targeted `.claude/harness/PROJECT-FACTS.md` sections and the relevant `LESSONS.md` entries, never either file wholesale. Do not write assumptions into code that contradict the facts.
+- **R1 Search first, load targeted**: read only the code and docs that own the task. Do not write assumptions into code that contradict what the code or tests show.
 - **R2 Node verification**: after changing `algorithm.js` run `node docs/shared-harness/harness-check.js --app` (or `node verify.js`) and paste the actual output.
 - **R3 Structured logs**: browser-side output the User must report is single-line `[TOS] KEY=value`; ask the User to paste only those lines.
-- **R5 Record pitfalls at once, routed by owner**: facts to targeted PROJECT-FACTS sections, application history to `LESSONS.md`, cross-runtime workflow pitfalls to `docs/codex-harness/lessons/PITFALLS.md`.
 
 ## Tool routing
 
@@ -34,4 +33,4 @@ After changing shared-harness or adapter files run `node docs/shared-harness/har
 | User pastes a game screenshot | zai-mcp-server image analysis | — |
 | consult7, web-search-prime, web-reader, codegraph | Never used here | Call them |
 
-Harness documents live in `.claude/harness/` (facts, lessons, recognition protocol `06-RECOGNITION-PROTOCOL.md`, dispatch and judgment rules `01`–`05`). Search them; do not load them wholesale. No `CLAUDE.local.md`; local permissions are in `.claude/settings.local.json`.
+No `CLAUDE.local.md`; local permissions are in `.claude/settings.local.json`.

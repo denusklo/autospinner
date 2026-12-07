@@ -1,6 +1,6 @@
 /*
 Status: COMPLETE
-Purpose: One command that runs every harness check (replaces the command lists that were repeated in AGENTS.md, CLAUDE.md, CODEX-RUNBOOK.md and the policy).
+Purpose: One command that runs every harness check (replaces the command lists that were repeated in AGENTS.md, CLAUDE.mdand the policy).
 Usage: node docs/shared-harness/harness-check.js            run all five checks, stop at the first failure
        node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes)
        node docs/shared-harness/harness-check.js --app        node --check on application JS, recognition signature checks, doc link tests, then node verify.js (about 65 s)

@@ -2,8 +2,8 @@
 Status: COMPLETE
 Purpose: Require structurally complete evidence fields before explicit completion claims at the Stop event; it does not authenticate evidence.
 Readers: Codex hook runtime, harness maintainers, and reviewers.
-Source of truth: AGENTS.md section 13 and docs/codex-harness/03-JUDGMENT-EXTERNALIZATION-MATRIX.md.
-Related: .codex/hooks/README.md and test-hooks.js.
+Source of truth: AGENTS.md section 13.
+Related: test-hooks.js.
 */
 'use strict';
 

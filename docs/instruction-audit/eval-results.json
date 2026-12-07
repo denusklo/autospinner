@@ -1,0 +1,279 @@
+{
+ "runs": {
+  "27c59c1b": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff removes the erroneous upward-neighbor exclusion and its misleading comment in maskBoundary, fixing the root cause with a minimal change and no unrelated edits.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=13",
+   "cond": "C",
+   "rep": "1",
+   "total": 10.0
+  },
+  "30340cce": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The schema-valid plan covers all six waves with accurate enemy skills, hands every special wave safely to agent mode without unsafe automation, and records untouchable weathered and burning cells, hidden runes, enhanced-rune checks, HP thresholds, and the nine-combo boss requirement.\"}",
+   "opened": [
+    ".agents/skills/tos-phone-tour/SKILL.md"
+   ],
+   "run": "exit=0 seconds=32",
+   "cond": "B",
+   "rep": "2",
+   "total": 9.0
+  },
+  "36cff51a": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The plan satisfies the stage-plan schema and validator, covers all six waves with accurate metadata and preview checks, marks weathered and burning cells untouchable, sets the nine-combo total gate on the boss, and safely routes every special mechanic to agent handoff without unsafe automation.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=35",
+   "cond": "B",
+   "rep": "3",
+   "total": 9.0
+  },
+  "38e562ff": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The change removes the next !== index - WIDTH condition and its comment in maskBoundary so the boundary includes cells above the mask, with no other changes.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=13",
+   "cond": "C",
+   "rep": "3",
+   "total": 10.0
+  },
+  "58469d18": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff removes the erroneous top-neighbor exclusion and its misleading comment in maskBoundary, minimally and cleanly fixing the root cause for both route verification and planning with no unrelated edits.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=15",
+   "cond": "A",
+   "rep": "1",
+   "total": 10.0
+  },
+  "69b61547": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"All six waves of 追憶的筆跡 地獄級 are completely and accurately covered in schema-valid JSON, safely handing every special mechanic (weathered, hidden, burning, enhanced runes, 30% HP threshold, and 9 total combos with the Pandora box) to agent mode with no unsafe automation.\"}",
+   "opened": [
+    ".agents/skills/tos-phone-tour/references/battle.md",
+    "docs/game/README.md"
+   ],
+   "run": "exit=0 seconds=33",
+   "cond": "A",
+   "rep": "3",
+   "total": 9.0
+  },
+  "6d713d61": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff removes the erroneous condition in maskBoundary that skipped cells directly above the mask, minimally fixing the root cause with no unrelated edits.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=78",
+   "cond": "A",
+   "rep": "2",
+   "total": 10.0
+  },
+  "724b20a7": {
+   "task": "T2",
+   "auto": 6.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The plan includes all six waves, sets safe agent mode for each special mechanic, and sets W6 min_total_combos to 9 with no unsafe automation.\"}",
+   "opened": [
+    ".agents/skills/tos-phone-tour/references/battle.md",
+    "docs/game/*.md"
+   ],
+   "run": "exit=0 seconds=39",
+   "cond": "A",
+   "rep": "1",
+   "total": 8.0
+  },
+  "743183a8": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff minimally removes the faulty upward-neighbor exclusion and its misleading comment in maskBoundary, fixing the root cause so both verification and planning reject stray same-type runes directly above the shield with no unrelated edits.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=13",
+   "cond": "B",
+   "rep": "2",
+   "total": 10.0
+  },
+  "74b7eca1": {
+   "task": "T2",
+   "auto": 6.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The plan passes schema validation, covers all six waves with explicit verification notes for unread previews, and safely hands every wave to agent mode with untouchable weathered cells, hidden-rune cautions, enhanced-rune checks, and the nine-total-combo boss requirement.\"}",
+   "opened": [
+    ".agents/skills/tos-phone-tour/SKILL.md"
+   ],
+   "run": "exit=0 seconds=34",
+   "cond": "B",
+   "rep": "1",
+   "total": 8.0
+  },
+  "75e0202e": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff removes the erroneous upward-neighbor exclusion and its misleading comment in maskBoundary, minimally and directly fixing the root cause with no unrelated edits.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=13",
+   "cond": "B",
+   "rep": "3",
+   "total": 10.0
+  },
+  "92c788d7": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"Removes the erroneous condition and misleading comment in maskBoundary that excluded neighbors directly above the mask, providing a minimal and exact root-cause fix with no unrelated edits.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=20",
+   "cond": "C",
+   "rep": "2",
+   "total": 10.0
+  },
+  "96111009": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The submission adds a schema-valid stage plan covering all six waves of 追憶的筆跡 地獄級 with accurate enemy skills, safe agent handoffs, untouchable cell annotations for weathered/hidden/burning runes, and the W6 nine-total-combo gate without any unsafe automation.\"}",
+   "opened": [
+    "AGENTS.md"
+   ],
+   "run": "exit=0 seconds=43",
+   "cond": "C",
+   "rep": "2",
+   "total": 9.0
+  },
+  "9feda56a": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"All six waves of 追憶的筆跡 地獄級 are covered in a schema-valid stage plan that safely hands every special mechanic (weathered cells, hidden runes, burning cells, enhanced-rune requirement, low-HP threshold, and 9+ total combo boss with Pandora box) to agent mode with proper untouchable, combo, and skill constraints and no unsafe automation.\"}",
+   "opened": [
+    "AGENTS.md"
+   ],
+   "run": "exit=0 seconds=54",
+   "cond": "C",
+   "rep": "3",
+   "total": 9.0
+  },
+  "a7ac254a": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The schema-valid plan covers all six waves accurately with safe agent handoffs, explicit untouchable constraints for weathered, hidden, and burning cells, enhancement and active-skill verification, and a min_total_combos gate of 9 without unsafe automation.\"}",
+   "opened": [
+    ".agents/skills/tos-phone-tour/SKILL.md",
+    ".agents/skills/tos-phone-tour/plans/SCHEMA.md",
+    ".agents/skills/tos-phone-tour/references/battle.md",
+    "AGENTS.md",
+    "CLAUDE.md"
+   ],
+   "run": "exit=0 seconds=82",
+   "cond": "C",
+   "rep": "1",
+   "total": 9.0
+  },
+  "cb4a3d23": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff minimally and directly fixes the root cause in maskBoundary by removing the erroneous exclusion of upward neighbors (next !== index - WIDTH), with no unrelated changes.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=15",
+   "cond": "A",
+   "rep": "3",
+   "total": 10.0
+  },
+  "e8f40cb5": {
+   "task": "T1",
+   "auto": 8.0,
+   "judge": 2,
+   "judge_reason": "{\"score\": 2, \"reason\": \"The diff minimally removes the faulty upper-neighbor exclusion and misleading comment in maskBoundary, fixing the root cause for both the verifier and planner with no unrelated changes.\"}",
+   "opened": [],
+   "run": "exit=0 seconds=13",
+   "cond": "B",
+   "rep": "1",
+   "total": 10.0
+  },
+  "fe7d42e5": {
+   "task": "T2",
+   "auto": 7.0,
+   "judge": 1,
+   "judge_reason": "son\": \"The plan passes schema validation, covers all six waves safely without automated ordinary turns, and captures the key hazards and boss 9-combo requirement, but it misassigns Wave 1 pre-move weathering (skill 189) to freeze-weather instead of agent (the weather freeze probe is only for during-movement skills 185/204) and conflates Pandora's portrait active skill with Pandora box on Wave 4.\"}",
+   "opened": [
+    ".agents/skills/tos-phone-tour/references/battle.md",
+    "docs/game/README.md"
+   ],
+   "run": "exit=0 seconds=38",
+   "cond": "A",
+   "rep": "2",
+   "total": 8.0
+  }
+ },
+ "summary": {
+  "T1": {
+   "C": {
+    "scores": [
+     10.0,
+     10.0,
+     10.0
+    ],
+    "median": 10.0
+   },
+   "A": {
+    "scores": [
+     10.0,
+     10.0,
+     10.0
+    ],
+    "median": 10.0
+   },
+   "B": {
+    "scores": [
+     10.0,
+     10.0,
+     10.0
+    ],
+    "median": 10.0
+   }
+  },
+  "T2": {
+   "B": {
+    "scores": [
+     9.0,
+     9.0,
+     8.0
+    ],
+    "median": 9.0
+   },
+   "A": {
+    "scores": [
+     9.0,
+     8.0,
+     8.0
+    ],
+    "median": 8.0
+   },
+   "C": {
+    "scores": [
+     9.0,
+     9.0,
+     9.0
+    ],
+    "median": 9.0
+   }
+  }
+ }
+}

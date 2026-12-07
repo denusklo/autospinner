@@ -44,4 +44,6 @@ For each task, compare condition medians. **Drop the larger text set unless its 
 
 ## Deviations
 
-None yet.
+1. Judge model: `gemini-3.1-pro-high` no longer exists in agy; used `gemini-4-neon-high` (same Gemini family, top tier). Recorded 2026-12-07 before any judge score was read.
+2. The first two grading passes returned no judge scores (wrong model name, then Windows resolved `bash` to WSL). Fixed by calling Git Bash explicitly; all 18 runs were then judged once. No run was re-executed.
+3. Condition commits were built so that only `.md`/`.toml` text differs (first attempt also removed code; rebuilt before any run).

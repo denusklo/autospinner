@@ -10,7 +10,7 @@ import sys
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from inventory import atomic, identified, name_key
+from card_identity import ROOT, RACES, atomic, identified, known_name, name_key
 
 API = 'https://tos.fandom.com/zh/api.php'
 UNKNOWN_ICON = '[unknown icon: effect incomplete]'
@@ -34,8 +34,10 @@ class Visible(HTMLParser):
             return
         elif tag == 'table':
             if self.open_tables:
-                self.open_tables[-1]['nested'] = True
-            self.open_tables.append(dict(headers=[], nested=False))
+                outer = self.open_tables[-1]
+                outer['nested'] = True
+                outer['ranges'].append((outer['start'], len(self.words)))
+            self.open_tables.append(dict(headers=[], nested=False, ranges=[], start=len(self.words)))
         elif tag == 'th' and self.open_tables:
             if self.heading is not None:
                 raise ValueError('Overlapping wiki table headings.')
@@ -55,7 +57,11 @@ class Visible(HTMLParser):
             elif tag == 'table':
                 if self.heading is not None:
                     raise ValueError('Incomplete wiki table heading.')
-                self.tables.append((self.open_tables.pop(), len(self.words)))
+                table = self.open_tables.pop()
+                table['ranges'].append((table['start'], len(self.words)))
+                self.tables.append((table, len(self.words)))
+                if self.open_tables:
+                    self.open_tables[-1]['start'] = len(self.words)
 
     def skill_sections(self):
         if self.open_tables:
@@ -92,10 +98,60 @@ def url(title, prop):
     return API + '?' + urlencode(dict(action='parse', page=title, prop=prop, format='json'))
 
 
-def request(title, prop):
-    req = Request(url(title, prop), headers={'User-Agent': 'TosTeamGlossary/1.0 (card reference)'})
+def request_url(address):
+    req = Request(address, headers={'User-Agent': 'TosTeamGlossary/1.0 (card reference)'})
     with urlopen(req, timeout=20) as response:
         return json.load(response)
+
+
+def request(title, prop):
+    return request_url(url(title, prop))
+
+
+NUMBER_CACHE = ROOT / 'phone/datasets/cards/wiki-by-number'
+NUMBER = re.compile(r'[1-9][0-9]{0,5}')
+IDENTITY = re.compile(r'名稱 (.{1,80}?) 屬性 ([水火木光暗]) 編號 ([0-9]{1,6}) 稀有 ([1-9])\s*[★星] 空間 [0-9]+ 種族 (\S+) 系列 ')
+
+
+def wiki_for_number(number, cache=NUMBER_CACHE, fetch=False):
+    """Render the numbered 圖鑑 template. Never search by the OCR name."""
+    if not NUMBER.fullmatch(str(number)):
+        raise ValueError('Invalid card number.')
+    number = int(number)
+    address = API + '?' + urlencode(dict(action='parse', text='{{%03d|圖鑑}}' % number,
+                                          contentmodel='wikitext', prop='text', format='json'))
+    path = cache / f'{number}.json'
+    try:
+        packet = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        if not fetch:
+            return None
+    else:
+        if not isinstance(packet, dict) or packet.get('url') != address or not isinstance(packet.get('identity'), str):
+            raise ValueError('Invalid numbered wiki cache.')
+        match = IDENTITY.fullmatch(packet['identity'])
+        return numbered_identity(number, match, address)
+
+    try:
+        html = request_url(address)['parse']['text']['*']
+    except (TypeError, KeyError) as exc:
+        raise ValueError('No rendered wiki entry.') from exc
+    if not isinstance(html, str):
+        raise ValueError('No rendered wiki entry.')
+    parser = Visible(); parser.feed(html); parser.close()
+    if parser.open_tables:
+        raise ValueError('Incomplete wiki table.')
+    matches = [match for table, _ in parser.tables for start, end in table['ranges']
+               for match in IDENTITY.finditer(' '.join(parser.words[start:end]) + ' ')]
+    entry = numbered_identity(number, matches[0] if len(matches) == 1 else None, address)
+    atomic(path, (json.dumps(dict(url=address, identity=matches[0][0]), ensure_ascii=False) + '\n').encode())
+    return entry
+
+
+def numbered_identity(number, match, address):
+    if not match or int(match[3]) != number or match[5] not in RACES or not known_name(match[1]) or UNKNOWN_ICON in match[1]:
+        raise ValueError('Missing, ambiguous or different wiki card table.')
+    return dict(id=number, name=match[1], attribute=match[2], race=match[5], rarity=match[4], url=address)
 
 
 def card_page(name, raw, rendered, expected_ids):

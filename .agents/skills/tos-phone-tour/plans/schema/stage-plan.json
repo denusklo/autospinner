@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "pve",
+        "arena"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+    },
+    "path": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+      },
+      "minItems": 1
+    },
+    "cost": {
+      "type": "object",
+      "properties": {
+        "stamina": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        },
+        "coins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        },
+        "tickets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stamina",
+        "coins",
+        "tickets"
+      ]
+    },
+    "team": {
+      "type": "string",
+      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+    },
+    "helper": {
+      "type": "string",
+      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+      },
+      "minItems": 1
+    },
+    "preview": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+      },
+      "minItems": 1
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "first-combos": {
+          "type": "string",
+          "pattern": "^(?:max|(?:0?[1-9]|[1-9][0-9])\\+?)$"
+        },
+        "first-attr-combos": {
+          "type": "string",
+          "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+        },
+        "first-runes": {
+          "type": "string",
+          "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+        },
+        "first-wave-no": {
+          "type": "string",
+          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+        },
+        "first-wave-have": {
+          "type": "string",
+          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+        },
+        "clear-all": {
+          "type": "string",
+          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+        },
+        "beam": {
+          "type": "string",
+          "pattern": "^[0-9]{2,4}$"
+        },
+        "max-path": {
+          "type": "string",
+          "pattern": "^[0-9]{1,2}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    },
+    "waves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "wave": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "enemies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "minItems": 0
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "rule": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "rule"
+              ]
+            },
+            "minItems": 0
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ordinary",
+              "agent",
+              "puzzle-dry",
+              "freeze-weather",
+              "freeze-orbs"
+            ]
+          },
+          "solver": {
+            "type": "object",
+            "properties": {
+              "first-combos": {
+                "type": "string",
+                "pattern": "^(?:max|(?:0?[1-9]|[1-9][0-9])\\+?)$"
+              },
+              "first-attr-combos": {
+                "type": "string",
+                "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+              },
+              "first-runes": {
+                "type": "string",
+                "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+              },
+              "first-wave-no": {
+                "type": "string",
+                "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+              },
+              "first-wave-have": {
+                "type": "string",
+                "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+              },
+              "clear-all": {
+                "type": "string",
+                "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+              },
+              "beam": {
+                "type": "string",
+                "pattern": "^[0-9]{2,4}$"
+              },
+              "max-path": {
+                "type": "string",
+                "pattern": "^[0-9]{1,2}$"
+              }
+            },
+            "additionalProperties": false,
+            "required": []
+          },
+          "min_hp_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "untouchable": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "minItems": 0
+          },
+          "skills_to_use": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "minItems": 0
+          },
+          "min_total_combos": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "note": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "wave",
+          "enemies",
+          "skills",
+          "mode",
+          "solver",
+          "min_hp_percent",
+          "untouchable",
+          "skills_to_use",
+          "note"
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "id",
+    "kind",
+    "name",
+    "path",
+    "cost",
+    "team",
+    "helper",
+    "sources",
+    "preview",
+    "defaults",
+    "waves"
+  ]
+}

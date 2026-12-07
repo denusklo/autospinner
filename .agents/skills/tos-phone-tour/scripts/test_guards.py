@@ -1,11 +1,13 @@
 """Offline checks. Usage: test_guards.py REF_PNG CHANGED_PNG REJECTED_LOG"""
 from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 import io
 import json
 import os
 from pathlib import Path
 import re
 from shutil import which
+import struct
 import subprocess
 import sys
 import tempfile
@@ -98,7 +100,7 @@ def replace_cell(raw, dst, source=None):
 
 def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', stream_exit=137,
                fault=None, wait_timeouts=0, pre_fault=None, gate_kind='exact', audit_fault=None, archived_gate=None,
-               compare_seconds=0.0, archived_post=None, path=((0,0),(1,0)), mask=()):
+               compare_seconds=0.0, archived_post=None, path=((0,0),(1,0)), mask=(), wifi=False, png_seconds=0.8):
     """Run the production CLI, including observation. All device I/O and elapsed time are fake."""
     folder = Path(tempfile.mkdtemp(dir=run))
     plan = folder / 'plan.txt'
@@ -114,6 +116,20 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     outside = flip(gate_raw, 0, 619)
     masked_only = raw if gate_kind == 'animated' else gate_raw
     clock, events, packets, samples = Clock(), [], [], []
+    adb = ['adb', '-s', '192.0.2.1:5555'] if wifi else ADB
+    pngs = {}
+
+    def screencap(data, native_flicker=False):
+        key = data, native_flicker
+        if key not in pngs:
+            full = cv2.resize(drag.raw_frame(data), (1080,2340), interpolation=cv2.INTER_NEAREST)
+            if native_flicker:
+                full[1240,0,0] ^= 1  # Too small to survive averaging. Still breaks native stability.
+            ok, png = cv2.imencode('.png', full)
+            assert ok
+            pngs[key] = png.tobytes()
+        return pngs[key]
+
     released_at = None
     proc = Mock(returncode=None)
     stream_header = PROBE['stream']['stdout'].encode()
@@ -121,7 +137,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     stop_read = Event()
 
     def start(args, **kw):
-        assert args == ADB + ['shell', drag.MAATOUCH] and kw['bufsize'] == 0
+        assert args == adb + ['shell', drag.MAATOUCH] and kw['bufsize'] == 0
         events.append('start')
         return proc
 
@@ -159,7 +175,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     proc.kill.side_effect = lambda: events.append('kill')
 
     def read_device(args, timeout):
-        assert args[:3] == ADB and timeout > 0
+        assert args[:3] == adb and timeout > 0
         if released_at is not None:
             assert events.index('close') < events.index('reaped')
             assert timeout <= released_at + 8.0 - clock.now + 1e-8
@@ -174,19 +190,38 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
             return b' other.app/' if state == 'background' else b' com.madhead.tos.zh/mock'
         if command == ['shell', 'dumpsys window displays']:
             return DISPLAY.replace(b'cur=1080x2340', b'cur=2340x1080') if state == 'rotated' else DISPLAY
-        assert command == ['exec-out', RAW_COMMAND], args
+        png_cmd = ['exec-out', 'screencap', '-p']
+        if wifi and command == png_cmd and released_at is None:
+            return screencap(a if mode == 'wrong-png-gate' else gate_raw)
+        probe = command == ['exec-out', drag.BOARD_PROBE]
+        if wifi and probe and released_at is None:
+            return struct.pack('<IIII',1080,2340,1,1) + drag.png_board_digest(cv2.imdecode(np.frombuffer(screencap(gate_raw), np.uint8), cv2.IMREAD_COLOR))
+        if wifi and released_at is not None:
+            assert probe or command == png_cmd, args
+        else:
+            assert command == ['exec-out', RAW_COMMAND], args
         if released_at is None:
             events.append('gate'); clock.sleep(age); return gate_raw
         n = len(samples)
         samples.append(clock.now)
-        duration = 1.5 if mode == 'slow-tail' and n == 1 else 0.12
+        duration = (0.05 if probe else png_seconds) if wifi else (1.5 if mode == 'slow-tail' and n == 1 else 0.12)
         if mode == 'timeout' or duration > timeout:
             clock.sleep(timeout)
             raise subprocess.TimeoutExpired('mock capture', timeout)
-        if mode == 'late' and n == 4:
+        if mode == 'late' and (not probe if wifi else n == 4):
             clock.sleep(timeout + 0.01)  # Otherwise stable, but the reply finishes too late.
         else:
             clock.sleep(duration)
+        if wifi:
+            data = {'short': a, 'native-flicker': a, 'stable': (gate_raw, b, a)[min(n, 2)],
+                    'change-back': a if not n else gate_raw, 'masked-only': masked_only,
+                    'unchanged': gate_raw, 'late': a, 'slow-png': a, 'mismatch-proof': a if probe else b}[mode]
+            png = screencap(data, mode == 'native-flicker' and bool(n % 2))
+            if probe:
+                native = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+                rgba = cv2.cvtColor(native[1240:2140], cv2.COLOR_BGR2RGBA)
+                return struct.pack('<IIII',1080,2340,1,1) + sha256(rgba).hexdigest().encode()
+            return png[:-12] if mode == 'short' else png
         if archived_post is not None:
             return archived_post  # Repeat this independent saved frame after the mock release.
         if mode == 'stable':
@@ -217,7 +252,7 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
     def timed_compare(*args):
         clock.sleep(compare_seconds); return compare(*args)
     out, err = io.StringIO(), io.StringIO()
-    with patch.object(drag,'compare_boards',side_effect=timed_compare), patch.dict(os.environ, TOS_SERIAL=ADB[-1]), patch.object(drag, 'time', clock), \
+    with patch.object(drag,'compare_boards',side_effect=timed_compare), patch.dict(os.environ, TOS_SERIAL=adb[-1], TOS_DRAG_OBSERVER='auto'), patch.object(drag, 'time', clock), \
          patch.object(drag, 'HEADER_TIMEOUT', 0.05 if header == 'silent' else 5.0), \
          patch.object(drag.sp, 'Popen', side_effect=start) as popen, patch.object(drag.sp, 'check_output', side_effect=read_device), \
          patch.object(drag.sp, 'run', side_effect=AssertionError('Unexpected extra process')) as extra, \
@@ -250,8 +285,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
         assert all(re.fullmatch(rb'm 0 \d+ \d+ 100\nc\n', p) for p in packets[1:-1])
         assert len(packets) == 2 + {'d': 0, 'm': 1}.get(fault, 10), packets
         if expected == 0:
-            first_stable = 0 if archived_post is not None else 2
-            assert len(samples) >= 3 and samples[-1] - (samples[first_stable] + 0.12) >= 1.0
+            first_stable = 0 if archived_post is not None or mode == 'slow-png' else 2
+            assert len(samples) >= 3 and samples[-1] - (samples[first_stable] + (0.05 if wifi else 0.12)) >= 1.0
         else:
             assert 'Inspect the phone. Never resend.' in err.getvalue()
         if mode != 'late':
@@ -266,6 +301,8 @@ def touch_case(ref, run, expected, *, mode='stable', age=0.5, header='valid', st
             assert f'capture_age_s={age+compare_seconds:.6f}' in audit and f'stream_exit={proc.returncode}' in audit
         if gate_kind == 'animated':
             assert '| animated=4,1 |' in audit
+        if wifi:
+            assert 'observer=png' in audit
     if header == 'valid' and not pre_fault and audit_fault != 'archive':
         assert (folder / 'drag-gate-123.raw').read_bytes() == gate_raw
     if expected == 0 and audit_fault != 'archive':
@@ -532,6 +569,18 @@ def main(ref, changed, log):
         touch_case(raw, run, 3, gate_kind='animated', mode='masked-unstable')
         for mode in ('unstable', 'change-back', 'outside', 'slow-tail', 'late', 'short', 'black', 'timeout', 'asleep', 'background'):
             touch_case(raw, run, 3, mode=mode)
+        with patch.dict(os.environ, TOS_DRAG_OBSERVER='auto'):
+            assert drag.post_observer(ADB) == 'raw'
+            assert drag.post_observer(['adb','-s','adb-test._adb-tls-connect._tcp.']) == 'png'
+        with patch.dict(os.environ, TOS_DRAG_OBSERVER='png'):
+            assert drag.post_observer(ADB) == 'png'
+        touch_case(raw, run, 0, wifi=True)
+        touch_case(raw, run, 0, mode='slow-png', wifi=True, png_seconds=5.9)
+        touch_case(raw, run, 3, mode='mismatch-proof', wifi=True)
+        touch_case(raw, run, 1, wifi=True, mode='wrong-png-gate')
+        touch_case(raw, run, 3, wifi=True, gate_kind='animated', mode='masked-only')
+        for mode in ('unchanged', 'native-flicker', 'change-back', 'short', 'timeout', 'late', 'rotated'):
+            touch_case(raw, run, 3, wifi=True, mode=mode)
         for audit_fault in ('archive', 'age-log', 'final-log', 'initial-log', 'log-unavailable'):
             touch_case(raw, run, 0, audit_fault=audit_fault)
         touch_case(raw, run, 3, mode='unchanged', audit_fault='log-unavailable')

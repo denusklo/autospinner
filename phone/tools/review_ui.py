@@ -6,13 +6,14 @@ from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import re
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
 
 from labelled import catalogue, image as verified_image, require_item_evidence, sample_key, text
-from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, human_label, item, ordered, rune_label, sheet, state_names
+from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, QuestionIndex, answered, human_label, item, ordered, prompt_version, rune_label, sheet, state_names
 
 ARCHIVED_EXAMPLES=Path(__file__).with_name('fixtures')/'review-states'
 STATE_HINTS={
@@ -80,7 +81,7 @@ def example_candidates(review,verified,queue,saved,issues):
             add(sample,r['verified_by']=='user',r['time'],'',r['type'],r['state'],r['handling'])
     for key,meta in queue:
         r=saved[key]
-        if meta['kind']!='cells' or r.get('source') not in ('user','user-chat'): continue
+        if meta['kind']!='cells' or r.get('source')!='user': continue
         try:
             state=r.get('state') or ''; base=r.get('base'); handling=r.get('handling')
             require_item_evidence(review,meta,r.get('evidence'))
@@ -152,41 +153,109 @@ def select(name,title,opts,current):
         f'<option value="{esc(v)}"'+(' selected' if v==current else '')+f'>{esc(v.capitalize())}</option>' for v in opts)+'</select></label>'
 
 
-def page(review,key,token):
-    queue=ordered(review); ids=[k for k,_ in queue]; saved=sheet(review)
-    style=CSS+'''legend{font-weight:600}.states{display:grid;gap:5px}.choice{display:grid;grid-template-columns:1.2em 54px 1fr;gap:10px;align-items:center;margin:0;padding:5px;border:1px solid #c5cfda;cursor:pointer}.choice:has(:checked){background:#fff;border-color:#324d78}.choice input{margin:0}.choice img{border-radius:4px}.choice small{display:block;font-weight:400;line-height:1.35}'''
+VIEWS={'unanswered':'Unanswered','answered':'Answered','all':'All items'}
+
+
+def queue_view(review,key,view):
+    saved=sheet(review); queue=ordered(review,saved); index=QuestionIndex(review); prompts={}; blocked=set()
+    for k,r in queue:
+        try:
+            prompt=index.prompt(k,r)
+            if prompt: prompts[k]=prompt
+        except ValueError: blocked.add(k)
+    done={k for k,_ in queue if k not in blocked and answered(saved[k],prompts.get(k))}
+    # Old direct item links also open saved answers. The root always shows pending items.
+    if view is None: view='all' if key in done else 'unanswered'
+    if view not in VIEWS: raise ValueError('Unknown queue view.')
+    ids=[k for k,_ in queue if view=='all' or ((k in done)==(view=='answered'))]
+    if key is not None and key not in ids: raise ValueError('Item is not in this view.')
+    return queue,saved,prompts,done,index.errors,blocked,view,ids
+
+
+def item_url(key,view): return f'/?id={key}&view={view}'
+
+
+def actions(ids,i,view,position):
+    skip=item_url(ids[i+1],view) if i+1<len(ids) else '/end?view='+view
+    back=f'<a href="{esc(item_url(ids[i-1],view))}">Back</a>' if i else '<button type="button" disabled>Back</button>'
+    return f'<nav aria-label="{position} form actions"><button type="submit">Save</button><a href="{esc(skip)}">Skip</a>{back}</nav>'
+
+
+ARCHIVE=REPO/'phone/screenshots'
+PROMPT_LINK=re.compile(r'\[([^\]\n]+)\]\(([^()\s]+)\)')
+
+
+def prompt_image(review,meta,ref,archive):
+    # Only relative image references in the same capture directory are supported.
+    if not re.fullmatch(r'(?:\.\./)*[\w.-]+(?:/[\w.-]+)*\.(?:png|jpe?g)',ref,re.I): return None
+    try:
+        source=Path(meta['files']['grid' if meta['kind']=='portraits' else 'pre']).resolve()
+        p=(review/'questions'/ref).resolve()
+        if not p.is_relative_to(archive.resolve()) or p.parent!=source.parent or p.stat().st_size>20_000_000: return None
+        raw=p.read_bytes()
+        with Image.open(BytesIO(raw),formats=['PNG','JPEG']) as im:
+            mime=Image.MIME[im.format]; im.verify()
+        return raw,mime
+    except (OSError,ValueError,RuntimeError,SyntaxError,Image.DecompressionBombError): return None
+
+
+def prompt_content(review,key,meta,prompt,archive,wanted=None):
+    parts=[]; end=0
+    for m in PROMPT_LINK.finditer(prompt):
+        parts.append(esc(prompt[end:m.start()])); end=m.end(); image=prompt_image(review,meta,m[2],archive)
+        if not image: parts.append(esc(m[0])); continue
+        checksum=sha256(image[0]).hexdigest()
+        if wanted==checksum: return image
+        parts.append(f'<a href="/evidence/{key}/{checksum}">{esc(m[1])}</a>')
+    if wanted is not None: raise ValueError('Unknown question image.')
+    return ''.join(parts)+esc(prompt[end:])
+
+
+def page(review,key,token,view=None,archive=ARCHIVE):
+    queue,saved,prompts,done,errors,blocked,view,ids=queue_view(review,key,view); items=dict(queue)
+    style=CSS+'''nav{flex-wrap:wrap}a[aria-current]{font-weight:bold;text-decoration-thickness:3px}.badge{background:#dce7e5;color:#1b4941;padding:.15em .55em;border-radius:.4em;font-size:.86em}.prompt{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}legend{font-weight:600}.states{display:grid;gap:5px}.choice{display:grid;grid-template-columns:1.2em 54px 1fr;gap:10px;align-items:center;margin:0;padding:5px;border:1px solid #c5cfda;cursor:pointer}.choice:has(:checked){background:#fff;border-color:#324d78}.choice input{margin:0}.choice img{border-radius:4px}.choice small{display:block;font-weight:400;line-height:1.35}'''
     head='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rune and portrait review</title><style>'+style+'</style><main>'
+    head+='<nav aria-label="Queue filter">'+''.join(f'<a href="/?view={v}"'+(' aria-current="page"' if v==view else '')+f'>{title}</a>' for v,title in VIEWS.items())+'</nav>'
+    if errors: head+='<p>Repair question summaries: '+', '.join(map(esc,sorted(errors)))+'.</p>'
     verified=catalogue(review.parent/'labelled')
     head+=f'<p>Verified samples in the portable dataset: {len(verified)}.</p>'
-    if not ids: return head+'<h1>No items to review</h1><p>Collect a saved turn or add a question first.</p></main></html>'
-    if key is None: key=next((k for k in ids if not saved[k].get('who')),ids[0])
-    if key not in ids: raise ValueError('Unknown review item.')
-    i=ids.index(key); r=queue[i][1]; entry=saved[key]; card=r['kind']=='portraits'; x,y=r['col'],r['row']; noun='Card' if card else 'Rune'
-    prior=verified.get(sample_key(r))
+    if not ids: return head+f'<h1>No items in this view</h1><p>{VIEWS[view]}: 0. Use the queue filter to change views.</p></main></html>'
+    def badge(k):
+        return '<span class="badge">'+('Answered <time>'+esc(saved[k]['time'])+'</time>' if k in done else 'Unanswered')+'</span>'
+    def title(k):
+        r=items[k]; noun='Question' if k in prompts else 'Card' if r['kind']=='portraits' else 'Rune'
+        return f'{noun} ({r["col"]}, {r["row"]}) · {esc(r["run"])}'
+    head+=f'<details><summary>{VIEWS[view]} ({len(ids)})</summary><ul>'+''.join(f'<li><a href="{esc(item_url(k,view))}">{title(k)}</a> {badge(k)}</li>' for k in ids)+'</ul></details>'
+    if key is None: key=ids[0]
+    if key in blocked: return head+'<p>This item is unavailable until its question summary is repaired.</p></main></html>'
+    i=ids.index(key); r=items[key]; entry=saved[key]; card=r['kind']=='portraits'; x,y=r['col'],r['row']; noun='Card' if card else 'Rune'
+    prompt=prompts.get(key); prior=None if prompt else verified.get(sample_key(r))
     if prior and not entry.get('label'):
         entry=dict(entry,label=prior['card_name'],base=prior['type'],state=prior['state'],handling=prior['handling'])
     sx,sy,w=(116+211*x-58,r['center_y']-58,116) if card else (180*x,1240+180*y,180)
     image=f'/image/{key}/screen'; detail=f'/image/{key}/detail'; crop=f'/image/{key}/crop'
-    out=head+f'<header><h1>Recognition review</h1><span>{i+1} of {len(ids)}</span></header><div class="desk"><section><svg class="screen" viewBox="0 0 1080 2340" role="img" aria-label="{noun} at column {x}, row {y}"><image href="{image}" width="1080" height="2340"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#182638" stroke-width="13"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#ffe571" stroke-width="7"/></svg><a href="{image}">Open full screen</a></section>'
+    out=head+f'<header><h1>Recognition review</h1><span>{i+1} of {len(ids)}</span>{badge(key)}</header><div class="desk"><section><svg class="screen" viewBox="0 0 1080 2340" role="img" aria-label="{noun} at column {x}, row {y}"><image href="{image}" width="1080" height="2340"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#182638" stroke-width="13"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#ffe571" stroke-width="7"/></svg><a href="{image}">Open full screen</a></section>'
     out+=f'<section><div class="lens"><img src="{crop}" alt="Enlarged {noun.lower()} crop"><div><h2>{noun} at ({x}, {y})</h2><small>{esc(r["run"])}</small></div></div><p class="hint">{esc(", ".join(r["flags"]))}</p>'
     if 'detail' in r['files']: out+=f'<p><a href="{detail}">Open card detail</a></p>'
     out+=f'<form method="post" action="/save"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{key}">'
-    if card: out+=f'<label>Card name<input required maxlength="160" name="name" value="{esc(entry.get("label") or r.get("ocr"))}"></label>'
+    out+=f'<input type="hidden" name="view" value="{view}">'+actions(ids,i,view,'Top')
+    if prompt:
+        out+=f'<h2>Question</h2><p class="prompt">{prompt_content(review,key,r,prompt,archive)}</p><input type="hidden" name="question_version" value="{prompt_version(prompt)}">'
+        out+=f'<label>Your answer<textarea required name="answer" maxlength="3000">{esc(entry.get("answer") if key in done else "")}</textarea></label>'
+    elif card: out+=f'<label>Card name<input required maxlength="160" name="name" value="{esc(entry.get("label") or r.get("ocr"))}"></label>'
     else:
         try: states=state_names(entry['state']) if entry.get('state') else []
         except ValueError: states=[]  # Leave a malformed answer unchecked for repair.
-        out+=select('base','Rune type',BASES,entry.get('base'))+state_choices(review,verified,states,queue,saved)
+        out+=select('base','Rune type',BASES,entry.get('base'))+state_choices(review,verified,states,[(k,m) for k,m in queue if k not in prompts and k not in blocked],saved)
         custom=next((s for s in states if s not in STATES),'')
         out+=f'<label>Name of new state<input name="new_state" maxlength="80" value="{esc(custom)}"></label>'
-        if entry.get('handling'): out+=f'<small>Previous handling: {esc(entry["handling"])}. Choose a rule to save.</small>'
-        out+=select('handling','Handling',HANDLING,None)
-    out+=f'<p>Save only verified game names and states. Save writes only to the local review sheet. Offline import can publish verified labels and crops. Remarks stay local.</p><label>Remarks<textarea name="remarks" maxlength="1500">{esc(entry.get("remarks"))}</textarea></label>'
-    out+='<nav><button type="submit">Save</button>'
-    if i+1<len(ids): out+=f'<a href="/?id={ids[i+1]}">Skip</a>'
-    else: out+='<a href="/end">Skip</a>'
-    if i: out+=f'<a href="/?id={ids[i-1]}">Back</a>'
-    else: out+='<span aria-disabled="true">Back</span>'
-    return out+'</nav></form><small>Labels do not authorize game input.</small></section></div></main></html>'
+        out+=select('handling','Handling',HANDLING,entry.get('handling') if key in done else None)
+    note=('Your answer closes this question. It stays local and does not authorize game actions.' if prompt else
+          'Save writes to the local review sheet. Offline import can publish verified labels and crops. Remarks stay local.')
+    remarks=entry.get('remarks') if not prompt or key in done else ''
+    out+=f'<p>{note}</p><label>Remarks<textarea name="remarks" maxlength="1500">{esc(remarks)}</textarea></label>'
+    out+=actions(ids,i,view,'Bottom')
+    return out+'</form><small>Labels do not authorize game input.</small></section></div></main></html>'
 
 
 def image_bytes(review,key,target,archive):
@@ -220,12 +289,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Host')!=self.host(): return self.send_error(403)
         try:
             u=urlsplit(self.path)
-            if u.path=='/': self.reply(200,page(self.server.review,parse_qs(u.query).get('id',[None])[0],self.server.token),'text/html; charset=utf-8')
+            query=parse_qs(u.query); view=query.get('view',[None])[0]
+            if view is not None and view not in VIEWS: raise ValueError('Unknown queue view.')
+            if u.path=='/': self.reply(200,page(self.server.review,query.get('id',[None])[0],self.server.token,view,self.server.archive),'text/html; charset=utf-8')
+            elif u.path.startswith('/evidence/'):
+                _,_,key,wanted=u.path.split('/'); review=self.server.review; meta=item(review,key)
+                prompt=QuestionIndex(review).prompt(key,meta)
+                if not prompt or not re.fullmatch('[0-9a-f]{64}',wanted): raise ValueError('Unknown question image.')
+                raw,mime=prompt_content(review,key,meta,prompt,self.server.archive,wanted); self.reply(200,raw,mime)
             elif u.path.startswith('/example/'):
                 _,_,source,key=u.path.split('/'); self.reply(200,example_bytes(self.server.review,source,key),'image/png')
             elif u.path.startswith('/image/'):
                 _,_,key,target=u.path.split('/'); raw,mime=image_bytes(self.server.review,key,target,self.server.archive); self.reply(200,raw,mime)
-            elif u.path=='/end': self.reply(200,'<p>End of this review pass. <a href="/">Return to the queue</a>.</p>','text/html; charset=utf-8')
+            elif u.path=='/end': self.reply(200,f'<p>End of this review pass. <a href="/?view={view or "unanswered"}">Return to the queue</a>.</p>','text/html; charset=utf-8')
             else: self.send_error(404)
         except (OSError,ValueError,KeyError): self.send_error(404,'Item or image unavailable')
 
@@ -233,14 +309,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path!='/save' or self.headers.get('Host')!=self.host() or self.headers.get('Origin','http://'+self.host())!='http://'+self.host(): return self.send_error(403)
         try:
             n=int(self.headers.get('Content-Length',0));
-            if not 0<n<=16384 or self.headers.get_content_type()!='application/x-www-form-urlencoded': return self.send_error(400)
-            values=parse_qs(self.rfile.read(n).decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=len(STATES)+7)
+            if not 0<n<=65536 or self.headers.get_content_type()!='application/x-www-form-urlencoded': return self.send_error(400)
+            values=parse_qs(self.rfile.read(n).decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=len(STATES)+8)
             if any(len(v)!=1 for k,v in values.items() if k!='state'): raise ValueError('Duplicate form field.')
             form={k:v if k=='state' else v[0] for k,v in values.items()}
             if not secrets.compare_digest(form.pop('token',''),self.server.token): return self.send_error(403)
-            key=form.pop('id'); ids=[k for k,_ in ordered(self.server.review)]; i=ids.index(key)
+            key=form.pop('id'); *_,view,ids=queue_view(self.server.review,key,form.pop('view',None)); i=ids.index(key)
             human_label(self.server.review,key,form)
-            self.send_response(303); self.send_header('Location','/?id='+ids[i+1] if i+1<len(ids) else '/end'); self.end_headers()
+            destination=item_url(ids[i+1],view) if i+1<len(ids) else '/?view='+view
+            self.send_response(303); self.send_header('Location',destination); self.end_headers()
         except (KeyError,OSError,ValueError) as e: self.send_error(400,explain=esc(e))
 
 
@@ -252,7 +329,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--port',type=int,default=8765); p.add_argument('--rules',action='store_true',help='Print user-confirmed new states for the commander to document.'); a=p.parse_args()
     if a.rules:
         for key,r in sheet(REVIEW).items():
-            if r.get('who')=='user' and r.get('state'):
+            if r.get('source')=='user' and r.get('who')=='user' and r.get('state'):
                 for name in state_names(r['state']):
                     if name not in STATES: print(f"{key} | {name} | {r['handling']} | {r['remarks']} | {r['evidence']}")
         raise SystemExit(0)

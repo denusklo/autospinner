@@ -1,0 +1,10 @@
+{
+ "note": "agent-verified orb counts; crops are rows 150-1250 of the 1080x2340 frame",
+ "labels": {
+  "frozen-3.png": 3,
+  "frozen-5.png": 5,
+  "frozen-4.png": 4,
+  "idle-0.png": 0,
+  "idle-0b.png": 0
+ }
+}

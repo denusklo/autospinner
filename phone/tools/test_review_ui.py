@@ -77,10 +77,11 @@ def example_regressions(root):
     assert cv2.imwrite(str(run/'ref.png'),im)
     _,(key,other)=ask_user.ask(run,['0,0','1,0'],review=review)
     fields=dict(base='fire',state='normal',handling='unknown')
-    first=q.human_label(review,key,fields)
-    assert retrain.labelled.persist(review,dict(first,time='2026-12-05T08:00:00+08:00'),portable)
+    q.human_label(review,key,fields)
+    q.change(review,lambda rows: rows[key].update(time='2026-12-05T08:00:00+08:00'))
+    assert retrain.labelled.persist(review,q.sheet(review)[key],portable)
     sample=ui.sample_key(q.item(review,key)); published='/example/verified/'+sample; local=f'/image/{key}/crop'
-    q.human_label(review,key,dict(fields,state='curse',remarks='Synthetic correction.'),'user-chat')
+    q.human_label(review,key,dict(fields,state='curse',remarks='Synthetic correction.'))
     later='2026-12-05T01:00:00+00:00'  # Later than 08:00 at UTC+8.
     def update(**kwargs): q.change(review,lambda rows: rows[key].update(kwargs))
     def choice(html,name): return html.split('name="state" value="'+name+'"',1)[1].split('</label>',1)[0]
@@ -149,7 +150,95 @@ def example_regressions(root):
         else: raise AssertionError('Import accepted a malformed state.')
         assert (review/'labels.csv').read_bytes()==before and (portable/'labels.csv').read_bytes()==catalogue_before
     finally: h.shutdown(); t.join(); h.server_close()
-    print('PASS: latest answer per sample, verified local pixels, and repair notice for an invalid chat row.')
+    print('PASS: latest answer per sample, verified local pixels, and repair notice for an invalid saved row.')
+
+
+def decision_forms(root):
+    import cv2
+    import numpy as np
+    run=root/'guild'; run.mkdir(); review=root/'review'
+    assert cv2.imwrite(str(run/'grid.png'),np.zeros((2340,1080,3),np.uint8))
+    md,[key]=ask_user.ask(run,['2,6'],card=True,review=review)
+    for n in (4,5): assert cv2.imwrite(str(run/f'0{n}-after.png'),np.full((20,20,3),n,np.uint8))
+    question=('Leave both missions open? <Read only> [material list](../../guild/04-after.png) '
+              '[other backpack](../../guild/05-after.png) [unrelated](../../outside.png)')
+    (root/'outside.png').write_bytes((run/'04-after.png').read_bytes())
+    md.write_text(md.read_text(encoding='utf-8').replace(q.CARD_PROMPT,'Guild material: 30,208 EXP.\n\n'+question),encoding='utf-8')
+    # Repeating collection must not overwrite the existing guild decision prompt.
+    ask_user.ask(run,['2,6'],card=True,review=review)
+    explicit,[other]=ask_user.ask(run,['2,0'],card=True,review=review,question='Inspect this choice?')
+    h=ui.server(0,review,run); t=Thread(target=h.serve_forever,daemon=True); t.start()
+    def req(path,data=None):
+        c=HTTPConnection(*h.server_address,timeout=5)
+        try:
+            body=urlencode(data) if data is not None else None
+            c.request('POST' if body else 'GET',path,body,{'Content-Type':'application/x-www-form-urlencoded'})
+            r=c.getresponse(); raw=r.read(); return r.status,r.getheader('Location'),raw if r.getheader('Content-Type')=='image/png' else raw.decode()
+        finally: c.close()
+    try:
+        code,_,html=req('/?id='+key); assert code==200 and 'Unanswered (2)' in html
+        assert 'Leave both missions open? &lt;Read only&gt;' in html and 'name="name"' not in html
+        assert html.count('>Save</button>')==html.count('>Skip</a>')==html.count('>Back</a>')==2
+        links=re.findall(r'<a href="(/evidence/[^"]+)">([^<]+)</a>',html)
+        assert [title for _,title in links]==['material list','other backpack']
+        for n,(url,_) in enumerate(links,4): assert req(url)[::2]==(200,(run/f'0{n}-after.png').read_bytes())
+        assert req('/evidence/'+key+'/'+'0'*64)[0]==404
+        version=re.search(r'name="question_version" value="([0-9a-f]+)"',html)[1]
+        old=dict(id=key,source='user',who='user',time='2026-12-06T12:00:00+00:00',evidence=str(run/'grid.png'),label='Leave both missions open')
+        assert not retrain.labelled.persist(review,old,root/'old-import') and retrain.admission(review,old) is None
+        assert not (root/'old-import').exists()
+        original=md.read_bytes(); md.write_text(original.decode('utf-8'),encoding='utf-16')
+        try:
+            code,_,blocked=req('/?id='+key); assert code==200 and md.name in blocked and '<form' not in blocked
+            assert req('/?id='+other)[0]==200 and 'Inspect this choice?' in req('/?id='+other)[2]
+            assert req('/save',dict(id=key,token=h.token,name='Not a card'))[0]==400
+            assert not retrain.labelled.persist(review,old,root/'old-import') and retrain.admission(review,old) is None
+            assert req(links[0][0])[0]==404
+        finally: md.write_bytes(original)
+        backup=md.rename(md.with_suffix('.md.bak')); explicit_backup=explicit.rename(explicit.with_suffix('.md.bak'))
+        try:
+            # An explicit decision has immutable prompt text. A legacy question does not.
+            code,_,blocked=req('/?id='+key); assert code==200 and 'question summary is repaired' in blocked and '<form' not in blocked
+            code,_,unrelated=req('/?id='+other); assert code==200 and 'Inspect this choice?' in unrelated and 'name="answer"' in unrelated
+            before=(review/'labels.csv').read_bytes()
+            assert req('/save',dict(id=key,token=h.token,name='Leave both missions open'))[0]==400
+            assert not retrain.labelled.persist(review,old,root/'old-import') and retrain.admission(review,old) is None
+            try: ask_user.ask(run,['2,6'],card=True,review=review)
+            except ValueError: pass
+            else: raise AssertionError('Recollection must not replace a missing legacy decision with a name prompt.')
+            assert not md.exists() and (review/'labels.csv').read_bytes()==before
+        finally: backup.rename(md); explicit_backup.rename(explicit)
+        form=dict(id=key,token=h.token,view='unanswered',question_version=version,answer='Leave them open.',remarks='Private <note>')
+        assert req('/save',dict(form,answer='  '))[0]==400 and req('/save',dict(form,question_version='stale'))[0]==400
+        assert req('/save',dict(form,source='user-chat'))[0]==400
+        code,location,_=req('/save',form); assert code==303 and 'view=unanswered' in location
+        pending=req('/')[2]; assert key not in pending and other in pending and 'Unanswered (1)' in pending
+        row=q.sheet(review)[key]; assert row['answer']==form['answer'] and not row['label']
+        for view in ('answered','all'):
+            html=req('/?id='+key+'&view='+view)[2]
+            assert 'Answered <time>'+row['time']+'</time>' in html and '>Leave them open.</textarea>' in html and 'Private &lt;note&gt;' in html
+        assert other not in req('/?view=answered')[2] and req('/?id='+key+'&view=unanswered')[0]==404
+        assert req('/save',dict(form,view='answered',answer='Use neither.',remarks='Revised.'))[0]==303
+        new=q.sheet(review)[key]; assert new['answer']=='Use neither.' and new['remarks']=='Revised.' and new['time']!=row['time']
+        assert not retrain.labelled.persist(review,new,root/'labelled') and retrain.admission(review,new) is None
+        html=req('/?id='+other)[2]; assert 'Inspect this choice?' in html and 'name="answer"' in html
+        # Existing versions hashed the prompt with either LF or CRLF. No new save is necessary.
+        from hashlib import sha256
+        prompt='Guild material: 30,208 EXP.\n\n'+question
+        summary=md.read_text(encoding='utf-8')
+        for ending,stored in [('\r\n','\n'),('\n','\r\n'),('\n','\r')]:
+            md.write_bytes(summary.replace('\n',ending).encode())
+            prior=dict(new,evidence=sha256(prompt.replace('\n',stored).encode()).hexdigest())
+            q.change(review,lambda rows: rows.update({key:prior})); before=(review/'labels.csv').read_bytes()
+            code,_,html=req('/?id='+key+'&view=answered')
+            assert code==200 and '>Use neither.</textarea>' in html and '>Revised.</textarea>' in html
+            assert key not in req('/?view=unanswered')[2] and (review/'labels.csv').read_bytes()==before
+        # Changing the prompt at the same legacy ID invalidates the old decision.
+        md.write_text(md.read_text(encoding='utf-8').replace(question,'Different question?'),encoding='utf-8')
+        html=req('/?id='+key)[2]; assert 'Different question?' in html and 'Use neither.' not in html and 'Unanswered (2)' in html
+        assert req('/save',form)[0]==400
+    finally: h.shutdown(); t.join(); h.server_close()
+    print('PASS: unanswered, answered and all views, top/bottom navigation, decision edits and private answers.')
 
 
 def exercise(root):
@@ -165,15 +254,16 @@ def exercise(root):
     # The original four-column CSV still loads. No handling value is implicit.
     with (review/'labels.csv').open('w',newline='') as out:
         w=csv.DictWriter(out,fieldnames=q.FIELDS[:4]); w.writeheader(); w.writerows({'id':k} for k in ids)
-    def check_handling(html):
+    def check_handling(html,expected=None):
         menu=html.split('name="handling">',1)[1].split('</select>',1)[0]
-        assert re.findall(r'<option value="([^"]*)"',menu)==['',*q.HANDLING] and ' selected' not in menu
+        assert re.findall(r'<option value="([^"]*)"',menu)==['',*q.HANDLING]
+        assert re.findall(r'<option value="([^"]*)" selected',menu)==([expected] if expected else [])
     check_handling(ui.page(review,key,'token'))
     for handling in q.HANDLING:
         q.human_label(review,ids[1],dict(base='fire',state='normal',handling=handling))
         assert q.sheet(review)[ids[1]]['handling']==handling
-        old=ui.page(review,ids[1],'token'); check_handling(old)
-        assert 'Previous handling: '+handling in old and 'name="state" value="normal" checked' in old
+        old=ui.page(review,ids[1],'token'); check_handling(old,handling)
+        assert 'name="state" value="normal" checked' in old
     # An old custom answer now has a named checkbox. A missing, unlabelled or automatic crop is not an example.
     q.human_label(review,ids[1],dict(base='fire',state='curse',handling='unknown'))
     def curse_choice(): return ui.page(review,ids[1],'token').split('value="curse" checked>',1)[1].split('</label>',1)[0]
@@ -220,7 +310,9 @@ def exercise(root):
         assert post(dict(form,state=list(q.STATES)))==303  # Every checkbox fits in one POST.
         assert q.sheet(review)[key]['state']==';'.join((*q.STATES[:-1],form['new_state']))
         assert post(form)==303
-        html=req('GET','/?id='+key)[1].decode(); check_handling(html)
+        html=req('GET','/?id='+key)[1].decode(); check_handling(html,'do not touch')
+        assert '<option value="light" selected' in html and '>Test only: &lt;sample&gt;</textarea>' in html
+        assert 'No items in this view' in req('GET','/')[1].decode()
         assert re.findall(r'name="state" value="(\w+)" checked',html)==['briar','thorn','new']
         assert 'name="new_state" maxlength="80" value="test-only halo"' in html
     finally: h.shutdown(); t.join(); h.server_close()
@@ -229,7 +321,7 @@ def exercise(root):
     # Publication is a separate offline operation, including unsupported human states.
     assert retrain.labelled.persist(review,q.sheet(review)[key],root/'labelled')
     public=ui.catalogue(root/'labelled'); [saved]=public.values()
-    assert (saved['source'],saved['type'],saved['state'],saved['handling'])==('user-verified','light',compound,'do not touch')
+    assert (saved['source'],saved['type'],saved['state'],saved['handling'])==(retrain.labelled.RUNE_PAGE,'light',compound,'do not touch')
     assert form['remarks'] not in (root/'labelled/labels.csv').read_text(encoding='utf-8')
     assert ui.page(review,key,'token').count('/example/verified/'+saved['sample'])==3
     assert not list(retrain.labelled.training(root/'labelled','cells'))
@@ -237,16 +329,17 @@ def exercise(root):
     assert (root/'labelled'/saved['crop']).is_file() and 'portable dataset: 1.' in ui.page(review,key,'token')
     row=q.sheet(review)[key]; assert row['who']=='user' and row['time'] and row['state']==compound and row['label']=='light:'+compound and row['remarks']==form['remarks']
     assert retrain.admission(review,row) is None and '&lt;sample&gt;' in ui.page(review,key,'token')
-    q.human_label(review,key,dict(base='light',state='normal',handling='unknown',remarks='Chat quotation for this test.'),'user-chat')
-    assert retrain.admission(review,q.sheet(review)[key])[1]['source']=='user-chat'
-    assert ask_user.ask(run,['1,0','2,2'],review=review)[1]==ids and q.sheet(review)[key]['source']=='user-chat'
+    try: q.human_label(review,key,dict(base='light',state='normal',handling='unknown'),'user-chat')
+    except ValueError: pass
+    else: raise AssertionError('Chat must not write a user answer.')
+    assert ask_user.ask(run,['1,0','2,2'],review=review)[1]==ids and q.sheet(review)[key]==row
     card=root/'archive'/'cards'; card.mkdir(); (card/'grid.png').write_bytes((f.ARCHIVE/'cards2-20261204-0316/d01-before.png').read_bytes())
     (card/'detail.png').write_bytes((f.ARCHIVE/'cards2-20261204-0316/d01-after.png').read_bytes())
     with patch.object(ask_user.screen,'engine',return_value=None),patch.object(ask_user,'label_detail',return_value={'ocr_name':'A <card>'}):
         _,[ck]=ask_user.ask(card,['0,0'],card=True,detail='detail.png',slot=1,review=review)
     html=ui.page(review,ck,'token'); assert 'A &lt;card&gt;' in html and 'dismantle' not in html and 'x="58" y="494"' in html
     q.human_label(review,ck,dict(name='Test portrait',remarks='Edited OCR')); assert retrain.admission(review,q.sheet(review)[ck])[1]['label']=='Test portrait'
-    print('PASS: questions, coordinates, escaped labels, image routes, loopback-only writes, CSV preservation, new states and chat attribution.')
+    print('PASS: questions, coordinates, escaped labels, image routes, loopback-only writes, CSV preservation, new states and page-only answers.')
     # An OCR name that differs from a recognized portrait triggers review, not training.
     manifest=card/'feedback-portraits.csv'; manifest.write_text('grid,detail,col,row,slot,verified_name,source\ngrid.png,detail.png,0,0,1,,\n')
     v=f.features(f.portrait(f.screen.read_frame(card/'grid.png'),0,0)); gallery=[dict(gallery=True,slot='2',name='Different card',vector=v)]
@@ -267,6 +360,7 @@ def exercise(root):
 
 
 if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as tmp: decision_forms(Path(tmp))
     with tempfile.TemporaryDirectory() as tmp: example_regressions(Path(tmp))
     archive_examples(); extra_examples()
     with tempfile.TemporaryDirectory() as tmp: exercise(Path(tmp))

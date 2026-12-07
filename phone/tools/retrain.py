@@ -10,7 +10,7 @@ import tempfile
 import cv2
 import numpy as np
 import labelled
-from review_queue import item, sheet
+from review_queue import QuestionIndex, item, sheet
 from match_portrait import nearest
 from model_store import DATASETS, active, check, sha
 from rune_data import digest, explicit, records
@@ -140,10 +140,11 @@ def admission(review,line):
     folder=review/'items'/key; raw=(folder/'item.json').read_bytes()
     if sha(raw)!=key: raise ValueError('Changed review context.')
     item=json.loads(raw); auto=item.get('auto'); manual=any(line.get(k) for k in ('label','source','evidence'))
+    if not QuestionIndex(review).recognition(key,item) or line.get('answer') or line.get('source') in ('page-answer','user-chat'): return None
     if manual:
         label=line['label'].strip(); src=line['source']; evidence=line['evidence'].strip()
-        if not label or not evidence or src not in ('visual','outcome','user','user-chat'): raise ValueError('Give a trusted label and evidence.')
-        if src in ('user','user-chat') and (line.get('who')!='user' or not line.get('time')): raise ValueError('Missing user attribution or time.')
+        if not label or not evidence or src not in ('visual','outcome','user'): raise ValueError('Give a trusted label and evidence.')
+        if src=='user' and (line.get('who')!='user' or not line.get('time')): raise ValueError('Missing user attribution or time.')
         proof=(review/evidence).resolve()
         if not proof.is_file(): raise ValueError('The cited visual evidence file is missing.')
         evidence=f'{proof} sha256={digest(proof)}'
@@ -166,10 +167,10 @@ def admission(review,line):
     if kind=='cells':
         try: explicit(label)
         except ValueError:
-            if src in ('user','user-chat'): return None  # Retain the human rule, not a false training class.
+            if src=='user': return None  # Retain the human rule, not a false training class.
             raise
-    elif label=='unknown' and src in ('user','user-chat'): return None
-    elif not label.strip() or label=='unknown': raise ValueError('Expected a verified portrait name.')
+    elif labelled.unknown_name(label) and src=='user': return None
+    elif not label.strip() or labelled.unknown_name(label): raise ValueError('Expected a verified portrait name.')
     crop=cv2.imread(str(folder/'crop.png'))
     if crop is None or crop.shape!=(size,size,3) or sha(crop.tobytes())!=item['crop_hash']: raise ValueError('Changed review pixels.')
     row={k:item[k] for k in ('run','frame','crop_hash','detail_hash','slot') if k in item}
@@ -185,7 +186,7 @@ def candidates(kind, data, review):
         if info['kind']!=kind: continue
         labelled.persist(review,line,root)
         local.append((line,info))
-    portable=labelled.catalogue(root)
+    portable=labelled.catalogue(root,include_withdrawn=True)
     yield from labelled.training(root,kind)
     # Keep the v1 visual-only workflow local. Never replace a portable answer with a guess.
     for line,info in local:
@@ -217,14 +218,28 @@ def fit(kind,data,review):
     held,y=snapshot(root,kind); rows=json.loads((folder/'rows.json').read_bytes())
     with np.load(folder/'model.npz',allow_pickle=False) as model: x=model['x']
     old=score(kind,rows,x,held,y); known={}; pending={}; stats=Counter(); vectors=list(x)
-    for i,r in enumerate(rows): known.setdefault(r['crop_hash'],[]).append(i)
-    # Build the entire candidate before changing any pointer.
-    for _,r,v in candidates(kind,data,review):
+    # Import the latest answers before reconciling the parent. Class support gates additions, not removals.
+    entries=list(candidates(kind,data,review))
+    portable=labelled.catalogue(data.parent/'labelled',include_withdrawn=True); changed=0
+    if kind=='portraits':
+        answers={}
+        for r in portable.values():
+            if r['type']=='portrait' and r['verified_by']=='user': answers.setdefault(r['frame'],[]).append(r)
+        keep=[]
+        for i,oldrow in enumerate(rows):
+            for r in answers.get(oldrow.get('frame'),()):
+                if oldrow['label']!=r['card_name'] and same_observation(kind,oldrow,r,review,portable):
+                    stats['withdrawn' if r['source']==labelled.WITHDRAWN else 'superseded']+=1
+                    break
+            else: keep.append(i)
+        changed=len(rows)-len(keep)
+        if changed: rows=[rows[i] for i in keep]; vectors=[vectors[i] for i in keep]
+    for _,r,v in entries:
         if overlaps(r,held,kind): stats['held-out']+=1; continue
         if 'class/'+r['label'] not in old or (kind=='portraits' and not r.get('slot')):
             stats['unsupported class or missing slot']+=1; continue
         pending.setdefault(r['crop_hash'],[]).append((r,v))
-    portable=labelled.catalogue(data.parent/'labelled'); changed=0
+    for i,r in enumerate(rows): known.setdefault(r['crop_hash'],[]).append(i)
     for h,entries in pending.items():
         if len({r['label'] for r,v in entries})!=1: raise ValueError('Conflicting labels for identical training pixels.')
         first,vec=entries[0]; stats['duplicate']+=len(entries)-1
@@ -236,6 +251,7 @@ def fit(kind,data,review):
             if not match: raise ValueError('Conflicting labels for identical training pixels from independent samples.')
             rows[i],vectors[i]=match; stats['corrected']+=1; changed+=1
     if not changed: print(kind,'no eligible new labels.',dict(stats)); return False
+    if not vectors: raise ValueError('No training observations remain after applying current answers.')
     x=np.stack(vectors); new=score(kind,rows,x,held,y); ok=nondecreasing(old,new)
     decision=dict(parent=folder.name,eligible=changed,promote=ok,metrics=new,skipped=stats)
     with (root/'decisions.jsonl').open('ab') as f: f.write(blob(decision)+b'\n')

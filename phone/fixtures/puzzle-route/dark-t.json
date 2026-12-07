@@ -1,0 +1,14 @@
+[
+  {
+    "run": "demo703-20261206-125309",
+    "rows": ["fdllgd", "gdhfdf", "dwlhww", "wlhlff", "wgffdw"],
+    "mask": [2, 3, 4, 9, 15],
+    "knownMoves": 21
+  },
+  {
+    "run": "probe204-20261204-2159",
+    "rows": ["lgfgfg", "fdfghd", "lfglhf", "wdfgfd", "fddglf"],
+    "mask": [15, 16, 17, 22, 28],
+    "knownMoves": 28
+  }
+]

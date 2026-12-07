@@ -1,5 +1,6 @@
 """Build a local portrait gallery from recorded grid/detail pairs. Never operate a device."""
 import argparse
+from copy import copy
 import csv
 from hashlib import sha256
 import json
@@ -17,7 +18,7 @@ DATA = ROOT/'phone/datasets/portraits'
 ARCHIVE = ROOT/'phone/screenshots'
 sys.path.insert(0,str(ROOT/'.agents/skills/tos-phone-tour/scripts'))
 import screen
-from ocr import normalize
+from ocr import corrected, normalize
 
 CENTERS = (116,327,538,749,960)
 HALF = 58  # Interior art only. Exclude neighboring cards, borders and the level strip.
@@ -61,7 +62,28 @@ def unique(vals):
     return next(iter(vals)) if len(vals)==1 else None
 
 
-def label_detail(reader, im, layout):
+def detail_rows(reader, image):
+    # Keep weak and empty title boxes. Change the threshold only on a private reader wrapper.
+    raw_reader=copy(reader); raw_reader.text_score=0
+    result,_=raw_reader(image); rows=[]
+    for quad,text,score in result or []:
+        xs,ys=zip(*quad)
+        rows.append((text.strip(),float(score),(min(xs)+max(xs))/2,(min(ys)+max(ys))/2))
+    return rows
+
+
+def footer_number(reader, footer):
+    # RapidOCR removes low-score recognition results. Count detections without recognition first.
+    boxes,_=reader(footer,use_cls=False,use_rec=False)
+    if boxes is None or len(boxes)!=1: return None
+    tokens=screen.rows(reader,footer)
+    if len(tokens)!=1: return None
+    t,s,x,y=tokens[0]; t=unicodedata.normalize('NFKC',t).strip()
+    if s>=.70 and abs(x-footer.shape[1]/2)<=90 and 40<=y<=150 and re.fullmatch(r'[0-9]{1,6}',t): return int(t) or None
+    return None
+
+
+def label_detail(reader, im, layout, *, full_rows=None):
     if im.shape != (2340,1080,3): raise ValueError('Use the full detail image.')
     def region(x,y,X,Y,scale=1):
         area=im[y:Y,x:X]
@@ -69,11 +91,15 @@ def label_detail(reader, im, layout):
         return [(unicodedata.normalize('NFKC',t).strip(),x+a/scale,y+b/scale) for t,s,a,b in screen.rows(reader,area) if s>=.70]
     no = None
     if layout=='detail':
-        full=screen.rows(reader,im); name=screen.parse(full,[],[])['card_name']
-        keys={normalize(t) for t,_,_,_ in full}
+        full=detail_rows(reader,im) if full_rows is None else full_rows
+        title=sorted((x,t,s) for t,s,x,y in full if 265<=x<=875 and 22<=y<=68)
+        # A separate token can be a form suffix, including a digit, a Roman numeral or '+'.
+        name=corrected(' '.join(t for _,t,_ in title)) if title and all(t and s>=.70 for _,t,s in title) else None
+        keys={normalize(t) for t,s,_,_ in full if s>=.50}
         if '生命力' not in keys or not any('slv' in k for k in keys): raise ValueError('Not a recognized card detail screen.')
-        numbers=region(385,2250,705,2338,2)
-        no=unique(int(t) for t,_,_ in numbers if re.fullmatch(r'[1-9]\d{0,5}',t))
+        # Keep the central number plate, not the two decorative side caps.
+        footer=cv2.resize(im[2250:2338,430:650],None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
+        no=footer_number(reader,footer)
         level=unique(re.sub(r'\s','',t).upper() for t,s,x,y in full if s>=.7 and 100<x<320 and 835<y<910 and
                      re.fullmatch(r'(?:\d{1,3}\s*/\s*\d{1,3}|(?:\d{1,3}\s*)?MAX)',t,re.I))
         if level=='MAX':

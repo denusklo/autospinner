@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {runPuzzle} = require('./puzzle-mode');
+const {verifyPuzzle} = require('./puzzle-route');
+const darkTs = require('./fixtures/puzzle-route/dark-t.json');
 
 (async () => {
   process.env.ANDROID_SERIAL = 'fixture';
@@ -18,6 +20,22 @@ const {runPuzzle} = require('./puzzle-mode');
   await assert.rejects(runPuzzle(flags,io),/requires --dry/); assert.equal(frames,0);
   await assert.rejects(runPuzzle([...flags,'--after-spin-kill'],io),/Unsupported/);
   assert.equal(drags,0);
+  for (const {rows,mask,knownMoves} of darkTs) {
+    const types = [...rows.join('')].map(c => 'wfgldh'.indexOf(c));
+    const args = ['--puzzle',mask.map(i => `${i%6},${Math.floor(i/6)}`).join(';'),'--dry','--puzzle-type','dark'];
+    const input = {...io, types: () => types};
+    const result = await runPuzzle([...args,'--time-ms','10000'],input);
+    assert(result.path.length-1 <= knownMoves);
+    assert.deepEqual(verifyPuzzle(types,mask,result.path,{type:4}), {type:4,combos:result.combos});
+    const shortage = Array(30).fill(0);
+    for (const i of mask.slice(0,4)) shortage[i] = 4;
+    await assert.rejects(runPuzzle(args,{...io,types:()=>shortage}), /need 5 Dark, board has 4: play a setup turn/);
+    await assert.rejects(runPuzzle([...args,'--max-path','1'],input), /within budget/);
+    await assert.rejects(runPuzzle([...args,'--time-ms','0'],input), /Invalid --time-ms/);
+  }
+  const line = ['--puzzle','0,0;1,0;2,0;3,0;4,0;5,0','--dry'];
+  await assert.rejects(runPuzzle(line,{...io,types:()=>Array.from({length:30},(_,i)=>i%6)}), /need 6 runes of one type/);
+  await assert.rejects(runPuzzle(line,{...io,types:()=>Array(30)}), /within budget/);
   const cross = ['--puzzle','cross','--puzzle-type','light'];
   await assert.rejects(runPuzzle(cross,io),/requires --dry/);
   for (let y=1; y<4; y++) for (let x=1; x<5; x++) {

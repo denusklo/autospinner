@@ -738,6 +738,7 @@ def same_board(a, b):
     return True
 
 
+ORB_DETECTORS = ('shadow', 'auto')  # shadow: log only; auto: write the answer when the detector is confident
 DEMO_MAX_MOVES = 8  # a demo route is short
 # Enhanced runes (white sparkle) score about 0.08 on the crack detector with no crack at all. In a demo, an
 # idle mark on a cell that the shadow reader called enhanced and that scores below this is artwork, not a
@@ -750,6 +751,83 @@ ENHANCED_REF = {'d': 'enhanced-dark-cell.png'}  # 180 x 180 crop of one cell, in
 ENHANCED_EXTRA_MAX = 20  # pixels of a 120 x 120 cell crop that may lie outside the reference art (clean: 0)
 _ENH_MASKS = {}
 RUNE_NAME = dict(w='water', f='fire', g='wood', l='light', d='dark', h='heart')
+
+
+def detect_orbs(frozen):
+    """The orb counter (phone/tools/orb_count.py) on the frozen frame; never raises. Returns its result dict,
+    or a dict with count None and the error."""
+    try:
+        tools = str(ROOT / 'phone/tools')
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import orb_count
+        return orb_count.count_orbs(frozen)
+    except Exception as e:  # noqa: BLE001 - a failing detector never blocks the turn
+        return dict(count=None, confidence=0.0, confident=False, boxes=[], reason=f'detector error: {e!r}')
+
+
+class OrbDetector:
+    """The orb counter in a daemon worker thread. get(TIMEOUT) waits at most that long (auto: until the freeze
+    deadline; shadow: not at all, it never holds up the agent). A late result is discarded."""
+
+    def __init__(self, frozen):
+        self.box = {}
+        self.worker = threading.Thread(target=lambda: self.box.update(res=detect_orbs(frozen)), daemon=True)
+        self.worker.start()
+
+    def done(self):
+        return 'res' in self.box
+
+    def get(self, timeout):
+        self.worker.join(max(0.0, timeout))
+        if 'res' in self.box:
+            return self.box['res']
+        return dict(count=None, confidence=0.0, confident=False, boxes=[], reason='detector not finished in time',
+                    pending=True)
+
+
+def lookup_agent_answer(path):
+    """ONE bounded lookup of the agent's answer file: a single read, no separate existence check. Returns
+    (present, observed, valid, text). PRESENT comes from the same read as the value, so a file that is removed
+    or replaced a moment later cannot discard what was seen. OBSERVED is any signed integer that was written
+    (kept for the record and the review, also '04' or '-1' or '+7'); VALID is the count that may select a route
+    and exists only if the stripped text is exactly 3, 4 or 5 (one rule for the selection and its record)."""
+    try:
+        text = Path(path).read_text(encoding='ascii', errors='replace').strip()
+    except OSError:
+        return False, None, None, ''
+    observed = int(text) if re.fullmatch(r'[+-]?[0-9]{1,6}', text) else None
+    return True, observed, (int(text) if text in ('3', '4', '5') else None), text
+
+
+def read_agent_answer(path):
+    """(observed, valid, text) of one lookup; see lookup_agent_answer."""
+    return lookup_agent_answer(path)[1:]
+
+
+def orb_review_item(rd, token, det, agent, conflicts=None):
+    """A question for the user (ask_user.py style) when the detector and the agent disagree: the frozen frame
+    is copied next to it. Returns the file name, or None when it could not be written."""
+    try:
+        img = f'orb-review-{token}-frozen.png'
+        shutil.copy2(Path(rd) / 'frozen.png', Path(rd) / img)
+        lines = ['# Recognition question', '', 'Stop input until the user answers.', '',
+                 f'[Frozen frame]({img})', '',
+                 f'- Agent answer: {agent}' + (f' ({conflicts[0]["timing"]})' if conflicts else ''),
+                 *([f'- Conflicting agent observations: '
+                    + '; '.join(f'{c["value"]} {c["timing"]}' for c in conflicts)] if conflicts else []),
+                 f'- Detector: {det.get("count")} (confidence {det.get("confidence")}, confident {det.get("confident")}'
+                 + (f', {det.get("reason")}' if det.get('reason') else '') + ')',
+                 f'- Detector boxes: {det.get("boxes")}', '',
+                 'How many white combo orbs (光球 with a clover) are on this frame? '
+                 'Do not count the smaller status icon under "CD".']
+        name = f'orb-review-{token}.md'
+        tmp = Path(rd) / (name + '.tmp')
+        tmp.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        os.replace(tmp, Path(rd) / name)
+        return name
+    except OSError:
+        return None
 
 
 def copy_evidence(rd, src, dst):
@@ -829,16 +907,26 @@ def safe_route(board, start, targets, max_moves=DEMO_MAX_MOVES, blocked=()):
     return None
 
 
-def send_route(write, pts, active, budget):
+class RouteCancelled(Exception):
+    """The route was withdrawn before its first packet (nothing was sent): release in place."""
+
+
+def send_route(write, pts, active, budget, before_first=None):
     """Send the route packets. The turn budget and the packet gap are checked after the sleep and
-    after every write, the last one included; an overrun raises (the caller releases once, exit 3)."""
+    after every write, the last one included; an overrun raises (the caller releases once, exit 3).
+    BEFORE_FIRST runs once at the first write boundary (after the first sleep, right before the first
+    packet): the last point where the route can still be cancelled (RouteCancelled) or refused."""
     last = time.monotonic()
+    first = True
     for px, py in pts:
         if active() > budget:
             raise RuntimeError('turn time budget used up; no more moves')
         time.sleep(0.015)
         if active() > budget:
             raise RuntimeError('turn time budget used up after the sleep; no more moves')
+        if first and before_first is not None:
+            before_first()
+        first = False
         if time.monotonic() - last > MAX_GAP:
             raise RuntimeError('stall during the route; release in place')
         write(f'm 0 {px} {py} 100\nc\n')
@@ -877,6 +965,11 @@ def run(args, dev=None):
     if abs(S[0] - N[0]) + abs(S[1] - N[1]) != 1:
         raise Refused('The step must go to a neighbour cell.')
     solver = solver_flags(args.solver, args.mode)
+    orb_detector = getattr(args, 'orb_detector', 'shadow')
+    if orb_detector not in ORB_DETECTORS:
+        raise Refused(f'--orb-detector must be one of {", ".join(ORB_DETECTORS)}.')
+    if orb_detector != 'shadow' and args.mode != 'orbs':
+        raise Refused('--orb-detector auto works in orbs mode only.')
     demo_on = bool(getattr(args, 'demo', False))
     if demo_on and args.mode == 'reveal':
         raise Refused('--demo works in weather and orbs modes only.')
@@ -929,7 +1022,7 @@ def run(args, dev=None):
     demo = dict(mode=args.mode, demo=True, id=demo_id, start=list(S), step=list(N),
                 weathered_new=None, weathered_existing=None, weathered_runes=None, weathered_rune_names=None,
                 weathered_artwork=None, weathered_uncertain=None, weathered_unreliable=None, evidence_errors=[],
-                orb_count=None, best_path=None, best_first_combos=None, best_solver_combos=None,
+                orb_count=None, orb_detector=None, best_path=None, best_first_combos=None, best_solver_combos=None,
                 best_plan_file=None, proposed_path=None, sent_path=None, transmission='none',
                 packets_total=None, packets_sent=0, reason=None, final_error=None, causes=[], outcome=None,
                 idle_image=None, frozen_image=None, video=None, summary_file=None) if demo_on else None
@@ -952,6 +1045,43 @@ def run(args, dev=None):
         st['failed'] = True
         if demo is not None:
             demo['causes'].append(why)
+
+    orb_evidence = {}  # the orb detector record and the review item: written after the release
+
+    def write_orb_evidence():
+        rec_ = orb_evidence.get('rec')
+        if rec_ is None:
+            return
+        handle = orb_evidence.get('handle')
+        if rec_['detector'].get('pending') and handle is not None and handle.done():
+            # the worker finished since the decision: keep what it returned, a count or its own error
+            rec_['detector'] = handle.box['res']
+            log(f'orb detector late result: count {rec_["detector"].get("count")}, '
+                f'confident {rec_["detector"].get("confident")}'
+                + (f' ({rec_["detector"].get("reason")})' if rec_['detector'].get('reason') else ''))
+        path = orb_evidence.get('answer_path')
+        if path is not None:  # one more read for the evidence, separate from every decision
+            after, _, after_text = read_agent_answer(path)
+            if Path(path).exists():
+                rec_['agent_answer_after'] = after
+                rec_['agent_answer_after_text'] = after_text
+        count = rec_['detector'].get('count')
+        seen = [(t, v) for t, v in (('at the decision', rec_['agent_answer']),
+                                    ('after the planning', rec_.get('agent_answer_reread')),
+                                    ('before the first move', rec_.get('agent_answer_late')),
+                                    ('after the release', rec_.get('agent_answer_after'))) if v is not None]
+        conflicts = [dict(timing=t, value=v) for t, v in seen if count is not None and v != count]
+        rec_['conflicts'] = conflicts
+        if count is not None and seen:
+            rec_['agree'] = not conflicts  # any observation that differs, not just the first number
+        if conflicts:
+            rec_['review_item'] = orb_review_item(rd, rec_['token'], rec_['detector'], conflicts[0]['value'], conflicts)
+            log(f'orb detector ({count}, confident {rec_["detector"].get("confident")}) disagrees with the agent '
+                f'({"; ".join(str(c["value"]) + " " + c["timing"] for c in conflicts)}): review item {rec_["review_item"]}')
+        try:
+            (rd / f'orb-detector-{rec_["token"]}.json').write_text(json.dumps(rec_, indent=1) + '\n', encoding='utf-8')
+        except OSError as e:
+            log(f'orb detector record not written: {e!r}')
 
     def note(reason):
         """Demo: remember the first cause of a release or error (later notes do not replace it)."""
@@ -1196,25 +1326,96 @@ def run(args, dev=None):
                 note(f'the frozen board disagrees with the expected board at {bad}')
                 log(f'frozen board disagrees with the expected board at {bad} -> release in place')
             else:
-                # demo: read the answer first, then solve only that N with the time that is left
-                plans = {} if demo is not None else {
-                    n: plan(expected, N, rd, solver, exact=n, timeout=left(60)) for n in (3, 4, 5)}
-                if demo is None:
-                    log('plans ready for N=' + ','.join(str(n) for n, p in plans.items() if p))
-                a = ''
-                while True:
-                    if answer.exists():
-                        a = answer.read_text(encoding='ascii', errors='replace').strip()
-                        break
+                # The orb detector (shadow: log only and never waited for; auto: it selects the count when it is
+                # confident, waited for at most until the freeze deadline). The tool never writes the agent's file.
+                det_handle = OrbDetector(frozen) if time.monotonic() < deadline else None
+                det, expired, auto_n = None, False, None
+                if det_handle is None:
+                    log('orb detector skipped: the freeze deadline has passed')
+                else:
+                    # registered BEFORE any blocking wait or solve: an interrupt there still leaves the evidence
+                    orb_evidence.update(
+                        handle=det_handle, answer_path=answer,
+                        rec=dict(token=token, mode=orb_detector, detector=det_handle.get(0),
+                                 agent_answer=None, agent_answer_valid=None, agent_answer_reread=None,
+                                 agent_answer_late=None, agent_answer_after=None, cancelled_before_send=False,
+                                 answer=None, answer_source=None, agree=None, conflicts=[], review_item=None))
+                    if demo is not None:
+                        demo['orb_detector'] = orb_evidence['rec']
+                    if orb_detector == 'auto':
+                        det = det_handle.get(deadline - time.monotonic())
+                        orb_evidence['rec']['detector'] = det
+                        log(f'orb detector (auto): count {det.get("count")}, confidence {det.get("confidence")}, '
+                            f'confident {det.get("confident")}' + (f' ({det.get("reason")})' if det.get('reason') else ''))
+                if orb_detector == 'auto' and time.monotonic() >= deadline:
+                    expired = True
+                    note('the freeze deadline passed (before or during the orb detector)')
+                    log('deadline passed -> no answer, no planning, resume and release')
+                if orb_detector == 'auto' and not expired:
+                    if det and det.get('confident') and det.get('count') in (3, 4, 5):
+                        auto_n = det['count']
+                        log(f'orb detector auto: selects {auto_n}')
+                    else:
+                        log('orb detector auto: not confident or not 3-5 -> waiting for the agent')
+
+                def solve(n):
+                    """One exact solve, only if the freeze deadline has not passed (checked now, before each solve)."""
                     if time.monotonic() >= deadline:
-                        break
-                    time.sleep(max(0.0, min(0.3, deadline - time.monotonic())))
-                if demo is not None:
+                        note('the freeze deadline passed before the solve')
+                        log(f'no exact-{n} solve after the deadline')
+                        return None
+                    return plan(expected, N, rd, solver, exact=n, timeout=left(60))
+                # demo: read the answer first, then solve only that N with the time that is left
+                plans = {} if (demo is not None or expired) else {n: solve(n) for n in (3, 4, 5)}
+                if demo is None and not expired:
+                    log('plans ready for N=' + ','.join(str(n) for n, p in plans.items() if p))
+                a, selected_by, observed, valid = '', None, None, None
+                if not expired and time.monotonic() >= deadline:
+                    expired = True  # the planning used the time: no further file read, resume and release first
+                    note('the freeze deadline passed during the planning')
+                    log('deadline passed after the planning -> no answer read, resume and release')
+                def observe(field, number, valid_=None):
+                    """Save an observation the moment the read returns, whether or not the decision completes."""
+                    rec_ = orb_evidence.get('rec')
+                    if rec_ is not None and number is not None:
+                        rec_[field] = number
+                        if field == 'agent_answer':
+                            rec_['agent_answer_valid'] = valid_ is not None
+                if not expired:
+                    if auto_n:  # the detector selects; the agent file is only read, after the planning time
+                        present, observed, valid, text = lookup_agent_answer(answer)
+                        observe('agent_answer', observed, valid)
+                        if time.monotonic() >= deadline:  # the lookup used the time: resume and release first
+                            expired = True
+                            note('the freeze deadline passed during the answer lookup')
+                            log('deadline passed after the answer lookup -> no decision, resume and release')
+                        elif present and valid != auto_n:
+                            note(f'the agent answer ({text!r}) contradicts the detector ({auto_n}): no action')
+                            log(f'orb detector auto ({auto_n}) and the agent ({text!r}) disagree -> release in place')
+                        else:
+                            a, selected_by = str(auto_n), 'detector'
+                    else:
+                        while True:
+                            if time.monotonic() >= deadline:
+                                break  # not even a read after the deadline
+                            present, observed, valid, text = lookup_agent_answer(answer)  # one lookup per pass
+                            if present:
+                                observe('agent_answer', observed, valid)
+                                if time.monotonic() >= deadline:
+                                    expired = True
+                                    note('the freeze deadline passed during the answer lookup')
+                                    log('deadline passed after the answer lookup -> no decision, resume and release')
+                                else:
+                                    a = text
+                                    selected_by = 'agent' if valid else None
+                                break
+                            time.sleep(max(0.0, min(0.3, deadline - time.monotonic())))
+                if demo is not None and not expired:
                     if a in ('3', '4', '5'):
                         n = int(a)
                         demo['orb_count'] = n  # the observation, whether or not a plan exists
                         log(f'orb answer N={a}')
-                        exact = plan(expected, N, rd, solver, exact=n, timeout=left(60))
+                        exact = solve(n)
                         if not exact:
                             note(f'no validated exact-{n} plan')
                             log(f'demo: no validated exact-{n} plan -> release in place')
@@ -1231,10 +1432,38 @@ def run(args, dev=None):
                     else:
                         note(f'no usable orb answer ({a!r})')
                         log(f'no usable orb answer ({a!r})')
-                elif a in ('3', '4', '5') and plans[int(a)]:
+                if selected_by == 'detector' and time.monotonic() < deadline:
+                    # the agent may have answered while the plans (or the demo solve) ran: one more lookup
+                    # (not after the deadline: the post-release read keeps that evidence)
+                    present, reread, valid2, text = lookup_agent_answer(answer)
+                    observe('agent_answer_reread', reread)
+                    if time.monotonic() >= deadline:
+                        expired = True
+                        note('the freeze deadline passed during the answer lookup')
+                        log('deadline passed after the answer re-read -> no route, resume and release')
+                        a, selected_by = '', None
+                    elif present and valid2 != auto_n:
+                        note(f'the agent answer ({text!r}) contradicts the detector ({auto_n}): no action')
+                        log(f'orb detector auto ({auto_n}) and the agent ({text!r}) disagree -> release in place')
+                        a, selected_by = '', None
+                # the record; the files are written AFTER the release (cleanup), never while the game is paused
+                if det is None and det_handle is not None:
+                    det = det_handle.get(0)  # shadow: whatever is ready now, a result or still pending
+                    log(f'orb detector (shadow): count {det.get("count")}, confidence {det.get("confidence")}, '
+                        f'confident {det.get("confident")}' + (f' ({det.get("reason")})' if det.get('reason') else ''))
+                if orb_evidence.get('rec') is not None:
+                    orb_evidence['rec'].update(
+                        detector=det, agent_answer=observed,
+                        agent_answer_valid=(valid is not None) if observed is not None else None,
+                        answer=int(a) if a in ('3', '4', '5') else None, answer_source=selected_by)
+                    if orb_detector != 'auto' and observed is not None:
+                        orb_evidence.pop('answer_path', None)  # shadow: the decision read is the one read
+                    if selected_by == 'detector':
+                        orb_evidence['selected'] = (answer, auto_n)  # the last cancel point checks it again
+                if demo is None and a in ('3', '4', '5') and plans.get(int(a)):
                     rest = plans[int(a)]
-                    log(f'orb answer N={a}')
-                else:
+                    log(f'orb answer N={a} (selected by {selected_by})')
+                elif demo is None:
                     log(f'no usable orb answer ({a!r})')
         if time.monotonic() >= deadline:
             note('the freeze deadline passed')
@@ -1262,20 +1491,54 @@ def run(args, dev=None):
                     f'in the turn budget -> release in place')
                 rest = []
         if rest:
-            st['route_sent'] = True
-            last = time.monotonic()
-            if demo is not None:
-                demo.update(transmission='started', packets_total=len(pts), packets_sent=0)
+            def first_write_gate():
+                """The last cancel point, at the first write boundary: the agent file is read FIRST, then the three
+                time checks (deadline, 2.5 s after CONT, time for the whole route) run after the last file access."""
+                if orb_evidence.get('selected'):
+                    sel_path, sel_n = orb_evidence['selected']
+                    rec_ = orb_evidence['rec']
+                    if time.monotonic() >= deadline:  # not even a lookup after the deadline
+                        note('the freeze deadline passed before the first move')
+                        log('deadline passed at the first write boundary -> no route, release in place')
+                        raise RouteCancelled()
+                    present, late_obs, late_valid, late_text = lookup_agent_answer(sel_path)
+                    if late_obs is not None:
+                        rec_['agent_answer_late'] = late_obs  # saved at once
+                    if time.monotonic() >= deadline:
+                        note('the freeze deadline passed during the last answer lookup')
+                        log('deadline passed after the last answer lookup -> no route, release in place')
+                        raise RouteCancelled()
+                    if present and late_valid != sel_n:  # the status of THIS read: no later path check
+                        rec_.update(agent_answer_late=late_obs, cancelled_before_send=True, answer=None,
+                                    answer_source=None)
+                        note(f'the agent answer ({late_text!r}) appeared before the first move and contradicts the '
+                             f'detector ({sel_n}): route cancelled')
+                        log(f'orb detector auto ({sel_n}) and a late agent answer ({late_text!r}) disagree -> no route, '
+                            'release in place')
+                        raise RouteCancelled()
+                if time.monotonic() >= deadline or time.monotonic() - t_cont > 2.5:
+                    raise RuntimeError('too slow before the first move; no route')
+                if active() + len(pts) * PACKET_COST > budget:
+                    note('the route does not fit in the turn budget')
+                    log('route does not fit in the turn budget at the first move -> release in place')
+                    raise RouteCancelled()
 
             def counted(text):
+                if not st['route_sent']:  # the first write is about to happen
+                    st['route_sent'] = True
+                    if demo is not None:
+                        demo.update(transmission='started', packets_total=len(pts), packets_sent=0)
                 write(text)
                 if demo is not None:
                     demo['packets_sent'] += 1
                     if demo['packets_sent'] == demo['packets_total']:  # the last full write succeeded; a
                         demo.update(transmission='complete', sent_path=demo['proposed_path'])  # later timing error is separate
-            send_route(counted, pts, active, budget)
-            if demo is not None:  # complete only after every packet was written
-                demo.update(transmission='complete', sent_path=demo['proposed_path'])
+            try:
+                send_route(counted, pts, active, budget, before_first=first_write_gate)
+                if demo is not None:  # complete only after every packet was written
+                    demo.update(transmission='complete', sent_path=demo['proposed_path'])
+            except RouteCancelled:
+                rest = []  # nothing was sent
     except NoPause:
         pass  # finger is down, game never paused: clean release in place (exit 4)
     except Refused as e:
@@ -1287,7 +1550,7 @@ def run(args, dev=None):
         note(f'error: {e!r}')
         fail(f'error: {e!r}')
     finally:
-        for step in ('cont', 'up', 'disarm', 'close', 'release', 'record'):
+        for step in ('cont', 'up', 'orb_evidence', 'disarm', 'close', 'release', 'record'):
             try:
                 if step == 'cont':
                     resume('cleanup')
@@ -1297,6 +1560,8 @@ def run(args, dev=None):
                     write('u 0\nc\n', check=False)
                     st['up_ok'] = True
                     time.sleep(0.3)
+                elif step == 'orb_evidence':
+                    write_orb_evidence()
                 elif step == 'disarm' and st['disarm']:
                     if not dev.disarm_guard(pid):
                         log('guard disarm not confirmed')
@@ -1441,6 +1706,12 @@ def main(argv=None):
     p.add_argument('--move-budget', type=float, default=MOVE_BUDGET,
                    help='Seconds of running game time for the whole turn: the move time of the current '
                         'team and stage (default %(default)s, the base time).')
+    p.add_argument('--orb-detector', choices=ORB_DETECTORS, default='shadow',
+                   help='orbs mode: shadow (default) logs the orb counter next to the agent answer and never acts '
+                        'on it or waits for it; auto SELECTS the count in memory when the counter is confident '
+                        '(it never writes the agent answer file, so that file stays empty), else waits for the agent. '
+                        'Both write the record RUN/orb-detector-TOKEN.json (and RUN/orb-review-TOKEN.md when the '
+                        'two numbers differ) after the release.')
     p.add_argument('--demo', action='store_true',
                    help='weather/orbs: save the best route as a dry run but send only a short safe route '
                         '(weather) or release in place (orbs); writes RUN/demo-ID-summary.json (unique per turn).')

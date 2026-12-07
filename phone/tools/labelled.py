@@ -10,12 +10,15 @@ import re
 import struct
 import tempfile
 import warnings
+import unicodedata
 
-from review_queue import BASES, HANDLING, REVIEW, item, rune_label, sheet, state_names
+from review_queue import BASES, HANDLING, REVIEW, QuestionIndex, item, rune_label, sheet, state_names
 
 FIELDS=('crop','type','state','handling','card_name','source','verified_by','time','remarks',
         'sample','run_hash','frame','detail_hash','slot','pixel_hash','png_hash')
-SOURCES={'user-verified':'user','outcome-verified':'visual+outcome','ocr-detail-verified':'visual+OCR'}
+WITHDRAWN='user-withdrawn'
+RUNE_PAGE='rune-page-verified'
+SOURCES={WITHDRAWN:'user',RUNE_PAGE:'user','user-verified':'user','outcome-verified':'visual+outcome','ocr-detail-verified':'visual+OCR'}
 LIMIT=50_000_000
 
 
@@ -40,6 +43,9 @@ def text(value,limit=160):
     return value
 
 
+def unknown_name(name): return unicodedata.normalize('NFKC',name).strip().casefold()=='unknown'
+
+
 def trusted_detail(i):
     from build_portrait_dataset import same_pass
     auto=i.get('auto') or {}; detail=i['files'].get('detail')
@@ -59,16 +65,20 @@ def validate(r):
     if datetime.fromisoformat(r['time']).utcoffset() is None: raise ValueError('Use a timestamp with an offset.')
     if not re.fullmatch(r'Grid position [0-5],[0-6]\.',r['remarks']): raise ValueError('Keep private remarks in the local queue.')
     if r['type']=='portrait':
+        if r['source']==RUNE_PAGE: raise ValueError('A rune page answer cannot identify a portrait.')
         if r['source']=='outcome-verified': raise ValueError('A battle outcome cannot identify a portrait.')
-        if text(r['card_name'])=='unknown' or r['state'] or r['handling']: raise ValueError('Expected a verified card name.')
+        if r['state'] or r['handling']: raise ValueError('Unexpected rune fields on a portrait.')
+        if r['source']==WITHDRAWN:
+            if r['card_name']: raise ValueError('A withdrawal cannot contain a name.')
+        elif unknown_name(text(r['card_name'])): raise ValueError('Expected a verified card name.')
         if r['source']=='ocr-detail-verified' and not r['detail_hash']: raise ValueError('Missing card detail.')
     else:
-        if r['source']=='ocr-detail-verified' or r['type'] not in BASES or r['card_name'] or r['handling'] not in HANDLING:
+        if r['source'] in ('ocr-detail-verified',WITHDRAWN) or r['type'] not in BASES or r['card_name'] or r['handling'] not in HANDLING:
             raise ValueError('Invalid verified rune label.')
         for name in state_names(r['state']): text(name,80)
 
 
-def catalogue(root):
+def catalogue(root,*,include_withdrawn=False):
     path=root/'labels.csv'
     if not path.exists(): return {}
     result={}
@@ -79,7 +89,7 @@ def catalogue(root):
             validate(r)
             if r['sample'] in result: raise ValueError('Duplicate labelled sample.')
             result[r['sample']]=r
-    return result
+    return result if include_withdrawn else {k:r for k,r in result.items() if r['source']!=WITHDRAWN}
 
 
 def image(root,r):
@@ -104,7 +114,7 @@ def put(root,r,raw):
     validate(r); root.mkdir(parents=True,exist_ok=True); lock=root/'writing.lock'
     with lock.open('x'): pass
     try:
-        rows=catalogue(root); old=rows.get(r['sample'])
+        rows=catalogue(root,include_withdrawn=True); old=rows.get(r['sample'])
         # Former custom states can move in checkbox order when they become named choices.
         # Compare their meanings without rewriting an existing CSV or dropping any marks.
         def identity(row):
@@ -114,16 +124,19 @@ def put(root,r,raw):
             image(root,old)
             same=identity(r)==identity(old) and r['handling']==old['handling']
             if old['pixel_hash']!=r['pixel_hash']: raise ValueError('Verified pixels changed.')
-            if old['source']=='user-verified' and r['source']!='user-verified': return False
-            if old['source']==r['source']=='user-verified':
+            if old['verified_by']=='user' and r['verified_by']!='user': return False
+            if old['verified_by']==r['verified_by']=='user':
                 incoming,previous=(datetime.fromisoformat(row['time']) for row in (r,old))
-                if incoming<previous or (same and incoming==previous): return False
-                if incoming==previous: raise ValueError('Two different user answers have the same verification time.')
-            elif same and r['source']!='user-verified': return False
-            if not same and r['source']!='user-verified': raise ValueError('Verified labels disagree. Ask the user.')
+                if incoming<previous: return False
+                if incoming==previous:
+                    if not same: raise ValueError('Two different user answers have the same verification time.')
+                    if (old['source'],r['source'])!=('user-verified',RUNE_PAGE): return False
+            elif same and r['verified_by']!='user': return False
+            if not same and r['verified_by']!='user': raise ValueError('Verified labels disagree. Ask the user.')
             # Keep the original PNG when the encoder version changes.
             r=dict(r,crop=old['crop'],png_hash=old['png_hash'])
         for other in rows.values():
+            if WITHDRAWN in (other['source'],r['source']): continue  # A withdrawal applies to its sample, not to every identical crop.
             if other is not old and other['pixel_hash']==r['pixel_hash'] and identity(other)!=identity(r):
                 raise ValueError('Conflicting labels for identical pixels. Resolve before publication.')
         p=root/r['crop']; p.parent.mkdir(exist_ok=True)
@@ -185,20 +198,49 @@ def require_item_evidence(review,i,evidence):
     raise ValueError('Cite the saved image for this item.')
 
 
+def current_rune_page(review, line, meta, questions):
+    """Use the latest saved page answer for the sample, not just its review ID."""
+    rows = sheet(review)
+    if rows.get(line['id']) != line:
+        raise ValueError('Rune answer does not match the saved page answer.')
+    def stamp(row):
+        when = datetime.fromisoformat(row.get('time') or '')
+        if when.utcoffset() is None: raise ValueError('Missing page answer time offset.')
+        return when
+    sample, when = sample_key(meta), stamp(line)
+    tied = False
+    for key, other in rows.items():
+        if key == line['id']: continue
+        peer = item(review,key)
+        if peer['kind'] != 'cells' or sample_key(peer) != sample: continue
+        if not questions.recognition(key,peer): return False
+        if other.get('source') != 'user' or other.get('who') != 'user' or other.get('answer'): continue
+        other_time = stamp(other)
+        if other_time > when: return False
+        tied |= other_time == when
+    if tied: raise ValueError('Two review IDs for this sample have the same time. Save a fresh answer.')
+    return True
+
+
 def persist(review,line,root):
     i=item(review,line['id']); src=line.get('source') or ''
     manual=any(line.get(k) for k in ('label','source','evidence')); card=i['kind']=='portraits'; now=datetime.now(timezone.utc).isoformat()
     base=state=handling=name=''
-    if manual and src in ('user','user-chat'):
+    questions=QuestionIndex(review)
+    if src in ('user-chat','page-answer') or line.get('answer') or not questions.recognition(line['id'],i): return False
+    if manual and src=='user':
         if line.get('who')!='user' or not line.get('time') or not line.get('evidence'): raise ValueError('Missing user verification.')
         require_item_evidence(review,i,line['evidence'])
         now=line['time']; source='user-verified'; label=line['label']
         if card:
-            if label=='unknown': return False
-            base,name='portrait',label
+            base='portrait'
+            if unknown_name(label): source=WITHDRAWN
+            else: name=label
         else:
             base,state,handling=(line[k] for k in ('base','state','handling'))
             if label!=rune_label(base,state): raise ValueError('Inconsistent user annotation.')
+            if not current_rune_page(review,line,i,questions): return False
+            source=RUNE_PAGE
     elif manual and src=='outcome':
         from retrain import admission
         entry=admission(review,line)
@@ -254,9 +296,10 @@ if __name__=='__main__':
     elif a.action=='import-reviewed': print('New verified portraits:',reviewed_passes(a.review.parent))
     else:
         if not (root/'labels.csv').is_file(): raise ValueError('Missing labelled CSV.')
-        rows=catalogue(root); paths={r['crop'] for r in rows.values()}
+        rows=catalogue(root,include_withdrawn=True); paths={r['crop'] for r in rows.values()}
         for r in rows.values(): image(root,r)
         actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
         size=size_check(root)
         if actual!=paths|{'labels.csv'}: raise ValueError('Missing or unreferenced dataset file.')
-        print(f'{len(rows)} labels, {len(paths)} crops, {size:,} bytes.')
+        withdrawn=sum(r['source']==WITHDRAWN for r in rows.values())
+        print(f'{len(rows)-withdrawn} labels, {withdrawn} withdrawals, {len(paths)} crops, {size:,} bytes.')

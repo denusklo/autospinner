@@ -1,6 +1,7 @@
 """Offline tests for freeze_live.py. Fake device; the solver runs for real on saved boards."""
 import argparse
 import shutil
+import sys
 import json
 import os
 import queue
@@ -19,6 +20,9 @@ from freeze_probe import first_batch
 
 FX = Path(__file__).resolve().parent / 'fixtures/freeze-live'
 ROOT_DIR = Path(__file__).resolve().parents[4]
+ORB_FX = FX.parent / 'orbs'
+sys.path.insert(0, str(ROOT_DIR / 'phone/tools'))
+import orb_count as oc  # noqa: E402
 REAL_ORDINARY = fl.autospin_ordinary
 REAL_CLASSIFY = fl.classify
 SOLVER = ['--beam', '400', '--max-path', '30']
@@ -594,9 +598,11 @@ class Recorder(Base):
 
 
 class Orbs(Base):
-    def run_orbs(self, answer, delay=0.5, **kw):
+    def run_orbs(self, answer, delay=0.5, frozen=None, **kw):
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
         dev = FakeDevice()
+        if frozen is not None:
+            dev.frames[2] = frozen
         if answer is not None:
             def later():
                 end = time.time() + 30
@@ -2002,7 +2008,7 @@ class Demo22(Base):
         self.reads = 0
         orig = fl.send_route
 
-        def partial(write, pts, active, budget):
+        def partial(write, pts, active, budget, **kw):
             for t in pts[:3]:
                 write(f'm 0 {t[0]} {t[1]} 100\nc\n')
             raise RuntimeError('stall')
@@ -2138,7 +2144,7 @@ class Demo22(Base):
 
     def test_summary_fields_exist_and_record_observations_without_a_plan(self):
         keys = {'mode', 'demo', 'id', 'start', 'step', 'weathered_new', 'weathered_existing', 'weathered_runes',
-                'weathered_rune_names', 'weathered_artwork', 'weathered_uncertain', 'weathered_unreliable', 'evidence_errors', 'orb_count', 'best_path', 'best_first_combos', 'best_solver_combos',
+                'weathered_rune_names', 'orb_detector', 'weathered_artwork', 'weathered_uncertain', 'weathered_unreliable', 'evidence_errors', 'orb_count', 'best_path', 'best_first_combos', 'best_solver_combos',
                 'best_plan_file', 'proposed_path', 'sent_path', 'transmission', 'packets_total', 'packets_sent',
                 'reason', 'final_error', 'causes', 'outcome', 'idle_image', 'frozen_image', 'video', 'summary_file'}
         # orbs: a valid answer, no plan
@@ -2800,6 +2806,1558 @@ class Fresh24(Base):
                 return orig(path, timeout)
             dev.png = png
             self.assertEqual(self.run_with(dev, fresh_limit=limit), 0, kw)
+
+
+def orb_frame(name):
+    """A full 1080 x 2340 frame from a saved crop of the enemy area (rows 150-1250), HUD and coin included."""
+    crop = cv2.imread(str(ORB_FX / name))
+    full = np.zeros((2340, 1080, 3), np.uint8)
+    full[oc.ROW0:oc.ROW1] = crop
+    return full
+
+
+class Orb25(Base):
+    """Work order 25: the 703 orb counter (shadow and auto)."""
+
+    run_orbs = Orbs.run_orbs
+    LABELS = json.loads((ORB_FX / 'labels.json').read_text(encoding='utf-8'))['labels']
+    _plans = None  # the real exact-3/4/5 plans of the saved 703 board, solved once for the whole class
+
+    @classmethod
+    def setUpClass(cls):
+        """Solve the three exact plans once with the real solver: the tests then do not depend on how fast the
+        host solves while a 5 s freeze deadline runs (a slow solve would skip a count after the deadline)."""
+        tmp = Path(tempfile.mkdtemp())
+        e = [r[:] for r in board('703-board.txt')]
+        e[2][2], e[2][3] = e[2][3], e[2][2]
+        cls._plans = {}
+        for n in (3, 4, 5):
+            path = fl.plan(e, (3, 2), tmp, SOLVER, exact=n, timeout=120)
+            cls._plans[n] = (path, (tmp / f'plan-{n}.log').read_text(encoding='utf-8'),
+                             (tmp / f'board-{n}.txt').read_text(encoding='utf-8'), [r[:] for r in e])
+
+    def setUp(self):
+        super().setUp()
+        self._real_plan = fl.plan
+        cls = type(self)
+
+        def cached(board_, start, run, solver, blocked=(), exact=None, timeout=60):
+            hit = cls._plans.get(exact)
+            if hit is None or tuple(start) != (3, 2) or [r[:] for r in board_] != hit[3] or blocked:
+                return cls._real_plan_fn(board_, start, run, solver, blocked=blocked, exact=exact, timeout=timeout)
+            (Path(run) / f'plan-{exact}.log').write_text(hit[1], encoding='utf-8')
+            (Path(run) / f'board-{exact}.txt').write_text(hit[2], encoding='utf-8')
+            return list(hit[0]) if hit[0] else hit[0]
+        cls._real_plan_fn = self._real_plan
+        fl.plan = cached
+
+    def tearDown(self):
+        fl.plan = self._real_plan
+        super().tearDown()
+
+    def record(self):
+        files = sorted(self.tmp.glob('orb-detector-*.json'))
+        self.assertEqual(len(files), 1, files)
+        return json.loads(files[0].read_text(encoding='utf-8'))
+
+    def stream(self, dev):
+        return [t for t in dev.after_cont() if t.startswith('m ')]
+
+    # ---- the detector on the labelled frames
+    def test_labelled_frames(self):
+        self.assertEqual(self.LABELS, {'frozen-3.png': 3, 'frozen-5.png': 5, 'frozen-4.png': 4,
+                                       'idle-0.png': 0, 'idle-0b.png': 0})
+        for name, n in self.LABELS.items():
+            res = oc.count_orbs(orb_frame(name))
+            self.assertEqual(res['count'], n, name)
+            self.assertTrue(res['confident'], (name, res['reason']))
+            self.assertGreater(res['confidence'], .5, name)
+            self.assertEqual(len(res['boxes']), n)
+            self.assertIsNone(res['reason'])
+            for b in res['boxes']:
+                self.assertGreaterEqual(b['score'], oc.ACCEPT)
+                self.assertEqual((b['w'], b['h']), (58, 58))
+
+    def test_orb_positions_on_the_frames(self):
+        want = {'frozen-3.png': [(609, 415), (669, 761), (339, 639)],
+                'frozen-5.png': [(404, 756), (737, 563), (641, 780), (560, 404), (354, 524)],
+                'frozen-4.png': [(672, 758), (386, 738), (406, 452), (692, 472)]}
+        for name, centres in want.items():
+            got = [(b['x'] + 29, b['y'] + 29) for b in oc.count_orbs(orb_frame(name))['boxes']]
+            for cx, cy in centres:
+                self.assertTrue(any(abs(cx - x) <= 4 and abs(cy - y) <= 4 for x, y in got), (name, cx, cy, got))
+
+    def test_the_small_status_icon_under_cd_is_not_counted(self):
+        # (202,531) on every frame: the smaller icon
+        for name in ('frozen-3.png', 'idle-0.png'):
+            full = orb_frame(name)
+            icon = np.zeros_like(full)
+            icon[501:561, 172:232] = full[501:561, 172:232]  # only the icon
+            res = oc.count_orbs(icon)
+            self.assertEqual(res['count'], 0, name)
+            best = oc.matches(icon)[0][0] if oc.matches(icon) else 0
+            self.assertLess(best, oc.AMBIGUOUS, f'the icon scores {best:.2f}')
+        for name in ('frozen-3.png', 'frozen-5.png', 'frozen-4.png'):
+            for b in oc.count_orbs(orb_frame(name))['boxes']:
+                self.assertFalse(abs(b['x'] + 29 - 202) < 30 and abs(b['y'] + 29 - 531) < 30, 'the icon is a box')
+
+    def test_the_detector_refuses_when_unsure(self):
+        # wrong size
+        res = oc.count_orbs(np.zeros((1170, 540, 3), np.uint8))
+        self.assertFalse(res['confident'])
+        self.assertIsNone(res['count'])
+        self.assertIn('1080 x 2340', res['reason'])
+        self.assertFalse(oc.count_orbs(None)['confident'])
+        # an ambiguous match: an orb faded into the background until its score is in the unsure band
+        base = orb_frame('idle-0.png')
+        src = orb_frame('frozen-5.png')
+        cx, cy = 404, 756
+        found = None
+        for alpha in np.arange(.9, .2, -.02):
+            img = base.copy()
+            patch = src[cy - 40:cy + 40, cx - 40:cx + 40].astype(np.float32)
+            bg = img[900 - 40:900 + 40, 800 - 40:800 + 40].astype(np.float32)
+            img[900 - 40:900 + 40, 800 - 40:800 + 40] = (alpha * patch + (1 - alpha) * bg).astype(np.uint8)
+            top = oc.matches(img)[0]
+            if oc.AMBIGUOUS + .03 < top[0] < oc.ACCEPT - .03 and abs(top[1] - 800) < 6:
+                found = img
+                break
+        self.assertIsNotNone(found, 'a faded orb must reach the unsure band')
+        res = oc.count_orbs(found)
+        self.assertFalse(res['confident'])
+        self.assertIn('between', res['reason'])
+        # more than five orbs
+        img = orb_frame('frozen-5.png')
+        for k, (x, y) in enumerate(((200, 900), (300, 1000), (900, 900))):
+            img[y - 32:y + 32, x - 32:x + 32] = src[cy - 32:cy + 32, cx - 32:cx + 32]
+        res = oc.count_orbs(img)
+        self.assertGreater(res['count'], 5)
+        self.assertFalse(res['confident'])
+        self.assertIn('more than 5', res['reason'])
+
+    def test_command_line(self):
+        import contextlib
+        import io
+        f = self.tmp / 'frame.png'
+        cv2.imwrite(str(f), orb_frame('frozen-4.png'))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(oc.main([str(f), '--json']), 0)
+        self.assertEqual(json.loads(buf.getvalue())['count'], 4)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            oc.main([str(f)])
+        self.assertIn('orbs: 4 confident=True', buf.getvalue())
+
+    # ---- shadow mode: log only, never act
+    def test_shadow_logs_the_detector_next_to_the_agent_answer(self):
+        code, dev = self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
+        self.assertEqual(code, 0, 'the agent answer is used as before')
+        rec = self.record()
+        self.assertEqual(rec['mode'], 'shadow')
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertTrue(rec['detector']['confident'])
+        self.assertEqual(rec['answer'], 4)
+        self.assertEqual(rec['answer_source'], 'agent')
+        self.assertTrue(rec['agree'])
+        self.assertIsNone(rec['review_item'])
+        self.assertIn('orb detector (shadow): count 4', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+        self.assertFalse(list(self.tmp.glob('orb-review-*')))
+
+    def test_shadow_never_acts_on_the_detector(self):
+        # no agent answer: the turn releases in place although the detector is confident
+        code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'))
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
+
+    def test_disagreement_creates_a_review_item_with_the_frame(self):
+        code, dev = self.run_orbs('5', frozen=orb_frame('frozen-3.png'))
+        self.assertEqual(code, 0, 'the agent answer still decides')
+        rec = self.record()
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'])
+        md = (self.tmp / rec['review_item']).read_text(encoding='utf-8')
+        self.assertIn('# Recognition question', md)
+        self.assertIn('Agent answer: 5', md)
+        self.assertIn('Detector: 3', md)
+        self.assertIn('status icon under "CD"', md)
+        img = re.search(r'\]\((orb-review-[^)]+\.png)\)', md)[1]
+        self.assertTrue(np.array_equal(cv2.imread(str(self.tmp / img)), cv2.imread(str(self.tmp / 'frozen.png'))))
+        self.assertIn('disagrees with the agent', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_any_numeric_disagreement_creates_a_review_item(self):
+        # Medium (r1): confidence is evidence, not a condition. Confident zero vs agent 4:
+        code, dev = self.run_orbs('4', frozen=orb_frame('idle-0.png'))
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 0)
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'])
+        # an unsure detector (3, not confident) vs agent 4: the item exists too, with the confidence in it
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        fl.detect_orbs = lambda frozen: dict(count=3, confidence=.2, confident=False, boxes=[], reason='unsure')
+        try:
+            code, dev = self.run_orbs('4', frozen=orb_frame('frozen-3.png'))
+        finally:
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 0, 'the agent answer decides')
+        rec = self.record()
+        self.assertTrue(rec['review_item'], 'an item for every disagreement')
+        self.assertFalse(rec['agree'])
+        md = (self.tmp / rec['review_item']).read_text(encoding='utf-8')
+        self.assertIn('confident False', md)
+        self.assertIn('Agent answer: 4', md)
+        self.assertTrue((self.tmp / re.search(r'\]\((orb-review-[^)]+\.png)\)', md)[1]).exists())
+        # agreeing answers: no item, even if unsure
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        fl.detect_orbs = lambda frozen: dict(count=4, confidence=.2, confident=False, boxes=[], reason='unsure')
+        try:
+            self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
+        finally:
+            fl.detect_orbs = detect_orig
+        self.assertIsNone(self.record()['review_item'])
+
+    def test_a_faded_fourth_orb_is_a_disagreement_with_an_item(self):
+        # the reviewer's case: a faded 4th orb, detector 3 and unsure, agent 4
+        base = orb_frame('frozen-3.png')
+        src = orb_frame('frozen-5.png')
+        img = None
+        for alpha in np.arange(.9, .2, -.02):
+            g = base.copy()
+            patch = src[756 - 40:756 + 40, 404 - 40:404 + 40].astype(np.float32)
+            bg = g[1000 - 40:1000 + 40, 800 - 40:800 + 40].astype(np.float32)
+            g[1000 - 40:1000 + 40, 800 - 40:800 + 40] = (alpha * patch + (1 - alpha) * bg).astype(np.uint8)
+            res = oc.count_orbs(g)
+            if res['count'] == 3 and not res['confident']:
+                img = g
+                break
+        self.assertIsNotNone(img)
+        code, dev = self.run_orbs('4', frozen=img)
+        self.assertEqual(code, 0)
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 3)
+        self.assertFalse(rec['detector']['confident'])
+        self.assertEqual(rec['answer'], 4)
+        self.assertTrue(rec['review_item'])
+
+    # ---- round 1 findings of the review (REVIEW-25-FINDINGS-r1)
+    def test_two_overlapping_orbs_are_two_peaks_and_the_count_is_unsure(self):
+        # High (r1): the orb at (609,415) copied to (647,453), 54 px away; both match above 0.88.
+        src = orb_frame('frozen-3.png')
+        img = src.copy()
+        img[453 - 32:453 + 32, 647 - 32:647 + 32] = src[415 - 32:415 + 32, 609 - 32:609 + 32]
+        scores = [round(m[0], 2) for m in oc.matches(img) if m[0] >= oc.ACCEPT]
+        self.assertEqual(len(scores), 4, 'two separate peaks')
+        res = oc.count_orbs(img)
+        self.assertEqual(res['count'], 4)
+        self.assertFalse(res['confident'], 'overlapping orbs: unsure')
+        self.assertIn('overlapping', res['reason'])
+        # the same copy placed clear of the original is four confident orbs
+        img2 = src.copy()
+        img2[485 - 32:485 + 32, 679 - 32:679 + 32] = src[415 - 32:415 + 32, 609 - 32:609 + 32]
+        self.assertEqual(oc.count_orbs(img2)['count'], 4, 'four separate peaks')
+        self.assertFalse(oc.count_orbs(img2)['confident'], 'but not a ring: unsure')
+        self.assertIn('ring', oc.count_orbs(img2)['reason'])
+        # the original frames are unchanged by the smaller suppression
+        for name, n in self.LABELS.items():
+            self.assertEqual(oc.count_orbs(orb_frame(name))['count'], n, name)
+        # auto never sends an exact-3 route for it; shadow records the disagreement
+        code, dev = self.run_orbs(None, frozen=img, orb_detector='auto')
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        code, dev = self.run_orbs('3', frozen=img)
+        self.assertEqual(code, 0, 'shadow: the agent answer decides')
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertTrue(rec['review_item'])
+
+    def test_detection_is_bounded_by_the_deadline(self):
+        # High (r1): the fake clock passes the deadline during the detector: no answer, no planning.
+        offset = [0.0]
+        real = time.monotonic
+        planned = []
+        real_plan = fl.plan
+        fl.plan = lambda *a, **k: planned.append(k.get('exact')) or real_plan(*a, **k)
+
+        def slow(frozen):
+            offset[0] += 100.0
+            return dict(count=4, confidence=1.0, confident=True, boxes=[], reason=None)
+        fl.detect_orbs = slow
+        fl.time = argparse.Namespace(sleep=time.sleep, monotonic=lambda: real() + offset[0], time=time.time,
+                                     time_ns=time.time_ns)
+        try:
+            for extra in (dict(), dict(demo=True)):
+                for f in self.tmp.glob('*'):
+                    f.unlink()
+                offset[0] = 0.0
+                self.reads = 0
+                dev = FakeDevice()
+                dev.frames[2] = orb_frame('frozen-4.png')
+                fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+                code = fl.run(args('orbs', self.tmp, orb_detector='auto', **extra), dev)
+                self.assertEqual(code, 4, extra)
+                self.assertEqual(self.stream(dev), [], extra)
+                self.assertEqual(planned, [], 'no planning after the deadline')
+                self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
+                self.assert_safe_end(dev)
+                text = (self.tmp / 'actions.log').read_text(encoding='utf-8')
+                self.assertIn('no answer, no planning', text)
+        finally:
+            fl.time = time
+            fl.detect_orbs = detect_orig
+            fl.plan = real_plan
+
+    def test_a_blocked_detector_does_not_hold_up_the_release(self):
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.6, 0.0
+        gate = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate.wait(5), dict(count=4, confidence=1.0, confident=True, boxes=[]))[1]
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        t0 = time.monotonic()
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            gate.set()
+            fl.detect_orbs = detect_orig
+        self.assertLess(time.monotonic() - t0, 4.0, 'the host did not wait for the detector')
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
+        rec = self.record() if list(self.tmp.glob('orb-detector-*.json')) else None
+        if rec:
+            self.assertIn('not finished', rec['detector']['reason'])
+
+    def _agent_writes_during_planning(self, text):
+        """The agent writes its answer while the plans are computed (the real race)."""
+        real = fl.plan
+        wrote = []
+
+        def plan(*a, **k):
+            if not wrote:
+                path = re.search(r'to (\S+orbs-answer-\d+\.txt)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))[1]
+                Path(path).write_text(text)
+                wrote.append(path)
+            return real(*a, **k)
+        fl.plan = plan
+        return real
+
+    # ---- round 2 findings of the review (REVIEW-25-FINDINGS-r2)
+    def _strip_frame(self):
+        f = orb_frame('frozen-4.png')
+        f[467:477, 660:724] = orb_frame('idle-0b.png')[467:477, 660:724]  # a 10 px strip across one orb
+        return f
+
+    def _disc_frame(self):
+        f = orb_frame('frozen-3.png')
+        src = f.copy()
+        yy, xx = np.mgrid[0:2340, 0:1080]
+        m = np.roll(np.roll(((xx - 609) ** 2 + (yy - 415) ** 2) <= 29 ** 2, 19, 0), 19, 1)
+        shifted = np.roll(np.roll(src, 19, 0), 19, 1)
+        f[m] = shifted[m]  # a 29 px disc copied 27 px away
+        return f
+
+    def test_a_covered_orb_does_not_give_a_confident_three(self):
+        # High (r2): four distinct orbs, one partly covered: 3 matches that are not a ring of three.
+        img = self._strip_frame()
+        res = oc.count_orbs(img)
+        self.assertEqual(res['count'], 3)
+        self.assertFalse(res['confident'])
+        self.assertIn('ring', res['reason'])
+        self.assertIn('[90, 90, 180]', res['reason'])
+        # auto with no agent answer: no route, no selection
+        code, dev = self.run_orbs(None, frozen=img, orb_detector='auto')
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertIsNone(rec['answer'])
+        self.assertIsNone(rec['answer_source'])
+
+    def test_a_disc_copied_next_to_an_orb_is_not_hidden_by_the_suppression(self):
+        img = self._disc_frame()
+        peaks = [round(m[0], 2) for m in oc.matches(img)]
+        self.assertTrue(any(oc.AMBIGUOUS <= v < oc.ACCEPT for v in peaks), peaks)
+        res = oc.count_orbs(img)
+        self.assertFalse(res['confident'])
+        self.assertIn('between', res['reason'])
+        code, dev = self.run_orbs(None, frozen=img, orb_detector='auto')
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+
+    def test_the_ring_rule(self):
+        for name, n in (('frozen-3.png', 3), ('frozen-4.png', 4), ('frozen-5.png', 5)):
+            boxes = oc.count_orbs(orb_frame(name))['boxes']
+            ok, text = oc.ring_fit([(b['x'] + 29, b['y'] + 29) for b in boxes])
+            self.assertTrue(ok, text)
+        # equal angles: a regular polygon passes, a shifted point or a missing one does not
+        import math
+        ring = lambda n, r=203, c=(539, 605), skip=(): [
+            (c[0] + r * math.cos(2 * math.pi * k / n), c[1] + r * math.sin(2 * math.pi * k / n))
+            for k in range(n) if k not in skip]
+        for n in (3, 4, 5):
+            self.assertTrue(oc.ring_fit(ring(n))[0], n)
+        self.assertFalse(oc.ring_fit(ring(4, skip=(1,)))[0], 'one of four missing')
+        self.assertFalse(oc.ring_fit(ring(5, skip=(2,)))[0], 'one of five missing')
+        bad = ring(4)
+        bad[0] = (bad[0][0] + 30, bad[0][1])
+        self.assertFalse(oc.ring_fit(bad)[0], 'one orb moved')
+        self.assertFalse(oc.ring_fit(ring(3, r=60))[0], 'implausible radius')
+        self.assertFalse(oc.ring_fit(ring(4)[:2])[0], 'two orbs')
+        # one or two matches are never confident
+        img = orb_frame('frozen-3.png')
+        img[761 - 40:761 + 40, 669 - 40:669 + 40] = orb_frame('idle-0.png')[761 - 40:761 + 40, 669 - 40:669 + 40]
+        img[639 - 40:639 + 40, 339 - 40:339 + 40] = orb_frame('idle-0.png')[639 - 40:639 + 40, 339 - 40:339 + 40]
+        res = oc.count_orbs(img)
+        self.assertEqual(res['count'], 1)
+        self.assertFalse(res['confident'])
+
+    def test_review_files_are_written_after_the_release(self):
+        # Medium (r2): a slow copy of the review frame must not delay CONT or UP.
+        order = []
+        real = fl.shutil.copy2
+        holder = {}
+
+        def slow_copy(src, dst, *a, **k):
+            if 'orb-review' in str(dst):
+                dev = holder['dev']
+                order.append(('copy', 'CONT' in dev.events, 'u' in dev.events))
+                time.sleep(0.3)
+            return real(src, dst, *a, **k)
+        fl.shutil.copy2 = slow_copy
+        try:
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-3.png')
+            holder['dev'] = dev
+            answer_later = threading.Thread(target=self._answer_when_asked, args=('5',), daemon=True)
+            answer_later.start()
+            code = fl.run(args('orbs', self.tmp), dev)
+        finally:
+            fl.shutil.copy2 = real
+        self.assertEqual(code, 0)
+        self.assertEqual(order, [('copy', True, True)], 'copied after CONT and UP')
+        self.assertTrue(self.record()['review_item'])
+
+    def _answer_when_asked(self, text, delay=0.3):
+        end = time.time() + 30
+        while time.time() < end:
+            try:
+                m = re.search(r'write the orb count \(3, 4 or 5\) to (\S+)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+            except OSError:
+                m = None
+            if m:
+                time.sleep(delay)
+                Path(m[1]).write_text(text)
+                return
+            time.sleep(0.05)
+
+    def test_the_deadline_is_checked_before_each_solve(self):
+        offset = [0.0]
+        real = time.monotonic
+        calls = []
+        real_plan = fl.plan
+
+        def plan(*a, **k):
+            calls.append(k.get('exact'))
+            offset[0] += 100.0  # the first solve runs past the deadline
+            return real_plan(*a, **k)
+        fl.plan = plan
+        fl.time = argparse.Namespace(sleep=time.sleep, monotonic=lambda: real() + offset[0], time=time.time,
+                                     time_ns=time.time_ns)
+        try:
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            code = fl.run(args('orbs', self.tmp), dev)
+        finally:
+            fl.time = time
+            fl.plan = real_plan
+        self.assertEqual(code, 4)
+        self.assertEqual(calls, [3], 'no solve for 4 and 5 after the deadline')
+        self.assertEqual(self.stream(dev), [])
+        # demo: the exact solve is not started when the deadline passed while the answer was read
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        calls.clear()
+        offset[0] = 0.0
+        fl.time = argparse.Namespace(sleep=time.sleep, monotonic=lambda: real() + offset[0], time=time.time,
+                                     time_ns=time.time_ns)
+        real_read = fl.lookup_agent_answer
+
+        def read(path):
+            offset[0] += 100.0
+            return real_read(path)
+        fl.lookup_agent_answer = read
+        fl.plan = plan
+        try:
+            self.reads = 0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            t = threading.Thread(target=self._answer_when_asked, args=('4',), daemon=True)
+            t.start()
+            code = fl.run(args('orbs', self.tmp, demo=True), dev)
+        finally:
+            fl.time = time
+            fl.plan = real_plan
+            fl.lookup_agent_answer = real_read
+        self.assertEqual(code, 4)
+        self.assertEqual(calls, [], 'the exact solve was not started after the deadline')
+
+    def test_a_slow_shadow_detector_does_not_cost_the_agent_turn(self):
+        # Medium (r2): shadow never waits for the detector.
+        gate = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate.wait(60), dict(count=4, confidence=1.0, confident=True, boxes=[]))[1]
+        t0 = time.monotonic()
+        try:
+            code, dev = self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
+        finally:
+            gate.set()
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 0, 'the agent route was sent')
+        self.assertTrue(self.stream(dev))
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 4)
+        self.assertEqual(rec['answer'], 4)
+        self.assertEqual(rec['answer_source'], 'agent')
+        self.assertIsNone(rec['detector']['count'])
+        self.assertIn('not finished', rec['detector']['reason'])
+
+    def test_demo_auto_keeps_an_answer_that_arrives_during_the_exact_solve(self):
+        # Medium (r2): the race of round 1, now with --demo.
+        real = fl.plan
+
+        def plan(*a, **k):
+            if k.get('exact') == 4:
+                path = re.search(r'to (\S+orbs-answer-\d+\.txt)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))[1]
+                Path(path).write_text('5')
+            return real(*a, **k)
+        fl.plan = plan
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto', demo=True)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        for rec in (sm['orb_detector'], self.record()):
+            self.assertEqual(rec['agent_answer_reread'], 5)
+            self.assertEqual(rec['detector']['count'], 4)
+            self.assertFalse(rec['agree'])
+            self.assertTrue(rec['review_item'])
+            self.assertTrue((self.tmp / rec['review_item']).exists())
+        self.assertIsNone(sm['orb_detector']['answer'], 'a contradicted detector selection is withdrawn')
+
+    def test_one_read_for_selection_and_record(self):
+        # Low (r2): the file changes between two reads; shadow must use one.
+        calls = []
+        real = fl.lookup_agent_answer
+
+        def read(path):
+            calls.append(1)
+            return (True, 4, 4, '4') if len(calls) == 1 else (True, 5, 5, '5')
+        fl.lookup_agent_answer = read
+        try:
+            code, dev = self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
+        finally:
+            fl.lookup_agent_answer = real
+        self.assertEqual(len(calls), 1, 'shadow reads the agent file once')
+        rec = self.record()
+        self.assertEqual((rec['agent_answer'], rec['answer'], rec['answer_source']), (4, 4, 'agent'))
+        self.assertTrue(rec['agree'])
+        self.assertIsNone(rec['review_item'])
+
+    def test_an_out_of_range_number_stays_in_the_record_and_the_review(self):
+        # Low (r2): detector 4, agent 7: no route, but the observed number and an item are kept.
+        real = self._agent_writes_during_planning('7')
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 7)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertIsNone(rec['answer'])
+        self.assertFalse(rec['agree'])
+        md = (self.tmp / rec['review_item']).read_text(encoding='utf-8')
+        self.assertIn('Agent answer: 7', md)
+        # shadow with an agent answer of 7: no route (not 3-5), observed number recorded
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        code, dev = self.run_orbs('7', frozen=orb_frame('frozen-4.png'))
+        self.assertEqual(code, 4)
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 7)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertTrue(rec['review_item'])
+        # text that is not a number: no observed number, no item
+        self.assertEqual(fl.read_agent_answer(self.tmp / 'missing.txt'), (None, None, ''))
+        f = self.tmp / 'x.txt'
+        f.write_text('four')
+        self.assertEqual(fl.read_agent_answer(f), (None, None, 'four'))
+        f.write_text(' 4\n')
+        self.assertEqual(fl.read_agent_answer(f), (4, 4, '4'))
+        f.write_text('7')
+        self.assertEqual(fl.read_agent_answer(f), (7, None, '7'))
+
+    def test_help_names_the_record_and_says_auto_never_writes_the_agent_file(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit):
+            fl.main(['--help'])
+        text = ' '.join(buf.getvalue().split())
+        self.assertIn('RUN/orb-detector-TOKEN.json', text)
+        self.assertIn('never writes the agent answer file', text)
+        self.assertNotIn('writes the answer itself', text)
+
+    # ---- round 3 findings of the review (REVIEW-25-FINDINGS-r3)
+    def _agent_file(self):
+        return re.search(r'to (\S+orbs-answer-\d+\.txt)', (self.tmp / 'actions.log').read_text(encoding='utf-8'))[1]
+
+    def _run_with_cont_hook(self, text, **kw):
+        """Run an orbs turn on the four-orb frame; the agent writes TEXT while CONT is on its way."""
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        orig = dev.signal
+        wrote = []
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT' and not wrote and text is not None:
+                Path(self._agent_file()).write_text(text)
+                wrote.append(1)
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+        self.reads = 0
+        return fl.run(args('orbs', self.tmp, **kw), dev), dev
+
+    def test_a_contradicting_answer_during_cont_cancels_the_auto_route(self):
+        # Medium (r3): the file appears after the final read, before CONT returns.
+        code, dev = self._run_with_cont_hook('5', orb_detector='auto')
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [], 'no move packet, only UP')
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertEqual(rec['agent_answer_late'], 5)
+        self.assertTrue(rec['cancelled_before_send'])
+        self.assertIsNone(rec['answer'])
+        self.assertTrue(rec['review_item'])
+        self.assertIn('Agent answer: 5', (self.tmp / rec['review_item']).read_text(encoding='utf-8'))
+        self.assertIn('late agent answer', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+        # the same number, or no answer: the route is sent
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        code, dev = self._run_with_cont_hook('4', orb_detector='auto')
+        self.assertEqual(code, 0)
+        self.assertTrue(self.stream(dev))
+        self.assertFalse(self.record()['cancelled_before_send'])
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        code, dev = self._run_with_cont_hook(None, orb_detector='auto')
+        self.assertEqual(code, 0)
+        self.assertIsNone(self.record()['agent_answer_late'])
+
+    def test_an_invalid_late_answer_also_cancels_and_is_kept(self):
+        code, dev = self._run_with_cont_hook('-1', orb_detector='auto')
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer_late'], -1)
+        self.assertTrue(rec['review_item'])
+
+    def test_a_route_in_progress_is_never_changed(self):
+        # an answer after the first move packet changes nothing: no cancel, no resend
+        real = fl.send_route
+        wrote = []
+
+        def send(write, pts, active, budget, **kw):
+            def counted(text):
+                write(text)
+                if not wrote:
+                    Path(self._agent_file()).write_text('5')
+                    wrote.append(1)
+            return real(counted, pts, active, budget, **kw)
+        fl.send_route = send
+        try:
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.send_route = real
+        self.assertEqual(code, 0)
+        first_rec = self.record()
+        moves = self.stream(dev)
+        self.assertGreater(len(moves), 100, 'the whole route was sent')
+        self.assertEqual(dev.events.count('u'), 1)
+        # a control run without the late answer sends the identical stream: nothing was changed or resent
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        dev2 = FakeDevice()
+        dev2.frames[2] = orb_frame('frozen-4.png')
+        self.assertEqual(fl.run(args('orbs', self.tmp, orb_detector='auto'), dev2), 0)
+        self.assertEqual(self.stream(dev2), moves)
+        rec = first_rec
+        self.assertFalse(rec['cancelled_before_send'])
+        self.assertEqual((rec['answer'], rec['answer_source']), (4, 'detector'), 'the decision is unchanged')
+        self.assertEqual(rec['agent_answer_after'], 5, 'the later answer is kept as separate evidence')
+        self.assertTrue(rec['review_item'])
+
+    def test_a_shadow_detector_result_that_is_ready_before_the_evidence_is_kept(self):
+        # Medium (r3): agent 5, the detector finishes while CONT is on its way (after the shadow poll).
+        gate = threading.Event()
+        real_detect = detect_orig
+        fl.detect_orbs = lambda frozen: (gate.wait(60), real_detect(frozen))[1]
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                gate.set()
+                time.sleep(0.6)  # the detector (0.3 s of work) is ready before UP
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+        t = threading.Thread(target=self._answer_when_asked, args=('5', 0.2), daemon=True)
+        t.start()
+        try:
+            code = fl.run(args('orbs', self.tmp), dev)
+        finally:
+            gate.set()
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 0, 'the agent route (5) is sent')
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4, 'the late but ready result is kept')
+        self.assertEqual(rec['agent_answer'], 5, 'compared with the original agent answer')
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'])
+        self.assertEqual((rec['answer'], rec['answer_source']), (5, 'agent'))
+        self.assertIn('late result', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_shadow_demo_with_an_invalid_agent_answer_keeps_the_late_detector_result(self):
+        # the second reproduction: detector done 50-100 ms after the host's poll, agent 7, demo
+        real_detect = detect_orig
+        fl.detect_orbs = lambda frozen: (time.sleep(0.15), real_detect(frozen))[1]
+        try:
+            code, dev = self.run_orbs('7', frozen=orb_frame('frozen-4.png'), demo=True)
+        finally:
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 4)
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertEqual(rec['agent_answer'], 7)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertTrue(rec['review_item'])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertEqual(sm['orb_detector']['detector']['count'], 4)
+
+    def test_one_validity_rule_for_selection_and_record(self):
+        # Low (r3): '04' and '-1' are observed integers, never valid answers.
+        f = self.tmp / 'a.txt'
+        for text, want in (('04', (4, None, '04')), ('-1', (-1, None, '-1')), ('+4', (4, None, '+4')), ('+7', (7, None, '+7')), ('++4', (None, None, '++4')), ('+-4', (None, None, '+-4')),
+                           ('4.0', (None, None, '4.0')), (' 5\n', (5, 5, '5')), ('003', (3, None, '003')),
+                           ('7', (7, None, '7')), ('\u0664', (None, None, '\ufffd\ufffd')), ('', (None, None, '')),
+                           ('12345678', (None, None, '12345678'))):
+            f.write_text(text, encoding='utf-8')
+            self.assertEqual(fl.read_agent_answer(f), want, repr(text))
+        # shadow with '04': no route, nothing selected, consistent record
+        code, dev = self.run_orbs('04', frozen=orb_frame('frozen-4.png'))
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 4)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertIsNone(rec['answer'])
+        self.assertIsNone(rec['answer_source'])
+        # auto with detector 4 and a signed -1 during the planning: no route, the number stays, an item exists
+        for f_ in self.tmp.glob('*'):
+            f_.unlink()
+        self.reads = 0
+        real = self._agent_writes_during_planning('-1')
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], -1)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertTrue(rec['review_item'])
+
+    # ---- round 4 findings of the review (REVIEW-25-FINDINGS-r4)
+    def _fake_clock(self):
+        offset = [0.0]
+        real = time.monotonic
+        real_sleep = time.sleep
+        ns = argparse.Namespace(sleep=real_sleep, monotonic=lambda: real() + offset[0], time=time.time,
+                                time_ns=time.time_ns)
+        fl.time = ns
+        return offset, ns
+
+    def _auto_turn(self, **kw):
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = kw.pop('limit', 1.0), 4.0
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        self.reads = 0
+        return dev
+
+    def test_a_slow_final_read_cannot_start_a_route_after_the_deadline(self):
+        # Medium (r4): the three time checks run AFTER the last file access, before the first write.
+        for case, delay, extra in (('deadline', 100.0, {}), ('2.5 s after CONT', 2.7, {}),
+                                   ('turn budget', 2.0, dict(move_budget=9.0))):
+            for f in self.tmp.glob('*'):
+                f.unlink()
+            offset, ns = self._fake_clock()
+            real_read = fl.lookup_agent_answer
+            dev = self._auto_turn()
+
+            def read(path, dev=dev, delay=delay):
+                if 'CONT' in dev.events:
+                    offset[0] += delay  # the slow read at the first write boundary
+                return real_read(path)
+            fl.lookup_agent_answer = read
+            try:
+                code = fl.run(args('orbs', self.tmp, orb_detector='auto', **extra), dev)
+            finally:
+                fl.time = time
+                fl.lookup_agent_answer = real_read
+            self.assertEqual(self.stream(dev), [], f'{case}: no packet')
+            self.assertEqual(dev.after_cont(), ['u 0\nc\n'], case)
+            self.assertIn(code, (3, 4), case)
+            self.assertEqual(dev.events.count('u'), 1)
+        # the control: a fast read sends the route
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        dev = self._auto_turn()
+        self.assertEqual(fl.run(args('orbs', self.tmp, orb_detector='auto'), dev), 0)
+        self.assertTrue(self.stream(dev))
+
+    def test_the_last_read_follows_the_first_sleep(self):
+        # Low (r4): an answer published during the 15 ms sleep before the first write still cancels.
+        offset, ns = self._fake_clock()
+        dev = self._auto_turn()
+        wrote = []
+        real_sleep = time.sleep
+
+        def sleep(seconds):
+            if seconds == 0.015 and not wrote and 'CONT' in dev.events:
+                Path(self._agent_file()).write_text('5')
+                wrote.append(1)
+            real_sleep(seconds)
+        ns.sleep = sleep
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.time = time
+        self.assertTrue(wrote)
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [], 'cancelled at the first write boundary')
+        rec = self.record()
+        self.assertTrue(rec['cancelled_before_send'])
+        self.assertEqual(rec['agent_answer_late'], 5)
+        self.assertTrue(rec['review_item'])
+
+    def test_auto_keeps_a_disagreement_when_no_route_could_be_sent(self):
+        # Medium (r4): demo (no route) with the answer supplied during CONT; and a blocked detector.
+        code, dev = self._run_with_cont_hook('5', orb_detector='auto', demo=True)
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        for rec in (sm['orb_detector'], self.record()):
+            self.assertEqual(rec['agent_answer_after'], 5)
+            self.assertEqual(rec['detector']['count'], 4)
+            self.assertTrue(rec['review_item'])
+        # default budget: the route does not fit, no route; the answer is still kept
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        code, dev = self._run_with_cont_hook('5', orb_detector='auto', move_budget=5.0)
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertTrue(rec['review_item'])
+        # a blocked detector that finishes at CONT, with 5 on disk: count recovered AND the answer kept
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        gate = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate.wait(60), detect_orig(frozen))[1]
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.8, 0.0
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                Path(self._agent_file()).write_text('5')
+                gate.set()
+                time.sleep(0.6)
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        self.reads = 0
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            gate.set()
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4, 'the late count is recovered')
+        self.assertEqual(rec['agent_answer_after'], 5, 'the answer already on disk is kept')
+        self.assertTrue(rec['review_item'])
+
+    def test_a_completed_detector_error_is_not_reported_as_a_timeout(self):
+        # Low (r4)
+        gate = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate.wait(60), dict(count=None, confidence=0.0, confident=False, boxes=[],
+                                                              reason='detector error: template missing'))[1]
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                gate.set()
+                time.sleep(0.3)
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+        t = threading.Thread(target=self._answer_when_asked, args=('7',), daemon=True)
+        t.start()
+        try:
+            code = fl.run(args('orbs', self.tmp, demo=True), dev)
+        finally:
+            gate.set()
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 4)
+        rec = self.record()
+        self.assertIn('template missing', rec['detector']['reason'])
+        self.assertNotIn('pending', rec['detector'])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertIn('template missing', sm['orb_detector']['detector']['reason'])
+        self.assertNotIn('not finished', json.dumps(sm['orb_detector']['detector']))
+        # a worker that never finishes stays "pending / not finished"
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        gate2 = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate2.wait(60), {})[1]
+        self.reads = 0
+        try:
+            code, dev = self.run_orbs('7', frozen=orb_frame('frozen-4.png'), demo=True)
+        finally:
+            gate2.set()
+            fl.detect_orbs = detect_orig
+        rec = self.record()
+        self.assertIn('not finished', rec['detector']['reason'])
+        self.assertTrue(rec['detector']['pending'])
+
+    def test_an_explicit_plus_sign_keeps_the_number(self):
+        # Low (r4): +7 is observed 7 and invalid for selection.
+        code, dev = self.run_orbs('+7', frozen=orb_frame('frozen-4.png'), demo=True)
+        self.assertEqual(code, 4)
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 7)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertTrue(rec['review_item'])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertEqual(sm['orb_detector']['agent_answer'], 7)
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        code, dev = self.run_orbs('+4', frozen=orb_frame('frozen-4.png'))
+        self.assertEqual(code, 4, '+4 is not exactly 4: no route')
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 4)
+        self.assertFalse(rec['agent_answer_valid'])
+        self.assertIsNone(rec['answer'])
+
+    # ---- round 5 findings of the review (REVIEW-25-FINDINGS-r5)
+    def test_no_answer_file_read_after_the_deadline(self):
+        # Medium (r5): the planning used the time; the slow lookups must not start after the deadline.
+        for mode in ('auto', 'shadow'):
+            for f in self.tmp.glob('*'):
+                f.unlink()
+            offset, ns = self._fake_clock()
+            reads = []
+            real_read = fl.lookup_agent_answer
+            real_plan = fl.plan
+            dev = self._auto_turn()
+
+            def read(path, dev=dev):
+                reads.append('CONT' in dev.events)
+                offset[0] += 0.65  # a slow volume
+                return real_read(path)
+
+            def plan(*a, **k):
+                offset[0] += 6.0  # the last solve ends after the 5 s freeze deadline
+                return real_plan(*a, **k)
+            fl.lookup_agent_answer = read
+            fl.plan = plan
+            self.reads = 0
+            try:
+                code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
+            finally:
+                fl.time = time
+                fl.lookup_agent_answer = real_read
+                fl.plan = real_plan
+            self.assertEqual(code, 4, mode)
+            self.assertEqual(self.stream(dev), [], mode)
+            self.assertNotIn(False, reads, f'{mode}: no read before CONT, i.e. none after the deadline')
+            text = (self.tmp / 'actions.log').read_text(encoding='utf-8')
+            self.assertIn('deadline passed', text)
+            self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+
+    def test_the_second_decision_read_is_skipped_when_the_deadline_passes_between_them(self):
+        # demo: the first read is on time, the exact solve crosses the deadline, the re-read must not start
+        offset, ns = self._fake_clock()
+        pre_cont_reads = []
+        real_read = fl.lookup_agent_answer
+        real_plan = fl.plan
+        dev = self._auto_turn()
+
+        def read(path):
+            pre_cont_reads.append('CONT' in dev.events)
+            return real_read(path)
+
+        def plan(*a, **k):
+            offset[0] += 100.0
+            return real_plan(*a, **k)
+        fl.lookup_agent_answer = read
+        fl.plan = plan
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto', demo=True), dev)
+        finally:
+            fl.time = time
+            fl.lookup_agent_answer = real_read
+            fl.plan = real_plan
+        self.assertEqual(code, 4)
+        self.assertEqual(pre_cont_reads.count(False), 1, 'one read before CONT, the re-read was skipped')
+
+    def test_every_numeric_observation_is_compared_with_the_detector(self):
+        # Low (r5): agent 4 during planning, corrected to 5 after the first packet.
+        real = fl.send_route
+        wrote = []
+        agent_during_planning = self._agent_writes_during_planning('4')
+
+        def send(write, pts, active, budget, **kw):
+            def counted(text):
+                write(text)
+                if not wrote:
+                    Path(self._agent_file()).write_text('5')
+                    wrote.append(1)
+            return real(counted, pts, active, budget, **kw)
+        fl.send_route = send
+        try:
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.send_route = real
+            fl.plan = agent_during_planning
+        self.assertEqual(code, 0, 'the decision (4) and the route are unchanged')
+        rec = self.record()
+        self.assertEqual((rec['agent_answer'], rec['answer'], rec['answer_source']), (4, 4, 'detector'))
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertFalse(rec['agree'], 'a later correction is a disagreement')
+        self.assertEqual(rec['conflicts'], [dict(timing='after the release', value=5)])
+        md = (self.tmp / rec['review_item']).read_text(encoding='utf-8')
+        self.assertIn('Agent answer: 5 (after the release)', md)
+        self.assertIn('Conflicting agent observations: 5 after the release', md)
+        # a correction during CONT: cancelled, and the item names the value that disagrees (5), not the first (4)
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        agent_during_planning = self._agent_writes_during_planning('4')
+        try:
+            code, dev = self._run_with_cont_hook('5', orb_detector='auto')
+        finally:
+            fl.plan = agent_during_planning
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 4)
+        self.assertEqual(rec['agent_answer_late'], 5)
+        self.assertEqual(rec['conflicts'][0], dict(timing='before the first move', value=5))
+        md = (self.tmp / rec['review_item']).read_text(encoding='utf-8')
+        self.assertIn('Agent answer: 5 (before the first move)', md)
+        self.assertNotIn('Agent answer: 4', md)
+        # agreeing observations: no conflict, no item
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        agent_during_planning = self._agent_writes_during_planning('4')
+        try:
+            code, dev = self._run_with_cont_hook('4', orb_detector='auto')
+        finally:
+            fl.plan = agent_during_planning
+        self.assertEqual(code, 0)
+        rec = self.record()
+        self.assertTrue(rec['agree'])
+        self.assertEqual(rec['conflicts'], [])
+        self.assertIsNone(rec['review_item'])
+
+    def test_an_interrupted_solve_still_leaves_the_detector_record_and_the_item(self):
+        # Low (r5): agent 5 on disk, detector 4 in the log, Ctrl+C during the first exact solve.
+        real = fl.plan
+        calls = []
+
+        def plan(*a, **k):
+            if not calls:
+                calls.append(1)
+                Path(self._agent_file()).write_text('5')
+                time.sleep(0.3)  # the detector (0.25 s) is done
+                raise KeyboardInterrupt
+            return real(*a, **k)
+        fl.plan = plan
+        try:
+            fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            self.reads = 0
+            code = fl.run(args('orbs', self.tmp), dev)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 3, 'an interrupt after the touch is uncertain')
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'], 'only UP after CONT')
+        self.assert_safe_end(dev)
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4, 'the late detector result is recovered')
+        self.assertIsNone(rec['answer'], 'the decision stays unset')
+        self.assertIsNone(rec['answer_source'])
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'])
+        self.assertTrue((self.tmp / rec['review_item']).exists())
+        # auto: the same
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        calls.clear()
+        fl.plan = plan
+        try:
+            self.reads = 0
+            dev = FakeDevice()
+            dev.frames[2] = orb_frame('frozen-4.png')
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 3)
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertTrue(rec['review_item'])
+
+    # ---- round 6 findings of the review (REVIEW-25-FINDINGS-r6)
+    def test_one_bounded_lookup_and_the_release_does_not_wait_for_a_second_slow_call(self):
+        # Medium (r6): the answer file is looked up ONCE per decision (no exists() plus read); a slow volume
+        # costs one lookup, and the deadline is checked after it.
+        for mode in ('auto', 'shadow'):
+            for f in self.tmp.glob('*'):
+                f.unlink()
+            offset, ns = self._fake_clock()
+            lookups = []
+            cont_at = []
+            real_lookup = fl.lookup_agent_answer
+            real_plan = fl.plan
+            dev = self._auto_turn(limit=1.0)
+            deadline_gap = [None]
+
+            def lookup(path, dev=dev):
+                lookups.append(('CONT' in dev.events, offset[0]))
+                offset[0] += 0.65  # each slow call on the volume
+                return real_lookup(path)
+
+            def plan(*a, **k):
+                # the last solve ends 40 ms before the 5 s freeze deadline (limit 1 + ORB_WAIT 4)
+                if deadline_gap[0] is None:
+                    deadline_gap[0] = True
+                    offset[0] += 4.5
+                return real_plan(*a, **k)
+            orig_signal = dev.signal
+
+            def signal(sig, pid, timeout=15, orig=orig_signal):
+                if sig == 'CONT':
+                    cont_at.append(offset[0])
+                return orig(sig, pid, timeout)
+            dev.signal = signal
+            fl.lookup_agent_answer = lookup
+            fl.plan = plan
+            self.reads = 0
+            try:
+                code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
+            finally:
+                fl.time = time
+                fl.lookup_agent_answer = real_lookup
+                fl.plan = real_plan
+            before_cont = [x for x in lookups if not x[0]]
+            self.assertLessEqual(len(before_cont), 1, f'{mode}: at most one lookup before CONT')
+            self.assertEqual(code, 4, mode)
+            self.assertEqual(self.stream(dev), [], mode)
+            if before_cont:
+                # the release starts right after that single lookup, not after a second slow call
+                self.assertLess(cont_at[0] - before_cont[0][1], 0.65 + 0.4, mode)
+
+    def test_no_lookup_when_the_first_sleep_crosses_the_deadline(self):
+        # Medium (r6): 8 ms left, the 15 ms sleep before the first write crosses the deadline.
+        offset, ns = self._fake_clock()
+        dev = self._auto_turn()
+        lookups = []
+        real_lookup = fl.lookup_agent_answer
+        real_sleep = time.sleep
+
+        def lookup(path):
+            lookups.append(('CONT' in dev.events, 'u' in dev.events))
+            return real_lookup(path)
+
+        def sleep(seconds):
+            if seconds == 0.015 and 'CONT' in dev.events:
+                offset[0] += 100.0  # crosses the freeze deadline
+            real_sleep(seconds)
+        ns.sleep = sleep
+        fl.lookup_agent_answer = lookup
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.time = time
+            fl.lookup_agent_answer = real_lookup
+        self.assertIn(code, (3, 4), 'the turn budget check or the gate stops it')
+        self.assertEqual(self.stream(dev), [])
+        self.assertEqual([x for x in lookups if x[0] and not x[1]], [], 'no lookup between CONT and UP')
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+
+    def test_a_deadline_passed_during_the_last_lookup_cancels_without_losing_the_value(self):
+        offset, ns = self._fake_clock()
+        dev = self._auto_turn()
+        real_lookup = fl.lookup_agent_answer
+
+        def lookup(path):
+            res = real_lookup(path)
+            if 'CONT' in dev.events and 'u' not in dev.events:
+                Path(path).write_text('5')  # published, then the slow read returns after the deadline
+                res = real_lookup(path)
+                offset[0] += 100.0
+            return res
+        fl.lookup_agent_answer = lookup
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.time = time
+            fl.lookup_agent_answer = real_lookup
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer_late'], 5, 'the value that was read is kept')
+        self.assertTrue(rec['review_item'])
+
+    def test_a_known_conflict_survives_a_later_path_change(self):
+        # Medium (r6): the status comes from the same read; renaming the file afterwards changes nothing.
+        agent_during = self._agent_writes_during_planning('4')
+        real_lookup = fl.lookup_agent_answer
+        dev = self._auto_turn()
+        moved = []
+
+        def lookup(path):
+            res = real_lookup(path)
+            if 'CONT' in dev.events and 'u' not in dev.events and res[1] == 5 and not moved:
+                moved.append(Path(path).read_text())
+                Path(path).unlink()  # removed right after the read: a later exists() would say "no answer"
+            return res
+        real_signal = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                Path(self._agent_file()).write_text('5')  # the correction arrives during CONT
+            return real_signal(sig, pid, timeout)
+        dev.signal = signal
+        fl.lookup_agent_answer = lookup
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.lookup_agent_answer = real_lookup
+            fl.plan = agent_during
+        self.assertEqual(moved, ['5'])
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [], 'the conflict that was read cancels the route')
+        rec = self.record()
+        self.assertEqual(rec['agent_answer_late'], 5)
+        self.assertTrue(rec['cancelled_before_send'])
+        self.assertIn(dict(timing='before the first move', value=5), rec['conflicts'])
+
+    def test_the_lookup_status_and_value_come_from_one_read(self):
+        f = self.tmp / 'x.txt'
+        self.assertEqual(fl.lookup_agent_answer(f), (False, None, None, ''))
+        f.write_text('5')
+        self.assertEqual(fl.lookup_agent_answer(f), (True, 5, 5, '5'))
+        f.write_text('+7')
+        self.assertEqual(fl.lookup_agent_answer(f), (True, 7, None, '+7'))
+        f.write_text('four')
+        self.assertEqual(fl.lookup_agent_answer(f), (True, None, None, 'four'))
+        f.unlink()
+        self.assertEqual(fl.lookup_agent_answer(f)[0], False)
+        # the decision code has no second path check on the answer file
+        src = Path(fl.__file__).read_text(encoding='utf-8')
+        body = src[src.index("def run(args, dev=None):"):]
+        self.assertNotIn('answer.exists()', body)
+        self.assertNotIn('Path(sel_path).exists()', body)
+
+    def test_an_observation_is_saved_when_the_read_returns(self):
+        # Low (r6) a: shadow demo reads 5, starts the exact-5 solve; the file changes to 4; Ctrl+C in the solve.
+        real = fl.plan
+
+        def plan(*a, **k):
+            if k.get('exact') == 5:
+                Path(self._agent_file()).write_text('4')
+                time.sleep(0.3)
+                raise KeyboardInterrupt
+            return real(*a, **k)
+        fl.plan = plan
+        try:
+            code, dev = self.run_orbs('5', frozen=orb_frame('frozen-4.png'), demo=True)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 3)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        rec = self.record()
+        self.assertEqual(rec['agent_answer'], 5, 'the decision read was saved when it returned')
+        self.assertEqual(rec['agent_answer_after'], 4)
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertFalse(rec['agree'])
+        self.assertIn(dict(timing='at the decision', value=5), rec['conflicts'])
+        self.assertTrue(rec['review_item'])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertEqual(sm['orb_detector']['agent_answer'], 5)
+
+    def test_an_interrupted_detector_wait_still_leaves_the_record(self):
+        # Low (r6) b: auto demo, Ctrl+C while waiting for the detector, 5 on disk, the worker returns 4 at CONT.
+        gate = threading.Event()
+        fl.detect_orbs = lambda frozen: (gate.wait(60), detect_orig(frozen))[1]
+        real_get = fl.OrbDetector.get
+        calls = []
+
+        def get(self_, timeout):
+            if timeout > 0.01 and not calls:  # the blocking wait of auto mode
+                calls.append(1)
+                Path(self_agent_file()).write_text('5')
+                raise KeyboardInterrupt
+            return real_get(self_, timeout)
+        self_agent_file = self._agent_file
+        fl.OrbDetector.get = get
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        orig = dev.signal
+
+        def signal(sig, pid, timeout=15):
+            if sig == 'CONT':
+                gate.set()
+                time.sleep(0.6)
+            return orig(sig, pid, timeout)
+        dev.signal = signal
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
+        self.reads = 0
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto', demo=True), dev)
+        finally:
+            gate.set()
+            fl.OrbDetector.get = real_get
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 3)
+        self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4, 'the worker was registered before the wait')
+        self.assertEqual(rec['agent_answer_after'], 5)
+        self.assertTrue(rec['review_item'])
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertEqual(sm['orb_detector']['detector']['count'], 4)
+
+    def test_agent_answer_during_planning_is_not_attributed_to_the_detector(self):
+        # Medium (r1): auto selects 4, the agent writes 5 while the plans are computed.
+        real = self._agent_writes_during_planning('5')
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4, 'contradiction: release in place')
+        self.assertEqual(self.stream(dev), [], 'no route for either count')
+        rec = self.record()
+        self.assertEqual(rec['detector']['count'], 4)
+        self.assertEqual(rec['agent_answer'], 5)
+        self.assertIsNone(rec['answer'])
+        self.assertIsNone(rec['answer_source'])
+        self.assertFalse(rec['agree'])
+        self.assertTrue(rec['review_item'], 'the disagreement is kept')
+        self.assertIn('disagree -> release in place', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+        # the same value from the agent is no contradiction
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        real = self._agent_writes_during_planning('4')
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 0)
+        rec = self.record()
+        self.assertEqual((rec['agent_answer'], rec['answer'], rec['answer_source']), (4, 4, 'detector'))
+        self.assertTrue(rec['agree'])
+        self.assertIsNone(rec['review_item'])
+
+    def test_a_late_invalid_agent_file_also_blocks_the_detector_route(self):
+        real = self._agent_writes_during_planning('7')
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+
+    # ---- auto mode
+    def test_auto_selects_the_count_when_confident(self):
+        code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        self.assertEqual(code, 0, 'the route for 4 orbs was sent with no agent answer')
+        self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [], 'the agent file is never written by the tool')
+        rec = self.record()
+        self.assertEqual(rec['answer'], 4)
+        self.assertIsNone(rec['agent_answer'])
+        self.assertEqual(rec['answer_source'], 'detector')
+        self.assertIsNone(rec['agree'], 'no agent answer to compare with')
+        self.assertIsNone(rec['review_item'])
+        self.assert_safe_end(dev)
+        self.assertTrue(self.stream(dev))
+
+    def test_auto_waits_for_the_agent_when_not_confident_or_not_3_to_5(self):
+        # 0 orbs (confident but outside 3-5): the agent decides
+        code, dev = self.run_orbs('3', frozen=orb_frame('idle-0.png'), orb_detector='auto')
+        self.assertEqual(code, 0)
+        rec = self.record()
+        self.assertEqual(rec['answer_source'], 'agent')
+        self.assertEqual(rec['answer'], 3)
+        # unsure detector and no agent: release in place
+        for f in self.tmp.glob('*'):
+            f.unlink()
+        self.reads = 0
+        fl.detect_orbs = lambda frozen: dict(count=4, confidence=.2, confident=False, boxes=[], reason='unsure')
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        finally:
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 4)
+        self.assertEqual(self.stream(dev), [])
+        self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
+
+    def test_auto_respects_the_deadline(self):
+        fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.0, 0.0
+        called = []
+        fl.detect_orbs = lambda frozen: called.append(1) or detect_orig(frozen)
+        dev = FakeDevice()
+        dev.frames[2] = orb_frame('frozen-4.png')
+        try:
+            code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
+        finally:
+            fl.detect_orbs = detect_orig
+        self.assertEqual(code, 4)
+        self.assertEqual(called, [], 'no detection after the deadline')
+        self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
+        self.assertIn('skipped', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
+        self.assertEqual(self.stream(dev), [])
+
+    def test_auto_keeps_the_frozen_board_check(self):
+        # a board mismatch releases in place before the detector can write an answer
+        orig = fl.classify
+
+        def cls(png, img, overlay, timeout=20):
+            b = orig(png, img, overlay)
+            if self.reads > 1:
+                b[4][0] = 'd' if b[4][0] != 'd' else 'w'
+            return b
+        fl.classify = cls
+        code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+        self.assertEqual(code, 4)
+        self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
+        self.assertEqual(self.stream(dev), [])
+
+    def test_auto_with_demo_saves_the_route_and_releases(self):
+        calls = []
+        real = fl.plan
+
+        def spy(*a, **k):
+            calls.append(k.get('exact'))
+            return real(*a, **k)
+        fl.plan = spy
+        try:
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-5.png'), orb_detector='auto', demo=True)
+        finally:
+            fl.plan = real
+        self.assertEqual(code, 4, 'demo: release in place')
+        self.assertEqual(self.stream(dev), [])
+        self.assertEqual(calls, [5], 'one exact solve, for the detected count')
+        sm = json.loads(sorted(self.tmp.glob('demo-*-summary.json'))[0].read_text(encoding='utf-8'))
+        self.assertEqual(sm['orb_count'], 5)
+        self.assertEqual(sm['orb_detector']['answer_source'], 'detector')
+        self.assertEqual(sm['orb_detector']['detector']['count'], 5)
+        self.assertEqual(sm['best_first_combos'], 5)
+
+    def test_a_failing_detector_never_blocks_the_turn(self):
+        def boom(frozen):
+            raise RuntimeError('template missing')
+        orig_cnt = oc.count_orbs
+        oc.count_orbs = boom
+        try:
+            code, dev = self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
+            self.assertEqual(code, 0)
+            rec = self.record()
+            self.assertIsNone(rec['detector']['count'])
+            self.assertIn('detector error', rec['detector']['reason'])
+            for f in self.tmp.glob('orb-*'):
+                f.unlink()
+            self.reads = 0
+            code, dev = self.run_orbs(None, frozen=orb_frame('frozen-4.png'), orb_detector='auto')
+            self.assertEqual(code, 4, 'auto falls back to the agent, who is silent: release')
+        finally:
+            oc.count_orbs = orig_cnt
+
+    def test_option_values(self):
+        for bad in ('manual', '', None, 'AUTO'):
+            dev = FakeDevice()
+            self.reads = 0
+            with self.assertRaises(fl.Refused, msg=repr(bad)):
+                fl.run(args('orbs', self.tmp, orb_detector=bad), dev)
+            self.assertEqual(dev.events, [])
+        for mode in ('weather', 'reveal'):
+            dev = FakeDevice()
+            self.reads = 0
+            with self.assertRaises(fl.Refused):
+                fl.run(args(mode, self.tmp, orb_detector='auto'), dev)
+            self.assertEqual(dev.events, [])
+        seen = []
+        orig = fl.run
+        fl.run = lambda a, dev=None: seen.append(a) or 1
+        base = ['orbs', '--run', str(self.tmp), '--start', '2,2', '--step', '3,2', '--serial', 'x']
+        try:
+            fl.main(base)
+            fl.main(base + ['--orb-detector', 'auto'])
+        finally:
+            fl.run = orig
+        self.assertEqual(seen[0].orb_detector, 'shadow')
+        self.assertEqual(seen[1].orb_detector, 'auto')
+        with self.assertRaises(SystemExit):
+            fl.main(base + ['--orb-detector', 'manual'])
+
+
+detect_orig = fl.detect_orbs
 
 
 class Weather(Base):

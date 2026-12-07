@@ -32,6 +32,7 @@ class Scan(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.run_dir = Path(temp.name) / 'offline'; self.run_dir.mkdir()
+        self.queue = self.run_dir.parent / 'review'
         (self.run_dir / 'details').mkdir()
         for f in (GRID, DETAIL):
             shutil.copyfile(FULL / f, self.run_dir / f)
@@ -47,10 +48,12 @@ class Scan(unittest.TestCase):
         r = self.record()
         self.assertEqual(self.anchor[:2], ['904/905', '入手时间'])
         self.assertEqual((r['status'], r['name'], r['level'], r['skill_level'], r['race'], r['cd']),
-                         ('agreed', '銘黃金閃・萊昂內爾', '1', '10', '機械族', '8'))
+                         ('pending', '', '1', '10', '機械族', '8'))
         self.assertEqual((r['hp'], r['attack'], r['recovery']), ('1723', '655', '115'))
         self.assertEqual((r['rarity'], r['attribute'], r['card_id']), ('', '', ''))
         self.assertTrue((self.crop == inv.screen.read_frame(self.run_dir / r['crop'])).all())
+        self.assertEqual(r['reason'], 'Unreadable card number.')
+        self.assertEqual(inv.name_key(r['portrait_name']), inv.name_key(r['ocr_name']))
 
     def test_full_detail_and_noninventory(self):
         r = inv.details(self.reader, inv.screen.read_frame(OTHER / 'd01-after.png'), 'detail')
@@ -69,7 +72,8 @@ class Scan(unittest.TestCase):
     def test_resume_export_and_substitution(self):
         a = self.record(); self.assertEqual(a, self.record())
         dest = self.run_dir / 'export'; inv.export(self.run_dir, dest)
-        self.assertEqual(len(wiki.accepted(dest / 'inventory.csv')), 1)
+        self.assertEqual(len(wiki.inventory_rows(dest / 'inventory.csv')), 1)
+        self.assertFalse(wiki.accepted(dest / 'inventory.csv'))
         with self.assertRaisesRegex(ValueError, 'different evidence'):
             self.record(y=1388)
         with self.assertRaisesRegex(ValueError, 'already has a slot'):
@@ -108,42 +112,92 @@ class Scan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'scan ID'): self.record()
         self.assertEqual((self.run_dir / 'progress.json').read_bytes(), journal)
 
-    def test_unknown_question_blocks_resume_until_answer(self):
-        # Exercise the real ask_user queue, not just a printed command.
-        r = self.record(gallery=[]); self.assertEqual((r['status'], r['name']), ('question', ''))
-        self.assertTrue((self.run_dir / r['question']).is_file())
+    def test_pending_continues_and_batch_answers_bind_to_the_slot(self):
+        r = self.record(gallery=[]); self.assertEqual((r['status'], r['name']), ('pending', ''))
         self.assertEqual(self.record(gallery=[]), r)
-        with self.assertRaisesRegex(ValueError, 'previous recognition question'):
-            self.record(slot=325)
+        detail = 'details/1796067494486376500-open-321.jpg'
+        shutil.copyfile(FULL / detail, self.run_dir / detail)
+        self.record(slot=321, col=0, detail=detail)
+        links = inv.questions(self.run_dir, self.queue)
+        self.assertEqual(set(links), {'320', '321'})
+        self.assertEqual(inv.questions(self.run_dir, self.queue), links)
+        self.assertEqual(len(inv.review_queue.sheet(self.queue)), 2)
+        self.assertFalse((self.run_dir / 'review').exists())
+        key = links['321'].split('?id=')[1]
+        self.assertEqual(inv.review_queue.item(self.queue, key)['slot'], '321')
+        inv.review_queue.human_label(self.queue, key, {'name': 'unknown'})
+        self.assertEqual(inv.answers(self.run_dir, self.queue), 0)
+        inv.review_queue.human_label(self.queue, key, {'name': '第二張卡'})
+        self.assertEqual(inv.answers(self.run_dir, self.queue), 1)
+        self.assertEqual(inv.load(self.run_dir)['rows']['321']['name'], '第二張卡')
+        self.assertEqual(inv.answers(self.run_dir, self.queue), 0)
         note = self.run_dir / 'answer.txt'; note.write_text('name=銘黃金閃・萊昂內爾\n', encoding='utf-8')
-        with self.assertRaisesRegex(ValueError, 'exact slot'):
+        with self.assertRaisesRegex(ValueError, 'review-page'):
             inv.review(self.run_dir, 320, 'answer.txt', '銘黃金閃・萊昂內爾', [])
         note.write_text(f"slot=320\ndetail_sha256={r['detail_sha256']}\nname=銘黃金閃・萊昂內爾\nattribute=光\n", encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'review-page'):
+            inv.review(self.run_dir, 320, 'answer.txt', '銘黃金閃・萊昂內爾', ['attribute=光'])
+        inv.review_queue.human_label(self.queue, links['320'].split('?id=')[1], {'name':'銘黃金閃・萊昂內爾'})
+        self.assertEqual(inv.answers(self.run_dir, self.queue), 1)
+        note.write_text(f"slot=320\ndetail_sha256={r['detail_sha256']}\nattribute=光\n", encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'exact field=value'):
-            inv.review(self.run_dir, 320, 'answer.txt', '銘黃金閃・萊昂內爾', ['rarity=6'])
-        inv.review(self.run_dir, 320, 'answer.txt', '銘黃金閃・萊昂內爾', ['attribute=光'])
+            inv.review(self.run_dir, 320, 'answer.txt', None, ['rarity=6'])
+        inv.review(self.run_dir, 320, 'answer.txt', None, ['attribute=光'])
         r = self.record(); self.assertEqual((r['status'], r['attribute']), ('answered', '光'))
         self.assertIn('answer.txt#', r['source'])
-        self.assertEqual(inv.progress(inv.load(self.run_dir))['accepted'], 1)
+        self.assertEqual(inv.progress(inv.load(self.run_dir))['accepted'], 2)
         note.write_text('modified', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'Saved answer changed'):
             self.record()
 
+    def test_newer_page_answers_correct_and_withdraw_an_imported_name(self):
+        run, queue = self.run_dir, self.queue
+        r = self.record(); url = inv.questions(run, queue)['320']; key = url.split('?id=')[1]
+        save = lambda name: inv.review_queue.human_label(queue, key, {'name': name})
+        def exported(dest):
+            inv.export(run, run / dest, queue=queue)
+            return wiki.inventory_rows(run / dest / 'inventory.csv')[0]
+        first = save('First reading'); self.assertEqual(inv.answers(run, queue), 1)
+        self.assertEqual(exported('first')['name'], 'First reading')
+        note = run / 'level.txt'; note.write_text(f"slot=320\ndetail_sha256={r['detail_sha256']}\nlevel=2\n", encoding='utf-8')
+        inv.review(run, 320, note.name, None, ['level=2'])
+        correction = save('Corrected name')
+        original = inv.load(run)
+        for change in ({'slot':'319'}, {'detail_sha256':'0'*64}):
+            state = inv.load(run); state['rows']['320'].update(change); inv.store(run, state)
+            before = (run/'progress.json').read_bytes()
+            with self.assertRaises(ValueError): inv.answers(run, queue)
+            self.assertEqual((run/'progress.json').read_bytes(), before); inv.store(run, original)
+        self.assertEqual(inv.answers(run, queue), 1)
+        fixed = exported('corrected'); self.assertEqual((fixed['status'], fixed['name'], fixed['level']), ('answered', 'Corrected name', '2'))
+        self.assertIn(correction['time'], fixed['source']); self.assertIn('level.txt#', fixed['source'])
+        self.assertEqual(inv.answers(run, queue), 0)
+        save('unknown'); self.assertEqual(inv.answers(run, queue), 1)
+        withdrawn = exported('withdrawn'); self.assertEqual((withdrawn['status'], withdrawn['name']), ('pending', ''))
+        self.assertEqual(wiki.accepted(run/'withdrawn/inventory.csv'), [])
+        self.assertEqual(inv.progress(inv.load(run))['questions'], {'320':url})
+        self.assertEqual(inv.answers(run, queue), 0)
+        before = (run/'progress.json').read_bytes()
+        inv.review_queue.change(queue, lambda rows: rows.update({key:first}))
+        with self.assertRaises(ValueError): inv.answers(run, queue)
+        self.assertEqual((run/'progress.json').read_bytes(), before)
+        save('Confirmed again'); self.assertEqual(inv.answers(run, queue), 1)
+        self.assertEqual(exported('reconfirmed')['name'], 'Confirmed again')
+
     def test_unknown_answer_cannot_confirm_a_copy_or_select_a_leader(self):
+        self.record(gallery=[]); inv.questions(self.run_dir, self.queue)
         r = self.record(gallery=[])
         journal = self.run_dir / 'progress.json'; before = journal.read_bytes()
         note = self.run_dir / 'cannot-identify.txt'
         for name in ('unknown', '  UnKnOwN  ', 'ＵＮＫＮＯＷＮ'):
             note.write_text(f"slot=320\ndetail_sha256={r['detail_sha256']}\nname={name}\n", encoding='utf-8')
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'unresolved'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'review-page'):
                 inv.review(self.run_dir, 320, note.name, name, [])
             self.assertEqual(journal.read_bytes(), before)
-        with self.assertRaisesRegex(ValueError, 'previous recognition question'):
-            self.record(slot=325)
         self.assertEqual(inv.progress(inv.load(self.run_dir))['accepted'], 0)
         dest = self.run_dir / 'published'; inv.export(self.run_dir, dest)
         path = dest / 'inventory.csv'
-        self.assertEqual(wiki.inventory_rows(path)[0]['status'], 'question')
+        self.assertEqual(wiki.inventory_rows(path)[0]['status'], 'pending')
         self.assertEqual(wiki.inventory_rows(path)[0]['name'], '')
         # Old CSVs can contain answered=unknown. Give the pool five other eligible cards.
         other = [dict(snapshot=r['snapshot'], slot=str(i), status='agreed', name='card'+str(i),
@@ -168,12 +222,44 @@ class Scan(unittest.TestCase):
         self.assertEqual(inv.progress(reopened)['accepted'], 0); self.assertEqual(journal.read_bytes(), old_bytes)
         name = self.gallery[0]['name']
         note.write_text(f"slot=320\ndetail_sha256={r['detail_sha256']}\nname={name}\n", encoding='utf-8')
-        inv.review(self.run_dir, 320, note.name, name, [])
+        with self.assertRaisesRegex(ValueError, 'review-page'):
+            inv.review(self.run_dir, 320, note.name, name, [])
+        # Old 'question' checkpoints must still consume a bound answer through the page.
+        inv.review_queue.human_label(self.queue, r['review_id'], {'name':name})
+        self.assertEqual(inv.answers(self.run_dir, self.queue), 1)
         self.assertEqual(inv.progress(inv.load(self.run_dir))['accepted'], 1)
+
+    def test_legacy_link_to_page_to_checkpoint(self):
+        from threading import Thread
+        from urllib.parse import urlencode,urlsplit
+        from http.client import HTTPConnection
+        import review_ui as ui
+        self.record(); run=self.run_dir; local=run/'review'
+        with patch.object(inv.ask_user.screen,'engine',return_value=None), patch.object(inv.ask_user,'label_detail',return_value={'ocr_name':None}):
+            md,[key]=inv.ask_user.ask(run,['4,4'],card=True,image=GRID,detail=DETAIL,slot='320',center_y=1387,layout='popup',review=local)
+        state=inv.load(run); state['rows']['320'].update(status='question',question=md.relative_to(run).as_posix()); inv.store(run,state)
+        with patch.object(inv,'retry_identity',side_effect=lambda run,r,*_:r): links=inv.questions(run,self.queue)
+        url=links['320']; self.assertIn(url,md.read_text(encoding='utf-8')); self.assertIn(key,inv.review_queue.sheet(self.queue))
+        h=ui.server(0,self.queue,run); t=Thread(target=h.serve_forever,daemon=True); t.start()
+        try:
+            c=HTTPConnection(*h.server_address); c.request('GET','/?'+urlsplit(url).query); resp=c.getresponse()
+            self.assertEqual(resp.status,200); self.assertIn(b'name="name"',resp.read()); c.close()
+            c=HTTPConnection(*h.server_address); c.request('POST','/save',urlencode(dict(token=h.token,id=key,name='頁面確認')),
+                                                         {'Content-Type':'application/x-www-form-urlencoded'})
+            resp=c.getresponse(); self.assertEqual(resp.status,303); resp.read(); c.close()
+        finally: h.shutdown(); t.join(); h.server_close()
+        original=inv.load(run)
+        for change in ({'slot':'319'},{'detail_sha256':'0'*64}):
+            state=inv.load(run); state['rows']['320'].update(change); inv.store(run,state)
+            before=(run/'progress.json').read_bytes()
+            with self.assertRaises(ValueError): inv.answers(run,self.queue)
+            self.assertEqual((run/'progress.json').read_bytes(),before); inv.store(run,original)
+        self.assertEqual(inv.answers(run,self.queue),1)
+        self.assertEqual(inv.load(run)['rows']['320']['name'],'頁面確認')
 
     def test_conflicting_match_and_wrong_card_form(self):
         g = [dict(self.gallery[0], name='銘黃金閃・萊昂內爾+')]
-        self.assertEqual(self.record(gallery=g)['status'], 'question')
+        self.assertEqual(self.record(gallery=g)['status'], 'pending')
 
     def test_same_physical_cell_and_renamed_pair_cannot_be_two_slots(self):
         self.record()
@@ -201,19 +287,22 @@ class Scan(unittest.TestCase):
                 with self.subTest(detail=bad, layout=layout), self.assertRaises(ValueError):
                     inv.record(**args, detail=bad, layout=layout)
                 self.assertEqual(checkpoint.read_bytes(), before)
-            self.assertEqual(inv.record(**args, detail=detail, layout='popup')['status'], 'agreed')
+            self.assertEqual(inv.record(**args, detail=detail, layout='popup')['status'], 'pending')
         self.assertEqual(set(inv.load(self.run_dir)['rows']), {'320', '321'})
 
     def test_multi_slot_and_repeated_note_fields_refused_without_writes(self):
-        r = self.record(gallery=[]); checkpoint = self.run_dir / 'progress.json'; before = checkpoint.read_bytes()
+        r = self.record(gallery=[]); key = inv.questions(self.run_dir,self.queue)['320'].split('?id=')[1]
+        inv.review_queue.human_label(self.queue,key,{'name':'頁面確認'})
+        self.assertEqual(inv.answers(self.run_dir,self.queue),1)
+        checkpoint = self.run_dir / 'progress.json'; before = checkpoint.read_bytes()
         binding = f"slot=320\ndetail_sha256={r['detail_sha256']}\n"
-        complete = binding + 'name=wrong card\nrarity=6\n'
+        complete = binding + 'rarity=6\n'
         note = self.run_dir / 'mixed.txt'
         for extra in ('slot=1\ndetail_sha256=' + '0'*64 + '\nname=another card\n', 'slot=320\n',
                       f"detail_sha256={r['detail_sha256']}\n", 'name=another card\n', 'rarity=7\n', 'rarity=6\n'):
             note.write_text(complete + extra, encoding='utf-8')
             with self.subTest(extra=extra), self.assertRaises(ValueError):
-                inv.review(self.run_dir, 320, 'mixed.txt', 'wrong card', ['rarity=6'])
+                inv.review(self.run_dir, 320, 'mixed.txt', None, ['rarity=6'])
             self.assertEqual(checkpoint.read_bytes(), before)
 
     def test_export_refuses_another_scan_with_same_basename(self):
@@ -254,17 +343,24 @@ class Scan(unittest.TestCase):
 
     def test_pinned_capture_only(self):
         import drag
+        from subprocess import CompletedProcess
         self.assertTrue((FULL / GRID).read_bytes().startswith(b'\x89PNG'))
-        for transport in (b'usb:1-2', b'192.0.2.1:5555'):
+        for serial,transport,usb_selector,code,allowed in (
+                ('TEST-USB', b'usb:1-2', b'', 0, True), ('TEST-USB', b'192.0.2.1:5555', b'TEST-USB', 0, False),
+                ('TEST-USB', b'unknown', b'TEST-USB\r\n', 0, True), ('TEST-USB', b'unknown', b'OTHER', 0, False),
+                ('TEST-USB', b'unknown', b'TEST-USB', 1, False), ('192.0.2.1:5555', b'unknown', b'192.0.2.1:5555', 0, False)):
             cmds = []
+            def selector(argv, **kw):
+                self.assertEqual(argv, ['adb','-d','get-serialno']); self.assertEqual(transport,b'unknown'); self.assertNotIn(':',serial)
+                return CompletedProcess(argv,code,stdout=usb_selector)
             def command(argv, **kw):
-                self.assertEqual(argv[:3], ['adb', '-s', 'TEST-USB']); cmds.append(argv[3:])
+                self.assertEqual(argv[:3], ['adb', '-s', serial]); cmds.append(argv[3:])
                 if argv[3:] == ['get-devpath']: return transport
                 if argv[3:] == ['exec-out', 'screencap', '-p']: return (FULL / GRID).read_bytes()
                 self.fail('Unexpected ADB command')
-            with patch.dict('os.environ', TOS_SERIAL='TEST-USB'), patch.object(inv.subprocess, 'check_output', command), patch.object(drag, 'capture_ready') as ready:
-                out = self.run_dir / 'capture.png'
-                if transport.startswith(b'usb:'):
+            with patch.dict('os.environ', TOS_SERIAL=serial), patch.object(inv.subprocess, 'check_output', command), patch.object(inv.subprocess, 'run', selector), patch.object(drag, 'capture_ready') as ready:
+                out = self.run_dir / 'capture.png'; out.unlink(missing_ok=True)
+                if allowed:
                     inv.capture(out); self.assertEqual(out.read_bytes(), (FULL / GRID).read_bytes())
                     ready.assert_called_once_with(['adb', '-s', 'TEST-USB'])
                     with self.assertRaises(FileExistsError): inv.capture(out)

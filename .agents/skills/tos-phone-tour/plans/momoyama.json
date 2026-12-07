@@ -1,0 +1,17 @@
+{
+  "version":1,"id":"momoyama","kind":"pve","name":"進入桃山的契機 高級",
+  "path":["旅人的記憶","獵人秘社遺址","赤龍的秘果","進入桃山的契機 高級"],"cost":{"stamina":15,"coins":0,"tickets":0},
+  "team":"1-1 Pandora Elf team","helper":"Official 希望吞蝕 ‧ 潘朵拉",
+  "sources":["phone/screenshots/arena-task/PROBE-204-REPORT.md","phone/screenshots/arena-task/DEMO-204-REPORT.md","phone/screenshots/demo204-20261206-105627/11-after.png"],
+  "preview":["Confirm W4 three-color shield, W7 skill 204, the boss and the RANDOM pool. Verify unlisted enemies and rules in the current preview before authorizing any ordinary reference."],
+  "defaults":{"first-combos":"5+","max-path":"22","beam":"800"},"waves":[
+    {"wave":1,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Verify the current ordinary encounter."},
+    {"wave":2,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Verify the current ordinary encounter."},
+    {"wave":3,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Verify the current ordinary encounter."},
+    {"wave":4,"enemies":["看顧神寵 ‧ 仁犬"],"skills":[{"id":null,"rule":"三屬盾: match Water, Fire and Wood in the same turn."}],"mode":"ordinary","solver":{"first-wave-have":"w,f,g","max-path":"30"},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Require all three colors in the first batch. Stop on an infeasible color or a missed target."},
+    {"wave":5,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Verify the current ordinary encounter."},
+    {"wave":6,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Stop before the first W7 move."},
+    {"wave":7,"enemies":["領路神寵 ‧ 忠犬"],"skills":[{"id":204,"rule":"One random rune weathers during movement. Touching it ends the move."}],"mode":"freeze-weather","solver":{},"min_hp_percent":50,"untouchable":["weathered"],"skills_to_use":[],"note":"Hand over the untouched board for the PvE weather freeze probe. Do not choose a test step from the plan."},
+    {"wave":8,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"The saved boss cleared with an ordinary turn. Verify its current preview before play."}
+  ]
+}

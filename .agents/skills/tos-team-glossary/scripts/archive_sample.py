@@ -3,10 +3,10 @@ import argparse
 from pathlib import Path
 import shutil
 
-from inventory import export, match_portrait, record, screen
+from inventory import export, record, screen
 from portrait_archive import archive_pairs
 
-# Six known matches and a final OCR disagreement. Not a sequential inventory scan.
+# These historical popups have no number. Keep all seven slots for review.
 SLOTS = ('320', '412', '162', '156', '204', '335', '1')
 
 
@@ -14,7 +14,7 @@ def build(parent, output):
     source, pairs = next(archive_pairs())
     run = parent / ('example-' + source)
     run.mkdir(parents=True, exist_ok=True)
-    reader = screen.engine(); gallery = match_portrait.advisory_gallery()
+    reader = screen.engine()
     for slot in SLOTS:
         pair = next(p for p in pairs if p['slot'] == slot)
         args = []
@@ -27,10 +27,8 @@ def build(parent, output):
             if not out.exists():
                 shutil.copyfile(src, out)
             args.append(rel)
-        row = record(run, slot, *args, pair['col'], pair['row'], pair['center_y'], 'popup', reader, gallery)
-        print(slot, row['status'], row.get('name') or row.get('question'), flush=True)
-        if row['status'] == 'question':
-            break
+        row = record(run, slot, *args, pair['col'], pair['row'], pair['center_y'], 'popup', reader)
+        print(slot, row['status'], row.get('name') or row.get('reason'), flush=True)
     export(run, output)
 
 

@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { detectOutline } = require('./puzzle-outline');
-const { planPuzzle, verifyPuzzle, planCross } = require('./puzzle-route');
+const { planPuzzle, verifyPuzzle, planCross, runeCounts } = require('./puzzle-route');
 
 const names = ['water', 'fire', 'wood', 'light', 'dark', 'heart'];
 function parse(args) {
@@ -12,7 +12,7 @@ function parse(args) {
     const key = args[i];
     if (values.has(key)) throw Error(`Duplicate option: ${key}`);
     if (key === '--dry') { values.set(key, true); continue; }
-    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--beam', '--max-path'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
+    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--beam', '--max-path', '--time-ms'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
     const value = args[++i];
     if (!value || value.startsWith('--')) throw Error(`Missing value for ${key}`);
     values.set(key, value);
@@ -37,7 +37,8 @@ function parse(args) {
   const image = values.get('--puzzle-image'), dry = values.has('--dry');
   if (image && !dry) throw Error('--puzzle-image requires --dry; archived images cannot drive the phone');
   if (!dry) throw Error('Puzzle mode requires --dry until live input readiness is verified (no touch)');
-  return { manual, cross, image, type, minCombos:parseInt(combos), beam:integer('--beam',700,1,4000), maxMoves:integer('--max-path',30,1,60) };
+  return { manual, cross, image, type, minCombos:parseInt(combos), beam:integer('--beam',700,1,4000), maxMoves:integer('--max-path',30,1,60),
+    timeLimitMs:values.has('--time-ms') ? integer('--time-ms',0,1,60000) : undefined };
 }
 
 function archivedImage(file) {
@@ -61,7 +62,16 @@ async function runPuzzle(args, io) {
   const sol = opt.cross ? planCross(start.types,opt) : planPuzzle(start.types,start.mask,opt);
   const mask = opt.cross ? sol?.mask : start.mask;
   if (mask) console.log(`[TOS] PUZZLE_MASK=${mask.map(k=>`${k%6},${Math.floor(k/6)}`).join(';')} source=${opt.cross?'cross-search':opt.manual?'manual':'detected'}`);
-  if (!sol || !verifyPuzzle(start.types,mask,sol.path,opt)) throw Error('No verified exact first-batch puzzle route within budget (no touch)');
+  if (!sol || !verifyPuzzle(start.types,mask,sol.path,opt)) {
+    const counts = runeCounts(start.types);
+    const need = opt.cross ? 5 : mask.length;
+    if (counts) {
+      const have = opt.type === null ? Math.max(...counts) : counts[opt.type];
+      const name = opt.type === null ? 'runes of one type' : names[opt.type][0].toUpperCase() + names[opt.type].slice(1);
+      if (have < need) throw Error(`No verified puzzle route: need ${need} ${name}, board has ${have}: play a setup turn (no touch)`);
+    }
+    throw Error('No verified exact first-batch puzzle route within budget (no touch)');
+  }
   console.log(`[TOS] PUZZLE_PLAN=${names[sol.type]} first=${sol.combos} moves=${sol.path.length-1} path=${sol.path.map(p=>`${p.x},${p.y}`).join(' ')}`);
   console.log('[TOS] DRY_RUN=1 (no touch sent)');
   return sol;

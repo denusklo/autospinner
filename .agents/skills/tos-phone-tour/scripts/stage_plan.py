@@ -1,0 +1,94 @@
+"""Validate a stage plan offline. --schema prints its JSON Schema. No device imports."""
+import argparse
+import json
+from pathlib import Path
+import re
+
+PLANS = Path(__file__).resolve().parents[1] / 'plans'
+TARGET = r'(?:0?[1-9]|[1-9][0-9])\+?'
+COLORS = r'(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)'
+# Intersection of spin.sh and autospin.js --turn-frame. Never forward a shell command.
+FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'first-runes': TARGET,
+         'first-wave-no': COLORS, 'first-wave-have': COLORS, 'clear-all': COLORS,
+         'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}'}
+
+
+def obj(properties, required=None):
+    return dict(type='object', properties=properties, additionalProperties=False,
+                required=list(properties) if required is None else required)
+
+
+def arr(items, minimum=0): return dict(type='array', items=items, minItems=minimum)
+def num(low, high): return dict(type='integer', minimum=low, maximum=high)
+def string(pattern): return dict(type='string', pattern='^'+pattern+'$')
+
+
+TEXT = string(r'[^\s\x00-\x1f][^\x00-\x1f]{0,399}')
+SOLVER = obj({key:string(pattern) for key,pattern in FLAGS.items()}, [])
+MODES = ['ordinary','agent','puzzle-dry','freeze-weather','freeze-orbs']
+WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(obj(dict(id={'type':['integer','null'],'minimum':1}, rule=TEXT))),
+                mode=dict(type='string', enum=MODES), solver=SOLVER, min_hp_percent=num(1,100),
+                untouchable=arr(TEXT), skills_to_use=arr(TEXT), note=TEXT))
+# Optional result gate, not a solver flag. Version 1 plans without it remain valid.
+WAVE['properties']['min_total_combos']=num(1,99)
+SCHEMA = obj(dict(version=dict(type='integer',enum=[1]), id=string(r'[a-z][a-z0-9-]{0,47}'),
+                  kind=dict(type='string',enum=['pve','arena']), name=TEXT, path=arr(TEXT,1),
+                  cost=obj({k:num(0,999999999) for k in ('stamina','coins','tickets')}), team=TEXT, helper=TEXT,
+                  sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1)))
+
+
+def check(value, schema, path):
+    """Check the closed subset of JSON Schema keywords used above."""
+    kind={str:'string', dict:'object', list:'array', int:'integer', type(None):'null'}.get(type(value))
+    types=schema['type']; types=types if isinstance(types,list) else [types]
+    if kind not in types or ('enum' in schema and value not in schema['enum']): raise ValueError(f'{path}: invalid type or value')
+    if kind=='string' and 'pattern' in schema and not re.fullmatch(schema['pattern'],value,re.ASCII): raise ValueError(f'{path}: invalid text')
+    if kind=='integer' and not schema.get('minimum',value)<=value<=schema.get('maximum',value): raise ValueError(f'{path}: outside range')
+    if kind=='array':
+        if len(value)<schema['minItems']: raise ValueError(f'{path}: missing entries')
+        for i,v in enumerate(value): check(v,schema['items'],f'{path}[{i}]')
+    if kind=='object':
+        if set(schema['required'])-value.keys() or value.keys()-schema['properties'].keys(): raise ValueError(f'{path}: missing or unknown field')
+        for k,v in value.items(): check(v,schema['properties'][k],f'{path}.{k}')
+
+
+def unique(pairs):
+    result={}
+    for k,v in pairs:
+        if k in result: raise ValueError('Duplicate JSON key: '+k)
+        result[k]=v
+    return result
+
+
+def load(path):
+    plan=json.loads(path.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
+    check(plan,SCHEMA,'plan')
+    for i,w in enumerate(plan['waves'],1):
+        if w['wave']!=i: raise ValueError('List each wave once, in order, starting at 1.')
+        flags=plan['defaults'] | w['solver']
+        if 'first-runes' in flags and flags.keys() & {'first-combos','first-attr-combos'}: raise ValueError('Conflicting rune and combo targets.')
+        if 'max-path' in flags and int(flags['max-path'])==0: raise ValueError('A move limit must be positive.')
+        if w['mode']=='ordinary' and (w['skills_to_use'] or w['untouchable']): raise ValueError('Special cells and agent skills require handoff.')
+        if w['mode']=='ordinary':
+            ids={s['id'] for s in w['skills'] if s['id'] is not None}
+            if ids-{1926,3248}: raise ValueError(f'Wave {i}: unsupported enemy skill ID requires handoff.')
+            if 3248 in ids and w.get('min_total_combos',0)<6: raise ValueError('Skill 3248 requires at least six total combos.')
+        if plan['kind']=='arena' and w['mode'].startswith('freeze-'): raise ValueError('Never use a freeze probe in the arena.')
+    return plan
+
+
+def handoff(plan,w):
+    return f"plan_handoff:{plan['id']}:W{w['wave']}:{w['mode']}: {w['note']}"
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); a=p.parse_args()
+    if a.schema:
+        print(json.dumps({'$schema':'https://json-schema.org/draft/2020-12/schema',**SCHEMA},indent=2)); return
+    for path in a.files or sorted(PLANS.glob('*.json')):
+        try: plan=load(path)
+        except (ValueError,OSError) as exc: p.exit(1,f'{path}: {exc}\n')
+        print(f"{path.name}: {len(plan['waves'])} waves")
+
+
+if __name__=='__main__': main()

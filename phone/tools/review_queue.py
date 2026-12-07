@@ -10,7 +10,9 @@ import tempfile
 
 REPO=Path(__file__).resolve().parents[2]
 REVIEW=REPO/'phone/datasets/review'
-FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks')
+FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks','answer')
+RUNE_PROMPT='What are the rune type, state, and handling?'
+CARD_PROMPT='What is the name on this card?'
 BASES=('water','fire','wood','light','dark','heart','unknown')
 # CSV identifiers. Keep existing spellings and the custom-name option last.
 STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bubble','shattered',
@@ -85,11 +87,78 @@ def register(review,ids):
     return change(review,add)
 
 
+class QuestionIndex:
+    """One classification for forms, saves, inventory answers and both importers."""
+    marker=re.compile(r'^- [0-5],[0-6]: \[crop\]\(\.\./items/([0-9a-f]{64})/crop\.png\) \| '
+                      r'\[highlighted screen\]\(http://127\.0\.0\.1:8765/\?id=\1\)\. ',re.M)
+
+    def __init__(self,review):
+        self.prompts={}; self.errors=set(); self.blocked=set()
+        for path in sorted((review/'questions').glob('question-*.md')):
+            if not re.fullmatch(r'question-[0-9a-f]{24}\.md',path.name): continue
+            raw=b''
+            try:
+                if path.is_symlink(): raise ValueError('Linked summary.')
+                raw=path.read_bytes(); doc=normalize_lines(raw.decode('utf-8-sig')); matches=list(self.marker.finditer(doc))
+                keys=[m[1] for m in matches]
+                if not keys or path.stem!='question-'+prompt_version(' '.join(keys))[:24]: raise ValueError('Wrong summary ID.')
+                for i,m in enumerate(matches):
+                    text=doc[m.end():matches[i+1].start() if i+1<len(matches) else len(doc)].strip()
+                    if not text: raise ValueError('Missing prompt.')
+                    prompt=None if text in (RUNE_PROMPT,CARD_PROMPT) else text
+                    if m[1] in self.prompts and self.prompts[m[1]]!=prompt: self.blocked.add(m[1])
+                    self.prompts[m[1]]=prompt
+            except (ValueError,OSError):
+                self.errors.add(path.name)
+                # Recover IDs only, never labels, from a damaged summary. A single-item
+                # filename also identifies its item when none of its text is readable.
+                ids=set(re.findall(rb'items/([0-9a-f]{64})/crop',raw.replace(b'\0',b'')))
+                bound={k.decode() for k in ids} | {k for k in sheet(review) if path.stem=='question-'+prompt_version(k)[:24]}
+                self.blocked.update(bound)
+
+    def prompt(self,key,meta):
+        # A legacy ask-user item has no question type in its immutable metadata.
+        missing='ask-user' in meta.get('flags',[]) and not meta.get('question') and key not in self.prompts
+        if key in self.blocked or missing:
+            raise ValueError('Repair the question summary before use.')
+        return meta.get('question') or self.prompts.get(key)
+
+    def recognition(self,key,meta):
+        try: return not self.prompt(key,meta)
+        except ValueError: return False
+
+
+def normalize_lines(text): return text.replace('\r\n','\n').replace('\r','\n')
+
+
+def prompt_version(prompt): return sha256(normalize_lines(prompt).encode('utf-8')).hexdigest()
+
+
+def matches_prompt(version,prompt):
+    # Old sheets can contain a hash from before line endings were normalized.
+    lines=normalize_lines(prompt)
+    return any(version==sha256(lines.replace('\n',end).encode('utf-8')).hexdigest() for end in ('\n','\r\n','\r'))
+
+
+def answered(entry,prompt):
+    if entry.get('who')!='user' or not entry.get('time'): return False
+    if prompt:
+        return bool(entry.get('source')=='page-answer' and entry.get('answer') and matches_prompt(entry.get('evidence'),prompt))
+    return bool(entry.get('source')=='user' and entry.get('label'))
+
+
 def human_label(review,key,form,source='user'):
     r=item(review,key); base=state=handling=''; remarks=form.get('remarks','').strip()
     if len(remarks)>1500: raise ValueError('Keep remarks under 1,500 characters.')
-    if source not in ('user','user-chat') or (source=='user-chat' and not remarks): raise ValueError('Record the user answer and its source.')
-    if r['kind']=='portraits':
+    if source!='user' or 'source' in form: raise ValueError('Answer on the review page.')
+    prompt=QuestionIndex(review).prompt(key,r); answer_text=''
+    if prompt:
+        if not matches_prompt(form.get('question_version'),prompt): raise ValueError('Question changed. Reload the form.')
+        answer_text=form.get('answer','').strip()
+        if not answer_text or len(answer_text)>3000: raise ValueError('Enter an answer of 1 to 3,000 characters.')
+        label=''; source='page-answer'
+    elif 'answer' in form or 'question_version' in form: raise ValueError('Question changed. Reload the form.')
+    elif r['kind']=='portraits':
         label=form.get('name','').strip()
         if not label or len(label)>160: raise ValueError('Enter a card name or unknown.')
     else:
@@ -98,7 +167,8 @@ def human_label(review,key,form,source='user'):
         state=selected_states(form.get('state'),form.get('new_state',''))
         label=rune_label(base,state)
     image=r['files']['grid' if r['kind']=='portraits' else 'pre']
-    answer=dict(id=key,label=label,source=source,evidence=image,who='user',time=datetime.now(timezone.utc).isoformat(),
+    answer=dict(id=key,label=label,answer=answer_text,source=source,evidence=prompt_version(prompt) if prompt else image,
+                who='user',time=datetime.now(timezone.utc).isoformat(),
                 base=base,state=state,handling=handling,remarks=remarks)
     def replace(rows):
         if key not in rows: raise ValueError('This item is not in the queue.')
@@ -106,7 +176,7 @@ def human_label(review,key,form,source='user'):
     change(review,replace); return answer
 
 
-def ordered(review):
+def ordered(review,rows=None):
     # Keep the order stable across Save and Back. Questions come first.
-    pairs=[(k,item(review,k)) for k in sheet(review)]
+    pairs=[(k,item(review,k)) for k in (sheet(review) if rows is None else rows)]
     return sorted(pairs,key=lambda p:('ask-user' not in p[1]['flags'],p[1]['run'],p[1].get('row',0),p[1].get('col',0),p[0]))

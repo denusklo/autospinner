@@ -1,14 +1,17 @@
 """Compare two boards offline, or send one guarded MaaTouch drag."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess as sp
 import sys
 import time
 from datetime import datetime
 from threading import Thread
+from zlib import crc32
 
 
 MAATOUCH = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'
@@ -79,6 +82,98 @@ def raw_frame(raw):
 
 def capture_raw(adb, deadline=None):
     return sp.check_output(adb + ['exec-out', RAW_COMMAND], timeout=timeout_for(30, deadline))
+
+
+def post_observer(adb):
+    mode = os.environ.get('TOS_DRAG_OBSERVER', 'auto')
+    if mode not in ('auto', 'raw', 'png'):
+        raise ValueError('Use auto, raw, or png for TOS_DRAG_OBSERVER.')
+    if mode == 'auto':
+        serial = adb[-1]
+        return 'png' if re.search(r':\d+$|_adb-tls-connect\._tcp\.?$', serial) else 'raw'
+    return mode
+
+
+def complete_png(data):
+    """Require one static image. OpenCV can ignore data after the first image."""
+    off = 8
+    buf = memoryview(data)
+    while off + 12 <= len(data):
+        size, kind = struct.unpack_from('>I4s', data, off)
+        end = off + size + 12
+        if end > len(data) or crc32(buf[off+4:end-4]) != struct.unpack_from('>I', data, end-4)[0]:
+            return False
+        if kind == b'IEND':
+            return size == 0 and end == len(data)
+        if (kind == b'IHDR' and off != 8) or kind in (b'acTL', b'fcTL', b'fdAT'):
+            return False
+        off = end
+    return False
+
+
+def capture_png(adb, deadline):
+    import cv2
+    import numpy as np
+    data = sp.check_output(adb + ['exec-out', 'screencap', '-p'], timeout=timeout_for(8, deadline))
+    if (not data.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR') or
+            data[16:24] != struct.pack('>II', 1080, 2340) or data[24:26] not in (b'\x08\x02', b'\x08\x06') or
+            not complete_png(data)):
+        raise ValueError('Expected a complete native 1080x2340 RGB screencap PNG.')
+    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if frame is None or frame.shape != (2340, 1080, 3):
+        raise ValueError('Incomplete screencap PNG.')
+    return frame
+
+
+# Each command owns its scratch directory, never a touch stream or a prior sample.
+SAMPLE_FILE = '''set -e
+umask 077
+d=$(mktemp -d /data/local/tmp/tos-observe-XXXXXXXX)
+f=$d/frame
+trap 'rm -f "$f" "$d/board"; rmdir "$d"' 0
+trap 'exit 1' HUP INT TERM
+'''
+NATIVE_BYTES = 1080 * 2340 * 4
+BOARD_PROBE = SAMPLE_FILE + f'''timeout 4 screencap > "$f"
+n=$(wc -c < "$f")
+[ "$n" -eq {NATIVE_BYTES + 16} ] || exit 1
+tail -c {(2340-1240)*1080*4} "$f" | head -c {900*1080*4} > "$d/board"
+[ "$(wc -c < "$d/board")" -eq {900*1080*4} ] || exit 1
+sum=$(sha256sum < "$d/board")
+head -c 16 "$f"
+printf '%s' "${{sum%% *}}"
+'''
+
+
+def native_board_digest(adb, deadline):
+    data = sp.check_output(adb + ['exec-out', BOARD_PROBE], timeout=timeout_for(8, deadline))
+    # Pin the 16-byte Android layout: width, height, RGBA_8888, sRGB. Never infer it from a short frame.
+    if data[:16] != struct.pack('<IIII', 1080, 2340, 1, 1) or not re.fullmatch(rb'[0-9a-f]{64}', data[16:]):
+        raise ValueError('Invalid native board digest.')
+    return data[16:]
+
+
+def recorder_sample(adb, deadline, previous):
+    if not previous:
+        return capture_raw(adb, deadline)
+    # Only an identical FULL frame can use the short reply. A HUD-only change needs new pixels.
+    digest = sha256(previous).hexdigest()
+    command = SAMPLE_FILE + f'''{RAW_COMMAND} > "$f"
+[ "$(wc -c < "$f")" -eq {RAW_BYTES} ] || exit 1
+sum=$(sha256sum < "$f")
+if [ "${{sum%% *}}" = {digest} ]; then printf '=%s' "${{sum%% *}}"; else printf F; cat "$f"; fi
+'''
+    data = sp.check_output(adb + ['exec-out', command], timeout=timeout_for(8, deadline))
+    if data == b'=' + digest.encode('ascii'):
+        return previous
+    if len(data) != RAW_BYTES + 1 or data[:1] != b'F':
+        raise ValueError('Incomplete recorder sample.')
+    return data[1:]
+
+
+def fast_png(frame):
+    import cv2
+    return cv2.resize(frame, (RAW_WIDTH, RAW_HEIGHT), interpolation=cv2.INTER_AREA)
 
 
 def board(frame, archive=False):
@@ -286,6 +381,7 @@ class Attempt:
     saw_change: bool = False
     stable_s: float = 0.0
     last_raw: bytes = b''
+    observer: str = 'raw'
 
     def exit_code(self):
         if not self.down:
@@ -293,28 +389,85 @@ class Attempt:
         return 0 if self.confirmed else 3
 
 
-def observe_board(adb, gate_board, animated, attempt, deadline, post_sample=None):
+def png_board_digest(native):
+    import cv2
+    rgba = cv2.cvtColor(board(native, archive=True), cv2.COLOR_BGR2RGBA)
+    return sha256(rgba).hexdigest().encode('ascii')
+
+
+def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before):
+    """Compare native board digests before spending the budget on one full PNG."""
+    import cv2
+    previous = None
+    rejected = native_before  # Do not transfer the unchanged gate board over a slow link.
+    since = 0.0
+    while time.monotonic() < deadline:
+        capture_ready(adb, deadline)
+        started = time.monotonic()
+        if previous is not None and previous != rejected and started - since >= STABLE_SECONDS:
+            native = capture_png(adb, deadline)
+            if time.monotonic() >= deadline:
+                break
+            attempt.samples += 1
+            fast = fast_png(native)
+            attempt.last_raw = cv2.cvtColor(fast, cv2.COLOR_BGR2RGB).tobytes()
+            if png_board_digest(native) != previous:
+                previous = None  # The board changed before the PNG. Start a new interval.
+            else:
+                current = board(fast)
+                changed = set(changed_cells(gate_board, current, animated))
+                changed.intersection_update(changed_cells(png_before, current, animated))
+                if changed and time.monotonic() < deadline:
+                    attempt.saw_change = attempt.confirmed = True
+                    attempt.stable_s = started - since
+                    return
+                rejected = previous  # No unmasked change for these exact native pixels.
+        else:
+            digest = native_board_digest(adb, deadline)
+            received = time.monotonic()
+            if received >= deadline:
+                break
+            attempt.samples += 1
+            if digest != previous:
+                previous, since = digest, received
+                attempt.stable_s = 0.0
+        time.sleep(min(0.20, max(0, deadline - time.monotonic())))
+    raise ObservationExpired('No stable changed board within the observation window.')
+
+
+def observe_board(adb, gate_board, animated, attempt, deadline, post_sample=None, *, png_before=None, native_before=None):
     import numpy as np
-    candidate = None
+    if png_before is not None and post_sample is None:
+        return observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before)
+    compact = png_before is not None
+    candidate = candidate_digest = None
     since = None
     while time.monotonic() < deadline:
         capture_ready(adb, deadline)
         started = time.monotonic()
-        raw = capture_raw(adb, deadline)
+        raw = recorder_sample(adb, deadline, attempt.last_raw) if compact else capture_raw(adb, deadline)
         current = board(raw_frame(raw))
         if time.monotonic() >= deadline:
             break  # A late frame cannot supply observation evidence.
         if post_sample is not None:
             post_sample(raw)  # Retain the full frame for inspection, not just its board crop.
-        changed = bool(changed_cells(gate_board, current, animated))
         attempt.samples += 1
         attempt.last_raw = raw
-        attempt.saw_change |= changed
+        changed = set(changed_cells(gate_board, current, animated))
+        digest = None
+        if compact:
+            # The recorder supplies the scene. A separate native probe can only veto confirmation.
+            capture_ready(adb, deadline)
+            digest = native_board_digest(adb, deadline)
+            changed.intersection_update(changed_cells(png_before, current, animated))
+            if digest == native_before:
+                changed.clear()
+        attempt.saw_change |= bool(changed)
         attempt.stable_s = 0.0
         if not changed:
             candidate = None  # A transient change followed by the original board is not confirmation.
-        elif candidate is None or not np.array_equal(candidate, current):
-            candidate = current
+        elif candidate is None or digest != candidate_digest or not np.array_equal(candidate, current):
+            candidate, candidate_digest = current, digest
             since = time.monotonic()  # End of the first capture, not the start of its transfer.
         else:
             attempt.stable_s = started - since  # Lower bound on the separation of two fresh frames.
@@ -368,9 +521,19 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
     raw = age = proc = None
+    observation = {}
+    attempt.observer = post_observer(adb)
+    if attempt.observer == 'png' and post_sample is not None:
+        attempt.observer = 'recorder-callback'  # Its scene and tile references are recorder pixels.
     try:
         device_ready(adb)
         with maatouch_stream(adb, attempt) as proc:
+            if attempt.observer in ('png', 'recorder-callback'):
+                capture_ready(adb)
+                png = capture_png(adb, time.monotonic() + OBSERVE_SECONDS)
+                observation['png_before'] = board(fast_png(png))
+                capture_ready(adb)
+                observation['native_before'] = native_board_digest(adb, time.monotonic() + OBSERVE_SECONDS)
             capture_ready(adb)
             started = time.monotonic()
             try:
@@ -378,6 +541,8 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 frame = raw_frame(raw)
                 before = board(frame)
                 bad, detail = compare_boards(reference, before, animated)
+                if observation and not bad:
+                    bad, detail = compare_boards(observation['png_before'], before, animated)
                 if frame_veto is not None and not bad:
                     frame_veto(frame)  # An extra refusal only, inside the existing capture-age limit.
             finally:
@@ -397,13 +562,13 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 write_packet(proc.stdin, b'u 0\nc\n')  # Exactly one release attempt, on this stream only.
                 deadline = time.monotonic() + OBSERVE_SECONDS
                 time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
-        observe_board(adb, before, animated, attempt, deadline, post_sample)
+        observe_board(adb, before, animated, attempt, deadline, post_sample, **observation)
     finally:
         if attempt.stream_wait_timeout:
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
         if age is not None:
             record(log, f'{gate.name} | capture_age_s={age:.6f} | down_attempted={attempt.down} '
-                        f'| stream_exit={proc.returncode} | samples={attempt.samples} '
+                        f'| stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
                         f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f}')
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:

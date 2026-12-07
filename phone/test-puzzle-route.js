@@ -2,7 +2,8 @@
 
 const assert = require('assert');
 const { Board, BoardSimulator } = require('../algorithm.js');
-const { planPuzzle, verifyPuzzle } = require('./puzzle-route.js');
+const { planPuzzle, verifyPuzzle, planCross } = require('./puzzle-route.js');
+const darkTs = require('./fixtures/puzzle-route/dark-t.json');
 
 const WIDTH = 6;
 const MASK = [16, 22, 26, 27, 28];
@@ -139,6 +140,54 @@ test('recorded boss board reaches the exact shield and five combos', () => {
   for (const index of maskBoundary(MASK)) {
     assert.notStrictEqual(board.grid[Math.floor(index / WIDTH)][index % WIDTH], result.type);
   }
+});
+
+for (const {run, rows, mask, knownMoves} of darkTs) {
+  test(`saved Dark T: ${run}`, () => {
+    const types = [...rows.join('')].map(c => 'wfgldh'.indexOf(c));
+    const options = { type: 4, minCombos: 1, maxMoves: knownMoves, beam: 700 };
+    const route = planPuzzle(types, mask, options);
+    assert(route && route.path.length - 1 <= knownMoves);
+    assert.deepStrictEqual(verifyPuzzle(types, mask, route.path, options), {type: 4, combos: route.combos});
+    assert.strictEqual(planPuzzle(types, mask, {...options, maxMoves: 1}), null);
+    console.log(`  ${route.path.length - 1} moves, ${route.combos} first-batch combos`);
+  });
+}
+
+test('keep the shorter verified route, not the first strategy to succeed', () => {
+  // With beam 30, the distance search finds 14 moves and the group search finds 11.
+  const types = [...'dllfgdwgddfffffddwdwllwfgwfgfl'].map(c => 'wfgldh'.indexOf(c));
+  const mask = darkTs[0].mask;
+  const route = planPuzzle(types, mask, {type: 4, maxMoves: 24, beam: 30});
+  assert(route && route.path.length - 1 <= 11);
+  assert(verifyPuzzle(types, mask, route.path, {type: 4}));
+});
+
+test('a replay that finishes at the slice boundary can use the shared budget', () => {
+  const {rows,mask} = darkTs[0];
+  const types = [...rows.join('')].map(c => 'wfgldh'.indexOf(c));
+  const clock = globalThis.performance;
+  let ticks = 0;
+  try {
+    globalThis.performance = {now: () => ++ticks};
+    const r = planPuzzle(types, mask, {type:4, timeLimitMs:21330, beam:700, maxMoves:30});
+    assert(r && r.path.length - 1 <= 21 && verifyPuzzle(types,mask,r.path,{type:4}));
+  } finally { globalThis.performance = clock; }
+});
+
+test('searches share a deadline across strategies, colors and cross centers', () => {
+  const {rows, mask} = darkTs[0];
+  const types = [...rows.join('')].map(c => 'wfgldh'.indexOf(c));
+  const clock = globalThis.performance;
+  try {
+    for (const search of [opt => planPuzzle(types, mask, opt), opt => planCross(types, opt)]) {
+      let ticks = 0;
+      globalThis.performance = {now: () => ++ticks};
+      assert.strictEqual(search({timeLimitMs: 100, minCombos: 10}), null);
+      assert(ticks > 1 && ticks <= 110, `Shared time budget: ${ticks} ticks`);
+      assert.strictEqual(search({timeLimitMs: 0}), null);
+    }
+  } finally { globalThis.performance = clock; }
 });
 
 let failures = 0;

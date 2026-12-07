@@ -1,0 +1,17 @@
+{
+  "version":1,"id":"pursuit","kind":"pve","name":"後有追兵 高級",
+  "path":["新故事","以諾時代","旅人的記憶","時空之門","紳士的品格","後有追兵 高級"],"cost":{"stamina":15,"coins":0,"tickets":0},
+  "team":"1-1 Pandora Elf team","helper":"Official 希望吞蝕 ‧ 潘朵拉",
+  "sources":["phone/screenshots/arena-task/PROBE-703-REPORT.md","phone/screenshots/arena-task/DEMO-703-REPORT.md","phone/screenshots/probe204b-20261204-2209/03.png","docs/game/puzzle-shield.md"],
+  "preview":["Confirm eight waves and W4 skill 703. For variable encounters read the actual enemies and skills before approving a reference. A prior ordinary clear is not proof."],
+  "defaults":{"first-combos":"5+","max-path":"22"},"waves":[
+    {"wave":1,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Verify the ordinary encounter against the preview and reference."},
+    {"wave":2,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Verify the ordinary encounter against the preview and reference."},
+    {"wave":3,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Stop before the W4 hidden count."},
+    {"wave":4,"enemies":["織光成夢 ‧ 蛋白石"],"skills":[{"id":703,"rule":"Only the exact first-batch combo count shown during movement deals damage."}],"mode":"freeze-orbs","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"PvE orbs probe handoff. No ordinary move, and no count inferred from the idle board."},
+    {"wave":5,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Resume only after verifying this ordinary encounter."},
+    {"wave":6,"enemies":[],"skills":[],"mode":"ordinary","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Stop at the next outline."},
+    {"wave":7,"enemies":[],"skills":[{"id":null,"rule":"Make the exact isolated Dark T in the displayed outline in the first batch."}],"mode":"puzzle-dry","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Hand over to puzzle mode: --puzzle auto --puzzle-type dark --dry on a fresh saved image. Verify the T and replay. Four Dark cannot fill five cells. Never send a setup move automatically."},
+    {"wave":8,"enemies":["維克托 ‧ 沃克 ‧ 格林"],"skills":[{"id":null,"rule":"Entry resets skills. The bottom row enhances next turn. Match enhanced Water, Fire and Wood together."}],"mode":"agent","solver":{"first-wave-have":"w,f,g"},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"The gears do not prohibit contact. Verify enhancement and plan the setup and attack separately."}
+  ]
+}

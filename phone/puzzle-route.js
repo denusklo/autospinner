@@ -5,6 +5,7 @@ const { Board, BoardSimulator } = require('../algorithm.js');
 const WIDTH = 6;
 const HEIGHT = 5;
 const SIZE = WIDTH * HEIGHT;
+const DEFAULT_TIME_MS = 10000;
 const NEIGHBORS = Array.from({ length: SIZE }, (_, index) => {
   const x = index % WIDTH;
   const y = Math.floor(index / WIDTH);
@@ -17,9 +18,9 @@ const NEIGHBORS = Array.from({ length: SIZE }, (_, index) => {
 });
 
 function validTypes(types) {
-  return Array.isArray(types)
-    && types.length === SIZE
-    && types.every(value => Number.isInteger(value) && value >= 0 && value <= 5);
+  if (!Array.isArray(types) || types.length !== SIZE) return false;
+  for (const value of types) if (!Number.isInteger(value) || value < 0 || value > 5) return false;
+  return true;
 }
 
 function validMask(mask) {
@@ -80,8 +81,8 @@ function validMatchShape(maskSet) {
   return groups.some(group => group.type === 0 && groupEqualsMask(group, maskSet));
 }
 
-function inspect(flat, maskSet, boundary, requestedType, minCombos, groups = null) {
-  const foundGroups = groups || BoardSimulator.findComboGroups(toBoard(flat));
+function inspect(flat, maskSet, boundary, requestedType, minCombos) {
+  const foundGroups = BoardSimulator.findComboGroups(toBoard(flat));
   if (foundGroups.length < minCombos) return null;
   for (const group of foundGroups) {
     if (requestedType !== null && group.type !== requestedType) continue;
@@ -151,43 +152,59 @@ function scoreState(flat, groups, mask, maskSet, boundary, type, minCombos) {
   return inside * 20 - outside * 5 + matchedInside * 3 + usefulCombos * 2 + Math.min(groups.length, 10) * 0.05;
 }
 
-function searchType(types, mask, maskSet, boundary, type, minCombos, maxMoves, beam) {
+// Greedy assignment, as in the two saved T searches. Each target gets a distinct rune.
+const DIST = Array.from({ length: SIZE }, (_, a) => Array.from({ length: SIZE }, (_, b) =>
+  Math.abs(a % WIDTH - b % WIDTH) + Math.abs(Math.floor(a / WIDTH) - Math.floor(b / WIDTH))));
+const NEAREST = DIST.map(row => Array.from({ length: SIZE }, (_, i) => i).sort((a,b) => row[a] - row[b]));
+
+function distanceCost(occupied, mask, boundary) {
+  let remaining = occupied, cost = 0;
+  for (const target of mask) {
+    const rune = NEAREST[target].find(i => remaining & (1 << i));
+    remaining ^= 1 << rune;
+    cost += 10 * DIST[target][rune];
+  }
+  for (const i of boundary) if (occupied & (1 << i)) cost += 6;
+  return cost;
+}
+
+function searchType(types, mask, maskSet, boundary, type, minCombos, maxMoves, beam, targeted, deadline, sharedDeadline) {
+  const initial = types.reduce((bits,t,i) => t === type ? bits | (1 << i) : bits, 0);
+  const bitsOf = cells => cells.reduce((bits,i) => bits | (1 << i), 0);
+  const maskBits = bitsOf(mask), boundaryBits = bitsOf(boundary);
   let states = Array.from({ length: SIZE }, (_, position) => ({
-    flat: types.slice(),
-    position,
-    path: [position],
+    flat: types, occupied: initial, position, path: [position],
   }));
   const seen = new Set();
 
   for (let move = 1; move <= maxMoves; move++) {
     const nextStates = [];
     for (const state of states) {
+      if (performance.now() >= deadline) return null;
       for (const next of NEIGHBORS[state.position]) {
         if (state.path.length > 1 && next === state.path[state.path.length - 2]) continue;
         const flat = state.flat.slice();
         [flat[state.position], flat[next]] = [flat[next], flat[state.position]];
-        const key = stateKey(flat, next);
+        let occupied = state.occupied;
+        if ((flat[next] === type) !== (flat[state.position] === type)) occupied ^= (1 << next) | (1 << state.position);
+        // Other colors do not affect a single required group. Keep them distinct for combo floors.
+        const key = targeted && minCombos <= 1 ? occupied * SIZE + next : stateKey(flat, next);
         if (seen.has(key)) continue;
         seen.add(key);
 
-        const groups = BoardSimulator.findComboGroups(toBoard(flat));
-        const result = inspect(flat, maskSet, boundary, type, minCombos, groups);
         const path = state.path.concat(next);
-        if (result) {
-          return {
-            path: path.map(index => ({ x: index % WIDTH, y: Math.floor(index / WIDTH) })),
-            type: result.type,
-            combos: result.combos,
-          };
+        if ((occupied & maskBits) === maskBits && !(occupied & boundaryBits)) {
+          const points = path.map(index => ({ x: index % WIDTH, y: Math.floor(index / WIDTH) }));
+          const result = verifyPuzzle(types, mask, points, { type, minCombos });
+          if (result && performance.now() < sharedDeadline) return { path: points, ...result };
         }
-        nextStates.push({
-          flat,
-          position: next,
-          path,
-          score: scoreState(flat, groups, mask, maskSet, boundary, type, minCombos),
-        });
+        if (move === maxMoves) continue;
+        const score = targeted ? -distanceCost(occupied, mask, boundary) :
+          scoreState(flat, BoardSimulator.findComboGroups(toBoard(flat)), mask, maskSet, boundary, type, minCombos);
+        nextStates.push({ flat, occupied, position: next, path, score });
       }
     }
+    if (performance.now() >= deadline) return null;
     nextStates.sort((a, b) => b.score - a.score);
     states = nextStates.slice(0, beam);
     if (states.length === 0) break;
@@ -195,8 +212,25 @@ function searchType(types, mask, maskSet, boundary, type, minCombos, maxMoves, b
   return null;
 }
 
+function searchDeadline(options) {
+  const ms = options?.timeLimitMs === undefined ? DEFAULT_TIME_MS : options.timeLimitMs;
+  return Number.isSafeInteger(ms) && ms > 0 ? performance.now() + ms : 0;
+}
+
 function planPuzzle(types, mask, options = {}) {
-  if (!validTypes(types) || !validMask(mask)) return null;
+  return planUntil(types, mask, options, searchDeadline(options));
+}
+
+function runeCounts(types) {
+  if (!validTypes(types)) return null;
+  const counts = Array(6).fill(0);
+  for (const value of types) counts[value]++;
+  return counts;
+}
+
+function planUntil(types, mask, options, deadline, sharedDeadline = deadline) {
+  const counts = runeCounts(types);
+  if (performance.now() >= deadline || !counts || !validMask(mask)) return null;
   const common = readCommonOptions(options);
   if (!common) return null;
   const maxMoves = options.maxMoves === undefined ? 30 : options.maxMoves;
@@ -208,8 +242,6 @@ function planPuzzle(types, mask, options = {}) {
   const maskSet = new Set(mask);
   if (!validMatchShape(maskSet)) return null;
   const boundary = maskBoundary(maskSet);
-  const counts = Array(6).fill(0);
-  for (const value of types) counts[value]++;
 
   let candidates = common.type === null ? [0, 1, 2, 3, 4, 5] : [common.type];
   candidates = candidates.filter(type => {
@@ -226,17 +258,27 @@ function planPuzzle(types, mask, options = {}) {
     return a - b;
   });
 
+  let best = null, attempts = candidates.length * 2;
+  // Give both strategies time. An early finish leaves its unused time for later attempts.
   for (const type of candidates) {
-    const result = searchType(types, mask, maskSet, boundary, type, common.minCombos, maxMoves, beam);
-    if (result) return result;
+    for (const targeted of (common.minCombos <= 1 ? [true, false] : [false, true])) {
+      const now = performance.now();
+      if (now >= deadline) return best;
+      const until = now + (deadline - now) / attempts--;
+      const limit = best ? best.path.length - 2 : maxMoves;
+      const result = searchType(types, mask, maskSet, boundary, type, common.minCombos, limit, beam, targeted, until, sharedDeadline);
+      if (result) best = result;
+      if (best?.path.length === 2) return best;
+    }
   }
-  return null;
+  return best;
 }
 
 // Cross shields specify a shape but not a location. Try centers with the most
 // matching runes first; the ordering alone is never evidence of a match.
 function planCross(types, options = {}) {
   if (!validTypes(types) || !readCommonOptions(options)) return null;
+  const deadline = searchDeadline(options);
   const candidates = [];
   for (let y = 1; y < HEIGHT - 1; y++) {
     for (let x = 1; x < WIDTH - 1; x++) {
@@ -248,11 +290,17 @@ function planCross(types, options = {}) {
     }
   }
   candidates.sort((a, b) => b.score - a.score);
-  for (const { mask } of candidates) {
-    const route = planPuzzle(types, mask, options);
-    if (route) return { ...route, mask };
+  let best = null;
+  for (const [i, { mask }] of candidates.entries()) {
+    const now = performance.now();
+    if (now >= deadline) break;
+    const until = now + (deadline - now) / (candidates.length - i);
+    const opt = best ? { ...options, maxMoves: best.path.length - 2 } : options;
+    const route = planUntil(types, mask, opt, until, deadline);
+    if (route) best = { ...route, mask };
+    if (best?.path.length === 2) break;
   }
-  return null;
+  return best;
 }
 
-module.exports = { planPuzzle, verifyPuzzle, planCross };
+module.exports = { planPuzzle, verifyPuzzle, planCross, runeCounts };

@@ -16,16 +16,13 @@ import numpy as np
 
 import drag
 import screen
+import stage_plan
 
 HERE = Path(__file__).resolve().parent
 PHONE = HERE.parents[3] / 'phone'
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 PLAIN = 'ldwhlf hwfwll ldwfgw wghldd wllhfl'.replace(' ', '')
-TARGET = r'(?:0?[1-9]|[1-9][0-9])\+?'
-COLORS = r'(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)'
-FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'first-runes': TARGET,
-         'first-wave-no': COLORS, 'first-wave-have': COLORS, 'clear-all': COLORS,
-         'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}'}
+FLAGS = stage_plan.FLAGS
 
 
 class Stop(Exception):
@@ -40,7 +37,10 @@ class Parser(argparse.ArgumentParser):
 def options(args):
     p = Parser(description=__doc__, allow_abbrev=False)
     p.add_argument('run_dir', type=Path)
-    p.add_argument('--wave-ref', required=True, type=Path, help='Verified fast PNG of the expected enemy and stage.')
+    p.add_argument('--wave-ref', type=Path, help='Verified fast PNG of the expected enemy and stage.')
+    p.add_argument('--plan', type=Path, help='Validated stage plan. Does not authorize entry.')
+    p.add_argument('--wave', type=int, help='Starting wave verified by the operator.')
+    p.add_argument('--wave-refs', type=Path, help='Directory of verified STAGE-wN.png references for this encounter.')
     p.add_argument('--max-turns', type=int, default=1)
     p.add_argument('--min-hp-percent', type=int, default=50)
     p.add_argument('--stop-cd', type=int, help='Stop at this CD or lower. Refuse an incomplete CD reading.')
@@ -59,8 +59,18 @@ def options(args):
                 raise ValueError('Repeated option: ' + name)
             seen.add(name)
     a = p.parse_args(args)
-    if not a.run_dir.is_dir() or not a.wave_ref.is_file():
-        raise ValueError('Use an existing run directory and wave reference.')
+    if not a.run_dir.is_dir(): raise ValueError('Use an existing run directory.')
+    a.stage = None
+    if a.plan is not None:
+        a.stage = stage_plan.load(a.plan)
+        if a.wave is None or not 1 <= a.wave <= len(a.stage['waves']): raise ValueError('Specify a wave in the plan.')
+        if any('--'+f in seen for f in FLAGS): raise ValueError('Do not mix plan and command-line solver options.')
+        if a.wave_refs is not None:
+            if a.wave_ref is not None or not a.wave_refs.is_dir(): raise ValueError('Specify one reference source.')
+            a.wave_ref = reference_path(a,a.wave)
+    elif a.wave is not None or a.wave_refs is not None: raise ValueError('--wave and --wave-refs require --plan.')
+    if not a.stage or a.stage['waves'][a.wave-1]['mode']=='ordinary':
+        if a.wave_ref is None or not a.wave_ref.is_file(): raise ValueError('Use a verified PNG for the starting wave.')
     if not (1 <= a.max_turns <= 100 and 1 <= a.min_hp_percent <= 100 and 1 <= a.solver_seconds <= 120
             and (a.stop_cd is None or 1 <= a.stop_cd <= 99)):
         raise ValueError('Invalid turn limit, HP floor, CD limit or solver timeout.')
@@ -76,7 +86,25 @@ def options(args):
                 raise ValueError('Invalid or repeated --' + name)
             a.flags.append(f'--{name}={values[0]}')
     a.move_limit = int(a.max_path[0]) if a.max_path else None
+    a.cli_hp_floor = a.min_hp_percent
+    a.min_total_combos = None
+    if a.stage: apply_wave(a,a.wave)
     return a
+
+
+def reference_path(a,n): return a.wave_refs / f"{a.stage['id']}-w{n}.png"
+
+
+def apply_wave(a,n):
+    w=a.stage['waves'][n-1]
+    a.wave=n  # Record the identified wave even when it requires a handoff.
+    if w['mode']!='ordinary': raise Stop(stage_plan.handoff(a.stage,w))
+    flags=a.stage['defaults'] | w['solver']
+    a.flags=[f'--{k}={v}' for k,v in flags.items()]
+    a.move_limit=int(flags['max-path']) if 'max-path' in flags else None
+    a.min_hp_percent=max(a.cli_hp_floor,w['min_hp_percent'])
+    a.min_total_combos=w.get('min_total_combos')
+    if a.wave_refs: a.wave_ref=reference_path(a,n)
 
 
 def scan(frame, reader):
@@ -124,7 +152,11 @@ def scan(frame, reader):
     return data
 
 
-def hud_state(data, a):
+def require_hp_floor(hp, floor):
+    if 100 * hp[0] < floor * hp[1]: raise Stop('low_team_hp')
+
+
+def hud_state(data, a, *, defer_floor=False):
     if data['warnings'] != []:
         raise Stop('warning_or_unreadable_scan')
     result = data['result']
@@ -136,8 +168,7 @@ def hud_state(data, a):
         return 'finished'
     if not data['hp'] or data['hp'][0] > data['hp'][1]:
         raise Stop('unknown_team_hp')
-    if 100 * data['hp'][0] < a.min_hp_percent * data['hp'][1]:
-        raise Stop('low_team_hp')
+    if not defer_floor: require_hp_floor(data['hp'],a.min_hp_percent)
     if a.stop_cd is not None:
         if data['enemy_cd'] and min(data['enemy_cd']) <= a.stop_cd:
             raise Stop('enemy_cd_limit')
@@ -241,14 +272,17 @@ def with_verified_counters(ref, frame, old, new):
     return panel
 
 
-def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
-    # The party animation ends at row 595. Row 596 starts the HP bar and number.
-    before,after = ref[596:620],frame[596:620]
+def same_hp(before, after, old_hp, new_hp):
     if np.array_equal(before,after):
         if old_hp is not None and tuple(old_hp) != tuple(new_hp):
             raise Stop('hp_reading_changed_without_pixels')
     elif not hp_update(before,after,old_hp,new_hp):
         raise Stop('hp_hud_changed')
+
+
+def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
+    # The party animation ends at row 595. Row 596 starts the HP bar and number.
+    same_hp(ref[596:620],frame[596:620],old_hp,new_hp)
     for y,Y in ((0,120), (1070,1170)):
         if not np.array_equal(ref[y:Y], frame[y:Y]):
             raise Stop('wave_stage_or_dialog_changed')
@@ -328,7 +362,7 @@ def inspect_cells(frame, gallery, timeout):
     return tuple(labels)
 
 
-def dry(frame, flags, timeout, log):
+def dry(frame, flags, timeout, log, min_total_combos=None):
     # Node reads this exact image from stdin. It cannot capture another board in this mode.
     with log.open('xb') as f:
         try:
@@ -338,10 +372,10 @@ def dry(frame, flags, timeout, log):
         except sp.TimeoutExpired as e:
             raise Stop('solver_timeout') from e
     text = log.read_text(encoding='utf-8-sig')
-    return parse_plan(proc.returncode, text)
+    return parse_plan(proc.returncode, text, min_total_combos)
 
 
-def parse_plan(code, text):
+def parse_plan(code, text, min_total_combos=None):
     refusal = re.search(r'^.*(?:ABORT|MISS|WARNING|SETTLE_|did not settle|UNKNOWN_CELLS|INFEASIBLE).*$', text, re.I | re.M)
     if refusal:
         raise Stop('solver_refused:' + refusal[0][:200])
@@ -356,9 +390,16 @@ def parse_plan(code, text):
     if any(t not in NAMES.values() for t in labels):
         raise Stop('unknown_or_special_solver_cell')
     try:
-        return drag.route(text), labels
+        path=drag.route(text)
     except ValueError as e:
         raise Stop(str(e)) from e
+    if min_total_combos is not None:
+        solves=[s for s in text.splitlines() if s.startswith('[TOS] SOLVE ')]
+        counts=[t[7:] for s in solves for t in s.split() if t.startswith('combos=')]
+        if len(solves)!=1 or len(counts)!=1 or not re.fullmatch('[0-9]{1,2}',counts[0]):
+            raise Stop('missing_or_ambiguous_total_combos')
+        if int(counts[0])<min_total_combos: raise Stop(f'total_combos_below_minimum:{counts[0]}<{min_total_combos}')
+    return path,labels
 
 
 def prior_moves(run_dir, current):
@@ -457,32 +498,32 @@ class PostSamples:
         if not self.order or self.order[-1][1] != index:
             self.order.append((self.count,index))  # A repeated frame can be the final observation.
 
-    def inspect(self, reader, a, ref, record, image, gallery, ref_hp=None, ref_cd=None):
+    def inspect(self, reader, a, ref, record, image, gallery, ref_hp=None, ref_cd=None, book=None):
         if self.overflow or not self.frames:
             raise Stop('incomplete_post_observation')
         frames = tuple(self.frames)
-        readings = {}
+        readings = {}; layouts = {}
         receipt = False
         error = None
         for sample,index in self.order:
             raw = frames[index]
-            if index not in readings:
-                data = None
-                try:
-                    frame = drag.raw_frame(raw)
-                    data = scan(frame, reader)
-                    state = hud_state(data, a)
-                    if state == 'battle':
-                        same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
-                        data['layout'] = inspect_cells(frame, gallery, a.solver_seconds)
-                except Stop as e:
-                    state = str(e)
-                    break
-                except Exception as e:
-                    state, error = 'screen_unreadable', f'{type(e).__name__}: {e}'
-                    break
-                readings[index] = state,data
-            state,data = readings[index]
+            data = None
+            try:
+                frame = drag.raw_frame(raw)
+                if index not in readings: readings[index] = scan(frame, reader)
+                data = readings[index]
+                state = hud_state(data,a,defer_floor=book is not None)
+                if state == 'battle':
+                    if book: book.inspect(frame,data)  # Recheck wave and HP history even on a repeated sample.
+                    else: same_scene(ref,frame,ref_hp,data['hp'],ref_cd,data.get('cd_positions'))
+                    if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds)
+                    data['layout'] = layouts[index]
+            except Stop as e:
+                state = str(e)
+                break
+            except Exception as e:
+                state, error = 'screen_unreadable', f'{type(e).__name__}: {e}'
+                break
             if state == 'battle' and receipt:
                 state = 'battle_after_receipt'
                 break
@@ -504,12 +545,65 @@ class PostSamples:
         return state
 
 
-def run(a, adb, output):
-    with a.wave_ref.open('rb') as src:
+def read_ref(path):
+    with path.open('rb') as src:
         if src.read(8) != b'\x89PNG\r\n\x1a\n':
             raise ValueError('Use a lossless PNG for the wave reference.')
-    ref = screen.read_frame(a.wave_ref)
+    ref = screen.read_frame(path)
     drag.board(ref)  # Only native fast frames have this geometry.
+    return ref
+
+
+# Penance W1 and W2: center of the enemy artwork in high1-20261206-011111/penance/{w1,t2}.png.
+# These reviewed identities are independent of the operator's reference filenames and plan text.
+ENCOUNTERS = {
+    ('penance',1,('獅吼震森 ‧ 木法沙',)): 'd3f2f31e7c09f938d28fcf493a9a7bd20d8af8944818c75d45928e927889409a',
+    ('penance',2,('奪霸凶猴 ‧ 猿真',)): '20b9b9d6dcb79541fce78b42f0b6ccfdb0f4af651678211b019becd15e2caced',
+}
+
+
+def encounter(stage,n,frame):
+    key=(stage['id'],n,tuple(stage['waves'][n-1]['enemies']))
+    art=hashlib.sha256(frame[260:415,150:395].tobytes()).hexdigest()
+    return art if ENCOUNTERS.get(key)==art else None
+
+
+class WaveBook:
+    """Only an explicitly supplied, distinct next scene can advance a plan."""
+    def __init__(self,a,ref):
+        self.a=a; self.refs={a.wave:ref}; self.hp=self.cd=None; self.advance_from=None
+        self.last_hp=None
+        if a.wave_refs:
+            for n in range(1,len(a.stage['waves'])+1):
+                path=reference_path(a,n)
+                if n!=a.wave and path.exists(): self.refs[n]=read_ref(path)
+        # Do not distinguish enemies by HP, CD, party, board, or known animation phases.
+        groups=idle_phases(); identities=set()
+        for image in self.refs.values():
+            core=hashlib.sha256(image[250:503].tobytes()).hexdigest()
+            panel=hashlib.sha256(image[120:503].tobytes()).hexdigest()
+            keys={core} | {i for i,g in enumerate(groups) if panel in g['enemy']}
+            if identities & keys: raise ValueError('Ambiguous wave references. Use --wave-ref for one verified wave.')
+            identities.update(keys)
+
+    def inspect(self,frame,data):
+        a=self.a; n=a.wave; ref=self.refs[n]; nxt=self.refs.get(n+1)
+        if (self.advance_from==n and nxt is not None and np.array_equal(frame[:620],nxt[:620])
+                and np.array_equal(frame[1070:],nxt[1070:])):
+            old=encounter(a.stage,n,ref); new=encounter(a.stage,n+1,frame)
+            if not old or not new or old==new: raise Stop('next_wave_identity_unverified')
+            strip,hp=self.last_hp
+            same_hp(strip,frame[596:620],hp,data['hp'])
+            apply_wave(a,n+1); ref=nxt; self.hp=self.cd=None
+        same_scene(ref,frame,self.hp,data['hp'],self.cd,data.get('cd_positions'))
+        require_hp_floor(data['hp'],a.min_hp_percent)
+        if self.hp is None: self.hp=tuple(data['hp']); self.cd=data.get('cd_positions')
+        self.last_hp=(frame[596:620].copy(),tuple(data['hp']))
+
+
+def run(a, adb, output):
+    ref=read_ref(a.wave_ref)
+    book=WaveBook(a,ref) if a.stage else None
     reader, gallery = screen.engine(), atlas()
     sent = 0
     used = previous_layout = None
@@ -520,6 +614,7 @@ def run(a, adb, output):
         plan = output / (stem + '.log')
         record = dict(turn=sent+1, sent=sent, seconds={}, flags=a.flags, image=image.name,
                       wave_ref=str(a.wave_ref), down_attempted=False)
+        if book: record.update(stage=a.stage['id'],wave=a.wave)
         attempt = drag.Attempt()
         post = PostSamples()
         observation_complete = False
@@ -535,12 +630,15 @@ def run(a, adb, output):
             with timed(record, 'screen'):
                 data = scan(frame, reader)
                 record['screen'] = data
-                state = hud_state(data, a)
+                state = hud_state(data,a,defer_floor=book is not None)
             if state == 'finished':
                 code, reason = 0, 'stage_finished'
             else:
                 with timed(record, 'wave'):
-                    same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
+                    if book:
+                        book.inspect(frame,data)
+                        record.update(wave=a.wave,wave_ref=str(a.wave_ref),flags=a.flags)
+                    else: same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
                     if ref_hp is None:
                         ref_hp = tuple(data['hp'])  # The first accepted HP strip matched the reference exactly.
                         ref_cd = data.get('cd_positions')
@@ -555,7 +653,7 @@ def run(a, adb, output):
                 with timed(record, 'shadow'):
                     shadow(image)
                 with timed(record, 'solve'):
-                    path, labels = dry(frame, a.flags, a.solver_seconds, plan)
+                    path, labels = dry(frame, a.flags, a.solver_seconds, plan, a.min_total_combos)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
                         raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
@@ -612,7 +710,9 @@ def run(a, adb, output):
         if attempt.down and (post.frames or attempt.confirmed):
             try:
                 with timed(record, 'post_screen'):
-                    state = post.inspect(reader, a, ref, record, output/(stem+'.post-event.png'), gallery, ref_hp, ref_cd)
+                    if book: book.advance_from = a.wave if attempt.confirmed and code is None else None
+                    state = post.inspect(reader, a, ref, record, output/(stem+'.post-event.png'), gallery, ref_hp, ref_cd, book)
+                    if book: record['post_wave'] = a.wave
                 if state == 'finished' and attempt.confirmed and code is None:
                     code, reason = 0, 'stage_finished'
                 elif observation_complete and state == 'battle' and record['post_layout'] == previous_layout:
@@ -630,6 +730,7 @@ def run(a, adb, output):
         # Establish the physical outcome before any fallible audit or status I/O.
         status = dict(exit=code, reason=reason, sent=sent, down_attempted=attempt.down,
                       screen_confirmed=attempt.confirmed, log=str(output/'turns.jsonl'))
+        if book: status.update(stage=a.stage['id'],wave=record['wave'],current_wave=a.wave)
         if 'post_event' in record:
             status['post_state'] = record['post_event']['state']
         if audit_issue is not None:
@@ -655,6 +756,8 @@ def main(args):
         output = a.run_dir / ('turn-loop-' + uuid4().hex)
         output.mkdir()
         result = run(a, adb, output)
+    except Stop as e:
+        result = dict(exit=2, reason=str(e), sent=0, down_attempted=False)
     except (Exception, KeyboardInterrupt) as e:
         result = dict(exit=1, reason=f'{type(e).__name__}: {e}')
     message = json.dumps(result)

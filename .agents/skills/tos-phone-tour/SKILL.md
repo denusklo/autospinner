@@ -49,9 +49,11 @@ For inventory and duplicate checks, use the [backpack skill](../tos-backpack/SKI
 
 ## Battle and approval
 
+Before entry, find or write a [stage plan](plans/SCHEMA.md). Validate it and compare its cost, team, helper, and wave rules with the live preview and the user's approval. In battle, use [`turn.py --plan` on a verified wave](references/battle.md#play-a-stage-plan). The agent handles stops, not each ordinary turn. A plan never authorizes a skill or a new entry.
+
 Use the [battle playbook](references/battle.md) for helper selection, shield settings, and guarded drags. Inspect the stage preview before spending stamina. For enemy skills that show only after the move starts (weathering 185/204, 問號珠 285, 光球 703), use the PvE-only [freeze probe](references/battle.md#freeze-probe). Add `--demo` to prove 204 or 703 repeatedly without killing the enemy (see [demo mode](references/battle.md#demo-mode)). Never use it in the arena.
 
-**Agent brief:** If a rune, portrait, or new state is uncertain, stop moving and ask the user. Use `phone/tools/ask_user.py` on the saved frame. Send the resulting question and image links. Wait for the answer. Use the [human review page and offline feedback loop](references/feedback-loop.md) after each session. A label does not authorize input.
+**Agent brief:** If a rune, portrait, or new state is uncertain, stop moving and ask the user. Use `phone/tools/ask_user.py` on the saved frame. Send the review-page link for that item. The user answers on the page, not in chat. For a decision rather than a label, use `--question` with one location. Follow the [review procedure](references/feedback-loop.md). A label does not authorize input.
 
 - Accept a user limit such as “battles until stamina ≈ N.” Record the authorized stages and limit. Compare the next cost with the remaining budget before each entry. Stop if the limit is unclear or the next entry would cross it.
 - Without a budget, obtain approval for the specific fight. A stamina budget does not authorize refills or other spending.

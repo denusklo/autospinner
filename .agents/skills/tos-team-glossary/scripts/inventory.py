@@ -1,15 +1,15 @@
 """Record one inspected backpack slot. Only the explicit capture command opens ADB."""
 import argparse
 import csv
+from datetime import datetime
 from hashlib import sha256
 import io
 import json
-import os
+from http.client import HTTPException
 from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 from uuid import uuid4
 
 import cv2
@@ -17,55 +17,22 @@ import cv2
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import ask_user
+import review_queue
+from card_identity import RACES, atomic, close_name, identified, known_name, name_key
+from glossary import NUMBER, NUMBER_CACHE, wiki_for_number
 import build_portrait_dataset as portraits
 import match_portrait
-from ocr import CONVERTER, normalize
-import unicodedata
+from ocr import normalize
 from build_portrait_dataset import screen
 
 FIELDS = ('snapshot', 'scan_id', 'slot', 'status', 'name', 'level', 'skill_level', 'card_id', 'attribute',
           'race', 'rarity', 'cd', 'hp', 'attack', 'recovery', 'crop', 'grid', 'detail',
           'grid_sha256', 'detail_sha256', 'ocr_name', 'portrait_name', 'distance', 'source')
 METADATA = ('level', 'skill_level', 'card_id', 'attribute', 'race', 'rarity', 'cd', 'hp', 'attack', 'recovery')
-RACES = ('人類', '獸類', '妖精類', '龍類', '神族', '魔族', '機械族', '強化素材', '進化素材')
-
-
-def name_key(name):
-    # Ignore spacing and the common interpuncts, but retain form numbers and other symbols.
-    return re.sub(r'[\s・·‧]+', '', CONVERTER.convert(unicodedata.normalize('NFKC', name))).casefold()
-
-
-def known_name(name):
-    return name_key(name or '') not in ('', 'unknown')
-
-
-def identified(row):
-    return row['status'] in ('agreed', 'answered') and known_name(row['name'])
 
 
 def digest(data):
     return sha256(data).hexdigest()
-
-
-def atomic(path, data, *, replace=True):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        temp = Path(f.name)
-        try:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        except BaseException:
-            f.close()
-            temp.unlink()
-            raise
-    try:
-        if replace:
-            os.replace(temp, path)
-        else:
-            os.link(temp, path)  # Publish complete bytes only if the destination is absent.
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 def saved(run, name):
@@ -95,8 +62,11 @@ def header(reader, grid):
 
 
 def detail_icons(image):
-    # Fixed element badge interiors from the verified No. 2372/549 and No. 578 details.
-    attribute = {'afd2df026b7bd4a6c0d8d4c8d9cf5dad3cf8ab7ec850d0493ea11196c32657ee': '光',
+    # Full-detail badges from the cards2 and dismantle8 archives. Unknown art has no match.
+    attribute = {'dce8af06c969a2b8d4cfb415bd3605b2d9e27c6692626a883cb40949fa9f3566': '水',
+                 'a6b993bac437a8f806ddbf9c15d2d456eddb1e3b45913ea1687d69da22c10b55': '火',
+                 '79bab4c8a34873681b011b8813b342821cbb8eda460913fbaf8d0105b353ca34': '木',
+                 'afd2df026b7bd4a6c0d8d4c8d9cf5dad3cf8ab7ec850d0493ea11196c32657ee': '光',
                  'db9b6b8edb980de055693aecec76058101f693dce04a463b9eed1a0d2b1fb686': '暗'}.get(
                      digest(image[60:145, 55:150].tobytes()), '')
     strip = cv2.cvtColor(image[65:107, 250:570], cv2.COLOR_BGR2HSV)
@@ -110,8 +80,8 @@ def detail_icons(image):
 
 
 def details(reader, image, layout):
-    identity = portraits.label_detail(reader, image, layout)
-    rows = screen.rows(reader, image)
+    rows = portraits.detail_rows(reader, image) if layout == 'detail' else screen.rows(reader, image)
+    identity = portraits.label_detail(reader, image, layout, full_rows=rows)
     if layout == 'popup':
         skill = reading(rows, (510, 1035, 608, 1085), r'(\d{1,2})')
         race = reading(rows, (450, 1095, 608, 1165), '(.+)')
@@ -156,7 +126,37 @@ def store(run, state):
     atomic(run / 'progress.json', (json.dumps(state, indent=2, ensure_ascii=False) + '\n').encode())
 
 
-def record(run, slot, grid, detail, col, row, y, layout, reader, gallery):
+def identify(values, cache, fetch):
+    number = values['card_id']
+    if not NUMBER.fullmatch(str(number)):
+        return {}, 'Unreadable card number.'
+    try:
+        card = wiki_for_number(number, cache, fetch)
+    except (ValueError, OSError, HTTPException) as exc:
+        return {}, f'Wiki entry unavailable for No. {number}: {exc}'
+    if not card:
+        return {}, f'No cached wiki entry for No. {number}.'
+    if not close_name(values['ocr_name'], card['name']):
+        return {}, 'OCR name does not match the wiki name: ' + card['name']
+    for k in ('attribute', 'race'):
+        if values[k] != card[k]:
+            return {}, f'No agreement on {k}: detail={values[k] or "?"}, wiki={card[k]}.'
+    return dict(name=card['name'], rarity=card['rarity'], attribute=card['attribute'], race=card['race'],
+                source=card['url'], status='agreed'), ''
+
+
+def retry_identity(run, old, cache, fetch, reader=None):
+    if old.get('review_id') or old.get('review_notes') or old['status'] not in ('pending', 'question'):
+        return old
+    values = dict(old)
+    if old['status'] == 'question':
+        # The legacy OCR used a less restrictive number region. Read its saved detail again.
+        values.update(details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), old['layout']))
+    accepted, reason = identify(values, cache, fetch)
+    return dict(values, status='pending', reason=reason) | accepted
+
+
+def record(run, slot, grid, detail, col, row, y, layout, reader, gallery=None, *, cache=NUMBER_CACHE, fetch=False):
     slot = portraits.inventory_slot(slot)
     gp, dp = saved(run, grid), saved(run, detail)
     if gp == dp or (int(slot) - 1) % 5 != col:
@@ -171,9 +171,12 @@ def record(run, slot, grid, detail, col, row, y, layout, reader, gallery):
         if old['key'] != key:
             raise ValueError('Slot already has different evidence. Do not replace it.')
         evidence(run, old)
-        return old
-    if any(r['status'] == 'question' for r in rows.values()):
-        raise ValueError('Resolve the previous recognition question before the next slot.')
+        updated = retry_identity(run, old, cache, fetch, reader)
+        if updated != old:
+            evidence(run, old)
+            rows[slot] = updated
+            store(run, state)
+        return updated
     # A different center inside the same physical row is not a new copy.
     if any(r['grid_sha256'] == hashes[0] and r['col'] == col and
            (r['row'] == row or abs(r['center_y'] - y) < 105) for r in rows.values()):
@@ -187,8 +190,8 @@ def record(run, slot, grid, detail, col, row, y, layout, reader, gallery):
         raise ValueError('This detail capture already belongs to another slot.')
     # Only a recognized detail can produce a name question. A bad frame consumes no slot.
     values = details(reader, screen.read_frame(dp), layout)
-    label, distance = match_portrait.nearest(match_portrait.vector(crop), gallery)
-    agree = known_name(label) and name_key(label) == name_key(values['ocr_name'])
+    accepted, reason = identify(values, cache, fetch)
+    label, distance = match_portrait.nearest(match_portrait.vector(crop), gallery) if gallery else ('', None)
     ok, png = cv2.imencode('.png', crop)
     if not ok:
         raise ValueError('Cannot encode portrait.')
@@ -198,12 +201,7 @@ def record(run, slot, grid, detail, col, row, y, layout, reader, gallery):
     result = dict(snapshot=state['snapshot'], slot=slot, grid=gp.relative_to(run).as_posix(),
                   detail=dp.relative_to(run).as_posix(), col=col, row=row, center_y=y, layout=layout,
                   grid_sha256=hashes[0], detail_sha256=hashes[1], crop=rel, key=key, **values,
-                  portrait_name=label, distance=distance, name=label if agree else '',
-                  status='agreed' if agree else 'question', source='OCR + portrait' if agree else '')
-    if not agree:
-        q, _ = ask_user.ask(run, [f'{col},{row}'], card=True, image=result['grid'], detail=result['detail'],
-                            slot=slot, center_y=y, layout=layout, review=run / 'review')
-        result['question'] = q.relative_to(run).as_posix()
+                  portrait_name=label, distance=distance, name='', status='pending', source='', reason=reason) | accepted
     if [digest(p.read_bytes()) for p in (gp, dp)] != hashes:
         raise ValueError('Capture changed during inspection.')
     rows[slot] = result
@@ -224,42 +222,194 @@ def evidence(run, row):
     return data
 
 
-def review(run, slot, answer, name, corrections):
+def check_question(run, row, meta):
+    if (meta.get('kind') != 'portraits' or meta.get('slot') != row['slot'] or meta.get('frame') != row['grid_sha256']
+            or meta.get('detail_hash') != row['detail_sha256'] or meta.get('col') != row['col']
+            or meta.get('row') != row['row'] or meta.get('center_y') != row['center_y']
+            or Path(meta['files']['grid']) != saved(run, row['grid']) or Path(meta['files']['detail']) != saved(run, row['detail'])):
+        raise ValueError('The question does not match the saved slot evidence.')
+
+
+def register_old_question(run, row, queue):
+    # Preserve the original published link. Never copy a local answer or guess an item ID.
+    old = run / 'review'; ref = row['question']
+    matches = [k for k in review_queue.sheet(old) if ref == 'review/questions/question-' + digest(k.encode())[:24] + '.md']
+    if len(matches) != 1 or not saved(run, ref).is_file(): raise ValueError('Cannot bind the old inventory question.')
+    key, = matches; meta = review_queue.item(old, key); check_question(run, row, meta)
+    index = review_queue.QuestionIndex(old)
+    if key not in index.prompts or not index.recognition(key, meta): raise ValueError('Not a readable card-name question.')
+    crop = portraits.portrait(screen.read_frame(saved(run, row['grid'])), row['col'], row['row'], row['center_y'])
+    if digest(crop.tobytes()) != meta['crop_hash']: raise ValueError('The original portrait pixels changed.')
+    if ask_user.record(queue, crop, meta) != key: raise ValueError('The review item ID changed.')
+    if review_queue.item(queue, key) != meta: raise ValueError('Main queue has different item evidence.')
+    dest = queue / 'questions' / Path(ref).name; raw = saved(run, ref).read_bytes()
+    dest.parent.mkdir(exist_ok=True)
+    if dest.exists():
+        if dest.read_bytes() != raw: raise ValueError('Main queue has a different question summary.')
+    else:
+        atomic(dest, raw, replace=False)
+    review_queue.register(queue, [key])
+    return key
+
+
+def questions(run, queue=review_queue.REVIEW, *, cache=NUMBER_CACHE, fetch=False):
     state = load(run)
-    r = state['rows'][portraits.inventory_slot(slot)]
-    evidence(run, r)
-    p = saved(run, answer)
-    raw = p.read_bytes()
+    for r in state['rows'].values():
+        if r['status'] not in ('pending', 'question') or r.get('review_id'):
+            continue
+        evidence(run, r)
+        r.update(retry_identity(run, r, cache, fetch))
+        if identified(r):
+            evidence(run, r)
+            store(run, state)
+            continue
+        if str(r.get('question', '')).startswith('review/questions/'):
+            key = register_old_question(run, r, queue)
+        else:
+            _, (key,) = ask_user.ask(run, [f"{r['col']},{r['row']}"], card=True, image=r['grid'], detail=r['detail'],
+                                     slot=r['slot'], center_y=r['center_y'], layout=r['layout'], review=queue, deferred=True)
+        r.update(status='pending', review_id=key, question='http://127.0.0.1:8765/?id=' + key)
+        store(run, state)  # A later failure must not lose earlier links.
+    return progress(state)['questions']
+
+
+def noted_identity(run, r):
+    noted = {}
+    for ref, checksum in r.get('review_notes', []):
+        raw = saved(run, ref).read_bytes()
+        if digest(raw) != checksum:
+            raise ValueError('Saved answer changed.')
+        fields = metadata_fields(r, raw)
+        noted.update((k, fields[k]) for k in ('card_id', 'race', 'attribute') if k in fields)
+    # Withdrawing a name clears the export ID, not the number in its verified note.
+    if any(str(r[k]) != v for k, v in noted.items() if k != 'card_id' or r[k]):
+        raise ValueError('Stored metadata does not match the latest slot-bound note.')
+    return noted
+
+
+def accept_answer(r, name, cache, noted=None):
+    noted = noted or {}
+    number = noted['card_id'] if 'card_id' in noted else r.setdefault('ocr_card_id', r['card_id'])
+    card = None
+    if number:
+        try:
+            card = wiki_for_number(number, cache, False)
+        except (ValueError, OSError):
+            pass  # An invalid or unreadable cache does not confirm the number.
+    if card and name_key(card['name']) != name_key(name):
+        card = None
+    r['card_id'] = number if card else ''
+    if 'card_id' in noted:
+        # Older checkpoints copied the noted number without comparing the page name.
+        r['checked_note_number'] = number
+    unresolved = []
+    for field in ('race', 'attribute'):
+        if field in noted:
+            continue
+        reading = r.setdefault('ocr_' + field, r[field])
+        if card and reading == card[field]:
+            r[field] = reading
+        else:
+            r[field] = ''
+            unresolved.append(field)
+    r.update(name=name, status='answered', metadata_review=unresolved)
+
+
+def answer_time(text):
+    stamp = datetime.fromisoformat(text)
+    if stamp.utcoffset() is None: raise ValueError('Missing time zone on the page answer.')
+    return stamp
+
+
+def answers(run, queue=review_queue.REVIEW, *, cache=NUMBER_CACHE):
+    state = load(run); labels = review_queue.sheet(queue); index = review_queue.QuestionIndex(queue); count = 0
+    for slot, r in state['rows'].items():
+        key = r.get('review_id')
+        if r['status'] not in ('pending', 'question', 'answered') or not key:
+            continue
+        entry = labels.get(key, {})
+        if not review_queue.answered(entry, None) or entry.get('answer'):
+            if r.get('source') or r['status']=='answered': raise ValueError('The imported page answer is unavailable.')
+            continue
+        url = 'http://127.0.0.1:8765/?id=' + key
+        if slot != r['slot'] or url != r['question']: raise ValueError('Wrong slot or question link.')
+        label = entry['label']; stamp = answer_time(entry['time'])
+        name = '' if name_key(label)=='unknown' else label
+        if name and not known_name(name): raise ValueError('Enter a card name or unknown.')
+        # Older imports already record the page URL and time before any metadata note references.
+        source, sep, notes = r['source'].partition('; ')
+        if source or r['status']=='answered':
+            if not source.startswith(url+' '): raise ValueError('Cannot identify the prior page answer.')
+            prior = answer_time(source[len(url)+1:])
+            if stamp < prior or (stamp == prior and name != r['name']):
+                raise ValueError('The page answer is older than the checkpoint or conflicts at the same time.')
+            if stamp == prior: continue
+        elif not name:
+            continue  # An initial unknown does not confirm a slot.
+        evidence(run, r)
+        item = review_queue.item(queue, key)
+        check_question(run, r, item)
+        if not index.recognition(key, item) or entry['evidence'] != item['files']['grid']:
+            raise ValueError('Expected a page answer to the exact card-name question.')
+        if name:
+            accept_answer(r, name, cache, noted_identity(run, r))
+            r['reason'] = ''
+        else:
+            r.setdefault('ocr_card_id', r['card_id'])
+            r.update(name='', status='pending', card_id='', reason='The user withdrew the card name.')
+        r['source'] = url + ' ' + entry['time'] + sep + notes
+        count += 1
+    if count:
+        store(run, state)
+    return count
+
+
+def metadata_fields(r, raw):
     fields = {}
     for line in raw.decode('utf-8-sig').splitlines():
         if not line.strip():
             continue
         key, sep, value = line.partition('=')
         if (not sep or not value.strip() or key in fields or
-                key not in ('slot', 'detail_sha256', 'name', 'source', *METADATA)):
+                key not in ('slot', 'detail_sha256', 'source', *METADATA)):
             raise ValueError('Use one field=value record with no repeated fields.')
         fields[key] = value
-    if fields.get('slot') != r['slot'] or fields.get('detail_sha256') != r['detail_sha256'] or fields.get('name') != name:
-        raise ValueError('Bind the UTF-8 answer to the exact slot, detail hash and name.')
-    if r['status'] == 'question' and not known_name(name):
-        raise ValueError('The card remains unresolved. Supply the exact name to clear the question.')
-    if name and r['status'] != 'question':
-        raise ValueError('Do not replace an accepted identity.')
+    if fields.get('slot') != r['slot'] or fields.get('detail_sha256') != r['detail_sha256']:
+        raise ValueError('Bind the metadata note to the exact slot and detail hash.')
+    return fields
+
+
+def review(run, slot, answer, name, corrections, *, cache=NUMBER_CACHE):
+    state = load(run)
+    r = state['rows'][portraits.inventory_slot(slot)]
+    if name is not None or not identified(r): raise ValueError('Use a review-page answer for the name. Notes are for metadata only.')
+    evidence(run, r)
+    p = saved(run, answer)
+    raw = p.read_bytes()
+    fields = metadata_fields(r, raw)
+    check_number = r['status'] == 'answered' and 'card_id' in fields
+    if check_number and 'metadata_review' not in r:
+        raise ValueError('For an older import, save the name on the page again and use answers before a number note.')
     required = {f'{k}={fields[k]}' for k in METADATA if k in fields}
     if set(corrections) != required or len(corrections) != len(required):
         raise ValueError('Each metadata correction needs one exact field=value line in the note.')
+    for k in ('card_id', 'race', 'attribute'):
+        if k in fields:
+            r.setdefault('ocr_' + k, r[k])
     for item in corrections:
         k, _, v = item.partition('=')
-        valid = {'race': v in RACES, 'attribute': v in ('水', '火', '木', '光', '暗'),
+        valid = {'card_id': bool(NUMBER.fullmatch(v)), 'race': v in RACES, 'attribute': v in ('水', '火', '木', '光', '暗'),
                  'rarity': bool(re.fullmatch(r'[1-9]', v)),
                  'level': bool(re.fullmatch(r'(?:[1-9]\d{0,2}(?:(?:/[1-9]\d{0,2})| MAX)?|MAX)', v))}
         if not valid.get(k, bool(re.fullmatch(r'[0-9]{1,6}', v))):
             raise ValueError(f'Invalid {k}. Leave unreadable values blank.')
         r[k] = v
-    if name:
-        r.update(status='answered', name=name)
+        if k in r.get('metadata_review', []):
+            r['metadata_review'].remove(k)
     ref, checksum = p.relative_to(run).as_posix(), digest(raw)
     r.setdefault('review_notes', []).append([ref, checksum])
+    if check_number:
+        accept_answer(r, r['name'], cache, noted_identity(run, r))
     r['source'] += ('; ' if r['source'] else '') + ref + '#' + checksum
     store(run, state)
 
@@ -273,7 +423,10 @@ def progress(state):
     return dict(anchor=anchor, accepted=len(accepted), expected=total, next_unresolved=next(iter(missing), None),
                 all_names_recorded=bool(anchor) and accepted == expected,
                 metadata_incomplete=[k for k, r in rows.items() if any(not r.get(f) for f in METADATA[:6])],
-                questions={k: r['question'] for k, r in rows.items() if r['status'] == 'question'})
+                metadata_review={k: r['metadata_review'] for k, r in rows.items() if identified(r) and r.get('metadata_review')},
+                next_unscanned=min(expected - set(map(int, rows)), default=None),
+                pending={k: r.get('reason', 'Legacy question.') for k, r in rows.items() if not identified(r)},
+                questions={k: r['question'] for k, r in rows.items() if not identified(r) and r.get('question')})
 
 
 def publish(path, data):
@@ -284,10 +437,38 @@ def publish(path, data):
             raise ValueError('Archive the previous snapshot first or export to a new directory.')
 
 
-def export(run, dest):
+def check_export_answers(run, rows, queue):
+    # An imported withdrawal is pending but still has a page revision in its source.
+    imported = [(s, r) for s, r in rows.items() if r.get('review_id') and (r['status'] == 'answered' or r.get('source'))]
+    if not imported:
+        return
+    labels = review_queue.sheet(queue)
+    index = review_queue.QuestionIndex(queue)
+    for slot, r in imported:
+        key = r['review_id']; entry = labels.get(key, {})
+        url = 'http://127.0.0.1:8765/?id=' + key
+        label = entry.get('label') or ''
+        same_answer = (r['status'] == 'answered' and 'metadata_review' in r and r['name'] == label
+                       or r['status'] == 'pending' and not r['name'] and name_key(label) == 'unknown')
+        if (not same_answer or slot != r['slot'] or r['question'] != url
+                or not review_queue.answered(entry, None) or entry.get('answer')
+                or r['source'].partition('; ')[0] != url + ' ' + entry['time']):
+            raise ValueError(f'Slot {slot}: review the page answer and use answers before export. '
+                             'For an older import, save the name on the page again first.')
+        item = review_queue.item(queue, key)
+        check_question(run, r, item)
+        if not index.recognition(key, item) or entry['evidence'] != item['files']['grid']:
+            raise ValueError(f'Slot {slot}: the page answer no longer matches the card question.')
+        if r['status'] == 'answered' and r.get('review_notes'):
+            if noted_identity(run, r).get('card_id') != r.get('checked_note_number'):
+                raise ValueError(f'Slot {slot}: use review with the latest number note again before export.')
+
+
+def export(run, dest, *, queue=review_queue.REVIEW):
     state = load(run)
     if not state['rows']:
         raise ValueError('No saved slots.')
+    check_export_answers(run, state['rows'], queue)
     target = dest / 'inventory.csv'
     buf = io.StringIO(newline='')
     writer = csv.DictWriter(buf, FIELDS, extrasaction='ignore', lineterminator='\n')
@@ -307,8 +488,16 @@ def capture(path):
     adb = drag.adb_command()
     # Reject Wi-Fi serials and emulator transports even if the operator selected one.
     devpath = subprocess.check_output(adb + ['get-devpath'], timeout=10).strip()
+    serial = adb[adb.index('-s') + 1] if '-s' in adb else ''
+    if not serial or ':' in serial: raise ValueError('The pinned ADB transport is not USB.')
     if not devpath.startswith(b'usb:'):
-        raise ValueError('The pinned ADB transport is not USB.')
+        # adb on Windows reports 'unknown' for USB devices. Accept the pinned serial only when
+        # it is not a network address and adb's USB selector (-d) returns the same serial.
+        if devpath != b'unknown':
+            raise ValueError('The pinned ADB transport is not USB.')
+        usb = subprocess.run(['adb', '-d', 'get-serialno'], capture_output=True, timeout=10)
+        if usb.returncode != 0 or usb.stdout.rstrip(b'\r\n') != serial.encode():
+            raise ValueError('The pinned ADB transport is not USB.')
     drag.capture_ready(adb)
     data = subprocess.check_output(adb + ['exec-out', 'screencap', '-p'], timeout=15)
     import numpy as np
@@ -323,7 +512,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='cmd', required=True)
     sub.add_parser('capture').add_argument('png', type=Path)
-    for cmd in ('record', 'review', 'export', 'status'):
+    for cmd in ('record', 'questions', 'answers', 'review', 'export', 'status'):
         q = sub.add_parser(cmd)
         q.add_argument('run', type=Path)
         if cmd in ('record', 'review'):
@@ -331,8 +520,12 @@ def main():
         if cmd == 'record':
             q.add_argument('grid'); q.add_argument('detail'); q.add_argument('col', type=int); q.add_argument('row', type=int)
             q.add_argument('--center-y', type=int); q.add_argument('--layout', choices=('popup', 'detail'), required=True)
+            q.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries.')
+            q.add_argument('--portrait', action='store_true', help='Save an advisory portrait reading.')
+        elif cmd == 'questions':
+            q.add_argument('--fetch', action='store_true', help='Try missing wiki entries before you publish questions.')
         elif cmd == 'review':
-            q.add_argument('note'); q.add_argument('--answer-name'); q.add_argument('--field', action='append', default=[])
+            q.add_argument('note'); q.add_argument('--field', action='append', default=[])
         elif cmd == 'export':
             q.add_argument('dest', type=Path)
     a = p.parse_args()
@@ -349,13 +542,17 @@ def main():
     try:
         if a.cmd == 'export':
             export(run, a.dest)
+        elif a.cmd == 'questions':
+            print(json.dumps(questions(run, fetch=a.fetch), ensure_ascii=False))
+        elif a.cmd == 'answers':
+            print(f'Accepted page answers: {answers(run)}')
         elif a.cmd == 'review':
-            review(run, a.slot, a.note, a.answer_name, a.field)
+            review(run, a.slot, a.note, None, a.field)
         else:
             r = record(run, a.slot, a.grid, a.detail, a.col, a.row, a.center_y, a.layout,
-                       screen.engine(), match_portrait.advisory_gallery())
+                       screen.engine(), match_portrait.advisory_gallery() if a.portrait else None, fetch=a.fetch)
             print(json.dumps(r, ensure_ascii=False))
-            return 2 if r['status'] == 'question' else 0
+            return 0  # A pending identity is a saved slot, not a scan error.
     finally:
         lock.unlink()
     return 0

@@ -8,14 +8,7 @@ The [shared repository policy](docs/shared-harness/REPOSITORY-POLICY.md) control
 
 ## Start in the right place
 
-Before writing, confirm the root, branch and existing changes:
-
-```powershell
-$root = (Resolve-Path -LiteralPath .).Path
-if ($root -cne 'C:\Projects\autospinner') { throw "Wrong repository root: $root" }
-git -c safe.directory=C:/Projects/autospinner branch --show-current
-git -c safe.directory=C:/Projects/autospinner status --short
-```
+Before writing, run `node docs/shared-harness/harness-check.js --preflight`. It fails on the wrong repository root and shows branch and existing changes.
 
 Preserve unrelated work. Never change global config, expose credentials or write to another repository. Commit or push only on explicit request.
 
@@ -35,7 +28,7 @@ Treat existing untracked files as uncommitted. For uncommitted changes without a
 
 ## Verification and independent review
 
-Run the check that exercises the change, not just a syntax check. For `algorithm.js`, run `node verify.js`. For phone code, run `node --check phone/autospin.js` plus a behavior check. State exactly what was observed when a device is unavailable.
+Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus `verify.js`), then a behavior check for phone code. State exactly what was observed when a device is unavailable.
 
 Use a fresh read-only **pi** reviewer for final acceptance of writes or external state changes. Read-only questions do not need a reviewer. The reviewer and **every delegated pi pane** must use the subscription provider `openai-codex`, model `gpt-6.2-astra`, and thinking level `xhigh`. This rule does not change the main conversation's model. Do not substitute the `[openai]` entry with the same model name.
 
@@ -50,11 +43,11 @@ Use a fresh read-only **pi** reviewer for final acceptance of writes or external
 
 Pass the reviewer the goal, file scope, pre-existing changes, acceptance criteria, commands and results. Restrict tools to read-only access where possible. If shell access is necessary for Git, restrict the brief to read-only commands and disclose that this is procedural, not a sandbox. Preserve the shared limits on delegation depth, concurrency and parallel writes.
 
-For harness or adapter changes, run `node docs/shared-harness/validate-shared-harness.js --self-test`, `node docs/shared-harness/validate-shared-harness.js`, `node .codex/hooks/validate-harness.js`, `node .codex/hooks/test-hooks.js` and `git -c safe.directory=C:/Projects/autospinner diff --check`.
+For harness or adapter changes, run `node docs/shared-harness/harness-check.js`. It runs both modes of `validate-shared-harness.js`, `validate-harness.js`, `test-hooks.js` and `git diff --check`.
 
 ## What pi enforces
 
-This file supplies instructions, not tool interception. The Node validators above can be run from pi. Passing them does **not** install the Codex pre-tool or completion hooks in pi. Do not claim a pi tool call was blocked by a repository hook without a live pi test. Project extensions, if approved later, belong under `.pi/extensions/`.
+This file supplies instructions, not tool interception. The checks above run from pi. Passing them does **not** install the Codex pre-tool or completion hooks in pi. Do not claim a pi tool call was blocked by a repository hook without a live pi test. Project extensions, if approved later, belong under `.pi/extensions/`.
 
 ## Legacy runtimes
 

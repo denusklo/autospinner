@@ -1,0 +1,7 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+.codex/config.toml,1-5,"Header comments: status, purpose, readers, source of truth, hooks only in hooks.json, no project MCP server",enforceable,,validate-harness.js:187-188 already checks no inline hooks.* and no mcp_servers.* keys; header text itself is metadata,
+.codex/config.toml,7-8,model gpt-5.6-sol with reasoning effort max for Commander/planning,restates,Config key is the source; validate-harness.js:178-179 and validate-shared-harness.js:136 pin it,,"Config value, not prose"
+.codex/config.toml,9-10,sandbox_mode workspace-write; approval_policy on-request,restates,Config key; validate-harness.js:180-181,,
+.codex/config.toml,12-13,sandbox_workspace_write network_access false,restates,Config key; validate-harness.js:182,,
+.codex/config.toml,15-17,"agents max_depth 1, max_threads 3",restates,Config key; validate-harness.js:183-184,,
+.codex/config.toml,19-21,"features hooks true, multi_agent true",restates,Config key; validate-harness.js:185-186,,

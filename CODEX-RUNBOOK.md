@@ -23,14 +23,7 @@ After system/developer policy and current explicit User instructions, the shared
 - Temporary OS files must be removed before delivery.
 - Native Windows PowerShell is the primary shell. Use WSL/Git Bash only when current evidence requires it.
 
-Before any write, run:
-
-```powershell
-$root = (Resolve-Path -LiteralPath .).Path
-if ($root -cne 'C:\Projects\autospinner') { throw "Wrong repository root: $root" }
-git -c safe.directory=C:/Projects/autospinner branch --show-current
-git -c safe.directory=C:/Projects/autospinner status --short
-```
+Before any write, run `node docs/shared-harness/harness-check.js --preflight` (fails on the wrong root, shows branch and status).
 
 Plain Git may fail because repository ownership differs from the current SID. Use the per-command `safe.directory` form for inspection; do not change the global Git allowlist.
 
@@ -74,8 +67,6 @@ Report what was recognized and let the User validate ambiguous game semantics be
 | Subagent work order | `docs/codex-harness/04-DISPATCH-PROMPT-TEMPLATES.md` |
 | Autonomous vs approval-required harness changes | `docs/codex-harness/05-KNOWLEDGE-ITERATION-PROTOCOL.md` |
 | Startup, degradation, global recommendations | `docs/codex-harness/06-HANDOFF-TO-FUTURE-SESSIONS.md` |
-| Independent findings | `docs/codex-harness/07-ADVERSARIAL-REVIEW.md` |
-| Final checks/backups/limitations | `docs/codex-harness/08-VERIFICATION-REPORT.md` |
 | Application file map and targeted facts | `CLAUDE.md`, then relevant `.claude/harness/PROJECT-FACTS.md` section |
 | Recognition workflow | `.claude/harness/06-RECOGNITION-PROTOCOL.md`, reconciled with current code/User semantics |
 
@@ -128,15 +119,7 @@ Stop when an AP criterion in the judgment matrix triggers.
 
 Run the narrowest relevant check and the required regression. Syntax is not behavioral proof.
 
-```powershell
-node --check algorithm.js
-node verify.js
-node --check phone\autospin.js
-node docs\shared-harness\validate-shared-harness.js
-node .codex\hooks\validate-harness.js
-node .codex\hooks\test-hooks.js
-git -c safe.directory=C:/Projects/autospinner diff --check
-```
+Commands: `node docs/shared-harness/harness-check.js --app` (application syntax and `verify.js`) and `node docs/shared-harness/harness-check.js` (all harness checks).
 
 - Any `algorithm.js` change requires `node verify.js` and actual exit/output evidence.
 - Other JavaScript changes require `node --check <file>` plus behavior-owning evidence.

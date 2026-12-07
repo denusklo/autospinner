@@ -1,0 +1,18 @@
+diff --git a/docs/shared-harness/REPOSITORY-POLICY.md b/docs/shared-harness/REPOSITORY-POLICY.md
+index 2c172a1..00f18b5 100644
+--- a/docs/shared-harness/REPOSITORY-POLICY.md
++++ b/docs/shared-harness/REPOSITORY-POLICY.md
+@@ -174,11 +174,10 @@ Native entry points must link this policy and explicitly give it authority over
+ Run from the repository root:
+ 
+ ```powershell
+-node docs\shared-harness\validate-shared-harness.js --self-test
+-node docs\shared-harness\validate-shared-harness.js
++node docs\shared-harness\harness-check.js
+ ```
+ 
+-Then run the active runtime's native harness checks and a path-scoped `git diff --check`. A full-worktree failure caused solely by named pre-existing User work must be reported with the exact path and alternative evidence.
++This runs both modes of `validate-shared-harness.js`, `.codex/hooks/validate-harness.js`, `.codex/hooks/test-hooks.js`, the skill/game link test and `git diff --check`. Then run the active runtime's other native checks and a path-scoped `git diff --check`. A full-worktree failure caused solely by named pre-existing User work must be reported with the exact path and alternative evidence.
+ 
+ Shared policy, retry, review, commit, safety, repository-boundary, knowledge-ownership, or adapter-authority changes require explicit User approval. Mechanical link/path corrections may follow the native maintenance protocol when semantics do not change.
+ 

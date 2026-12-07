@@ -4,7 +4,7 @@
 **Purpose:** Translate engineering judgment into measurable signals, actions, examples, evidence, and escalation destinations.
 **Intended readers:** Commanders, workers, reviewers, and future lower-capability models.
 **Source-of-truth status:** Canonical stop/continue/completion/User-circuit-breaker criteria.
-**Related files:** [diagnosis](01-HARNESS-LEAK-DIAGNOSIS.md), [dispatch protocol](02-MODEL-DISPATCH-PROTOCOL.md), [verification report](08-VERIFICATION-REPORT.md)
+**Related files:** [diagnosis](01-HARNESS-LEAK-DIAGNOSIS.md), [dispatch protocol](02-MODEL-DISPATCH-PROTOCOL.md)
 
 ## 1. How to use this matrix
 

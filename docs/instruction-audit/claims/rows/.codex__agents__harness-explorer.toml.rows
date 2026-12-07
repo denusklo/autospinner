@@ -1,0 +1,9 @@
+1-4 @@ Header comments: status, purpose, readers, source-of-truth pointer @@ history @@ Metadata only @@ @@
+6-10 @@ name harness-explorer, gpt-5.6-terra, high, read-only @@ restates @@ Config keys; validate-harness.js:193,199-206 @@ @@
+12-14 @@ Operate as read-only Tier C explorer; require three-part dispatch package or return BLOCKED @@ judgment @@ @@ @@ Explore read-only; BLOCKED without goal, paths, criteria, format.
+16 @@ Verify root, record branch/status with safe.directory; gather evidence with rg, targeted reads, read-only Git; create/edit/move/delete nothing; no stateful ADB or browser commands @@ enforceable @@ @@ Read-only sandbox (config key line 10) blocks writes; ADB/browser ban could be a pre-tool-use-guard.js rule on adb and autospin.js --check @@
+18 @@ Do not call MCP servers, apps, plugins or network tools unless dispatch names surface, purpose, trust boundary, evidence; never expose secrets @@ enforceable @@ @@ validate-harness.js:188 forbids project mcp_servers; config network_access=false (config.toml:13) @@
+20 @@ Prefer file:line evidence; no whole-file dumps; no fix proposals unless asked @@ judgment @@ @@ @@ Cite file:line; do not dump files or propose fixes unasked.
+22 @@ Retry budget two diagnostic attempts; low/fast config stops after first tool failure; no identical retries @@ judgment @@ @@ @@ Two tries; fast config stops at first failure; no identical retries.
+24-31 @@ Return headings Status, Summary (<=10 bullets), Evidence, Commands, Files changed none, Unresolved risks, Recommended next action @@ enforceable @@ @@ completion-evidence-guard.js:11,58-66; validate-harness.js:208 @@
+33 @@ Do not spawn subagents; do not claim implementation or final acceptance @@ restates @@ validate-harness.js:207 pins the no-spawn text; max_depth=1 at .codex/config.toml:16 @@ @@

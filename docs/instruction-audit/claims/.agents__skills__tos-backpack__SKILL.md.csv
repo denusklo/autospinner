@@ -1,0 +1,49 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+.agents/skills/tos-backpack/SKILL.md,1-4,Frontmatter name and description; card operations need exact-card approval,restates,.agents/skills/tos-backpack/SKILL.md:2-3 (it is the trigger text itself),,
+.agents/skills/tos-backpack/SKILL.md,8,"Use phone-tour connect rules; tap 背包 (271,2196), confirm title 召喚獸背包",judgment,,,Coordinates drift with seasonal UI (places.md:99); read labels first.
+.agents/skills/tos-backpack/SKILL.md,8,"Use screen.py --json to read souls, usage, capacity; OCR for counts, not manual transcription",restates,".agents/skills/tos-phone-tour/scripts/screen.py:123-126 (--json, --live)",,
+.agents/skills/tos-backpack/SKILL.md,8,"Distinguish 切換背包, 移至素材背包 (900,1889), 分解封印卡 (900,2060)",judgment,,,Button identity and coordinates need live inspection.
+.agents/skills/tos-backpack/SKILL.md,10-16,"Audit duplicates: start in ordinary mode, record sort order, never toggle favorite or pin",judgment,,,Read-only audit rule: do not change inventory.
+.agents/skills/tos-backpack/SKILL.md,13,Candidates by portrait only; open each from a distinct slot; compare card number else name/form/details,judgment,,,Identity needs visual judgment.
+.agents/skills/tos-backpack/SKILL.md,14,"Per copy record slot, level, skill level, team use, favorite, screenshot refs",judgment,,,Report format for the audit; keep short.
+.agents/skills/tos-backpack/SKILL.md,15,Overlap rows when scrolling; do not double count; report range and minimum count; no partial-as-full,judgment,,,Completeness honesty rule.
+.agents/skills/tos-backpack/SKILL.md,16,"Keep favorites, pinned, in-use copies and variants; a duplicate is not a removal recommendation",judgment,,,Core safety stance; also in AGENTS.md.
+.agents/skills/tos-backpack/SKILL.md,18,"Full scan folder phone/screenshots/full-scan-20261201-031312 has scan.py, detail.py, groups.py, verified-duplicates.csv; 131 duplicates, 120 favorites",history,,,
+.agents/skills/tos-backpack/SKILL.md,22,"If identity uncertain, stop and ask via ask_user.py RUN --card COL,ROW --slot SLOT; a name is not approval",judgment,,,Stop-and-ask rule. Keep short.
+.agents/skills/tos-backpack/SKILL.md,22,Use phone/tools/ask_user.py with saved grid and detail for card questions,restates,"phone/tools/ask_user.py (--card, --slot options)",,
+.agents/skills/tos-backpack/SKILL.md,24,Offline tools never operate the phone; do not identify a card with a short tap,judgment,,,Do not short-tap.
+.agents/skills/tos-backpack/SKILL.md,26,"Fresh full 1080x2340 grid, no selection; columns/rows start at zero",restates,"phone/tools/build_portrait_dataset.py:23-29 (CENTERS, row math)",,
+.agents/skills/tos-backpack/SKILL.md,26,"Unscrolled column x centres 116,327,538,749,960; row centre y=552+209*row",restates,"phone/tools/build_portrait_dataset.py:23,29; phone/tools/portrait_archive.py:77-78",,
+.agents/skills/tos-backpack/SKILL.md,26,"After scroll, measure actual centre; skip clipped portraits",judgment,,,Needs image inspection.
+.agents/skills/tos-backpack/SKILL.md,27,"Long-press one portrait for 900 ms, never tap; save detail; stop on unexpected change",judgment,,,"Core input rule: long-press 900 ms, one portrait."
+.agents/skills/tos-backpack/SKILL.md,28,"Read name, No., Lv with OCR; missing number is unknown; MAX alone is not numeric level",judgment,,,Reading rules; keep concise.
+.agents/skills/tos-backpack/SKILL.md,29,Use Android BACK once; verify selection unchanged; never transfer/dismantle; new grid before next card,judgment,,,Safety sequence.
+.agents/skills/tos-backpack/SKILL.md,29,"Ten-card record: hold-to-return took 21 to 41 s per card, median 22",history,,,
+.agents/skills/tos-backpack/SKILL.md,30,"Record pairs in CSV with columns grid,detail,col,row,slot,layout,center_y,verified_name,source",restates,phone/tools/build_portrait_dataset.py:155 (CSV help names the same columns),,
+.agents/skills/tos-backpack/SKILL.md,30,"Record one-based inventory slot, not visible row; unknown slot stays out of training",enforceable,,phone/tools/build_portrait_dataset.py: refuse pair without positive slot (test in phone/tools tests),
+.agents/skills/tos-backpack/SKILL.md,30,layout is detail or popup; center_y empty for unscrolled grid; verified_name only after visual comparison,enforceable,,phone/tools/build_portrait_dataset.py: validate layout enum and center_y in pairs CSV loader,
+.agents/skills/tos-backpack/SKILL.md,30,Unverified OCR name stays out of matcher gallery,judgment,,,Data hygiene rule needing judgment of verification.
+.agents/skills/tos-backpack/SKILL.md,34-38,Example commands for build_portrait_dataset.py and match_portrait.py,restates,phone/tools/build_portrait_dataset.py:155; phone/tools/match_portrait.py:49 (argparse --help),,
+.agents/skills/tos-backpack/SKILL.md,40,For scrolled grid add --center-y Y; for 116x116 crop omit --cell,restates,phone/tools/match_portrait.py:49 argparse,,
+.agents/skills/tos-backpack/SKILL.md,40,"Raw pairs under phone/datasets/portraits/, verified crops under phone/datasets/labelled/",restates,phone/tools/portrait_archive.py; phone/tools/labelled.py paths,,
+.agents/skills/tos-backpack/SKILL.md,40,Matcher returns unknown above distance 0.45 or on tied different labels,restates,"phone/tools/match_portrait.py:15,36-41",,
+.agents/skills/tos-backpack/SKILL.md,40,A close match is only a candidate; verify identity on the detail screen,judgment,,,Never treat the matcher as identity.
+.agents/skills/tos-backpack/SKILL.md,44,移至素材背包 lists only material cards; transfer control disabled until selection; do not assume reversible,judgment,,,Observed UI behaviour; unverified reversibility.
+.agents/skills/tos-backpack/SKILL.md,44,Two Lv 15 cards appeared in transfer list on 2026-12-02,history,,,
+.agents/skills/tos-backpack/SKILL.md,45,分解封印卡 hides favorites; absent card is not proof; taps toggle; badge marks selection; bottom shows souls and coins,judgment,,,UI facts affecting safety; may drift.
+.agents/skills/tos-backpack/SKILL.md,46,Fusion or sale controls and costs not verified; do not substitute transfer or dismantle,judgment,,,Do not guess unverified operations.
+.agents/skills/tos-backpack/SKILL.md,50,Obtain explicit approval for exact cards and operation; approval for one operation does not cover another,judgment,,,Core approval rule; also in AGENTS.md.
+.agents/skills/tos-backpack/SKILL.md,51,"Dismantle grid centres x=116,327,538,749,960; y=552+209*row",restates,"phone/tools/build_portrait_dataset.py:23,29",,
+.agents/skills/tos-backpack/SKILL.md,52,"Before selection long-press each candidate 900 ms; read exact name; record Lv, skill, CD, SLv; stop if uncertain",judgment,,,Verification sequence.
+.agents/skills/tos-backpack/SKILL.md,52,OCR reads name but never authorizes input; if 下載更新檔 opens wait for download then re-inspect,judgment,,,OCR is never a gate.
+.agents/skills/tos-backpack/SKILL.md,53,Use BACK to close detail; if details do not distinguish approved copy stop; no substitution,judgment,,,Do not substitute similar copy.
+.agents/skills/tos-backpack/SKILL.md,54,Read selected count with OCR; compare with approved list; inspect yield; no extrapolation from samples,judgment,,,Count verification.
+.agents/skills/tos-backpack/SKILL.md,54,"One Lv 1 card gave 50 souls and 400 coins; eight gave 250 souls and 22,400 coins",history,,,
+.agents/skills/tos-backpack/SKILL.md,55,"分解 (888,2059) opens dialog; rarity dialog shows only flagged portraits; on 稀有/潛力 warning stop and ask",judgment,,,Warning stops regardless of prior approval.
+.agents/skills/tos-backpack/SKILL.md,55,"Stop on unexpected warning, currency charge, or different selection",judgment,,,Core stop rule.
+.agents/skills/tos-backpack/SKILL.md,56,"Distinguish 確定 (335,1452) from 取消 (745,1452)",judgment,,,Coordinates drift; read labels.
+.agents/skills/tos-backpack/SKILL.md,56,Before every confirmation run screen.py --json on fresh dialog; inspect image; OCR never authorizes tap; repeat if dialog changes; read receipt,judgment,,,Pre-confirm scan rule; repeated in 5 other files.
+.agents/skills/tos-backpack/SKILL.md,58,"2026-12-03: dismantling eight cards changed usage 904/905 to 896/905, souls 40,802 to 41,052",history,,,
+.agents/skills/tos-backpack/SKILL.md,60,2026-12-04: max-level 貝貝豬 and 蘊魔晶寵 absent from transfer; only dismantle available; ten-card batch triggered rarity warning counting ten but showing four,history,,,
+.agents/skills/tos-backpack/SKILL.md,60,Warning needed separate approval for that exact selection; evidence may be local-only,judgment,,,Same as line 55 rule.
+.agents/skills/tos-backpack/SKILL.md,62,Full backpack blocked battle entry at 907/905; cancel; no buying space or removing cards without approval,judgment,,,Safety: no spending or removal to proceed.

@@ -1,0 +1,19 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+docs/game/backlog.md,1-3,Backlog of unbuilt user requests; one line per item; move to Done with commit when working live,judgment,,,Track unbuilt requests one line each; move to Done with the commit.
+docs/game/backlog.md,5-7,"Enemy-mechanics research is done and planned in mechanics-plan.md (2026-12-06, w1:pF)",history,Dated pointer; pane label w1:pF has no meaning now,,
+docs/game/backlog.md,9-16,"Mechanics a-f table: status Planned, first test stages; d dropped as duplicate; e is three L shapes",history,Status log of planning state; stage names duplicate mechanics-plan.md:3-57,,
+docs/game/backlog.md,13,"Item c first test stage is 第六話 欺凌 W1, 15 stamina",history,"Same stage repeated at mechanics-plan.md:3,33",,Duplicate; keep one copy
+docs/game/backlog.md,20-34,"Tool-work table: 703 counter, review page, puzzle solver, freeze probe budget, glossary, wave detection, ask_user --wait, versioned layouts, tour gaps, test speed, audit, demo runs, open findings",history,Work-order status log; several lines are already built per git log ee87724,,
+docs/game/backlog.md,22-24,703 orb counter in progress (WO 25); review page in progress (WO 27); puzzle solver built (WO 26),obsolete,"git log: 98f4335 and ee87724 ship orb counter, review page; phone/puzzle-*.js and tests exist",,Status stale
+docs/game/backlog.md,27,Automatic wave detection for turn.py --plan queued (WO 32),obsolete,".agents/skills/tos-phone-tour/scripts/wave_id.py exists; turn.py:20,153,580 use wave_id; commit ee87724 'wave detection'",,
+docs/game/backlog.md,28,ask_user.py --wait queued (WO 33),obsolete,phone/tools/ask_user.py contains --wait (4 matches); commit ee87724 'ask --wait',,
+docs/game/backlog.md,29,"Versioned layouts layouts/<game version>/ with anchor check, game version 2026.611, queued (WO 34)",judgment,,,"uncertain: no layouts/ directory under tos-phone-tour (ls); commit ee87724 mentions 2026.700 tour, so 2026.611 is stale."
+docs/game/backlog.md,30,Read-only tour of uncovered areas queued after maintenance (TOUR-GAPS.md),judgment,,,uncertain: TOUR-GAPS.md exists only at phone/screenshots/arena-task/TOUR-GAPS.md (ignored dir).
+docs/game/backlog.md,31,"Test speed ideas: parallel runs, fake clocks, cached solver results, split fast/slow tests; Node stays, Bun ~2x slower on solver (2026-12-07)",history,Measurement note dated 2026-12-07; ideas only,,
+docs/game/backlog.md,32,"Instruction audit + blinded ablation eval, approved 2026-12-07; prune rule median beat by >=2 points",history,Duplicates docs/instruction-audit/PREREGISTRATION.md; no instruction,,
+docs/game/backlog.md,33-34,Demo runs with weaker team open; open Medium review findings listed with counts,history,Status entries; findings files are in ignored phone/screenshots/,,
+docs/game/backlog.md,36-38,Speed-up plan: one arena battle took over an hour (~9 min/turn); drag sends 10 points per cell with 15 ms pauses (~0.15-0.2 s per cell),history,Measured 2026-12-07; drag constants live in scripts/touch_profile.py and drag.py,,
+docs/game/backlog.md,40-47,"Steps S1-S6: stage plan file, turn.py plays plans, fast drag executor, longer routes, fewer stops, medium-effort executor",history,"S1,S2,S3,S5 marked built; git log ee87724/98f4335; S3 'work order 31' built in ee87724",,
+docs/game/backlog.md,49,"Safety rules that stay: PvE-only freezing, no refills or purchases, never withdraw, never resend an uncertain drag",judgment,,,PvE-only freeze; no refills or purchases; never withdraw; never resend an uncertain drag.
+docs/game/backlog.md,51-57,Game tasks: arena 10 battles (5 done); relics deferred; summons skipped,history,"Task log, state of a live account",,
+docs/game/backlog.md,59-63,"Done table: freeze probes 285, 204, 703 with commits 51e2095, 327f619, 79a3aef",history,All three commits exist (git cat-file -t = commit),,

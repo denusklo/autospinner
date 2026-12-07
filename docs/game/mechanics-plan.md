@@ -1,57 +1,53 @@
 # PvE mechanics: probes and tool requirements
 
-**Start with `嶄新時代 › 第四間章 眾生貪婪 › 第六話 欺凌 戰鬥` W1:** 15 stamina, no listed coin fee, and the same entry gives both 暗之佑律 and 光之佑律. For three Ls, use 石碇岩 W2. Neither requires a held move.
-**Reading the routes:** `stamina/coins`; `0` coins means no published entry fee, not a live quote. HP is per enemy and bar (B = billion, T = trillion). W3b is the second bar. Story paths below start at `嶄新時代` unless marked `副線` or `活動`. [Fourth Seal unlock](https://tos.fandom.com/zh/wiki/【初見人間煙火】): clear 第四間章 眾生貪婪 before 攻略第四層. Event dates are published windows, not confirmation of access.
-**Evidence:** Enemy IDs are `ES`; scene IDs are `WS`. Linked skill records contain the full Chinese rules and icon artwork. The [battle reference](../../phone/screenshots/../.agents/skills/tos-phone-tour/references/battle.md) and [puzzle guide](../../phone/screenshots/../docs/game/puzzle-shield.md) document existing tools. No phone, new battle frames, implementation or spending. Proposed recognition needs labeled examples before use.
+**Start with `嶄新時代 › 第四間章 眾生貪婪 › 第六話 欺凌 戰鬥` W1** (15 stamina; the same entry gives both 暗之佑律 and 光之佑律). For three Ls use 石碇岩 W2. Neither needs a held move.
+
+Notes: enemy IDs are `ES`, scene IDs `WS`. `0` coins means no published entry fee, not a live quote. Event dates are published windows, not proof of access. Stage lists with HP and costs were removed as dated history; look them up on the wiki. Existing tools: [battle playbook](../../.agents/skills/tos-phone-tour/references/battle.md), [puzzle guide](puzzle-shield.md). No phone, new battle frames, implementation or spending in this plan. Recognition needs labeled examples before use.
 
 ## a. 寒、雷、炎、陰、陽之氣: enemy layers and marked runes
-Each six-ID aura range below means **5, 10, 15, 20, 25, 30** entry layers, in order. Each six-ID mark range means **水、火、木、光、暗、心**, in order. Example: [冰炎印記 - 木](https://tos.fandom.com/zh/wiki/敵人技能/7857): 「每回合所有木符石 ⇒ 添加冰炎印記」「每消除 1 粒冰炎印記符石 ⇒ 敵人減少 1 層寒之氣」. Use the paired mark, not the aura name, to select the color. At zero, the aura disappears **at turn end**, not on the last match.
-- [寒之氣 - 5 層](https://tos.fandom.com/zh/wiki/敵人技能/7849) **7849–7854** + 冰炎印記 **7855–7860**: 「場上符石不能轉化、引爆或移除」「不能額外增加符石」「只能消除首批符石」. Maximize marked first-batch clears. Do not plan for cascades.
-- [雷之氣 - 5 層](https://tos.fandom.com/zh/wiki/敵人技能/7861) **7861–7866** + 除雷印記 **7867–7872**: 「對每個發動攻擊及擊中敵人的成員 ⇒ 造成 1,000,000 點的傷害」. Each affected member enters permanent 觸電: 「不能發動主動技能」「不能發動角色符石」「流光符石不能進入角色頭像」「符石不能置入角色頭像」. Refuse a hit without a verified survival plan.
-- [炎之氣 - 5 層](https://tos.fandom.com/zh/wiki/敵人技能/7873) **7873–7878** + 消炎印記 **7879–7884**: 「『數值護盾』、『次數護盾』失效」「敵人無視所有減傷效果和意志技能」「敵人死亡後 ⇒ 消耗召喚師 100% 生命力」. Do not kill until the aura disappears.
-- [陰之氣 - 拘束](https://tos.fandom.com/zh/wiki/敵人技能/7407) **7407–7412** + 淨化印記 **7413–7418**: 「拘束所有成員：不能發動龍刻脈動、主動技能及龍刻技能」. Use normal marked matches, not an active or the gauge.
-- [陽之氣](https://tos.fandom.com/zh/wiki/敵人技能/7419) **7419–7424** + 淡化印記 **7425–7430**: 「無法對敵人造成傷害、消耗」「敵人回復相等於該傷害、消耗的血量」「敵人不會被附上狀態」. Save damage skills until the next turn. The four other mark families specify clearing their marks after summoner death; the 淡化 text does not.
-- **寒 probes:** 副線 › [宇宙大危機](https://tos.fandom.com/zh/wiki/宇宙大危機) › 第八話 模仿者 戰鬥 W2, 萬銃呼喚 · 克蘇魯 **780B**, 25/0 (7849 + 木 7857). 副線 › [成王之路](https://tos.fandom.com/zh/wiki/成王之路) › 第九話 墓中蒼狼 戰鬥 W3a, 古塚鎮衛 ‧ 蒼狼 **650B**, 25/0 (7850 + 火 7856).
-- **雷 probes:** [第四間章 眾生貪婪 (困難)](https://tos.fandom.com/zh/wiki/第四間章_眾生貪婪_%28困難%29) › 第十三話 老師與學生 戰鬥 (困難) W2, 炫槍破空 ‧ 基斯 **158T**, 25/0. 活動 › [萬箭穿心的戰場](https://tos.fandom.com/zh/wiki/萬箭穿心的戰場) ‧ 暗 W3b, 固盾雷楔 ‧ 摩迪與曼尼 **162T**, 40/0 (listed through Dec 6, 2026). Both: 7862 + 暗 7871.
-- **炎 probes:** Same 困難 chapter › 第一話 天才魔導士 戰鬥 (困難) W2a, 熾焱承傳 ‧ 炎舞軍神 **95T**, 25/0. Same 萬箭穿心的戰場 › 水 W3b, 無挽狂意 ‧ 海姆達爾 **168T**, 40/0. Both: 7874 + 水 7879. Low entry cost does not mean this team survives.
-- **陰 probes:** [攻略第二層 I](https://tos.fandom.com/zh/wiki/攻略第二層_I) › 第二話 尋找鑰匙 戰鬥 W3, 旱虐到臨 ‧ 弗栗多 **11,800,000**, 15/0 (7407). [第三間章 眾生愚昧](https://tos.fandom.com/zh/wiki/第三間章_眾生愚昧) › 第十三話 強行突破 戰鬥 W3, 血鐮巨獸 ‧ 瓦布拉 **46,000,000**, 15/0 (7408). Both mark Light (7416). Start with the five-layer enemy.
-- **陽 probes:** [攻略第二層 II](https://tos.fandom.com/zh/wiki/攻略第二層_II) › 第五話 我反對 戰鬥 W3a, 傲然綻光 ‧ 烏瑞亞 **15,300,000**, 15/0 (7419). [第四間章 眾生貪婪](https://tos.fandom.com/zh/wiki/第四間章_眾生貪婪) › 第十四話 憤怒 戰鬥 W3a, 卓絕詠頌 ‧ 戴安娜 **46,475,890**, 15/0 (7420). Both mark Dark (7429).
-- **Recognition and timing:** Read the enemy badge and layer numeral, the mark on each rune, its base color, and affected portraits. Compare idle, first clear, turn end and next idle. Predict one layer per actual marked rune and compare the counter. An ordinary rune of the same color is not evidence. No held-step freeze is indicated.
+
+Each six-ID aura range means 5, 10, 15, 20, 25, 30 entry layers; each mark range means 水、火、木、光、暗、心, in order. Use the paired mark, not the aura name, to select the color. At zero the aura disappears **at turn end**, not on the last match.
+
+- 寒 ([7849–7854](https://tos.fandom.com/zh/wiki/敵人技能/7849), marks 冰炎印記 7855–7860): runes cannot be converted, exploded or removed, and only first-batch runes can be cleared. Maximize marked first-batch clears; do not plan for cascades.
+- 雷 ([7861–7866](https://tos.fandom.com/zh/wiki/敵人技能/7861), marks 除雷印記 7867–7872): each attacking or hitting member takes 1,000,000 damage and gets permanent 觸電 (no active skills or rune effects). Refuse a hit without a verified survival plan.
+- 炎 ([7873–7878](https://tos.fandom.com/zh/wiki/敵人技能/7873), marks 消炎印記 7879–7884): shields fail, the enemy ignores reduction and willpower, and its death costs the summoner 100% HP. Do not kill until the aura disappears.
+- 陰 ([7407–7412](https://tos.fandom.com/zh/wiki/敵人技能/7407), marks 淨化印記 7413–7418): members are bound (no gauge, active or 龍刻 skills). Use normal marked matches, not an active or the gauge.
+- 陽 ([7419–7424](https://tos.fandom.com/zh/wiki/敵人技能/7419), marks 淡化印記 7425–7430): damage is nullified and heals the enemy. Save damage skills for the next turn. Unlike the other families, the 淡化 text does not say its marks clear after summoner death.
+- **Recognition and timing:** read the enemy badge and layer numeral, the mark on each rune, its base color and the affected portraits. Compare idle, first clear, turn end and the next idle. Predict one layer per actual marked rune and compare the counter. An ordinary rune of the same color is not evidence. No held-step freeze.
 
 ## b. 脈流狀態: a scene rule that limits active skills
-[Official event name](https://wp.me/p9XJJg-hsg); [scene records WS10922–10927](https://tos.fandom.com/zh/wiki/場景技能/901-1200). These are **not enemy IDs**. Common text: 「進場時，添加白芒脈流；若場上已存有脈流時則不變」「與當前脈流不同屬性的成員 (不包括白芒脈流) ⇒ 不能發動主動技能」「召喚師死亡後 ⇒ 重置為白芒脈流」. White is neutral, not Light.
-- [WS10922 脈流 - 發動技能成員屬性](https://tos.fandom.com/zh/wiki/Template:WS10922): 「隊伍成員發動主動技能 ⇒ 脈流變為該成員的屬性脈流」. WS10923 發動技能成員以外屬性 selects a different attribute. WS10927 隨機屬性 selects a random attribute.
-- WS10924 脈流 - 水、火、木: from white, Light/Dark selects Water; other casters select the attribute they counter. WS10925 脈流 - 光、暗: Water/Fire/Wood selects Light; other casters select the attribute they counter. WS10926 脈流 - 五屬: see **d**.
-- **Recognition and plan:** Use the scene panel (`SKI1598`), current white/elemental flow and ready portraits. Do not infer flow from the rune colors or from a dim portrait alone. Record before and after one eligible cast. Plan active order before the drag. Read the state again after each cast and wave change. No move freeze.
-- **Low-HP reference:** 活動 › 定情塔 › [通往愛的高塔](https://tos.fandom.com/zh/wiki/通往愛的高塔) › 簽下心動的契約書 W1, 深潛者之僕 ‧ 蟆鰣 **3,000,000**, 40/0, WS10922. Four-star members only. The April 13–May 3, 2026 event unlocked stages from eight stars down to four.
-- **Lower stamina:** 活動 › 大型活動 › 每月挑戰 › [2026 八月挑戰](https://tos.fandom.com/zh/wiki/2026_八月挑戰) › 挑戰任務 LV.10 W1, 拂曉聖騎士 · 丹尼絲 **226T**, 30/0, WS10922. For WS10926 use [2026 十一月挑戰](https://tos.fandom.com/zh/wiki/2026_十一月挑戰) LV.10 W1, 織光羊蛛 ‧ 綿綿 **263T**, 30/0. Both months ended. No permanent low-cost stage confirmed.
+
+Scene records WS10922–10927 are **not enemy IDs**. A member whose attribute differs from the current flow cannot use its active skill; white flow is neutral (not Light). WS10922 flow becomes the caster's attribute; WS10923 the attribute other than the caster's; WS10924 and WS10925 follow a counter rule; WS10927 is random; WS10926 is covered in d. The flow resets to white when the summoner dies.
+
+- **Recognition and plan:** read the scene panel (`SKI1598`), the current white or elemental flow and the ready portraits. Do not infer flow from rune colors or a dim portrait alone. Record before and after one eligible cast. Plan the active order before the drag and read the state again after each cast and wave change. No move freeze.
+- No permanent low-cost stage is confirmed; the known low-HP stages were event or monthly stages that ended.
 
 ## c. 符石佑律: what replaces exploded or removed runes
-[ES7926 符石佑律](https://tos.fandom.com/zh/wiki/敵人技能/7926): 「進場時、每回合結束時及每次發動主動技能 ⇒ 所有被移除及引爆的符石 ⇒ 以隨機種類符石代替」. [ES7920](https://tos.fandom.com/zh/wiki/敵人技能/7920) says 「以水符石代替」. **7920–7925** are 水之佑律、火之佑律、木之佑律、光之佑律、暗之佑律、心之佑律, respectively.
-- Recognize the enemy icon (`SKI1600` random, `SKI1601–1606` fixed) and replacement colors. The rule does **not** say that an ordinary dissolve, conversion or skill activation rerolls every cell. An [explicit 無視「佑律」 exception](https://wp.me/p9XJJg-ibQ) exists. Do not assume Pandora or 丹尼絲 has it.
-- **Plan:** Record the settled board, use one known removal or explosion, and read the board again before the drag. Compare affected and unaffected cells. For random replacements, do not reuse a dry route or predict the new layout. No held-step freeze.
-- **First test:** [第四間章 眾生貪婪](https://tos.fandom.com/zh/wiki/第四間章_眾生貪婪) › 第六話 欺凌 戰鬥, **15/0**. W1 魔法師凱爾文 **22,875,340** (7924 Dark); W3 牧師內森 **39,263,040** (7923 Light).
-- **Repeatable comparison:** [攻略第四層 III](https://tos.fandom.com/zh/wiki/攻略第四層_III) › 第十一話 被囚禁的狼 戰鬥, **15/0**. W1 has two 噬土魔蟲, **25,000,000 each**, both 7924. Their other skills differ.
-- **Random, not a cheap substitute:** 活動 › 大型活動 › 每月挑戰 › [2026 五月挑戰 Extra](https://tos.fandom.com/zh/wiki/2026_五月挑戰_Extra) › 挑戰任務 Extra 1 W9, 水幻冰藍 ‧ 米菲波 **239T**, 35/0. This is the only indexed stage I found with 7926. Its May 2026 window ended.
+
+ES7926 replaces all removed and exploded runes with random types at entry, at each turn end and after each active skill. ES7920–7925 are the fixed 水、火、木、光、暗、心 versions. An explicit 無視「佑律」 exception exists; do not assume Pandora or 丹尼絲 has it. The rule does **not** say an ordinary dissolve, conversion or skill rerolls every cell.
+
+- Recognize the enemy icon (`SKI1600` random, `SKI1601–1606` fixed) and the replacement colors.
+- **Plan:** record the settled board, use one known removal or explosion, then read the board again before the drag. Compare affected and unaffected cells. For random replacement, do not reuse a dry route or predict the new layout. No held-step freeze.
+- First test: 第六話 欺凌 W1 (7924 Dark) and W3 (7923 Light). Repeatable comparison: 攻略第四層 III › 第十一話 被囚禁的狼 W1 (two enemies, both 7924). The only stage with 7926 found was a May 2026 event that ended.
 
 ## d. Duplicate 脈流狀態: rotating flow or a required-flow damage shield?
-The duplicate does not identify a second skill. One testable distinction is **WS10926 脈流 - 五屬** versus the same-caster WS10922. [Exact clause](https://tos.fandom.com/zh/wiki/Template:WS10926): 「脈流會按五屬順序變更」「白芒脈流時，隊伍成員發動主動技能 ⇒ 變為該成員的下一個屬性脈流」. Matching runes does not select the flow.
-- A different mechanic is [ES7935 非白芒脈流 - 弱攻](https://tos.fandom.com/zh/wiki/敵人技能/7935), then **7936–7940** 非水屬／火屬／木屬／光屬／暗屬脈流 - 弱攻. [ES7936](https://tos.fandom.com/zh/wiki/敵人技能/7936) says 「場上有水屬脈流 ⇒ 才能對敵人造成傷害」. This tests the **field state for damage**, not the attacker's attribute or a rune match. 龍刻脈動 is the separate player gauge.
-- **Rotating-flow probes, not damage-shield evidence:** 活動 › 定情塔 › [通往愛的高塔](https://tos.fandom.com/zh/wiki/通往愛的高塔) › 與你許下永遠 W1, 痛愛鎖環 ‧ 格蕾琴 **3,000,000**, 40/0, five stars only. W1 also seals actives; do not mistake that for a flow lock. 活動 › 大型活動 › 每月挑戰 › [2026 五月挑戰](https://tos.fandom.com/zh/wiki/2026_五月挑戰) LV.10 W1, 妒犬搗蛋 ‧ 苟杳 **120T**, 30/0. Both windows ended.
-- **Direct ES probe unavailable:** The ES7935–7940 wiki templates have definition/index uses but no indexed PvE stage row. No wave, cost or HP is verified for that damage shield. Do not spend to test it on a WS-only stage.
-- **Plan:** Read the required enemy badge (`SKI1557–1562`) separately from the current scene state. Compare them before estimating damage. If a named stage later has both, capture one matching and one nonmatching outcome without a bypass. Use settled frames, not freeze. Until then, keep this detector unverified.
+
+One testable distinction: **WS10926 脈流 - 五屬** rotates the flow through the five attributes when a member casts from white; matching runes does not select it. A different mechanic is [ES7935–7940](https://tos.fandom.com/zh/wiki/敵人技能/7935) (非白芒／非水屬… 脈流 - 弱攻): the enemy takes damage only while the field flow matches, so it tests the **field state**, not the attacker's attribute or a rune match. 龍刻脈動 is the separate player gauge.
+
+No indexed PvE stage has ES7935–7940, so no wave, cost or HP is verified. Do not spend to test it on a WS-only stage. **Plan:** read the required-flow badge (`SKI1557–1562`) separately from the current scene state and compare them before estimating damage. If a named stage has both, capture one matching and one non-matching outcome without a bypass, on settled frames (no freeze). Keep this detector unverified until then.
 
 ## e. Three Ls: L 字限盾 (≥3 組), not three outlined puzzles
-[ES7281 L字盾【≥3組】 / 【L 字限盾 (≥3 組)】](https://tos.fandom.com/zh/wiki/敵人技能/7281): 「以【L】形首批消除 ≥3 組 5 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1」. ES7279/7280 require one/two. Three-group color variants: **7284 水、7287 火、7290 木、7293 光、7296 暗**.
-- Read the icon (`SKI1301`) **and the count**. There need not be any outline. Form at least three separate five-rune L groups in the first batch (example: `X../X../XXX`). Each group is one color; 7281 does not require all three colors to differ. Cascades and bonus combos do not count.
-- **Shortest story route:** [攻略第四層 III](https://tos.fandom.com/zh/wiki/攻略第四層_III) › 第十五話 石碇岩 戰鬥 W2, 靈寶經 ‧ 飛龜授袟 **50,000,000**, 15/0 (7281, also 技能封鎖 and 每回轉化⏵五屬均分).
-- **Alternate:** [攻略第四層 II](https://tos.fandom.com/zh/wiki/攻略第四層_II) › 第七話 治療桃花樹 戰鬥 W3, 淵流伏擊 ‧ 魚怪 **48,970,540**, 15/0 (7281). [第四間章 眾生貪婪](https://tos.fandom.com/zh/wiki/第四間章_眾生貪婪) › 第十三話 老師與學生 戰鬥 W3, 卓絕詠頌 ‧ 戴安娜 **47,654,380**, 15/0 (7281 + 光之佑律).
-- **Tool gap:** `--puzzle auto` reads one closed gold outline; `--puzzle cross` tests a plus. Neither counts free-position L groups. Enumerate four rotations of a three-by-three corner (arms 3+3, shared elbow). Simulate the first batch; reject overlap, merged groups and any sixth connected matched cell. Apply the required color to each group. No freeze.
-- **Acceptance:** Use an offline positive board and negative boards with two Ls, a six-rune group, and a third L only after a cascade. Compare the first-batch groups with the screenshot. Do not use a shape bypass or sealed outer columns to validate the detector.
+
+[ES7281](https://tos.fandom.com/zh/wiki/敵人技能/7281): the enemy takes damage only if ≥3 groups of five runes in an L shape are cleared in the first batch; otherwise damage becomes 1. ES7279/7280 require one or two; color variants 7284 水、7287 火、7290 木、7293 光、7296 暗.
+
+- Read the icon (`SKI1301`) **and the count**; there need not be an outline. Form at least three separate L groups of five runes in the first batch (example `X../X../XXX`). Each group is one color; the colors need not differ. Cascades and bonus combos do not count.
+- **Tool gap:** `--puzzle auto` reads one closed gold outline and `--puzzle cross` tests a plus; neither counts free-position L groups. Enumerate the four rotations of a three-by-three corner (arms 3+3, shared elbow), simulate the first batch, reject overlap, merged groups and any sixth connected matched cell, and apply the required color to each group. No freeze.
+- **Acceptance for a detector:** an offline positive board plus negatives (two Ls, a six-rune group, a third L only after a cascade), compared with the screenshot. Never validate it with a shape bypass or sealed outer columns. Suitable fixtures belong in `phone/test-puzzle-route.js`.
+- Shortest route: 攻略第四層 III › 第十五話 石碇岩 W2 (7281, also 技能封鎖 and 每回轉化⏵五屬均分).
 
 ## f. 靈罩: earn a player layer, then account for enemy attacks
-[Official rule](https://wp.me/p9XJJg-gme): 「以指定【正方 3×3】或【正方 4×4】形首批消除 ≥1 組 9 粒 / 16 粒指定種類符石，增加 1 重『靈罩』(上限 99 重)」. [WS10902–10908](https://tos.fandom.com/zh/wiki/Template:WS10902) use 3×3; [WS10909–10915](https://tos.fandom.com/zh/wiki/Template:WS10909) use 4×4. Each range is unrestricted, 水、火、木、光、暗、心, in order. At least one valid group earns **one** layer, not one per rune.
-- [ES7800–7809 靈罩擊破【1重】…【10重】 / 【靈罩擊破】](https://tos.fandom.com/zh/wiki/敵人技能/7800): 「每當敵人發動攻擊 ⇒ 扣除 1 重『靈罩』」「當『靈罩』數量為 0 時 ⇒ 扣除召喚師 100% 生命力」 (7800; higher IDs remove more). Do not assume an initial balance or a grace hit at zero.
-- **Best low-HP training example on rerun:** 活動 › 大型活動 › 靈罩塔 › [早上晨練 ‧ 妖精](https://tos.fandom.com/zh/wiki/早上晨練) W1, 智勇剔透 ‧ 海藍寶 **500B**, 30/0, WS10902 any 3×3 + ES7800 (one layer). Elf-only, no collab members. Its window ended Jan 11, 2026.
-- **Dated alternatives:** Same tower › [諸神遺落的意志 ‧ 水 Lv.1](https://tos.fandom.com/zh/wiki/諸神遺落的意志_Lv.1) W1, 聖盃的神酒 ‧ 詩嘉古爾 **200T**, 30/0, WS10905 Wood 3×3 + ES7801 (two). [水 Lv.2](https://tos.fandom.com/zh/wiki/諸神遺落的意志_Lv.2/水火木) W1, 終焉的嘆息 ‧ 詩嘉古爾 **400T**, 30/0, WS10912 Wood 4×4 + ES7800. Sequential unlocks; both listed through Dec 6, 2026.
-- **Recognition and plan:** Read the scene's square size and color, player layer counter, enemy drain badge (`SKI1538`) and CD. A gold outline is not required. Search exact first-batch monochrome squares. Forecast `min(99, current + earned) − total due drains`; do not rely on a result ≤0. Record before the match, after the gain and after each attack. No held-step freeze or automatic drag.
+
+A first-batch group of a specified square (3×3 for WS10902–10908, 4×4 for WS10909–10915) of the specified type earns **one** layer (cap 99), not one per rune. [ES7800–7809](https://tos.fandom.com/zh/wiki/敵人技能/7800) remove 1 or more layers per enemy attack; at zero layers the summoner loses 100% HP (7800; higher IDs remove more). Do not assume an initial balance or a grace hit at zero.
+
+- **Recognition and plan:** read the square size and color, the player layer counter, the enemy drain badge (`SKI1538`) and CD. A gold outline is not required. Search exact first-batch monochrome squares. Forecast `min(99, current + earned) − total due drains`; do not rely on a result ≤0. Record before the match, after the gain and after each attack. No held-step freeze and no automatic drag.
+- The best low-HP training stage found (早上晨練 ‧ 妖精 W1, 靈罩塔) ended on Jan 11, 2026.

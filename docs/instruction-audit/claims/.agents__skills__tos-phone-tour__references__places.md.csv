@@ -1,0 +1,32 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+.agents/skills/tos-phone-tour/references/places.md,3,Locations apply to 1080x2340 screen; seasonal icons change; use current label not coordinates alone,judgment,,,Coordinates drift; label first.
+.agents/skills/tos-phone-tour/references/places.md,5,"BATTLE (540,2172) returns to city; 背包 (271,2196) opens backpack",judgment,,,Observed taps; verify on screen.
+.agents/skills/tos-phone-tour/references/places.md,9-23,"City map table: 14 places (額外任務, PV, 盛宴聖果, 訓練所, 時光旅塔, 召喚師基地, 新故事, 商店, 隊伍, ≡ and more) with taps, contents, risks",history,,,
+.agents/skills/tos-phone-tour/references/places.md,19,"交錯命途 centre item control replaces BATTLE at (540,2172); do not tap",judgment,,,Hazard: wrong control at BATTLE position.
+.agents/skills/tos-phone-tour/references/places.md,21,"One 魔法石封印 costs 5 Magic Stones, ten cost 50; summons need explicit approval",judgment,,,Spend gate.
+.agents/skills/tos-phone-tour/references/places.md,22,Purchases and team changes need explicit approval; close paid offers with X only,judgment,,,Spend gate.
+.agents/skills/tos-phone-tour/references/places.md,27,"Use screen.py --json; OCR required for stamina, timer, stones, coins, tickets, usage, souls, counts; null is unknown",restates,.agents/skills/tos-phone-tour/scripts/screen.py:123-126,,
+.agents/skills/tos-phone-tour/references/places.md,29,Before every confirmation scan fresh screenshot; inspect even if warnings []; stop on mismatch; OCR never authorizes tap,judgment,,,Repeated pre-confirm rule (5th copy).
+.agents/skills/tos-phone-tour/references/places.md,31,"ocr.py IMAGE --json gives boxes with text, confidence, corners; --region x1,y1,x2,y2 right/bottom exclusive",restates,.agents/skills/tos-phone-tour/scripts/ocr.py:92 argparse,,
+.agents/skills/tos-phone-tour/references/places.md,33,"ocr.py --expect TEXT compares normalized Simplified Chinese per box, ignores spaces and punctuation, edit similarity >= 0.8; never a tap gate",restates,".agents/skills/tos-phone-tour/scripts/ocr.py:40,92,104",,
+.agents/skills/tos-phone-tour/references/places.md,33,"OCR can misread 隊 as 隧, 選 as 遥, 潛 as 潜; missing required label exit 1 means stop",restates,.agents/skills/tos-phone-tour/scripts/ocr_corrections.tsv; .agents/skills/tos-phone-tour/scripts/ocr.py:40,,
+.agents/skills/tos-phone-tour/references/places.md,35,For 分解 dialog scan for 稀有 and 潛力; match means stop; no match is not safety; require exact-card approval,judgment,,,Warning-scan rule; also in tos-backpack.
+.agents/skills/tos-phone-tour/references/places.md,39,"回鍋任務: help screen name, rewards 黑金限定角色, 2026-12-03 初階 all CLEAR, 中階/高階 open with stamina, guild, arena, summon tasks",history,,,
+.agents/skills/tos-phone-tour/references/places.md,39,A task is not approval to spend stamina or summon,judgment,,,Spend gate.
+.agents/skills/tos-phone-tour/references/places.md,41,"Progress record 2026-12-03 14:30: 25/100 points, stamina about 650/1000, summons 1/5, guild 0/5, arena 0/5, two 遺跡特許 hell stages open",history,,,
+.agents/skills/tos-phone-tour/references/places.md,43,"Later readings: stamina 760, arena 4/5, 一秒分離術 0/1, points 25/100; 850/1,000 estimate only; read board before next entry",history,,,
+.agents/skills/tos-phone-tour/references/places.md,45,"Stamina recovers one point per eight minutes (10:16 elapsed, countdown 06:05 to 03:49); arena tickets reset separately at noon",judgment,,,Game fact; no code uses it. Keep one line.
+.agents/skills/tos-phone-tour/references/places.md,49,"Events hub: 訓練所 S2 (132,576), X (994,84), back arrow (108,293) reaches 活動; tabs near y=505",judgment,,,Navigation route; coordinates drift.
+.agents/skills/tos-phone-tour/references/places.md,51-56,"活動 tabs 古神遺跡 x150, 大型活動 x390, 遺跡特許 x690, 育成訓練 x930 with contents; 遺跡特許 progress 30/275",history,,,
+.agents/skills/tos-phone-tour/references/places.md,58,"靈魂之日 costs 30, 45, 60 stamina; 超級 clear gave five max-level soul cards; check backpack space; dismantle only after exact approval",judgment,,,Cost facts plus approval gate.
+.agents/skills/tos-phone-tour/references/places.md,60,元素連鎖 grid 5x5; 訓練所 S2 PHASE I-III; 限時任務賞 seven login days; 交錯命途 15 reward rows; seasonal not targets,history,,,
+.agents/skills/tos-phone-tour/references/places.md,64-72,First login sequence of seven notices with controls and coordinates; inspect each notice; not a tap batch; 瘋頭月禮包 close with X only; never 購買,judgment,,,Login hazards; paid popup must be closed with X.
+.agents/skills/tos-phone-tour/references/places.md,76,"Story routes: 新故事 centre control, seal (365,1340), swipe, centre card (540,1200), chapter row (525,490); back arrow (108,293)",history,,,
+.agents/skills/tos-phone-tour/references/places.md,77,嶄新第 1 封印 contents 倨傲貫穿 and 突破第一層; menu showed seals 1 to 4,history,,,
+.agents/skills/tos-phone-tour/references/places.md,78,攻略以諾塔 I on 困難 costs 25-30 stamina; enemies 0.4-1.1B HP; bosses 4B HP; second-seal enemies 6-79B; beyond team strength; inspect live stats,history,,,
+.agents/skills/tos-phone-tour/references/places.md,79,"副線 at (202,1838), 以諾時代 at (878,1838) in 新故事; later routes unverified; read preview",judgment,,,Coordinates drift.
+.agents/skills/tos-phone-tour/references/places.md,80,劇情 stages cost nothing and give +10 stamina; chapter completion gives 1 Magic Stone; 獎賞 may hold a summoner card,history,,,
+.agents/skills/tos-phone-tour/references/places.md,81-82,返回選單 may not respond during result animation or level-up screen; capture; retry once only after control visible,judgment,,,Retry-once rule for a safe control.
+.agents/skills/tos-phone-tour/references/places.md,184-193,"2026.700 table: 回鍋任務 stamina details, guild castle, hall members, 召喚師基地 rooms with taps and risks; city layout changed; do not use old seasonal coordinates",history,,,
+.agents/skills/tos-phone-tour/references/places.md,195-207,"Additional 2026.700 routes: 時光旅塔 tasks and shop, ≡ settings/其他/獎賞/社群/mail, guild key shop, backpack long-press popup, 心動之約, events, 召喚師自設關卡, 公會代表",history,,,
+.agents/skills/tos-phone-tour/references/places.md,197-207,"Per-route cautions: do not press 刷新/領取, avoid batch deletion, no 自動領取, avoid 更改公會代表, do not unlock/gift/resource controls",judgment,,,"Inspection-only cautions; keep as one rule: inspect, do not claim."

@@ -1,0 +1,7 @@
+# Claim-table brief (phase 1 of PREREGISTRATION.md)
+Read docs/instruction-audit/PREREGISTRATION.md. For each assigned file, split the text into claims (one rule, fact or instruction each; keep tables/lists as one claim per row/item). Output one CSV per file: docs/instruction-audit/claims/<path with / replaced by __>.csv with columns:
+file,lines,claim (short paraphrase, ≤ 25 words),class,evidence,enforcement,keep_note
+- class: restates (the code/types/tests already say it – evidence = path:line of that code) | enforceable (a test/lint/validator/typed API could check it – enforcement = concrete check proposal and where it would live, e.g. which test file/validator) | judgment (needs human/agent judgment; keep_note = why, and a ≤ 20-word concise version) | obsolete (no longer true or refers to removed things – evidence) | history (log/evidence of past events, not an instruction).
+- Verify 'restates' and 'obsolete' against the actual code; never guess. Mark uncertain claims 'judgment' with keep_note 'uncertain: …'.
+- Also note, per file, whether any code/tests/validators READ the file (grep for its path); files that validators check need the validator updated before deletion.
+Do not edit or delete any instruction file in this phase. Offline, no phone, no commit. At the end write a summary docs/instruction-audit/claims/SUMMARY-<your pane>.md: per file bytes, claim counts per class, and the top enforceable conversions. Reply when done.

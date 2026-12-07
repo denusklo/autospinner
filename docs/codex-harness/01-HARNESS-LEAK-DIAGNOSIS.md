@@ -4,7 +4,7 @@
 **Purpose:** Define the evidence-backed failure modes that every Codex harness control in this repository must address.  
 **Intended readers:** The User, Commander/Architect agents, harness maintainers, and independent reviewers.  
 **Source-of-truth status:** Architectural source of truth for the Codex harness. If another Codex-harness file conflicts with this diagnosis, stop and resolve the conflict here before changing policy. Application behavior remains sourced from current code and relevant verified project facts.  
-**Related files:** [Harness index](00-README.md), [dispatch protocol](02-MODEL-DISPATCH-PROTOCOL.md), [judgment matrix](03-JUDGMENT-EXTERNALIZATION-MATRIX.md), [verification report](08-VERIFICATION-REPORT.md)
+**Related files:** [Harness index](00-README.md), [dispatch protocol](02-MODEL-DISPATCH-PROTOCOL.md), [judgment matrix](03-JUDGMENT-EXTERNALIZATION-MATRIX.md)
 
 ## 1. Scope and evidence baseline
 

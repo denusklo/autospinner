@@ -1,0 +1,18 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+.agents/skills/tos-phone-tour/references/stages.md,3,"HP/DEF are largest per enemy; check title, difficulty, cost, NEW/CLEAR, backpack space before entry; first-clear reward is not a repeat reward",judgment,,,Pre-entry check; keep as 2 lines.
+.agents/skills/tos-phone-tour/references/stages.md,7,"A = 古神遺跡 RECOMMENDED, R = 遺跡特許 地獄遺跡; costs per entry; three A stages ended Dec 6 23:59",history,,,
+.agents/skills/tos-phone-tour/references/stages.md,11-15,"Completed battles table: 戀愛的預感, 世界孕育的奇蹟 I and II, 親吻斷頭台 一秒分離術 地獄級, 天體運行的規律 地獄級 with costs, HP/DEF, settings, results",history,,,
+.agents/skills/tos-phone-tour/references/stages.md,17,Three A first clears cost 70 stamina and gave three stones; 神木之芽 is not a Magic Stone,history,,,
+.agents/skills/tos-phone-tour/references/stages.md,17,"Relic fee applies on entry, not only victory; stamina approval does not authorize coin fee",judgment,,,Spend gate: coins need own approval.
+.agents/skills/tos-phone-tour/references/stages.md,21,"Team 1-1 with official 潘朵拉 helper: 205,643 HP; leader factor 2,756.25x at five total combos, 12.25x below; 災害 rule adds 5x",history,,,
+.agents/skills/tos-phone-tour/references/stages.md,21,A damage estimate alone does not establish a clear,judgment,,,Do not rely on estimates.
+.agents/skills/tos-phone-tour/references/stages.md,23-31,"天體運行的規律 wave table W1 to W6b: skills 1750, 651, 787, 866, 3176, 38, 2563, 3157, 3159 with stats and what happened",history,,,
+.agents/skills/tos-phone-tour/references/stages.md,25,Locked runes move and match; do not mark them with !,judgment,,,Recognition rule for locks.
+.agents/skills/tos-phone-tour/references/stages.md,33,Opening plan: --board FILE --dry --first-combos max removes locks; estimate 20 points per lock; exact stacking not measured; do not reuse archived path,judgment,,,Planning heuristic marked unmeasured.
+.agents/skills/tos-phone-tour/references/stages.md,35-45,Team 1-1 active skills and gauge table: five cards with CD and effects; none ready then; inspect each portrait after reset,history,,,
+.agents/skills/tos-phone-tour/references/stages.md,47,"潘朵拉盒子 is a turn-start 龍脈儀 ability: outer columns cannot dissolve for three turns, each combo adds six; use --sealed 0,5 only while active",judgment,,,Game rule used in plans; --sealed is a solver flag.
+.agents/skills/tos-phone-tour/references/stages.md,47,"--sealed 0,5 option on the dry board plan",restates,phone/autospin.js (--sealed option),,
+.agents/skills/tos-phone-tour/references/stages.md,51-64,"Other routes inspected Dec 3: table of eleven stages with stamina, HP/DEF, limits; research results not offers",history,,,
+.agents/skills/tos-phone-tour/references/stages.md,66,"Other 古神遺跡 banners come from stage tables; announcement does not prove reward unclaimed; do not substitute difficulty, event or purchase for named task",judgment,,,Do not substitute.
+.agents/skills/tos-phone-tour/references/stages.md,68-77,"Limited stage table: 8 rows with stamina, HP/DEF, distinguishing conditions",history,,,
+.agents/skills/tos-phone-tour/references/stages.md,79-89,Link reference definitions to phone/screenshots reports,enforceable,,extend .codex/hooks/validate-harness.js link check to all skill markdown with local-only allowlist (targets are gitignored),

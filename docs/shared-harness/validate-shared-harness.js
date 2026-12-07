@@ -11,6 +11,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const EXPECTED_ROOT = path.win32.normalize('C:\\Projects\\autospinner').toLowerCase();
+const ROUTER_MAX_LINES = 100; // CLAUDE.md is an auto-loaded router; a growing router is an early failure sign
 const POLICY = 'docs/shared-harness/REPOSITORY-POLICY.md';
 const MARKER = 'SHARED_POLICY_AUTHORITY=docs/shared-harness/REPOSITORY-POLICY.md';
 const REQUIRED = [
@@ -165,6 +166,7 @@ function validate() {
     const text = files.get(relative) || '';
     const value = metrics(text);
     check(value.lines <= 450, `${relative}: ${value.lines} lines exceeds 450`);
+    if (relative === 'CLAUDE.md') check(value.lines <= ROUTER_MAX_LINES, `${relative}: ${value.lines} lines exceeds router limit ${ROUTER_MAX_LINES}`);
     check(value.bytes <= 32 * 1024, `${relative}: ${value.bytes} bytes exceeds 32 KiB`);
     check(value.maxLine <= 500, `${relative}: maximum line ${value.maxLine} exceeds 500`);
     for (const link of localLinks(relative, text)) {
@@ -208,6 +210,7 @@ function selfTest() {
     ['CLAUDE.md', ''],
     ['.claude/harness/03-DELEGATION-TEMPLATES.md', '']
   ])).length === 1, 'undifferentiated pitfall routing detection');
+  expect(ROUTER_MAX_LINES === 100 && metrics('x\n'.repeat(120)).lines > ROUTER_MAX_LINES, 'router line limit');
   expect(SECRET_PATTERNS[1][1].test(`sk-${'A'.repeat(24)}`), 'secret detection');
   if (failures.length) {
     console.error(`SHARED_VALIDATOR_SELF_TEST FAIL ${failures.join('; ')}`);

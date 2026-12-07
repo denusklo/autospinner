@@ -1,0 +1,11 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+README.md,3-6,"Chrome MV3 extension plays the TOS orb simulator: reads 6x5 board from canvas, beam-search DoraSolver, drags with synthesized mouse events",restates,manifest.json:2-17; algorithm.js:1300 (DoraSolver); content.js:600-634,,
+README.md,8,"Vanilla JS, no build step, no dependencies",restates,no package.json at repo root (ls),,
+README.md,10,Case study link to denusklo.com project page,judgment,,,uncertain: external URL not checked offline; keep as the only portfolio pointer.
+README.md,12-17,"Install: chrome://extensions, Developer mode, Load unpacked, select folder C:\Projects\autospinner; panel appears top-right",judgment,,,User-facing install steps; README is the only place.
+README.md,19,Icons are included; regenerate with generate-icons.html,restates,icon16/48/128.png and generate-icons.html exist at repo root; manifest.json icons block,,
+README.md,21-26,Use: click Max Combo Spin; solver ~0.2s; diagnostics as [TOS] BOARD/SOLUTION/PATH/RESULT lines; paste only those,restates,"content.js:304 (button label), 617,626,634,1042 ([TOS] markers)",The '~0.2 s' timing is unverified offline,
+README.md,28-29,Keep DevTools undocked because docked DevTools resizes the viewport and may blank the canvas,judgment,,,Undock DevTools: docked mode can blank the simulator canvas.
+README.md,33-40,"Files table: algorithm.js, content.js, popup, verify.js, spec, test-algorithm.html and purposes",restates,"all listed files exist; roles visible in file headers (algorithm.js, verify.js:1-4)",,
+README.md,38,verify.js must pass before shipping algorithm changes,enforceable,,Same pre-commit hook as CLAUDE.md R2 (run node verify.js when algorithm.js changes),
+README.md,44-47,Developer rules live in CLAUDE.md and .claude/harness; run node verify.js after touching algorithm.js; check board facts against PROJECT-FACTS.md,judgment,,,Dev rules: CLAUDE.md and .claude/harness; run node verify.js after algorithm.js edits.

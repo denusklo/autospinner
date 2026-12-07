@@ -13,104 +13,22 @@ description: Validate and maintain the Codex harness in C:\Projects\autospinner.
 
 ## Inputs
 
-Require:
-
-- Parent objective and selected maintenance operation.
-- Exact in-scope and out-of-scope paths.
-- Current root, branch, and initial Git status.
-- Evidence supporting every proposed correction or lesson.
-- Acceptance criteria and exact verification commands.
-- Current retry key/count when continuing a failure.
-- Explicit User approval for any K3 change.
-
-Return `BLOCKED` instead of inventing a missing input.
+Require the objective, the operation, in-scope and out-of-scope paths, evidence for each proposed correction, and approval for any K3 change. Return `BLOCKED` instead of inventing a missing input.
 
 ## Allowed files
 
-Edit only files explicitly assigned under:
-
-- `AGENTS.md`
-- `.codex/**`
-- `.agents/skills/harness-maintenance/**`
-- `docs/codex-harness/**`
-
-Before you edit an existing harness file, compare its index and working tree versions with `HEAD`. If both match, Git history holds the previous version. No sibling backup is necessary.
-
-Treat existing untracked files as uncommitted. For uncommitted changes without an approved commit, first make one untouched sibling `.bak.YYYYMMDD-HHMMSS` copy. Do not back up a file first created in the same session. See [shared policy, section 3](../../../docs/shared-harness/REPOSITORY-POLICY.md#3-repository-boundary-and-safety).
+Edit only files assigned under `AGENTS.md`, `.codex/**`, `.agents/skills/harness-maintenance/**` and `docs/codex-harness/**`. Backup rule: see `AGENTS.md` and the shared policy.
 
 ## Forbidden files and actions
 
-Do not modify:
+Never modify application source, tests, `CLAUDE.md`, `.claude/**`, `.git/**`, global Codex files, credentials or dependencies. Never weaken hooks, verification, review, retry limits or the repository boundary. Never add a networked MCP, commit, or create a bypass.
 
-- Application source, tests, manifests, or generated phone/browser artifacts.
-- `CLAUDE.md`, `.claude/**`, `.git/**`, global Codex files, or another repository.
-- Credentials, environment secrets, dependencies, production state, or Git history.
+## Operations
 
-Do not weaken/disable hooks, verification, review, retry limits, circuit breakers, or the repository boundary. Do not add a networked MCP/app/plugin, change agent recursion/fan-out authority, delete evidence/backups, commit, or create a bypass.
-
-## Select one operation
-
-Read only the matching checklist section in the detailed reference.
-
-1. **Validate consistency:** Run validator/self-tests, inspect every failure, and make no edit unless evidence establishes a K1/K2 correction.
-2. **Add a pitfall:** Search existing records; use all required fields; label unproven root cause/prevention `PROVISIONAL`.
-3. **Compact lessons:** Trigger only at documented thresholds; preserve IDs/evidence; create an archive only when real content moves.
-4. **Refresh paths or commands:** Re-run the command or re-read the current symbol before correcting it; do not hard-code volatile check totals.
-5. **Run harness review:** Dispatch the distinct read-only `fresh-context-reviewer`; do not self-accept.
-6. **Plan a model-name migration:** Verify availability, map capability tiers, and produce a plan. Do not change dispatch authority or pin a model without the required approval and test.
-
-Do not combine operations when separate acceptance/review would be clearer.
-
-## Workflow
-
-1. Verify the exact root `C:\Projects\autospinner`.
-2. Record branch/status and distinguish pre-existing User work.
-3. Read [the knowledge protocol](../../../docs/codex-harness/05-KNOWLEDGE-ITERATION-PROTOCOL.md) and classify K1, K2, or K3.
-4. Stop for K3 unless the User approved the exact proposal.
-5. Read the selected checklist section only.
-6. Apply the backup rule under Allowed files before the first edit.
-7. Apply the smallest evidence-backed patch with no application changes.
-8. Read back every changed file.
-9. Run the required checks below plus operation-specific checks.
-10. Dispatch independent read-only review and correct valid findings.
-11. Report evidence and limitations; do not commit unless requested.
+Pick one operation, read only its checklist section, and do not combine operations: validate consistency, add a pitfall, compact lessons, refresh paths or commands, run the harness review, plan a model-name migration. Classify each change K1, K2 or K3. Stop for K3 unless the User approved the exact proposal.
 
 ## Verification
 
-Run from the repository root:
+Run the harness commands listed in `AGENTS.md` ("For harness or adapter changes"). A missing validator dependency is a blocker, not a pass. A syntax check does not prove hook loading. Finish only with a distinct `fresh-context-reviewer` verdict that has zero unresolved Critical or High findings.
 
-```powershell
-node --check .codex\hooks\pre-tool-use-guard.js
-node --check .codex\hooks\completion-evidence-guard.js
-node --check .codex\hooks\test-hooks.js
-node --check .codex\hooks\validate-harness.js
-node .codex\hooks\test-hooks.js
-node .codex\hooks\validate-harness.js
-git -c safe.directory=C:/Projects/autospinner diff --check
-```
-
-Validate the skill with the installed skill-creator validator when available. Treat a missing validator dependency as a documented blocker, not a pass.
-
-Require a distinct `fresh-context-reviewer` verdict with zero unresolved Critical/High findings. Syntax success does not prove hook loading or behavioral enforcement; verify project/hook loading in a new trusted session.
-
-## Retry and stop conditions
-
-- Allow at most two materially different repair attempts per capability tier.
-- Escalate a low/fast tool, command, path, or syntax error after one failure.
-- Never repeat an identical failed command without new evidence.
-- Stop for an out-of-scope file, policy change, secret risk, pre-existing-work collision, unavailable authority, or exhausted retry budget.
-- Revert only session-owned changes when abandoning a path.
-
-## Output
-
-Return:
-
-- `Status: PASS | PARTIAL | BLOCKED | FAIL`
-- No more than ten summary bullets.
-- Exact files changed and backups.
-- Commands and exit codes.
-- Requirement/check results.
-- Independent reviewer identity/verdict/findings.
-- Unresolved limitations and next action.
-
-Do not paste complete files, logs, diffs, code, or sensitive values.
+Retry limits, stop conditions and the report format: see the shared policy and `AGENTS.md` section 13.

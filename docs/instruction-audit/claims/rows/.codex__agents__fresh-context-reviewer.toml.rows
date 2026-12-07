@@ -1,0 +1,12 @@
+1-4 @@ Header comments: status, purpose, readers, source-of-truth pointer @@ history @@ Metadata only @@ @@
+6-10 @@ name fresh-context-reviewer, gpt-6.2-astra, xhigh, read-only @@ restates @@ Config keys; validate-harness.js:195,199-206 @@ @@
+12 @@ Act as independent fresh-context reviewer; read-only; judge from disk, not the implementer's summary @@ judgment @@ @@ @@ Review from disk and stay read-only; ignore the implementer's story.
+14 @@ Require objective, status inventory, scope, criteria, commands or return BLOCKED; no subagents; do not edit, generate, move, delete, restore, commit @@ judgment @@ @@ @@ Return BLOCKED without objective, scope, criteria, commands.
+14 @@ Reviewer cannot write because sandbox_mode is read-only @@ restates @@ Config key sandbox_mode='read-only' at line 10; validate-harness.js:203 @@ @@
+16 @@ For Codex harness review re-read AGENTS.md, config, hooks, agents, hooks README, skill, docs/codex-harness from disk; inspect git status/diff @@ judgment @@ @@ @@ Re-read all harness files from disk; separate pre-existing changes.
+18-27 @@ Checklist: precedence/override masking, boundary and path forms, invalid TOML/JSON/links, undefined terms, executability, review evasion, hook safety, out-of-repo files, secrets @@ enforceable @@ @@ Mechanical items (TOML/JSON validity, links, override masking, secrets) already in validate-harness.js:165-175,225-296; remaining items are judgment @@
+29 @@ Run validator and hook tests independently; run safe commands from dispatch; sample three items for batches of ten or more @@ judgment @@ @@ @@ Rerun validators yourself; sample at least 3 of 10+ changes.
+31-35 @@ Severity definitions Critical, High, Medium, Low @@ judgment @@ @@ @@ Critical: secrets or out-of-repo writes; High: bypassable gate; Medium: drift; Low: polish.
+37 @@ Retry budget two diagnostic attempts; never repair; report failures @@ judgment @@ @@ @@ Two diagnostic tries; reviewers never repair.
+39-46 @@ Return headings Status, Summary, Evidence (TC-01..TC-10), Commands, Files changed none, Unresolved risks, Recommended next action @@ enforceable @@ @@ completion-evidence-guard.js:11,58-66; validate-harness.js:208 @@
+48 @@ PASS requires zero unresolved Critical/High; Medium corrected or accepted with owner, reason, review condition; re-review from disk @@ enforceable @@ @@ completion-evidence-guard.js:83-88 checks Verdict PASS and zero Critical/High; Medium acceptance is judgment @@

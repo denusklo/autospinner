@@ -4,7 +4,7 @@
 **Purpose:** Specify, operate, test, trust, and safely recover repository hook controls.
 **Intended readers:** Harness maintainers, Commanders, Users, and reviewers.  
 **Source-of-truth status:** Operational specification for `.codex/hooks.json` and scripts here; policy originates in the [diagnosis](../../docs/codex-harness/01-HARNESS-LEAK-DIAGNOSIS.md).
-**Related files:** [root router](../../AGENTS.md), [judgment matrix](../../docs/codex-harness/03-JUDGMENT-EXTERNALIZATION-MATRIX.md), [verification report](../../docs/codex-harness/08-VERIFICATION-REPORT.md)
+**Related files:** [root router](../../AGENTS.md), [judgment matrix](../../docs/codex-harness/03-JUDGMENT-EXTERNALIZATION-MATRIX.md)
 
 ## 1. Why these hooks exist
 
@@ -112,7 +112,7 @@ An implementation, explorer, or reviewer subagent that returns `Status: PASS` mu
 
 `PARTIAL`, `BLOCKED`, and `FAIL` are not positive completion claims, but their dispatch reports still use the same headings where evidence is available. This separate schema prevents the project-wide Stop hook from making the mandated subagent `PASS` contract impossible.
 
-The guard detects explicit status/verdict lines and common natural-language completion claims. It validates structure only: the Stop event supplies text, not a cryptographically authenticated reviewer identity or command transcript. A plausible invented reviewer name can therefore satisfy this hook. Actual independent-agent evidence in `07-ADVERSARIAL-REVIEW.md`, command reruns, and the Commander's read-back remain mandatory; this hook alone cannot satisfy TC-06.
+The guard detects explicit status/verdict lines and common natural-language completion claims. It validates structure only: the Stop event supplies text, not a cryptographically authenticated reviewer identity or command transcript. A plausible invented reviewer name can therefore satisfy this hook. Actual independent-agent evidence, command reruns, and the Commander's read-back remain mandatory; this hook alone cannot satisfy TC-06.
 
 ## 8. Test matrix
 

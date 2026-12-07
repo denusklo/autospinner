@@ -27,8 +27,6 @@ const REQUIRED = [
   'docs/codex-harness/04-DISPATCH-PROMPT-TEMPLATES.md',
   'docs/codex-harness/05-KNOWLEDGE-ITERATION-PROTOCOL.md',
   'docs/codex-harness/06-HANDOFF-TO-FUTURE-SESSIONS.md',
-  'docs/codex-harness/07-ADVERSARIAL-REVIEW.md',
-  'docs/codex-harness/08-VERIFICATION-REPORT.md',
   'docs/codex-harness/lessons/README.md', 'docs/codex-harness/lessons/PITFALLS.md'
 ];
 const PITFALL_FIELDS = [
@@ -145,8 +143,33 @@ function validatePitfalls(text, errors) {
     }
     const state = (record.match(/^- Status:\s*(\S+)/m) || [null, ''])[1];
     if (!['CONFIRMED', 'PROVISIONAL', 'OBSOLETE', 'SUPERSEDED'].includes(state)) errors.push(`${id}: invalid status`);
+    errors.push(...pitfallRecordProblems(id, record));
   }
 }
+const PITFALL_PATH = 'docs/codex-harness/lessons/PITFALLS.md';
+const PLACEHOLDER = /^(?:tbd|todo|n\/a|na|none|unknown|-+|\.+|\?+)$/i;
+function pitfallIds(text) { return [...text.matchAll(/^##\s+(CH-\d{8}-\d{3})\b/gm)].map(match => match[1]); }
+// Per-record rules beyond the required-field check: no repeated field, review condition is not a placeholder.
+function pitfallRecordProblems(id, record) {
+  const problems = [];
+  for (const field of PITFALL_FIELDS) {
+    const hits = record.split('\n').filter(line => line.startsWith(`- ${field}:`));
+    if (hits.length > 1) problems.push(`${id}: duplicate field ${field}`);
+  }
+  const review = (record.match(/^- Expiration or review condition:\s*(.*)$/m) || [null, ''])[1].trim().replace(/\.$/, '');
+  if (review && (PLACEHOLDER.test(review) || review.length < 10)) problems.push(`${id}: review condition is a placeholder`);
+  return problems;
+}
+// Compaction must not drop a record that exists in git HEAD.
+function missingPitfallIds(headText, currentText) {
+  const current = new Set(pitfallIds(currentText));
+  return pitfallIds(headText).filter(id => !current.has(id));
+}
+function headFile(relative) {
+  const result = require('child_process').spawnSync('git', ['-c', 'safe.directory=C:/Projects/autospinner', 'show', `HEAD:${relative}`], { cwd: ROOT, encoding: 'utf8' });
+  return result.status === 0 ? result.stdout : null;
+}
+
 function validateBudget(relative, limits, errors, warnings) {
   const value = metrics(read(relative));
   if (value.lines > limits.lines) errors.push(`${relative}: ${value.lines} lines exceeds ${limits.lines}`);
@@ -280,7 +303,9 @@ function runValidation() {
   check([...idCounts.keys()].filter(id => id.startsWith('TC-')).length === 10, 'TC criteria count must be 10');
   check([...idCounts.keys()].filter(id => id.startsWith('CB-')).length >= 10, 'fewer than 10 CB criteria');
   check([...idCounts.keys()].filter(id => id.startsWith('DG-')).length === 15, 'DG count must be 15');
-  validatePitfalls(read('docs/codex-harness/lessons/PITFALLS.md'), errors);
+  validatePitfalls(read(PITFALL_PATH), errors);
+  const pitfallsAtHead = headFile(PITFALL_PATH);
+  if (pitfallsAtHead !== null) for (const id of missingPitfallIds(pitfallsAtHead, read(PITFALL_PATH))) errors.push(`${id}: pitfall record from git HEAD was removed (compaction must keep IDs)`);
 
   const policy = [read('AGENTS.md'), read('docs/codex-harness/02-MODEL-DISPATCH-PROTOCOL.md'),
     read('docs/codex-harness/03-JUDGMENT-EXTERNALIZATION-MATRIX.md'),
@@ -320,6 +345,10 @@ function selfTest() {
   expect(secretFindings('fixture', `sk-${'A'.repeat(24)}`).length === 1, 'secret pattern');
   expect(collectIds('### AP-01 — one\n### AP-01 — duplicate').length === 2, 'duplicate ID');
   expect(metrics('a\n'.repeat(10)).lines > 9, 'budget metric');
+  expect(missingPitfallIds('## CH-20260101-001 a\n## CH-20260101-002 b', '## CH-20260101-001 a').join() === 'CH-20260101-002', 'pitfall ID preservation');
+  expect(pitfallRecordProblems('X', '- Status: CONFIRMED\n- Status: OBSOLETE\n').length === 1, 'duplicate pitfall field');
+  expect(pitfallRecordProblems('X', '- Expiration or review condition: TBD\n').length === 1, 'placeholder review condition');
+  expect(pitfallRecordProblems('X', '- Expiration or review condition: Review after the next MSYS change.\n').length === 0, 'valid review condition');
   if (failures.length) {
     console.error(`VALIDATOR_SELF_TEST FAIL ${failures.join('; ')}`);
     process.exit(1);

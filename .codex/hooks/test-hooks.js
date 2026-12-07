@@ -3,7 +3,6 @@ Status: COMPLETE
 Purpose: Execute deterministic allowed and blocked samples against hook scripts without executing payload commands.
 Readers: Harness maintainers and independent reviewers.
 Source of truth: .codex/hooks/README.md.
-Related: docs/codex-harness/08-VERIFICATION-REPORT.md.
 */
 'use strict';
 

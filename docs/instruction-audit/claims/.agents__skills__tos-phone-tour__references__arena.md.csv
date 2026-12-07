@@ -1,0 +1,24 @@
+file,lines,claim,class,evidence,enforcement,keep_note
+.agents/skills/tos-phone-tour/references/arena.md,1,"Use 挑戰競技場, not 晉階試煉, for the 競技場戰鬥 5 次 task",judgment,,,Game-UI routing fact; keep concise.
+.agents/skills/tos-phone-tour/references/arena.md,1,"Victory gave one task credit; withdrawal used a ticket, zero score, no credit; defeat credit unverified",history,,,
+.agents/skills/tos-phone-tour/references/arena.md,1,"Never withdraw from an arena battle, even if a tool stops; stop input and report",judgment,,,Hard safety rule; also in battle.md.
+.agents/skills/tos-phone-tour/references/arena.md,5-6,"Open arena building, read free 戰魄; 個人設定 sets defense team not attack team",judgment,,,UI facts.
+.agents/skills/tos-phone-tour/references/arena.md,7,Select tower; five towers have preset defenders; tower HP bar is tower health not difficulty,judgment,,,UI semantics.
+.agents/skills/tos-phone-tour/references/arena.md,8,Inspect defender skills before choosing; colour does not establish skills; do not use 刷新 (cost unverified),judgment,,,No refresh spend.
+.agents/skills/tos-phone-tour/references/arena.md,9,挑戰 opens 戰鬥準備; preparation alone spends no ticket,judgment,,,Cost boundary.
+.agents/skills/tos-phone-tour/references/arena.md,10,Choose approved helper; empty slot gives 請先選擇戰友; list shows friend helpers; no mercenary or team change,judgment,,,Approval boundary.
+.agents/skills/tos-phone-tour/references/arena.md,11,Follow pre-confirmation checks before 確定; one entry costs one ticket; stop at zero tickets; never buy refill,judgment,,,Spend gate.
+.agents/skills/tos-phone-tour/references/arena.md,12,"Read each wave defender, skill, 戰力點; use shield table, not rank preset",judgment,,,Per-tower reading.
+.agents/skills/tos-phone-tour/references/arena.md,12,"One observed tower had five waves, one weathered Dark rune, five-combo Wood condition",history,,,
+.agents/skills/tos-phone-tour/references/arena.md,13,After result read remaining tickets and compare task bar; stop if counter does not advance,judgment,,,Verify outcome.
+.agents/skills/tos-phone-tour/references/arena.md,17,Daily reset restores all five tickets at 12:00 noon; BATTLE countdown belongs to stamina,judgment,,,Game rule; no code reads it. Keep one line.
+.agents/skills/tos-phone-tour/references/arena.md,18,Battle score: two-minute threshold; each extra 12 seconds costs 25 points; hard timeout unverified,judgment,,,Game rule from wiki; no code.
+.agents/skills/tos-phone-tour/references/arena.md,19,Move time starts with rune movement; usual base five seconds; team can change it,restates,.agents/skills/tos-phone-tour/scripts/freeze_live.py:52 MOVE_BUDGET = 5.0 (same base),,
+.agents/skills/tos-phone-tour/references/arena.md,20,Tower has 12-hour lifetime from wiki; not a battle countdown,judgment,,,Wiki fact.
+.agents/skills/tos-phone-tour/references/arena.md,21,戰力點: zero HP costs 30% of total points; zero points loses; no stone revival or 龍刻,judgment,,,Game rule; keep.
+.agents/skills/tos-phone-tour/references/arena.md,22,Active skill once per turn for points; read displayed cost; fixed one-point-per-CD unverified,judgment,,,Game rule.
+.agents/skills/tos-phone-tour/references/arena.md,23,"Rank score depends on points, turns, combo, last-turn damage, time; daily top five count",judgment,,,Game rule.
+.agents/skills/tos-phone-tour/references/arena.md,24,"Thresholds: 青銅 through 7,499; 白銀 from 7,500; 黃金 from 17,500; 白金 from 30,000",judgment,,,Wiki numbers; no code uses them.
+.agents/skills/tos-phone-tour/references/arena.md,26,"2026-12-03: five entries, one withdrawal, four victories, task 4/5, five turns each; no stone spend",history,,,
+.agents/skills/tos-phone-tour/references/arena.md,28,Evidence links may be local-only; official rules and wiki page cited,history,,,
+.agents/skills/tos-phone-tour/references/arena.md,30-33,Four link reference definitions to phone/screenshots files,enforceable,,extend .codex/hooks/validate-harness.js link check to all skill markdown; links under phone/screenshots are gitignored so use an allowlist for local-only evidence,

@@ -29,8 +29,6 @@ Then classify the task and read only the row that applies.
 | Prepare a bounded subagent package | [04-DISPATCH-PROMPT-TEMPLATES.md](04-DISPATCH-PROMPT-TEMPLATES.md) | Seven reusable templates and four examples |
 | Maintain policy, paths, commands, or lessons | [05-KNOWLEDGE-ITERATION-PROTOCOL.md](05-KNOWLEDGE-ITERATION-PROTOCOL.md) | Autonomous vs User-approved changes |
 | Start a future session or assess degradation | [06-HANDOFF-TO-FUTURE-SESSIONS.md](06-HANDOFF-TO-FUTURE-SESSIONS.md) | Risk register and startup checklist |
-| Inspect independent review findings | [07-ADVERSARIAL-REVIEW.md](07-ADVERSARIAL-REVIEW.md) | Reviewer evidence and correction history |
-| Inspect final checks, files, backups, and limitations | [08-VERIFICATION-REPORT.md](08-VERIFICATION-REPORT.md) | Final acceptance record |
 | Find or add a Codex workflow lesson | [lessons/README.md](lessons/README.md) | Lesson routing and compaction |
 
 ## 2. Native control surfaces
@@ -110,8 +108,6 @@ Live browser/ADB behavior requires live evidence. If infrastructure is unavailab
 | Diagnosis, dispatch, judgment, templates, knowledge, handoff, lesson routing | `COMPLETE` |
 | Shared Codex/Claude policy and drift validator | `DEPLOYED`; current acceptance comes from the validators plus a fresh review, not from this index |
 | Root router, project config, agents, hooks, maintenance skill | `COMPLETE`; deterministic control tests pass |
-| Adversarial review report | Baseline report retained; every later harness migration requires its own fresh review and correction record |
-| Final verification report | `COMPLETE`; `PASS WITH DOCUMENTED LIMITATIONS` |
 | Actual project config/hook loading in a new trusted session | `PARTIALLY VERIFIED`; static config accepted, live reload/trust pending |
 
 ## 8. Runtime coexistence

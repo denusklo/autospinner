@@ -3,7 +3,7 @@
 **Status:** COMPLETE
 **Purpose:** Preserve critical operating risks, degradation signals, recovery procedures, and immediate-use instructions.
 **Intended readers:** Future Commanders, repository owners, and harness reviewers.
-**Source-of-truth status:** Canonical continuity and degradation-risk register; current verification state is in [08-VERIFICATION-REPORT.md](08-VERIFICATION-REPORT.md).
+**Source-of-truth status:** Canonical continuity and degradation-risk register.
 **Related files:** [harness index](00-README.md), [dispatch](02-MODEL-DISPATCH-PROTOCOL.md), [knowledge protocol](05-KNOWLEDGE-ITERATION-PROTOCOL.md)
 
 ## 1. Current handoff state

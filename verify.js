@@ -4,6 +4,7 @@
 const {Board, MatchFinder, ComboMaximizer, BeamSearchSolver, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, applyDragSwap} =
   require('./algorithm.js');
 
+const __verifyStart = Date.now();
 let failures = 0;
 function check(name, actual, expected) {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
@@ -1880,6 +1881,20 @@ const REA_BOARD = () => mk([
 // --- Regression: PROJECT-FACTS §4a smoke test must stay stable ---
 const smoke = mk([[0,0,0,1,2,3],[1,2,3,4,5,0],[2,3,4,5,0,1],[3,4,5,0,1,2],[4,5,0,1,2,3]]);
 check('REG MatchFinder smoke score', new MatchFinder(smoke).calculateScore().score, 55);
+
+// --- Repo invariants (replace prose rules in CLAUDE.md / PROJECT-FACTS / LESSONS) ---
+{
+  const fs = require('fs');
+  const pth = require('path');
+  const manifest = JSON.parse(fs.readFileSync(pth.join(__dirname, 'manifest.json'), 'utf8'));
+  check('INV manifest content_scripts load algorithm.js before content.js',
+    manifest.content_scripts[0].js.slice(0, 2), ['algorithm.js', 'content.js']);
+  const algoSrc = fs.readFileSync(pth.join(__dirname, 'algorithm.js'), 'utf8');
+  check('INV algorithm.js does not require worker_threads (must load in the browser)',
+    /require\(\s*['"](node:)?worker_threads['"]\s*\)|from\s+['"](node:)?worker_threads['"]/.test(algoSrc), false);
+  const elapsedS = (Date.now() - __verifyStart) / 1000;
+  check('INV verify.js runtime budget (< 180 s; LESSONS L60)', elapsedS < 180, true);
+}
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1256,7 +1256,7 @@ function electricBase(imgs, cx, cy) {
     // A Fire SHOCK's arc lifts blue over green (green becomes floor) but the
     // residual stays nearly pure red: b/r ~0.04-0.18. Heart sits ~0.47, Dark
     // ~1.2 (original L16 calibration). Cutoff RAISED 0.75->1.05 in two steps
-    // (live 2026-07-10, LESSONS L40): a User-confirmed live Heart shock at
+    // (live 2026-07-10, LESSONS L42): a User-confirmed live Heart shock at
     // (3,4) was resampled 6 times across independent 18-frame captures and
     // measured b/r = 0.791, 0.869, 0.980, 0.867, 0.895, 0.976 — a genuinely
     // NOISY signal (not a single miscalibrated constant), with 2 of 6 samples

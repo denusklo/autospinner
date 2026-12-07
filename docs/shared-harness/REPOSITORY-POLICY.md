@@ -149,7 +149,7 @@ Before asking, inspect all locally obtainable evidence. Present concrete options
 - Current code and verified runtime observations own application behavior.
 - Runtime-specific tool incidents may remain in their adapter's evidence store only when clearly scoped.
 - Never duplicate one invariant in two stores with different authority or wording. Native mirrors must be validator-checked against this policy.
-- Preserve obsolete/superseded history; do not silently delete it.
+- Git history is the archive. Obsolete or superseded text may be deleted from the working tree; record the deletion in the commit message (what was removed and why) so it can be recovered with `git show`.
 
 ## 10. Native adapter ownership
 
@@ -169,11 +169,10 @@ Native entry points must link this policy and explicitly give it authority over 
 Run from the repository root:
 
 ```powershell
-node docs\shared-harness\validate-shared-harness.js --self-test
-node docs\shared-harness\validate-shared-harness.js
+node docs\shared-harness\harness-check.js
 ```
 
-Then run the active runtime's native harness checks and a path-scoped `git diff --check`. A full-worktree failure caused solely by named pre-existing User work must be reported with the exact path and alternative evidence.
+This runs both modes of `validate-shared-harness.js`, `.codex/hooks/validate-harness.js`, `.codex/hooks/test-hooks.js`, the skill/game link test and `git diff --check`. Then run the active runtime's other native checks and a path-scoped `git diff --check`. A full-worktree failure caused solely by named pre-existing User work must be reported with the exact path and alternative evidence.
 
 Shared policy, retry, review, commit, safety, repository-boundary, knowledge-ownership, or adapter-authority changes require explicit User approval. Mechanical link/path corrections may follow the native maintenance protocol when semantics do not change.
 

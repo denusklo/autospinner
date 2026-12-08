@@ -15,6 +15,8 @@ from datetime import datetime
 from threading import Thread
 import json
 import helptext
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 import special_cells
 import touch_profile
 from touch_profile import points
@@ -142,12 +144,16 @@ f=$d/frame
 trap 'rm -f "$f" "$d/board"; rmdir "$d"' 0
 trap 'exit 1' HUP INT TERM
 '''
+SCREEN_W, SCREEN_H = layout.load().screen
+BOARD_TOP, BOARD_BOTTOM = layout.load().board_rows()
+BOARD_HEIGHT = BOARD_BOTTOM - BOARD_TOP
+BOARD_LEFT, CELL = layout.load().board()['left'], layout.load().board()['cell']
 NATIVE_BYTES = 1080 * 2340 * 4
 BOARD_PROBE = SAMPLE_FILE + f'''timeout 4 screencap > "$f"
 n=$(wc -c < "$f")
 [ "$n" -eq {NATIVE_BYTES + 16} ] || exit 1
-tail -c {(2340-1240)*1080*4} "$f" | head -c {900*1080*4} > "$d/board"
-[ "$(wc -c < "$d/board")" -eq {900*1080*4} ] || exit 1
+tail -c {(SCREEN_H-BOARD_TOP)*SCREEN_W*4} "$f" | head -c {BOARD_HEIGHT*SCREEN_W*4} > "$d/board"
+[ "$(wc -c < "$d/board")" -eq {BOARD_HEIGHT*SCREEN_W*4} ] || exit 1
 sum=$(sha256sum < "$d/board")
 head -c 16 "$f"
 printf '%s' "${{sum%% *}}"
@@ -187,9 +193,9 @@ def fast_png(frame):
 
 def board(frame, archive=False):
     if frame is not None and frame.shape == (RAW_HEIGHT, RAW_WIDTH, 3):
-        return frame[620:1070, :]
+        return frame[BOARD_TOP // 2:BOARD_BOTTOM // 2, :]
     if archive and frame is not None and frame.shape == (2340, 1080, 3):
-        return frame[1240:2140, :]
+        return frame[BOARD_TOP:BOARD_BOTTOM, :]
     raise ValueError('Expected a 540x1170 capture from --capture-ref. No touch.')
 
 
@@ -331,8 +337,8 @@ def checked_points(path, animated, profile=touch_profile.CONSERVATIVE):
     coords = tuple(points(path, profile))
     if animated:
         for x, y in coords:
-            # The board starts at (0,1240). Each 180-pixel cell includes its top and left edges.
-            cell = (x // 180, (y - 1240) // 180)
+            # The board origin and cell size come from the layout. Each cell includes its top and left edges.
+            cell = ((x - BOARD_LEFT) // CELL, (y - BOARD_TOP) // CELL)
             if cell in animated:
                 raise ValueError(f'Touch point {(x, y)} is in animated cell {cell}. No touch.')
     return coords

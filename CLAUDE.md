@@ -8,7 +8,7 @@ SHARED_POLICY_AUTHORITY=docs/shared-harness/REPOSITORY-POLICY.md
 
 The shared repository policy at [docs/shared-harness/REPOSITORY-POLICY.md](docs/shared-harness/REPOSITORY-POLICY.md) owns all cross-runtime invariants: safety, retry, review, commit, evidence, scope, and knowledge-routing rules. This file is the Claude Code adapter and may be stricter, never weaker.
 
-After changing shared-harness or adapter files run `node docs/shared-harness/harness-check.js` (it runs `validate-shared-harness.js` in both modes and the other harness checks). It must pass.
+After changing shared-harness or adapter files run `node docs/shared-harness/harness-check.js` (`validate-shared-harness.js` and the other validators plus the fast test tier; `--full` adds the slow tier). It must pass.
 
 ## Non-obvious facts
 
@@ -20,7 +20,7 @@ After changing shared-harness or adapter files run `node docs/shared-harness/har
 ## Hard rules
 
 - **R1 Search first, load targeted**: read only the code and docs that own the task. Do not write assumptions into code that contradict what the code or tests show.
-- **R2 Node verification**: after changing `algorithm.js` run `node docs/shared-harness/harness-check.js --app` (or `node verify.js`) and paste the actual output.
+- **R2 Node verification**: after changing `algorithm.js` run `node docs/shared-harness/harness-check.js --app` (or `node verify.js`; `--full` for every solver search) and paste the actual output.
 - **R3 Structured logs**: browser-side output the User must report is single-line `[TOS] KEY=value`; ask the User to paste only those lines.
 
 ## Tool routing

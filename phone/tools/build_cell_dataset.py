@@ -7,7 +7,9 @@ import re
 import subprocess
 
 import cv2
+import layout
 
+BOARD = layout.load().board()   # origin and cell size from layouts/CURRENT
 ROOT = Path(__file__).resolve().parents[2]
 ARCHIVE = ROOT / 'phone/screenshots'
 OUTPUT = ROOT / 'phone/datasets/cells'
@@ -100,8 +102,8 @@ def main():
         for k, token in enumerate(tokens):
             c, r = k % 6, k // 6
             base, variant = label(run, token, (c, r) in bright)
-            y, x = 1240 + 180*r, 180*c
-            cell = frame[y:y+180, x:x+180]
+            y, x = BOARD['top'] + BOARD['cell']*r, BOARD['left'] + BOARD['cell']*c
+            cell = frame[y:y+BOARD['cell'], x:x+BOARD['cell']]
             crop = dest / f'{c}-{r}.png'
             if not cv2.imwrite(str(crop), cell):
                 raise OSError(f'Cannot save {crop}')

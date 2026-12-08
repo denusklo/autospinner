@@ -32,6 +32,8 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 
 import cv2
 import numpy as np
@@ -294,7 +296,7 @@ def solver_flags(tokens, mode):
 
 
 def cell_center(c):
-    return 90 + 180 * c[0], 1330 + 180 * c[1]
+    return layout.cell_center(c[0], c[1])
 
 
 _COIN = None
@@ -307,8 +309,9 @@ def is_pve(img):
     if img is None or img.shape[:2] != (2340, 1080):
         return False
     if _COIN is None:
-        _COIN = cv2.cvtColor(cv2.imread(str(FX / 'coin.png')), cv2.COLOR_BGR2GRAY)
-    roi = cv2.cvtColor(img[195:275, 100:300], cv2.COLOR_BGR2GRAY)
+        _COIN = layout.load().anchor_image('pve_coin', gray=True)   # layouts/CURRENT/anchors/pve_coin.png
+    x1, y1, x2, y2 = layout.load().region('pve_coin_search')
+    roi = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
     if float(roi.std()) < 1:
         return False
     score = cv2.matchTemplate(roi, _COIN, cv2.TM_CCOEFF_NORMED).max()
@@ -316,8 +319,8 @@ def is_pve(img):
 
 
 def crack_scores(img):
-    crops = [img[1330 + 180 * r - 60:1330 + 180 * r + 60, 90 + 180 * c - 60:90 + 180 * c + 60]
-             for r in range(5) for c in range(6)]
+    centers = [(layout.cell_center(c, r), r, c) for r in range(5) for c in range(6)]
+    crops = [img[y - 60:y + 60, x - 60:x + 60] for (x, y), _, _ in centers]
     return np.array([(crack_mask(x) != 0).mean() for x in crops]).reshape(5, 6)
 
 

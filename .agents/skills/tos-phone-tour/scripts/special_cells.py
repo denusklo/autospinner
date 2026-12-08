@@ -10,6 +10,11 @@ rules: page answer, matching crop hash, no conflict). Otherwise the drag is refu
 A puzzle-outline frame is not judged here (its own gates stay).
 """
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 import subprocess as sp
 import sys
 from pathlib import Path
@@ -37,7 +42,9 @@ def upscale(frame):
 
 def crop_png(full, x, y):
     import cv2
-    tile = full[1240+180*y:1420+180*y, 180*x:180*(x+1)]
+    b = layout.load().board()
+    top, left, cell = b['top'] + b['cell']*y, b['left'] + b['cell']*x, b['cell']
+    tile = full[top:top+cell, left:left+cell]
     ok, png = cv2.imencode('.png', tile)
     if not ok:
         raise Refused('Cannot encode the cell crop.')

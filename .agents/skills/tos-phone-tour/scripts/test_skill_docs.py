@@ -111,7 +111,7 @@ KEY_OPTIONS = {
     'turn.py': ['--plan', '--wave', '--max-turns', 'Exit codes'], 'spin.sh': ['--first-combos', '--dry'],
     'drag.py': ['--capture-ref', '--plan-test', 'Exit codes'], 'freeze_live.py': ['--demo', '--fresh-limit', 'PvE'],
     'ask_user.py': ['--wait', '--card', 'RUNE STATES'], 'known_states.py': ['--crop', '--disguise-ruled-out'],
-    'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'],
+    'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'], 'layout.py': ['status', 'RE-TOUR', 'crop'],
     'inventory.py': ['capture', 'record', 'export'], 'teams.py': ['candidate'], 'glossary.py': ['--fetch'],
     'archive_sample.py': ['parent'],
 }

@@ -12,12 +12,16 @@ from uuid import uuid4
 import cv2
 import numpy as np
 from ocr import RapidOCR, corrected, normalize
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 
 WARN = ('稀有', '潛力', '魔法石', '購買', '確定購買', '背包已滿', '背包上限已滿', '空間不足', '失敗', '撤退', '放棄')
 BUTTONS = ('確定', '取消', '返回選單', '戰鬥準備', '隊伍資訊', '關卡資訊', '初階', '中階', '高階', '詳情', '分解', '挑戰競技場')
 WARNING_KEYS = tuple(map(normalize, WARN))
 # Coordinates below use the 1080x2340 device frame, including for scaled captures.
-CROPS = {'bar': (645, 35, 1050, 212), 'battle': (380, 2025, 700, 2275)}
+_LAYOUT = layout.load()   # HUD regions of the game version in layouts/CURRENT (geometry.json)
+HUD = _LAYOUT.region
+CROPS = {'bar': HUD('crop_bar'), 'battle': HUD('crop_battle')}
 
 
 def engine():
@@ -66,36 +70,36 @@ def parse(full, hud, battle):
         return corrected(' '.join(t for _, t in sorted(labels))) or None
 
     top = hud + full
-    tickets = unique(s.replace(' ', '') for s in values(top, (680, 145, 895, 199),
+    tickets = unique(s.replace(' ', '') for s in values(top, HUD('tickets'),
                      r'([0-5] */ *5)(?: +[10|](?: +[10|])*)?', compact=False))
     if tickets:
-        stones = unique(values(top, (760, 83, 868, 111), r'(\d{1,6})'))
+        stones = unique(values(top, HUD('arena_stones'), r'(\d{1,6})'))
         coins = None
     else:
-        coins = unique(values(top, (740, 68, 909, 93), r'(\d{1,3}(?:,\d{3})+|\d+)'))
-        stones = unique(values(top, (727, 131, 792, 179), r'(\d{1,6})')) if coins is not None else None
+        coins = unique(values(top, HUD('coins'), r'(\d{1,3}(?:,\d{3})+|\d+)'))
+        stones = unique(values(top, HUD('stones'), r'(\d{1,6})')) if coins is not None else None
     foot = battle + full
-    is_battle = any(normalize(t) == 'battle' and 405 < x < 680 and 2140 < y < 2205 for t, _, x, y in foot)
-    stamina = unique(values(foot, (418, 2060, 660, 2150), r'(\d{1,5}/[1-9]\d{0,4})')) if is_battle else None
-    timer = unique(values(foot, (450, 2188, 630, 2250), r'(\d{1,2}:[0-5]\d)')) if stamina else None
+    is_battle = any(normalize(t) == 'battle' and HUD('battle_label')[0] < x < HUD('battle_label')[2] and HUD('battle_label')[1] < y < HUD('battle_label')[3] for t, _, x, y in foot)
+    stamina = unique(values(foot, HUD('stamina'), r'(\d{1,5}/[1-9]\d{0,4})')) if is_battle else None
+    timer = unique(values(foot, HUD('timer'), r'(\d{1,2}:[0-5]\d)')) if stamina else None
     lines = list(dict.fromkeys(t for t, _, _, _ in full + hud + battle))
     norm = [normalize(t) for t in lines]
     # An unreadable full frame is not a negative warning scan, even if a HUD crop contains digits.
     warnings = [t for t, line in zip(lines, norm) if any(w in line for w in WARNING_KEYS)] or ([] if full else None)
     buttons = [b for b in BUTTONS if normalize(b) in norm]
-    title = caption((160, 260, 630, 326))
-    card_name = caption((265, 22, 855, 68)) if any('生命力' in t for t in norm) and any('slv' in t for t in norm) else None
+    title = caption(HUD('title'))
+    card_name = caption(HUD('card_name')) if any('生命力' in t for t in norm) and any('slv' in t for t in norm) else None
     pack = souls = None
     if any('背包' in line or '分解封印卡' in line for line in norm):
-        pack = unique(values(full, (840, 375, 1035, 449), r'(\d+/[1-9]\d*)'))
+        pack = unique(values(full, HUD('pack_count'), r'(\d+/[1-9]\d*)'))
     if pack and normalize(title or '') in {normalize('召喚獸背包'),normalize('分解封印卡')}:
-        souls = number(unique(values(full, (550, 380, 760, 450), r'(\d{1,3}(?:,\d{3})+|\d+)')))
+        souls = number(unique(values(full, HUD('souls'), r'(\d{1,3}(?:,\d{3})+|\d+)')))
     if any('背包' in line and ('满' in line or '不足' in line) for line in norm):
         modal = sorted((x, t) for t, s, x, y in full if s >= .70 and 390 <= x <= 690 and 980 <= y <= 1070)
         text = ''.join(t.replace(' ', '') for _, t in modal)
         pack = text if re.fullmatch(r'\d+/[1-9]\d*', text) else pack
-    counts = list(values(full, (740,1980,1020,2110), r'分解\((\d+)\)'))
-    counts.extend(values(full, (170,580,920,1250), r'分解[^\d]*(\d+)[張张]封印卡[?？]?'))
+    counts = list(values(full, HUD('dismantle_button_count'), r'分解\((\d+)\)'))
+    counts.extend(values(full, HUD('dismantle_dialog_count'), r'分解[^\d]*(\d+)[張张]封印卡[?？]?'))
     return dict(title=title, stamina=stamina, regen_timer=timer, magic_stones=number(stones), coins=number(coins),
                 arena_tickets=tickets, backpack=pack, souls=souls, selection_count=number(unique(counts)),
                 card_name=card_name, warnings=warnings, buttons=buttons)

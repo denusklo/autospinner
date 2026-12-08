@@ -11,6 +11,9 @@ import secrets
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
+import layout
+
+BOARD = layout.load().board()   # origin and cell size from layouts/CURRENT
 
 from labelled import catalogue, image as verified_image, require_item_evidence, sample_key, text
 from review_queue import BASES, STATES, HANDLING, REPO, REVIEW, QuestionIndex, answered, human_label, item, ordered, prompt_version, rune_label, sheet, state_names
@@ -232,7 +235,7 @@ def page(review,key,token,view=None,archive=ARCHIVE):
     prompt=prompts.get(key); prior=None if prompt else verified.get(sample_key(r))
     if prior and not entry.get('label'):
         entry=dict(entry,label=prior['card_name'],base=prior['type'],state=prior['state'],handling=prior['handling'])
-    sx,sy,w=(116+211*x-58,r['center_y']-58,116) if card else (180*x,1240+180*y,180)
+    sx,sy,w=(116+211*x-58,r['center_y']-58,116) if card else (BOARD['left']+BOARD['cell']*x,BOARD['top']+BOARD['cell']*y,BOARD['cell'])
     image=f'/image/{key}/screen'; detail=f'/image/{key}/detail'; crop=f'/image/{key}/crop'
     out=head+f'<header><h1>Recognition review</h1><span>{i+1} of {len(ids)}</span>{badge(key)}</header><div class="desk"><section><svg class="screen" viewBox="0 0 1080 2340" role="img" aria-label="{noun} at column {x}, row {y}"><image href="{image}" width="1080" height="2340"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#182638" stroke-width="13"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#ffe571" stroke-width="7"/></svg><a href="{image}">Open full screen</a></section>'
     out+=f'<section><div class="lens"><img src="{crop}" alt="Enlarged {noun.lower()} crop"><div><h2>{noun} at ({x}, {y})</h2><small>{esc(r["run"])}</small></div></div><p class="hint">{esc(", ".join(r["flags"]))}</p>'

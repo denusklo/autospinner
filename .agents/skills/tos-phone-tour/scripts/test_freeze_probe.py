@@ -99,8 +99,9 @@ class ArchiveTests(unittest.TestCase):
                 shutil.copy(probe.HERE/name, scripts/name)
             tools = root/'phone/tools'
             tools.mkdir(parents=True)
-            for name in ('train_cell_classifier.py', 'rune_data.py'):
+            for name in ('train_cell_classifier.py', 'rune_data.py', 'layout.py'):
                 shutil.copy(probe.HERE.parents[3]/'phone/tools'/name, tools/name)
+            shutil.copytree(probe.HERE.parent/'layouts', root/'.agents/skills/tos-phone-tour/layouts')   # drag.py reads the board geometry from the layout
             def run():
                 p = subprocess.run([sys.executable, '-B', str(scripts/'freeze_probe.py'), '--archive', 'reveal'],
                                    cwd=root, capture_output=True, text=True, timeout=15)

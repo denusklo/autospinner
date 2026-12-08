@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 
 import cv2
+import layout   # board origin and cell size of the game version in layouts/CURRENT
 BASES = ('water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown')
 VARIANTS = ('normal', 'enhanced', 'shocked', 'no_dissolve', 'fog_unknown')
 
@@ -25,9 +26,11 @@ def frame(path, allow_half=False):
 
 
 def cells(im):
+    b = layout.load().board()
+    top, left, cell = b['top'], b['left'], b['cell']
     for r in range(5):
         for c in range(6):
-            yield im[1240+180*r:1420+180*r, 180*c:180*(c+1)]
+            yield im[top+cell*r:top+cell*(r+1), left+cell*c:left+cell*(c+1)]
 
 
 def explicit(token):

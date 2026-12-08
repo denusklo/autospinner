@@ -1,0 +1,22 @@
+LAYOUT (check at session start)
+  Run `layout.py status --serial $TOS_SERIAL` before you tap anything, and `--frame` with a fresh full screenshot
+  (and `--screen menu|pve_battle|arena_battle` when you know the screen). Exit 0 = current. Exit 1 = STALE:
+  the game version differs from layouts/CURRENT, or an anchor fails on that screen. Exit 2 = unknown (version
+  unreadable, or no screen kind matched). On 1 or 2 do not use the saved taps; follow the re-tour below.
+  Version: `adb shell dumpsys package com.madhead.tos.zh` (read-only). Layouts: .agents/skills/tos-phone-tour/layouts/<versionName>/
+  places.json (tap, what opens, exit, risk), geometry.json (board origin 0,1240, cell 180, HUD regions),
+  anchors.json + anchors/*.png (reference crops), places.md (table generated from places.json). layouts/CURRENT names the version in use.
+
+RE-TOUR (stale layout; never guess a position)
+  1. Stop. One agent on the phone; pin TOS_SERIAL. Tell the user the layout is stale and why.
+  2. Read-only tour only: take full screenshots (snap.sh, screen.py IMAGE --json). Tap only navigation to screens
+     the safety card allows; no purchases, stones, summons or battles. Read the label of a place with
+     `ocr.py IMAGE --expect LABEL` and tap where the label is found now; the saved tap is only a hint.
+  3. Copy layouts/<old>/ to layouts/<new versionName>/. In places.json set version, and for each place record the
+     tap you saw on a saved screenshot, `seen_in` = new version and status `observed`; a place you did not see is `stale-possible`.
+  4. Recut the anchors from the new frames: `layout.py crop FRAME NAME X Y W H --screen menu|pve_battle|arena_battle --layout <new>`
+     (menu: HUD coin, BATTLE label, backpack icon; pve_battle: gold coin at the top left, HP heart, bottom frame;
+     arena_battle: the arena HUD box). Pick static art, never numbers or names.
+  5. Re-measure geometry.json on a battle frame (board top row, 180 px cells, HUD regions); compare with a frame that has the rune grid.
+  6. `layout.py table --write --layout <new>`, run the tests (`node docs/shared-harness/harness-check.js`), and only then
+     write the new version into layouts/CURRENT. Prefer OCR text and anchor matches over fixed positions wherever a script can.

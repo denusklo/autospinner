@@ -18,16 +18,18 @@ DATA = ROOT/'phone/datasets/portraits'
 ARCHIVE = ROOT/'phone/screenshots'
 sys.path.insert(0,str(ROOT/'.agents/skills/tos-phone-tour/scripts'))
 import screen
+import layout
 from ocr import corrected, normalize
 
-CENTERS = (116,327,538,749,960)
-HALF = 58  # Interior art only. Exclude neighboring cards, borders and the level strip.
+GRID = layout.load().geometry['inventory_grid']   # layouts/CURRENT/geometry.json
+CENTERS = tuple(GRID['centers_x'])
+HALF = GRID['half']  # Interior art only. Exclude neighboring cards, borders and the level strip.
 
 
 def center(col, row, y=None):
     if not (0 <= col < 5 and 0 <= row <= 6): raise ValueError('Expected a visible column 0..4 and row 0..6.')
-    y = 552+209*row if y is None else y
-    if not 465+HALF <= y <= 1950-HALF: raise ValueError('The portrait is clipped or outside the inventory grid.')
+    y = GRID['first_row_y']+GRID['row_step']*row if y is None else y
+    if not GRID['visible_y'][0]+HALF <= y <= GRID['visible_y'][1]-HALF: raise ValueError('The portrait is clipped or outside the inventory grid.')
     return CENTERS[col],y
 
 

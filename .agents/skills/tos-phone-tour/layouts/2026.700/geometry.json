@@ -1,0 +1,25 @@
+{
+ "version": "2026.700",
+ "screen": {"width": 1080, "height": 2340},
+ "note": "Numbers carried over unchanged from the scripts (first measured on 2026.611). Cell centre = left + cell*col + cell/2, top + cell*row + cell/2.",
+ "board": {"cols": 6, "rows": 5, "cell": 180, "left": 0, "top": 1240},
+ "inventory_grid": {"centers_x": [116, 327, 538, 749, 960], "first_row_y": 552, "row_step": 209, "half": 58, "visible_y": [465, 1950]},
+ "regions": {
+  "crop_bar": [645, 35, 1050, 212],
+  "crop_battle": [380, 2025, 700, 2275],
+  "tickets": [680, 145, 895, 199],
+  "arena_stones": [760, 83, 868, 111],
+  "coins": [740, 68, 909, 93],
+  "stones": [727, 131, 792, 179],
+  "battle_label": [405, 2140, 680, 2205],
+  "stamina": [418, 2060, 660, 2150],
+  "timer": [450, 2188, 630, 2250],
+  "title": [160, 260, 630, 326],
+  "card_name": [265, 22, 855, 68],
+  "pack_count": [840, 375, 1035, 449],
+  "souls": [550, 380, 760, 450],
+  "dismantle_button_count": [740, 1980, 1020, 2110],
+  "dismantle_dialog_count": [170, 580, 920, 1250],
+  "pve_coin_search": [100, 195, 300, 275]
+ }
+}

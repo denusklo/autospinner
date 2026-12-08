@@ -5,7 +5,7 @@ description: Guide a Tower of Saviors player through the Traditional Chinese And
 
 # Tower of Saviors phone tour
 
-Procedures live in the tools: run a command with `--help` before you use it (paths under `scripts/`). Offline commands need no phone.
+Procedures live in the tools: run a command with `--help` before you use it (paths under `scripts/`). Offline commands need no phone. At session start run `phone/tools/layout.py status --serial $TOS_SERIAL` (add `--frame` with a fresh screenshot): stale or unknown means no saved taps; do the re-tour in its `--help`.
 
 ## Safety card
 
@@ -26,7 +26,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 |---|---|
 | Connect, capture, tap once, prepare and enter a battle | `$S/snap.sh`, `$S/step.sh`, `$S/prep.sh`, `$S/enter.sh` |
 | Read a screen (stamina, counts, warnings) | `$S/screen.py`, `$S/ocr.py` |
-| City places and taps (data, version in `layouts/CURRENT`) | `layouts/2026.700/places.json` |
+| Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |
 | Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
 | Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |
 | One approved ordinary turn, shield settings | `$S/spin.sh` |

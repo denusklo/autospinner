@@ -1,7 +1,12 @@
 """Touch geometry and scheduled delays. No device access."""
 from dataclasses import dataclass
 import os
+from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
 
 
 @dataclass(frozen=True)
@@ -33,14 +38,16 @@ def selected():
 
 
 def points(path, profile=CONSERVATIVE):
+    cell = layout.load().board()['cell']
     previous = None
     for (x, y), (u, v) in zip(path, path[1:]):
         direction = (u-x, v-y)
         if previous is not None and previous != direction:
             for _ in range(profile.dwell):
-                yield 90+180*x, 1330+180*y
+                yield layout.cell_center(x, y)
         for j in range(profile.steps):
-            distance = (180*j + profile.steps//2) // profile.steps
-            yield 90+180*x+distance*(u-x), 1330+180*y+distance*(v-y)
+            distance = (cell*j + profile.steps//2) // profile.steps
+            cx, cy = layout.cell_center(x, y)
+            yield cx+distance*(u-x), cy+distance*(v-y)
         previous = direction
-    yield 90+180*path[-1][0], 1330+180*path[-1][1]
+    yield layout.cell_center(*path[-1])

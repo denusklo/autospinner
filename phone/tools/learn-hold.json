@@ -4,6 +4,10 @@
   "7b59316bd19e7829bca90f9a91911a31a50b17ea42658bd3b0f41a9d0df3b6f6": {
    "answer_time": "2026-12-08T16:38:58.456389+00:00",
    "reason": "answered light:go, but the crop (arena-t1/w5.png cell 5,4) shows a pink Heart behind the GO tag: probably a slip; the user was asked to correct it"
+  },
+  "c3eaf4af8de234914c733ff474d57cdd18d2e7b5af05a5ba20771d10495b12f8": {
+   "answer_time": "2026-12-08T16:41:01.995995+00:00",
+   "reason": "answered light:go, but the crop (arena-t1/f2.png cell 5,4) shows the same pink Heart behind the GO tag as the held item 7b59316b (twin question on a later frame); held until the user confirms Heart or Light for both"
   }
  }
 }

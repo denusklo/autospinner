@@ -20,6 +20,7 @@ Treat existing untracked files as uncommitted. For uncommitted changes without a
 
 - For game mechanics, board recognition and previous failures, start with the [game knowledge index](docs/game/README.md). Search for the relevant term; do not load entire fact or lesson files.
 - For live gameplay, follow the [phone tour skill](.agents/skills/tos-phone-tour/SKILL.md). Pin ADB to the identified phone. Capture the current screen, log each action and inspect the next screen. Do not reuse a stale tap after a timeout. Keep captures local and redact sensitive information before sharing.
+- Capture first, read after: run the command that creates a screenshot or file, wait for its result, then read the file in the NEXT step. Tool calls sent in one message run at the same time, so a read sent together with the capture fails with ENOENT (47 of 48 such errors in one phone session, 2026-12-09).
 - Before battle entry, validate the [stage plan](.agents/skills/tos-phone-tour/SKILL.md) (`stage_plan.py --help`, `turn.py --help`) and use `turn.py --plan` only on a verified, approved wave.
 - For backpack inspections, duplicate audits, and card operations, use the [backpack skill](.agents/skills/tos-backpack/SKILL.md).
 - Check the exact stage and difficulty before battle. Obtain approval before spending stamina or currency. Require approval for the exact cards and operation before a transfer, sale, fusion or dismantling. A duplicate is not permission to remove a card.

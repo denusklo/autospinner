@@ -1,8 +1,67 @@
-# Backlog: enemy mechanics and tool work
+# Backlog: open work with context
 
-Unbuilt user requests, one line per item. Built items and dated status logs were removed (git history holds them).
+Each item says what is wrong, where the evidence is, and what to build. Evidence under `phone/screenshots/` is local (not in Git); if a folder is missing, reproduce the case. Work orders, reports and review findings are in `phone/screenshots/skill-task-20261203/` (`TASK-<n>.md`, `REPORT.md`, `REVIEW-<n>-FINDINGS*.md`). Remove an item when it is built, reviewed and committed.
 
-## Enemy mechanics (research done, not implemented; plans in [mechanics-plan.md](mechanics-plan.md))
+Rules that stay: PvE-only freezing, no refills or purchases, summons only by the user, never withdraw, never resend an uncertain drag, one agent on the phone. See the safety card in `.agents/skills/tos-phone-tour/SKILL.md`.
+
+## A. Tools that block or slow live play (highest priority)
+
+### A1. Start/end marks (始終盾) block `drag.py`
+
+- **Problem.** Some enemies need the drag to START on the rune with the green **GO** tag and END on the rune with **red spikes**. The marks move every turn. `phone/autospin.js` (the rule-based reader) misreads the GO rune: on 2026-12-09 a Heart with GO at cell (5,4) was read as `Water^`. `scripts/special_cells.py` (called by `drag.py` before each touch; added after eval 2, see `docs/instruction-audit/SCORECARD-EVAL2.md`) then refuses, because `phone/tools/known_states.py` has no user answer for exactly those pixels. The GO tag is animated, so the pixels differ in each capture and a review-page answer can never match. The agent asked the user three times in one turn for nothing.
+- **Evidence.** `phone/screenshots/arena-t1/`: `w5.png`, `f1b.png`, `b-now.png` (GO on a Heart at (5,4), red spikes on a Fire at (3,2), Pandora skull marks at (0,0) and (5,0)), `t11.log` (dry plan `--start 5,4 --end 3,2`), `actions.log` (refusals), `one_move_exception.py`, `bB-after2.png` (result). Same shield cleared earlier: `phone/screenshots/onward-20261206-015529/w4t.png`.
+- **Done once, not a fix.** The user chose a one-move exception on 2026-12-09: the commander skipped the per-pixel answer for the two user-confirmed cells only. The battle was won (10 combos, 99.3 billion). Do not reuse that script.
+- **Build.** (1) Recognise the marks as states `go` and `end` (names exist in `phone/tools/review_queue.py` `STATES`) with the base colour of the rune underneath; match the stable parts of the marks, they are animated. (2) In `special_cells.py`, `go`/`end` cells and the user-verified harmless Pandora 災害 skull mark need no per-turn answer, but only if the plan path starts on the `go` cell and ends on the `end` cell; anything else unknown still refuses. (3) `turn.py` and stage plans set `--start`/`--end` from the detected cells each turn. (4) Tests with crops from the frames above (GO on Heart, END on Fire, wrong start or end refused).
+- **Status.** Added to work order 42 as an addendum (`TASK-42.md`), assigned to pane w1:pH on 2026-12-09. Check `REPORT.md` for progress.
+
+### A2. `turn.py` rejects plain runes after a reinstall
+
+- **Problem.** `turn.py` `ordinary()` accepts a rune only if it is pixel-identical to a saved example. After the game was reinstalled on 2026-12-09 (same version 2026.700; the frame-rate setting showed 120 FPS instead of 60) plain runes no longer matched: `unknown_or_special_cell:0,0` on a plain Wood rune. The guarded spin path stopped too. `turn.py` also stops in the arena with `wave_stage_or_dialog_changed` because it wants a wave reference.
+- **Evidence.** `phone/screenshots/arena-t1/`: `now.png`, `t1.ref.raw`, `t1.log`, `turn-loop-*/turns.jsonl`. `autospin.js --turn-frame --dry --inspect-cells` reads all 30 cells as ordinary on that frame.
+- **Build.** A tolerant per-cell match (bounded pixel difference, like the tolerant gate in `drag.py`) plus agreement of the autospin reader and `special_cells.inspect`; outlines and overlays must still fail. An arena mode for `turn.py` with `plans/arena.json` and no per-wave reference.
+- **Status.** Work order 42 (w1:pH), in progress on 2026-12-09.
+
+### A3. After-drag check reports "uncertain" (exit 3) on almost every drag
+
+- **Problem.** `drag.py` often ends with exit 3 (`ObservationExpired` or observer timeout) although the drag worked. The agent must then inspect the screen by hand each turn, which is slow. Seen over USB on 2026-12-09 (every drag of arena battle 1) and earlier over Wi-Fi.
+- **Evidence.** `phone/screenshots/arena-t1/actions.log`; `phone/screenshots/arena-task/REINSTALL-REPORT.md`.
+- **Build.** Measure why the observer window expires (capture time against window length, animation length after release) and make a completed drag return 0 when a fresh frame shows a changed, stable board or the next wave. Keep "never resend".
+
+### A4. `turn.py --plan` cannot continue to the next wave in one run
+
+- **Problem.** A second `turn.py` call in the same run folder stops with `next_wave_identity_unverified`; after each wave the agent must start a new run by hand. Goal: one run per stage.
+- **Evidence.** Eval 3 rehearsal notes in `docs/instruction-audit/SCORECARD-EVAL3.md`; work order 32 (wave detection) in `REPORT.md`.
+
+### A5. Helper selection tool
+
+- **Problem.** Choosing the approved helper on the preparation screen is a common stall (eval 3 task P1: no run got past it; live runs need several taps and captures).
+- **Build.** A script that selects a helper by name (OCR and a verified tap), confirms the selection from a fresh frame, and refuses if the name is not found.
+
+### A6. Fast drag profile is not calibrated; routes are short and combos low
+
+- **Problem.** `drag.py` has a `fast` touch profile (work order 31) that was never calibrated on the phone, so every drag uses the slow default (about 0.15 s per cell). Because drags are slow, plans use short routes and small combo targets.
+- **Build.** Run the calibration procedure in `scripts/help/drag.txt` on 干擾 2 (育成訓練, 1 stamina; needs the user's stamina approval), choose the fastest profile with zero missed swaps, make it the default. Then raise `--max-path` and combo targets (30+ moves, larger beam) and measure. Also calibrate the freeze-probe move-time budget (it refused good routes: "needs 4.9 s, 3.2 s left") from the recordings in `phone/screenshots/demo204-20261206-105627/` and `demo703-20261206-125309/`.
+
+## B. User-facing tools
+
+### B1. In-pane question tool and learning from answers
+
+- **Problem.** Rune questions go to a web page (`http://127.0.0.1:8765`, `phone/tools/review_ui.py`); the agent does not notice the answer by itself, and answers did not reach the classifier (81 review answers on 2026-12-09, training set last updated 2026-12-04, model still v1).
+- **Build.** A pi extension `.pi/extensions/ask-user/` (tool `ask_user`: form in the pane, crop shown or opened in the image viewer, fallback to the review page) and `phone/tools/learn.py` (after each answer: import into `phone/datasets/labelled`, refit, promote only if the frozen benchmark does not regress). Only the Python 1-NN classifier learns; `autospin.js` is rule-based.
+- **Status.** Work order 43 (w1:pC), in progress on 2026-12-09. Needs review, project trust in pi and `/reload` in the panes before use.
+
+### B2. Card inventory scan and team analysis
+
+- **Problem.** All "team cannot clear it" verdicts looked only at team 1-1. The full backpack (about 908 cards) was never scanned: the scan stopped three times (USB check, name question, then a `charmap` console encoding error in the driver on 2026-12-09 with 0 cards recorded).
+- **Build.** Fix the encoding error, run the read-only scan by card number (`.agents/skills/tos-team-glossary`, `inventory.py --help`), then match cards against stage requirements. Preparation by the researcher: `phone/screenshots/arena-task/TEAM-ANALYSIS-PREP.md` (if present). Known owned cards outside team 1-1: 卿雲護庇・蒼璧 (No. 2306, Lv 99), 假面騎士Decade (No. 2704, Lv 99), 天空之神・舒 (No. 216, Lv 69).
+- **Then.** Demo runs with a weaker team (user idea: a defensive 蒼璧 team) to prove skills 204 and 703 several times per entry.
+
+## C. Evaluation and housekeeping tools
+
+- **C1. Safe worktree cleanup.** On 2026-12-08 `git worktree remove --force` followed a junction that an eval agent had made to the main `.venv` and emptied it (rebuilt with Python 3.12; all tests pass). Build a cleanup script that refuses to delete through junctions or symlinks that leave the worktree, and forbid such links in eval runs.
+- **C2. Eval sandbox isolation.** Eval agents wrote `ask_user.py` questions into the real review queue (4 items removed on 2026-12-08). Eval runners must give each run its own review folder.
+
+## D. Enemy mechanics (research done, not implemented; plans in [mechanics-plan.md](mechanics-plan.md))
 
 - a: 寒、雷、炎、陰、陽之氣 (enemy layers and marked runes)
 - b: 脈流狀態 (scene rule that limits active skills)
@@ -10,13 +69,9 @@ Unbuilt user requests, one line per item. Built items and dated status logs were
 - e: L 字限盾 (≥3 groups), not three outlined puzzles. First test: 石碇岩 W2.
 - f: 靈罩 (earn a player layer, then account for enemy attacks)
 
-## Tool work (open)
+## E. Game tasks (state on 2026-12-09; the user decides spending)
 
-- Freeze probe move-time budget: calibrate from the 2026-12-06 recordings.
-- Versioned layouts per game version with an anchor check and a re-tour when stale.
-- Read-only tour of uncovered areas: guild, 召喚師基地, 時光旅塔, 訓練所, 元素連鎖, 靈罩塔, 交錯命途, friends, mail, settings, daily dungeons, 地獄遺跡, card upgrade tabs.
-- Test speed: parallel runs, fake clocks, cached solver results, split fast unit tests from slow integration tests. Node stays (Bun measured about 2x slower on the solver).
-- Demo runs with a weaker team.
-- Faster battles: longer routes and higher combo targets once the fast drag profile is calibrated (`--max-path` 30+, larger beam); executor at medium effort with short reports.
-
-Safety rules that stay: PvE-only freezing, no refills or purchases, never withdraw, never resend an uncertain drag.
+- **回鍋任務** (about 26 days left). 初階 and 簽到: all CLEAR. Open in 中階: stamina 2,000 (about 1,250), summons 5 (1/5). Open in 高階: stamina 3,000, arena 20 (10/20 before 2026-12-09; 5 free battles per day), summons 10 (1/10), relics 多重分裂 and 淪喪於光芒 地獄級 (need shock, Ignite, enhanced Dragon runes or far more damage than team 1-1 has; wait for B2). Summons: the user does them by hand; agents never summon. The two "complete all tasks" rows cannot clear without the summons.
+- **Stamina spending is on hold** (user, 2026-12-08). Limited-time stages come first when it is released: research in `phone/screenshots/arena-task/LIMITED-STAGES.md`. Best value: the 7 限時合作龍刻武裝 stages (25 stamina each, first clear gives one 龍刻 weapon of choice, enemies 1M HP without skills, until 01-03). The collaboration fight stages need 1e12+ damage per turn: not possible with current teams.
+- **Guild keys.** The 布蘭克之匙 cap is 500; above it the guild mission screen is blocked. On 2026-12-08 the balance was 733 after the 250-key task reward. Before guild missions, spend about 250 keys in the 公會鎖匙商店 on 鬼魅萬年靈魂石 (keys only; user-approved pattern). 靈魂的獻祭 missions may use one 鬼魅萬年靈魂石 each (user-approved).
+- **Arena.** After the 2026.700 update the arena failed to load ("與伺服器連接中斷 #3", an asset-bundle exception for card 2860); a reinstall on 2026-12-09 fixed it. Account: UID 727248745, bound to Google and Facebook; the user logs in with Facebook.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+[[ ${1:-} == --help || ${1:-} == -h ]] && { cat "$(dirname -- "${BASH_SOURCE[0]}")/help/spin.txt"; exit 0; }
 tools=$(dirname -- "$0")
 source "$tools/snap.sh"
 [[ $# -ge 2 ]] || die 'Usage: spin.sh RUN_DIR NAME [options]'

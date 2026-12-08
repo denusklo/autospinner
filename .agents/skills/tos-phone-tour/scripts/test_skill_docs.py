@@ -4,7 +4,11 @@ Replaces prose that only restated or promised these facts: every relative link a
 anchor resolves, and every script path named in backticks exists.
 """
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -35,7 +39,7 @@ def anchors(path):
 
 class SkillDocs(unittest.TestCase):
     def test_docs_found(self):
-        self.assertGreaterEqual(len(DOCS), 9)
+        self.assertGreaterEqual(len(DOCS), 7)
 
     def test_relative_links_and_anchors_resolve(self):
         errors = []
@@ -93,6 +97,70 @@ class SafetyCardAndLayouts(unittest.TestCase):
             self.assertEqual(set(place), {'name', 'tap', 'opens', 'exit', 'risk', 'seen_in', 'status', 'from'}, place['name'])
             x, y = place['tap']
             self.assertTrue(0 <= x < 1080 and 0 <= y < 2340, place['name'])
+
+
+# Index commands of each SKILL.md: the --help of every command must exit 0 and mention its key options.
+KEY_OPTIONS = {
+    'snap.sh': ['RUN_DIR'], 'step.sh': ['--scan-warnings'], 'prep.sh': ['RUN_DIR'], 'enter.sh': ['spends stamina'],
+    'screen.py': ['--json', '--live'], 'ocr.py': ['--expect', '--region'],
+    'stage_plan.py': ['--schema', 'WAVE FIELDS'], 'wave_id.py': ['record', 'identify'],
+    'turn.py': ['--plan', '--wave', '--max-turns', 'Exit codes'], 'spin.sh': ['--first-combos', '--dry'],
+    'drag.py': ['--capture-ref', '--plan-test', 'Exit codes'], 'freeze_live.py': ['--demo', '--fresh-limit', 'PvE'],
+    'ask_user.py': ['--wait', '--card', 'RUNE STATES'], 'known_states.py': ['--crop', '--disguise-ruled-out'],
+    'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'],
+    'inventory.py': ['capture', 'record', 'export'], 'teams.py': ['candidate'], 'glossary.py': ['--fetch'],
+    'archive_sample.py': ['parent'],
+}
+INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
+
+
+def index_commands(name):
+    text = (SKILLS/name/'SKILL.md').read_text(encoding='utf-8')
+    table = text[text.index('## Index'):]
+    found = []
+    for token in re.findall(r'`([^`]+)`', table):
+        word = token.split()[0]
+        if word.startswith('$S/'):
+            found.append(INDEX_ROOT[name]/word[3:])
+        elif word.startswith('phone/tools/'):
+            found.append(ROOT/word)
+    return found
+
+
+class IndexCommands(unittest.TestCase):
+    def test_every_index_command_exists_and_documents_itself(self):
+        python = ROOT/'.venv/Scripts/python.exe'
+        bash = shutil.which('bash')
+        # A plain Windows pipe (cp1252): the help holds CJK text and must still print.
+        env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
+        env['TOS_SERIAL'] = 'offline-only'
+        seen = 0
+        for name in INDEX_ROOT:
+            for path in index_commands(name):
+                self.assertTrue(path.exists(), str(path))
+                cmd = [str(python) if python.exists() else sys.executable, '-B', str(path), '--help'] if path.suffix == '.py'                     else [bash, str(path), '--help']
+                run = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=60, env=env, cwd=ROOT)
+                self.assertEqual(run.returncode, 0, f'{path.name}: {run.stderr[-300:]}')
+                self.assertEqual(run.stderr.strip(), '', f'{path.name}: {run.stderr[-300:]}')
+                for option in KEY_OPTIONS[path.name]:
+                    self.assertIn(option, run.stdout, f'{path.name} --help lacks {option}')
+                seen += 1
+        self.assertGreaterEqual(seen, 18)
+
+    def test_help_survives_a_cp1252_pipe_and_shows_cjk(self):
+        env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
+        python = ROOT/'.venv/Scripts/python.exe'
+        for path in (SCRIPTS/'turn.py', SCRIPTS/'stage_plan.py', SCRIPTS/'drag.py', SCRIPTS/'screen.py'):
+            run = subprocess.run([str(python) if python.exists() else sys.executable, '-B', str(path), '--help'],
+                                 capture_output=True, env=env, timeout=60, cwd=ROOT)
+            self.assertEqual(run.returncode, 0, path.name)
+            self.assertTrue(any(ord(c) > 0x2e80 for c in run.stdout.decode('utf-8')), path.name)
+
+    def test_each_skill_index_is_short_and_lists_commands(self):
+        for name in INDEX_ROOT:
+            lines = (SKILLS/name/'SKILL.md').read_text(encoding='utf-8').splitlines()
+            self.assertLessEqual(len(lines), 40, name)
+            self.assertTrue(index_commands(name), name)
 
 
 if __name__ == '__main__':

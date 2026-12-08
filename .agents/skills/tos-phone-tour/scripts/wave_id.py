@@ -1,5 +1,6 @@
 """Record a verified local PNG or identify its wave. No device commands."""
 import argparse
+import helptext
 import hashlib
 import json
 from pathlib import Path
@@ -179,7 +180,7 @@ class Library:
 def main():
     from types import SimpleNamespace
     import turn
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('action',choices=['record','identify']); p.add_argument('plan',type=Path); p.add_argument('frame',type=Path)
+    p=argparse.ArgumentParser(epilog=helptext.text('plan'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('action',choices=['record','identify']); p.add_argument('plan',type=Path); p.add_argument('frame',type=Path)
     p.add_argument('--wave',type=int); p.add_argument('--verified',action='store_true'); p.add_argument('--badge-x',type=int); p.add_argument('--skill'); p.add_argument('--banner',type=Path); p.add_argument('--hp',help='Visually verified CURRENT/MAX on the complete strip.')
     a=p.parse_args(); stage=stage_plan.load(a.plan); im=native(a.frame); reader=screen.engine(); data=turn.scan(im,reader)
     guards=SimpleNamespace(stop_cd=None,min_hp_percent=0)

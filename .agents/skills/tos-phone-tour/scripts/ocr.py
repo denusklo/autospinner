@@ -1,5 +1,6 @@
 """Read text from a local screenshot. Use the repository's .venv Python."""
 import argparse
+import helptext
 import json
 from pathlib import Path
 import sys
@@ -85,7 +86,7 @@ def read_boxes(path, region):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(epilog=helptext.text('phone+backpack'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     parser.add_argument('image', type=Path)
     parser.add_argument('--region', type=region_arg)
     parser.add_argument('--json', action='store_true', help='Print a JSON array. Box coordinates refer to the input image.')

@@ -1,0 +1,18 @@
+Freeze probe and demo mode (freeze_live.py)
+===========================================
+
+FREEZE PROBE
+------------
+
+Some enemy skills show information only after the move starts: weathering (185, 204), question-mark runes (285) and the required first-batch combo count (703). `scripts/freeze_live.py` touches a start cell, steps one cell, holds, pauses the game process, reads the frozen screen, plans from the held cell, resumes and finishes the route. Modes `weather`, `reveal`, `orbs`; `--help` lists the options. The user authorized the process pause for PvE on the user's rooted phone; a normal battle approval also needs the stage approval.
+
+**PvE only.** The tool refuses unless the idle frame shows the PvE coin icon (the arena shows a trophy and score). Do not use it in the arena or in any battle against other players.
+
+Choose `--start` and `--step` as two neighbouring cells that are not weathered, locked or sealed; in weather and orbs modes their runes must have different colors. After `--` only offline solver options are allowed. Never retry a probe on the same turn. On exit `3` inspect the screen and never resend. `scripts/freeze_probe.py --archive` audits saved evidence without a device.
+
+In orbs mode the agent counts the white 光球 on the frozen frame (`RUN_DIR/frozen.png`) and writes 3, 4 or 5 to the answer file named in the log; no valid answer releases in place. `phone/tools/orb_count.py` is a counter that refuses when unsure. `--orb-detector shadow` (default) only logs it next to the agent answer; `auto` may select the count only when confident, and a contradicting agent answer releases in place. Compare the shadow records over many turns before trusting `auto`. Wi-Fi ADB needs `--fresh-limit` (8 for Wi-Fi) because one screencap takes several seconds; confirm the serial is the right phone first.
+
+DEMO MODE
+---------
+
+`--demo` (weather and orbs) proves a skill several times on one stage entry without killing the enemy. All probe safety rules stay. Only the route differs: the best route is saved but not sent (weather sends only a short contact route to a new mark), and the finger is released in place. Evidence goes to `RUN/demo-ID-*`.

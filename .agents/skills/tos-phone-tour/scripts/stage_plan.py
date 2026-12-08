@@ -1,5 +1,6 @@
 """Validate a stage plan offline. --schema prints its JSON Schema. No device imports."""
 import argparse
+import helptext
 import json
 from pathlib import Path
 import re
@@ -93,8 +94,21 @@ def handoff(plan,w):
     return f"plan_handoff:{plan['id']}:W{w['wave']}:{w['mode']}: {w['note']}"
 
 
+def fields_summary():
+    def line(name, spec):
+        kind = spec.get('enum') or spec.get('type')
+        low = f" {spec['minimum']}..{spec['maximum']}" if 'maximum' in spec else ''
+        return f'  {name}: {kind}{low}'
+    out = ['STAGE FIELDS (all required; unknown fields are refused)']
+    out += [line(k, v) for k, v in SCHEMA['properties'].items()]
+    out += ['WAVE FIELDS (min_total_combos is optional)']
+    out += [line(k, v) for k, v in WAVE['properties'].items()]
+    out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS), 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
+    return chr(10).join(out) + chr(10)
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); a=p.parse_args()
+    p=argparse.ArgumentParser(epilog=fields_summary()+helptext.text('plan'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); a=p.parse_args()
     if a.schema:
         print(json.dumps({'$schema':'https://json-schema.org/draft/2020-12/schema',**SCHEMA},indent=2)); return
     for path in a.files or sorted(PLANS.glob('*.json')):

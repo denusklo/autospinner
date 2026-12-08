@@ -2,7 +2,7 @@
 
 **Start with `嶄新時代 › 第四間章 眾生貪婪 › 第六話 欺凌 戰鬥` W1** (15 stamina; the same entry gives both 暗之佑律 and 光之佑律). For three Ls use 石碇岩 W2. Neither needs a held move.
 
-Notes: enemy IDs are `ES`, scene IDs `WS`. `0` coins means no published entry fee, not a live quote. Event dates are published windows, not proof of access. Stage lists with HP and costs were removed as dated history; look them up on the wiki. Existing tools: [battle playbook](../../.agents/skills/tos-phone-tour/references/battle.md), [puzzle guide](puzzle-shield.md). No phone, new battle frames, implementation or spending in this plan. Recognition needs labeled examples before use.
+Notes: enemy IDs are `ES`, scene IDs `WS`. `0` coins means no published entry fee, not a live quote. Event dates are published windows, not proof of access. Stage lists with HP and costs were removed as dated history; look them up on the wiki. Existing tools: `spin.sh --help` and `drag.py --help`, [puzzle guide](puzzle-shield.md). No phone, new battle frames, implementation or spending in this plan. Recognition needs labeled examples before use.
 
 ## a. 寒、雷、炎、陰、陽之氣: enemy layers and marked runes
 

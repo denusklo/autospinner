@@ -5,7 +5,7 @@ description: Guide a Tower of Saviors player through the Traditional Chinese And
 
 # Tower of Saviors phone tour
 
-Git keeps the [verified labels](../../../phone/datasets/labelled/) and [stage plans](plans/SCHEMA.md). Full captures and model files stay local. Start each session from these files, not the previous chat.
+Procedures live in the tools: run a command with `--help` before you use it (paths under `scripts/`). Offline commands need no phone.
 
 ## Safety card
 
@@ -20,31 +20,18 @@ Git keeps the [verified labels](../../../phone/datasets/labelled/) and [stage pl
 
 Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 
-## Connect and record
+## Index: task -> command -> read `--help`
 
-1. Connect only to the identified phone (`adb devices -l`, `adb mdns services`); if unclear, ask. Do not scan the network. Direct Node commands also need `ANDROID_SERIAL`.
-2. Use a new run folder under `phone/screenshots/` and a unique number per action. Keep captures local.
-3. Inspect a fresh screenshot before each action; do not reuse coordinates from another run. Tap one visible control, log time, observation, intent, coordinates and result, and inspect before the next. After a timeout inspect first: the tap may have succeeded.
-
-### Required OCR checks
-
-- Use the repo `.venv` Python with [screen.py](scripts/screen.py) for stamina, timer, stones, coins, tickets, backpack usage, souls and selection counts. `null` means unknown, not zero. Neither `--json` nor `--live` sends input.
-- Inspect the image even if `warnings` is `[]`; compare action, target, count and cost with the approval; scan again if the screen changes. `step.sh --scan-warnings` runs after the tap and does not replace the pre-confirm scan.
-- Read card names on the detail screen. `ocr.py --expect` helps read a name; it is never a tap gate. A portrait or partial name is not identity.
-
-## Navigate
-
-Places and taps: [layouts/CURRENT](layouts/CURRENT) names the layout version; the data is in `layouts/VERSION/places.json` (name, tap, what opens, exit, risk). Coordinates are only where they were seen: read the label on a fresh screenshot first. Inspect; never start an unapproved fight.
-
-- Distinguish free 劇情 from 戰鬥 and match the cost to the approval before battle. Do not assume main-story costs apply to 副線, 以諾時代 or events.
-- 商店, 召喚, 隊伍, ≡ menu: inspect only. Do not change settings or claim rewards.
-- Stamina recovers one point per eight minutes (2026-12-04). Arena tickets reset at noon.
-
-## Research a stage
-
-1. Match the live chapter, episode and difficulty to the [Traditional Chinese wiki](https://tos.fandom.com/zh/wiki/神魔之塔_繁中維基). A card label is not always the chapter title.
-2. Use `api.php?action=parse&page=TITLE&prop=wikitext&format=json` (URL-encode UTF-8; plain HTML returned 403). In `{{關卡數據|...|es=N,M}}` read enemy skill IDs per wave; `{{雙血}}` means two boss bars. Read `敵人技能/N` with `prop=text`. Report cost, waves and skills; if sources disagree, stop and report.
-
-## Battle
-
-Before entry find or write a [stage plan](plans/SCHEMA.md), validate it, and compare cost, team, helper and wave rules with the live preview and the approval. A plan never authorizes a skill or a new entry. Use the [battle playbook](references/battle.md) (shield settings, guarded drags, `turn.py --plan`, freeze probe, arena, rune states). Keep `TOS_DRAG_PROFILE=conservative` unless the commander authorizes calibration.
+| Task | Command (from the repo root; `S=.agents/skills/tos-phone-tour/scripts`) |
+|---|---|
+| Connect, capture, tap once, prepare and enter a battle | `$S/snap.sh`, `$S/step.sh`, `$S/prep.sh`, `$S/enter.sh` |
+| Read a screen (stamina, counts, warnings) | `$S/screen.py`, `$S/ocr.py` |
+| City places and taps (data, version in `layouts/CURRENT`) | `layouts/2026.700/places.json` |
+| Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
+| Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |
+| One approved ordinary turn, shield settings | `$S/spin.sh` |
+| Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
+| Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
+| Unknown rune or card: ask the user; rune states and saved rules | `phone/tools/ask_user.py`, `phone/tools/known_states.py` |
+| Backpack and card operations | the `tos-backpack` skill |
+| Card inventory, glossary, teams | the `tos-team-glossary` skill |

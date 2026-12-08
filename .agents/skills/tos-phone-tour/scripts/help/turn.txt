@@ -1,0 +1,25 @@
+Playing a stage plan and the fast turn loop (turn.py)
+=====================================================
+
+PLAY A STAGE PLAN
+-----------------
+
+Before entry find or write a stage plan for the exact stage and difficulty and validate it with `stage_plan.py`. Inspect each preview against the plan, including both boss bars and random enemies. Record approval, stage, cost, team, helper and turn limits in the run log. Do not enter on a mismatch. For the arena, specialize the template from this tower's preview, never from its color or a previous defender.
+
+`turn.py --plan PLAN` omits `--wave` for automatic identification on a fresh settled frame; it needs a reviewed scene in the plan evidence directory or a verified `--wave-ref`. Or select the verified starting wave yourself with `--wave N --wave-ref PNG`. Do not supply solver flags with a plan; to shorten a route, lower `max-path` in a plan copy and validate it. Name private references `PLANID-wN.png` for `--wave-refs DIR` and use only references whose stage, enemies, phase, party and skills you verified. Never name a capture by presumed turn count.
+
+After a confirmed drag the loop can select only the immediately following wave, and only with an exact counter or two agreeing signals (artwork, skill icon, enemy name). On uncertainty stop for manual identification. A transient warning always stops play. The turn limit and the no-resend history do not reset at a wave change. On a stop inspect the fresh screen and the log, resume an identified ordinary wave with its own `--wave N` and reference, and never reuse a stale route.
+
+`agent`, `puzzle-dry` and the PvE freeze modes return a handoff, not a drag. For 後有追兵 W7 follow puzzle-shield on a fresh frame and verify the exact isolated Dark T. For 進入桃山的契機 W7 inspect skill 204 and use the freeze procedure only under the applicable approval. A plan gives no timing claim and no authority to clear a dialog.
+
+
+FAST TURN LOOP
+--------------
+
+Use `turn.py` only inside an approved battle on a researched ordinary wave. Do not start it on a shield that needs a special route, a skill, a hidden rune type or 潘朵拉盒子. It never enters or leaves a stage. No OCR reading, model prediction or earlier turn grants approval.
+
+At wave setup identify the stage, difficulty, enemy and phase, save one native fast PNG with `drag.py --capture-ref`, verify the wave on it, and keep it for the whole invocation (never a resized screenshot). Choose flags for **this wave only**. Phases that look identical cannot be told apart; handle an ambiguous phase outside the loop. Example: `turn.py RUN_DIR --wave-ref PNG --first-combos 5+ --first-wave-no l --max-turns 4 --min-hp-percent 60`. Enemy CD readings are advisory unless you set both `--stop-cd` and `--enemy-count`.
+
+The loop sends a route at most once per board layout. After touch-down even an uncertain drag counts as an attempt. Use one controller at a time and keep the same `RUN_DIR`. On exit `2` read the JSON `reason`. `turns.jsonl` and `actions.log` hold the evidence; a missing record does not mean no touch occurred. A retry dialog (`重試`), level-up panel or summoner reward panel is a handoff; the loop never taps or claims them. **Never resend the move or the release after an uncertain drag.** Do not loosen checks or add a mask to continue.
+
+On handoff inspect a fresh screen, the stopped turn and the approval. Special turns follow `drag.py --help` (PLAN FROM A FULL PNG). Never withdraw or tap a dialog to clear a refusal. If the wave changes, inspect it and choose a verified reference and flags for that wave.

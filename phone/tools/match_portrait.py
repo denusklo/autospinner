@@ -42,8 +42,16 @@ def nearest(q, candidates, threshold=THRESHOLD):
     return label,d
 
 
+def _help(topic):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    return (Path(__file__).resolve().parents[2]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('image',type=Path)
+    p=argparse.ArgumentParser(epilog=_help('backpack'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('image',type=Path)
     p.add_argument('--cell',nargs=2,type=int,metavar=('COL','ROW'),help='Extract the interior from a full grid.')
     p.add_argument('--center-y',type=int,help='Observed vertical center after scrolling, in full-size pixels.')
     p.add_argument('--threshold',type=float,default=THRESHOLD); a=p.parse_args()

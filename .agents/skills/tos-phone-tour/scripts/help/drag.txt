@@ -1,0 +1,60 @@
+Guarded drag, planning from a full PNG, calibration (drag.py)
+=============================================================
+
+PLAN FROM A FULL PNG
+--------------------
+
+1. **Before planning** capture the gate reference with `drag.py --capture-ref REF.png` (a new path in the run folder; no touch). Inspect it and plan from that board. Do not replace it after planning. Read cells and effects from it; stop if any cell is unclear.
+2. The puzzle reader needs 1080x2340: derive a separate planning image with `ffmpeg -n -i REF -vf scale=1080:2340:flags=neighbor -frames:v 1 OUT.png`. Never use the enlarged image, a separate screencap or a preview JPG as the gate reference. If you need a full screencap to read an outline, check all cells, overlays and the outline against the gate reference; stop if you cannot establish a match.
+3. Fixed outline: `node phone/autospin.js --puzzle auto --puzzle-image PNG --dry` and compare `PUZZLE_MASK` with the outline. For a specific color and five combos add `--puzzle-type COLOR --first-combos 5+`; for a cross use `--puzzle cross`. Puzzle and cross modes stay `--dry`.
+4. Uncertain puzzle cell: see NON-GOLD OUTLINES below. Ordinary board: inspect a zoomed crop of each uncertain cell, transcribe base type and overlays from the PNG, and run `node phone/autospin.js --board BOARD --dry` with the shield settings. Do not guess a base type.
+5. Save the complete solver output as `PLAN`. For a `[TOS]` log require `[TOS] DRY_RUN=1` on the last nonblank line, all `*_RESULT` lines `ok`, and no `MISS` or `ABORT` anywhere. Do not extract the path to bypass a refusal. Inspect the start, path, shield condition and combo count (`drag.py --plan-test PLAN` checks the log without input).
+6. **Before every send, visually compare a fresh screen with the planning reference and the complete dry plan:** all 30 rune types, overlays, start, route and masked cells with their neighbors. If any detail differs or cannot be read, stop. Neither the pixel gate nor a shadow prediction establishes identity. For the approved turn only, run `drag.py RUN_DIR FAST_REF PLAN`. If a guard refuses, stop. Never withdraw from an arena battle to clear a refusal.
+7. Send the accepted path once. Read the screen check; a large visual change does not prove a swap. Continuous animation can prevent confirmation: do not enlarge the mask or repeat the drag. `drag.py` exits `0` changed board stable (inspect the result; not proof every move reached the game), `1` stopped before touch-down, `3` touch-down attempted but inconclusive (inspect the phone and `actions.log`; never resend the drag or the release).
+
+The gate compares unmasked cell pixels with fixed thresholds (`drag.py` constants) and never uses a rune classifier. **Known gap:** adjacent animated cells can hide a swap and a corner mark can change too few pixels. A passing gate cannot replace the visual check before every send. If you cannot distinguish the runes or effects, plan manually or wait a turn. Do not add masks to clear a refusal. Passing an archived pair never establishes the current board or authorizes a drag.
+
+Offline checks (no ADB): `drag.py --gate-test`, `--plan-test`, and `test_tolerant_gate.py`, `test_guards.py`.
+
+
+ANIMATED CELLS
+--------------
+
+Start with no mask. Ordinary lock shimmer needs none; the archived 黃金之日 精英級 shocked Heart at `1,1` does.
+
+1. Identify each animation visually and verify its base, effect and solver representation. If you cannot establish the board state, stop.
+2. Name each animated cell in the board file (zero-based `column,row`, for example `# 1,1 shocked Heart`). `drag.py` does not read the board file; compare it with the explicit list yourself.
+3. List at most six cells, check the boundaries to neighbouring effects, and keep the path off every listed cell including start and end. Use the same quoted list with `--plan-test`, `--gate-test` and `drag.py RUN_DIR FAST_REF PLAN --animated "1,1"`. The gate skips the listed positions, not their neighbors. If the gate refuses, stop.
+
+
+BUBBLE RUNES
+------------
+
+A bubble prevents dissolution, conversion and explosion of its rune. A clear directly above, below, left or right frees it; a diagonal does not. While any bubble remains, team attack is zero.
+
+1. Mark each bubble `x!` in the `--board` file.
+2. Run `--dry` with several `--beam` and `--max-path` settings and read `FIRST_WAVE_CLEARED`.
+3. Require, for **each** bubble, at least one of its four direct neighbors in that list. Discard the route otherwise.
+4. Use one guarded drag for the accepted route.
+
+
+NON-GOLD OUTLINES AND UNCERTAIN PUZZLE CELLS
+--------------------------------------------
+
+- **Outline error:** a thin dotted outline made `--puzzle auto --dry` report `Puzzle outline border is partial or ambiguous`. Read the mask from the current PNG and give it manually (`--puzzle 'c,r;c,r;...'` with the same `--puzzle-image`); do not reuse an example mask for another outline. Stop if the frame is unclear.
+- **Cell error:** image mode refuses an "uncertain or modified" cell (for example an enhanced rune). Transcribe the base types of all 30 cells in row order from the PNG. Stop if a type, or an overlay's effect on the route, is unclear.
+- **No route found:** if `planPuzzle` finds none, extend a base route with random adjacent moves and accept only a route that `verifyPuzzle` in `phone/puzzle-route.js` confirms. Check the first-batch combo count before a guarded drag.
+
+
+TOUCH PROFILES AND CALIBRATION
+------------------------------
+
+`TOS_DRAG_PROFILE` (default `conservative`; `fast`; `custom:STEPS:MS:DWELL`) is read by `touch_profile.py`. `fast` is a calibration candidate, not a measured safe speed. No profile changes solver targets, route limit, scene checks or release policy. `drag.py --route-timing PLAN` compares scheduled delays offline; they are not measured turn times. Never change a profile to retry an uncertain drag. Do not reconnect or resend after a MaaTouch fault. Direct Node input is deprecated (`--legacy-live`, manual use only).
+
+**Live calibration is for the commander only:**
+
+1. Get approval for the exact stage, stamina budget and recording (use ordinary waves on a cheap stage; stop before hidden runes, a timed mechanic or a special wave).
+2. Fix the sample size before entry (for example 10 scorable turns per profile), starting with `conservative`, with the same device, transport, route limits and combo targets. Include straight moves, turns and reversals.
+3. Save the starting board, dry log, gate result, post-drag frames and a video that shows the release before any dissolve. Read the 30 colors independently from the release frame and compare with `drag.py --route-timing PLAN --observed-board ROWS.txt`; also compare corner motion on video, because equal colors can hide a missed swap.
+4. An unreadable release or swap is **unscorable**, not a pass. Do not compare new skyfall runes with the predicted swap layout. Never repeat an uncertain move to obtain a sample.
+5. Stop a profile on a missed swap, mismatch or uncertain send. Choose the fastest profile only after a full sample with zero misses and no unresolved outcomes; otherwise keep `conservative`. This does not authorize a live trial or a new default.

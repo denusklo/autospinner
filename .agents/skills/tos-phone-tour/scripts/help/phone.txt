@@ -1,0 +1,24 @@
+Connecting, recording, reading the screen, navigating (snap.sh, step.sh, prep.sh, enter.sh, screen.py, ocr.py)
+==============================================================================================================
+
+CONNECT AND RECORD
+
+1. Connect only to the identified phone (`adb devices -l`, `adb mdns services`); if unclear, ask. Do not scan the network. Direct Node commands also need `ANDROID_SERIAL`.
+2. Use a new run folder under `phone/screenshots/` and a unique number per action. Keep captures local.
+3. Inspect a fresh screenshot before each action; do not reuse coordinates from another run. Tap one visible control, log time, observation, intent, coordinates and result, and inspect before the next. After a timeout inspect first: the tap may have succeeded.
+
+
+REQUIRED OCR CHECKS
+
+- Use the repo `.venv` Python with screen.py for stamina, timer, stones, coins, tickets, backpack usage, souls and selection counts. `null` means unknown, not zero. Neither `--json` nor `--live` sends input.
+- Inspect the image even if `warnings` is `[]`; compare action, target, count and cost with the approval; scan again if the screen changes. `step.sh --scan-warnings` runs after the tap and does not replace the pre-confirm scan.
+- Read card names on the detail screen. `ocr.py --expect` helps read a name; it is never a tap gate. A portrait or partial name is not identity.
+
+
+NAVIGATE
+
+Places and taps: layouts/CURRENT names the layout version; the data is in `layouts/VERSION/places.json` (name, tap, what opens, exit, risk). Coordinates are only where they were seen: read the label on a fresh screenshot first. Inspect; never start an unapproved fight.
+
+- Distinguish free 劇情 from 戰鬥 and match the cost to the approval before battle. Do not assume main-story costs apply to 副線, 以諾時代 or events.
+- 商店, 召喚, 隊伍, ≡ menu: inspect only. Do not change settings or claim rewards.
+- Stamina recovers one point per eight minutes (2026-12-04). Arena tickets reset at noon.

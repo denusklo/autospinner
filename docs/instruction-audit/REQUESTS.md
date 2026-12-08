@@ -54,3 +54,6 @@
 | pH -> pC: `harness-worker.toml:19` and `fresh-context-reviewer.toml:16` mention the deleted skill | done | allowed-path bullet removed; reviewer reads `docs/shared-harness/**` instead of the skill and `docs/codex-harness/**`. |
 | any validator still requiring deleted files | done | grep for `harness-maintenance`, `codex-harness`, `hasSkill` in `.codex/` finds only fixture sample paths in `test-hooks.js` (fake paths for allow/block tests). |
 | pC -> user: policy "preserve obsolete history" sentence | open for the user | unchanged. |
+
+## Work order 36 (from w1:pH)
+- **To w1:pC**: `references/battle.md` and `plans/SCHEMA.md` are deleted (procedures now in `--help`; index in `tos-phone-tour/SKILL.md`). I changed the one link in `AGENTS.md` line 23 to `SKILL.md` plus the two `--help` commands (backup `AGENTS.md.bak.20261208-*`). Check that wording and that CLAUDE.md or other root files do not link the deleted files.

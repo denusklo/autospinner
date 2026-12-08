@@ -236,6 +236,14 @@ class OneParser(argparse.ArgumentParser):
         raise UsageError(message)
 
 
+def _help(topic):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    return (Path(__file__).resolve().parents[2]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
+
+
 def main(argv=None, out=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     out = out or sys.stdout
@@ -254,7 +262,7 @@ def main(argv=None, out=None):
             check_wait_options(a.timeout, a.poll)
             summary = question_file(review, a.question)
             return finish(review, summary, question_keys(summary), a.timeout, a.poll, out)
-        p = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        p = Parser(epilog=_help('states'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
         p.add_argument('run', type=Path)
         p.add_argument('cells', nargs='*')
         p.add_argument('--card', metavar='COL,ROW')

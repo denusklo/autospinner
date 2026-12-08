@@ -243,8 +243,16 @@ def render(inventory, cache, fetch):
     return '\n'.join(lines) + '\n', missing
 
 
+def _help(topic):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    return (Path(__file__).resolve().parents[4]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(epilog=_help('inventory'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     p.add_argument('inventory', type=Path); p.add_argument('cache', type=Path); p.add_argument('output', type=Path)
     p.add_argument('--fetch', action='store_true')
     a = p.parse_args()

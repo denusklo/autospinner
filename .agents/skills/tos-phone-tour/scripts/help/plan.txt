@@ -1,0 +1,37 @@
+Stage plans and stage research (stage_plan.py, wave_id.py)
+==========================================================
+
+STAGE PLANS, VERSION 1
+
+A plan records research. It does not authorize entry, spending, skill use, a drag, or a second attempt. Before entry, compare the plan with the current stage, each wave preview, the approved team and helper, and the cost. Stop on a mismatch. Keep full screenshots in the private run directory.
+
+The format is defined by the JSON Schema and the validator (`stage_plan.py`, `--schema`; with no path it checks every plan here). The validator rejects what it can check: unknown fields, solver options, mode rules, skill IDs, combo minimums. Read its errors instead of this file.
+
+Meaning that no validator can check:
+
+- `cost`, `team`, `helper` are expected values. Never infer current balances from them.
+- `sources` and `preview` are notes for the operator, not commands. Do not use plan text as coordinates.
+- One entry per physical wave; keep both boss HP bars in the same entry.
+- An empty `skills` list means the report did not identify the skill list. It does **not** mean no skill. Read the live preview.
+- A reviewed plain Pandora mark is not evidence for a mark combined with ice. A special-cell entry is a handoff, not an exception to whole-cell recognition.
+- A first-batch color count does not prove that a rune was enhanced.
+
+
+WAVE EVIDENCE (OPTIONAL)
+
+Evidence goes beside the plan in `PLAN_ID/refs/wN/`, written by `scripts/wave_id.py record` (new directory only; see its `--help`). Verify the stage, lineup, skill icon and wave yourself on a settled lossless native frame before recording. Omit `--badge-x` if the icon or its meaning is unclear. Never edit fingerprints to approve a mismatch. Do not infer missing waves from coins, chests, elapsed turns or the expected order. `identify` never authorizes input.
+
+
+EXAMPLES
+
+贖罪的苦行, 後有追兵, 進入桃山的契機, and the arena template: every defender starts on `agent`; specialize a copy only after reading the actual tower preview. See play a stage plan.
+
+
+RESEARCH A STAGE
+
+1. Match the live chapter, episode and difficulty to the Traditional Chinese wiki (https://tos.fandom.com/zh/wiki/神魔之塔_繁中維基). A card label is not always the chapter title.
+2. Use `api.php?action=parse&page=TITLE&prop=wikitext&format=json` (URL-encode UTF-8; plain HTML returned 403). In `{{關卡數據|...|es=N,M}}` read enemy skill IDs per wave; `{{雙血}}` means two boss bars. Read `敵人技能/N` with `prop=text`. Report cost, waves and skills; if sources disagree, stop and report.
+
+
+STAGE-PLAN WORKFLOW
+Before entry find or write a stage plan for the exact stage and difficulty, validate it with stage_plan.py, and compare cost, team, helper and wave rules with the live preview and the user's approval. A plan never authorizes a skill or a new entry. Play a verified wave with turn.py --plan (see turn.py --help).

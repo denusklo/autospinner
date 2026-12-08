@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from threading import Thread
 import json
+import helptext
 import special_cells
 import touch_profile
 from touch_profile import points
@@ -219,6 +220,20 @@ def capture_reference(adb, out, deadline=None):
         raw = png.tobytes()
     with out.open('xb') as dest:
         dest.write(raw)
+
+
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one guarded drag, sent at most once
+       drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
+       drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
+       drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
+       drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
+
+Exit codes of the live drag: 0 a changed board stayed stable (not proof that every move reached the game);
+1 stopped before touch-down (a guard refused; read the message, do not bypass it); 3 touch-down was attempted but
+dispatch, release or observation was inconclusive: inspect the phone and actions.log, never resend the drag or the
+release. An unknown or special rune needs the user's answer first (special_cells.py): run
+phone/tools/ask_user.py on the frame.
+'''
 
 
 def take_animated_option(args):
@@ -720,6 +735,9 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
 
 
 def main(args):
+    if args[:1] in (['--help'], ['-h']):
+        print(USAGE + '\n' + helptext.text('drag'))
+        return 0
     if args[:1] == ['--capture-ref']:
         if len(args) != 2:
             raise ValueError('Usage: drag.py --capture-ref OUT.raw|OUT.png')

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Source this file for the shared capture and device checks.
+[[ ${BASH_SOURCE[0]} == "$0" && ( ${1:-} == --help || ${1:-} == -h ) ]] && { cat "$(dirname -- "$0")/help/phone.txt" "$(dirname -- "$0")/help/prep.txt"; exit 0; }
 set -euo pipefail
 : "${TOS_SERIAL:?Set TOS_SERIAL to the verified phone serial}"
 

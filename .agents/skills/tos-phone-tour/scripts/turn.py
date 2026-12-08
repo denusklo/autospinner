@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 import drag
+import helptext
 import screen
 import stage_plan
 import wave_id
@@ -24,6 +25,15 @@ PHONE = HERE.parents[3] / 'phone'
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 PLAIN = 'ldwhlf hwfwll ldwfgw wghldd wllhfl'.replace(' ', '')
 FLAGS = stage_plan.FLAGS
+
+
+TURN_EXIT = '''
+
+Exit codes: 0 the screen shows Complete (the loop sends no input on a receipt); 2 a stop: read the JSON `reason`
+(sleep, lost focus, warning or dialog, low or unknown HP, CD limit, changed wave or stage, turn limit, unknown or
+special cell, unsettled board, solver timeout, MISS/ABORT, invalid plan, drag refusal, uncertain drag); 1 a
+configuration, capture, solver process or file error before touch-down. Evidence: turns.jsonl and actions.log in
+RUN_DIR/turn-loop-*. After touch-down never resend the move or the release.'''
 
 
 class Stop(Exception):
@@ -36,7 +46,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def options(args):
-    p = Parser(description=__doc__, allow_abbrev=False)
+    p = Parser(description=__doc__, epilog=helptext.text('turn')+TURN_EXIT, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     p.add_argument('run_dir', type=Path)
     p.add_argument('--wave-ref', type=Path, help='Verified fast PNG of the expected enemy and stage.')
     p.add_argument('--plan', type=Path, help='Validated stage plan. Does not authorize entry.')

@@ -159,8 +159,17 @@ class KnownStates:
         return self.lookup(base, ';'.join(names))
 
 
+
+def _help(topic):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    return (Path(__file__).resolve().parents[2]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
+
+
 def main(args=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(epilog=_help('states'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--cell', nargs=2, metavar=('BASE', 'STATES'))
     group.add_argument('--crop', type=Path)

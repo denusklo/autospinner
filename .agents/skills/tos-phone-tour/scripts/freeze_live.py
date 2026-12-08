@@ -16,6 +16,7 @@ Exit codes: 0 route sent; 1 refused before touch; 3 uncertain after touch (inspe
 never resend); 4 released in place after one step (turn used, no route).
 """
 import argparse
+import helptext
 import ipaddress
 import json
 import math
@@ -1846,7 +1847,7 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     solver = argv[argv.index('--') + 1:] if '--' in argv else []
     own = argv[:argv.index('--')] if '--' in argv else argv
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(description=__doc__, epilog=helptext.text('freeze'), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('mode', choices=['weather', 'reveal', 'orbs'])
     p.add_argument('--run', required=True)
     p.add_argument('--start', required=True, type=cell)

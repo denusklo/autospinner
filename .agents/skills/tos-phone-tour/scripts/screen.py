@@ -1,5 +1,6 @@
 """Read a Tower of Saviors screenshot. This tool never sends input."""
 import argparse
+import helptext
 import json
 from pathlib import Path
 import re
@@ -117,7 +118,7 @@ def inspect(frame, reader):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(epilog=helptext.text('phone+backpack'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__, allow_abbrev=False)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('image', type=Path, nargs='?')
     source.add_argument('--live', action='store_true')

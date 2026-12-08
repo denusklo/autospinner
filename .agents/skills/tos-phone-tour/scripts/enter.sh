@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+[[ ${1:-} == --help || ${1:-} == -h ]] && { cat "$(dirname -- "${BASH_SOURCE[0]}")/help/phone.txt" "$(dirname -- "${BASH_SOURCE[0]}")/help/prep.txt"; exit 0; }
 tools=$(dirname -- "$0")
 source "$tools/snap.sh"
 [[ $# == 1 && -d $1 ]] || die 'Usage: enter.sh RUN_DIR'

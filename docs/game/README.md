@@ -6,8 +6,8 @@ Index of what exists. A historical observation is not proof of what is on the ph
 |---|---|
 | Safety rules, navigation, stage research | [Phone tour skill](../../.agents/skills/tos-phone-tour/SKILL.md) |
 | Where is a city control or event? | [places.json](../../.agents/skills/tos-phone-tour/layouts/2026.700/places.json) (version in `layouts/CURRENT`) |
-| Plan a stage | [Plan schema](../../.agents/skills/tos-phone-tour/plans/SCHEMA.md) |
-| Shield settings, guarded drags, arena, rune states | [Battle playbook](../../.agents/skills/tos-phone-tour/references/battle.md) |
+| Plan a stage | `stage_plan.py --help` and the [JSON Schema](../../.agents/skills/tos-phone-tour/plans/schema/stage-plan.json) |
+| Shield settings, guarded drags, arena, rune states | `spin.sh --help`, `drag.py --help`, `turn.py --help`, `known_states.py --help` |
 | Backpack, duplicates, card operations | [Backpack skill](../../.agents/skills/tos-backpack/SKILL.md) |
 | Card inventory and team candidates | [Team glossary skill](../../.agents/skills/tos-team-glossary/SKILL.md) |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |

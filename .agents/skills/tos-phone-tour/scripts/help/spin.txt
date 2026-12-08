@@ -1,0 +1,38 @@
+Spin options and shield settings (spin.sh, autospin solver)
+===========================================================
+
+Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--first-attr-combos N] [--first-runes N]
+       [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
+       [--shock-bases X]
+Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
+the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
+move. Inspect NAME.log and actions.log. Unknown or special runes need the user's answer (ask_user.py --help).
+
+ALLOWED SPIN OPTIONS
+--------------------
+
+`spin.sh` validates every option before device access (`scripts/spin.sh` is the list); each option may be used once, and it refuses `--board`, `--check`, `--confirm` and `--rounds`. For a board file use Plan from a full PNG. Do not combine `--first-runes` with `--first-combos` or `--first-attr-combos`.
+
+
+MATCH THE SKILL TO THE SOLVER SETTING
+-------------------------------------
+
+`X` means the specified rune type. Pandora needs at least five total combos for the large multiplier. Cascades count for the leader, not for first-batch conditions.
+
+| Enemy skill | Setting or action |
+|---|---|
+| 反首消X符石盾 / 連擊零化【X】 | `--first-wave-no X` prevents a first-batch match of X. |
+| 三屬盾 / 五屬盾 | `--first-wave-have=w,f,g` or `=w,f,g,l,d`: match those colors in the same first batch. |
+| 累積 N X 符石盾 | `--clear-all X` each turn; drop `--first-combos` while the shield prevents damage. With fewer than three X runes play for combos to refill the board. Inspect the remaining count after each turn. |
+| 固定 N 連擊盾 / ≥N Combo | `--first-combos N` for exactly N; `N+` for at least N. |
+| Enemy skill 581 | On the enemy attack turn fewer than seven **total** combos costs 100% HP. This is not a first-batch shield. |
+| 首消全X盾 | `--clear-all X` clears every X in the first batch. |
+| 十字盾 | `--puzzle cross --dry`. A Heart cross satisfies the cross shield. |
+| 十字盾【≥1組X】 | `--puzzle cross --puzzle-type X --dry` with the required color. |
+| 拼圖盾 + 首殺盾 | `--puzzle auto --dry` for the fixed outline. Compare the detected mask with the screenshot, then plan with the verified mask, color and `--first-combos 5+`. |
+| 泡沫符石 (6951) | Mark each bubble `x!` in the board file; use the bubble procedure in `drag.py --help` before a guarded drag. |
+| 電擊 N 顆 | Board file with `^` on each shocked cell; avoid them on the route and clear them with a match. |
+| 碎裂 | Board file with `x!` on each shattered cell; do not touch or dissolve them; expect fewer first-batch combos. |
+| 始終盾 / 指定起點終點 | `--start c,r --end c,r` with the visible cells. |
+
+Rune state **Iced** (skill 491, wave 3 of 瘋拆禮物夜, user-confirmed 2026-12-04): on the first turn all 30 runes can match, so use base colors in the dry plan and clear as many iced runes as possible; each iced rune left cannot match for the next three turns. Do not apply the first-turn rule to a later turn without examining the new board. The purple skull at `(5,0)` is the Pandora team's 災害 position mark: a marked rune counts as its normal color and the skull does not prevent contact or a match. If ice or another effect is also present, apply that rule separately.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+[[ ${1:-} == --help || ${1:-} == -h ]] && { cat "$(dirname -- "${BASH_SOURCE[0]}")/help/phone.txt" "$(dirname -- "${BASH_SOURCE[0]}")/help/prep.txt"; exit 0; }
 tools=$(cd -- "$(dirname -- "$0")" && pwd)
 source "$tools/snap.sh"
 usage='Usage: step.sh RUN_DIR N X Y LABEL [--scan-warnings]'

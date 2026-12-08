@@ -150,8 +150,16 @@ def build(pass_id, pairs, reader, data=DATA):
     return result
 
 
+def _help(topic):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    return (Path(__file__).resolve().parents[2]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__); g=p.add_mutually_exclusive_group(required=True)
+    p=argparse.ArgumentParser(epilog=_help('backpack'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); g=p.add_mutually_exclusive_group(required=True)
     g.add_argument('--archive',action='store_true'); g.add_argument('--pairs',type=Path,help='CSV with grid,detail,col,row,slot and optional layout,center_y,verified_name,source.')
     p.add_argument('--pass-id'); a=p.parse_args(); reader=screen.engine()
     if a.archive:

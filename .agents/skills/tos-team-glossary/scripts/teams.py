@@ -59,8 +59,16 @@ def candidate(rows, purpose, leader_slot=None):
                 caveat='Base stats only. Review skills, level, cost, helper and stage before use. Not an equipped team.')
 
 
+def _help(topic):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    return (Path(__file__).resolve().parents[4]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(epilog=_help('inventory'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('screen'); s.add_argument('image', type=Path)
     s = sub.add_parser('candidate'); s.add_argument('inventory', type=Path); s.add_argument('purpose', choices=('demo', 'dragon'))

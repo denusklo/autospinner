@@ -1,0 +1,52 @@
+Preparing and entering a battle (prep.sh, enter.sh, step.sh, snap.sh)
+=====================================================================
+
+Usage: snap.sh RUN_DIR NAME             save a full PNG (fast.py OUT.jpg for a quick JPG preview)
+       step.sh RUN_DIR N X Y LABEL [--scan-warnings]   capture, check foreground, tap ONCE, capture the result
+       prep.sh RUN_DIR                  one preparation tap per call (stage, ally slot, helper, 選擇); inspect each result
+       enter.sh RUN_DIR                 ONE tap at the 確定 position: spends stamina, does not read the stage title
+All need TOS_SERIAL. OCR first (screen.py --help). After a tap error inspect the phone; never repeat the tap.
+
+PREPARE ONE BATTLE
+------------------
+
+1. Match the stage, difficulty, cost and enemy skills to the live preview and the wiki. Confirm the user's stamina approval.
+2. Inspect the current team. Do not change teams without explicit approval. Choose the official helper.
+3. On 戰鬥準備 open 關卡資訊 and inspect each wave's enemies (HP, attack, defense, CD, skills) against the wiki.
+4. Read stamina with `screen.py`. Before 確定 scan the preparation screen (see the safety card in SKILL.md). Capture the first wave after approved entry.
+
+Use a new run folder per battle. Live scripts require `TOS_SERIAL`; offline tests and OCR on saved images do not touch the phone. `prep.sh` taps once per call; inspect each result and stop if a control moved. `enter.sh` taps once and **spends stamina** without reading the stage title: compare stage, difficulty, cost and the visible 確定 with the approval first. `spin.sh RUN_DIR NAME [options]` plays one approved ordinary turn through a dry solver run and the guarded executor. Exit 3 means uncertain: never repeat the move.
+
+OCR (`ocr.py --expect`) reads a name or label. Never connect an OCR exit code to a tap command. No OCR measurement establishes tap safety.
+
+COMPARE EACH CAPTURED BATTLE BOARD (SHADOW ONLY)
+------------------------------------------------
+
+Run `phone/tools/shadow_board.py` on every saved battle board; inspect the image first, since the tool cannot tell a board from a dialog or a moving board. It sends no input. Give comparison references only for the **same board before the move**, from a capture log, not a solver plan. The classifier never decides a move. If readings disagree, inspect the full PNG and keep the crop for labeling. If the board or an effect is uncertain, stop. Never turn predictions into solver input or bypass a drag guard.
+
+**Ask when unsure:** stop if a rune or overlay is uncertain or a new state appears; use `phone/tools/ask_user.py RUN CELL... --image FRAME.png`, wait for the user, and add a scoped rule to scripts/help/states.txt for each user-confirmed new state before planning around it. Review disagreements after each session with `phone/tools/feedback.py`, `review_ui.py` and `retrain.py` (`--help`); see `known_states.py --help`.
+
+
+ARENA (競技場)
+-----------
+
+Use **挑戰競技場**, not 晉階試煉, for the 競技場戰鬥 task. **Never withdraw** (a withdrawal uses a ticket and gives no score or task credit). Preparation (戰鬥準備) spends no ticket; one entry costs one ticket; stop at zero tickets or an unclear cost and never buy a refill. Tickets reset at noon. Inspect each defender's skills (the tower color does not tell them) and read each wave against the shield table; do not use 刷新 (cost unverified). Choose an approved helper; no mercenary and no team change. After a result read the remaining tickets and the task bar; stop if the counter did not advance. 戰力點: zero HP costs 30% of the points, zero points loses; there is no stone revival or 龍刻. Rank uses remaining points, turns, highest combo, last-turn damage and clear time.
+
+
+TEAM AND STAGE RULES
+--------------------
+
+- Before entry check title, difficulty, cost, NEW/CLEAR and backpack space. A first-clear reward is not a repeat reward. A relic (遺跡特許) coin fee applies on entry; stamina approval does not authorize it. A 神木之芽 is not a Magic Stone.
+- **潘朵拉盒子** is a turn-start 龍脈儀 team ability, not a portrait skill or 龍刻脈動. Inspect the gauge before use. For three turns the outer columns cannot dissolve or explode and each real combo adds six counted combos; use `--sealed 0,5` only while it is active. An Elf mark alone is not enhancement. Five total combos give the leader pair its large multiplier. A damage estimate alone does not establish a clear.
+- Locked runes move and match; do not mark them `!`. Inspect each active-skill portrait after a reset; saved CD readings are not readiness.
+
+
+PHONE AND TOOL HAZARDS
+----------------------
+
+- Before every action batch require `mWakefulness=Awake` and the game in the foreground. A sleeping phone can return a black image, all `Wood!` or "did not settle". Never unlock the secure lock screen; ask the user.
+- A full PNG over Wi-Fi can take about 30 seconds; use the small JPG for navigation only. If the fast reference or gate capture fails, stop; do not substitute a resized screencap or a preview JPG.
+- In Git Bash use `MSYS_NO_PATHCONV=1` for `adb pull` with `/sdcard/...` paths. Avoid escaped Windows paths in `node -e`.
+- Enhanced (sparkling) runes can stop the board from settling. Use the last complete settle rows or read all 30 cells from a full PNG. If any cell is unclear, stop; then `--board BOARD --dry`, inspect the plan, and use the guarded drag for the approved turn.
+- On animated boards `--check` or settle can take more than 60 seconds. Use `timeout`; inspect the log and a new screen before any further action.
+- At the level-up screen (level 400 to 401) 返回選單 does not respond; stamina above the cap does not rise. Read the actual stamina before the next budget decision.

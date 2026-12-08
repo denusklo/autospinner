@@ -27,6 +27,15 @@ Treat existing untracked files as uncommitted. For uncommitted changes without a
 - For recognition changes, capture the board first with `node phone/autospin.js --check`. This writes local artifacts. Ask the user about ambiguous game semantics before changing the solver.
 - For workflow failures, keep changes to the bounded task and stop after the shared retry budget.
 
+## Builders work in a separate copy
+
+The main folder `C:\Projectsutospinner` belongs to the live phone operator. It receives only reviewed work (user rule, 2026-12-09).
+
+- A builder (any agent that edits code, tests, skills or docs for a work order) works in its own Git worktree: `git worktree add C:\Projectsutospinner-wt\<order> -b wo/<order> master`. Never create it inside `phone/screenshots`.
+- No junctions or symlinks from a worktree into the main folder. Run Python with `C:\Projectsutospinner\.venv\Scripts\python.exe` and read local data (`phone/datasets`, `phone/screenshots`) from the main folder by absolute path, read-only.
+- The builder commits on its branch. After an accepted review the commander merges the branch into `master` in the main folder, runs `node docs/shared-harness/harness-check.js --full`, and removes the worktree with `git worktree remove` (without `--force`).
+- The phone operator never edits tracked files and reports any tool message it does not know.
+
 ## Verification and independent review
 
 Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus every test file in parallel, about 15-30 s), then a behavior check for phone code. State exactly what was observed when a device is unavailable.

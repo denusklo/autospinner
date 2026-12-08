@@ -1,9 +1,11 @@
 /*
 Status: COMPLETE
-Purpose: One command that runs every harness check (replaces the command lists that were repeated in AGENTS.md, CLAUDE.mdand the policy).
-Usage: node docs/shared-harness/harness-check.js            run all five checks, stop at the first failure
+Purpose: One command for every harness and test check (replaces the command lists repeated in AGENTS.md, CLAUDE.md and the policy).
+Usage: node docs/shared-harness/harness-check.js            harness validators, then every test file in the fast tier (about 15-30 s), stop at the first failure
+       node docs/shared-harness/harness-check.js --full     the same, then the full tier (slow files and `verify.js --full`; several minutes)
+       node docs/shared-harness/harness-check.js --app      syntax checks of the application JS, then the fast tier only (no validators)
        node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes)
-       node docs/shared-harness/harness-check.js --app        node --check on application JS, recognition signature checks, doc link tests, then node verify.js (about 65 s)
+Tests are discovered and run in parallel by docs/shared-harness/run-tests.js (tiers in test-tiers.json).
 */
 'use strict';
 
@@ -13,21 +15,21 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const EXPECTED_ROOT = path.win32.normalize('C:\\Projects\\autospinner').toLowerCase();
 const GIT = ['-c', 'safe.directory=C:/Projects/autospinner'];
+const RUN_TESTS = 'docs/shared-harness/run-tests.js';
 
-// python3 on this machine can be an embedded build without the full stdlib; prefer python.
-const PYTHON = spawnSync('python', ['--version']).status === 0 ? 'python' : 'python3';
-
-const CHECKS = [
+const VALIDATORS = [
   ['shared validator self-test', process.execPath, ['docs/shared-harness/validate-shared-harness.js', '--self-test']],
   ['shared validator', process.execPath, ['docs/shared-harness/validate-shared-harness.js']],
   ['codex harness validator', process.execPath, ['.codex/hooks/validate-harness.js']],
-  ['hook tests', process.execPath, ['.codex/hooks/test-hooks.js']],
-  ['skill and game doc links', PYTHON, ['.agents/skills/tos-phone-tour/scripts/test_skill_docs.py']],
   ['git diff --check', 'git', [...GIT, 'diff', '--check']]
 ];
+const SYNTAX = ['algorithm.js', 'content.js', 'phone/autospin.js', 'phone/parallel.js']
+  .map(file => [`syntax ${file}`, process.execPath, ['--check', file]]);
+const FAST_TESTS = ['tests (fast tier)', process.execPath, [RUN_TESTS, '--fast']];
+const FULL_TESTS = ['tests (full tier)', process.execPath, [RUN_TESTS, '--full']];
 
 function run(command, args) {
-  return spawnSync(command, args, { cwd: ROOT, encoding: 'utf8' });
+  return spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
 function rootOk() {
@@ -45,25 +47,16 @@ function preflight() {
   return branch.status === 0 && status.status === 0 ? 0 : 1;
 }
 
-const APP_CHECKS = [
-  ['syntax algorithm.js', process.execPath, ['--check', 'algorithm.js']],
-  ['syntax content.js', process.execPath, ['--check', 'content.js']],
-  ['syntax phone/autospin.js', process.execPath, ['--check', 'phone/autospin.js']],
-  ['syntax phone/parallel.js', process.execPath, ['--check', 'phone/parallel.js']],
-  ['phone/test-signatures.js', process.execPath, ['phone/test-signatures.js']],
-  ['skill and game doc links', PYTHON, ['.agents/skills/tos-phone-tour/scripts/test_skill_docs.py']],
-  ['verify.js', process.execPath, ['verify.js']]
-];
-
-function all(checks = CHECKS) {
+function all(checks) {
   if (!rootOk()) {
     console.error(`HARNESS_CHECK FAIL wrong repository root: ${ROOT}`);
     return 1;
   }
   for (const [label, command, args] of checks) {
+    const started = Date.now();
     const result = run(command, args);
-    const lastLine = ((result.stdout || '') + (result.stderr || '')).trim().split(/\r?\n/).filter(line => !/^warning: .*CRLF/.test(line)).pop() || '';
-    console.log(`${result.status === 0 ? 'PASS' : 'FAIL'} ${label} (exit ${result.status}): ${lastLine}`);
+    const lines = ((result.stdout || '') + (result.stderr || '')).trim().split(/\r?\n/).filter(line => !/^warning: .*CRLF/.test(line));
+    console.log(`${result.status === 0 ? 'PASS' : 'FAIL'} ${label} (exit ${result.status}, ${((Date.now() - started) / 1000).toFixed(1)} s): ${lines.pop() || ''}`);
     if (result.status !== 0) {
       process.stderr.write((result.stdout || '') + (result.stderr || ''));
       return 1;
@@ -73,5 +66,13 @@ function all(checks = CHECKS) {
   return 0;
 }
 
-if (require.main === module) process.exit(process.argv.includes('--preflight') ? preflight() : all(process.argv.includes('--app') ? APP_CHECKS : CHECKS));
-module.exports = { CHECKS, rootOk };
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  let code;
+  if (argv.includes('--preflight')) code = preflight();
+  else if (argv.includes('--app')) code = all([...SYNTAX, FAST_TESTS]);
+  else if (argv.includes('--full')) code = all([...VALIDATORS, ...SYNTAX, FULL_TESTS]);
+  else code = all([...VALIDATORS, ...SYNTAX, FAST_TESTS]);
+  process.exit(code);
+}
+module.exports = { VALIDATORS, rootOk };

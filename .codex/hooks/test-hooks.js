@@ -7,21 +7,30 @@ Source of truth: the hook scripts in this directory.
 'use strict';
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PRE = path.join(__dirname, 'pre-tool-use-guard.js');
 const STOP = path.join(__dirname, 'completion-evidence-guard.js');
 const VALIDATOR = path.join(__dirname, 'validate-harness.js');
 
-function runHook(script, payload, raw) {
-  const input = raw === undefined ? JSON.stringify(payload) : raw;
-  const result = spawnSync(process.execPath, [script], {
-    cwd: ROOT,
-    input,
-    encoding: 'utf8',
-    windowsHide: true
+// Run a node script with optional stdin; resolves { status, stdout, stderr }. Cases are independent, so they run concurrently.
+function runNode(args, input) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, args, { cwd: ROOT, windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('close', status => resolve({ status, stdout, stderr }));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input === undefined ? '' : input);
   });
+}
+
+async function runHook(script, payload, raw) {
+  const input = raw === undefined ? JSON.stringify(payload) : raw;
+  const result = await runNode([script], input);
   if (result.status !== 0) {
     throw new Error(`hook process exited ${result.status}: ${(result.stderr || '').trim()}`);
   }
@@ -143,30 +152,29 @@ const cases = [
   ['block invalid Stop JSON', STOP, null, true, '{invalid']
 ];
 
+async function main() {
 let failures = 0;
-for (const item of cases) {
+const outcomes = await Promise.all(cases.map(async item => {
   const [name, script, payload, expectedBlocked, raw] = item;
   try {
-    const result = runHook(script, payload, raw);
+    const result = await runHook(script, payload, raw);
     if (result.blocked !== expectedBlocked) {
       throw new Error(`expected blocked=${expectedBlocked}, observed ${result.blocked}`);
     }
     if (expectedBlocked && !/Corrective next step:/i.test(result.reason)) {
       throw new Error('blocked result lacks a corrective next step');
     }
-    console.log(`PASS ${name}`);
+    return `PASS ${name}`;
   } catch (error) {
-    failures += 1;
-    console.error(`FAIL ${name}: ${error.message}`);
+    return `FAIL ${name}: ${error.message}`;
   }
+}));
+for (const line of outcomes) {
+  if (line.startsWith('FAIL')) { failures += 1; console.error(line); } else console.log(line);
 }
 
 try {
-  const result = spawnSync(process.execPath, [VALIDATOR, '--self-test'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    windowsHide: true
-  });
+  const result = await runNode([VALIDATOR, '--self-test']);
   if (result.status !== 0 || !/VALIDATOR_SELF_TEST PASS/.test(result.stdout || '')) {
     throw new Error(`validator self-test exited ${result.status}`);
   }
@@ -183,3 +191,5 @@ if (failures === 0) {
 }
 console.error(`HOOK_TESTS FAIL ${failures}/${total}`);
 process.exit(1);
+}
+main();

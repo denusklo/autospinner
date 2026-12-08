@@ -1,5 +1,7 @@
 """Offline regressions. The suite does not need an ADB transport or a wiki connection."""
 import csv
+import hashlib
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -10,6 +12,29 @@ from unittest.mock import patch
 import glossary as wiki
 import inventory as inv
 import teams
+
+sys.path.insert(0, str(inv.ROOT / '.agents/skills/tos-phone-tour/scripts'))
+import ocr_cache  # noqa: E402
+
+ocr_cache.install()  # OCR model output replayed from tos-phone-tour/scripts/fixtures/ocr-cache.json
+
+
+# Speed: images are decoded once per content (callers get a private copy), and the atomic-write
+# helper's disk sync is skipped (the tests check what is written, not durability).
+_frames = {}
+_real_read_frame = inv.screen.read_frame
+
+
+def cached_read_frame(path):
+    data = Path(path).read_bytes()
+    key = hashlib.sha1(data).digest()  # by content: the tests copy the same images into new temp folders
+    if key not in _frames:
+        _frames[key] = _real_read_frame(path)
+    return _frames[key].copy()
+
+
+inv.screen.read_frame = cached_read_frame
+os.fsync = lambda fd: None
 
 ARCH = inv.ROOT / 'phone/screenshots'
 FULL = ARCH / 'full-scan-20261201-031312'

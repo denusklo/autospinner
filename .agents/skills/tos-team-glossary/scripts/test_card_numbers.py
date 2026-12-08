@@ -1,5 +1,7 @@
 """Exercise the number-first scan with saved images and a private wiki cache."""
+import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -12,6 +14,29 @@ import numpy as np
 
 import glossary as wiki
 import inventory as inv
+
+sys.path.insert(0, str(inv.ROOT / '.agents/skills/tos-phone-tour/scripts'))
+import ocr_cache  # noqa: E402
+
+ocr_cache.install()  # OCR model output replayed from tos-phone-tour/scripts/fixtures/ocr-cache.json
+
+
+# Speed: images are decoded once per content (callers get a private copy), and the atomic-write
+# helper's disk sync is skipped (the tests check what is written, not durability).
+_frames = {}
+_real_read_frame = inv.screen.read_frame
+
+
+def cached_read_frame(path):
+    data = Path(path).read_bytes()
+    key = hashlib.sha1(data).digest()  # by content: the tests copy the same images into new temp folders
+    if key not in _frames:
+        _frames[key] = _real_read_frame(path)
+    return _frames[key].copy()
+
+
+inv.screen.read_frame = cached_read_frame
+os.fsync = lambda fd: None
 
 ARCH = inv.ROOT / 'phone/screenshots'
 SLOT1 = ARCH / 'cards-20261206-142416'
@@ -488,11 +513,12 @@ class Numbers(unittest.TestCase):
     def test_rapidocr_hides_weak_fragment_but_number_reader_counts_its_box(self):
         footer = np.zeros((176, 440, 3), np.uint8)
         boxes = [np.array([[x, 70], [x+32, 70], [x+32, 100], [x, 100]], dtype=np.float32) for x in (190, 230)]
-        with patch.object(self.reader, 'auto_text_det', return_value=(boxes, 0)), patch.object(
-                self.reader, 'text_rec', return_value=([('27', .95), ('04', .49)], 0)) as recognize:
-            self.assertEqual([r[0] for r in inv.screen.rows(self.reader, footer)], ['27'])
+        reader = self.reader._real()  # this test patches the model internals, so it needs the real engine, not the cache
+        with patch.object(reader, 'auto_text_det', return_value=(boxes, 0)), patch.object(
+                reader, 'text_rec', return_value=([('27', .95), ('04', .49)], 0)) as recognize:
+            self.assertEqual([r[0] for r in inv.screen.rows(reader, footer)], ['27'])
             recognize.reset_mock()
-            self.assertIsNone(inv.portraits.footer_number(self.reader, footer))
+            self.assertIsNone(inv.portraits.footer_number(reader, footer))
             recognize.assert_not_called()
 
     def test_footer_cannot_substitute_stats_or_join_fragments(self):

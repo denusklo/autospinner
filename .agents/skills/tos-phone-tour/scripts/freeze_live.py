@@ -671,7 +671,7 @@ def header_ok(lines, wait):
     caps = False
     while time.monotonic() < end:
         try:
-            line = lines.get(timeout=max(0.01, end - time.monotonic()))
+            line = CLOCK.get(lines, max(0.01, end - time.monotonic()))
         except queue.Empty:
             return False
         if line is None:
@@ -692,6 +692,28 @@ def header_ok(lines, wait):
 PLAN_TEXT = {}  # (run dir, tag) -> solver log text kept in memory while the game is paused (plan(defer=True))
 
 
+class RealClock:
+    """The waits on worker threads and queues. Production uses real time; the tests install a virtual clock
+    (test_freeze_live.VirtualClock) so that no test waits for real. time.sleep and time.monotonic are read from
+    the `time` module at each call, so a test can replace that too."""
+    @staticmethod
+    def spawn(target):
+        worker = threading.Thread(target=target, daemon=True)
+        worker.start()
+        return worker
+
+    @staticmethod
+    def join(worker, timeout):
+        worker.join(timeout)
+
+    @staticmethod
+    def get(lines, timeout):
+        return lines.get(timeout=timeout)   # raises queue.Empty
+
+
+CLOCK = RealClock()
+
+
 def bounded_call(fn, deadline):
     """Run FN in a daemon thread and wait for it at most until DEADLINE (monotonic). Returns (result, timed_out);
     an exception of FN (also Ctrl+C-like ones) is raised here. A late FN is abandoned, its result is discarded."""
@@ -702,9 +724,8 @@ def bounded_call(fn, deadline):
             box['res'] = fn()
         except BaseException as e:  # noqa: BLE001 - re-raised in the caller
             box['exc'] = e
-    worker = threading.Thread(target=work, daemon=True)
-    worker.start()
-    worker.join(max(0.0, deadline - time.monotonic()))
+    worker = CLOCK.spawn(work)
+    CLOCK.join(worker, max(0.0, deadline - time.monotonic()))
     if 'exc' in box:
         raise box['exc']
     if 'res' in box:
@@ -811,14 +832,13 @@ class OrbDetector:
 
     def __init__(self, frozen):
         self.box = {}
-        self.worker = threading.Thread(target=lambda: self.box.update(res=detect_orbs(frozen)), daemon=True)
-        self.worker.start()
+        self.worker = CLOCK.spawn(lambda: self.box.update(res=detect_orbs(frozen)))
 
     def done(self):
         return 'res' in self.box
 
     def get(self, timeout):
-        self.worker.join(max(0.0, timeout))
+        CLOCK.join(self.worker, max(0.0, timeout))
         if 'res' in self.box:
             return self.box['res']
         return dict(count=None, confidence=0.0, confident=False, boxes=[], reason='detector not finished in time',
@@ -849,9 +869,8 @@ def bounded_lookup(path, deadline):
     if remaining <= 0:
         return timed_out
     box = {}
-    worker = threading.Thread(target=lambda: box.update(res=lookup_agent_answer(path)), daemon=True)
-    worker.start()
-    worker.join(max(0.0, deadline - time.monotonic()))
+    worker = CLOCK.spawn(lambda: box.update(res=lookup_agent_answer(path)))
+    CLOCK.join(worker, max(0.0, deadline - time.monotonic()))
     return box.get('res', timed_out)
 
 
@@ -1765,7 +1784,7 @@ def run(args, dev=None):
                         eof = False
                         while True:
                             try:
-                                msg = lines.get(timeout=max(0.01, end - time.monotonic()))
+                                msg = CLOCK.get(lines, max(0.01, end - time.monotonic()))
                             except queue.Empty:
                                 break
                             if msg is None:

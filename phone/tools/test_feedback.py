@@ -11,6 +11,9 @@ import feedback as f
 import retrain as r
 from model_store import active, portrait_rows, rune_path, sha
 from ocr import corrected, normalize
+import ocr_cache
+
+ocr_cache.install()  # OCR model output replayed from the committed fixture (see ocr_cache.py)
 
 
 def refuses(fn,part):

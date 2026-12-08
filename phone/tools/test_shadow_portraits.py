@@ -13,6 +13,9 @@ from portrait_archive import archive_pairs, FULL, CARDS, CARDS2, D8, position
 from rune_data import append_board, cells, frame, records
 from shadow_board import UNSCORED, board_labels, detected, observe
 from train_cell_classifier import DATA, features
+import ocr_cache
+
+ocr_cache.install()  # OCR model output replayed from the committed fixture (see ocr_cache.py)
 
 
 def refused(fn,*args):

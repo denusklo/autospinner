@@ -3,13 +3,17 @@
 Replaces prose that only restated or promised these facts: every relative link and
 anchor resolves, and every script path named in backticks exists.
 """
+import contextlib
+import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -134,32 +138,69 @@ def index_commands(name):
     return found
 
 
+def help_in_process(path):
+    """`path --help` run in this process: same argparse output and exit code, without a new interpreter
+    (and its OpenCV/OCR imports) per script. Returns (exit code, stdout, stderr)."""
+    out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')   # scripts call sys.stdout.reconfigure(...)
+    err = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+    argv, sys.argv = sys.argv, [str(path), '--help']
+    cwd, scripts_dir = os.getcwd(), str(path.parent)
+    sys.path.insert(0, scripts_dir)
+    code = 0
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                runpy.run_path(str(path), run_name='__main__')
+            except SystemExit as exit_:
+                code = exit_.code or 0
+    finally:
+        sys.argv = argv
+        sys.path.remove(scripts_dir)
+        os.chdir(cwd)
+    out.flush(); err.flush()
+    return code, out.buffer.getvalue().decode('utf-8'), err.buffer.getvalue().decode('utf-8')
+
+
+def help_in_pipe(path, python):
+    """A real child process with a plain Windows pipe (cp1252); returns the CompletedProcess (bytes)."""
+    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
+    return subprocess.run([str(python), '-B', str(path), '--help'], capture_output=True, env=env, timeout=60, cwd=ROOT)
+
+
 class IndexCommands(unittest.TestCase):
     def test_every_index_command_exists_and_documents_itself(self):
-        python = repo_python()
         bash = shutil.which('bash')
-        # A plain Windows pipe (cp1252): the help holds CJK text and must still print.
         env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
         env['TOS_SERIAL'] = 'offline-only'
+        paths = [path for name in INDEX_ROOT for path in index_commands(name)]
+        for path in paths:
+            self.assertTrue(path.exists(), str(path))
+
+        def one(path):
+            if path.suffix == '.py':
+                return path, *help_in_process(path)
+            run = subprocess.run([bash, str(path), '--help'], capture_output=True, text=True, encoding='utf-8',
+                                 timeout=60, env=env, cwd=ROOT)
+            return path, run.returncode, run.stdout, run.stderr
+        shells = [path for path in paths if path.suffix != '.py']
+        with ThreadPoolExecutor(max_workers=8) as pool:   # the .sh helps only wait on bash start-up
+            shell_results = {r[0]: r for r in pool.map(one, shells)}
         seen = 0
-        for name in INDEX_ROOT:
-            for path in index_commands(name):
-                self.assertTrue(path.exists(), str(path))
-                cmd = [str(python), '-B', str(path), '--help'] if path.suffix == '.py'                     else [bash, str(path), '--help']
-                run = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=60, env=env, cwd=ROOT)
-                self.assertEqual(run.returncode, 0, f'{path.name}: {run.stderr[-300:]}')
-                self.assertEqual(run.stderr.strip(), '', f'{path.name}: {run.stderr[-300:]}')
-                for option in KEY_OPTIONS[path.name]:
-                    self.assertIn(option, run.stdout, f'{path.name} --help lacks {option}')
-                seen += 1
+        for path in paths:
+            _, code, stdout, stderr = shell_results[path] if path in shell_results else one(path)
+            self.assertEqual(code, 0, f'{path.name}: {stderr[-300:]}')
+            self.assertEqual(stderr.strip(), '', f'{path.name}: {stderr[-300:]}')
+            for option in KEY_OPTIONS[path.name]:
+                self.assertIn(option, stdout, f'{path.name} --help lacks {option}')
+            seen += 1
         self.assertGreaterEqual(seen, 18)
 
     def test_help_survives_a_cp1252_pipe_and_shows_cjk(self):
-        env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
         python = repo_python()
-        for path in (SCRIPTS/'turn.py', SCRIPTS/'stage_plan.py', SCRIPTS/'drag.py', SCRIPTS/'screen.py'):
-            run = subprocess.run([str(python), '-B', str(path), '--help'],
-                                 capture_output=True, env=env, timeout=60, cwd=ROOT)
+        paths = (SCRIPTS/'turn.py', SCRIPTS/'stage_plan.py', SCRIPTS/'drag.py', SCRIPTS/'screen.py')
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            runs = list(pool.map(lambda path: help_in_pipe(path, python), paths))
+        for path, run in zip(paths, runs):
             self.assertEqual(run.returncode, 0, path.name)
             self.assertTrue(any(ord(c) > 0x2e80 for c in run.stdout.decode('utf-8')), path.name)
 

@@ -10,6 +10,9 @@ import numpy as np
 import stage_plan
 import turn
 import wave_id as wid
+import ocr_cache
+
+ocr_cache.install()  # OCR model output replayed from the committed fixture (see ocr_cache.py)
 
 
 def evidence(stage,n):

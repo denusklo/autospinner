@@ -1,10 +1,15 @@
 """Local OCR regressions. Use .venv/Scripts/python from the repository root."""
+import contextlib
+import io
 import json
 from pathlib import Path
-import subprocess
 import sys
 
+import ocr
+import ocr_cache
 from ocr import contains, normalize
+
+ocr_cache.install()  # model output replayed from fixtures/ocr-cache.json; everything after the model runs for real
 
 SCRIPT = Path(__file__).resolve().with_name('ocr.py')
 ARCHIVE = SCRIPT.parents[4] / 'phone/screenshots'
@@ -12,8 +17,19 @@ WARNING = '分解內容包含稀有或有潛力的封印卡'
 
 
 def trial(image, code, *args):
-    result = subprocess.run([sys.executable, '-B', SCRIPT, ARCHIVE / image, '--json', *args],
-                            capture_output=True, encoding='utf-8', timeout=90)
+    """Run the ocr.py command line in-process (same parser, exit codes and streams as the script)."""
+    out, err = io.StringIO(), io.StringIO()
+    argv = ['ocr.py', str(ARCHIVE / image), '--json', *args]
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        old, sys.argv = sys.argv, argv
+        try:
+            try:
+                status = ocr.main()
+            except SystemExit as exit_:
+                status = exit_.code
+        finally:
+            sys.argv = old
+    result = type('R', (), dict(returncode=status or 0, stdout=out.getvalue(), stderr=err.getvalue()))
     if result.returncode != code:
         raise AssertionError((image, result.returncode, result.stderr))
     if code == 2:

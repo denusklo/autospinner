@@ -7,6 +7,9 @@ import tempfile
 from threading import Thread
 from urllib.parse import urlencode
 from unittest.mock import patch
+# Port 0 = a free port per server (no shared port). A generous socket timeout only bounds a hang;
+# it is never waited out, so a loaded machine cannot fail the test. serve_forever polls every 10 ms so shutdown is fast.
+HTTP_TIMEOUT = 60
 import ask_user
 import feedback as f
 import retrain
@@ -85,9 +88,9 @@ def example_regressions(root):
     later='2026-12-05T01:00:00+00:00'  # Later than 08:00 at UTC+8.
     def update(**kwargs): q.change(review,lambda rows: rows[key].update(kwargs))
     def choice(html,name): return html.split('name="state" value="'+name+'"',1)[1].split('</label>',1)[0]
-    h=ui.server(0,review,run); t=Thread(target=h.serve_forever,daemon=True); t.start()
+    h=ui.server(0,review,run); t=Thread(target=lambda: h.serve_forever(poll_interval=0.01),daemon=True); t.start()
     def request(method,path,data=None,headers=None):
-        c=HTTPConnection(*h.server_address,timeout=5)
+        c=HTTPConnection(*h.server_address,timeout=HTTP_TIMEOUT)
         try:
             c.request(method,path,data,headers or {}); response=c.getresponse(); return response.status,response.read()
         finally: c.close()
@@ -167,9 +170,9 @@ def decision_forms(root):
     # Repeating collection must not overwrite the existing guild decision prompt.
     ask_user.ask(run,['2,6'],card=True,review=review)
     explicit,[other]=ask_user.ask(run,['2,0'],card=True,review=review,question='Inspect this choice?')
-    h=ui.server(0,review,run); t=Thread(target=h.serve_forever,daemon=True); t.start()
+    h=ui.server(0,review,run); t=Thread(target=lambda: h.serve_forever(poll_interval=0.01),daemon=True); t.start()
     def req(path,data=None):
-        c=HTTPConnection(*h.server_address,timeout=5)
+        c=HTTPConnection(*h.server_address,timeout=HTTP_TIMEOUT)
         try:
             body=urlencode(data) if data is not None else None
             c.request('POST' if body else 'GET',path,body,{'Content-Type':'application/x-www-form-urlencoded'})
@@ -274,9 +277,9 @@ def exercise(root):
     q.human_label(review,ids[1],dict(base='fire',state='normal',handling='unknown'))
     def files(): return {p.relative_to(root).as_posix():f.digest(p) for p in root.rglob('*') if p.is_file()}
     before=files()
-    h=ui.server(0,review,root/'archive'); t=Thread(target=h.serve_forever,daemon=True); t.start()
+    h=ui.server(0,review,root/'archive'); t=Thread(target=lambda: h.serve_forever(poll_interval=0.01),daemon=True); t.start()
     def req(method,path,data=None,headers=None):
-        c=HTTPConnection('127.0.0.1',h.server_port,timeout=3); c.request(method,path,data,headers or {}); resp=c.getresponse(); result=resp.status,resp.read(); c.close(); return result
+        c=HTTPConnection('127.0.0.1',h.server_port,timeout=HTTP_TIMEOUT); c.request(method,path,data,headers or {}); resp=c.getresponse(); result=resp.status,resp.read(); c.close(); return result
     form=dict(id=key,base='light',state=['new','briar','thorn'],new_state='test-only halo',handling='do not touch',remarks='Test only: <sample>')
     compound='briar;thorn;test-only halo'
     typ={'Content-Type':'application/x-www-form-urlencoded'}

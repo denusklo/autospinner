@@ -1,0 +1,117 @@
+"""Test support: cache the output of the slow, deterministic helper programs (Node solver, cell reader,
+shadow reader) so the offline suites do not start them again and again.
+
+Used by test_freeze_live.py. Only commands that start `node` or this Python are cached; everything else
+(adb, a fake device) goes to the real subprocess.run. The cache key hashes every argument, the CONTENT of
+every file argument (board files, PNGs and the program itself, e.g. phone/autospin.js) and the stdin bytes,
+so a changed solver or board simply misses the cache and runs for real. The file is
+fixtures/freeze-live/subprocess-cache.json. Regenerate it with `python regen_subprocess_cache.py`
+(FREEZE_CACHE=record keeps only the entries a full run used). FREEZE_CACHE=strict fails on a miss.
+"""
+import atexit
+import base64
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CACHE_FILE = Path(__file__).resolve().parent/'fixtures/freeze-live/subprocess-cache.json'
+CACHED = ('node', 'python', 'python.exe', Path(sys.executable).name)
+MODE = os.environ.get('FREEZE_CACHE', '')
+
+
+def key(cmd, stdin):
+    h = hashlib.sha256()
+    for part in cmd:
+        text = str(part)
+        path = Path(text)
+        if len(text) > 3 and path.is_file():
+            h.update(b'F' + hashlib.sha256(path.read_bytes()).digest())
+        elif path.name in CACHED:
+            h.update(b'X' + path.name.encode())
+        else:
+            h.update(b'A' + text.encode())
+    h.update(b'I' + hashlib.sha256(stdin or b'').digest())
+    return h.hexdigest()
+
+
+class Cache:
+    def __init__(self, real_run):
+        self.real = real_run
+        self.store = {}
+        self.used = {}
+        self.misses = 0
+        if CACHE_FILE.exists() and MODE != 'record':
+            self.store = json.loads(CACHE_FILE.read_text(encoding='utf-8'))
+
+    def run(self, cmd, *args, **kw):
+        if not (isinstance(cmd, (list, tuple)) and cmd and Path(str(cmd[0])).name in CACHED):
+            return self.real(cmd, *args, **kw)
+        k = key(cmd, kw.get('input'))
+        hit = self.store.get(k)
+        if hit is None:
+            if MODE == 'strict':
+                raise AssertionError(f'subprocess cache miss: {[str(c) for c in cmd][:4]}; run regen_subprocess_cache.py')
+            self.misses += 1
+            done = self.real(cmd, *args, **kw)
+            out, err = done.stdout, done.stderr
+            hit = dict(rc=done.returncode,
+                       out=base64.b64encode(out.encode('utf-8') if isinstance(out, str) else out or b'').decode(),
+                       err=base64.b64encode(err.encode('utf-8') if isinstance(err, str) else err or b'').decode())
+            if MODE == 'record':
+                self.used[k] = hit
+            return done
+        self.used[k] = hit
+        text = bool(kw.get('text') or kw.get('universal_newlines') or kw.get('encoding'))
+        out, err = base64.b64decode(hit['out']), base64.b64decode(hit['err'])
+        if text:
+            out, err = out.decode('utf-8'), err.decode('utf-8')
+        if kw.get('capture_output') or kw.get('stdout') is not None:
+            return subprocess.CompletedProcess(cmd, hit['rc'], out, err)
+        return subprocess.CompletedProcess(cmd, hit['rc'], None, None)
+
+    def save(self):
+        if MODE == 'record':
+            CACHE_FILE.write_text(json.dumps(self.used, indent=0, sort_keys=True), encoding='utf-8')
+
+
+def install(module=subprocess):
+    """Replace subprocess.run (the module object that freeze_live and the tests share) once."""
+    if getattr(module.run, 'is_cache', False):
+        return module.run.cache
+    cache = Cache(module.run)
+    def run(*args, **kw):
+        return cache.run(*args, **kw)
+    run.is_cache, run.cache = True, cache
+    module.run = run
+    atexit.register(cache.save)
+    return cache
+
+
+# ---- real-shell results (the guard script on WSL): keyed by the script and the test body ----------------
+SHELL_FILE = Path(__file__).resolve().parent/'fixtures/freeze-live/guard-shell-cache.json'
+_shell = {'store': None, 'used': {}}
+
+
+def shell_key(*parts):
+    return hashlib.sha256(chr(0).join(parts).encode('utf-8')).hexdigest()
+
+
+def shell_get(key):
+    if _shell['store'] is None:
+        _shell['store'] = json.loads(SHELL_FILE.read_text(encoding='utf-8')) if SHELL_FILE.exists() and MODE != 'record' else {}
+        if MODE == 'record':
+            atexit.register(lambda: SHELL_FILE.write_text(json.dumps(_shell['used'], indent=0, sort_keys=True), encoding='utf-8'))
+    hit = _shell['store'].get(key)
+    if hit is not None:
+        _shell['used'][key] = hit
+    elif MODE == 'strict':
+        raise AssertionError('guard shell cache miss; run regen_subprocess_cache.py')
+    return hit
+
+
+def shell_put(key, out):
+    if MODE == 'record':
+        _shell['used'][key] = out

@@ -1,6 +1,7 @@
 """Offline tests for freeze_live.py. Fake device; the solver runs for real on saved boards."""
 import argparse
 import contextlib
+import functools
 import io
 import shutil
 import sys
@@ -19,6 +20,7 @@ import cv2
 import numpy as np
 
 import freeze_live as fl
+import subprocess_cache
 from freeze_probe import first_batch
 
 FX = Path(__file__).resolve().parent / 'fixtures/freeze-live'
@@ -30,9 +32,173 @@ import orb_count as oc  # noqa: E402
 # (special_cells.require_answers) has its own tests in test_special_cells.py.
 import special_cells
 special_cells.require_answers = lambda *args, **kw: None
+# The Node solver, the cell reader and the shadow reader are deterministic: replay their saved output.
+subprocess_cache.install()
+
+
+class VirtualClock:
+    """A deterministic clock for freeze_live and the fake device. Nothing in the tests waits for real.
+
+    sleep(), join() and get() block the calling thread on the virtual time. Virtual time advances only when
+    EVERY participating thread (the test thread and the threads started through spawn()) is blocked, and then
+    jumps to the earliest wake-up. A thread that is merely slow (a loaded machine) is running, so time stands
+    still: the order of events no longer depends on the speed of the machine. Blocked threads re-check their
+    condition every millisecond of real time because any thread can make it true (a queue put, a thread exit).
+    """
+    def __init__(self):
+        self.now = 1000.0
+        self.cv = threading.RLock()
+        self.running = 1          # the test thread
+        self.waiting = {}         # thread id -> (wake time or None, ready predicate)
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):   # time(), time_ns(), perf_counter() ... stay real
+        return getattr(time, name)
+
+    def _block(self, ready, wake):
+        me = threading.get_ident()
+        with self.cv:
+            while True:
+                if ready():
+                    return True
+                if wake is not None and self.now >= wake:
+                    return False
+                self.running -= 1
+                self.waiting[me] = (wake, ready)
+                try:
+                    if self.running <= 0 and not any(r() for _, r in self.waiting.values()):
+                        due = [w for w, _ in self.waiting.values() if w is not None]
+                        if due and min(due) > self.now:
+                            self.now = min(due)
+                            continue   # time moved: re-check at once (finally restores the counters)
+                    self.cv.release()          # poll: any thread can make the condition true
+                    try:
+                        time.sleep(0.0005)
+                    finally:
+                        self.cv.acquire()
+                finally:
+                    self.waiting.pop(me, None)
+                    self.running += 1
+
+    def sleep(self, seconds):
+        if seconds > 0:
+            self._block(lambda: False, self.now + seconds)
+
+    def spawn(self, target):
+        def run():
+            try:
+                target()
+            finally:
+                with self.cv:
+                    self.running -= 1
+        with self.cv:
+            self.running += 1
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        return worker
+
+    def join(self, worker, timeout):
+        self._block(lambda: not worker.is_alive(), self.now + timeout)
+
+    def event(self):
+        clock = self
+        class VirtualEvent:
+            def __init__(self): self.flag = False
+            def set(self): self.flag = True
+            def clear(self): self.flag = False
+            def is_set(self): return self.flag
+            def wait(self, timeout=None):
+                clock._block(lambda: self.flag, None if timeout is None else clock.now + timeout)
+                return self.flag
+        return VirtualEvent()
+
+    def thread(self, target, args=(), daemon=True):
+        clock = self
+        class VirtualThread:
+            def start(self):
+                self.worker = clock.spawn(lambda: target(*args))
+            def join(self, timeout=None):
+                clock.join(self.worker, 1e9 if timeout is None else timeout)
+            def is_alive(self):
+                return self.worker.is_alive()
+        return VirtualThread()
+
+    def get(self, lines, timeout):
+        if not self._block(lambda: not lines.empty(), self.now + timeout):
+            raise queue.Empty
+        try:
+            return lines.get_nowait()
+        except queue.Empty:
+            raise
+
+
+CLOCK = VirtualClock()
+fl.time = CLOCK
+fl.CLOCK = CLOCK
+
+
+def real_time(test):
+    """Decorator: this test needs real elapsed time (a real worker thread or pipe). It uses the real clock."""
+    def wrapper(self, *args, **kw):
+        saved = fl.time, fl.CLOCK
+        fl.time, fl.CLOCK = time, fl.RealClock()
+        try:
+            return test(self, *args, **kw)
+        finally:
+            fl.time, fl.CLOCK = saved
+    wrapper.__name__ = test.__name__
+    wrapper.__doc__ = test.__doc__
+    return wrapper
 REAL_ORDINARY = fl.autospin_ordinary
 REAL_CLASSIFY = fl.classify
 SOLVER = ['--beam', '400', '--max-path', '30']
+
+
+# Encoding a 1080x2340 PNG costs 20 ms and the tests save the same few frames hundreds of times: encode each
+# distinct image once and write the saved bytes (the file is identical to what cv2.imwrite would write).
+_real_imwrite = cv2.imwrite
+_png_bytes = {}
+
+
+def _cached_imwrite(path, img, params=None):
+    if params is not None or not str(path).lower().endswith('.png') or not isinstance(img, np.ndarray):
+        return _real_imwrite(path, img) if params is None else _real_imwrite(path, img, params)
+    import zlib
+    data = np.ascontiguousarray(img).data
+    key = (img.shape, zlib.crc32(data))
+    data = _png_bytes.get(key)
+    if data is None:
+        ok, encoded = cv2.imencode('.png', img)
+        if not ok:
+            return False
+        data = _png_bytes[key] = encoded.tobytes()
+    Path(path).write_bytes(data)
+    return True
+
+
+cv2.imwrite = _cached_imwrite
+
+
+# The orb counter is deterministic (template matching on the frame): compute each distinct frame once. Tests that
+# need a failing detector replace oc.count_orbs themselves, which still works.
+_real_count_orbs = oc.count_orbs
+_orb_results = {}
+
+
+def _cached_count_orbs(frozen, *args, **kw):
+    import copy
+    import zlib
+    if not isinstance(frozen, np.ndarray):
+        return _real_count_orbs(frozen, *args, **kw)   # None, a bad shape: the real refusal
+    key = (frozen.shape, zlib.crc32(np.ascontiguousarray(frozen).data), args, tuple(sorted(kw.items())))
+    if key not in _orb_results:
+        _orb_results[key] = _real_count_orbs(frozen, *args, **kw)
+    return copy.deepcopy(_orb_results[key])
+
+
+oc.count_orbs = _cached_count_orbs
 
 
 def frame(hud, board_shade=0):
@@ -62,9 +228,9 @@ class FakeTouch:
         if self.dev.slow_at and b.startswith(b'm') and 'CONT' in self.dev.events:
             self.dev.mcount += 1
             if self.dev.mcount == self.dev.slow_at[0]:
-                time.sleep(self.dev.slow_at[1])  # one slow write, e.g. the last one
+                CLOCK.sleep(self.dev.slow_at[1])  # one slow write, e.g. the last one
         if self.dev.write_delay and b.startswith(b'm') and 'CONT' in self.dev.events:
-            time.sleep(self.dev.write_delay)
+            CLOCK.sleep(self.dev.write_delay)
         if self.dev.short_write and len(b) > 2:
             b = b[:len(b) // 2]  # accept half; the caller must send the rest
         t = b.decode()
@@ -156,7 +322,7 @@ class FakeDevice:
         return self.push_ok
 
     def arm_guard(self, pid, seconds, timeout=15):
-        time.sleep(self.arm_delay)
+        CLOCK.sleep(self.arm_delay)
         self.events.append('arm')
         self.guard_args.append((pid, seconds))
         return '777' if self.arm_ok else None
@@ -184,7 +350,7 @@ class FakeDevice:
         return not self.guard_busy
 
     def disarm_guard(self, pid, timeout=10):
-        time.sleep(self.disarm_delay)
+        CLOCK.sleep(self.disarm_delay)
         self.events.append('disarm')
         return self.disarm_ok
 
@@ -194,13 +360,13 @@ class FakeDevice:
     def signal(self, sig, pid, timeout=15):
         self.timeouts.append((sig, timeout))
         if sig == 'STOP' and self.stop_delay:
-            time.sleep(self.stop_delay)
+            CLOCK.sleep(self.stop_delay)
         if sig == 'CONT' and self.cont_raises:
             self.cont_raises -= 1
             self.events.append('CONT-interrupted')
             raise KeyboardInterrupt
         if sig == 'CONT' and self.cont_delay:
-            time.sleep(self.cont_delay)
+            CLOCK.sleep(self.cont_delay)
         self.events.append(sig)
         return self.stop_ok if sig == 'STOP' else self.cont_ok
 
@@ -436,7 +602,7 @@ class Frozen(Base):
     def test_deadline_sends_no_route(self):
         fl.FREEZE_LIMIT = 0.3
         orig = fl.weathered
-        fl.weathered = lambda *a: (time.sleep(0.8), orig(*a))[1]
+        fl.weathered = lambda *a: (CLOCK.sleep(0.8), orig(*a))[1]
         dev = FakeDevice()
         self.assertEqual(fl.run(args('weather', self.tmp), dev), 4)
         self.assert_safe_end(dev)
@@ -623,11 +789,11 @@ class Orbs(Base):
                 while time.time() < end:
                     found = re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue())
                     if len(found) > seen:  # the prompt of THIS run
-                        time.sleep(delay)
+                        CLOCK.sleep(delay)
                         Path(found[-1]).write_text(answer)
                         return
-                    time.sleep(0.05)
-            threading.Thread(target=later, daemon=True).start()
+                    CLOCK.sleep(0.05)
+            CLOCK.thread(target=later).start()
         return fl.run(args('orbs', self.tmp, **kw), dev), dev
 
     def test_missing_answer_releases(self):
@@ -886,18 +1052,18 @@ class Round6(Base):
     def test_interrupt_in_recorder_delay_returns_3(self):
         # Medium 4: interrupt inside the six-second delay, not after run returns.
         fl.weathered = lambda *a: []
-        real = time.sleep
+        real = CLOCK.sleep
 
         def sleep(x):
             if x == 6:
                 raise KeyboardInterrupt
             real(x)
-        fl.time = argparse.Namespace(sleep=sleep, monotonic=time.monotonic, time=time.time, time_ns=time.time_ns)
+        fl.time = argparse.Namespace(sleep=sleep, monotonic=CLOCK.monotonic, time=time.time, time_ns=time.time_ns)
         try:
             dev = FakeDevice()
             self.assertEqual(fl.run(args('weather', self.tmp, record=True), dev), 3)
         finally:
-            fl.time = time
+            fl.time = CLOCK
         self.assertEqual(dev.events.count('rec-stop'), 1)
 
     def test_record_stop_reports_a_phone_copy_that_stays(self):
@@ -1061,7 +1227,7 @@ class Round6(Base):
     def test_late_stop_skips_capture_planning_and_orb_wait(self):
         # Medium: the late confirmation resumes and releases at once.
         fl.PRE_STOP_BUDGET = 0.6
-        t0 = time.monotonic()
+        t0 = CLOCK.monotonic()
         try:
             dev = FakeDevice(stop_delay=0.8)
             code = fl.run(args('orbs', self.tmp), dev)
@@ -1069,7 +1235,7 @@ class Round6(Base):
             fl.PRE_STOP_BUDGET = 3.0
         self.assertEqual(code, 4)
         self.assertEqual(dev.npng, 2, 'no frozen capture')
-        self.assertLess(time.monotonic() - t0, 8, 'no planning and no 40 s answer wait')
+        self.assertLess(CLOCK.monotonic() - t0, 8, 'no planning and no 40 s answer wait')
         self.assertEqual(self.reads, 1, 'only the idle board was read')
         self.assert_safe_end(dev)
 
@@ -1096,6 +1262,13 @@ class Round6(Base):
         import shutil
         import subprocess
         import uuid
+        # The result of this script on a real sh is saved (fixtures/freeze-live/guard-shell-cache.json). It is
+        # keyed by the guard script and the test body, so a changed script runs for real again. Regenerate with
+        # regen_subprocess_cache.py (needs WSL).
+        cache_key = subprocess_cache.shell_key(fl.GUARD_SH, body)
+        saved = subprocess_cache.shell_get(cache_key)
+        if saved is not None:
+            return {l.split()[0]: ' '.join(l.split()[1:]) for l in saved.splitlines() if l[:1].isupper()}, saved
         if not shutil.which('wsl'):
             self.skipTest('no WSL')
         base = 'fgt-' + uuid.uuid4().hex[:10]
@@ -1109,6 +1282,7 @@ class Round6(Base):
                 f"\npkill -9 -f '{d}/freeze-guard.sh run'; rm -rf {d}\n")
         out = subprocess.run(['wsl', '-d', 'Ubuntu', '--', 'sh', '-s'], input=test.encode(), capture_output=True,
                              timeout=timeout, env=dict(os.environ, MSYS_NO_PATHCONV='1')).stdout.decode()
+        subprocess_cache.shell_put(cache_key, out)
         return {l.split()[0]: ' '.join(l.split()[1:]) for l in out.splitlines() if l[:1].isupper()}, out
 
     def test_guard_script_semantics_on_linux(self):
@@ -1710,9 +1884,15 @@ class Work20e(Base):
         self.reads = 0
         fl.EOF_WAIT = 0.2
         try:
+            t0 = CLOCK.monotonic()
             self.assertEqual(fl.run(args('reveal', self.tmp), FakeDevice(mt_exit=137, no_eof=True)), 3)
+            without_eof = CLOCK.monotonic() - t0
             self.reads = 0
+            t0 = CLOCK.monotonic()
             self.assertEqual(fl.run(args('reveal', self.tmp), FakeDevice(mt_exit=137)), 4, 'with EOF: normal end')
+            with_eof = CLOCK.monotonic() - t0
+            # the missing EOF costs exactly the (virtual) EOF wait: it is bounded, not open-ended
+            self.assertAlmostEqual(without_eof - with_eof, fl.EOF_WAIT, delta=0.05)
         finally:
             fl.EOF_WAIT = 3.0
 
@@ -1990,7 +2170,7 @@ class Demo22(Base):
         kw = self.w7()
         fl.weathered = lambda *a: [(4, 1)]
         real_write = Path.write_text
-        gate = threading.Event()
+        gate = CLOCK.event()
 
         def write_text(self_, *a, **k):
             if 'best-plan' in self_.name:
@@ -1998,7 +2178,7 @@ class Demo22(Base):
             return real_write(self_, *a, **k)
         Path.write_text = write_text
         fl.FREEZE_LIMIT = 1.0
-        start = time.monotonic()
+        start = CLOCK.monotonic()
         try:
             dev = FakeDevice()
             code = fl.run(args('weather', self.tmp, demo=True, **kw), dev)
@@ -2007,7 +2187,7 @@ class Demo22(Base):
             Path.write_text = real_write
         self.assertEqual(code, 4)
         self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
-        self.assertLess(time.monotonic() - start, 5.0, 'the host did not wait for the stalled save')
+        self.assertLess(CLOCK.monotonic() - start, 5.0, 'the host did not wait for the stalled save')
         self.assertIn('did not finish before the freeze deadline', json.dumps(self.summary()['evidence_errors']))
 
     def test_orbs_demo_plan_copy_failure_after_the_release_is_exit_3_and_not_linked(self):
@@ -2136,7 +2316,7 @@ class Demo22(Base):
             self.reads = 0
             dev = FakeDevice()
             self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev), 0)
-            time.sleep(0.01)
+            CLOCK.sleep(0.01)
         files = self.summaries()
         self.assertEqual(len(files), 2)
         plans = set()
@@ -2367,7 +2547,7 @@ class Demo22(Base):
             code = fl.run(args('weather', self.tmp, demo=True, record=True, **self.w7()), dev)
             self.assertIn(code, (0, 4))
             turns.append((dev, video))
-            time.sleep(0.01)
+            CLOCK.sleep(0.01)
         files = self.summaries()
         self.assertEqual(len(files), 2)
         seen = set()
@@ -2658,7 +2838,7 @@ class Demo22(Base):
         try:
             dev1 = FakeDevice(frozen_shade=40)
             self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev1), 3)
-            time.sleep(0.01)
+            CLOCK.sleep(0.01)
             self.reads = 0
             dev2 = FakeDevice(frozen_shade=90)
             self.assertEqual(fl.run(args('weather', self.tmp, demo=True, **self.w7()), dev2), 0)
@@ -2721,7 +2901,7 @@ class Fresh24(Base):
         """A fake phone on a fake clock: the pre-touch PNG, the check before it and the check after it cost
         seconds on the clock. A PNG that costs more than its timeout raises TimeoutExpired like adb would."""
         offset = [0.0]
-        real = time.monotonic
+        real = CLOCK.monotonic
 
         class Slow(FakeDevice):
             def sh(inner, cmd, timeout=15):
@@ -2751,7 +2931,7 @@ class Fresh24(Base):
         return Slow()
 
     def tearDown(self):
-        fl.time = time
+        fl.time = CLOCK
         super().tearDown()
 
     def run_with(self, dev, **kw):
@@ -2889,7 +3069,7 @@ class Fresh24(Base):
 
     def test_the_fake_clock_ignores_real_elapsed_time(self):
         # Low (r1): 2.9 s and 9.9 s cases pass even if the host is slow (the clock moves only by the costs)
-        real_sleep = time.sleep
+        real_sleep = CLOCK.sleep
         for kw, limit in ((dict(png_cost=2.9), 3.0), (dict(png_cost=5.9, pre_check_cost=4.0), 10.0)):
             dev = self.slow_device(**kw)
             orig_png = dev.png
@@ -2903,10 +3083,17 @@ class Fresh24(Base):
 
 def orb_frame(name):
     """A full 1080 x 2340 frame from a saved crop of the enemy area (rows 150-1250), HUD and coin included."""
-    crop = cv2.imread(str(ORB_FX / name))
+    crop = _orb_crop(name)
     full = np.zeros((2340, 1080, 3), np.uint8)
     full[oc.ROW0:oc.ROW1] = crop
     return full
+
+
+@functools.lru_cache(maxsize=None)
+def _orb_crop(name):
+    crop = cv2.imread(str(ORB_FX / name))
+    crop.setflags(write=False)
+    return crop
 
 
 class Orb25(Base):
@@ -3178,7 +3365,7 @@ class Orb25(Base):
     def test_detection_is_bounded_by_the_deadline(self):
         # High (r1): the fake clock passes the deadline during the detector: no answer, no planning.
         offset = [0.0]
-        real = time.monotonic
+        real = CLOCK.monotonic
         planned = []
         real_plan = fl.plan
         fl.plan = lambda *a, **k: planned.append(k.get('exact')) or real_plan(*a, **k)
@@ -3187,7 +3374,7 @@ class Orb25(Base):
             offset[0] += 100.0
             return dict(count=4, confidence=1.0, confident=True, boxes=[], reason=None)
         fl.detect_orbs = slow
-        fl.time = argparse.Namespace(sleep=time.sleep, monotonic=lambda: real() + offset[0], time=time.time,
+        fl.time = argparse.Namespace(sleep=CLOCK.sleep, monotonic=lambda: real() + offset[0], time=time.time,
                                      time_ns=time.time_ns)
         try:
             for extra in (dict(), dict(demo=True)):
@@ -3207,23 +3394,23 @@ class Orb25(Base):
                 text = (self.tmp / 'actions.log').read_text(encoding='utf-8')
                 self.assertIn('no answer, no planning', text)
         finally:
-            fl.time = time
+            fl.time = CLOCK
             fl.detect_orbs = detect_orig
             fl.plan = real_plan
 
     def test_a_blocked_detector_does_not_hold_up_the_release(self):
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.6, 0.0
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate.wait(5), dict(count=4, confidence=1.0, confident=True, boxes=[]))[1]
         dev = FakeDevice()
         dev.frames[2] = orb_frame('frozen-4.png')
-        t0 = time.monotonic()
+        t0 = CLOCK.monotonic()
         try:
             code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
         finally:
             gate.set()
             fl.detect_orbs = detect_orig
-        self.assertLess(time.monotonic() - t0, 4.0, 'the host did not wait for the detector')
+        self.assertLess(CLOCK.monotonic() - t0, 4.0, 'the host did not wait for the detector')
         self.assertEqual(code, 4)
         self.assertEqual(self.stream(dev), [])
         self.assertEqual(list(self.tmp.glob('orbs-answer-*.txt')), [])
@@ -3324,7 +3511,7 @@ class Orb25(Base):
             if 'orb-review' in str(dst):
                 dev = holder['dev']
                 order.append(('copy', 'CONT' in dev.events, 'u' in dev.events))
-                time.sleep(0.3)
+                CLOCK.sleep(0.3)
             return real(src, dst, *a, **k)
         fl.shutil.copy2 = slow_copy
         try:
@@ -3332,7 +3519,7 @@ class Orb25(Base):
             dev = FakeDevice()
             dev.frames[2] = orb_frame('frozen-3.png')
             holder['dev'] = dev
-            answer_later = threading.Thread(target=self._answer_when_asked, args=('5',), daemon=True)
+            answer_later = CLOCK.thread(target=self._answer_when_asked, args=('5',))
             answer_later.start()
             code = fl.run(args('orbs', self.tmp), dev)
         finally:
@@ -3342,19 +3529,19 @@ class Orb25(Base):
         self.assertTrue(self.record()['review_item'])
 
     def _answer_when_asked(self, text, delay=0.3):
-        end = time.time() + 30
+        end = CLOCK.monotonic() + 30
         seen = len(re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue()))
-        while time.time() < end:
+        while CLOCK.monotonic() < end:
             found = re.findall(r'write the orb count \(3, 4 or 5\) to (\S+)', self._stdout.getvalue())
             if len(found) > seen:
-                time.sleep(delay)
+                CLOCK.sleep(delay)
                 Path(found[-1]).write_text(text)
                 return
-            time.sleep(0.05)
+            CLOCK.sleep(0.05)
 
     def test_the_deadline_is_checked_before_each_solve(self):
         offset = [0.0]
-        real = time.monotonic
+        real = CLOCK.monotonic
         calls = []
         real_plan = fl.plan
 
@@ -3363,7 +3550,7 @@ class Orb25(Base):
             offset[0] += 100.0  # the first solve runs past the deadline
             return real_plan(*a, **k)
         fl.plan = plan
-        fl.time = argparse.Namespace(sleep=time.sleep, monotonic=lambda: real() + offset[0], time=time.time,
+        fl.time = argparse.Namespace(sleep=CLOCK.sleep, monotonic=lambda: real() + offset[0], time=time.time,
                                      time_ns=time.time_ns)
         try:
             fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
@@ -3371,7 +3558,7 @@ class Orb25(Base):
             dev.frames[2] = orb_frame('frozen-4.png')
             code = fl.run(args('orbs', self.tmp), dev)
         finally:
-            fl.time = time
+            fl.time = CLOCK
             fl.plan = real_plan
         self.assertEqual(code, 4)
         self.assertEqual(calls, [3], 'no solve for 4 and 5 after the deadline')
@@ -3381,7 +3568,7 @@ class Orb25(Base):
             f.unlink()
         calls.clear()
         offset[0] = 0.0
-        fl.time = argparse.Namespace(sleep=time.sleep, monotonic=lambda: real() + offset[0], time=time.time,
+        fl.time = argparse.Namespace(sleep=CLOCK.sleep, monotonic=lambda: real() + offset[0], time=time.time,
                                      time_ns=time.time_ns)
         real_read = fl.lookup_agent_answer
 
@@ -3395,11 +3582,11 @@ class Orb25(Base):
             dev = FakeDevice()
             dev.frames[2] = orb_frame('frozen-4.png')
             fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
-            t = threading.Thread(target=self._answer_when_asked, args=('4',), daemon=True)
+            t = CLOCK.thread(target=self._answer_when_asked, args=('4',))
             t.start()
             code = fl.run(args('orbs', self.tmp, demo=True), dev)
         finally:
-            fl.time = time
+            fl.time = CLOCK
             fl.plan = real_plan
             fl.lookup_agent_answer = real_read
         self.assertEqual(code, 4)
@@ -3407,9 +3594,9 @@ class Orb25(Base):
 
     def test_a_slow_shadow_detector_does_not_cost_the_agent_turn(self):
         # Medium (r2): shadow never waits for the detector.
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate.wait(60), dict(count=4, confidence=1.0, confident=True, boxes=[]))[1]
-        t0 = time.monotonic()
+        t0 = CLOCK.monotonic()
         try:
             code, dev = self.run_orbs('4', frozen=orb_frame('frozen-4.png'))
         finally:
@@ -3612,7 +3799,7 @@ class Orb25(Base):
 
     def test_a_shadow_detector_result_that_is_ready_before_the_evidence_is_kept(self):
         # Medium (r3): agent 5, the detector finishes while CONT is on its way (after the shadow poll).
-        gate = threading.Event()
+        gate = CLOCK.event()
         real_detect = detect_orig
         fl.detect_orbs = lambda frozen: (gate.wait(60), real_detect(frozen))[1]
         dev = FakeDevice()
@@ -3622,11 +3809,11 @@ class Orb25(Base):
         def signal(sig, pid, timeout=15):
             if sig == 'CONT':
                 gate.set()
-                time.sleep(0.6)  # the detector (0.3 s of work) is ready before UP
+                CLOCK.sleep(0.6)  # the detector (0.3 s of work) is ready before UP
             return orig(sig, pid, timeout)
         dev.signal = signal
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
-        t = threading.Thread(target=self._answer_when_asked, args=('5', 0.2), daemon=True)
+        t = CLOCK.thread(target=self._answer_when_asked, args=('5', 0.2))
         t.start()
         try:
             code = fl.run(args('orbs', self.tmp), dev)
@@ -3645,7 +3832,7 @@ class Orb25(Base):
     def test_shadow_demo_with_an_invalid_agent_answer_keeps_the_late_detector_result(self):
         # the second reproduction: detector done 50-100 ms after the host's poll, agent 7, demo
         real_detect = detect_orig
-        fl.detect_orbs = lambda frozen: (time.sleep(0.15), real_detect(frozen))[1]
+        fl.detect_orbs = lambda frozen: (CLOCK.sleep(0.15), real_detect(frozen))[1]
         try:
             code, dev = self.run_orbs('7', frozen=orb_frame('frozen-4.png'), demo=True)
         finally:
@@ -3696,8 +3883,8 @@ class Orb25(Base):
     # ---- round 4 findings of the review (REVIEW-25-FINDINGS-r4)
     def _fake_clock(self):
         offset = [0.0]
-        real = time.monotonic
-        real_sleep = time.sleep
+        real = CLOCK.monotonic
+        real_sleep = CLOCK.sleep
         ns = argparse.Namespace(sleep=real_sleep, monotonic=lambda: real() + offset[0], time=time.time,
                                 time_ns=time.time_ns)
         fl.time = ns
@@ -3728,7 +3915,7 @@ class Orb25(Base):
             try:
                 code = fl.run(args('orbs', self.tmp, orb_detector='auto', **extra), dev)
             finally:
-                fl.time = time
+                fl.time = CLOCK
                 fl.lookup_agent_answer = real_read
             self.assertEqual(self.stream(dev), [], f'{case}: no packet')
             self.assertEqual(dev.after_cont(), ['u 0\nc\n'], case)
@@ -3746,7 +3933,7 @@ class Orb25(Base):
         offset, ns = self._fake_clock()
         dev = self._auto_turn()
         wrote = []
-        real_sleep = time.sleep
+        real_sleep = CLOCK.sleep
 
         def sleep(seconds):
             if seconds == 0.015 and not wrote and 'CONT' in dev.events:
@@ -3757,7 +3944,7 @@ class Orb25(Base):
         try:
             code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
         finally:
-            fl.time = time
+            fl.time = CLOCK
         self.assertTrue(wrote)
         self.assertEqual(code, 4)
         self.assertEqual(self.stream(dev), [], 'cancelled at the first write boundary')
@@ -3788,7 +3975,7 @@ class Orb25(Base):
         # a blocked detector that finishes at CONT, with 5 on disk: count recovered AND the answer kept
         for f in self.tmp.glob('*'):
             f.unlink()
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate.wait(60), detect_orig(frozen))[1]
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.8, 0.0
         dev = FakeDevice()
@@ -3799,7 +3986,7 @@ class Orb25(Base):
             if sig == 'CONT':
                 Path(self._agent_file()).write_text('5')
                 gate.set()
-                time.sleep(0.6)
+                CLOCK.sleep(0.6)
             return orig(sig, pid, timeout)
         dev.signal = signal
         self.reads = 0
@@ -3817,7 +4004,7 @@ class Orb25(Base):
 
     def test_a_completed_detector_error_is_not_reported_as_a_timeout(self):
         # Low (r4)
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate.wait(60), dict(count=None, confidence=0.0, confident=False, boxes=[],
                                                               reason='detector error: template missing'))[1]
         dev = FakeDevice()
@@ -3827,11 +4014,11 @@ class Orb25(Base):
         def signal(sig, pid, timeout=15):
             if sig == 'CONT':
                 gate.set()
-                time.sleep(0.3)
+                CLOCK.sleep(0.3)
             return orig(sig, pid, timeout)
         dev.signal = signal
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
-        t = threading.Thread(target=self._answer_when_asked, args=('7',), daemon=True)
+        t = CLOCK.thread(target=self._answer_when_asked, args=('7',))
         t.start()
         try:
             code = fl.run(args('orbs', self.tmp, demo=True), dev)
@@ -3848,7 +4035,7 @@ class Orb25(Base):
         # a worker that never finishes stays "pending / not finished"
         for f in self.tmp.glob('*'):
             f.unlink()
-        gate2 = threading.Event()
+        gate2 = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate2.wait(60), {})[1]
         self.reads = 0
         try:
@@ -3906,7 +4093,7 @@ class Orb25(Base):
             try:
                 code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
             finally:
-                fl.time = time
+                fl.time = CLOCK
                 fl.lookup_agent_answer = real_read
                 fl.plan = real_plan
             self.assertEqual(code, 4, mode)
@@ -3936,7 +4123,7 @@ class Orb25(Base):
         try:
             code = fl.run(args('orbs', self.tmp, orb_detector='auto', demo=True), dev)
         finally:
-            fl.time = time
+            fl.time = CLOCK
             fl.lookup_agent_answer = real_read
             fl.plan = real_plan
         self.assertEqual(code, 4)
@@ -4015,7 +4202,7 @@ class Orb25(Base):
             if not calls:
                 calls.append(1)
                 Path(self._agent_file()).write_text('5')
-                time.sleep(0.3)  # the detector (0.25 s) is done
+                CLOCK.sleep(0.3)  # the detector (0.25 s) is done
                 raise KeyboardInterrupt
             return real(*a, **k)
         fl.plan = plan
@@ -4095,7 +4282,7 @@ class Orb25(Base):
             try:
                 code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
             finally:
-                fl.time = time
+                fl.time = CLOCK
                 fl.lookup_agent_answer = real_lookup
                 fl.plan = real_plan
             before_cont = [x for x in lookups if not x[0]]
@@ -4112,7 +4299,7 @@ class Orb25(Base):
         dev = self._auto_turn()
         lookups = []
         real_lookup = fl.lookup_agent_answer
-        real_sleep = time.sleep
+        real_sleep = CLOCK.sleep
 
         def lookup(path):
             lookups.append(('CONT' in dev.events, 'u' in dev.events))
@@ -4127,7 +4314,7 @@ class Orb25(Base):
         try:
             code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
         finally:
-            fl.time = time
+            fl.time = CLOCK
             fl.lookup_agent_answer = real_lookup
         self.assertIn(code, (3, 4), 'the turn budget check or the gate stops it')
         self.assertEqual(self.stream(dev), [])
@@ -4150,7 +4337,7 @@ class Orb25(Base):
         try:
             code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
         finally:
-            fl.time = time
+            fl.time = CLOCK
             fl.lookup_agent_answer = real_lookup
         self.assertEqual(code, 4)
         self.assertEqual(self.stream(dev), [])
@@ -4216,7 +4403,7 @@ class Orb25(Base):
         def plan(*a, **k):
             if k.get('exact') == 5:
                 Path(self._agent_file()).write_text('4')
-                time.sleep(0.3)
+                CLOCK.sleep(0.3)
                 raise KeyboardInterrupt
             return real(*a, **k)
         fl.plan = plan
@@ -4238,7 +4425,7 @@ class Orb25(Base):
 
     def test_an_interrupted_detector_wait_still_leaves_the_record(self):
         # Low (r6) b: auto demo, Ctrl+C while waiting for the detector, 5 on disk, the worker returns 4 at CONT.
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate.wait(60), detect_orig(frozen))[1]
         real_get = fl.OrbDetector.get
         calls = []
@@ -4258,7 +4445,7 @@ class Orb25(Base):
         def signal(sig, pid, timeout=15):
             if sig == 'CONT':
                 gate.set()
-                time.sleep(0.6)
+                CLOCK.sleep(0.6)
             return orig(sig, pid, timeout)
         dev.signal = signal
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
@@ -4364,7 +4551,7 @@ class Orb25(Base):
 
     def test_a_stalled_read_does_not_hold_the_release(self):
         # Medium (r7): the host waits for the file I/O at most until the freeze deadline.
-        gate = threading.Event()
+        gate = CLOCK.event()
         real_lookup = fl.lookup_agent_answer
         calls = []
 
@@ -4387,11 +4574,11 @@ class Orb25(Base):
 
             def signal(sig, pid, timeout=15, orig=orig):
                 if sig == 'CONT':
-                    cont_at.append(time.monotonic())
+                    cont_at.append(CLOCK.monotonic())
                 return orig(sig, pid, timeout)
             dev.signal = signal
             self.reads = 0
-            start = time.monotonic()
+            start = CLOCK.monotonic()
             try:
                 code = fl.run(args('orbs', self.tmp, orb_detector=mode), dev)
             finally:
@@ -4402,10 +4589,10 @@ class Orb25(Base):
             self.assertTrue(calls, mode)
             # the 8 s stall did not delay CONT: the deadline (2.5 s after STOP) plus slack, far below 8 s
             self.assertLess(cont_at[0] - start, 6.0, mode)
-            self.assertLess(time.monotonic() - start, 7.5, mode)
+            self.assertLess(CLOCK.monotonic() - start, 7.5, mode)
 
     def test_a_stalled_first_move_lookup_does_not_hold_cont_and_up(self):
-        gate = threading.Event()
+        gate = CLOCK.event()
         real_lookup = fl.lookup_agent_answer
         dev = self._auto_turn()
 
@@ -4415,7 +4602,7 @@ class Orb25(Base):
             return real_lookup(path)
         fl.lookup_agent_answer = stalled
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 1.5
-        start = time.monotonic()
+        start = CLOCK.monotonic()
         try:
             code = fl.run(args('orbs', self.tmp, orb_detector='auto'), dev)
         finally:
@@ -4424,33 +4611,33 @@ class Orb25(Base):
         self.assertIn(code, (3, 4))
         self.assertEqual(self.stream(dev), [])
         self.assertEqual(dev.after_cont(), ['u 0\nc\n'])
-        self.assertLess(time.monotonic() - start, 7.5)
+        self.assertLess(CLOCK.monotonic() - start, 7.5)
 
     def test_bounded_lookup(self):
         f = self.tmp / 'b.txt'
         f.write_text('4')
-        self.assertEqual(fl.bounded_lookup(f, time.monotonic() + 5), (True, 4, 4, '4'))
-        self.assertEqual(fl.bounded_lookup(self.tmp / 'none.txt', time.monotonic() + 5), (False, None, None, ''))
+        self.assertEqual(fl.bounded_lookup(f, CLOCK.monotonic() + 5), (True, 4, 4, '4'))
+        self.assertEqual(fl.bounded_lookup(self.tmp / 'none.txt', CLOCK.monotonic() + 5), (False, None, None, ''))
         # no time left: no lookup at all
         calls = []
         real = fl.lookup_agent_answer
         fl.lookup_agent_answer = lambda p: calls.append(1) or real(p)
         try:
-            res = fl.bounded_lookup(f, time.monotonic() - 1)
+            res = fl.bounded_lookup(f, CLOCK.monotonic() - 1)
         finally:
             fl.lookup_agent_answer = real
         self.assertEqual(calls, [])
         self.assertEqual(res, (True, None, None, 'unreadable: lookup timed out'))
         # a stalled read returns at the deadline
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.lookup_agent_answer = lambda p: (gate.wait(5), (True, 4, 4, '4'))[1]
-        t0 = time.monotonic()
+        t0 = CLOCK.monotonic()
         try:
-            res = fl.bounded_lookup(f, time.monotonic() + 0.3)
+            res = fl.bounded_lookup(f, CLOCK.monotonic() + 0.3)
         finally:
             gate.set()
             fl.lookup_agent_answer = real
-        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertLess(CLOCK.monotonic() - t0, 1.5)
         self.assertEqual(res[3], 'unreadable: lookup timed out')
 
     def test_the_post_release_lookup_keeps_a_disagreement_that_it_read(self):
@@ -4487,13 +4674,13 @@ class Orb25(Base):
         dev = self._auto_turn()
         fl.FREEZE_LIMIT, fl.ORB_WAIT = (20, 40) if after_cont else (2, 0)
         times, early_logs = {}, []
-        released = threading.Event()
+        released = CLOCK.event()
 
         class Events(list):
             def append(self, event):
                 super().append(event)
                 if event in ('STOP', 'CONT', 'u'):
-                    times[event] = time.monotonic()
+                    times[event] = CLOCK.monotonic()
                 if event == 'u':
                     released.set()
         dev.events = Events()
@@ -4505,11 +4692,11 @@ class Orb25(Base):
                 return real_open(path, *a, **kw)
             answer = path.name.startswith('orbs-answer-')
             if answer and (not after_cont or 'CONT' in times) and not released.is_set():
-                times.setdefault('stall', time.monotonic())
+                times.setdefault('stall', CLOCK.monotonic())
             if (answer or path.name == 'actions.log') and 'stall' in times and not released.is_set():
                 if not answer:
                     early_logs.append('after CONT' if 'CONT' in times else 'before CONT')
-                released.wait(max(0, times['stall'] + 3.35 - time.monotonic()))
+                released.wait(max(0, times['stall'] + 3.35 - CLOCK.monotonic()))
             return real_open(path, *a, **kw)
 
         try:
@@ -4576,8 +4763,8 @@ class Orb25(Base):
 
         def write_text(self_, *a, **k):
             if any(self_.name.startswith(o) or '-best-' in self_.name for o in only) and self_.suffix in ('.log', '.tmp'):
-                marks.append((self_.name, time.monotonic()))
-                time.sleep(seconds)
+                marks.append((self_.name, CLOCK.monotonic()))
+                CLOCK.sleep(seconds)
             return real_write(self_, *a, **k)
         Path.write_text = write_text
         return real_write, marks
@@ -4595,12 +4782,12 @@ class Orb25(Base):
             orig = dev.signal
 
             def signal(sig, pid, timeout=15, orig=orig, events=events):
-                events.append((sig, time.monotonic()))
+                events.append((sig, CLOCK.monotonic()))
                 return orig(sig, pid, timeout)
             dev.signal = signal
             fl.FREEZE_LIMIT, fl.ORB_WAIT = 1.0, 4.0
             self.reads = 0
-            t = threading.Thread(target=self._answer_when_asked, args=('4', 0.1), daemon=True)
+            t = CLOCK.thread(target=self._answer_when_asked, args=('4', 0.1))
             if mode == 'shadow':
                 t.start()
             try:
@@ -4626,7 +4813,7 @@ class Orb25(Base):
 
         def signal(sig, pid, timeout=15):
             order.append(sig)
-            marks.append((f'<{sig}>', time.monotonic()))
+            marks.append((f'<{sig}>', CLOCK.monotonic()))
             return orig(sig, pid, timeout)
         dev.signal = signal
         try:
@@ -4642,7 +4829,7 @@ class Orb25(Base):
 
     def test_the_whole_plan_call_is_bounded_by_the_deadline(self):
         # a plan() that hangs on file access cannot hold the release: the host abandons it at the deadline
-        gate = threading.Event()
+        gate = CLOCK.event()
         real = fl.plan
 
         def hung(*a, **k):
@@ -4652,7 +4839,7 @@ class Orb25(Base):
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.5, 1.0
         dev = FakeDevice()
         dev.frames[2] = orb_frame('frozen-4.png')
-        start = time.monotonic()
+        start = CLOCK.monotonic()
         try:
             code = fl.run(args('orbs', self.tmp), dev)
         finally:
@@ -4660,20 +4847,20 @@ class Orb25(Base):
             fl.plan = real
         self.assertEqual(code, 4)
         self.assertEqual(self.stream(dev), [])
-        self.assertLess(time.monotonic() - start, 8.0, 'the 10 s hang did not delay the release')
+        self.assertLess(CLOCK.monotonic() - start, 8.0, 'the 10 s hang did not delay the release')
         self.assertIn('did not finish before the deadline', (self.tmp / 'actions.log').read_text(encoding='utf-8'))
 
     def test_bounded_call(self):
-        self.assertEqual(fl.bounded_call(lambda: 7, time.monotonic() + 5), (7, False))
-        gate = threading.Event()
-        t0 = time.monotonic()
-        self.assertEqual(fl.bounded_call(lambda: gate.wait(5), time.monotonic() + 0.3), (None, True))
+        self.assertEqual(fl.bounded_call(lambda: 7, CLOCK.monotonic() + 5), (7, False))
+        gate = CLOCK.event()
+        t0 = CLOCK.monotonic()
+        self.assertEqual(fl.bounded_call(lambda: gate.wait(5), CLOCK.monotonic() + 0.3), (None, True))
         gate.set()
-        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertLess(CLOCK.monotonic() - t0, 1.5)
         with self.assertRaises(KeyboardInterrupt):
-            fl.bounded_call(lambda: (_ for _ in ()).throw(KeyboardInterrupt()), time.monotonic() + 5)
+            fl.bounded_call(lambda: (_ for _ in ()).throw(KeyboardInterrupt()), CLOCK.monotonic() + 5)
         # no time left: the call is not waited for
-        self.assertEqual(fl.bounded_call(lambda: time.sleep(0.3) or 1, time.monotonic() - 1), (None, True))
+        self.assertEqual(fl.bounded_call(lambda: CLOCK.sleep(0.3) or 1, CLOCK.monotonic() - 1), (None, True))
 
     def test_plan_defer_keeps_the_log_in_memory(self):
         fl.PLAN_TEXT.clear()
@@ -4690,7 +4877,7 @@ class Orb25(Base):
 
     def test_a_detector_that_finishes_during_the_post_release_lookup_is_kept(self):
         # Low (r9): shadow, no answer at the decision, 5 written during CONT, detector done during the lookup.
-        gate = threading.Event()
+        gate = CLOCK.event()
         fl.detect_orbs = lambda frozen: (gate.wait(60), detect_orig(frozen))[1]
         real_lookup = fl.lookup_agent_answer
         dev = FakeDevice()
@@ -4706,7 +4893,7 @@ class Orb25(Base):
         def lookup(path):
             if 'u' in dev.events:  # the post-release lookup: the detector finishes while it runs
                 gate.set()
-                time.sleep(0.8)
+                CLOCK.sleep(0.8)
             return real_lookup(path)
         fl.lookup_agent_answer = lookup
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.6, 0.0
@@ -4766,7 +4953,7 @@ class Orb25(Base):
             if self_.name == 'actions.log' and 'STOP sent' not in ''.join(stalled) and 'CONT' not in dev.events \
                     and 'STOP' in dev.events:
                 stalled.append('x')
-                time.sleep(3.0)
+                CLOCK.sleep(3.0)
             return real_open(self_, *a, **k)
         Path.open = opened
         fl.FREEZE_LIMIT, fl.ORB_WAIT = 0.5, 1.0
@@ -4775,7 +4962,7 @@ class Orb25(Base):
 
         def signal(sig, pid, timeout=15):
             if sig == 'CONT':
-                cont.append(time.monotonic())
+                cont.append(CLOCK.monotonic())
             return orig(sig, pid, timeout)
         dev.signal = signal
         self.reads = 0
@@ -4784,7 +4971,7 @@ class Orb25(Base):
 
         def signal2(sig, pid, timeout=15):
             if sig == 'STOP':
-                stop_at.append(time.monotonic())
+                stop_at.append(CLOCK.monotonic())
             return orig2(sig, pid, timeout)
         dev.signal = signal2
         try:
@@ -4803,7 +4990,7 @@ class Orb25(Base):
         def copy2(src, dst, *a, **k):
             if 'frozen' in str(dst):
                 order.append(('CONT' in dev.events, 'u' in dev.events))
-                time.sleep(0.3)
+                CLOCK.sleep(0.3)
             return real(src, dst, *a, **k)
         fl.shutil.copy2 = copy2
         fl.weathered = lambda *a: [(4, 1)]

@@ -15,9 +15,11 @@ import cv2
 import numpy as np
 
 import drag
+import ocr_cache
 import turn
 from test_guards import Clock
 
+ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json
 
 SHOTS = turn.PHONE / 'screenshots'
 ARENA = SHOTS / 'relics-20261204-1121/arena'

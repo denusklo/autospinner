@@ -1,9 +1,12 @@
 """Offline turn-loop tests. All device I/O is a mock, including the injector."""
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
+import hashlib
 import itertools
 import json
+import os
 from pathlib import Path
+import re
 import subprocess as sp
 import tempfile
 import unittest
@@ -13,7 +16,113 @@ import cv2
 import numpy as np
 
 import drag
+import ocr_cache
 import turn
+
+ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json; everything after the model runs for real
+
+
+# --- speed helpers (same behaviour, no repeated heavy work) ---------------------------------------
+# 1. The Node planning runs (`autospin.js --inspect-cells` and `--dry`) are replayed from a small committed fixture
+#    keyed by (code hash of autospin.js/algorithm.js/parallel.js without comments, command, frame bytes).
+#    Any code change, or a frame the fixture does not know, runs the real Node process instead (slow, correct).
+#    One test (test_two_turns_and_result_real_dry_solver) always uses the real solver end to end.
+#    Regenerate: TURN_CACHE_WRITE=1 .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/test_turn.py
+# 2. Archived PNGs are decoded once per file version (callers get a private copy), and identical frames are
+#    PNG-encoded once.
+NODE_CACHE = turn.HERE / 'fixtures/turn-node-cache.json'
+NODE_WRITE = os.environ.get('TURN_CACHE_WRITE') == '1'
+_node_cache = None
+_node_dirty = False
+_code_hash = None
+
+
+def code_hash():
+    global _code_hash
+    if _code_hash is None:
+        digest = hashlib.sha1()
+        for name in ('autospin.js', 'parallel.js'):
+            digest.update(re.sub(r'(?m)^\s*//.*$|(?<=\s)//\s.*$', '', re.sub(r'/\*.*?\*/', '', (turn.PHONE/name).read_text(encoding='utf-8'), flags=re.S)).encode())
+        digest.update(re.sub(r'(?m)^\s*//.*$|(?<=\s)//\s.*$', '', re.sub(r'/\*.*?\*/', '', (turn.PHONE.parent/'algorithm.js').read_text(encoding='utf-8'), flags=re.S)).encode())
+        _code_hash = digest.hexdigest()
+    return _code_hash
+
+
+_inputs = {}
+_digests = {}
+_real_frame_input = turn.frame_input
+
+
+def cached_frame_input(frame):
+    """turn.frame_input memoized per frame content; the same bytes object also lets the node cache reuse its digest."""
+    key = hashlib.sha1(repr(frame.shape).encode() + frame.tobytes()).digest()
+    if key not in _inputs:
+        _inputs[key] = _real_frame_input(frame)
+    return _inputs[key]
+
+
+def input_digest(data):
+    if id(data) not in _digests:
+        _digests[id(data)] = (data, hashlib.sha1(data).digest())  # keep a reference so the id stays unique
+    return _digests[id(data)][1]
+
+
+def cached_inspect(cmd, input=None, **kw):
+    """Replay Node planning (`--inspect-cells` or `--dry`); anything else, and any cache miss, runs for real."""
+    global _node_cache, _node_dirty
+    if input is None or not any(f in cmd for f in ('--inspect-cells', '--dry')):
+        return SUBPROCESS_RUN(cmd, input=input, **kw)
+    if _node_cache is None:
+        _node_cache = json.loads(NODE_CACHE.read_text(encoding='utf-8')) if NODE_CACHE.exists() else {}
+    key = hashlib.sha1(code_hash().encode() + repr(cmd).encode() + input_digest(input)).hexdigest()
+    sink = kw.get('stdout')
+    if key in _node_cache and not NODE_WRITE:
+        code, text = _node_cache[key]
+        if sink is not None and sink is not sp.PIPE:
+            sink.write(text.encode('utf-8'))
+            return Mock(returncode=code, stdout=None)
+        return Mock(returncode=code, stdout=text.encode('utf-8'))
+    real_kw = dict(kw, stdout=sp.PIPE, stderr=sp.STDOUT)
+    proc = SUBPROCESS_RUN(cmd, input=input, **real_kw)
+    _node_cache[key] = [proc.returncode, proc.stdout.decode('utf-8')]
+    _node_dirty = True
+    if sink is not None and sink is not sp.PIPE:
+        sink.write(proc.stdout)
+        return Mock(returncode=proc.returncode, stdout=None)
+    return proc
+
+
+def save_node_cache():
+    if NODE_WRITE and _node_dirty:
+        current = {k: v for k, v in _node_cache.items()}
+        NODE_CACHE.write_text(json.dumps(current, sort_keys=True, separators=(',', ':')), encoding='utf-8')
+
+
+_frames = {}
+_real_read_frame = turn.screen.read_frame
+
+
+def cached_read_frame(path):
+    path = Path(path)
+    stat = path.stat()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    if key not in _frames:
+        _frames[key] = _real_read_frame(path)
+    return _frames[key].copy()
+
+_png = {}
+
+
+def cached_save_png(path, frame):
+    """turn.save_png with the encoded bytes memoized per frame content (identical output)."""
+    key = hashlib.sha1(repr(frame.shape).encode() + frame.tobytes()).digest()
+    if key not in _png:
+        ok, png = cv2.imencode('.png', frame)
+        if not ok:
+            raise OSError('Cannot encode the capture.')
+        _png[key] = png.tobytes()
+    with path.open('xb') as f:
+        f.write(_png[key])
 
 
 class TurnTests(unittest.TestCase):
@@ -21,6 +130,7 @@ class TurnTests(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.dir = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch('turn.save_png', side_effect=cached_save_png))
         self.frame = np.full((1170,540,3), 45, np.uint8)
         self.frame[620:1070] = cv2.imread(str(turn.HERE/'fixtures/turn-plain.png'))
         self.ref = self.dir/'ref.png'
@@ -48,6 +158,9 @@ class TurnTests(unittest.TestCase):
         self.scan = self.mock('turn.scan', return_value=self.hud)
         self.shadow = self.mock('turn.shadow')
         self.mock('time.sleep')
+        self.mock('turn.screen.read_frame', side_effect=cached_read_frame)
+        self.mock('turn.frame_input', side_effect=cached_frame_input)
+        self.mock('turn.sp.run', side_effect=cached_inspect)
         self.write = Mock(side_effect=lambda packet: len(packet))
         self.opens = 0
 
@@ -96,7 +209,7 @@ class TurnTests(unittest.TestCase):
         def solve(cmd, input, stdout, **kw):
             if '--inspect-cells' in cmd:
                 self.assertEqual(cmd[:2], ['node',str(turn.PHONE/'autospin.js')])
-                return SUBPROCESS_RUN(cmd, input=input, stdout=stdout, **kw)
+                return cached_inspect(cmd, input=input, stdout=stdout, **kw)
             self.assertIn('--dry', cmd)
             self.assertIn('--turn-frame', cmd)
             self.assertEqual(len(input), 1080*2340*4)
@@ -108,6 +221,7 @@ class TurnTests(unittest.TestCase):
         # The only real subprocess is the archived-frame Node solver. No ADB executable is used.
         next_frame = self.frame.copy()
         next_frame[620:710,:180] = self.frame[620:710,:180].reshape(90,2,90,3)[:,::-1].reshape(90,180,3)
+        self.mock('turn.sp.run', side_effect=SUBPROCESS_RUN)  # real Node for both inspection and planning
         self.frames = [self.frame, self.frame, next_frame, next_frame, self.frame]
         self.scan.side_effect = [self.hud]*4 + [dict(self.hud, result=True, hp=None, buttons=['返回選單'])]
         result = self.cli('--first-combos','2+','--first-wave-no','l','--max-turns','2')
@@ -1437,4 +1551,6 @@ CAPTURE_READY = drag.capture_ready
 DEVICE_READY = drag.device_ready
 OBSERVE_BOARD = drag.observe_board
 if __name__ == '__main__':
+    import atexit
+    atexit.register(save_node_cache)
     unittest.main()

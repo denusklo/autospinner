@@ -28,9 +28,28 @@ def make_run(root):
     return run
 
 
-def cli(argv):
+class FakeClock:
+    """Virtual time: sleeping advances the clock, so a wait with --timeout 30 costs no real seconds."""
+    def __init__(self):
+        self.now = 0.0
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def monotonic(self):
+        return self.now
+
+
+def cli(argv, real=False):
+    """Run ask_user.main in-process. The poll/timeout clock is virtual unless real=True
+    (needed only when another thread answers while the wait is running)."""
     out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stderr(err):
+    clock = FakeClock()
+    real_wait = ask_user.wait_for_answers
+
+    def virtual_wait(review, keys, timeout=ask_user.DEFAULT_TIMEOUT, poll=ask_user.DEFAULT_POLL, **_):
+        return real_wait(review, keys, timeout, poll, sleep=clock.sleep, clock=clock.monotonic)
+    with contextlib.redirect_stderr(err), patch.object(ask_user, 'wait_for_answers', real_wait if real else virtual_wait):
         code = ask_user.main(argv, out=out)
     return code, out.getvalue(), err.getvalue()
 
@@ -80,15 +99,15 @@ class Answers(Base):
         self.answer(self.keys[0])  # only the first one so far
 
         def later():
-            time.sleep(0.8)
+            time.sleep(0.3)
             self.answer(self.keys[1], base='dark')
         t = threading.Thread(target=later, daemon=True)
         t.start()
         start = time.monotonic()
-        code, out, err = cli(self.wait_args(timeout='20'))
+        code, out, err = cli(self.wait_args(timeout='20'), real=True)
         t.join()
         self.assertEqual(code, 0, err)
-        self.assertGreaterEqual(time.monotonic() - start, 0.7, 'it did not return before the last answer')
+        self.assertGreaterEqual(time.monotonic() - start, 0.25, 'it did not return before the last answer')
         self.assertEqual([x['base'] for x in json.loads(out)['answers']], ['fire', 'dark'])
 
     def test_timeout_exits_2_with_the_pending_items(self):
@@ -164,7 +183,7 @@ class AskAndWait(Base):
                 except (OSError, ValueError):
                     keys = []
                 if len(keys) == 2:
-                    time.sleep(0.5)
+                    time.sleep(0.2)
                     for k in keys:
                         q.human_label(self.review, k, dict(FIELDS, base='light', remarks='waited'))
                     return
@@ -172,7 +191,7 @@ class AskAndWait(Base):
         t = threading.Thread(target=answer_when_queued, daemon=True)
         t.start()
         code, out, err = cli([str(run), '3,0', '4,0', '--wait', '--review', str(self.review), '--timeout', '30',
-                              '--poll', '0.2'])
+                              '--poll', '0.2'], real=True)
         t.join()
         self.assertEqual(code, 0, err)
         res = json.loads(out)  # stdout is exactly one JSON document

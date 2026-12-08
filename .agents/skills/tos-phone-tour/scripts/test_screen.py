@@ -12,7 +12,10 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 import drag
+import ocr_cache
 import screen
+
+ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json
 
 SCRIPTS = Path(__file__).resolve().parent
 ARCHIVE = SCRIPTS.parents[3]/'phone/screenshots'

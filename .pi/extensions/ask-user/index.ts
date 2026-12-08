@@ -91,7 +91,9 @@ export default function askUser(pi: ExtensionAPI) {
 			const file = join(directory, "payload.json");
 			writeFileSync(file, JSON.stringify(logic.buildPayload(prepared, form)), "utf8");
 			const saved = await python(ctx.cwd, logic.saveArgs(file, extra), signal);
-			const text = sandboxNote ? `${sandboxNote}\n${logic.resultText(saved)}` : logic.resultText(saved);
+			const receipt = logic.receiptText(saved);
+			ctx.ui.notify(receipt, "info"); // a one-line receipt in the pane
+			const text = `${sandboxNote ? `${sandboxNote}\n` : ""}${logic.resultText(saved)}\n${receipt}`;
 			return { content: [{ type: "text", text }], details: sandbox ? { ...saved, sandbox: sandbox.datasets } : saved };
 		} catch (error) {
 			const message = `Error: the answer was not stored: ${(error as Error).message}`;

@@ -223,6 +223,8 @@ def current_rune_page(review, line, meta, questions):
 
 
 def persist(review,line,root):
+    import learn  # lazy: learn imports labelled
+    if learn.is_held(line): return False  # an answer on hold (learn-hold.json) is never imported, also by `labelled.py save`
     i=item(review,line['id']); src=line.get('source') or ''
     manual=any(line.get(k) for k in ('label','source','evidence')); card=i['kind']=='portraits'; now=datetime.now(timezone.utc).isoformat()
     base=state=handling=name=''
@@ -270,12 +272,13 @@ def reviewed_passes(data):
     return n
 
 
-def training(root,kind):
+def training(root,kind,skip=()):
     import cv2
     import numpy as np
     from rune_data import explicit
     from train_cell_classifier import features
     for r in catalogue(root).values():
+        if r['pixel_hash'] in skip: continue  # conflicting answers for these pixels (learn.py): not a training label
         card=r['type']=='portrait'
         if card!=(kind=='portraits'): continue
         raw=image(root,r); crop=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)

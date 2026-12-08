@@ -1,0 +1,381 @@
+"""Offline tests of learn.py (answer -> imported -> candidate fit -> promote/rollback, conflicts) and its callers.
+Everything runs in a temporary datasets folder with a synthetic model and benchmark. No device, no network."""
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+import ask_user
+import known_states as ks
+import labelled
+import learn
+import pane_answer
+import retrain
+import review_queue as q
+import review_ui as ui
+from feedback import record
+from model_store import active
+from review_queue import ORDINARY, human_label, register, sheet
+from rune_data import cells, digest
+from train_cell_classifier import features
+
+TIMEOUT = 60
+
+
+class Base(unittest.TestCase):
+    """A temporary datasets folder: review queue, portable labels and a two-class model with a frozen benchmark."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.data = Path(holder.name)
+        self.review, self.public = self.data / 'review', self.data / 'labelled'
+        self.board = np.zeros((2340, 1080, 3), np.uint8)
+        self.tiles = list(cells(self.board))
+        for n, tile in enumerate(self.tiles):
+            tile[:] = (23, 200 - 3 * n, 10 + 5 * n)
+        self.tiles[0][:] = (200, 30, 30)              # two clearly different benchmark classes
+        self.tiles[1][:] = (30, 30, 200)
+        self.tiles[29][:] = self.tiles[28]            # identical pixels at two positions
+        self.pre = self.data / 'pre.png'
+        self.assertTrue(cv2.imwrite(str(self.pre), self.board))
+        self.frame = digest(self.pre)
+        self.make_model()
+
+    def make_model(self):
+        store = self.data / 'cells' / 'models'
+        store.mkdir(parents=True)
+        x = np.stack([features(self.tiles[0]), features(self.tiles[1])])
+        names = ('water:normal', 'heart:normal')
+        base = [dict(run='base', frame='b%d' % n, crop_hash='base%d' % n, label=names[n]) for n in range(2)]
+        held = [dict(run='hold', frame='h%d' % n, crop_hash='held%d' % n, label=names[n]) for n in range(2)]
+        (store / 'holdout.json').write_bytes(retrain.blob(held))
+        np.save(store / 'holdout.npy', x)
+        pin = self.data / 'pin.json'
+        pin.write_bytes(retrain.blob({'cells': retrain.split_pin(held, x)}))
+        patcher = patch.object(retrain, 'PIN', pin)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.metrics = retrain.score('cells', base, x, held, x)
+        retrain.publish(store, 'cells', base, x, self.metrics, None)
+        self.base_rows = base
+
+    def ask(self, n, base, states='normal', handling=ORDINARY, **meta):
+        info = dict(kind='cells', col=n % 6, row=n // 6, run='test', frame=self.frame, files={'pre': str(self.pre)}, flags=[], **meta)
+        key = record(self.review, self.tiles[n], info)
+        register(self.review, [key])
+        return key, human_label(self.review, key, dict(base=base, state=states, handling=handling))
+
+    def learn(self, key=None, **kw):
+        return learn.learn(self.review, key, datasets=self.data, background=False, **kw)
+
+    def version(self):
+        return active(self.data / 'cells').name
+
+
+class Pipeline(Base):
+    def test_answer_is_imported_fitted_and_promoted(self):
+        key, _ = self.ask(2, 'water')
+        result = self.learn(key)
+        self.assertEqual((len(result['imported']), result['refused'], result['conflicts']), (1, {}, []))
+        [row] = labelled.catalogue(self.public).values()
+        self.assertEqual((row['type'], row['state'], row['source']), ('water', 'normal', labelled.RUNE_PAGE))
+        [fit] = result['fits']
+        self.assertTrue(fit['promoted'])
+        self.assertEqual((fit['before'][0], fit['after'][0]), ('v1', 'v2'))
+        self.assertEqual(self.version(), 'v2')
+        rows = json.loads((active(self.data / 'cells') / 'rows.json').read_bytes())
+        self.assertEqual((len(rows), rows[-1]['label']), (3, 'water:normal'))
+        self.assertIn('promoted; model v1', learn.summary(result))
+        # the same answer again changes nothing
+        again = self.learn(key)
+        self.assertEqual((len(again['imported']), again['unchanged']), (0, 1))
+        self.assertEqual(self.version(), 'v2')
+
+    def test_a_regression_on_the_frozen_benchmark_is_not_promoted_and_rolls_back(self):
+        key, _ = self.ask(2, 'water')
+        worse = {k: list(v) for k, v in self.metrics.items()}
+        worse['class/heart:normal'][0] = 0
+        with patch.object(retrain, 'score', side_effect=[self.metrics, worse]):
+            result = self.learn(key)
+        [fit] = result['fits']
+        self.assertFalse(fit['promoted'])
+        self.assertEqual(self.version(), 'v1')
+        self.assertFalse((self.data / 'cells/models/v2').exists())
+        self.assertEqual(len(labelled.catalogue(self.public)), 1)   # the portable crop is kept, the model is not changed
+        self.assertIn('candidate NOT promoted', learn.summary(result))
+        self.assertIn('regressions', fit['log'])
+        # an explicit rollback after a later promotion restores the earlier model
+        self.learn(key)
+        self.assertEqual(self.version(), 'v2')
+        retrain.set_active(self.data / 'cells/models', 'v1')
+        self.assertEqual(self.version(), 'v1')
+
+    def test_a_correction_of_the_same_sample_replaces_the_earlier_answer(self):
+        key, first = self.ask(2, 'water')
+        self.learn(key)
+        q.change(self.review, lambda rows: rows[key].update(time='2026-12-01T00:00:00+00:00'))  # make the first answer older
+        key2 = key
+        human_label(self.review, key2, dict(base='heart', state='normal', handling=ORDINARY))
+        result = self.learn(key)
+        self.assertEqual(result['conflicts'], [])
+        [row] = labelled.catalogue(self.public).values()
+        self.assertEqual(row['type'], 'heart')
+        self.assertEqual(self.version(), 'v3')
+
+    def test_a_decision_answer_is_not_training_data(self):
+        out = Path(self.data / 'frame2.png')
+        out.write_bytes(self.pre.read_bytes())
+        summary, [dkey] = ask_user.ask(self.data, ['0,0'], image='frame2.png', question='Retry the move?', review=self.review)
+        human_label(self.review, dkey, dict(answer='no', question_version=q.prompt_version('Retry the move?')))
+        result = self.learn(dkey)
+        self.assertEqual((result['imported'], result['fits']), ([], []))
+        self.assertFalse(labelled.catalogue(self.public))
+
+
+class Conflicts(Base):
+    def test_identical_pixels_with_different_answers_are_never_trained_on(self):
+        a, _ = self.ask(28, 'water')
+        b, _ = self.ask(29, 'fire')              # same pixels, different cell, different answer
+        ok, _ = self.ask(3, 'heart')
+        result = self.learn()
+        self.assertEqual(len(result['conflicts']), 1)
+        self.assertEqual(sorted(result['conflicts'][0]['answers']), ['fire:normal', 'water:normal'])
+        self.assertEqual(set(result['refused']), {a, b})
+        self.assertEqual(result['imported'], [ok])
+        self.assertEqual([r['type'] for r in labelled.catalogue(self.public).values()], ['heart'])
+        rows = json.loads((active(self.data / 'cells') / 'rows.json').read_bytes())
+        self.assertEqual([r['label'] for r in rows if r.get('review_id') in (a, b)], [])
+        text = learn.summary(result)
+        self.assertIn('CONFLICT', text)
+        self.assertIn('not trained on', text)
+
+    def test_identical_pixels_with_the_same_answer_are_fine(self):
+        self.ask(28, 'water')
+        self.ask(29, 'water')
+        result = self.learn()
+        self.assertEqual((result['conflicts'], result['refused']), ([], {}))
+        self.assertEqual(len(result['imported']), 2)
+
+    def test_an_earlier_import_does_not_survive_a_new_conflict_in_training(self):
+        a, _ = self.ask(28, 'water')
+        self.learn()
+        self.assertEqual(len(labelled.catalogue(self.public)), 1)
+        b, _ = self.ask(29, 'fire')
+        result = self.learn()
+        self.assertEqual(len(result['conflicts']), 1)
+        rows = list(labelled.training(self.public, 'cells', skip=retrain.EXCLUDE_PIXELS))
+        self.assertEqual(rows, [])                  # the catalogue row for the conflicting pixels is skipped for training
+
+
+class Held(Base):
+    def hold(self, key, reason='probably a slip'):
+        row = sheet(self.review)[key]
+        path = self.data / 'hold.json'
+        path.write_text(json.dumps({'items': {key: {'answer_time': row['time'], 'reason': reason}}}), encoding='utf-8')
+        patcher = patch.object(learn, 'HOLD_FILE', path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_held_answer_is_not_imported_or_trained_and_is_listed(self):
+        key, _ = self.ask(2, 'water')
+        ok, _ = self.ask(3, 'heart')
+        self.hold(key)
+        result = self.learn()
+        self.assertEqual(list(result['held']), [key])
+        self.assertEqual(result['imported'], [ok])
+        self.assertEqual([r['type'] for r in labelled.catalogue(self.public).values()], ['heart'])
+        rows = json.loads((active(self.data / 'cells') / 'rows.json').read_bytes())
+        self.assertNotIn(key, [r.get('review_id') for r in rows])
+        text = learn.summary(result)
+        self.assertIn('HELD ' + key[:12], text)
+        self.assertIn('probably a slip', text)
+
+    def test_an_answer_imported_before_the_hold_is_withdrawn_from_the_catalogue(self):
+        key, _ = self.ask(2, 'water')
+        self.learn()
+        self.assertEqual(len(labelled.catalogue(self.public)), 1)
+        crop = next((self.public / 'crops').iterdir())
+        self.hold(key)
+        result = self.learn()
+        self.assertEqual((result['withdrawn'], len(labelled.catalogue(self.public))), (1, 0))
+        self.assertFalse(crop.exists())
+        labelled.catalogue(self.public)          # the catalogue stays valid
+
+    def test_a_corrected_answer_lifts_the_hold(self):
+        key, _ = self.ask(2, 'water')
+        self.hold(key)
+        self.assertEqual(list(self.learn()['held']), [key])
+        human_label(self.review, key, dict(base='heart', state='normal', handling=ORDINARY))   # the user's correction: a newer time
+        result = self.learn()
+        self.assertEqual((result['held'], result['imported']), ({}, [key]))
+        [row] = labelled.catalogue(self.public).values()
+        self.assertEqual(row['type'], 'heart')
+
+    def test_unanswered_questions_are_never_trained_on(self):
+        info = dict(kind='cells', col=4, row=0, run='test', frame=self.frame, files={'pre': str(self.pre)}, flags=['ask-user'])
+        key = record(self.review, self.tiles[4], info)
+        register(self.review, [key])                 # asked, never answered
+        result = self.learn()
+        self.assertEqual((result['imported'], result['fits'], result['held']), ([], [], {}))
+        self.assertFalse(labelled.catalogue(self.public))
+        self.assertEqual(self.version(), 'v1')
+
+    def test_retrain_fit_run_directly_and_labelled_save_honour_the_hold_and_conflicts(self):
+        key, _ = self.ask(2, 'water')
+        a, _ = self.ask(28, 'water')
+        b, _ = self.ask(29, 'fire')               # conflict with a
+        self.hold(key)
+        retrain.EXCLUDE.clear(); retrain.EXCLUDE_PIXELS.clear()      # a fresh process: no exclusions set by learn
+        self.assertFalse(labelled.persist(self.review, sheet(self.review)[key], self.public))
+        retrain.fit('cells', self.data / 'cells', self.review)       # what `retrain.py fit` runs
+        self.assertEqual(list(labelled.catalogue(self.public).values()), [])
+        rows = json.loads((active(self.data / 'cells') / 'rows.json').read_bytes())
+        self.assertEqual([r for r in rows if r.get('review_id') in (key, a, b)], [])
+
+    def test_the_tracked_hold_file_is_valid(self):
+        hold = learn.load_hold()
+        for key, entry in hold.items():
+            self.assertRegex(key, r'^[0-9a-f]{64}$')
+            self.assertTrue(entry['reason'] and entry['answer_time'])
+
+
+class Visibility(Base):
+    def test_known_states_sees_the_answer_at_once(self):
+        key, _ = self.ask(5, 'fire')
+        ok, png = cv2.imencode('.png', self.tiles[5])
+        found = ks.KnownStates(self.review).lookup_crop(png.tobytes(), disguise_ruled_out=True)   # no learn step has run
+        self.assertEqual(found.token, 'f')
+        human_label(self.review, key, dict(base='water', state='normal', handling=ORDINARY))
+        found = ks.KnownStates(self.review).lookup_crop(png.tobytes(), disguise_ruled_out=True)
+        self.assertEqual(found.token, 'w')           # a corrected answer is visible at once too
+
+
+class Callers(Base):
+    def test_budget_waits_then_reports_a_running_background_fit(self):
+        class Slow:
+            def wait(self, timeout=None):
+                raise subprocess.TimeoutExpired('learn', timeout)
+        with patch.object(learn.subprocess, 'Popen', return_value=Slow()):
+            fits, running = learn.run_fits_with_budget(['cells'], self.review, self.data, 0.01)
+        self.assertTrue(running)
+        self.assertTrue(fits[0]['running'])
+        self.assertIn('keeps running', fits[0]['note'])
+        self.assertIn('keeps running', learn.summary(dict(imported=[], unchanged=0, refused={}, conflicts=[], fits=fits)))
+
+    def test_background_fit_result_is_read_when_it_finishes_in_time(self):
+        def fake_popen(cmd, **kw):
+            out = Path(cmd[cmd.index('--out') + 1])
+            out.write_text(json.dumps(dict(kind='cells', before=['v1', [2, 2]], after=['v2', [2, 2]], promoted=True, error=None, seconds=0.1, log='')))
+            class Done:
+                def wait(self, timeout=None): return 0
+            return Done()
+        self.review.mkdir(exist_ok=True)
+        with patch.object(learn.subprocess, 'Popen', side_effect=fake_popen):
+            fits, running = learn.run_fits_with_budget(['cells'], self.review, self.data, 5)
+        self.assertFalse(running)
+        self.assertTrue(fits[0]['promoted'])
+
+    def test_pane_answer_prepare_and_save_use_the_review_page_code_path(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        prepared = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)
+        self.assertEqual((prepared['kind'], prepared['col'], prepared['row'], prepared['question']), ('cells', 2, 0, None))
+        self.assertTrue(Path(prepared['crop']).is_file())
+        self.assertEqual(prepared['states'], list(q.STATES))          # the same lists as review_queue
+        self.assertEqual(prepared['handling'], list(q.HANDLING))
+        saved = pane_answer.save(dict(key=prepared['key'], base='wood', states=['enhanced', 'normal'], handling='must clear', remarks='pane'),
+                                 self.review, self.data, run_learn=False)
+        row = sheet(self.review)[prepared['key']]
+        self.assertEqual((row['source'], row['who'], row['base'], row['state'], row['remarks']), ('user', 'user', 'wood', 'normal;enhanced', 'pane'))
+        self.assertEqual(saved['answer']['states'], ['normal', 'enhanced'])
+        self.assertTrue(q.answered(row, None))
+        again = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)
+        self.assertEqual(again['existing_answer']['base'], 'wood')
+        with self.assertRaisesRegex(ValueError, 'rune type|Choose'):
+            pane_answer.save(dict(key=prepared['key'], base='metal', states=['normal'], handling='unknown'), self.review, self.data, run_learn=False)
+        with self.assertRaisesRegex(ValueError, 'PNG'):
+            pane_answer.prepare(self.data / 'x.txt', cell='1,1', review=self.review)
+
+    def test_pane_answer_decision_and_learn(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        decision = pane_answer.prepare(run / 'ref.png', question='Retry the drag?', review=self.review)
+        self.assertEqual(decision['question'], 'Retry the drag?')
+        saved = pane_answer.save(dict(key=decision['key'], answer='  no, wait  '), self.review, self.data)
+        self.assertEqual(saved['answer']['answer'], 'no, wait')
+        self.assertEqual(saved['learn']['imported'], 0)                # a decision is not a training label
+        with self.assertRaisesRegex(ValueError, 'decision needs'):
+            pane_answer.prepare(run / 'ref.png', question='  ', review=self.review)
+        rune = pane_answer.prepare(run / 'ref.png', cell='4,0', review=self.review)
+        out = pane_answer.save(dict(key=rune['key'], base='water', states=['normal'], handling=ORDINARY), self.review, self.data)
+        self.assertEqual(out['learn']['imported'], 1)                  # the rune answer reaches the classifier
+
+    def test_the_review_page_runs_the_learn_step_after_a_save(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        _, [key] = ask_user.ask(run, ['1,0'], review=self.review)
+        calls = []
+        http = ui.server(0, self.review, run, learn=lambda review, k: calls.append((Path(review), k)))
+        thread = Thread(target=lambda: http.serve_forever(poll_interval=0.01), daemon=True)
+        thread.start()
+        host = f'127.0.0.1:{http.server_port}'
+        def request(method, path, body=None, headers=None):
+            c = HTTPConnection('127.0.0.1', http.server_port, timeout=TIMEOUT)
+            try:
+                c.request(method, path, body, headers or {})
+                r = c.getresponse()
+                return r.status, r.read()
+            finally:
+                c.close()
+        try:
+            status, html = request('GET', '/?id=' + key)
+            token = re.search(rb'name="token" value="([0-9a-f]+)"', html)[1].decode()
+            body = f'token={token}&id={key}&base=fire&state=normal&handling=unknown&remarks='
+            status, _ = request('POST', '/save', body, {'Content-Type': 'application/x-www-form-urlencoded', 'Host': host, 'Origin': 'http://' + host})
+            self.assertEqual(status, 303)
+            self.assertEqual(calls, [(self.review, key)])
+            self.assertEqual(sheet(self.review)[key]['source'], 'user')
+        finally:
+            http.shutdown()
+            thread.join()
+            http.server_close()
+
+    def test_a_failing_learn_step_never_fails_the_save(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        _, [key] = ask_user.ask(run, ['1,0'], review=self.review)
+        def boom(review, k): raise RuntimeError('model store missing')
+        http = ui.server(0, self.review, run, learn=boom)
+        thread = Thread(target=lambda: http.serve_forever(poll_interval=0.01), daemon=True)
+        thread.start()
+        host = f'127.0.0.1:{http.server_port}'
+        try:
+            c = HTTPConnection('127.0.0.1', http.server_port, timeout=TIMEOUT)
+            c.request('GET', '/?id=' + key); token = re.search(rb'name="token" value="([0-9a-f]+)"', c.getresponse().read())[1].decode(); c.close()
+            c = HTTPConnection('127.0.0.1', http.server_port, timeout=TIMEOUT)
+            c.request('POST', '/save', f'token={token}&id={key}&base=fire&state=normal&handling=unknown&remarks=',
+                      {'Content-Type': 'application/x-www-form-urlencoded', 'Host': host, 'Origin': 'http://' + host})
+            self.assertEqual(c.getresponse().status, 303)
+            c.close()
+            self.assertEqual(sheet(self.review)[key]['base'], 'fire')
+        finally:
+            http.shutdown()
+            thread.join()
+            http.server_close()
+
+
+if __name__ == '__main__':
+    unittest.main()

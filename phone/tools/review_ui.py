@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import re
 import secrets
+import sys
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
@@ -309,23 +310,37 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError,ValueError,KeyError): self.send_error(404,'Item or image unavailable')
 
     def do_POST(self):
+        try: n=int(self.headers.get('Content-Length',0))
+        except ValueError: n=0
+        body=self.rfile.read(n) if 0<n<=65536 else b''  # read the body first: replying early and closing on unread data resets the connection
         if self.path!='/save' or self.headers.get('Host')!=self.host() or self.headers.get('Origin','http://'+self.host())!='http://'+self.host(): return self.send_error(403)
         try:
-            n=int(self.headers.get('Content-Length',0));
             if not 0<n<=65536 or self.headers.get_content_type()!='application/x-www-form-urlencoded': return self.send_error(400)
-            values=parse_qs(self.rfile.read(n).decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=len(STATES)+8)
+            values=parse_qs(body.decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=len(STATES)+8)
             if any(len(v)!=1 for k,v in values.items() if k!='state'): raise ValueError('Duplicate form field.')
             form={k:v if k=='state' else v[0] for k,v in values.items()}
             if not secrets.compare_digest(form.pop('token',''),self.server.token): return self.send_error(403)
             key=form.pop('id'); *_,view,ids=queue_view(self.server.review,key,form.pop('view',None)); i=ids.index(key)
             human_label(self.server.review,key,form)
+            learn=getattr(self.server,'learn',None)
+            if learn:
+                try: learn(self.server.review,key)  # the answer must reach the classifier (learn.py); never fail the save
+                except Exception as e: print('learn step failed:',e,file=sys.stderr)
             destination=item_url(ids[i+1],view) if i+1<len(ids) else '/?view='+view
             self.send_response(303); self.send_header('Location',destination); self.end_headers()
         except (KeyError,OSError,ValueError) as e: self.send_error(400,explain=esc(e))
 
 
-def server(port=8765,review=REVIEW,archive=REPO/'phone/screenshots'):
-    http=HTTPServer(('127.0.0.1',port),Handler); http.review=review; http.archive=archive; http.token=secrets.token_hex(32); return http
+def background_learn(review,key):
+    """Run learn.py for one saved answer in a separate process: the page answers at once, the log is review/learn.log."""
+    import subprocess
+    log=open(Path(review)/'learn.log','ab')
+    subprocess.Popen([sys.executable,'-B',str(Path(__file__).with_name('learn.py')),'answer',key,'--review',str(review),'--datasets',str(Path(review).parent),'--wait','60'],
+                     stdout=log,stderr=log,stdin=subprocess.DEVNULL)
+
+
+def server(port=8765,review=REVIEW,archive=REPO/'phone/screenshots',learn=None):
+    http=HTTPServer(('127.0.0.1',port),Handler); http.review=review; http.archive=archive; http.token=secrets.token_hex(32); http.learn=learn; return http
 
 
 if __name__=='__main__':
@@ -336,7 +351,7 @@ if __name__=='__main__':
                 for name in state_names(r['state']):
                     if name not in STATES: print(f"{key} | {name} | {r['handling']} | {r['remarks']} | {r['evidence']}")
         raise SystemExit(0)
-    with server(a.port) as http:
+    with server(a.port,learn=background_learn) as http:
         print(f'Open http://127.0.0.1:{http.server_port}/ (Ctrl+C to stop).',flush=True)
         try: http.serve_forever()
         except KeyboardInterrupt: pass

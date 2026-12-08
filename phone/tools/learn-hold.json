@@ -1,0 +1,9 @@
+{
+ "note": "Answers held out of learning until the user corrects them. A hold applies only while the saved answer still has the recorded time; a newer answer (the correction) lifts it. Unanswered questions are never trained on.",
+ "items": {
+  "7b59316bd19e7829bca90f9a91911a31a50b17ea42658bd3b0f41a9d0df3b6f6": {
+   "answer_time": "2026-12-08T16:38:58.456389+00:00",
+   "reason": "answered light:go, but the crop (arena-t1/w5.png cell 5,4) shows a pink Heart behind the GO tag: probably a slip; the user was asked to correct it"
+  }
+ }
+}

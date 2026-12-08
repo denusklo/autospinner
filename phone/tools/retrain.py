@@ -179,15 +179,27 @@ def admission(review,line):
     return kind,dict(row,label=label,source=src,evidence=evidence,review_id=key),features(crop)
 
 
+EXCLUDE=set()        # review IDs learn.py found in conflict: never imported, never trained on
+EXCLUDE_PIXELS=set() # pixel hashes with conflicting answers: skipped in the portable catalogue too
+REFUSED={}           # review ID -> why an answer was not imported (reported by learn.py)
+
+
 def candidates(kind, data, review):
+    import learn  # lazy: learn imports retrain
+    learn.set_exclusions(review)  # held answers and conflicts never train, however fit was started (CLI included)
     root=data.parent/'labelled'; local=[]
+    done=labelled.catalogue(root,include_withdrawn=True)
     for line in sheet(review).values():
         info=item(review,line['id'])
-        if info['kind']!=kind: continue
-        labelled.persist(review,line,root)
+        if info['kind']!=kind or line['id'] in EXCLUDE: continue
+        known=done.get(labelled.sample_key(info)) if 'col' in info and 'row' in info else None
+        # An answer already imported (same sample, same answer time) needs no second publish of its crop.
+        if not (known and line.get('time') and known['time']==line['time']):
+            try: labelled.persist(review,line,root)
+            except ValueError as e: REFUSED[line['id']]=str(e); continue  # a refused answer is reported, not trained on
         local.append((line,info))
     portable=labelled.catalogue(root,include_withdrawn=True)
-    yield from labelled.training(root,kind)
+    yield from labelled.training(root,kind,skip=EXCLUDE_PIXELS)
     # Keep the v1 visual-only workflow local. Never replace a portable answer with a guess.
     for line,info in local:
         if portable and labelled.sample_key(info) in portable: continue

@@ -1,0 +1,118 @@
+"""Backend of the pi `ask_user` tool (.pi/extensions/ask-user): queue a question, store the answer, learn from it.
+
+  pane_answer.py prepare FRAME --cell COL,ROW            a rune question (the crop is shown to the user)
+  pane_answer.py prepare FRAME --decision --question TEXT  a free-text/option decision about a saved screen
+  pane_answer.py save --payload FILE                       store the user's answer, then run learn.py
+
+Both print one JSON document. The answer is stored by review_queue.human_label with source 'user', the same
+code path as the review page; no other writer exists. prepare/save never send phone input.
+FRAME is a saved 1080x2340 PNG. Use --review/--datasets to work in another folder (tests)."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+import ask_user
+import learn
+import review_queue as q
+from model_store import DATASETS
+
+OPTION_LIMIT = 8
+
+
+def describe(review, key, summary, frame):
+    meta = q.item(review, key)
+    rows = q.sheet(review)
+    prompt = q.QuestionIndex(review).prompt(key, meta)
+    existing = None
+    row = rows.get(key)
+    if row and q.answered(row, prompt):
+        existing = ask_user.answer_record(key, meta, row, prompt)
+    return dict(key=key, kind=meta['kind'], col=meta.get('col'), row=meta.get('row'), question=prompt,
+                crop=str(review / 'items' / key / 'crop.png'), frame=str(frame), summary=str(summary),
+                bases=list(q.BASES), states=list(q.STATES), handling=list(q.HANDLING), existing_answer=existing)
+
+
+def prepare(frame, cell=None, question=None, review=q.REVIEW):
+    frame = Path(frame).resolve()
+    if frame.suffix.lower() != '.png' or not frame.is_file():
+        raise ValueError('Give a saved PNG frame.')
+    if cell is None:                       # a decision about the whole screen: anchored on cell 0,0 like ask_user --question
+        if not question or not question.strip():
+            raise ValueError('A decision needs a question text.')
+        coords, text = ['0,0'], question
+    else:
+        coords, text = [cell], question    # a rune question may carry an extra question text (a decision about that cell)
+    summary, keys = ask_user.ask(frame.parent, coords, image=frame.name, question=text, review=Path(review))
+    return describe(Path(review), keys[0], summary, frame)
+
+
+def form_from_payload(review, key, payload):
+    """Map the user's answers to the form human_label expects (the same fields as the review page)."""
+    meta = q.item(review, key)
+    prompt = q.QuestionIndex(review).prompt(key, meta)
+    remarks = str(payload.get('remarks', '')).strip()
+    if prompt:
+        answer = str(payload.get('answer', '')).strip()
+        if not answer:
+            raise ValueError('Give an answer to the question.')
+        return dict(answer=answer, question_version=q.prompt_version(prompt), remarks=remarks)
+    if meta['kind'] == 'portraits':
+        return dict(name=str(payload.get('name', '')).strip(), remarks=remarks)
+    states = payload.get('states') or []
+    if not isinstance(states, list) or not all(isinstance(s, str) for s in states):
+        raise ValueError('states must be a list of state names.')
+    return dict(base=payload.get('base', ''), state=states, new_state=str(payload.get('new_state', '')),
+                handling=payload.get('handling', ''), remarks=remarks)
+
+
+def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
+    review = Path(review)
+    key = payload.get('key', '')
+    form = form_from_payload(review, key, payload)
+    answer = q.human_label(review, key, form)               # source 'user': the one code path of the review page
+    meta = q.item(review, key)
+    prompt = q.QuestionIndex(review).prompt(key, meta)
+    out = dict(status='stored', answer=ask_user.answer_record(key, meta, answer, prompt))
+    if run_learn:
+        result = learn.learn(review, key, datasets=datasets, background=True, wait=5.0)
+        out['learn'] = dict(summary=learn.summary(result), imported=len(result['imported']), refused=result['refused'],
+                            conflicts=result['conflicts'], fits=result['fits'], seconds=result['seconds'])
+    return out
+
+
+def main(argv=None, out=None):
+    out = out or sys.stdout
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    a_ = sub.add_parser('prepare')
+    a_.add_argument('frame')
+    group = a_.add_mutually_exclusive_group(required=True)
+    group.add_argument('--cell', metavar='COL,ROW')
+    group.add_argument('--decision', action='store_true')
+    a_.add_argument('--question')
+    s_ = sub.add_parser('save')
+    s_.add_argument('--payload', type=Path, required=True, help='JSON file: key plus base/states/handling/remarks, answer or name')
+    s_.add_argument('--no-learn', action='store_true')
+    for sp in (a_, s_):
+        sp.add_argument('--review', type=Path, default=q.REVIEW)
+        sp.add_argument('--datasets', type=Path, default=DATASETS)
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == 'prepare':
+            result = prepare(a.frame, None if a.decision else a.cell, a.question, a.review)
+        else:
+            result = save(json.loads(a.payload.read_text(encoding='utf-8')), a.review, a.datasets, not a.no_learn)
+    except (ValueError, OSError, KeyError) as e:
+        print(json.dumps(dict(status='error', error=str(e)), ensure_ascii=False), file=out)
+        return 1
+    print(json.dumps(result, ensure_ascii=False), file=out)
+    return 0
+
+
+if __name__ == '__main__':
+    import io
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8')
+    sys.exit(main())

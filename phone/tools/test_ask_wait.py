@@ -57,6 +57,16 @@ def cli(argv, real=False):
 FIELDS = dict(base='fire', state='normal', handling='unknown', remarks='first answer')
 
 
+def label(review, key, form):
+    """human_label that survives the short label-sheet lock another writer (the waiting CLI registering items) may hold."""
+    for _ in range(200):
+        try:
+            return q.human_label(review, key, form)
+        except FileExistsError:
+            time.sleep(0.02)
+    return q.human_label(review, key, form)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
@@ -67,7 +77,7 @@ class Base(unittest.TestCase):
         self.md, self.keys = ask_user.ask(self.run, ['0,0', '1,0'], review=self.review)
 
     def answer(self, key, **extra):
-        return q.human_label(self.review, key, dict(FIELDS, **extra))
+        return label(self.review, key, dict(FIELDS, **extra))
 
     def answer_all(self):
         self.answer(self.keys[0])
@@ -185,7 +195,7 @@ class AskAndWait(Base):
                 if len(keys) == 2:
                     time.sleep(0.2)
                     for k in keys:
-                        q.human_label(self.review, k, dict(FIELDS, base='light', remarks='waited'))
+                        label(self.review, k, dict(FIELDS, base='light', remarks='waited'))
                     return
                 time.sleep(0.05)
         t = threading.Thread(target=answer_when_queued, daemon=True)

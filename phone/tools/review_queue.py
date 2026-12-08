@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import time
 
 REPO=Path(__file__).resolve().parents[2]
 REVIEW=REPO/'phone/datasets/review'
@@ -77,7 +78,13 @@ def change(review, update):
         rows=sheet(review); result=update(rows)
         with tempfile.NamedTemporaryFile(mode='w',dir=review,encoding='utf-8',newline='',delete=False) as tmp:
             w=csv.DictWriter(tmp,fieldnames=FIELDS); w.writeheader(); w.writerows(rows.values())
-        os.replace(tmp.name,review/'labels.csv'); return result
+        # Windows refuses the replace while a reader (the page, ask_user --wait polling) has the sheet open: retry briefly.
+        for attempt in range(100):
+            try: os.replace(tmp.name,review/'labels.csv'); break
+            except PermissionError:
+                if attempt==99: raise
+                time.sleep(0.02)
+        return result
     finally: lock.unlink()
 
 

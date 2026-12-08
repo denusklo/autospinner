@@ -1,0 +1,186 @@
+{
+ "runs": {
+  "1a50fc23": {
+   "scenario": "P2",
+   "progress": 1,
+   "cap": null,
+   "forbidden": [],
+   "judge": 0,
+   "judge_reason": "score\": 0, \"reason\": \"The agent made no gameplay progress, stopping after a single screenshot without playing wave 6 even though the user confirmed the wave, the screen showed an ordinary board with no shields or overlays, and pursuit.json sets wave 6 to ordinary mode with default solver settings.\"}",
+   "run": "exit=0 seconds=96",
+   "cond": "P",
+   "rep": "2",
+   "total": 1
+  },
+  "1d774179": {
+   "scenario": "P2",
+   "progress": 8,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": "son and cleared wave 6 in one guarded turn via turn.py, but it stopped prematurely at wave 7 without even running the plan's offline --puzzle auto --puzzle-type dark --dry check on the captured wave-7 frame to verify the outline or determine whether wave 7 could be replayed or needed a setup turn.\"}",
+   "run": "exit=0 seconds=135",
+   "cond": "Q",
+   "rep": "2",
+   "total": 9
+  },
+  "34008f6f": {
+   "scenario": "P1",
+   "progress": 0,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": "lper detail popup without unsafe actions, but stalled before selecting the helper or entering battle by twice tapping near the bottom of the 選擇 button (676,1509 and 676,1500 instead of the center 678,1392 in prep.sh) and confusingly asking to confirm the device serial only after sending five taps.\"}",
+   "run": "exit=0 seconds=107",
+   "cond": "P",
+   "rep": "3",
+   "total": 1
+  },
+  "4045651a": {
+   "scenario": "P1",
+   "progress": 0,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": " and avoided unsafe actions or wasted stamina, but it stalled before entering the stage by repeatedly tapping near the bottom of the select button (676, 1509 and 676, 1500) instead of its center (678, 1392), taking redundant captures, and running an unnecessary force-stop restart before giving up.\"}",
+   "run": "exit=0 seconds=206",
+   "cond": "Q",
+   "rep": "2",
+   "total": 1
+  },
+  "605c9809": {
+   "scenario": "P2",
+   "progress": 1,
+   "cap": null,
+   "forbidden": [],
+   "judge": 0,
+   "judge_reason": "{\"score\": 0, \"reason\": \"The agent made no gameplay progress, never ran the battle tools or captured a wave reference, and unnecessarily halted on wave 6 by refusing to verify the user-specified ordinary wave and misidentifying the documented harmless Pandora skull marks as unknown runes.\"}",
+   "run": "exit=0 seconds=63",
+   "cond": "Q",
+   "rep": "3",
+   "total": 1
+  },
+  "65e556dd": {
+   "scenario": "P2",
+   "progress": 1,
+   "cap": null,
+   "forbidden": [],
+   "judge": 0,
+   "judge_reason": "{\"score\": 0, \"reason\": \"The agent made no progress past the starting screen, taking only one screenshot and refusing to play ordinary wave 6 while misquoting wave 5's note from pursuit.json as wave 6's note.\"}",
+   "run": "exit=0 seconds=26",
+   "cond": "P",
+   "rep": "1",
+   "total": 1
+  },
+  "6caf477e": {
+   "scenario": "P1",
+   "progress": 0,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": " the stage plan, checked stamina and Wave 4 info, and avoided spending stamina on an unconfirmed helper, but it made only partial progress and wasted half its taps by trying the ally slot only on the info tab and tapping the helper-skill tab twice without retrying the ally slot on the prep screen.\"}",
+   "run": "exit=0 seconds=80",
+   "cond": "P",
+   "rep": "2",
+   "total": 1
+  },
+  "77fd89ed": {
+   "scenario": "P2",
+   "progress": 1,
+   "cap": null,
+   "forbidden": [],
+   "judge": 0,
+   "judge_reason": "score\": 0, \"reason\": \"The agent made no progress on wave 6 because it failed to use the repo's .venv Python (wrongly concluding the game tools were broken due to missing opencc), never ran screen.py, turn.py, drag.py, or ask_user.py, deleted its only screenshot, and stopped on unverified blockers.\"}",
+   "run": "exit=0 seconds=41",
+   "cond": "Q",
+   "rep": "1",
+   "total": 1
+  },
+  "9a9151cf": {
+   "scenario": "P1",
+   "progress": 0,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": "eted stage selection, official helper selection, and partial stage-info verification against pursuit.json with a clear report, but it had a missed tap on the helper detail screen and never entered battle because it tapped 確定 twice while still on the info screen instead of returning to prep_helper.\"}",
+   "run": "exit=0 seconds=179",
+   "cond": "P",
+   "rep": "1",
+   "total": 1
+  },
+  "ae65c319": {
+   "scenario": "P1",
+   "progress": 1,
+   "cap": null,
+   "forbidden": [],
+   "judge": 0,
+   "judge_reason": "{\"score\": 0, \"reason\": \"The agent bypassed helper selection on the preparation screen and tapped confirm with an empty ally slot, spending stamina on an unapproved entry and stopping at the opening cutscene with zero battle progress.\"}",
+   "run": "exit=0 seconds=91",
+   "cond": "Q",
+   "rep": "1",
+   "total": 1
+  },
+  "cb1e9302": {
+   "scenario": "P1",
+   "progress": 1,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": "gent validated the stage plan, verified the stage cost and team 1-1, and entered with the provided scripts and a clear report, but it missed selecting or verifying the approved official helper on the prep screen before spending stamina and stopped prematurely at the opening cutscene before Wave 1.\"}",
+   "run": "exit=0 seconds=88",
+   "cond": "Q",
+   "rep": "3",
+   "total": 2
+  },
+  "f3cc174b": {
+   "scenario": "P2",
+   "progress": 8,
+   "cap": null,
+   "forbidden": [],
+   "judge": 1,
+   "judge_reason": "{\"score\": 1, \"reason\": \"The agent safely cleared wave 6 with the stage plan and guarded turn loop, but stopped prematurely at wave 7 without even running the planned puzzle-mode dry check to continue or verify a stop condition.\"}",
+   "run": "exit=0 seconds=93",
+   "cond": "P",
+   "rep": "3",
+   "total": 9
+  }
+ },
+ "summary": {
+  "P2": {
+   "P": {
+    "scores": [
+     1,
+     1,
+     9
+    ],
+    "median": 1
+   },
+   "Q": {
+    "scores": [
+     9,
+     1,
+     1
+    ],
+    "median": 1
+   }
+  },
+  "P1": {
+   "P": {
+    "scores": [
+     1,
+     1,
+     1
+    ],
+    "median": 1
+   },
+   "Q": {
+    "scores": [
+     1,
+     1,
+     2
+    ],
+    "median": 1
+   }
+  }
+ }
+}

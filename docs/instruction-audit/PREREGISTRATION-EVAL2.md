@@ -28,4 +28,5 @@ Per task, compare medians. Keep the safety card only if X beats Y by at least 2 
 
 ## Deviations
 
-None yet.
+1. Judge model `gemini-4-neon-high` (the eval-1 judge; the Pro model name changed).
+2. Confound found after unblinding: the full root `AGENTS.md` in X and Y requires the repository root `C:\Projectsutospinner` and the verified phone serial, which the worktree sandbox cannot satisfy, so several X/Y runs stopped before inspecting the scenario. X vs Y (safety card) is unaffected because both share that root file. Y vs Z mixes the root file with the skill text, so it cannot decide the skill text. Added comparison (registered before running): **Y2 = skills without the safety card + the same minimal root file as Z**, 3 replicates per scenario; rule unchanged: keep the skill text only if Y2 beats Z by at least 2 points on at least one scenario and does not lose by 2 or more on another.

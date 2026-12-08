@@ -33,6 +33,6 @@ MATCH THE SKILL TO THE SOLVER SETTING
 | 泡沫符石 (6951) | Mark each bubble `x!` in the board file; use the bubble procedure in `drag.py --help` before a guarded drag. |
 | 電擊 N 顆 | Board file with `^` on each shocked cell; avoid them on the route and clear them with a match. |
 | 碎裂 | Board file with `x!` on each shattered cell; do not touch or dissolve them; expect fewer first-batch combos. |
-| 始終盾 / 指定起點終點 | `--start c,r --end c,r` with the visible cells. |
+| 始終盾 / 指定起點終點 | `--start c,r --end c,r`. The green **GO** tag marks the START cell; the cell with **red spikes** is the END cell (read from the screen marks; 贖罪的苦行 W4 was cleared this way on 2026-12-06). The marks move each turn: read them from a fresh frame every turn. |
 
 Rune state **Iced** (skill 491, wave 3 of 瘋拆禮物夜, user-confirmed 2026-12-04): on the first turn all 30 runes can match, so use base colors in the dry plan and clear as many iced runes as possible; each iced rune left cannot match for the next three turns. Do not apply the first-turn rule to a later turn without examining the new board. The purple skull at `(5,0)` is the Pandora team's 災害 position mark: a marked rune counts as its normal color and the skull does not prevent contact or a match. If ice or another effect is also present, apply that rule separately.

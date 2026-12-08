@@ -86,7 +86,7 @@ class Clock:
     @contextmanager
     def png_worker(self, max_workers):
         # Model a capture at submission. Its bytes or error arrive after the simulated transfer.
-        assert max_workers == 1
+        assert max_workers in (1, 2)
         def submit(fn, *args):
             start = self.now; future = Mock()
             try:

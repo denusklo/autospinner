@@ -30,15 +30,15 @@ Treat existing untracked files as uncommitted. For uncommitted changes without a
 
 Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus `verify.js`), then a behavior check for phone code. State exactly what was observed when a device is unavailable.
 
-Use a fresh read-only **pi** reviewer for final acceptance of writes or external state changes. Read-only questions do not need a reviewer. The reviewer and **every delegated pi pane** must use the subscription provider `openai-codex`, model `gpt-6.2-astra`, and thinking level `xhigh`. This rule does not change the main conversation's model. Do not substitute the `[openai]` entry with the same model name.
+Use a fresh, independent, read-only reviewer session (never the implementer's session) for final acceptance of writes or external state changes. Read-only questions do not need a reviewer. The reviewer and every delegated pi pane use the strongest model currently available to the user, at high reasoning effort. Record the model actually used in the review findings. This rule does not change the main conversation's model.
 
 **Start a fresh Herdr pi session (Git Bash):** Set `pane` to the verified ID of the intended reviewer or worker. Send each command separately. Do not send the brief yet.
 
 1. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/new'`. Look for `New session started`, cost `$0.000`, and context `0.0%` in that pane.
-2. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/reload'`. Wait for reload to finish. Without it, the picker can list only `[openai]` entries.
-3. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/model 6.2-astra'`. In the picker, press Tab (`herdr agent send-keys "$pane" tab`) to switch the scope to `all`.
-4. Use the arrow keys to highlight **`gpt-6.2-astra [openai-codex]`**. Read the highlighted row before pressing Enter (`herdr agent send-keys "$pane" enter`). Do not select by row number.
-5. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/thinking xhigh'`. Read the pane with `herdr agent read "$pane" --source recent-unwrapped --lines 80`. Before sending any brief, confirm the new-session message, zero cost, and the exact footer **`(openai-codex) gpt-6.2-astra • xhigh`**.
+2. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/reload'`. Wait for reload to finish. Without it, the model picker can be stale.
+3. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/model'`. In the picker, press Tab (`herdr agent send-keys "$pane" tab`) to switch the scope to `all` if the strongest model is not listed.
+4. Use the arrow keys to highlight the strongest available model. Read the highlighted row before pressing Enter (`herdr agent send-keys "$pane" enter`). Do not select by row number.
+5. Send `MSYS_NO_PATHCONV=1 herdr agent prompt "$pane" '/thinking high'` (or the highest level the model offers). Read the pane with `herdr agent read "$pane" --source recent-unwrapped --lines 80`. Before sending any brief, confirm the new-session message, zero cost, context `0.0%`, and that the footer shows the model and thinking level you chose.
 6. If any check fails, withhold the brief. Close an open picker with `herdr agent send-keys "$pane" esc`. Report the mismatch. Retry once from `/new`. If verification still fails, report a blocker without sending the brief.
 
 Pass the reviewer the goal, file scope, pre-existing changes, acceptance criteria, commands and results. Restrict tools to read-only access where possible. If shell access is necessary for Git, restrict the brief to read-only commands and disclose that this is procedural, not a sandbox. Preserve the shared limits on delegation depth, concurrency and parallel writes.

@@ -114,6 +114,13 @@ KEY_OPTIONS = {
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 
 
+def repo_python():
+    """The repository venv when it is intact, else the interpreter running this test."""
+    venv = ROOT/'.venv'
+    exe = venv/'Scripts/python.exe'
+    return exe if exe.exists() and (venv/'pyvenv.cfg').exists() else Path(sys.executable)
+
+
 def index_commands(name):
     text = (SKILLS/name/'SKILL.md').read_text(encoding='utf-8')
     table = text[text.index('## Index'):]
@@ -129,7 +136,7 @@ def index_commands(name):
 
 class IndexCommands(unittest.TestCase):
     def test_every_index_command_exists_and_documents_itself(self):
-        python = ROOT/'.venv/Scripts/python.exe'
+        python = repo_python()
         bash = shutil.which('bash')
         # A plain Windows pipe (cp1252): the help holds CJK text and must still print.
         env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
@@ -138,7 +145,7 @@ class IndexCommands(unittest.TestCase):
         for name in INDEX_ROOT:
             for path in index_commands(name):
                 self.assertTrue(path.exists(), str(path))
-                cmd = [str(python) if python.exists() else sys.executable, '-B', str(path), '--help'] if path.suffix == '.py'                     else [bash, str(path), '--help']
+                cmd = [str(python), '-B', str(path), '--help'] if path.suffix == '.py'                     else [bash, str(path), '--help']
                 run = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=60, env=env, cwd=ROOT)
                 self.assertEqual(run.returncode, 0, f'{path.name}: {run.stderr[-300:]}')
                 self.assertEqual(run.stderr.strip(), '', f'{path.name}: {run.stderr[-300:]}')
@@ -149,9 +156,9 @@ class IndexCommands(unittest.TestCase):
 
     def test_help_survives_a_cp1252_pipe_and_shows_cjk(self):
         env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
-        python = ROOT/'.venv/Scripts/python.exe'
+        python = repo_python()
         for path in (SCRIPTS/'turn.py', SCRIPTS/'stage_plan.py', SCRIPTS/'drag.py', SCRIPTS/'screen.py'):
-            run = subprocess.run([str(python) if python.exists() else sys.executable, '-B', str(path), '--help'],
+            run = subprocess.run([str(python), '-B', str(path), '--help'],
                                  capture_output=True, env=env, timeout=60, cwd=ROOT)
             self.assertEqual(run.returncode, 0, path.name)
             self.assertTrue(any(ord(c) > 0x2e80 for c in run.stdout.decode('utf-8')), path.name)

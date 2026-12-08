@@ -26,6 +26,10 @@ ROOT_DIR = Path(__file__).resolve().parents[4]
 ORB_FX = FX.parent / 'orbs'
 sys.path.insert(0, str(ROOT_DIR / 'phone/tools'))
 import orb_count as oc  # noqa: E402
+# These tests cover the enhanced-signature parser. The user-answer requirement for enhanced runes
+# (special_cells.require_answers) has its own tests in test_special_cells.py.
+import special_cells
+special_cells.require_answers = lambda *args, **kw: None
 REAL_ORDINARY = fl.autospin_ordinary
 REAL_CLASSIFY = fl.classify
 SOLVER = ['--beam', '400', '--max-path', '30']

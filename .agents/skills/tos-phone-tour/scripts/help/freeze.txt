@@ -8,6 +8,8 @@ Some enemy skills show information only after the move starts: weathering (185, 
 
 **PvE only.** The tool refuses unless the idle frame shows the PvE coin icon (the arena shows a trophy and score). Do not use it in the arena or in any battle against other players.
 
+Unknown or special runes: the probe plans only plain runes. An enhanced (sparkle) rune that a single frame reads as `Water^` is accepted only if the shadow reader calls it enhanced, its colour sits on that enhanced signature AND the user has answered for exactly those pixels (ask_user.py; known_states evidence rules). Any other unknown or special cell refuses before touch.
+
 Choose `--start` and `--step` as two neighbouring cells that are not weathered, locked or sealed; in weather and orbs modes their runes must have different colors. After `--` only offline solver options are allowed. Never retry a probe on the same turn. On exit `3` inspect the screen and never resend. `scripts/freeze_probe.py --archive` audits saved evidence without a device.
 
 In orbs mode the agent counts the white 光球 on the frozen frame (`RUN_DIR/frozen.png`) and writes 3, 4 or 5 to the answer file named in the log; no valid answer releases in place. `phone/tools/orb_count.py` is a counter that refuses when unsure. `--orb-detector shadow` (default) only logs it next to the agent answer; `auto` may select the count only when confident, and a contradicting agent answer releases in place. Compare the shadow records over many turns before trusting `auto`. Wi-Fi ADB needs `--fresh-limit` (8 for Wi-Fi) because one screencap takes several seconds; confirm the serial is the right phone first.

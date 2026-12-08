@@ -81,7 +81,8 @@ class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
     def __init__(self, reference_path, review=None, inspector=inspect):
-        self.path, self.review, self.inspector = Path(reference_path), review, inspector
+        self.path = Path(reference_path) if reference_path is not None else None
+        self.review, self.inspector = review, inspector
         self.rules = None
         self.covered = set()   # crop PNG hashes already covered by a user answer
         self.reference = None
@@ -138,3 +139,11 @@ class PreTouch:
         fresh = [c for c in cells if crop_png(full, c[0], c[1]) not in self.covered]
         if fresh:
             self._require(full, fresh)
+
+
+def require_answers(frame, cells, review=None):
+    """Raise Refused unless every (x, y, label) cell of the frame has a user-verified answer.
+
+    Used by freeze_live for enhanced runes that the signature gate would otherwise accept alone.
+    """
+    PreTouch(None, review=review)._require(upscale(frame), cells)

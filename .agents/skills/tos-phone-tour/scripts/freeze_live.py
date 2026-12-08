@@ -17,6 +17,7 @@ never resend); 4 released in place after one step (turn used, no route).
 """
 import argparse
 import helptext
+import special_cells
 import ipaddress
 import json
 import math
@@ -438,6 +439,7 @@ def autospin_ordinary(img, timeout=30, enhanced=None):
         if len(entries) != 30:
             return None
         board = []
+        needs_answer = []  # enhanced runes read as 'Water^': the user must have answered for these pixels
         for r in range(5):
             row = []
             for c in range(6):
@@ -450,9 +452,15 @@ def autospin_ordinary(img, timeout=30, enhanced=None):
                     row.append(LETTER[name])
                 elif (c, r) in enhanced and enhanced_as_candidate(entry, enhanced[(c, r)]):
                     row.append(enhanced[(c, r)])
+                    needs_answer.append((c, r, fields[0]))
                 else:
                     return None
             board.append(row)
+        if needs_answer:
+            try:
+                special_cells.require_answers(img, needs_answer)
+            except (special_cells.Refused, ValueError):
+                return None  # no user answer for an unknown or special rune: refuse
         return board
     if res.returncode != 0 or not m:
         return None

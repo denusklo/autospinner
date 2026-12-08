@@ -142,6 +142,54 @@ class WifiTests(unittest.TestCase):
         captured.assert_called_once(); self.assertTrue(polled.is_set()); self.assertEqual(a.exit_code(), 0)
         self.assertGreaterEqual(a.stable_s, 1)
 
+    def intermediate_board_case(self, transfer_seconds):
+        """Work order 37: a transfer of an intermediate board must not hold up the final board."""
+        scene = SHOTS/'enota4-20261203-001504'
+        gate = cv2.imread(str(scene/'pz.png')); final = cv2.imread(str(scene/'after-pz.png'))
+        before = drag.board(drag.fast_png(gate))
+        middle = gate.copy(); middle[1240:1420, 0:180] = final[1240:1420, 0:180]  # first cell only
+        digests = [drag.png_board_digest(x) for x in (gate, middle, final)]
+        self.assertEqual(len(set(digests)), 3)
+        header = struct.pack('<IIII', 1080, 2340, 1, 1)
+        clock = Clock(); clock.sleep(0.50)
+        MIDDLE_FROM, FINAL_FROM = 0.70, 1.20
+        downloads = []
+        def board_at(t): return gate if t < MIDDLE_FROM else middle if t < FINAL_FROM else final
+        def read(cmd, timeout):
+            self.assertLessEqual(timeout, 8 - clock.now)
+            if cmd == WIFI + ['exec-out', drag.BOARD_PROBE]:
+                start = clock.now; clock.sleep(min(.05, timeout))
+                return header + drag.png_board_digest(board_at(start))
+            self.assertEqual(cmd, WIFI + ['exec-out', 'screencap', '-p'])
+            downloads.append(clock.now)
+            frame = board_at(clock.now)  # the capture happens when the request starts
+            if timeout < transfer_seconds:
+                clock.sleep(timeout); raise subprocess.TimeoutExpired(cmd, timeout)
+            clock.sleep(transfer_seconds); return png(frame)
+        a = drag.Attempt(down=True)
+        with patch.object(drag, 'time', clock), patch.object(drag, 'capture_ready', side_effect=lambda *_: clock.sleep(.09)),              patch.object(drag, 'ThreadPoolExecutor', clock.png_worker), patch.object(drag.sp, 'check_output', read):
+            drag.observe_board(WIFI, before, (), a, 8, png_before=before, native_before=digests[0])
+        self.assertEqual(a.exit_code(), 0)
+        self.assertLess(clock.now, 8)
+        self.assertEqual(len(downloads), 2)               # one per board, both started early
+        self.assertGreaterEqual(a.stable_s, 1)
+        self.assertEqual(a.last_raw, rgb(drag.fast_png(final)))
+
+    def test_intermediate_board_transfer_does_not_block_the_final_board(self): self.intermediate_board_case(5.9)
+    def test_intermediate_board_with_a_faster_link(self): self.intermediate_board_case(5.0)
+
+    def test_at_most_two_transfers_run_at_once(self):
+        scene = SHOTS/'enota4-20261203-001504'
+        gate = cv2.imread(str(scene/'pz.png')); final = cv2.imread(str(scene/'after-pz.png'))
+        before = drag.board(drag.fast_png(gate)); clock = Clock(); clock.sleep(6)
+        boards = [gate.copy() for _ in range(4)]
+        for n, frame in enumerate(boards): frame[1240:1240+30*(n+1), 0:180] = final[1240:1240+30*(n+1), 0:180]
+        steps = iter(drag.png_board_digest(x) for x in boards * 3)
+        a = drag.Attempt(down=True)
+        with patch.object(drag, 'time', clock), patch.object(drag, 'ThreadPoolExecutor', clock.png_worker),              patch.object(drag, 'capture_ready'), patch.object(drag, 'native_board_digest', side_effect=lambda *_: next(steps)),              patch.object(drag, 'capture_png', side_effect=lambda *_: (clock.sleep(5), gate)[1]) as captured,              self.assertRaises(drag.ObservationExpired):
+            drag.observe_board(WIFI, before, (), a, 8, png_before=before, native_before=drag.png_board_digest(gate))
+        self.assertLessEqual(captured.call_count, 2)
+
     def test_invalid_native_proof_refuses(self):
         path = self.run/'native'; path.write_bytes(bytes(drag.NATIVE_BYTES + 11))
         reply = self.shell(drag.BOARD_PROBE, check=False)

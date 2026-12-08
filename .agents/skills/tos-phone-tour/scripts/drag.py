@@ -514,11 +514,18 @@ def png_board_digest(native):
 
 
 def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before):
-    """Transfer one PNG at a time while fresh native probes measure board stability."""
+    """Transfer PNGs while fresh native probes measure board stability.
+
+    A PNG transfer is slow on Wi-Fi. When the native board changes again while a transfer is still running,
+    a second transfer starts at once (at most two run) and the result for the older board is dropped
+    without resetting the stability of the newer board.
+    """
     import cv2
-    previous = verified = rejected = transfer = None
+    previous = verified = rejected = None
     since = 0.0
-    with ThreadPoolExecutor(max_workers=1) as worker:
+    seen = {}        # native digest -> time it was first seen
+    transfers = []   # [future, digest of the board when the transfer started]
+    with ThreadPoolExecutor(max_workers=2) as worker:
         while time.monotonic() < deadline:
             capture_ready(adb, deadline)
             started = time.monotonic()
@@ -527,17 +534,26 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
             if received >= deadline:
                 break
             attempt.samples += 1
+            seen.setdefault(digest, received)
             if digest != previous:
                 previous, since, verified = digest, received, None
             # Lower bound between two native captures, not the duration of the download.
             attempt.stable_s = max(0.0, started - since) if digest != native_before else 0.0
-            if transfer is not None and transfer.done():
-                native = transfer.result()
-                transfer = None
+            for transfer in [t for t in transfers if t[0].done()]:
+                transfers.remove(transfer)
+                try:
+                    native = transfer[0].result()
+                except (ValueError, OSError, sp.SubprocessError):
+                    if transfer[1] != digest:
+                        continue  # An obsolete transfer failed. The newer board has its own transfer.
+                    raise
                 attempt.samples += 1
                 fast = fast_png(native)
+                png_digest = png_board_digest(native)
+                if png_digest != digest and seen.get(png_digest, received) < since:
+                    continue  # The board it saw was replaced before the current one appeared: obsolete.
                 attempt.last_raw = cv2.cvtColor(fast, cv2.COLOR_BGR2RGB).tobytes()
-                if png_board_digest(native) != digest:
+                if png_digest != digest:
                     # The PNG saw another board. Its capture time within the transfer is unknown.
                     previous = verified = None
                     attempt.stable_s = 0.0
@@ -554,9 +570,10 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
             if digest == verified and attempt.stable_s >= STABLE_SECONDS:
                 attempt.confirmed = True
                 return
-            if transfer is None and previous is not None and digest not in (native_before, rejected, verified):
+            if (previous is not None and digest not in (native_before, rejected, verified)
+                    and len(transfers) < 2 and all(t[1] != digest for t in transfers)):
                 capture_ready(adb, deadline)
-                transfer = worker.submit(capture_png, adb, deadline)
+                transfers.append([worker.submit(capture_png, adb, deadline), digest])
             time.sleep(min(0.20, max(0, deadline - time.monotonic())))
     raise ObservationExpired('No stable changed board within the observation window.')
 

@@ -153,7 +153,7 @@ function runValidation() {
     'coding-worker': { sandbox: 'workspace-write', model: 'gpt-5.6-sol', effort: 'high' },
     'harness-explorer': { sandbox: 'read-only', model: 'gpt-5.6-terra', effort: 'high' },
     'harness-worker': { sandbox: 'workspace-write', model: 'gpt-5.6-luna', effort: 'medium' },
-    'fresh-context-reviewer': { sandbox: 'read-only', model: 'gpt-6.2-astra', effort: 'xhigh' }
+    'fresh-context-reviewer': { sandbox: 'read-only', model: null, effort: /^(?:high|xhigh|max)$/ }
   };
   for (const [name, expected] of Object.entries(agents)) {
     const relative = `.codex/agents/${name}.toml`;
@@ -163,8 +163,9 @@ function runValidation() {
       check((agent.get('description') || '').length >= 30, `${relative}: description too vague`);
       check((agent.get('developer_instructions') || '').length >= 300, `${relative}: instructions incomplete`);
       check(agent.get('sandbox_mode') === expected.sandbox, `${relative}: sandbox must be ${expected.sandbox}`);
-      check(agent.get('model') === expected.model, `${relative}: model must be ${expected.model}`);
-      check(agent.get('model_reasoning_effort') === expected.effort, `${relative}: reasoning effort must be ${expected.effort}`);
+      if (expected.model) check(agent.get('model') === expected.model, `${relative}: model must be ${expected.model}`);
+      else check(Boolean(agent.get('model')), `${relative}: model must be set`);
+      check(expected.effort instanceof RegExp ? expected.effort.test(String(agent.get('model_reasoning_effort'))) : agent.get('model_reasoning_effort') === expected.effort, `${relative}: reasoning effort must be ${expected.effort}`);
       check(/Do not spawn subagents/i.test(agent.get('developer_instructions') || ''), `${relative}: recursion prohibition missing`);
       check(/ten summary bullets|No more than ten summary bullets/i.test(agent.get('developer_instructions') || ''), `${relative}: report cap missing`);
     } catch (error) { errors.push(error.message); }

@@ -35,9 +35,10 @@ class SpecialCells(unittest.TestCase):
         self.frame = cv2.imread(str(FIXTURE))
         self.assertEqual(self.frame.shape, (1170, 540, 3))
 
-    def answer(self, base, state='shocked', handling='do not touch', hud=0):
+    def answer(self, base, state='shocked', handling='do not touch', hud=0, native=False):
         """A user page answer for the special cell, on a saved copy of the frame."""
-        image = self.frame.copy(); image[0, 0] = hud  # another frame hash, same cell pixels
+        image = (cv2.resize(self.frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if native else self.frame).copy()
+        image[0, 0] = hud  # another frame hash, same cell pixels
         pre = self.data/f'pre{hud}.png'
         self.assertTrue(cv2.imwrite(str(pre), image))
         tile = list(cells(rune_frame(pre, True)))[6*CELL[1]+CELL[0]]
@@ -111,12 +112,35 @@ class SpecialCells(unittest.TestCase):
         with patch.object(known_states, 'REVIEW', self.review):
             veto(self.frame)  # the same frame is covered
 
-    def test_other_callers_already_refuse_every_special_cell(self):
-        # turn.py and freeze_live.py accept only 30 ordinary runes; they need no answer lookup.
-        turn_text = (HERE/'turn.py').read_text(encoding='utf-8')
-        freeze_text = (HERE/'freeze_live.py').read_text(encoding='utf-8')
-        self.assertTrue('unknown_or_special_cell' in turn_text and "if len(entries) != 30" in freeze_text)
-        self.assertTrue('autospin calls this cell unknown' in freeze_text)
+    def test_turn_refuses_the_special_cell(self):
+        import turn
+        with self.assertRaises(turn.Stop) as caught:
+            turn.inspect_cells(self.frame, turn.atlas(), 10)
+        self.assertIn('unknown-or-special 3,4:Water^', str(caught.exception))
+
+    def native(self):
+        return cv2.resize(self.frame, (1080, 2340), interpolation=cv2.INTER_NEAREST)
+
+    def test_freeze_refuses_an_enhanced_looking_cell_without_a_user_answer(self):
+        # Work order 37 (review 35, Medium): the shadow reader calls the S3 cell heart:enhanced and its colour sits on
+        # the enhanced Heart signature, so the signature gate alone used to accept it. It now needs a user answer too.
+        import freeze_live
+        hint = {CELL: 'h'}
+        self.assertTrue(freeze_live.enhanced_as_candidate('Water^:253.185.205:0', 'h'))
+        self.assertIsNone(freeze_live.autospin_ordinary(self.native()))                       # no hint: refused
+        with patch.object(known_states, 'REVIEW', self.review):
+            self.assertIsNone(freeze_live.autospin_ordinary(self.native(), enhanced=hint))     # no answer: refused
+
+    def test_freeze_accepts_it_only_with_one_matching_user_answer(self):
+        import freeze_live
+        hint = {CELL: 'h'}; normal = 'normal (no special rule)'
+        self.answer('heart', 'enhanced', handling=normal, native=True)
+        with patch.object(known_states, 'REVIEW', self.review):
+            board = freeze_live.autospin_ordinary(self.native(), enhanced=hint)
+        self.assertEqual(board[4][3], 'h'); self.assertEqual(len(board), 5)
+        self.answer('water', 'enhanced', handling=normal, hud=9, native=True)   # same pixels, another label
+        with patch.object(known_states, 'REVIEW', self.review):
+            self.assertIsNone(freeze_live.autospin_ordinary(self.native(), enhanced=hint))
 
 
 if __name__ == '__main__':

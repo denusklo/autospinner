@@ -16,6 +16,7 @@ import numpy as np
 
 import drag
 import helptext
+import marks
 import screen
 import stage_plan
 import wave_id
@@ -80,7 +81,11 @@ def options(args):
             if a.wave_ref is not None or not a.wave_refs.is_dir(): raise ValueError('Specify one reference source.')
             if a.wave is not None: a.wave_ref = reference_path(a,a.wave)
     elif a.wave is not None or a.wave_refs is not None: raise ValueError('--wave and --wave-refs require --plan.')
-    if not a.stage or (a.wave is not None and a.stage['waves'][a.wave-1]['mode']=='ordinary'):
+    if a.stage and a.stage['kind']=='arena':
+        # No saved reference exists for an arena defender: the first settled frame of the run is the reference.
+        if a.wave is None or a.wave_refs is not None or a.wave_ref is not None:
+            raise ValueError('An arena plan needs --wave N (the defender you checked in the preview), no --wave-ref and no --wave-refs.')
+    elif not a.stage or (a.wave is not None and a.stage['waves'][a.wave-1]['mode']=='ordinary'):
         if a.wave_ref is None or not a.wave_ref.is_file(): raise ValueError('Use a verified PNG for the starting wave.')
     if not (1 <= a.max_turns <= 100 and 1 <= a.min_hp_percent <= 100 and 1 <= a.solver_seconds <= 120
             and (a.stop_cd is None or 1 <= a.stop_cd <= 99)):
@@ -303,10 +308,44 @@ def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
         live = with_verified_counters(ref,frame,old_cd,new_cd) if name == 'enemy' else frame[y:Y]
         if np.array_equal(ref[y:Y], live):
             continue
+        if ARENA:
+            if not arena_panel_unchanged(name, ref[y:Y], live):
+                raise Stop('arena_defender_changed' if name == 'enemy' else 'wave_stage_or_dialog_changed')
+            continue
         pair = {hashlib.sha256(panel.tobytes()).hexdigest() for panel in (ref[y:Y],live)}
         groups = [group for group in groups if pair.issubset(group[name])]
         if not groups:
             raise Stop('wave_stage_or_dialog_changed')
+
+
+# Arena: the defender and our portraits animate all the time, so no two captures are identical and there is no saved
+# idle phase to compare with. The first settled frame of the run is the reference; a panel counts as unchanged if
+# its low-pass image (6x6 block means) stays within these limits: share of blocks differing by more than 12 and by
+# more than 24 (max channel), and the largest block difference. Measured (work order 42):
+#   same defender, animating (arena-t1 new install):   enemy 1.3% / 0.0% / 27     party 9% / 4% / 100
+#   different defenders (arena-dec07, old install):     enemy 2.5-5.7% / 0.6-1.6% / 69-88   (party is our team: no signal)
+# The enemy limits sit between the two (margin 1.5x on the share above 12, 2x above 24, 1.8x on the largest block);
+# the party limits only catch gross changes (a dialog or a banner moves 97% of the blocks). A changed CD digit, a
+# different defender or any banner stops the loop for the agent.
+ARENA = False
+ARENA_BLOCK = 6
+ARENA_LIMITS = dict(enemy=(0.02, 0.003, 50.0), party=(0.25, 0.10, 140.0))   # (share >12, share >24, largest block)
+
+
+def low_pass(panel):
+    """Mean colour of each 6x6 block (a panel of 383 rows gives 63 rows of blocks)."""
+    h, w = panel.shape[0] // ARENA_BLOCK * ARENA_BLOCK, panel.shape[1] // ARENA_BLOCK * ARENA_BLOCK
+    return cv2.resize(panel[:h, :w], (w // ARENA_BLOCK, h // ARENA_BLOCK), interpolation=cv2.INTER_AREA)
+
+
+def panel_blocks(ref, live):
+    return cv2.absdiff(low_pass(ref), low_pass(live)).max(2).astype(np.float32)
+
+
+def arena_panel_unchanged(name, ref, live):
+    blocks = panel_blocks(ref, live)
+    low, high, top = ARENA_LIMITS[name]
+    return float((blocks > 12).mean()) <= low and float((blocks > 24).mean()) <= high and float(blocks.max()) <= top
 
 
 def tiles(board):
@@ -336,19 +375,92 @@ def atlas():
     return plain + [('Water',water)] + marked + [('Light', skull)]
 
 
-def ordinary(board, labels, gallery):
-    # Require a close visual match for the *whole* cell, including all four edges.
-    # Compare only with exemplars of the dry recognizer's color. Never supply a solver label.
-    for i, (cell, label) in enumerate(zip(tiles(board), labels, strict=True)):
-        for base, example in gallery:
-            if base != label:
-                continue
-            # A hue or contrast cutoff cannot establish the absence of a non-gold outline.
-            # Match all pixels. Do not accept a ring of small differences as ordinary artwork.
-            if np.array_equal(cell, example):
-                break
-        else:
+# A reinstall or a graphics change (for example 60 -> 120 FPS) redraws every rune a little differently, so no rune
+# equals a saved exemplar pixel for pixel. Pixel statistics cannot tell that noise from a FAINT outline (a
+# contrast-23 outline changes fewer pixels than the render change does), so the tolerant rule is only open when
+# the whole board is shifted, never for a few odd cells:
+#   1. at least CELL_GLOBAL_MIN of the 30 cells fail the exact match (a render change touches every cell; an
+#      outline or a mark touches at most the cells it crosses, 18 for a ring around the board);
+#   2. every such cell matches an exemplar of the color the dry recognizer reported within the strong-pixel
+#      limits: a pixel is different if a channel differs by more than CELL_STRONG after the best shift of up to
+#      CELL_SHIFT pixels; at most CELL_MAX_STRONG of them, no connected patch larger than CELL_MAX_BLOB and no row
+#      or column with more than CELL_MAX_LINE (dotted outlines, cracks, skulls, locks and shocks exceed these);
+#   3. autospin's independent reader must also read all 30 cells as ordinary (special_cells.inspect).
+# Measured on phone/screenshots/arena-t1 (new install, 27 of 30 cells fail exact): worst strong pixels 29, patch 27,
+# row/column 11. Anything else stops as before (unknown_or_special_cell).
+CELL_GLOBAL_MIN = 21
+CELL_SHIFT = 2
+CELL_STRONG = 80
+CELL_MAX_STRONG = 45
+CELL_MAX_BLOB = 40
+CELL_MAX_LINE = 14
+
+
+def cell_difference(cell, example, shift=CELL_SHIFT):
+    """Per-pixel max-channel difference after the best shift of EXAMPLE by up to SHIFT pixels (min over shifts)."""
+    padded = cv2.copyMakeBorder(example, shift, shift, shift, shift, cv2.BORDER_REPLICATE)
+    h, w = cell.shape[:2]
+    best = None
+    for dy in range(2 * shift + 1):
+        for dx in range(2 * shift + 1):
+            d = cv2.absdiff(cell, padded[dy:dy+h, dx:dx+w]).max(2)
+            best = d if best is None else np.minimum(best, d)
+    return best
+
+
+def cell_strong_stats(cell, example):
+    """(strong pixels, largest connected patch, most strong pixels in one row or column)."""
+    strong = cell_difference(cell, example) > CELL_STRONG
+    count = int(strong.sum())
+    if not count:
+        return 0, 0, 0
+    n, _, stats, _ = cv2.connectedComponentsWithStats(strong.astype(np.uint8), connectivity=8)
+    return count, int(stats[1:, cv2.CC_STAT_AREA].max()), max(int(strong.sum(0).max()), int(strong.sum(1).max()))
+
+
+def tolerant_cell_match(cell, label, gallery):
+    """True if CELL matches an exemplar of LABEL within the rules above."""
+    small = cv2.resize(cell, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)
+    ranked = sorted((int(np.abs(small - cv2.resize(ex, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)).sum()), n)
+                    for n, (base, ex) in enumerate(gallery) if base == label)
+    for _, n in ranked:   # every exemplar of the color, nearest first; the first one inside the limits is enough
+        count, blob, line = cell_strong_stats(cell, gallery[n][1])
+        if count <= CELL_MAX_STRONG and blob <= CELL_MAX_BLOB and line <= CELL_MAX_LINE:
+            return True
+    return False
+
+
+def embed_board(board):
+    frame = np.zeros((1170, 540, 3), np.uint8)
+    frame[620:1070] = board
+    return frame
+
+
+def ordinary(board, labels, gallery, exempt=()):
+    # Exact pixels always pass. Only a board that is off as a whole (CELL_GLOBAL_MIN or more inexact cells) may use
+    # the tolerant rule above, and then autospin's reader must independently see 30 ordinary cells.
+    # Compare only with exemplars of the recognizer's color. Never supply a solver label.
+    # EXEMPT: cells under a known mark (mark_info: GO, END, skull, no-entry sign, lock glow). marks.py read the colour
+    # under each of them; they are not compared with the gallery. Every other cell keeps the full rule.
+    cells = tiles(board)
+    inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
+               if (i % 6, i // 6) not in exempt
+               and not any(base == label and np.array_equal(cell, example) for base, example in gallery)]
+    if not inexact:
+        return
+    if len(inexact) < CELL_GLOBAL_MIN - len(exempt):
+        raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}')
+    for i in inexact:
+        if not tolerant_cell_match(cells[i], labels[i], gallery):
             raise Stop(f'unknown_or_special_cell:{i%6},{i//6}')
+    import special_cells
+    try:
+        special = special_cells.inspect(embed_board(board))
+    except special_cells.Refused as e:
+        raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
+    special = [c for c in special or [] if (c[0], c[1]) not in exempt]   # the reader misreads a mark: marks.py explained it
+    if special:
+        raise Stop(f'unknown_or_special_cell:{special[0][0]},{special[0][1]}')
 
 
 def frame_input(frame):
@@ -356,21 +468,77 @@ def frame_input(frame):
     return cv2.cvtColor(image, cv2.COLOR_BGR2RGBA).tobytes()
 
 
+LETTER = {name: letter for letter, name in NAMES.items()}
+
+
+def mark_info(frame, user_flags=()):
+    """Known marks of this frame (marks.py) as solver input, or all-empty when there are none.
+
+    Returns dict(exempt={(x, y): colour}, flags=[...], route=(go, end) or None, locked=[cells], blocked=[colours]).
+    Rules (backlog A1, A1b): GO and END only together (start and end pinned to them); a no-entry sign blocks the colour
+    for every batch (--no-solvable, the sign moves with the rune) and only if every rune of that colour carries it;
+    a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count. A colour that cannot be read under a mark stops the turn.
+    """
+    found = marks.analyse(frame)
+    exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[])
+
+    def put(cell, name):
+        if name is None:
+            raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}')
+        if exempt.get(cell, name) != name:
+            raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
+        exempt[cell] = name
+
+    if found.go or found.end:
+        if not (found.go and found.end):
+            raise Stop('go_mark_without_end_mark' if found.go else 'end_mark_without_go_mark')
+        put(found.go, marks.base_colour(frame, *found.go, tag=True, skull=found.go in found.skulls))
+        put(found.end, marks.base_colour(frame, *found.end, skull=found.end in found.skulls))
+        flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']
+        info['route'] = (found.go, found.end)
+    # A Pandora skull is NOT accepted here: the fast loop never plays a board with a skull (drag.py may, for a typed plan).
+    if found.noentry:
+        for cell, name in found.noentry.items():
+            put(cell, name)
+        colours = sorted(set(found.noentry.values()))
+        for y in range(5):
+            for x in range(6):
+                if (x, y) not in found.noentry and (x, y) not in found.locked:
+                    if marks.base_colour(frame, x, y, skull=(x, y) in found.skulls, tag=(x, y) == found.go) in colours:
+                        raise Stop(f'no_entry_sign_on_some_runes_only:{x},{y}')
+        flags.append('--no-solvable=' + ','.join(LETTER[c] for c in colours))
+        info['blocked'] = colours
+    if found.locked:
+        for cell, name in found.locked.items():
+            put(cell, name)
+        flags.append('--avoid-clear=' + ','.join(sorted({LETTER[c] for c in found.locked.values()})))
+        info['locked'] = sorted(found.locked)
+    named = {f.partition('=')[0] for f in user_flags}
+    if named & {f.partition('=')[0] for f in flags}:
+        raise Stop('mark_flag_conflict:' + ','.join(sorted(named & {f.partition("=")[0] for f in flags})))
+    if exempt:
+        flags.append('--mark-cells=' + '+'.join(f'{x},{y}:{LETTER[n]}' for (x, y), n in sorted(exempt.items())))
+    return dict(exempt=exempt, flags=flags, **info)
+
+
 def inspect_cells(frame, gallery, timeout):
     # Use the planning detector, including its puzzle veto, but do not request a route.
+    marked = mark_info(frame)
     try:
-        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells'],
+        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells',
+                       *[f for f in marked['flags'] if f.startswith('--mark-cells=')]],
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
+    text = re.sub(r'^\[TOS\] MARK_CELLS=.*$', '', text, flags=re.M).strip()
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])
     labels = match[1].split(',')
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
-    ordinary(drag.board(frame), labels, gallery)
+    ordinary(drag.board(frame), labels, gallery, marked['exempt'])
     return tuple(labels)
 
 
@@ -412,6 +580,34 @@ def parse_plan(code, text, min_total_combos=None):
             raise Stop('missing_or_ambiguous_total_combos')
         if int(counts[0])<min_total_combos: raise Stop(f'total_combos_below_minimum:{counts[0]}<{min_total_combos}')
     return path,labels
+
+
+def check_marked_plan(marked, path, labels, text, record):
+    """The plan must obey the rule of every known mark, checked on the solver log and not trusted from the flags."""
+    if marked['route'] and (tuple(path[0]), tuple(path[-1])) != marked['route']:
+        raise Stop(f'plan_not_go_to_end:{path[0]}..{path[-1]} wants {marked["route"]}')
+    for cell, name in marked['exempt'].items():
+        if labels[cell[1]*6 + cell[0]] != name:
+            raise Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
+    if marked['blocked']:
+        if not re.search(r'^\[TOS\] NO_SOLVABLE_RESULT=\S+ ok$', text, re.M) or any(
+                c not in (re.search(r'^\[TOS\] NO_SOLVABLE=(\S+)', text, re.M) or [0, ''])[1].split(',') for c in marked['blocked']):
+            raise Stop('plan_does_not_block_marked_colour')
+        after = {}
+        for m in re.finditer(r'^\[TOS\] BOARD_AFTER_ROW([0-4])=(.*)$', text, re.M):
+            for x, v in enumerate(m[2].split(',')): after[(x, int(m[1]))] = v.rstrip('!^%+&$*#~')
+        first = re.search(r'^\[TOS\] FIRST_WAVE_CLEARED=(.*)$', text, re.M)
+        cleared = [tuple(map(int, p.split(','))) for p in first[1].split()] if first and first[1].strip() else []
+        if len(after) != 30 or first is None or any(after[c] in marked['blocked'] for c in cleared):
+            raise Stop('plan_clears_blocked_colour_in_first_batch')
+    if marked['locked']:
+        result = re.search(r'^\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=(\d+) ', text, re.M)
+        if not result:
+            raise Stop('plan_does_not_report_locked_runes_cleared')
+        record['locked_cleared_predicted'] = int(result[1])
+    if marked['exempt']:
+        record['marks'] = dict(cells={f'{x},{y}': n for (x, y), n in sorted(marked['exempt'].items())}, flags=marked['flags'],
+                               blocked=marked['blocked'], locked=[f'{x},{y}' for x, y in marked['locked']])
 
 
 def prior_moves(run_dir, current):
@@ -650,6 +846,15 @@ class WaveBook:
 
 
 def run(a, adb, output):
+    global ARENA
+    ARENA = bool(a.stage and a.stage['kind'] == 'arena')
+    try:
+        return run_loop(a, adb, output)
+    finally:
+        ARENA = False
+
+
+def run_loop(a, adb, output):
     profile = drag.touch_profile.selected()
     if a.max_turns == 1:
         return run_turns(a, adb, output, profile, None)
@@ -685,6 +890,12 @@ def run_turns(a, adb, output, profile, session):
         else: raise Stop('starting_scene_unverified')
         book=WaveBook(a,ref,library); book.inspect(initial,data)
         inspect_cells(initial,gallery,a.solver_seconds)  # A later capture cannot clear a transient unsafe tile.
+    elif a.stage and a.stage['kind']=='arena':
+        drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'arena-start.png',initial)
+        data=scan(initial,reader)
+        if hud_state(dict(data,transition=False),a,defer_floor=False)!='battle': raise Stop('not_a_settled_start')
+        inspect_cells(initial,gallery,a.solver_seconds)  # an unsafe tile at the start stops before any plan
+        ref=initial; book=None
     else:
         ref=read_ref(a.wave_ref); book=WaveBook(a,ref) if a.stage else None
     sent = 0
@@ -734,13 +945,15 @@ def run_turns(a, adb, output, profile, session):
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')
                 with timed(record, 'shadow'):
                     shadow(image)
+                marked = mark_info(frame, a.flags)
                 with timed(record, 'solve'):
-                    path, labels = dry(frame, a.flags, a.solver_seconds, plan, a.min_total_combos)
+                    path, labels = dry(frame, a.flags + marked['flags'], a.solver_seconds, plan, a.min_total_combos)
+                    if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
                         raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
                 with timed(record, 'plain_cells'):
-                    ordinary(board, labels, gallery)
+                    ordinary(board, labels, gallery, marked['exempt'])
                 layout = tuple(labels)
                 if layout == previous_layout:
                     raise Stop(UNCHANGED)

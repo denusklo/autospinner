@@ -101,6 +101,28 @@ test('without a UI the question is queued for the review page (fallback)', () =>
   assert.match(text, /Do not continue/);
 });
 
+test('the receipt is one line: what was stored, a replaced answer, a lifted hold and the classifier outcome', () => {
+  const answer = { id: 'a'.repeat(64), kind: 'cells', question: null, base: 'heart', states: ['normal'], handling: 'must clear', answer: '' };
+  const promoted = logic.receiptText({ answer, replaced: { label: 'light:go' }, hold_lifted: true, learn: { imported: 1, refused: {}, conflicts: [], fits: [{ kind: 'cells', promoted: true }] } });
+  assert.equal(promoted.split('\n').length, 1);
+  assert.match(promoted, /Stored type=heart; states=normal; handling=must clear \(item aaaaaaaaaaaa\)/);
+  assert.match(promoted, /replaced the earlier answer/);
+  assert.match(promoted, /learn hold lifted/);
+  assert.match(promoted, /1 imported, cells refitted and promoted/);
+  assert.match(logic.receiptText({ answer, learn: { imported: 0, refused: {}, conflicts: [], fits: [{ kind: 'cells', promoted: false }] } }), /cells refitted, not promoted/);
+  assert.match(logic.receiptText({ answer, learn: { imported: 1, refused: {}, conflicts: [], fits: [{ kind: 'cells', running: true }] } }), /refit still running/);
+  assert.match(logic.receiptText({ answer, learn: { imported: 0, refused: {}, conflicts: [{}], fits: [] } }), /CONFLICT.*not refitted/);
+  assert.match(logic.receiptText({ answer: { ...answer, question: 'q', answer: 'yes' }, learn: { fits: [] } }), /Stored answer "yes".*not training data/);
+  assert.match(logic.receiptText({ answer }), /learn step did not run/);
+  assert.doesNotThrow(() => logic.receiptText(undefined));
+});
+
+test('a new state that is already in the list is refused with a hint', () => {
+  const form = { base: 'water', states: ['new'], new_state: 'frozen', handling: 'unknown' };
+  assert.throws(() => logic.buildPayload(prepared, form), /already in the state list/);
+  assert.equal(logic.buildPayload(prepared, { ...form, new_state: 'mine' }).new_state, 'mine');
+});
+
 test('python and viewer commands', () => {
   assert.match(logic.pythonPath('C:/x', (p) => p.endsWith('python.exe') || p.endsWith('pyvenv.cfg')), /\.venv/);
   assert.match(logic.pythonPath('C:/x', absent), /^python3?$/);

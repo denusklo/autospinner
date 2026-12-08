@@ -22,7 +22,7 @@ import drag
 import special_cells
 # This script uses synthetic frames and forbids external commands; the special-cell check has its own tests.
 _real_pretouch = special_cells.PreTouch
-special_cells.PreTouch = lambda path: _real_pretouch(path, inspector=lambda frame, timeout=10: None)
+special_cells.PreTouch = lambda path, **kw: _real_pretouch(path, **kw, inspector=lambda frame, timeout=10: None)
 
 DISPLAY = b'Display: mDisplayId=0\r\n  init=1080x2340 440dpi cur=1080x2340 app=1080x2200\r\n'
 RAW_COMMAND = 'screenrecord --size 540x1170 --output-format=raw-frames --time-limit 1 - 2>/dev/null | head -c 1895400'
@@ -351,7 +351,7 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 import drag, special_cells
 _real = special_cells.PreTouch
-special_cells.PreTouch = lambda path: _real(path, inspector=lambda frame, timeout=10: None)
+special_cells.PreTouch = lambda path, **kw: _real(path, **kw, inspector=lambda frame, timeout=10: None)
 code = int(sys.argv[2])
 def fake_send(adb, path, reference, gate, attempt, animated, log, *, frame_veto=None, expires=None):
     attempt.down = True

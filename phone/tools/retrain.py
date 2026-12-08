@@ -13,7 +13,7 @@ import labelled
 from review_queue import QuestionIndex, item, sheet
 from match_portrait import nearest
 from model_store import DATASETS, active, check, sha
-from rune_data import digest, explicit, records
+from rune_data import digest, explicit, extended, records
 from train_cell_classifier import features
 
 KINDS=('cells','portraits')
@@ -79,7 +79,7 @@ def score(kind,rows,x,held,y):
         else: pred=nearest(v,gallery)[0]
         checks=[('overall',pred==actual),('class/'+actual,pred==actual)]
         if kind=='cells':
-            b,var=explicit(actual); pb,pv=explicit(pred); checks.extend([('base/'+b,b==pb),('variant/'+var,var==pv)])
+            b,var=extended(actual); pb,pv=extended(pred); checks.extend([('base/'+b,b==pb),('variant/'+var,var==pv)])
         for key,hit in checks:
             counts=result.setdefault(key,[0,0]); counts[0]+=int(hit); counts[1]+=1
     return result
@@ -103,15 +103,15 @@ def set_active(root,name):
     temp=root/'ACTIVE.tmp'; temp.write_text(name+'\n',encoding='ascii'); temp.replace(root/'ACTIVE')
 
 
-def publish(root,kind,rows,x,scores,parent):
+def publish(root,kind,rows,x,scores,parent,extra=None):
     n=1+max((int(p.name[1:]) for p in root.iterdir() if re.fullmatch(r'v[1-9]\d*',p.name)),default=0); name=f'v{n}'
     with tempfile.TemporaryDirectory(dir=root) as temp:
         v=Path(temp)/name; v.mkdir(); extra={}
         if kind=='cells':
-            pairs=[explicit(r['label']) for r in rows]; b,var=zip(*pairs)
+            pairs=[extended(r['label']) for r in rows]; b,var=zip(*pairs)
             extra=dict(version=1,base=b,variant=var,frame_hash=[r['frame'] for r in rows])
         np.savez_compressed(v/'model.npz',x=x,**extra); (v/'rows.json').write_bytes(blob(rows))
-        (v/'scores.json').write_bytes(blob(dict(parent=parent,metrics=scores,benchmark='feedback-holdout-v1')))
+        (v/'scores.json').write_bytes(blob(dict(parent=parent,metrics=scores,benchmark='feedback-holdout-v1',**({'new_class_holdout':extra} if extra else {}))))
         (v/'hashes.json').write_bytes(blob({f:digest(v/f) for f in ('model.npz','rows.json','scores.json')}))
         v.rename(root/name); set_active(root,name)
     return name
@@ -165,7 +165,7 @@ def admission(review,line):
         raise ValueError('The portrait grid or detail evidence changed.')
     kind=item['kind']; size=180 if kind=='cells' else 116
     if kind=='cells':
-        try: explicit(label)
+        try: extended(label)  # A class the benchmark lacks is yielded: fit trains it for a user answer and refuses it otherwise.
         except ValueError:
             if src=='user': return None  # Retain the human rule, not a false training class.
             raise
@@ -181,6 +181,10 @@ def admission(review,line):
 
 EXCLUDE=set()        # review IDs learn.py found in conflict: never imported, never trained on
 EXCLUDE_PIXELS=set() # pixel hashes with conflicting answers: skipped in the portable catalogue too
+OUTCOMES={}          # sample (or review ID) -> what fit did with that answer; learn.py reports it per answer
+USER_SOURCES={'user'}|{k for k,v in labelled.SOURCES.items() if v=='user' and k!=labelled.WITHDRAWN}
+EXTRA_MIN=4          # a NEW class (not in the frozen benchmark) with this many distinct samples keeps n//4 of them as its own holdout
+EXTRA_FILES=('extra-holdout.json','extra-holdout.npy')
 REFUSED={}           # review ID -> why an answer was not imported (reported by learn.py)
 
 
@@ -224,12 +228,33 @@ def same_observation(kind,old,new,review,portable):
     return keys=={new.get('sample')}
 
 
+def extra_load(root):
+    j,n=(root/f for f in EXTRA_FILES)
+    if not (j.exists() and n.exists()): return [],None
+    return json.loads(j.read_bytes()),np.load(n,allow_pickle=False)
+
+
+def extra_save(root,rows,x):
+    for name in EXTRA_FILES:
+        temp=root/('tmp-'+name)
+        with temp.open('wb') as f:
+            if name.endswith('.npy'): np.save(f,x,allow_pickle=False)
+            else: f.write(blob(rows))
+        temp.replace(root/name)
+
+
+def note(r,status,reason='',**more):
+    OUTCOMES[r.get('sample') or r.get('review_id') or r['crop_hash']]=dict(status=status,label=r['label'],reason=reason,**more)
+
+
 def fit(kind,data,review):
     root=data/'models'; folder=active(data)
     if not folder: raise ValueError('Initialize the fixed benchmark first.')
     held,y=snapshot(root,kind); rows=json.loads((folder/'rows.json').read_bytes())
     with np.load(folder/'model.npz',allow_pickle=False) as model: x=model['x']
-    old=score(kind,rows,x,held,y); known={}; pending={}; stats=Counter(); vectors=list(x)
+    old=score(kind,rows,x,held,y); known={}; pending={}; stats=Counter(); vectors=list(x); OUTCOMES.clear()
+    parent_rows,parent_x=list(rows),x; before=Counter(r['label'] for r in rows)
+    extra_rows,extra_x=extra_load(root) if kind=='cells' else ([],None); new_extra=[]
     # Import the latest answers before reconciling the parent. Class support gates additions, not removals.
     entries=list(candidates(kind,data,review))
     portable=labelled.catalogue(data.parent/'labelled',include_withdrawn=True); changed=0
@@ -247,28 +272,65 @@ def fit(kind,data,review):
         changed=len(rows)-len(keep)
         if changed: rows=[rows[i] for i in keep]; vectors=[vectors[i] for i in keep]
     for _,r,v in entries:
-        if overlaps(r,held,kind): stats['held-out']+=1; continue
-        if 'class/'+r['label'] not in old or (kind=='portraits' and not r.get('slot')):
-            stats['unsupported class or missing slot']+=1; continue
+        if overlaps(r,held,kind): stats['held-out']+=1; note(r,'held','the crop is in the frozen benchmark holdout, so it never trains'); continue
+        if any(r['crop_hash']==h['crop_hash'] or (r.get('sample') and r['sample']==h.get('sample')) for h in extra_rows): stats['held-out']+=1; note(r,'held','the crop is in the holdout of its new class, so it never trains'); continue
+        if kind=='portraits' and not r.get('slot'):
+            stats['unsupported class or missing slot']+=1; note(r,'not trainable','the portrait has no backpack slot'); continue
+        if 'class/'+r['label'] not in old:
+            if kind=='portraits':
+                stats['unsupported class or missing slot']+=1; note(r,'not trainable','this card name is not in the frozen benchmark'); continue
+            if r['source'] not in USER_SOURCES:
+                stats['refused: new class needs a user answer']+=1
+                note(r,'refused',f"'{r['label']}' is a new class and its source '{r['source']}' is not a user answer"); continue
+            try: extended(r['label'])
+            except ValueError as e: stats['not trainable']+=1; note(r,'not trainable',str(e)); continue
         pending.setdefault(r['crop_hash'],[]).append((r,v))
     for i,r in enumerate(rows): known.setdefault(r['crop_hash'],[]).append(i)
+    # A new class with enough samples gives n//4 of them to its own holdout (the frozen benchmark cannot change).
+    if kind=='cells':
+        fresh={h:e for h,e in pending.items() if h not in known and 'class/'+e[0][0]['label'] not in old}
+        for label in sorted({e[0][0]['label'] for e in fresh.values()}):
+            mine=sorted(h for h,e in fresh.items() if e[0][0]['label']==label)
+            have=sum(r['label']==label for r in extra_rows); total=len(mine)+before[label]+have
+            give=max(total//EXTRA_MIN-have,0) if total>=EXTRA_MIN else 0
+            for h in mine[:give]:
+                first,vec=pending.pop(h)[0]; new_extra.append((first,vec))
+                note(first,'held',f"moved into the holdout of new class '{label}' (it has {total} samples); it protects the class from now on",exemplars_before=before[label],exemplars_after=before[label])
     for h,entries in pending.items():
         if len({r['label'] for r,v in entries})!=1: raise ValueError('Conflicting labels for identical training pixels.')
         first,vec=entries[0]; stats['duplicate']+=len(entries)-1
+        for r,_ in entries: note(r,'pending','')
+        for r,_ in entries[1:]: note(r,'already trained','identical pixels of another answer of this class are one exemplar together')
         if h not in known:
             rows.append(first); vectors.append(vec); changed+=1; continue
         for i in known[h]:
-            if rows[i]['label']==first['label']: stats['duplicate']+=1; continue
+            if rows[i]['label']==first['label']: stats['duplicate']+=1; note(first,'already trained','these exact pixels are already a training exemplar of this class'); continue
             match=next(((r,v) for r,v in entries if same_observation(kind,rows[i],r,review,portable)),None)
             if not match: raise ValueError('Conflicting labels for identical training pixels from independent samples.')
             rows[i],vectors[i]=match; stats['corrected']+=1; changed+=1
-    if not changed: print(kind,'no eligible new labels.',dict(stats)); return False
+    def finish(status,why):
+        after=Counter(r['label'] for r in rows)
+        for o in OUTCOMES.values():
+            if o['status']=='pending':
+                o.update(status=status,reason=why,exemplars_before=before[o['label']],exemplars_after=after[o['label']] if status=='trained' else before[o['label']])
+    def save_extra():
+        if new_extra:
+            old_x=[extra_x[i] for i in range(len(extra_rows))] if extra_rows else []
+            extra_save(root,extra_rows+[r for r,_ in new_extra],np.stack(old_x+[v for _,v in new_extra]))
+    if not changed:
+        finish('not trained','nothing to change'); save_extra()
+        print(kind,'no eligible new labels.',dict(stats)); return False
     if not vectors: raise ValueError('No training observations remain after applying current answers.')
-    x=np.stack(vectors); new=score(kind,rows,x,held,y); ok=nondecreasing(old,new)
+    x=np.stack(vectors); new=score(kind,rows,x,held,y); ok=nondecreasing(old,new); extra_score=None
+    if extra_rows:  # a new class that already has a holdout must not regress either
+        was=score(kind,parent_rows,parent_x,extra_rows,extra_x); extra_score=score(kind,rows,x,extra_rows,extra_x)
+        if not nondecreasing(was,extra_score): ok=False
+    elif new_extra: extra_score=score(kind,rows,x,[r for r,_ in new_extra],np.stack([v for _,v in new_extra]))
     decision=dict(parent=folder.name,eligible=changed,promote=ok,metrics=new,skipped=stats)
     with (root/'decisions.jsonl').open('ab') as f: f.write(blob(decision)+b'\n')
     print(kind,'eligible',changed,'overall',old['overall'],'->',new['overall'],'regressions',[k for k in old if new[k][0]<old[k][0]])
-    if ok: print('Published',publish(root,kind,rows,x,new,folder.name))
+    if ok: finish('trained','promoted'); save_extra(); print('Published',publish(root,kind,rows,x,new,folder.name,extra_score))
+    else: finish('not trained','the candidate model regressed on a protected holdout, so it was not promoted (the answer is kept)')
     return ok
 
 

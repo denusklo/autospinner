@@ -822,7 +822,11 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
     detail = ''
     try:
         # Unknown or special runes need the user's answer; a hand-written board cannot replace it.
-        pre = special_cells.PreTouch(ref)
+        try:
+            plan_text = plan.read_text(encoding='utf-8-sig')
+        except OSError:
+            plan_text = ''
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:

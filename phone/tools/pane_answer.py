@@ -10,14 +10,27 @@ FRAME is a saved 1080x2340 PNG. Use --review/--datasets to work in another folde
 import argparse
 import json
 from pathlib import Path
+import hashlib
 import sys
+import tempfile
 
 import ask_user
 import learn
 import review_queue as q
+import state_examples
 from model_store import DATASETS
 
 OPTION_LIMIT = 8
+
+
+def state_info(review):
+    """Title, description and example picture of every rune state, the same source as the review page
+    (state_examples.py). The example PNGs are written to a temp folder for the pane form. Never fails the question."""
+    try:
+        folder = Path(tempfile.gettempdir()) / ('ask-user-states-' + hashlib.sha256(str(Path(review).resolve()).encode()).hexdigest()[:10])
+        return state_examples.describe(Path(review), folder)
+    except Exception:                      # the question must go on without examples
+        return None
 
 
 def describe(review, key, summary, frame):
@@ -30,7 +43,8 @@ def describe(review, key, summary, frame):
         existing = ask_user.answer_record(key, meta, row, prompt)
     return dict(key=key, kind=meta['kind'], col=meta.get('col'), row=meta.get('row'), question=prompt,
                 crop=str(review / 'items' / key / 'crop.png'), frame=str(frame), summary=str(summary),
-                bases=list(q.BASES), states=list(q.STATES), handling=list(q.HANDLING), existing_answer=existing)
+                bases=list(q.BASES), states=list(q.STATES), handling=list(q.HANDLING), existing_answer=existing,
+                state_info=state_info(review) if meta['kind'] == 'cells' and not prompt else None)
 
 
 def prepare(frame, cell=None, question=None, review=q.REVIEW):
@@ -43,7 +57,7 @@ def prepare(frame, cell=None, question=None, review=q.REVIEW):
         coords, text = ['0,0'], question
     else:
         coords, text = [cell], question    # a rune question may carry an extra question text (a decision about that cell)
-    summary, keys = ask_user.ask(frame.parent, coords, image=frame.name, question=text, review=Path(review))
+    summary, keys = ask_user.ask(frame.parent, coords, image=frame.name, question=text, review=Path(review), reask=True)  # an item that already exists is re-asked (correction)
     return describe(Path(review), keys[0], summary, frame)
 
 
@@ -70,10 +84,15 @@ def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
     review = Path(review)
     key = payload.get('key', '')
     form = form_from_payload(review, key, payload)
+    before = q.sheet(review).get(key)                        # the answer this one replaces (a correction), if any
+    held = bool(before and before.get('time') and learn.is_held(before))
     answer = q.human_label(review, key, form)               # source 'user': the one code path of the review page
     meta = q.item(review, key)
     prompt = q.QuestionIndex(review).prompt(key, meta)
     out = dict(status='stored', answer=ask_user.answer_record(key, meta, answer, prompt))
+    if before and q.answered(before, prompt):
+        out['replaced'] = dict(label=before.get('label', ''), answer=before.get('answer', ''), time=before.get('time', ''))
+    out['hold_lifted'] = held and not learn.is_held(answer)  # a newer answer lifts a learn hold by itself
     if run_learn:
         result = learn.learn(review, key, datasets=datasets, background=True, wait=5.0)
         out['learn'] = dict(summary=learn.summary(result), imported=len(result['imported']), refused=result['refused'],

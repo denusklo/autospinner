@@ -1914,6 +1914,47 @@ if (FULL) { // SLOW: heavy solver search; run with --full
 const smoke = mk([[0,0,0,1,2,3],[1,2,3,4,5,0],[2,3,4,5,0,1],[3,4,5,0,1,2],[4,5,0,1,2,3]]);
 check('REG MatchFinder smoke score', new MatchFinder(smoke).calculateScore().score, 55);
 
+// --- Work order 44: colour blocked by an enemy sign (no-solvable) and locked runes (soft avoid-clear) ---
+{
+  // The grey no-entry sign moves WITH the rune, so a whole colour (Water=0) never dissolves, in ANY batch.
+  const nsBoard = () => mk([
+    [0,0,0,1,2,3],
+    [1,2,3,4,5,0],
+    [2,3,4,5,0,1],
+    [3,4,0,0,1,2],
+    [4,5,1,2,3,4],
+  ]);
+  const ns = new DoraSolver(nsBoard(), {beamWidth: 150, maxPath: 20, noSolvableTypes: [0]}).solve();
+  const nsSim = BoardSimulator.resolve(ns.board, {noSolvableTypes: [0]});
+  check('WO44-NS1 plan never clears the blocked colour in any batch', nsSim.totalClearedByType[0], 0);
+  const free = new DoraSolver(nsBoard(), {beamWidth: 150, maxPath: 20}).solve();
+  check('WO44-NS2 without the block the best plan clears Water (the block changes the plan)', BoardSimulator.resolve(free.board).totalClearedByType[0] > 0, true);
+  // A cell-based NO_DISSOLVE flag (the old model) does not follow the rune: the same board with the flag grid on
+  // the original Water cells still lets a moved Water group dissolve. This is why the colour model is used.
+  const cellFlags = Array.from({length: 5}, () => Array(6).fill(0));
+  for (const [x, y] of [[0,0],[1,0],[2,0],[5,1],[2,3],[3,3]]) cellFlags[y][x] = CELL_FLAGS.NO_DISSOLVE;
+  const cellPlan = new DoraSolver(nsBoard(), {beamWidth: 150, maxPath: 20, flags: cellFlags}).solve();
+  check('WO44-NS3 cell-based flags leave the moved Water runes clearable (documents the wrong model)',
+    BoardSimulator.resolve(cellPlan.board, {flags: cellFlags}).totalClearedByType[0] > 0, true);
+
+  const lockBoard = () => mk([
+    [2,2,1,3,4,5],
+    [1,3,2,2,5,0],
+    [2,4,5,0,2,1],
+    [3,2,0,1,2,3],
+    [4,5,2,3,0,2],
+  ]);
+  const plain = new DoraSolver(lockBoard(), {beamWidth: 200, maxPath: 25}).solve();
+  const avoid = new DoraSolver(lockBoard(), {beamWidth: 200, maxPath: 25, avoidClearTypes: [2]}).solve();
+  const cl = sol => BoardSimulator.resolve(sol.board).totalClearedByType[2];
+  check('WO44-AC1 plain plan clears locked-colour runes', cl(plain) > 0, true);
+  check('WO44-AC1 avoid-clear plan clears fewer locked-colour runes in all batches', cl(avoid) < cl(plain), true);
+  const harsh = new DoraSolver(lockBoard(), {beamWidth: 200, maxPath: 25, avoidClearTypes: [2], avoidClearPenalty: 50}).solve();
+  check('WO44-AC2 a high penalty never clears more than the default penalty', cl(harsh) <= cl(avoid), true);
+  const same = new DoraSolver(lockBoard(), {beamWidth: 200, maxPath: 25, avoidClearTypes: []}).solve();
+  check('WO44-AC3 empty avoid list = unchanged plan', [same.comboCount, same.moves.length], [plain.comboCount, plain.moves.length]);
+}
+
 // --- Repo invariants (replace prose rules in CLAUDE.md / /) ---
 {
   const fs = require('fs');

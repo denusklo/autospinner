@@ -69,6 +69,7 @@ function buildPayload(prepared, form) {
   if (states.includes('new')) {
     const name = String(form.new_state || '').trim();
     if (!name || name.includes(';')) throw new Error('Give the new state a name without a semicolon.');
+    if (prepared.states.includes(name)) throw new Error(`"${name}" is already in the state list: tick it there instead of using "new".`);
     payload.new_state = name;
   }
   return payload;
@@ -85,6 +86,30 @@ function resultText(saved) {
   lines.push(`Stored as a user answer (review item ${a.id.slice(0, 12)}).`);
   if (saved.learn) lines.push(`Learning: ${saved.learn.summary.split('\n').join(' | ')}`);
   return lines.join('\n');
+}
+
+/** One line for the user in the pane after a submit: what was stored and what the classifier did. */
+function receiptText(saved) {
+  const a = (saved && saved.answer) || {};
+  const what = a.question ? `answer "${String(a.answer).slice(0, 60)}"`
+    : a.kind === 'portraits' ? `card name "${a.label}"`
+      : `type=${a.base}; states=${(a.states || []).join(',') || '-'}; handling=${a.handling}`;
+  const parts = [`Stored ${what} (item ${String(a.id || '').slice(0, 12)})`];
+  if (saved && saved.replaced) parts.push('replaced the earlier answer');
+  if (saved && saved.hold_lifted) parts.push('learn hold lifted');
+  const learn = saved && saved.learn;
+  if (!learn) parts.push('classifier: learn step did not run');
+  else if (a.question) parts.push('classifier: a decision is not training data');
+  else {
+    const fits = Array.isArray(learn.fits) ? learn.fits : [];
+    const fit = fits.map((f) => (f.running ? `${f.kind} refit still running` : f.error ? `${f.kind}: no new model` : f.promoted ? `${f.kind} refitted and promoted` : `${f.kind} refitted, not promoted`));
+    const note = [];
+    if (learn.imported) note.push(`${learn.imported} imported`);
+    if (learn.refused && Object.keys(learn.refused).length) note.push('answer refused');
+    if (Array.isArray(learn.conflicts) && learn.conflicts.length) note.push('CONFLICT, not trained on');
+    parts.push('classifier: ' + [...note, ...(fit.length ? fit : ['not refitted'])].join(', '));
+  }
+  return parts.join('; ') + '.';
 }
 
 /** Text when no pane UI exists (pi -p, JSON or RPC mode): the question is queued for the review page. */
@@ -110,4 +135,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { SCRIPT, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, fallbackText, pythonPath, openCommand };
+module.exports = { SCRIPT, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

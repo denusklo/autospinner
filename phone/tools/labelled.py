@@ -275,7 +275,6 @@ def reviewed_passes(data):
 def training(root,kind,skip=()):
     import cv2
     import numpy as np
-    from rune_data import explicit
     from train_cell_classifier import features
     for r in catalogue(root).values():
         if r['pixel_hash'] in skip: continue  # conflicting answers for these pixels (learn.py): not a training label
@@ -284,9 +283,7 @@ def training(root,kind,skip=()):
         raw=image(root,r); crop=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
         if crop is None or sha(crop.tobytes())!=r['pixel_hash']: raise ValueError('Invalid labelled pixels.')
         label=r['card_name'] if card else rune_label(r['type'],r['state'])
-        if not card:
-            try: explicit(label)
-            except ValueError: continue  # Retain the verified state without changing the model taxonomy.
+        # A state the benchmark does not know is yielded too: retrain.fit decides (user answers only, see rune_data.extended).
         yield kind,dict(sample=r['sample'],position=r['remarks'].split()[-1].rstrip('.'),run_hash=r['run_hash'],frame=r['frame'],detail_hash=r['detail_hash'],slot=r['slot'],crop_hash=r['pixel_hash'],
                         label=label,source=r['source'],evidence=r['crop']),features(crop)
 

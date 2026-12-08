@@ -1412,6 +1412,12 @@ class DoraSolver {
     this.twoMatch = options.twoMatch ?? null;
     // Rune types that never dissolve at all, even when aligned.
     this.noSolvableTypes = [...new Set(options.noSolvableTypes ?? [])];
+    // Locked runes (千變靈狐 lock: each locked rune cleared costs 20% team attack): SOFT avoidance. Every rune of
+    // these types cleared in ANY wave subtracts avoidClearPenalty from the weight (default 6 = more than the
+    // 5 points a combo is worth, so a 3-rune group is never worth it). Not a hard ban: a plan may still clear one
+    // when that is the only way to a required target. The caller reports sim.totalClearedByType.
+    this.avoidClearTypes = [...new Set(options.avoidClearTypes ?? [])];
+    this.avoidClearPenalty = options.avoidClearPenalty ?? 6;
     // Rune types forbidden from dissolving in the FIRST wave. They may still
     // dissolve after gravity/cascades; only the opening dissolve is blocked.
     this.firstWaveNoTypes = [...new Set(options.firstWaveNoTypes ?? [])];
@@ -1579,6 +1585,7 @@ class DoraSolver {
     }
     weight += sim.totalCombos * t.comboBonus;
     weight += Math.max(0, sim.chains - 1) * t.chainBonus;
+    for (const at of this.avoidClearTypes) weight -= sim.totalClearedByType[at] * this.avoidClearPenalty;
     if (this.priorityCells.length > 0) {
       const firstWave = new Set();
       for (const g of sim.groups.slice(0, sim.firstCombos)) {

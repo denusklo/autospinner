@@ -11,7 +11,10 @@ COLORS = r'(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:
 # Intersection of spin.sh and autospin.js --turn-frame. Never forward a shell command.
 FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'first-runes': TARGET,
          'first-wave-no': COLORS, 'first-wave-have': COLORS, 'clear-all': COLORS,
-         'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}'}
+         'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}',
+         # Work order 44: a colour the enemy blocks for this turn (never cleared, every batch); a colour of locked runes
+         # to avoid clearing in every batch (soft, penalty per rune). turn.py also sets both itself from the marks it sees.
+         'no-solvable': COLORS, 'avoid-clear': COLORS, 'avoid-clear-penalty': r'[0-9]{1,2}'}
 
 
 def obj(properties, required=None):
@@ -34,10 +37,30 @@ WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(SKILL),
                 untouchable=arr(TEXT), skills_to_use=arr(TEXT), note=TEXT))
 # Optional result gate, not a solver flag. Version 1 plans without it remain valid.
 WAVE['properties']['min_total_combos']=num(1,99)
+# Work order 44: enemy skill text -> the rule of the mark it causes, so the agent does not improvise. Optional
+# field `skill_rules` of a plan (the arena template carries DEFAULT_RULES). `rule_for(text)` returns the matches.
+RULES = ['locked', 'no_solvable', 'start_end']
+SKILL_RULE = obj(dict(pattern=TEXT, rule=dict(type='string', enum=RULES), action=TEXT))
+DEFAULT_RULES = [
+    dict(pattern=r'鎖定.*符石|locks? .*runes?|locked rune', rule='locked',
+         action='Lock glow on every rune of the colour (state locked). turn.py reads it and sets --avoid-clear=COLOUR (soft, every batch); read AVOID_CLEAR_RESULT: each locked rune cleared = team attack -20%.'),
+    dict(pattern=r'不能消除|無法消除|cannot be cleared|can.?t be cleared', rule='no_solvable',
+         action='Grey no-entry sign on every rune of the colour (state no_solvable), it moves WITH the rune. turn.py reads it and sets --no-solvable=COLOUR (never cleared in any batch). Do not type the board with x tokens (cell based, wrong).'),
+    dict(pattern=r'指定起點|始終盾|起點.*終點|start.*end', rule='start_end',
+         action='GO tag = the drag must START there, red spikes = it must END there (states go and end; they move every turn). turn.py reads both and sets --start and --end. Typed plans: drag.py accepts them only on a route from GO to END.'),
+]
+
+
+def rule_for(text):
+    """Rules (name, action) whose pattern matches the enemy skill TEXT, from DEFAULT_RULES. No match = no known rule."""
+    return [(r['rule'], r['action']) for r in DEFAULT_RULES if re.search(r['pattern'], text or '', re.I)]
+
+
 SCHEMA = obj(dict(version=dict(type='integer',enum=[1]), id=string(r'[a-z][a-z0-9-]{0,47}'),
                   kind=dict(type='string',enum=['pve','arena']), name=TEXT, path=arr(TEXT,1),
                   cost=obj({k:num(0,999999999) for k in ('stamina','coins','tickets')}), team=TEXT, helper=TEXT,
-                  sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1)))
+                  sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1), skill_rules=arr(SKILL_RULE)),
+             ['version','id','kind','name','path','cost','team','helper','sources','preview','defaults','waves'])
 
 
 def check(value, schema, path):
@@ -66,6 +89,9 @@ def unique(pairs):
 def load(path):
     plan=json.loads(path.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
     check(plan,SCHEMA,'plan')
+    for r in plan.get('skill_rules',[]):
+        try: re.compile(r['pattern'])
+        except re.error as exc: raise ValueError('skill_rules: invalid pattern: '+str(exc)) from exc
     for i,w in enumerate(plan['waves'],1):
         if w['wave']!=i: raise ValueError('List each wave once, in order, starting at 1.')
         flags=plan['defaults'] | w['solver']
@@ -101,6 +127,7 @@ def fields_summary():
         return f'  {name}: {kind}{low}'
     out = ['STAGE FIELDS (all required; unknown fields are refused)']
     out += [line(k, v) for k, v in SCHEMA['properties'].items()]
+    out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
     out += ['WAVE FIELDS (min_total_combos is optional)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]
     out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS), 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
@@ -108,7 +135,9 @@ def fields_summary():
 
 
 def main():
-    p=argparse.ArgumentParser(epilog=fields_summary()+helptext.text('plan'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); a=p.parse_args()
+    p=argparse.ArgumentParser(epilog=fields_summary()+helptext.text('plan'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); p.add_argument('--rule',metavar='SKILL_TEXT',help='Print the rule that matches this enemy skill text.'); a=p.parse_args()
+    if a.rule is not None:
+        found=rule_for(a.rule); print(chr(10).join(f'{n}: {t}' for n,t in found) if found else 'no known rule: stop and ask'); return
     if a.schema:
         print(json.dumps({'$schema':'https://json-schema.org/draft/2020-12/schema',**SCHEMA},indent=2)); return
     for path in a.files or sorted(PLANS.glob('*.json')):

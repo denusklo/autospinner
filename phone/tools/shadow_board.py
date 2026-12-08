@@ -8,12 +8,22 @@ import re
 import cv2
 import numpy as np
 from build_cell_dataset import BASE, board_tokens
-from rune_data import cells, digest, explicit, frame, records
+from rune_data import VARIANTS, cells, digest, explicit, frame, records
 from train_cell_classifier import DATA, features
 from model_store import rune_path
 
 
 UNSCORED='unscored-overlay'
+ORDINARY=('normal','enhanced')
+
+
+def special(variant):
+    """Every variant except an ordinary or enhanced rune is special. A variant name this tool does not know
+    (a class that a user answer added to the model) is special too, so a new class only makes callers more careful."""
+    return variant not in ORDINARY
+
+
+def novel(variant): return variant not in VARIANTS  # a class the frozen benchmark never knew
 
 
 def independent_detected(text):
@@ -99,14 +109,15 @@ def observe(path, board=None, log=None, data=DATA):
                   board=str(board) if board else None, recognizer_log=str(log) if log else None, comparisons=scores, cells=[])
     for k,cell in enumerate(cells(im)):
         d = np.linalg.norm(x-features(cell),axis=1); i = int(d.argmin()); distance=float(d[i]); b,v=str(bases[i]),str(variants[i])
-        entry = dict(col=k%6,row=k//6,base=b,variant=v,distance=round(distance,5),confidence=round(1/(1+distance),5))
+        entry = dict(col=k%6,row=k//6,base=b,variant=v,special=special(v),distance=round(distance,5),confidence=round(1/(1+distance),5))
         result['cells'].append(entry)
         for name, labels in refs.items():
             raw,rb,rv = labels[k]; s=scores[name]
             unscored=rv==UNSCORED or (rb is None and rv is None)
             if not unscored:
                 s['compared'] += 1
-                if rb in (None,b) and rv in (None,v): s['agree'] += 1; continue
+                # A reference without a suffix means a plain rune. A new class is never plain: report it, do not agree.
+                if rb in (None,b) and (rv==v or (rv is None and not novel(v))): s['agree'] += 1; continue
             dest=data/'disagreements'/key/f'{k%6}-{k//6}.png'; dest.parent.mkdir(parents=True,exist_ok=True)
             if not cv2.imwrite(str(dest),cell): raise OSError(dest)
             s['unscored' if unscored else 'disagreements'].append(dict(**entry, reference=raw,reference_base=rb,reference_variant=rv,
@@ -121,6 +132,8 @@ def main():
     p.add_argument('--board',type=Path); p.add_argument('--recognizer-log',type=Path); a=p.parse_args()
     obs=observe(a.png,a.board,a.recognizer_log)
     for r in range(5): print(' | '.join(f"{c['base']}:{c['variant']} {c['confidence']:.3f}" for c in obs['cells'][r*6:r*6+6]))
+    extra=[f"({c['col']},{c['row']}) {c['base']}:{c['variant']}" for c in obs['cells'] if novel(c['variant'])]
+    if extra: print('Special, learned from user answers (treat as unknown, never as ordinary):',', '.join(extra))
     for name,s in obs['comparisons'].items(): print(f"{name}: {s['agree']}/{s['compared']} comparable cells agree; {len(s['unscored'])} unscored")
     print('Shadow only. Confidence = 1/(1+distance), not a probability. Training frame:',obs['in_training'])
 

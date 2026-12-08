@@ -23,3 +23,20 @@ At wave setup identify the stage, difficulty, enemy and phase, save one native f
 The loop sends a route at most once per board layout. After touch-down even an uncertain drag counts as an attempt. Use one controller at a time and keep the same `RUN_DIR`. On exit `2` read the JSON `reason`. `turns.jsonl` and `actions.log` hold the evidence; a missing record does not mean no touch occurred. A retry dialog (`重試`), level-up panel or summoner reward panel is a handoff; the loop never taps or claims them. **Never resend the move or the release after an uncertain drag.** Do not loosen checks or add a mask to continue.
 
 On handoff inspect a fresh screen, the stopped turn and the approval. Special turns follow `drag.py --help` (PLAN FROM A FULL PNG). Never withdraw or tap a dialog to clear a refusal. If the wave changes, inspect it and choose a verified reference and flags for that wave.
+
+ARENA (turn.py --plan with an arena plan)
+-----------------------------------------
+No wave reference is needed in the arena. Copy `plans/arena.json`, read the defender's preview, set that wave's `mode` to `ordinary` and its solver options, and run `turn.py RUN --plan COPY --wave N`. The first settled frame of the run is the reference. The defender and our portraits animate, so the enemy and party panels are compared as 6x6 block means with bounded differences (`turn.ARENA_LIMITS`); a different defender, a changed CD digit, a dialog or a banner stops with `arena_defender_changed` or `wave_stage_or_dialog_changed`, and you restart with `--wave N+1` after checking the next preview. The template itself stays on `agent`. All other stops are unchanged.
+
+AFTER A REINSTALL OR A GRAPHICS CHANGE
+--------------------------------------
+Runes are redrawn a little differently, so no rune equals a saved exemplar pixel for pixel. The cell gate then accepts a board only if at least 21 of 30 cells miss the exact match (a render change touches every cell, an outline or mark only the cells it crosses), every such cell is within `turn.CELL_*` limits of an exemplar of the reported color, and autospin's reader also sees 30 ordinary cells. Otherwise it stops with `unknown_or_special_cell:X,Y` as before.
+
+MARKS THE LOOP READS BY ITSELF (work order 44; marks.py)
+--------------------------------------------------------
+Each turn `turn.py` reads the frame for known marks and adds solver flags; it refuses anything else as before.
+- **GO tag + red-spike END** (始終盾): `--start` and `--end` are set to those cells; the plan must run GO to END (checked on the route). One without the other stops (`go_mark_without_end_mark`).
+- **Grey no-entry sign** (state `no_solvable`; 初音未來 "Water cannot be cleared"): the sign moves WITH the rune, so the colour is blocked in every batch (`--no-solvable=w`, the solver's colour model). Never type such a board with `x` tokens (cell based: wrong plan). Only if every rune of the colour carries the sign. The log must show `NO_SOLVABLE_RESULT=... ok` and no blocked colour in the first batch.
+- **Lock glow** (state `locked`; 千變靈狐・稻荷 "each locked rune cleared = team attack -20%"): `--avoid-clear=g` (soft penalty per rune cleared, any batch; `--avoid-clear-penalty=N`, default 6). The log line `AVOID_CLEAR_RESULT=Wood:N locked_cleared=N attack_loss_percent=...` is the predicted count; `turns.jsonl` keeps it as `locked_cleared_predicted`. It works with the plain solver only (not `--first-combos max`, not `--rearrange`).
+- Seen only: sign on Water, glow on Wood. Any other colour or mark is not recognised and still stops. A Pandora skull stops the loop (drag.py accepts it on a typed plan).
+- A plan option and a mark may not set the same flag (`mark_flag_conflict`). The plan field `skill_rules` (arena template) maps skill text to the rule: `stage_plan.py --rule "TEXT"`.

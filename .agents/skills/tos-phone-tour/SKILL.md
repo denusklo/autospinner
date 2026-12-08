@@ -12,7 +12,7 @@ Procedures live in the tools: run a command with `--help` before you use it (pat
 1. **Approvals.** Stamina budgets, Magic Stones, purchases, summons and team changes need explicit user approval. A stamina budget never covers refills. Close paid offers with **X only**. For card transfer, sale, fusion or dismantling approve the exact cards and the exact operation ([backpack skill](../tos-backpack/SKILL.md)).
 2. **Never withdraw** from an arena battle, even if a tool stops. Stop input and report.
 3. **Never resend** a move or a release after an uncertain drag (exit 3, a timeout, a MaaTouch warning). Inspect the screen and the log first.
-4. **Stop and ask** when a rune, card or state is uncertain: `phone/tools/ask_user.py` on the saved frame; the user answers on the review page, not in chat. `--wait` only while the game waits safely; never during a move timer or a freeze. A label or model guess never authorizes input. `drag.py` refuses (exit 1) any unknown or special rune without the user's answer for those pixels (`scripts/special_cells.py`); a hand-written board cannot bypass it.
+4. **Stop and ask** when a rune, card or state is uncertain: the pi tool `ask_user` (saved frame + cell or `decision`) shows it in the pane and stores the user's answer; without a UI `phone/tools/ask_user.py` queues it for the review page. Never answer from chat. `--wait` only while the game waits safely; never during a move timer or a freeze. A label or model guess never authorizes input. `drag.py` refuses (exit 1) any unknown or special rune without the user's answer for those pixels (`scripts/special_cells.py`); a hand-written board cannot bypass it.
 5. **Freeze probe is PvE only.** Never in the arena or against other players. It plans only plain runes; an unknown or special rune, even an enhanced-looking one, needs the user's answer.
 6. **Game hang:** if the game hangs or loses its HUD or controls (no response, an unchanged screen for about 60 s, a stuck loading screen) you may restart it without asking: `adb -s SERIAL shell am force-stop com.madhead.tos.zh`, then `monkey -p com.madhead.tos.zh 1`. Inside a battle confirm with two captures 30 s apart. Never restart to escape a lost battle or retry a move. Log every restart.
 7. **One agent on the phone.** One controller per run folder and per device. Pin every ADB command to the verified `TOS_SERIAL`. Never unlock the lock screen; ask the user.
@@ -32,6 +32,6 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 | One approved ordinary turn, shield settings | `$S/spin.sh` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
-| Unknown rune or card: ask the user; rune states and saved rules | `phone/tools/ask_user.py`, `phone/tools/known_states.py` |
+| Unknown rune, card or decision: pi tool `ask_user` in the pane (review page as fallback); saved rules; learning | `phone/tools/ask_user.py`, `phone/tools/known_states.py`, `phone/tools/learn.py` |
 | Backpack and card operations | the `tos-backpack` skill |
 | Card inventory, glossary, teams | the `tos-team-glossary` skill |

@@ -21,6 +21,7 @@ import pane_answer
 import retrain
 import review_queue as q
 import review_ui as ui
+import state_examples
 from feedback import record
 from model_store import active
 from review_queue import ORDINARY, human_label, register, sheet
@@ -220,6 +221,33 @@ class Held(Base):
         [row] = labelled.catalogue(self.public).values()
         self.assertEqual(row['type'], 'heart')
 
+    def test_a_pane_correction_re_asks_one_item_of_a_multi_cell_question_and_lifts_the_hold(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        _, [first, key] = ask_user.ask(run, ['1,0', '2,0'], image='ref.png', review=self.review)   # a multi-cell question
+        human_label(self.review, first, dict(base='heart', state='normal', handling=ORDINARY))
+        human_label(self.review, key, dict(base='light', state='go', handling=ORDINARY))           # the slip
+        self.hold(key)
+        with self.assertRaisesRegex(ValueError, 'Restore the original question summary'):
+            ask_user.ask(run, ['2,0'], image='ref.png', review=self.review)                         # the old CLI behaviour is unchanged
+        prepared = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)             # the pane tool can re-ask it
+        self.assertEqual(prepared['key'], key)
+        self.assertEqual((prepared['existing_answer']['base'], prepared['existing_answer']['states']), ('light', ['go']))
+        self.assertEqual(list(self.learn()['held']), [key])
+        saved = pane_answer.save(dict(key=key, base='heart', states=['normal'], handling=ORDINARY, remarks='slip'),
+                                 self.review, self.data, run_learn=False)
+        self.assertEqual(saved['replaced']['label'], 'light:go')
+        self.assertTrue(saved['hold_lifted'])
+        row = sheet(self.review)[key]
+        self.assertEqual((row['source'], row['who'], row['base'], row['state'], row['remarks']), ('user', 'user', 'heart', 'normal', 'slip'))
+        self.assertEqual(sheet(self.review)[first]['base'], 'heart')                                # the other item is untouched
+        result = self.learn()
+        self.assertEqual(result['held'], {})
+        self.assertIn(key, result['imported'])
+        again = pane_answer.save(dict(key=key, base='heart', states=['normal'], handling=ORDINARY), self.review, self.data, run_learn=False)
+        self.assertFalse(again['hold_lifted'])                                                     # no hold left to lift
+
     def test_unanswered_questions_are_never_trained_on(self):
         info = dict(kind='cells', col=4, row=0, run='test', frame=self.frame, files={'pre': str(self.pre)}, flags=['ask-user'])
         key = record(self.review, self.tiles[4], info)
@@ -321,6 +349,39 @@ class Callers(Base):
         out = pane_answer.save(dict(key=rune['key'], base='water', states=['normal'], handling=ORDINARY), self.review, self.data)
         self.assertEqual(out['learn']['imported'], 1)                  # the rune answer reaches the classifier
 
+    def test_state_examples_are_one_shared_source_for_the_review_page_and_the_pane_form(self):
+        info = state_examples.describe(self.review, self.data / 'examples')
+        self.assertEqual(list(info), list(q.STATES))
+        for state, row in info.items():                                  # the review page's own texts
+            self.assertEqual(row['hint'], ui.STATE_HINTS[state])
+            self.assertEqual(row['title'], ui.STATE_TITLES.get(state, state.replace('_', ' ').capitalize()))
+        self.assertTrue(Path(info['locked']['image']).is_file())          # saved example in fixtures/review-states
+        self.assertEqual(Path(info['locked']['image']).read_bytes(), (state_examples.ARCHIVED_EXAMPLES / 'locked.png').read_bytes())
+        self.assertIsNone(info['new']['image'])                           # no example for 'new'
+        self.assertEqual(info['new']['caption'], 'No example yet')
+        self.assertIs(ui.STATE_HINTS, state_examples.STATE_HINTS)         # not a copy
+        # a user-verified local example (a review answer) wins over the saved example, as on the review page
+        key, _ = self.ask(2, 'water', states='locked')
+        examples, issues = state_examples.pick(self.review, {}, [(key, q.item(self.review, key))], sheet(self.review))
+        self.assertEqual(examples['locked'][:2], ('local', key))
+        self.assertEqual(examples['normal'][0], 'archive')
+        info = state_examples.describe(self.review, self.data / 'examples')
+        self.assertEqual(Path(info['locked']['image']).read_bytes(), (self.review / 'items' / key / 'crop.png').read_bytes())
+        self.assertEqual(info['locked']['caption'], 'Local user example: locked')
+        self.assertIn('/image/%s/crop' % key, ui.page(self.review, key, 'token'))   # the page shows the same example
+
+    def test_pane_prepare_carries_the_state_info_for_runes_only(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        rune = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)
+        self.assertEqual(list(rune['state_info']), list(q.STATES))
+        self.assertTrue(Path(rune['state_info']['normal']['image']).is_file())
+        decision = pane_answer.prepare(run / 'ref.png', question='Retry?', review=self.review)
+        self.assertIsNone(decision['state_info'])
+        with patch.object(pane_answer.state_examples, 'describe', side_effect=OSError('x')):
+            self.assertIsNone(pane_answer.prepare(run / 'ref.png', cell='3,0', review=self.review)['state_info'])   # never fails the question
+
     def test_the_review_page_runs_the_learn_step_after_a_save(self):
         run = self.data / 'run'
         run.mkdir()
@@ -375,6 +436,122 @@ class Callers(Base):
             http.shutdown()
             thread.join()
             http.server_close()
+
+
+class NewClasses(Base):
+    """A user answer for a state the frozen benchmark does not know trains the model (work order 45)."""
+
+    def predict(self, n):
+        folder = active(self.data / 'cells')
+        rows = json.loads((folder / 'rows.json').read_bytes())
+        with np.load(folder / 'model.npz', allow_pickle=False) as model:
+            x = model['x']
+        return rows[int(np.argmin(np.linalg.norm(x - features(self.tiles[n]), axis=1)))]['label']
+
+    def test_a_user_answer_with_a_new_state_trains_and_is_predicted(self):
+        key, _ = self.ask(2, 'wood', 'locked')
+        result = self.learn(key)
+        [fit] = result['fits']
+        self.assertTrue(fit['promoted'])
+        [a] = fit['answers']
+        self.assertEqual((a['status'], a['label'], a['exemplars_before'], a['exemplars_after']), ('trained', 'wood:locked', 0, 1))
+        self.assertEqual(self.predict(2), 'wood:locked')
+        text = learn.summary(result)
+        self.assertIn("trained (class wood:locked, exemplars 0 -> 1)", text)
+        self.assertNotIn('no new training data', text)
+        # the benchmark of the known classes is the same as before
+        scores = json.loads((active(self.data / 'cells') / 'scores.json').read_bytes())['metrics']
+        self.assertEqual(scores, {k: list(v) for k, v in self.metrics.items()})
+        self.assertEqual(self.predict(0), 'water:normal')
+        self.assertEqual(self.predict(1), 'heart:normal')
+
+    def test_a_multi_state_answer_is_one_class_of_its_own(self):
+        key, _ = self.ask(2, 'wood', ['locked', 'disaster_mark'])
+        result = self.learn(key)
+        self.assertEqual([a['label'] for a in result['fits'][0]['answers']], ['wood:locked;disaster_mark'])
+        self.assertEqual(self.predict(2), 'wood:locked;disaster_mark')
+        folder = active(self.data / 'cells')
+        with np.load(folder / 'model.npz', allow_pickle=False) as model:
+            self.assertEqual((str(model['base'][-1]), str(model['variant'][-1])), ('wood', 'locked;disaster_mark'))
+
+    def test_a_non_user_label_of_a_new_class_is_refused(self):
+        key, _ = self.ask(2, 'wood', 'locked')
+        self.learn(key, fit=False)
+        rows = [(k, dict(r, source='outcome-verified'), v) for k, r, v in labelled.training(self.public, 'cells')]
+        self.assertEqual(rows[0][1]['label'], 'wood:locked')
+        with patch.object(retrain, 'candidates', return_value=iter(rows)), retrain.locked(self.data / 'cells'):
+            self.assertFalse(retrain.fit('cells', self.data / 'cells', self.review))
+        [o] = retrain.OUTCOMES.values()
+        self.assertEqual(o['status'], 'refused')
+        self.assertIn('not a user answer', o['reason'])
+        self.assertEqual(self.version(), 'v1')
+
+    def test_a_class_name_that_cannot_be_a_label_is_not_trainable_with_the_reason(self):
+        info = dict(kind='cells', col=2, row=0, run='test', frame=self.frame, files={'pre': str(self.pre)}, flags=[])
+        key = record(self.review, self.tiles[2], info)
+        register(self.review, [key])
+        human_label(self.review, key, dict(base='wood', state=['new'], new_state='a:b', handling=ORDINARY))
+        result = self.learn(key)
+        [a] = result['fits'][0]['answers']
+        self.assertEqual(a['status'], 'not trainable')
+        text = learn.summary(result)
+        self.assertIn('not trainable', text)
+        self.assertNotIn('no new training data', text)
+        self.assertEqual(self.version(), 'v1')
+
+    def test_a_known_class_answer_still_reports_exemplar_counts(self):
+        key, _ = self.ask(2, 'water')
+        [a] = self.learn(key)['fits'][0]['answers']
+        self.assertEqual((a['status'], a['exemplars_before'], a['exemplars_after']), ('trained', 1, 2))
+        again = self.learn(key)
+        self.assertEqual(again['fits'][0]['answers'][0]['status'], 'already trained')
+
+    def test_a_new_class_with_enough_samples_gets_its_own_holdout(self):
+        keys = [self.ask(n, 'wood', 'locked')[0] for n in (2, 3, 4, 5)]
+        result = self.learn()
+        answers = {a['id']: a for a in result['fits'][0]['answers']}
+        self.assertEqual(sorted(a['status'] for a in answers.values()), ['held', 'trained', 'trained', 'trained'])
+        held = [a for a in answers.values() if a['status'] == 'held']
+        self.assertIn('holdout of new class', held[0]['reason'])
+        store = self.data / 'cells/models'
+        extra = json.loads((store / 'extra-holdout.json').read_bytes())
+        self.assertEqual(len(extra), 1)
+        rows = json.loads((active(self.data / 'cells') / 'rows.json').read_bytes())
+        self.assertEqual(sum(r['label'] == 'wood:locked' for r in rows), 3)
+        self.assertNotIn(extra[0]['crop_hash'], [r['crop_hash'] for r in rows])
+        # the next fit does not train the held-out crop and the protected class stays predicted
+        again = self.learn()
+        self.assertEqual(sorted(a['status'] for a in again['fits'][0]['answers']), ['already trained'] * 3 + ['held'])
+        self.assertEqual(len(keys), 4)
+
+    def test_consumers_treat_a_new_variant_as_special(self):
+        import shadow_board as sb
+        self.assertTrue(sb.special('locked;disaster_mark') and sb.special('locked') and sb.special('shocked'))
+        self.assertFalse(sb.special('normal') or sb.special('enhanced'))
+        self.assertTrue(sb.novel('locked') and not sb.novel('shocked'))
+        import sys
+        scripts = Path(__file__).resolve().parents[2] / '.agents/skills/tos-phone-tour/scripts'
+        sys.path.insert(0, str(scripts))
+        self.addCleanup(sys.path.remove, str(scripts))
+        import freeze_live
+        row = ' | '.join(['wood:locked;disaster_mark 0.900'] * 6)
+        cells_ = freeze_live.parse_shadow('\n'.join([row] * 5))
+        self.assertTrue(all(c[0] == '?' for r in cells_ for c in r))
+
+    def test_shadow_board_never_agrees_a_new_variant_with_a_plain_reference(self):
+        import shadow_board as sb
+        model = self.data / 'shadow-model.npz'
+        np.savez_compressed(model, version=1, x=np.stack([features(t) for t in self.tiles[:1]]), base=np.array(['wood']),
+                            variant=np.array(['locked']), frame_hash=np.array(['z']))
+        log = self.data / 'log.txt'
+        log.write_text('\n'.join(f'[TOS] BOARD_ROW{r}=' + ','.join(['Wood'] * 6) for r in range(5)), encoding='utf-8')
+        out = self.data / 'shadow'
+        out.mkdir()
+        with patch.object(sb, 'rune_path', return_value=model):
+            obs = sb.observe(self.pre, log=log, data=out)
+        s = obs['comparisons']['recognizer']
+        self.assertEqual((s['agree'], len(s['disagreements'])), (0, 30))
+        self.assertTrue(all(c['special'] for c in obs['cells']))
 
 
 if __name__ == '__main__':

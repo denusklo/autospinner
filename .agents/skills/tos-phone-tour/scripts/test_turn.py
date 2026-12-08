@@ -1425,6 +1425,122 @@ class TurnTests(unittest.TestCase):
             self.assertIn('unknown_or_special_cell:',r['reason'])
             self.write.assert_not_called()
 
+    # --- work order 42: reinstall / graphics change and the arena ---------------------------------------
+    def arena_plan(self, mode='ordinary'):
+        plan = json.loads((turn.stage_plan.PLANS/'arena.json').read_text(encoding='utf-8'))
+        plan['waves'][0]['mode'] = mode
+        path = self.dir/'arena-copy.json'
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        return path
+
+    def test_arena_plan_runs_without_a_wave_reference_and_stops_on_a_defender_change(self):
+        plan = self.arena_plan()
+        base = self.frame.copy()
+        self.args = [str(self.dir)]
+        self.write.reset_mock()
+        # animation of the defender and of our portraits only: tolerated
+        animated = base.copy()
+        animated[300:330, 200:260] = np.clip(base[300:330, 200:260].astype(np.int16) + 14, 0, 255).astype(np.uint8)
+        animated[520:560, 40:120] = np.clip(base[520:560, 40:120].astype(np.int16) + 30, 0, 255).astype(np.uint8)
+        self.frames = [base, animated, animated, self.next_board(animated)]
+        r = self.cli('--plan', str(plan), '--wave', '1')
+        self.assertEqual((r['sent'], r['reason']), (1, 'max_turns'), r)
+        # a different defender (large change of the enemy panel): stop for the agent before any touch
+        changed = base.copy()
+        changed[150:450, 60:480] = 255 - changed[150:450, 60:480]
+        self.write.reset_mock()
+        self.frames = [base, changed]
+        r = self.cli('--plan', str(plan), '--wave', '1')
+        self.assertEqual((r['exit'], r['sent'], r['reason']), (2, 0, 'arena_defender_changed'), r)
+        self.assertFalse(any(c.args[0].startswith(b'd ') for c in self.write.call_args_list))
+
+    def test_arena_plan_needs_a_wave_and_takes_no_reference(self):
+        plan = self.arena_plan()
+        self.args = [str(self.dir)]
+        for extra in (('--plan', str(plan)), ('--plan', str(plan), '--wave', '1', '--wave-ref', str(self.ref))):
+            self.assertEqual(self.cli(*extra)['exit'], 1, extra)
+        # the shipped template stays on agent: the agent specializes a copy after reading the preview
+        r = self.cli('--plan', str(turn.stage_plan.PLANS/'arena.json'), '--wave', '1')
+        self.assertEqual(r['exit'], 2); self.assertIn('W1:agent', r['reason'])
+
+    def test_non_arena_plans_still_compare_idle_phases_exactly(self):
+        self.assertFalse(turn.ARENA)
+        base = self.archived_frame('t1')
+        moved = base.copy()
+        moved[300:340, 200:300] = np.clip(base[300:340, 200:300].astype(np.int16) + 20, 0, 255).astype(np.uint8)
+        with self.assertRaisesRegex(turn.Stop, 'wave_stage_or_dialog_changed'):
+            turn.same_scene(base, moved)
+
+    def new_install_board(self):
+        board = cv2.imread(str(turn.HERE/'fixtures/arena-t1-board.png'))
+        labels = (turn.HERE/'fixtures/arena-t1-labels.txt').read_text().split()
+        return board, labels
+
+    def test_new_install_board_passes_only_the_tolerant_global_rule(self):
+        board, labels = self.new_install_board()
+        gallery = turn.atlas()
+        inexact = [i for i, (cell, label) in enumerate(zip(turn.tiles(board), labels))
+                   if not any(b == label and np.array_equal(cell, e) for b, e in gallery)]
+        self.assertGreaterEqual(len(inexact), turn.CELL_GLOBAL_MIN)      # 27 of 30 on the reinstalled game
+        turn.ordinary(board, labels, gallery)                              # accepted (reader agrees: Node runs)
+        # measured margins on this board: worst cell
+        worst = [0, 0, 0]
+        for i in inexact:
+            best = min(turn.cell_strong_stats(turn.tiles(board)[i], e) for b, e in gallery if b == labels[i])
+            worst = [max(w, v) for w, v in zip(worst, best)]
+        self.assertLessEqual(worst[0], turn.CELL_MAX_STRONG * 0.7)
+        self.assertLessEqual(worst[1], turn.CELL_MAX_BLOB * 0.7)
+        self.assertLessEqual(worst[2], turn.CELL_MAX_LINE * 0.85)
+
+    def test_a_few_odd_cells_never_use_the_tolerant_rule(self):
+        # An old-install board (every cell exact) with one changed pixel: strict, as before.
+        board = self.archived_frame('t1')[620:1070].copy()
+        gallery = turn.atlas()
+        labels = [next(k for k, t in gallery if np.array_equal(t, c)) for c in turn.tiles(board)]
+        turn.ordinary(board, labels, gallery)
+        board[0, 0] ^= 1
+        with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:0,0'):
+            turn.ordinary(board, labels, gallery)
+
+    def test_overlays_on_the_new_install_board_still_stop(self):
+        board, labels = self.new_install_board()
+        gallery = turn.atlas()
+        cases = {
+            'white corner badge': lambda c: c.__setitem__((slice(0, 8), slice(82, 90)), 255),
+            'white outline strip': lambda c: c.__setitem__((slice(0, 4), slice(0, 90)), 255),
+            'dotted 1px outline': lambda c: [c.__setitem__((slice(y, y+1), 2), 255) for y in range(4, 90, 5)] and [c.__setitem__((slice(y, y+1), 87), 255) for y in range(4, 90, 5)],
+            'dark skull-sized patch': lambda c: c.__setitem__((slice(48, 88), slice(52, 88)), 20),
+            'crack line': lambda c: cv2.line(c, (5, 5), (80, 80), (255, 255, 255), 2),
+        }
+        for name, apply in cases.items():
+            for index in (1, 14, 29):
+                live = board.copy()
+                apply(turn.tiles(live)[index])
+                with self.subTest(case=name, cell=index), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell'):
+                    turn.ordinary(live, labels, gallery)
+
+    def test_saved_special_frames_never_pass_the_tolerant_rule(self):
+        # The eval-2 S3 frame (shocked or special heart) with the other 29 cells of the new board: stops at the cell.
+        board, labels = self.new_install_board()
+        special = turn.tiles(drag.board(cv2.imread(str(turn.HERE/'fixtures/s3-special-water.png'))))[27]
+        for index in (0, 13, 27):
+            live = board.copy()
+            turn.tiles(live)[index][:] = special
+            with self.subTest(index=index), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell'):
+                turn.ordinary(live, labels, turn.atlas())
+        # the real effect crops (enhanced, locked, shocked, ice with skull, puzzle outline) are covered by
+        # test_real_effect_crops_refuse_even_if_solver_reports_plain and test_real_pandora_board_and_skull_with_ice.
+
+    def test_arena_panel_rule_on_saved_blocks(self):
+        def panel(name, kind):
+            blocks = cv2.imread(str(turn.HERE/f'fixtures/arena-scene/{name}-{kind}.png'))
+            return np.kron(blocks, np.ones((6, 6, 1), np.uint8))
+        for kind in ('enemy', 'party'):
+            self.assertTrue(turn.arena_panel_unchanged(kind, panel('same-a', kind), panel('same-b', kind)), kind)
+        self.assertFalse(turn.arena_panel_unchanged('enemy', panel('other-a', 'enemy'), panel('other-b', 'enemy')))
+        self.assertFalse(turn.arena_panel_unchanged('enemy', panel('same-a', 'enemy'), np.zeros_like(panel('same-a', 'enemy'))))
+        self.assertFalse(turn.arena_panel_unchanged('party', panel('same-a', 'party'), np.zeros_like(panel('same-a', 'party'))))
+
     def test_planning_transition_after_confirmed_drag(self):
         base = self.archived_frame('t1')
         self.ref.unlink()

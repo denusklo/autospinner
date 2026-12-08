@@ -327,11 +327,11 @@ def exercise(root):
     assert (saved['source'],saved['type'],saved['state'],saved['handling'])==(retrain.labelled.RUNE_PAGE,'light',compound,'do not touch')
     assert form['remarks'] not in (root/'labelled/labels.csv').read_text(encoding='utf-8')
     assert ui.page(review,key,'token').count('/example/verified/'+saved['sample'])==3
-    assert not list(retrain.labelled.training(root/'labelled','cells'))
+    [(_,trained,_)]=retrain.labelled.training(root/'labelled','cells'); assert trained['label']=='light:'+compound
     assert ui.example_bytes(review,'verified',saved['sample'])==(root/'labelled'/saved['crop']).read_bytes()
     assert (root/'labelled'/saved['crop']).is_file() and 'portable dataset: 1.' in ui.page(review,key,'token')
     row=q.sheet(review)[key]; assert row['who']=='user' and row['time'] and row['state']==compound and row['label']=='light:'+compound and row['remarks']==form['remarks']
-    assert retrain.admission(review,row) is None and '&lt;sample&gt;' in ui.page(review,key,'token')
+    assert retrain.admission(review,row)[1]['label']=='light:'+compound and '&lt;sample&gt;' in ui.page(review,key,'token')
     try: q.human_label(review,key,dict(base='light',state='normal',handling='unknown'),'user-chat')
     except ValueError: pass
     else: raise AssertionError('Chat must not write a user answer.')

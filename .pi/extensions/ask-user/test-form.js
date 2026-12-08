@@ -178,15 +178,174 @@ function suite(name, lib) {
     assert.match(r.comp.render(80).join('\n'), /rune type|Choose/i);
   });
 
-  test('escape cancels from any section; typing mode escape only stops typing', () => {
+  test('Esc needs a confirmation: a first Esc only asks, any other key goes on, a second Esc cancels', () => {
     const r = make({ ...PREPARED, crop }, undefined);
     r.send('esc');
+    assert.equal(r.calls, 0);
+    assert.match(r.comp.render(80).join('\n'), /Press Esc again to cancel the question, any other key to go on/);
+    r.send('x');                                          // any other key: go on, the key is not used
+    assert.equal(r.calls, 0);
+    assert.doesNotMatch(r.comp.render(80).join('\n'), /Press Esc again/);
+    r.send('down', 'esc', 'down');                        // a key after the question goes on, too
+    assert.equal(r.calls, 0);
+    r.send('esc', 'esc');
     assert.equal(r.value, null);
     const t = make({ ...PREPARED, question: 'q', crop }, undefined);
-    t.send('enter', 'a', 'esc');
+    t.send('enter', 'a', 'esc');                          // typing: Esc only stops typing
+    assert.equal(t.calls, 0);
+    assert.doesNotMatch(t.comp.render(80).join('\n'), /Press Esc again/);
+    t.send('esc');                                        // now Esc asks
     assert.equal(t.calls, 0);
     t.send('esc');
     assert.equal(t.value, null);
+  });
+
+  test('typing a new state shows a label and its own key hints, not the list hints', () => {
+    const r = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'] }, undefined);
+    r.send('down', 'enter', 'down', 'down', 'space');       // type, then on the states list: tick 'new'
+    const text = r.comp.render(100).join('\n');
+    assert.match(text, /Type the name of the new state/);
+    assert.match(text, /Enter = keep/);
+    assert.match(text, /Esc = stop typing/);
+    assert.doesNotMatch(text, /Space toggles/);
+    for (const ch of 'mine') r.send(ch);
+    r.send('enter');
+    const after = r.comp.render(100).join('\n');
+    assert.doesNotMatch(after, /Type the name of the new state/);
+    assert.match(after, /Space toggles/);
+    assert.match(after, /ticked: new \[mine\]/);
+  });
+
+  test('remarks and free-text answers also switch to a typing hint', () => {
+    const q = make({ ...PREPARED, question: 'q', crop }, undefined);
+    q.send('enter');
+    assert.match(q.comp.render(100).join('\n'), /Type your answer[\s\S]*Typing: Enter = keep the answer, Esc = stop typing/);
+    const r = make({ ...PREPARED, crop }, undefined);
+    r.send('tab', 'tab', 'tab');                          // the remark editor opens by itself
+    const text = r.comp.render(100).join('\n');
+    assert.match(text, /Type a remark/);
+    assert.match(text, /Typing: Enter = keep and continue/);
+    assert.doesNotMatch(text, /↑↓ move/);
+  });
+
+  test('an empty name for "new" (Enter or Esc) unticks new with a message', () => {
+    for (const leave of ['enter', 'esc']) {
+      const r = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'] }, undefined);
+      r.send('down', 'enter', 'down', 'down', 'space', leave);
+      const text = r.comp.render(100).join('\n');
+      assert.match(text, /"new" was unticked/, leave);
+      assert.match(text, /ticked: \(none yet\)/, leave);
+    }
+  });
+
+  test('a long states list shows its position, a more-marker and an always visible ticked summary', () => {
+    const many = Array.from({ length: 26 }, (_, i) => (i === 25 ? 'new' : `state${i}`));
+    many[0] = 'normal'; many[5] = 'locked';
+    const r = make({ ...PREPARED, crop, states: many }, undefined);
+    r.send('down', 'enter');                              // the states list
+    let text = r.comp.render(100).join('\n');
+    assert.match(text, /1–\d+ of 26, ↓ more below/);
+    assert.doesNotMatch(text, /↑ more above/);
+    r.send('down', 'down', 'down', 'down', 'down', 'space');          // tick 'locked'
+    for (let i = 0; i < 20; i++) r.send('down');
+    text = r.comp.render(100).join('\n');
+    assert.match(text, /\d+–26 of 26, ↑ more above/);
+    assert.match(text, /ticked: locked/);                 // still visible although 'locked' scrolled out
+    assert.ok(!text.includes('[x] locked'), 'locked is out of view');
+  });
+
+  test('the step overview shows all steps with their values; confirm lists what is missing in plain words', () => {
+    const r = make({ ...PREPARED, crop }, undefined);
+    let text = r.comp.render(100).join('\n');
+    for (const label of ['1 Type:', '2 States:', '3 Handling:', '4 Remarks:', '5 Confirm:']) assert.ok(text.includes(label), label);
+    assert.match(text, /1 Type: \(missing\)/);
+    r.send('down', 'enter', 'space', 'enter');            // fire, normal
+    text = r.comp.render(100).join('\n');
+    assert.match(text, /1 Type: fire/);
+    assert.match(text, /2 States: normal/);
+    assert.match(text, /3 Handling: \(missing\)/);
+    r.send('tab', 'tab');                                 // handling skipped: to confirm via remarks
+    text = r.comp.render(100).join('\n');
+    assert.match(text, /Still missing:/);
+    assert.match(text, /the handling rule is not chosen/);
+    r.send('enter');
+    assert.equal(r.calls, 0);
+    const empty = make({ ...PREPARED, crop }, undefined);
+    empty.send('tab', 'tab', 'tab', 'tab');
+    const t2 = empty.comp.render(100).join('\n');
+    assert.match(t2, /the rune type is not chosen/);
+    assert.match(t2, /no rune state is ticked/);
+    assert.match(t2, /the handling rule is not chosen/);
+    const free = make({ ...PREPARED, question: 'q', crop }, undefined);
+    assert.match(free.comp.render(100).join('\n'), /1 Answer: \(missing\)/);
+    free.send('tab');
+    assert.match(free.comp.render(100).join('\n'), /no answer given yet/);
+  });
+
+  test('a correction starts from the saved answer (type, states incl. a custom state, handling, remarks)', () => {
+    const existing = { base: 'wood', states: ['locked', 'my_state'], handling: 'must clear', remarks: 'was wrong', answer: '' };
+    const r = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'], existing_answer: existing }, undefined);
+    const text = r.comp.render(100).join('\n');
+    assert.match(text, /1 Type: wood/);
+    assert.match(text, /2 States: locked, new \[my_state\]/);
+    assert.match(text, /3 Handling: must clear/);
+    assert.match(text, /4 Remarks: was wrong/);
+    r.send('tab', 'tab', 'tab', 'tab');
+    r.send('enter');
+    assert.equal(r.calls, 1);
+    assert.deepEqual([r.value.base, r.value.states, r.value.handling, r.value.new_state, r.value.remarks], ['wood', ['locked', 'new'], 'must clear', 'my_state', 'was wrong']);
+    const f = make({ ...PREPARED, question: 'q', crop, existing_answer: { answer: 'heart' } }, undefined);
+    assert.match(f.comp.render(100).join('\n'), /1 Answer: heart/);
+    for (const bad of [{ base: 'metal', states: 'x', handling: 7 }, 'x', 5, []]) assert.doesNotThrow(() => make({ ...PREPARED, crop, existing_answer: bad }, undefined).comp.render(80));
+  });
+
+  test('the states step shows title, description and example of the state under the cursor; o opens it, c the crop', () => {
+    const info = {
+      normal: { title: 'Normal', hint: 'Plain color symbol.', caption: 'Verified: normal', image: crop },
+      locked: { title: 'Locked', hint: 'The rune has a lock shimmer.', caption: 'No example yet', image: null },
+      new: { title: 'New', hint: 'A visible mark is not on this list.', caption: 'No example yet', image: null },
+    };
+    const heights = [];
+    const spy = { ...lib, Image: class { constructor(d, m, th, o) { this.o = o; heights.push([o.filename, o.maxHeightCells]); } render() { return ['<state-image ' + this.o.filename + '>']; } } };
+    const tall = { requestRender() {}, terminal: { rows: 53, columns: 100 } };
+    const opened = [];
+    const comp = makeForm(spy, tall, theme, () => {}, { ...PREPARED, crop, states: ['normal', 'locked', 'new'], state_info: info }, undefined, (f) => opened.push(f));
+    const send = (...keys) => keys.forEach((k) => comp.handleInput(KEYS[k] ?? k));
+    send('down', 'enter');                                  // the states step, cursor on 'normal'
+    let text = comp.render(100).join('\n');
+    assert.match(text, /Normal/);
+    assert.match(text, /Plain color symbol\./);
+    assert.match(text, /Verified: normal/);
+    if (lib.getCapabilities().images) {
+      assert.match(text, /<state-image normal\.png>/);
+      assert.ok(heights.some(([name, rows]) => name === 'normal.png' && rows >= 4 && rows <= 8), JSON.stringify(heights));
+    }
+    send('o'); send('c');
+    assert.deepEqual(opened, [crop, crop]);                 // 'normal' example is the crop file here; c opens the crop
+    send('down');
+    text = comp.render(100).join('\n');
+    assert.match(text, /Locked/);
+    assert.match(text, /lock shimmer/);
+    assert.match(text, /No example yet/);
+    assert.doesNotMatch(text, /<state-image locked/);
+    opened.length = 0;
+    send('o');                                              // no example: o falls back to the crop
+    assert.deepEqual(opened, [crop]);
+    send('space');
+    assert.match(comp.render(100).join('\n'), /Locked \[ticked\]/);
+    send('down', 'space');                                  // typing the new state: the description gives way to the editor
+    const typingText = comp.render(100).join('\n');
+    assert.match(typingText, /Type the name of the new state/);
+    assert.doesNotMatch(typingText, /A visible mark is not on this list/);
+  });
+
+  test('malformed state_info never throws and the states step still works', () => {
+    for (const bad of [null, 'x', 5, [], { normal: null }, { normal: { image: 7, hint: 3, title: {} } }, { normal: { image: 'C:/no/such.png', hint: 'h' } }, { normal: { image: corrupt, hint: 'h' } }]) {
+      const r = make({ ...PREPARED, crop, state_info: bad }, undefined);
+      r.send('down', 'enter', 'down', 'space', 'o', 'c');
+      renders(r, 'state_info ' + JSON.stringify(bad));
+      assert.match(r.comp.render(80).join('\n'), /Rune states/);
+    }
   });
 
   test('done is called once even if keys keep arriving', () => {

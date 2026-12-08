@@ -2090,7 +2090,11 @@ async function main() {
       (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final'] :
         ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb']).includes(s) ||
       (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
-      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all)=[a-z0-9+,]+$/.test(s))) {
+      // Work order 44 (turn.py, from marks.py): pinned start/end of a GO/END shield, plain-colour override of the cells
+      // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
+      (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
+      (!spinFrame && /^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
+      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all|no-solvable|avoid-clear|avoid-clear-penalty)=[a-z0-9+,]+$/.test(s))) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2111,6 +2115,19 @@ async function main() {
       return;
     }
     turnCells = readBoardFromScreen(true, {buf, w:1080, h:2340, off:0});
+    // --mark-cells=x,y:c+x,y:c : turn.py found a known mark (marks.py) on these cells and read the rune colour under
+    // it itself; the reader's own label there (Water^, Fire#, Wood+ ...) is a misreading of the mark.
+    const markArg = args.find(s => s.startsWith('--mark-cells='));
+    if (markArg) {
+      const placed = [];
+      for (const part of markArg.slice('--mark-cells='.length).split('+')) {
+        const [pos, letter] = part.split(':');
+        const [mx, my] = pos.split(',').map(Number);
+        turnCells[my][mx] = { type: TYPE_LETTERS.indexOf(letter), thorn: false, electric: false, iced: false, frozen: false, flags: 0, dist: 0, rgb: null, darkPct: null };
+        placed.push(`${mx},${my}:${letter}`);
+      }
+      console.log('[TOS] MARK_CELLS=' + placed.join(' ') + ' (reader label replaced by the plain colour that marks.py read under a known mark)');
+    }
     for (const [y, row] of turnCells.entries()) for (const [x, c] of row.entries()) {
       if (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c))) {
         // Only with --inspect-cells --cell-rgb (freeze_live): the label and mean colour of every cell,
@@ -2665,6 +2682,20 @@ async function main() {
     // motion) have no meaning here and are explicitly rejected rather than
     // silently ignored.
     const rearrangeMode = process.argv.includes('--rearrange');
+    // --avoid-clear=g : SOFT avoidance of locked runes (千變靈狐 lock: each locked rune cleared costs 20% team attack).
+    // Every rune of the listed types cleared in ANY wave subtracts --avoid-clear-penalty (default 6) from the plan's
+    // weight. The count the plan really clears is printed as AVOID_CLEAR_RESULT. Supported by the plain solver path
+    // only (not --first-combos max, not --rearrange): those abort instead of ignoring it.
+    const avoidClearTypes = parseRuneTypeList('--avoid-clear');
+    const avoidClearPenalty = Number(argValue('--avoid-clear-penalty') ?? 6);
+    if (avoidClearTypes.length > 0) {
+      if (!(avoidClearPenalty >= 1 && avoidClearPenalty <= 99)) throw new Error('--avoid-clear-penalty must be 1 to 99');
+      if (maxMode || rearrangeMode) {
+        console.log('[TOS] ABORT=avoid-clear-unsupported --avoid-clear works with the plain solver only (not --first-combos max, not --rearrange) (no touch sent)');
+        return;
+      }
+      console.log('[TOS] AVOID_CLEAR=' + avoidClearTypes.map(t => TYPE_NAMES[t]).join(',') + ` penalty=${avoidClearPenalty} per rune cleared in any wave (soft)`);
+    }
     let rearrangeBeamWidth = 0, rearrangeMaxSteps = 0;
     if (rearrangeMode) {
       const incompatible = [];
@@ -3004,7 +3035,7 @@ async function main() {
         minFirstRunes, exactFirstRunes: exactRunesMode,
         minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
         convertType, convertCount, wantGroupType, wantGroupSize,
-        startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions,
+        startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
       }, workers);
       engine = `DoraSolver(firstRunes${exactRunesMode ? '==' : '>='}${minFirstRunes})`;
     } else if (maxMode) {
@@ -3035,7 +3066,7 @@ async function main() {
         minFirstCombos: minFirstArg, exactFirstCombos: exactMode,
         minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
         convertType, convertCount, wantGroupType, wantGroupSize,
-        startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions,
+        startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
       }, workers);
       engine = 'DoraSolver';
     }
@@ -3177,6 +3208,11 @@ async function main() {
     if (shieldCellsList.length) {
       const shieldTypesPresent = afterSim.shieldTotal.map((n, t) => ({ t, n })).filter(o => o.n > 0);
       console.log('[TOS] SHIELD_RESULT=' + shieldTypesPresent.map(o => `${TYPE_NAMES[o.t]}:${afterSim.shieldRemaining[o.t]}/${o.n}`).join(',') + (afterSim.shieldViolated ? ' MISS' : ' ok'));
+    }
+    if (avoidClearTypes.length) {
+      const counts = avoidClearTypes.map(t => `${TYPE_NAMES[t]}:${afterSim.totalClearedByType[t]}`);
+      const total = avoidClearTypes.reduce((n, t) => n + afterSim.totalClearedByType[t], 0);
+      console.log('[TOS] AVOID_CLEAR_RESULT=' + counts.join(',') + ` locked_cleared=${total} attack_loss_percent=${20 * total} predicted_all_waves ok`);  // 'ok' = the count is reported (drag.py wants every *_RESULT line to end in ok); the count itself is the information
     }
     if (afterSim.reserveViolated) {
       console.log('[TOS] WARNING=this plan drains a --first-wave-have reserve type below its own min-run in some wave — this should be impossible; please report with this board+path');

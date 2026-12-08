@@ -11,6 +11,13 @@ Conflicts: answers for IDENTICAL pixels that name different runes/cards are neve
 they are reported (the earlier import, if any, stays until the user answers again). Answers to the SAME
 sample are not conflicts: the latest wins.
 
+New classes: a USER answer for a state the frozen benchmark lacks (wood:locked, heart:go, a custom name) trains the
+1-NN model. The class is the saved label: base:states in checkbox order joined by ';' (a multi-state answer such as
+wood:locked;disaster_mark is ONE class, never split). Non-user sources cannot create a class. Known classes keep the
+no-regression rule on the frozen benchmark; a new class with 4 or more distinct samples keeps n//4 of them in
+models/extra-holdout.* and later fits must not regress on it. Consumers treat any variant other than normal/enhanced as special.
+Each answer is reported as trained (class, exemplars before -> after), held, refused or not trainable, with the reason.
+
 Which reader learns: the Python 1-NN classifiers (phone/tools model store: shadow_board, freeze_live,
 freeze_probe, the checks). The rule-based reader in phone/autospin.js does NOT learn from answers.
 
@@ -155,6 +162,7 @@ def set_exclusions(review):
 def fit_kind(kind, review, datasets=DATASETS):
     """retrain.fit for one kind under its lock; returns a result dict (never raises for a refused fit)."""
     set_exclusions(review)
+    retrain.OUTCOMES.clear()
     data = Path(datasets) / kind
     before = overall(data)
     started = time.monotonic()
@@ -169,9 +177,28 @@ def fit_kind(kind, review, datasets=DATASETS):
     except (ValueError, OSError, KeyError) as e:
         result['error'] = str(e)
     result['after'] = overall(data)
+    result['answers'] = answer_outcomes(kind, review)
     result['log'] = log.getvalue().strip()
     result['seconds'] = round(time.monotonic() - started, 2)
     return result
+
+
+def answer_outcomes(kind, review):
+    """What the last fit did with each user answer of this kind: trained, held, refused or not trainable (with the reason)."""
+    out = []
+    for key, row, meta in user_answers(review):
+        if meta['kind'] != kind:
+            continue
+        o = retrain.OUTCOMES.get(labelled.sample_key(meta))
+        if o is None:
+            if key in retrain.EXCLUDE:
+                o = dict(status='held', reason='on hold or in conflict, so it is not trained on')
+            elif key in retrain.REFUSED:
+                o = dict(status='refused', reason=retrain.REFUSED[key])
+            else:
+                o = dict(status='not trainable', reason='the fit found no training row for it (not imported, or an older answer for the same sample replaced it)')
+        out.append(dict(id=key, label=row['label'], **{k: v for k, v in o.items() if k != 'label'}))
+    return out
 
 
 def import_answers(review, labelled_root, keys=None):
@@ -219,6 +246,9 @@ def learn(review=None, key=None, *, datasets=DATASETS, fit=True, wait=5.0, backg
             result['fits'] = [fit_kind(k, review_dir, datasets) for k in kinds]
         else:
             result['fits'], result['background'] = run_fits_with_budget(kinds, review_dir, datasets, wait)
+    if key is not None:   # `answer ITEM`: report this answer only
+        for f in result['fits']:
+            f['answers'] = [a for a in f.get('answers', []) if a['id'] == key]
     result['seconds'] = round(time.monotonic() - started, 2)
     return result
 
@@ -257,8 +287,8 @@ def summary(result):
         lines.append(f"removed {result['withdrawn']} held row(s) from the portable catalogue")
     for c in result['conflicts']:
         lines.append(f"CONFLICT identical pixels {c['pixels']}: {', '.join(c['answers'])} (not trained on)")
-    for why in result['refused'].values():
-        lines.append('refused: ' + why)
+    for key, why in result['refused'].items():
+        lines.append(f'refused {key[:12]}: {why}')
     for f in result['fits']:
         if f.get('running'):
             lines.append(f"{f['kind']}: {f['note']}")
@@ -267,14 +297,31 @@ def summary(result):
         else:
             (vb, sb), (va, sa) = f['before'] or (None, None), f['after'] or (None, None)
             log = f.get('log') or ''
+            answers = f.get('answers') or []
             if f['promoted']:
                 verdict = 'promoted'
             elif 'regressions' in log and 'Published' not in log:
-                verdict = 'candidate NOT promoted (it regresses on the frozen benchmark; kept)'
+                verdict = 'candidate NOT promoted (it regresses on a protected holdout; kept)'
+            elif answers:
+                verdict = 'model unchanged (see each answer)'
             else:
-                verdict = 'no new training data, no change'
+                verdict = 'no answer of this kind to learn from, no change'
             lines.append(f"{f['kind']}: {verdict}; model {vb} {sb} -> {va} {sa} on the frozen benchmark ({f['seconds']} s)")
+            done = [a for a in answers if a['status'] == 'already trained']
+            if len(done) > 3:   # a backlog run: one line for the answers that need no action
+                lines.append(f'  {len(done)} answers already trained: their pixels are already exemplars of their class')
+                answers = [a for a in answers if a['status'] != 'already trained']
+            for a in answers:
+                lines.append('  ' + answer_line(a))
     return '\n'.join(lines)
+
+
+def answer_line(a):
+    """One exact sentence per answer."""
+    head = f"answer {a['id'][:12]} '{a['label']}': {a['status']}"
+    if a['status'] == 'trained' or 'exemplars_before' in a:
+        head += f" (class {a['label']}, exemplars {a.get('exemplars_before')} -> {a.get('exemplars_after')})"
+    return head + (f": {a['reason']}" if a.get('reason') else '')
 
 
 def main(argv=None):
@@ -287,6 +334,8 @@ def main(argv=None):
     parser.add_argument('--out', type=Path)
     parser.add_argument('--json', action='store_true')
     a = parser.parse_args(argv)
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # card names are Chinese; a cp1252 console must not crash
     if a.action == '_fit':
         result = fit_kind(a.target, a.review, a.datasets)
         text = json.dumps(result, ensure_ascii=False, default=list)

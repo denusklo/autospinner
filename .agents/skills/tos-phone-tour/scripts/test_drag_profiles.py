@@ -38,7 +38,7 @@ class Profiles(unittest.TestCase):
         # These tests patch subprocess and use a synthetic frame; the special-cell check has its own tests.
         real = special_cells.PreTouch
         self.stack.enter_context(patch.object(special_cells, 'PreTouch',
-                                              lambda path: real(path, inspector=lambda frame, timeout=10: None)))
+                                              lambda path, **kw: real(path, **kw, inspector=lambda frame, timeout=10: None)))
 
     def mock(self, obj, name, **kw):
         return self.stack.enter_context(patch.object(obj, name, **kw))

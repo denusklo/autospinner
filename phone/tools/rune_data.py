@@ -40,6 +40,26 @@ def explicit(token):
     return b, v
 
 
+# Classes a user answer can add to the 1-NN model. The class name is the saved answer label itself:
+# base + ':' + the states in checkbox order joined by ';' (fogged is written fog_unknown), for example
+# 'wood:locked' or 'wood:locked;disaster_mark'. A multi-state answer is ONE class of its own, never split
+# into its states, so a combined overlay cannot be mistaken for either single state. The benchmark knows only VARIANTS.
+def extended(token):
+    """(base, variant) of a trainable class label, also a state the benchmark does not know. Raises ValueError."""
+    b, sep, v = token.partition(':')
+    names = v.split(';')
+    if (sep != ':' or b not in BASES or any(not n or ':' in n or len(n) > 80 or not n.isprintable() or n.strip() != n for n in names)
+            or len(set(names)) != len(names)):
+        raise ValueError(f'Not a trainable class label: {token!r}.')
+    return b, v
+
+
+def is_benchmark_class(token):
+    try: explicit(token)
+    except ValueError: return False
+    return True
+
+
 def records(data):
     out = []
     for p in [data/'manifest.csv', data/'manual.csv']:

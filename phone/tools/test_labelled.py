@@ -62,7 +62,8 @@ def exercise(data):
     assert (combo['state'],combo['label'])==('fogged;shocked;'+name,'unknown:fog_unknown;shocked;'+name)
     multi=data/'multi'
     assert lab.persist(review,combo,multi) and not lab.persist(review,combo,multi)
-    [copy]=lab.catalogue(multi).values(); assert copy['state']==combo['state'] and not list(lab.training(multi,'cells'))
+    [copy]=lab.catalogue(multi).values(); assert copy['state']==combo['state']
+    [(_,trained,_)]=lab.training(multi,'cells'); assert trained['label']==combo['label']  # a multi-state answer is one class of its own
     refuses(lambda:lab.persist(review,dict(combo,label='unknown:shocked'),multi))
     for bad_state in ('fogged;;shocked','fogged;=private','fogged;shocked;shocked','x'*81):
         refuses(lambda:lab.validate(dict(copy,state=bad_state)))
@@ -77,7 +78,7 @@ def exercise(data):
         entry=human_label(review,key,dict(base='water',state=choice,handling='unknown'))
         assert lab.persist(review,entry,ext)
         [fresh]=lab.catalogue(ext).values(); assert fresh['state']==choice and fresh['time']==entry['time']
-        assert not list(lab.training(ext,'cells')),choice
+        [(_,trained,_)]=lab.training(ext,'cells'); assert trained['label']=='water:'+choice,choice  # fit trains it for a user answer only
     # Restore the synthetic single-state queue answer for the model-correction checks below.
     human=human_label(review,key,dict(base='water',state='shocked',handling='do not touch'))
     assert len(list((public/'crops').iterdir()))==1

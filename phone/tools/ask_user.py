@@ -21,7 +21,8 @@ from review_queue import (CARD_PROMPT, RUNE_PROMPT, REVIEW, QuestionIndex, answe
 from rune_data import cells, digest, frame
 
 
-def ask(run, coords, *, card=False, image=None, detail=None, slot='', center_y=None, layout='detail', review=REVIEW, question=None, deferred=False):
+def ask(run, coords, *, card=False, image=None, detail=None, slot='', center_y=None, layout='detail', review=REVIEW, question=None, deferred=False, reask=False):
+    # reask: ask again about ONE item that is already in the queue (a correction); the pane tool pre-fills the saved answer.
     run=run.resolve()
     if not coords or len(set(coords))!=len(coords) or (card and len(coords)!=1): raise ValueError('Specify distinct cells or one card.')
     image=local(run,image or ('grid.png' if card else 'ref.png')); h=digest(image)
@@ -53,7 +54,7 @@ def ask(run, coords, *, card=False, image=None, detail=None, slot='', center_y=N
         keys.append(record(review,crop,info))
     fol=review/'questions'; fol.mkdir(exist_ok=True)
     summary=fol/('question-'+sha256(' '.join(keys).encode()).hexdigest()[:24]+'.md')
-    if question is None and not summary.exists() and set(keys).intersection(sheet(review)):
+    if question is None and not reask and not summary.exists() and set(keys).intersection(sheet(review)):
         raise ValueError('Restore the original question summary before collecting this item again.')
     lines=['# Recognition question','',('Review this slot with the batch.' if deferred else 'Stop input until the user answers.'),'',f'[Full screen]({image.as_uri()})','']
     for xy,key in zip(coords,keys):

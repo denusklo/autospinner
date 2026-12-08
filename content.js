@@ -1020,8 +1020,8 @@ class TOSAutoSpinner {
     // Compare read-back against the planned final board. Mismatches inside
     // planned match groups are expected: the game dims matched runes during
     // the clear animation, and the color reader can misidentify a dimmed
-    // rune (e.g. dimmed Dark reads as Fire — both have r=153, see
-    // PROJECT-FACTS F4). Mismatches OUTSIDE match groups are real drag
+    // rune (e.g. dimmed Dark reads as Fire — both have r=153).
+    // Mismatches OUTSIDE match groups are real drag
     // deviations and must be investigated.
     if (this.currentSolution && this.currentSolution.board && this.currentSolution.board.get) {
       const planned = this.currentSolution.board;

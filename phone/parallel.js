@@ -68,7 +68,7 @@ function qualifies(sol, options, clearTypeTotals) {
   }
   const wantType = options.wantGroupType ?? null;
   if (wantType !== null) {
-    // Best-effort target (P46-adjacent) — sol.firstClearedByType only
+    // Best-effort target — sol.firstClearedByType only
     // covers wave 1, but "any wave" needs the full group list, which isn't
     // in the _solution() shape returned across the worker boundary. Cheap
     // to re-derive: one resolve() call per worker result, not per beam step.
@@ -89,7 +89,7 @@ function hasDemands(options) {
     || (options.firstWaveHaveTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null;
 }
 
-// clearTypes and firstWaveHaveTypes are MANDATORY demands (P14/P32), unlike
+// clearTypes and firstWaveHaveTypes are MANDATORY demands, unlike
 // minFirstCombos/minFirstRunes which are optional targets — mirrors
 // DoraSolver.solve's sc.clearAllOk/sc.firstWaveHaveOk so a worker's final
 // pick can be classified into the bestClearAllOnly tier when it satisfies
@@ -166,7 +166,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   }
 
   // Same fallback priority as DoraSolver.solve(): a solution meeting every
-  // demand, else one still satisfying the MANDATORY clear-all demand (P14),
+  // demand, else one still satisfying the MANDATORY clear-all demand,
   // else the fully-unconstrained best.
   const finalize = () => {
     const pick = bestQualified ?? bestHardOnly ?? best;
@@ -189,7 +189,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   for (let y = 0; y < board.height; y++) {
     for (let x = 0; x < board.width; x++) {
       const v = board.get(x, y);
-      // Shielded/cursed runes ARE owed here (P30/P37) — both dissolve
+      // Shielded/cursed runes ARE owed here — both dissolve
       // normally; only true FROZEN runes never dissolve and stay un-owed.
       const bt = v >= CURSE_BASE ? v - CURSE_BASE : (v >= SHIELD_BASE ? v - SHIELD_BASE : v);
       if (bt >= 0 && bt < FROZEN) clearTypeTotals[bt]++;
@@ -235,7 +235,7 @@ function rearrangeConvertDemandMissed(sim, opts, clearTotals) {
 // loaded fresh in both the main thread and every worker), so the two never
 // drift out of sync the way hand-duplicated copies would.
 //
-// P59 shape, mirroring solveRearrangeConvertAware's loop exactly: for
+// shape, mirroring solveRearrangeConvertAware's loop exactly: for
 // rune-count demands the cheap RearrangeCoveragePlanner runs FIRST (its
 // solutions are exactly realizable, and live profiling put it at ~0.4s vs
 // ~31-35s for a beam-160 RearrangeSolver pass); the expensive beam runs
@@ -282,7 +282,7 @@ function evaluateRearrangeConvertCandidate(board, opts, clearTotals, path, allow
 }
 
 /**
- * Parallel replacement for `solveRearrangeConvertAware` (P56). Each
+ * Parallel replacement for `solveRearrangeConvertAware`. Each
  * candidate first-drag corridor already runs a fully independent fresh
  * solve in the sequential version, so distributing candidates across
  * workers changes wall time only, never the answer's quality relative to
@@ -331,7 +331,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   const convertType = opts.convertType;
   const convertCount = opts.convertCount ?? Infinity;
   const maxCandidates = opts.conversionCandidates ?? 24;
-  // Bound-ordered + bound-pruned exactly like the sequential function (P59)
+  // Bound-ordered + bound-pruned exactly like the sequential function
   // — same skip proof applies (see solveRearrangeConvertAware's loop): a
   // skipped candidate can neither satisfy a minFirstRunes demand nor beat
   // the incumbent best-effort, so parallel and sequential stay
@@ -376,7 +376,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
   // insurance against that common case; only once the prefix is exhausted
   // WITHOUT success do we know this is a genuinely hard/exhaustive board,
   // which is exactly the case where fanning out actually pays off.
-  // P59 bound prune + expensive-beam budget, shared shape with the
+  // bound prune + expensive-beam budget, shared shape with the
   // sequential loop (see solveRearrangeConvertAware's loop comment for the
   // safety proof). bestSim is read FRESH on every call (it tightens as
   // results land), so later candidates prune more aggressively than earlier
@@ -482,7 +482,7 @@ function finishRearrangeConvertAware(board, opts, movableCells, convertType, con
  * Parallel TargetPlanner.solveClearAll: plans coverage targets ONCE (pure
  * routes them at an ESCALATING beam width, stopping at the first success.
  *
- * Why escalate instead of using a fixed width: L22 showed single/no-pin (or
+ * Why escalate instead of using a fixed width: showed single/no-pin (or
  * end-only) clear-all cases route reliably at beam 300. But a HARD dual
  * start+end pin can need far more width to route at all — measured live
  * (2026-07-09): 2000 and 4000 both routing-failed, 8000 succeeded, on a case
@@ -541,7 +541,7 @@ async function solveClearAllParallel(board, plannerOptions = {}, workers = defau
 }
 
 /**
- * Parallel TargetPlanner.solveHave (P32/P33): same escalating-beam structure
+ * Parallel TargetPlanner.solveHave: same escalating-beam structure
  * as solveClearAllParallel, but for --first-wave-have's minimal-coverage
  * targets (ONE min-run line per demanded type, not full-count clearance).
  * Requiring several DIFFERENT types to each dissolve simultaneously in wave
@@ -597,7 +597,7 @@ async function solveHaveParallel(board, plannerOptions = {}, workers = defaultWo
  * TargetPlanner descent step via solveClearAllParallel when clearTypes is
  * set. The combo-count-only planner path (no clearTypes) stays sequential —
  * TargetPlanner.solve() early-returns on the first routed target and is
- * already fast (P10: ~0.24-0.5s), so sharding it would add worker-spawn
+ * already fast (~0.24-0.5s), so sharding it would add worker-spawn
  * overhead for no benefit.
  */
 async function solveMaxFirstCombosParallel(board, options = {}, workers = defaultWorkers()) {
@@ -660,8 +660,8 @@ if (!isMainThread && workerData && (workerData.mode === 'dora' || workerData.mod
   } else {
     // Route this shard's coverage targets; report the shard's best plus the
     // planned index of that target so the master can keep the serial order
-    // preference on combo ties. 'clear-all' (P14, full-count coverage) and
-    // 'have' (P32/P33, one-line-per-type coverage) share this shard loop —
+    // preference on combo ties. 'clear-all' (full-count coverage) and
+    // 'have' (one-line-per-type coverage) share this shard loop —
     // only which TargetPlanner method routes each target differs.
     let best = null, bestCombos = -1, bestIndex = Infinity, tried = 0;
     const planner = new TargetPlanner(board, workerData.options);

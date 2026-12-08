@@ -129,6 +129,25 @@ class KnownStates:
                 token = COLORS[base]
         return Rule(token, base, key[1], handling, '' if token else 'unknown or unsupported rule')
 
+    def covered(self, png):
+        """(True, '') if one unconflicted user answer names a rune type for exactly these pixels.
+
+        For a cell that a reader already called unknown or special; it gives no token and no handling
+        rule (use lookup for that). Same evidence rules as the other lookups."""
+        keys = self.by_crop.get(crop_hash(png), set())
+        if len(keys) != 1:
+            return False, 'no unique user answer for these pixels'
+        key, = keys
+        if key in self.conflicts or len(self.by_state.get(key, ())) != 1:
+            return False, 'conflicting user answers'
+        base, = (key[0],)
+        handling, = self.by_state[key]
+        if base not in COLORS:
+            return False, 'the answer does not name a rune color'
+        if handling == 'unknown':
+            return False, 'the answer has no handling rule'
+        return True, ''
+
     def lookup_crop(self, png, *, disguise_ruled_out=False):
         """The caller must exclude disguise for this cell independently of its pixels."""
         if disguise_ruled_out is not True:

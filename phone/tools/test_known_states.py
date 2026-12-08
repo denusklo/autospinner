@@ -67,6 +67,15 @@ class RulesTest(unittest.TestCase):
         self.tiles[0][0, 0, 0] ^= 1
         self.assertIsNone(rules.lookup_crop(cv2.imencode('.png', self.tiles[0])[1].tobytes(), disguise_ruled_out=True).token)
 
+    def test_covered_needs_one_unconflicted_user_answer(self):
+        self.add(0, 'water', 'shocked', 'do not touch')
+        ok, png = cv2.imencode('.png', self.tiles[0]); self.assertTrue(ok)
+        self.assertEqual(self.rules().covered(png.tobytes()), (True, ''))
+        ok, other = cv2.imencode('.png', self.tiles[1]); self.assertTrue(ok)
+        self.assertFalse(self.rules().covered(other.tobytes())[0])
+        self.add(29, 'fire', 'shocked', 'do not touch')  # same pixels as cell 0, different label
+        self.assertFalse(self.rules().covered(png.tobytes())[0])
+
     def test_unknown_and_unrepresented_conditions_stop(self):
         for n, (state, handling) in enumerate((('enhanced', 'unknown'), ('iced', 'must clear'),
                 ('curse', 'must not clear'), ('normal', 'clear only if useful'), ('frozen', ORDINARY),

@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from threading import Thread
 import json
+import special_cells
 import touch_profile
 from touch_profile import points
 from zlib import crc32
@@ -779,7 +780,21 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
     attempt = Attempt()
     detail = ''
     try:
-        send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=frame_veto, expires=expires)
+        # Unknown or special runes need the user's answer; a hand-written board cannot replace it.
+        pre = special_cells.PreTouch(ref)
+        try:
+            pre.preflight()
+        except special_cells.Refused as refusal:
+            raise GuardRefusal(str(refusal)) from refusal
+
+        def veto(live):
+            if frame_veto is not None:
+                frame_veto(live)
+            try:
+                pre.veto(live)
+            except special_cells.Refused as refusal:
+                raise GuardRefusal(str(refusal)) from refusal
+        send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=veto, expires=expires)
     except (Exception, KeyboardInterrupt) as error:
         detail = f' {type(error).__name__}: {error}'.rstrip('.') + '.'
     code = attempt.exit_code()

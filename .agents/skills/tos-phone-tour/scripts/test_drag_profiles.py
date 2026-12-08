@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 import drag
+import special_cells
 import spin_one
 import touch_profile as tp
 import turn
@@ -34,6 +35,10 @@ class Profiles(unittest.TestCase):
         self.raw = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB).tobytes()
         self.rows = '\n'.join('[TOS] BOARD_ROW%d=' % i + ','.join(turn.NAMES[c] for c in turn.PLAIN[6*i:6*i+6]) for i in range(5))
         self.text = self.rows + '\n[TOS] PATH=0,0 1,0 1,1\n[TOS] DRY_RUN=1\n'
+        # These tests patch subprocess and use a synthetic frame; the special-cell check has its own tests.
+        real = special_cells.PreTouch
+        self.stack.enter_context(patch.object(special_cells, 'PreTouch',
+                                              lambda path: real(path, inspector=lambda frame, timeout=10: None)))
 
     def mock(self, obj, name, **kw):
         return self.stack.enter_context(patch.object(obj, name, **kw))

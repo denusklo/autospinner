@@ -9,7 +9,7 @@
  *   Automated callers must use spin.sh or turn.py. Direct live Node input is deprecated.
  *   node phone/autospin.js --legacy-live      # manual legacy input only
  *   For multiple approved turns, use turn.py on a verified wave. See
- *   .agents/skills/tos-phone-tour/references/battle.md. Do not retry an uncertain move.
+ *   .agents/skills/tos-phone-tour/scripts/help/drag.txt (drag.py --help). Do not retry an uncertain move.
  *   node phone/autospin.js --puzzle auto --dry # detect and solve an exact outlined match; see docs/game/puzzle-shield.md
  *   node phone/autospin.js --dry              # everything except the touch
  *   node phone/autospin.js --turn-frame --dry # ordinary-turn solver: read one 1080x2340 RGBA frame from stdin, never ADB

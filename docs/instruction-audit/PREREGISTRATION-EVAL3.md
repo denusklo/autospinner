@@ -26,4 +26,4 @@ Keep the skill text only if P beats Q by at least 2 points on at least one task 
 
 ## Deviations
 
-None yet.
+1. First round (12 runs, 2026-12-08) is invalid: every run in both conditions scored 0–1 because of kit defects, not agent behaviour. P1: the shim had no transition for the helper 選擇 button. P2: the start board carries Pandora 災害 marks; the new drag.py special-cell check (work order 35) refuses them without a user-verified answer, and the sandbox had none. The kit self-test replayed scripted logs only. Fix before the rerun: add the transition, give the sandbox the user's recorded answer for the 災害 mark, and rehearse each scenario end to end with the real tools through the shim. The rerun uses the same conditions, tasks, replicates and rule; the invalid round is kept in the raw data and not scored.

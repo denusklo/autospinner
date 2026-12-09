@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT/'phone/tools'))
 import drag
+import enhanced
 import special_cells
 import known_states
 from feedback import record
@@ -34,6 +35,11 @@ class SpecialCells(unittest.TestCase):
         self.review = self.data/'review'
         self.frame = cv2.imread(str(FIXTURE))
         self.assertEqual(self.frame.shape, (1170, 540, 3))
+        # The S3 cell is an enhanced Heart (work order 48 accepts it with the real classifier model). These tests are
+        # about the answer flow of a cell that stays unknown, so the enhanced rule is switched off here and tested
+        # in test_enhanced_runes.py.
+        patcher = patch.object(enhanced, 'resolve', return_value={})
+        patcher.start(); self.addCleanup(patcher.stop)
 
     def answer(self, base, state='shocked', handling='do not touch', hud=0, native=False):
         """A user page answer for the special cell, on a saved copy of the frame."""

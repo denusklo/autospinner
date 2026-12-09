@@ -120,6 +120,9 @@ class PreTouch:
         self.rules = None
         self.covered = set()   # crop PNG hashes already covered by a user answer
         self.reference = None
+        self._flagged = []
+        self.notes = []        # one line per enhanced rune that was accepted as its base colour (the caller logs them)
+        self.enhanced_data = None   # directory of the cell classifier; None = the default one
 
     def _rules(self):
         if self.rules is None:
@@ -162,6 +165,7 @@ class PreTouch:
         """Drop the cells explained by a GO tag or a Pandora skull; raise Refused if the plan does not fit them."""
         import marks
         found = marks.analyse(frame)
+        self._flagged = cells
         flagged = {(x, y) for x, y, _ in cells}
         known = set()
         if found.go:
@@ -178,8 +182,32 @@ class PreTouch:
         for cell in flagged & found.skulls:
             self._colour_agrees(frame, cell, skull=True)
             known.add(cell)
+        known |= self._enhanced(frame, flagged)
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
         return [c for c in cells if (c[0], c[1]) not in known]
+
+    def _enhanced(self, frame, flagged):
+        """Work order 48: a cell that one frame reads as the electric candidate Water^ is an enhanced rune when the
+        classifier calls it enhanced and its mean colour sits on one enhanced signature (enhanced.resolve). It plays as
+        that base colour; no per-cell user answer. A different colour in the plan is refused, an uncertain colour stays
+        unknown (the user is asked as before)."""
+        sys.path.insert(0, str(PHONE/'tools'))
+        import enhanced   # lazy: the portable archive reader copies only some modules
+        labels = {(x, y): label for x, y, label in self._flagged}
+        candidates = [c for c in sorted(flagged) if labels.get(c) == 'Water^']
+        if not candidates:
+            return set()
+        import cv2
+        native = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
+        accepted = enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native)
+        for cell, note in accepted.items():
+            planned = self.letters.get(cell)
+            if planned is not None and planned != note['letter']:
+                raise Refused(f'The plan has {planned} at {cell} but the enhanced rune there is {note["name"]}. No touch.')
+            line = enhanced.describe(cell, note)
+            if line not in self.notes:
+                self.notes.append(line)
+        return set(accepted)
 
     def _rune_states(self, frame, found, flagged):
         """Work order 44: cells under a no-entry sign (state no_solvable) or a lock glow (state locked) need no per-pixel

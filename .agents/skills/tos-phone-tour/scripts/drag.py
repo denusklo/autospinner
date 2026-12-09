@@ -29,6 +29,11 @@ ATTEMPT_SECONDS = 180.0
 MAX_PACKET_GAP = 1.0
 MAX_CAPTURE_AGE = 3.0
 OBSERVE_SECONDS = 8.0
+# Work order 48 (backlog A3): the combo animation after the release can outlast the fixed window (arena logs: 5 to 11 s of
+# drag, one sample per 0.7 s). While the board keeps moving the window grows, never beyond OBSERVE_MAX_SECONDS from the
+# release. A board that never changed still ends the window after OBSERVE_SECONDS (exit 3).
+ACTIVITY_SECONDS = 6.0
+OBSERVE_MAX_SECONDS = 30.0
 STABLE_SECONDS = 1.0
 RAW_WIDTH, RAW_HEIGHT = 540, 1170
 RAW_BYTES = RAW_WIDTH * RAW_HEIGHT * 3
@@ -237,7 +242,8 @@ USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one gua
 Exit codes of the live drag: 0 a changed board stayed stable (not proof that every move reached the game);
 1 stopped before touch-down (a guard refused; read the message, do not bypass it); 3 touch-down was attempted but
 dispatch, release or observation was inconclusive: inspect the phone and actions.log, never resend the drag or the
-release. An unknown or special rune needs the user's answer first (special_cells.py): run
+release. The observation after the release lasts 8 s and grows by up to 6 s after each board movement (at most 30 s), so
+a long combo animation is waited for; a board that never changes still ends with exit 3. An unknown or special rune needs the user's answer first (special_cells.py): run
 phone/tools/ask_user.py on the frame.
 '''
 
@@ -506,6 +512,8 @@ class Attempt:
     down_to_up_ms: float = None
     last_raw: bytes = b''
     observer: str = 'raw'
+    hard_deadline: float = None   # the observation window may grow up to here while the board moves (None: fixed window)
+    window_end: float = None   # end of the observation window when the observer last looked (it can grow)
 
     def exit_code(self):
         if not self.down:
@@ -519,7 +527,7 @@ def png_board_digest(native):
     return sha256(rgba).hexdigest().encode('ascii')
 
 
-def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before):
+def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before, hard_deadline=None):
     """Transfer PNGs while fresh native probes measure board stability.
 
     A PNG transfer is slow on Wi-Fi. When the native board changes again while a transfer is still running,
@@ -542,6 +550,9 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
             attempt.samples += 1
             seen.setdefault(digest, received)
             if digest != previous:
+                if previous is not None and hard_deadline is not None:
+                    deadline = min(hard_deadline, max(deadline, received + ACTIVITY_SECONDS))  # still animating
+                    attempt.window_end = deadline
                 previous, since, verified = digest, received, None
             # Lower bound between two native captures, not the duration of the download.
             attempt.stable_s = max(0.0, started - since) if digest != native_before else 0.0
@@ -585,12 +596,26 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
 
 
 def observe_board(adb, gate_board, animated, attempt, deadline, post_sample=None, *, png_before=None, native_before=None):
+    """Wait for a changed, stable board. A subprocess cut short by the end of the window is an expired window,
+    not a failure of the capture (24 of 33 uncertain drags in arena-t1 ended as TimeoutExpired of a few ms)."""
+    attempt.window_end = deadline
+    try:
+        return _observe_board(adb, gate_board, animated, attempt, deadline, post_sample, png_before=png_before,
+                              native_before=native_before, hard_deadline=attempt.hard_deadline)
+    except sp.TimeoutExpired as error:
+        if time.monotonic() >= attempt.window_end - 0.5:
+            raise ObservationExpired('The observation window ended during a capture.') from error
+        raise
+
+
+def _observe_board(adb, gate_board, animated, attempt, deadline, post_sample, *, png_before, native_before, hard_deadline):
     import numpy as np
     if png_before is not None and post_sample is None:
-        return observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before)
+        return observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before, hard_deadline)
     compact = png_before is not None
     candidate = candidate_digest = None
     since = None
+    last_board = None
     while time.monotonic() < deadline:
         capture_ready(adb, deadline)
         started = time.monotonic()
@@ -612,6 +637,10 @@ def observe_board(adb, gate_board, animated, attempt, deadline, post_sample=None
             if digest == native_before:
                 changed.clear()
         attempt.saw_change |= bool(changed)
+        if last_board is not None and hard_deadline is not None and not np.array_equal(last_board, current):
+            deadline = min(hard_deadline, max(deadline, time.monotonic() + ACTIVITY_SECONDS))  # still animating
+            attempt.window_end = deadline
+        last_board = current
         attempt.stable_s = 0.0
         if not changed:
             candidate = None  # A transient change followed by the original board is not confirmation.
@@ -728,6 +757,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 write_packet(proc.stdin, b'u 0\nc\n')  # One nonblocking release attempt even after a fault.
                 released_at = time.monotonic()
                 deadline = min(limit, released_at + OBSERVE_SECONDS)
+                attempt.hard_deadline = min(limit, released_at + OBSERVE_MAX_SECONDS)
                 attempt.down_to_up_ms = round((released_at - down_at) * 1000, 3)
                 time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
             if released_at >= packet_limit:  # Includes the last move and UP.
@@ -831,14 +861,20 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             pre.preflight()
         except special_cells.Refused as refusal:
             raise GuardRefusal(str(refusal)) from refusal
+        for note in pre.notes:   # one line per enhanced rune that plays as its base colour
+            record(log, f'{gate.name} | {note}')
 
         def veto(live):
             if frame_veto is not None:
                 frame_veto(live)
+            seen = len(pre.notes)
             try:
                 pre.veto(live)
             except special_cells.Refused as refusal:
                 raise GuardRefusal(str(refusal)) from refusal
+            finally:
+                for note in pre.notes[seen:]:
+                    record(log, f'{gate.name} | live frame: {note}')
         send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=veto, expires=expires)
     except (Exception, KeyboardInterrupt) as error:
         detail = f' {type(error).__name__}: {error}'.rstrip('.') + '.'

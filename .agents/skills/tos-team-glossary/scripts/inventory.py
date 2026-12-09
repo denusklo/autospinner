@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import ask_user
 import review_queue
-from card_identity import RACES, RULE_RANK, atomic, close_name, identified, known_name, name_key, name_match
-from glossary import NUMBER, NUMBER_CACHE, wiki_for_number
+from card_identity import RACES, RULE_NUMBER_ATTRIBUTES, RULE_RANK, RULE_SKIN, atomic, character_match, split_title, close_name, identified, known_name, name_key, name_match
+from glossary import NUMBER, NUMBER_CACHE, skin_card, skin_numbers, wiki_for_number
 import build_portrait_dataset as portraits
 import match_portrait
 from ocr import normalize
@@ -65,15 +65,26 @@ def header(reader, grid):
 ORB_HUES = {'火': 12, '光': 27, '木': 52, '水': 108, '暗': 146}  # OpenCV hue of the attribute orb ring
 
 
-def orb_attribute(image):
+BANNER_BOTTOM = 125  # the chat ticker banner covers the top strip of the detail page down to about this row
+
+
+def has_banner(image):
+    """True when the chat ticker banner covers the top strip (anchors of scan_backpack, work order 46c)."""
+    import scan_backpack  # late: scan_backpack imports this module
+    return scan_backpack.has_ticker(image)
+
+
+def orb_attribute(image, top=0):
     """Attribute from the colour of the orb in the top left corner of a full detail.
 
     The orb shimmers on newer game versions (2026.700), so its pixels are not byte-identical between
     captures and the exact hash fails. The ring colour is stable: median hue of the saturated ring
-    pixels, accepted only when nearly all of them agree. Anything else gives no attribute."""
+    pixels, accepted only when nearly all of them agree. Anything else gives no attribute.
+    With a banner over the top strip, top is the first usable row: only the visible part of the ring counts."""
     hsv = cv2.cvtColor(image[20:190, 20:190], cv2.COLOR_BGR2HSV)
     yy, xx = np.mgrid[:170, :170]
     mask = (((yy - 85) ** 2 + (xx - 85) ** 2) <= 70 ** 2) & (hsv[..., 1] > 110) & (hsv[..., 2] > 90)
+    mask[:max(0, top - 20)] = False
     if int(mask.sum()) < 300:
         return ''
     hue = hsv[..., 0][mask].astype(int)
@@ -83,14 +94,14 @@ def orb_attribute(image):
     return name if float(np.median(near(ORB_HUES[name]))) <= 6 and float(close.mean()) >= .8 else ''
 
 
-def detail_icons(image):
+def detail_icons(image, banner=False):
     # Full-detail badges from the cards2 and dismantle8 archives. Unknown art has no match.
     attribute = {'dce8af06c969a2b8d4cfb415bd3605b2d9e27c6692626a883cb40949fa9f3566': '水',
                  'a6b993bac437a8f806ddbf9c15d2d456eddb1e3b45913ea1687d69da22c10b55': '火',
                  '79bab4c8a34873681b011b8813b342821cbb8eda460913fbaf8d0105b353ca34': '木',
                  'afd2df026b7bd4a6c0d8d4c8d9cf5dad3cf8ab7ec850d0493ea11196c32657ee': '光',
                  'db9b6b8edb980de055693aecec76058101f693dce04a463b9eed1a0d2b1fb686': '暗'}.get(
-                     digest(image[60:145, 55:150].tobytes()), '') or orb_attribute(image)
+                     digest(image[60:145, 55:150].tobytes()), '') or orb_attribute(image, BANNER_BOTTOM if banner else 0)
     strip = cv2.cvtColor(image[65:107, 250:570], cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(strip, (77, 55, 130), (106, 255, 255))
     marks = sorted(tuple(map(int, box)) for box in cv2.connectedComponentsWithStats(mask)[2][1:] if box[4] > 20)
@@ -104,6 +115,10 @@ def detail_icons(image):
 def details(reader, image, layout):
     rows = portraits.detail_rows(reader, image) if layout == 'detail' else screen.rows(reader, image)
     identity = portraits.label_detail(reader, image, layout, full_rows=rows)
+    banner = layout == 'detail' and has_banner(image)
+    if banner:
+        # The name area is under the banner: its text is banner text, never the card name.
+        identity = dict(identity, ocr_name='', banner_ocr_name=identity['ocr_name'] or '')
     if layout == 'popup':
         skill = reading(rows, (510, 1035, 608, 1085), r'(\d{1,2})')
         race = reading(rows, (450, 1095, 608, 1165), '(.+)')
@@ -118,10 +133,11 @@ def details(reader, image, layout):
     # Read labeled text first. For a full detail, also inspect the dedicated icon regions.
     def labeled(pattern):
         return unique(m[1] for t, s, _, _ in rows if s >= .85 and (m := re.fullmatch(pattern, t.strip())))
-    attr, rarity = (detail_icons(image) if layout == 'detail' else ('', ''))
+    attr, rarity = (detail_icons(image, banner) if layout == 'detail' else ('', ''))
     def consistent(text, icon):
         return unique(v for v in (text, icon) if v)
-    return dict(ocr_name=identity['ocr_name'] or '', level=identity['ocr_lv'] or '',
+    return dict(ocr_name=identity['ocr_name'] or '', name_unreadable='banner' if banner else '',
+                **({'banner_ocr_name': identity['banner_ocr_name']} if banner else {}), level=identity['ocr_lv'] or '',
                 card_id=identity['ocr_no'] or '', skill_level=skill, cd=cd, race=race,
                 attribute=consistent(labeled(r'屬性\s*[:：]?\s*([水火木光暗])'), attr),
                 rarity=consistent(labeled(r'稀有(?:度)?\s*[:：]?\s*([1-9])\s*[★星]'), rarity),
@@ -148,6 +164,28 @@ def store(run, state):
     atomic(run / 'progress.json', (json.dumps(state, indent=2, ensure_ascii=False) + '\n').encode())
 
 
+STRONG_FUZZY = .8  # similarity of a fuzzy main-title match that is not checked against the skins
+
+
+def skin_names(number, cache, fetch):
+    """[(skin number, skin name)] of the skins (wiki field skinto) of a card number.
+
+    Strict: a skin whose own template cannot be read or does not point back to this card, or an unknown skin list, gives no skin (never a guess)."""
+    try:
+        numbers = skin_numbers(number, cache, fetch)
+    except (ValueError, OSError, HTTPException):
+        return []
+    found = []
+    for n in numbers or ():
+        try:
+            skin = skin_card(n, cache, fetch)
+        except (ValueError, OSError, HTTPException):
+            skin = None
+        if skin and skin['skinfrom'] == int(number):
+            found.append((n, skin['name']))
+    return found
+
+
 def identify(values, cache, fetch):
     """The card NUMBER is the identity. Name, attribute, race and rarity are cross-checks:
     a missing reading never blocks, a fuzzy name is enough, a clear contradiction leaves the slot pending.
@@ -161,32 +199,58 @@ def identify(values, cache, fetch):
         return {}, f'Wiki entry unavailable for No. {number}: {exc}'
     if not card:
         return {}, f'No cached wiki entry for No. {number}.'
-    match = name_match(values.get('ocr_name', ''), card['name'])
+    unreadable = bool(values.get('name_unreadable'))  # banner text over the name: never use it
+    observed = '' if unreadable else values.get('ocr_name', '')
+    extra = {}
+    match = name_match(observed, card['name'])
+    if match is None or (match[0] != 'exact' and match[1] < STRONG_FUZZY):
+        # A skin (造型) linked by the wiki entry beats a weak match on the main title (a strong one needs no
+        # skin request).
+        for skin_id, skin in (skin_names(number, cache, fetch) if known_name(observed) else ()):
+            if (m := name_match(observed, skin)) and m[0] in ('exact', 'fuzzy name') and (match is None or m[1] >= match[1]):
+                match, extra = (RULE_SKIN, m[1]), dict(skin_id=skin_id, skin=skin)
+                break
+    if match is None:
+        match = character_match(observed, card['name'])
+        if match:
+            extra = dict(ocr_title=split_title(observed)[0], wiki_title=split_title(card['name'])[0])
     if match is None:
         return {}, 'OCR name does not match the wiki name: ' + card['name']
     for k in ('attribute', 'race'):
         if values.get(k) and values[k] != card[k]:
             return {}, f'Contradiction on {k}: detail={values[k]}, wiki={card[k]}.'
+    if unreadable:
+        if not (values.get('attribute') and values.get('race')):
+            return {}, 'Name unreadable (banner), and attribute and race are not both read.'
+        match = (RULE_NUMBER_ATTRIBUTES, 0.0)
     seen = re.search(r'[1-9]', str(values.get('rarity', '')))
     if seen and seen[0] != card['rarity']:
         return {}, f"Contradiction on rarity: detail={values['rarity']}, wiki={card['rarity']}."
     unread = [k for k in ('attribute', 'race', 'rarity') if not values.get(k)]
     return dict(name=card['name'], rarity=card['rarity'], ocr_rarity=values.get('rarity', ''),
                 attribute=card['attribute'], race=card['race'], source=card['url'], status='agreed',
-                match_rule=match[0], match_similarity=match[1], unchecked=unread), ''
+                match_rule=match[0], match_similarity=match[1], unchecked=unread, **extra), ''
 
 
 def retry_identity(run, old, cache, fetch, reader=None):
     if old.get('review_id') or old.get('review_notes') or old['status'] not in ('pending', 'question'):
         return old
-    values = {k: v for k, v in old.items() if k not in ('match_rule', 'match_similarity', 'unchecked')}
+    values = {k: v for k, v in old.items()
+              if k not in ('match_rule', 'match_similarity', 'unchecked', 'skin', 'skin_id', 'ocr_title', 'wiki_title')}
     if old['status'] == 'question':
         # The legacy OCR used a less restrictive number region. Read its saved detail again.
         values.update(details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), old['layout']))
-    if not values.get('attribute') and old.get('layout') == 'detail':
-        # An older scan could not read the shimmering attribute orb (exact hash). Read it from the saved detail.
-        attribute = detail_icons(screen.read_frame(saved(run, old['detail'])))[0]
-        values['attribute'] = attribute
+    if old.get('layout') == 'detail' and (not values.get('attribute') or 'name_unreadable' not in values):
+        # An older scan could not read the shimmering attribute orb (exact hash), or did not look for the
+        # chat banner. Read both from the saved detail.
+        image = screen.read_frame(saved(run, old['detail']))
+        banner = has_banner(image)
+        if 'name_unreadable' not in values:
+            values['name_unreadable'] = 'banner' if banner else ''
+            if banner:
+                values.update(banner_ocr_name=values.get('ocr_name', ''), ocr_name='')
+        if not values.get('attribute'):
+            values['attribute'] = detail_icons(image, banner)[0]
     accepted, reason = identify(values, cache, fetch)
     return dict(values, status='pending', reason=reason) | accepted
 

@@ -153,12 +153,10 @@ async function main() {
   const failed = results.filter(r => r.code !== 0);
   for (const r of failed) console.error(`\n--- ${r.file} (exit ${r.code}${r.timedOut ? ', timed out' : ''}) ---\n${r.output.split(/\r?\n/).slice(-25).join('\n')}`);
   if (argv.includes('--record-timings')) {
-    if (failed.length) console.error('timings not recorded: the run has failures');
-    else {
-      const timings = Object.fromEntries(results.slice().sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
-      fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...loadTimings(), ...timings }, null, 1) + '\n');
-      console.log(`timings recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
-    }
+    // Only files that passed are recorded (a failing file can stop early and look fast).
+    const timings = Object.fromEntries(results.filter(r => r.code === 0).sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
+    fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...loadTimings(), ...timings }, null, 1) + '\n');
+    console.log(`timings of ${Object.keys(timings).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
   }
   console.log(failed.length ? `RUN_TESTS FAIL (${full ? 'full' : 'fast'})` : `RUN_TESTS PASS (${full ? 'full' : 'fast'})`);
   return failed.length ? 1 : 0;

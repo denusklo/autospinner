@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT/'phone/datasets/portraits'
+DATA = (Path(os.environ['TOS_CELLS_DATA']).parent if os.environ.get('TOS_CELLS_DATA') else ROOT/'phone/datasets')/'portraits'
 ARCHIVE = Path(os.environ.get('TOS_SHOTS') or ROOT/'phone/screenshots')
 sys.path.insert(0,str(ROOT/'.agents/skills/tos-phone-tour/scripts'))
 import screen

@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const {runPuzzle} = require('./puzzle-mode');
 const darkTs = require('./fixtures/puzzle-route/dark-t.json');
-const {withWorkClock} = require('./test-clock');   // work order 60: the time budgets of the search count work, not wall time
+const {withWorkClock} = require('./work-clock');   // work order 60: the time budgets of the search count work, not wall time
 
 withWorkClock(async () => {
   process.env.ANDROID_SERIAL = 'fixture';

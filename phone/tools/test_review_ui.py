@@ -65,7 +65,9 @@ def example_path(source):
     import os
     for prefix,env in (('screenshots/','TOS_SHOTS'),('datasets/cells/','TOS_CELLS_DATA')):
         if source.startswith(prefix) and os.environ.get(env): return Path(os.environ[env])/source[len(prefix):]
-    return q.REPO/'phone'/source
+    local=q.REPO/'phone'/source
+    if not local.exists() and os.environ.get('TOS_SHOTS') and (Path(os.environ['TOS_SHOTS']).parent/source).exists(): return Path(os.environ['TOS_SHOTS']).parent/source
+    return local
 
 
 def extra_examples():

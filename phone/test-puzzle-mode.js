@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {runPuzzle} = require('./puzzle-mode');
 const {verifyPuzzle} = require('./puzzle-route');
-const {withWorkClock} = require('./test-clock');   // work order 60: the time budgets of the search count work, not wall time
+const {withWorkClock} = require('./work-clock');   // work order 60: the time budgets of the search count work, not wall time
 const darkTs = require('./fixtures/puzzle-route/dark-t.json');
 
 withWorkClock(async () => {

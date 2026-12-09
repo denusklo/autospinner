@@ -31,11 +31,14 @@ ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json; e
 #    Any code change, or a frame the fixture does not know, runs the real Node process instead (slow, correct).
 #    One test (test_two_turns_and_result_real_dry_solver) always uses the real solver end to end.
 #    Regenerate: TURN_CACHE_WRITE=1 .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/test_turn.py
+#    (work order 60: the file keeps only the entries that run used, and under FREEZE_CACHE=strict, which run-tests.js sets, a miss is
+#    an error with this hint instead of a slow real solver run.)
 # 2. Archived PNGs are decoded once per file version (callers get a private copy), and identical frames are
 #    PNG-encoded once.
 NODE_CACHE = turn.HERE / 'fixtures/turn-node-cache.json'
 NODE_WRITE = os.environ.get('TURN_CACHE_WRITE') == '1'
 _node_cache = None
+_node_used = set()
 _node_dirty = False
 _code_hash = None
 
@@ -79,6 +82,9 @@ def cached_inspect(cmd, input=None, **kw):
         _node_cache = json.loads(NODE_CACHE.read_text(encoding='utf-8')) if NODE_CACHE.exists() else {}
     key = hashlib.sha1(code_hash().encode() + repr(cmd).encode() + input_digest(input)).hexdigest()
     sink = kw.get('stdout')
+    _node_used.add(key)
+    if key not in _node_cache and not NODE_WRITE and os.environ.get('FREEZE_CACHE') == 'strict':
+        raise AssertionError(f'turn node cache miss for {cmd[2:4]}: the solver code or a frame changed; run TURN_CACHE_WRITE=1 python test_turn.py (work order 60)')
     if key in _node_cache and not NODE_WRITE:
         code, text = _node_cache[key]
         if sink is not None and sink is not sp.PIPE:
@@ -97,7 +103,7 @@ def cached_inspect(cmd, input=None, **kw):
 
 def save_node_cache():
     if NODE_WRITE and _node_dirty:
-        current = {k: v for k, v in _node_cache.items()}
+        current = {k: v for k, v in _node_cache.items() if k in _node_used}
         NODE_CACHE.write_text(json.dumps(current, sort_keys=True, separators=(',', ':')), encoding='utf-8')
 
 

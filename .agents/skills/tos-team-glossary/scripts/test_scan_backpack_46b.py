@@ -13,7 +13,7 @@ import numpy as np
 
 import scan_backpack as sb
 import inventory as inv
-from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, png, scroll_world
+from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, png, read_image, scroll_world
 
 TRIAL = next((p for p in (inv.ROOT / 'phone/screenshots/cards-20261209-0953-scan',
                           Path(r'C:\Projects\autospinner\phone\screenshots\cards-20261209-0953-scan'))
@@ -33,7 +33,7 @@ class Continuity(unittest.TestCase):
     """Point 1: animated overlays (and a 2 px resting offset) must not look like a scroll error."""
 
     def setUp(self):
-        self.stop = cv2.imread(str(TRIAL / 'stop-20261209-095451.png'))
+        self.stop = read_image(str(TRIAL / 'stop-20261209-095451.png'))
         self.scanner = trial_scanner()
         self.rows = detect = sb.detect_grid(self.stop)
         self.assertTrue(detect[0]['usable'])
@@ -126,7 +126,7 @@ class Dialog(Base):
 
     def setUp(self):
         super().setUp()
-        self.grid = cv2.imread(str(CARDS / '0001-grid.png'))
+        self.grid = read_image(str(CARDS / '0001-grid.png'))
         self.dialog = (self.grid * .5).astype(np.uint8)  # dimmed: a dialog overlay fails the gate
         self.sleeps = []
 
@@ -154,7 +154,7 @@ class Dialog(Base):
 
     def test_a_dialog_after_the_long_press_is_waited_out_and_the_detail_is_used(self):
         grids, offsets = scroll_world()
-        detail = cv2.imread(str(CARDS / '0001-detail.png'))
+        detail = read_image(str(CARDS / '0001-detail.png'))
         device = FakeDevice(grids, detail, offsets)
         real = device.screencap
         calls = {'n': 0}
@@ -185,8 +185,8 @@ class EarlyStop(Base):
 
     def test_stop_after_some_cards_prints_the_measured_seconds_per_card(self):
         grids, offsets = scroll_world()
-        team = png(cv2.imread(str(CARDS / 'team-screen.png')))
-        device = FakeDevice(grids, cv2.imread(str(CARDS / '0001-detail.png')), offsets, press_screen={3: team})
+        team = png(read_image(str(CARDS / 'team-screen.png')))
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets, press_screen={3: team})
         ticks = iter(range(0, 100000, 5))
         s = self.scanner(device, max_slots=10, clock=lambda: next(ticks))
         with self.assertRaises(sb.ScanStop):
@@ -210,12 +210,12 @@ class Orb(unittest.TestCase):
     """Point 3: the shimmering attribute orb has no fixed pixels; its colour is read instead."""
 
     def test_trial_details_give_their_attribute(self):
-        got = [inv.detail_icons(cv2.imread(str(TRIAL / f's0000{i}-detail.png')))[0] for i in range(1, 6)]
+        got = [inv.detail_icons(read_image(str(TRIAL / f's0000{i}-detail.png')))[0] for i in range(1, 6)]
         self.assertEqual(got, ['\u6697', '\u6c34', '\u6728', '\u6728', '\u5149'])
-        self.assertEqual(inv.orb_attribute(cv2.imread(str(TRIAL / 's00001-detail.png'))), '\u6697')
+        self.assertEqual(inv.orb_attribute(read_image(str(TRIAL / 's00001-detail.png'))), '\u6697')
 
     def test_a_grid_or_dark_screen_gives_no_attribute(self):
-        self.assertEqual(inv.orb_attribute(cv2.imread(str(TRIAL / 's00001-grid.png'))), '')
+        self.assertEqual(inv.orb_attribute(read_image(str(TRIAL / 's00001-grid.png'))), '')
         self.assertEqual(inv.orb_attribute(np.zeros((2340, 1080, 3), np.uint8)), '')
 
 

@@ -135,7 +135,14 @@ SHELL = '''
 
 def step_tests(run):
     shell = which('bash'); assert shell
-    def trial(args, mode='clear', script='step.sh', scripts=SCRIPTS):
+    # Work order 60: step.sh looks for <root>/.venv/Scripts/python.exe four folders above its scripts. A builder worktree has no
+    # .venv (the stubs never run it), so the test stages a copy of the two scripts with an empty stand-in for the interpreter.
+    staged = run/'with-venv'
+    scripts_dir = staged/'a'/'b'/'c'/'scripts'; scripts_dir.mkdir(parents=True)
+    (staged/'.venv'/'Scripts').mkdir(parents=True); (staged/'.venv'/'Scripts'/'python.exe').write_bytes(b'')
+    for file in ('snap.sh','step.sh','enter.sh'):
+        copyfile(SCRIPTS/file, scripts_dir/file)
+    def trial(args, mode='clear', script='step.sh', scripts=scripts_dir):
         folder = Path(tempfile.mkdtemp(dir=run))
         p = subprocess.run([shell,'--noprofile','--norc','-c',SHELL,(scripts/script).as_posix(),*args],
                            cwd=folder,env={**os.environ,'TOS_SERIAL':'offline-only','BASH_ENV':'','MODE':mode},

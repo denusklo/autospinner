@@ -218,6 +218,23 @@ class Sticky(Answers):
         self.assertTrue(lines[0].startswith('cell 2,3: sticky') and lines[1].startswith('cell 1,4: sticky'))
         self.assertTrue(all('the plan route avoids it' in n for n in lines))
 
+    def test_drag_logs_one_line_per_accepted_cell_and_sends_the_turn_once(self):
+        """The whole drag.execute_plan path with a fake sender: refused before touch without the answer, then one line per cell."""
+        run = self.data/'run'; run.mkdir()
+        ref = run/'ref.png'; cv2.imwrite(str(ref), frame_of('w2'))
+        plan = run/'plan.log'; plan.write_text(plan_of('w2'), encoding='utf-8')
+        reference = drag.read_board(ref)
+        with patch.object(known_states, 'REVIEW', self.review), patch.object(drag, 'send_once') as send:
+            self.assertEqual(drag.execute_plan(['adb'], run, ref, plan, route_of(plan_of('w2')), reference), 1)
+            send.assert_not_called()
+            self.assertIn('no user answer for the state sticky', (run/'actions.log').read_text(encoding='utf-8'))
+            self.answer(*STICKY[0])
+            drag.execute_plan(['adb'], run, ref, plan, route_of(plan_of('w2')), reference)
+            send.assert_called_once()
+            log = (run/'actions.log').read_text(encoding='utf-8')
+            self.assertEqual(log.count(': sticky (glow haze'), 2)
+            self.assertIn('cell 2,3: sticky', log); self.assertIn('cell 1,4: sticky', log)
+
     def test_the_answer_may_come_from_a_different_colour_and_phase(self):
         self.accepted('w2', answers=[('sticky', 'heart', DO_NOT_TOUCH, 'sticky-heart-140.png')])
 

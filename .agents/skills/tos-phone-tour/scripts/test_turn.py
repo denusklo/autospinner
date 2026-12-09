@@ -1661,7 +1661,7 @@ class TurnTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(turn.edge_line_ok(shimmer, label, gallery))                      # few inexact cells: strict
                 self.assertTrue(turn.edge_line_ok(shimmer, label, gallery, shimmer=True))          # the whole cell shimmers: passes
-                for contrast in (23, 32, 64):
+                for contrast in (32, 64):   # contrast 23 on the real shimmering board z1d: test_replay_52 (here the +-12 noise can hide half of the dots)
                     outlined = shimmer.astype(np.int16)
                     for y in range(4, 86, 5):
                         outlined[y, 2] += contrast

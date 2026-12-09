@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const logic = require('./logic.js');
+const halfblock = require('./halfblock.js');
 
 const SECTION_TITLES = {
   answer: 'Your answer', base: 'Rune type', states: 'Rune states (space toggles)', handling: 'Handling',
@@ -31,17 +32,23 @@ const list = (value) => (Array.isArray(value) ? value.filter((x) => typeof x ===
  * @param p     prepared question from pane_answer.py (anything may be missing)
  * @param options answer options for a free-text question (may be undefined)
  * @param open  callback that opens a file in the default viewer
+ * @param sheet optional async callback that builds the contact sheet PNG and opens it (key [a]); resolves with its path
+ *
+ * Terminals without image support (a Herdr pane) get the half-block fallback (halfblock.js): the crop on top, and in the
+ * type and states steps a small picture beside EVERY option in a grid. Terminals with image support see no change.
  */
-function makeForm(lib, tui, theme, done, p, options, open) {
+function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   const prepared = p && typeof p === 'object' ? p : {};
   const choices = list(options);
   const question = typeof prepared.question === 'string' && prepared.question.trim() ? prepared.question : null;
   const free = Boolean(question);                       // a question text means a free-text answer, with or without options
   const bases = list(prepared.bases);
-  const states = list(prepared.states);
+  const states = list(prepared.states).filter((x) => x !== 'elf_mark');   // old spelling: the form shows Race rune
+  const frozenLevels = list(prepared.frozen_levels).length ? list(prepared.frozen_levels) : logic.FROZEN_LEVELS;
+  const races = list(prepared.races).length ? list(prepared.races) : logic.RACES;
   const handling = list(prepared.handling);
   const sections = free ? ['answer', 'confirm'] : ['base', 'states', 'handling', 'remarks', 'confirm'];
-  const form = { states: [], remarks: '', answer: '', base: undefined, handling: undefined, new_state: '' };
+  const form = { states: [], remarks: '', answer: '', base: undefined, handling: undefined, new_state: '', extra: {} };
   let section = 0;
   let cursor = 0;
   let typing = false;
@@ -102,10 +109,18 @@ function makeForm(lib, tui, theme, done, p, options, open) {
       else {
         if (bases.includes(old.base)) form.base = old.base;
         if (handling.includes(old.handling)) form.handling = old.handling;
-        const names = list(old.states);
+        let names = list(old.states);
+        const oldExtra = old.extra && typeof old.extra === 'object' ? old.extra : {};
+        if (frozenLevels.includes(oldExtra.frozen_level)) form.extra.frozen_level = oldExtra.frozen_level;
+        if (races.includes(oldExtra.race)) form.extra.race = oldExtra.race;
+        if (names.includes('elf_mark')) {                     // an old elf_mark label reads as race_mark with race 妖精類
+          names = names.map((x) => (x === 'elf_mark' ? 'race_mark' : x)).filter((x, i, all) => all.indexOf(x) === i);
+          if (!form.extra.race) form.extra.race = '妖精類';
+        }
         form.states = names.filter((x) => states.includes(x) && x !== 'new');
         const custom = names.filter((x) => !states.includes(x));
         if (custom.length && states.includes('new')) { form.states.push('new'); form.new_state = custom[0]; }
+        if (form.states.length > 1) form.states = form.states.filter((x) => x !== 'normal');   // "normal" means no state
       }
     }
   } catch (_) { /* no usable saved answer: start empty */ }
@@ -114,9 +129,14 @@ function makeForm(lib, tui, theme, done, p, options, open) {
   let imageRows = -1;
   let imageData = null;
   let imageNote = '';
+  let fb = false;                                          // no terminal image support: draw with half blocks
+  let cropBuffer = null;
+  const truecolor = halfblock.isTruecolor(lib.colorterm !== undefined ? lib.colorterm : process.env.COLORTERM);
   try {
     const caps = lib.getCapabilities && lib.getCapabilities();
-    if (caps && caps.images && prepared.crop) imageData = fs.readFileSync(prepared.crop).toString('base64');
+    fb = !(caps && caps.images);
+    if (!fb && prepared.crop) imageData = fs.readFileSync(prepared.crop).toString('base64');
+    if (fb && prepared.crop) cropBuffer = fs.readFileSync(prepared.crop);
   } catch (_) {
     imageNote = 'the crop image could not be read';
   }
@@ -156,6 +176,29 @@ function makeForm(lib, tui, theme, done, p, options, open) {
     return exampleCache[state];
   };
   const exampleImages = {};
+  const typeInfo = prepared.type_info && typeof prepared.type_info === 'object' ? prepared.type_info : {};
+  const typeInfoOf = (base) => (typeInfo[base] && typeof typeInfo[base] === 'object' ? typeInfo[base] : {});
+  const fileCache = {};
+  const fileBuffer = (file) => {
+    if (typeof file !== 'string' || !file) return null;
+    if (!(file in fileCache)) {
+      try { fileCache[file] = fs.readFileSync(file); } catch (_) { fileCache[file] = null; }
+    }
+    return fileCache[file];
+  };
+  const picCache = {};
+  // A half-block picture of a PNG buffer, cached per size; null when it cannot be decoded.
+  const halfPicture = (key, buffer, cols, rows) => {
+    const id = `${key}|${cols}x${rows}|${truecolor}`;
+    if (!(id in picCache)) {
+      try { picCache[id] = buffer ? halfblock.render(buffer, cols, rows, truecolor) : null; } catch (_) { picCache[id] = null; }
+    }
+    return picCache[id];
+  };
+  let gridInfo = { k: 0, columns: 1 };                    // the grid of the last drawing (for the left and right keys)
+  const PIC_W = 10;
+  const PIC_H = 5;
+  const TILE_MIN = 28;                                    // narrowest tile: picture, gap, text
 
   const listFor = (name) => {
     if (name === 'base') return bases;
@@ -192,7 +235,8 @@ function makeForm(lib, tui, theme, done, p, options, open) {
     if (!handling.includes(form.handling)) out.push('the handling rule is not chosen');
     return out;
   }
-  const tickedText = () => (form.states.length ? form.states.join(', ') + (form.states.includes('new') ? ` [${form.new_state || '?'}]` : '') : '');
+  const detailOf = (state) => (state === 'frozen' ? form.extra.frozen_level : state === 'race_mark' ? form.extra.race : undefined);
+  const tickedText = () => (form.states.length ? form.states.map((x) => (detailOf(x) ? `${x} (${detailOf(x)})` : x)).join(', ') + (form.states.includes('new') ? ` [${form.new_state || '?'}]` : '') : '');
   function stepValue(name) {
     if (name === 'answer') return form.answer || t('warning', '(missing)');
     if (name === 'base') return form.base ?? t('warning', '(missing)');
@@ -203,7 +247,39 @@ function makeForm(lib, tui, theme, done, p, options, open) {
     return m.length ? t('warning', `not ready, ${m.length} missing`) : 'ready to store';
   }
 
+  // State rules: a question-mark rune (hidden) hides its type, so the type is unknown.
+  function applyRules() {
+    if (form.states.includes('hidden') && bases.includes('unknown') && form.base !== 'unknown') {
+      form.base = 'unknown';
+      message = 'Type set to unknown: a question-mark rune (hidden) hides its type.';
+    }
+  }
+  // Another contact sheet request: build the picture sheet on demand and open it in the default viewer.
+  function openSheet() {
+    if (typeof sheet !== 'function') { message = 'The contact sheet is not available here.'; return; }
+    message = 'Building the contact sheet (all types and states) ...';
+    try {
+      Promise.resolve(sheet()).then((file) => { message = file ? `Contact sheet opened in the viewer: ${file}` : 'The contact sheet could not be built.'; refresh(); },
+        (e) => { message = `The contact sheet could not be built: ${String(e && e.message || e)}`; refresh(); });
+    } catch (e) { message = `The contact sheet could not be built: ${String(e && e.message || e)}`; }
+  }
+
+  // The optional detail of a state: frozen has a level, race_mark a race. Only offered while the state is ticked.
+  function choiceFor(state) {
+    if (!form.states.includes(state)) return null;
+    if (state === 'frozen') return { field: 'frozen_level', values: frozenLevels.filter((x) => x !== 'not sure'), label: 'frozen level' };
+    if (state === 'race_mark') return { field: 'race', values: races.filter((x) => x !== 'not sure'), label: 'race' };
+    return null;
+  }
+  function choiceLine(state) {
+    const choice = choiceFor(state);
+    if (!choice) return null;
+    const now = form.extra[choice.field];
+    return `optional ${choice.label}: ${choice.values.map((v, i) => `${i + 1} ${v}`).join(', ')}, 0 not sure (press the number again to clear)${now ? ` - chosen: ${now}` : ''}`;
+  }
+
   function tryConfirm() {
+    applyRules();
     try {
       logic.buildPayload({ ...prepared, question, bases, states, handling }, form);
       finish(form);
@@ -244,6 +320,7 @@ function makeForm(lib, tui, theme, done, p, options, open) {
       if (target) open(target);
       return undefined;
     }
+    if (data === 'a' && !free) { openSheet(); return refresh(); }   // a: one contact sheet with all types and states
     if (lib.matchesKey(data, lib.Key.escape)) { confirmCancel = true; return refresh(); }
     if (lib.matchesKey(data, lib.Key.tab)) { enter(section + 1); return refresh(); }
     if (lib.matchesKey(data, lib.Key.shift('tab'))) { enter(section - 1); return refresh(); }
@@ -260,9 +337,30 @@ function makeForm(lib, tui, theme, done, p, options, open) {
     const items = listFor(name);
     if (lib.matchesKey(data, lib.Key.up)) cursor = Math.max(0, cursor - 1);
     else if (lib.matchesKey(data, lib.Key.down)) cursor = Math.min(Math.max(0, items.length - 1), cursor + 1);
-    else if (name === 'states' && data === ' ' && items.length) {
+    else if (lib.Key.left && lib.Key.right && (lib.matchesKey(data, lib.Key.left) || lib.matchesKey(data, lib.Key.right))) {
+      // a picture grid fills column by column: left and right jump to the neighbouring column (one column = k entries)
+      const jump = gridInfo.columns > 1 && (name === 'base' || name === 'states') ? gridInfo.k : 0;
+      if (jump) cursor = lib.matchesKey(data, lib.Key.left) ? Math.max(0, cursor - jump) : Math.min(Math.max(0, items.length - 1), cursor + jump);
+    } else if (name === 'states' && /^[0-9]$/.test(data) && choiceFor(items[cursor])) {
+      // digits choose the optional detail of the state under the cursor (the same key again clears it)
+      const choice = choiceFor(items[cursor]);
+      const picked = data === '0' ? 'not sure' : choice.values[Number(data) - 1];
+      if (picked !== undefined) {
+        if (form.extra[choice.field] === picked) delete form.extra[choice.field]; else form.extra[choice.field] = picked;
+      }
+    } else if (name === 'states' && data === ' ' && items.length) {
       const state = items[cursor];
-      form.states = form.states.includes(state) ? form.states.filter((s) => s !== state) : [...form.states, state];
+      if (form.states.includes(state)) form.states = form.states.filter((s) => s !== state);
+      else if (state === 'normal') {                        // "normal" means no state: ticking it unticks the others
+        if (form.states.length) message = '"normal" means no state: the other states were unticked.';
+        form.states = ['normal'];
+      } else {                                              // ticking another state unticks "normal"
+        if (form.states.includes('normal')) message = '"normal" was unticked: it means no state.';
+        form.states = [...form.states.filter((s) => s !== 'normal'), state];
+      }
+      if (!form.states.includes('frozen')) delete form.extra.frozen_level;
+      if (!form.states.includes('race_mark')) delete form.extra.race;
+      applyRules();
       if (state === 'new' && form.states.includes('new')) {
         typing = true;
         editing = 'new_state';
@@ -282,14 +380,110 @@ function makeForm(lib, tui, theme, done, p, options, open) {
       else if (items.length) {
         form[name] = items[cursor];
         advance();
+        if (name === 'base') applyRules();
       } else message = `No ${name} choices were provided; press Esc and use the review page.`;
     }
     clamp();
     return refresh();
   }
 
+  // ---- half-block fallback helpers ---------------------------------------------------------------------------
+  const padTo = (text, width, wide) => text + ' '.repeat(Math.max(0, width - wide(text)));
+  // Greedy packing of whole segments into lines of at most w cells (a segment is never cut by this step).
+  function pack(segments, w, wide) {
+    const rows = [];
+    let line = '';
+    for (const seg of segments) {
+      const next = line ? `${line}  ${seg}` : seg;
+      if (line && wide(next) > w) { rows.push(line); line = seg; } else line = next;
+    }
+    if (line) rows.push(line);
+    return rows;
+  }
+
+  // One tile of the picture grid: PIC_W x PIC_H cells of picture (or "no example yet"), then the text.
+  function tileFor(name, index, textW, active) {
+    const entry = listFor(name)[index];
+    let buffer = null;
+    let title;
+    if (name === 'states') {
+      const si = infoOf(entry);
+      title = si.title || entry;
+      buffer = fileBuffer(si.image);
+    } else {
+      const ti = typeInfoOf(entry);
+      title = typeof ti.title === 'string' && ti.title ? ti.title : entry;
+      buffer = fileBuffer(ti.image);
+    }
+    const mark = name === 'states' ? (form.states.includes(entry) ? '[x] ' : '[ ] ') : form[name] === entry ? '(*) ' : '( ) ';
+    const picture = buffer ? halfPicture(`${name}:${entry}`, buffer, PIC_W, PIC_H) : null;
+    const textLines = lib.wrapTextWithAnsi(`${active ? '> ' : '  '}${mark}${String(title)}`, Math.max(1, textW)).slice(0, picture ? PIC_H : PIC_H - 1)
+      .map((x) => (active ? t('accent', bold(x)) : x));
+    if (!picture) textLines.push(t('dim', '  no example yet'.slice(0, Math.max(1, textW))));   // the words stay in one piece beside the empty picture
+    const rows = [];
+    for (let p = 0; p < PIC_H; p++) {
+      let left;
+      if (picture) left = (p < picture.lines.length ? picture.lines[p] + ' '.repeat(Math.max(0, PIC_W - picture.cols)) : ' '.repeat(PIC_W));
+      else left = t('dim', p === 0 ? '┌' + '─'.repeat(PIC_W - 2) + '┐' : p === PIC_H - 1 ? '└' + '─'.repeat(PIC_W - 2) + '┘' : '│' + ' '.repeat(PIC_W - 2) + '│');
+      rows.push(`${left} ${textLines[p] || ''}`);
+    }
+    return rows;
+  }
+
+  // The picture grid fills column by column, page by page, so the up and down keys keep their meaning (one entry).
+  function drawTiles(lines, name, w, k, measure) {
+    if (measure) { lines.push(' '); return; }                 // the probe counts the position line only
+    const items = listFor(name);
+    const columns = Math.max(1, Math.min(6, Math.floor(w / TILE_MIN)));
+    const colW = Math.floor(w / columns);
+    const capacity = k * columns;
+    gridInfo = { k, columns };
+    const first = Math.floor(cursor / capacity) * capacity;
+    const last = Math.min(items.length, first + capacity);
+    {
+      const tiles = new Map();
+      const tile = (index) => {
+        if (!tiles.has(index)) tiles.set(index, tileFor(name, index, colW - PIC_W - 2, index === cursor));
+        return tiles.get(index);
+      };
+      for (let r = 0; r < k; r++) {
+        for (let p = 0; p < PIC_H; p++) {
+          let line = '';
+          for (let c = 0; c < columns; c++) {
+            const index = first + c * k + r;
+            const cell = index < last ? tile(index)[p] : '';
+            line += padTo(cell, colW, lib.visibleWidth);
+          }
+          lines.push(line);
+        }
+      }
+    }
+    if (items.length > capacity) {
+      lines.push(t('dim', `${first + 1}–${last} of ${items.length}${first > 0 ? ', ↑ more above' : ''}${last < items.length ? ', ↓ more below' : ''}`));
+    }
+  }
+
+  // Which rows the fallback gives to the crop and to the picture grid, from the rows left after everything else.
+  function allocate(avail, gridded) {
+    if (!gridded) return { crop: avail >= 4 ? Math.min(10, avail) : 0, k: 0 };
+    if (avail < PIC_H) return { crop: 0, k: 0 };
+    if (avail >= 20) return { crop: 10, k: Math.floor((avail - 10) / PIC_H) };
+    let k = 2;
+    let crop = avail - k * PIC_H;
+    if (crop < 6) { k = 1; crop = Math.min(10, avail - PIC_H); }
+    return { crop: crop >= 4 ? crop : 0, k };
+  }
+
   function draw(width) {
     const w = Math.max(1, Math.floor(Number(width)) || 1);
+    if (!fb) return build(w, null);
+    const gridded = !free && (sections[section] === 'base' || sections[section] === 'states') && w >= TILE_MIN;
+    const probe = build(w, { measure: true, crop: 0, k: 0, gridded });          // everything except the picture rows
+    const plan = allocate(terminalRows() - probe.length, gridded);
+    return build(w, { measure: false, crop: w >= 8 ? plan.crop : 0, k: plan.k, gridded });
+  }
+
+  function build(w, lay) {
     const lines = [];
     const add = (text, prefix = ' ') => {
       const room = Math.max(1, w - lib.visibleWidth(prefix));
@@ -298,36 +492,48 @@ function makeForm(lib, tui, theme, done, p, options, open) {
     lines.push(t('accent', '─'.repeat(w)));
     const heading = question || `Which rune is this? (column ${prepared.col ?? '?'}, row ${prepared.row ?? '?'} of the board)`;
     add(bold(heading));
-    add(t('muted', `frame: ${prepared.frame || '(unknown)'}`));
-    add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer`));
+    if (!fb) add(t('muted', `frame: ${prepared.frame || '(unknown)'}`));
+    if (fb) {                                              // one short line: the pane has few rows
+      const room = Math.max(8, w - 36);
+      const file = String(prepared.crop || '(none)');
+      add(t('muted', `crop:  ${file.length > room ? '…' + file.slice(-(room - 1)) : file}   [o] open`));
+    } else add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer`));
     let drawn = false;
-    const wantRows = imageData ? pictureRows() : 0;
-    if (wantRows !== imageRows) {                          // (re)build the picture for the rows we have
-      imageRows = wantRows;
-      image = undefined;
-      if (wantRows) {
+    if (fb) {
+      if (lay.crop >= 4 && cropBuffer) {
+        const pic = halfPicture('crop', cropBuffer, Math.max(1, Math.min(lay.crop * 2, w - 1)), lay.crop);
+        if (pic) { for (const line of pic.lines) lines.push(line); drawn = true; }
+        else imageNote = 'the crop image could not be drawn';
+      }
+    } else {
+      const wantRows = imageData ? pictureRows() : 0;
+      if (wantRows !== imageRows) {                          // (re)build the picture for the rows we have
+        imageRows = wantRows;
+        image = undefined;
+        if (wantRows) {
+          try {
+            image = new lib.Image(imageData, 'image/png', { fallbackColor: (x) => t('muted', x) }, { maxWidthCells: free ? 34 : 22, maxHeightCells: wantRows, filename: 'crop.png' });
+          } catch (_) { imageNote = 'the crop image could not be drawn'; }
+        }
+      }
+      if (image) {
         try {
-          image = new lib.Image(imageData, 'image/png', { fallbackColor: (x) => t('muted', x) }, { maxWidthCells: free ? 34 : 22, maxHeightCells: wantRows, filename: 'crop.png' });
-        } catch (_) { imageNote = 'the crop image could not be drawn'; }
+          const rows = image.render(w);
+          for (const line of rows) lines.push(line);
+          drawn = true;
+        } catch (e) {
+          image = undefined;   // a corrupt image must not take the form down
+          imageNote = 'the crop image could not be drawn';
+        }
       }
+      if (!drawn && imageData && !wantRows && !imageNote) imageNote = 'the pane is too short for a picture';
     }
-    if (image) {
-      try {
-        const rows = image.render(w);
-        for (const line of rows) lines.push(line);
-        drawn = true;
-      } catch (e) {
-        image = undefined;   // a corrupt image must not take the form down
-        imageNote = 'the crop image could not be drawn';
-      }
-    }
-    if (!drawn) {
-      if (imageData && !wantRows && !imageNote) imageNote = 'the pane is too short for a picture';
-      add(t('warning', `(no inline image: ${imageNote || 'this terminal shows none'}; open the crop with [o] or from the path above)`));
-    }
-    lines.push('');
+    if (!drawn) add(t('warning', `(no inline image: ${imageNote || (fb && cropBuffer && !lay.measure ? 'the pane is too short for a picture' : 'this terminal shows none')}; open the crop with [o] or from the path above)`));
+    if (!fb) lines.push('');
     const name = sections[section];
-    sections.forEach((sec, i) => add(`${i === section ? t('accent', '>') : ' '} ${i + 1} ${SHORT_TITLES[sec]}: ${stepValue(sec)}`, ''));   // progress at a glance
+    const stepText = (sec, i) => `${i === section ? t('accent', '>') : ' '} ${i + 1} ${SHORT_TITLES[sec]}: ${stepValue(sec)}`;
+    if (fb) { for (const row of pack(sections.map(stepText), w, lib.visibleWidth)) add(row, ''); }   // progress at a glance, packed in few rows
+    else sections.forEach((sec, i) => add(stepText(sec, i), ''));
     add(t('accent', bold(`${section + 1}/${sections.length} ${SECTION_TITLES[name]}`)));
     const showEditor = () => {
       add(t('accent', bold((TYPING[editing] || TYPING.answer)[0])));
@@ -350,46 +556,64 @@ function makeForm(lib, tui, theme, done, p, options, open) {
         add(form.remarks || t('dim', '(no remark)'));
         add(t('dim', 'Enter continues, e = edit the remark, Tab moves on, Esc cancels (asks first)'));
       }
+      if (message) add(t('error', message));
       cancelLine();
     } else {
       const items = listFor(name);
       if (!items.length) add(t('warning', `No ${name} choices were provided. Press Esc and answer on the review page.`));
-      const shown = listRows();
-      const first = Math.max(0, Math.min(cursor - Math.floor(shown / 2), items.length - shown));
-      const last = Math.min(items.length, first + shown);
-      items.slice(first, first + shown).forEach((entry, offset) => {
-        const index = first + offset;
-        const mark = name === 'states' ? (form.states.includes(entry) ? '[x] ' : '[ ] ') : form[name] === entry ? '(*) ' : '( ) ';
-        add((index === cursor ? t('accent', '> ') : '  ') + mark + entry, '');
-      });
-      if (items.length > shown) add(t('dim', `${first + 1}–${last} of ${items.length}${first > 0 ? ', ↑ more above' : ''}${last < items.length ? ', ↓ more below' : ''}`));
+      const tiled = fb && lay.gridded && (lay.measure || lay.k >= 1) && items.length;
+      gridInfo = { k: 0, columns: 1 };
+      if (tiled) drawTiles(lines, name, w, lay.k, lay.measure);
+      else {
+        const shown = fb && !lay.gridded ? Math.max(1, items.length) : listRows();
+        const first = Math.max(0, Math.min(cursor - Math.floor(shown / 2), items.length - shown));
+        const last = Math.min(items.length, first + shown);
+        items.slice(first, first + shown).forEach((entry, offset) => {
+          const index = first + offset;
+          const mark = name === 'states' ? (form.states.includes(entry) ? '[x] ' : '[ ] ') : form[name] === entry ? '(*) ' : '( ) ';
+          add((index === cursor ? t('accent', '> ') : '  ') + mark + entry, '');
+        });
+        if (items.length > shown) add(t('dim', `${first + 1}–${last} of ${items.length}${first > 0 ? ', ↑ more above' : ''}${last < items.length ? ', ↓ more below' : ''}`));
+      }
       if (name === 'states') {
         add(`ticked: ${tickedText() || t('warning', '(none yet)')}`);
         if (!typing && items.length) {                      // the state under the cursor: title, description, example
           const state = items[cursor];
           const si = infoOf(state);
-          add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)));
-          add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
           const data = exampleData(state);
-          const rows = data && lib.getCapabilities && (lib.getCapabilities() || {}).images ? exampleRows() : 0;
-          let shown = false;
-          if (rows) {
-            try {
-              const key = `${state}:${rows}`;
-              if (!exampleImages[key]) exampleImages[key] = new lib.Image(data, 'image/png', { fallbackColor: (x) => t('muted', x) }, { maxWidthCells: 16, maxHeightCells: rows, filename: `${state}.png` });
-              for (const line of exampleImages[key].render(w)) lines.push(line);
-              shown = true;
-            } catch (_) { /* a corrupt example: fall back to the text line */ }
+          if (fb) {                                         // the picture is in the grid: keep the detail to a title line and the description
+            const caption = data ? (si.caption || 'example') : (si.caption || 'No example yet');
+            add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)) + t('dim', ` — ${caption}`));
+            add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
+            if (choiceLine(state)) add(t('accent', choiceLine(state)));
+          } else {
+            add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)));
+            add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
+            const rows = data && lib.getCapabilities && (lib.getCapabilities() || {}).images ? exampleRows() : 0;
+            let shownImage = false;
+            if (rows) {
+              try {
+                const key = `${state}:${rows}`;
+                if (!exampleImages[key]) exampleImages[key] = new lib.Image(data, 'image/png', { fallbackColor: (x) => t('muted', x) }, { maxWidthCells: 16, maxHeightCells: rows, filename: `${state}.png` });
+                for (const line of exampleImages[key].render(w)) lines.push(line);
+                shownImage = true;
+              } catch (_) { /* a corrupt example: fall back to the text line */ }
+            }
+            if (!shownImage) add(t('dim', data ? `${si.caption || 'example'}: press [o] to open the example picture` : (si.caption || 'No example yet')));
+            else add(t('dim', `${si.caption || 'example'}   [o] opens it in the viewer, [c] the crop`));
+            if (choiceLine(state)) add(t('accent', choiceLine(state)));
+            add(t('dim', '"new" = a state that is NOT in this list: look through the whole list first'));
           }
-          if (!shown) add(t('dim', data ? `${si.caption || 'example'}: press [o] to open the example picture` : (si.caption || 'No example yet')));
-          else add(t('dim', `${si.caption || 'example'}   [o] opens it in the viewer, [c] the crop`));
         }
-        if (!typing) add(t('dim', '"new" = a state that is NOT in this list: look through the whole list first'));
       }
       if (typing) { showEditor(); typingHint(); }
       if (message) add(t('error', message));
       cancelLine();
-      if (!typing) add(t('dim', name === 'states' ? '↑↓ move, Space toggles, Enter next, Tab sections, Esc cancels (asks first)' : '↑↓ move, Enter selects and continues, Tab sections, Esc cancels (asks first)'));
+      if (!typing) {
+        const more = typeof sheet === 'function' ? ', [a] sheet of all pictures' : '';
+        const move = fb && lay.gridded && lay.k >= 1 && gridInfo.columns > 1 ? '↑↓ move, ←→ column' : '↑↓ move';
+        add(t('dim', name === 'states' ? `${move}, Space toggles, Enter next, Tab sections${more}, Esc cancels (asks first)` : `${move}, Enter selects and continues, Tab sections${more}, Esc cancels (asks first)`));
+      }
     }
     lines.push(t('accent', '─'.repeat(w)));
     return lines;
@@ -421,4 +645,4 @@ function makeForm(lib, tui, theme, done, p, options, open) {
   };
 }
 
-module.exports = { makeForm };
+module.exports = { VERSION: logic.VERSION, makeForm };

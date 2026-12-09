@@ -78,6 +78,14 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Build.** Fix the encoding error, run the read-only scan by card number (`.agents/skills/tos-team-glossary`, `inventory.py --help`), then match cards against stage requirements. Preparation by the researcher: `phone/screenshots/arena-task/TEAM-ANALYSIS-PREP.md` (if present). Known owned cards outside team 1-1: 卿雲護庇・蒼璧 (No. 2306, Lv 99), 假面騎士Decade (No. 2704, Lv 99), 天空之神・舒 (No. 216, Lv 69).
 - **Then.** Demo runs with a weaker team (user idea: a defensive 蒼璧 team) to prove skills 204 and 703 several times per entry.
 
+### B2. Rune state examples and rules (user answers 2026-12-09, work order 50; facts in [rune-states.md](rune-states.md))
+
+- **Clean hurricane example.** The saved example also carries thorn (the two overlap on that rune). Collect a hurricane cell without thorn.
+- **Frozen levels.** (a) Collect one example per frozen level (level 1, 2, 3; each has its own shape and colour). Until then training keeps one class `frozen`; the chosen level is only stored in `extra`. (b) Solver: a frozen cell is a no-dissolve cell for as many turns as its level (the level drops by one after each turn). **Open question for the user (do not guess): may a frozen rune be moved (dragged over, swapped) while it cannot be dissolved, or does it stay fixed?**
+- **Race rune examples.** We only have the elf mark (妖精類). Collect one example for each of 神族, 魔族, 人類, 獸類, 龍類, 機械族. Training keeps one class `race_mark`; the race is stored in `extra` only.
+- **Question-mark rune.** No example yet: a real crop, verified by the user, is needed (`hidden`).
+- **Extra details are not used yet.** `extra` (frozen level, race) is stored with the answer and shown again in a correction; no reader, solver or classifier uses it.
+
 ## C. Evaluation and housekeeping tools
 
 - **C0. Move the builders to separate worktrees (user rule 2026-12-09, in `AGENTS.md` "Builders work in a separate copy").** On 2026-12-09 the builders of work orders 43c (w1:pC), 44 (w1:pB) and 45 (w1:pH) still edit the main folder while the phone operator plays from it; a half-built locked-rune rule made `test_tolerant_gate.py` fail and could refuse a live move. These three finish in place (moving them mid-work risks losing edits); every later work order starts in a worktree. Needed once: a small script that creates the worktree, checks that no junction or symlink leaves it, and a merge step for the commander.

@@ -18,7 +18,7 @@ function test(name, fn) {
 const prepared = {
   key: 'a'.repeat(64), kind: 'cells', question: null, summary: path.join(cwd, 'phone/datasets/review/questions/question-0123456789abcdef01234567.md'),
   bases: ['water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown'],
-  states: ['normal', 'enhanced', 'frozen', 'new'],
+  states: ['normal', 'enhanced', 'frozen', 'hidden', 'monochrome', 'new'],
   handling: ['normal (no special rule)', 'clear only if useful', 'must clear', 'must not clear', 'do not touch', 'unknown'],
 };
 
@@ -58,7 +58,7 @@ test('command lines call only pane_answer.py', () => {
 
 test('answer mapping keeps the review order of states and checks every field', () => {
   const form = { base: 'fire', states: ['enhanced', 'normal'], handling: 'must clear', remarks: ' glows ' };
-  assert.deepEqual(logic.buildPayload(prepared, form), { key: prepared.key, base: 'fire', states: ['normal', 'enhanced'], handling: 'must clear', remarks: 'glows' });
+  assert.deepEqual(logic.buildPayload(prepared, form), { key: prepared.key, base: 'fire', states: ['enhanced'], handling: 'must clear', remarks: 'glows' });
   assert.throws(() => logic.buildPayload(prepared, { ...form, base: 'metal' }), /rune type/);
   assert.throws(() => logic.buildPayload(prepared, { ...form, handling: 'whatever' }), /handling/);
   assert.throws(() => logic.buildPayload(prepared, { ...form, states: [] }), /at least one/);
@@ -144,4 +144,71 @@ test('the answer is stored through review_queue.human_label with source user (on
   assert.doesNotMatch(backend, /labels\.csv|csv\.writer|open\(.+'w'/, 'no second writer of the label sheet');
 });
 
-console.log(`ASK_USER_LOGIC PASS ${count}/${count}`);
+test('"normal" is dropped with another state; hidden forces the type unknown; monochrome keeps the type', () => {
+  const base = { handling: 'unknown', remarks: '' };
+  assert.deepEqual(logic.buildPayload(prepared, { ...base, base: 'heart', states: ['normal', 'go'].filter((x) => prepared.states.includes(x) || x === 'normal').concat('enhanced') }).states, ['enhanced']);
+  assert.deepEqual(logic.buildPayload(prepared, { ...base, base: 'heart', states: ['normal'] }).states, ['normal']);
+  const hidden = logic.buildPayload(prepared, { ...base, base: 'fire', states: ['hidden'] });
+  assert.equal(hidden.base, 'unknown');
+  assert.equal(logic.buildPayload(prepared, { ...base, base: 'fire', states: ['monochrome'] }).base, 'fire');
+  assert.equal(logic.buildPayload(prepared, { ...base, base: 'fire', states: ['hidden', 'monochrome'] }).base, 'unknown');
+  const text = logic.resultText({ answer: { id: 'a'.repeat(64), kind: 'cells', base: 'unknown', states: ['hidden'], handling: 'unknown', question: null, answer: '' }, notes: ['type set to unknown (was fire): a question-mark rune hides its type'] });
+  assert.match(text, /Note: type set to unknown/);
+});
+
+test('contact sheet command line calls only state_examples.py', () => {
+  assert.deepEqual(logic.sheetArgs('C:/t/sheet.png'), ['phone/tools/state_examples.py', '--sheet', 'C:/t/sheet.png']);
+  assert.deepEqual(logic.sheetArgs('C:/t/sheet.png', 'C:/r'), ['phone/tools/state_examples.py', '--sheet', 'C:/t/sheet.png', '--review', 'C:/r']);
+});
+
+test('the shared version number is the same in logic.js and form.js, and index.ts names it', () => {
+  const form = require('./form.js');
+  assert.equal(typeof logic.VERSION, 'number');
+  assert.equal(form.VERSION, logic.VERSION);
+  const index = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
+  assert.match(index, new RegExp(`EXPECTED_VERSION = ${logic.VERSION};`), 'index.ts must expect the same version');
+});
+
+(async () => {
+  const lateSaved = { status: 'stored', learn_error: 'ValueError: model store missing', answer: { id: 'c'.repeat(64), kind: 'cells', base: 'fire', states: ['normal'], handling: 'unknown', remarks: '', question: null, answer: '' } };
+  const late = await logic.storeAnswer({ run: async () => lateSaved, notify: () => {} }, prepared, { base: 'fire', states: ['normal'], handling: 'unknown', remarks: '' }, [], undefined, '');
+  assert.equal(late.isError, undefined);
+  assert.match(late.content[0].text, /Answer stored; learning failed: ValueError: model store missing/);
+  assert.doesNotMatch(late.content[0].text, /not stored/);
+  count += 1; console.log('PASS a learn failure reported by the backend is "answer stored; learning failed"');
+  const saved = { status: 'stored', answer: { id: 'b'.repeat(64), kind: 'cells', base: 'fire', states: ['normal'], handling: 'must clear', remarks: '', question: null, answer: '' }, learn: null };
+  const form = { base: 'fire', states: ['normal'], handling: 'must clear', remarks: '' };
+  const notices = [];
+  const ok = await logic.storeAnswer({ run: async () => saved, notify: (t, l) => notices.push([t, l]) }, prepared, form, [], undefined, '');
+  assert.equal(ok.isError, undefined);
+  assert.match(ok.content[0].text, /User answered: type=fire/);
+  assert.equal(notices.length, 1);
+  count += 1; console.log('PASS a stored answer gives the result text and one receipt');
+
+  // THE DEFECT: the answer is stored, then the receipt fails (stale logic.js after /reload) -> never "not stored"
+  const stale = await logic.storeAnswer({ run: async () => saved, notify: () => {}, receipt: () => { throw new TypeError('_logic.default.receiptText is not a function'); } }, prepared, form, [], undefined, '');
+  assert.equal(stale.isError, undefined);
+  assert.match(stale.content[0].text, /Answer stored; receipt failed: _logic\.default\.receiptText is not a function/);
+  assert.doesNotMatch(stale.content[0].text, /not stored/);
+  assert.match(stale.content[0].text, /User answered/);
+  const noisy = await logic.storeAnswer({ run: async () => saved, notify: () => { throw new Error('pane closed'); } }, prepared, form, [], undefined, '');
+  assert.match(noisy.content[0].text, /Answer stored; receipt failed: pane closed/);
+  assert.equal(noisy.isError, undefined);
+  const odd = await logic.storeAnswer({ run: async () => ({ status: 'stored' }), notify: () => {} }, prepared, form, [], undefined, '');
+  assert.match(odd.content[0].text, /Answer stored/);
+  assert.doesNotMatch(odd.content[0].text, /not stored/);
+  count += 1; console.log('PASS a failure after the save reports "answer stored; receipt failed", never "not stored"');
+
+  // a failed save, or a payload the rules refuse, is "not stored" and an error
+  const bad = await logic.storeAnswer({ run: async () => { throw new Error('disk full'); }, notify: () => { throw new Error('never called'); } }, prepared, form, [], undefined, '');
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /the answer was not stored: disk full/);
+  const refused = await logic.storeAnswer({ run: async () => { throw new Error('never called'); }, notify: () => {} }, prepared, { ...form, base: 'metal' }, [], undefined, '');
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /not stored: Choose a rune type/);
+  const boxed = await logic.storeAnswer({ run: async () => saved, notify: () => {} }, prepared, form, ['--review', 'x'], { datasets: 'D', review: 'R' }, 'TEST SANDBOX');
+  assert.match(boxed.content[0].text, /^TEST SANDBOX\n/);
+  assert.equal(boxed.details.sandbox, 'D');
+  count += 1; console.log('PASS a failed save or a refused payload is "not stored"');
+  console.log(`ASK_USER_LOGIC PASS ${count}`);
+})().catch((e) => { console.error(e); process.exit(1); });

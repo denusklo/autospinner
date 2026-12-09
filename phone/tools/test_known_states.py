@@ -128,10 +128,10 @@ class RulesTest(unittest.TestCase):
         self.assertIsNone(rules.lookup_crop(cv2.imencode('.png', self.tiles[0])[1].tobytes(), disguise_ruled_out=True).token)
 
     def test_unsupported_concealed_states_still_stop(self):
-        for n, state in enumerate(('hidden', 'disguised', 'fogged', 'hurricane')):
+        for n, state in enumerate(('hidden', 'monochrome', 'disguised', 'fogged', 'hurricane')):
             self.add(n, 'fire', state, 'do not touch')
         rules = self.rules()
-        for n, state in enumerate(('hidden', 'disguised', 'fogged', 'hurricane')):
+        for n, state in enumerate(('hidden', 'monochrome', 'disguised', 'fogged', 'hurricane')):
             self.assertIsNone(rules.lookup('fire', state).token)
             self.assertIsNone(rules.lookup_crop(cv2.imencode('.png', self.tiles[n])[1].tobytes(), disguise_ruled_out=True).token)
 

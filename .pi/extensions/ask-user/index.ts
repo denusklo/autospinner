@@ -10,14 +10,33 @@
  * - This extension never sends phone input: it only runs pane_answer.py and opens a file viewer.
  * Tracked in git (.pi/extensions/ask-user, user-approved 2026-12-09). Logic lives in logic.js (tested offline).
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import * as piTui from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { makeForm } from "./form.js";
-import logic from "./logic.js";
+
+// logic.js, form.js and halfblock.js are plain CommonJS files. /reload re-reads this index.ts but pi can keep the OLD
+// logic.js in its module cache (once: "receiptText is not a function" after a stored answer). So they are loaded fresh
+// on every question (the cache entries are removed first), and the shared VERSION number must match this one; if it does
+// not, the tool says "restart pi" instead of running half old, half new code.
+const EXPECTED_VERSION = 5;
+const HERE = typeof __filename === "string" ? dirname(__filename) : dirname(fileURLToPath(import.meta.url));
+const nodeRequire = createRequire(join(HERE, "index.ts"));
+function loadFresh(): { logic: any; makeForm: any; error?: string } {
+	for (const file of ["halfblock.js", "logic.js", "form.js"]) {
+		try { delete nodeRequire.cache[nodeRequire.resolve(join(HERE, file))]; } catch { /* not loaded yet */ }
+	}
+	const logic = nodeRequire(join(HERE, "logic.js"));
+	const form = nodeRequire(join(HERE, "form.js"));
+	if (logic.VERSION !== EXPECTED_VERSION || form.VERSION !== EXPECTED_VERSION) {
+		return { logic, makeForm: form.makeForm, error: `The ask-user files are out of step (index.ts ${EXPECTED_VERSION}, logic.js ${logic.VERSION}, form.js ${form.VERSION}). /reload kept an old copy: restart pi.` };
+	}
+	return { logic, makeForm: form.makeForm };
+}
 
 interface Prepared {
 	key: string;
@@ -43,6 +62,7 @@ const Params = Type.Object({
 
 export default function askUser(pi: ExtensionAPI) {
 	const ROOT_HINT = "pi must run from the repository root";
+	let logic: any = loadFresh().logic;
 
 	async function python(cwd: string, args: string[], signal?: AbortSignal) {
 		const result = await pi.exec(logic.pythonPath(cwd), args, { cwd, signal, timeout: 120_000 });
@@ -59,6 +79,9 @@ export default function askUser(pi: ExtensionAPI) {
 	async function ask(ctx: any, params: any, signal?: AbortSignal, sandbox?: { review: string; datasets: string }) {
 		// ASK_USER_SANDBOX=<folder>: store into <folder>/review and learn in <folder> (live tests; never the real review queue)
 		if (!sandbox && process.env.ASK_USER_SANDBOX) sandbox = { review: join(process.env.ASK_USER_SANDBOX, "review"), datasets: process.env.ASK_USER_SANDBOX };
+		const loaded = loadFresh();
+		logic = loaded.logic;
+		if (loaded.error) return { content: [{ type: "text", text: `Error: ${loaded.error}` }], details: { error: loaded.error }, isError: true };
 		const checked = logic.validateParams(params, ctx.cwd);
 		if (!checked.ok) return { content: [{ type: "text", text: `Error: ${checked.error}` }], details: { error: checked.error }, isError: true };
 		const extra = sandbox ? ["--review", sandbox.review, "--datasets", sandbox.datasets] : [];
@@ -77,7 +100,7 @@ export default function askUser(pi: ExtensionAPI) {
 		if (sandboxNote) ctx.ui.notify(sandboxNote, "error");
 		const form = await ctx.ui.custom<Record<string, unknown> | null>(
 			(tui: any, theme: any, _kb: any, done: (v: Record<string, unknown> | null) => void) =>
-				makeForm(piTui, tui, theme, done, prepared, checked.options, (file: string) => openFile(file)),
+				loaded.makeForm(piTui, tui, theme, done, prepared, checked.options, (file: string) => openFile(file), () => contactSheet(ctx.cwd, sandbox?.review, signal)),
 			{ blocked: { kind: "question", message: prepared.question ?? "Identify this rune" } } as any,
 		);
 		if (form && (form as any).error) {   // the form failed internally: the question stays queued for the review page
@@ -86,21 +109,21 @@ export default function askUser(pi: ExtensionAPI) {
 			return { content: [{ type: "text", text }], details: { fallback: true, formError: (form as any).error, key: prepared.key } };
 		}
 		if (!form) return { content: [{ type: "text", text: "User cancelled. No answer was stored. Do not continue without an answer." }], details: { cancelled: true, key: prepared.key } };
-		const directory = mkdtempSync(join(tmpdir(), "ask-user-"));
-		try {
-			const file = join(directory, "payload.json");
-			writeFileSync(file, JSON.stringify(logic.buildPayload(prepared, form)), "utf8");
-			const saved = await python(ctx.cwd, logic.saveArgs(file, extra), signal);
-			const receipt = logic.receiptText(saved);
-			ctx.ui.notify(receipt, "info"); // a one-line receipt in the pane
-			const text = `${sandboxNote ? `${sandboxNote}\n` : ""}${logic.resultText(saved)}\n${receipt}`;
-			return { content: [{ type: "text", text }], details: sandbox ? { ...saved, sandbox: sandbox.datasets } : saved };
-		} catch (error) {
-			const message = `Error: the answer was not stored: ${(error as Error).message}`;
-			return { content: [{ type: "text", text: message }], details: { error: message }, isError: true };
-		} finally {
-			rmSync(directory, { recursive: true, force: true });
-		}
+		// The save is the point of no return: logic.storeAnswer reports a later failure as "answer stored; receipt failed".
+		return logic.storeAnswer(
+			{ run: (args: string[]) => python(ctx.cwd, args, signal), notify: (text: string, level: string) => ctx.ui.notify(text, level) },
+			prepared, form, extra, sandbox, sandboxNote,
+		);
+	}
+
+	// Key [a] of the form: build ONE contact sheet PNG (all types and states with their names) on demand in the temp folder
+	// and open it in the default viewer. Only runs phone/tools/state_examples.py, which reads files and writes one PNG.
+	async function contactSheet(cwd: string, review: string | undefined, signal?: AbortSignal) {
+		const file = join(mkdtempSync(join(tmpdir(), "ask-user-sheet-")), "contact-sheet.png");
+		const result = await pi.exec(logic.pythonPath(cwd), logic.sheetArgs(file, review), { cwd, signal, timeout: 120_000 });
+		if (result.code !== 0) throw new Error(`state_examples.py failed (exit ${result.code}). ${String(result.stderr).trim().slice(-200)}`);
+		openFile(file);
+		return file;
 	}
 
 	function openFile(file: string) {

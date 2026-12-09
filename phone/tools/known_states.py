@@ -16,7 +16,7 @@ from review_queue import (BASES, HANDLING, ORDINARY, REVIEW, QuestionIndex, item
 from rune_data import cells, frame
 
 COLORS = dict(water='w', fire='f', wood='g', light='l', dark='d', heart='h')
-ORDINARY_STATES = {'normal', 'enhanced', 'elf_mark', 'disaster_mark'}
+ORDINARY_STATES = {'normal', 'enhanced', 'elf_mark', 'race_mark', 'disaster_mark'}
 CONTACT_ONLY_STATES = ORDINARY_STATES | {'weathered'}
 
 

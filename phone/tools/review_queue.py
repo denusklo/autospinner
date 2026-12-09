@@ -11,14 +11,53 @@ import time
 
 REPO=Path(__file__).resolve().parents[2]
 REVIEW=REPO/'phone/datasets/review'
-FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks','answer')
+FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks','answer','extra')
 RUNE_PROMPT='What are the rune type, state, and handling?'
 CARD_PROMPT='What is the name on this card?'
 BASES=('water','fire','wood','light','dark','heart','unknown')
 # CSV identifiers. Keep existing spellings and the custom-name option last.
 STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bubble','shattered',
         'briar','thorn','shield','curse','iced','hurricane','burning','edge_no_clear','no_solvable',
-        'hidden','disguised','elf_mark','disaster_mark','go','end','puzzle_outline','new')
+        'hidden','monochrome','disguised','elf_mark','race_mark','disaster_mark','go','end','puzzle_outline','new')
+# Optional details stored with an answer (column 'extra', JSON). They never change the label: training keeps ONE class
+# (frozen, race_mark) until examples of each level or race exist. elf_mark is the old spelling of race_mark with race 妖精類.
+FROZEN_LEVELS=('level 1','level 2','level 3','not sure')
+RACES=('神族','魔族','人類','獸類','龍類','妖精類','機械族','not sure')
+LEGACY_STATES={'elf_mark':('race_mark',{'race':'妖精類'})}
+
+
+def clean_extra(states,extra):
+    """JSON text of the optional details, or ''. frozen_level needs the state frozen, race needs race_mark (or the old elf_mark)."""
+    if not extra: return ''
+    if not isinstance(extra,dict) or set(extra)-{'frozen_level','race'}: raise ValueError('Unknown extra detail.')
+    out={}
+    names=set(states)
+    if 'frozen_level' in extra:
+        if extra['frozen_level'] not in FROZEN_LEVELS: raise ValueError('Choose level 1, 2, 3 or not sure.')
+        if 'frozen' not in names: raise ValueError('A frozen level needs the state frozen.')
+        out['frozen_level']=extra['frozen_level']
+    if 'race' in extra:
+        if extra['race'] not in RACES: raise ValueError('Choose one of the listed races or not sure.')
+        if not names&{'race_mark','elf_mark'}: raise ValueError('A race needs the state race_mark.')
+        out['race']=extra['race']
+    return json.dumps(out,ensure_ascii=False,sort_keys=True) if out else ''
+
+
+def read_extra(text):
+    """The details of a saved answer as a dict (an old sheet has none)."""
+    try: value=json.loads(text) if text else {}
+    except ValueError: return {}
+    return value if isinstance(value,dict) else {}
+
+
+def legacy_view(states,extra):
+    """(states, extra) with the old state names read as today's: elf_mark -> race_mark with race 妖精類. Stored labels are not rewritten."""
+    out=[]; extra=dict(extra)
+    for name in states:
+        new,add=LEGACY_STATES.get(name,(name,{}))
+        if new not in out: out.append(new)
+        for k,v in add.items(): extra.setdefault(k,v)
+    return out,extra
 ORDINARY='normal (no special rule)'
 HANDLING=(ORDINARY,'clear only if useful','must clear','must not clear','do not touch','unknown')
 
@@ -37,6 +76,12 @@ def rune_label(base,state):
     return base+':'+';'.join(variants)
 
 
+def drop_normal(names):
+    """'normal' means no state: with any other state it is dropped (work order 50)."""
+    names=list(names)
+    return [n for n in names if n!='normal'] if len(names)>1 else names
+
+
 def selected_states(choices,new_state):
     # The HTTP form sends a repeated field. Existing callers can still pass one choice.
     if isinstance(choices,str): choices=[choices]
@@ -46,7 +91,7 @@ def selected_states(choices,new_state):
         new_state=new_state.strip()
         if not new_state or ';' in new_state or new_state in STATES:
             raise ValueError('Give the new state a distinct name without a semicolon.')
-    state=';'.join(new_state if c=='new' else c for c in STATES if c in choices)
+    state=';'.join(new_state if c=='new' else c for c in STATES if c in choices and not (c=='normal' and len(choices)>1))
     state_names(state)
     return state
 
@@ -154,8 +199,8 @@ def answered(entry,prompt):
     return bool(entry.get('source')=='user' and entry.get('label'))
 
 
-def human_label(review,key,form,source='user'):
-    r=item(review,key); base=state=handling=''; remarks=form.get('remarks','').strip()
+def human_label(review,key,form,source='user'):   # form may carry 'extra': {'frozen_level','race'}
+    r=item(review,key); base=state=handling=extra=''; remarks=form.get('remarks','').strip()
     if len(remarks)>1500: raise ValueError('Keep remarks under 1,500 characters.')
     if source!='user' or 'source' in form: raise ValueError('Answer on the review page.')
     prompt=QuestionIndex(review).prompt(key,r); answer_text=''
@@ -172,11 +217,12 @@ def human_label(review,key,form,source='user'):
         base=form.get('base',''); handling=form.get('handling','')
         if base not in BASES or handling not in HANDLING: raise ValueError('Choose a rune type and a handling rule.')
         state=selected_states(form.get('state'),form.get('new_state',''))
-        label=rune_label(base,state)
+        if 'hidden' in state_names(state): base='unknown'   # a question-mark rune hides its type: every path agrees
+        label=rune_label(base,state); extra=clean_extra(state_names(state),form.get('extra'))
     image=r['files']['grid' if r['kind']=='portraits' else 'pre']
     answer=dict(id=key,label=label,answer=answer_text,source=source,evidence=prompt_version(prompt) if prompt else image,
                 who='user',time=datetime.now(timezone.utc).isoformat(),
-                base=base,state=state,handling=handling,remarks=remarks)
+                base=base,state=state,handling=handling,remarks=remarks,extra=extra if not prompt and r['kind']!='portraits' else '')
     def replace(rows):
         if key not in rows: raise ValueError('This item is not in the queue.')
         rows[key]=answer

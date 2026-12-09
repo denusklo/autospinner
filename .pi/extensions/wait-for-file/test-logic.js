@@ -42,7 +42,7 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
 
   await test('file never appears: wait ends when the bash ends, normal error follows (read not blocked)', async () => {
     const w = world();
-    w.tracker.start('b1', 'bash', { command: 'sleep 1; echo hi' });
+    w.tracker.start('b1', 'bash', { command: 'sleep 1; echo hi > nope.png' });
     w.at(1000, () => w.tracker.end('b1'));
     const r = await logic.waitForRead({ path: 'nope.png', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
     assert.equal(r.reason, 'bash ended, file missing'); assert.ok(r.ms <= 1200);
@@ -50,11 +50,11 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
 
   await test('never appears and bash never ends: stops at the 120 s cap or the bash timeout', async () => {
     const w = world();
-    w.tracker.start('b1', 'bash', { command: 'sleep 999' });
+    w.tracker.start('b1', 'bash', { command: 'sleep 999; cp a x.png' });
     let r = await logic.waitForRead({ path: 'x.png', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
     assert.equal(r.reason, 'timeout'); assert.ok(r.ms >= 120000 && r.ms < 120300, String(r.ms));
     const w2 = world();
-    w2.tracker.start('b2', 'bash', { command: 'sleep 999', timeout: 5 });
+    w2.tracker.start('b2', 'bash', { command: 'sleep 999 > x.png', timeout: 5 });
     r = await logic.waitForRead({ path: 'x.png', cwd, tracker: w2.tracker, fsApi: w2.fsApi, sleep: w2.sleep, now: w2.now });
     assert.equal(r.reason, 'timeout'); assert.ok(r.ms >= 5000 && r.ms < 5300, String(r.ms));
   });
@@ -122,7 +122,7 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
 
   await test('aborted signal ends the wait; a leading @ in the path is ignored', async () => {
     const w = world(); const f = path.join(cwd, 'q.png');
-    w.tracker.start('b1', 'bash', { command: 'sleep 9' });
+    w.tracker.start('b1', 'bash', { command: 'sleep 9 > q.png' });
     const ac = new AbortController(); ac.abort();
     const r = await logic.waitForRead({ path: '@q.png', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now, signal: ac.signal });
     assert.equal(r.reason, 'aborted');
@@ -141,13 +141,108 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  await test('index.ts wiring: read is re-registered, tracked by execution events, falls back on errors', () => {
+  await test('M1: a missing file that no running bash names does not wait (typo next to a long build)', async () => {
+    const w = world();
+    w.tracker.start('b1', 'bash', { command: 'pytest -x tests/' });
+    const r = await logic.waitForRead({ path: 'notes.md', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
+    assert.deepEqual([r.waited, r.ms], [false, 0]);
+  });
+
+  await test('M2: whole-path match only; an existing file is waited for only when the command writes it', async () => {
+    const abs = path.join(cwd, 'run17', 's4.png');
+    const n = (cmd, write) => logic.commandNames(cmd, abs, cwd, process.platform, write);
+    assert.equal(n('cp a.png run17/data.png', false), false);
+    assert.equal(n('cp a.png xrun17/s4.png', false), false);
+    assert.equal(n('cat run17/s4.png.bak', false), false);
+    assert.equal(n('cat run17/s4.png', false), true);
+    assert.equal(n('python analyze.py run17/s4.png', true), false);
+    assert.equal(n('cat run17/s4.png | wc', true), false);
+    assert.equal(n('adb exec-out screencap -p > run17/s4.png', true), true);
+    assert.equal(n('adb exec-out screencap -p >run17/s4.png', true), true);
+    assert.equal(n('cmd >> "run17/s4.png"', true), true);
+    assert.equal(n('curl -o run17/s4.png http://x', true), true);
+    assert.equal(n('x | tee run17/s4.png', true), true);
+    assert.equal(n('cp /tmp/a.png run17/s4.png; echo ok', true), true);
+    assert.equal(n('cp run17/s4.png /tmp/b.png', true), false);
+    assert.equal(n('dd of=run17/s4.png', true), true);
+    // existing file, bash only reads it: no wait
+    const w = world(); w.files.set(abs, png(10));
+    w.tracker.start('b1', 'bash', { command: 'python analyze.py run17/s4.png' });
+    return logic.waitForRead({ path: 'run17/s4.png', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now }).then((r) => assert.equal(r.waited, false));
+  });
+
+  await test('M3: ~ and unicode-space paths are never waited for', async () => {
+    for (const p of ['~/x.png', '@~/x.png', 'shot\u202F1.png', 'a\u00A0b.png']) {
+      const w = world();
+      w.tracker.start('b1', 'bash', { command: 'sleep 5 > ' + p });
+      const r = await logic.waitForRead({ path: p, cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
+      assert.equal(r.waited, false, p);
+    }
+  });
+
+  await test('L2: realSleep leaves no abort listener behind', async () => {
+    const ac = new AbortController();
+    let added = 0; let removed = 0;
+    const add = ac.signal.addEventListener.bind(ac.signal); const rem = ac.signal.removeEventListener.bind(ac.signal);
+    ac.signal.addEventListener = (...a) => { added += 1; return add(...a); };
+    ac.signal.removeEventListener = (...a) => { removed += 1; return rem(...a); };
+    // waitForRead without sleep option uses the real sleep; one poll then the bash ends
+    const tracker = logic.createTracker();
+    tracker.start('b1', 'bash', { command: 'x > l2.png' });
+    setTimeout(() => tracker.end('b1'), 250);
+    await logic.waitForRead({ path: 'l2.png', cwd, tracker, signal: ac.signal });
+    assert.ok(added >= 2); assert.equal(added, removed);
+  });
+
+  await test('L3: the registered execute() (fake pi): waits, notifies, falls back, delegates', async () => {
+    const calls = [];
+    const base = async (...a) => { calls.push(a); return { content: 'READ' }; };
+    const notes = [];
+    const ctx = { cwd, ui: { notify: (m, k) => notes.push([m, k]) } };
+    // 1) wait of 0.3 s: notice + base called
+    let tracker = logic.createTracker();
+    tracker.start('b1', 'bash', { command: 'sleep 0.3 > ex.png' });
+    setTimeout(() => tracker.end('b1'), 300);
+    let fakeLogic = { waitForRead: async () => ({ waited: true, ms: 6200 }) };
+    let exec = logic.makeExecute(base, tracker, () => fakeLogic);
+    let res = await exec('id', { path: 'dir/s4.png' }, undefined, null, ctx);
+    assert.equal(res.content, 'READ'); assert.deepEqual(notes, [['read waited 6.2 s for s4.png', 'info']]);
+    assert.equal(calls[0][0], 'id');
+    // 2) short wait (< 200 ms): no notice
+    notes.length = 0;
+    fakeLogic = { waitForRead: async () => ({ waited: true, ms: 150 }) };
+    exec = logic.makeExecute(base, tracker, () => fakeLogic);
+    await exec('id', { path: 's.png' }, undefined, null, ctx);
+    assert.equal(notes.length, 0);
+    // 3) the wait throws: plain read still runs
+    fakeLogic = { waitForRead: async () => { throw new Error('boom'); } };
+    exec = logic.makeExecute(base, tracker, () => fakeLogic);
+    assert.equal((await exec('id', { path: 's.png' }, undefined, null, ctx)).content, 'READ');
+    // 4) getLogic throws, notify throws, ctx missing: still plain read
+    exec = logic.makeExecute(base, tracker, () => { throw new Error('x'); });
+    assert.equal((await exec('id', { path: 's.png' }, undefined, null, undefined)).content, 'READ');
+    fakeLogic = { waitForRead: async () => ({ waited: true, ms: 5000 }) };
+    exec = logic.makeExecute(base, tracker, () => fakeLogic);
+    assert.equal((await exec('id', { path: 's.png' }, undefined, null, { cwd, ui: { notify() { throw new Error('n'); } } })).content, 'READ');
+    // 5) no tracker: plain read
+    exec = logic.makeExecute(base, null, () => fakeLogic);
+    assert.equal((await exec('id', { path: 's.png' }, undefined, null, ctx)).content, 'READ');
+  });
+
+  await test('index.ts wiring: read re-registered through makeExecute, no tool_call handler', () => {
     const src = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
     assert.match(src, /registerTool\(\{\s*\.\.\.base/);
+    assert.match(src, /makeExecute\(/);
     assert.match(src, /tool_execution_start/); assert.match(src, /tool_execution_end/);
-    assert.match(src, /catch \{ \/\* fall back to the normal read \*\/ \}/);
     assert.doesNotMatch(src, /on\("tool_call"/);
-    assert.match(src, /return base\.execute\(/);
+  });
+
+  await test('Windows path forms with real path.win32 (only on Windows)', () => {
+    if (process.platform !== 'win32') return;
+    const c = 'C:\\Projects\\autospinner';
+    const abs = path.resolve(c, 'phone\\screenshots\\run17\\s4.png');
+    assert.equal(logic.commandNames('adb > phone\\screenshots\\RUN17\\S4.png', abs, c, 'win32', true), true);
+    assert.equal(logic.commandNames('adb > /c/Projects/autospinner/phone/screenshots/run17/s4.png', abs, c, 'win32', true), true);
   });
 
   console.log(count + ' tests passed');

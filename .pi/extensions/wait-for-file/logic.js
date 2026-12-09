@@ -12,7 +12,7 @@ const SHELL_TOOLS = new Set(['bash', 'powershell']);
 // Same spelling for a path in a command and a read path: forward slashes, Git Bash /c/x -> c:/x, lower case on Windows.
 function norm(text, platform = process.platform) {
   let s = String(text).replace(/\\/g, '/').replace(/(^|[\s"'=(;])\/([a-zA-Z])\//g, '$1$2:/');
-  s = s.replace(/\/\.\//g, '/');
+  s = s.replace(/\/\.\//g, '/').replace(/(^|[\s"'=>(;|&])\.\//g, '$1');
   return platform === 'win32' ? s.toLowerCase() : s;
 }
 
@@ -22,13 +22,52 @@ function resolveReadPath(p, cwd) {
   return path.resolve(cwd, s);
 }
 
-// Does the shell command text name this file (absolute or relative to cwd)?
-function commandNames(command, absPath, cwd, platform = process.platform) {
+// Paths the strict logic refuses to judge (the built-in read expands ~ and fixes Unicode spaces): never wait for them.
+function isUnknownPath(p) {
+  const s = String(p || '');
+  return s.startsWith('~') || s.startsWith('@~') || /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/.test(s);
+}
+
+const BEFORE_OK = /[\s"'=>(;|&]/;
+const AFTER_OK = /[\s"'<>;|&)]/;
+// Positions where `needle` stands as a whole path in `cmd` (path boundary on both sides).
+function occurrences(cmd, needle) {
+  const out = [];
+  if (!needle) return out;
+  let i = cmd.indexOf(needle);
+  while (i !== -1) {
+    const before = i === 0 ? ' ' : cmd[i - 1];
+    const end = i + needle.length;
+    const after = end >= cmd.length ? ' ' : cmd[end];
+    if (BEFORE_OK.test(before) && AFTER_OK.test(after)) out.push({ start: i, end });
+    i = cmd.indexOf(needle, i + 1);
+  }
+  return out;
+}
+
+// Is this occurrence a write target: after > or >>, -o / --output / output= / of=, tee, or the last argument of cp/mv?
+function isWriteTarget(cmd, occ) {
+  const head = cmd.slice(0, occ.start).replace(/["']$/, '').replace(/\s+$/, '');
+  if (/>$/.test(head)) return true;
+  if (/(^|[\s;|&])(-o|-O|--output|--out)$/.test(head)) return true;
+  if (/(output|of)=$/.test(cmd.slice(0, occ.start).replace(/["']$/, ''))) return true;
+  if (/(^|[\s;|&])tee(\s+-a)?$/.test(head)) return true;
+  const segStart = Math.max(cmd.lastIndexOf(';', occ.start), cmd.lastIndexOf('|', occ.start), cmd.lastIndexOf('&', occ.start)) + 1;
+  const tail = cmd.slice(occ.end).replace(/^["']/, '');
+  if (/^\s*($|[;|&])/.test(tail) && /^\s*(cp|mv|copy|move)\s/.test(cmd.slice(segStart))) return true;
+  return false;
+}
+
+// Does the shell command text name this file (absolute or relative to cwd)? Strict: whole-path match only.
+// writeOnly: the command must also write to it (existing file); a missing file only needs to be named.
+function commandNames(command, absPath, cwd, platform = process.platform, writeOnly = false) {
   const cmd = norm(command, platform);
-  const abs = norm(absPath, platform);
-  if (cmd.includes(abs)) return true;
+  const needles = [norm(absPath, platform)];
   const rel = norm(path.relative(cwd, absPath), platform);
-  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && cmd.includes(rel)) return true;
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) needles.push(rel);
+  for (const n of needles) {
+    for (const occ of occurrences(cmd, n)) if (!writeOnly || isWriteTarget(cmd, occ)) return true;
+  }
   return false;
 }
 
@@ -56,8 +95,12 @@ function createTracker(now = Date.now) {
 }
 
 const realSleep = (ms, signal) => new Promise((resolve) => {
-  const t = setTimeout(resolve, ms);
-  if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+  let onAbort = null;
+  const t = setTimeout(() => { if (signal && onAbort) signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+  if (signal) {
+    onAbort = () => { clearTimeout(t); resolve(); };
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
 });
 
 /**
@@ -72,17 +115,14 @@ async function waitForRead(opts) {
   const abs = resolveReadPath(opts.path, opts.cwd);
   const t0 = now();
   const stat = () => { try { return fsApi.statSync(abs); } catch (_) { return null; } };
+  if (isUnknownPath(opts.path)) return { waited: false, ms: 0, reason: 'path not judged (~ or unicode space)' };
   const bashes = opts.tracker.inflight();
   if (bashes.length === 0) return { waited: false, ms: 0, reason: 'no bash in flight' };
 
   const exists = !!stat();
-  let watched;
-  if (exists) {
-    watched = bashes.filter((b) => commandNames(b.command, abs, opts.cwd, platform));
-    if (watched.length === 0) return { waited: false, ms: 0, reason: 'file exists, no bash names it' };
-  } else {
-    watched = bashes;
-  }
+  // Strict: only a bash call whose command names this path (existing file: as a write target) is waited for.
+  const watched = bashes.filter((b) => commandNames(b.command, abs, opts.cwd, platform, exists));
+  if (watched.length === 0) return { waited: false, ms: 0, reason: exists ? 'file exists, no bash writes it' : 'no bash names the missing file' };
   // Longest allowed wait: the remaining time of the watched bash calls (their timeout), at most 120 s.
   let limit = MAX_WAIT_MS;
   if (watched.every((b) => b.timeoutSec)) {
@@ -117,4 +157,19 @@ async function waitForRead(opts) {
   }
 }
 
-module.exports = { VERSION, STABLE_MS, POLL_MS, MAX_WAIT_MS, norm, resolveReadPath, commandNames, isComplete, createTracker, waitForRead };
+// The execute() of the replacement read tool. Any failure of the wait or of the notice falls back to the plain read.
+function makeExecute(baseExecute, tracker, getLogic) {
+  return async function execute(toolCallId, params, signal, onUpdate, ctx) {
+    try {
+      if (tracker) {
+        const r = await getLogic().waitForRead({ path: params && params.path, cwd: (ctx && ctx.cwd) || process.cwd(), tracker, signal });
+        if (r.waited && r.ms >= 200) {
+          try { ctx.ui.notify('read waited ' + (r.ms / 1000).toFixed(1) + ' s for ' + path.basename(String(params.path)), 'info'); } catch (_) { /* ignore */ }
+        }
+      }
+    } catch (_) { /* fall back to the normal read */ }
+    return baseExecute(toolCallId, params, signal, onUpdate, ctx);
+  };
+}
+
+module.exports = { makeExecute, isUnknownPath, occurrences, isWriteTarget, VERSION, STABLE_MS, POLL_MS, MAX_WAIT_MS, norm, resolveReadPath, commandNames, isComplete, createTracker, waitForRead };

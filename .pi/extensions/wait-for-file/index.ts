@@ -8,7 +8,7 @@
  * Never touches another tool. Tracked in git (.pi/extensions/wait-for-file, user-approved 2026-12-09).
  */
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createReadToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -35,16 +35,8 @@ export default function (pi: ExtensionAPI) {
 	const base: any = createReadToolDefinition(process.cwd());
 	pi.registerTool({
 		...base,
-		async execute(toolCallId: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
-			try {
-				if (logic && tracker) {
-					const r = await logic.waitForRead({ path: params?.path, cwd: ctx?.cwd ?? process.cwd(), tracker, signal });
-					if (r.waited && r.ms >= 200) {
-						try { ctx?.ui?.notify?.(`read waited ${(r.ms / 1000).toFixed(1)} s for ${basename(String(params.path))}`, "info"); } catch { /* ignore */ }
-					}
-				}
-			} catch { /* fall back to the normal read */ }
-			return base.execute(toolCallId, params, signal, onUpdate, ctx);
-		},
+		execute: logic
+			? logic.makeExecute((...a: any[]) => base.execute(...a), tracker, () => logic)
+			: base.execute,
 	});
 }

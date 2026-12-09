@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from threading import Thread
 from unittest.mock import Mock, patch
 
 import cv2
@@ -322,13 +323,26 @@ if phase == 'cleanup': warn()
         # Real unbuffered OS pipe. The local Python child never reads stdin. No ADB.
         # Work order 60: no stopwatch. The child sleeps far longer than any run and never reads. A write that waited for the reader would
         # block for ever (the runner's file timeout would stop it); a non-blocking write fills the pipe and raises OSError at once.
+        # Review 60 round 1: the write loop runs in a thread that must finish within 60 s. A blocking write never finishes; killing the child
+        # afterwards would turn it into an OSError that assertRaises accepts, so the test looks at the thread BEFORE it kills the child.
+        outcome = []
         with subprocess.Popen([sys.executable,'-B','-c','import time; time.sleep(600)'],stdin=subprocess.PIPE,bufsize=0) as p:
             try:
                 drag.nonblocking_input(p.stdin)
-                with self.assertRaises(OSError):
-                    for _ in range(8192): drag.write_packet(p.stdin,b'x'*512)
+                def fill():
+                    try:
+                        for _ in range(8192): drag.write_packet(p.stdin,b'x'*512)
+                        outcome.append('wrote everything')
+                    except OSError as error:
+                        outcome.append(error)
+                writer = Thread(target=fill, daemon=True); writer.start(); writer.join(60)
+                finished = not writer.is_alive()
                 self.assertIsNone(p.poll())   # the child is still alive and still not reading
             finally: p.kill()
+        writer.join(10)
+        self.assertTrue(finished, 'the write waited for the reader')
+        self.assertEqual(len(outcome), 1)
+        self.assertIsInstance(outcome[0], OSError)   # the full pipe was refused, not written
 
     def test_fast_hold_schedule_rests_on_the_final_cell_only(self):
         fast, hold, cons = tp.FAST, tp.FAST_HOLD, tp.CONSERVATIVE

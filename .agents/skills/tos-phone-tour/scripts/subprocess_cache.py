@@ -7,7 +7,8 @@ every file argument (board files, PNGs and the program itself, e.g. phone/autosp
 and of every repository file that program loads (require / import graph: algorithm.js, parallel.js, puzzle-*.js, the
 shadow reader's Python modules; not the untracked model files, whose hash is in the output),
 so a changed solver, dependency or board simply misses the cache and runs for real. The file is
-fixtures/freeze-live/subprocess-cache.json. Regenerate it with `python regen_subprocess_cache.py`
+fixtures/freeze-live/subprocess-cache.json. Regenerate it with `node docs/shared-harness/regen-test-caches.js`
+(`regen_subprocess_cache.py` records the guard-shell cache too and needs WSL)
 (FREEZE_CACHE=record keeps only the entries a full run used; FREEZE_CACHE=update keeps the entries that hit, adds the misses and drops the rest: no real shell needed). FREEZE_CACHE=strict fails on a miss.
 """
 import atexit
@@ -19,6 +20,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import strict_cache
 
 CACHE_FILE = Path(__file__).resolve().parent/'fixtures/freeze-live/subprocess-cache.json'
 CACHED = ('node', 'python', 'python.exe', Path(sys.executable).name)
@@ -143,7 +146,7 @@ class Cache:
         hit = self.store.get(k)
         if hit is None:
             if MODE == 'strict':
-                raise AssertionError(f'subprocess cache miss: {[str(c) for c in cmd][:4]}; run regen_subprocess_cache.py')
+                strict_cache.miss(f'subprocess cache miss: {[str(c) for c in cmd][:4]}')
             self.misses += 1
             done = self.real(cmd, *args, **kw)
             out, err = done.stdout, done.stderr
@@ -198,7 +201,7 @@ def shell_get(key):
     if hit is not None:
         _shell['used'][key] = hit
     elif MODE == 'strict':
-        raise AssertionError('guard shell cache miss; run regen_subprocess_cache.py')
+        strict_cache.miss('guard shell cache miss (needs regen_subprocess_cache.py with WSL)')
     return hit
 
 

@@ -17,6 +17,7 @@ import numpy as np
 
 import drag
 import ocr_cache
+import strict_cache
 import turn
 
 # Saved local evidence (not in Git): in a builder worktree set TOS_SHOTS=<main folder>/phone/screenshots.
@@ -86,8 +87,8 @@ def cached_inspect(cmd, input=None, **kw):
     key = hashlib.sha1(code_hash().encode() + repr(portable).encode() + input_digest(input)).hexdigest()
     sink = kw.get('stdout')
     _node_used.add(key)
-    if key not in _node_cache and not NODE_WRITE and os.environ.get('FREEZE_CACHE') == 'strict':
-        raise AssertionError(f'turn node cache miss for {cmd[2:4]}: the solver code or a frame changed; run TURN_CACHE_WRITE=1 python test_turn.py (work order 60)')
+    if key not in _node_cache and not NODE_WRITE and strict_cache.enabled():
+        strict_cache.miss(f'turn node cache miss for {cmd[2:4]}: the solver code or a frame changed')
     if key in _node_cache and not NODE_WRITE:
         code, text = _node_cache[key]
         if sink is not None and sink is not sp.PIPE:

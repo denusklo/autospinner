@@ -51,7 +51,8 @@ function mainFolder() {
   const r = spawnSync('git', ['-C', ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
   if (r.status !== 0) return ROOT;
   const main = path.dirname(path.resolve(r.stdout.trim()));
-  return path.resolve(main) === ROOT ? ROOT : main;
+  const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);   // drive letter and folder case do not matter on Windows
+  return same(path.resolve(main), ROOT) ? ROOT : main;
 }
 
 function pythonCommand() {
@@ -171,9 +172,9 @@ async function main() {
   const failed = results.filter(r => r.code !== 0);
   for (const r of failed) console.error(`\n--- ${r.file} (exit ${r.code}${r.timedOut ? ', timed out' : ''}) ---\n${r.output.split(/\r?\n/).slice(-25).join('\n')}`);
   if (argv.includes('--record-timings')) {
-    // Only files that passed are recorded (a failing file can stop early and look fast).
+    // Only files that passed are recorded (a failing file can stop early and look fast); a full run replaces the whole table (no stale keys).
     const timings = Object.fromEntries(results.filter(r => r.code === 0).sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
-    fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...loadTimings(), ...timings }, null, 1) + '\n');
+    fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...(full ? {} : loadTimings()), ...timings }, null, 1) + '\n');
     console.log(`timings of ${Object.keys(timings).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
   }
   console.log(failed.length ? `RUN_TESTS FAIL (${full ? 'full' : 'fast'})` : `RUN_TESTS PASS (${full ? 'full' : 'fast'})`);

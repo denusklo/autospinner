@@ -101,7 +101,7 @@ class RulesTest(unittest.TestCase):
         self.assertIsNone(self.rules().lookup('fire', 'enhanced').token)
         update(evidence=str(self.data / 'wrong.png'))
         code, answer = self.cli('--cell', 'fire', 'enhanced')
-        self.assertEqual(code, 1); self.assertIn('evidence', answer['reason'])
+        self.assertEqual(code, 1); self.assertIn('skipped alone', answer['reason'])   # work order 62: skipped alone, not an invalid store
 
     def test_correction_portable_only_and_tied_conflict(self):
         key, r = self.add(0, 'light', 'enhanced')
@@ -250,6 +250,70 @@ class RulesTest(unittest.TestCase):
         portable = next((self.public / 'crops').iterdir()); portable.write_bytes(b'damaged')
         with self.assertRaises(ValueError):
             ks.KnownStates(self.data / 'absent')
+
+    def other_frame(self, name, shade):
+        """A second source frame (another file) and its cell tiles."""
+        board = np.zeros((2340, 1080, 3), np.uint8)
+        tiles = list(cells(board))
+        for n, tile in enumerate(tiles):
+            tile[:] = (shade, 90 + n, 200 - n)
+        path = self.data / name
+        self.assertTrue(cv2.imwrite(str(path), board))
+        return path, tiles, digest(path)
+
+    def add_on(self, path, tiles, frame, n, base, states, handling=ORDINARY):
+        meta = dict(kind='cells', col=n % 6, row=n // 6, run='test', frame=frame, files={'pre': str(path)}, flags=[])
+        key = record(self.review, tiles[n], meta)
+        register(self.review, [key])
+        return key, human_label(self.review, key, dict(base=base, state=states, handling=handling))
+
+    def test_changed_or_missing_source_frame_skips_that_answer_alone(self):
+        """Work order 62 (case f): the overwritten source frame of ONE answer must not make the whole store invalid."""
+        path2, tiles2, frame2 = self.other_frame('pre2.png', 11)
+        path3, tiles3, frame3 = self.other_frame('pre3.png', 12)
+        good, _ = self.add(0, 'water', 'sticky', 'do not touch')
+        bad, _ = self.add_on(path2, tiles2, frame2, 3, 'heart', 'sticky', 'do not touch')
+        gone, _ = self.add_on(path3, tiles3, frame3, 4, 'fire', 'enhanced')
+        path2.write_bytes(b'overwritten by a later capture')   # the changed frame
+        path3.unlink()                                         # the missing frame
+        rules = self.rules()
+        self.assertEqual(sorted(k for k, _ in rules.skipped), sorted([bad, gone]))
+        self.assertEqual(rules.lookup('water', 'sticky').handling, 'do not touch')   # the good answer is in use
+        self.assertEqual(rules.lookup('water', 'sticky').reason, 'unknown or unsupported rule')
+        self.assertIn(self.rules().covered(cv2.imencode('.png', self.tiles[0])[1].tobytes())[0], (True,))
+        self.assertFalse(rules.covered(cv2.imencode('.png', tiles2[3])[1].tobytes())[0])   # the skipped one gives no rule
+        lines = rules.skipped_lines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(line.startswith('warning: saved answer ') and 'skipped alone' in line for line in lines))
+
+    def test_skipped_answer_blocks_an_older_answer_of_the_same_cell(self):
+        """Strict: a newer answer that is skipped must not let the older answer of that cell come back."""
+        key, r = self.add(0, 'water', 'enhanced')
+        newer = dict(r, base='dark', label='dark:enhanced', time='2099-01-01T00:00:00+00:00')
+        change(self.review, lambda rows: rows.update({key: newer}))
+        self.assertEqual(self.rules().lookup('dark', 'enhanced').handling, ORDINARY)
+        self.pre.write_bytes(b'replaced')
+        rules = self.rules()
+        self.assertEqual([k for k, _ in rules.skipped], [key])
+        self.assertIsNone(rules.lookup('dark', 'enhanced').token)
+        self.assertIsNone(rules.lookup('water', 'enhanced').token)
+
+    def test_audit_lists_skipped_answers(self):
+        path2, tiles2, frame2 = self.other_frame('pre2.png', 11)
+        self.add(0, 'water', 'sticky', 'do not touch')
+        bad, _ = self.add_on(path2, tiles2, frame2, 3, 'heart', 'sticky', 'do not touch')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(ks.main(['--audit', '--review', str(self.review)]), 0)
+        self.assertIn('0 of 2 saved answers skipped', out.getvalue())
+        path2.write_bytes(b'overwritten')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(ks.main(['--audit', '--review', str(self.review)]), 1)
+        text = out.getvalue()
+        self.assertIn(bad[:12] + ' heart:sticky', text)
+        self.assertIn('SKIPPED (Source frame changed.)', text)
+        self.assertIn('1 of 2 saved answers skipped', text)
 
 
 if __name__ == '__main__':

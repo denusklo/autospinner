@@ -22,9 +22,9 @@ ENHANCED_RGB = {'w': (118, 193, 239), 'f': (246, 101, 67), 'l': (241, 188, 51), 
 ELECTRIC_RGB = ((172, 248, 247), (191, 251, 250))
 NAMES = {'w': 'Water', 'f': 'Fire', 'g': 'Wood', 'l': 'Light', 'd': 'Dark', 'h': 'Heart'}
 LETTER_OF = {v.lower(): k for k, v in NAMES.items()}
-TOL = 15.0          # mean colour within this distance of the signature
+TOL = 30.0          # mean colour within this distance of the signature (work order 62: 15 -> 30; the enhanced Dark rows of relic-run w4 sit at 24-25 from the signature, the next signature is 82+ away)
 MARGIN = 30.0       # the next enhanced signature is at least this much farther
-MAX_CLASSIFIER_DISTANCE = 0.45  # 1-NN distance for "the classifier is sure it is an enhanced rune" (right cells: 0.27-0.31; non-enhanced crops come as close as 0.67)
+MAX_CLASSIFIER_DISTANCE = 0.80  # 1-NN distance for "the classifier is sure it is an enhanced rune" (right cells: 0.08-0.31, the animated Dark rows of relic-run w4 0.65-0.70; work order 62 raised it from 0.45; every other glowing candidate of the saved boards is not read as enhanced at all, or at 1.13 and more: blessed shields)
 PATCH_HALF, PATCH_STEP = 55, 5  # the patch of autospin.js cellStats on the 1080x2340 frame
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or Path(__file__).resolve().parents[1] / 'datasets' / 'cells')
 

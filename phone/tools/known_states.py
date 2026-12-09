@@ -39,7 +39,14 @@ def crop_hash(raw):
     return sha(crop.tobytes())
 
 
-def user_answers(review, public, portable):
+def user_answers(review, public, portable, skipped=None, crops=None):
+    """Yield (sample, time, pixels, base, state, handling) of every valid local and portable user answer.
+
+    Work order 62: one local answer whose evidence is unusable (the source frame changed or is missing, the crop does not
+    match the frame, an inconsistent row) is skipped ALONE. It is appended to SKIPPED as (key, reason) and its sample is
+    blocked, so no older answer of the same cell takes its place. The other answers stay usable. (Before, one overwritten
+    source frame, found live as arena-t1/f2.png, made the whole store invalid and every drag was refused.)
+    CROPS (a dict, optional) receives {pixel hash: PNG bytes} of every answer that is yielded: the exemplars of the kinds."""
     @lru_cache(maxsize=4)
     def source_pixels(path, frame_hash):
         return tuple(sha(cell.tobytes()) for cell in cells(frame(Path(path), True)))
@@ -47,34 +54,46 @@ def user_answers(review, public, portable):
     questions = QuestionIndex(review)
     local, blocked = [], set()
     for key, r in sheet(review).items():
-        meta = item(review, key)
-        if meta['kind'] != 'cells':
-            continue
-        sample = sample_key(meta)
-        if not questions.recognition(key, meta):
-            # A portable row has no local question ID. Do not let it bypass a block.
-            blocked.add(sample)
-            continue
-        if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
-            continue
-        base, state, handling = (r.get(k) or '' for k in ('base', 'state', 'handling'))
-        if base not in BASES or handling not in HANDLING or rune_label(base, state) != r['label']:
-            raise ValueError('Inconsistent local rune answer.')
-        require_item_evidence(review, meta, r.get('evidence'))
-        pixels = crop_hash((review / 'items' / key / 'crop.png').read_bytes())
-        if pixels != meta['crop_hash'] or not (0 <= meta['col'] < 6 and 0 <= meta['row'] < 5):
-            raise ValueError('Local rune evidence changed.')
-        if pixels != source_pixels(meta['files']['pre'], meta['frame'])[6 * meta['row'] + meta['col']]:
-            raise ValueError('Crop does not match the cited cell.')
-        local.append((sample, r['time'], pixels, base, state, handling))
+        sample = None
+        try:
+            meta = item(review, key)
+            if meta['kind'] != 'cells':
+                continue
+            sample = sample_key(meta)
+            if not questions.recognition(key, meta):
+                # A portable row has no local question ID. Do not let it bypass a block.
+                blocked.add(sample)
+                continue
+            if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
+                continue
+            base, state, handling = (r.get(k) or '' for k in ('base', 'state', 'handling'))
+            if base not in BASES or handling not in HANDLING or rune_label(base, state) != r['label']:
+                raise ValueError('Inconsistent local rune answer.')
+            require_item_evidence(review, meta, r.get('evidence'))
+            pixels = crop_hash((review / 'items' / key / 'crop.png').read_bytes())
+            if pixels != meta['crop_hash'] or not (0 <= meta['col'] < 6 and 0 <= meta['row'] < 5):
+                raise ValueError('Local rune evidence changed.')
+            if pixels != source_pixels(meta['files']['pre'], meta['frame'])[6 * meta['row'] + meta['col']]:
+                raise ValueError('Crop does not match the cited cell.')
+            local.append((sample, r['time'], pixels, base, state, handling))
+            if crops is not None:
+                crops[pixels] = (review / 'items' / key / 'crop.png').read_bytes()
+        except (OSError, ValueError, KeyError, TypeError, cv2.error) as error:
+            if sample is not None:
+                blocked.add(sample)
+            if skipped is not None:
+                skipped.append((key, str(error) or type(error).__name__))
     yield from (answer for answer in local if answer[0] not in blocked)
     for sample, r in portable.items():
         # Legacy 'user-verified' does not distinguish a page answer from chat.
         if sample in blocked or r['source'] != RUNE_PAGE:
             continue
-        pixels = crop_hash(image(public, r))
+        raw = image(public, r)
+        pixels = crop_hash(raw)
         if pixels != r['pixel_hash']:
             raise ValueError('Portable rune pixels changed.')
+        if crops is not None:
+            crops[pixels] = raw
         yield sample, r['time'], pixels, r['type'], r['state'], r['handling']
 
 
@@ -84,10 +103,12 @@ class KnownStates:
         self.by_state = defaultdict(set)
         self.by_crop = defaultdict(set)
         self.conflicts = set()
+        self.skipped = []   # (item key, reason) of every local answer that was skipped alone (work order 62)
+        self._crops = {}    # pixel hash -> PNG bytes of the answered crops (the exemplars of the kinds)
         versions = defaultdict(dict)
         public = Path(public) if public is not None else review.parent / 'labelled'
         portable = catalogue(public)
-        for sample, when, pixels, base, state, handling in user_answers(review, public, portable):
+        for sample, when, pixels, base, state, handling in user_answers(review, public, portable, self.skipped, self._crops):
             stamp = datetime.fromisoformat(when or '')
             if stamp.utcoffset() is None:
                 raise ValueError('Missing user answer time offset.')
@@ -111,6 +132,42 @@ class KnownStates:
             if len(keys) > 1:
                 self.conflicts.update(keys)
 
+    def kind_handling(self, state):
+        """(handling, '') or (None, reason): the handling the user gave for the rune state STATE (work order 62).
+
+        One answer for ANY cell names the kind: the state is known and its handling was given. Only answers whose state set
+        is exactly {STATE} count (a combination says nothing about one state alone). Several handlings, a conflict or the
+        handling 'unknown' give no rule."""
+        keys = [k for k in self.by_state if k[1] == (state,)]
+        if not keys:
+            return None, f'no user answer for the state {state}'
+        if any(k in self.conflicts for k in keys):
+            return None, f'conflicting user answers for the state {state}'
+        handlings = set().union(*(self.by_state[k] for k in keys))
+        if len(handlings) != 1:
+            return None, f'the user answers for the state {state} give different handling: {sorted(handlings)}'
+        handling, = handlings
+        if handling == 'unknown':
+            return None, f'the user answer for the state {state} has no handling rule'
+        return handling, ''
+
+    def exemplars(self, state):
+        """[BGR 180x180 crop] of the answered cells of STATE: the user's answer teaches the kind (work order 62)."""
+        out = []
+        for pixels, keys in self.by_crop.items():
+            if keys == {(key[0], (state,)) for key in keys} and len(keys) == 1 and pixels in self._crops:
+                key, = keys
+                if key not in self.conflicts:
+                    crop = cv2.imdecode(np.frombuffer(self._crops[pixels], np.uint8), cv2.IMREAD_COLOR)
+                    if crop is not None and crop.shape == (180, 180, 3):
+                        out.append(crop)
+        return out
+
+    def skipped_lines(self):
+        """One warning line per local answer that was skipped alone (work order 62)."""
+        return [f'warning: saved answer {key[:12]} skipped alone ({reason}); the other answers stay in use; '
+                f'list them with known_states.py --audit' for key, reason in self.skipped]
+
     def lookup(self, base, state):
         """Use the independently identified base and all marks, not a model guess."""
         key = base, tuple(sorted(state_names(state)))
@@ -118,7 +175,8 @@ class KnownStates:
         if key in self.conflicts or len(answers) > 1:
             return Rule(reason='conflicting user answers')
         if not answers:
-            return Rule(reason='no user answer for this base and state set')
+            gone = f'; {len(self.skipped)} saved answer(s) skipped alone, first: {self.skipped[0][1]}' if self.skipped else ''
+            return Rule(reason='no user answer for this base and state set' + gone)
         handling, = answers
         names = set(key[1])
         token = None
@@ -160,6 +218,26 @@ class KnownStates:
 
 
 
+def audit(review=REVIEW):
+    """(lines, skipped): one line per saved review answer with its status (ok / skipped and why), then a summary.
+    Read-only. A skipped answer is listed with the cited source frame so that it can be repaired or moved to
+    labels-quarantine.csv. Work order 62."""
+    review = Path(review)
+    rules = KnownStates(review)
+    bad = dict(rules.skipped)
+    lines = []
+    for key, r in sheet(review).items():
+        try:
+            meta = item(review, key)
+            where = f"{meta.get('files', {}).get('pre', '?')} cell {meta.get('col')},{meta.get('row')}"
+        except (OSError, ValueError, KeyError, TypeError):
+            where = 'item unreadable'
+        status = f'SKIPPED ({bad[key]})' if key in bad else 'ok'
+        lines.append(f"{key[:12]} {r.get('label') or '-'} / {r.get('handling') or '-'} / {where}: {status}")
+    lines.append(f'{len(bad)} of {len(lines)} saved answers skipped; the rest is in use.')
+    return lines, len(bad)
+
+
 def _help(topic):
     import sys
     for stream in (sys.stdout, sys.stderr):
@@ -171,12 +249,22 @@ def _help(topic):
 def main(args=None):
     parser = argparse.ArgumentParser(epilog=_help('states'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--audit', action='store_true',
+                       help='list every saved answer and the ones that are skipped alone (changed or missing source frame); exit 1 if any')
     group.add_argument('--cell', nargs=2, metavar=('BASE', 'STATES'))
     group.add_argument('--crop', type=Path)
     parser.add_argument('--review', type=Path, default=REVIEW)
     parser.add_argument('--disguise-ruled-out', action='store_true',
                         help='Independent current evidence excludes disguise for this cell.')
     a = parser.parse_args(args)
+    if a.audit:
+        import sys
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(encoding='utf-8', errors='replace')
+        lines, skipped = audit(a.review)
+        print(chr(10).join(lines))
+        return int(skipped > 0)
     if a.disguise_ruled_out and a.crop is None:
         parser.error('--disguise-ruled-out requires --crop.')
     try:

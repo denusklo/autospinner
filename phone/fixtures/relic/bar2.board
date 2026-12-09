@@ -1,0 +1,7 @@
+# relic wave 6 bar 2 (2026-12-10): exactly 23 runes in the first batch. Rows 0 and 4 are shot: a touch there ends the move (suffix s).
+# relic-run/s23.py found 23 with a route inside rows 1-3 that ENTERS a shot cell last; 22 is the maximum when the route never enters a shot row.
+ls fs ls ws ws ds
+l w g f l h
+h d d w w w
+h w d h d d
+hs ds hs hs fs hs

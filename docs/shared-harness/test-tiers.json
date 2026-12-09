@@ -9,6 +9,7 @@
     ".agents/skills/tos-team-glossary/scripts/test_scan_backpack_scroll.py",
     "phone/test-have-search.js",
     "phone/test-ladder.js",
+    "phone/test-relic-61.js",
     "phone/test-puzzle-mode.js",
     ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py"
   ],

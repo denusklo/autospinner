@@ -107,15 +107,15 @@ class Limit(unittest.TestCase):
 
         def run(flags, with_choose):
             seen.clear()
+            # Review 59, L3: the "no per-device choice" case patches choose to the selected profile; it must not rely on choose being
+            # absent (since work order 58 it exists and gives USB fast-hold).
+            choose = (lambda serial: tp.FAST_HOLD) if with_choose else (lambda serial: tp.selected())
             with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
                     patch.object(drag, 'adb_command', lambda: ['adb', '-s', 'ABC123']), \
                     patch.object(drag, 'capture_reference', reference), patch.object(spin_one.subprocess, 'run', solve), \
-                    patch.object(turn, 'enhanced_marks', lambda f, **kw: ({}, [])):
-                if with_choose:
-                    with patch.object(tp, 'choose', lambda serial: tp.FAST_HOLD, create=True):
-                        code = spin_one.run(Path(tmp), 'fa5', flags)
-                else:
-                    code = spin_one.run(Path(tmp), 'fa5', flags)
+                    patch.object(turn, 'enhanced_marks', lambda f, **kw: ({}, [])), \
+                    patch.object(tp, 'choose', choose, create=True):
+                code = spin_one.run(Path(tmp), 'fa5', flags)
             self.assertEqual(code, 1)
             return [s for s in seen[0] if s.startswith('--max-moves=')]
 
@@ -123,6 +123,59 @@ class Limit(unittest.TestCase):
         self.assertEqual(run(flags, True), ['--max-moves=120'])             # USB device, no TOS_DRAG_PROFILE: fast-hold limit
         self.assertEqual(run(flags, False), ['--max-moves=23'])             # no per-device choice: the selected (conservative) profile
         self.assertEqual(run(flags + ['--move-time-ms=8000'], True), ['--max-moves=%d' % rl.max_moves(8000, tp.FAST_HOLD)])
+
+    # ---- Review 59, M1: the device schedule (Wi-Fi) counts the overhead of every sleep line ----
+    def drag_planned_s(self, n, profile, overhead_ms):
+        """What drag.py computes before it refuses (planned = end_ms / 1000 + sleeps * slack), for a zigzag of N cells."""
+        points = list(tp.points(zigzag(n), profile))
+        _, end_ms, sleeps = drag.device_chunks(points, profile)
+        return end_ms / 1000 + sleeps * overhead_ms / 1000
+
+    def test_constants_match_the_drag(self):
+        self.assertEqual(rl.MAX_DEVICE_DRAG_MS, round(drag.MAX_DEVICE_DRAG_S * 1000))
+
+    def test_device_limit_is_lower_and_never_refused_by_the_drag(self):
+        # The review's case: wifi-hold at the old limit (48) is planned 5.93 s at 3 ms per sleep and refused by the drag.
+        wifi = tp.WIFI_HOLD
+        self.assertGreater(self.drag_planned_s(rl.max_moves(5000, wifi), wifi, 3), drag.MAX_DEVICE_DRAG_S)
+        for profile in (tp.CONSERVATIVE, tp.FAST_HOLD, tp.WIFI_HOLD):
+            for overhead in (0.0, 3.0, 5.0, profile.pause_ms / 2):       # the last one is the worst value that the drag still accepts
+                n = rl.max_moves(5000, profile, overhead)
+                self.assertLessEqual(n, rl.max_moves(5000, profile))
+                self.assertLessEqual(self.drag_planned_s(n, profile, overhead), drag.MAX_DEVICE_DRAG_S, (profile.name, overhead, n))
+                self.assertLessEqual(rl.check_schedule(zigzag(n), profile, 5000, overhead), rl.limit_ms(5000, overhead))
+                # tight: a few more cells of the worst case do not fit any more
+                self.assertGreater(rl.scheduled_ms(zigzag(n + 4), profile, overhead), rl.limit_ms(5000, overhead) - rl.ms_per_cell(profile, overhead) * 4)
+        self.assertEqual(rl.max_moves(5000, tp.WIFI_HOLD, 6.0), 32)      # the numbers in the help
+        self.assertEqual(rl.max_moves(5000, tp.WIFI_HOLD, 3.0), 38)      # the review: about 38 at 3 ms
+
+    def test_device_check_refuses_a_route_that_the_drag_would_refuse(self):
+        wifi = tp.WIFI_HOLD
+        with self.assertRaises(ValueError) as e:
+            rl.check_schedule(zigzag(48), wifi, 5000, 3.0)                # the host check alone passes this route
+        self.assertIn('device schedule', str(e.exception))
+        rl.check_schedule(zigzag(48), wifi, 5000)
+        # the sleeps are counted as the drag counts them (one per MOVE packet, one for the end rest)
+        for profile in (tp.WIFI_HOLD, tp.FAST_HOLD):
+            points = list(tp.points(zigzag(20), profile))
+            self.assertEqual(rl.sleeps_of(zigzag(20), profile), drag.device_chunks(points, profile)[2])
+
+    def test_device_sleep_ms_follows_the_schedule_and_the_self_test(self):
+        adb = ['adb', '-s', '10.0.0.5:5555']
+        wifi = tp.WIFI_HOLD
+        with patch.dict(os.environ, {'TOS_DRAG_SCHEDULE': 'host'}):
+            self.assertIsNone(rl.device_sleep_ms(adb, wifi))
+        with patch.dict(os.environ, {'TOS_DRAG_SCHEDULE': 'device'}), patch.dict(drag.CHECKED, clear=True):
+            self.assertEqual(rl.device_sleep_ms(adb, wifi), 6.0)           # no measurement yet: the worst value the drag accepts
+            drag.CHECKED[tuple(adb)] = ('device', 2.5)
+            self.assertEqual(rl.device_sleep_ms(adb, wifi), 2.5)           # measured
+            drag.CHECKED[tuple(adb)] = ('device', 7.0)                     # above half the pause: drag.py uses the host schedule
+            self.assertIsNone(rl.device_sleep_ms(adb, wifi))
+
+    def test_route_flags_with_the_device_limit(self):
+        out = spin_one.route_flags(['--first-combos=5+'], tp.WIFI_HOLD, 6.0)
+        self.assertEqual(out, ['--first-combos=5+', '--max-moves=32'])
+        self.assertEqual(spin_one.route_flags(['--first-combos=5+'], tp.WIFI_HOLD), ['--first-combos=5+', '--max-moves=%d' % rl.max_moves(None, tp.WIFI_HOLD)])
 
     def test_spin_one_route_flags_keep_the_user_flags(self):
         out = spin_one.route_flags(['--clear-all=f', '--first-combos=5+'], tp.CONSERVATIVE)

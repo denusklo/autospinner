@@ -106,11 +106,11 @@
  *                                                # start cell, inside the same work budget and --max-moves limit); a count that
  *                                                # colour counts rule out is reported at once (NOT_FOUND by count: ...).
  *   node phone/autospin.js --stop-rows 0,4       # work order 61: a touch on a cell of these rows ENDS the move (enemy shot rows).
- *   node phone/autospin.js --stop-cell 2,3       # same for one cell (repeatable; a board file marks them with the suffix s). The route
+ *   node phone/autospin.js --stop-cell 2,3       # same for one cell (repeatable, or x,y+x,y; a board file marks them with the suffix s). The route
  *                                                # may END on such a cell (the swap counts) and never passes through or starts on one.
  *   node phone/autospin.js --first-wave-have-enhanced=w,f,g,l,d   # work order 61: each listed colour must clear an ENHANCED rune in
  *                                                # the first wave (enemy skill 3233). The reader sees enhanced Water, Fire, Light,
- *                                                # Dark, Heart (signatures); mark others with --enhanced-cell x,y (repeatable; a
+ *                                                # Dark, Heart (signatures); mark others with --enhanced-cell x,y (repeatable, or x,y+x,y; a
  *                                                # board file uses the suffix e). Not with --first-combos max, --rearrange or --convert.
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
@@ -2131,9 +2131,9 @@ async function main() {
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
       (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
-      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|search-states|search-ms)=[a-z0-9+,]+$/.test(s) ||
+      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
-      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4]$/.test(s) || s === '--ladder')) {
+      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2361,8 +2361,13 @@ async function main() {
       if (!rowsList.length || !rowsList.every(r => Number.isInteger(r) && r >= 0 && r <= 4)) throw new Error(`--stop-rows must be row numbers 0-4, comma separated (got "${stopRowsArg}")`);
       for (const r of rowsList) for (let gx = 0; gx < 6; gx++) cells[r][gx].flags = (cells[r][gx].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
     }
-    for (const p of argCells('--stop-cell') ?? []) cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
-    for (const p of argCells('--enhanced-cell') ?? []) cells[p.y][p.x].enhanced = true;
+    // A value may hold several cells joined by + (spin.sh allows each option once): --enhanced-cell=0,2+1,2+2,2
+    const cellListArg = flag => process.argv.flatMap((a, i) => {
+      const v = a === flag ? process.argv[i + 1] : (a.startsWith(flag + '=') ? a.slice(flag.length + 1) : null);
+      return v == null ? [] : String(v).split('+').map(s => parseCellStr(flag, s));
+    });
+    for (const p of cellListArg('--stop-cell')) cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
+    for (const p of cellListArg('--enhanced-cell')) cells[p.y][p.x].enhanced = true;
     const touchEndsCells = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (((c.flags ?? 0) & CELL_FLAGS.TOUCH_ENDS) !== 0) touchEndsCells.push(`${gx},${gy}`); }));
     if (touchEndsCells.length) console.log('[TOS] TOUCH_ENDS_CELLS=' + touchEndsCells.join(' ') + ' (a touch ends the move there: the route may END on one (the swap counts) and never passes through or starts on one)');
@@ -3021,6 +3026,11 @@ async function main() {
     const maxMovesRaw = argValue('--max-moves');
     if (maxMovesRaw !== null && !/^[1-9][0-9]{0,2}$/.test(String(maxMovesRaw))) throw new Error('--max-moves must be a whole number of cells, 1 to 999');
     const maxMoves = maxMovesRaw === null ? Infinity : Number(maxMovesRaw);
+    // Work order 61 (review 59, M2): --route-room N is what the move time and the touch profile would allow, when a stage plan's max-path made
+    // --max-moves smaller. Only the NOT_FOUND text reads it (it must name the plan's max-path, not the move time, as the cause).
+    const routeRoomRaw = argValue('--route-room');
+    if (routeRoomRaw !== null && !/^[1-9][0-9]{0,2}$/.test(String(routeRoomRaw))) throw new Error('--route-room must be a whole number of cells, 1 to 999');
+    const routeRoom = routeRoomRaw === null ? null : Number(routeRoomRaw);
     const capPath = p => Math.min(p, maxMoves);
     const searchStatesRaw = argValue('--search-states'), searchMsRaw = argValue('--search-ms');
     if ((searchStatesRaw !== null && !/^[1-9][0-9]{0,9}$/.test(String(searchStatesRaw))) || (searchMsRaw !== null && !/^[0-9]{1,6}$/.test(String(searchMsRaw)))) {
@@ -3444,7 +3454,9 @@ async function main() {
             // Work order 59 round 2: say which limit stopped the search, so that "not found" is not read as "impossible".
             const limited = Number.isFinite(maxMoves) && maxMoves < SEARCH_LADDER[SEARCH_LADDER.length - 1][1];
             console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (${stopped ? 'work budget used' : 'all rungs ran, budget left'})`
-              + (limited ? `; route limit ${maxMoves} moves from --max-moves (move time and touch profile): a plan with more moves may exist, a faster profile or a longer move time can allow it` : ''));
+              + (limited && routeRoom !== null && routeRoom > maxMoves
+                ? `; route limit ${maxMoves} moves = the max-path of the stage plan (the move time and the touch profile would allow ${routeRoom}): a plan with more moves may exist, raise max-path in a plan copy`
+                : limited ? `; route limit ${maxMoves} moves from --max-moves (move time and touch profile): a plan with more moves may exist, a faster profile or a longer move time can allow it` : ''));
           }
         }
       }

@@ -4138,7 +4138,8 @@ class ExactRunesSearch {
       const seen = new Set([gridKeyOf(board) + String.fromCharCode(33 + st.y * W + st.x)]);
       const depth = best === null ? this.maxPath : Math.min(this.maxPath, best.len - 1);
       for (let step = 0; step < depth && beam.length > 0; step++) {
-        if (this.stats.states >= limit || this.stats.states >= this.maxStates) break;
+        if (this.stats.states >= this.maxStates) { this.stats.stopped = 'states'; break; }
+        if (this.stats.states >= limit) break;   // this start used its share
         if (this.deadline !== Infinity && Date.now() > this.deadline) { this.stats.stopped = 'time'; break; }
         if (best !== null && step + 1 >= best.len) break;
         const next = [];

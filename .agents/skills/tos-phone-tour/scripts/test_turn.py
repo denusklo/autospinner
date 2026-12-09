@@ -1623,8 +1623,35 @@ class TurnTests(unittest.TestCase):
         with patch.object(turn, 'enhanced_letters', return_value={}):
             notes = turn.ordinary(board, labels, turn.atlas(), review=review, now=at(7, 31))
             self.assertTrue(any(n.startswith('cell 3,1 Fire') and 'rule b' in n for n in notes), notes)
-            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
-                turn.ordinary(board, labels, turn.atlas(), review=review, now=at(7, 45))
+            # work order 57: with the board in hand the window is gone; the answer holds hours later while the board is unchanged
+            notes = turn.ordinary(board, labels, turn.atlas(), review=review, now=at(10, 45))
+            self.assertTrue(any(n.startswith('cell 3,1 Fire') and 'rule b' in n for n in notes), notes)
+            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):            # before the answer: no
+                turn.ordinary(board, labels, turn.atlas(), review=review, now=at(7, 29))
+        same = lambda c, saved, bottom: turn.answer_pixels(c, saved, bottom)
+        got = lambda cells, h, m: [(a['col'], a['row']) for a in board_answers.recent(review, at(h, m), board=cells, similar=same)]
+        cells = turn.tiles(board)
+        self.assertEqual(got(cells, 10, 45), [(3, 1)])                 # hours later, board unchanged
+        self.assertEqual(got(cells, 7, 29), [])                        # before the answer
+        for name, i in {'another cell': 0, 'the answered cell': 9}.items():
+            changed = [c.copy() for c in cells]; changed[i][20:70, 20:70] = 255   # a patch: the board is not the one of the question
+            with self.subTest(name):
+                self.assertEqual(got(changed, 10, 45), [])
+        self.assertEqual(got(cells[:29], 10, 45), [])                  # not a board
+
+    def test_edge_line_guard_stops_a_clean_outline_and_not_a_shimmer(self):
+        gallery = turn.atlas()
+        label, example = next((b, e) for b, e in gallery if b == 'Water')
+        self.assertTrue(turn.edge_line_ok(example, label, gallery))
+        dotted = example.copy().astype(np.int16)
+        for y in range(4, 86, 5):
+            dotted[y, 2] += 32
+        self.assertFalse(turn.edge_line_ok(np.clip(dotted, 0, 255).astype(np.uint8), label, gallery))   # clean line, quiet cell
+        rng = np.random.RandomState(7)
+        self.assertFalse(turn.edge_line_ok(np.clip(dotted, 0, 255).astype(np.uint8), label, gallery, shimmer=True))
+        shimmer = np.clip(example.astype(np.int16) + rng.choice([-20, 20], example.shape[:2])[:, :, None], 0, 255).astype(np.uint8)
+        self.assertFalse(turn.edge_line_ok(shimmer, label, gallery))                                     # few inexact cells: strict
+        self.assertTrue(turn.edge_line_ok(shimmer, label, gallery, shimmer=True))                                   # the whole cell differs: edge as noisy as the inside
 
     # --- work order 52, point 5: an enhanced rune that the reader calls X^ is passed to the solver as its base colour ---
     def run8_frame(self):

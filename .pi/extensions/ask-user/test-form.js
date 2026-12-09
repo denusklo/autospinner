@@ -414,6 +414,24 @@ function suite(name, lib) {
         assert.ok(view.split(NL).length <= rows, `height at ${rows}: ${view.split(NL).length}`);
       }
     });
+    test('narrow panes: the whole form (pictures included) never takes more lines than the pane, all steps', () => {
+      for (const columns of [40, 60, 80, 100]) {
+        for (const rows of [30, 36, 42, 53]) {
+          const comp = makeForm(spyLib([]), { requestRender() {}, terminal: { rows, columns } }, theme, () => {}, prep, undefined, () => {});
+          for (let step = 0; step < 4; step++) {
+            const view = comp.render(columns);
+            assert.ok(view.length <= rows, `step ${step} at ${columns}x${rows}: ${view.length} lines`);
+            if (step === 1) assert.match(view.join(NL), columns >= 60 ? /<img crop.png>/ : /<img crop.png>|too short/, `crop or notice at ${columns}x${rows}`);
+            comp.handleInput(KEYS.enter);
+            if (step === 1) comp.handleInput(KEYS.space);
+          }
+        }
+      }
+    });
+    test('ASK_USER_PICTURES=off says the pictures are off, not that the terminal shows none', () => {
+      const comp = makeForm({ ...spyLib([]), env: { ASK_USER_PICTURES: 'off' } }, { requestRender() {}, terminal: { rows: 40, columns: 100 } }, theme, () => {}, prep, undefined, () => {});
+      assert.match(comp.render(100).join(NL), /pictures are off \(ASK_USER_PICTURES=off\)/);
+    });
     test('a pane too short for the example says so instead of showing nothing', () => {
       const view = statesView(20, []).join(NL);
       assert.match(view, /picture hidden: pane too short/);

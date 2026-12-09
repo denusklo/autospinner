@@ -34,7 +34,7 @@ const list = (value) => (Array.isArray(value) ? value.filter((x) => typeof x ===
  * @param open  callback that opens a file in the default viewer
  * @param sheet optional async callback that builds the contact sheet PNG and opens it (key [a]); resolves with its path
  *
- * Terminals without image support (a Herdr pane) get the half-block fallback (halfblock.js): the crop on top, and in the
+ * Terminals without image support (or ASK_USER_PICTURES=blocks) get the half-block fallback (halfblock.js): the crop on top, and in the
  * type and states steps a small picture beside EVERY option in a grid. Terminals with image support see no change.
  */
 // The ONE place that picks the picture renderer: 'inline' (terminal image protocol), 'blocks' (half-block colours) or 'off' (text lines).
@@ -158,14 +158,16 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   const FIXED_ROWS = free ? 13 : 15;                      // rules, heading, paths, step overview, section title, scroll line, summary, prompt, hints, message
   const STATE_TEXT_ROWS = 5;                              // state title, description (wrapped), example caption
   const inStates = () => !free && sections[section] === 'states';
-  const budget = () => Math.max(0, terminalRows() - FIXED_ROWS - (inStates() ? STATE_TEXT_ROWS : 0));
+  let overflow = 0;                                        // rows the wrapped fixed lines take beyond FIXED_ROWS (set by draw)
+  const budget = () => Math.max(0, terminalRows() - FIXED_ROWS - overflow - (inStates() ? STATE_TEXT_ROWS : 0));
   // Rows for the list, the crop and the example. In the states step the pictures come first (the crop of the questioned rune,
   // then the example of the option under the cursor) and the list is paged in what is left (at least 2 rows).
   const statesPlan = () => {
     let left = budget();
     const p = { list: 0, ex: 0, crop: 0 };
     const grow = (key, min, max) => { const give = Math.max(0, Math.min(max - p[key], left)); if (p[key] === 0 && give < min) return; p[key] += give; left -= give; };
-    grow('crop', 4, 4); grow('ex', 4, 4);
+    if (left >= 6) grow('crop', 4, 4);
+    if (left >= 6) grow('ex', 4, 4);                       // the list keeps 2 rows: otherwise the example gives way (with a notice)
     p.list = 2; left = Math.max(0, left - 2);
     grow('list', 2, 5); grow('ex', 4, 8); grow('crop', 4, 8); grow('list', 2, 12); grow('crop', 4, 14);
     return p;
@@ -494,7 +496,17 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
 
   function draw(width) {
     const w = Math.max(1, Math.floor(Number(width)) || 1);
-    if (!fb) return build(w, null);
+    if (!fb) {                                              // wrapped fixed lines (narrow pane) take more rows than counted: give the overflow back
+      let out;
+      overflow = 0;
+      for (let i = 0; i < 4; i++) {
+        out = build(w, null);
+        const extra = out.length - terminalRows();
+        if (extra <= 0 || terminalRows() < 20) break;
+        overflow += extra;
+      }
+      return out;
+    }
     const gridded = !free && (sections[section] === 'base' || sections[section] === 'states') && w >= TILE_MIN;
     const probe = build(w, { measure: true, crop: 0, k: 0, gridded });          // everything except the picture rows
     const plan = allocate(terminalRows() - probe.length, gridded);
@@ -546,7 +558,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
       }
       if (!drawn && imageData && !wantRows && !imageNote) imageNote = 'the pane is too short for a picture';
     }
-    if (!drawn) add(t('warning', `(no inline image: ${imageNote || (fb && cropBuffer && !lay.measure ? 'the pane is too short for a picture' : 'this terminal shows none')}; open the crop with [o] or from the path above)`));
+    if (!drawn) add(t('warning', `(no inline image: ${imageNote || (mode === 'off' ? 'pictures are off (ASK_USER_PICTURES=off)' : fb && cropBuffer && !lay.measure ? 'the pane is too short for a picture' : 'this terminal shows none')}; open the crop with [o] or from the path above)`));
     const name = sections[section];
     const stepText = (sec, i) => `${i === section ? t('accent', '>') : ' '} ${i + 1} ${SHORT_TITLES[sec]}: ${stepValue(sec)}`;
     { for (const row of pack(sections.map(stepText), w, lib.visibleWidth)) add(row, ''); }   // progress at a glance, packed in few rows

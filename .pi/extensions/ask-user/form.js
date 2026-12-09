@@ -37,6 +37,16 @@ const list = (value) => (Array.isArray(value) ? value.filter((x) => typeof x ===
  * Terminals without image support (a Herdr pane) get the half-block fallback (halfblock.js): the crop on top, and in the
  * type and states steps a small picture beside EVERY option in a grid. Terminals with image support see no change.
  */
+// The ONE place that picks the picture renderer: 'inline' (terminal image protocol), 'blocks' (half-block colours) or 'off' (text lines).
+// Herdr reports kitty support but draws nothing, so it gets blocks. ASK_USER_PICTURES=blocks|inline|off overrides.
+function pictureMode(caps, env) {
+  env = env || {};
+  const forced = String(env.ASK_USER_PICTURES || '').toLowerCase();
+  if (forced === 'blocks' || forced === 'inline' || forced === 'off') return forced;
+  const herdr = String(env.TERM_PROGRAM || '').toLowerCase() === 'herdr' || env.HERDR_ENV === '1';
+  return caps && caps.images && !herdr ? 'inline' : 'blocks';
+}
+
 function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   const prepared = p && typeof p === 'object' ? p : {};
   const choices = list(options);
@@ -131,12 +141,14 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   let imageNote = '';
   let fb = false;                                          // no terminal image support: draw with half blocks
   let cropBuffer = null;
+  let mode = 'off';                                        // picture renderer: inline | blocks | off
   const truecolor = halfblock.isTruecolor(lib.colorterm !== undefined ? lib.colorterm : process.env.COLORTERM);
   try {
     const caps = lib.getCapabilities && lib.getCapabilities();
-    fb = !(caps && caps.images);
+    mode = pictureMode(caps, lib.env || process.env);
+    fb = mode !== 'inline';
     if (!fb && prepared.crop) imageData = fs.readFileSync(prepared.crop).toString('base64');
-    if (fb && prepared.crop) cropBuffer = fs.readFileSync(prepared.crop);
+    if (mode === 'blocks' && prepared.crop) cropBuffer = fs.readFileSync(prepared.crop);
   } catch (_) {
     imageNote = 'the crop image could not be read';
   }
@@ -494,10 +506,10 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     add(bold(heading));
     if (!fb) add(t('muted', `frame: ${prepared.frame || '(unknown)'}`));
     if (fb) {                                              // one short line: the pane has few rows
-      const room = Math.max(8, w - 36);
+      const room = Math.max(8, w - 36 - 18);
       const file = String(prepared.crop || '(none)');
-      add(t('muted', `crop:  ${file.length > room ? '…' + file.slice(-(room - 1)) : file}   [o] open`));
-    } else add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer`));
+      add(t('muted', `crop:  ${file.length > room ? '…' + file.slice(-(room - 1)) : file}   [o] open   [pictures: ${mode}]`));
+    } else add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer   [pictures: ${mode}]`));
     let drawn = false;
     if (fb) {
       if (lay.crop >= 4 && cropBuffer) {
@@ -589,7 +601,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
           } else {
             add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)));
             add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
-            const rows = data && lib.getCapabilities && (lib.getCapabilities() || {}).images ? exampleRows() : 0;
+            const rows = data && mode === 'inline' ? exampleRows() : 0;
             let shownImage = false;
             if (rows) {
               try {
@@ -645,4 +657,4 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   };
 }
 
-module.exports = { VERSION: logic.VERSION, makeForm };
+module.exports = { VERSION: logic.VERSION, makeForm, pictureMode };

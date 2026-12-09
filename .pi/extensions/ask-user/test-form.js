@@ -29,6 +29,7 @@ const fakeLib = (images) => ({
     }
     return out;
   },
+  env: {},
   getCapabilities: () => ({ images: images ? 'kitty' : null }),
   Image: class { constructor(data) { this.rows = data.length ? ['<image>'] : []; } render() { return this.rows; } },
   Editor: class {
@@ -719,13 +720,26 @@ async function realLib() {
   return null;
 }
 
+(() => {
+  const { pictureMode } = require('./form.js');
+  const kitty = { images: 'kitty' };
+  assert.equal(pictureMode(kitty, { TERM_PROGRAM: 'herdr' }), 'blocks');
+  assert.equal(pictureMode(kitty, { HERDR_ENV: '1' }), 'blocks');
+  assert.equal(pictureMode(kitty, {}), 'inline');
+  assert.equal(pictureMode({ images: null }, {}), 'blocks');
+  assert.equal(pictureMode(kitty, { ASK_USER_PICTURES: 'blocks' }), 'blocks');
+  assert.equal(pictureMode(kitty, { TERM_PROGRAM: 'herdr', ASK_USER_PICTURES: 'inline' }), 'inline');
+  assert.equal(pictureMode(kitty, { ASK_USER_PICTURES: 'off' }), 'off');
+  count++;
+})();
+
 (async () => {
   suite('fake pi-tui, no images', fakeLib(false));
   suite('fake pi-tui, images', fakeLib(true));
   const real = await realLib();
   if (real) {
     process.env.PI_IMAGE_PROTOCOL = 'kitty';
-    suite('real pi-tui', { ...real, getCapabilities: real.getCapabilities });
+    suite('real pi-tui', { ...real, env: {}, getCapabilities: real.getCapabilities });
   } else {
     console.log('SKIP real pi-tui not found (set PI_TUI_DIST to its dist/index.js)');
   }

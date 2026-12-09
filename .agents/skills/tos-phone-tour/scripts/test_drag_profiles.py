@@ -338,7 +338,7 @@ if phase == 'cleanup': warn()
             self.assertEqual(len(b), len(a) + 6); self.assertEqual(set(b[len(a)-1:]), {a[-1]})
         # fast and conservative are unchanged: 9 and 24 move packets for PATH (plus the DOWN point)
         self.assertEqual((len(list(tp.points(PATH, fast))), len(list(tp.points(PATH, cons)))), (10, 25))
-        with patch.dict(os.environ, TOS_DRAG_PROFILE='fast-hold'): self.assertIs(tp.selected(), hold)
+        with patch.dict(os.environ, TOS_DRAG_PROFILE='fast-hold'): self.assertEqual(tp.selected(), hold)
         with self.assertRaises(ValueError): tp.Profile('x', 4, 8, 1, 13)
         self.assertEqual(tp.Profile('custom:7:10:2', 7, 10, 2).end_hold, 0)
 
@@ -347,9 +347,12 @@ if phase == 'cleanup': warn()
         self.mock(drag,'adb_command',side_effect=AssertionError('Offline report'))
         out = io.StringIO()
         with redirect_stdout(out): self.assertEqual(drag.main(['--route-timing',plan]),0)
-        a,b,c = map(json.loads,out.getvalue().splitlines())
-        self.assertEqual([(i['move_packets'],i['total_packets'],i['scheduled_ms']) for i in (a,b,c)],[(24,26,360),(9,11,72),(15,17,120)])
-        self.assertEqual([i['profile'] for i in (a,b,c)],['conservative','fast','fast-hold'])
+        a,b,c,d = map(json.loads,out.getvalue().splitlines())
+        self.assertEqual([(i['move_packets'],i['total_packets'],i['scheduled_ms']) for i in (a,b,c,d)],
+                         [(24,26,360),(9,11,72),(15,17,120),(14,16,368)])  # wifi-hold: 14 x 12 ms and a 200 ms rest
+        self.assertEqual([i['profile'] for i in (a,b,c,d)],['conservative','fast','fast-hold','wifi-hold'])
+        self.assertEqual([i['selected'] for i in (a,b,c,d)],[True,False,False,False])  # TOS_DRAG_PROFILE=conservative
+        self.assertIn('explicit',a['why'])
         grid = list(turn.PLAIN); grid[0],grid[1],grid[7] = grid[1],grid[7],grid[0]
         predicted = [''.join(grid[i:i+6]) for i in range(0,30,6)]; self.assertEqual(a['predicted_release_rows'],predicted)
         with redirect_stdout(io.StringIO()):

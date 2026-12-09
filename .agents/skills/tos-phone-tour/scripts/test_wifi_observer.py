@@ -21,7 +21,7 @@ from test_guards import Clock
 
 ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json
 
-SHOTS = turn.PHONE / 'screenshots'
+SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE / 'screenshots')  # a worktree has no screenshots: set TOS_SHOTS
 ARENA = SHOTS / 'relics-20261204-1121/arena'
 WIFI = ['adb', '-s', '192.0.2.1:5555']
 HP = (311521, 315000)
@@ -285,7 +285,7 @@ class WifiTests(unittest.TestCase):
             self.assertIn(drag.RAW_COMMAND, cmd[-1]); h = sha256(raw).hexdigest()
             clock.sleep(.05)
             return b'=' + h.encode() if h in cmd[-1] else b'F' + raw
-        with patch.dict(os.environ, TOS_DRAG_OBSERVER='auto'), patch.object(drag, 'time', clock), \
+        with patch.dict(os.environ, TOS_DRAG_OBSERVER='auto', TOS_DRAG_SCHEDULE='host'), patch.object(drag, 'time', clock), \
              patch.object(drag, 'device_ready'), patch.object(drag, 'capture_ready'), \
              patch.object(drag, 'maatouch_stream', touch), patch.object(drag.sp, 'check_output', read):
             drag.send_once(WIFI, [(0,0),(1,0)], drag.board(before), self.run/'gate.raw', a,

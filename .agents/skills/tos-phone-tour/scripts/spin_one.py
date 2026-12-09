@@ -20,6 +20,7 @@ def run(folder, name, flags):
         raise ValueError('Expected a run directory and a simple spin name.')
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()
+    drag.schedule_mode(adb)  # Refuse an invalid TOS_DRAG_SCHEDULE before device access.
     ref, plan = folder/(name+'.ref.raw'), folder/(name+'.log')
     dry = '--dry' in flags
     options = [s for s in flags if s != '--dry']

@@ -39,6 +39,8 @@ class Profiles(unittest.TestCase):
         real = special_cells.PreTouch
         self.stack.enter_context(patch.object(special_cells, 'PreTouch',
                                               lambda path, **kw: real(path, **kw, inspector=lambda frame, timeout=10: None)))
+        # Work order 52: the X^ enhanced-rune step runs the cell reader; its own tests are in test_turn.py.
+        self.stack.enter_context(patch.object(turn, 'enhanced_marks', lambda frame, **kw: ({}, [])))
 
     def mock(self, obj, name, **kw):
         return self.stack.enter_context(patch.object(obj, name, **kw))

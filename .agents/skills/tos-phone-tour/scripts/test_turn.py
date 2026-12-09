@@ -19,6 +19,9 @@ import drag
 import ocr_cache
 import turn
 
+# Saved local evidence (not in Git): in a builder worktree set TOS_SHOTS=<main folder>/phone/screenshots.
+SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
+
 ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json; everything after the model runs for real
 
 
@@ -530,7 +533,7 @@ class TurnTests(unittest.TestCase):
         for hud,reason in [(dict(self.hud,hp=[80,200]),'low_team_hp'),(dict(self.hud,dialog=['ok']),'dialog_or_menu'),
                            (dict(self.hud,transition=True),'wave_transition')]:
             self.scan.return_value=hud; self.assertEqual(self.cli()['reason'],reason)
-        self.scan.return_value=self.hud; self.solver(); self.frames=[self.frame.copy()]; self.frames[0][700,4]^=1
+        self.scan.return_value=self.hud; self.solver(); self.frames=[self.frame.copy()]; self.frames[0][700:730,4:34]=255
         self.assertIn('unknown_or_special_cell',self.cli()['reason']); self.write.assert_not_called()
 
     def test_max_turns(self):
@@ -550,7 +553,7 @@ class TurnTests(unittest.TestCase):
             if ice:
                 turn.tiles(drag.board(marked))[0][:] = turn.tiles(drag.board(self.archived_frame('t2')))[5]
             else:
-                marked[620,0] ^= 1
+                marked[620:650,0:30] = 255   # a white patch (a single changed pixel is accepted by rule a since work order 52)
             self.frames = [base,base,marked]
             self.write.reset_mock()
             r = self.independent_cli()
@@ -661,7 +664,7 @@ class TurnTests(unittest.TestCase):
     def test_pre_touch_refusal_does_not_consume_move(self):
         self.solver()
         late = self.frame.copy()
-        late[600,130] ^= 1
+        late[600,100] ^= 1
         self.frames = [self.frame,late]
         self.assertEqual(self.cli()['reason'],'hp_hud_changed')
         self.write.assert_not_called()
@@ -847,7 +850,7 @@ class TurnTests(unittest.TestCase):
                    ('enota9-20261203-114650/boss',3,2), ('enota7-20261203-112122/boss',1,1),
                    ('enota6-20261203-101435/boss',1,1), ('enota4-20261203-001504/pz',4,1)]
         for stem, x, y in samples:
-            frame = cv2.resize(cv2.imread(str(turn.PHONE/'screenshots'/(stem+'.png'))), (540,1170), interpolation=cv2.INTER_AREA)
+            frame = cv2.resize(cv2.imread(str(SHOTS/(stem+'.png'))), (540,1170), interpolation=cv2.INTER_AREA)
             board = drag.board(self.frame).copy()
             board[:90,:90] = turn.tiles(drag.board(frame))[6*y+x]
             for base in turn.NAMES.values():
@@ -855,7 +858,7 @@ class TurnTests(unittest.TestCase):
                     turn.ordinary(board, [base,*labels[1:]], gallery)
 
     def archived_frame(self, stem):
-        path = turn.PHONE/'screenshots/relics-20261204-1121/rank1'/f'{stem}.png'
+        path = SHOTS/'relics-20261204-1121/rank1'/f'{stem}.png'
         return cv2.resize(turn.screen.read_frame(path), (540,1170), interpolation=cv2.INTER_AREA)
 
     def test_real_pandora_board_and_skull_with_ice(self):
@@ -890,7 +893,7 @@ class TurnTests(unittest.TestCase):
                 ('Wood',rank+'w5-ref.png',23), ('Dark',rank+'w4-ref.png',0), ('Heart',rank+'w8-ref.png',11)]
         for label, source, index in refs:
             with self.subTest(label=label):
-                image = cv2.resize(turn.screen.read_frame(turn.PHONE/'screenshots'/source), (540,1170), interpolation=cv2.INTER_AREA)
+                image = cv2.resize(turn.screen.read_frame(SHOTS/source), (540,1170), interpolation=cv2.INTER_AREA)
                 tile = turn.tiles(drag.board(image))[index]
                 self.assertTrue(any(k == label and np.array_equal(t,tile) for k,t in turn.atlas()))
                 marked = base.copy()
@@ -1000,7 +1003,7 @@ class TurnTests(unittest.TestCase):
 
     def test_entire_native_w5_board(self):
         base = self.archived_frame('w5-ref')
-        rank = turn.PHONE/'screenshots/relics-20261204-1121/rank1'
+        rank = SHOTS/'relics-20261204-1121/rank1'
         self.assertTrue(np.array_equal(base,turn.screen.read_frame(rank/'w5-ref.png')))
         self.ref.unlink()
         turn.save_png(self.ref,base)
@@ -1012,7 +1015,7 @@ class TurnTests(unittest.TestCase):
         self.assertTrue(any(c.args[0].startswith(b'd ') for c in self.write.call_args_list))
 
     def test_native_idle_phases_through_planning_gate_and_post(self):
-        src = turn.PHONE/'screenshots/relics-20261204-1121/arena'
+        src = SHOTS/'relics-20261204-1121/arena'
         plan = turn.screen.read_frame(src/'light2-ref.png')
         gate = drag.raw_frame((src/'drag-gate-1796359398999076900.raw').read_bytes())
         self.assertFalse(np.array_equal(plan[:620],gate[:620]))
@@ -1035,12 +1038,12 @@ class TurnTests(unittest.TestCase):
             self.write.assert_not_called()
 
     def test_held_out_water_edge_variant_on_ordinary_board(self):
-        src = turn.PHONE/'screenshots/stamina2-20261203-230904'
+        src = SHOTS/'stamina2-20261203-230904'
         self.assertEqual((src/'w4a.txt').read_text().split()[17],'w')
         # The gallery crop came from the PNG. Read the held-out raw capture for this replay.
         held = drag.raw_frame((src/'drag-gate-1796312023503380500.raw').read_bytes())
         water = turn.tiles(drag.board(held))[17]
-        base = turn.screen.read_frame(turn.PHONE/'screenshots/relics-20261204-1121/arena/light2-ref.png')
+        base = turn.screen.read_frame(SHOTS/'relics-20261204-1121/arena/light2-ref.png')
         variant = base.copy()
         dest = turn.tiles(drag.board(variant))[17]
         self.assertEqual(np.argwhere(np.any(dest != water,axis=2)).tolist(),[[0,x] for x in range(43,47)])
@@ -1050,14 +1053,14 @@ class TurnTests(unittest.TestCase):
         self.frames = [variant,variant,self.next_board(variant)]
         r = self.independent_cli()
         self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
-        dest[0,45] ^= 1  # A different edge is not a verified variant.
+        dest[0:30,40:70] = 255  # A different cell picture is not a verified variant (one changed pixel would be rule a).
         self.frames = [variant]*3
         self.write.reset_mock()
         self.assertEqual(self.independent_cli()['reason'],'unknown_or_special_cell:5,2')
         self.write.assert_not_called()
 
     def test_light2_live_planning_gate_and_hp_strip(self):
-        src = turn.PHONE/'screenshots/relics-20261204-1121/arena'
+        src = SHOTS/'relics-20261204-1121/arena'
         ref,live = [turn.screen.read_frame(src/f'light2-{n}.png') for n in ('ref','live')]
         self.assertEqual(np.count_nonzero(np.any(ref[593:620]!=live[593:620],axis=2)),89)
         self.assertTrue(np.array_equal(ref[596:620],live[596:620]))
@@ -1114,7 +1117,7 @@ class TurnTests(unittest.TestCase):
         self.write.assert_not_called()
 
     def test_native_hp_fill_and_digits_need_matching_values_and_pixels(self):
-        src = turn.PHONE/'screenshots/relics-20261204-1121/arena'
+        src = SHOTS/'relics-20261204-1121/arena'
         frames = [turn.screen.read_frame(src/n) for n in ('light2-ref.png','water4-ref.png')]
         strips = [f[596:620] for f in frames]
         hp = [(311521,315000),(315000,315000)]
@@ -1126,7 +1129,7 @@ class TurnTests(unittest.TestCase):
         self.assertFalse(turn.hp_update(strips[0],added,*hp))
 
     def test_arena_receipt_stops_without_input(self):
-        src = turn.PHONE/'screenshots/arena-run-20261203-193524/b3/result.png'
+        src = SHOTS/'arena-run-20261203-193524/b3/result.png'
         result = cv2.resize(turn.screen.read_frame(src),(540,1170),interpolation=cv2.INTER_AREA)
         reader = OCR_ENGINE()
         self.scan.side_effect = lambda f,_: SCAN(f,reader)
@@ -1143,7 +1146,7 @@ class TurnTests(unittest.TestCase):
         self.write.assert_not_called()
 
     def test_dialog_over_recognizable_receipt_stops_without_touch(self):
-        src = turn.PHONE/'screenshots/arena-run-20261203-193524/b3/result.png'
+        src = SHOTS/'arena-run-20261203-193524/b3/result.png'
         over = cv2.resize(turn.screen.read_frame(src),(540,1170),interpolation=cv2.INTER_AREA)
         # Full-screen OCR misses this faint control; the arena receipt itself remains legible.
         cv2.putText(over,'OK',(220,700),cv2.FONT_HERSHEY_SIMPLEX,.45,(105,)*3,1,cv2.LINE_AA)
@@ -1162,7 +1165,7 @@ class TurnTests(unittest.TestCase):
             samples.inspect(reader,turn.options(self.args),self.frame,{},self.dir/'overlay.png',turn.atlas())
 
     def test_connection_retry_dialog_vetoes_receipt_initial_and_post_release(self):
-        clean = cv2.resize(turn.screen.read_frame(turn.PHONE/'screenshots/arena-run-20261203-193524/b3/result.png'),
+        clean = cv2.resize(turn.screen.read_frame(SHOTS/'arena-run-20261203-193524/b3/result.png'),
                            (540,1170),interpolation=cv2.INTER_AREA)
         overlay = clean.copy()
         # This is the reviewer's rendered connection panel. No system font is needed at test time.
@@ -1170,13 +1173,13 @@ class TurnTests(unittest.TestCase):
         self.assert_receipt_handoff(clean,overlay,'重試')
 
     def test_level_up_panel_vetoes_receipt_initial_and_post_release(self):
-        folder = turn.PHONE/'screenshots/enota7-20261203-112122'
+        folder = SHOTS/'enota7-20261203-112122'
         panel,clean = [cv2.resize(turn.screen.read_frame(folder/name),(540,1170),interpolation=cv2.INTER_AREA)
                        for name in ('010-before.png','012-before.png')]
         self.assert_receipt_handoff(clean,cv2.addWeighted(panel,.75,clean,.25,0),'LEVEL UP!')
 
     def test_summoner_reward_panel_vetoes_receipt_initial_and_post_release(self):
-        folder = turn.PHONE/'screenshots/enota7-20261203-112122'
+        folder = SHOTS/'enota7-20261203-112122'
         panel,clean = [cv2.resize(turn.screen.read_frame(folder/name),(540,1170),interpolation=cv2.INTER_AREA)
                        for name in ('011-before.png','012-before.png')]
         self.assert_receipt_handoff(clean,cv2.addWeighted(panel,.75,clean,.25,0),'獲得召喚師')
@@ -1213,7 +1216,7 @@ class TurnTests(unittest.TestCase):
 
     def test_post_receipt_requires_final_receipt_and_no_later_dialog(self):
         base = self.archived_frame('w5-ref')
-        src = turn.PHONE/'screenshots'
+        src = SHOTS
         result,dialog = [cv2.resize(turn.screen.read_frame(src/n),(540,1170),interpolation=cv2.INTER_AREA) for n in
                          ('arena-run-20261203-193524/b3/result.png','enota4-20261203-001504/dialog.png')]
         self.ref.unlink()
@@ -1252,7 +1255,7 @@ class TurnTests(unittest.TestCase):
 
     def test_first_unsafe_sample_preserves_reason_and_image_before_later_ocr(self):
         self.solver()
-        src = turn.PHONE/'screenshots'
+        src = SHOTS
         dialog,clean = [cv2.resize(turn.screen.read_frame(src/name),(540,1170),interpolation=cv2.INTER_AREA)
                         for name in ('enota4-20261203-001504/dialog.png','enota7-20261203-112122/012-before.png')]
         def observe(adb,before,anim,attempt,deadline,sample):
@@ -1476,12 +1479,12 @@ class TurnTests(unittest.TestCase):
         labels = (turn.HERE/'fixtures/arena-t1-labels.txt').read_text().split()
         return board, labels
 
-    def test_new_install_board_passes_only_the_tolerant_global_rule(self):
+    def test_new_install_board_passes_the_tolerant_rule(self):
         board, labels = self.new_install_board()
         gallery = turn.atlas()
         inexact = [i for i, (cell, label) in enumerate(zip(turn.tiles(board), labels))
                    if not any(b == label and np.array_equal(cell, e) for b, e in gallery)]
-        self.assertGreaterEqual(len(inexact), turn.CELL_GLOBAL_MIN)      # 27 of 30 on the reinstalled game
+        self.assertGreaterEqual(len(inexact), 21)      # 27 of 30 on the reinstalled game
         turn.ordinary(board, labels, gallery)                              # accepted (reader agrees: Node runs)
         # measured margins on this board: worst cell
         worst = [0, 0, 0]
@@ -1492,15 +1495,307 @@ class TurnTests(unittest.TestCase):
         self.assertLessEqual(worst[1], turn.CELL_MAX_BLOB * 0.7)
         self.assertLessEqual(worst[2], turn.CELL_MAX_LINE * 0.85)
 
-    def test_a_few_odd_cells_never_use_the_tolerant_rule(self):
-        # An old-install board (every cell exact) with one changed pixel: strict, as before.
+    # --- work order 52: every inexact cell is judged on its own (rule a tolerant, b user answer, c enhanced) ---
+    def run7(self, name):
+        board = cv2.imread(str(turn.HERE/f'fixtures/run7-{name}-board.png'))
+        labels = (turn.HERE/f'fixtures/run7-{name}-labels.txt').read_text().split()
+        return board, labels
+
+    def old_install_board(self):
         board = self.archived_frame('t1')[620:1070].copy()
         gallery = turn.atlas()
-        labels = [next(k for k, t in gallery if np.array_equal(t, c)) for c in turn.tiles(board)]
-        turn.ordinary(board, labels, gallery)
+        return board, [next(k for k, t in gallery if np.array_equal(t, c)) for c in turn.tiles(board)], gallery
+
+    def test_one_odd_cell_passes_by_the_tolerant_rule_and_is_logged(self):
+        board, labels, gallery = self.old_install_board()
+        self.assertEqual(turn.ordinary(board, labels, gallery), [])
         board[0, 0] ^= 1
-        with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:0,0'):
-            turn.ordinary(board, labels, gallery)
+        notes = turn.ordinary(board, labels, gallery)
+        self.assertEqual(len(notes), 1)
+        self.assertIn('cell 0,0', notes[0]); self.assertIn('rule a', notes[0])
+
+    def test_bottom_row_frame_band_is_not_compared_and_nothing_above_it(self):
+        # run7 b3: the plain Heart at 5,4 differed from every exemplar only in rows 82 to 89 (frame under the board).
+        board, labels = self.run7('b3')
+        gallery = turn.atlas()
+        cell = turn.tiles(board)[29]
+        self.assertFalse(any(np.array_equal(cell, e) for b, e in gallery if b == 'Heart'))
+        self.assertEqual(labels[29], 'Heart')
+        self.assertFalse(turn.tolerant_cell_match(cell, 'Heart', gallery))                 # the plain rule still sees the band
+        self.assertTrue(turn.tolerant_cell_match(cell, 'Heart', gallery, bottom=True))
+        notes = turn.ordinary(board, labels, gallery)
+        self.assertTrue(any(n.startswith('cell 5,4 Heart') and 'rule a' in n for n in notes), notes)
+        for name, apply in {'patch above the band': lambda c: c.__setitem__((slice(40, 70), slice(30, 60)), 255),
+                            'line above the band': lambda c: c.__setitem__((slice(10, 11), slice(0, 90)), 255)}.items():
+            live = board.copy(); apply(turn.tiles(live)[29])
+            with self.subTest(name), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:5,4'):
+                turn.ordinary(live, labels, gallery, answers=[])
+        # the same band difference in a row above the bottom row is not forgiven
+        live = board.copy(); turn.tiles(live)[23][:] = turn.tiles(board)[29]
+        with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:5,3'):
+            turn.ordinary(live, labels[:23] + ['Heart'] + labels[24:], gallery, answers=[])
+
+    def answer(self, board, col, row, colour='Fire', state='enhanced', crop=None):
+        from datetime import datetime, timezone
+        cell = turn.tiles(board)[6*row+col] if crop is None else crop
+        return dict(col=col, row=row, colour=colour, state=state, time=datetime.now(timezone.utc),
+                    crop=cv2.resize(cell, (180, 180), interpolation=cv2.INTER_CUBIC))
+
+    def test_user_answer_for_this_cell_accepts_an_enhanced_fire(self):
+        board, labels = self.run7('b4')
+        gallery = turn.atlas()
+        self.assertEqual(labels[9], 'Fire')
+        cell = turn.tiles(board)[9]
+        self.assertFalse(turn.tolerant_cell_match(cell, 'Fire', gallery))     # 1001 strong pixels, patch 617: rule a cannot take it
+        with patch.object(turn, 'enhanced_letters', return_value={}):           # isolate rule b
+            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+                turn.ordinary(board, labels, gallery, answers=[])
+            notes = turn.ordinary(board, labels, gallery, answers=[self.answer(board, 3, 1)])
+            self.assertTrue(any(n.startswith('cell 3,1 Fire') and 'rule b' in n for n in notes), notes)
+            wrong = {'another cell': self.answer(board, 2, 1),
+                     'another colour': self.answer(board, 3, 1, colour='Water'),
+                     'another board (crop of another rune)': self.answer(board, 3, 1, crop=turn.tiles(board)[8])}
+            for name, a in wrong.items():
+                with self.subTest(name), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+                    turn.ordinary(board, labels, gallery, answers=[a])
+
+    def test_enhanced_rule_needs_the_colour_of_the_plan(self):
+        board, labels = self.run7('b4')
+        gallery = turn.atlas()
+        note = dict(letter='f', name='Fire', rgb=(246, 100, 66), classifier=('fire', 'enhanced', 0.08), overridden=False)
+        with patch.object(turn, 'enhanced_letters', return_value={(3, 1): note}):
+            notes = turn.ordinary(board, labels, gallery, answers=[])
+            self.assertTrue(any(n.startswith('cell 3,1 Fire') and 'rule c' in n for n in notes), notes)
+            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+                turn.ordinary(board, labels[:9] + ['Water'] + labels[10:], gallery, answers=[])
+        with patch.object(turn, 'enhanced_letters', return_value={}), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+            turn.ordinary(board, labels, gallery, answers=[])
+
+    def test_enhanced_rule_on_the_saved_frame_with_the_real_classifier(self):
+        data = Path(os.environ.get('TOS_CELLS_DATA') or turn.PHONE/'datasets/cells')
+        if not data.is_dir():
+            self.skipTest('no cell classifier data (set TOS_CELLS_DATA)')
+        board, labels = self.run7('b4')
+        notes = turn.ordinary(board, labels, turn.atlas(), answers=[])
+        self.assertTrue(any(n.startswith('cell 3,1 Fire') and 'rule c' in n for n in notes), notes)
+
+    def test_really_special_cells_among_other_cells_still_refuse(self):
+        board, labels, gallery = self.old_install_board()
+        crops = [('enota3-20261202-234518/boss', 1, 2), ('arena-run-20261203-192938/fire-full', 5, 1),
+                 ('celestial-20261204-0735/locks-ref', 0, 0), ('enota4-20261203-001504/pz', 4, 1)]
+        for stem, x, y in crops:
+            frame = cv2.resize(cv2.imread(str(SHOTS/(stem+'.png'))), (540, 1170), interpolation=cv2.INTER_AREA)
+            special = turn.tiles(drag.board(frame))[6*y+x]
+            for index in (0, 13, 29):
+                live = board.copy(); turn.tiles(live)[index][:] = special
+                # an answer for ANOTHER cell, and an answer for this cell from another picture, never cover it
+                other = self.answer(live, (index + 1) % 6, 1, colour=labels[index])
+                with self.subTest(stem=stem, index=index), patch.object(turn, 'enhanced_letters', return_value={}), \
+                        self.assertRaisesRegex(turn.Stop, f'unknown_or_special_cell:{index%6},{index//6}'):
+                    turn.ordinary(live, labels, gallery, answers=[other])
+
+    def test_board_answers_match_rules(self):
+        import board_answers
+        board, labels = self.run7('b4')
+        cell = turn.tiles(board)[9]
+        ok = lambda c, s: turn.within_limits(turn.cell_strong_stats(c, s))
+        a = self.answer(board, 3, 1)
+        self.assertIn('Fire/enhanced', board_answers.match([a], cell, 3, 1, 'Fire', ok)[0])
+        self.assertIsNone(board_answers.match([a], cell, 2, 1, 'Fire', ok))
+        self.assertIsNone(board_answers.match([a], cell, 3, 1, 'Water', ok))
+        self.assertIsNone(board_answers.match([a], turn.tiles(board)[8], 3, 1, 'Fire', ok))
+
+    def test_board_answers_from_the_saved_review_respect_the_time_window(self):
+        from datetime import datetime, timezone
+        import board_answers
+        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        if not (review/'labels.csv').is_file():
+            self.skipTest('no review sheet (set TOS_REVIEW to the main folder phone/datasets/review)')
+        at = lambda h, m: datetime(2026, 12, 9, h, m, tzinfo=timezone.utc)
+        mine = lambda now: [(a['col'], a['row'], a['colour'], a['state']) for a in board_answers.recent(review, at(*now))]
+        if (3, 1, 'Fire', 'enhanced') not in mine((7, 31)):
+            self.skipTest('the 2026-12-09 arena answers are nore in this review')
+        self.assertNotIn((3, 1, 'Fire', 'enhanced'), mine((7, 41)))        # 10 min 24 s later: too old
+        self.assertNotIn((3, 1, 'Fire', 'enhanced'), mine((7, 29)))        # before the answer: not valid
+        board, labels = self.run7('b4')
+        with patch.object(turn, 'enhanced_letters', return_value={}):
+            notes = turn.ordinary(board, labels, turn.atlas(), review=review, now=at(7, 31))
+            self.assertTrue(any(n.startswith('cell 3,1 Fire') and 'rule b' in n for n in notes), notes)
+            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+                turn.ordinary(board, labels, turn.atlas(), review=review, now=at(7, 45))
+
+    # --- work order 52, point 5: an enhanced rune that the reader calls X^ is passed to the solver as its base colour ---
+    def run8_frame(self):
+        board = cv2.imread(str(turn.HERE/'fixtures/run8-c2-board.png'))
+        return board, turn.embed_board(board)
+
+    def solver_text(self, frame, flags, mode='--turn-frame'):
+        proc = sp.run(['node', str(turn.PHONE/'autospin.js'), mode, '--dry', '--raw-board-log', *flags],
+                      input=turn.frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=120)
+        return proc.stdout.decode('utf-8')
+
+    def test_enhanced_dark_read_as_water_caret_goes_to_the_solver_as_dark(self):
+        board, frame = self.run8_frame()
+        self.assertIn('ABORT=unknown-or-special 3,0:Water^', self.solver_text(frame, ['--first-combos=5+']))
+        said = self.answer(board, 3, 0, colour='Dark', state='enhanced')
+        with patch.object(turn, 'enhanced_letters', return_value={}):             # isolate rule b
+            marks, lines = turn.enhanced_marks(frame, answers=[said])
+            self.assertEqual(marks, {(3, 0): 'd'})
+            self.assertTrue(len(lines) == 1 and 'read as Water^' in lines[0] and 'as Dark' in lines[0] and 'rule b' in lines[0], lines)
+            for name, a in {'state normal': self.answer(board, 3, 0, colour='Dark', state='normal'),
+                            'another cell': self.answer(board, 2, 0, colour='Dark', state='enhanced'),
+                            'another picture': self.answer(board, 3, 0, colour='Dark', state='enhanced', crop=turn.tiles(board)[8])}.items():
+                with self.subTest(name):
+                    self.assertEqual(turn.enhanced_marks(frame, answers=[a]), ({}, []))
+            self.assertEqual(turn.enhanced_marks(frame, answers=[]), ({}, []))
+        flags = turn.merge_mark_cells(['--first-combos=5+'], marks)
+        self.assertEqual(flags, ['--first-combos=5+', '--mark-cells=3,0:d'])
+        for mode in ('--turn-frame', '--spin-frame'):                              # both solver modes accept the flag
+            with self.subTest(mode=mode):
+                text = self.solver_text(frame, flags, mode)
+                self.assertNotIn('ABORT', text); self.assertIn('MARK_CELLS=3,0:d', text)
+                self.assertEqual(re.search(r'BOARD_ROW0=(.*)', text)[1].split(',')[3], 'Dark')
+        self.assertEqual(turn.merge_mark_cells(['--mark-cells=1,1:w', '--x'], {(3, 0): 'd'}), ['--mark-cells=1,1:w+3,0:d', '--x'])
+        self.assertEqual(turn.merge_mark_cells(['--x'], {}), ['--x'])
+
+    def test_enhanced_dark_with_the_real_classifier_and_real_shocks_still_stop(self):
+        data = Path(os.environ.get('TOS_CELLS_DATA') or turn.PHONE/'datasets/cells')
+        if not data.is_dir():
+            self.skipTest('no cell classifier data (set TOS_CELLS_DATA)')
+        board, frame = self.run8_frame()
+        marks, lines = turn.enhanced_marks(frame, answers=[])
+        self.assertEqual(marks, {(3, 0): 'd'}); self.assertIn('rule c', lines[0])
+        for stem, x, y in [('enota3-20261202-234518/boss', 1, 2), ('arena-run-20261203-192938/fire-full', 5, 1),
+                           ('celestial-20261204-0735/locks-ref', 0, 0), ('enota9-20261203-114650/boss', 3, 2),
+                           ('enota7-20261203-112122/boss', 1, 1), ('enota4-20261203-001504/pz', 4, 1)]:
+            special = turn.tiles(drag.board(cv2.resize(cv2.imread(str(SHOTS/(stem+'.png'))), (540, 1170), interpolation=cv2.INTER_AREA)))[6*y+x]
+            live = board.copy(); turn.tiles(live)[3][:] = special                       # in place of the enhanced Dark at 3,0
+            with self.subTest(stem=stem):
+                self.assertEqual(turn.enhanced_marks(turn.embed_board(live), answers=[]), ({}, []))
+
+    def test_spin_one_passes_the_enhanced_cell_to_the_solver_and_logs_it(self):
+        import spin_one
+        board, frame = self.run8_frame()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            def capture(adb, ref, expires): ref.write_bytes(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
+            seen = []
+            def solve(cmd, **kw): seen.append(cmd); return Mock(returncode=1)
+            with patch.dict(os.environ, TOS_SERIAL='x', TOS_DRAG_PROFILE='conservative'), patch.object(drag, 'capture_reference', capture), \
+                    patch.object(turn, 'enhanced_marks', return_value=({(3, 0): 'd'}, ['cell 3,0: read as Water^, passed to the solver as Dark (rule b: test)'])), \
+                    patch.object(spin_one.subprocess, 'run', solve):
+                self.assertEqual(spin_one.run(folder, 'c9', ['--first-combos=5+']), 1)
+            self.assertIn('--mark-cells=3,0:d', seen[0]); self.assertIn('--spin-frame', seen[0])
+            self.assertIn('passed to the solver as Dark', (folder/'actions.log').read_text(encoding='utf-8'))
+
+    # --- work order 52, point 3: animated objects do not stop the loop; a real wave change or dialog still does ---
+    def run7_scene(self):
+        folder = SHOTS/'arena-task/run7'
+        names = ('w1-ref.png', 'turn-loop-073535ecf5a74481b4810cf916284974/turn-001.png',
+                 'turn-loop-f108c4889ae0459a9c88bd2ae511f659/turn-001.png', 'w1-ref2.png')
+        if not all((folder/n).is_file() for n in names):
+            self.skipTest('run7 frames not found (set TOS_SHOTS to the main folder phone/screenshots)')
+        return [turn.screen.read_frame(folder/n) for n in names]
+
+    def test_butterfly_box_arrows_and_cd_blink_do_not_stop_the_wave_check(self):
+        ref, *lives = self.run7_scene()
+        hp, cd = (205643, 205643), [[54, 1], [291, 1]]
+        for i, live in enumerate(lives):
+            with self.subTest(frame=i):
+                self.assertFalse(np.array_equal(ref, live))
+                self.assertFalse(np.array_equal(ref[596:620], live[596:620]))             # was hp_hud_changed
+                with self.assertRaises(turn.Stop):
+                    turn.exact_scene(ref, live, hp, hp, cd, cd)                               # the old exact rule stops
+                turn.same_scene(ref, live, hp, hp, cd, cd)                                    # passes now
+                turn.same_scene(ref, live)
+
+    def test_real_wave_change_dialog_and_hp_change_still_stop_with_the_saved_frames(self):
+        ref, live, *_ = self.run7_scene()
+        hp, cd = (205643, 205643), [[54, 1], [291, 1]]
+        turn.same_scene(ref, live, hp, hp, cd, cd)
+        other = self.archived_frame('t1')
+        wave = live.copy(); wave[120:503] = other[120:503]                                 # another enemy picture (a new wave)
+        dialog = live.copy(); dialog[300:560, 70:470] = (40, 40, 40); dialog[330:360, 100:440] = (230, 230, 230)
+        banner = live.copy(); banner[20:100, 60:480] = (30, 30, 30)
+        board = live.copy(); board[1100:1160, 100:440] = (20, 20, 20)
+        enemy_patch = live.copy(); enemy_patch[200:230, 120:150] = 255                        # outside every animated box
+        hp_bar = live.copy(); hp_bar[606:612, 100:300] = (20, 20, 20)                         # the HP bar itself
+        hp_digit = live.copy(); hp_digit[604:612, 490:500] ^= 255                             # under the last arrow's columns, below its rows
+        cd_digit = live.copy(); cd_digit[225:245, 62:75, 2] = 0                               # red channel of the CD row (another digit)
+        for name, bad, why in (('wave', wave, 'wave_stage_or_dialog_changed'), ('dialog', dialog, 'wave_stage_or_dialog_changed'),
+                               ('banner', banner, 'wave_stage_or_dialog_changed'), ('board', board, 'wave_stage_or_dialog_changed'),
+                               ('enemy patch', enemy_patch, 'wave_stage_or_dialog_changed'), ('hp bar', hp_bar, 'hp_hud_changed'),
+                               ('hp digit', hp_digit, 'hp_hud_changed'), ('cd digit', cd_digit, 'wave_stage_or_dialog_changed')):
+            with self.subTest(name), self.assertRaisesRegex(turn.Stop, why):
+                turn.same_scene(ref, bad, hp, hp, cd, cd)
+        # a dialog that also covers the animated boxes stops too
+        full = live.copy(); full[100:1100, :] = (30, 30, 30)
+        with self.assertRaises(turn.Stop):
+            turn.same_scene(ref, full, hp, hp, cd, cd)
+
+    # --- work order 52, review round 1 ---
+    def test_held_answer_never_counts(self):
+        from datetime import datetime, timezone
+        import board_answers, learn
+        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        if not (review/'labels.csv').is_file():
+            self.skipTest('no review sheet (set TOS_REVIEW to the main folder phone/datasets/review)')
+        now = datetime(2026, 12, 9, 7, 31, tzinfo=timezone.utc)
+        key = 'c873dbad6eaba5435439265a5ab04c0a0e3376cf08faded1a74f630b1b8191f8'    # fire:enhanced at 3,1 of run7 b4
+        mine = lambda: [(a['col'], a['row']) for a in board_answers.recent(review, now)]
+        if (3, 1) not in mine():
+            self.skipTest('the 2026-12-09 arena answers are not in this review')
+        row = __import__('review_queue').sheet(review)[key]
+        hold = {key: {'answer_time': row['time'], 'reason': 'test'}}
+        with patch.object(learn, 'load_hold', return_value=hold):
+            self.assertNotIn((3, 1), mine())                                            # a held answer opens no rule
+            board, labels = self.run7('b4')
+            with patch.object(turn, 'enhanced_letters', return_value={}), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+                turn.ordinary(board, labels, turn.atlas(), review=review, now=now)
+        hold[key]['answer_time'] = '2000-01-01T00:00:00+00:00'                            # a newer answer lifts the hold
+        with patch.object(learn, 'load_hold', return_value=hold):
+            self.assertIn((3, 1), mine())
+
+    def test_held_answer_does_not_open_the_enhanced_handover(self):
+        import board_answers
+        board, frame = self.run8_frame()
+        with patch.object(turn, 'enhanced_letters', return_value={}), patch.object(board_answers, 'recent', return_value=[]):
+            self.assertEqual(turn.enhanced_marks(frame), ({}, []))       # recent() drops held answers, so none is left to use
+
+    def test_bottom_band_has_its_own_limits(self):
+        gallery = turn.atlas()
+        board, labels = self.run7('b4')
+        for cell in (24, 29):                                              # the Wood corners of run7 b4: ornament only
+            self.assertTrue(turn.tolerant_cell_match(turn.tiles(board)[cell], 'Wood', gallery, bottom=True))
+        plain = next(e for b, e in gallery if b == 'Heart')
+        dense = plain.copy(); dense[turn.CELL_BOTTOM_BAND:] = 255             # a white strip over the whole band: not an ornament
+        self.assertFalse(turn.tolerant_cell_match(dense, 'Heart', gallery, bottom=True))
+        for tile in (dense,):
+            live = self.old_install_board()[0]; turn.tiles(live)[29][:] = tile
+            labels = [turn.NAMES[k] for k in turn.PLAIN]; labels[29] = 'Heart'
+            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:5,4'):
+                turn.ordinary(live, labels, gallery, answers=[])
+        self.assertLessEqual(turn.CELL_BOTTOM_BAND, 82)
+        # a whole ornament row (plain Wood at 1,4 on run10 e2: 90 strong pixels in ONE row) passes; a block of 160 pixels does not
+        wood = next(e for b, e in gallery if b == 'Wood')
+        row = wood.copy(); row[turn.CELL_BOTTOM_BAND + 2, :] = 255 - wood[turn.CELL_BOTTOM_BAND + 2, :]
+        self.assertTrue(turn.tolerant_cell_match(row, 'Wood', gallery, bottom=True))
+        column = wood.copy(); column[turn.CELL_BOTTOM_BAND:, 30:50] = 255 - wood[turn.CELL_BOTTOM_BAND:, 30:50]
+        self.assertFalse(turn.tolerant_cell_match(column, 'Wood', gallery, bottom=True))
+
+    def test_bounded_sweep_no_saved_special_rune_passes_rule_a(self):
+        import sweep_special_cells
+        with patch.object(turn, 'enhanced_letters', return_value={}):
+            checked, accepted = sweep_special_cells.sweep(None, None, limit=40, log=lambda m: None)
+        self.assertGreater(checked, 40)
+        self.assertEqual(accepted, [])
+        # with the local evidence: real labelled and reviewed crops, mark fixtures and saved effect frames (bounded, about 15 s)
+        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        if SHOTS.is_dir() and (review/'labels.csv').is_file():
+            with patch.object(turn, 'enhanced_letters', return_value={}):
+                checked, accepted = sweep_special_cells.sweep(review, SHOTS, limit=40, log=lambda m: None)
+            self.assertGreater(checked, 40)
+            self.assertEqual(accepted, [])
 
     def test_overlays_on_the_new_install_board_still_stop(self):
         board, labels = self.new_install_board()
@@ -1565,7 +1860,7 @@ class TurnTests(unittest.TestCase):
                 self.frames = [live]
                 self.assertEqual(self.independent_cli()['reason'],reason)
             else:
-                live[y,130] = 240
+                live[y,100] = 240
             self.frames = [self.frame,live]
             self.assertEqual(self.independent_cli(*flags)['reason'],reason)
         self.write.assert_not_called()

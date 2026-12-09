@@ -2092,8 +2092,9 @@ async function main() {
       (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
       // Work order 44 (turn.py, from marks.py): pinned start/end of a GO/END shield, plain-colour override of the cells
       // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
+      // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
-      (!spinFrame && /^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
+      (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all|no-solvable|avoid-clear|avoid-clear-penalty)=[a-z0-9+,]+$/.test(s))) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }

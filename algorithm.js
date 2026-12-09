@@ -3755,6 +3755,193 @@ function solveMaxFirstCombos(board, options = {}) {
 }
 
 // Export for use in content script
+/**
+ * Targeted search for --first-wave-have with THREE OR MORE colours (work order 47,
+ * backlog A2b). DoraSolver's weight beam and TargetPlanner's tiling often miss
+ * a five-colour shield although every colour has >=3 runes on the board. This
+ * beam scores a state by what is still missing: per required colour without a
+ * line (3 cells, 2 for twoMatch types) in the dissolvable area, 20 + the
+ * cheapest sum of grid distances to bring that many runes of the colour onto
+ * one line. A state with score 0 is replayed with the full BoardSimulator
+ * (every required colour must dissolve in the first batch, and every other
+ * constraint must hold); among valid states the search prefers fewer avoided
+ * clears, more combos, then fewer moves, and keeps going `extraSteps` steps
+ * after the first valid state to find better ones.
+ * Constraints respected (same fields as DoraSolver): sealedColumns, flags
+ * (NO_DISSOLVE / NO_PICKUP / NO_SWAP), startCells, endCells, avoidEndCells,
+ * fireRoute, convert, hazard/shield/reserve/curse gates, firstWaveNo, clearTypes,
+ * avoidClearTypes, maxPath (move limit).
+ */
+class HaveSearch {
+  constructor(board, options = {}) {
+    this.board = board;
+    this.engine = new DoraSolver(board, options);
+    this.need = this.engine.firstWaveHaveTypes;
+    this.beamWidth = options.haveBeamWidth ?? 4000;
+    this.maxPath = options.maxPath ?? 30;
+    this.extraSteps = options.extraSteps ?? 6;
+    this.timeLimitMs = options.timeLimitMs ?? 90000;
+    this.W = board.width; this.H = board.height;
+  }
+
+  solve() {
+    const t0 = Date.now();
+    const E = this.engine, W = this.W, H = this.H, N = W * H;
+    const flags = E.flags;
+    const usable = new Uint8Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const sealed = E.sealedColumns.includes(x) || (flags !== null && (flags[y][x] & CELL_FLAGS.NO_DISSOLVE) !== 0);
+      usable[y * W + x] = sealed ? 0 : 1;
+    }
+    const mkLines = len => {
+      const L = [];
+      for (let y = 0; y < H; y++) for (let x = 0; x + len <= W; x++) {
+        const l = []; for (let k = 0; k < len; k++) l.push(y * W + x + k); L.push(l);
+      }
+      for (let x = 0; x < W; x++) for (let y = 0; y + len <= H; y++) {
+        const l = []; for (let k = 0; k < len; k++) l.push((y + k) * W + x); L.push(l);
+      }
+      return L.filter(l => l.every(i => usable[i]));
+    };
+    const twoSet = new Set(E.twoMatch ?? []);
+    const lines = {2: mkLines(2), 3: mkLines(3)};
+    const lenOf = t => twoSet.has(t) ? 2 : 3;
+    const nb = [];
+    for (let i = 0; i < N; i++) {
+      const x = i % W, y = (i / W) | 0, l = [];
+      for (const d of E.dirs) {
+        const nx = x + d.dx, ny = y + d.dy;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+        if (flags !== null && (flags[ny][nx] & CELL_FLAGS.NO_SWAP) !== 0) continue;
+        l.push({n: ny * W + nx, d});
+      }
+      nb.push(l);
+    }
+    const dist = (a, b) => Math.abs(a % W - b % W) + Math.abs(((a / W) | 0) - ((b / W) | 0));
+    // type of a cell for the heuristic: -1 if it cannot take part (cursed, frozen)
+    const tyOf = v => (v < 0 || v >= CURSE_BASE || v === FROZEN) ? -1 : baseType(v);
+    const need = this.need;
+    const hasLine = (f, t) => {
+      for (const l of lines[lenOf(t)]) {
+        let ok = true;
+        for (const i of l) if (tyOf(f[i]) !== t) { ok = false; break; }
+        if (ok) return true;
+      }
+      return false;
+    };
+    const cost = (f, t) => {
+      const cells = [];
+      for (let i = 0; i < N; i++) if (tyOf(f[i]) === t) cells.push(i);
+      const len = lenOf(t);
+      if (cells.length < len) return 99;
+      let best = 99;
+      for (const l of lines[len]) {
+        const used = new Set(); let s = 0;
+        for (const m of l) {
+          let b = 99, bi = -1;
+          for (const c of cells) if (!used.has(c)) { const d = dist(c, m); if (d < b) { b = d; bi = c; } }
+          used.add(bi); s += b;
+          if (s >= best) break;
+        }
+        if (s < best) best = s;
+      }
+      return best;
+    };
+    const score = f => {
+      let s = 0;
+      for (const t of need) if (!hasLine(f, t)) s += 20 + cost(f, t);
+      return s;
+    };
+    const endList = E.endCells ? E.endCells.map(e => e.y * W + e.x) : null;
+    const endDist = pos => endList === null ? 0 : Math.min(...endList.map(e => dist(e, pos)));
+    const startSet = E.startCells ? new Set(E.startCells.map(c => c.x + ',' + c.y)) : null;
+    const toBoard = f => {
+      const b = new Board(W, H);
+      b.fromArray(Array.from({length: H}, (_, y) => Array.from(f.slice(y * W, y * W + W))));
+      return b;
+    };
+
+    let beam = [];
+    const startF = Int8Array.from(this.board.grid.flat());
+    for (let p = 0; p < N; p++) {
+      const x = p % W, y = (p / W) | 0;
+      if (flags !== null && (flags[y][x] & CELL_FLAGS.NO_PICKUP) !== 0) continue;
+      if (startSet && !startSet.has(x + ',' + y)) continue;
+      beam.push({f: startF, pos: p, path: [p], dirs: [], prev: -1, sc: 0});
+    }
+    const rank = c => [c.avoided, -c.combos, c.path.length];
+    const betterC = (a, b) => {
+      if (b === null) return true;
+      const ra = rank(a), rb = rank(b);
+      for (let i = 0; i < 3; i++) if (ra[i] !== rb[i]) return ra[i] < rb[i];
+      return false;
+    };
+    let best = null, firstFoundStep = -1;
+    const seen = new Set();
+    let evaluated = 0;
+    for (let step = 1; step <= this.maxPath; step++) {
+      if (firstFoundStep >= 0 && step > firstFoundStep + this.extraSteps) break;
+      if (Date.now() - t0 > this.timeLimitMs) break;
+      const next = [];
+      for (const s of beam) {
+        for (const {n, d} of nb[s.pos]) {
+          if (n === s.prev) continue;
+          if (E.fireRoute > 0) {
+            let blocked = false;
+            const end = s.path.length - 1;
+            for (let i = end - 1; i >= 0 && i >= end - E.fireRoute; i--) if (s.path[i] === n) { blocked = true; break; }
+            if (blocked) continue;
+          }
+          const f = s.f.slice();
+          if (E.convertType !== null && s.path.length <= E.convertCount) f[n] = E.convertType;
+          const tmp = f[s.pos]; f[s.pos] = f[n]; f[n] = tmp;
+          const key = f.join(',') + '|' + n;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const path = s.path.concat(n);
+          const sc0 = score(f);
+          let sc = sc0 + path.length * 0.05 + endDist(n) * 0.1;
+          if (sc0 === 0) {
+            evaluated++;
+            const b = toBoard(f);
+            const {weight, sim} = E.calculateWeight(b);
+            const st = E.steerFor(b, sim);
+            const endOk = (E.endCells === null || E.endCells.some(e => e.x === n % W && e.y === ((n / W) | 0)))
+              && (E.avoidEndCells === null || !E.avoidEndCells.has((n % W) * 10 + ((n / W) | 0)));
+            const ok = weight !== -Infinity && st.hazardOk && st.shieldOk && st.reserveOk && st.curseOk
+              && st.firstWaveHaveOk && st.firstWaveNoOk && st.clearAllOk;
+            if (ok) {
+              sc -= 0.5 * sim.totalCombos;
+              if (endOk) {
+                let avoided = 0;
+                for (const at of E.avoidClearTypes) avoided += sim.totalClearedByType[at];
+                const cand = {path, dirs: s.dirs.concat(d.name), combos: sim.totalCombos, avoided, weight, st, f};
+                if (betterC(cand, best)) best = cand;
+                if (firstFoundStep < 0) firstFoundStep = step;
+              }
+            } else sc += 1;
+          }
+          next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc});
+        }
+      }
+      if (next.length === 0) break;
+      next.sort((a, b) => a.sc - b.sc);
+      beam = next.slice(0, this.beamWidth);
+    }
+    this.stats = {ms: Date.now() - t0, evaluated};
+    if (best === null) return null;
+    const p = best.path;
+    return {
+      startX: p[0] % W, startY: (p[0] / W) | 0,
+      path: p.map(i => ({x: i % W, y: (i / W) | 0})), moves: best.dirs,
+      score: best.weight, comboCount: best.st.comboCount, firstCombos: best.st.firstCombos,
+      firstAttrCombos: best.st.firstAttrCombos, firstRunes: best.st.firstRunes,
+      firstClearedByType: best.st.firstClearedByType, chains: best.st.chains,
+      board: toBoard(best.f),
+    };
+  }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, applyDragSwap};
 }

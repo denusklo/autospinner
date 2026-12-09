@@ -1733,6 +1733,64 @@ class TurnTests(unittest.TestCase):
         with self.assertRaises(turn.Stop):
             turn.same_scene(ref, full, hp, hp, cd, cd)
 
+    # --- work order 52, review round 1 ---
+    def test_held_answer_never_counts(self):
+        from datetime import datetime, timezone
+        import board_answers, learn
+        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        if not (review/'labels.csv').is_file():
+            self.skipTest('no review sheet (set TOS_REVIEW to the main folder phone/datasets/review)')
+        now = datetime(2026, 12, 9, 7, 31, tzinfo=timezone.utc)
+        key = 'c873dbad6eaba5435439265a5ab04c0a0e3376cf08faded1a74f630b1b8191f8'    # fire:enhanced at 3,1 of run7 b4
+        mine = lambda: [(a['col'], a['row']) for a in board_answers.recent(review, now)]
+        if (3, 1) not in mine():
+            self.skipTest('the 2026-12-09 arena answers are not in this review')
+        row = __import__('review_queue').sheet(review)[key]
+        hold = {key: {'answer_time': row['time'], 'reason': 'test'}}
+        with patch.object(learn, 'load_hold', return_value=hold):
+            self.assertNotIn((3, 1), mine())                                            # a held answer opens no rule
+            board, labels = self.run7('b4')
+            with patch.object(turn, 'enhanced_letters', return_value={}), self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
+                turn.ordinary(board, labels, turn.atlas(), review=review, now=now)
+        hold[key]['answer_time'] = '2000-01-01T00:00:00+00:00'                            # a newer answer lifts the hold
+        with patch.object(learn, 'load_hold', return_value=hold):
+            self.assertIn((3, 1), mine())
+
+    def test_held_answer_does_not_open_the_enhanced_handover(self):
+        import board_answers
+        board, frame = self.run8_frame()
+        with patch.object(turn, 'enhanced_letters', return_value={}), patch.object(board_answers, 'recent', return_value=[]):
+            self.assertEqual(turn.enhanced_marks(frame), ({}, []))       # recent() drops held answers, so none is left to use
+
+    def test_bottom_band_has_its_own_limits(self):
+        gallery = turn.atlas()
+        board, labels = self.run7('b4')
+        for cell in (24, 29):                                              # the Wood corners of run7 b4: ornament only
+            self.assertTrue(turn.tolerant_cell_match(turn.tiles(board)[cell], 'Wood', gallery, bottom=True))
+        plain = next(e for b, e in gallery if b == 'Heart')
+        dense = plain.copy(); dense[turn.CELL_BOTTOM_BAND:] = 255             # a white strip over the whole band: not an ornament
+        self.assertFalse(turn.tolerant_cell_match(dense, 'Heart', gallery, bottom=True))
+        for tile in (dense,):
+            live = self.old_install_board()[0]; turn.tiles(live)[29][:] = tile
+            labels = [turn.NAMES[k] for k in turn.PLAIN]; labels[29] = 'Heart'
+            with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:5,4'):
+                turn.ordinary(live, labels, gallery, answers=[])
+        self.assertLessEqual(turn.CELL_BOTTOM_BAND, 82)
+
+    def test_bounded_sweep_no_saved_special_rune_passes_rule_a(self):
+        import sweep_special_cells
+        with patch.object(turn, 'enhanced_letters', return_value={}):
+            checked, accepted = sweep_special_cells.sweep(None, None, limit=40, log=lambda m: None)
+        self.assertGreater(checked, 40)
+        self.assertEqual(accepted, [])
+        # with the local evidence: real labelled and reviewed crops, mark fixtures and saved effect frames (bounded, about 15 s)
+        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        if SHOTS.is_dir() and (review/'labels.csv').is_file():
+            with patch.object(turn, 'enhanced_letters', return_value={}):
+                checked, accepted = sweep_special_cells.sweep(review, SHOTS, limit=40, log=lambda m: None)
+            self.assertGreater(checked, 40)
+            self.assertEqual(accepted, [])
+
     def test_overlays_on_the_new_install_board_still_stop(self):
         board, labels = self.new_install_board()
         gallery = turn.atlas()

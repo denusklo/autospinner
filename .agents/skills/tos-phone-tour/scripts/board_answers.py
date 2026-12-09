@@ -41,12 +41,13 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES):
     answer of this board. Raises OSError or ValueError only if the sheet itself cannot be read."""
     import known_states
     import labelled
+    import learn
     import review_queue
     from review_queue import ORDINARY, BASES, HANDLING, rune_label, state_names
     review = review_dir(review)
     now = now or datetime.now(timezone.utc)
     questions = review_queue.QuestionIndex(review)
-    rows, blocked = [], set()
+    rows, blocked = [], set()   # BLOCKED: samples with a free-text question or an answer on hold (learn-hold.json): no rule for them
     for key, r in review_queue.sheet(review).items():
         try:
             meta = review_queue.item(review, key)
@@ -57,6 +58,9 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES):
                 blocked.add(sample)
                 continue
             if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
+                continue
+            if learn.is_held(r):
+                blocked.add(sample)   # a held answer never opens a rule, and no older answer of the cell takes its place
                 continue
             base, state, handling = (r.get(k) or '' for k in ('base', 'state', 'handling'))
             if base not in BASES or handling not in HANDLING or rune_label(base, state) != r['label']:

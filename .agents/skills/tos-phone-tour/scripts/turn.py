@@ -425,7 +425,9 @@ def atlas():
 # Anything else stops (unknown_or_special_cell). Measured on phone/screenshots/arena-t1 (new install, 27 of 30
 # cells fail exact): worst strong pixels 29, patch 27, row/column 11. An enhanced Fire (arena-task/run7 t7, 3,1)
 # has 1001 strong pixels, patch 617: only rule b or c can take it.
-CELL_BOTTOM_BAND = 80
+CELL_BOTTOM_BAND = 82
+CELL_BAND_STRONG = 100
+CELL_BAND_LINE = 60
 CELL_SHIFT = 2
 CELL_STRONG = 80
 CELL_MAX_STRONG = 45
@@ -486,6 +488,13 @@ def edge_line_count(cell, label, gallery, bottom=False):
     return 0 if best is None else best
 
 
+def within_band(cell, example):
+    """Bottom-row band (rows CELL_BOTTOM_BAND..89): the frame under the board moves there, so it gets its own, looser limits.
+    Measured on run7 b3/b4 (Heart 5,4; Wood 0,4 and 5,4): 34 to 84 strong pixels, at most 53 in a row or column."""
+    strong = cell_difference(cell, example)[CELL_BOTTOM_BAND:] > CELL_STRONG
+    return int(strong.sum()) <= CELL_BAND_STRONG and max(int(strong.sum(0).max()), int(strong.sum(1).max())) <= CELL_BAND_LINE
+
+
 def within_limits(stats):
     count, blob, line = stats
     return count <= CELL_MAX_STRONG and blob <= CELL_MAX_BLOB and line <= CELL_MAX_LINE
@@ -497,7 +506,7 @@ def tolerant_cell_match(cell, label, gallery, bottom=False):
     ranked = sorted((int(np.abs(small - cv2.resize(ex, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)).sum()), n)
                     for n, (base, ex) in enumerate(gallery) if base == label)
     for _, n in ranked:   # every exemplar of the color, nearest first; the first one inside the limits is enough
-        if within_limits(cell_strong_stats(cell, gallery[n][1], bottom)):
+        if within_limits(cell_strong_stats(cell, gallery[n][1], bottom)) and (not bottom or within_band(cell, gallery[n][1])):
             return True
     return False
 

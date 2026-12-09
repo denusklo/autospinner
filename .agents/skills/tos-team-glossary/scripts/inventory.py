@@ -112,7 +112,7 @@ def detail_icons(image, banner=False):
     return attribute, str(len(marks)) if valid else ''
 
 
-def details(reader, image, layout):
+def details(reader, image, layout, weak_race=False):
     rows = portraits.detail_rows(reader, image) if layout == 'detail' else screen.rows(reader, image)
     identity = portraits.label_detail(reader, image, layout, full_rows=rows)
     banner = layout == 'detail' and has_banner(image)
@@ -130,9 +130,9 @@ def details(reader, image, layout):
         cd = reading(rows, (700, 1180, 858, 1270), r'CD(\d{1,2})')
         stats = [(390, 915, 510, 997), (880, 915, 1035, 997), (390, 1005, 510, 1075)]
     race = unique(r for r in RACES if normalize(r) == normalize(race))
-    if not race and layout == 'detail':
+    if not race and layout == 'detail' and weak_race:
         # The race is a closed list: a weak reading (score .6 to .78, e.g. 獸類 beside the paw icon) counts
-        # only when it equals one list entry exactly.
+        # only on request (retry of a pending row) and only when it equals one list entry exactly.
         x, y, X, Y = 600, 1000, 805, 1080
         race = unique(r for t, s, a, b in rows if s >= .6 and x <= a <= X and y <= b <= Y
                       for r in RACES if normalize(r) == normalize(t))
@@ -202,6 +202,11 @@ def number_and_attributes(values, card):
     attribute AND the race read from the detail equal the wiki, and the rarity or the space (空間) read from
     the detail equals the wiki, and nothing read contradicts the wiki. A missing reading never qualifies."""
     if len(re.sub(r'\D', '', str(values.get('card_id', '')))) < 3:
+        return False
+    # A misread number can still agree on attribute, race, rarity and space (about 2.5 % of the neighbour numbers),
+    # so a readable name must share at least one character with the wiki name; no name at all is not accepted here.
+    seen_name = values.get('ocr_name', '')
+    if not known_name(seen_name) or not set(name_key(seen_name)) & set(name_key(card['name'])):
         return False
     if not (values.get('attribute') and values.get('race')):
         return False
@@ -287,7 +292,7 @@ def retry_identity(run, old, cache, fetch, reader=None):
     if (not accepted and old.get('layout') == 'detail' and 'space' not in values and reason.startswith('OCR name does not match')):
         # An older scan did not read the space and a weak race. Read both again from the saved detail and fill
         # only what is missing (an earlier reading is never replaced).
-        again = details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), 'detail')
+        again = details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), 'detail', weak_race=True)
         values.update(space=again['space'], **{k: again[k] for k in ('race', 'rarity') if not values.get(k)})
         accepted, reason = identify(values, cache, fetch)
     return dict(values, status='pending', reason=reason) | accepted

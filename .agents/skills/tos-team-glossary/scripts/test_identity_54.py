@@ -37,7 +37,7 @@ C2508 = card(2508, '魑魅剋星 ‧ 檮杌', '水', '獸類', '6', '20')
 
 
 def identify(wiki, **values):
-    base = dict(card_id=wiki['id'], ocr_name='不認得·字', attribute=wiki['attribute'], race=wiki['race'], rarity='', space='')
+    base = dict(card_id=wiki['id'], ocr_name='不認得·' + wiki['name'][0], attribute=wiki['attribute'], race=wiki['race'], rarity='', space='')
     with patch.object(inv, 'wiki_for_number', lambda n, c, f: wiki), patch.object(inv, 'skin_names', lambda n, c, f: []):
         return inv.identify(base | values, None, False)
 
@@ -59,6 +59,23 @@ class Rule(unittest.TestCase):
                 accepted, reason = identify(C1043, **values)
                 self.assertEqual(accepted, {})
                 self.assertIn('does not match', reason)
+
+    def test_misread_number_with_an_unlike_name_stays_pending(self):
+        # True card 1005 (紫髏巨人 ‧ 尤彌爾) misread as 1075 (諾維雅 ‧ 克利夫): attribute, race and space agree.
+        wiki = card(1075, '諾維雅 ‧ 克利夫', '暗', '神族', '7', '22')
+        accepted, reason = identify(wiki, ocr_name='紫髏巨人·尤彌爾', space='22', rarity='7')
+        self.assertEqual(accepted, {}); self.assertIn('does not match', reason)
+        for name in ('', 'unknown'):  # no readable name: not this rule either
+            self.assertEqual(identify(wiki, ocr_name=name, space='22')[0].get('match_rule'), 'number only')
+        self.assertEqual(identify(wiki, ocr_name='紫髏·克利', space='22')[0]['match_rule'], RULE)  # shares characters
+
+    def test_weak_race_only_on_request(self):
+        import cv2
+        frame = MAIN_RUN / 's00255-detail.png'
+        if not frame.is_file(): self.skipTest('no main folder frame')
+        reader = inv.screen.engine(); image = inv.screen.read_frame(frame)
+        self.assertEqual(inv.details(reader, image, 'detail')['race'], '')
+        self.assertEqual(inv.details(reader, image, 'detail', weak_race=True)['race'], '獸類')
 
     def test_contradiction_text_and_a_good_name_still_win(self):
         accepted, reason = identify(C1043, ocr_name='顯聖真君 ‧ 楊戩', space='22', race='獸類')  # readable name, wrong race

@@ -91,7 +91,9 @@ function plan(files, tiers, full) {
         jobs.push({ file: `${file}#${index + 1}/${count}`, command: pythonCommand(), args: ['-B', 'docs/shared-harness/shard_unittest.py', file, String(index), String(count)] });
       }
     } else if (file.endsWith('.py')) jobs.push({ file, command: pythonCommand(), args: ['-B', file] });
-    else jobs.push({ file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] });
+    else if (file === 'verify.js' && full && Number(tiers.verifyShards) > 1) {   // the slow blocks of verify.js run as parallel shards
+      for (let index = 0; index < tiers.verifyShards; index++) jobs.push({ file: `verify.js#${index + 1}/${tiers.verifyShards}`, command: process.execPath, args: [file, '--full', `--shard=${index}/${tiers.verifyShards}`] });
+    } else jobs.push({ file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] });
   }
   return jobs;
 }
@@ -143,9 +145,13 @@ async function runAll(jobs, concurrency, timeoutMs) {
 
 function table(results, wallMs) {
   const rows = results.slice().sort((a, b) => b.ms - a.ms);
-  const lines = rows.map(r => `${r.code === 0 ? 'PASS' : r.timedOut ? 'TIME' : 'FAIL'} ${(r.ms / 1000).toFixed(1).padStart(6)} s  exit ${String(r.code).padEnd(3)} ${r.file}`);
+  const line = r => `${r.code === 0 ? 'PASS' : r.timedOut ? 'TIME' : 'FAIL'} ${(r.ms / 1000).toFixed(1).padStart(6)} s  exit ${String(r.code).padEnd(3)} ${r.file}`;
   const failed = rows.filter(r => r.code !== 0);
-  lines.push(`${rows.length} files, ${failed.length} failed, wall ${(wallMs / 1000).toFixed(1)} s, sum ${(rows.reduce((s, r) => s + r.ms, 0) / 1000).toFixed(1)} s`);
+  const sum = rows.reduce((s, r) => s + r.ms, 0);
+  const lines = rows.map(line);
+  lines.push(`${rows.length} files, ${failed.length} failed, wall ${(wallMs / 1000).toFixed(1)} s, sum ${(sum / 1000).toFixed(1)} s, sum/wall ${(sum / Math.max(1, wallMs)).toFixed(1)}`);
+  lines.push('SLOWEST 10 FILES:');
+  for (const r of rows.slice(0, 10)) lines.push('  ' + line(r));
   return lines.join('\n');
 }
 

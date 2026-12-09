@@ -24,7 +24,7 @@ NAMES = {'w': 'Water', 'f': 'Fire', 'g': 'Wood', 'l': 'Light', 'd': 'Dark', 'h':
 LETTER_OF = {v.lower(): k for k, v in NAMES.items()}
 TOL = 15.0          # mean colour within this distance of the signature
 MARGIN = 30.0       # the next enhanced signature is at least this much farther
-MAX_CLASSIFIER_DISTANCE = 0.7   # 1-NN distance for "the classifier is sure it is an enhanced rune" (right cells: 0.28, 0.31)
+MAX_CLASSIFIER_DISTANCE = 0.45  # 1-NN distance for "the classifier is sure it is an enhanced rune" (right cells: 0.27-0.31; non-enhanced crops come as close as 0.67)
 PATCH_HALF, PATCH_STEP = 55, 5  # the patch of autospin.js cellStats on the 1080x2340 frame
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or Path(__file__).resolve().parents[1] / 'datasets' / 'cells')
 

@@ -121,6 +121,28 @@ class ObserverTests(unittest.TestCase):
         self.assertIsInstance(error, drag.ObservationExpired); self.assertEqual(a.exit_code(), 3)
         self.assertLessEqual(end, RELEASE + drag.OBSERVE_MAX_SECONDS + 1.0)
 
+    def test_noise_on_an_unchanged_board_does_not_hold_the_window_open(self):
+        # Review r1 (Medium): a one-pixel flicker of the unchanged board, then an unrelated change at 12 s.
+        flick = np.frombuffer(self.gate, np.uint8).copy().reshape(1170, 540, 3)
+        flick[700, 100] ^= 1
+        noisy = flick.tobytes()
+        def screen(t):
+            if t > 12.0: return self.final
+            return noisy if int(t) % 2 else self.gate
+        a, error, end = self.observe(screen)
+        self.assertIsInstance(error, drag.ObservationExpired); self.assertEqual(a.exit_code(), 3)
+        self.assertFalse(a.saw_change); self.assertLessEqual(end, RELEASE + 8.0 + 1.0)
+
+    def test_png_window_does_not_grow_without_a_verified_change(self):
+        a = drag.Attempt(down=True); a.hard_deadline = 30.0
+        clock = Clock(); clock.sleep(RELEASE)
+        digests = iter([bytes([48 + i % 10]) * 64 for i in range(1000)])   # the native board differs every probe
+        with patch.object(drag, 'time', clock), patch.object(drag, 'capture_ready'),              patch.object(drag, 'native_board_digest', side_effect=lambda *_: next(digests)),              patch.object(drag, 'capture_png', side_effect=lambda *_: (clock.sleep(0.5), np.zeros((2340, 1080, 3), np.uint8))[1]),              patch.object(drag, 'ThreadPoolExecutor', clock.png_worker):
+            with self.assertRaises(drag.ObservationExpired):
+                drag.observe_board(['adb', '-s', '1.2.3.4:5555'], self.before, (), a, clock.now + 8.0,
+                                   png_before=self.before, native_before=b'0' * 64)
+        self.assertLessEqual(clock.now, RELEASE + 9.0)
+
     def test_observer_never_sends_input(self):
         with patch.object(drag.sp, 'Popen', side_effect=AssertionError('input')):
             a, error, _ = self.observe(lambda t: self.final)

@@ -550,7 +550,7 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
             attempt.samples += 1
             seen.setdefault(digest, received)
             if digest != previous:
-                if previous is not None and hard_deadline is not None:
+                if previous is not None and hard_deadline is not None and attempt.saw_change and digest != native_before:
                     deadline = min(hard_deadline, max(deadline, received + ACTIVITY_SECONDS))  # still animating
                     attempt.window_end = deadline
                 previous, since, verified = digest, received, None
@@ -637,7 +637,10 @@ def _observe_board(adb, gate_board, animated, attempt, deadline, post_sample, *,
             if digest == native_before:
                 changed.clear()
         attempt.saw_change |= bool(changed)
-        if last_board is not None and hard_deadline is not None and not np.array_equal(last_board, current):
+        # Only a board that already differs from the gate counts, and only a real change between two frames (tolerant
+        # compare): shimmer or noise on an unchanged board must not hold the window open.
+        if (last_board is not None and hard_deadline is not None and changed
+                and changed_cells(last_board, current, animated)):
             deadline = min(hard_deadline, max(deadline, time.monotonic() + ACTIVITY_SECONDS))  # still animating
             attempt.window_end = deadline
         last_board = current

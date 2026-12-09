@@ -265,7 +265,7 @@ class Round2(Base):
         def shot():
             count[0] += 1
             data = real()
-            if count[0] == 4:  # start, to_top (new, again), then the capture the first press would use
+            if count[0] >= 4:  # (stays covered; a dialog that never goes away stops after the wait) start, to_top (new, again), then the capture the first press would use
                 return png((grids[0] * .5).astype(np.uint8), 3)
             return data
         device.screencap = shot
@@ -286,8 +286,9 @@ class Round2(Base):
         grids, offsets, detail = self.world()
         device = FakeDevice(grids, detail, offsets)
         scanner = self.scanner(device)
-        shots = [png(grids[0]), png((grids[0] * .5).astype(np.uint8))]
-        device.screencap = lambda: shots.pop(0)
+        shots = [png(grids[0])]
+        dim = png((grids[0] * .5).astype(np.uint8))
+        device.screencap = lambda: shots.pop(0) if shots else dim
         device.swipe = lambda *a: device.inputs.append(('swipe',))
         with self.assertRaisesRegex(sb.ScanStop, 'Unexpected screen'):
             scanner.scroll(grids[0], 0)
@@ -305,10 +306,11 @@ class Round2(Base):
         grids, offsets, detail = self.world()
         self.scanner(FakeDevice(grids, detail, offsets), max_slots=7).scan()
         changed = [g.copy() for g in grids]
-        for g in changed:  # a different card now sits in slot 3 (column 2, first row)
-            g[552 - 58:552 + 58, 538 - 58:538 + 58] = 255 - g[552 - 58:552 + 58, 538 - 58:538 + 58]
+        for g in changed:  # different cards now sit in slots 1-5 (first row); one slot alone no longer decides
+            for cx in sb.CENTERS:
+                g[552 - 58:552 + 58, cx - 58:cx + 58] = 255 - g[552 - 58:552 + 58, cx - 58:cx + 58]
         second = FakeDevice(changed, detail, offsets)
-        with self.assertRaisesRegex(sb.ScanStop, 'Slot 3 does not show its saved portrait'):
+        with self.assertRaisesRegex(sb.ScanStop, 'Slot 1 does not show its saved portrait'):
             self.scanner(second, max_slots=3).scan()
         self.assertNotIn('press', [i[0] for i in second.inputs])
 

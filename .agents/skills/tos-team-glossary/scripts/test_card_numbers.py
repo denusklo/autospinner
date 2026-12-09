@@ -158,10 +158,18 @@ class Numbers(unittest.TestCase):
             self.assertFalse(inv.identify(values, self.cache, True)[0])
         with patch.object(wiki, 'request_url', return_value=rendered(TABLE)):
             wiki.wiki_for_number(2704, self.cache, True)
-        for key, v in [('ocr_name', '不相干'), ('ocr_name', ''), ('ocr_name', '假面騎士Decade2'),
-                       ('ocr_name', '假面騎士Decade+'), ('attribute', '火'), ('attribute', ''), ('race', '魔族'), ('race', '')]:
+        # A clear contradiction stays pending (46b: the number is the identity, the rest are cross-checks).
+        for key, v in [('ocr_name', '不相干'), ('attribute', '火'), ('race', '魔族'), ('rarity', '5')]:
             with self.subTest(field=key, value=v):
                 self.assertFalse(inv.identify(dict(values, **{key: v}), self.cache, False)[0])
+        # Unreadable or fuzzy readings never block.
+        for key, v, rule in [('ocr_name', '', 'number only'), ('ocr_name', '假面騎士Decade2', 'fuzzy name'),
+                             ('ocr_name', '假面騎士Decade+', 'fuzzy name'), ('attribute', '', 'fuzzy name'),
+                             ('race', '', 'fuzzy name'), ('rarity', '', 'fuzzy name')]:
+            with self.subTest(field=key, value=v):
+                accepted, _ = inv.identify(dict(values, **{key: v}), self.cache, False)
+                self.assertEqual(accepted['name'], '假面騎士Decade')
+                self.assertEqual(accepted['match_rule'], rule)
         for v in ('', None, '27O4', '2704/5', '0', '-1', '2704000', '../2704'):
             with self.subTest(number=v), patch.object(wiki, 'request_url', side_effect=AssertionError):
                 self.assertEqual(inv.identify(dict(values, card_id=v), self.cache, True)[1], 'Unreadable card number.')
@@ -298,7 +306,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual((first / 'inventory.csv').read_bytes(), before)
 
     def test_corrected_typo_restores_verified_fields_in_new_csv(self):
-        queue, key = self.pending_answer(ocr_name='', first_name='假面士Decade')
+        queue, key = self.pending_answer(ocr_name='不相干', first_name='假面士Decade')
         first = self.run_dir / 'typo'; inv.export(self.run_dir, first, queue=queue)
         path = first / 'inventory.csv'; before = path.read_bytes(); typo, = wiki.accepted(path)
         self.assertEqual((typo['name'], typo['card_id'], typo['race'], typo['attribute']), ('假面士Decade', '', '', ''))
@@ -326,7 +334,7 @@ class Numbers(unittest.TestCase):
         self.assertIn('attribute.txt#', corrected['source'])
 
     def test_missing_cache_refuses_saved_number_until_name_is_saved_again(self):
-        queue, key = self.pending_answer(ocr_name='', first_name='假面士Decade')
+        queue, key = self.pending_answer(ocr_name='不相干', first_name='假面士Decade')
         name = '假面騎士Decade'
         for label, cache, expected in [('missing', self.run_dir / 'no-cache', ('', '', '')),
                                        ('available', self.cache, ('2704', '人類', '暗'))]:
@@ -424,7 +432,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual(inv.review_queue.sheet(queue)[key], page)
 
     def test_cached_rarity_does_not_survive_a_withdrawal_or_override_a_note(self):
-        run = self.run_dir; queue, key = self.pending_answer(ocr_name='', rarity='')
+        run = self.run_dir; queue, key = self.pending_answer(ocr_name='不相干', rarity='')
         def exported_rarity(dest):
             inv.export(run, run / dest, queue=queue)
             return wiki.inventory_rows(run / dest / 'inventory.csv')[0]['rarity']
@@ -445,7 +453,7 @@ class Numbers(unittest.TestCase):
         self.assert_number_note_csv('假面騎士Decade', ('2704', '', '火'), ['race'], race='龍類', extra=['attribute=火'])
 
     def test_noted_number_supersedes_ocr_but_still_requires_matching_cached_name(self):
-        queue, key = self.pending_answer(ocr_name='')
+        queue, key = self.pending_answer(ocr_name='不相干')
         r = inv.load(self.run_dir)['rows']['1']; note = self.run_dir / 'number.txt'
         note.write_text(f"slot=1\ndetail_sha256={r['detail_sha256']}\ncard_id=2705\n", encoding='utf-8')
         inv.review(self.run_dir, 1, note.name, None, ['card_id=2705'], cache=self.cache)

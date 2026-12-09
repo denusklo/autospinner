@@ -13,12 +13,13 @@ import sys
 from uuid import uuid4
 
 import cv2
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import ask_user
 import review_queue
-from card_identity import RACES, atomic, close_name, identified, known_name, name_key
+from card_identity import RACES, RULE_RANK, atomic, close_name, identified, known_name, name_key, name_match
 from glossary import NUMBER, NUMBER_CACHE, wiki_for_number
 import build_portrait_dataset as portraits
 import match_portrait
@@ -61,6 +62,27 @@ def header(reader, grid):
     return [count, normalize(order), digest(arrow.tobytes())]
 
 
+ORB_HUES = {'火': 12, '光': 27, '木': 52, '水': 108, '暗': 146}  # OpenCV hue of the attribute orb ring
+
+
+def orb_attribute(image):
+    """Attribute from the colour of the orb in the top left corner of a full detail.
+
+    The orb shimmers on newer game versions (2026.700), so its pixels are not byte-identical between
+    captures and the exact hash fails. The ring colour is stable: median hue of the saturated ring
+    pixels, accepted only when nearly all of them agree. Anything else gives no attribute."""
+    hsv = cv2.cvtColor(image[20:190, 20:190], cv2.COLOR_BGR2HSV)
+    yy, xx = np.mgrid[:170, :170]
+    mask = (((yy - 85) ** 2 + (xx - 85) ** 2) <= 70 ** 2) & (hsv[..., 1] > 110) & (hsv[..., 2] > 90)
+    if int(mask.sum()) < 300:
+        return ''
+    hue = hsv[..., 0][mask].astype(int)
+    near = lambda ref: np.minimum(abs(hue - ref), 180 - abs(hue - ref))  # noqa: E731 (hue is circular)
+    name = min(ORB_HUES, key=lambda k: float(np.median(near(ORB_HUES[k]))))
+    close = near(ORB_HUES[name]) <= 10
+    return name if float(np.median(near(ORB_HUES[name]))) <= 6 and float(close.mean()) >= .8 else ''
+
+
 def detail_icons(image):
     # Full-detail badges from the cards2 and dismantle8 archives. Unknown art has no match.
     attribute = {'dce8af06c969a2b8d4cfb415bd3605b2d9e27c6692626a883cb40949fa9f3566': '水',
@@ -68,7 +90,7 @@ def detail_icons(image):
                  '79bab4c8a34873681b011b8813b342821cbb8eda460913fbaf8d0105b353ca34': '木',
                  'afd2df026b7bd4a6c0d8d4c8d9cf5dad3cf8ab7ec850d0493ea11196c32657ee': '光',
                  'db9b6b8edb980de055693aecec76058101f693dce04a463b9eed1a0d2b1fb686': '暗'}.get(
-                     digest(image[60:145, 55:150].tobytes()), '')
+                     digest(image[60:145, 55:150].tobytes()), '') or orb_attribute(image)
     strip = cv2.cvtColor(image[65:107, 250:570], cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(strip, (77, 55, 130), (106, 255, 255))
     marks = sorted(tuple(map(int, box)) for box in cv2.connectedComponentsWithStats(mask)[2][1:] if box[4] > 20)
@@ -127,6 +149,9 @@ def store(run, state):
 
 
 def identify(values, cache, fetch):
+    """The card NUMBER is the identity. Name, attribute, race and rarity are cross-checks:
+    a missing reading never blocks, a fuzzy name is enough, a clear contradiction leaves the slot pending.
+    The accepted row records the rule (exact / fuzzy name / number only) and the similarity."""
     number = values['card_id']
     if not NUMBER.fullmatch(str(number)):
         return {}, 'Unreadable card number.'
@@ -136,22 +161,32 @@ def identify(values, cache, fetch):
         return {}, f'Wiki entry unavailable for No. {number}: {exc}'
     if not card:
         return {}, f'No cached wiki entry for No. {number}.'
-    if not close_name(values['ocr_name'], card['name']):
+    match = name_match(values.get('ocr_name', ''), card['name'])
+    if match is None:
         return {}, 'OCR name does not match the wiki name: ' + card['name']
     for k in ('attribute', 'race'):
-        if values[k] != card[k]:
-            return {}, f'No agreement on {k}: detail={values[k] or "?"}, wiki={card[k]}.'
+        if values.get(k) and values[k] != card[k]:
+            return {}, f'Contradiction on {k}: detail={values[k]}, wiki={card[k]}.'
+    seen = re.search(r'[1-9]', str(values.get('rarity', '')))
+    if seen and seen[0] != card['rarity']:
+        return {}, f"Contradiction on rarity: detail={values['rarity']}, wiki={card['rarity']}."
+    unread = [k for k in ('attribute', 'race', 'rarity') if not values.get(k)]
     return dict(name=card['name'], rarity=card['rarity'], ocr_rarity=values.get('rarity', ''),
-                attribute=card['attribute'], race=card['race'], source=card['url'], status='agreed'), ''
+                attribute=card['attribute'], race=card['race'], source=card['url'], status='agreed',
+                match_rule=match[0], match_similarity=match[1], unchecked=unread), ''
 
 
 def retry_identity(run, old, cache, fetch, reader=None):
     if old.get('review_id') or old.get('review_notes') or old['status'] not in ('pending', 'question'):
         return old
-    values = dict(old)
+    values = {k: v for k, v in old.items() if k not in ('match_rule', 'match_similarity', 'unchecked')}
     if old['status'] == 'question':
         # The legacy OCR used a less restrictive number region. Read its saved detail again.
         values.update(details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), old['layout']))
+    if not values.get('attribute') and old.get('layout') == 'detail':
+        # An older scan could not read the shimmering attribute orb (exact hash). Read it from the saved detail.
+        attribute = detail_icons(screen.read_frame(saved(run, old['detail'])))[0]
+        values['attribute'] = attribute
     accepted, reason = identify(values, cache, fetch)
     return dict(values, status='pending', reason=reason) | accepted
 
@@ -271,6 +306,34 @@ def questions(run, queue=review_queue.REVIEW, *, cache=NUMBER_CACHE, fetch=False
         r.update(status='pending', review_id=key, question='http://127.0.0.1:8765/?id=' + key)
         store(run, state)  # A later failure must not lose earlier links.
     return progress(state)['questions']
+
+
+def resolve(run, *, cache=NUMBER_CACHE, fetch=False):
+    """Resolve every pending slot from the wiki cache (and, with fetch, read-only wiki requests) in one go.
+
+    No phone, no review queue: a scan can run offline first and be resolved later. Slots that stay
+    pending keep their reason."""
+    state = load(run)
+    resolved, still = [], []
+    for slot, r in sorted(state['rows'].items(), key=lambda kv: int(kv[0])):
+        if r['status'] not in ('pending', 'question') or r.get('review_id'):
+            continue
+        evidence(run, r)
+        new = retry_identity(run, r, cache, fetch)
+        state['rows'][slot] = new
+        (resolved if identified(new) else still).append(slot)
+    store(run, state)
+    return dict(resolved=len(resolved), still_pending=[dict(slot=s, reason=state['rows'][s].get('reason', '')) for s in still],
+                fetch=fetch, weakest_accepted=weakest(state, 10))
+
+
+def weakest(state, count=10):
+    """The accepted slots with the weakest name match (number only, then fuzzy by similarity), for an audit."""
+    rows = [r for r in state['rows'].values() if r.get('match_rule')]
+    rows.sort(key=lambda r: (RULE_RANK.get(r['match_rule'], 0), r.get('match_similarity', 0), int(r['slot'])))
+    return [dict(slot=r['slot'], card_id=r.get('card_id'), rule=r['match_rule'], similarity=r.get('match_similarity'),
+                 ocr_name=r.get('ocr_name', ''), wiki_name=r.get('name', ''), unchecked=r.get('unchecked', []))
+            for r in rows[:count]]
 
 
 def note_sources(r):
@@ -567,7 +630,7 @@ def main():
     p = argparse.ArgumentParser(epilog=_help('inventory'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
     sub = p.add_subparsers(dest='cmd', required=True)
     sub.add_parser('capture').add_argument('png', type=Path)
-    for cmd in ('record', 'questions', 'answers', 'review', 'export', 'status', 'cache-number'):
+    for cmd in ('record', 'questions', 'answers', 'review', 'export', 'status', 'cache-number', 'resolve'):
         q = sub.add_parser(cmd)
         q.add_argument('run', type=Path)
         if cmd in ('record', 'review', 'cache-number'):
@@ -577,8 +640,10 @@ def main():
             q.add_argument('--center-y', type=int); q.add_argument('--layout', choices=('popup', 'detail'), required=True)
             q.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries.')
             q.add_argument('--portrait', action='store_true', help='Save an advisory portrait reading.')
-        elif cmd in ('questions', 'cache-number'):
+        elif cmd in ('questions', 'cache-number', 'resolve'):
             q.add_argument('--fetch', action='store_true', help='Fetch a missing numbered wiki entry.')
+            if cmd == 'resolve':
+                q.add_argument('--cache', type=Path, default=NUMBER_CACHE, help='Numbered wiki cache directory.')
         elif cmd == 'review':
             q.add_argument('note'); q.add_argument('--field', action='append', default=[])
         elif cmd == 'export':
@@ -599,6 +664,8 @@ def main():
             print(json.dumps(cache_number(run, a.slot, NUMBER_CACHE, a.fetch), ensure_ascii=False))
         elif a.cmd == 'export':
             export(run, a.dest)
+        elif a.cmd == 'resolve':
+            print(json.dumps(resolve(run, cache=a.cache, fetch=a.fetch), ensure_ascii=False))
         elif a.cmd == 'questions':
             print(json.dumps(questions(run, fetch=a.fetch), ensure_ascii=False))
         elif a.cmd == 'answers':

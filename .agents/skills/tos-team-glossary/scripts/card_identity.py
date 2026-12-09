@@ -50,6 +50,34 @@ def close_name(observed, official):
     return previous[-1] <= limit
 
 
+FUZZY_MIN = .5
+RULE_RANK = {'number only': 0, 'fuzzy name': 1, 'exact': 2}  # weakest first
+
+
+def name_match(observed, official):
+    """(rule, similarity) of an OCR name against the wiki name, or None for a clear mismatch.
+
+    The card number is the identity, so the name is only a cross-check: traditional/simplified and
+    full/half width are normalised (name_key), spaces and dots ignored, missing or wrong characters
+    allowed. Accepted: equal ('exact'), similarity >= FUZZY_MIN, or the OCR name is a subsequence of the
+    wiki name with at least half of its characters ('fuzzy name'). No readable OCR name at all gives
+    'number only'. A readable name that is clearly different returns None (a contradiction)."""
+    from difflib import SequenceMatcher
+    if not known_name(official):
+        return None
+    if not known_name(observed):
+        return 'number only', 0.0
+    a, b = name_key(observed), name_key(official)
+    if a == b:
+        return 'exact', 1.0
+    ratio = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    it = iter(b)
+    subsequence = all(ch in it for ch in a) and len(a) * 2 >= len(b)
+    if ratio >= FUZZY_MIN or subsequence:
+        return 'fuzzy name', round(max(ratio, FUZZY_MIN if subsequence else 0), 3)
+    return None
+
+
 def atomic(path, data, *, replace=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:

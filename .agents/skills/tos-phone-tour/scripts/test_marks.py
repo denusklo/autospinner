@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -13,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import marks
 import special_cells
+import enhanced
 from special_cells import Refused
 
 W5 = dict(go=(5, 4), end=(3, 2), skulls={(0, 0), (5, 0)}, go_colour='Heart', end_colour='Fire', flagged=[(5, 4, 'Water^')])
@@ -148,7 +150,9 @@ class KnownMarks(unittest.TestCase):
         reference = Path(tempfile.mkdtemp())/'ref.png'
         cv2.imwrite(str(reference), board)
         pre = special_cells.PreTouch(reference, review=Path(tempfile.mkdtemp())/'review', route=[(0, 0), (1, 0)])
-        with self.assertRaisesRegex(Refused, 'without a user answer'):
+        # The cell is an enhanced Heart that one frame reads as Water^; work order 48 accepts it with the cell model.
+        # This test is about marks, so the enhanced rule is off (test_enhanced_runes.py covers it).
+        with patch.object(enhanced, 'resolve', return_value={}), self.assertRaisesRegex(Refused, 'without a user answer'):
             pre.preflight()
 
 

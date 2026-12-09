@@ -31,6 +31,15 @@ from train_cell_classifier import features
 TIMEOUT = 60
 
 
+class cv2_image:
+    """Context manager: the decoded image of a PNG file."""
+    def __init__(self, path): self.path = path
+    def __enter__(self):
+        self.im = cv2.imread(str(self.path)); assert self.im is not None
+        return self.im
+    def __exit__(self, *exc): return False
+
+
 class Base(unittest.TestCase):
     """A temporary datasets folder: review queue, portable labels and a two-class model with a frozen benchmark."""
 
@@ -324,8 +333,9 @@ class Callers(Base):
         saved = pane_answer.save(dict(key=prepared['key'], base='wood', states=['enhanced', 'normal'], handling='must clear', remarks='pane'),
                                  self.review, self.data, run_learn=False)
         row = sheet(self.review)[prepared['key']]
-        self.assertEqual((row['source'], row['who'], row['base'], row['state'], row['remarks']), ('user', 'user', 'wood', 'normal;enhanced', 'pane'))
-        self.assertEqual(saved['answer']['states'], ['normal', 'enhanced'])
+        self.assertEqual((row['source'], row['who'], row['base'], row['state'], row['remarks']), ('user', 'user', 'wood', 'enhanced', 'pane'))       # 'normal' means no state: dropped
+        self.assertEqual(saved['answer']['states'], ['enhanced'])
+        self.assertEqual(len(saved['notes']), 1)
         self.assertTrue(q.answered(row, None))
         again = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)
         self.assertEqual(again['existing_answer']['base'], 'wood')
@@ -333,6 +343,70 @@ class Callers(Base):
             pane_answer.save(dict(key=prepared['key'], base='metal', states=['normal'], handling='unknown'), self.review, self.data, run_learn=False)
         with self.assertRaisesRegex(ValueError, 'PNG'):
             pane_answer.prepare(self.data / 'x.txt', cell='1,1', review=self.review)
+
+    def test_pane_answer_hidden_means_unknown_type_and_monochrome_keeps_the_type(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        a = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)['key']
+        b = pane_answer.prepare(run / 'ref.png', cell='3,0', review=self.review)['key']
+        self.assertIn('monochrome', q.STATES)
+        saved = pane_answer.save(dict(key=a, base='fire', states=['hidden'], handling='unknown'), self.review, self.data, run_learn=False)
+        self.assertEqual((saved['answer']['base'], sheet(self.review)[a]['label']), ('unknown', 'unknown:hidden'))
+        self.assertIn('unknown', saved['notes'][0])
+        saved = pane_answer.save(dict(key=b, base='fire', states=['monochrome'], handling='unknown'), self.review, self.data, run_learn=False)
+        self.assertEqual((saved['answer']['base'], sheet(self.review)[b]['label'], saved['notes']), ('fire', 'fire:monochrome', []))
+
+    def test_normal_is_dropped_when_another_state_is_ticked(self):
+        self.assertEqual(pane_answer.normalise('heart', ['normal', 'go'])[:2], ('heart', ['go']))
+        self.assertEqual(pane_answer.normalise('heart', ['normal'])[:2], ('heart', ['normal']))
+        self.assertEqual(q.selected_states(['normal', 'go'], ''), 'go')
+        self.assertEqual(q.selected_states('normal', ''), 'normal')
+
+    def test_hidden_has_no_example_and_monochrome_has_the_old_hidden_picture(self):
+        info = state_examples.describe(self.review, self.data / 'out')
+        self.assertIsNone(info['hidden']['image'])
+        self.assertEqual(info['hidden']['caption'], 'No example yet')
+        self.assertNotIn('gray substitute', info['hidden']['hint'])
+        self.assertTrue(info['monochrome']['image'])
+        self.assertIn('黑白符石', info['monochrome']['title'])
+        self.assertFalse((state_examples.ARCHIVED_EXAMPLES / 'hidden.png').exists())
+
+    def test_type_pictures_and_the_contact_sheet_come_from_the_labelled_data(self):
+        key, _ = self.ask(2, 'water')
+        self.learn(key)
+        pictures = state_examples.type_examples(self.review, self.data / 'types')
+        self.assertTrue(Path(pictures['water']).is_file())
+        self.assertEqual([b for b in pictures if pictures[b] is None], ['fire', 'wood', 'light', 'dark', 'heart'])
+        out = state_examples.live_sheet(self.data / 'sheet.png', self.review, self.data / 'work')
+        with cv2_image(out) as im:
+            self.assertGreater(im.shape[0], 300)
+        self.assertEqual(sorted(pane_answer.type_info(self.review) or {}), sorted(state_examples.TYPE_TITLES))
+        sheet = state_examples.archive_sheet(self.data / 'archive.png')
+        self.assertTrue(Path(sheet).stat().st_size > 1000)
+
+    def test_one_off_normalisation_of_saved_normal_plus_state(self):
+        import normalise_states
+        key, _ = self.ask(2, 'heart')
+        def legacy(rows):
+            rows[key].update(state='normal;go', label='heart:normal;go')
+        q.change(self.review, legacy)
+        self.assertEqual(len(self.learn(key)['imported']), 1)          # the legacy answer is in the portable sheet too
+        [pub] = labelled.catalogue(self.public).values()
+        self.assertEqual(pub['state'], 'normal;go')
+        row = sheet(self.review)[key]
+        self.assertEqual(row['label'], 'heart:normal;go')
+        self.assertEqual(len(normalise_states.review_rows(self.review, False)), 1)
+        self.assertEqual(sheet(self.review)[key]['label'], 'heart:normal;go')       # a dry run changes nothing
+        self.assertEqual(normalise_states.review_rows(self.review, True)[0][1:], ('heart:normal;go', 'heart:go'))
+        row = sheet(self.review)[key]
+        self.assertEqual((row['state'], row['label'], row['base'], row['handling']), ('go', 'heart:go', 'heart', ORDINARY))
+        self.assertEqual(normalise_states.review_rows(self.review, True), [])      # a second run changes nothing
+        self.assertEqual(len(normalise_states.labelled_rows(self.public, False)), 1)
+        self.assertEqual(normalise_states.labelled_rows(self.public, True)[0][1:], ('heart:normal;go', 'heart:go'))
+        [pub] = labelled.catalogue(self.public).values()
+        self.assertEqual((pub['state'], pub['type'], pub['handling']), ('go', 'heart', ORDINARY))
+        self.assertEqual(normalise_states.labelled_rows(self.public, True), [])
 
     def test_pane_answer_decision_and_learn(self):
         run = self.data / 'run'

@@ -73,7 +73,7 @@ def exercise(data):
     reordered=dict(migrated,state='briar;shield',label='water:briar;shield')
     assert not import_saved(reordered,ext)  # The same time and states are not a conflict.
     [prior]=lab.catalogue(ext).values(); assert prior['state']=='shield;briar'
-    for choice in ('briar','thorn','shield','curse','iced','hurricane','burning','hidden','elf_mark',
+    for choice in ('briar','thorn','shield','curse','iced','hurricane','burning','hidden','monochrome','elf_mark',
                    'disaster_mark','no_solvable','edge_no_clear','puzzle_outline','go','end','disguised'):
         entry=human_label(review,key,dict(base='water',state=choice,handling='unknown'))
         assert lab.persist(review,entry,ext)

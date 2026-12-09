@@ -53,7 +53,7 @@ EXAMPLE_SOURCES={
     'puzzle_outline':('screenshots/enota4-20261203-001504/pz.png',4,2),
     'frozen':('datasets/cells/disagreements/89ffaa477a7c3d15fecb4d257a4131916a54ac0436f1cac692b485377916ab37/1-2.png',None,None),
     'thorn':('datasets/cells/disagreements/466a3c6e33cfd279c98e0440cc190ed740a4e39fa00a177ae97169d2ba660210/0-1.png',None,None),
-    'hidden':('datasets/cells/disagreements/a09992b080a9598c6b3de02bbb59d1ad30100732f9f22595bb698e8ec238f3ff/0-2.png',None,None),
+    'monochrome':('datasets/cells/disagreements/a09992b080a9598c6b3de02bbb59d1ad30100732f9f22595bb698e8ec238f3ff/0-2.png',None,None),
     'disaster_mark':('datasets/cells/enota8-20261203-113338/boss/5-2.png',None,None),
     'go':('datasets/cells/enota8-20261203-113338/boss/0-0.png',None,None),
     'end':('datasets/cells/enota8-20261203-113338/boss/5-4.png',None,None),
@@ -251,7 +251,7 @@ def exercise(root):
     assert all(k in md.read_text() for k in ids) and len(q.sheet(review))==2
     assert key in ui.page(review,key,'token') and 'x="180" y="1240"' in ui.page(review,key,'token')
     assert all(ui.STATE_HINTS[s] in ui.page(review,key,'token') for s in q.STATES)
-    required={'briar','thorn','shield','curse','shocked','iced','frozen','hurricane','burning','hidden','elf_mark',
+    required={'briar','thorn','shield','curse','shocked','iced','frozen','hurricane','burning','hidden','monochrome','elf_mark',
               'disaster_mark','no_solvable','edge_no_clear','puzzle_outline','go','end','disguised'}
     assert required<=set(q.STATES) and set(ui.STATE_HINTS)==set(q.STATES)
     # The original four-column CSV still loads. No handling value is implicit.

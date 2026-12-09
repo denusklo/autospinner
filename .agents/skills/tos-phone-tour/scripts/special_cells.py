@@ -15,6 +15,9 @@ END cell and (if the plan carries its board) the plan's letters at those cells e
 marks. The Pandora skull (user-verified harmless) is accepted the same way on a cell whose plan letter equals the
 colour seen. Anything else unknown still needs a user answer.
 
+Work order 50: a black-and-white rune (state monochrome) shows its symbol, so a user answer that names the type covers it like
+any other. A question-mark rune (state hidden) has the type unknown; an answer without a colour never covers it: the drag is refused.
+
 Work order 44: a rune under the grey no-entry sign (state no_solvable) is accepted when the plan log shows the colour as
 blocked (NO_SOLVABLE= for every batch, or FIRST_WAVE_NO=) AND the first-batch cells it clears, read from
 BOARD_AFTER_ROW and FIRST_WAVE_CLEARED, hold none of that colour. A rune under the lock glow (state locked) is accepted

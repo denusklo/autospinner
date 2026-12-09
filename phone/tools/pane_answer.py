@@ -33,6 +33,16 @@ def state_info(review):
         return None
 
 
+def type_info(review):
+    """Title and example picture of the six rune types (state_examples.type_examples), for the type step. Never fails."""
+    try:
+        folder = Path(tempfile.gettempdir()) / ('ask-user-states-' + hashlib.sha256(str(Path(review).resolve()).encode()).hexdigest()[:10])
+        pictures = state_examples.type_examples(Path(review), folder)
+        return {b: dict(title=state_examples.TYPE_TITLES[b], image=pictures[b]) for b in pictures}
+    except Exception:
+        return None
+
+
 def describe(review, key, summary, frame):
     meta = q.item(review, key)
     rows = q.sheet(review)
@@ -44,7 +54,8 @@ def describe(review, key, summary, frame):
     return dict(key=key, kind=meta['kind'], col=meta.get('col'), row=meta.get('row'), question=prompt,
                 crop=str(review / 'items' / key / 'crop.png'), frame=str(frame), summary=str(summary),
                 bases=list(q.BASES), states=list(q.STATES), handling=list(q.HANDLING), existing_answer=existing,
-                state_info=state_info(review) if meta['kind'] == 'cells' and not prompt else None)
+                state_info=state_info(review) if meta['kind'] == 'cells' and not prompt else None,
+                type_info=type_info(review) if meta['kind'] == 'cells' and not prompt else None)
 
 
 def prepare(frame, cell=None, question=None, review=q.REVIEW):
@@ -59,6 +70,20 @@ def prepare(frame, cell=None, question=None, review=q.REVIEW):
         coords, text = [cell], question    # a rune question may carry an extra question text (a decision about that cell)
     summary, keys = ask_user.ask(frame.parent, coords, image=frame.name, question=text, review=Path(review), reask=True)  # an item that already exists is re-asked (correction)
     return describe(Path(review), keys[0], summary, frame)
+
+
+def normalise(base, states):
+    """(base, states, notes) after the state rules of work order 50: 'normal' means no state, so it is dropped when any
+    other state is ticked; a question-mark rune (hidden) has an unknowable type, so the type becomes unknown.
+    'monochrome' (black and white, symbol visible) keeps the chosen type."""
+    notes = []
+    kept = q.drop_normal(states)
+    if kept != list(states):
+        notes.append('"normal" was dropped: it means no state, and another state is ticked')
+    if 'hidden' in kept and base != 'unknown':
+        notes.append(f'type set to unknown (was {base or "not chosen"}): a question-mark rune hides its type')
+        base = 'unknown'
+    return base, kept, notes
 
 
 def form_from_payload(review, key, payload):
@@ -76,7 +101,8 @@ def form_from_payload(review, key, payload):
     states = payload.get('states') or []
     if not isinstance(states, list) or not all(isinstance(s, str) for s in states):
         raise ValueError('states must be a list of state names.')
-    return dict(base=payload.get('base', ''), state=states, new_state=str(payload.get('new_state', '')),
+    base, states, _ = normalise(payload.get('base', ''), states)
+    return dict(base=base, state=states, new_state=str(payload.get('new_state', '')),
                 handling=payload.get('handling', ''), remarks=remarks)
 
 
@@ -90,6 +116,8 @@ def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
     meta = q.item(review, key)
     prompt = q.QuestionIndex(review).prompt(key, meta)
     out = dict(status='stored', answer=ask_user.answer_record(key, meta, answer, prompt))
+    if not prompt and meta['kind'] != 'portraits':
+        out['notes'] = normalise(payload.get('base', ''), payload.get('states') or [])[2]
     if before and q.answered(before, prompt):
         out['replaced'] = dict(label=before.get('label', ''), answer=before.get('answer', ''), time=before.get('time', ''))
     out['hold_lifted'] = held and not learn.is_held(answer)  # a newer answer lifts a learn hold by itself

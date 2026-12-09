@@ -76,6 +76,16 @@ class SpecialCells(unittest.TestCase):
         with self.assertRaises(special_cells.Refused):
             pre.veto(live)
 
+    def test_black_and_white_rune_is_covered_by_its_type_but_a_question_mark_rune_is_not(self):
+        # Work order 50: monochrome keeps the type read from the symbol; hidden has the type unknown, so no colour is named.
+        self.answer('water', state='monochrome')
+        pre = self.pretouch(); pre.preflight(); pre.veto(self.frame)
+        other = tempfile.TemporaryDirectory(); self.addCleanup(other.cleanup)
+        self.review = Path(other.name)/'review'
+        self.answer('unknown', state='hidden', handling='unknown')
+        with self.assertRaises(special_cells.Refused):
+            self.pretouch().preflight()
+
     def test_conflicting_answers_refuse(self):
         self.answer('water'); self.answer('fire', hud=7)
         with self.assertRaises(special_cells.Refused) as caught:

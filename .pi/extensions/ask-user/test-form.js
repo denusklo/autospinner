@@ -9,15 +9,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const zlib = require('node:zlib');
 const { makeForm } = require('./form.js');
+const halfblock = require('./halfblock.js');
 
-const KEYS = { esc: '\x1b', enter: '\r', down: '\x1b[B', up: '\x1b[A', tab: '\t', shiftTab: '\x1b[Z', space: ' ' };
+const KEYS = { esc: '\x1b', enter: '\r', down: '\x1b[B', up: '\x1b[A', tab: '\t', shiftTab: '\x1b[Z', space: ' ', left: '\x1b[D', right: '\x1b[C' };
 const WIDTHS = [0, 1, 2, 5, 12, 40, 80, 200];
 
 // ---- fake pi-tui -------------------------------------------------------------------------------------------
 const fakeLib = (images) => ({
-  Key: { escape: 'esc', enter: 'enter', tab: 'tab', up: 'up', down: 'down', shift: (k) => 'shift+' + k },
-  matchesKey: (data, key) => ({ esc: KEYS.esc, enter: KEYS.enter, tab: KEYS.tab, up: KEYS.up, down: KEYS.down, 'shift+tab': KEYS.shiftTab }[key] === data),
+  Key: { escape: 'esc', enter: 'enter', tab: 'tab', up: 'up', down: 'down', left: 'left', right: 'right', shift: (k) => 'shift+' + k },
+  matchesKey: (data, key) => ({ esc: KEYS.esc, enter: KEYS.enter, tab: KEYS.tab, up: KEYS.up, down: KEYS.down, left: KEYS.left, right: KEYS.right, 'shift+tab': KEYS.shiftTab }[key] === data),
   visibleWidth: (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '').length,
   wrapTextWithAnsi: (text, width) => {
     const out = [];
@@ -50,7 +52,42 @@ fs.writeFileSync(crop, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 const corrupt = path.join(os.tmpdir(), 'ask-user-test-corrupt.png');
 fs.writeFileSync(corrupt, Buffer.from('89504e470d0a1a0a', 'hex'));   // a signature and nothing else
 
+// A PNG for the tests (the decoder ignores CRCs): RGBA pixels (array or function), or a palette / grey variant.
+function makePng(w, h, pixels, opts = {}) {
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]); };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8;
+  let raw;
+  let extra = [];
+  if (opts.palette) {
+    head[9] = 3;
+    extra = [chunk('PLTE', Buffer.from(opts.palette.flat()))];
+    raw = Buffer.from([0, ...opts.indices]);
+  } else if (opts.grey) {
+    head[9] = 0;
+    const v = opts.grey;
+    raw = Buffer.from([opts.filter || 0, ...v.map((x, i) => (opts.filter === 1 ? (x - (v[i - 1] || 0)) & 255 : x))]);
+  } else {
+    head[9] = 6;
+    const rows = [];
+    for (let y = 0; y < h; y++) {
+      const row = [0];
+      for (let x = 0; x < w; x++) row.push(...(typeof pixels === 'function' ? pixels(x, y) : pixels[y * w + x]));
+      rows.push(Buffer.from(row));
+    }
+    raw = Buffer.concat(rows);
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), ...extra, chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+// A coloured test picture on disk (a gradient, so that scaling has something to average), returns its path.
+function colourPng(name, r, g, b, size = 32) {
+  const file = path.join(os.tmpdir(), `ask-user-test-${name}.png`);
+  fs.writeFileSync(file, makePng(size, size, (x, y) => [(r + x * 3) & 255, (g + y * 3) & 255, b & 255, 255]));
+  return file;
+}
+
 let count = 0;
+const pending = [];
 function suite(name, lib) {
   const open = (list) => (f) => list.push(f);
   function make(prepared, options, tag = {}) {
@@ -67,7 +104,12 @@ function suite(name, lib) {
       assert.ok(lines.every((l) => typeof l === 'string'), `${name} ${label} width ${w}: strings`);
     }
   }
-  function test(label, fn) { fn(); count += 1; console.log(`PASS [${name}] ${label}`); }
+  function test(label, fn) {
+    const result = fn();
+    const finish = () => { count += 1; console.log(`PASS [${name}] ${label}`); };
+    if (result && typeof result.then === 'function') pending.push(result.then(finish));   // an async test: awaited at the end
+    else finish();
+  }
 
   test('rune question without options: every section renders at every width and the keys fill the form', () => {
     const r = make({ ...PREPARED, crop }, undefined);
@@ -348,6 +390,241 @@ function suite(name, lib) {
     }
   });
 
+  // ---- work order 50: pictures without terminal image support (half blocks), state rules, contact sheet ----------
+  const noImages = !lib.getCapabilities().images;
+  const STATE_IDS = ['normal', 'enhanced', 'frozen', 'fogged', 'shocked', 'locked', 'weathered', 'bubble', 'shattered', 'briar', 'thorn', 'shield', 'curse', 'iced', 'hurricane', 'burning', 'edge_no_clear', 'no_solvable', 'hidden', 'monochrome', 'disguised', 'elf_mark', 'disaster_mark', 'go', 'end', 'puzzle_outline', 'new'];
+  const TYPE_IDS = ['water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown'];
+  const withPictures = () => {
+    const state_info = {};
+    STATE_IDS.forEach((id, i) => {
+      const hasExample = i % 4 !== 3;                                // every fourth state has no example
+      state_info[id] = { title: `${id}`, hint: `Hint of ${id}.`, caption: hasExample ? `Saved example: ${id}` : 'No example yet', image: hasExample ? colourPng(`state-${id}`, 40 + i * 7, 200 - i * 5, 90) : null };
+    });
+    const type_info = {};
+    TYPE_IDS.forEach((id, i) => { type_info[id] = { title: id.toUpperCase(), image: id === 'unknown' ? null : colourPng(`type-${id}`, 30 * i, 100, 255 - 30 * i) }; });
+    return { ...PREPARED, crop: colourPng('crop-big', 200, 80, 40, 180), states: STATE_IDS, state_info, type_info };
+  };
+  const SOLID = '\u2580';
+  const picRows = (lines) => lines.filter((l) => l.includes(SOLID)).length;
+  const makeAt = (rows, columns, prepared, tag = { colorterm: 'truecolor' }, openList = []) => {
+    const result = { value: undefined, calls: 0, opened: openList, sheets: 0 };
+    result.comp = makeForm({ ...lib, ...tag }, { requestRender() {}, terminal: { rows, columns } }, theme, (v) => { result.value = v; result.calls += 1; }, prepared, undefined, (f) => openList.push(f), () => { result.sheets += 1; return Promise.resolve('C:/tmp/sheet.png'); });
+    result.send = (...keys) => keys.forEach((k) => result.comp.handleInput(KEYS[k] ?? k));
+    return result;
+  };
+
+  test('half-block renderer: a known PNG gives the expected cells, escape codes and 256-colour index', () => {
+    const png = makePng(2, 2, [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]]);
+    const grid = halfblock.halfBlockGrid(png, 2, 1);
+    assert.deepEqual([grid.cols, grid.rows], [2, 1]);
+    assert.deepEqual(grid.cells[0].map((c) => [c.top, c.bottom]), [[[255, 0, 0], [0, 0, 255]], [[0, 255, 0], [255, 255, 255]]]);
+    assert.deepEqual(halfblock.toAnsi(grid, true), ['\x1b[38;2;255;0;0m\x1b[48;2;0;0;255m\u2580\x1b[38;2;0;255;0m\x1b[48;2;255;255;255m\u2580\x1b[0m']);
+    assert.deepEqual(halfblock.toAnsi(grid, false), ['\x1b[38;5;196m\x1b[48;5;21m\u2580\x1b[38;5;46m\x1b[48;5;231m\u2580\x1b[0m']);
+    assert.equal(halfblock.color256([128, 128, 128]), 244);
+    assert.ok(halfblock.isTruecolor('truecolor') && halfblock.isTruecolor('24bit') && !halfblock.isTruecolor('') && !halfblock.isTruecolor(undefined));
+    // a larger picture keeps its aspect ratio and fits the box; a transparent pixel is blended over a dark background
+    const big = halfblock.halfBlockGrid(makePng(8, 4, () => [10, 20, 30, 255]), 4, 4);
+    assert.deepEqual([big.cols, big.rows], [4, 1]);
+    const alpha = halfblock.halfBlockGrid(makePng(1, 2, [[255, 255, 255, 0], [255, 255, 255, 255]]), 1, 1);
+    assert.deepEqual(alpha.cells[0][0].top, [18, 18, 22]);
+    assert.deepEqual(alpha.cells[0][0].bottom, [255, 255, 255]);
+    assert.throws(() => halfblock.halfBlockGrid(Buffer.from('not a png at all, really not'), 4, 4));
+    assert.throws(() => halfblock.halfBlockGrid(fs.readFileSync(corrupt), 4, 4));
+    // the real colour-type, filter and bit-depth paths: a palette PNG and a grey PNG with a Sub filter
+    const pal = halfblock.decodePng(makePng(2, 1, null, { palette: [[1, 2, 3], [200, 100, 50]], indices: [0, 1] }));
+    assert.deepEqual(Array.from(pal.rgb), [1, 2, 3, 200, 100, 50]);
+    const grey = halfblock.decodePng(makePng(3, 1, null, { grey: [10, 20, 30], filter: 1 }));
+    assert.deepEqual(Array.from(grey.rgb), [10, 10, 10, 20, 20, 20, 30, 30, 30]);
+  });
+
+  if (noImages) {
+    test('no image support: the crop is drawn on top with half blocks (about 20 x 10 cells on a tall pane)', () => {
+      const r = makeAt(50, 160, withPictures());
+      const lines = r.comp.render(160);
+      assert.ok(lines.length <= 50, `rows ${lines.length}`);
+      assert.equal(picRows(lines.filter((l) => !l.includes('[x]') && !l.includes('[ ]') && !l.includes('( )') && !l.includes('(*)'))) >= 10, true);
+      const top = lines.filter((l) => l.startsWith('\x1b[38;2;')).slice(0, 10);
+      assert.equal(top.length, 10, 'ten crop rows');
+      assert.equal((top[0].match(/\u2580/g) || []).length, 20, 'twenty cells wide');
+      assert.doesNotMatch(lines.join('\n'), /no inline image/);
+    });
+
+    test('rune type step: a small picture beside every type, "no example yet" without one', () => {
+      const r = makeAt(30, 100, withPictures());
+      const lines = r.comp.render(100);
+      const text = lines.join('\n');
+      assert.ok(lines.length <= 30, `rows ${lines.length}`);
+      for (const id of ['WATER', 'FIRE', 'WOOD', 'LIGHT', 'DARK', 'HEART']) assert.ok(text.includes(id), id);
+      assert.match(text, /1–6 of 7, ↓ more below/);           // the seventh (unknown, no picture) is on the next page
+      assert.ok(picRows(lines) >= 6 + 5, 'crop plus the type tiles are pictures');
+      r.send('down', 'down', 'down', 'down', 'down', 'down');
+      const page2 = r.comp.render(100).join(String.fromCharCode(10));
+      assert.match(page2, /\( \) UNKNOWN/);
+      assert.match(page2, /no example/);
+      assert.match(page2, /7–7 of 7, ↑ more above/);
+      r.send('up', 'up', 'up', 'up', 'up', 'up');
+      r.send('down', 'enter');                               // fire
+      assert.match(r.comp.render(100).join('\n'), /1 Type: fire/);
+    });
+
+    for (const [rows, columns] of [[30, 100], [50, 160], [24, 80], [40, 100]]) {
+      test(`states step at ${columns} x ${rows}: it fits the pane, shows a picture beside the options and scrolls`, () => {
+        const r = makeAt(rows, columns, withPictures());
+        r.send('down', 'enter');                             // the states step
+        const lines = r.comp.render(columns);
+        const text = lines.join('\n');
+        assert.ok(lines.length <= rows, `rendered rows ${lines.length} > ${rows}`);
+        assert.ok(lines.every((l) => lib.visibleWidth(l) <= columns), 'no line is wider than the pane');
+        assert.match(text, /Rune states/);
+        assert.match(text, /\[ \] normal/);
+        const tilePics = lines.filter((l) => (l.match(/\u2580/g) || []).length >= 10).length;
+        assert.ok(tilePics >= 5, 'at least one row of pictures');
+        if (rows >= 30) assert.match(text, /no example yet/);   // the fourth state has no example (a 24-row pane shows two tiles only)
+        assert.match(text, /normal.*Saved example: normal/);
+        assert.match(text, /Hint of normal/);
+        assert.match(text, /ticked: \(none yet\)/);
+        if (columns >= 160) {
+          assert.ok(Math.max(...lines.map((l) => (l.match(/\u2580/g) || []).length)) >= 30, 'several columns of pictures side by side');
+          assert.ok(Number((text.match(/1–(\d+) of 27/) || [])[1]) >= 20, 'a wide, tall pane shows most of the states at once');
+        }
+        // scrolling: walk the whole list; every state shows up with its mark, the position text is right, nothing overflows
+        const seen = new Set();
+        for (let i = 0; i < STATE_IDS.length; i++) {
+          const view = r.comp.render(columns);
+          assert.ok(view.length <= rows, `rows at entry ${i}: ${view.length}`);
+          for (const id of STATE_IDS) if (view.join('\n').includes(`${id}`)) seen.add(id);
+          r.send('down');
+        }
+        assert.equal(seen.size, STATE_IDS.length, 'every state was visible at some point');
+      });
+    }
+
+    test('states without an example say "no example yet"; with none at all every tile says it and the form works', () => {
+      const prepared = withPictures();
+      for (const id of STATE_IDS) { prepared.state_info[id].image = null; prepared.state_info[id].caption = 'No example yet'; }
+      const r = makeAt(40, 100, prepared);
+      r.send('down', 'enter');
+      const text = r.comp.render(100).join('\n');
+      assert.ok((text.match(/no example/g) || []).length >= 3);
+      r.send('space', 'enter');                               // tick normal, go to handling
+      assert.match(r.comp.render(100).join('\n'), /2 States: normal/);
+      const unreadable = withPictures();
+      unreadable.state_info.normal.image = 'C:/no/such/file.png';
+      const u = makeAt(40, 100, unreadable);
+      u.send('down', 'enter');
+      assert.doesNotThrow(() => u.comp.render(100));
+      assert.match(u.comp.render(100).join('\n'), /no example/);
+    });
+
+    test('256-colour fallback when COLORTERM does not say truecolor; truecolor codes when it does', () => {
+      const a = makeAt(40, 100, withPictures(), { colorterm: '' }).comp.render(100).join('\n');
+      assert.match(a, /\x1b\[38;5;\d+m/);
+      assert.doesNotMatch(a, /\x1b\[38;2;/);
+      const b = makeAt(40, 100, withPictures(), { colorterm: '24bit' }).comp.render(100).join('\n');
+      assert.match(b, /\x1b\[38;2;\d+;\d+;\d+m/);
+    });
+
+    test('keys: up and down move one entry, left and right jump a column, keys keep their meaning', () => {
+      const r = makeAt(50, 100, withPictures());
+      r.send('down', 'enter');
+      r.render = () => r.comp.render(100);
+      r.render();
+      r.send('down');
+      assert.match(r.render().join('\n'), /> \[ \] enhanced/);
+      r.send('right');                                       // one column further: k entries
+      const text = r.render().join('\n');
+      assert.doesNotMatch(text, /> \[ \] enhanced/);
+      assert.match(text, /> \[ \] \w+/);
+      r.send('left');
+      assert.match(r.render().join('\n'), /> \[ \] enhanced/);
+      r.send('space');
+      assert.match(r.render().join('\n'), /> \[x\] enhanced/);
+    });
+
+    test('a very narrow or very short pane falls back to the plain list and never throws', () => {
+      for (const [rows, columns] of [[12, 100], [30, 27], [30, 20], [8, 60], [100, 300], [30, 5]]) {
+        const r = makeAt(rows, columns, withPictures());
+        for (const keys of [[], ['down', 'enter'], ['down', 'down', 'enter'], ['tab']]) {
+          r.send(...keys);
+          assert.doesNotThrow(() => r.comp.render(columns), `${columns}x${rows}`);
+          const lines = r.comp.render(columns);
+          assert.ok(lines.every((l) => typeof l === 'string'));
+        }
+      }
+      const narrow = makeAt(30, 20, withPictures());
+      narrow.send('down', 'enter');
+      assert.match(narrow.comp.render(20).join('\n'), /Rune/);
+    });
+  } else {
+    test('with terminal image support nothing changes: no half blocks, the image path is used, the old layout', () => {
+      const r = makeAt(40, 100, withPictures());
+      r.send('down', 'enter');
+      const text = r.comp.render(100).join('\n');
+      assert.doesNotMatch(text, /\u2580/);
+      assert.match(text, /frame: /);
+      assert.match(text, /Hint of normal/);
+    });
+  }
+
+  test('"normal" means no state: ticking another state unticks it and the reverse; payload and form agree', () => {
+    const r = make({ ...PREPARED, crop, states: ['normal', 'enhanced', 'go', 'new'] }, undefined);
+    r.send('down', 'enter');                                // states, cursor on normal
+    r.send('space');
+    assert.match(r.comp.render(100).join('\n'), /ticked: normal/);
+    r.send('down', 'space');                                // enhanced: normal goes
+    let text = r.comp.render(100).join('\n');
+    assert.match(text, /ticked: enhanced(?!,)/);
+    assert.match(text, /"normal" was unticked/);
+    r.send('down', 'space');                                // go as well
+    assert.match(r.comp.render(100).join('\n'), /ticked: enhanced, go/);
+    r.send('up', 'up', 'space');                            // ticking normal again clears the others
+    text = r.comp.render(100).join('\n');
+    assert.match(text, /ticked: normal(?!,)/);
+    assert.match(text, /the other states were unticked/);
+    const old = make({ ...PREPARED, crop, states: ['normal', 'go'], existing_answer: { base: 'heart', states: ['normal', 'go'], handling: 'unknown' } }, undefined);
+    assert.match(old.comp.render(100).join('\n'), /2 States: go(?!,)/);
+  });
+
+  test('ticking "hidden" sets the type to unknown and says why; "monochrome" keeps the chosen type', () => {
+    const prepared = { ...PREPARED, crop, states: ['normal', 'hidden', 'monochrome', 'new'] };
+    const r = make(prepared, undefined);
+    r.send('down', 'enter');                                // base fire
+    r.send('down', 'space');                                // hidden
+    const text = r.comp.render(100).join('\n');
+    assert.match(text, /1 Type: unknown/);
+    assert.match(text, /question-mark rune \(hidden\) hides its type/);
+    const m = make(prepared, undefined);
+    m.send('down', 'enter', 'down', 'down', 'space');       // fire, monochrome
+    assert.match(m.comp.render(100).join('\n'), /1 Type: fire/);
+    assert.doesNotMatch(m.comp.render(100).join('\n'), /hides its type/);
+    // choosing another type afterwards cannot undo it
+    r.send('tab', 'tab');                                   // wraps around to the type step
+    r.send('shiftTab');
+    assert.match(r.comp.render(100).join('\n'), /Rune type|States|Handling|Remarks|Confirm/);
+  });
+
+  test('key [a] asks for the contact sheet once per press and reports the result; without a callback it says so', async () => {
+    const r = makeAt(40, 100, withPictures());
+    r.send('a');
+    assert.equal(r.sheets, 1);
+    assert.match(r.comp.render(100).join('\n'), /Building the contact sheet|Contact sheet opened/);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.match(r.comp.render(100).join('\n'), /Contact sheet opened in the viewer: C:\/tmp\/sheet\.png/);
+    assert.match(r.comp.render(100).join('\n'), /\[a\] sheet of all pictures/);
+    const none = make({ ...PREPARED, crop }, undefined);
+    none.send('a');
+    assert.match(none.comp.render(100).join('\n'), /not available/);
+    const failing = makeForm(lib, tui, theme, () => {}, { ...PREPARED, crop }, undefined, () => {}, () => Promise.reject(new Error('python missing')));
+    failing.handleInput('a');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.match(failing.render(100).join('\n'), /could not be built: python missing/);
+    const throwing = makeForm(lib, tui, theme, () => {}, { ...PREPARED, crop }, undefined, () => {}, () => { throw new Error('boom'); });
+    assert.doesNotThrow(() => throwing.handleInput('a'));
+    const asked = make({ ...PREPARED, question: 'q', crop }, undefined);   // a free-text question has no contact sheet
+    asked.send('a');
+    assert.doesNotMatch(asked.comp.render(100).join('\n'), /contact sheet/i);
+  });
+
   test('done is called once even if keys keep arriving', () => {
     const r = make({ ...PREPARED, crop }, undefined);
     r.send('esc', 'esc', 'enter');
@@ -399,5 +676,6 @@ async function realLib() {
   } else {
     console.log('SKIP real pi-tui not found (set PI_TUI_DIST to its dist/index.js)');
   }
+  await Promise.all(pending);
   console.log(`ASK_USER_FORM PASS ${count}`);
 })().catch((e) => { console.error(e); process.exit(1); });

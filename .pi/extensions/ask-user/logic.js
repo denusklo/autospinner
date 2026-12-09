@@ -3,9 +3,15 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
+// Shared by index.ts, logic.js and form.js: after /reload, pi may keep an older logic.js or form.js in its module cache.
+// index.ts loads both fresh and compares this number with its own; a difference means "restart pi".
+const VERSION = 3;
+
 const SCRIPT = 'phone/tools/pane_answer.py';
+const SHEET_SCRIPT = 'phone/tools/state_examples.py';
 const CELL = /^[0-5],[0-4]$/;
 const MAX_OPTIONS = 8;
 const MAX_TEXT = 3000;
@@ -49,6 +55,11 @@ function saveArgs(payloadFile, extra = []) {
   return [SCRIPT, 'save', '--payload', payloadFile, ...extra];
 }
 
+/** Command line (after the python executable) that builds the contact sheet PNG of all types and states. */
+function sheetArgs(file, review) {
+  return [SHEET_SCRIPT, '--sheet', file, ...(review ? ['--review', review] : [])];
+}
+
 /** Map what the user entered in the pane to the JSON payload of `pane_answer.py save`. */
 function buildPayload(prepared, form) {
   const key = prepared.key;
@@ -63,9 +74,12 @@ function buildPayload(prepared, form) {
   if (prepared.kind === 'portraits') return { key, name: String(form.name || '').trim(), remarks };
   if (!prepared.bases.includes(form.base)) throw new Error('Choose a rune type.');
   if (!prepared.handling.includes(form.handling)) throw new Error('Choose a handling rule.');
-  const states = prepared.states.filter((s) => (form.states || []).includes(s)); // keep the review order, drop unknowns
+  let states = prepared.states.filter((s) => (form.states || []).includes(s)); // keep the review order, drop unknowns
   if (!states.length) throw new Error('Select at least one rune state (normal if nothing special).');
-  const payload = { key, base: form.base, states, handling: form.handling, remarks };
+  if (states.length > 1) states = states.filter((s) => s !== 'normal');         // "normal" means no state
+  // A question-mark rune (hidden) hides its type: the type is unknown. Black and white (monochrome) keeps the chosen type.
+  const base = states.includes('hidden') && prepared.bases.includes('unknown') ? 'unknown' : form.base;
+  const payload = { key, base, states, handling: form.handling, remarks };
   if (states.includes('new')) {
     const name = String(form.new_state || '').trim();
     if (!name || name.includes(';')) throw new Error('Give the new state a name without a semicolon.');
@@ -83,6 +97,7 @@ function resultText(saved) {
   else if (a.kind === 'portraits') lines.push(`User named the card: ${a.label}`);
   else lines.push(`User answered: type=${a.base}; states=${(a.states || []).join(', ') || '-'}; handling=${a.handling}`);
   if (a.remarks) lines.push(`Remarks: ${a.remarks}`);
+  for (const note of Array.isArray(saved.notes) ? saved.notes : []) lines.push(`Note: ${note}.`);
   lines.push(`Stored as a user answer (review item ${a.id.slice(0, 12)}).`);
   if (saved.learn) lines.push(`Learning: ${saved.learn.summary.split('\n').join(' | ')}`);
   return lines.join('\n');
@@ -112,6 +127,43 @@ function receiptText(saved) {
   return parts.join('; ') + '.';
 }
 
+/**
+ * Save the form values and report. The save is the point of no return: whatever fails AFTER a successful save (the
+ * receipt, the notification) says "answer stored; receipt failed", never "not stored" (a stale module after /reload
+ * once made receiptText fail while the answer was stored and trained).
+ * deps: { run(args) -> saved json (throws when the save fails), notify(text, level), receipt?, result? }.
+ */
+async function storeAnswer(deps, prepared, form, extra, sandbox, sandboxNote) {
+  const note = sandboxNote ? `${sandboxNote}
+` : '';
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-user-'));
+  let saved;
+  try {
+    const file = path.join(directory, 'payload.json');
+    fs.writeFileSync(file, JSON.stringify(buildPayload(prepared, form)), 'utf8');
+    saved = await deps.run(saveArgs(file, extra));
+  } catch (error) {
+    const message = `Error: the answer was not stored: ${error && error.message ? error.message : error}`;
+    return { content: [{ type: 'text', text: message }], details: { error: message }, isError: true };
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  const details = sandbox ? { ...saved, sandbox: sandbox.datasets } : saved;
+  let text;
+  try { text = (deps.result || resultText)(saved); } catch (_) { text = 'Answer stored (the details could not be read).'; }
+  try {
+    const receipt = (deps.receipt || receiptText)(saved);
+    deps.notify(receipt, 'info');                                   // a one-line receipt in the pane
+    text = `${text}
+${receipt}`;
+  } catch (error) {
+    text = `${text}
+Answer stored; receipt failed: ${error && error.message ? error.message : error}`;
+    return { content: [{ type: 'text', text: `${note}${text}` }], details: { ...details, receiptError: String(error && error.message || error) } };
+  }
+  return { content: [{ type: 'text', text: `${note}${text}` }], details };
+}
+
 /** Text when no pane UI exists (pi -p, JSON or RPC mode): the question is queued for the review page. */
 function fallbackText(prepared) {
   return [
@@ -135,4 +187,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { SCRIPT, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };
+module.exports = { VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

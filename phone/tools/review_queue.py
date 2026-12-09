@@ -18,7 +18,7 @@ BASES=('water','fire','wood','light','dark','heart','unknown')
 # CSV identifiers. Keep existing spellings and the custom-name option last.
 STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bubble','shattered',
         'briar','thorn','shield','curse','iced','hurricane','burning','edge_no_clear','no_solvable',
-        'hidden','disguised','elf_mark','disaster_mark','go','end','puzzle_outline','new')
+        'hidden','monochrome','disguised','elf_mark','disaster_mark','go','end','puzzle_outline','new')
 ORDINARY='normal (no special rule)'
 HANDLING=(ORDINARY,'clear only if useful','must clear','must not clear','do not touch','unknown')
 
@@ -37,6 +37,12 @@ def rune_label(base,state):
     return base+':'+';'.join(variants)
 
 
+def drop_normal(names):
+    """'normal' means no state: with any other state it is dropped (work order 50)."""
+    names=list(names)
+    return [n for n in names if n!='normal'] if len(names)>1 else names
+
+
 def selected_states(choices,new_state):
     # The HTTP form sends a repeated field. Existing callers can still pass one choice.
     if isinstance(choices,str): choices=[choices]
@@ -46,7 +52,7 @@ def selected_states(choices,new_state):
         new_state=new_state.strip()
         if not new_state or ';' in new_state or new_state in STATES:
             raise ValueError('Give the new state a distinct name without a semicolon.')
-    state=';'.join(new_state if c=='new' else c for c in STATES if c in choices)
+    state=';'.join(new_state if c=='new' else c for c in STATES if c in choices and not (c=='normal' and len(choices)>1))
     state_names(state)
     return state
 

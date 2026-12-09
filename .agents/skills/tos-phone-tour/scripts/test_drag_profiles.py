@@ -218,7 +218,7 @@ if phase == 'cleanup': warn()
                     frames.append(1); return self.raw if len(frames)==1 else changed
                 def pause(seconds):
                     if phase=='d' and seconds==.015 and not (folder/'warned').exists():
-                        until = time.monotonic()+3
+                        until = time.monotonic()+60   # a wait for the child's signal, not a speed check (work order 60: was 3 s, too short under load)
                         while not (folder/'warned').exists() and time.monotonic()<until: real_sleep(.005)
                         self.assertTrue((folder/'warned').exists())
                     real_sleep(seconds)
@@ -265,7 +265,7 @@ if phase == 'cleanup': warn()
         tiles[0][center] = tiles[2][center]  # Light to Water, below the tolerant pixel threshold.
         self.assertEqual(drag.changed_cells(drag.board(self.frame),drag.board(live)),[])
         result = subprocess.run([which('node'),str(turn.PHONE/'autospin.js'),'--turn-frame','--dry','--inspect-cells'],
-                                input=turn.frame_input(live),capture_output=True,timeout=10,check=True)
+                                input=turn.frame_input(live),capture_output=True,timeout=120,check=True)
         self.assertIn(b'ORDINARY_CELLS=Water,',result.stdout)
         self.stream(); now = [0.0]; self.mock(drag.time,'monotonic',side_effect=lambda:now[0])
         self.sleep.side_effect = lambda t: now.__setitem__(0,now[0]+t)
@@ -320,12 +320,14 @@ if phase == 'cleanup': warn()
 
     def test_full_local_pipe_does_not_wait_for_reader(self):
         # Real unbuffered OS pipe. The local Python child never reads stdin. No ADB.
-        with subprocess.Popen([sys.executable,'-B','-c','import time; time.sleep(3)'],stdin=subprocess.PIPE,bufsize=0) as p:
+        # Work order 60: no stopwatch. The child sleeps far longer than any run and never reads. A write that waited for the reader would
+        # block for ever (the runner's file timeout would stop it); a non-blocking write fills the pipe and raises OSError at once.
+        with subprocess.Popen([sys.executable,'-B','-c','import time; time.sleep(600)'],stdin=subprocess.PIPE,bufsize=0) as p:
             try:
-                drag.nonblocking_input(p.stdin); started = time.monotonic()
+                drag.nonblocking_input(p.stdin)
                 with self.assertRaises(OSError):
                     for _ in range(8192): drag.write_packet(p.stdin,b'x'*512)
-                self.assertLess(time.monotonic()-started,1); self.assertIsNone(p.poll())
+                self.assertIsNone(p.poll())   # the child is still alive and still not reading
             finally: p.kill()
 
     def test_fast_hold_schedule_rests_on_the_final_cell_only(self):
@@ -400,7 +402,7 @@ cp.spawn=(cmd,args)=>calls(cmd,args,'spawn');''')
             trace.unlink(missing_ok=True)
             r = subprocess.run([which('node'),'--require',str(hook),str(turn.PHONE/'autospin.js'),'--legacy-live',*opts],
                                cwd=self.run,env={**os.environ,'PATH':str(self.run),'TOS_SERIAL':serial,'ANDROID_SERIAL':android,
-                                                 'MOCK_ID':reported,'MOCK_TRACE':str(trace)},capture_output=True,timeout=15)
+                                                 'MOCK_ID':reported,'MOCK_TRACE':str(trace)},capture_output=True,timeout=120)
             self.assertNotEqual(r.returncode,0)
             return [json.loads(line) for line in trace.read_text().splitlines()] if trace.exists() else []
         for s,a in [('', ''),('-s other',''),('mock-usb','wrong-device')]:
@@ -415,7 +417,7 @@ cp.spawn=(cmd,args)=>calls(cmd,args,'spawn');''')
     def test_node_live_requires_explicit_manual_opt_in(self):
         for options in [[], ['--check','--after-spin-kill']]:
             result=subprocess.run([which('node'),str(turn.PHONE/'autospin.js'),*options],capture_output=True,
-                                  env={**os.environ, 'PATH':str(self.run)}, cwd=self.run, timeout=15)
+                                  env={**os.environ, 'PATH':str(self.run)}, cwd=self.run, timeout=120)
             self.assertNotEqual(result.returncode,0); self.assertIn(b'Manual use requires --legacy-live',result.stderr)
 
 

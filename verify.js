@@ -1966,7 +1966,9 @@ check('REG MatchFinder smoke score', new MatchFinder(smoke).calculateScore().sco
   check('INV algorithm.js does not require worker_threads (must load in the browser)',
     /require\(\s*['"](node:)?worker_threads['"]\s*\)|from\s+['"](node:)?worker_threads['"]/.test(algoSrc), false);
   const elapsedS = (Date.now() - __verifyStart) / 1000;
-  check(FULL ? 'INV verify.js full runtime budget (< 180 s)' : 'INV verify.js fast-tier runtime budget (< 30 s)', elapsedS < (FULL ? 180 : 30), true);
+  // Work order 60: no assertion on elapsed time (it failed on a loaded machine although every result was right). The run time is
+  // printed for information; a hang is stopped by the per-file timeout of docs/shared-harness/run-tests.js.
+  console.log(`INFO verify.js ${FULL ? 'full' : 'fast tier'} run time ${elapsedS.toFixed(1)} s (not a check)`);
 }
 
 if (!FULL) console.log('\n(fast tier: heavy solver searches skipped; run node verify.js --full for all)');

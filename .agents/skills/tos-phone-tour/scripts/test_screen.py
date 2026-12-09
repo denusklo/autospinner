@@ -146,7 +146,7 @@ def step_tests(run):
         folder = Path(tempfile.mkdtemp(dir=run))
         p = subprocess.run([shell,'--noprofile','--norc','-c',SHELL,(scripts/script).as_posix(),*args],
                            cwd=folder,env={**os.environ,'TOS_SERIAL':'offline-only','BASH_ENV':'','MODE':mode},
-                           capture_output=True,text=True,encoding='utf-8',timeout=10)
+                           capture_output=True,text=True,encoding='utf-8',timeout=120)
         trace = (folder/'trace').read_text().splitlines() if (folder/'trace').exists() else []
         return p.returncode, trace, p.stdout.splitlines(), folder
     args = ['.','s','10','20','label']

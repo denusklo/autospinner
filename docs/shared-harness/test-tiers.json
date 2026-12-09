@@ -14,5 +14,11 @@
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
+  ],
+  "shards": {
+    ".agents/skills/tos-phone-tour/scripts/test_turn.py": 3
+  },
+  "needsMainFolder": [
+    ".codex/hooks/test-hooks.js"
   ]
 }

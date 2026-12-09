@@ -168,7 +168,7 @@ class PacerRelease(unittest.TestCase):
     def run_loop(self, data):
         if not which('bash'): self.skipTest('needs bash')
         done = subprocess.run([which('bash'), '--noprofile', '--norc', '-c', drag.PACER_LOOP], input=data,
-                              stdout=subprocess.PIPE, timeout=20)
+                              stdout=subprocess.PIPE, timeout=120)
         return done.stdout.decode().split()
 
     def test_input_ends_after_a_down_releases_once(self):

@@ -12,7 +12,7 @@ Every run ends with the 10 slowest files. Worktree mode: in a builder worktree (
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
 budget that fails under load). Regenerate with `FREEZE_CACHE=update python test_freeze_live.py` in .agents/skills/tos-phone-tour/scripts.
-Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests]}). A file that is not listed is fast; keep each fast file under about 5 s.
+Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree]}). A file that is not listed is fast; keep each fast file under about 5 s.
 Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, *.bak*), plus verify.js.
 */
 'use strict';
@@ -77,11 +77,23 @@ function schedule(jobs, timings) {
 function plan(files, tiers, full) {
   const slow = new Set(tiers.slow || []);
   const skip = new Set(tiers.skip || []);
-  const selected = files.filter(file => !skip.has(file) && (full || !slow.has(file)));
-  return selected.map(file => {
-    if (file.endsWith('.py')) return { file, command: pythonCommand(), args: ['-B', file] };
-    return { file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] };
-  });
+  // Files that only work in the main folder (their rule names the main folder's path, e.g. the hook tests). A builder worktree skips them
+  // and says so; they run in the main folder after the merge.
+  const main = new Set(mainFolder() === ROOT ? [] : tiers.needsMainFolder || []);
+  for (const file of files) if (main.has(file)) console.log(`SKIP (needs the main folder, worktree run): ${file}`);
+  const selected = files.filter(file => !skip.has(file) && !main.has(file) && (full || !slow.has(file)));
+  const shards = tiers.shards || {};
+  const jobs = [];
+  for (const file of selected) {
+    const count = Number(shards[file]) || 1;
+    if (file.endsWith('.py') && count > 1) {   // one long unittest file runs as COUNT parallel shards (shard_unittest.py)
+      for (let index = 0; index < count; index++) {
+        jobs.push({ file: `${file}#${index + 1}/${count}`, command: pythonCommand(), args: ['-B', 'docs/shared-harness/shard_unittest.py', file, String(index), String(count)] });
+      }
+    } else if (file.endsWith('.py')) jobs.push({ file, command: pythonCommand(), args: ['-B', file] });
+    else jobs.push({ file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] });
+  }
+  return jobs;
 }
 
 // Environment of every test process. Worktree mode: when the repository root is a builder worktree, saved evidence and the

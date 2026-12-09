@@ -251,7 +251,9 @@ def skin_card(number, cache=NUMBER_CACHE, fetch=False):
 def numbered_identity(number, match, address):
     if not match or int(match[3]) != number or match[5] not in RACES or not known_name(match[1]) or UNKNOWN_ICON in match[1]:
         raise ValueError('Missing, ambiguous or different wiki card table.')
-    return dict(id=number, name=match[1], attribute=match[2], race=match[5], rarity=match[4], url=address)
+    space = re.search(r'空間 ([0-9]+) 種族', match.string)  # the cost of the card, a second cross-check for the detail page
+    return dict(id=number, name=match[1], attribute=match[2], race=match[5], rarity=match[4], url=address,
+                space=space[1] if space else '')
 
 
 def card_page(name, raw, rendered, expected_ids):

@@ -68,14 +68,18 @@ class SelfTest(unittest.TestCase):
             self.assertIsNone(drag.ensure_schedule(WIFI, tp.WIFI_HOLD, time.monotonic() + 5))
         test.assert_not_called(); self.assertEqual(drag.schedule_mode(WIFI), 'host')
 
-    @unittest.skipUnless(which('bash'), 'needs bash')
     def test_a_sleep_that_does_not_wait_cannot_pass_the_check(self):
-        loop = drag.PACER_LOOP.replace('sleep ${l#s}', 'true ${l#s}')   # a phone whose sleep does nothing
-        sink = 'while IFS= read -r l; do echo $l $(date +%s%N); done'
-        argv = [which('bash'), '--noprofile', '--norc', '-c', loop + ' | ' + sink]
-        stats = drag.pacer_test(argv, drag.PACER_CHECK_PAUSE_MS, drag.PACER_CHECK_LINES)
-        self.assertLess(stats['gap_ms_median'], 0.9 * drag.PACER_CHECK_PAUSE_MS)   # ensure_schedule refuses on this
-
+        # Review 58 L4: this test ran a real bash loop whose sleep was `true` and expected a gap under 27 ms, but the gap holds the
+        # cost of the sink's own `date` fork (30 to 145 ms under load on Windows), so it failed on a busy machine. Same premise,
+        # deterministic: the stamps of a phone whose sleep does nothing (3 ms between the lines, the clock read only).
+        stdout = ''.join('m 0 0 0 100 %d' % (1000000000 + i * 3000000) + chr(10) for i in range(drag.PACER_CHECK_LINES)).encode()
+        with patch('drag.sp.run', return_value=Mock(stdout=stdout, returncode=0)):
+            stats = drag.pacer_test(['phone'], drag.PACER_CHECK_PAUSE_MS, drag.PACER_CHECK_LINES)
+        self.assertLess(stats['gap_ms_median'], 0.9 * drag.PACER_CHECK_PAUSE_MS)
+        drag.CHECKED.clear()
+        with patch.object(drag, 'pacer_test', return_value=stats):
+            self.assertIsNone(drag.ensure_schedule(WIFI, tp.WIFI_HOLD, time.monotonic() + 600))   # ensure_schedule refuses on this
+        self.assertEqual(drag.schedule_mode(WIFI), 'host')
 
 class DeviceSendReview(base.DeviceSend):
     """M1 and M3 and L3 on send_once. The inherited tests run again with the same fixture."""

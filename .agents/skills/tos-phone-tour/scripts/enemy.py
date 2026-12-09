@@ -1,0 +1,102 @@
+"""Enemy HP bars and enemy identity of one native battle frame (work order 63). Reads only; no device, no input.
+
+The settled battle screen shows no wave counter (the counter is a banner at the start of a wave). What it shows for each
+enemy is an HP bar under the sprite. Its frame (three rows, in the 540x1170 frame) is the same UI asset on every stage
+seen so far (relic stages, arena), so it is found by that frame; the fill (saturated, left aligned) against the dark track
+gives the percentage. The bars (count, place, width) and the enemy picture tell whether the enemy changed since an earlier
+frame of the same battle. A field that cannot be read is None; nothing is guessed.
+"""
+import cv2
+import numpy as np
+
+# (row, RGB) of the bar frame in a 540x1170 frame; the fill rows are 447 to 450.
+FRAME_ROWS = ((445, (93, 91, 64)), (446, (70, 70, 47)), (453, (138, 128, 82)))
+FILL_ROWS = slice(447, 451)
+TOLERANCES = (14, 45)       # strict first; the looser one only when the strict frame finds no bar (bright effects behind the bar)
+MIN_BAR = 40                # px (540 wide frame)
+LOOSE_MIN_BAR = 150         # the loose frame match is accepted for one long bar only
+EDGE_SHIFT = 5              # px: two bars of two frames are the same bar if their ends differ by at most this
+ART = slice(150, 440)       # rows of the enemy sprite area (above the bars, below the HUD)
+ART_GRID = (27, 14)
+NEW_DIFF = 20.0             # mean colour change of the coarse picture that counts as another enemy (same enemy, idle animation: up to 7)
+FRESH_PCT = 95              # a new wave starts with full bars; a bar below this is a damaged enemy, never a new one
+
+
+def small_frame(frame):
+    if frame.shape == (1170, 540, 3):
+        return frame
+    if frame.shape == (2340, 1080, 3):
+        return cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
+    raise ValueError('Expected a 540x1170 or 1080x2340 capture.')
+
+
+def _runs(mask):
+    out, x = [], 0
+    while x < len(mask):
+        if mask[x]:
+            e = x
+            while e < len(mask) and mask[e]:
+                e += 1
+            out.append((x, e))
+            x = e
+        else:
+            x += 1
+    return out
+
+
+def hp_bars(frame):
+    """[(x0, x1, percent)] of the enemy HP bars, left to right (percent 0 to 100), [] when none is found."""
+    small = small_frame(frame)
+    rgb = small[..., ::-1].astype(int)
+    hsv = cv2.cvtColor(small[FILL_ROWS], cv2.COLOR_BGR2HSV).astype(int)
+    fill = (hsv[..., 1] > 120) & (hsv[..., 2] > 100)
+    column = fill.mean(axis=0) > 0.6
+    for tolerance in TOLERANCES:
+        ok = np.ones(small.shape[1], bool)
+        for row, colour in FRAME_ROWS:
+            ok &= np.abs(rgb[row] - np.array(colour)).max(axis=1) <= tolerance
+        bars = []
+        for x0, x1 in _runs(ok):
+            if x1 - x0 < MIN_BAR:
+                continue
+            seen = np.flatnonzero(column[x0:x1])
+            filled = int(seen.max()) + 1 if len(seen) else 0
+            bars.append((x0, x1, round(100 * filled / (x1 - x0))))
+        if tolerance == TOLERANCES[0] and bars:
+            return bars
+        if tolerance != TOLERANCES[0] and len(bars) == 1 and bars[0][1] - bars[0][0] >= LOOSE_MIN_BAR:
+            return bars   # a loose match of several pieces is an effect over the bar, not a reading
+    return []
+
+
+def hp_text(frame):
+    """'100%,40%' (left to right) or None when no bar is readable."""
+    bars = hp_bars(frame)
+    return ','.join(f'{p}%' for _, _, p in bars) if bars else None
+
+
+def _art(frame):
+    return cv2.resize(small_frame(frame)[ART], ART_GRID, interpolation=cv2.INTER_AREA).astype(float)
+
+
+def picture_change(before, after):
+    return float(np.abs(_art(before) - _art(after)).mean())
+
+
+def changed(before, after):
+    """'new' (another enemy line-up than in BEFORE), 'same' or None (unknown: a bar is not readable).
+
+    new   a bar of AFTER has no bar of BEFORE at its place, or the same bars show a clearly different picture; and every
+          bar of AFTER is full (a damaged enemy is never a new one)
+    same  every bar of AFTER is a bar of BEFORE (one enemy less: it was killed) and the picture is the same
+    """
+    old, now = hp_bars(before), hp_bars(after)
+    if not old or not now:
+        return None
+    unmatched = [b for b in now if not any(abs(b[0] - o[0]) <= EDGE_SHIFT and abs(b[1] - o[1]) <= EDGE_SHIFT for o in old)]
+    fresh = all(p >= FRESH_PCT for _, _, p in now)
+    if unmatched:
+        return 'new' if fresh else None
+    if len(now) == len(old) and fresh and picture_change(before, after) >= NEW_DIFF:
+        return 'new'
+    return 'same'

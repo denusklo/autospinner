@@ -320,7 +320,9 @@ Exit codes of the live drag: 0 a changed board stayed stable (not proof that eve
 dispatch, release or observation was inconclusive: inspect the phone and actions.log, never resend the drag or the
 release. The observation after the release lasts 8 s and grows by up to 6 s after each board movement (at most 30 s), so
 a long combo animation is waited for, and a Wi-Fi capture that started inside the window may finish after it; a board that
-never changes still ends with exit 3. An unknown or special rune needs the user's answer first (special_cells.py): run
+never changes still ends with exit 3, unless the last frame shows the move was played (work order 63: the result screen, the
+VICTORY banner, a new wave banner or a new enemy line-up: exit 0 and the reason). The touch profile defaults by transport:
+USB fast-hold (17 of 17 turns matched), Wi-Fi wifi-hold (fast-hold over Wi-Fi: 1 of 2). An unknown or special rune needs the user's answer first (special_cells.py): run
 phone/tools/ask_user.py on the frame.
 '''
 
@@ -640,10 +642,42 @@ class Attempt:
     hard_deadline: float = None   # the observation window may grow up to here while the board moves (None: fixed window)
     window_end: float = None   # end of the observation window when the observer last looked (it can grow)
 
+    end_reason: str = None   # work order 63: why the release counts as played although the board never settled (end_reason())
+
     def exit_code(self):
         if not self.down:
             return 1
         return 0 if self.confirmed else 3
+
+
+def end_reason(before_raw, after_raw, reader=None):
+    """Work order 63. Positive evidence from the LAST frame seen after a release that the move was played, although the
+    board never settled because the screen went on (arena t6 and u4: the killing turn ended exit 3 although the release
+    frames matched). Returns the reason text, or None (no evidence: the outcome stays uncertain).
+
+    Evidence is only: the result screen (Complete, title 戰鬥結算), the VICTORY banner, the counter banner of a new wave
+    (`Battle n/m`), or a battle screen whose enemy line-up is not the one of the frame before the move and whose bars are
+    all full (a new wave; enemy.changed). A dialog, a warning, a dimmed screen without text or a screen that cannot be read is
+    no evidence. BEFORE_RAW is the gate frame (the full frame before the touch), AFTER_RAW the last frame after the release.
+    Both are raw frames of the recorder. Reads only."""
+    import enemy
+    import screen
+    import status
+    import turn
+    after = raw_frame(after_raw)
+    data = turn.scan(after, reader or screen.engine())
+    state = status.screen_state(data)
+    if state == 'result':
+        return 'result screen after the release (%s)' % ('戰鬥結算' if data.get('result_title') else 'Complete')
+    if state == 'dialog' or state == '?':
+        return None
+    if data.get('victory'):   # the HP strip stays readable behind the banner
+        return 'VICTORY banner after the release'
+    if data.get('transition') and status.counter_of(data):
+        return 'new wave banner after the release (Battle %d/%d)' % status.counter_of(data)
+    if state == 'battle' and enemy.changed(raw_frame(before_raw), after) == 'new':
+        return 'a new enemy line-up after the release (new wave)'
+    return None
 
 
 def png_board_digest(native):
@@ -966,6 +1000,8 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
         if age is not None:
             up_note = ''
+            if attempt.schedule == 'host' and CHECKED.get(tuple(adb), ('',))[0] == 'host':
+                up_note = f' (fallback to the host schedule: {CHECKED[tuple(adb)][1]})'   # review 58 L1: say why, once the self-test decided
             if attempt.schedule == 'device':   # the UP time is the host's estimate (plan + measured sleep cost), not an event
                 up_note = f' (up_confirmed=False, overhead_ms={attempt.overhead_ms}, queued_on_phone_up_to_s={LEAD_S + CHUNK_MS / 1000})'
             record(log, f'{gate.name} | capture_age_s={age:.6f} | down_attempted={attempt.down} '
@@ -1083,9 +1119,21 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
         send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=veto, expires=expires)
     except (Exception, KeyboardInterrupt) as error:
         detail = f' {type(error).__name__}: {error}'.rstrip('.') + '.'
+    ended = None
+    if attempt.down and not attempt.confirmed and 'ObservationExpired' in detail:
+        # The board never settled: it may be because the wave or the battle ended. Read the last frame (no touch).
+        try:
+            ended = end_reason(gate.read_bytes(), attempt.last_raw) if attempt.last_raw and gate.is_file() else None
+        except (Exception, KeyboardInterrupt) as error:   # a failed read leaves the outcome uncertain (exit 3)
+            audit_warning(log, f'{gate.name}: end evidence not read: {type(error).__name__}: {error}')
+        if ended:
+            attempt.confirmed = True
+            attempt.end_reason = ended
     code = attempt.exit_code()
     state = {0: 'Changed board remained stable; screen check passed.', 1: 'Refused before touch.',
              3: 'Touch-down attempted; drag outcome uncertain.'}[code]
+    if ended:
+        state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
     message = f'{state}{detail} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
     record(log, f'{gate.name} | exit={code} | {message}')
     issue = emit(sys.stderr if code else sys.stdout, message)

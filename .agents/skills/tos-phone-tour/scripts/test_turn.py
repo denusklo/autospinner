@@ -282,7 +282,14 @@ class TurnTests(unittest.TestCase):
         self.observe.side_effect=observe
         self.scan.side_effect=([dict(self.hud,hp=(205643,205643))]+[dict(self.hud,hp=(197375,205643))]*3
                                +[dict(self.hud,result=True,hp=None,buttons=['返回選單'])])
-        r=self.cli('--max-turns','2'); self.assertEqual((r['exit'],r['sent'],r['wave']),(0,2,2),r)
+        err=StringIO()
+        with redirect_stderr(err): r=self.cli('--max-turns','2')
+        self.assertEqual((r['exit'],r['sent'],r['wave']),(0,2,2),r)
+        # Work order 63: one STATUS line per move and one summary line per wave; the wave book verified the number
+        self.assertEqual([l for l in err.getvalue().splitlines() if l.startswith('WAVE ')],
+                         ['WAVE 1/6 cleared moves=1','WAVE 2/6 cleared moves=1 (stage finished)'],err.getvalue())
+        self.assertEqual(len([l for l in err.getvalue().splitlines() if l.startswith('STATUS ')]),3)
+        self.assertIn('wave=2/6',[l for l in err.getvalue().splitlines() if l.startswith('STATUS ')][0])
         # Work order 59 (review round 1): the route limit comes from the profile of THIS drag (route_limit), is cut to the plan's max-path,
         # and a plan's beam / max-path are the first search only (--ladder).
         limit=turn.route_limit.max_moves(None,turn.drag.touch_profile.selected())
@@ -292,6 +299,40 @@ class TurnTests(unittest.TestCase):
         self.assertEqual([c.args[-1] for c in solve.call_args_list],[None,6])
         rows=[json.loads(s) for s in Path(r['log']).read_text().splitlines()]
         self.assertEqual([(v['wave'],v['post_wave']) for v in rows[:2]],[(1,2),(2,2)])
+
+    def test_plan_expired_window_with_a_verified_next_wave_is_a_played_move(self):
+        # Work order 63: the killing move of a wave never settles the board (the screen goes on). The wave book still
+        # identifies the next wave strictly; that is the evidence that the move was played, so the plan goes on.
+        def archived_hp(stage,old,new):
+            old[596:620],new[596:620]=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        second=self.plan_refs(prepare=archived_hp); self.frames=[self.frame,self.frame,second,second,self.frame]
+        def solve(frame,flags,timeout,log,minimum):
+            labels=turn.inspect_cells(frame,turn.atlas(),timeout)
+            log.write_text(self.plan,encoding='utf-8'); return [(1,0),(1,1)],labels
+        self.mock('turn.dry',side_effect=solve)
+        def observe(adb,b,animated,attempt,deadline,sample):
+            if self.observe.call_count==1:
+                sample(cv2.cvtColor(second,cv2.COLOR_BGR2RGB).tobytes())
+                raise drag.ObservationExpired('No stable changed board within the observation window.')
+            sample(cv2.cvtColor(self.next_board(second),cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=True
+        self.observe.side_effect=observe
+        self.scan.side_effect=([dict(self.hud,hp=(205643,205643))]+[dict(self.hud,hp=(197375,205643))]*3
+                               +[dict(self.hud,result=True,hp=None,buttons=['返回選單'])])
+        err=StringIO()
+        with redirect_stderr(err): r=self.cli('--max-turns','2')
+        self.assertEqual((r['exit'],r['sent'],r['wave']),(0,2,2),r)
+        rows=[json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertEqual(rows[0]['end_evidence'],'verified next wave 2 after the release')
+        self.assertIn('WAVE 1/6 cleared moves=1',err.getvalue())
+
+    def test_plan_expired_window_without_the_next_wave_stays_uncertain(self):
+        second=self.plan_refs(); self.solver(); self.frames=[self.frame,self.frame]
+        def observe(adb,b,animated,attempt,deadline,sample):
+            sample(cv2.cvtColor(self.next_board(self.last_frame),cv2.COLOR_BGR2RGB).tobytes())
+            raise drag.ObservationExpired('No stable changed board within the observation window.')
+        self.observe.side_effect=observe
+        r=self.cli('--max-turns','2'); self.assertEqual((r['exit'],r['sent'],r['screen_confirmed']),(2,0,False),r)
+        self.assertIn('drag_uncertain_do_not_resend',r['reason'])
 
     def test_plan_next_agent_wave_latches_before_new_solver(self):
         second=self.plan_refs(prepare=lambda stage,old,new: stage['waves'][1].update(mode='agent')); self.solver()
@@ -1471,6 +1512,128 @@ class TurnTests(unittest.TestCase):
         r = self.cli('--plan', str(turn.stage_plan.PLANS/'arena.json'), '--wave', '1')
         self.assertEqual(r['exit'], 2); self.assertIn('W1:agent', r['reason'])
 
+    # --- work order 63: the arena goes on with the next defender; an expired window with a result screen is a played move ----
+    @staticmethod
+    def with_bar(frame, x0, x1, pct=100, colour=(58, 230, 58)):
+        """FRAME with an enemy HP bar (the UI frame rows of enemy.py and a left aligned fill) from x0 to x1."""
+        out = frame.copy()
+        for row, rgb in enemy_rows():
+            out[row, x0:x1] = rgb[::-1]
+        out[447:451, x0:x0 + (x1 - x0) * pct // 100] = colour[::-1]
+        out[447:451, x0 + (x1 - x0) * pct // 100:x1] = (8, 12, 14)
+        return out
+
+    def arena_waves_plan(self, modes):
+        plan = json.loads((turn.stage_plan.PLANS/'arena.json').read_text(encoding='utf-8'))
+        for w, mode in zip(plan['waves'], modes):
+            w['mode'] = mode
+        path = self.dir/'arena-waves.json'
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        return path
+
+    def next_defender(self, base):
+        """The frame of the next defender: another picture and another bar, the header, the party and the HP strip unchanged."""
+        nxt = base.copy()
+        nxt[150:440, 60:480] = 255 - nxt[150:440, 60:480]
+        nxt[445:454] = self.frame[445:454]   # no bar of the first defender
+        return self.with_bar(nxt, 150, 400)
+
+    def run_arena_two_defenders(self, modes):
+        plan = self.arena_waves_plan(modes)
+        base = self.with_bar(self.frame, 100, 440)
+        self.ref.unlink(); turn.save_png(self.ref, base)
+        two = self.next_board(self.next_defender(base))   # defender 2 with another board
+        labels = turn.inspect_cells(two, turn.atlas(), 20)
+        plan_two = chr(10).join('[TOS] BOARD_ROW%d=' % i + ','.join(labels[i*6:i*6+6]) for i in range(5)) + chr(10) + '[TOS] PATH=2,0 2,1' + chr(10) + '[TOS] DRY_RUN=1 (no touch sent)' + chr(10)
+        calls = []
+        def solve(cmd, input, stdout, **kw):
+            if '--inspect-cells' in cmd:
+                return cached_inspect(cmd, input=input, stdout=stdout, **kw)
+            calls.append(cmd)
+            stdout.write((self.plan if len(calls) == 1 else plan_two).encode())
+            return Mock(returncode=0)
+        self.mock('turn.sp.run', side_effect=solve)
+        def observe(adb, before, animated, attempt, deadline, post_sample):
+            seen = two if self.observe.call_count == 1 else self.next_board(two)   # the first move kills defender 1
+            post_sample(cv2.cvtColor(seen, cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed = True
+        self.observe.side_effect = observe
+        self.frames = [base, base, base, two, two, self.next_board(two)]
+        self.args = [str(self.dir)]
+        err = StringIO()
+        with redirect_stderr(err):
+            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2')
+        return r, err.getvalue()
+
+    def test_arena_plan_goes_on_with_the_next_defender_when_the_plan_says_ordinary(self):
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])
+        self.assertEqual((r['exit'], r['sent'], r['reason'], r['wave']), (2, 2, 'max_turns', 2), r)
+        lines = [l for l in err.splitlines() if l.startswith('WAVE ')]
+        self.assertEqual(lines[0], 'WAVE 1/5 cleared moves=1', err)
+        self.assertEqual(lines[-1], 'WAVE 2/5 stopped moves=1 reason=max_turns', err)
+        rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertEqual([x['wave'] for x in rows], [1, 2, 2])
+        self.assertIn('wave=2/5', rows[1]['status_line'])
+
+    def test_arena_plan_stops_with_a_clear_line_when_the_next_defender_is_not_ordinary(self):
+        r, err = self.run_arena_two_defenders(['ordinary', 'agent', 'agent', 'agent', 'agent'])
+        self.assertEqual((r['exit'], r['sent']), (2, 1), r)
+        self.assertIn('plan_handoff:arena:W2:agent', r['reason'])
+        self.assertIn('WAVE 1/5 cleared moves=1', err)
+        self.assertRegex(err, r'WAVE 2/5 stopped moves=0 reason=plan_handoff:arena:W2:agent')
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)
+
+    def test_arena_next_wave_needs_bars_party_header_and_a_full_enemy(self):
+        a = type('A', (), {})(); a.stage = dict(kind='arena', waves=[1, 2, 3]); a.wave = 1
+        base = self.with_bar(self.frame, 100, 440)
+        data = dict(self.hud, hp=(120, 200))
+        nxt = self.next_defender(base)
+        self.assertEqual(turn.arena_next_wave(a, base, nxt, data, (120, 200)), 2)
+        self.assertEqual(turn.arena_next_wave(a, base, base, data, (120, 200)), None)                  # the same enemy
+        hurt = self.with_bar(nxt, 150, 400, pct=60)
+        self.assertIsNone(turn.arena_next_wave(a, base, hurt, data, (120, 200)))                       # a damaged enemy is not a new one
+        self.assertIsNone(turn.arena_next_wave(a, self.frame, nxt, data, (120, 200)))                  # no bar to compare with
+        party = nxt.copy(); cv2.rectangle(party, (20, 520), (500, 580), (255, 255, 255), 6); cv2.line(party, (0, 503), (540, 596), (0, 0, 0), 5)
+        self.assertIsNone(turn.arena_next_wave(a, base, party, data, (120, 200)))                      # another team
+        header = nxt.copy(); header[10:60] = 250
+        self.assertIsNone(turn.arena_next_wave(a, base, header, data, (120, 200)))                     # another header
+        self.assertIsNone(turn.arena_next_wave(a, base, nxt, data, (150, 300)))                        # another HP maximum
+        for key in ('dialog', 'warnings'):
+            self.assertIsNone(turn.arena_next_wave(a, base, nxt, dict(data, **{key: ['x']}), (120, 200)))
+        self.assertIsNone(turn.arena_next_wave(a, base, nxt, dict(data, result=True), (120, 200)))
+        a.wave = 3                                                                                     # no next wave in the plan
+        self.assertIsNone(turn.arena_next_wave(a, base, nxt, data, (120, 200)))
+
+    def test_expired_window_with_a_result_screen_is_a_played_move_exit_0(self):
+        self.solver()
+        self.frames = [self.frame, self.frame]
+        def expire(adb, before, animated, attempt, deadline, post_sample):
+            post_sample(cv2.cvtColor(self.next_board(self.last_frame), cv2.COLOR_BGR2RGB).tobytes())
+            raise drag.ObservationExpired('No stable changed board within the observation window.')
+        self.observe.side_effect = expire
+        self.scan.side_effect = [self.hud, dict(self.hud, result=True, hp=None, buttons=['返回選單'])]
+        r = self.cli('--max-turns', '2')
+        self.assertEqual((r['exit'], r['sent'], r['reason'], r['screen_confirmed']), (0, 1, 'stage_finished', True), r)
+        rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertEqual(rows[-1]['end_evidence'], 'result screen after the release')
+
+    def test_expired_window_without_evidence_stays_uncertain(self):
+        self.solver()
+        self.frames = [self.frame, self.frame]
+        def expire(adb, before, animated, attempt, deadline, post_sample):
+            post_sample(cv2.cvtColor(self.next_board(self.last_frame), cv2.COLOR_BGR2RGB).tobytes())   # a new board, but nothing ended
+            raise drag.ObservationExpired('No stable changed board within the observation window.')
+        self.observe.side_effect = expire
+        r = self.cli('--max-turns', '2')
+        self.assertEqual((r['exit'], r['sent'], r['screen_confirmed']), (2, 0, False), r)
+        self.assertIn('drag_uncertain_do_not_resend', r['reason'])
+
+    def test_wave_lines(self):
+        a = type('A', (), {})(); a.stage = dict(waves=[1, 2, 3]); a.wave = 2
+        self.assertEqual(turn.wave_lines(a, 1, {1: 2}, None, None), ['WAVE 1/3 cleared moves=2'])
+        self.assertEqual(turn.wave_lines(a, 2, {2: 1}, 2, 'low_team_hp'), ['WAVE 2/3 stopped moves=1 reason=low_team_hp'])
+        self.assertEqual(turn.wave_lines(a, 2, {2: 1}, 0, 'stage_finished'), ['WAVE 2/3 cleared moves=1 (stage finished)'])
+        self.assertEqual(turn.wave_lines(a, 2, {}, None, None), [])
+
     def test_non_arena_plans_still_compare_idle_phases_exactly(self):
         self.assertFalse(turn.ARENA)
         base = self.archived_frame('t1')
@@ -2070,6 +2233,11 @@ class TurnTests(unittest.TestCase):
         for rows, done in [(receipt,True), (receipt[:1],False), (receipt[1:],False)]:
             with patch('turn.screen.rows', side_effect=itertools.chain([rows],itertools.repeat([]))):
                 self.assertEqual(SCAN(self.frame,None)['result'],done)
+
+
+def enemy_rows():
+    import enemy
+    return enemy.FRAME_ROWS
 
 
 SUBPROCESS_RUN = sp.run

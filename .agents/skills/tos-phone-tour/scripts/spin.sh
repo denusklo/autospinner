@@ -69,8 +69,12 @@ else
 fi
 # Work order 56: ONE STATUS line read by code from a fresh native frame, so the model need not open a picture on an ordinary
 # turn. It only reads (no touch), and it never changes the exit code. Failure to read it prints a STATUS line of `?`.
-status=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" 2>/dev/null | tail -n 1) || true
-[[ $status == STATUS* ]] || status='STATUS wave=? hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'
+# Work order 63: TOS_WAVE=N[/TOTAL] names the wave of this move; wave= then shows n/total while the enemy is the one of the reference
+# frame, and `new` when the enemy changed (a new wave). Without it wave= is `same`, `new` or `?` (no counter on a settled screen).
+wave_args=()
+[[ ${TOS_WAVE:-} =~ ^[0-9]{1,2}(/[0-9]{1,2})?$ ]] && wave_args=(--wave "$TOS_WAVE")
+status=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null | tail -n 1) || true
+[[ $status == STATUS* ]] || status='STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'
 printf '%s\n' "$status"
 record "$d" "$name | $status" || true
 exit "$rc"

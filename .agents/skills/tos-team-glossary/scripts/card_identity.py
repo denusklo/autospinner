@@ -51,7 +51,11 @@ def close_name(observed, official):
 
 
 FUZZY_MIN = .5
-RULE_RANK = {'number only': 0, 'fuzzy name': 1, 'exact': 2}  # weakest first
+RULE_NUMBER_ATTRIBUTES = 'number and attributes'   # the name is unreadable (chat banner); number, attribute and race agree
+RULE_CHARACTER = 'character name (title differs)'  # the character after the dot agrees, the title differs (skin or other title)
+RULE_SKIN = 'skin'                                 # the OCR name is a skin or other title listed by the wiki entry
+RULE_RANK = {'number only': 0, RULE_NUMBER_ATTRIBUTES: 1, RULE_CHARACTER: 2, 'fuzzy name': 3, RULE_SKIN: 4, 'exact': 5}  # weakest first
+DOTS = '‧・·•'
 
 
 def name_match(observed, official):
@@ -76,6 +80,35 @@ def name_match(observed, official):
     if ratio >= FUZZY_MIN or subsequence:
         return 'fuzzy name', round(max(ratio, FUZZY_MIN if subsequence else 0), 3)
     return None
+
+
+def split_title(name):
+    """(title, character) of a card name: the part after the last dot is the character, the rest the title."""
+    text = unicodedata.normalize('NFKC', name or '').replace('•', '・').replace('·', '・').replace('‧', '・')
+    title, _, character = text.rpartition('・')
+    return title.strip(), character.strip()
+
+
+def character_match(observed, official):
+    """(rule, similarity) when the character names agree although the titles differ, else None.
+
+    A card can show another title than the wiki (a skin 造型 or another title) while the character after
+    the last dot is the same. Both character parts need at least 2 characters (same normalisation as
+    name_key) and similarity >= CHARACTER_MIN, or one contains the other."""
+    from difflib import SequenceMatcher
+    if not all(map(known_name, (observed, official))):
+        return None
+    (ot, oc), (wt, wc) = split_title(observed), split_title(official)
+    a, b = name_key(oc), name_key(wc)
+    if len(a) < 2 or len(b) < 2:
+        return None
+    ratio = SequenceMatcher(None, a, b, autojunk=False).ratio()
+    if ratio >= CHARACTER_MIN or a in b or b in a:
+        return RULE_CHARACTER, round(max(ratio, CHARACTER_MIN if (a in b or b in a) else 0), 3)
+    return None
+
+
+CHARACTER_MIN = .6
 
 
 def atomic(path, data, *, replace=True):

@@ -1,0 +1,26 @@
+One-command read-only backpack scan (scan_backpack.py)
+=======================================================
+
+WHAT IT DOES
+
+No model in the loop. For every slot of the ordinary 召喚獸背包 it takes a fresh grid, long-presses ONLY that portrait (900 ms), checks that a full card detail page opened, saves the pair, records it through `inventory.py record` (number OCR plus cached wiki lookup, no duplicate logic), sends BACK and checks the same grid returned. OCR runs in a worker thread while the phone moves on. A slot with an unreadable number or a wiki mismatch is saved as pending; no question is asked during the run. Batch them afterwards: `inventory.py questions RUN`.
+
+READ-ONLY GUARANTEES
+
+- The only inputs: the long-press on a detected portrait, the scroll swipe inside the grid (x 540, y 814-1650) and BACK. No other control is ever tapped.
+- Press band: portrait centre y 552..1700, only slots up to the count in the header (917/915 means 917 slots). The buttons 移至素材背包 and 分解封印卡 start at y 1815 and the + tile lies beyond the count; neither is reachable.
+- Before every input: `TOS_SERIAL` pinned, USB transport, phone awake, game in the foreground (one adb call). Before the long-press and before BACK the live frame is checked by pixels: grid = title and left button identical to the anchors; detail = stat labels and skill tab bar identical. Anything else (dialog, selection mode, other screen, grid not back) stops the run at once with NO further input, not even BACK. An uncertain input is never repeated.
+- Grid geometry is detected from the card frames in every frame (columns, row tops, lattice); the first row must sit at the top edge after scrolling to the top. Scrolling uses an overlapping window (4 rows of 6 visible); the shift is measured by portrait strips (3 of 5 must agree) and every re-visible recorded portrait is compared with its saved crop. The end of the list is a swipe that moves nothing; recorded plus pending must equal the count.
+
+USAGE
+
+  export TOS_SERIAL=<usb serial>                      (verified USB serial; never a Wi-Fi address)
+  scan_backpack.py RUN --check                        no input: checks, one capture, grid rows, count
+  scan_backpack.py RUN --max-slots 20                 short live trial (20 new slots)
+  scan_backpack.py RUN                                full scan; run it again on the same RUN to resume
+
+RUN is an inventory run directory (progress.json, crops/, sNNNNN-grid.png, sNNNNN-detail.png, actions.log, scan.log, scan_state.json). A resume scrolls to the top, skips every slot already in progress.json and checks the overlap before it continues. Disk: about 4 MB per slot (3.5 GB for 900 cards); the run refuses to start below 6 GB free. --fetch contacts the wiki (network approval needed). --make-anchors GRID DETAIL re-cuts the anchors in layouts/<version>/backpack for a new game version.
+
+Console output is UTF-8 whatever the code page (stdout and stderr reconfigured, log files written as UTF-8). The earlier 'charmap' failure: a driver printed a CJK card reason to a cp1252 console inside `except ValueError`; UnicodeEncodeError is a ValueError, so a saved slot looked refused.
+
+Progress line every 25 cards with the measured seconds per card (target about 5 s). Exit codes: 0 done, 2 stopped by a guard or an error (see STOPPED and the stop-*.png frame), 3 done but some slots refused by record (listed in scan_state.json). Team pages (隊伍) are not scanned here: opening them needs taps outside this read-only set; use `teams.py screen` on a saved screen.

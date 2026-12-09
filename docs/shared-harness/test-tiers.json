@@ -16,7 +16,11 @@
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
-    ".agents/skills/tos-phone-tour/scripts/test_turn.py": 3
+    ".agents/skills/tos-phone-tour/scripts/test_turn.py": 3,
+    ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py": 3,
+    ".agents/skills/tos-phone-tour/scripts/test_replay_52.py": 2,
+    ".agents/skills/tos-phone-tour/scripts/test_status.py": 2,
+    ".agents/skills/tos-phone-tour/scripts/test_wifi_observer.py": 2
   },
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"

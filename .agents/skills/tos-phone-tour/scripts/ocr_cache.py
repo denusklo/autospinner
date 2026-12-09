@@ -3,8 +3,8 @@
 Tests that call `screen.engine()` or `ocr.read_boxes()` import this module and call `install()`.
 The fixture maps a hash of (image pixels, call options) to the raw RapidOCR result, so everything
 downstream of the model (row grouping, matching, corrections, gates) still runs for real.
-A cache miss falls back to the real model (slow but correct); nothing is written unless
-OCR_CACHE_WRITE=1 is set. No network, no device.
+A cache miss falls back to the real model (slow but correct) unless FREEZE_CACHE=strict (run-tests.js sets it), where a miss
+fails the test; nothing is written unless OCR_CACHE_WRITE=1 is set. No network, no device.
 
 Regenerate after changing an archived screenshot, a crop or the model:
     .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/ocr_cache.py --regenerate
@@ -81,6 +81,8 @@ class CachedEngine:
         cache = _load()
         if key in cache and not WRITE:
             return cache[key], [0.0, 0.0, 0.0]
+        if not WRITE and os.environ.get('FREEZE_CACHE') == 'strict':   # work order 60: a miss runs the model (seconds per call); the suites fail instead
+            raise AssertionError(f'ocr cache miss (image {getattr(image, "shape", None)}): regenerate with ocr_cache.py --regenerate')
         result, timings = self._real()(image, *args, **options)
         cache[key] = _plain(result)
         _dirty = True

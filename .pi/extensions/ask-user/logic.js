@@ -8,7 +8,7 @@ const path = require('node:path');
 
 // Shared by index.ts, logic.js and form.js: after /reload, pi may keep an older logic.js or form.js in its module cache.
 // index.ts loads both fresh and compares this number with its own; a difference means "restart pi".
-const VERSION = 4;
+const VERSION = 5;
 
 const FROZEN_LEVELS = ['level 1', 'level 2', 'level 3', 'not sure'];
 const RACES = ['神族', '魔族', '人類', '獸類', '龍類', '妖精類', '機械族', 'not sure'];
@@ -113,6 +113,8 @@ function resultText(saved) {
   if (a.remarks) lines.push(`Remarks: ${a.remarks}`);
   for (const note of Array.isArray(saved.notes) ? saved.notes : []) lines.push(`Note: ${note}.`);
   lines.push(`Stored as a user answer (review item ${a.id.slice(0, 12)}).`);
+  if (saved.learn_error) lines.push(`Answer stored; learning failed: ${saved.learn_error}`);
+  if (saved.after_error) lines.push(`Answer stored; a later step failed: ${saved.after_error}`);
   if (saved.learn) lines.push(`Learning: ${saved.learn.summary.split('\n').join(' | ')}`);
   return lines.join('\n');
 }

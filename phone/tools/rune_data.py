@@ -7,7 +7,7 @@ import tempfile
 import cv2
 import layout   # board origin and cell size of the game version in layouts/CURRENT
 BASES = ('water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown')
-VARIANTS = ('normal', 'enhanced', 'shocked', 'no_dissolve', 'fog_unknown', 'monochrome')
+VARIANTS = ('normal', 'enhanced', 'shocked', 'no_dissolve', 'fog_unknown')   # the frozen benchmark list: new states (monochrome, race_mark ...) are NOT added here
 
 
 def digest(path):

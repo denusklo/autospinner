@@ -78,7 +78,7 @@ def exercise(data):
         entry=human_label(review,key,dict(base='water',state=choice,handling='unknown'))
         assert lab.persist(review,entry,ext)
         [fresh]=lab.catalogue(ext).values(); assert fresh['state']==choice and fresh['time']==entry['time']
-        [(_,trained,_)]=lab.training(ext,'cells'); assert trained['label']=='water:'+choice,choice  # fit trains it for a user answer only
+        [(_,trained,_)]=lab.training(ext,'cells'); assert trained['label']==('unknown:hidden' if choice=='hidden' else 'water:'+choice),choice  # fit trains it for a user answer only
     # Restore the synthetic single-state queue answer for the model-correction checks below.
     human=human_label(review,key,dict(base='water',state='shocked',handling='do not touch'))
     assert len(list((public/'crops').iterdir()))==1

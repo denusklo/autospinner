@@ -429,6 +429,39 @@ class Callers(Base):
         self.assertTrue(info['race_mark']['image'] and info['race_mark']['title'].startswith('Race rune'))
         self.assertIsNone(info['elf_mark']['image'])
 
+    def test_a_failure_after_the_save_never_makes_the_answer_look_not_stored(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        key = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)['key']
+        payload = dict(key=key, base='water', states=['normal'], handling=ORDINARY)
+        with patch.object(learn, 'learn', side_effect=ValueError('model store missing')):
+            out = pane_answer.save(payload, self.review, self.data)
+        self.assertEqual(out['status'], 'stored')
+        self.assertIn('model store missing', out['learn_error'])
+        self.assertEqual(sheet(self.review)[key]['label'], 'water:normal')
+        with patch.object(ask_user, 'answer_record', side_effect=OSError('disk')):
+            out = pane_answer.save(payload, self.review, self.data, run_learn=False)
+        self.assertEqual((out['status'], out['answer']['base'], out['answer']['states']), ('stored', 'water', ['normal']))
+        self.assertIn('disk', out['after_error'])
+        # through the command line: still exit 0 and JSON 'stored'
+        import io, json as js
+        file = self.data / 'payload.json'
+        file.write_text(js.dumps(payload), encoding='utf-8')
+        buf = io.StringIO()
+        with patch.object(learn, 'learn', side_effect=RuntimeError('boom')):
+            code = pane_answer.main(['save', '--payload', str(file), '--review', str(self.review), '--datasets', str(self.data)], out=buf)
+        self.assertEqual((code, js.loads(buf.getvalue())['status']), (0, 'stored'))
+
+    def test_review_page_path_forces_type_unknown_for_hidden_and_monochrome_is_not_a_benchmark_variant(self):
+        key, row = self.ask(2, 'water', states='hidden')
+        self.assertEqual((row['base'], row['label']), ('unknown', 'unknown:hidden'))
+        import rune_data, shadow_board
+        self.assertNotIn('monochrome', rune_data.VARIANTS)
+        self.assertTrue(shadow_board.novel('monochrome'))                    # a model saying monochrome never agrees with a plain reference
+        with self.assertRaises(ValueError):
+            rune_data.explicit('water:monochrome')
+
     def test_one_off_normalisation_of_saved_normal_plus_state(self):
         import normalise_states
         key, _ = self.ask(2, 'heart')

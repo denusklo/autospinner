@@ -170,6 +170,12 @@ test('the shared version number is the same in logic.js and form.js, and index.t
 });
 
 (async () => {
+  const lateSaved = { status: 'stored', learn_error: 'ValueError: model store missing', answer: { id: 'c'.repeat(64), kind: 'cells', base: 'fire', states: ['normal'], handling: 'unknown', remarks: '', question: null, answer: '' } };
+  const late = await logic.storeAnswer({ run: async () => lateSaved, notify: () => {} }, prepared, { base: 'fire', states: ['normal'], handling: 'unknown', remarks: '' }, [], undefined, '');
+  assert.equal(late.isError, undefined);
+  assert.match(late.content[0].text, /Answer stored; learning failed: ValueError: model store missing/);
+  assert.doesNotMatch(late.content[0].text, /not stored/);
+  count += 1; console.log('PASS a learn failure reported by the backend is "answer stored; learning failed"');
   const saved = { status: 'stored', answer: { id: 'b'.repeat(64), kind: 'cells', base: 'fire', states: ['normal'], handling: 'must clear', remarks: '', question: null, answer: '' }, learn: null };
   const form = { base: 'fire', states: ['normal'], handling: 'must clear', remarks: '' };
   const notices = [];

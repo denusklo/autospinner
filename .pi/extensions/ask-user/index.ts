@@ -23,7 +23,7 @@ import { Type } from "typebox";
 // logic.js in its module cache (once: "receiptText is not a function" after a stored answer). So they are loaded fresh
 // on every question (the cache entries are removed first), and the shared VERSION number must match this one; if it does
 // not, the tool says "restart pi" instead of running half old, half new code.
-const EXPECTED_VERSION = 4;
+const EXPECTED_VERSION = 5;
 const HERE = typeof __filename === "string" ? dirname(__filename) : dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(join(HERE, "index.ts"));
 function loadFresh(): { logic: any; makeForm: any; error?: string } {

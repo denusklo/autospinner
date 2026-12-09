@@ -4,7 +4,7 @@ another state (heart:normal;go) becomes the answer without 'normal' (heart:go).
   normalise_states.py [--review DIR] [--labelled DIR]            dry run: list the rows that would change
   normalise_states.py [--review DIR] [--labelled DIR] --apply    rewrite review/labels.csv and labelled/labels.csv
 
-Only the 'state' and 'label' fields change (the label is built again by review_queue.rune_label). Evidence, time, remarks
+The review sheet is written with today's columns (a sheet from before work order 50 gains the empty column 'extra'). Only the 'state' and 'label' fields change (the label is built again by review_queue.rune_label). Evidence, time, remarks
 and pixels stay. Run it again at any time: a second run changes nothing. After --apply, refit so the classifier
 class heart:normal;go becomes heart:go: python phone/tools/learn.py all. No device access."""
 import argparse

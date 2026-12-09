@@ -217,6 +217,7 @@ def human_label(review,key,form,source='user'):   # form may carry 'extra': {'fr
         base=form.get('base',''); handling=form.get('handling','')
         if base not in BASES or handling not in HANDLING: raise ValueError('Choose a rune type and a handling rule.')
         state=selected_states(form.get('state'),form.get('new_state',''))
+        if 'hidden' in state_names(state): base='unknown'   # a question-mark rune hides its type: every path agrees
         label=rune_label(base,state); extra=clean_extra(state_names(state),form.get('extra'))
     image=r['files']['grid' if r['kind']=='portraits' else 'pre']
     answer=dict(id=key,label=label,answer=answer_text,source=source,evidence=prompt_version(prompt) if prompt else image,

@@ -117,18 +117,28 @@ def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
     before = q.sheet(review).get(key)                        # the answer this one replaces (a correction), if any
     held = bool(before and before.get('time') and learn.is_held(before))
     answer = q.human_label(review, key, form)               # source 'user': the one code path of the review page
-    meta = q.item(review, key)
-    prompt = q.QuestionIndex(review).prompt(key, meta)
-    out = dict(status='stored', answer=ask_user.answer_record(key, meta, answer, prompt))
-    if not prompt and meta['kind'] != 'portraits':
-        out['notes'] = normalise(payload.get('base', ''), payload.get('states') or [])[2]
-    if before and q.answered(before, prompt):
-        out['replaced'] = dict(label=before.get('label', ''), answer=before.get('answer', ''), time=before.get('time', ''))
-    out['hold_lifted'] = held and not learn.is_held(answer)  # a newer answer lifts a learn hold by itself
+    # From here the answer IS stored. Nothing below may turn that into an error: a later failure is reported as
+    # status 'stored' with a text (work order 50 round 2; the tool must never say "not stored" for a stored answer).
+    out = dict(status='stored', answer=dict(id=key, base=answer.get('base', ''), states=[s for s in answer.get('state', '').split(';') if s],
+                                            handling=answer.get('handling', ''), remarks=answer.get('remarks', ''), question=None, answer=''))
+    try:
+        meta = q.item(review, key)
+        prompt = q.QuestionIndex(review).prompt(key, meta)
+        out['answer'] = ask_user.answer_record(key, meta, answer, prompt)
+        if not prompt and meta['kind'] != 'portraits':
+            out['notes'] = normalise(payload.get('base', ''), payload.get('states') or [])[2]
+        if before and q.answered(before, prompt):
+            out['replaced'] = dict(label=before.get('label', ''), answer=before.get('answer', ''), time=before.get('time', ''))
+        out['hold_lifted'] = held and not learn.is_held(answer)  # a newer answer lifts a learn hold by itself
+    except Exception as e:
+        out['after_error'] = f'{type(e).__name__}: {e}'
     if run_learn:
-        result = learn.learn(review, key, datasets=datasets, background=True, wait=5.0)
-        out['learn'] = dict(summary=learn.summary(result), imported=len(result['imported']), refused=result['refused'],
-                            conflicts=result['conflicts'], fits=result['fits'], seconds=result['seconds'])
+        try:
+            result = learn.learn(review, key, datasets=datasets, background=True, wait=5.0)
+            out['learn'] = dict(summary=learn.summary(result), imported=len(result['imported']), refused=result['refused'],
+                                conflicts=result['conflicts'], fits=result['fits'], seconds=result['seconds'])
+        except Exception as e:
+            out['learn_error'] = f'{type(e).__name__}: {e}'
     return out
 
 

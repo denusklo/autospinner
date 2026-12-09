@@ -156,7 +156,7 @@ export default function askUser(pi: ExtensionAPI) {
 			const frame = args?.trim() || "phone/screenshots/enota4-20261203-001504/pz.png";
 			const directory = mkdtempSync(join(tmpdir(), "ask-user-demo-"));
 			const caps = piTui.getCapabilities();
-			ctx.ui.notify(`terminal images: ${caps.images ?? "none"}; TERM_PROGRAM=${process.env.TERM_PROGRAM ?? "-"}; demo data: ${directory}`, "info");
+			ctx.ui.notify(`pictures: ${nodeRequire(join(HERE, "form.js")).pictureMode(caps, process.env)}; terminal images: ${caps.images ?? "none"}; TERM_PROGRAM=${process.env.TERM_PROGRAM ?? "-"}; demo data: ${directory}`, "info");
 			const result: any = await ask(ctx, { frame, cell: "2,1" }, undefined, { review: join(directory, "review"), datasets: directory });
 			ctx.ui.notify(result.content?.[0]?.text ?? "(no result)", result.isError ? "error" : "info");
 		},

@@ -37,6 +37,14 @@ const list = (value) => (Array.isArray(value) ? value.filter((x) => typeof x ===
  * Terminals without image support (a Herdr pane) get the half-block fallback (halfblock.js): the crop on top, and in the
  * type and states steps a small picture beside EVERY option in a grid. Terminals with image support see no change.
  */
+// The ONE place that picks the picture renderer: 'inline' (terminal image protocol), 'blocks' (half-block colours) or 'off' (text lines).
+// Herdr draws kitty images, so it is NOT special. No image support gives blocks; ASK_USER_PICTURES=blocks|inline|off overrides.
+function pictureMode(caps, env) {
+  const forced = String((env || {}).ASK_USER_PICTURES || '').toLowerCase();
+  if (forced === 'blocks' || forced === 'inline' || forced === 'off') return forced;
+  return caps && caps.images ? 'inline' : 'blocks';
+}
+
 function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   const prepared = p && typeof p === 'object' ? p : {};
   const choices = list(options);
@@ -131,12 +139,14 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   let imageNote = '';
   let fb = false;                                          // no terminal image support: draw with half blocks
   let cropBuffer = null;
+  let mode = 'off';                                        // picture renderer: inline | blocks | off
   const truecolor = halfblock.isTruecolor(lib.colorterm !== undefined ? lib.colorterm : process.env.COLORTERM);
   try {
     const caps = lib.getCapabilities && lib.getCapabilities();
-    fb = !(caps && caps.images);
+    mode = pictureMode(caps, lib.env || process.env);
+    fb = mode !== 'inline';
     if (!fb && prepared.crop) imageData = fs.readFileSync(prepared.crop).toString('base64');
-    if (fb && prepared.crop) cropBuffer = fs.readFileSync(prepared.crop);
+    if (mode === 'blocks' && prepared.crop) cropBuffer = fs.readFileSync(prepared.crop);
   } catch (_) {
     imageNote = 'the crop image could not be read';
   }
@@ -145,19 +155,27 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     const rows = Number(tui && tui.terminal && tui.terminal.rows);
     return Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : 30;
   };
-  const FIXED_ROWS = free ? 16 : 22;                      // rules, heading, paths, step overview, section title, scroll line, summary, prompt, hints, message
-  const STATE_TEXT_ROWS = 6;                              // state title, description (wrapped), example caption
+  const FIXED_ROWS = free ? 13 : 15;                      // rules, heading, paths, step overview, section title, scroll line, summary, prompt, hints, message
+  const STATE_TEXT_ROWS = 5;                              // state title, description (wrapped), example caption
   const inStates = () => !free && sections[section] === 'states';
   const budget = () => Math.max(0, terminalRows() - FIXED_ROWS - (inStates() ? STATE_TEXT_ROWS : 0));
-  const listRows = () => Math.max(3, Math.min(12, Math.floor(budget() / 2)));
-  // In the states step the example of the state under the cursor shares the picture rows with the crop.
-  const exampleRows = () => {
-    if (!inStates()) return 0;
-    const rows = Math.min(8, budget() - listRows() - 4);
-    return rows >= 4 ? rows : 0;
+  // Rows for the list, the crop and the example. In the states step the pictures come first (the crop of the questioned rune,
+  // then the example of the option under the cursor) and the list is paged in what is left (at least 2 rows).
+  const statesPlan = () => {
+    let left = budget();
+    const p = { list: 0, ex: 0, crop: 0 };
+    const grow = (key, min, max) => { const give = Math.max(0, Math.min(max - p[key], left)); if (p[key] === 0 && give < min) return; p[key] += give; left -= give; };
+    grow('crop', 4, 4); grow('ex', 4, 4);
+    p.list = 2; left = Math.max(0, left - 2);
+    grow('list', 2, 5); grow('ex', 4, 8); grow('crop', 4, 8); grow('list', 2, 12); grow('crop', 4, 14);
+    return p;
   };
+  const listRows = () => (inStates() ? statesPlan().list : Math.max(3, Math.min(12, Math.floor(budget() / 2))));
+  // In the states step the example of the state under the cursor shares the picture rows with the crop.
+  const exampleRows = () => (inStates() ? statesPlan().ex : 0);
   const pictureRows = () => {
-    const rows = Math.min(14, budget() - listRows() - exampleRows());
+    if (inStates()) return statesPlan().crop;
+    const rows = Math.min(14, budget() - listRows());
     return rows >= 4 ? rows : 0;                           // too small a pane: no picture, controls first
   };
 
@@ -494,10 +512,10 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     add(bold(heading));
     if (!fb) add(t('muted', `frame: ${prepared.frame || '(unknown)'}`));
     if (fb) {                                              // one short line: the pane has few rows
-      const room = Math.max(8, w - 36);
+      const room = Math.max(8, w - 36 - 18);
       const file = String(prepared.crop || '(none)');
-      add(t('muted', `crop:  ${file.length > room ? '…' + file.slice(-(room - 1)) : file}   [o] open`));
-    } else add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer`));
+      add(t('muted', `crop:  ${file.length > room ? '…' + file.slice(-(room - 1)) : file}   [o] open   [pictures: ${mode}, ${terminalRows()} rows]`));
+    } else add(t('muted', `crop:  ${prepared.crop || '(none)'}   [o] open in the default viewer   [pictures: ${mode}, ${terminalRows()} rows]`));
     let drawn = false;
     if (fb) {
       if (lay.crop >= 4 && cropBuffer) {
@@ -529,11 +547,9 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
       if (!drawn && imageData && !wantRows && !imageNote) imageNote = 'the pane is too short for a picture';
     }
     if (!drawn) add(t('warning', `(no inline image: ${imageNote || (fb && cropBuffer && !lay.measure ? 'the pane is too short for a picture' : 'this terminal shows none')}; open the crop with [o] or from the path above)`));
-    if (!fb) lines.push('');
     const name = sections[section];
     const stepText = (sec, i) => `${i === section ? t('accent', '>') : ' '} ${i + 1} ${SHORT_TITLES[sec]}: ${stepValue(sec)}`;
-    if (fb) { for (const row of pack(sections.map(stepText), w, lib.visibleWidth)) add(row, ''); }   // progress at a glance, packed in few rows
-    else sections.forEach((sec, i) => add(stepText(sec, i), ''));
+    { for (const row of pack(sections.map(stepText), w, lib.visibleWidth)) add(row, ''); }   // progress at a glance, packed in few rows
     add(t('accent', bold(`${section + 1}/${sections.length} ${SECTION_TITLES[name]}`)));
     const showEditor = () => {
       add(t('accent', bold((TYPING[editing] || TYPING.answer)[0])));
@@ -589,7 +605,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
           } else {
             add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)));
             add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
-            const rows = data && lib.getCapabilities && (lib.getCapabilities() || {}).images ? exampleRows() : 0;
+            const rows = data && mode === 'inline' ? exampleRows() : 0;
             let shownImage = false;
             if (rows) {
               try {
@@ -599,7 +615,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
                 shownImage = true;
               } catch (_) { /* a corrupt example: fall back to the text line */ }
             }
-            if (!shownImage) add(t('dim', data ? `${si.caption || 'example'}: press [o] to open the example picture` : (si.caption || 'No example yet')));
+            if (!shownImage) add(t(data && !rows ? 'warning' : 'dim', data ? `${si.caption || 'example'}: ${rows || mode !== 'inline' ? '' : 'picture hidden: pane too short, '}press [o] to open the example picture` : (si.caption || 'No example yet')));
             else add(t('dim', `${si.caption || 'example'}   [o] opens it in the viewer, [c] the crop`));
             if (choiceLine(state)) add(t('accent', choiceLine(state)));
             add(t('dim', '"new" = a state that is NOT in this list: look through the whole list first'));
@@ -645,4 +661,4 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   };
 }
 
-module.exports = { VERSION: logic.VERSION, makeForm };
+module.exports = { VERSION: logic.VERSION, makeForm, pictureMode };

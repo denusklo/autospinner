@@ -29,6 +29,7 @@ const fakeLib = (images) => ({
     }
     return out;
   },
+  env: {},
   getCapabilities: () => ({ images: images ? 'kitty' : null }),
   Image: class { constructor(data) { this.rows = data.length ? ['<image>'] : []; } render() { return this.rows; } },
   Editor: class {
@@ -90,6 +91,7 @@ const NL = String.fromCharCode(10);
 let count = 0;
 const pending = [];
 function suite(name, lib) {
+  const noImagesAtTop = () => !lib.getCapabilities().images;
   const open = (list) => (f) => list.push(f);
   function make(prepared, options, tag = {}) {
     const result = { value: undefined, calls: 0, opened: [] };
@@ -390,6 +392,41 @@ function suite(name, lib) {
       assert.match(r.comp.render(80).join('\n'), /Rune states/);
     }
   });
+
+  // ---- work order 53: pictures stay visible on panes of 30+ rows, also for a second form ------------------------------
+  if (!noImagesAtTop()) {
+    const SI = {};
+    const ids = Array.from({ length: 27 }, (_, i) => 's' + i);
+    ids.forEach((id) => { SI[id] = { title: id, hint: 'Hint of ' + id, caption: 'cap', image: crop }; });
+    const prep = { ...PREPARED, crop, states: ids, state_info: SI };
+    const spyLib = (log) => ({ ...lib, Image: class { constructor(d, m, th, o) { this.o = o; log.push(o.filename); } render() { return Array.from({ length: this.o.maxHeightCells }, () => '<img ' + this.o.filename + '>'); } } });
+    const statesView = (rows, log) => {
+      const comp = makeForm(spyLib(log), { requestRender() {}, terminal: { rows, columns: 100 } }, theme, () => {}, prep, undefined, () => {});
+      comp.handleInput(KEYS.enter);
+      return comp.render(100);
+    };
+    test('states step on a pane of 30..60 rows shows the crop AND the example of the cursor state, within the pane height', () => {
+      for (const rows of [30, 32, 36, 42, 50, 53, 60]) {
+        const view = statesView(rows, []).join(NL);
+        assert.match(view, /<img crop.png>/, `crop at ${rows}`);
+        assert.match(view, /<img s0.png>/, `example at ${rows}`);
+        assert.match(view, new RegExp(`pictures: inline, ${rows} rows`));
+        assert.ok(view.split(NL).length <= rows, `height at ${rows}: ${view.split(NL).length}`);
+      }
+    });
+    test('a pane too short for the example says so instead of showing nothing', () => {
+      const view = statesView(20, []).join(NL);
+      assert.match(view, /picture hidden: pane too short/);
+    });
+    test('a second form in the same session draws pictures again', () => {
+      for (let i = 0; i < 3; i++) {
+        const log = [];
+        const view = statesView(42, log).join(NL);
+        assert.match(view, /<img s0.png>/);
+        assert.ok(log.includes('crop.png') && log.includes('s0.png'), `round ${i}`);
+      }
+    });
+  }
 
   // ---- work order 50: pictures without terminal image support (half blocks), state rules, contact sheet ----------
   const noImages = !lib.getCapabilities().images;
@@ -719,13 +756,25 @@ async function realLib() {
   return null;
 }
 
+(() => {
+  const { pictureMode } = require('./form.js');
+  const kitty = { images: 'kitty' };
+  assert.equal(pictureMode(kitty, { TERM_PROGRAM: 'herdr', HERDR_ENV: '1' }), 'inline');   // Herdr draws kitty images
+  assert.equal(pictureMode(kitty, {}), 'inline');
+  assert.equal(pictureMode({ images: null }, {}), 'blocks');
+  assert.equal(pictureMode(kitty, { ASK_USER_PICTURES: 'blocks' }), 'blocks');
+  assert.equal(pictureMode({ images: null }, { ASK_USER_PICTURES: 'inline' }), 'inline');
+  assert.equal(pictureMode(kitty, { ASK_USER_PICTURES: 'off' }), 'off');
+  count++;
+})();
+
 (async () => {
   suite('fake pi-tui, no images', fakeLib(false));
   suite('fake pi-tui, images', fakeLib(true));
   const real = await realLib();
   if (real) {
     process.env.PI_IMAGE_PROTOCOL = 'kitty';
-    suite('real pi-tui', { ...real, getCapabilities: real.getCapabilities });
+    suite('real pi-tui', { ...real, env: {}, getCapabilities: real.getCapabilities });
   } else {
     console.log('SKIP real pi-tui not found (set PI_TUI_DIST to its dist/index.js)');
   }

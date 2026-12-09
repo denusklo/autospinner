@@ -121,3 +121,9 @@ def packet(kind, x=None, y=None):
     if kind == 'u':
         return b'u 0\nc\n'
     return f'{kind} 0 {x} {y} 100\nc\n'.encode()
+
+
+def end_ms(profile):
+    """Fixed time after the last cell centre is first reached, before UP: the repeats (end_hold x pause_ms) and the rest.
+    A route limit for a move time must subtract this (work order 59 max_moves: review 58, M2)."""
+    return profile.end_hold * profile.pause_ms + profile.end_rest_ms

@@ -27,6 +27,15 @@ PATH = [(0, 0), (1, 0), (1, 1)]
 LONG = [(2, 0), (3, 0), (4, 0), (4, 1), (4, 2), (5, 2), (5, 3), (4, 3), (4, 2), (3, 2), (3, 1), (2, 1), (2, 2), (1, 2)]
 
 
+OK_STATS = dict(lines=30, pause_ms=30, gap_ms_min=31.0, gap_ms_median=33.0, gap_ms_p90=35.0, gap_ms_max=40.0,
+                overhead_ms_median=3.0)
+
+
+def snake(n):
+    cells = [(x if y % 2 == 0 else 5 - x, y) for y in range(5) for x in range(6)]
+    return (cells + cells[::-1][1:])[:n]
+
+
 def no_profile_env():
     env = {k: v for k, v in os.environ.items() if k not in ('TOS_DRAG_PROFILE', 'TOS_DRAG_SCHEDULE', 'TOS_DRAG_OBSERVER')}
     return patch.dict(os.environ, env, clear=True)
@@ -124,6 +133,8 @@ class Choice(unittest.TestCase):
         self.assertTrue(150 <= w.end_rest_ms <= 250)
         self.assertGreater(w.end_rest_ms, 8 * f.end_hold)   # fast-hold rests 6 x 8 ms = 48 ms
         self.assertEqual((f.end_rest_ms, c.end_rest_ms, tp.FAST.end_rest_ms), (0, 0, 0))   # the others did not change
+        # M2: the fixed time before UP, for a route limit (work order 59 max_moves must subtract it)
+        self.assertEqual((tp.end_ms(w), tp.end_ms(f), tp.end_ms(c), tp.end_ms(tp.FAST)), (200, 48, 0, 0))
         with self.assertRaises(ValueError): tp.Profile('x', 4, 8, 1, 0, 401)
         with self.assertRaises(ValueError): tp.Profile('x', 4, 8, 1, 0, -1)
         # the route: same cells and turns as the others, 6 points per cell, 2 at each turn, one final point
@@ -242,6 +253,8 @@ class DeviceSend(unittest.TestCase):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.run = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.stack.enter_context(no_profile_env())
+        drag.CHECKED.clear(); self.addCleanup(drag.CHECKED.clear)
+        self.selftest = self.stack.enter_context(patch.object(drag, 'pacer_test', return_value=OK_STATS))
         self.frame = np.zeros((1170, 540, 3), np.uint8)
         drag.board(self.frame)[:] = cv2.imread(str(turn.HERE / 'fixtures/turn-plain.png'))
         self.raw = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB).tobytes()

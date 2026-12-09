@@ -74,6 +74,13 @@ class Format(unittest.TestCase):
         self.assertEqual(status.planned_combos('[TOS] SOLVE ms=3 first=3 combos=7 chains=1'), '7')
         self.assertIsNone(status.planned_combos('no solve line'))
 
+    def test_dim_board_and_special_limit(self):
+        import drag
+        frame = np.full((1170, 540, 3), 160, np.uint8)
+        self.assertFalse(status.board_dim(frame))
+        frame[drag.BOARD_TOP // 2:drag.BOARD_BOTTOM // 2] = 20
+        self.assertTrue(status.board_dim(frame))
+
     def test_board_changed_from_two_frames(self):
         a = np.zeros((1170, 540, 3), np.uint8); b = a.copy()
         self.assertEqual(status.board_changed(a, b), 'no')
@@ -104,6 +111,16 @@ class SavedFrames(unittest.TestCase):
     def test_special_cell_is_named(self):
         f = self.line('arena-run-20261203-192938/fire-full.png')
         self.assertEqual((f['board'], f['screen']), ('special:5,1', 'battle'))
+
+    def test_victory_banner_over_the_board_is_not_a_battle(self):
+        # review: arena-1209 drag-gate ...700.post.raw, the VICTORY banner dims the board (HP still readable)
+        path = SHOTS/'arena-1209/drag-gate-1796815327703582700.post.raw'
+        if not path.is_file():
+            self.skipTest('saved frame not available')
+        import drag
+        text = status.build(drag.raw_frame(path.read_bytes()), reader())
+        f = fields(text)
+        self.assertEqual((f['screen'], f['board']), ('other', 'not-a-board'), text)
 
     def test_result_screen(self):
         f = self.line('arena-run-20261203-193524/b3/result.png')

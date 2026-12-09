@@ -22,6 +22,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+DIM_LIMIT = 60.0      # mean V of the board (normal 145, falling runes 72, VICTORY banner 12)
+SPECIAL_LIMIT = 15    # this many special cells or more: board=? (animation or overlay)
 CELL_CHANGE = 30.0   # mean colour change (max channel) of a board cell that counts as a changed cell
 
 
@@ -94,6 +96,12 @@ def board_changed(before, after):
     return 'yes' if float(np.abs(means(a) - means(b)).max(axis=2).max()) > CELL_CHANGE else 'no'
 
 
+def board_dim(frame):
+    """True if the board is dimmed (banner over it). Measured on arena-1209: normal boards V mean 145, a VICTORY banner 12."""
+    import drag
+    return float(cv2.cvtColor(drag.board(frame), cv2.COLOR_BGR2HSV)[..., 2].mean()) < DIM_LIMIT
+
+
 def hp_text(data):
     hp = data.get('hp')
     if not hp or hp[0] > hp[1] or hp[1] <= 0:
@@ -130,7 +138,11 @@ def build(frame, reader, *, before=None, wave=None, plan_text=None):
     small = small_frame(frame)
     data = turn.scan(small, reader)
     state = screen_state(data)
+    if state == 'battle' and board_dim(small):
+        state = 'other'   # a banner (VICTORY, DEFEAT) dims the board: not a board to play
     board, marks = read_board(small) if state == 'battle' else ('not-a-board' if state in ('dialog', 'result', 'other') else '?', None)
+    if state == 'battle' and board.startswith('special:') and board.count('+') + 1 >= SPECIAL_LIMIT:
+        board = '?'   # most cells special: an animation or an overlay, not a judgement
     changed = board_changed(before, small) if before is not None else '?'
     return line(data, board=board, marks=marks, changed=changed, wave=wave,
                 planned=planned_combos(plan_text) if plan_text else None, state=state)

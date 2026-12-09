@@ -6,6 +6,7 @@ const { detectOutline } = require('./puzzle-outline');
 const { planPuzzle, verifyPuzzle, planCross, runeCounts } = require('./puzzle-route');
 
 const DEFAULT_FLOOR = 5;
+const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms replaces it)
 const names = ['water', 'fire', 'wood', 'light', 'dark', 'heart'];
 function parse(args) {
   const values = new Map();
@@ -68,7 +69,9 @@ async function runPuzzle(args, io) {
   const start=observe();
   let sol = null, mask = null, floor = null;
   for (const f of opt.floors) {
-    const tried = {...opt, minCombos: f};
+    // one time budget for the whole ladder (review): each step gets an equal share
+    const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((opt.timeLimitMs ?? LADDER_TOTAL_MS) / opt.floors.length));
+    const tried = {...opt, minCombos: f, timeLimitMs: share};
     const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
     const m = opt.cross ? found?.mask : start.mask;
     if (found && verifyPuzzle(start.types, m, found.path, tried)) { sol = found; mask = m; floor = f; break; }
@@ -85,7 +88,7 @@ async function runPuzzle(args, io) {
     }
     throw Error('No verified exact first-batch puzzle route within budget (no touch)');
   }
-  console.log(`[TOS] PUZZLE_FLOOR=${floor}+ tried=${opt.floors.slice(0, opt.floors.indexOf(floor) + 1).map(n => n + '+').join(',')}${opt.floors.length > 1 && floor < Math.max(...opt.floors) ? ' stepped_down=yes' : ''}`);
+  console.log(`[TOS] PUZZLE_FLOOR=${floor === 1 && opt.floors.length > 1 ? 'shape-only(1+)' : floor + '+'} tried=${opt.floors.slice(0, opt.floors.indexOf(floor) + 1).map(n => n + '+').join(',')}${opt.floors.length > 1 && floor < Math.max(...opt.floors) ? ' stepped_down=yes' : ''}`);
   console.log(`[TOS] PUZZLE_PLAN=${names[sol.type]} first=${sol.combos} moves=${sol.path.length-1} path=${sol.path.map(p=>`${p.x},${p.y}`).join(' ')}`);
   console.log('[TOS] DRY_RUN=1 (no touch sent)');
   return sol;

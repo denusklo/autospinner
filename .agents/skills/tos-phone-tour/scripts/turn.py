@@ -360,16 +360,26 @@ def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
 # (2,000 to 2,900 pixels). Stable evidence is the SHAPE: the strong edges (Sobel magnitude on a blurred gray image above
 # EDGE_LEVEL) of the panel. Fog is soft and has no strong edge; a defender, a banner or a dialog has. A panel counts as
 # unchanged if at most the limit of its strong edge pixels (of either frame) lie farther than EDGE_REACH px from a
-# strong edge of the other frame. Measured on saved frames (540x1170, share of missing edge pixels):
-#   enemy panel (rows 120-503): same defender, 2026-12-09 starts 0.01 to 0.13%; same defender inside battles 0 to 21%
-#     (2026-12-09 arena-1209, 2026-12-07 arena-dec07-0052: 0 to 10%); different defenders 45 to 99%.
-#   party panel (rows 503-596): same team, animated 1.7 to 8.8% at the start, up to 32% turns apart; result screen, dialog or banner over it 46 to 83%.
-# Limits sit between the two (enemy 30%, party 40%). The enemy CD badge positions are checked as well (same count, same
-# place), so a defender that adds or loses a CD badge also stops the loop for the agent.
+# strong edge of the other frame. Tonight's three starts miss 0.01 to 0.13% (the old rule refused them).
+# Review round 1 (High): an earlier "different defenders 45 to 99%" came from selection dialogs, not from battle frames. On
+# the 23 pre-drag battle frames of arena-1209 (drag-gate-*.raw: 5 defenders shown 3 times, 3 more defenders, 253 pairs)
+# the whole-panel edge rule alone separates only 2.4% (same, largest) from 21.8% (different, smallest). So a defender
+# needs THREE independent agreements (any failure stops the loop for the agent):
+#   1. whole panel edges: miss <= ARENA_LIMITS enemy 0.10    (same max 0.024, different min 0.218)
+#   2. centre edges (rows 80-350, columns 40-500 of the panel, where the defender stands, no fog): miss <= ENEMY_CENTRE 0.15
+#      (same max 0.056, different min 0.372)
+#   3. colour: histogram of the saturated pixels (18 hue bins, total variation distance) <= ENEMY_HUE 0.06 (same max 0.016,
+#      different min 0.113); checked only if both frames have at least HUE_MIN_PIXELS saturated pixels (a grey defender).
+# Party panel (rows 503-596): same team 1.7 to 8.8% at the start, up to 32% turns apart; a result screen, dialog or banner
+# over it 46 to 83%: limit 40%. The enemy CD badges must keep count and place (a reading that exists on one side only
+# is a change; no reading on either side yet is no evidence).
 ARENA = False
 EDGE_LEVEL = 160.0   # Sobel magnitude (gx, gy of the blurred gray image)
 EDGE_REACH = 3
-ARENA_LIMITS = dict(enemy=0.30, party=0.40)   # largest share of strong edge pixels without a partner in the other frame
+ARENA_LIMITS = dict(enemy=0.10, party=0.40)   # largest share of strong edge pixels without a partner in the other frame
+ENEMY_CENTRE = 0.15
+ENEMY_HUE = 0.06
+HUE_MIN_PIXELS = 400
 
 
 def strong_edges(panel):
@@ -385,13 +395,28 @@ def edge_miss(ref, live):
     return max(float((a & ~near_b).sum()) / max(int(a.sum()), 1), float((b & ~near_a).sum()) / max(int(b.sum()), 1))
 
 
+def hue_profile(panel):
+    """(18-bin hue histogram of the saturated pixels, their count)."""
+    hsv = cv2.cvtColor(panel, cv2.COLOR_BGR2HSV)
+    mask = ((hsv[..., 1] > 90) & (hsv[..., 2] > 70)).astype(np.uint8)
+    hist = cv2.calcHist([hsv], [0], mask, [18], [0, 180]).ravel()
+    return hist / max(float(hist.sum()), 1.0), int(mask.sum())
+
+
 def arena_panel_unchanged(name, ref, live):
-    return edge_miss(ref, live) <= ARENA_LIMITS[name]
+    if edge_miss(ref, live) > ARENA_LIMITS[name]:
+        return False
+    if name != 'enemy':
+        return True
+    if edge_miss(ref[80:350, 40:500], live[80:350, 40:500]) > ENEMY_CENTRE:
+        return False
+    (ha, na), (hb, nb) = hue_profile(ref), hue_profile(live)
+    return not (na >= HUE_MIN_PIXELS and nb >= HUE_MIN_PIXELS and 0.5 * float(np.abs(ha - hb).sum()) > ENEMY_HUE)
 
 
 def arena_cd_unchanged(old, new):
-    """CD badges: both readings missing or either one empty is no evidence; otherwise same count, same places."""
-    if not old or not new:
+    """CD badges: None (not read yet) is no evidence; otherwise same count (an empty reading counts) and same places."""
+    if old is None or new is None:
         return True
     return len(old) == len(new) and all(abs(ox-nx) <= 4 for (ox,_),(nx,_) in zip(old,new))
 
@@ -1279,7 +1304,7 @@ def run_turns(a, adb, output, profile, session):
         if audit_issue is not None:
             audit_stop(status, audit_issue)
         try:
-            wave_now = book.observed_wave if book else (a.wave if a.stage else None)
+            wave_now = None   # review: the wave is shown only if the post-move frame itself carries the counter
             status['status_line'] = turn_status(post, locals().get('data'), attempt, record, locals().get('layout'), wave_now)
             record['status_line'] = status['status_line']
             drag.emit(sys.stderr, status['status_line'])

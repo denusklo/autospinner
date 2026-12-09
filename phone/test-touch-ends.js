@@ -116,6 +116,24 @@ test('counting proof: impossible() names the reason, and says nothing when the c
   assert.strictEqual(ExactRunesSearch.impossible(board, { minFirstRunes: 31, exactFirstRunes: true, convertType: 0 }), null, 'a conversion changes the counts');
 });
 
+test('review 61 L: no proof by counting when a frozen or cursed rune can be moved into a cell that cannot dissolve', () => {
+  // f# wx w w w w / w f f f f f / w g g g g g / l l l l l l / d d d d d d   (# frozen, x NO_DISSOLVE): 29 runes clear after ONE move
+  const L = 'wfgld';
+  const rows = ['f w w w w w', 'w f f f f f', 'w g g g g g', 'l l l l l l', 'd d d d d d'];
+  const grid = rows.map(r => r.split(' ').map(c => L.indexOf(c)));
+  grid[0][0] = FROZEN;
+  const flags = Array.from({ length: 5 }, () => Array(6).fill(0));
+  flags[0][1] = CELL_FLAGS.NO_DISSOLVE;
+  const b = new Board(6, 5); b.fromArray(grid);
+  assert.strictEqual(ExactRunesSearch.impossible(b, { minFirstRunes: 29, exactFirstRunes: true, flags }), null);
+  const sol = new DoraSolver(b, { beamWidth: 100, maxPath: 6, flags, minFirstRunes: 29, exactFirstRunes: true }).solve();
+  assert.strictEqual(sol.firstRunes, 29, 'the solver reaches 29, so a proof of "at most 28" would be false');
+  // without the frozen rune the proof stands
+  const g2 = grid.map(r => r.slice()); g2[0][0] = 1;
+  const b2 = new Board(6, 5); b2.fromArray(g2);
+  assert.match(ExactRunesSearch.impossible(b2, { minFirstRunes: 30, exactFirstRunes: true, flags }), /at most/);
+});
+
 test('TOUCH_ENDS invariants on 30 random boards: DoraSolver, HaveSearch and ExactRunesSearch never start on or pass through the cell', () => {
   let seed = 61;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

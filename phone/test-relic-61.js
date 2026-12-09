@@ -57,6 +57,28 @@ test('bar 2: 23 runes exactly, found by the solver itself (ExactRunesSearch in t
   assert.ok(pts.length - 1 <= 120);
 });
 
+test('review 61 M: a plain --first-runes plan that a beam rung finds is the plan master played (the exact search runs only after the beam rungs)', async () => {
+  // plain board, --first-runes 20: the first search misses, rung 300/60 meets it (master: 42 moves, 7 combos). The exact rung must not run.
+  const r = await run(['--board', path.join(FIX, 'plain-b10.board'), '--first-runes', '20', '--workers', '1', '--search-states=600000', ...NOCAP]);
+  assert.strictEqual(r.code, 0, r.out);
+  const esc = lines(r.out, /\] ESCALATE /);
+  assert.strictEqual(esc.length, 1, r.out);
+  assert.match(esc[0], /beam=300 maxPath=60 result=met first=6 combos=7 moves=42 engine=DoraSolver\(beam=300,maxPath=60\)/);
+  assert.ok(!/ExactRunesSearch/.test(r.out));
+  assert.match(r.out, /SOLVE [^\n]* moves=42 first=6 [^\n]* firstRunes=20 combos=7/);
+});
+
+test('rung order: with TOUCH_ENDS cells the exact rung goes first; on a plain board the beam rungs run first and a miss names its engine', async () => {
+  const bar = await run(['--board', path.join(FIX, 'bar2.board'), '--first-runes', '23', '--max-moves', '120', ...NOCAP]);
+  const first = lines(bar.out, /\] ESCALATE /)[0];
+  assert.match(first, /engine=ExactRunesSearch/, bar.out);
+  const r = await run(['--board', path.join(FIX, 'plain-b10.board'), '--first-runes', '27', '--search-states=1200000', ...NOCAP]);
+  const esc = lines(r.out, /\] ESCALATE /);
+  assert.ok(esc.length >= 5, r.out);
+  assert.ok(esc.slice(0, 4).every(l => /engine=DoraSolver/.test(l)), esc.join('\n'));
+  assert.match(esc[4], /result=short no-plan engine=ExactRunesSearch/);
+});
+
 test('bar 2 typed on the command line (--stop-rows 0,4) is the same as the s suffix in the board file', async () => {
   const plain = path.join(require('os').tmpdir(), 'wo61-bar2-plain.board');
   fs.writeFileSync(plain, fs.readFileSync(path.join(FIX, 'bar2.board'), 'utf8').replace(/ s\b|(?<=[a-z])s\b/g, ''));
@@ -151,6 +173,12 @@ test('review 59 M2: NOT_FOUND names the max-path of the stage plan when that is 
   assert.match(time.out, /route limit 16 moves from --max-moves \(move time and touch profile\)/);
   const bad = await run(['--board', FA5, '--route-room=0']);
   assert.match(bad.out, /--route-room must be a whole number of cells/);
+});
+
+test('review 61 L: the planner message with TOUCH_ENDS cells is not called a proof', async () => {
+  const r = await run(['--board', path.join(FIX, 'bar2.board'), '--first-combos', '8+', '--max-moves', '60', '--search-states=300000', ...NOCAP]);
+  assert.match(r.out, /NOT_FOUND: the planner finds no arrangement for routes that never touch the cells where a touch ends the move/);
+  assert.ok(!/NOT_FOUND by count: the planner/.test(r.out) && !/wider search cannot change this/.test(r.out), r.out);
 });
 
 (async () => {

@@ -3367,8 +3367,11 @@ async function main() {
           console.log(`[TOS] NOT_FOUND with pinned beam=${reached.beam} maxPath=${reached.maxPath} (--beam/--max-path pin the search: no ladder ran, so this is not a proof; leave both out to let the solver escalate by itself)`);
         } else if (countProof) {
           console.log('[TOS] NOT_FOUND by count: ' + countProof + ' (a wider search cannot change this)');
-        } else if (plannerImpossible) {
+        } else if (plannerImpossible && touchEndsCells.length === 0) {
           console.log('[TOS] NOT_FOUND by count: the planner shows that no board arrangement can meet the demand (reason=no-feasible-target; a wider search cannot change this)');
+        } else if (plannerImpossible) {
+          // Work order 61 round 2: the planner never enters a TOUCH_ENDS cell, so this is not a proof for a route that ENDS on one.
+          console.log('[TOS] NOT_FOUND: the planner finds no arrangement for routes that never touch the cells where a touch ends the move (reason=no-feasible-target); a route that ends on such a cell is not searched by the planner, so this is not a proof');
         } else {
           const plannerApplies = minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && (minFirstArg > 0 || minFirstAttr > 0 || clearTypes.length > 0 || firstWaveNoTypes.length > 0 || firstWaveHaveTypes.length > 0);
           const haveSearchApplies = firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;
@@ -3397,17 +3400,23 @@ async function main() {
               rungs.push({kind: 'planner', beam, eff});
             }
           }
-          // Work order 61: an exact (or minimum) first-runes target that the beam misses is searched by ExactRunesSearch: one beam per start
-          // cell, scored by the distance of the first-batch rune count to N. The cheap rung goes first, the wide one last (the beam rungs
-          // between them cost little). A route may END on a TOUCH_ENDS cell: that last step is how a count above the plain maximum is reached.
+          // Work order 61 (round 2: AFTER the beam rungs): a first-runes target that every beam rung missed is searched by ExactRunesSearch:
+          // one beam per start cell, scored by the distance of the first-batch rune count to N. The beam rungs are cheap and keep the master rule
+          // (more combos, then a shorter route), so a plain --first-runes plan that a beam finds is the plan master played. A route may END on a
+          // TOUCH_ENDS cell: that last step is how a count above the plain maximum is reached.
+          // With TOUCH_ENDS cells (a new case: no earlier plan to keep) the cheap exact rung goes FIRST, so that the 8 s cap is not spent on the
+          // wide beam rungs before it (bar 2: 8.0 s with the order beam-first, 3.4 s with exact first).
           if (minFirstRunes > 0) {
-            rungs.unshift({kind: 'exact', beam: EXACT_BEAMS[0], eff: capPath(EXACT_PATHS[0])});
-            rungs.push({kind: 'exact', beam: EXACT_BEAMS[1], eff: capPath(EXACT_PATHS[1])});
+            const exactRungs = EXACT_BEAMS.map((beam, i) => ({kind: 'exact', beam, eff: capPath(EXACT_PATHS[i])}));
+            if (touchEndsCells.length > 0) { rungs.unshift(exactRungs[0]); rungs.push(exactRungs[1]); }
+            else rungs.push(...exactRungs);
           }
+          let ranRungs = 0;
           for (const {kind, beam, eff} of rungs) {
             if (used >= searchStates) { stopped = 'states'; break; }
             if (Date.now() > deadline) { stopped = 'time'; break; }
             const usedBefore = used;
+            ranRungs++;
             const budget = () => ({maxStates: searchStates - used, deadline, rankCombosFirst: true});
             const cands = [];
             if (kind === 'exact') {
@@ -3444,7 +3453,7 @@ async function main() {
             reached = {beam: Math.max(reached.beam, beam), maxPath: Math.max(reached.maxPath, eff)};
             const good = cands.filter(c => planMissed(c.s) === null).sort(byCombosThenMoves)[0];
             const shown = good ?? cands.slice().sort(byCombosThenMoves)[0];
-            console.log(`[TOS] ESCALATE beam=${beam} maxPath=${eff} result=${good ? 'met' : 'short'} ${shown ? planNote(shown.s) + ' engine=' + shown.engine : 'no-plan engine=' + (kind === 'planner' ? 'TargetPlanner' : 'DoraSolver')} states=${used - usedBefore}`);
+            console.log(`[TOS] ESCALATE beam=${beam} maxPath=${eff} result=${good ? 'met' : 'short'} ${shown ? planNote(shown.s) + ' engine=' + shown.engine : 'no-plan engine=' + (kind === 'planner' ? 'TargetPlanner' : kind === 'exact' ? 'ExactRunesSearch' : 'DoraSolver')} states=${used - usedBefore}`);
             if (good) { sol = good.s; engine = good.engine + ' after ladder'; found = true; break; }
           }
           if (!found && !stopped && used >= searchStates) stopped = 'states';
@@ -3453,7 +3462,7 @@ async function main() {
           if (!found) {
             // Work order 59 round 2: say which limit stopped the search, so that "not found" is not read as "impossible".
             const limited = Number.isFinite(maxMoves) && maxMoves < SEARCH_LADDER[SEARCH_LADDER.length - 1][1];
-            console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (${stopped ? 'work budget used' : 'all rungs ran, budget left'})`
+            console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (${stopped === 'time' && ranRungs < rungs.length ? `time cap used, ${ranRungs} of ${rungs.length} rungs ran` : stopped ? 'work budget used' : 'all rungs ran, budget left'})`
               + (limited && routeRoom !== null && routeRoom > maxMoves
                 ? `; route limit ${maxMoves} moves = the max-path of the stage plan (the move time and the touch profile would allow ${routeRoom}): a plan with more moves may exist, raise max-path in a plan copy`
                 : limited ? `; route limit ${maxMoves} moves from --max-moves (move time and touch profile): a plan with more moves may exist, a faster profile or a longer move time can allow it` : ''));

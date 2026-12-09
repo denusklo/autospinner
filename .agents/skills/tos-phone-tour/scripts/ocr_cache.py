@@ -24,7 +24,7 @@ WRITE = os.environ.get('OCR_CACHE_WRITE') == '1'
 SOURCES = [
     HERE / 'test_ocr.py', HERE / 'test_screen.py', HERE / 'test_wifi_observer.py', HERE / 'test_wave_id.py',
     HERE / 'test_turn.py', HERE.parents[1] / 'tos-team-glossary/scripts/test_card_numbers.py',
-    HERE.parents[1] / 'tos-team-glossary/scripts/test_glossary.py',
+    HERE.parents[1] / 'tos-team-glossary/scripts/test_glossary.py', HERE.parents[1] / 'tos-backpack/scripts/test_growth.py',
     HERE.parents[3] / 'phone/tools/test_feedback.py', HERE.parents[3] / 'phone/tools/test_shadow_portraits.py',
     HERE.parents[3] / 'phone/tools/test_known_states.py', HERE.parents[3] / 'phone/tools/test_labelled.py',
 ]

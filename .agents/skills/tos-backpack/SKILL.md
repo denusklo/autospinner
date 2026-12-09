@@ -24,3 +24,5 @@ Procedures (audit duplicates, label portraits, verify each selected copy) are in
 | Record a verified portrait pair | `phone/tools/build_portrait_dataset.py` |
 | Candidate name for a portrait (never identity) | `phone/tools/match_portrait.py` |
 | Ask the user about a card | `phone/tools/ask_user.py` |
+| Read a 強化合成 material screen from a saved frame (no taps) | `scripts/growth_read.py FRAME [--json]` |
+| Plan the least-waste material selection without reserved materials (the user presses the final 確定) | `scripts/growth_plan.py READ.json` |

@@ -25,5 +25,5 @@
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"
   ],
-  "verifyShards": 3
+  "verifyShards": 4
 }

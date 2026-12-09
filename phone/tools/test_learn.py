@@ -220,6 +220,49 @@ class Held(Base):
         self.assertFalse(crop.exists())
         labelled.catalogue(self.public)          # the catalogue stays valid
 
+    def rows(self):
+        return json.loads((active(self.data / 'cells') / 'rows.json').read_bytes())
+
+    def test_a_hold_added_after_training_rolls_back_and_refits_by_itself(self):
+        key, _ = self.ask(2, 'water')
+        ok, _ = self.ask(3, 'heart')
+        self.learn()
+        self.assertEqual(self.version(), 'v2')
+        sample = labelled.sample_key(q.item(self.review, key))
+        self.assertIn(sample, [r.get('sample') for r in self.rows()])      # trained before the hold
+        self.hold(key)
+        result = self.learn()                                                # no manual retrain.py rollback
+        [fit] = result['fits']
+        self.assertEqual(fit['rolled_back'], {'from': 'v2', 'to': 'v1'})
+        self.assertEqual((fit['before'][0], fit['after'][0]), ('v2', 'v3'))
+        self.assertTrue(fit['promoted'])
+        self.assertEqual(self.version(), 'v3')
+        samples = [r.get('sample') for r in self.rows()]
+        self.assertNotIn(sample, samples)
+        self.assertIn(labelled.sample_key(q.item(self.review, ok)), samples)                                               # the other answer is trained again
+        self.assertIn('restored v1 and refitted', learn.summary(result))
+        again = self.learn()
+        self.assertIsNone(again['fits'][0]['rolled_back'])                   # a clean model is left alone
+        self.assertEqual(self.version(), 'v3')
+
+    def test_a_hold_added_after_training_with_no_other_answer_restores_the_clean_model(self):
+        key, _ = self.ask(2, 'water')
+        self.learn()
+        self.hold(key)
+        [fit] = self.learn()['fits']
+        self.assertEqual((fit['rolled_back'], self.version()), ({'from': 'v2', 'to': 'v1'}, 'v1'))
+        self.assertNotIn(labelled.sample_key(q.item(self.review, key)), [r.get('sample') for r in self.rows()])
+
+    def test_no_clean_version_is_an_error_not_a_silent_keep(self):
+        key, _ = self.ask(2, 'water')
+        self.learn()
+        self.hold(key)
+        rows = self.rows()
+        with patch.object(learn, 'rows_of', side_effect=lambda f: [dict(r, review_id=key) for r in rows[:1]]):
+            [fit] = self.learn()['fits']
+        self.assertIn('no clean version', fit['error'])
+        self.assertEqual(self.version(), 'v2')
+
     def test_a_corrected_answer_lifts_the_hold(self):
         key, _ = self.ask(2, 'water')
         self.hold(key)

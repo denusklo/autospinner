@@ -16,6 +16,8 @@ Before you edit an existing harness file, compare its index and working tree ver
 
 Treat existing untracked files as uncommitted. For uncommitted changes without an approved commit, first make one untouched sibling `.bak.YYYYMMDD-HHMMSS` copy. See section 3 of the shared policy.
 
+Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scripts\python -m pip install -r requirements.txt`.
+
 ## Find the right workflow
 
 - For game mechanics, board recognition and previous failures, start with the [game knowledge index](docs/game/README.md). Search for the relevant term; do not load entire fact or lesson files.
@@ -33,6 +35,7 @@ The main folder `C:\Projectsutospinner` belongs to the live phone operator. It 
 
 - A builder (any agent that edits code, tests, skills or docs for a work order) works in its own Git worktree: `git worktree add C:\Projectsutospinner-wt\<order> -b wo/<order> master`. Never create it inside `phone/screenshots`.
 - No junctions or symlinks from a worktree into the main folder. Run Python with `C:\Projectsutospinner\.venv\Scripts\python.exe` and read local data (`phone/datasets`, `phone/screenshots`) from the main folder by absolute path, read-only.
+- `node docs/shared-harness/worktree.js create|check|merge|remove ORDER` does these steps (see its header): check fails on any junction or symlink, merge refuses a dirty main folder, merges with `--no-ff` and runs `harness-check.js --full`, remove runs check first and never forces.
 - The builder commits on its branch. After an accepted review the commander merges the branch into `master` in the main folder, runs `node docs/shared-harness/harness-check.js --full`, and removes the worktree with `git worktree remove` (without `--force`).
 - The phone operator never edits tracked files and reports any tool message it does not know.
 

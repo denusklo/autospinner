@@ -4,7 +4,9 @@ shadow reader) so the offline suites do not start them again and again.
 Used by test_freeze_live.py. Only commands that start `node` or this Python are cached; everything else
 (adb, a fake device) goes to the real subprocess.run. The cache key hashes every argument, the CONTENT of
 every file argument (board files, PNGs and the program itself, e.g. phone/autospin.js) and the stdin bytes,
-so a changed solver or board simply misses the cache and runs for real. The file is
+and of every repository file that program loads (require / import graph: algorithm.js, parallel.js, puzzle-*.js, the
+shadow reader's Python modules; not the untracked model files, whose hash is in the output),
+so a changed solver, dependency or board simply misses the cache and runs for real. The file is
 fixtures/freeze-live/subprocess-cache.json. Regenerate it with `python regen_subprocess_cache.py`
 (FREEZE_CACHE=record keeps only the entries a full run used). FREEZE_CACHE=strict fails on a miss.
 """
@@ -13,6 +15,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +25,81 @@ CACHED = ('node', 'python', 'python.exe', Path(sys.executable).name)
 MODE = os.environ.get('FREEZE_CACHE', '')
 
 
+JS_REQUIRE = re.compile(r"""require\(\s*['"](\.{1,2}/[^'"]+)['"]\s*\)""")
+PY_IMPORT = re.compile(r'^\s*(?:from\s+([A-Za-z_][\w.]*)\s+import|import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*))', re.M)
+REPO = Path(__file__).resolve().parents[4]
+_digests = {}   # (path, mtime_ns, size) -> sha256 of the file; a changed file is read again
+
+
+def file_digest(path):
+    st = path.stat()
+    k = (str(path), st.st_mtime_ns, st.st_size)
+    if k not in _digests:
+        _digests[k] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return _digests[k]
+
+
+def label(path):
+    """Repository-relative path (two same-named files in different folders must not look alike)."""
+    try:
+        return path.relative_to(REPO).as_posix()
+    except ValueError:
+        return path.name   # outside the repository (a temporary helper): the path is random, the content counts
+
+
+def local_deps(path):
+    """Files that `path` loads from the repository: JS require('./x') / require('../x') (also inside functions)
+    and Python imports (`import a, b`, `import a.b`, `from a import x`) that resolve to a .py file beside it.
+    Not the standard library or site-packages. A strict refusal rather than a guess: a relative `from . import x`,
+    a computed require path or a data file read is NOT followed (keep such loads out of the cached programs)."""
+    text = path.read_text(encoding='utf-8', errors='replace')
+    found = []
+    if path.suffix == '.js':
+        for rel in JS_REQUIRE.findall(text):
+            base = (path.parent/rel).resolve()
+            for cand in (base, base.with_name(base.name + '.js'), base/'index.js'):
+                if cand.is_file():
+                    found.append(cand)
+                    break
+    elif path.suffix == '.py':
+        for a, b in PY_IMPORT.findall(text):
+            for name in ([a] if a else re.split(r'\s*,\s*', b)):
+                cand = path.parent/(name.replace('.', '/') + '.py')
+                if cand.is_file():
+                    found.append(cand.resolve())
+    return found
+
+
+def data_dirs(path):
+    """Data folders a module reads at run time that the import graph cannot show: layout.py reads layouts/ (geometry,
+    places, anchors, CURRENT), which decides where the cell crops are cut."""
+    if path.name == 'layout.py':
+        d = path.resolve().parents[2]/'.agents/skills/tos-phone-tour/layouts'
+        if d.is_dir():
+            return [d]
+    return []
+
+
+def closure_digest(path):
+    """Digest of `path`, every repository file reachable from it (the require / import graph) and the data
+    folders of those modules; the relative path of each file is part of the digest."""
+    seen, todo, extra = {}, [Path(path).resolve()], {}
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen[f] = file_digest(f)
+        for d in data_dirs(f):
+            for g in sorted(d.rglob('*')):
+                if g.is_file():
+                    extra[g] = file_digest(g)
+        todo.extend(local_deps(f))
+    h = hashlib.sha256()
+    for f in sorted(list(seen) + list(extra), key=str):
+        h.update(label(f).encode() + b'=' + (seen.get(f) or extra[f]).encode() + b';')
+    return h.digest()
+
+
 def key(cmd, stdin):
     h = hashlib.sha256()
     for part in cmd:
@@ -29,6 +107,8 @@ def key(cmd, stdin):
         path = Path(text)
         if len(text) > 3 and path.is_file():
             h.update(b'F' + hashlib.sha256(path.read_bytes()).digest())
+            if path.suffix in ('.js', '.py'):
+                h.update(b'D' + closure_digest(path))
         elif path.name in CACHED:
             h.update(b'X' + path.name.encode())
         else:

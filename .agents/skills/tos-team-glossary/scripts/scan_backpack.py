@@ -5,6 +5,9 @@ inventory.record, BACK, grid check. The only inputs are that long-press, the scr
 grid and BACK, plus ONE recovery input: if a BACK opened the chat room (官方頻道), one tap on the X of
 that chat room (position from the matched anchor). A chat ticker banner on a detail page is waited out
 with no input before BACK. Any other screen, dialog or selection mode stops the run with no further input.
+USB only, unless --allow-wifi (pinned IPv4:port in TOS_SERIAL): then every adb call has a timeout, a lost connection,
+an adb timeout or a capture slower than --wifi-capture-limit stops the run before the next input, and an input is
+never sent again.
 """
 import argparse
 import functools
@@ -37,6 +40,11 @@ ANCHORS = layout.load().dir / 'backpack'
 FULL = (2340, 1080, 3)
 STATE = 'scan_state.json'
 WAIT_STEP, WAIT_MAX = 2, 60  # seconds: bounded wait for a dialog to go, capture only
+FAST_STEP, FAST_SPAN = .4, 2.0  # seconds: after BACK the first capture can show the closing animation; re-check fast first
+WIFI_CAPTURE_LIMIT = 5.0  # seconds: --allow-wifi stops the run when one capture takes longer
+OCTET = r'(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
+PORT = r'(?:6553[0-5]|655[0-2]\d|65[0-4]\d{2}|6[0-4]\d{3}|[1-5]\d{4}|[1-9]\d{0,3})'
+WIFI_SERIAL = re.compile(rf'(?:{OCTET}\.){{3}}{OCTET}:{PORT}')
 BANNER_STEP, BANNER_MAX = 1, 30  # seconds: bounded wait for the chat ticker banner to go, capture only
 RECOVER_SLOT, RECOVER_RUN = 1, 3  # chat-room recoveries (one X tap each) allowed per slot and per run
 
@@ -55,47 +63,102 @@ class ScanStop(Exception):
 # ---------------------------------------------------------------- device
 
 class Device:
-    """Pinned ADB device. Every input is preceded by an awake and foreground check."""
+    """Pinned ADB device. Every input is preceded by an awake and foreground check.
 
-    def __init__(self, serial=None):
+    USB only, unless allow_wifi (flag --allow-wifi): then the pinned serial must be an IPv4:port, every adb call
+    has a timeout, a lost connection, a timeout or a capture slower than capture_limit seconds raises ScanStop
+    (no further input; an input is NEVER sent again), and the transport is stated in the log."""
+
+    def __init__(self, serial=None, allow_wifi=False, capture_limit=WIFI_CAPTURE_LIMIT, clock=time.monotonic):
         self.serial = serial or os.environ.get('TOS_SERIAL')
+        self.allow_wifi, self.capture_limit, self.clock = allow_wifi, capture_limit, clock
+        self.transport_note = self.frame_time = None
         if not self.serial:
-            raise ScanStop('Set TOS_SERIAL to the verified USB phone serial.')
+            raise ScanStop('Set TOS_SERIAL to the verified Wi-Fi phone IP:port.' if allow_wifi
+                           else 'Set TOS_SERIAL to the verified USB phone serial.')
+        if allow_wifi and not WIFI_SERIAL.fullmatch(self.serial):
+            raise ScanStop(f'--allow-wifi needs a pinned IPv4:port serial in TOS_SERIAL, not {self.serial!r}.')
         self.adb = ['adb', '-s', self.serial]
 
     def run(self, *args, timeout=15):
-        return subprocess.run(self.adb + list(args), capture_output=True, timeout=timeout, check=True).stdout
+        if not self.allow_wifi:
+            return subprocess.run(self.adb + list(args), capture_output=True, timeout=timeout, check=True).stdout
+        what = ' '.join(args[:3])
+        try:
+            return subprocess.run(self.adb + list(args), capture_output=True, timeout=timeout, check=True).stdout
+        except subprocess.TimeoutExpired:
+            raise ScanStop(f'Wi-Fi: adb call timed out after {timeout:g} s ({what}); an input may or may not have '
+                           f'arrived; it is not sent again; no further input') from None
+        except (subprocess.CalledProcessError, OSError) as exc:
+            raise ScanStop(f'Wi-Fi: connection lost or adb call failed ({what}): {exc}; an input may or may not have '
+                           f'arrived; it is not sent again; no further input') from None
 
     def start_checks(self):
-        inv.require_usb(self.adb)
+        if not self.allow_wifi:
+            inv.require_usb(self.adb)
+        else:
+            self.wifi_checks()
         import drag
         drag.capture_ready(self.adb)
 
+    def wifi_checks(self):
+        """The pinned IP:port must be listed by adb as a ready device; nothing else is chosen for us."""
+        try:
+            listing = subprocess.run(['adb', 'devices'], capture_output=True, timeout=10, check=True).stdout
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise ScanStop(f'Wi-Fi: adb devices failed: {exc}') from None
+        states = {m.group(1).decode(): m.group(2).decode() for m in re.finditer(rb'(?m)^(\S+)\t(\S+)\s*$', listing)}
+        if states.get(self.serial) != 'device':
+            raise ScanStop(f'Wi-Fi: {self.serial} is {states.get(self.serial, "not listed")} in adb devices (needs: device).')
+        if self.run('get-state', timeout=10).strip() != b'device':
+            raise ScanStop(f'Wi-Fi: {self.serial} is not in state device.')
+        model = self.run('shell', 'getprop ro.product.model; getprop ro.serialno', timeout=10).decode('utf-8', 'replace').split()
+        self.transport_note = (f'transport: Wi-Fi {self.serial} (--allow-wifi; model/hardware serial {" ".join(model) or "unknown"}); '
+                               f'adb timeouts on, capture limit {self.capture_limit:g} s, a lost connection stops the run, no input is repeated')
+
     def ready(self):
+        t = self.clock()
         out = self.run('shell', 'dumpsys power | grep mWakefulness; dumpsys window | grep mCurrentFocus', timeout=15)
+        if self.allow_wifi and self.clock() - t > self.capture_limit:
+            raise ScanStop(f'Wi-Fi: the awake/foreground check took {self.clock() - t:.1f} s (limit {self.capture_limit:g} s); no input sent')
         if not re.search(rb'\bmWakefulness=Awake\b', out):
             raise ScanStop('Phone is not awake. Do not unlock it.')
         if not PACKAGE_FOCUS.search(out):
             raise ScanStop('Game is not in the foreground.')
 
+    def gate(self):
+        """Before every input: awake and foreground check. Over Wi-Fi the frame the input was decided on must also be
+        fresh: the capture started at most 2 x capture_limit seconds ago, else no input is sent."""
+        self.ready()
+        if self.allow_wifi and self.frame_time is not None and self.clock() - self.frame_time > 2 * self.capture_limit:
+            raise ScanStop(f'Wi-Fi: the screen the input is based on is {self.clock() - self.frame_time:.1f} s old '
+                           f'(limit {2 * self.capture_limit:g} s); no input sent')
+
     def screencap(self):
-        return self.run('exec-out', 'screencap', '-p', timeout=20)
+        if not self.allow_wifi:
+            return self.run('exec-out', 'screencap', '-p', timeout=20)
+        t = self.frame_time = self.clock()
+        data = self.run('exec-out', 'screencap', '-p', timeout=2 * self.capture_limit)
+        took = self.clock() - t
+        if took > self.capture_limit:   # a slow link: the picture may be stale by the time it is judged
+            raise ScanStop(f'Wi-Fi: capture took {took:.1f} s (limit {self.capture_limit:g} s); stopping before the next input')
+        return data
 
     def longpress(self, x, y, ms):
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'swipe', *map(str, (x, y, x, y, ms)), timeout=10 + ms / 1000)
 
     def swipe(self, x1, y1, x2, y2, ms):
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'swipe', *map(str, (x1, y1, x2, y2, ms)), timeout=10 + ms / 1000)
 
     def back(self):
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'keyevent', '4', timeout=10)
 
     def tap(self, x, y):
         """Only used for the X of the chat room that a BACK opened (see Scanner.recover_chat)."""
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'tap', str(int(x)), str(int(y)), timeout=10)
 
 
@@ -448,6 +511,8 @@ class Scanner:
     # --- start / top
     def start(self):
         self.dev.start_checks()
+        if getattr(self.dev, 'transport_note', None):
+            self.say(self.dev.transport_note)
         self.dev.ready()
         frame, data = self.grab()
         if not is_grid(frame):
@@ -497,18 +562,22 @@ class Scanner:
         if not is_grid(frame):
             self.stop_with('Unexpected screen: not the ordinary backpack grid')
 
-    def wait_for(self, ok, what):
+    def wait_for(self, ok, what, fast=0):
         """The gate failed. Send NO input (a game dialog such as the data download is never tapped):
         capture again every WAIT_STEP s for up to WAIT_MAX s and return (frame, data) when the expected
-        screen is back, or None."""
+        screen is back, or None. fast: the first `fast` seconds are re-checked every FAST_STEP s instead
+        (a screen that is only changing, e.g. the closing animation after BACK); the WAIT_MAX bound is the same."""
         self.say(f'{what}: unexpected screen, waiting up to {WAIT_MAX} s without any input')
-        for i in range(int(WAIT_MAX // WAIT_STEP)):
+        waited = 0.0
+        while waited < WAIT_MAX - 1e-9:
+            step = min(FAST_STEP if waited < fast - 1e-9 else WAIT_STEP, WAIT_MAX - waited)
             self.check_worker()
-            self.sleep(WAIT_STEP)
+            self.sleep(step)
+            waited = round(waited + step, 3)
             frame, data = self.grab()
             if ok(frame):
-                self.say(f'{what}: expected screen is back after about {(i + 1) * WAIT_STEP} s; going on')
-                self.action('wait', 'back', f'no input; waited about {(i + 1) * WAIT_STEP} s')
+                self.say(f'{what}: expected screen is back after about {waited:g} s; going on')
+                self.action('wait', 'back', f'no input; waited about {waited:g} s')
                 return frame, data
         return None
 
@@ -690,7 +759,7 @@ class Scanner:
                 return 'chat', at
             if not is_detail(new) and not is_grid(new):
                 got = self.wait_for(lambda f: (is_grid(f) and same_list(f, frame)) or chat_room(f) is not None,
-                                    f'Slot {slot} after BACK')
+                                    f'Slot {slot} after BACK', fast=FAST_SPAN)
                 if got is None:
                     self.stop_with(f'Slot {slot}: unexpected screen after BACK')
                 at = chat_room(got[0])
@@ -784,7 +853,8 @@ class Scanner:
                         frame, data = self.do_slot(frame, data, slot, col, cx, r['cy'], row_index)
                         self.new_count += 1
                         self.save_state(total=self.total, last_slot=slot, offset=offset, attempted=len(self.attempted),
-                                        refused=self.refused, serial=self.dev.serial)
+                                        refused=self.refused, serial=self.dev.serial,
+                                        transport='wifi' if getattr(self.dev, 'allow_wifi', False) else 'usb')
                         if self.new_count % 25 == 0:
                             self.progress(t0, self.new_count)
                 if all(s in self.attempted or s in self.recorded for s in range(1, self.total + 1)):
@@ -857,6 +927,9 @@ def main(argv=None):
     p.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries during the scan (read-only wiki requests; default OFF = cache only, '
                    'pending slots are resolved later with: inventory.py resolve RUN --fetch).')
     p.add_argument('--debug', action='store_true', help='Log the time breakdown of every slot (press, detail, BACK, grid).')
+    p.add_argument('--allow-wifi', action='store_true', help='Allow a Wi-Fi ADB phone (TOS_SERIAL must be its pinned IPv4:port). Default: USB only. '
+                   'Every adb call has a timeout; a lost connection or a capture slower than --wifi-capture-limit stops the run before the next input; no input is repeated.')
+    p.add_argument('--wifi-capture-limit', type=lambda v: float(v) if 0 < float(v) <= 30 else p.error('--wifi-capture-limit must be above 0 and at most 30 s'), default=WIFI_CAPTURE_LIMIT, metavar='SEC', help='With --allow-wifi: stop when one capture takes longer (default %(default)s).')
     p.add_argument('--check', action='store_true', help='Send no input: checks, one capture, grid detection, count.')
     p.add_argument('--make-anchors', nargs=2, metavar=('GRID_PNG', 'DETAIL_PNG'), help='Re-cut anchors for a new game version.')
     a = p.parse_args(argv)
@@ -874,7 +947,7 @@ def main(argv=None):
         return 2
     try:
         reader = inv.screen.engine()
-        device = Device()
+        device = Device(allow_wifi=a.allow_wifi, capture_limit=a.wifi_capture_limit)
         if a.check:
             print(json.dumps(check_only(device, reader), ensure_ascii=False))
             return 0

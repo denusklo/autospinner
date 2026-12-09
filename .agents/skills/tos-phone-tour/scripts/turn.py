@@ -459,8 +459,10 @@ def atlas():
 #      the last CELL_BOTTOM_BAND..89 rows show the frame under the board (an ornament moves there): they are not
 #      compared. Measured on phone/screenshots/arena-task/run7: the plain Heart at 5,4 and the Wood at 0,4 and 5,4
 #      differ only in that band (37 to 84 strong pixels, 15 to 53 in one row; nothing above row 82);
-#   b. the user answered THIS cell on THIS board (board_answers: validated answer within 10 minutes, same cell,
-#      handling normal, state normal or enhanced, same colour as the recognizer, same pixels as the saved crop);
+#   b. the user answered THIS cell on THIS board (board_answers: validated answer, same cell, handling normal, state
+#      normal or enhanced, same colour as the recognizer, the cell passes the tolerant match against the saved crop, and
+#      all 30 cells pass it against the frame saved with the question: the board is unchanged, however long the user
+#      took; work order 57);
 #   c. enhanced rune with a confident base colour equal to the recognizer's colour (work order 48, enhanced.resolve).
 # Anything else stops (unknown_or_special_cell). Measured on phone/screenshots/arena-t1 (new install, 27 of 30
 # cells fail exact): worst strong pixels 29, patch 27, row/column 11. An enhanced Fire (arena-task/run7 t7, 3,1)
@@ -511,11 +513,21 @@ def cell_strong_stats(cell, example, bottom=False):
 CELL_GLOBAL_MIN = 21
 CELL_WEAK = 8
 CELL_EDGE_LINE = 10
+CELL_EDGE_RATIO = 3
+CELL_SHIMMER_MIN = 12   # this many inexact cells: the render shimmers on the board; the edge line is then judged against the interior
 EDGE_LINES = (1, 2, 3, 4, 85, 86, 87, 88)
 
 
-def edge_line_count(cell, label, gallery, bottom=False):
-    """Fewest (over the exemplars of LABEL) of the largest number of weak-difference pixels in one edge row or column."""
+def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False):
+    """True if no edge row or column of CELL stands out against its NEAREST exemplar of LABEL (work order 57).
+
+    SHIMMER is false (few inexact cells on the board): at most CELL_EDGE_LINE weak pixels in any edge line, as in work order
+    52 (a skull, crack or outline on an otherwise exact board; the strong-pixel limits and the reader alone do not see them).
+    SHIMMER is true (CELL_SHIMMER_MIN or more inexact cells; arena-1209/z1 has 18): the following applies. The nearest exemplar is the one with the fewest weak differences (a far exemplar has a noisy interior and would hide
+    a line). The weak differences in the worst edge line (TOP) must be at most CELL_EDGE_LINE, or at most CELL_EDGE_RATIO
+    times the worst row or column of the cell INTERIOR (rows and columns 10..79). A faint outline is a clean line on a
+    quiet cell (interior 2, edge line 17 to 34); a render shimmer or a sub-pixel shift lifts the edge AND the interior
+    (plain Wood 3,0 of arena-1209/z1d: edge line 47, interior 30)."""
     best = None
     for base, example in gallery:
         if base != label:
@@ -524,8 +536,10 @@ def edge_line_count(cell, label, gallery, bottom=False):
         if bottom:
             weak[CELL_BOTTOM_BAND:] = False
         top = max([int(weak[r].sum()) for r in EDGE_LINES] + [int(weak[:, c].sum()) for c in EDGE_LINES])
-        best = top if best is None else min(best, top)
-    return 0 if best is None else best
+        inner = max(int(weak[10:80].sum(1).max()), int(weak[:, 10:80].sum(0).max()))
+        if best is None or int(weak.sum()) < best[0]:
+            best = (int(weak.sum()), top, inner)
+    return best is None or best[1] <= CELL_EDGE_LINE or (shimmer and best[1] <= CELL_EDGE_RATIO * max(best[2], 1))
 
 
 def within_band(cell, example):
@@ -588,7 +602,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         col, row = i % 6, i // 6
         where, label = f'{col},{row}', labels[i]
         if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4) and (
-                whole_board or edge_line_count(cells[i], label, gallery, bottom=row == 4) <= CELL_EDGE_LINE):
+                whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN)):
             if flagged is None:
                 try:
                     flagged = {(c[0], c[1]) for c in special_cells.inspect(framed) or []} - set(exempt)   # the reader misreads a mark: marks.py explained it
@@ -600,7 +614,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if answers is None:
             import board_answers
             try:
-                answers = board_answers.recent(review, now)
+                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels)
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
@@ -660,7 +674,7 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         if answers is None:
             import board_answers
             try:
-                answers = board_answers.recent(review, now)
+                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels)
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []
         import board_answers

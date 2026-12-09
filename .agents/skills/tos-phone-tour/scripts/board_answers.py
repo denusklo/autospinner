@@ -33,12 +33,16 @@ def review_dir(review=None):
     return Path(review or os.environ.get('TOS_REVIEW') or known_states.REVIEW)
 
 
-def recent(review=None, now=None, minutes=WINDOW_MINUTES):
+def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=None):
     """[dict(col, row, colour, state, time, crop)] of validated, current, unambiguous answers for ordinary runes.
 
     The rules of known_states.user_answers (page answer, evidence, crop pixels, no blocked question), but a row that is
     invalid is skipped alone: an old answer whose frame file changed (found live: arena-t1/f2.png) must not hide the
-    answer of this board. Raises OSError or ValueError only if the sheet itself cannot be read."""
+    answer of this board. Raises OSError or ValueError only if the sheet itself cannot be read.
+
+    BOARD (the 30 cells of the live board) with SIMILAR(cell, saved_cell, bottom): work order 57. The 10-minute window
+    is then dropped; an answer counts, however long the user took, while all 30 cells of the board still pass SIMILAR
+    against the frame saved with the question (the board is unchanged since the question). Else the window applies."""
     import known_states
     import labelled
     import learn
@@ -83,15 +87,20 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES):
     history = {}
     for sample, stamp, meta, base, states, handling, pixels, crop in rows:
         history.setdefault(sample, {}).setdefault(stamp, []).append((meta, base, states, handling, pixels, crop))
-    found = []
+    found, same = [], {}
     for sample, versions in history.items():
         if sample in blocked:
             continue
         stamp = max(versions)
         latest = versions[stamp]
-        if len({(b, s, h) for _, b, s, h, _, _ in latest}) != 1 or not timedelta(0) <= now - stamp <= timedelta(minutes=minutes):
+        if len({(b, s, h) for _, b, s, h, _, _ in latest}) != 1:
             continue
         meta, base, states, handling, pixels, crop = latest[0]
+        if board is None:
+            if not timedelta(0) <= now - stamp <= timedelta(minutes=minutes):
+                continue
+        elif stamp > now or not same_board(board, meta, similar, same):
+            continue
         if handling != ORDINARY or base not in COLOURS or len(states) != 1 or states[0] not in OK_STATES:
             continue
         found.append(dict(col=meta['col'], row=meta['row'], colour=COLOURS[base], state=states[0], time=stamp, crop=crop))
@@ -100,6 +109,19 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES):
     for a in found:
         cells_.setdefault((a['col'], a['row']), []).append(a)
     return [a for group in cells_.values() if len({(a['colour'], a['state']) for a in group}) == 1 for a in group]
+
+
+def same_board(board, meta, similar, cache):
+    """True if each of the 30 cells of BOARD passes SIMILAR(live, saved, bottom) against the frame saved with the question."""
+    from rune_data import cells, frame
+    path = Path(meta['files']['pre'])
+    try:
+        if path not in cache:
+            saved = [cv2.resize(c, (90, 90), interpolation=cv2.INTER_AREA) for c in cells(frame(path, True))]   # 180 px cells like the crops
+            cache[path] = [bool(similar(live, was, i // 6 == 4)) for i, (live, was) in enumerate(zip(board, saved))] if len(board) == len(saved) == 30 else [False]
+        return len(cache[path]) == 30 and all(cache[path])
+    except (OSError, ValueError, KeyError, TypeError, cv2.error):
+        return False
 
 
 def match(answers, cell, col, row, colour, similar, states=OK_STATES):

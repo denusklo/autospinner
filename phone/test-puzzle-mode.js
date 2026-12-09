@@ -61,7 +61,10 @@ const darkTs = require('./fixtures/puzzle-route/dark-t.json');
   // Work order 59: a floor that fails is searched at a growing beam (700, 1200, 2000) before the planner steps down; the 5+ floor
   // of this board has no route, and the single-floor run says NOT_FOUND after the ladder.
   const rung = (f) => logs.filter(l => l.startsWith('[TOS] ESCALATE ') && l.includes(' result=short floor=' + f + '+ ')).map(l => +l.match(/beam=(\d+)/)[1]);
-  assert.deepEqual(rung(5), [700, 1200, 2000], logs.join('|'));
+  // A rung that has less than 500 ms left is skipped and not printed (review round 1): the printed rungs start at 700, grow, and each had time.
+  const r5 = rung(5);
+  assert(r5.length >= 1 && r5[0] === 700 && r5.every((b, i) => i === 0 || b > r5[i - 1]), logs.join('|'));
+  assert(logs.filter(l => /^\[TOS\] ESCALATE /.test(l)).every(l => +l.match(/time_share_ms=(\d+)/)[1] >= 500 || /beam=700 /.test(l)), logs.join('|'));
   assert(logs.some(l => /^\[TOS\] NOT_FOUND after ladder to beam=2000 maxPath=30 \(work budget used\)/.test(l)), logs.join('|'));
   assert(!logs.some(l => /ABORT|MISS|WARNING|INFEASIBLE/i.test(l)), 'ladder lines must not look like a refusal to turn.py');
   // --max-moves cuts every rung (the route limit from the move time and touch profile); the limit is printed

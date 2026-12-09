@@ -1,69 +1,134 @@
-"""Work order 59: route limit from the move time and the touch profile; the solver escalates by itself inside it.
+"""Work order 59: route limit from the move time and the profile of the drag; the solver escalates by itself inside it.
 
 Offline. The node solver tests are in phone/test-ladder.js (counts of work); this file tests the Python side: the limit
-numbers, the plan field and the flag that spin.sh / spin_one.py / turn.py pass. The saved arena frame is in
-test_ladder_frame.py (slow tier).
+numbers (route_limit.py), the exact schedule check, the profile hand-off, the plan field and the flags that spin.sh /
+spin_one.py / turn.py pass. The saved arena frame is in test_ladder_frame.py (slow tier).
 """
+import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import cv2
+import numpy as np
+
+import drag
+import route_limit as rl
 import spin_one
 import stage_plan
 import touch_profile as tp
 import turn
 
 
-class Limit(unittest.TestCase):
-    def test_numbers_for_the_three_profiles(self):
-        # about 192 ms per cell conservative, about 38 ms per cell fast-hold (+ 48 ms end hold)
-        self.assertAlmostEqual(tp.ms_per_cell(tp.CONSERVATIVE), 192.6, delta=0.1)
-        self.assertAlmostEqual(tp.ms_per_cell(tp.FAST_HOLD), 37.7, delta=0.1)
-        self.assertEqual(tp.max_moves(None, tp.CONSERVATIVE), 25)
-        self.assertEqual(tp.max_moves(5000, tp.CONSERVATIVE), 25)
-        self.assertEqual(tp.max_moves(None, tp.FAST_HOLD), 131)
-        self.assertEqual(tp.max_moves(None, tp.FAST), 132)
-        # the numbers node's test-ladder.js uses
-        self.assertEqual((tp.max_moves(None, tp.CONSERVATIVE), tp.max_moves(None, tp.FAST_HOLD)), (25, 131))
+def zigzag(n):
+    """A route of N cells that turns on every cell (the worst case for the schedule)."""
+    path, x, y = [(0, 0)], 0, 0
+    for i in range(n):
+        x, y = (x + 1, y) if i % 2 == 0 else (x, y + 1)
+        path.append((x, y))
+    return path
 
-    def test_model_matches_the_scheduled_time_of_a_route_with_the_measured_turn_share(self):
-        # A route of the limit's length that turns on 71% of its cells (the share measured on saved plans) is scheduled
-        # inside the move time. A route that turns on every cell is not: the limit is an average, see touch_profile.
+
+def straight(n):
+    return [(i, 0) for i in range(n + 1)]
+
+
+class Limit(unittest.TestCase):
+    def test_numbers_for_the_profiles(self):
+        # worst case (a turn on every cell), 150 ms spare, the last cell hold counted
+        self.assertEqual(rl.ms_per_cell(tp.CONSERVATIVE), 210)
+        self.assertEqual(rl.ms_per_cell(tp.FAST_HOLD), 40)
+        self.assertEqual(rl.max_moves(None, tp.CONSERVATIVE), 23)
+        self.assertEqual(rl.max_moves(5000, tp.CONSERVATIVE), 23)
+        self.assertEqual(rl.max_moves(None, tp.FAST_HOLD), 120)
+        self.assertEqual(rl.max_moves(None, tp.FAST), 121)
+        # the numbers node's test-ladder.js uses
+        self.assertEqual((rl.max_moves(None, tp.CONSERVATIVE), rl.max_moves(None, tp.FAST_HOLD)), (23, 120))
+
+    def test_a_route_of_the_limit_fits_the_move_time_in_the_worst_case(self):
+        # Review round 1: an average model let 25-move routes need 5010 ms. A zigzag of exactly the limit must fit with the spare.
         for profile in (tp.CONSERVATIVE, tp.FAST, tp.FAST_HOLD):
-            n = tp.max_moves(5000, profile)
-            path, x, y, horizontal, err = [(0, 0)], 0, 0, True, 0.0
-            for i in range(n):
-                err += tp.TURN_SHARE
-                if err >= 1:
-                    err -= 1; horizontal = not horizontal      # a turn
-                x, y = (x + 1, y) if horizontal else (x, y + 1)
-                path.append((x, y))
-            turns = sum(1 for p, q, r in zip(path, path[1:], path[2:]) if (q[0]-p[0], q[1]-p[1]) != (r[0]-q[0], r[1]-q[1]))
-            self.assertAlmostEqual(turns / (n - 1), tp.TURN_SHARE, delta=0.05)
-            with patch.object(tp.layout, 'cell_center', lambda cx, cy: (90 + 180*cx, 1330 + 180*cy)):
-                packets = len(list(tp.points(path, profile))) - 1
-            self.assertLessEqual(packets * profile.pause_ms, 5000 * 1.03, profile.name)
-            self.assertGreaterEqual(packets * profile.pause_ms, 5000 * 0.9, profile.name)
+            for move_time in (3000, 5000, 8000):
+                n = rl.max_moves(move_time, profile)
+                need = rl.check_schedule(zigzag(n), profile, move_time)       # raises when it does not fit
+                self.assertLessEqual(need, move_time - rl.MARGIN_MS, (profile.name, move_time))
+                self.assertGreater(need, move_time - rl.MARGIN_MS - rl.ms_per_cell(profile) - 1, 'the limit is tight, not wasteful')
+
+    def test_end_rest_of_a_wi_fi_profile_is_counted(self):
+        # work order 58 profiles carry end_rest_ms (one rest on the last cell before UP); the limit and the schedule include it
+        wifi = SimpleNamespace(name='wifi-hold', steps=6, pause_ms=12, dwell=2, end_hold=0, end_rest_ms=200)
+        plain = SimpleNamespace(name='plain', steps=6, pause_ms=12, dwell=2, end_hold=0, end_rest_ms=0)
+        self.assertLess(rl.max_moves(5000, wifi), rl.max_moves(5000, plain))
+        n = rl.max_moves(5000, wifi)
+        self.assertLessEqual(rl.check_schedule(zigzag(n), wifi, 5000), 5000 - rl.MARGIN_MS)
+        self.assertEqual(rl.scheduled_ms(straight(3), wifi) - rl.scheduled_ms(straight(3), plain), 200)
+
+    def test_schedule_check_refuses_a_slow_route(self):
+        n = rl.max_moves(5000, tp.CONSERVATIVE)
+        with self.assertRaises(ValueError) as e:
+            rl.check_schedule(zigzag(n + 3), tp.CONSERVATIVE, 5000)
+        self.assertIn('route_too_slow:', str(e.exception))
+        rl.check_schedule(straight(n + 3), tp.CONSERVATIVE, 5000)     # a straight route of that length is faster and passes
 
     def test_longer_move_time_longer_route_and_bad_values_refused(self):
-        self.assertGreater(tp.max_moves(8000, tp.CONSERVATIVE), tp.max_moves(5000, tp.CONSERVATIVE))
+        self.assertGreater(rl.max_moves(8000, tp.CONSERVATIVE), rl.max_moves(5000, tp.CONSERVATIVE))
         for bad in (0, 999, 60001, 5000.0, '5000', -1):
             with self.assertRaises(ValueError):
-                tp.max_moves(bad, tp.CONSERVATIVE)
-        self.assertLessEqual(tp.max_moves(60000, tp.FAST), 999)   # node accepts at most 999
+                rl.max_moves(bad, tp.CONSERVATIVE)
+        self.assertLessEqual(rl.max_moves(60000, tp.FAST), 999)   # node accepts at most 999
 
-    def test_active_profile_is_used_by_default(self):
-        for name, wanted in (('conservative', 25), ('fast', 132), ('fast-hold', 131)):
-            with patch.dict(os.environ, TOS_DRAG_PROFILE=name):
-                self.assertEqual(tp.max_moves(), wanted, name)
+    def test_profile_of_the_drag_is_used(self):
+        # Review round 1 (High): the limit must use the profile that the drag uses. Before work order 58 that is selected().
+        with patch.dict(os.environ, TOS_DRAG_PROFILE='fast-hold'):
+            self.assertEqual(rl.profile_for('ABC123'), tp.FAST_HOLD)
+        # With work order 58 the drag uses touch_profile.choose(serial): USB fast-hold when TOS_DRAG_PROFILE is not set.
+        env = {k: v for k, v in os.environ.items() if k != 'TOS_DRAG_PROFILE'}
+        with patch.dict(os.environ, env, clear=True), patch.object(tp, 'choose', lambda serial: tp.FAST_HOLD if serial == 'ABC123' else tp.CONSERVATIVE, create=True):
+            self.assertEqual(rl.profile_for('ABC123'), tp.FAST_HOLD)
+            self.assertEqual(rl.max_moves(None, rl.profile_for('ABC123')), 120)
+            self.assertEqual(rl.profile_for('10.0.0.5:5555'), tp.CONSERVATIVE)
 
-    def test_spin_one_passes_the_limit_and_keeps_the_user_flags(self):
+    def test_spin_one_plans_with_the_profile_of_the_device_not_the_default(self):
+        frame = np.zeros((1170, 540, 3), np.uint8)
+        drag.board(frame)[:] = cv2.imread(str(turn.HERE/'fixtures/turn-plain.png'))
+        raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+        env = {k: v for k, v in os.environ.items() if k != 'TOS_DRAG_PROFILE'}
+        seen = []
+
+        def solve(cmd, *a, **kw):
+            seen.append(cmd)
+            return Mock(returncode=1)          # no plan: spin_one stops before any touch
+
+        def reference(adb, ref, expires):
+            ref.write_bytes(raw)
+
+        def run(flags, with_choose):
+            seen.clear()
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
+                    patch.object(drag, 'adb_command', lambda: ['adb', '-s', 'ABC123']), \
+                    patch.object(drag, 'capture_reference', reference), patch.object(spin_one.subprocess, 'run', solve), \
+                    patch.object(turn, 'enhanced_marks', lambda f, **kw: ({}, [])):
+                if with_choose:
+                    with patch.object(tp, 'choose', lambda serial: tp.FAST_HOLD, create=True):
+                        code = spin_one.run(Path(tmp), 'fa5', flags)
+                else:
+                    code = spin_one.run(Path(tmp), 'fa5', flags)
+            self.assertEqual(code, 1)
+            return [s for s in seen[0] if s.startswith('--max-moves=')]
+
+        flags = ['--clear-all=f', '--first-combos=5+']
+        self.assertEqual(run(flags, True), ['--max-moves=120'])             # USB device, no TOS_DRAG_PROFILE: fast-hold limit
+        self.assertEqual(run(flags, False), ['--max-moves=23'])             # no per-device choice: the selected (conservative) profile
+        self.assertEqual(run(flags + ['--move-time-ms=8000'], True), ['--max-moves=%d' % rl.max_moves(8000, tp.FAST_HOLD)])
+
+    def test_spin_one_route_flags_keep_the_user_flags(self):
         out = spin_one.route_flags(['--clear-all=f', '--first-combos=5+'], tp.CONSERVATIVE)
-        self.assertEqual(out, ['--clear-all=f', '--first-combos=5+', '--max-moves=25'])
+        self.assertEqual(out, ['--clear-all=f', '--first-combos=5+', '--max-moves=23'])
         out = spin_one.route_flags(['--first-combos=5+', '--move-time-ms=8000'], tp.FAST_HOLD)
-        self.assertEqual(out, ['--first-combos=5+', '--max-moves=%d' % tp.max_moves(8000, tp.FAST_HOLD)])
+        self.assertEqual(out, ['--first-combos=5+', '--max-moves=%d' % rl.max_moves(8000, tp.FAST_HOLD)])
         self.assertNotIn('--move-time-ms=8000', out)
         with self.assertRaises(ValueError):
             spin_one.route_flags(['--move-time-ms=8000', '--move-time-ms=9000'], tp.CONSERVATIVE)
@@ -76,25 +141,23 @@ class Limit(unittest.TestCase):
         for word in ('MAX_MOVES=', 'ESCALATE ', 'LADDER_WORK', 'NOT_FOUND'):
             self.assertIn(word, text)
 
-    def test_turn_options_take_the_limit_from_the_command_line_or_the_plan(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TOS_DRAG_PROFILE='conservative'):
+    def test_turn_options_read_the_move_time_and_the_ladder_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
             base = [tmp, '--wave-ref', str(turn.HERE/'fixtures/turn-plain.png'), '--first-combos', '5+']
-            self.assertEqual(turn.options(base).max_moves, 25)
-            self.assertEqual(turn.options(base + ['--move-time-ms', '8000']).max_moves, tp.max_moves(8000, tp.CONSERVATIVE))
-            with patch.dict(os.environ, TOS_DRAG_PROFILE='fast-hold'):
-                self.assertEqual(turn.options(base).max_moves, 131)
+            a = turn.options(base)
+            self.assertEqual((a.move_time, a.ladder), (None, False))          # typed solver flags pin the search
+            self.assertEqual(turn.options(base + ['--move-time-ms', '8000']).move_time, 8000)
             with self.assertRaises(ValueError):
                 turn.options(base + ['--move-time-ms', '10'])
             # the plan carries its own move time; the command line wins
             plan = Path(tmp)/'plan.json'
-            text = (stage_plan.PLANS/'penance.json').read_text(encoding='utf-8-sig')
-            import json
-            data = json.loads(text); data['move_time_ms'] = 7000
+            data = json.loads((stage_plan.PLANS/'penance.json').read_text(encoding='utf-8-sig')); data['move_time_ms'] = 7000
             plan.write_text(json.dumps(data), encoding='utf-8')
-            a = turn.options([tmp, '--plan', str(plan)])
-            self.assertEqual(a.max_moves, tp.max_moves(7000, tp.CONSERVATIVE))
-            b = turn.options([tmp, '--plan', str(plan), '--move-time-ms', '6000'])
-            self.assertEqual(b.max_moves, tp.max_moves(6000, tp.CONSERVATIVE))
+            self.assertEqual(turn.options([tmp, '--plan', str(plan)]).move_time, 7000)
+            self.assertEqual(turn.options([tmp, '--plan', str(plan), '--move-time-ms', '6000']).move_time, 6000)
+            # a plan wave: beam and max-path of the plan are the first search, the ladder is on
+            b = turn.options([tmp, '--plan', str(plan), '--wave', '1', '--wave-ref', str(turn.HERE/'fixtures/turn-plain.png')])
+            self.assertTrue(b.ladder)
 
     def test_plan_field_move_time_ms_is_optional_and_checked(self):
         data = stage_plan.json.loads((stage_plan.PLANS/'penance.json').read_text(encoding='utf-8-sig'))

@@ -3808,6 +3808,9 @@ class HaveSearch {
     // The budget counts work (child states generated), never time: a time budget aborts under machine load.
     // Natural bound: beam x moves x steps; options.maxStates can only lower it.
     this.maxStates = Math.min(options.maxStates ?? Infinity, 4 * this.beamWidth * this.maxPath);
+    // Work order 59: optional second guard for the escalation ladder (Date.now() value). Checked at every step and every 64 beam
+    // states, so one wide step cannot run far past it. Default none: the plain search is bounded by work only.
+    this.deadline = options.deadline ?? Infinity;
     this.W = board.width; this.H = board.height;
   }
 
@@ -3908,12 +3911,14 @@ class HaveSearch {
     };
     let best = null, firstFoundStep = -1;
     const seen = new Set();
-    let evaluated = 0, states = 0;
+    let evaluated = 0, states = 0, ticks = 0, timedOut = false;
     for (let step = 1; step <= this.maxPath; step++) {
       if (firstFoundStep >= 0 && step > firstFoundStep + this.extraSteps) break;
       if (states >= this.maxStates) break;
+      if (this.deadline !== Infinity && Date.now() > this.deadline) { timedOut = true; break; }
       const next = [];
       for (const s of beam) {
+        if (this.deadline !== Infinity && (++ticks & 63) === 0 && Date.now() > this.deadline) { timedOut = true; break; }
         for (const {n, d} of nb[s.pos]) {
           if (n === s.prev) continue;
           if (E.fireRoute > 0) {
@@ -3957,11 +3962,11 @@ class HaveSearch {
           next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc, cc});
         }
       }
-      if (next.length === 0) break;
+      if (timedOut || next.length === 0) break;
       next.sort((a, b) => a.sc - b.sc);
       beam = next.slice(0, this.beamWidth);
     }
-    this.stats = {ms: Date.now() - t0, evaluated, states};
+    this.stats = {ms: Date.now() - t0, evaluated, states, stopped: timedOut ? 'time' : null};
     if (best === null) return null;
     const p = best.path;
     return {

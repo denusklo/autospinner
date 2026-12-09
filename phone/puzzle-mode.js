@@ -14,6 +14,7 @@ const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms
 // (a longer route is not known to fit the move time).
 const PUZZLE_LADDER = [[700, 30], [1200, 45], [2000, 60]];
 const DEFAULT_FLOOR_MS = 10000;
+const MIN_RUNG_MS = 500;   // a wider rung with less time than this does not search: it is skipped and not printed
 const names = ['water', 'fire', 'wood', 'light', 'dark', 'heart'];
 function parse(args) {
   const values = new Map();
@@ -90,6 +91,7 @@ async function runPuzzle(args, io) {
     for (const [i, [beam, moves]] of rungs.entries()) {
       const left = Math.max(1, floorEnd - Date.now());
       const rungMs = rungs.length === 1 ? share : i === 0 ? left : Math.max(1, Math.floor(left / (rungs.length - i)));
+      if (i > 0 && rungMs < MIN_RUNG_MS) continue;
       const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
       const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
       const m = opt.cross ? found?.mask : start.mask;

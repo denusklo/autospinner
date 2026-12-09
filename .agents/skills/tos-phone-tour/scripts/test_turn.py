@@ -283,9 +283,12 @@ class TurnTests(unittest.TestCase):
         self.scan.side_effect=([dict(self.hud,hp=(205643,205643))]+[dict(self.hud,hp=(197375,205643))]*3
                                +[dict(self.hud,result=True,hp=None,buttons=['返回選單'])])
         r=self.cli('--max-turns','2'); self.assertEqual((r['exit'],r['sent'],r['wave']),(0,2,2),r)
-        limit='--max-moves=%d'%turn.drag.touch_profile.max_moves()   # work order 59: turn.py passes the route limit of the touch profile
+        # Work order 59 (review round 1): the route limit comes from the profile of THIS drag (route_limit), is cut to the plan's max-path,
+        # and a plan's beam / max-path are the first search only (--ladder).
+        limit=turn.route_limit.max_moves(None,turn.drag.touch_profile.selected())
         self.assertEqual([set(c.args[1]) for c in solve.call_args_list],
-                         [{'--first-wave-have=d','--first-wave-no=g',limit},{'--first-wave-no=h','--first-wave-have=d','--max-path=27',limit}])
+                         [{'--first-wave-have=d','--first-wave-no=g',f'--max-moves={limit}','--ladder'},
+                          {'--first-wave-no=h','--first-wave-have=d','--max-path=27',f'--max-moves={min(limit,27)}','--ladder'}])
         self.assertEqual([c.args[-1] for c in solve.call_args_list],[None,6])
         rows=[json.loads(s) for s in Path(r['log']).read_text().splitlines()]
         self.assertEqual([(v['wave'],v['post_wave']) for v in rows[:2]],[(1,2),(2,2)])
@@ -713,7 +716,7 @@ class TurnTests(unittest.TestCase):
         self.ref.unlink()
         turn.save_png(self.ref,base)
         self.frames = [base]*3
-        r = self.independent_cli('--first-combos=3+', '--max-path=1')
+        r = self.independent_cli('--first-combos=3+', '--max-path=1', '--move-time-ms', '30000')  # work order 59: a long move time, so the route limit (default 23 cells) does not cut the planner
         log = (Path(r['log']).parent/'turn-001.log').read_text(encoding='utf-8')
         moves = len(drag.route(log))-1
         self.assertGreater(moves, 1)  # Real target planner can extend its search beyond the CLI limit.

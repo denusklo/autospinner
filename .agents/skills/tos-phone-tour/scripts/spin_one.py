@@ -9,28 +9,33 @@ import time
 import numpy as np
 
 import drag
+import route_limit
 import turn
 
 
 SETTLE_SECONDS = 0.800
 
 
-def route_flags(options, profile):
-    """Work order 59: OPTIONS without --move-time-ms, plus --max-moves N, the route limit in cells from the move time
-    (--move-time-ms, default 5000) and the touch profile. The solver never returns a longer route; it escalates beam and
-    max-path by itself inside that limit."""
+def move_time_of(options):
     times = [s for s in options if s.startswith('--move-time-ms=')]
     if len(times) > 1:
         raise ValueError('Use --move-time-ms once.')
-    move_time = int(times[0].partition('=')[2]) if times else None
-    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % drag.touch_profile.max_moves(move_time, profile)]
+    return int(times[0].partition('=')[2]) if times else None
+
+
+def route_flags(options, profile):
+    """Work order 59: OPTIONS without --move-time-ms, plus --max-moves N, the route limit in cells from the move time
+    (--move-time-ms, default 5000) and the profile of the drag (route_limit.profile_for). The solver never returns a longer
+    route; it escalates beam and max-path by itself inside that limit."""
+    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % route_limit.max_moves(move_time_of(options), profile)]
 
 
 def run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
-    profile = drag.touch_profile.selected()  # Refuse an invalid profile before device access.
+    drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()
+    profile = route_limit.profile_for(adb[-1])   # the profile that the drag will use for this device
     ref, plan = folder/(name+'.ref.raw'), folder/(name+'.log')
     dry = '--dry' in flags
     options = [s for s in flags if s != '--dry']
@@ -53,6 +58,10 @@ def run(folder, name, flags):
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'))
+    try:
+        route_limit.check_schedule(path, profile, move_time_of(flags))   # strict: a route that does not fit the move time is never sent
+    except ValueError as e:
+        raise turn.Stop(str(e)) from e
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas())
     with (folder/'actions.log').open('a', encoding='utf-8') as out:

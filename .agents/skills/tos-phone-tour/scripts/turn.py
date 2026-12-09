@@ -17,6 +17,7 @@ import numpy as np
 import drag
 import helptext
 import marks
+import route_limit
 import screen
 import stage_plan
 import status
@@ -104,10 +105,11 @@ def options(args):
                 raise ValueError('Invalid or repeated --' + name)
             a.flags.append(f'--{name}={values[0]}')
     a.move_limit = int(a.max_path[0]) if a.max_path else None
-    # Work order 59: route limit in cells from the move time and the active touch profile (touch_profile.max_moves). The solver
-    # escalates beam and max-path by itself inside it, and never returns a longer route.
-    move_time = a.move_time_ms if a.move_time_ms is not None else (a.stage or {}).get('move_time_ms')
-    a.max_moves = drag.touch_profile.max_moves(move_time)
+    # Work order 59: the route limit in cells comes from the move time and the profile of the drag (route_limit.py); the profile is
+    # known in run_turns, so the limit is computed there. Here only the move time is read and checked.
+    a.move_time = a.move_time_ms if a.move_time_ms is not None else (a.stage or {}).get('move_time_ms')
+    route_limit.max_moves(a.move_time, drag.touch_profile.CONSERVATIVE)   # refuses an invalid move time
+    a.ladder = False   # solver flags typed on the command line pin the search (no ladder)
     a.cli_hp_floor = a.min_hp_percent
     a.min_total_combos = None
     if a.stage and a.wave is not None: apply_wave(a,a.wave)
@@ -124,6 +126,9 @@ def apply_wave(a,n):
     flags=a.stage['defaults'] | w['solver']
     a.flags=[f'--{k}={v}' for k,v in flags.items()]
     a.move_limit=int(flags['max-path']) if 'max-path' in flags else None
+    # Work order 59: beam and max-path of a plan are the FIRST search only. The ladder widens it by itself (--ladder); max-path stays
+    # a cap of the route (passed as --max-moves), so a plan that asks for short routes never gets a longer one.
+    a.ladder=True
     a.min_hp_percent=max(a.cli_hp_floor,w['min_hp_percent'])
     a.min_total_combos=w.get('min_total_combos')
     if a.wave_refs: a.wave_ref=reference_path(a,n)
@@ -1234,14 +1239,19 @@ def run_turns(a, adb, output, profile, session):
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
                             for line in enhanced_lines:
                                 print(stem, line, file=f)
-                    record['max_moves'] = a.max_moves
-                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'] + [f'--max-moves={a.max_moves}'], enhanced), a.solver_seconds, plan, a.min_total_combos)
+                    limit = min(route_limit.max_moves(a.move_time, profile), a.move_limit or 999) if a.ladder else route_limit.max_moves(a.move_time, profile)   # a plan's max-path caps its route; a typed --max-path only pins the first search
+                    record.update(max_moves=limit, ladder=a.ladder)
+                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'] + [f'--max-moves={limit}'] + (['--ladder'] if a.ladder else []), enhanced), a.solver_seconds, plan, a.min_total_combos)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
                         raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
-                    if moves > a.max_moves:
-                        raise Stop(f'max_moves_exceeded:{moves}>{a.max_moves}')
+                    if moves > limit:
+                        raise Stop(f'max_moves_exceeded:{moves}>{limit}')
+                    try:
+                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.move_time)
+                    except ValueError as e:
+                        raise Stop(str(e)) from e
                 with timed(record, 'plain_cells'):
                     accepted = ordinary(board, labels, gallery, marked['exempt'])
                     if accepted:

@@ -166,12 +166,12 @@
  *   node phone/autospin.js --max-path 40         # longer drag budget (default 30 moves)
  *   node phone/autospin.js --workers 4           # beam search shards across N worker threads
  *   node phone/autospin.js --max-moves 25        # route limit in cells (turn.py / spin.sh pass it from the move time and the touch
- *                                                # profile: conservative 25, fast-hold 131 at 5 s). The solver never returns a longer route.
+ *                                                # profile: conservative 23, fast-hold 120 at 5 s). The solver never returns a longer route.
  *                                                # Without --beam / --max-path a missed floor (first-combos, clear-all, first-wave-have/-no,
  *                                                # first-runes, start/end) is retried by itself up a ladder of beam/max-path (300/60, 600/90,
  *                                                # 1200/90, 2000/120) inside one work budget: --search-states N (default 4000000 states) and
  *                                                # --search-ms N (default 8000; 0 = no time cap). One ESCALATE line per step. --beam or
- *                                                # --max-path pins the search (no ladder). NOT_FOUND after ladder ... = the ladder ran.
+ *                                                # --max-path pins the search (no ladder) unless --ladder is given (turn.py with a stage plan: they are then the first search). NOT_FOUND after ladder ... = the ladder ran.
  * # (default: CPU cores - 1). --workers 1 =
  *                                                # exact sequential solve. Sharded results can
  *                                                # differ slightly from sequential either way;
@@ -2111,7 +2111,7 @@ async function main() {
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
       (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
-      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|search-states|search-ms)=[a-z0-9+,]+$/.test(s))) {
+      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|search-states|search-ms)=[a-z0-9+,]+$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2942,9 +2942,15 @@ async function main() {
     }
     const searchStates = searchStatesRaw === null ? DEFAULT_SEARCH_STATES : Number(searchStatesRaw);
     const searchMs = searchMsRaw === null ? DEFAULT_SEARCH_MS : Number(searchMsRaw);
-    const pinned = argValue('--beam') !== null || argValue('--max-path') !== null;
+    // --ladder (turn.py with a stage plan): beam and max-path are then the FIRST search only; the ladder still runs (rungs that are not
+    // wider than the first search are skipped). Without it they pin the search.
+    const ladderFlag = process.argv.includes('--ladder');
+    const pinned = (argValue('--beam') !== null || argValue('--max-path') !== null) && !ladderFlag;
+    const first0 = {beam: Number(argValue('--beam') ?? 200), maxPath: capPath(Number(argValue('--max-path') ?? 30))};
     // Hint for the abort lines further down: without a pin the ladder has already run (see the NOT_FOUND line).
     const retryHint = pinned ? 'try a wider --beam and/or --max-path' : 'the escalation ladder already ran: see NOT_FOUND above';
+    if (ladderFlag) console.log(`[TOS] LADDER=on first search beam=${first0.beam} maxPath=${first0.maxPath} (given by the stage plan; the ladder widens it by itself)`);
+    else if (pinned) console.log(`[TOS] LADDER=off (--beam/--max-path pin the search)`);
     if (maxMovesRaw !== null) console.log(`[TOS] MAX_MOVES=${maxMoves} (route limit in cells from the caller; the solver never returns a longer route)`);
     const t0 = Date.now();
     let sol, engine, rearrangeDrags = null;
@@ -3273,7 +3279,7 @@ async function main() {
           // Two phases, cheapest first. The beam searches (DoraSolver, HaveSearch) cost a few hundred thousand states for the whole ladder; the
           // constructive coverage planner routes up to 30 targets per rung (about a million states at beam 600) and is the fallback when no
           // beam finds the target (it gathers a scattered scarce colour that no beam does). The planner of the first search ran at 300/60: not repeated.
-          const rungs = SEARCH_LADDER.map(([beam, mp]) => ({kind: 'beam', beam, eff: capPath(mp)}));
+          const rungs = SEARCH_LADDER.map(([beam, mp]) => ({kind: 'beam', beam, eff: capPath(mp)})).filter(r => !(r.beam <= first0.beam && r.eff <= first0.maxPath));
           if (plannerApplies) {
             for (const [beam, mp] of SEARCH_LADDER) {
               const eff = capPath(mp);
@@ -3290,7 +3296,7 @@ async function main() {
             if (kind === 'beam') {
               if (haveSearchApplies) {
                 const hs = new HaveSearch(board, {
-                  haveBeamWidth: Math.max(4000, beam * 4), maxPath: eff, maxStates: searchStates - used,
+                  haveBeamWidth: Math.max(4000, beam * 4), maxPath: eff, maxStates: searchStates - used, deadline,
                   sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
                   convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
                   firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
@@ -3320,9 +3326,14 @@ async function main() {
             console.log(`[TOS] ESCALATE beam=${beam} maxPath=${eff} result=${good ? 'met' : 'short'} ${shown ? planNote(shown.s) + ' engine=' + shown.engine : 'no-plan engine=' + (kind === 'planner' ? 'TargetPlanner' : 'DoraSolver')} states=${used - usedBefore}`);
             if (good) { sol = good.s; engine = good.engine + ' after ladder'; found = true; break; }
           }
+          if (!found && !stopped && used >= searchStates) stopped = 'states';
+          if (!found && !stopped && Date.now() > deadline) stopped = 'time';   // the cap ended the last rung inside its step
           console.log(`[TOS] LADDER_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''}${found ? ' result=found' : ' result=not-found'}`);
           if (!found) {
-            console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (work budget used)`);
+            // Work order 59 round 2: say which limit stopped the search, so that "not found" is not read as "impossible".
+            const limited = Number.isFinite(maxMoves) && maxMoves < SEARCH_LADDER[SEARCH_LADDER.length - 1][1];
+            console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (${stopped ? 'work budget used' : 'all rungs ran, budget left'})`
+              + (limited ? `; route limit ${maxMoves} moves from --max-moves (move time and touch profile): a plan with more moves may exist, a faster profile or a longer move time can allow it` : ''));
           }
         }
       }

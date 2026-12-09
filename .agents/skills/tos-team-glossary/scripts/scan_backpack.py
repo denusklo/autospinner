@@ -112,7 +112,14 @@ def _edge(name):
 def _same(frame, name, limit=6.0):
     image, m = _anchor(name)
     part = frame[m['y']:m['y'] + m['h'], m['x']:m['x'] + m['w']]
-    return float(np.abs(part.astype(np.int16) - image.astype(np.int16)).mean()) < limit
+    if float(np.abs(part.astype(np.int16) - image.astype(np.int16)).mean()) >= limit:
+        return False
+    # Absolute brightness of the bright pixels (text, frames): a dimmed or overlaid screen fails even
+    # when its mean difference is small.
+    bright = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) > 120
+    if bright.any():
+        return abs(float(part[bright].mean()) - float(image[bright].mean())) < 4.0
+    return True
 
 
 def is_grid(frame):
@@ -187,27 +194,34 @@ def detect_grid(frame):
 def measure_shift(prev, new, forward, limit=1000):
     """How far the list moved between two grid frames. Positive = content moved up (forward scroll).
 
-    Returns (shift, votes). Four of five column strips must agree within 2 px."""
+    Strips of every column at three heights vote for a shift. A row of identical cards makes shifts of
+    one row pitch equally good for one strip, but not for strips at other heights; when two shifts stay
+    plausible the result is ambiguous and the scan stops. Returns (shift, support)."""
     a, b = (prev, new) if forward else (new, prev)  # template from the frame where it lies higher
     ga, gb = (cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in (a, b))
-    y0, h = 520, 110
-    votes = []
-    for cx in CENTERS:
-        template = gb[y0:y0 + h, cx - 60:cx + 60]
-        if float(template.std()) < 3:
-            continue
-        window = ga[y0:min(y0 + h + limit, 1800), cx - 60:cx + 60]
-        _, score, _, (_, y) = cv2.minMaxLoc(cv2.matchTemplate(window, template, cv2.TM_CCOEFF_NORMED))
-        if score >= .85:
-            votes.append(y)
-    if len(votes) < 3:
-        raise ScanStop(f'Scroll continuity lost: only {len(votes)} portrait strips matched.')
-    # A repeated card can make one strip match a wrong row; three agreeing strips decide.
-    best = max(votes, key=lambda v: sum(abs(w - v) <= 2 for w in votes))
-    agree = [v for v in votes if abs(v - best) <= 2]
-    if len(agree) < 3:
-        raise ScanStop(f'Scroll continuity lost: strips disagree {votes}.')
-    return int(round(np.mean(agree))), votes
+    h = 110
+    pairs = []  # one list of candidate shifts per (column, height) strip
+    for y0 in (520, 729, 938):
+        for cx in CENTERS:
+            template = gb[y0:y0 + h, cx - 60:cx + 60]
+            if float(template.std()) < 3:
+                continue
+            window = ga[y0:min(y0 + h + limit, 1800), cx - 60:cx + 60]
+            if window.shape[0] < h:
+                continue
+            found = [y for _, y, _ in _peaks(cv2.matchTemplate(window, template, cv2.TM_CCOEFF_NORMED), .85, 20)[:8]]
+            pairs.append(found)
+    candidates = []
+    for d in sorted({y for found in pairs for y in found}):
+        support = sum(any(abs(y - d) <= 2 for y in found) for found in pairs)
+        if support >= 3 and not any(abs(d - c) <= 2 for c, _ in candidates):
+            candidates.append((d, support))
+    if not candidates:
+        raise ScanStop('Scroll continuity lost: no shift is supported by three portrait strips.')
+    candidates.sort(key=lambda c: -c[1])
+    if len(candidates) > 1 and candidates[0][1] < 2 * candidates[1][1]:
+        raise ScanStop(f'Scroll shift is ambiguous (identical rows?): {candidates[:3]}.')
+    return candidates[0][0], candidates[0][1]
 
 
 def crop_matches(frame, col, cy, crop):
@@ -320,7 +334,12 @@ class Scanner:
         except ValueError as exc:
             self.stop_with(f'Header unreadable: {exc}')
         self.total = int(anchor[0].split('/')[0])
-        rows = {int(k): v for k, v in inv.load(self.run)['rows'].items()}
+        # Resume: the list must still be the one the checkpoint describes (count and sort order).
+        state, saved = self.state(), inv.load(self.run)
+        for old in (state.get('anchor'), saved.get('anchor')):
+            if old and list(old[:2]) != list(anchor[:2]):
+                self.stop_with(f'The backpack changed since the checkpoint: now {anchor[:2]}, saved {old[:2]}. Start a new run directory')
+        rows = {int(k): v for k, v in saved['rows'].items()}
         self.recorded = rows
         free = shutil.disk_usage(self.run).free
         if free < 6 * 2 ** 30:
@@ -401,6 +420,7 @@ class Scanner:
     # --- one slot
     def do_slot(self, frame, data, slot, col, cx, cy, row_index):
         self.check_worker()
+        self.expect_grid(frame)  # no press unless the frame it is computed from passed the grid gate
         n = f's{slot:05d}'
         grid_name, detail_name = f'{n}-grid.png', f'{n}-detail.png'
         (self.run / grid_name).write_bytes(data)
@@ -435,6 +455,7 @@ class Scanner:
     # --- scroll
     def scroll(self, frame, offset):
         self.check_worker()
+        self.expect_grid(frame)  # the frame this swipe is computed from must be the verified grid
         self.action('grid', 'grid', f"input swipe {GEO['swipe_x']} {GEO['swipe_from_y']} {GEO['swipe_x']} {GEO['swipe_to_y']} (scroll)")
         self.dev.swipe(GEO['swipe_x'], GEO['swipe_from_y'], GEO['swipe_x'], GEO['swipe_to_y'], GEO['swipe_ms'])
         self.sleep(.7)
@@ -444,7 +465,10 @@ class Scanner:
         if shift <= 2:
             self.sleep(.5)
             new, data = self.grab()
+            self.expect_grid(new)
             shift, votes = measure_shift(frame, new, forward=True)
+        if shift > 1100:
+            self.stop_with(f'Scroll moved {shift} px for a {GEO["swipe_from_y"] - GEO["swipe_to_y"]} px swipe')
         return new, data, shift
 
     # --- main
@@ -452,6 +476,7 @@ class Scanner:
         t0 = self.clock()
         frame, anchor = self.start()
         self.say(f'backpack {anchor[0]} sorted by {anchor[1]}; {len(self.recorded)} slots already in the checkpoint')
+        self.save_state(anchor=anchor, total=self.total)
         self.start_worker()
         try:
             frame = self.to_top(frame)
@@ -461,11 +486,10 @@ class Scanner:
             while True:
                 if data is None:
                     frame, data = self.grab()
+                self.expect_grid(frame)
                 rows = self.rows_of(frame, offset)
-                if offset:
-                    seen = [5 * r['abs'] + c + 1 for r in rows if r['usable'] for c in r['cells']]
-                    if any(s in self.attempted for s in seen) and self.verify_overlap(frame, rows) == 0:
-                        self.stop_with('No overlapping portrait could be verified after the scroll')
+                # Every frame: saved portraits (this run and the checkpoint) must sit at their slot numbers.
+                self.verify_overlap(frame, rows)
                 for r in rows:
                     if not r['usable']:
                         continue
@@ -488,6 +512,11 @@ class Scanner:
                 if shift <= 2:
                     missing = [s for s in range(1, self.total + 1) if s not in self.attempted and s not in self.recorded]
                     self.stop_with(f'End of the list but {len(missing)} slots are unscanned (first {missing[0]})')
+                if shift < 500:
+                    # A short move is legal only at the end of the list: the next swipe must not move.
+                    frame, data, more = self.scroll(frame, offset + shift)
+                    if more > 2:
+                        self.stop_with(f'Short scroll ({shift} px) but the list moved again ({more} px): shift unreliable')
                 offset += shift
                 self.save_state(offset=offset)
         finally:

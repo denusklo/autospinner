@@ -242,6 +242,93 @@ class Scan(Base):
         self.assertEqual(device.inputs, [])
 
 
+@need_archive
+class Round2(Base):
+    """Review round 1: no input unless the frame it is computed from just passed the gate."""
+
+    def world(self):
+        grids, offsets = scroll_world()
+        return grids, offsets, cv2.imread(str(CARDS / '0001-detail.png'))
+
+    def test_a_slightly_dimmed_screen_fails_both_gates(self):
+        grid, detail = (cv2.imread(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
+        for factor in (.97, .9, .5):
+            self.assertFalse(sb.is_grid((grid * factor).astype(np.uint8)), factor)
+            self.assertFalse(sb.is_detail((detail * factor).astype(np.uint8)), factor)
+        self.assertTrue(sb.is_grid(grid) and sb.is_detail(detail))
+
+    def test_h1_overlay_between_the_last_checked_capture_and_the_press_means_no_press(self):
+        grids, offsets, detail = self.world()
+        device = FakeDevice(grids, detail, offsets)
+        real, count = device.screencap, [0]
+
+        def shot():
+            count[0] += 1
+            data = real()
+            if count[0] == 4:  # start, to_top (new, again), then the capture the first press would use
+                return png((grids[0] * .5).astype(np.uint8), 3)
+            return data
+        device.screencap = shot
+        with self.assertRaisesRegex(sb.ScanStop, 'Unexpected screen'):
+            self.scanner(device, max_slots=3).scan()
+        self.assertEqual([i[0] for i in device.inputs], ['swipe'])  # only the verified swipe to the top
+
+    def test_do_slot_refuses_an_unverified_frame(self):
+        grids, offsets, detail = self.world()
+        device = FakeDevice(grids, detail, offsets)
+        scanner = self.scanner(device)
+        dim = (grids[0] * .5).astype(np.uint8)
+        with self.assertRaises(sb.ScanStop):
+            scanner.do_slot(dim, png(dim), 1, 0, 116, 552, 0)
+        self.assertEqual(device.inputs, [])
+
+    def test_h2_overlay_after_the_no_movement_recapture_stops(self):
+        grids, offsets, detail = self.world()
+        device = FakeDevice(grids, detail, offsets)
+        scanner = self.scanner(device)
+        shots = [png(grids[0]), png((grids[0] * .5).astype(np.uint8))]
+        device.screencap = lambda: shots.pop(0)
+        device.swipe = lambda *a: device.inputs.append(('swipe',))
+        with self.assertRaisesRegex(sb.ScanStop, 'Unexpected screen'):
+            scanner.scroll(grids[0], 0)
+        self.assertEqual(len(device.inputs), 1)
+
+    def test_m1_resume_stops_before_any_press_when_the_count_changed(self):
+        grids, offsets, detail = self.world()
+        self.scanner(FakeDevice(grids, detail, offsets), max_slots=7).scan()
+        second = FakeDevice(grids, detail, offsets)
+        with self.assertRaisesRegex(sb.ScanStop, 'changed since the checkpoint'):
+            self.scanner(second, header=stub_header(905), max_slots=3).scan()
+        self.assertEqual(second.inputs, [])
+
+    def test_m1_resume_verifies_saved_crops_before_trusting_slot_numbers(self):
+        grids, offsets, detail = self.world()
+        self.scanner(FakeDevice(grids, detail, offsets), max_slots=7).scan()
+        changed = [g.copy() for g in grids]
+        for g in changed:  # a different card now sits in slot 3 (column 2, first row)
+            g[552 - 58:552 + 58, 538 - 58:538 + 58] = 255 - g[552 - 58:552 + 58, 538 - 58:538 + 58]
+        second = FakeDevice(changed, detail, offsets)
+        with self.assertRaisesRegex(sb.ScanStop, 'Slot 3 does not show its saved portrait'):
+            self.scanner(second, max_slots=3).scan()
+        self.assertNotIn('press', [i[0] for i in second.inputs])
+
+    def test_m2_rows_of_identical_cards_make_the_shift_ambiguous(self):
+        base = cv2.imread(str(CARDS / '0001-grid.png'))
+        tile = base[466:675].copy()
+        same = base.copy()
+        for y in range(466, 1800, 209):
+            h = min(209, 1800 - y)
+            same[y:y + h] = tile[:h]
+        with self.assertRaisesRegex(sb.ScanStop, 'ambiguous|supported'):
+            sb.measure_shift(same, same, True)
+
+    def test_m2_real_rows_still_give_one_shift_with_support(self):
+        grids, offsets = scroll_world()
+        shift, support = sb.measure_shift(grids[0], grids[1], True)
+        self.assertLessEqual(abs(shift - offsets[1]), 3)
+        self.assertGreaterEqual(support, 6)
+
+
 class Console(unittest.TestCase):
     def run_py(self, code):
         env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUTF8',)}

@@ -24,6 +24,34 @@ from zlib import crc32
 
 
 MAATOUCH = 'CLASSPATH=/data/local/tmp/maatouch app_process / com.shxyke.MaaTouch.App'
+# Work order 58: device schedule. Every packet of a drag is written to the phone one by one with a host sleep in
+# between. Over Wi-Fi each packet is its own message on a link that can stall and then deliver a burst, so the spacing
+# that arrives is not the spacing that was sent (and a rest before UP can be eaten by a late MOVE). In the device mode the
+# phone itself waits: the host sends the packets with "s<seconds>" lines in between, and this loop on the phone sleeps and
+# passes every other line to MaaTouch. The host stays LEAD_S ahead of the phone, so a stall shorter than LEAD_S changes
+# nothing. USB keeps the host schedule (17 of 17 turns). Lines are data for echo and sleep only: d, m, u, c and s.
+# The loop also tracks the contact: d sets t, u clears it. When its input ends (the host, the link or adb died) while t is
+# still set, it sends one u 0 and c itself, so a half-sent schedule never leaves the pointer down (review 58, M3).
+PACER_LOOP = ('{ t=0; while IFS= read -r l; do case $l in s*) sleep ${l#s};; *) case $l in d*) t=1;; u*) t=0;; esac; '
+              'echo $l;; esac; done; [ $t = 1 ] && echo u 0 && echo c; }')
+PACER = PACER_LOOP + ' | ' + MAATOUCH
+# --pacer-test: the same loop in front of a sink that stamps every line with the phone's clock. No MaaTouch, no input.
+PACER_SINK = 'while IFS= read -r l; do echo $l $(date +%s%N); done'
+
+LEAD_S = 0.30            # how far ahead of the phone's schedule the host keeps the packets
+CHUNK_MS = 80            # one write carries about this much of the schedule
+DEVICE_SLACK_S = 0.003   # per sleep line when no measurement exists (tests); the self-test below measures it
+# Review 58, M1: before the first touch of a process over Wi-Fi the phone's sleep loop is timed with dummy lines (about
+# 1 s, no MaaTouch, no touch). PACER_CHECK_PAUSE_MS is above the cost of the sink's own date call, so a sleep that is
+# rejected (no wait at all) cannot pass. The loop passes when its median gap is at least 0.9 x the pause and it adds at
+# most half of the profile's pause to each pause. In auto mode a failed check falls back to the host schedule (reason in
+# actions.log); with TOS_DRAG_SCHEDULE=device it refuses (no touch).
+PACER_CHECK_PAUSE_MS = 30
+PACER_CHECK_LINES = 30
+MAX_DEVICE_DRAG_S = 5.0  # a device drag (plan + measured overhead per sleep) longer than the 5 s move time is refused
+CHECKED = {}             # tuple(adb) -> ('device', overhead_ms) or ('host', reason): one self-test per process and serial
+CAPTURE_GRACE = 1.5      # a capture that starts inside the window may take this many times its measured duration
+CAPTURE_GRACE_PLUS = 1.0 # plus this many seconds
 HEADER_TIMEOUT = 5.0
 ATTEMPT_SECONDS = 180.0
 MAX_PACKET_GAP = 1.0
@@ -105,9 +133,56 @@ def post_observer(adb):
     if mode not in ('auto', 'raw', 'png'):
         raise ValueError('Use auto, raw, or png for TOS_DRAG_OBSERVER.')
     if mode == 'auto':
-        serial = adb[-1]
-        return 'png' if re.search(r':\d+$|_adb-tls-connect\._tcp\.?$', serial) else 'raw'
+        return 'png' if touch_profile.is_wifi(adb[-1]) else 'raw'
     return mode
+
+
+def schedule_mode(adb):
+    """host: the host sleeps between packets. device: the phone sleeps (see PACER). auto: device over Wi-Fi."""
+    mode = os.environ.get('TOS_DRAG_SCHEDULE', 'auto')
+    if mode not in ('auto', 'host', 'device'):
+        raise ValueError('Use auto, host, or device for TOS_DRAG_SCHEDULE.')
+    if mode == 'auto':
+        if CHECKED.get(tuple(adb), ('device',))[0] == 'host':
+            return 'host'   # the self-test of the phone's sleep loop failed
+        return 'device' if touch_profile.is_wifi(adb[-1]) else 'host'
+    return mode
+
+
+def ensure_schedule(adb, profile, limit):
+    """Time the phone's sleep loop once per process and serial before the first touch of a device schedule (M1).
+    Returns the measured overhead in ms per sleep, or None for the host schedule. Raises GuardRefusal in the explicit
+    device mode when the loop is too slow or does not wait."""
+    if schedule_mode(adb) != 'device':
+        return None
+    key = tuple(adb)
+    if key not in CHECKED:
+        try:
+            if time.monotonic() + 30 >= limit:
+                raise GuardRefusal('Insufficient time for the pacer self-test. No touch.')
+            stats = pacer_test(adb + ['shell', PACER_LOOP + ' | ' + PACER_SINK], PACER_CHECK_PAUSE_MS, PACER_CHECK_LINES)
+            overhead = stats['overhead_ms_median']
+            if stats['gap_ms_median'] < 0.9 * PACER_CHECK_PAUSE_MS:
+                raise ValueError(f"the phone's sleep does not wait (median gap {stats['gap_ms_median']} ms for "
+                                 f"{PACER_CHECK_PAUSE_MS} ms)")
+            CHECKED[key] = ('device', max(0.0, overhead))
+        except (ValueError, OSError, sp.SubprocessError) as error:
+            CHECKED[key] = ('host', f'pacer self-test failed: {error}')
+    mode, value = CHECKED[key]
+    explicit = os.environ.get('TOS_DRAG_SCHEDULE', 'auto') == 'device'
+    if mode == 'device' and value > profile.pause_ms / 2:
+        mode, value = 'host', (f'the phone adds {value} ms to each pause, more than half of the {profile.pause_ms} ms '
+                               f'of {profile.name}')
+        CHECKED[key] = (mode, value)
+    if mode == 'host':
+        if explicit:
+            raise GuardRefusal(f'Device schedule refused: {value}. Use TOS_DRAG_SCHEDULE=host. No touch.')
+        return None
+    return value
+
+
+def maatouch_command(adb):
+    return PACER if schedule_mode(adb) == 'device' else MAATOUCH
 
 
 def complete_png(data):
@@ -238,12 +313,14 @@ USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one gua
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
        drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
+       drag.py --pacer-test [PAUSE_MS [COUNT]]                 time the phone's sleep loop with dummy lines (no touch, no MaaTouch)
 
 Exit codes of the live drag: 0 a changed board stayed stable (not proof that every move reached the game);
 1 stopped before touch-down (a guard refused; read the message, do not bypass it); 3 touch-down was attempted but
 dispatch, release or observation was inconclusive: inspect the phone and actions.log, never resend the drag or the
 release. The observation after the release lasts 8 s and grows by up to 6 s after each board movement (at most 30 s), so
-a long combo animation is waited for; a board that never changes still ends with exit 3. An unknown or special rune needs the user's answer first (special_cells.py): run
+a long combo animation is waited for, and a Wi-Fi capture that started inside the window may finish after it; a board that
+never changes still ends with exit 3. An unknown or special rune needs the user's answer first (special_cells.py): run
 phone/tools/ask_user.py on the frame.
 '''
 
@@ -425,7 +502,7 @@ def require_quiet_pipe(pipe, *, expect_eof=False):
 
 @contextmanager
 def maatouch_stream(adb, attempt):
-    proc = sp.Popen(adb + ['shell', MAATOUCH], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+    proc = sp.Popen(adb + ['shell', maatouch_command(adb)], stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
     try:
         try:
             nonblocking_input(proc.stdin)
@@ -501,6 +578,50 @@ def write_packet(stream, packet):
         raise OSError('Incomplete MaaTouch write. Do not retry.')
 
 
+def pacer_stats(stamps, pause_ms):
+    """stamps: the phone's clock (ns) for each dummy line. Gaps between lines against the scheduled pause."""
+    gaps = sorted((b - a) / 1e6 for a, b in zip(stamps, stamps[1:]))
+    if not gaps:
+        raise ValueError('Too few stamped lines.')
+    median = gaps[len(gaps) // 2]
+    return dict(lines=len(stamps), pause_ms=pause_ms, gap_ms_min=round(gaps[0], 1), gap_ms_median=round(median, 1),
+                gap_ms_p90=round(gaps[int(len(gaps) * 0.9)], 1), gap_ms_max=round(gaps[-1], 1),
+                overhead_ms_median=round(median - pause_ms, 1))
+
+
+def pacer_test(argv, pause_ms, count, timeout=30):
+    """Send COUNT dummy lines with a pause line between each, all in one write, to the phone's sleep loop and read the
+    lines back with the phone's own time stamps. Shows what the loop adds to each pause (DEVICE_SLACK_S). It sends no
+    touch: MaaTouch is not started."""
+    data = b''.join(f's{pause_ms / 1000:.3f}\nm 0 0 0 100\n'.encode() for _ in range(count))
+    done = sp.run(argv, input=data, stdout=sp.PIPE, timeout=timeout)
+    stamps = []
+    for line in done.stdout.decode('ascii', 'replace').splitlines():
+        parts = line.split()
+        if len(parts) == 6 and parts[:5] == ['m', '0', '0', '0', '100'] and parts[5].isdigit():
+            stamps.append(int(parts[5]))
+    if len(stamps) != count:
+        raise ValueError(f'Expected {count} stamped lines, got {len(stamps)} (exit {done.returncode}).')
+    return pacer_stats(stamps, pause_ms)
+
+
+def device_chunks(coords, profile):
+    """The device schedule as ([(due_ms, bytes)], end_ms, sleeps). A chunk holds about CHUNK_MS of the drag: the packets
+    and, in front of each, the "s<seconds>" line for the wait before it. due_ms is when the phone starts to run the chunk
+    (ms after DOWN). end_ms is the UP (ms after DOWN). sleeps is the number of sleep lines."""
+    chunks, previous, sleeps = [], 0, 0
+    for t, kind, x, y in touch_profile.timeline(coords, profile):
+        line = b''
+        if t > previous:
+            line = f's{(t - previous) / 1000:.3f}\n'.encode()
+            sleeps += 1
+        if not chunks or previous - chunks[-1][0] >= CHUNK_MS:
+            chunks.append([previous, b''])
+        chunks[-1][1] += line + touch_profile.packet(kind, x, y)
+        previous = t
+    return [(due, data) for due, data in chunks], previous, sleeps
+
+
 @dataclass
 class Attempt:
     down: bool = False
@@ -512,6 +633,10 @@ class Attempt:
     down_to_up_ms: float = None
     last_raw: bytes = b''
     observer: str = 'raw'
+    schedule: str = 'host'   # who waits between the packets: host or device
+    release_scheduled: bool = False   # the UP is part of the device schedule already written
+    overhead_ms: float = None   # measured cost of one sleep on the phone (device schedule), None on the host schedule
+    capture_s: float = None   # measured duration of the biggest capture of this transport (PNG before the drag, transfers)
     hard_deadline: float = None   # the observation window may grow up to here while the board moves (None: fixed window)
     window_end: float = None   # end of the observation window when the observer last looked (it can grow)
 
@@ -527,32 +652,50 @@ def png_board_digest(native):
     return sha256(rgba).hexdigest().encode('ascii')
 
 
+def capture_grace(attempt):
+    """Seconds a capture may take after it started inside the window. Work order 58: over Wi-Fi a PNG transfer takes 4 to
+    6 s (arena-1209: capture age 1.8 s against 0.45 s over USB), and the one that shows the final board can only start
+    when the board has stopped, which can be late in the window. Without a measured capture there is no grace."""
+    return CAPTURE_GRACE * attempt.capture_s + CAPTURE_GRACE_PLUS if attempt.capture_s else 0.0
+
+
 def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native_before, hard_deadline=None):
     """Transfer PNGs while fresh native probes measure board stability.
 
     A PNG transfer is slow on Wi-Fi. When the native board changes again while a transfer is still running,
     a second transfer starts at once (at most two run) and the result for the older board is dropped
     without resetting the stability of the newer board.
+
+    A transfer that started inside the window may finish after it (capture_grace): the window then stays open for that
+    transfer and for the native probes that measure the stability of its board, but never beyond the hard limit and
+    never for a transfer that starts after the window. A transfer that does not finish in time is an expired window.
     """
     import cv2
     previous = verified = rejected = None
     since = 0.0
     seen = {}        # native digest -> time it was first seen
-    transfers = []   # [future, digest of the board when the transfer started]
+    transfers = []   # [future, digest of the board when the transfer started, time it started, last time it may end]
+    cap = hard_deadline if hard_deadline is not None else float('inf')
+
+    def stop_at():   # end of the window, or of the last transfer of the current board that started inside it
+        return max([deadline] + [t[3] for t in transfers if t[1] == previous])   # a stale board cannot be confirmed
+
     with ThreadPoolExecutor(max_workers=2) as worker:
-        while time.monotonic() < deadline:
-            capture_ready(adb, deadline)
+        while time.monotonic() < stop_at():
+            stop = stop_at()
+            attempt.window_end = max(attempt.window_end or 0, stop)
+            capture_ready(adb, stop)
             started = time.monotonic()
-            digest = native_board_digest(adb, deadline)
+            digest = native_board_digest(adb, stop)
             received = time.monotonic()
-            if received >= deadline:
+            if received >= stop:
                 break
             attempt.samples += 1
             seen.setdefault(digest, received)
             if digest != previous:
                 if previous is not None and hard_deadline is not None and attempt.saw_change and digest != native_before:
                     deadline = min(hard_deadline, max(deadline, received + ACTIVITY_SECONDS))  # still animating
-                    attempt.window_end = deadline
+                    attempt.window_end = max(attempt.window_end or 0, stop_at())
                 previous, since, verified = digest, received, None
             # Lower bound between two native captures, not the duration of the download.
             attempt.stable_s = max(0.0, started - since) if digest != native_before else 0.0
@@ -564,6 +707,9 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
                     if transfer[1] != digest:
                         continue  # An obsolete transfer failed. The newer board has its own transfer.
                     raise
+                took = time.monotonic() - transfer[2]
+                if attempt.capture_s is None or took > attempt.capture_s:
+                    attempt.capture_s = took  # measured in this observation: the next transfer gets its grace
                 attempt.samples += 1
                 fast = fast_png(native)
                 png_digest = png_board_digest(native)
@@ -582,16 +728,20 @@ def observe_png(adb, gate_board, png_before, animated, attempt, deadline, native
                         attempt.saw_change = True
                     else:
                         rejected = digest
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= stop:   # stop was taken before a finished transfer left the list
                 break
             if digest == verified and attempt.stable_s >= STABLE_SECONDS:
                 attempt.confirmed = True
                 return
             if (previous is not None and digest not in (native_before, rejected, verified)
+                    and time.monotonic() < deadline  # a transfer may start only inside the window
                     and len(transfers) < 2 and all(t[1] != digest for t in transfers)):
                 capture_ready(adb, deadline)
-                transfers.append([worker.submit(capture_png, adb, deadline), digest])
-            time.sleep(min(0.20, max(0, deadline - time.monotonic())))
+                begin = time.monotonic()
+                limit = min(cap, max(deadline, begin + capture_grace(attempt)))
+                transfers.append([worker.submit(capture_png, adb, limit), digest, begin, limit])
+                attempt.window_end = max(attempt.window_end or 0, stop_at())
+            time.sleep(min(0.20, max(0, stop_at() - time.monotonic())))
     raise ObservationExpired('No stable changed board within the observation window.')
 
 
@@ -700,8 +850,11 @@ def record(log, message):
 def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, post_sample=None,
               *, session=None, profile=None, expires=None):
     limit = expires if expires is not None else time.monotonic() + ATTEMPT_SECONDS
-    profile = profile or touch_profile.selected()
-    coords = iter(checked_points(path, animated, profile))
+    profile = profile or touch_profile.choose(adb[-1])
+    why = profile.why or 'given by the caller'   # (not inside the f-string below: nested quotes need Python 3.12)
+    schedule_mode(adb)   # an invalid TOS_DRAG_SCHEDULE refuses before any device access
+    all_points = checked_points(path, animated, profile)
+    coords = iter(all_points)
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
     raw = age = proc = None
@@ -711,12 +864,24 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
         attempt.observer = 'recorder-callback'  # Its scene and tile references are recorder pixels.
     try:
         device_ready(adb, limit)
+        overhead = ensure_schedule(adb, profile, limit)   # before the stream: its command depends on the result
+        attempt.schedule = schedule_mode(adb)
+        attempt.overhead_ms = overhead
+        if attempt.schedule == 'device':
+            device_plan = device_chunks(all_points, profile)
+            slack = (DEVICE_SLACK_S if overhead is None else overhead / 1000)
+            planned = device_plan[1] / 1000 + device_plan[2] * slack
+            if planned > MAX_DEVICE_DRAG_S:
+                raise GuardRefusal(f'Device schedule would run {planned:.2f} s ({device_plan[2]} sleeps), longer than the '
+                                   f'{MAX_DEVICE_DRAG_S:.0f} s move time. Use a shorter route. No touch.')
         if time.monotonic() + HEADER_TIMEOUT >= limit:
             raise GuardRefusal('Insufficient time for the touch stream. No touch.')
         with (session.borrow(adb, attempt) if session else maatouch_stream(adb, attempt)) as proc:
             if attempt.observer in ('png', 'recorder-callback'):
                 capture_ready(adb, limit)
+                asked = time.monotonic()
                 png = capture_png(adb, min(limit, time.monotonic() + OBSERVE_SECONDS))
+                attempt.capture_s = time.monotonic() - asked   # what a capture costs over this transport
                 observation['png_before'] = board(fast_png(png))
                 capture_ready(adb, limit)
                 observation['native_before'] = native_board_digest(adb, min(limit, time.monotonic() + OBSERVE_SECONDS))
@@ -747,23 +912,46 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
             packet_limit = min(limit, down_at + MAX_PACKET_GAP)
             attempt.down = True  # A partial write can reach the phone.
             try:
-                write_packet(proc.stdin, down)
-                for x, y in coords:
-                    time.sleep(profile.pause_ms / 1000)
-                    check_status()  # Never send another MOVE after a protocol warning.
-                    now = time.monotonic()
-                    if now >= packet_limit:
-                        raise TimeoutError('Movement deadline expired. No further MOVE.')
-                    packet_limit = min(limit, now + MAX_PACKET_GAP)
-                    write_packet(proc.stdin, f"m 0 {x} {y} 100\nc\n".encode())
+                if attempt.schedule == 'device':
+                    chunks, end_ms, sleeps = device_plan
+                    for due_ms, data in chunks:
+                        wait = down_at + due_ms / 1000 - LEAD_S - time.monotonic()
+                        if wait > 0:
+                            time.sleep(wait)
+                        if due_ms:
+                            check_status()  # Never send another chunk after a protocol warning.
+                        now = time.monotonic()
+                        if due_ms and now >= packet_limit:
+                            raise TimeoutError('Movement deadline expired. No further MOVE.')
+                        packet_limit = min(limit, now + MAX_PACKET_GAP)
+                        if data is chunks[-1][1]:
+                            # The UP is the last line of the last chunk, on the phone's clock. From here it may be sent
+                            # (also by a write that fails half way): never write a second one. The phone's loop releases
+                            # a contact that is still down when its input ends (M3).
+                            attempt.release_scheduled = True
+                        write_packet(proc.stdin, data)
+                    time.sleep(max(0.0, down_at + end_ms / 1000 + sleeps * slack - time.monotonic()))
+                else:
+                    write_packet(proc.stdin, down)
+                    for x, y in coords:
+                        time.sleep(profile.pause_ms / 1000)
+                        check_status()  # Never send another MOVE after a protocol warning.
+                        now = time.monotonic()
+                        if now >= packet_limit:
+                            raise TimeoutError('Movement deadline expired. No further MOVE.')
+                        packet_limit = min(limit, now + MAX_PACKET_GAP)
+                        write_packet(proc.stdin, f"m 0 {x} {y} 100\nc\n".encode())
+                    if profile.end_rest_ms:
+                        time.sleep(profile.end_rest_ms / 1000)  # Rest on the last cell, then UP.
             finally:
-                write_packet(proc.stdin, b'u 0\nc\n')  # One nonblocking release attempt even after a fault.
+                if not attempt.release_scheduled:
+                    write_packet(proc.stdin, b'u 0\nc\n')  # One nonblocking release attempt even after a fault.
                 released_at = time.monotonic()
                 deadline = min(limit, released_at + OBSERVE_SECONDS)
                 attempt.hard_deadline = min(limit, released_at + OBSERVE_MAX_SECONDS)
                 attempt.down_to_up_ms = round((released_at - down_at) * 1000, 3)
                 time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
-            if released_at >= packet_limit:  # Includes the last move and UP.
+            if released_at >= packet_limit and attempt.schedule != 'device':  # Includes the last move and UP.
                 raise TimeoutError('Release missed the movement deadline. Do not resend.')
         if session: session.check()
         observe_board(adb, before, animated, attempt, deadline, post_sample, **observation)
@@ -777,8 +965,11 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
         if attempt.stream_wait_timeout:
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
         if age is not None:
+            up_note = ''
+            if attempt.schedule == 'device':   # the UP time is the host's estimate (plan + measured sleep cost), not an event
+                up_note = f' (up_confirmed=False, overhead_ms={attempt.overhead_ms}, queued_on_phone_up_to_s={LEAD_S + CHUNK_MS / 1000})'
             record(log, f'{gate.name} | capture_age_s={age:.6f} | down_attempted={attempt.down} '
-                        f'| profile={profile.name} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
+                        f'| profile={profile.name} | profile_why={why} | schedule={attempt.schedule}{up_note} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
                         f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f} | down_to_up_ms={attempt.down_to_up_ms}')
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:
@@ -818,12 +1009,23 @@ def main(args):
             if predicted is None or len(rows) != 5 or any(not re.fullmatch('[wfgldh]{6}', row) for row in rows):
                 raise ValueError('Comparison requires all 30 ordinary colors in the plan and observed release board.')
             match = predicted == rows
-        for p in dict.fromkeys((touch_profile.CONSERVATIVE, touch_profile.FAST, touch_profile.FAST_HOLD, touch_profile.selected())):
+        chosen = touch_profile.choose(os.environ.get('TOS_SERIAL'))
+        for p in dict.fromkeys((*touch_profile.PROFILES, chosen)):
             moves = len(checked_points(path, animated, p)) - 1
             print(json.dumps(dict(profile=p.name, cell_moves=len(path)-1, move_packets=moves,
-                                  total_packets=moves+2, scheduled_ms=moves*p.pause_ms,
+                                  total_packets=moves+2, scheduled_ms=moves*p.pause_ms + p.end_rest_ms,
+                                  selected=p == chosen, why=chosen.why if p == chosen else None,
+                                  schedule=schedule_mode(['adb', '-s', os.environ['TOS_SERIAL']])
+                                  if os.environ.get('TOS_SERIAL') else None,
                                   predicted_release_rows=predicted, observed_match=match)))
         return 2 if match is False else 0
+    if args[:1] == ['--pacer-test']:
+        pause = int(args[1]) if len(args) > 1 else 12
+        count = int(args[2]) if len(args) > 2 else 60
+        if len(args) > 3 or not (5 <= pause <= 30 and 10 <= count <= 200):
+            raise ValueError('Usage: drag.py --pacer-test [PAUSE_MS 5..30 [COUNT 10..200]]')
+        print(json.dumps(pacer_test(adb_command() + ['shell', PACER_LOOP + ' | ' + PACER_SINK], pause, count)))
+        return 0
     if args[:1] == ["--plan-test"]:
         if len(args) != 2:
             raise ValueError('Usage: drag.py --plan-test PLAN [--animated "c,r ..."]')

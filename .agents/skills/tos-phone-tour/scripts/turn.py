@@ -1131,7 +1131,8 @@ def run(a, adb, output):
 
 
 def run_loop(a, adb, output):
-    profile = drag.touch_profile.selected()
+    profile = drag.touch_profile.choose(adb[-1])   # work order 58: USB fast-hold, Wi-Fi wifi-hold, TOS_DRAG_PROFILE wins
+    drag.schedule_mode(adb)   # refuse an invalid TOS_DRAG_SCHEDULE before any device access
     if a.max_turns == 1:
         return run_turns(a, adb, output, profile, None)
     session = drag.TurnStream(adb)
@@ -1182,7 +1183,7 @@ def run_turns(a, adb, output, profile, session):
         image = output / (stem + '.png')
         plan = output / (stem + '.log')
         record = dict(turn=sent+1, sent=sent, seconds={}, flags=a.flags, image=image.name,
-                      wave_ref=str(a.wave_ref), touch_profile=profile.name, down_attempted=False)
+                      wave_ref=str(a.wave_ref), touch_profile=profile.name, touch_profile_why=profile.why, down_attempted=False)
         if book: record.update(stage=a.stage['id'],wave=a.wave)
         attempt = drag.Attempt()
         post = PostSamples()

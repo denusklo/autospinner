@@ -4,6 +4,11 @@
  "note": "Numbers carried over unchanged from the scripts (first measured on 2026.611). Cell centre = left + cell*col + cell/2, top + cell*row + cell/2.",
  "board": {"cols": 6, "rows": 5, "cell": 180, "left": 0, "top": 1240},
  "inventory_grid": {"centers_x": [116, 327, 538, 749, 960], "first_row_y": 552, "row_step": 209, "half": 58, "visible_y": [465, 1950]},
+  "backpack_scan": {
+   "note": "Ordinary backpack grid (tos-team-glossary/scripts/scan_backpack.py). Cell top edge 466 -> art centre 552 (+86), row pitch 209.17 measured over 55 scroll frames; frame left edge template x -> centre x (+88). Safe press band: centre y 552..1700 (right buttons start at y 1815).",
+   "top_edge": 466, "row_pitch": 209.17, "centre_dy": 86, "centre_dx": 88, "centre_y_min": 548, "centre_y_max": 1700,
+   "press_ms": 900, "swipe_x": 540, "swipe_from_y": 1650, "swipe_to_y": 814, "swipe_ms": 700, "col_tolerance": 8
+  },
  "regions": {
   "crop_bar": [645, 35, 1050, 212],
   "crop_battle": [380, 2025, 700, 2275],

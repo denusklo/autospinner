@@ -526,9 +526,7 @@ def export(run, dest, *, queue=review_queue.REVIEW):
     publish(target, data)
 
 
-def capture(path):
-    import drag
-    adb = drag.adb_command()
+def require_usb(adb):
     # Reject Wi-Fi serials and emulator transports even if the operator selected one.
     devpath = subprocess.check_output(adb + ['get-devpath'], timeout=10).strip()
     serial = adb[adb.index('-s') + 1] if '-s' in adb else ''
@@ -541,6 +539,12 @@ def capture(path):
         usb = subprocess.run(['adb', '-d', 'get-serialno'], capture_output=True, timeout=10)
         if usb.returncode != 0 or usb.stdout.rstrip(b'\r\n') != serial.encode():
             raise ValueError('The pinned ADB transport is not USB.')
+
+
+def capture(path):
+    import drag
+    adb = drag.adb_command()
+    require_usb(adb)
     drag.capture_ready(adb)
     data = subprocess.check_output(adb + ['exec-out', 'screencap', '-p'], timeout=15)
     import numpy as np
@@ -612,7 +616,9 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf-8')
+    # Both streams: a card name in an error message must not crash a cp1252 console ('charmap').
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
     try:
         sys.exit(main())
     except (ValueError, OSError, KeyError, HTTPException, subprocess.SubprocessError) as exc:

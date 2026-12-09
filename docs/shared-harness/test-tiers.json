@@ -3,7 +3,8 @@
     ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py",
     ".agents/skills/tos-phone-tour/scripts/test_turn.py",
     ".agents/skills/tos-team-glossary/scripts/test_card_numbers.py",
-    ".agents/skills/tos-team-glossary/scripts/test_glossary.py"
+    ".agents/skills/tos-team-glossary/scripts/test_glossary.py",
+    ".agents/skills/tos-team-glossary/scripts/test_scan_backpack_scroll.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

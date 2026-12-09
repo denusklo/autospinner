@@ -6,6 +6,7 @@ from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import os
 import re
 import secrets
 import sys
@@ -86,7 +87,7 @@ def actions(ids,i,view,position):
     return f'<nav aria-label="{position} form actions"><button type="submit">Save</button><a href="{esc(skip)}">Skip</a>{back}</nav>'
 
 
-ARCHIVE=REPO/'phone/screenshots'
+ARCHIVE=Path(os.environ.get('TOS_SHOTS') or REPO/'phone/screenshots')
 PROMPT_LINK=re.compile(r'\[([^\]\n]+)\]\(([^()\s]+)\)')
 
 
@@ -240,7 +241,7 @@ def background_learn(review,key):
                      stdout=log,stderr=log,stdin=subprocess.DEVNULL)
 
 
-def server(port=8765,review=REVIEW,archive=REPO/'phone/screenshots',learn=None):
+def server(port=8765,review=REVIEW,archive=ARCHIVE,learn=None):
     http=HTTPServer(('127.0.0.1',port),Handler); http.review=review; http.archive=archive; http.token=secrets.token_hex(32); http.learn=learn; return http
 
 

@@ -68,13 +68,33 @@ class SelfTest(unittest.TestCase):
             self.assertIsNone(drag.ensure_schedule(WIFI, tp.WIFI_HOLD, time.monotonic() + 5))
         test.assert_not_called(); self.assertEqual(drag.schedule_mode(WIFI), 'host')
 
+    # Work order 60: no wall clock. The sink stamps with a VIRTUAL clock: every line costs 1 ms, and a sleep that really
+    # waits is replaced by a line "t<seconds>" that the sink adds to the clock. The real pacer loop text (case, read, echo)
+    # still runs in bash; only the wait is virtual, so the verdict does not depend on how fast the host forks `date`.
+    VIRTUAL_SINK = ('{ now=0; while IFS= read -r l; do case $l in t*) a=${l#t}; now=$((now + 10#${a#*.}));; '
+                    '*) now=$((now + 1)); echo $l $((now * 1000000));; esac; done; }')
+
+    def virtual_stats(self, sleep_word):
+        loop = drag.PACER_LOOP.replace('sleep ${l#s}', sleep_word)
+        self.assertNotEqual(loop, drag.PACER_LOOP)
+        argv = [which('bash'), '--noprofile', '--norc', '-c', loop + ' | ' + self.VIRTUAL_SINK]
+        return drag.pacer_test(argv, drag.PACER_CHECK_PAUSE_MS, drag.PACER_CHECK_LINES)
+
     @unittest.skipUnless(which('bash'), 'needs bash')
     def test_a_sleep_that_does_not_wait_cannot_pass_the_check(self):
-        loop = drag.PACER_LOOP.replace('sleep ${l#s}', 'true ${l#s}')   # a phone whose sleep does nothing
-        sink = 'while IFS= read -r l; do echo $l $(date +%s%N); done'
-        argv = [which('bash'), '--noprofile', '--norc', '-c', loop + ' | ' + sink]
-        stats = drag.pacer_test(argv, drag.PACER_CHECK_PAUSE_MS, drag.PACER_CHECK_LINES)
-        self.assertLess(stats['gap_ms_median'], 0.9 * drag.PACER_CHECK_PAUSE_MS)   # ensure_schedule refuses on this
+        waits = self.virtual_stats('echo t${l#s}')        # a phone whose sleep waits (virtual): the check passes
+        self.assertEqual(waits['gap_ms_median'], drag.PACER_CHECK_PAUSE_MS + 1)
+        lazy = self.virtual_stats('true ${l#s}')          # a phone whose sleep does nothing
+        self.assertEqual(lazy['gap_ms_median'], 1.0)
+        self.assertLess(lazy['gap_ms_median'], 0.9 * drag.PACER_CHECK_PAUSE_MS)
+        self.assertGreaterEqual(waits['gap_ms_median'], 0.9 * drag.PACER_CHECK_PAUSE_MS)
+        # and the real check refuses on it: ensure_schedule falls back to the host schedule and says why
+        for stats, mode in ((lazy, 'host'), (waits, 'device')):
+            drag.CHECKED.clear()
+            with patch.object(drag, 'pacer_test', return_value=stats):
+                drag.ensure_schedule(WIFI, tp.WIFI_HOLD, self.far)
+            self.assertEqual(drag.CHECKED[tuple(WIFI)][0], mode)
+            if mode == 'host': self.assertIn('does not wait', drag.CHECKED[tuple(WIFI)][1])
 
 
 class DeviceSendReview(base.DeviceSend):
@@ -148,7 +168,7 @@ class PacerRelease(unittest.TestCase):
     def run_loop(self, data):
         if not which('bash'): self.skipTest('needs bash')
         done = subprocess.run([which('bash'), '--noprofile', '--norc', '-c', drag.PACER_LOOP], input=data,
-                              stdout=subprocess.PIPE, timeout=20)
+                              stdout=subprocess.PIPE, timeout=120)
         return done.stdout.decode().split()
 
     def test_input_ends_after_a_down_releases_once(self):

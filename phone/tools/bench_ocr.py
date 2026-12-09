@@ -1,4 +1,5 @@
 """Measure screen.py on labeled, local captures. No device or network access."""
+import os
 import argparse
 from collections import Counter
 import hashlib
@@ -9,7 +10,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-ARCHIVE = ROOT / 'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone/screenshots')
 sys.path.insert(0, str(ROOT / '.agents/skills/tos-phone-tour/scripts'))
 import screen
 from ocr import normalize

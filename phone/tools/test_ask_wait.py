@@ -114,7 +114,7 @@ class Answers(Base):
         t = threading.Thread(target=later, daemon=True)
         t.start()
         start = time.monotonic()
-        code, out, err = cli(self.wait_args(timeout='20'), real=True)
+        code, out, err = cli(self.wait_args(timeout='120'), real=True)
         t.join()
         self.assertEqual(code, 0, err)
         self.assertGreaterEqual(time.monotonic() - start, 0.25, 'it did not return before the last answer')

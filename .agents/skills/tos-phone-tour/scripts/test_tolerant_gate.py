@@ -1,4 +1,5 @@
 """Offline calibration of the production pixel gate. No capture or physical input."""
+import os
 from pathlib import Path
 import tempfile
 
@@ -7,7 +8,7 @@ import numpy as np
 import drag
 from test_guards import touch_case
 
-ARCHIVE = Path(__file__).resolve().parents[4]/'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or Path(__file__).resolve().parents[4]/'phone/screenshots')
 
 
 def load(path):

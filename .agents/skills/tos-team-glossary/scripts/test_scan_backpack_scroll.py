@@ -8,14 +8,14 @@ import cv2
 
 import scan_backpack as sb
 import inventory as inv
-from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, scroll_world
+from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, read_image, scroll_world
 
 
 @need_archive
 class ScrollScan(Base):
     def test_scroll_continuity_and_absolute_slot_numbers(self):
         grids, offsets = scroll_world()
-        device = FakeDevice(grids, cv2.imread(str(CARDS / '0001-detail.png')), offsets)
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets)
         scanner = self.scanner(device, max_slots=48)
         result = scanner.scan()
         self.assertEqual(result['new'], 48)
@@ -26,7 +26,7 @@ class ScrollScan(Base):
 
     def test_lost_scroll_continuity_stops(self):
         grids, offsets = scroll_world()
-        device = FakeDevice(grids, cv2.imread(str(CARDS / '0001-detail.png')), offsets)
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets)
         real = device.swipe
 
         def jump(x1, y1, x2, y2, ms):
@@ -39,7 +39,7 @@ class ScrollScan(Base):
 
     def test_resume_skips_recorded_slots_and_checks_the_overlap(self):
         grids, offsets = scroll_world()
-        detail = cv2.imread(str(CARDS / '0001-detail.png'))
+        detail = read_image(str(CARDS / '0001-detail.png'))
         first = FakeDevice(grids, detail, offsets)
         self.scanner(first, max_slots=33).scan()  # past the first scroll
         self.assertEqual(first.presses, list(range(1, 34)))
@@ -57,7 +57,7 @@ class ScrollScan(Base):
 
         def refusing(*a, **k):
             raise ValueError('Not a recognized card detail screen.')
-        device = FakeDevice(grids, cv2.imread(str(CARDS / '0001-detail.png')), offsets)
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets)
         with self.assertRaisesRegex(sb.ScanStop, 'Recording failed'):
             self.scanner(device, recorder=refusing, max_slots=12).scan()
         self.assertLessEqual(len(device.presses), 8)

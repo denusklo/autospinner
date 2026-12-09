@@ -1,4 +1,5 @@
 """Offline 1-nearest-neighbor baseline. Hold out each verified run in turn. No live inference."""
+import os
 from collections import Counter
 import argparse
 from hashlib import sha256
@@ -9,7 +10,7 @@ import numpy as np
 
 from rune_data import BASES, VARIANTS, append_board, records
 
-DATA = Path(__file__).resolve().parents[1] / 'datasets/cells'
+DATA = Path(os.environ.get('TOS_CELLS_DATA') or Path(__file__).resolve().parents[1] / 'datasets/cells')
 
 
 def features(cell):

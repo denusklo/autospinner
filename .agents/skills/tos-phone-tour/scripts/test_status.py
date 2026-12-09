@@ -7,9 +7,12 @@ import unittest
 import cv2
 import numpy as np
 
+import ocr_cache
 import screen
 import status
 import turn
+
+ocr_cache.install()   # work order 60: OCR model output replayed from fixtures/ocr-cache.json (97 model runs took 16 s)
 
 SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
 FIELDS = ('wave', 'hp', 'enemy_cd', 'board', 'screen', 'changed', 'combos_seen')

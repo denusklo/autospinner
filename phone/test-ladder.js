@@ -251,12 +251,18 @@ test('TargetPlanner counts its routing states and stops at maxStates', () => {
 });
 
 (async () => {
-  let failed = 0;
-  for (const t of tests) {
-    const t0 = Date.now();
-    try { await t.fn(); console.log(`ok   ${t.name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
-    catch (e) { failed++; console.log(`FAIL ${t.name}\n${e.stack}`); }
-  }
+  let failed = 0, next = 0;
+  // Work order 60: the tests start their own solver processes and share no state, so three run at a time (the file took 80 s one by one).
+  // The in-process tests have no await: they finish at once when their turn comes.
+  const worker = async () => {
+    while (next < tests.length) {
+      const t = tests[next++];
+      const t0 = Date.now();
+      try { await t.fn(); console.log(`ok   ${t.name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
+      catch (e) { failed++; console.log(`FAIL ${t.name}\n${e.stack}`); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
   console.log(failed ? `${failed} FAILED` : `all ${tests.length} ladder tests passed`);
   process.exit(failed ? 1 : 0);
 })();

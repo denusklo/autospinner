@@ -1,4 +1,5 @@
 """Build an offline dataset from local 1080x2340 PNGs. Use the repository venv and Node 22.13+."""
+import os
 import csv
 from hashlib import sha256
 import json
@@ -11,7 +12,7 @@ import layout
 
 BOARD = layout.load().board()   # origin and cell size from layouts/CURRENT
 ROOT = Path(__file__).resolve().parents[2]
-ARCHIVE = ROOT / 'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone/screenshots')
 OUTPUT = ROOT / 'phone/datasets/cells'
 EP13 = 'ep13-20261201-151947'
 BASE = dict(zip('wfgldh', ('water', 'fire', 'wood', 'light', 'dark', 'heart')))

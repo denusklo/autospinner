@@ -2,9 +2,10 @@
 const assert = require('node:assert/strict');
 const {runPuzzle} = require('./puzzle-mode');
 const {verifyPuzzle} = require('./puzzle-route');
+const {withWorkClock} = require('./work-clock');   // work order 60: the time budgets of the search count work, not wall time
 const darkTs = require('./fixtures/puzzle-route/dark-t.json');
 
-(async () => {
+withWorkClock(async () => {
   process.env.ANDROID_SERIAL = 'fixture';
   const cells = [...'FDGDDWFLWWDWLDWLLGWLGDWLFWHLHF'].map(k => 'WFGLDH'.indexOf(k));
   const flags = ['--puzzle','4,2;4,3;2,4;3,4;4,4','--first-combos','5+'];
@@ -81,4 +82,4 @@ const darkTs = require('./fixtures/puzzle-route/dark-t.json');
   await assert.rejects(runPuzzle(['--puzzle', '3,1;4,1;5,1;5,2;5,3', '--dry', '--first-combos', '5+', '--min-total-combos', '5'], io), /not both/);
   assert.equal(drags,0);
   console.log('Puzzle dispatch checks passed (mock touch only)');
-})().catch(err => {console.error(err);process.exitCode=1;});
+}).catch(err => {console.error(err);process.exitCode=1;});

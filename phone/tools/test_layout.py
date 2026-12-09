@@ -1,4 +1,5 @@
 """Offline tests of the versioned layout: legacy numbers preserved, anchors on saved frames, version check."""
+import os
 import contextlib
 import io
 import json
@@ -22,7 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 import drag
 import touch_profile
 
-SHOTS = ROOT / 'phone/screenshots'
+SHOTS = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone/screenshots')
 PACK = SHOTS / 'cards-ocr-20261204-0302/01-pack-after.png'          # menu screen
 PVE = SHOTS / 'enota4-20261203-001504/pz.png'                       # PvE battle
 ARENA = SHOTS / 'arena-w5-20261208-034101/001-start.png'            # arena battle

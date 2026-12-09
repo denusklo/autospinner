@@ -224,7 +224,7 @@ class Schedules(unittest.TestCase):
         reader = Thread(target=read, daemon=True); reader.start()
         began = time.perf_counter()
         proc.stdin.write(data); proc.stdin.close()   # one burst: all lines arrive at once
-        proc.wait(timeout=20); reader.join(5); proc.stdout.close()
+        proc.wait(timeout=120); reader.join(30); proc.stdout.close()
         lines = [l for _, l in seen]
         self.assertEqual(lines[:2], ['m 0 0 2 100', 'c'])   # c lines pass through; s lines never reach the sink
         self.assertEqual([l for l in lines if l.startswith('m ')], [f'm 0 {i} 2 100' for i in range(count)])

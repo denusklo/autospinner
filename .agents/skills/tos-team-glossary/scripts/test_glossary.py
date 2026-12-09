@@ -36,7 +36,7 @@ def cached_read_frame(path):
 inv.screen.read_frame = cached_read_frame
 os.fsync = lambda fd: None
 
-ARCH = inv.ROOT / 'phone/screenshots'
+ARCH = Path(os.environ.get('TOS_SHOTS') or inv.ROOT / 'phone/screenshots')
 FULL = ARCH / 'full-scan-20261201-031312'
 GRID = '018.png'
 DETAIL = 'details/1796067509742228100-open-320.jpg'

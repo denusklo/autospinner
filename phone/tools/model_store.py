@@ -1,4 +1,5 @@
 """Shared storage for offline advisory models. No device or solver dependencies."""
+import os
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ import re
 
 import numpy as np
 
-DATASETS=Path(__file__).resolve().parents[1]/'datasets'
+DATASETS=Path(os.environ['TOS_CELLS_DATA']).parent if os.environ.get('TOS_CELLS_DATA') else Path(__file__).resolve().parents[1]/'datasets'   # a builder worktree reads the main folder's data (TOS_CELLS_DATA)
 
 
 def sha(data): return sha256(data).hexdigest()

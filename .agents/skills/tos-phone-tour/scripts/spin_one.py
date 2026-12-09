@@ -1,4 +1,5 @@
 """Plan from one saved reference. Only the guarded Python executor can send the route."""
+from datetime import datetime
 from pathlib import Path
 import re
 import subprocess
@@ -34,7 +35,10 @@ def run(folder, name, flags):
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'))
     before = drag.board(frame)
-    turn.ordinary(before, labels, turn.atlas())
+    accepted = turn.ordinary(before, labels, turn.atlas())
+    with (folder/'actions.log').open('a', encoding='utf-8') as out:
+        for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
+            print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)
     if dry:
         return 0
     def veto(live):

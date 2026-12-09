@@ -375,20 +375,24 @@ def atlas():
     return plain + [('Water',water)] + marked + [('Light', skull)]
 
 
-# A reinstall or a graphics change (for example 60 -> 120 FPS) redraws every rune a little differently, so no rune
-# equals a saved exemplar pixel for pixel. Pixel statistics cannot tell that noise from a FAINT outline (a
-# contrast-23 outline changes fewer pixels than the render change does), so the tolerant rule is only open when
-# the whole board is shifted, never for a few odd cells:
-#   1. at least CELL_GLOBAL_MIN of the 30 cells fail the exact match (a render change touches every cell; an
-#      outline or a mark touches at most the cells it crosses, 18 for a ring around the board);
-#   2. every such cell matches an exemplar of the color the dry recognizer reported within the strong-pixel
-#      limits: a pixel is different if a channel differs by more than CELL_STRONG after the best shift of up to
+# A reinstall or a graphics change (for example 60 -> 120 FPS) redraws every rune a little differently, so a rune
+# may differ from a saved exemplar pixel for pixel. Work order 52: every cell that is not pixel-identical is judged
+# on its own (a few odd cells are as normal as a whole board that is shifted). It passes by ONE of three rules:
+#   a. tolerant: the cell matches an exemplar of the color the dry recognizer reported within the strong-pixel
+#      limits (a pixel is different if a channel differs by more than CELL_STRONG after the best shift of up to
 #      CELL_SHIFT pixels; at most CELL_MAX_STRONG of them, no connected patch larger than CELL_MAX_BLOB and no row
-#      or column with more than CELL_MAX_LINE (dotted outlines, cracks, skulls, locks and shocks exceed these);
-#   3. autospin's independent reader must also read all 30 cells as ordinary (special_cells.inspect).
-# Measured on phone/screenshots/arena-t1 (new install, 27 of 30 cells fail exact): worst strong pixels 29, patch 27,
-# row/column 11. Anything else stops as before (unknown_or_special_cell).
-CELL_GLOBAL_MIN = 21
+#      or column with more than CELL_MAX_LINE; dotted outlines, cracks, skulls, locks and shocks exceed these) AND
+#      autospin's independent reader (special_cells.inspect) does not flag the cell. In the bottom row of the board
+#      the last CELL_BOTTOM_BAND..89 rows show the frame under the board (an ornament moves there): they are not
+#      compared. Measured on phone/screenshots/arena-task/run7: the plain Heart at 5,4 and the Wood at 0,4 and 5,4
+#      differ only in that band (37 to 84 strong pixels, 15 to 53 in one row; nothing above row 82);
+#   b. the user answered THIS cell on THIS board (board_answers: validated answer within 10 minutes, same cell,
+#      handling normal, state normal or enhanced, same colour as the recognizer, same pixels as the saved crop);
+#   c. enhanced rune with a confident base colour equal to the recognizer's colour (work order 48, enhanced.resolve).
+# Anything else stops (unknown_or_special_cell). Measured on phone/screenshots/arena-t1 (new install, 27 of 30
+# cells fail exact): worst strong pixels 29, patch 27, row/column 11. An enhanced Fire (arena-task/run7 t7, 3,1)
+# has 1001 strong pixels, patch 617: only rule b or c can take it.
+CELL_BOTTOM_BAND = 80
 CELL_SHIFT = 2
 CELL_STRONG = 80
 CELL_MAX_STRONG = 45
@@ -408,9 +412,13 @@ def cell_difference(cell, example, shift=CELL_SHIFT):
     return best
 
 
-def cell_strong_stats(cell, example):
-    """(strong pixels, largest connected patch, most strong pixels in one row or column)."""
+def cell_strong_stats(cell, example, bottom=False):
+    """(strong pixels, largest connected patch, most strong pixels in one row or column).
+
+    BOTTOM: the cell is in the bottom row of the board; its last rows show the frame under the board and are skipped."""
     strong = cell_difference(cell, example) > CELL_STRONG
+    if bottom:
+        strong[CELL_BOTTOM_BAND:] = False
     count = int(strong.sum())
     if not count:
         return 0, 0, 0
@@ -418,14 +426,18 @@ def cell_strong_stats(cell, example):
     return count, int(stats[1:, cv2.CC_STAT_AREA].max()), max(int(strong.sum(0).max()), int(strong.sum(1).max()))
 
 
-def tolerant_cell_match(cell, label, gallery):
+def within_limits(stats):
+    count, blob, line = stats
+    return count <= CELL_MAX_STRONG and blob <= CELL_MAX_BLOB and line <= CELL_MAX_LINE
+
+
+def tolerant_cell_match(cell, label, gallery, bottom=False):
     """True if CELL matches an exemplar of LABEL within the rules above."""
     small = cv2.resize(cell, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)
     ranked = sorted((int(np.abs(small - cv2.resize(ex, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)).sum()), n)
                     for n, (base, ex) in enumerate(gallery) if base == label)
     for _, n in ranked:   # every exemplar of the color, nearest first; the first one inside the limits is enough
-        count, blob, line = cell_strong_stats(cell, gallery[n][1])
-        if count <= CELL_MAX_STRONG and blob <= CELL_MAX_BLOB and line <= CELL_MAX_LINE:
+        if within_limits(cell_strong_stats(cell, gallery[n][1], bottom)):
             return True
     return False
 
@@ -436,31 +448,86 @@ def embed_board(board):
     return frame
 
 
-def ordinary(board, labels, gallery, exempt=()):
-    # Exact pixels always pass. Only a board that is off as a whole (CELL_GLOBAL_MIN or more inexact cells) may use
-    # the tolerant rule above, and then autospin's reader must independently see 30 ordinary cells.
-    # Compare only with exemplars of the recognizer's color. Never supply a solver label.
-    # EXEMPT: cells under a known mark (mark_info: GO, END, skull, no-entry sign, lock glow). marks.py read the colour
-    # under each of them; they are not compared with the gallery. Every other cell keeps the full rule.
+def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None):
+    """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
+
+    Exact pixels always pass. Every other cell passes by rule a, b or c (see the comment above CELL_BOTTOM_BAND).
+    Compare only with exemplars of the recognizer's color. Never supply a solver label.
+    EXEMPT: cells under a known mark (mark_info: GO, END, skull, no-entry sign, lock glow). marks.py read the colour
+    under each of them; they are not compared with the gallery. Every other cell keeps the full rule.
+    ANSWERS: list from board_answers.recent (default: read the saved answers when a cell needs them); NOW and REVIEW
+    are for tests.
+    """
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
                if (i % 6, i // 6) not in exempt
                and not any(base == label and np.array_equal(cell, example) for base, example in gallery)]
     if not inexact:
-        return
-    if len(inexact) < CELL_GLOBAL_MIN - len(exempt):
-        raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}')
+        return []
+    import special_cells
+    framed = embed_board(board)
+    flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
+    notes, covered, enhanced_cells = [], set(), None
     for i in inexact:
-        if not tolerant_cell_match(cells[i], labels[i], gallery):
-            raise Stop(f'unknown_or_special_cell:{i%6},{i//6}')
+        col, row = i % 6, i // 6
+        where, label = f'{col},{row}', labels[i]
+        if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4):
+            if flagged is None:
+                try:
+                    flagged = {(c[0], c[1]) for c in special_cells.inspect(framed) or []} - set(exempt)   # the reader misreads a mark: marks.py explained it
+                except special_cells.Refused as e:
+                    raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
+            if (col, row) not in flagged:
+                notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)')
+                continue
+        if answers is None:
+            import board_answers
+            try:
+                answers = board_answers.recent(review, now)
+            except (OSError, ValueError, KeyError, TypeError, cv2.error):
+                answers = []   # unusable answers count as none; rule c may still apply
+        import board_answers
+        said = board_answers.match(answers, cells[i], col, row, label,
+                                   lambda cell, small: within_limits(cell_strong_stats(cell, small)))
+        if said:
+            covered.add((col, row))
+            notes.append(f'cell {where} {label}: accepted by rule b ({said})')
+            continue
+        if enhanced_cells is None:
+            enhanced_cells = enhanced_letters(framed, [(i % 6, i // 6) for i in inexact])
+        note = enhanced_cells.get((col, row))
+        if note and note['name'] == label:
+            covered.add((col, row))
+            notes.append(f'cell {where} {label}: accepted by rule c ({enhanced_describe((col, row), note)})')
+            continue
+        raise Stop(f'unknown_or_special_cell:{where}')
+    # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
+    if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
+        try:
+            flagged = {(c[0], c[1]) for c in special_cells.inspect(framed) or []} - set(exempt)
+        except special_cells.Refused as e:
+            raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
+    left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
+    if left:
+        raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}')
+    return notes
+
+
+def enhanced_letters(framed, cells):
+    """{(x, y): note} of the cells that are enhanced runes with a confident base colour (work order 48); {} if unusable."""
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import enhanced
     import special_cells
     try:
-        special = special_cells.inspect(embed_board(board))
-    except special_cells.Refused as e:
-        raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
-    special = [c for c in special or [] if (c[0], c[1]) not in exempt]   # the reader misreads a mark: marks.py explained it
-    if special:
-        raise Stop(f'unknown_or_special_cell:{special[0][0]},{special[0][1]}')
+        return enhanced.resolve(special_cells.upscale(framed), cells, colour=cv2.resize(framed, (1080, 2340), interpolation=cv2.INTER_NEAREST))
+    except (OSError, ValueError, KeyError, cv2.error):
+        return {}
+
+
+def enhanced_describe(cell, note):
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import enhanced
+    return enhanced.describe(cell, note)
 
 
 def frame_input(frame):
@@ -953,7 +1020,12 @@ def run_turns(a, adb, output, profile, session):
                     if a.move_limit is not None and moves > a.move_limit:
                         raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
                 with timed(record, 'plain_cells'):
-                    ordinary(board, labels, gallery, marked['exempt'])
+                    accepted = ordinary(board, labels, gallery, marked['exempt'])
+                    if accepted:
+                        record['cell_rules'] = accepted
+                        with (output/'actions.log').open('a', encoding='utf-8') as f:
+                            for line in accepted:
+                                print(stem, line, file=f)
                 layout = tuple(labels)
                 if layout == previous_layout:
                     raise Stop(UNCHANGED)

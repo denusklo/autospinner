@@ -64,7 +64,9 @@ This file supplies instructions, not tool interception. The checks above run fro
 
 ## Legacy runtimes
 
-Project extension `.pi/extensions/ask-user` (tool `ask_user`: in-pane rune/decision questions; user-approved 2026-12-09) is tracked; it never sends phone input. Codex runtime config lives in `.codex/`; Claude Code retains its own `CLAUDE.md`. Do not apply either runtime's model defaults, hook bindings or CLI commands to pi. Leave their files in place while validators depend on them.
+- Project extension `.pi/extensions/ask-user` (tool `ask_user`: in-pane rune/decision questions; user-approved 2026-12-09) is tracked; it never sends phone input.
+- Project extension `.pi/extensions/wait-for-file` (user-approved 2026-12-09) re-registers `read`. It waits while a bash call of the same message still writes the file, so no ENOENT. It changes no other tool.
+- Codex runtime config lives in `.codex/`; Claude Code retains its own `CLAUDE.md`. Do not apply either runtime's model defaults, hook bindings or CLI commands to pi. Leave their files in place while validators depend on them.
 
 ## 13. Completion report format
 

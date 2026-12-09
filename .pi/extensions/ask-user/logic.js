@@ -8,8 +8,10 @@ const path = require('node:path');
 
 // Shared by index.ts, logic.js and form.js: after /reload, pi may keep an older logic.js or form.js in its module cache.
 // index.ts loads both fresh and compares this number with its own; a difference means "restart pi".
-const VERSION = 3;
+const VERSION = 4;
 
+const FROZEN_LEVELS = ['level 1', 'level 2', 'level 3', 'not sure'];
+const RACES = ['神族', '魔族', '人類', '獸類', '龍類', '妖精類', '機械族', 'not sure'];
 const SCRIPT = 'phone/tools/pane_answer.py';
 const SHEET_SCRIPT = 'phone/tools/state_examples.py';
 const CELL = /^[0-5],[0-4]$/;
@@ -80,6 +82,18 @@ function buildPayload(prepared, form) {
   // A question-mark rune (hidden) hides its type: the type is unknown. Black and white (monochrome) keeps the chosen type.
   const base = states.includes('hidden') && prepared.bases.includes('unknown') ? 'unknown' : form.base;
   const payload = { key, base, states, handling: form.handling, remarks };
+  // Optional details (stored with the answer, never part of the training class): frozen level and race.
+  const wanted = form.extra && typeof form.extra === 'object' ? form.extra : {};
+  const extra = {};
+  if (states.includes('frozen') && wanted.frozen_level !== undefined) {
+    if (!FROZEN_LEVELS.includes(wanted.frozen_level)) throw new Error('Choose level 1, 2, 3 or not sure for frozen.');
+    extra.frozen_level = wanted.frozen_level;
+  }
+  if (states.includes('race_mark') && wanted.race !== undefined) {
+    if (!RACES.includes(wanted.race)) throw new Error('Choose one of the listed races or not sure.');
+    extra.race = wanted.race;
+  }
+  if (Object.keys(extra).length) payload.extra = extra;
   if (states.includes('new')) {
     const name = String(form.new_state || '').trim();
     if (!name || name.includes(';')) throw new Error('Give the new state a name without a semicolon.');
@@ -187,4 +201,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };
+module.exports = { FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

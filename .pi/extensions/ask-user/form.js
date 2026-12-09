@@ -43,10 +43,12 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   const question = typeof prepared.question === 'string' && prepared.question.trim() ? prepared.question : null;
   const free = Boolean(question);                       // a question text means a free-text answer, with or without options
   const bases = list(prepared.bases);
-  const states = list(prepared.states);
+  const states = list(prepared.states).filter((x) => x !== 'elf_mark');   // old spelling: the form shows Race rune
+  const frozenLevels = list(prepared.frozen_levels).length ? list(prepared.frozen_levels) : logic.FROZEN_LEVELS;
+  const races = list(prepared.races).length ? list(prepared.races) : logic.RACES;
   const handling = list(prepared.handling);
   const sections = free ? ['answer', 'confirm'] : ['base', 'states', 'handling', 'remarks', 'confirm'];
-  const form = { states: [], remarks: '', answer: '', base: undefined, handling: undefined, new_state: '' };
+  const form = { states: [], remarks: '', answer: '', base: undefined, handling: undefined, new_state: '', extra: {} };
   let section = 0;
   let cursor = 0;
   let typing = false;
@@ -107,7 +109,14 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
       else {
         if (bases.includes(old.base)) form.base = old.base;
         if (handling.includes(old.handling)) form.handling = old.handling;
-        const names = list(old.states);
+        let names = list(old.states);
+        const oldExtra = old.extra && typeof old.extra === 'object' ? old.extra : {};
+        if (frozenLevels.includes(oldExtra.frozen_level)) form.extra.frozen_level = oldExtra.frozen_level;
+        if (races.includes(oldExtra.race)) form.extra.race = oldExtra.race;
+        if (names.includes('elf_mark')) {                     // an old elf_mark label reads as race_mark with race 妖精類
+          names = names.map((x) => (x === 'elf_mark' ? 'race_mark' : x)).filter((x, i, all) => all.indexOf(x) === i);
+          if (!form.extra.race) form.extra.race = '妖精類';
+        }
         form.states = names.filter((x) => states.includes(x) && x !== 'new');
         const custom = names.filter((x) => !states.includes(x));
         if (custom.length && states.includes('new')) { form.states.push('new'); form.new_state = custom[0]; }
@@ -226,7 +235,8 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     if (!handling.includes(form.handling)) out.push('the handling rule is not chosen');
     return out;
   }
-  const tickedText = () => (form.states.length ? form.states.join(', ') + (form.states.includes('new') ? ` [${form.new_state || '?'}]` : '') : '');
+  const detailOf = (state) => (state === 'frozen' ? form.extra.frozen_level : state === 'race_mark' ? form.extra.race : undefined);
+  const tickedText = () => (form.states.length ? form.states.map((x) => (detailOf(x) ? `${x} (${detailOf(x)})` : x)).join(', ') + (form.states.includes('new') ? ` [${form.new_state || '?'}]` : '') : '');
   function stepValue(name) {
     if (name === 'answer') return form.answer || t('warning', '(missing)');
     if (name === 'base') return form.base ?? t('warning', '(missing)');
@@ -252,6 +262,20 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
       Promise.resolve(sheet()).then((file) => { message = file ? `Contact sheet opened in the viewer: ${file}` : 'The contact sheet could not be built.'; refresh(); },
         (e) => { message = `The contact sheet could not be built: ${String(e && e.message || e)}`; refresh(); });
     } catch (e) { message = `The contact sheet could not be built: ${String(e && e.message || e)}`; }
+  }
+
+  // The optional detail of a state: frozen has a level, race_mark a race. Only offered while the state is ticked.
+  function choiceFor(state) {
+    if (!form.states.includes(state)) return null;
+    if (state === 'frozen') return { field: 'frozen_level', values: frozenLevels.filter((x) => x !== 'not sure'), label: 'frozen level' };
+    if (state === 'race_mark') return { field: 'race', values: races.filter((x) => x !== 'not sure'), label: 'race' };
+    return null;
+  }
+  function choiceLine(state) {
+    const choice = choiceFor(state);
+    if (!choice) return null;
+    const now = form.extra[choice.field];
+    return `optional ${choice.label}: ${choice.values.map((v, i) => `${i + 1} ${v}`).join(', ')}, 0 not sure (press the number again to clear)${now ? ` - chosen: ${now}` : ''}`;
   }
 
   function tryConfirm() {
@@ -317,6 +341,13 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
       // a picture grid fills column by column: left and right jump to the neighbouring column (one column = k entries)
       const jump = gridInfo.columns > 1 && (name === 'base' || name === 'states') ? gridInfo.k : 0;
       if (jump) cursor = lib.matchesKey(data, lib.Key.left) ? Math.max(0, cursor - jump) : Math.min(Math.max(0, items.length - 1), cursor + jump);
+    } else if (name === 'states' && /^[0-9]$/.test(data) && choiceFor(items[cursor])) {
+      // digits choose the optional detail of the state under the cursor (the same key again clears it)
+      const choice = choiceFor(items[cursor]);
+      const picked = data === '0' ? 'not sure' : choice.values[Number(data) - 1];
+      if (picked !== undefined) {
+        if (form.extra[choice.field] === picked) delete form.extra[choice.field]; else form.extra[choice.field] = picked;
+      }
     } else if (name === 'states' && data === ' ' && items.length) {
       const state = items[cursor];
       if (form.states.includes(state)) form.states = form.states.filter((s) => s !== state);
@@ -327,6 +358,8 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
         if (form.states.includes('normal')) message = '"normal" was unticked: it means no state.';
         form.states = [...form.states.filter((s) => s !== 'normal'), state];
       }
+      if (!form.states.includes('frozen')) delete form.extra.frozen_level;
+      if (!form.states.includes('race_mark')) delete form.extra.race;
       applyRules();
       if (state === 'new' && form.states.includes('new')) {
         typing = true;
@@ -552,6 +585,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
             const caption = data ? (si.caption || 'example') : (si.caption || 'No example yet');
             add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)) + t('dim', ` — ${caption}`));
             add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
+            if (choiceLine(state)) add(t('accent', choiceLine(state)));
           } else {
             add(t('accent', bold(`${si.title || state}${form.states.includes(state) ? ' [ticked]' : ''}`)));
             add(typeof si.hint === 'string' && si.hint ? si.hint : t('dim', '(no description)'));
@@ -567,6 +601,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
             }
             if (!shownImage) add(t('dim', data ? `${si.caption || 'example'}: press [o] to open the example picture` : (si.caption || 'No example yet')));
             else add(t('dim', `${si.caption || 'example'}   [o] opens it in the viewer, [c] the crop`));
+            if (choiceLine(state)) add(t('accent', choiceLine(state)));
             add(t('dim', '"new" = a state that is NOT in this list: look through the whole list first'));
           }
         }

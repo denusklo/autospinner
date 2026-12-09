@@ -385,6 +385,50 @@ class Callers(Base):
         sheet = state_examples.archive_sheet(self.data / 'archive.png')
         self.assertTrue(Path(sheet).stat().st_size > 1000)
 
+    def test_optional_frozen_level_and_race_are_stored_with_the_answer_and_validated(self):
+        run = self.data / 'run'
+        run.mkdir()
+        (run / 'ref.png').write_bytes(self.pre.read_bytes())
+        a = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)
+        self.assertEqual((a['frozen_levels'], a['races'][:2]), (list(q.FROZEN_LEVELS), ['神族', '魔族']))
+        saved = pane_answer.save(dict(key=a['key'], base='water', states=['frozen', 'race_mark'], handling='do not touch',
+                                      extra=dict(frozen_level='level 3', race='妖精類')), self.review, self.data, run_learn=False)
+        row = sheet(self.review)[a['key']]
+        self.assertEqual((row['label'], row['state']), ('water:frozen;race_mark', 'frozen;race_mark'))   # the class stays one label
+        self.assertEqual(saved['answer']['extra'], dict(frozen_level='level 3', race='妖精類'))
+        again = pane_answer.prepare(run / 'ref.png', cell='2,0', review=self.review)
+        self.assertEqual(again['existing_answer']['extra']['race'], '妖精類')
+        for bad in (dict(frozen_level='level 4'), dict(race='x'), dict(colour='red'), 'x'):
+            with self.assertRaises(ValueError):
+                pane_answer.save(dict(key=a['key'], base='water', states=['frozen', 'race_mark'], handling='unknown', extra=bad), self.review, self.data, run_learn=False)
+        for states, extra in ((['locked'], dict(frozen_level='level 1')), (['frozen'], dict(race='人類'))):
+            with self.assertRaises(ValueError):
+                pane_answer.save(dict(key=a['key'], base='water', states=states, handling='unknown', extra=extra), self.review, self.data, run_learn=False)
+        pane_answer.save(dict(key=a['key'], base='water', states=['frozen'], handling='unknown'), self.review, self.data, run_learn=False)
+        self.assertEqual(sheet(self.review)[a['key']]['extra'], '')                     # no detail chosen: nothing stored
+
+    def test_old_elf_mark_labels_stay_valid_and_read_as_race_mark_with_race_elf(self):
+        self.assertEqual(q.legacy_view(['elf_mark', 'locked'], {}), (['race_mark', 'locked'], {'race': '妖精類'}))
+        self.assertEqual(q.legacy_view(['race_mark'], {'race': '神族'}), (['race_mark'], {'race': '神族'}))
+        self.assertEqual(q.legacy_view(['elf_mark'], {'race': '人類'})[1], {'race': '人類'})   # an explicit choice wins
+        key, row = self.ask(2, 'wood', states='elf_mark')                                      # the review page still saves the old name
+        self.assertEqual(row['label'], 'wood:elf_mark')
+        self.assertEqual(q.clean_extra(['elf_mark'], {'race': '龍類'}), '{"race": "龍類"}')
+        self.assertIn('elf_mark', q.STATES)
+
+    def test_state_texts_from_the_user_answers_about_the_pictures(self):
+        info = state_examples.describe(self.review, self.data / 'out2')
+        self.assertEqual(info['hurricane']['caption'], 'example also carries thorn')
+        self.assertIn('States can stack', info['hurricane']['hint'])
+        self.assertIn('the dark faded ring is briar', info['briar']['caption'])
+        self.assertIn('race rune', info['briar']['hint'])
+        self.assertIn('cell inside the outlined shape; the shape is read from the whole board', info['puzzle_outline']['hint'])
+        self.assertIn('CANNOT be dissolved', info['frozen']['hint'])
+        self.assertIn('3 levels', info['frozen']['hint'])
+        self.assertIn('CAN be dissolved', info['iced']['hint'])
+        self.assertTrue(info['race_mark']['image'] and info['race_mark']['title'].startswith('Race rune'))
+        self.assertIsNone(info['elf_mark']['image'])
+
     def test_one_off_normalisation_of_saved_normal_plus_state(self):
         import normalise_states
         key, _ = self.ask(2, 'heart')

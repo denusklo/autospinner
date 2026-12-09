@@ -54,6 +54,7 @@ def describe(review, key, summary, frame):
     return dict(key=key, kind=meta['kind'], col=meta.get('col'), row=meta.get('row'), question=prompt,
                 crop=str(review / 'items' / key / 'crop.png'), frame=str(frame), summary=str(summary),
                 bases=list(q.BASES), states=list(q.STATES), handling=list(q.HANDLING), existing_answer=existing,
+                frozen_levels=list(q.FROZEN_LEVELS), races=list(q.RACES),
                 state_info=state_info(review) if meta['kind'] == 'cells' and not prompt else None,
                 type_info=type_info(review) if meta['kind'] == 'cells' and not prompt else None)
 
@@ -102,8 +103,11 @@ def form_from_payload(review, key, payload):
     if not isinstance(states, list) or not all(isinstance(s, str) for s in states):
         raise ValueError('states must be a list of state names.')
     base, states, _ = normalise(payload.get('base', ''), states)
+    extra = payload.get('extra') or {}
+    if not isinstance(extra, dict):
+        raise ValueError('extra must be an object.')
     return dict(base=base, state=states, new_state=str(payload.get('new_state', '')),
-                handling=payload.get('handling', ''), remarks=remarks)
+                handling=payload.get('handling', ''), remarks=remarks, extra=extra)
 
 
 def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):

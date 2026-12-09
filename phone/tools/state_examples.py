@@ -21,40 +21,46 @@ ARCHIVED_EXAMPLES=Path(__file__).with_name('fixtures')/'review-states'
 # No example until a real question-mark crop is verified by the user (work order 50): hidden.png was a grey rune
 # with a visible symbol, which is a black-and-white rune (monochrome). Neither labelled data nor the archive may offer one.
 NO_EXAMPLE=frozenset({'hidden'})
+LEGACY_EXAMPLE={'elf_mark':'race_mark'}   # an old elf_mark example shows under race_mark
+# User answers of 2026-12-09 about the saved pictures: they replace the generic caption of an ARCHIVE example only.
+EXAMPLE_NOTES={'hurricane':'example also carries thorn',
+               'briar':'the dark faded ring is briar; the corner mark is a race rune',
+               'race_mark':'Saved example: elf mark (妖精類)'}
 STATE_HINTS={
     'normal':'Plain color symbol. Use the ordinary match rule unless the current skill names this color or position.',
     'enhanced':'Bright rune with a highlighted symbol. Read the shield text for an enhanced-rune requirement.',
-    'frozen':'Ice covers the rune. Under skill 491 a survivor cannot match for three turns. Older labels also used Frozen for first-turn ice.',
+    'frozen':'The rune CANNOT be dissolved. It has 3 levels; each level has a different shape and colour. After each turn the level drops by one, so it can be dissolved only after 3 turns (from level 3). Optional: choose the level. Iced is a different state: an iced rune CAN be dissolved. Under skill 491 a survivor cannot match for three turns.',
     'fogged':'Gray fog hides the color. Read the fog skill before you select a route. Do not guess the base.',
     'shocked':'Electric light crosses the rune. Read 電擊 for the contact restriction and the required clear.',
     'locked':'The rune has a lock shimmer. Skill 1750 permits matches but reduces attack for each lock cleared.',
     'weathered':'A white mark crosses the center. Read the weathering skill for the effect of contact.',
     'bubble':'A translucent sphere covers the rune. Under skill 6951, clear a direct neighbor of each bubble.',
     'shattered':'Cracks cross a dark, broken cell. The 碎裂 rule excludes that position from the route and matches.',
-    'briar':'A dark rose or thorn ring covers the tile. You can cross it and match there, but must not end the drag there.',
+    'briar':'The mark of briar is the dark faded ring. You can cross it and match there, but must not end the drag there. A mark in the corner is a different attribute (a race rune).',
     'thorn':'A black thorn fence marks a sealed column. Runes can move through the column but cannot match inside it.',
     'shield':'A pale shield rim covers the rune. The shield travels with it. Read the skill for how many shields must remain.',
     'curse':'A pink flower badge sits in the top-right corner. It travels with the rune. Avoid clearing that rune.',
-    'iced':'New ice crystals cover a rune that can still match. Under skill 491, clear it on this turn before it freezes.',
-    'hurricane':'A gray cyclone hides a column. Its cells cannot match, start a drag, or form part of a route.',
+    'iced':'New ice crystals cover a rune that CAN be dissolved. Under skill 491, clear it on this turn before it freezes. Frozen is a different state: a frozen rune cannot be dissolved.',
+    'hurricane':'A gray cyclone hides a column. Its cells cannot match, start a drag, or form part of a route. States can stack: tick every state the rune shows (the saved example also carries thorn).',
     'burning':'A fire trail marks cells touched during the drag. Read the skill for how long each position burns.',
     'edge_no_clear':'Flames cover a fixed position. Avoid dissolving its rune, even in a cascade. This hazard is not limited to edge columns.',
     'no_solvable':'A prohibition ring and slash cover a rune. Read the skill to identify the color that must not dissolve.',
     'hidden':'A question mark replaces the rune. The type cannot be known: answer type unknown. A route may only guess.',
     'monochrome':'The color is gone (black and white) but the symbol is still visible. Read the rune type from the symbol.',
     'disguised':'The rune looks like another color. Select this only if separate evidence confirms the disguise.',
-    'elf_mark':'An Elf race emblem marks the rune. The emblem alone does not mean that the rune is enhanced.',
+    'elf_mark':'Old label. It reads as Race rune (種族符石) with race 妖精類; new answers use Race rune. The emblem alone does not mean that the rune is enhanced.',
+    'race_mark':'A race rune (種族符石): a race emblem in the corner of the rune. Every race has its own emblem; we only have an example of the elf mark (妖精類). The emblem alone does not mean that the rune is enhanced. Optional: choose the race.',
     'disaster_mark':'A purple skull marks Pandora’s 災害 position. It does not change the rune color or cancel another effect.',
     'go':'A GO marker identifies the required starting tile. Read the start and end conditions for this wave.',
     'end':'The end marker identifies an allowed release tile. It is not the GO marker.',
-    'puzzle_outline':'A border or dotted line marks the puzzle shape. Read the shield text for the required color and shape.',
+    'puzzle_outline':'A border or dotted line marks the puzzle shape. Tick this for a cell inside the outlined shape; the shape is read from the whole board. A puzzle is not about one rune: the outline spans several cells. Read the shield text for the required color and shape.',
     'new':'A visible mark is not on this list. Name it and read its skill text, or choose Unknown for handling.',
 }
 
 
 STATE_TITLES={'thorn':'Thorn (sealed column)','shocked':'Shocked (electric)','edge_no_clear':'Fiery no-clear position',
               'no_solvable':'No-solvable color ring','hidden':'Hidden (question mark)','monochrome':'Black and white (黑白符石)','disaster_mark':'Pandora mark (災害)',
-              'go':'GO (start)','end':'End marker'}
+              'go':'GO (start)','end':'End marker','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
 
 
 def local_crop(review,key,meta):
@@ -113,6 +119,7 @@ def pick(review,verified,queue,saved):
     def offer(state,kind,ref,caption,frame):
         for name in state_names(state):
             if name in NO_EXAMPLE: continue
+            name=LEGACY_EXAMPLE.get(name,name)
             # This documented skill-491 frame shows the first turn, before the ice hardens.
             # Its original user labels say 'frozen'. Change only which example is displayed.
             if name=='frozen' and frame=='22cb1e39d8e396ff2390fe15b805104435432f69f046b5c920996b67b7c8438b':
@@ -128,7 +135,7 @@ def pick(review,verified,queue,saved):
         except (OSError,ValueError): issues.add(key or sample)
     for state in STATES:
         if state not in examples and state!='new' and state not in NO_EXAMPLE and (ARCHIVED_EXAMPLES/(state+'.png')).is_file():
-            examples[state]=('archive',state,'Saved example: '+state)
+            examples[state]=('archive',state,EXAMPLE_NOTES.get(state,'Saved example: '+state))
     return examples,issues
 
 

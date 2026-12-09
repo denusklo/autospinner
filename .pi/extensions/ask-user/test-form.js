@@ -86,6 +86,7 @@ function colourPng(name, r, g, b, size = 32) {
   return file;
 }
 
+const NL = String.fromCharCode(10);
 let count = 0;
 const pending = [];
 function suite(name, lib) {
@@ -392,7 +393,7 @@ function suite(name, lib) {
 
   // ---- work order 50: pictures without terminal image support (half blocks), state rules, contact sheet ----------
   const noImages = !lib.getCapabilities().images;
-  const STATE_IDS = ['normal', 'enhanced', 'frozen', 'fogged', 'shocked', 'locked', 'weathered', 'bubble', 'shattered', 'briar', 'thorn', 'shield', 'curse', 'iced', 'hurricane', 'burning', 'edge_no_clear', 'no_solvable', 'hidden', 'monochrome', 'disguised', 'elf_mark', 'disaster_mark', 'go', 'end', 'puzzle_outline', 'new'];
+  const STATE_IDS = ['normal', 'enhanced', 'frozen', 'fogged', 'shocked', 'locked', 'weathered', 'bubble', 'shattered', 'briar', 'thorn', 'shield', 'curse', 'iced', 'hurricane', 'burning', 'edge_no_clear', 'no_solvable', 'hidden', 'monochrome', 'disguised', 'race_mark', 'disaster_mark', 'go', 'end', 'puzzle_outline', 'new'];
   const TYPE_IDS = ['water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown'];
   const withPictures = () => {
     const state_info = {};
@@ -623,6 +624,58 @@ function suite(name, lib) {
     const asked = make({ ...PREPARED, question: 'q', crop }, undefined);   // a free-text question has no contact sheet
     asked.send('a');
     assert.doesNotMatch(asked.comp.render(100).join('\n'), /contact sheet/i);
+  });
+
+  test('optional frozen level and race: digits choose them for the state under the cursor, shown, stored, cleared on untick', () => {
+    const prepared = { ...PREPARED, crop, states: ['normal', 'frozen', 'race_mark', 'locked', 'new'] };
+    const r = make(prepared, undefined);
+    r.send('down', 'enter', 'down', 'space');                      // frozen ticked, cursor on it
+    let text = r.comp.render(100).join(NL);
+    assert.match(text, /optional frozen level: 1 level 1, 2 level 2, 3 level 3, 0 not sure/);
+    r.send('3');
+    assert.match(r.comp.render(100).join(NL), /chosen: level 3/);
+    assert.match(r.comp.render(100).join(NL), /ticked: frozen \(level 3\)/);
+    r.send('3');                                                   // the same key again clears it
+    assert.doesNotMatch(r.comp.render(100).join(NL), /chosen: level/);
+    r.send('2', 'down', 'space', '6');                             // level 2; race_mark ticked, race 6 = 妖精類
+    text = r.comp.render(100).join(NL);
+    assert.match(text, /optional race: 1 神族, 2 魔族, 3 人類, 4 獸類, 5 龍類, 6 妖精類, 7 機械族, 0 not sure/);
+    assert.match(text, /ticked: frozen \(level 2\), race_mark \(妖精類\)/);
+    r.send('down', '5');                                           // on locked: digits do nothing
+    assert.match(r.comp.render(100).join(NL), /frozen \(level 2\), race_mark \(妖精類\)/);
+    r.send('up', '0');                                             // race: not sure
+    assert.match(r.comp.render(100).join(NL), /race_mark \(not sure\)/);
+    const filled = make(prepared, undefined);
+    filled.send('down', 'enter', 'down', 'space', '1', 'tab', 'tab', 'tab', 'tab');
+    filled.send('enter');
+    assert.equal(filled.calls, 0);                                 // handling missing: stays open
+    const logic = require('./logic.js');
+    const payload = logic.buildPayload({ ...prepared, bases: PREPARED.bases, handling: PREPARED.handling }, { base: 'water', states: ['frozen', 'race_mark'], handling: 'unknown', remarks: '', extra: { frozen_level: 'level 1', race: '龍類' } });
+    assert.deepEqual(payload.extra, { frozen_level: 'level 1', race: '龍類' });
+    const none = logic.buildPayload({ ...prepared, bases: PREPARED.bases, handling: PREPARED.handling }, { base: 'water', states: ['locked'], handling: 'unknown', remarks: '', extra: { frozen_level: 'level 1', race: '龍類' } });
+    assert.equal(none.extra, undefined);                           // details of a state that is not ticked are dropped
+    assert.throws(() => logic.buildPayload({ ...prepared, bases: PREPARED.bases, handling: PREPARED.handling }, { base: 'water', states: ['frozen'], handling: 'unknown', extra: { frozen_level: 'level 9' } }), /level/);
+    const untick = make(prepared, undefined);
+    untick.send('down', 'enter', 'down', 'space', '2', 'space');
+    assert.doesNotMatch(untick.comp.render(100).join(NL), /level 2/);
+  });
+
+  test('an old elf_mark answer opens as race_mark with race 妖精類; elf_mark is not offered; no choice means no extra', () => {
+    const prepared = { ...PREPARED, crop, states: ['normal', 'elf_mark', 'race_mark', 'new'] };
+    const r = make({ ...prepared, existing_answer: { base: 'wood', states: ['elf_mark'], handling: 'unknown', extra: {} } }, undefined);
+    const text = r.comp.render(100).join(NL);
+    assert.match(text, /2 States: race_mark \(妖精類\)/);
+    r.send('tab', 'tab');                                          // to the states list: no elf_mark entry
+    r.send('shiftTab', 'shiftTab');
+    assert.doesNotMatch(r.comp.render(100).join(NL), /elf_mark/);
+    const saved = make({ ...prepared, existing_answer: { base: 'wood', states: ['race_mark'], handling: 'must clear', extra: { race: '神族' } } }, undefined);
+    assert.match(saved.comp.render(100).join(NL), /2 States: race_mark \(神族\)/);
+    saved.send('tab', 'tab', 'tab', 'tab', 'enter');
+    assert.equal(saved.calls, 1);
+    assert.deepEqual(saved.value.extra, { race: '神族' });
+    const plain = make({ ...prepared, existing_answer: { base: 'wood', states: ['normal'], handling: 'must clear' } }, undefined);
+    plain.send('tab', 'tab', 'tab', 'tab', 'enter');
+    assert.equal(require('./logic.js').buildPayload({ ...prepared, bases: PREPARED.bases, handling: PREPARED.handling }, plain.value).extra, undefined);
   });
 
   test('done is called once even if keys keep arriving', () => {

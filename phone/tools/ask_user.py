@@ -149,7 +149,8 @@ def answer_record(key, meta, row, prompt):
         raise WaitError(f'Invalid saved state for {key}: {e}')
     return dict(id=key, col=meta.get('col'), row=meta.get('row'), kind=meta.get('kind'), question=prompt or None,
                 label=row.get('label', ''), base=row.get('base', ''), states=states, handling=row.get('handling', ''),
-                remarks=row.get('remarks', ''), answer=row.get('answer', ''), who=row['who'], time=row['time'])
+                remarks=row.get('remarks', ''), answer=row.get('answer', ''), who=row['who'], time=row['time'],
+                extra=q.read_extra(row.get('extra', '')))
 
 
 def wait_for_answers(review, keys, timeout=DEFAULT_TIMEOUT, poll=DEFAULT_POLL, sleep=time.sleep, clock=time.monotonic):

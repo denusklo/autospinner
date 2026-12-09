@@ -11,5 +11,6 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | Backpack, duplicates, card operations | [Backpack skill](../../.agents/skills/tos-backpack/SKILL.md) |
 | Card inventory and team candidates | [Team glossary skill](../../.agents/skills/tos-team-glossary/SKILL.md) |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
+| What do the rune states mean (frozen, iced, race rune, hurricane ...)? | [rune-states.md](rune-states.md) |
 | Unbuilt mechanics and tool work | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |
 | What does the solver do today? | [algorithm.js](../../algorithm.js), [verify.js](../../verify.js) |

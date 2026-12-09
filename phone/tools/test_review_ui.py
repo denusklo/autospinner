@@ -49,7 +49,7 @@ EXAMPLE_SOURCES={
     'shield':('screenshots/20260712-190008_after-spin.png',1,3),
     'edge_no_clear':('screenshots/20260712-160600_after-spin.png',0,2),
     'hurricane':('hurricane_a.png',0,2),
-    'elf_mark':('screenshots/w5-20261206-021439/w5.png',2,0),
+    'race_mark':('screenshots/w5-20261206-021439/w5.png',2,0),
     'puzzle_outline':('screenshots/enota4-20261203-001504/pz.png',4,2),
     'frozen':('datasets/cells/disagreements/89ffaa477a7c3d15fecb4d257a4131916a54ac0436f1cac692b485377916ab37/1-2.png',None,None),
     'thorn':('datasets/cells/disagreements/466a3c6e33cfd279c98e0440cc190ed740a4e39fa00a177ae97169d2ba660210/0-1.png',None,None),

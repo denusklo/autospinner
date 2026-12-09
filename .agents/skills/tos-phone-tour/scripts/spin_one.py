@@ -35,10 +35,10 @@ def run(folder, name, flags):
         raise ValueError('Expected a run directory and a simple spin name.')
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()
-    profile = route_limit.profile_for(adb[-1])   # the profile that the drag will use for this device
     ref, plan = folder/(name+'.ref.raw'), folder/(name+'.log')
     dry = '--dry' in flags
     options = [s for s in flags if s != '--dry']
+    profile = route_limit.profile_for(adb[-1])   # the profile that the drag will use for this device
     options = route_flags(options, profile)
     expires = time.monotonic() + drag.ATTEMPT_SECONDS
     with plan.open('xb') as out:

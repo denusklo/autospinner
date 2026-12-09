@@ -1,0 +1,31 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD — DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Wood       | Dark       | Heart      | Wood       | Dark       | Heart      |
+[TOS] r1    | Wood       | Light      | Heart      | Dark       | Water      | Heart      |
+[TOS] r2    | Water      | Heart      | Water      | Fire       | Water      | Fire       |
+[TOS] r3    | Wood       | Wood       | Water      | Dark       | Light      | Heart      |
+[TOS] r4    | Light      | Heart      | Dark       | Water      | Light      | Fire       |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] CELL_FLAGS_ROWS=000000|000000|000000|006000|060000
+[TOS] FIRST_WAVE_NO=Light (forbidden only in wave 1; cascades after gravity are allowed)
+[TOS] FIRST_WAVE_HAVE_TARGET=Dark:5
+[TOS] WORKERS=15 (beam sharded ~40/worker; --workers 1 for exact sequential)
+[TOS] SOLVE ms=1031 engine=DoraSolver start=0,2 moves=46 first=5 firstAttr=3 firstRunes=17 combos=7 chains=3 weight=41
+[TOS] PATH=0,2 0,3 1,3 1,2 1,1 2,1 2,2 3,2 3,1 4,1 4,2 5,2 5,3 4,3 4,4 3,4 3,3 3,2 2,2 1,2 1,1 2,1 3,1 4,1 4,2 4,3 4,4 3,4 3,3 3,2 2,2 2,1 1,1 1,0 2,0 3,0 4,0 4,1 3,1 2,1 1,1 1,0 2,0 2,1 3,1 3,0 4,0
+[TOS] BOARD — AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Wood       | Wood       | Dark       | Fire       | Water      | Heart      |
+[TOS] r1    | Wood       | Heart      | Water      | Dark       | Water      | Heart      |
+[TOS] r2    | Wood       | Heart      | Water      | Light      | Light      | Heart      |
+[TOS] r3    | Wood       | Heart      | Water      | Fire       | Water      | Light      |
+[TOS] r4    | Light      | Heart      | Dark       | Dark       | Dark       | Fire       |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=0,0 0,1 0,2 0,3 5,0 5,1 5,2 1,1 1,2 1,3 1,4 2,1 2,2 2,3 2,4 3,4 4,4
+[TOS] FIRST_WAVE_NO_RESULT=Light:0 ok
+[TOS] FIRST_WAVE_HAVE_RESULT=Dark:3 ok
+[TOS] DRY_RUN=1 (no touch sent)

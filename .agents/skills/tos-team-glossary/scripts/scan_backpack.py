@@ -433,16 +433,19 @@ class Scanner:
 
     # --- capture
     def grab(self, name=None):
+        if name and (self.run / name).exists():   # work order 62: a capture never replaces a saved frame
+            raise ScanStop(f'File already exists: {self.run / name}')
         data = self.dev.screencap()
         frame = decode(data)
         if name:
-            (self.run / name).write_bytes(data)
+            with (self.run / name).open('xb') as dest:
+                dest.write(data)
         self.last_frame = frame
         return frame, data
 
     def stop_with(self, message):
         name = f'stop-{datetime.now():%Y%m%d-%H%M%S}.png'
-        if self.last_frame is not None:
+        if self.last_frame is not None and not (self.run / name).exists():   # work order 62: never over an existing capture
             cv2.imwrite(str(self.run / name), self.last_frame)
         raise ScanStop(f'{message} (frame {name})')
 

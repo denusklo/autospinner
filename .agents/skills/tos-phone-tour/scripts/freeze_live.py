@@ -599,8 +599,11 @@ class Device:
         return 'screenrecord' in out and name in out
 
     def png(self, path, timeout=20):
+        if Path(path).exists():   # work order 62: a capture never replaces a saved frame (answers cite them by hash)
+            raise ValueError(f'File already exists: {path}')
         data = sp.check_output(self.a + ['exec-out', 'screencap', '-p'], timeout=timeout)
-        Path(path).write_bytes(data)
+        with Path(path).open('xb') as dest:
+            dest.write(data)
         return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
     def touch(self):

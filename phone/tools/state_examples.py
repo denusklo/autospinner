@@ -54,13 +54,16 @@ STATE_HINTS={
     'go':'A GO marker identifies the required starting tile. Read the start and end conditions for this wave.',
     'end':'The end marker identifies an allowed release tile. It is not the GO marker.',
     'puzzle_outline':'A border or dotted line marks the puzzle shape. Tick this for a cell inside the outlined shape; the shape is read from the whole board. A puzzle is not about one rune: the outline spans several cells. Read the shield text for the required color and shape.',
+    'sticky':'A bright glow pulses on the rune and speckles drift around it. When a drag touches it, the move stops there (user answer, 2026-12-10). Never route through it; handling: do not touch. A route may only end on it when the solver says so.',
+    'blessed':'加護: a glass shield with a pale rim covers the rune (seen after the Pandora active). The rune plays as its base colour: read the colour under the shield. The picture is close to the old state shield (the shield that blocks a dissolve): tick blessed only when the skill is 加護.',
+    'shot':'A beam crosses a whole row and washes out the colours of its runes. A touch on a cell of that row stops the move, like sticky. Tick it for the cells of the beam row; a route must not pass through the row.',
     'new':'A visible mark is not on this list. Name it and read its skill text, or choose Unknown for handling.',
 }
 
 
 STATE_TITLES={'thorn':'Thorn (sealed column)','shocked':'Shocked (electric)','edge_no_clear':'Fiery no-clear position',
               'no_solvable':'No-solvable color ring','hidden':'Hidden (question mark)','monochrome':'Black and white (黑白符石)','disaster_mark':'Pandora mark (災害)',
-              'go':'GO (start)','end':'End marker','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
+              'go':'GO (start)','end':'End marker','sticky':'Sticky (touch stops the move)','blessed':'Blessed (加護, shield badge)','shot':'Shot row (beam, touch stops the move)','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
 
 
 def local_crop(review,key,meta):

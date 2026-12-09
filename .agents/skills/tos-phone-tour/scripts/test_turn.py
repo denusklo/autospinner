@@ -1650,11 +1650,23 @@ class TurnTests(unittest.TestCase):
         for y in range(4, 86, 5):
             dotted[y, 2] += 32
         self.assertFalse(turn.edge_line_ok(np.clip(dotted, 0, 255).astype(np.uint8), label, gallery))   # clean line, quiet cell
-        rng = np.random.RandomState(7)
         self.assertFalse(turn.edge_line_ok(np.clip(dotted, 0, 255).astype(np.uint8), label, gallery, shimmer=True))
-        shimmer = np.clip(example.astype(np.int16) + rng.choice([-20, 20], example.shape[:2])[:, :, None], 0, 255).astype(np.uint8)
-        self.assertFalse(turn.edge_line_ok(shimmer, label, gallery))                                     # few inexact cells: strict
-        self.assertTrue(turn.edge_line_ok(shimmer, label, gallery, shimmer=True))                                   # the whole cell differs: edge as noisy as the inside
+        # Work order 62 (review 57): a shimmer is small in amplitude (here 40 % of the pixels by +-12: more than CELL_WEAK, less
+        # than CELL_EDGE_STRONG); an outline dot is not. The faint outline on a shimmering cell must stop.
+        for name in ('Water', 'Wood', 'Heart', 'Dark'):
+            label, example = next((b, e) for b, e in gallery if b == name)
+            rng = np.random.RandomState(7)
+            noise = np.where(rng.rand(90, 90) < 0.4, rng.choice([-12, 12], (90, 90)), 0)
+            shimmer = np.clip(example.astype(np.int16) + noise[:, :, None], 0, 255).astype(np.uint8)
+            with self.subTest(name):
+                self.assertFalse(turn.edge_line_ok(shimmer, label, gallery))                      # few inexact cells: strict
+                self.assertTrue(turn.edge_line_ok(shimmer, label, gallery, shimmer=True))          # the whole cell shimmers: passes
+                for contrast in (32, 64):   # contrast 23 on the real shimmering board z1d: test_replay_52 (here the +-12 noise can hide half of the dots)
+                    outlined = shimmer.astype(np.int16)
+                    for y in range(4, 86, 5):
+                        outlined[y, 2] += contrast
+                        outlined[y, 87] += contrast
+                    self.assertFalse(turn.edge_line_ok(np.clip(outlined, 0, 255).astype(np.uint8), label, gallery, shimmer=True), contrast)
 
     # --- work order 52, point 5: an enhanced rune that the reader calls X^ is passed to the solver as its base colour ---
     def run8_frame(self):

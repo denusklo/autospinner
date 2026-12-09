@@ -1,0 +1,28 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD — DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Heart      | Light      | Dark       | Dark       | Heart      | Dark       |
+[TOS] r1    | Light      | Heart      | Dark       | Dark       | Dark       | Light      |
+[TOS] r2    | Heart      | Dark       | Heart      | Heart      | Heart      | Light      |
+[TOS] r3    | Heart      | Light      | Light      | Light      | Heart      | Heart      |
+[TOS] r4    | Heart      | Dark       | Heart      | Heart      | Light      | Heart      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] CLEAR_ALL_TARGET=Dark:8 (strict: thorn-column runes must be dragged out and dissolved)
+[TOS] WORKERS=15 (beam sharded ~134/worker; --workers 1 for exact sequential)
+[TOS] SOLVE ms=1164 engine=DoraSolver start=1,4 moves=28 first=6 firstAttr=3 firstRunes=21 combos=8 chains=2 weight=45
+[TOS] PATH=1,4 2,4 3,4 3,3 3,2 3,1 4,1 4,0 3,0 3,1 2,1 2,2 3,2 3,1 2,1 1,1 0,1 0,2 1,2 2,2 3,2 4,2 5,2 5,3 4,3 4,4 3,4 3,3 3,2
+[TOS] BOARD — AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Heart      | Light      | Dark       | Dark       | Dark       | Dark       |
+[TOS] r1    | Heart      | Light      | Heart      | Heart      | Heart      | Light      |
+[TOS] r2    | Dark       | Dark       | Dark       | Dark       | Light      | Heart      |
+[TOS] r3    | Heart      | Light      | Light      | Heart      | Light      | Heart      |
+[TOS] r4    | Heart      | Heart      | Heart      | Heart      | Light      | Heart      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=2,0 3,0 4,0 5,0 2,1 3,1 4,1 0,2 1,2 2,2 3,2 4,2 4,3 4,4 5,2 5,3 5,4 0,4 1,4 2,4 3,4
+[TOS] CLEAR_ALL=Dark:8/8 ok
+[TOS] DRY_RUN=1 (no touch sent)

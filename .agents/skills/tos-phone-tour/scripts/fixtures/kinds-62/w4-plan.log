@@ -1,0 +1,29 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD — DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Water      | Water      | Water      | Light      | Water      | Wood       |
+[TOS] r1    | Fire       | Fire       | Fire       | Light      | Fire       | Wood       |
+[TOS] r2    | Wood       | Wood       | Wood       | Dark       | Dark       | Water      |
+[TOS] r3    | Light      | Light      | Light      | Heart      | Fire       | Light      |
+[TOS] r4    | Dark       | Dark       | Dark       | Wood       | Fire       | Water      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] CELL_FLAGS_ROWS=666000|666000|666000|666000|666000
+[TOS] FIRST_WAVE_HAVE_TARGET=Water:6,Fire:6,Wood:6,Light:6,Dark:5
+[TOS] WORKERS=15 (beam sharded ~40/worker; --workers 1 for exact sequential)
+[TOS] SOLVE ms=509 engine=DoraSolver start=3,4 moves=31 first=9 firstAttr=9 firstRunes=29 combos=9 chains=1 weight=47
+[TOS] PATH=3,4 4,4 4,3 5,3 5,4 4,4 3,4 3,3 4,3 4,2 3,2 3,3 4,3 4,2 4,1 5,1 5,0 4,0 4,1 5,1 5,2 5,3 4,3 4,4 3,4 3,3 4,3 5,3 5,4 4,4 4,3 4,2
+[TOS] BOARD — AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Water      | Water      | Water      | Light      | Wood       | Water      |
+[TOS] r1    | Fire       | Fire       | Fire       | Light      | Wood       | Water      |
+[TOS] r2    | Wood       | Wood       | Wood       | Light      | Wood       | Water      |
+[TOS] r3    | Light      | Light      | Light      | Fire       | Fire       | Fire       |
+[TOS] r4    | Dark       | Dark       | Dark       | Dark       | Dark       | Heart      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=0,0 1,0 2,0 3,0 3,1 3,2 4,0 4,1 4,2 5,0 5,1 5,2 0,1 1,1 2,1 0,2 1,2 2,2 0,3 1,3 2,3 3,3 4,3 5,3 0,4 1,4 2,4 3,4 4,4
+[TOS] FIRST_WAVE_HAVE_RESULT=Water:6,Fire:6,Wood:6,Light:6,Dark:5 ok
+[TOS] DRY_RUN=1 (no touch sent)

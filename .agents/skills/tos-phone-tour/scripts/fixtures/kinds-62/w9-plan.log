@@ -1,0 +1,8 @@
+[TOS] PUZZLE_MASK=1,0;1,1;1,2;2,2;3,2 source=manual
+[TOS] BOARD_ROW0=Heart,Light,Light,Light,Heart,Light
+[TOS] BOARD_ROW1=Dark,Heart,Dark,Heart,Heart,Light
+[TOS] BOARD_ROW2=Heart,Heart,Dark,Heart,Light,Light
+[TOS] BOARD_ROW3=Light,Light,Dark,Light,Light,Dark
+[TOS] BOARD_ROW4=Light,Dark,Heart,Dark,Light,Heart
+[TOS] PATH=1,1 2,1 2,0 1,0 1,1 0,1 0,2 1,2 2,2 2,3 3,3 3,4 4,4 4,3 4,2 3,2 3,3
+[TOS] DRY_RUN=1 (no touch sent)

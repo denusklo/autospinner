@@ -22,6 +22,19 @@ Work order 44: a rune under the grey no-entry sign (state no_solvable) is accept
 blocked (NO_SOLVABLE= for every batch, or FIRST_WAVE_NO=) AND the first-batch cells it clears, read from
 BOARD_AFTER_ROW and FIRST_WAVE_CLEARED, hold none of that colour. A rune under the lock glow (state locked) is accepted
 when the plan log reports AVOID_CLEAR_RESULT (the predicted count of locked runes cleared, which the commander reads).
+
+Work order 62 (animated states by KIND, state_kinds.py): the glow of a sticky rune, the shield of a blessed (加護) rune and
+the beam over a shot row animate, so no two frames show the same pixels. The user's answer for ONE cell names the kind (the
+crop becomes an exemplar of it). A cell is accepted when (1) state_kinds sees the kind with confidence, (2) a user answer
+for that state exists (known_states.KnownStates.kind_handling: any cell, the handling was given) and (3) the plan obeys the
+handling: sticky and shot cells (a touch stops the move, handling do not touch): the route does not start on, pass
+through or end on such a cell, and may end on it only when the plan marks the cell as electric (`^` in its board rows:
+the solver planned the stop) or says STOP_END_OK=x,y; blessed (plays as its base colour): the plan's letter at the cell is
+the colour under the shield; thorn (the reader's `*`): the plan names the column in SEALED_COLS. One line per accepted cell
+goes to PreTouch.notes (drag.py logs it). An unknown look (a hazy cell far from every sticky example, a shield below the
+limit, a flag that no kind explains) still refuses and asks. A mark whose colour cannot be read (a skull under a thorn)
+refuses only when its cell is on the route or in the first-batch clear (FIRST_WAVE_CLEARED); otherwise it is accepted with a
+log line.
 """
 import re
 import sys
@@ -36,6 +49,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 PHONE = ROOT/'phone'
 PLAIN = ('Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart')
+ORDINARY_HANDLING = 'normal (no special rule)'
+ASK_KIND = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame and let the user answer with the state {state} '
+            'and its handling (one answer for any cell names the kind), then plan again.')
 ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame, let the user answer on the '
        'review page, then plan again. A hand-written board file does not replace the answer.')
 
@@ -44,8 +60,27 @@ class Refused(ValueError):
     """Caller converts this into drag.GuardRefusal (exit 1, no touch)."""
 
 
+def _board_tokens(text):
+    """{row: [6 tokens]} of the plan's board: the BOARD_ROW lines, else the first table after `BOARD — DETECTED`."""
+    rows = {}
+    for m in re.finditer(r'^\[TOS\] BOARD_ROW([0-4])=(.*)$', text or '', re.M):
+        tokens = [c.strip().split(':')[0] for c in m[2].split(',')]
+        if len(tokens) == 6:
+            rows[int(m[1])] = tokens
+    if len(rows) != 5:
+        rows = {}
+        after = (text or '').split('BOARD — DETECTED', 1)
+        if len(after) == 2:
+            for m in re.finditer(r'^\[TOS\] r([0-4]) +\| (.*)$', after[1], re.M):
+                tokens = [c.strip() for c in m[2].strip().strip('|').split('|')]
+                if len(tokens) == 6 and int(m[1]) not in rows:
+                    rows[int(m[1])] = tokens
+    return rows
+
+
 def plan_letters(text):
-    """{(x, y): letter} from the BOARD_ROW lines of a plan log, or {} when the plan carries no board."""
+    """{(x, y): letter} from the BOARD_ROW lines of a plan log, or {} when the plan carries no board (or a cell has a
+    flag such as `*` that this reader does not name: no colour check is made then; work order 62 left this as it was)."""
     names = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
     rows = {}
     for m in re.finditer(r'^\[TOS\] BOARD_ROW([0-4])=(.*)$', text or '', re.M):
@@ -55,6 +90,39 @@ def plan_letters(text):
     if len(rows) != 5:
         return {}
     return {(x, y): rows[y][x] for y in range(5) for x in range(6)}
+
+
+def plan_suffixes(text):
+    """{(x, y): suffix characters of the cell token} from the plan's board rows (`Water^`, `Heart*` ...)."""
+    rows = _board_tokens(text)
+    if len(rows) != 5:
+        return {}
+    return {(x, y): re.sub(r'^[A-Za-z]+', '', rows[y][x]) for y in range(5) for x in range(6)}
+
+
+def sealed_columns(text):
+    """The columns of `[TOS] SEALED_COLS=[0,5]` (thorn), or None when the plan has no such line."""
+    m = re.search(r'^\[TOS\] SEALED_COLS=\[([0-9, ]*)\]', text or '', re.M)
+    return None if m is None else {int(c) for c in re.findall(r'\d', m[1])}
+
+
+def first_batch(text):
+    """The cells that the first dissolve of the plan clears (FIRST_WAVE_CLEARED), or None when the plan does not say."""
+    m = re.search(r'^\[TOS\] FIRST_WAVE_CLEARED=(.*)$', text or '', re.M)
+    return None if m is None else {tuple(map(int, p.split(','))) for p in m[1].split()}
+
+
+def stop_end_ok(text):
+    """Cells that the plan says its route may end on although a touch stops the move there (`STOP_END_OK=x,y ...`)."""
+    cells = set()
+    for m in re.finditer(r'^\[TOS\] STOP_END_OK=(.*)$', text or '', re.M):
+        cells |= {tuple(map(int, p.split(','))) for p in m[1].split() if re.fullmatch(r'\d,\d', p)}
+    return cells
+
+
+def cv2_error():
+    import cv2
+    return cv2.error
 
 
 def upscale(frame):
@@ -129,6 +197,7 @@ class PreTouch:
         self._flagged = []
         self.notes = []        # one line per enhanced rune that was accepted as its base colour (the caller logs them)
         self.enhanced_data = None   # directory of the cell classifier; None = the default one
+        self.exemplars = None       # state_kinds.Exemplars, built on first use
 
     def _rules(self):
         if self.rules is None:
@@ -138,6 +207,9 @@ class PreTouch:
                 self.rules = known_states.KnownStates(self.review or known_states.REVIEW)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise Refused(f'The saved user answers are invalid ({error}). No touch.') from error
+            for line in self.rules.skipped_lines():   # work order 62: one bad answer is skipped alone, never the whole store
+                print(line, file=sys.stderr)
+                self._note(line)
         return self.rules
 
     def _require(self, full, cells):
@@ -189,6 +261,7 @@ class PreTouch:
             self._colour_agrees(frame, cell, skull=True)
             known.add(cell)
         known |= self._enhanced(frame, flagged)
+        known |= self._kinds(frame, found, flagged, known)
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
         return [c for c in cells if (c[0], c[1]) not in known]
 
@@ -205,7 +278,8 @@ class PreTouch:
             return set()
         import cv2
         native = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
-        accepted = enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native)
+        accepted = enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native,
+                                    exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
         for cell, note in accepted.items():
             planned = self.letters.get(cell)
             if planned is not None and planned != note['letter']:
@@ -249,32 +323,138 @@ class PreTouch:
                 known.add(cell)
         return known
 
+    def _kind_exemplars(self):
+        """state_kinds.Exemplars: the saved examples plus the crops of the user's answers (a user answer teaches the kind)."""
+        if self.exemplars is None:
+            import state_kinds
+            self.exemplars = state_kinds.Exemplars(lambda: {state: self._rules().exemplars(state) for state in state_kinds.KINDS})
+        return self.exemplars
+
+    def _note(self, line):
+        if line not in self.notes:
+            self.notes.append(line)
+
+    def _kind_answer(self, state, cells, expect):
+        """The saved handling of STATE; Refused unless a user answer exists and it is EXPECT (None: any given handling)."""
+        handling, reason = self._rules().kind_handling(state)
+        where = ' '.join(f'{x},{y}' for x, y in sorted(cells))
+        if handling is None:
+            raise Refused(f'Rune state {state} at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state=state))
+        if expect is not None and handling != expect:
+            raise Refused(f'Rune state {state} at {where}: the user answered the handling "{handling}", but this check only knows '
+                          f'"{expect}". No touch.')
+        return handling
+
+    def _stop_route(self, stop):
+        """STOP {(x, y): state}: cells where a touch stops the move. The route must not start on, pass through or end on
+        one, except that it may end on one the plan marks electric (`^`) or lists in STOP_END_OK."""
+        if self.route is None:
+            raise Refused('Cells where a touch stops the move are on the board (' + ', '.join(f'{x},{y} {s}' for (x, y), s in sorted(stop.items()))
+                          + ') but no plan route was given. No touch.')
+        suffix, allowed = plan_suffixes(self.plan_text), stop_end_ok(self.plan_text)
+        last = len(self.route) - 1
+        for i, cell in enumerate(self.route):
+            if cell not in stop:
+                continue
+            if i == last and i > 0 and ('^' in suffix.get(cell, '') or cell in allowed):
+                continue
+            how = 'starts on' if i == 0 else 'ends on' if i == last else 'passes through'
+            raise Refused(f'The plan route {how} the {stop[cell]} cell {cell[0]},{cell[1]}: a touch stops the move there. '
+                          + ('A route may end on it only if the plan marks the cell electric (^ in BOARD_ROW) or has STOP_END_OK=%d,%d. ' % cell if i == last else '')
+                          + 'No touch.')
+
+    def _kinds(self, frame, found, flagged, done):
+        """Work order 62: explain cells by the kind of their state. Returns the set of flagged cells that a kind explains.
+
+        Sticky and shot cells are looked for on EVERY cell (the reader may not flag them) because the route must avoid them.
+        Blessed shields and thorn columns only explain cells that the reader flagged."""
+        import state_kinds
+        try:
+            seen = state_kinds.recognise(frame, self._kind_exemplars())
+        except (OSError, ValueError, KeyError, cv2_error()) as error:
+            raise Refused(f'Cannot read the rune states of the board ({error}). No touch.') from error
+        labels = {(x, y): label for x, y, label in self._flagged}
+        stop = {cell: s.state for cell, kinds in seen.cells.items() for s in kinds if s.state in state_kinds.STOP_KINDS and s.confident}
+        explained = set()
+        if stop:
+            for state in sorted(set(stop.values())):
+                self._kind_answer(state, [c for c, v in stop.items() if v == state], 'do not touch')
+            self._stop_route(stop)
+            for cell, state in sorted(stop.items(), key=lambda t: (t[0][1], t[0][0])):
+                detail = next(s.detail for s in seen.cells[cell] if s.state == state)
+                self._note(f'cell {cell[0]},{cell[1]}: {state} ({detail}); the user answered {state} (do not touch); the plan route avoids it')
+                if cell in flagged:
+                    explained.add(cell)
+        columns = sealed_columns(self.plan_text)
+        for cell in sorted(flagged, key=lambda c: (c[1], c[0])):
+            if cell in explained or cell in done:
+                continue
+            label = labels.get(cell, '')
+            flags = ''.join(ch for ch in label if not ch.isalpha())
+            kinds = {s.state: s for s in seen.cells.get(cell, [])}
+            if not flags or any(ch not in '*+^' for ch in flags):
+                continue                         # a flag that no kind explains: the cell stays unknown
+            if ('+' in flags or '^' in flags) and 'blessed' not in kinds:
+                continue                         # a shield or glow that is no known kind
+            if '*' in flags:
+                if columns is None or cell[0] not in columns:
+                    continue                     # the plan does not know the thorn column: the cell stays unknown
+                self._kind_answer('thorn', [cell], None)
+                self._note(f'cell {cell[0]},{cell[1]}: thorn ({label}); the user answered thorn; the plan seals column {cell[0]} (SEALED_COLS)')
+            if 'blessed' in kinds:
+                self._kind_answer('blessed', [cell], ORDINARY_HANDLING)
+                self._blessed_colour(frame, cell, kinds['blessed'])
+            explained.add(cell)
+        return explained
+
+    def _blessed_colour(self, frame, cell, seen):
+        """A blessed rune plays as its base colour: the colour under the shield must be readable and agree with the plan."""
+        import marks
+        colour = marks.base_colour(frame, *cell, glow=True)
+        if colour is None:
+            if self._off_plan(cell):
+                self._note(f'cell {cell[0]},{cell[1]}: blessed ({seen.detail}); its colour is not readable but the cell is off the route and out of the first-batch clear; accepted')
+                return
+            raise Refused(f'The colour under the shield at {cell} is not readable and the plan does not show that the cell is off the route '
+                          f'and out of the first-batch clear (FIRST_WAVE_CLEARED). No touch.')
+        planned = self.letters.get(cell)
+        if planned is not None and planned != marks.LETTERS[colour]:
+            raise Refused(f'The plan has {planned} at {cell} but the rune under the shield is {colour}. No touch.')
+        self._note(f'cell {cell[0]},{cell[1]}: blessed ({seen.detail}); plays as {colour}; the user answered blessed (plays as its base colour)')
+
+    def _off_plan(self, cell):
+        """True when the plan proves that CELL is not on the route and not in the first-batch clear (work order 62)."""
+        batch = first_batch(self.plan_text)
+        return self.route is not None and batch is not None and cell not in self.route and cell not in batch
+
     def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False):
         import marks
         seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow)
         if seen is None:
-            raise Refused(f'The colour under the mark at {cell} is not readable. No touch.')
+            # Work order 62: a skull under a thorn hides its colour. That matters only if the cell is played: on the route or
+            # cleared by the first batch. A GO or END tag is always on the route.
+            if not tag and self._off_plan(cell):
+                line = (f'colour under the mark at {cell} is not readable; the cell is not on the route and not in the first-batch '
+                        f'clear (FIRST_WAVE_CLEARED), so it is accepted')
+                if line not in self.notes:
+                    self.notes.append(line)
+                return
+            raise Refused(f'The colour under the mark at {cell} is not readable. No touch.' if tag or self.route is None
+                          else f'The colour under the mark at {cell} is not readable and the plan does not show that the cell is '
+                               f'off the route and out of the first-batch clear (FIRST_WAVE_CLEARED). No touch.')
         planned = self.letters.get(cell)
         if planned is not None and planned != marks.LETTERS[seen]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {seen}. No touch.')
 
     def preflight(self):
         self.reference = self._read_reference()
-        cells = self.inspector(self.reference)
-        if cells:
-            cells = self.known_marks(self.reference, cells)
+        cells = self.known_marks(self.reference, self.inspector(self.reference) or [])   # always: sticky and shot cells matter on a frame that the reader accepts too
         if cells:
             self._require(upscale(self.reference), cells)
-        elif self.route is not None:
-            self.known_marks(self.reference, [])   # a GO frame without flagged cells still checks start and end
 
     def veto(self, live):
         """Inside the capture-age window: one reader run; a heavy answer lookup only if the live frame differs."""
-        cells = self.inspector(live)
-        if cells:
-            cells = self.known_marks(live, cells)
-        elif self.route is not None:
-            self.known_marks(live, [])
+        cells = self.known_marks(live, self.inspector(live) or [])
         if not cells:
             return
         full = upscale(live)

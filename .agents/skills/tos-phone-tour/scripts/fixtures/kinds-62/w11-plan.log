@@ -1,0 +1,8 @@
+[TOS] HAND_PLAN=commander exact-23 search (relic-run/s23.py): route stays in rows 1-3 and ends by entering the shot cell 1,0
+[TOS] BOARD_ROW0=Light,Fire,Light,Water,Water,Dark
+[TOS] BOARD_ROW1=Light,Water,Wood,Fire,Light,Heart
+[TOS] BOARD_ROW2=Heart,Dark,Dark,Water,Water,Water
+[TOS] BOARD_ROW3=Heart,Water,Dark,Heart,Dark,Dark
+[TOS] BOARD_ROW4=Heart,Dark,Heart,Heart,Fire,Heart
+[TOS] PATH=4,1 3,1 3,2 2,2 2,3 1,3 1,2 2,2 2,3 3,3 3,2 2,2 2,1 3,1 3,2 4,2 4,1 5,1 5,2 5,3 4,3 4,2 4,1 5,1 5,2 5,3 4,3 4,2 3,2 3,3 4,3 4,2 3,2 2,2 2,3 3,3 4,3 5,3 5,2 4,2 3,2 3,3 4,3 4,2 3,2 3,1 2,1 1,1 1,0
+[TOS] DRY_RUN=1 (no touch sent)

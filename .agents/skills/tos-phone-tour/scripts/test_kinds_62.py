@@ -200,6 +200,7 @@ class Answers(unittest.TestCase):
 
 STICKY = [('sticky', 'water', DO_NOT_TOUCH)]
 BLESSED = [('blessed', 'dark', ORDINARY, 'blessed-w4b-20.png')]
+SHIELD = [('shield', 'dark', ORDINARY, 'blessed-w4b-31.png')]
 THORN = [('thorn', 'heart', DO_NOT_TOUCH, 'sticky-heart-139.png')]
 SHOT = [('shot', 'heart', DO_NOT_TOUCH, 'blessed-w6b-53.png')]
 
@@ -338,7 +339,9 @@ class Blessed(Answers):
     def test_w7_needs_blessed_and_thorn_then_passes_with_a_line_for_each_cell(self):
         self.assertIn('blessed', self.refused('w7'))
         self.assertIn('state thorn', self.refused('w7', answers=BLESSED))
-        pre = self.accepted('w7', answers=BLESSED + THORN)
+        text = self.refused('w7', answers=BLESSED + THORN)   # review 62 M2: the `+` cell (5,0) looks like the old shield
+        self.assertIn('old state shield looks the same', text); self.assertIn('state shield', text)
+        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
         text = '\n'.join(pre.notes)
         self.assertEqual(len([n for n in pre.notes if ': blessed' in n]), 8)
         self.assertIn('thorn', text); self.assertIn('seals column 0', text); self.assertIn('seals column 5', text)
@@ -353,7 +356,7 @@ class Blessed(Answers):
 
     def test_a_thorn_column_the_plan_does_not_seal_stays_unknown(self):
         plan = compose('w7').replace('SEALED_COLS=[0,5]', 'SEALED_COLS=[0]')
-        self.assertIn('no unique user answer for these pixels', self.refused('w7', plan, BLESSED + THORN))
+        self.assertIn('no unique user answer for these pixels', self.refused('w7', plan, BLESSED + THORN + SHIELD))
 
 
 @model
@@ -361,23 +364,23 @@ class Skull(Answers):
     """Case d: the colour under a skull on a thorn cannot be read; that matters only if the cell is played."""
 
     def test_a_cell_off_the_route_and_out_of_the_first_batch_is_accepted_with_a_line(self):
-        pre = self.accepted('w7', answers=BLESSED + THORN)
+        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
         self.assertEqual(len([n for n in pre.notes if 'not readable' in n]), 1)
 
     def test_a_cell_on_the_route_is_refused(self):
-        text = self.refused('w8', answers=BLESSED + THORN)   # the recorded plan of w8 runs over 0,0
+        text = self.refused('w8', answers=BLESSED + THORN + SHIELD)   # the recorded plan of w8 runs over 0,0
         self.assertIn('not readable', text); self.assertIn('FIRST_WAVE_CLEARED', text)
         self.assertIn((0, 0), route_of(plan_of('w8')))
 
     def test_a_cell_in_the_first_batch_is_refused(self):
         plan = compose('w7')
         batch = [l for l in plan.splitlines() if 'FIRST_WAVE_CLEARED=' in l][0]
-        self.assertIn('not readable', self.refused('w7', plan.replace(batch, batch + ' 0,0'), BLESSED + THORN))
+        self.assertIn('not readable', self.refused('w7', plan.replace(batch, batch + ' 0,0'), BLESSED + THORN + SHIELD))
 
     def test_a_plan_that_does_not_say_what_it_clears_is_refused(self):
         plan = compose('w7')
         batch = [l for l in plan.splitlines() if 'FIRST_WAVE_CLEARED=' in l][0]
-        self.assertIn('not readable', self.refused('w7', plan.replace(batch, ''), BLESSED + THORN))
+        self.assertIn('not readable', self.refused('w7', plan.replace(batch, ''), BLESSED + THORN + SHIELD))
 
     def test_a_go_tag_is_always_on_the_route(self):
         pre = special_cells.PreTouch(None, route=[(0, 0), (1, 0)], plan_text='[TOS] FIRST_WAVE_CLEARED=2,2 3,3\n')
@@ -412,6 +415,66 @@ class Shot(Answers):
 
     def test_a_board_without_a_beam_needs_nothing(self):
         self.accepted('w9')   # the puzzle plan of wave 6 bar 1 (accepted before this work order too)
+
+
+class Round2(Answers):
+    """Review 62, round 1: held answers, blessed against shield, sticky only for a glow flag, taught enhanced handling."""
+
+    def hold(self, key):
+        import learn
+        row = known_states.sheet(self.review)[key]
+        return patch.object(learn, 'load_hold', return_value={key: {'answer_time': row['time'], 'reason': 'test'}})
+
+    def test_a_held_sticky_answer_opens_no_kind(self):
+        key = self.answer(*STICKY[0])
+        self.accepted('w2')   # the answer is in use ...
+        with self.hold(key):   # ... until it is held
+            self.assertIn('no user answer for the state sticky', self.refused('w2'))
+            rules = known_states.KnownStates(self.review)
+            self.assertEqual(rules.exemplars('sticky'), [])
+            self.assertEqual(rules.kind_handling('sticky')[0], None)
+
+    def test_a_held_answer_blocks_the_older_answer_of_the_same_cell(self):
+        old = self.answer('sticky', 'water', DO_NOT_TOUCH)
+        row = known_states.sheet(self.review)[old]
+        newer = dict(row, handling=ORDINARY, time='2099-01-01T00:00:00+00:00')
+        from review_queue import change
+        change(self.review, lambda rows: rows.update({old: newer}))
+        with self.hold(old) as _, patch.object(__import__('learn'), 'load_hold', return_value={old: {'answer_time': newer['time'], 'reason': 't'}}):
+            self.assertEqual(known_states.KnownStates(self.review).kind_handling('sticky')[0], None)
+
+    def test_a_held_enhanced_answer_teaches_nothing(self):
+        key = self.answer('enhanced', 'dark', ORDINARY, 'blessed-w4b-20.png')
+        self.assertEqual(len(known_states.KnownStates(self.review).exemplars_with_base('enhanced')), 1)
+        with self.hold(key):
+            self.assertEqual(known_states.KnownStates(self.review).exemplars_with_base('enhanced'), [])
+
+    def test_a_plus_cell_needs_the_shield_answer_too(self):
+        text = self.refused('w7', answers=BLESSED + THORN)
+        self.assertIn('state shield', text)
+        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
+        self.assertTrue(any('the picture is the same as the old state shield' in n for n in pre.notes))
+
+    def test_a_missing_plan_letter_is_logged_for_a_blessed_cell(self):
+        pre = self.accepted('w6', answers=BLESSED)
+        self.assertTrue(any('plan letter not checked' in n for n in pre.notes))
+
+    def test_a_hazy_cell_with_another_flag_is_not_explained_as_sticky(self):
+        """A cell that the reader calls frozen, locked ... (not a `^` glow) stays unknown even if it looks hazy and sticky."""
+        self.answer(*STICKY[0])
+        pre = self.pretouch('w2')
+        seen = state_kinds.recognise(frame_of('w2'), state_kinds.Exemplars())
+        with patch.object(state_kinds, 'recognise', return_value=seen):
+            left = pre.known_marks(frame_of('w2'), [(2, 3, 'Water#'), (1, 4, 'Water^')])
+        self.assertEqual(left, [(2, 3, 'Water#')])
+
+    @model
+    def test_the_taught_enhanced_path_uses_only_answers_with_a_handling(self):
+        """The old `fire / enhanced / unknown` answer (2026-12-04) must not teach."""
+        self.answer('enhanced', 'dark', 'unknown', 'blessed-w4b-20.png')
+        self.assertEqual(known_states.KnownStates(self.review).exemplars_with_base('enhanced'), [])
+        self.answer('enhanced', 'water', ORDINARY, 'sticky-water-139.png')
+        self.assertEqual([b for b, _ in known_states.KnownStates(self.review).exemplars_with_base('enhanced')], ['water'])
 
 
 class Store(Answers):

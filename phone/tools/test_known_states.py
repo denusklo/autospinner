@@ -298,6 +298,14 @@ class RulesTest(unittest.TestCase):
         self.assertIsNone(rules.lookup('dark', 'enhanced').token)
         self.assertIsNone(rules.lookup('water', 'enhanced').token)
 
+    def test_a_bad_time_skips_that_answer_alone(self):
+        good, _ = self.add(0, 'water', 'sticky', 'do not touch')
+        bad, row = self.add(3, 'heart', 'sticky', 'do not touch')
+        change(self.review, lambda rows: rows.update({bad: dict(row, time='not a time')}))
+        rules = self.rules()
+        self.assertEqual([k for k, _ in rules.skipped], [bad])
+        self.assertEqual(rules.kind_handling('sticky'), ('do not touch', ''))
+
     def test_audit_lists_skipped_answers(self):
         path2, tiles2, frame2 = self.other_frame('pre2.png', 11)
         self.add(0, 'water', 'sticky', 'do not touch')

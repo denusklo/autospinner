@@ -1,0 +1,131 @@
+"""Work order 56: the STATUS line (status.py) from saved frames. No device, no input."""
+import os
+from pathlib import Path
+import re
+import unittest
+
+import cv2
+import numpy as np
+
+import screen
+import status
+import turn
+
+SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
+FIELDS = ('wave', 'hp', 'enemy_cd', 'board', 'screen', 'changed', 'combos_seen')
+_reader = None
+
+
+def reader():
+    global _reader
+    _reader = _reader or screen.engine()
+    return _reader
+
+
+def fields(text):
+    assert text.startswith('STATUS '), text
+    out = dict(re.findall(r'(\w+)=(.*?)(?= \w+=|$)', text))
+    assert all(k in out for k in FIELDS), text
+    return out
+
+
+class Format(unittest.TestCase):
+    DATA = dict(warnings=[], result=False, dialog=[], buttons=[], transition=False, hp=(120, 200), enemy_cd=[2, 1], cd_complete=True,
+                wave_counters=[])
+
+    def test_battle_line_has_every_field(self):
+        f = fields(status.line(self.DATA, board='ordinary', changed='yes', wave=2))
+        self.assertEqual((f['wave'], f['hp'], f['enemy_cd'], f['board'], f['screen'], f['changed'], f['combos_seen']),
+                         ('2', '120/200 (60%)', '2,1', 'ordinary', 'battle', 'yes', '?'))
+
+    def test_unknown_fields_print_a_question_mark(self):
+        f = fields(status.line(status.UNKNOWN))
+        self.assertEqual((f['wave'], f['hp'], f['enemy_cd'], f['board'], f['screen'], f['changed']), ('?',) * 6)
+        # an incomplete CD reading is not a list
+        f = fields(status.line(dict(self.DATA, cd_complete=False), board='ordinary'))
+        self.assertEqual(f['enemy_cd'], '?')
+        # an impossible HP reading is not shown
+        f = fields(status.line(dict(self.DATA, hp=(300, 200)), board='ordinary'))
+        self.assertEqual(f['hp'], '?')
+        self.assertEqual(f['screen'], 'other')
+
+    def test_screens(self):
+        self.assertEqual(status.screen_state(dict(self.DATA, result=True, hp=None)), 'result')
+        self.assertEqual(status.screen_state(dict(self.DATA, dialog=['確定'])), 'dialog')
+        self.assertEqual(status.screen_state(dict(self.DATA, warnings=['x'])), 'dialog')
+        self.assertEqual(status.screen_state(dict(self.DATA, transition=True)), 'other')
+        self.assertEqual(status.screen_state(dict(self.DATA, warnings=None)), '?')
+        # a receipt behind a prompt is a dialog, not a result
+        self.assertEqual(status.screen_state(dict(self.DATA, result=True, hp=None, buttons=['確定'])), 'dialog')
+
+    def test_wave_only_from_a_single_valid_counter(self):
+        self.assertEqual(status.wave_of(dict(wave_counters=[(3, 8)])), 3)
+        self.assertIsNone(status.wave_of(dict(wave_counters=[None])))
+        self.assertIsNone(status.wave_of(dict(wave_counters=[(3, 8), (4, 8)])))
+        self.assertIsNone(status.wave_of(dict(wave_counters=[(9, 8)])))
+
+    def test_non_battle_screens_are_not_a_board(self):
+        for state in ('dialog', 'result', 'other'):
+            self.assertEqual(fields(status.line(status.UNKNOWN, state=state))['board'], 'not-a-board')
+
+    def test_planned_combos_and_marks_are_appended(self):
+        text = status.line(self.DATA, board='ordinary', planned='7', marks='skull:5,0')
+        self.assertTrue(text.endswith('combos_planned=7 marks=skull:5,0'), text)
+        self.assertEqual(status.planned_combos('[TOS] SOLVE ms=3 first=3 combos=7 chains=1'), '7')
+        self.assertIsNone(status.planned_combos('no solve line'))
+
+    def test_board_changed_from_two_frames(self):
+        a = np.zeros((1170, 540, 3), np.uint8); b = a.copy()
+        self.assertEqual(status.board_changed(a, b), 'no')
+        b[700:790, 0:90] = 255   # one cell
+        self.assertEqual(status.board_changed(a, b), 'yes')
+        self.assertEqual(status.board_changed(a, np.zeros((10, 10, 3), np.uint8)), '?')
+
+
+@unittest.skipUnless(SHOTS.is_dir(), 'saved local frames not available')
+class SavedFrames(unittest.TestCase):
+    def line(self, rel, **kw):
+        path = SHOTS/rel
+        if not path.is_file():
+            self.skipTest(f'saved frame not available: {rel}')
+        before = screen.read_frame(SHOTS/kw.pop('ref')) if 'ref' in kw else None
+        return fields(status.build(screen.read_frame(path), reader(), before=before, **kw))
+
+    def test_ordinary_arena_turn(self):
+        f = self.line('arena-1209/b1/turn-loop-ff6be26c0f7b454e8308b7706471f2b0/turn-001.png',
+                      ref='arena-1209/b1/turn-loop-ff6be26c0f7b454e8308b7706471f2b0/arena-start.png')
+        self.assertEqual((f['hp'], f['enemy_cd'], f['board'], f['screen'], f['changed']),
+                         ('232750/232750 (100%)', '1', 'ordinary', 'battle', 'no'))
+
+    def test_changed_board_after_a_move(self):
+        f = self.line('arena-1209/t2.png', ref='arena-1209/t1.png')
+        self.assertEqual((f['screen'], f['changed']), ('battle', 'yes'))
+
+    def test_special_cell_is_named(self):
+        f = self.line('arena-run-20261203-192938/fire-full.png')
+        self.assertEqual((f['board'], f['screen']), ('special:5,1', 'battle'))
+
+    def test_result_screen(self):
+        f = self.line('arena-run-20261203-193524/b3/result.png')
+        self.assertEqual((f['screen'], f['board'], f['hp']), ('result', 'not-a-board', '?'))
+
+    def test_other_screen_is_not_a_battle(self):
+        f = self.line('enota4-20261203-001504/dialog.png')
+        self.assertNotEqual(f['screen'], 'battle')
+        self.assertEqual(f['board'], 'not-a-board')
+
+
+class Docs(unittest.TestCase):
+    def test_help_says_when_to_read_a_picture(self):
+        for topic in ('spin', 'turn'):
+            text = (turn.HERE/'help'/f'{topic}.txt').read_text(encoding='utf-8')
+            self.assertIn('read a picture only when status shows', text.lower())
+
+    def test_spin_sh_prints_the_status_line(self):
+        text = (turn.HERE/'spin.sh').read_text(encoding='utf-8')
+        self.assertIn('status.py" --capture', text)
+        self.assertIn('--ref "$d/$name.ref.raw"', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

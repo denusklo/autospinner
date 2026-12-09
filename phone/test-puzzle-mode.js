@@ -22,7 +22,7 @@ const darkTs = require('./fixtures/puzzle-route/dark-t.json');
   assert.equal(drags,0);
   for (const {rows,mask,knownMoves} of darkTs) {
     const types = [...rows.join('')].map(c => 'wfgldh'.indexOf(c));
-    const args = ['--puzzle',mask.map(i => `${i%6},${Math.floor(i/6)}`).join(';'),'--dry','--puzzle-type','dark'];
+    const args = ['--puzzle',mask.map(i => `${i%6},${Math.floor(i/6)}`).join(';'),'--dry','--puzzle-type','dark','--first-combos','1+'];
     const input = {...io, types: () => types};
     const result = await runPuzzle([...args,'--time-ms','10000'],input);
     assert(result.path.length-1 <= knownMoves);
@@ -46,6 +46,19 @@ const darkTs = require('./fixtures/puzzle-route/dark-t.json');
     assert.deepEqual(result.mask,mask); assert.equal(result.type,3);
   }
   await assert.rejects(runPuzzle([...cross,'--dry'],{...io,types:()=>Array(30).fill(1)}),/No verified/);
+  // Work order 56: without --first-combos the floor steps down 5+, 4+, 3+, shape only, and says which one it used.
+  // arena-1209 battle 1 wave 3 (Water outline 3,1;4,1;5,1;5,2;5,3): 5+ has no route, 3+ has one; the old default gave first=1.
+  const logs = [], realLog = console.log; console.log = (...a) => logs.push(a.join(' '));
+  const wave3 = JSON.parse(require('node:fs').readFileSync(__dirname + '/fixtures/puzzle-route/arena-1209-b1w3.json', 'utf8'));
+  let ladder; try { ladder = await runPuzzle(['--puzzle', '3,1;4,1;5,1;5,2;5,3', '--dry'], {...io, types: () => wave3.types}); } finally { console.log = realLog; }
+  assert(ladder.combos >= 3, 'default floor must reach 3+ on the tonight board');
+  assert(logs.some(l => /^\[TOS\] PUZZLE_FLOOR=3\+ tried=5\+,4\+,3\+ stepped_down=yes/.test(l)), logs.join('|'));
+  logs.length = 0; console.log = (...a) => logs.push(a.join(' '));
+  try { await assert.rejects(runPuzzle(['--puzzle', '3,1;4,1;5,1;5,2;5,3', '--dry', '--first-combos', '5+'], {...io, types: () => wave3.types}), /No verified/);
+        const shape = await runPuzzle(['--puzzle', '3,1;4,1;5,1;5,2;5,3', '--dry', '--min-total-combos', '2'], {...io, types: () => wave3.types});
+        assert(shape.combos >= 1); } finally { console.log = realLog; }
+  assert(logs.some(l => /^\[TOS\] PUZZLE_FLOOR=\d\+ tried=/.test(l)));
+  await assert.rejects(runPuzzle(['--puzzle', '3,1;4,1;5,1;5,2;5,3', '--dry', '--first-combos', '5+', '--min-total-combos', '5'], io), /not both/);
   assert.equal(drags,0);
   console.log('Puzzle dispatch checks passed (mock touch only)');
 })().catch(err => {console.error(err);process.exitCode=1;});

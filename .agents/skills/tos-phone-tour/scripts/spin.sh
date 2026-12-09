@@ -64,4 +64,10 @@ else
   printf '%s\n' "$msg" >&2 || true
   record "$d" "$msg" || true
 fi
+# Work order 56: ONE STATUS line read by code from a fresh native frame, so the model need not open a picture on an ordinary
+# turn. It only reads (no touch), and it never changes the exit code. Failure to read it prints a STATUS line of `?`.
+status=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" 2>/dev/null | tail -n 1) || true
+[[ $status == STATUS* ]] || status='STATUS wave=? hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'
+printf '%s\n' "$status"
+record "$d" "$name | $status" || true
 exit "$rc"

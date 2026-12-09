@@ -78,8 +78,9 @@ def crop_png(full, x, y):
     return png.tobytes()
 
 
-def inspect(frame, timeout=10):
-    """Return None for 30 plain runes or a puzzle frame, else the list of (x, y, label) special cells."""
+def inspect(frame, timeout=10, detail=False):
+    """Return None for 30 plain runes or a puzzle frame, else the list of (x, y, label) special cells.
+    With detail=True a puzzle-outline frame returns the string 'puzzle' (work order 56: the STATUS line must not call it ordinary)."""
     import cv2
     upscale(frame)  # shape check
     image = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
@@ -92,6 +93,8 @@ def inspect(frame, timeout=10):
     text = proc.stdout.decode('utf-8', 'replace')
     if proc.returncode:
         raise Refused('The cell reader failed before touch. No touch. ' + text.strip()[:160])
+    if detail and re.search(r'^\[TOS\] ABORT=puzzle_outline', text, re.M):
+        return 'puzzle'
     if re.search(r'^\[TOS\] ORDINARY_CELLS=', text, re.M) or re.search(r'^\[TOS\] ABORT=puzzle_outline', text, re.M):
         return None
     if not re.search(r'^\[TOS\] ABORT=unknown-or-special ', text, re.M):

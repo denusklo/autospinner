@@ -19,6 +19,7 @@ import helptext
 import marks
 import screen
 import stage_plan
+import status
 import wave_id
 
 HERE = Path(__file__).resolve().parent
@@ -342,6 +343,8 @@ def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
         if np.array_equal(ref[y:Y], live):
             continue
         if ARENA:
+            if name == 'enemy' and not arena_cd_unchanged(old_cd, new_cd):
+                raise Stop('arena_defender_changed')
             if not arena_panel_unchanged(name, ref[y:Y], live):
                 raise Stop('arena_defender_changed' if name == 'enemy' else 'wave_stage_or_dialog_changed')
             continue
@@ -351,34 +354,46 @@ def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
             raise Stop('wave_stage_or_dialog_changed')
 
 
-# Arena: the defender and our portraits animate all the time, so no two captures are identical and there is no saved
-# idle phase to compare with. The first settled frame of the run is the reference; a panel counts as unchanged if
-# its low-pass image (6x6 block means) stays within these limits: share of blocks differing by more than 12 and by
-# more than 24 (max channel), and the largest block difference. Measured (work order 42):
-#   same defender, animating (arena-t1 new install):   enemy 1.3% / 0.0% / 27     party 9% / 4% / 100
-#   different defenders (arena-dec07, old install):     enemy 2.5-5.7% / 0.6-1.6% / 69-88   (party is our team: no signal)
-# The enemy limits sit between the two (margin 1.5x on the share above 12, 2x above 24, 1.8x on the largest block);
-# the party limits only catch gross changes (a dialog or a banner moves 97% of the blocks). A changed CD digit, a
-# different defender or any banner stops the loop for the agent.
+# Arena: the defender, the fog behind it and our portraits animate all the time, so no two captures are identical and
+# there is no saved idle phase to compare with. The first settled frame of the run is the reference. Work order 56: the
+# old rule (6x6 block means) refused tonight's three starts because the fog and smoke of the background moved
+# (2,000 to 2,900 pixels). Stable evidence is the SHAPE: the strong edges (Sobel magnitude on a blurred gray image above
+# EDGE_LEVEL) of the panel. Fog is soft and has no strong edge; a defender, a banner or a dialog has. A panel counts as
+# unchanged if at most the limit of its strong edge pixels (of either frame) lie farther than EDGE_REACH px from a
+# strong edge of the other frame. Measured on saved frames (540x1170, share of missing edge pixels):
+#   enemy panel (rows 120-503): same defender, 2026-12-09 starts 0.01 to 0.13%; same defender inside battles 0 to 21%
+#     (2026-12-09 arena-1209, 2026-12-07 arena-dec07-0052: 0 to 10%); different defenders 45 to 99%.
+#   party panel (rows 503-596): same team, animated 1.7 to 8.8% at the start, up to 32% turns apart; result screen, dialog or banner over it 46 to 83%.
+# Limits sit between the two (enemy 30%, party 40%). The enemy CD badge positions are checked as well (same count, same
+# place), so a defender that adds or loses a CD badge also stops the loop for the agent.
 ARENA = False
-ARENA_BLOCK = 6
-ARENA_LIMITS = dict(enemy=(0.02, 0.003, 50.0), party=(0.25, 0.10, 140.0))   # (share >12, share >24, largest block)
+EDGE_LEVEL = 160.0   # Sobel magnitude (gx, gy of the blurred gray image)
+EDGE_REACH = 3
+ARENA_LIMITS = dict(enemy=0.30, party=0.40)   # largest share of strong edge pixels without a partner in the other frame
 
 
-def low_pass(panel):
-    """Mean colour of each 6x6 block (a panel of 383 rows gives 63 rows of blocks)."""
-    h, w = panel.shape[0] // ARENA_BLOCK * ARENA_BLOCK, panel.shape[1] // ARENA_BLOCK * ARENA_BLOCK
-    return cv2.resize(panel[:h, :w], (w // ARENA_BLOCK, h // ARENA_BLOCK), interpolation=cv2.INTER_AREA)
+def strong_edges(panel):
+    gray = cv2.GaussianBlur(cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
+    return np.hypot(cv2.Sobel(gray, cv2.CV_32F, 1, 0), cv2.Sobel(gray, cv2.CV_32F, 0, 1)) > EDGE_LEVEL
 
 
-def panel_blocks(ref, live):
-    return cv2.absdiff(low_pass(ref), low_pass(live)).max(2).astype(np.float32)
+def edge_miss(ref, live):
+    """Largest share of the strong edge pixels of one panel that has no strong edge of the other within EDGE_REACH px."""
+    a, b = strong_edges(ref), strong_edges(live)
+    kernel = np.ones((2*EDGE_REACH+1,)*2, np.uint8)
+    near_a, near_b = cv2.dilate(a.astype(np.uint8), kernel) > 0, cv2.dilate(b.astype(np.uint8), kernel) > 0
+    return max(float((a & ~near_b).sum()) / max(int(a.sum()), 1), float((b & ~near_a).sum()) / max(int(b.sum()), 1))
 
 
 def arena_panel_unchanged(name, ref, live):
-    blocks = panel_blocks(ref, live)
-    low, high, top = ARENA_LIMITS[name]
-    return float((blocks > 12).mean()) <= low and float((blocks > 24).mean()) <= high and float(blocks.max()) <= top
+    return edge_miss(ref, live) <= ARENA_LIMITS[name]
+
+
+def arena_cd_unchanged(old, new):
+    """CD badges: both readings missing or either one empty is no evidence; otherwise same count, same places."""
+    if not old or not new:
+        return True
+    return len(old) == len(new) and all(abs(ox-nx) <= 4 for (ox,_),(nx,_) in zip(old,new))
 
 
 def tiles(board):
@@ -872,6 +887,27 @@ def timed(record, name):
         record['seconds'][name] = round(time.monotonic() - start, 3)
 
 
+def turn_status(post, pre, attempt, record, before_layout, wave):
+    """Work order 56: the ONE STATUS line of this turn (status.py), from the post-move sample when there is one, else from the
+    frame that was read before the move. Reads only what the turn already read; a field without a reader is `?`."""
+    if post.final is not None and post.final[0] is not None:
+        data, state = post.final
+        shown = {'battle': 'battle', 'banner': 'other', 'finished': 'result'}.get(state) or status.screen_state(data)
+        if state == 'battle' and data.get('layout') is not None:
+            board = 'ordinary'   # inspect_cells accepted all 30 cells under the ordinary-cell rules
+        else:
+            board = 'not-a-board' if shown in ('dialog', 'result', 'other') else '?'
+        after = record.get('post_layout')
+        changed = 'yes' if after is not None and before_layout is not None and after != before_layout else (
+            'no' if after is not None and before_layout is not None else '?')
+        return status.line(data, board=board, changed=changed, wave=wave, state=shown)
+    if pre is not None:
+        shown = status.screen_state(pre)
+        return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
+                           changed='no' if not attempt.down else '?', wave=wave, state=shown)
+    return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, state='?')
+
+
 def append_record(path, record):
     line = json.dumps(record) + '\n'
     with path.open('a', encoding='utf-8') as f:
@@ -895,6 +931,7 @@ class PostSamples:
         self.order = []
         self.count = 0
         self.overflow = False
+        self.final = None   # (scan data, state) of the last sample that was read, for the STATUS line
 
     def add(self, raw):
         self.count += 1
@@ -938,6 +975,7 @@ class PostSamples:
             receipt |= state == 'finished'
         else:
             sample = self.count  # Include consecutive copies of the final sample.
+        self.final = (data, state)
         if state != 'battle':
             record['post_event'] = dict(sample=sample, state=state, screen=data)
             if error is not None:
@@ -1240,6 +1278,13 @@ def run_turns(a, adb, output, profile, session):
             status['post_state'] = record['post_event']['state']
         if audit_issue is not None:
             audit_stop(status, audit_issue)
+        try:
+            wave_now = book.observed_wave if book else (a.wave if a.stage else None)
+            status['status_line'] = turn_status(post, locals().get('data'), attempt, record, locals().get('layout'), wave_now)
+            record['status_line'] = status['status_line']
+            drag.emit(sys.stderr, status['status_line'])
+        except Exception as error:   # a status line never changes the outcome of the turn
+            status['status_line'] = f'STATUS wave=? hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}'
         record.update(status, total_s=round(time.monotonic()-start, 3))
         try:
             append_record(output/'turns.jsonl', record)

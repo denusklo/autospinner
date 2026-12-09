@@ -40,3 +40,9 @@ Each turn `turn.py` reads the frame for known marks and adds solver flags; it re
 - **Lock glow** (state `locked`; 千變靈狐・稻荷 "each locked rune cleared = team attack -20%"): `--avoid-clear=g` (soft penalty per rune cleared, any batch; `--avoid-clear-penalty=N`, default 6). The log line `AVOID_CLEAR_RESULT=Wood:N locked_cleared=N attack_loss_percent=...` is the predicted count; `turns.jsonl` keeps it as `locked_cleared_predicted`. It works with the plain solver only (not `--first-combos max`, not `--rearrange`).
 - Seen only: sign on Water, glow on Wood. Any other colour or mark is not recognised and still stops. A Pandora skull stops the loop (drag.py accepts it on a typed plan).
 - A plan option and a mark may not set the same flag (`mark_flag_conflict`). The plan field `skill_rules` (arena template) maps skill text to the rule: `stage_plan.py --rule "TEXT"`.
+
+STATUS LINE (work order 56)
+---------------------------
+Each turn prints ONE line on stderr (and keeps it as `status_line` in turns.jsonl and the final JSON): `STATUS wave=.. hp=<cur>/<max> (<pct>%) enemy_cd=.. board=ordinary|special:<cells>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=?`, read by code from the frame after the move (`?` = no reader). Read a picture only when STATUS shows special, dialog, other, ? in a field you need, or HP below the plan's stop level.
+
+ARENA START (work order 56): the arena identity check compares strong edges (shape), not pixels, so moving fog behind the defender no longer stops the loop (`arena_defender_changed`, `wave_stage_or_dialog_changed` on the 2026-12-09 starts). A different defender, a dialog, a banner or a result screen still stops it. A puzzle wave hands off with its combo floor (`--min-total-combos N`).

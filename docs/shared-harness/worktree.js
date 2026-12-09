@@ -1,0 +1,148 @@
+/*
+Status: COMPLETE
+Purpose: Builder worktrees (AGENTS.md "Builders work in a separate copy"): create, check, merge and remove one worktree per work order.
+Usage: node docs/shared-harness/worktree.js create ORDER   git worktree add <main>-wt/ORDER -b wo/ORDER master
+       node docs/shared-harness/worktree.js check ORDER    fail (exit 1) on any junction or symlink inside the worktree
+       node docs/shared-harness/worktree.js merge ORDER    commander only: refuse a dirty main folder, merge wo/ORDER with --no-ff, then run harness-check.js --full
+       node docs/shared-harness/worktree.js remove ORDER   run check, then `git worktree remove` (never forced; git itself refuses a dirty worktree)
+Options: --repo PATH (any path inside the repository; default: this script's repository), --base BRANCH (default master),
+         --ignore-untracked (merge: untracked files in the main folder do not count as dirty).
+ORDER is letters, digits, dot, dash or underscore, e.g. 49 or 49b. Worktree: <main folder>-wt/ORDER; branch wo/ORDER.
+Exit codes: 0 done, 1 a check or the harness failed, 2 refused (bad input, dirty folder, conflict).
+Nothing here touches the phone. A merge conflict is aborted (git merge --abort) and leaves the main folder as it was.
+*/
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+class Refused extends Error {}
+
+function git(cwd, args, options = {}) {
+  const safe = ['-c', `safe.directory=${cwd.replace(/\\/g, '/')}`];
+  const result = spawnSync('git', [...safe, '-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) throw new Refused(`git could not run: ${result.error.message}`);
+  if (result.status !== 0 && !options.allowFail) {
+    throw new Refused(`git ${args.join(' ')} failed (exit ${result.status}): ${(result.stderr || result.stdout || '').trim()}`);
+  }
+  return result;
+}
+
+function checkOrder(order) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(order || '')) throw new Refused(`bad ORDER ${JSON.stringify(order)}: use letters, digits, dot, dash, underscore`);
+  if (order.endsWith('.') || order.includes('..') || order.endsWith('.lock')) throw new Refused(`bad ORDER ${JSON.stringify(order)}`);
+  return order;
+}
+
+/** The main working folder: the first entry of `git worktree list`. */
+function mainFolder(repo) {
+  const out = git(repo, ['worktree', 'list', '--porcelain']).stdout;
+  const first = /^worktree (.+)$/m.exec(out);
+  if (!first) throw new Refused('cannot find the main folder of this repository');
+  return path.resolve(first[1].trim());
+}
+
+function locate(repo, order) {
+  checkOrder(order);
+  const main = mainFolder(repo);
+  return { main, dir: path.join(`${main}-wt`, order), branch: `wo/${order}` };
+}
+
+/** Every junction or symlink below dir (not following it). The `.git` entry of a worktree is a plain file and is skipped. */
+function findLinks(dir) {
+  const found = [];
+  (function walk(current) {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (current === dir && entry.name === '.git') continue;
+      const info = fs.lstatSync(full);
+      if (info.isSymbolicLink()) found.push(full);   // Node reports a Windows junction as a symbolic link
+      else if (info.isDirectory()) walk(full);
+    }
+  })(dir);
+  return found;
+}
+
+function create(repo, order, base) {
+  const { main, dir, branch } = locate(repo, order);
+  if (fs.existsSync(dir)) throw new Refused(`${dir} already exists`);
+  if (git(main, ['rev-parse', '--verify', '--quiet', `refs/heads/${base}`], { allowFail: true }).status !== 0) throw new Refused(`base branch ${base} does not exist`);
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  git(main, ['worktree', 'add', dir, '-b', branch, base]);
+  console.log(`created ${dir} on ${branch} (from ${base}). No junctions or symlinks into the main folder; Python: <main>\\.venv\\Scripts\\python.exe`);
+  return 0;
+}
+
+function check(repo, order) {
+  const { dir } = locate(repo, order);
+  if (!fs.existsSync(dir)) throw new Refused(`${dir} does not exist`);
+  const links = findLinks(dir);
+  if (links.length) {
+    console.error(`FAIL ${links.length} junction(s) or symlink(s) inside ${dir}:\n  ${links.join('\n  ')}`);
+    return 1;
+  }
+  console.log(`PASS no junction or symlink inside ${dir}`);
+  return 0;
+}
+
+function merge(repo, order, base, ignoreUntracked) {
+  const { main, dir, branch } = locate(repo, order);
+  if (git(main, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status !== 0) throw new Refused(`branch ${branch} does not exist`);
+  const status = git(main, ['status', '--porcelain', ignoreUntracked ? '--untracked-files=no' : '--untracked-files=normal']).stdout.trim();
+  if (status) throw new Refused(`the main folder is dirty; nothing merged:\n${status}`);
+  const current = git(main, ['branch', '--show-current']).stdout.trim();
+  if (current !== base) throw new Refused(`the main folder is on ${JSON.stringify(current)}, not ${base}; nothing merged`);
+  if (fs.existsSync(dir) && git(dir, ['status', '--porcelain']).stdout.trim()) throw new Refused(`the worktree ${dir} has uncommitted changes; the builder must commit first`);
+  const done = git(main, ['merge', '--no-ff', '-m', `Merge ${branch}`, branch], { allowFail: true });
+  if (done.status !== 0) {
+    git(main, ['merge', '--abort'], { allowFail: true });
+    throw new Refused(`merge of ${branch} failed and was aborted:\n${(done.stdout + done.stderr).trim()}`);
+  }
+  console.log(`merged ${branch} into ${base} with --no-ff`);
+  const harness = path.join(main, 'docs', 'shared-harness', 'harness-check.js');
+  if (!fs.existsSync(harness)) throw new Refused(`merged, but ${harness} is missing: run the full check by hand`);
+  const result = spawnSync(process.execPath, [harness, '--full'], { cwd: main, stdio: 'inherit' });
+  if (result.status !== 0) {
+    console.error(`harness-check.js --full FAILED (exit ${result.status}) after the merge; the merge commit stays: fix forward or revert it by hand`);
+    return 1;
+  }
+  console.log('harness-check.js --full passed');
+  return 0;
+}
+
+function remove(repo, order) {
+  const { main, dir } = locate(repo, order);
+  if (!fs.existsSync(dir)) throw new Refused(`${dir} does not exist`);
+  if (check(repo, order) !== 0) {
+    console.error('remove stopped: take the links out first (delete the link itself, never its target).');
+    return 1;
+  }
+  git(main, ['worktree', 'remove', dir]);   // no force: git refuses a dirty or locked worktree
+  console.log(`removed ${dir} (the branch wo/${order} is kept; delete it with git branch -d once merged)`);
+  return 0;
+}
+
+function main(argv) {
+  const args = [...argv];
+  const take = name => { const i = args.indexOf(name); if (i < 0) return null; const [, value] = args.splice(i, 2); return value; };
+  const flag = name => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true; };
+  try {
+    const repo = path.resolve(take('--repo') || path.join(__dirname, '..', '..'));
+    const base = take('--base') || 'master';
+    const ignoreUntracked = flag('--ignore-untracked');
+    const [command, order, ...extra] = args;
+    if (extra.length || !['create', 'check', 'merge', 'remove'].includes(command)) throw new Refused('usage: worktree.js create|check|merge|remove ORDER [--repo PATH] [--base BRANCH] [--ignore-untracked]');
+    if (command === 'create') return create(repo, order, base);
+    if (command === 'check') return check(repo, order);
+    if (command === 'merge') return merge(repo, order, base, ignoreUntracked);
+    return remove(repo, order);
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    console.error(`REFUSED ${error.message}`);
+    return 2;
+  }
+}
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
+module.exports = { main, findLinks, mainFolder, locate };

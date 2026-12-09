@@ -12,7 +12,6 @@ let keep = 2;
 const text = rows.map(r => r.map(t => (t === 'g' && keep-- <= 0 ? 'w' : t)).join(' ')).join('\n');   // leave 2 Wood
 const file = path.join(os.tmpdir(), `have-few-${process.pid}.txt`);
 fs.writeFileSync(file, text);
-const t0 = Date.now();
 const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--dry', '--board', file, '--first-wave-have=w,f,g,l,d'], { encoding: 'utf8' });
 fs.unlinkSync(file);
 const out = r.stdout + r.stderr;
@@ -21,5 +20,5 @@ const lines = out.split(/\r?\n/).filter(l => /first-wave-have-too-few/.test(l));
 assert.strictEqual(lines.length, 1, out);
 assert.match(lines[0], /need 3 Wood, board has 2: play a setup turn/);
 assert.ok(!/SOLVE /.test(out), 'no search ran');
-assert.ok(Date.now() - t0 < 3000, 'answers at once');
+assert.ok(!/HAVE_SEARCH_STATES/.test(out), 'no search ran');
 console.log('PASS test-have-toofew');

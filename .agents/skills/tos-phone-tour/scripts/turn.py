@@ -529,33 +529,51 @@ def cell_strong_stats(cell, example, bottom=False):
 CELL_GLOBAL_MIN = 21
 CELL_WEAK = 8
 CELL_EDGE_LINE = 10
-CELL_EDGE_RATIO = 3
-CELL_SHIMMER_MIN = 12   # this many inexact cells: the render shimmers on the board; the edge line is then judged against the interior
+CELL_SHIMMER_MIN = 12   # this many inexact cells: the render shimmers on the board; the edge line is then judged with a higher threshold
+# Work order 62 (review 57, Medium): on a shimmering board (12 to 20 inexact cells) the edge lines of a plain cell are noisy
+# at the weak threshold (up to 53 pixels in one line, as many as a faint dotted outline gives) so the faint outline of a
+# cell with a noisy interior was no longer stopped. Shimmer is small in amplitude, an outline dot is not: counted at
+# CELL_EDGE_STRONG (a pixel that differs by more than 16) the worst edge line of the 18 inexact cells of arena-1209 z1, z1b,
+# z1c, z1d (72 cell readings) has at most 13 such pixels, and the same cells with a 1 px dotted outline (dots every 5 px at
+# the lines 2 and 87, contrast 23, 32 and 64) have 17 to 26. The limit is 15. An outline of contrast 18 or less is not stopped
+# on a shimmering board (6 to 19 pixels, no limit separates it); on a board with few inexact cells the strict rule above
+# (weak threshold, limit 10) still stops it.
+CELL_EDGE_STRONG = 16
+CELL_EDGE_STRONG_LINE = 15
 EDGE_LINES = (1, 2, 3, 4, 85, 86, 87, 88)
 
 
-def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False):
-    """True if no edge row or column of CELL stands out against its NEAREST exemplar of LABEL (work order 57).
+def _edge_top(diff, threshold, bottom):
+    flags = diff > threshold
+    if bottom:
+        flags[CELL_BOTTOM_BAND:] = False
+    return max([int(flags[r].sum()) for r in EDGE_LINES] + [int(flags[:, c].sum()) for c in EDGE_LINES])
 
-    SHIMMER is false (few inexact cells on the board): at most CELL_EDGE_LINE weak pixels in any edge line, as in work order
-    52 (a skull, crack or outline on an otherwise exact board; the strong-pixel limits and the reader alone do not see them).
-    SHIMMER is true (CELL_SHIMMER_MIN or more inexact cells; arena-1209/z1 has 18): the following applies. The nearest exemplar is the one with the fewest weak differences (a far exemplar has a noisy interior and would hide
-    a line). The weak differences in the worst edge line (TOP) must be at most CELL_EDGE_LINE, or at most CELL_EDGE_RATIO
-    times the worst row or column of the cell INTERIOR (rows and columns 10..79). A faint outline is a clean line on a
-    quiet cell (interior 2, edge line 17 to 34); a render shimmer or a sub-pixel shift lifts the edge AND the interior
-    (plain Wood 3,0 of arena-1209/z1d: edge line 47, interior 30)."""
-    best = None
+
+def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False):
+    """True if no edge row or column of CELL stands out against its exemplars of LABEL (work orders 52, 57 and 62).
+
+    SHIMMER is false (few inexact cells on the board): the cell passes if for ANY exemplar of the label at most CELL_EDGE_LINE
+    pixels in any edge line differ by more than CELL_WEAK (work order 52: a skull, crack or outline on an otherwise exact
+    board; the strong-pixel limits and the reader alone do not see them).
+    SHIMMER is true (CELL_SHIMMER_MIN or more inexact cells; arena-1209/z1 has 18): the NEAREST exemplar (the one with the
+    fewest weak differences; a far exemplar has a noisy interior and would hide a line) must have at most
+    CELL_EDGE_STRONG_LINE pixels in any edge line that differ by more than CELL_EDGE_STRONG."""
+    nearest = None
     for base, example in gallery:
         if base != label:
             continue
-        weak = cell_difference(cell, example) > CELL_WEAK
+        diff = cell_difference(cell, example)
+        weak = diff > CELL_WEAK
         if bottom:
             weak[CELL_BOTTOM_BAND:] = False
-        top = max([int(weak[r].sum()) for r in EDGE_LINES] + [int(weak[:, c].sum()) for c in EDGE_LINES])
-        inner = max(int(weak[10:80].sum(1).max()), int(weak[:, 10:80].sum(0).max()))
-        if best is None or int(weak.sum()) < best[0]:
-            best = (int(weak.sum()), top, inner)
-    return best is None or best[1] <= CELL_EDGE_LINE or (shimmer and best[1] <= CELL_EDGE_RATIO * max(best[2], 1))
+        if not shimmer and _edge_top(diff, CELL_WEAK, bottom) <= CELL_EDGE_LINE:
+            return True
+        if nearest is None or int(weak.sum()) < nearest[0]:
+            nearest = (int(weak.sum()), diff)
+    if nearest is None:
+        return True
+    return shimmer and _edge_top(nearest[1], CELL_EDGE_STRONG, bottom) <= CELL_EDGE_STRONG_LINE
 
 
 def within_band(cell, example):
@@ -630,7 +648,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         if answers is None:
             import board_answers
             try:
-                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels)
+                answers = board_answers.recent(review, now, board=cells, similar=answer_pixels, skip=set(exempt))
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
@@ -701,8 +719,18 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
     return out, lines
 
 
+def solver_flags(flags, limit, room, ladder, enhanced):
+    """The flags of one planning call: FLAGS, the route limit, --route-room (what the move time and the profile would allow, only when
+    a plan's max-path made the limit smaller: the NOT_FOUND text names the cause), --ladder, and the enhanced marks."""
+    return merge_mark_cells(flags + [f'--max-moves={limit}'] + ([f'--route-room={room}'] if limit < room else []) + (['--ladder'] if ladder else []), enhanced)
+
+
 def merge_mark_cells(flags, marks):
-    """FLAGS with --mark-cells extended by MARKS {(x, y): letter} (one flag, cells joined by +)."""
+    """FLAGS with --mark-cells extended by MARKS {(x, y): letter} (one flag, cells joined by +).
+
+    Work order 61: MARKS are enhanced runes (turn.enhanced_marks: confirmed by enhanced.resolve or by a user answer). When the solver
+    flags carry --first-wave-have-enhanced, the same cells are also passed as --enhanced-cell (the identity the demand needs); without
+    that demand the flags are exactly as before."""
     if not marks:
         return list(flags)
     extra = '+'.join(f'{x},{y}:{letter}' for (x, y), letter in sorted(marks.items()))
@@ -711,7 +739,15 @@ def merge_mark_cells(flags, marks):
         if f.startswith('--mark-cells='):
             f, merged = f + '+' + extra, True
         out.append(f)
-    return out if merged else out + ['--mark-cells=' + extra]
+    out = out if merged else out + ['--mark-cells=' + extra]
+    if any(f.startswith('--first-wave-have-enhanced=') for f in flags):
+        cells = '+'.join(f'{x},{y}' for (x, y) in sorted(marks))
+        typed = [i for i, f in enumerate(out) if f.startswith('--enhanced-cell=')]
+        if typed:
+            out[typed[0]] += '+' + cells
+        else:
+            out.append('--enhanced-cell=' + cells)
+    return out
 
 
 def enhanced_letters(framed, cells):
@@ -719,8 +755,16 @@ def enhanced_letters(framed, cells):
     sys.path.insert(0, str(PHONE / 'tools'))
     import enhanced
     import special_cells
+    def taught():   # work order 62: the answered enhanced crops (any colour) teach the kind; read only when a colour needs them
+        import board_answers
+        import known_states
+        try:
+            return known_states.KnownStates(board_answers.review_dir()).exemplars_with_base('enhanced')
+        except (OSError, ValueError, KeyError, TypeError, cv2.error):
+            return []
     try:
-        return enhanced.resolve(special_cells.upscale(framed), cells, colour=cv2.resize(framed, (1080, 2340), interpolation=cv2.INTER_NEAREST))
+        return enhanced.resolve(special_cells.upscale(framed), cells, colour=cv2.resize(framed, (1080, 2340), interpolation=cv2.INTER_NEAREST),
+                                exemplars=taught)
     except (OSError, ValueError, KeyError, cv2.error):
         return {}
 
@@ -1246,9 +1290,13 @@ def run_turns(a, adb, output, profile, session):
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
                             for line in enhanced_lines:
                                 print(stem, line, file=f)
-                    limit = min(route_limit.max_moves(a.move_time, profile), a.move_limit or 999) if a.ladder else route_limit.max_moves(a.move_time, profile)   # a plan's max-path caps its route; a typed --max-path only pins the first search
-                    record.update(max_moves=limit, ladder=a.ladder)
-                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'] + [f'--max-moves={limit}'] + (['--ladder'] if a.ladder else []), enhanced), a.solver_seconds, plan, a.min_total_combos)
+                    # Work order 61 (review 59, M1): on the device schedule (Wi-Fi) every sleep line costs overhead, so the limit and the check count it.
+                    sleep_ms = route_limit.device_sleep_ms(adb, profile)
+                    room = route_limit.max_moves(a.move_time, profile, sleep_ms)   # what the move time and the profile allow
+                    limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
+                    record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
+                    # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
+                    path, labels = dry(frame, solver_flags(a.flags + marked['flags'], limit, room, a.ladder, enhanced), a.solver_seconds, plan, a.min_total_combos)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
@@ -1256,7 +1304,7 @@ def run_turns(a, adb, output, profile, session):
                     if moves > limit:
                         raise Stop(f'max_moves_exceeded:{moves}>{limit}')
                     try:
-                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.move_time)
+                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.move_time, sleep_ms)
                     except ValueError as e:
                         raise Stop(str(e)) from e
                 with timed(record, 'plain_cells'):

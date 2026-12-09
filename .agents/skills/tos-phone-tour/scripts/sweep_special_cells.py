@@ -101,15 +101,34 @@ def base_board():
     return board, gallery
 
 
-def sweep(review=None, shots=None, positions=(0, 29), limit=40, log=print):
-    """Bounded sweep: the first LIMIT special tiles (real labelled crops first), each at POSITIONS, with its own colour
-    (labelled ones) or Water and Heart. Returns (checked, accepted); ACCEPTED lists tiles that ordinary() takes as ordinary
-    on rule a alone (no answer, no enhanced rule): there must be none."""
+def shimmer_base(shots):
+    """Work order 62 (review 57): the real shimmering board arena-1209/z1d (18 inexact plain cells: the shimmer branch of the
+    edge-line guard) and the colour labels of the reader. Returns (board, labels) or None when the frame is not there."""
+    import subprocess
+    path = Path(shots) / 'arena-1209' / 'z1d.ref.raw'
+    if not path.is_file():
+        return None
+    frame = drag.raw_frame(path.read_bytes())
+    marks_, _ = turn.enhanced_marks(frame, answers=[])
+    result = subprocess.run(['node', str(turn.PHONE / 'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', '--first-combos=5+',
+                             *turn.merge_mark_cells([], marks_)], input=turn.frame_input(frame), capture_output=True, timeout=120)
+    _, labels = turn.parse_plan(result.returncode, result.stdout.decode('utf-8-sig'))
+    return drag.board(frame).copy(), list(labels)
+
+
+def sweep(review=None, shots=None, positions=(0, 29), limit=40, log=print, base=None, select=None):
+    """Bounded sweep: the first LIMIT special tiles (real labelled crops first; None = all), each at POSITIONS, with its own
+    colour (labelled ones) or Water and Heart. Returns (checked, accepted); ACCEPTED lists tiles that ordinary() takes as
+    ordinary on rule a alone (no answer, no enhanced rule): there must be none. BASE: (board, labels) to put the tiles on
+    instead of the 30 exact tiles (shimmer_base: a board that already has 18 inexact cells). SELECT: a function of the source name;
+    only the tiles it accepts are swept (before LIMIT is applied)."""
     board, gallery = base_board()
     labels = [turn.NAMES[k] for k in turn.PLAIN]
+    if base is not None:
+        board, labels = base[0].copy(), list(base[1])
     exact = lambda t: any(np.array_equal(t, e) for _, e in gallery)
     checked, accepted = 0, []
-    for source, tile in [c for c in collect(review, shots) if not exact(c[1])][:limit]:
+    for source, tile in [c for c in collect(review, shots) if not exact(c[1]) and (select is None or select(c[0]))][:limit]:
         own = source.split(':')[0].capitalize()
         for pos in positions:
             for colour in ([own] if own in {b for b, _ in gallery} else ['Water', 'Heart']):
@@ -129,10 +148,13 @@ def sweep(review=None, shots=None, positions=(0, 29), limit=40, log=print):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--review', type=Path); ap.add_argument('--shots', type=Path)
+    ap.add_argument('--shimmer', action='store_true', help='put the tiles on the shimmering board arena-1209/z1d (18 inexact cells; needs --shots)')
+    ap.add_argument('--all', action='store_true', help='every collected tile, not the first 40')
     a = ap.parse_args()
     from unittest.mock import patch
     with patch.object(turn, 'enhanced_letters', return_value={}):
-        checked, accepted = sweep(a.review, a.shots)
+        base = shimmer_base(a.shots) if a.shimmer and a.shots else None
+        checked, accepted = sweep(a.review, a.shots, limit=None if a.all else 40, base=base)
     for row in accepted:
         print('ACCEPTED', row)
     print(f'checked {checked} tile/position/colour cases, accepted as ordinary: {len(accepted)}')

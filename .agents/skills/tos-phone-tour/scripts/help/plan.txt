@@ -14,7 +14,7 @@ Meaning that no validator can check:
 - One entry per physical wave; keep both boss HP bars in the same entry.
 - An empty `skills` list means the report did not identify the skill list. It does **not** mean no skill. Read the live preview.
 - A reviewed plain Pandora mark is not evidence for a mark combined with ice. A special-cell entry is a handoff, not an exception to whole-cell recognition.
-- A first-batch color count does not prove that a rune was enhanced.
+- A first-batch color count does not prove that a rune was enhanced. Work order 61: the solver keys `first-wave-have-enhanced` (colours whose enhanced rune must clear in the first batch) and `stop-rows` (rows where a touch ends the move) are valid in a plan; a wave with an enhanced-colour shield still needs a handoff until the enhanced runes of that frame are marked and checked (`--enhanced-cell`, see `spin.sh --help`).
 
 
 WAVE EVIDENCE (OPTIONAL)

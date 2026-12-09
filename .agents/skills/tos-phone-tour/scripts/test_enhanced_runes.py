@@ -96,7 +96,7 @@ class Frames(unittest.TestCase):
     def test_uncertain_variant_or_colour_still_stops(self):
         full = half(cv2.imread(str(W4B5)))
         cell = [(5, 1, 'Water^')]
-        for answer in (('dark', 'shocked', 0.2), ('dark', 'normal', 0.2), ('dark', 'enhanced', 0.5), ('dark', 'enhanced', 1.5)):
+        for answer in (('dark', 'shocked', 0.2), ('dark', 'normal', 0.2), ('dark', 'enhanced', 0.9), ('dark', 'enhanced', 1.5)):   # work order 62: the limit is 0.80 (0.45 before)
             with patch.object(enhanced, 'classifier_cell', return_value=answer):
                 self.assertEqual(special_cells.PreTouch(None).known_marks(full, cell), cell, answer)
         # The colour between two signatures: no base, so the cell stays unknown.

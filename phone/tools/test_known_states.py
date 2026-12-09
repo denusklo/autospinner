@@ -101,7 +101,7 @@ class RulesTest(unittest.TestCase):
         self.assertIsNone(self.rules().lookup('fire', 'enhanced').token)
         update(evidence=str(self.data / 'wrong.png'))
         code, answer = self.cli('--cell', 'fire', 'enhanced')
-        self.assertEqual(code, 1); self.assertIn('evidence', answer['reason'])
+        self.assertEqual(code, 1); self.assertIn('skipped alone', answer['reason'])   # work order 62: skipped alone, not an invalid store
 
     def test_correction_portable_only_and_tied_conflict(self):
         key, r = self.add(0, 'light', 'enhanced')
@@ -250,6 +250,99 @@ class RulesTest(unittest.TestCase):
         portable = next((self.public / 'crops').iterdir()); portable.write_bytes(b'damaged')
         with self.assertRaises(ValueError):
             ks.KnownStates(self.data / 'absent')
+
+    def other_frame(self, name, shade):
+        """A second source frame (another file) and its cell tiles."""
+        board = np.zeros((2340, 1080, 3), np.uint8)
+        tiles = list(cells(board))
+        for n, tile in enumerate(tiles):
+            tile[:] = (shade, 90 + n, 200 - n)
+        path = self.data / name
+        self.assertTrue(cv2.imwrite(str(path), board))
+        return path, tiles, digest(path)
+
+    def add_on(self, path, tiles, frame, n, base, states, handling=ORDINARY):
+        meta = dict(kind='cells', col=n % 6, row=n // 6, run='test', frame=frame, files={'pre': str(path)}, flags=[])
+        key = record(self.review, tiles[n], meta)
+        register(self.review, [key])
+        return key, human_label(self.review, key, dict(base=base, state=states, handling=handling))
+
+    def test_changed_or_missing_source_frame_skips_that_answer_alone(self):
+        """Work order 62 (case f): the overwritten source frame of ONE answer must not make the whole store invalid."""
+        path2, tiles2, frame2 = self.other_frame('pre2.png', 11)
+        path3, tiles3, frame3 = self.other_frame('pre3.png', 12)
+        good, _ = self.add(0, 'water', 'sticky', 'do not touch')
+        bad, _ = self.add_on(path2, tiles2, frame2, 3, 'heart', 'sticky', 'do not touch')
+        gone, _ = self.add_on(path3, tiles3, frame3, 4, 'fire', 'enhanced')
+        path2.write_bytes(b'overwritten by a later capture')   # the changed frame
+        path3.unlink()                                         # the missing frame
+        rules = self.rules()
+        self.assertEqual(sorted(k for k, _ in rules.skipped), sorted([bad, gone]))
+        self.assertEqual(rules.lookup('water', 'sticky').handling, 'do not touch')   # the good answer is in use
+        self.assertEqual(rules.lookup('water', 'sticky').reason, 'unknown or unsupported rule')
+        self.assertIn(self.rules().covered(cv2.imencode('.png', self.tiles[0])[1].tobytes())[0], (True,))
+        self.assertFalse(rules.covered(cv2.imencode('.png', tiles2[3])[1].tobytes())[0])   # the skipped one gives no rule
+        lines = rules.skipped_lines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(line.startswith('warning: saved answer ') and 'skipped alone' in line for line in lines))
+
+    def test_skipped_answer_blocks_an_older_answer_of_the_same_cell(self):
+        """Strict: a newer answer that is skipped must not let the older answer of that cell come back."""
+        key, r = self.add(0, 'water', 'enhanced')
+        newer = dict(r, base='dark', label='dark:enhanced', time='2099-01-01T00:00:00+00:00')
+        change(self.review, lambda rows: rows.update({key: newer}))
+        self.assertEqual(self.rules().lookup('dark', 'enhanced').handling, ORDINARY)
+        self.pre.write_bytes(b'replaced')
+        rules = self.rules()
+        self.assertEqual([k for k, _ in rules.skipped], [key])
+        self.assertIsNone(rules.lookup('dark', 'enhanced').token)
+        self.assertIsNone(rules.lookup('water', 'enhanced').token)
+
+    def test_a_bad_time_skips_that_answer_alone(self):
+        good, _ = self.add(0, 'water', 'sticky', 'do not touch')
+        bad, row = self.add(3, 'heart', 'sticky', 'do not touch')
+        change(self.review, lambda rows: rows.update({bad: dict(row, time='not a time')}))
+        rules = self.rules()
+        self.assertEqual([k for k, _ in rules.skipped], [bad])
+        self.assertEqual(rules.kind_handling('sticky'), ('do not touch', ''))
+
+    def test_audit_lists_skipped_answers(self):
+        path2, tiles2, frame2 = self.other_frame('pre2.png', 11)
+        self.add(0, 'water', 'sticky', 'do not touch')
+        bad, _ = self.add_on(path2, tiles2, frame2, 3, 'heart', 'sticky', 'do not touch')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(ks.main(['--audit', '--review', str(self.review)]), 0)
+        self.assertIn('0 of 2 saved answers skipped', out.getvalue())
+        path2.write_bytes(b'overwritten')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(ks.main(['--audit', '--review', str(self.review)]), 1)
+        text = out.getvalue()
+        self.assertIn(bad[:12] + ' heart:sticky', text)
+        self.assertIn('SKIPPED (Source frame changed.)', text)
+        self.assertIn('1 of 2 saved answers skipped', text)
+
+    def test_the_answer_for_a_state_names_the_kind_for_any_cell(self):
+        """Work order 62: one answer of state S (any cell) gives the handling of S and its crop becomes an exemplar of S."""
+        rules = self.rules()
+        self.assertEqual(rules.kind_handling('sticky'), (None, 'no user answer for the state sticky'))
+        self.add(0, 'water', 'sticky', 'do not touch'); self.add(1, 'heart', 'sticky', 'do not touch')
+        self.add(2, 'dark', ['sticky', 'enhanced'], 'must not clear')   # a combination says nothing about sticky alone
+        rules = self.rules()
+        self.assertEqual(rules.kind_handling('sticky'), ('do not touch', ''))
+        self.assertEqual(sorted(base for base, _ in rules.exemplars_with_base('sticky')), ['heart', 'water'])
+        self.assertTrue(all(crop.shape == (180, 180, 3) for crop in rules.exemplars('sticky')))
+        self.assertEqual(rules.exemplars('shot'), [])
+        self.add(3, 'fire', 'sticky', 'must not clear')              # two handlings: no rule
+        self.assertIn('different handling', self.rules().kind_handling('sticky')[1])
+
+    def test_unknown_handling_and_conflicts_give_no_kind_rule(self):
+        self.add(0, 'water', 'shot', 'unknown')
+        self.assertEqual(self.rules().kind_handling('shot'), (None, 'the user answer for the state shot has no handling rule'))
+        self.add(29, 'fire', 'sticky', 'do not touch')   # same pixels as cell 0 with another label: a conflict
+        self.assertIn('conflicting', self.rules().kind_handling('shot')[1])
+        self.assertEqual(self.rules().exemplars('shot'), [])
 
 
 if __name__ == '__main__':

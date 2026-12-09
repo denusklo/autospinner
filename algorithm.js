@@ -11,6 +11,9 @@ const CELL_FLAGS = {
   NO_DISSOLVE: 1, // cell never joins a match group (sealed column/tile)
   NO_PICKUP: 2,   // rune cannot be grabbed as the held rune
   NO_SWAP: 4,     // cell cannot be entered/displaced by a drag path
+  // Work order 61: a touch ends the move (an enemy shot row, a sticky rune). The route may END on such a cell
+  // (the last step enters it and the swap counts) and may never pass through one; it cannot START on one.
+  TOUCH_ENDS: 8,
 };
 
 /**
@@ -70,10 +73,19 @@ const SHIELD_BASE = 7;
  * position Set cannot follow that.
  */
 const CURSE_BASE = 13;
-const TYPE_OF_TABLE = [0, 1, 2, 3, 4, 5, FROZEN, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5];
+/**
+ * Enhanced rune (work order 61, white sparkle, 強化符石): a PER-RUNE travelling mark, same in-band family as shield and curse:
+ * ENHANCED_BASE + type (values 19..24). It matches and dissolves exactly like its base colour; the only extra is that
+ * BoardSimulator.resolve counts the enhanced runes that dissolve in the first batch (firstEnhancedByType), for enemy
+ * skills like 3233 ("the first batch must hold the five enhanced colours"). Only used when that demand is on; a rune
+ * cannot be enhanced AND shielded or cursed in this model (autospin.js refuses that board).
+ */
+const ENHANCED_BASE = 19;
+const TYPE_OF_TABLE = [0, 1, 2, 3, 4, 5, FROZEN, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5];
 function baseType(v) { return v >= 0 ? TYPE_OF_TABLE[v] : v; }
 function isShielded(v) { return v >= SHIELD_BASE && v < CURSE_BASE; }
-function isCursed(v) { return v >= CURSE_BASE; }
+function isCursed(v) { return v >= CURSE_BASE && v < ENHANCED_BASE; }
+function isEnhanced(v) { return v >= ENHANCED_BASE; }
 
 // Reusable scratch buffers for BoardSimulator.findComboGroups (hot path:
 // millions of calls per solve; per-call allocation made GC ~46% of solver
@@ -153,6 +165,15 @@ function firstWaveNoOk(sim, types) {
 function firstWaveHaveOk(sim, types) {
   for (const t of types ?? []) {
     if ((sim.firstClearedByType[t] ?? 0) === 0) return false;
+  }
+  return true;
+}
+
+// --first-wave-have-enhanced (work order 61): every listed colour must have at least one ENHANCED rune that dissolves in
+// wave 1. The simulation must have been run with trackEnhanced.
+function firstWaveHaveEnhancedOk(sim, types) {
+  for (const t of types ?? []) {
+    if ((sim.firstEnhancedByType[t] ?? 0) === 0) return false;
   }
   return true;
 }
@@ -1192,6 +1213,10 @@ class BoardSimulator {
     const work = board.clone();
     let totalCombos = 0, firstCombos = 0, firstAttrCombos = 0, firstRunes = 0, chains = 0;
     const firstClearedByType = Array(6).fill(0);
+    // Work order 61: enhanced runes (ENHANCED_BASE + type) that dissolve in the FIRST batch, per colour. Only counted when
+    // options.trackEnhanced is set (the enhanced demand is on): the plain search pays nothing for it.
+    const trackEnhanced = options.trackEnhanced ?? false;
+    const firstEnhancedByType = Array(6).fill(0);
     const allGroups = [];
     let hazardViolated = false;
     // Curse mechanic (corrected): a PER-RUNE "never dissolve" —
@@ -1239,6 +1264,9 @@ class BoardSimulator {
         firstAttrCombos = groups.reduce((n, g) => n + (g.type !== 5 ? 1 : 0), 0);
         firstRunes = groups.reduce((s, g) => s + g.cells.length, 0);
         for (const g of groups) firstClearedByType[g.type] += g.cells.length;
+        if (trackEnhanced) {
+          for (const g of groups) for (const [x, y] of g.cells) if (isEnhanced(work.get(x, y))) firstEnhancedByType[g.type]++;
+        }
       }
       totalCombos += groups.length;
       allGroups.push(...groups);
@@ -1279,7 +1307,7 @@ class BoardSimulator {
     const reserveViolated = reserveTypes
       ? [...reserveTypes].some(t => (reserveTotal[t] - totalClearedByType[t]) < minRunOf(t))
       : false;
-    return {totalCombos, firstCombos, firstAttrCombos, firstRunes, firstClearedByType, totalClearedByType, chains, groups: allGroups, boardAfter: work, hazardViolated, shieldViolated, shieldRemaining, shieldTotal, reserveViolated, curseViolated};
+    return {totalCombos, firstCombos, firstAttrCombos, firstRunes, firstClearedByType, firstEnhancedByType, totalClearedByType, chains, groups: allGroups, boardAfter: work, hazardViolated, shieldViolated, shieldRemaining, shieldTotal, reserveViolated, curseViolated};
   }
 }
 
@@ -1427,6 +1455,10 @@ class DoraSolver {
     // provably infeasible this round (too few on the board), same pattern as
     // clearTypes' CLEAR_ALL_INFEASIBLE prompt.
     this.firstWaveHaveTypes = [...new Set(options.firstWaveHaveTypes ?? [])];
+    // Work order 61: colours that must each clear at least one ENHANCED rune (ENHANCED_BASE + type on the board) in the first
+    // wave (`--first-wave-have-enhanced`, enemy skill 3233). Steered and qualified like firstWaveHaveTypes. The board must carry
+    // the enhanced identity of its runes; a colour with no enhanced rune on the board can never be met (the caller says so).
+    this.firstWaveHaveEnhancedTypes = [...new Set(options.firstWaveHaveEnhancedTypes ?? [])];
     // Types that must not be drained below their own min-run threshold
     // across ANY wave (partial-infeasibility fallback: when a sibling
     // --first-wave-have type can't be achieved this round, the achievable
@@ -1552,6 +1584,25 @@ class DoraSolver {
   }
 
   /**
+   * Adjacent same-colour pairs in the dissolvable area of the listed colours in which at least one rune is enhanced
+   * (partial progress of the enhanced first-wave demand).
+   */
+  enhancedPairPotential(board, types) {
+    const w = board.width, h = board.height, g = board.grid, nd = this._nd;
+    let pairs = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (nd[y * w + x] === 1) continue;
+        const v = g[y][x], t = baseType(v);
+        if (t === -1 || t === FROZEN || !types.includes(t)) continue;
+        if (x + 1 < w && nd[y * w + x + 1] === 0 && baseType(g[y][x + 1]) === t && (isEnhanced(v) || isEnhanced(g[y][x + 1]))) pairs++;
+        if (y + 1 < h && nd[(y + 1) * w + x] === 0 && baseType(g[y + 1][x]) === t && (isEnhanced(v) || isEnhanced(g[y + 1][x]))) pairs++;
+      }
+    }
+    return pairs;
+  }
+
+  /**
    * clearTypes runes currently sitting in undissolvable cells (sealed columns
    * / NO_DISSOLVE). Each one provably blocks the clear-all demand until it is
    * dragged out, so steering penalizes them — a dense gradient toward
@@ -1573,7 +1624,7 @@ class DoraSolver {
    * Spec §2 Step 5 (calculateWeight), on the fully-resolved cascade result.
    */
   calculateWeight(board) {
-    const sim = BoardSimulator.resolve(board, {sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes, hazardPositions: this.hazardPositions, reserveTypes: this.reserveTypes.length > 0 ? this.reserveTypes : null});
+    const sim = BoardSimulator.resolve(board, {sealedColumns: this.sealedColumns, flags: this.flags, twoMatch: this.twoMatch, noSolvableTypes: this.noSolvableTypes, hazardPositions: this.hazardPositions, reserveTypes: this.reserveTypes.length > 0 ? this.reserveTypes : null, trackEnhanced: this.firstWaveHaveEnhancedTypes.length > 0});
     // A hazard violation is not merely suboptimal — it's forbidden.
     // -Infinity keeps it out of the beam naturally (never wins a searchScore
     // comparison) AND out of best/bestQualified/bestHardOnly (see solve()'s
@@ -1714,9 +1765,24 @@ class DoraSolver {
       const unmet = this.firstWaveHaveTypes.filter(t => sim.firstClearedByType[t] === 0);
       steer += this.pairPotential(board, unmet) * this.tunable.pairSteer;
     }
+    // Work order 61: the same for the ENHANCED runes of the listed colours (first wave). Partial progress: adjacent pairs of the
+    // colour in which one rune is enhanced.
+    let firstWaveHaveEnhancedOkLocal = true;
+    if (this.firstWaveHaveEnhancedTypes.length > 0) {
+      let have = 0;
+      for (const t of this.firstWaveHaveEnhancedTypes) {
+        if (sim.firstEnhancedByType[t] > 0) { have++; steer += this.tunable.firstComboSteer; }
+      }
+      firstWaveHaveEnhancedOkLocal = have === this.firstWaveHaveEnhancedTypes.length;
+      if (!firstWaveHaveEnhancedOkLocal) {
+        const unmet = this.firstWaveHaveEnhancedTypes.filter(t => sim.firstEnhancedByType[t] === 0);
+        steer += this.enhancedPairPotential(board, unmet) * this.tunable.pairSteer * 2;
+      }
+    }
     return {
       steer, clearAllOk, firstWaveNoOk, wantGroupOk,
       firstWaveHaveOk: firstWaveHaveOkLocal,
+      firstWaveHaveEnhancedOk: firstWaveHaveEnhancedOkLocal,
       hazardOk: !sim.hazardViolated,
       shieldOk: !sim.shieldViolated,
       reserveOk: !sim.reserveViolated,
@@ -1724,6 +1790,7 @@ class DoraSolver {
       comboCount: sim.totalCombos, firstCombos: sim.firstCombos,
       firstAttrCombos: sim.firstAttrCombos,
       firstRunes: sim.firstRunes, firstClearedByType: sim.firstClearedByType,
+      firstEnhancedByType: sim.firstEnhancedByType,
       chains: sim.chains,
     };
   }
@@ -1754,7 +1821,7 @@ class DoraSolver {
     } else {
       for (let y = 0; y < this.board.height; y++) {
         for (let x = 0; x < this.board.width; x++) {
-          if (f(x, y) & CELL_FLAGS.NO_PICKUP) continue;
+          if (f(x, y) & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS)) continue;   // a touch on a TOUCH_ENDS cell ends the move before it begins
           if (startSet && !startSet.has(x + ',' + y)) continue;
           beam.push({
             board: this.board, x, y, startX: x, startY: y,
@@ -1827,9 +1894,12 @@ class DoraSolver {
             comboCount: sc.comboCount, firstCombos: sc.firstCombos,
             firstAttrCombos: sc.firstAttrCombos,
             firstRunes: sc.firstRunes, firstClearedByType: sc.firstClearedByType,
+            firstEnhancedByType: sc.firstEnhancedByType,
             chains: sc.chains,
           };
-          children.push(child);
+          // Work order 61: entering a TOUCH_ENDS cell ends the move there. The child is still an answer (the swap counts), but it
+          // is never expanded: the route may end on such a cell and may not pass through it.
+          if ((f(nx, ny) & CELL_FLAGS.TOUCH_ENDS) === 0) children.push(child);
           this.stats.states++;
           // endCells gate: a state is only eligible as the final answer when
           // the held rune sits on ANY ONE of endCells (children still expand
@@ -1860,9 +1930,10 @@ class DoraSolver {
             && sc.clearAllOk
             && sc.firstWaveNoOk
             && sc.firstWaveHaveOk
+            && sc.firstWaveHaveEnhancedOk
             && sc.wantGroupOk;
           if ((this.minFirstCombos > 0 || this.minFirstAttrCombos > 0 || this.minFirstRunes > 0
-                || this.clearTypes.length > 0 || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.wantGroupType !== null)
+                || this.clearTypes.length > 0 || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0 || this.wantGroupType !== null)
               && qualifies && constraintsOk && endOk && better(child, bestQualified)) bestQualified = child;
           // clearTypes, firstWaveNoTypes, and firstWaveHaveTypes are all
           // MANDATORY demands, unlike minFirstCombos/minFirstRunes which are
@@ -1872,8 +1943,8 @@ class DoraSolver {
           // required rune) can't make the final pick silently drop a
           // mandatory demand and fall all the way to the fully-unconstrained
           // `best`.
-          if ((this.clearTypes.length > 0 || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0)
-              && sc.clearAllOk && sc.firstWaveNoOk && sc.firstWaveHaveOk && constraintsOk && endOk && better(child, bestHardOnly)) {
+          if ((this.clearTypes.length > 0 || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0)
+              && sc.clearAllOk && sc.firstWaveNoOk && sc.firstWaveHaveOk && sc.firstWaveHaveEnhancedOk && constraintsOk && endOk && better(child, bestHardOnly)) {
             bestHardOnly = child;
           }
         }
@@ -1926,7 +1997,7 @@ class DoraSolver {
       score: pick.weight, comboCount: pick.comboCount,
       firstCombos: pick.firstCombos, firstAttrCombos: pick.firstAttrCombos,
       firstRunes: pick.firstRunes,
-      firstClearedByType: pick.firstClearedByType, chains: pick.chains,
+      firstClearedByType: pick.firstClearedByType, firstEnhancedByType: pick.firstEnhancedByType, chains: pick.chains,
       board: pick.board,
     };
   }
@@ -2028,7 +2099,8 @@ class TargetPlanner {
   dissolvable(x, y) {
     return !this.sealedColumns.includes(x) && (this.flag(x, y) & CELL_FLAGS.NO_DISSOLVE) === 0;
   }
-  movable(x, y) { return (this.flag(x, y) & CELL_FLAGS.NO_SWAP) === 0; }
+  // Work order 61: the planner never enters a TOUCH_ENDS cell (stricter than DoraSolver, which may END a route on one).
+  movable(x, y) { return (this.flag(x, y) & (CELL_FLAGS.NO_SWAP | CELL_FLAGS.TOUCH_ENDS)) === 0; }
 
   static shapesAdjacent(a, b) {
     for (const [ax, ay] of a.cells) {
@@ -3598,7 +3670,7 @@ function solveRearrangeConvertAware(board, options = {}) {
   const candidates = orderConversionCandidatesByBound(board,
     enumerateConversionCandidates(board, movableCells, maxCandidates), options);
 
-  const clearTotals = t => board.grid.reduce((n, row) => n + row.filter(v => v === t || v === SHIELD_BASE + t || v === CURSE_BASE + t).length, 0);
+  const clearTotals = t => board.grid.reduce((n, row) => n + row.filter(v => v >= 0 && v !== FROZEN && baseType(v) === t).length, 0);
   const demandMissed = sim =>
     ((options.minFirstCombos ?? 0) > 0 && (options.exactFirstCombos ? sim.firstCombos !== options.minFirstCombos : sim.firstCombos < options.minFirstCombos)) ||
     ((options.minFirstAttrCombos ?? 0) > 0 && (options.exactFirstAttrCombos ? sim.firstAttrCombos !== options.minFirstAttrCombos : sim.firstAttrCombos < options.minFirstAttrCombos)) ||
@@ -3837,8 +3909,10 @@ class HaveSearch {
     const lines = {2: mkLines(2), 3: mkLines(3)};
     const lenOf = t => twoSet.has(t) ? 2 : 3;
     const nb = [];
+    const endsAt = new Uint8Array(N);   // work order 61: a touch on this cell ends the move (the route may end here, never pass)
     for (let i = 0; i < N; i++) {
       const x = i % W, y = (i / W) | 0, l = [];
+      if (flags !== null && (flags[y][x] & CELL_FLAGS.TOUCH_ENDS) !== 0) endsAt[i] = 1;
       for (const d of E.dirs) {
         const nx = x + d.dx, ny = y + d.dy;
         if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
@@ -3849,7 +3923,7 @@ class HaveSearch {
     }
     const dist = (a, b) => Math.abs(a % W - b % W) + Math.abs(((a / W) | 0) - ((b / W) | 0));
     // type of a cell for the heuristic: -1 if it cannot take part (cursed, frozen)
-    const tyOf = v => (v < 0 || v >= CURSE_BASE || v === FROZEN) ? -1 : baseType(v);
+    const tyOf = v => (v < 0 || isCursed(v) || v === FROZEN) ? -1 : baseType(v);
     const need = this.need;
     const hasLine = (f, t) => {
       for (const l of lines[lenOf(t)]) {
@@ -3898,7 +3972,7 @@ class HaveSearch {
     const startCC = need.map(t => colourScore(startF, t));
     for (let p = 0; p < N; p++) {
       const x = p % W, y = (p / W) | 0;
-      if (flags !== null && (flags[y][x] & CELL_FLAGS.NO_PICKUP) !== 0) continue;
+      if (flags !== null && (flags[y][x] & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS)) !== 0) continue;
       if (startSet && !startSet.has(x + ',' + y)) continue;
       beam.push({f: startF, pos: p, path: [p], dirs: [], prev: -1, sc: 0, cc: startCC});
     }
@@ -3947,7 +4021,7 @@ class HaveSearch {
             const endOk = (E.endCells === null || E.endCells.some(e => e.x === n % W && e.y === ((n / W) | 0)))
               && (E.avoidEndCells === null || !E.avoidEndCells.has((n % W) * 10 + ((n / W) | 0)));
             const ok = weight !== -Infinity && st.hazardOk && st.shieldOk && st.reserveOk && st.curseOk
-              && st.firstWaveHaveOk && st.firstWaveNoOk && st.clearAllOk;
+              && st.firstWaveHaveOk && st.firstWaveHaveEnhancedOk && st.firstWaveNoOk && st.clearAllOk;
             if (ok) {
               sc -= 0.5 * sim.totalCombos;
               if (endOk) {
@@ -3959,7 +4033,7 @@ class HaveSearch {
               }
             } else sc += 1;
           }
-          next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc, cc});
+          if (endsAt[n] === 0) next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc, cc});   // a TOUCH_ENDS cell is an answer, never expanded
         }
       }
       if (timedOut || next.length === 0) break;
@@ -3980,7 +4054,208 @@ class HaveSearch {
   }
 }
 
+/**
+ * Work order 61: targeted search for an EXACT first-batch rune count (`--first-runes N`), of the kind the commander solved by
+ * hand for relic wave 6 bar 2 (23 runes, shot rows 0 and 4, relic-run/s23.py). The ordinary beam scores a state by its total
+ * weight (combos, cascades), so a state that is one rune short of N is not preferred and the beam never closes on N. This search
+ * scores a state by ONE number, the distance of its first-batch rune count to N (overshoot costs double), and runs one beam
+ * per start cell. A state that sits on a TOUCH_ENDS cell is an answer candidate and is never expanded (the touch ends the move,
+ * the swap counts): that last step is how 23 became reachable when 22 was the maximum for routes that never enter a shot row.
+ *
+ * Every candidate is judged by the full simulator (DoraSolver.calculateWeight / steerFor), so every other demand (hazard,
+ * shield, curse, clear-all, first-wave-no/have, end cells, ...) holds for the answer. The work is counted in child states
+ * (options.maxStates) with an optional deadline, as in HaveSearch. The answer with the fewest moves wins; ties by weight.
+ *
+ * @returns {object|null} a solution in the shape of DoraSolver.solve(), or null (stats.reason says why).
+ */
+class ExactRunesSearch {
+  constructor(board, options = {}) {
+    this.board = board;
+    this.engine = new DoraSolver(board, options);
+    this.target = options.minFirstRunes ?? 0;
+    this.exact = options.exactFirstRunes ?? false;
+    this.beamWidth = options.exactBeamWidth ?? 400;
+    this.maxPath = options.maxPath ?? 60;
+    this.maxStates = options.maxStates ?? Infinity;
+    this.deadline = options.deadline ?? Infinity;
+    this.startList = options.exactStarts ?? null;   // optional {x,y} list: only these start cells (the parallel driver shards by start)
+    this.stats = {states: 0, starts: 0, stopped: null, reason: null};
+  }
+
+  /** Distance of a first-batch rune count to the target (0 = met); overshoot of an exact target counts double. */
+  distance(n) {
+    if (n <= this.target) return this.target - n;
+    return this.exact ? 2 * (n - this.target) : 0;
+  }
+
+  /** The start cells of this search: every pickable cell that is not a TOUCH_ENDS cell, cut to startCells / exactStarts. */
+  startCellList() {
+    const E = this.engine, W = this.board.width, H = this.board.height;
+    const f = (x, y) => E.flags === null ? 0 : E.flags[y][x];
+    const startSet = E.startCells ? new Set(E.startCells.map(c => c.x + ',' + c.y)) : null;
+    const pick = this.startList ? new Set(this.startList.map(c => c.x + ',' + c.y)) : null;
+    const starts = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (f(x, y) & (CELL_FLAGS.NO_PICKUP | CELL_FLAGS.TOUCH_ENDS)) continue;
+      if (startSet && !startSet.has(x + ',' + y)) continue;
+      if (pick && !pick.has(x + ',' + y)) continue;
+      starts.push({x, y});
+    }
+    return starts;
+  }
+
+  solve() {
+    const E = this.engine, board = this.board, W = board.width, H = board.height;
+    const f = (x, y) => E.flags === null ? 0 : E.flags[y][x];
+    const starts = this.startCellList();
+    let best = null;
+    const bestOf = (a, b) => b === null || a.len < b.len || (a.len === b.len && a.weight > b.weight);
+    const pathOf = node => { const p = []; for (let n = node; n !== null; n = n.parent) p.push({x: n.x, y: n.y}); return p.reverse(); };
+    const movesOf = node => { const m = []; for (let n = node; n.parent !== null; n = n.parent) m.push(n.dir.name); return m.reverse(); };
+    // The beam is ranked by the first-batch rune count alone, which needs ONE scan of the static board (no cascades). The full
+    // simulation (all waves, every other demand) runs only for a state whose count meets the target.
+    const scoreCache = new Map();
+    const score = (childBoard, gridKey) => {
+      let sc = scoreCache.get(gridKey);
+      if (sc === undefined) {
+        let n = 0;
+        for (const g of BoardSimulator.findComboGroups(childBoard, E.sealedColumns, E.flags, E.twoMatch, E.noSolvableTypes)) n += g.cells.length;
+        sc = {n, dist: this.distance(n), full: null, pairs: -1};
+        if (scoreCache.size >= 500000) scoreCache.clear();
+        scoreCache.set(gridKey, sc);
+      }
+      return sc;
+    };
+    let startsLeft = starts.length;
+    for (const st of starts) {
+      if (this.stats.states >= this.maxStates) { this.stats.stopped = 'states'; break; }
+      if (this.deadline !== Infinity && Date.now() > this.deadline) { this.stats.stopped = 'time'; break; }
+      // Every start gets an equal share of the work that is left, so that one start cannot use the whole budget.
+      const share = Math.ceil((this.maxStates - this.stats.states) / startsLeft--);
+      const limit = this.stats.states + share;
+      this.stats.starts++;
+      let beam = [{board, x: st.x, y: st.y, parent: null, dir: null, len: 0}];
+      const seen = new Set([gridKeyOf(board) + String.fromCharCode(33 + st.y * W + st.x)]);
+      const depth = best === null ? this.maxPath : Math.min(this.maxPath, best.len - 1);
+      for (let step = 0; step < depth && beam.length > 0; step++) {
+        if (this.stats.states >= this.maxStates) { this.stats.stopped = 'states'; break; }
+        if (this.stats.states >= limit) break;   // this start used its share
+        if (this.deadline !== Infinity && Date.now() > this.deadline) { this.stats.stopped = 'time'; break; }
+        if (best !== null && step + 1 >= best.len) break;
+        const next = [];
+        for (const s of beam) {
+          let pathCache = null;
+          for (const dir of E.dirs) {
+            if (s.dir && dir.dx === -s.dir.dx && dir.dy === -s.dir.dy) continue;
+            const nx = s.x + dir.dx, ny = s.y + dir.dy;
+            if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+            if (f(nx, ny) & CELL_FLAGS.NO_SWAP) continue;
+            if (E.fireRoute > 0) {
+              if (pathCache === null) pathCache = pathOf(s);
+              if (fireBlocked(pathCache, nx, ny, E.fireRoute)) continue;
+            }
+            const childBoard = s.board.clone();
+            applyDragSwap(childBoard, s.x, s.y, nx, ny, s.len + 1, E.convertType, E.convertCount);
+            const gridKey = gridKeyOf(childBoard);
+            const cellKey = gridKey + String.fromCharCode(33 + ny * W + nx);
+            if (seen.has(cellKey)) continue;
+            seen.add(cellKey);
+            this.stats.states++;
+            const sc = score(childBoard, gridKey);
+            const node = {board: childBoard, x: nx, y: ny, parent: s, dir, len: s.len + 1, rank: 0};
+            if (sc.dist === 0) {
+              if (sc.full === null) {
+                const {weight, sim} = E.calculateWeight(childBoard);
+                sc.full = weight === -Infinity ? {weight} : {weight, sd: E.steerFor(childBoard, sim)};
+              }
+            }
+            if (sc.dist === 0 && sc.full.sd) {
+              const sd = sc.full.sd;
+              const endOk = (E.endCells === null || E.endCells.some(e => nx === e.x && ny === e.y))
+                && (E.avoidEndCells === null || !E.avoidEndCells.has(nx * 10 + ny));
+              if (endOk && sd.hazardOk && sd.shieldOk && sd.reserveOk && sd.curseOk && sd.clearAllOk && sd.firstWaveNoOk
+                  && sd.firstWaveHaveOk && sd.firstWaveHaveEnhancedOk && sd.wantGroupOk
+                  && (E.minFirstCombos === 0 || (E.exactFirstCombos ? sd.firstCombos === E.minFirstCombos : sd.firstCombos >= E.minFirstCombos))
+                  && (E.minFirstAttrCombos === 0 || (E.exactFirstAttrCombos ? sd.firstAttrCombos === E.minFirstAttrCombos : sd.firstAttrCombos >= E.minFirstAttrCombos))) {
+                const cand = {node, len: node.len, weight: sc.full.weight, sd};
+                if (bestOf(cand, best)) best = cand;
+              }
+            }
+            if ((f(nx, ny) & CELL_FLAGS.TOUCH_ENDS) !== 0) continue;   // the touch ends the move: an answer, never expanded
+            if (sc.pairs < 0) sc.pairs = E.pairPotential(childBoard);
+            node.rank = sc.dist * 1000 - sc.pairs + (sc.full !== null && !sc.full.sd ? 5000 : 0);
+            next.push(node);
+          }
+        }
+        next.sort((a, b) => a.rank - b.rank);
+        beam = next.length > this.beamWidth ? next.slice(0, this.beamWidth) : next;
+      }
+    }
+    if (best === null) { this.stats.reason = this.stats.stopped ? 'budget' : 'none'; return null; }
+    const node = best.node, sd = best.sd, path = pathOf(node);
+    return {
+      startX: path[0].x, startY: path[0].y,
+      path, moves: movesOf(node),
+      score: best.weight, comboCount: sd.comboCount, firstCombos: sd.firstCombos,
+      firstAttrCombos: sd.firstAttrCombos, firstRunes: sd.firstRunes,
+      firstClearedByType: sd.firstClearedByType, chains: sd.chains,
+      board: node.board,
+    };
+  }
+
+  /**
+   * A proof that the target cannot be met, by counting only (cheap, no search), or null when none is found. A move only
+   * permutes the runes, so the first batch can only hold runes of colours that have at least one full group on the board;
+   * runes that sit fixed and dead (a cell that cannot be entered and cannot dissolve) are not counted.
+   * Returns a short plain sentence.
+   */
+  static impossible(board, options = {}) {
+    const N = options.minFirstRunes ?? 0;
+    if (N <= 0 || (options.convertType ?? null) !== null) return null;   // a conversion changes the colour counts: no proof by counting
+    const exact = options.exactFirstRunes ?? false;
+    const sealed = options.sealedColumns ?? [];
+    const flags = options.flags ?? null;
+    const twoMatch = new Set(options.twoMatch ?? []);
+    const noSolve = new Set(options.noSolvableTypes ?? []);
+    const noFirst = new Set(options.firstWaveNoTypes ?? []);
+    const hazard = options.hazardPositions ? new Set(options.hazardPositions.map(p => p.x * 10 + p.y)) : null;   // a plan that dissolves one is refused
+    // Frozen and cursed runes travel with a swap: with a cell that cannot dissolve on the board, a move can put such a rune into the dead
+    // cell and a normal rune into a live one, so the cell count below is not a bound. No proof then (a strict refusal, not a case to handle).
+    let badRune = false, deadCell = false;
+    for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) {
+      const v = board.get(x, y), fl0 = flags === null ? 0 : flags[y][x];
+      if (v === FROZEN || isCursed(v)) badRune = true;
+      if (sealed.includes(x) || (fl0 & CELL_FLAGS.NO_DISSOLVE) !== 0) deadCell = true;
+    }
+    if (badRune && deadCell) return null;
+    const counts = Array(6).fill(0);
+    let dissolvable = 0;
+    for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) {
+      const v = board.get(x, y);
+      const fl = flags === null ? 0 : flags[y][x];
+      if (v < 0 || v === FROZEN || isCursed(v)) continue;
+      const t = baseType(v);
+      if (noSolve.has(t) || noFirst.has(t)) continue;
+      const canDissolveHere = !sealed.includes(x) && (fl & CELL_FLAGS.NO_DISSOLVE) === 0;
+      // A rune in a cell that cannot be entered (NO_SWAP) and cannot dissolve (sealed column or NO_DISSOLVE) is fixed and dead:
+      // it never clears and never moves out, so it does not count towards the colour.
+      if ((fl & CELL_FLAGS.NO_SWAP) !== 0 && !canDissolveHere) continue;
+      counts[t]++;
+      if (canDissolveHere && (hazard === null || !hazard.has(x * 10 + y))) dissolvable++;
+    }
+    const minRun = t => twoMatch.has(t) ? 2 : 3;
+    const usable = counts.reduce((s, c, t) => s + (c >= minRun(t) ? c : 0), 0);
+    const cap = Math.min(usable, dissolvable);
+    if (cap < N) {
+      return `at most ${cap} runes can clear in the first batch (${usable} runes sit in colours with a full group, ${dissolvable} cells can dissolve): ${N} is not reachable`;
+    }
+    const smallest = Math.min(...[0, 1, 2, 3, 4, 5].map(minRun));
+    if (exact && N < smallest) return `a group needs ${smallest} runes, so exactly ${N} is not possible`;
+    return null;
+  }
+}
+
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, applyDragSwap};
 }

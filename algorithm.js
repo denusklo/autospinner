@@ -4219,6 +4219,15 @@ class ExactRunesSearch {
     const noSolve = new Set(options.noSolvableTypes ?? []);
     const noFirst = new Set(options.firstWaveNoTypes ?? []);
     const hazard = options.hazardPositions ? new Set(options.hazardPositions.map(p => p.x * 10 + p.y)) : null;   // a plan that dissolves one is refused
+    // Frozen and cursed runes travel with a swap: with a cell that cannot dissolve on the board, a move can put such a rune into the dead
+    // cell and a normal rune into a live one, so the cell count below is not a bound. No proof then (a strict refusal, not a case to handle).
+    let badRune = false, deadCell = false;
+    for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) {
+      const v = board.get(x, y), fl0 = flags === null ? 0 : flags[y][x];
+      if (v === FROZEN || isCursed(v)) badRune = true;
+      if (sealed.includes(x) || (fl0 & CELL_FLAGS.NO_DISSOLVE) !== 0) deadCell = true;
+    }
+    if (badRune && deadCell) return null;
     const counts = Array(6).fill(0);
     let dissolvable = 0;
     for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) {

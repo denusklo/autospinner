@@ -1,0 +1,6 @@
+# plain board (relic-run/arena logs): --first-runes 20 is met by the beam rung 300/60 (master: 42 moves); used to check that plain plans do not change
+h w h w w d
+l g f l g h
+l h d h l h
+g w d d l f
+f f h h g f

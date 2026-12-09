@@ -108,6 +108,14 @@
           "type": "string",
           "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
         },
+        "first-wave-have-enhanced": {
+          "type": "string",
+          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+        },
+        "stop-rows": {
+          "type": "string",
+          "pattern": "^[0-4](?:,[0-4]){0,4}$"
+        },
         "beam": {
           "type": "string",
           "pattern": "^[0-9]{2,4}$"
@@ -218,6 +226,14 @@
               "clear-all": {
                 "type": "string",
                 "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+              },
+              "first-wave-have-enhanced": {
+                "type": "string",
+                "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+              },
+              "stop-rows": {
+                "type": "string",
+                "pattern": "^[0-4](?:,[0-4]){0,4}$"
               },
               "beam": {
                 "type": "string",

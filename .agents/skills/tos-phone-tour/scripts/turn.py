@@ -695,6 +695,12 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
     return out, lines
 
 
+def solver_flags(flags, limit, room, ladder, enhanced):
+    """The flags of one planning call: FLAGS, the route limit, --route-room (what the move time and the profile would allow, only when
+    a plan's max-path made the limit smaller: the NOT_FOUND text names the cause), --ladder, and the enhanced marks."""
+    return merge_mark_cells(flags + [f'--max-moves={limit}'] + ([f'--route-room={room}'] if limit < room else []) + (['--ladder'] if ladder else []), enhanced)
+
+
 def merge_mark_cells(flags, marks):
     """FLAGS with --mark-cells extended by MARKS {(x, y): letter} (one flag, cells joined by +).
 
@@ -1258,7 +1264,7 @@ def run_turns(a, adb, output, profile, session):
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
-                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'] + [f'--max-moves={limit}'] + ([f'--route-room={room}'] if limit < room else []) + (['--ladder'] if a.ladder else []), enhanced), a.solver_seconds, plan, a.min_total_combos)
+                    path, labels = dry(frame, solver_flags(a.flags + marked['flags'], limit, room, a.ladder, enhanced), a.solver_seconds, plan, a.min_total_combos)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:

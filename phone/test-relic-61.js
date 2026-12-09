@@ -141,6 +141,18 @@ test('unsupported combinations are refused in words (nothing is sent)', async ()
   assert.match(clash.out, /ABORT=first-wave-have-enhanced-conflict/);
 });
 
+test('review 59 M2: NOT_FOUND names the max-path of the stage plan when that is the cap (--route-room), the move time otherwise', async () => {
+  const FA5 = path.join(__dirname, 'fixtures', 'ladder-fa5-board.txt');
+  const plan = await run(['--board', FA5, '--clear-all=f', '--first-combos=5+', '--beam=800', '--max-path=16', '--max-moves=16', '--route-room=120', '--ladder', ...NOCAP]);
+  assert.match(plan.out, /NOT_FOUND after ladder/);
+  assert.match(plan.out, /route limit 16 moves = the max-path of the stage plan \(the move time and the touch profile would allow 120\)/);
+  assert.ok(!/from --max-moves \(move time/.test(plan.out), plan.out);
+  const time = await run(['--board', FA5, '--clear-all=f', '--first-combos=5+', '--max-moves=16', ...NOCAP]);
+  assert.match(time.out, /route limit 16 moves from --max-moves \(move time and touch profile\)/);
+  const bad = await run(['--board', FA5, '--route-room=0']);
+  assert.match(bad.out, /--route-room must be a whole number of cells/);
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

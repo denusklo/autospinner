@@ -31,11 +31,21 @@ REPO = Path(__file__).resolve().parents[4]
 _digests = {}   # (path, mtime_ns, size) -> sha256 of the file; a changed file is read again
 
 
+TEXT_SUFFIXES = ('.js', '.py', '.json', '.txt', '.csv', '.sh', '.md')
+
+
+def content_bytes(path):
+    """The bytes that count for a key. Work order 60: line ends of a text file do not count (Git on Windows checks files out with
+    CRLF in one folder and LF in another, and a key must be the same in the main folder and in every builder worktree)."""
+    data = Path(path).read_bytes()
+    return data.replace(b'\r\n', b'\n') if Path(path).suffix.lower() in TEXT_SUFFIXES else data
+
+
 def file_digest(path):
     st = path.stat()
     k = (str(path), st.st_mtime_ns, st.st_size)
     if k not in _digests:
-        _digests[k] = hashlib.sha256(path.read_bytes()).hexdigest()
+        _digests[k] = hashlib.sha256(content_bytes(path)).hexdigest()
     return _digests[k]
 
 
@@ -106,7 +116,7 @@ def key(cmd, stdin):
         text = str(part)
         path = Path(text)
         if len(text) > 3 and path.is_file():
-            h.update(b'F' + hashlib.sha256(path.read_bytes()).digest())
+            h.update(b'F' + hashlib.sha256(content_bytes(path)).digest())
             if path.suffix in ('.js', '.py'):
                 h.update(b'D' + closure_digest(path))
         elif path.name in CACHED:

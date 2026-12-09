@@ -80,7 +80,10 @@ def cached_inspect(cmd, input=None, **kw):
         return SUBPROCESS_RUN(cmd, input=input, **kw)
     if _node_cache is None:
         _node_cache = json.loads(NODE_CACHE.read_text(encoding='utf-8')) if NODE_CACHE.exists() else {}
-    key = hashlib.sha1(code_hash().encode() + repr(cmd).encode() + input_digest(input)).hexdigest()
+    # Work order 60: the key must not contain the folder of this checkout (main folder or a builder worktree): the repository root is
+    # replaced by a marker in the command.
+    portable = [str(part).replace(str(turn.PHONE.parent), '<root>') for part in cmd]
+    key = hashlib.sha1(code_hash().encode() + repr(portable).encode() + input_digest(input)).hexdigest()
     sink = kw.get('stdout')
     _node_used.add(key)
     if key not in _node_cache and not NODE_WRITE and os.environ.get('FREEZE_CACHE') == 'strict':

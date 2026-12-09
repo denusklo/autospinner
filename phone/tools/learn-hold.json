@@ -8,6 +8,10 @@
   "c3eaf4af8de234914c733ff474d57cdd18d2e7b5af05a5ba20771d10495b12f8": {
    "answer_time": "2026-12-08T16:41:01.995995+00:00",
    "reason": "answered light:go, but the crop (arena-t1/f2.png cell 5,4) shows the same pink Heart behind the GO tag as the held item 7b59316b (twin question on a later frame); held until the user confirms Heart or Light for both"
+  },
+  "248964e164f564cdb762f3fc0b60a8c995402f8f6d94db063887802ef2b2d8d2": {
+   "answer_time": "2026-12-09T07:50:53.981935+00:00",
+   "reason": "answered water:normal, but the cell (arena-task/run10/b1.png cell 1,4) is a plain Wood: the user confirmed Wood in chat on 2026-12-09 (the pane form showed no picture); held until he corrects it in the form"
   }
  }
 }

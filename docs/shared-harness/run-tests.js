@@ -2,7 +2,7 @@
 Status: COMPLETE
 Purpose: Discover every test file, run them in parallel with a per-file timeout, print a timing table, exit non-zero on any failure.
 Usage: node docs/shared-harness/run-tests.js [--fast | --full] [--jobs N] [--timeout SEC] [--only SUBSTRING] [--list] [--record-timings]
-  --fast  (default) every test file not listed as slow in test-tiers.json, plus `verify.js` without its heavy solver searches. Target: whole tier under 30 s wall.
+  --fast  (default) every test file not listed as slow in test-tiers.json, plus `verify.js` without its heavy solver searches. Measured on the 8-core development machine (work order 60): about 40 s wall.
   --full  everything, including the slow files and `verify.js --full`.
   --jobs  parallel files (default: CPU count). --timeout: per-file limit in seconds (default 120 fast, 180 full: a hang guard, never a speed check).
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,

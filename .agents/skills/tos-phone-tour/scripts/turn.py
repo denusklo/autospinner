@@ -59,6 +59,7 @@ def options(args):
     p.add_argument('--stop-cd', type=int, help='Stop at this CD or lower. Refuse an incomplete CD reading.')
     p.add_argument('--enemy-count', type=int, help='Verified number of enemies for --stop-cd.')
     p.add_argument('--solver-seconds', type=int, default=20)
+    p.add_argument('--move-time-ms', type=int, help='Move time of the wave in ms (default: the plan field move_time_ms, else 5000). With the touch profile it sets the route limit in cells.')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
     # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
@@ -103,6 +104,10 @@ def options(args):
                 raise ValueError('Invalid or repeated --' + name)
             a.flags.append(f'--{name}={values[0]}')
     a.move_limit = int(a.max_path[0]) if a.max_path else None
+    # Work order 59: route limit in cells from the move time and the active touch profile (touch_profile.max_moves). The solver
+    # escalates beam and max-path by itself inside it, and never returns a longer route.
+    move_time = a.move_time_ms if a.move_time_ms is not None else (a.stage or {}).get('move_time_ms')
+    a.max_moves = drag.touch_profile.max_moves(move_time)
     a.cli_hp_floor = a.min_hp_percent
     a.min_total_combos = None
     if a.stage and a.wave is not None: apply_wave(a,a.wave)
@@ -1215,11 +1220,14 @@ def run_turns(a, adb, output, profile, session):
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
                             for line in enhanced_lines:
                                 print(stem, line, file=f)
-                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'], enhanced), a.solver_seconds, plan, a.min_total_combos)
+                    record['max_moves'] = a.max_moves
+                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'] + [f'--max-moves={a.max_moves}'], enhanced), a.solver_seconds, plan, a.min_total_combos)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
                         raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
+                    if moves > a.max_moves:
+                        raise Stop(f'max_moves_exceeded:{moves}>{a.max_moves}')
                 with timed(record, 'plain_cells'):
                     accepted = ordinary(board, labels, gallery, marked['exempt'])
                     if accepted:

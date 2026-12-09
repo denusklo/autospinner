@@ -7,6 +7,13 @@ const { planPuzzle, verifyPuzzle, planCross, runeCounts } = require('./puzzle-ro
 
 const DEFAULT_FLOOR = 5;
 const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms replaces it)
+// Work order 59: without --beam and --max-path every floor is searched at a growing beam and route length before the planner
+// steps down to the next floor (the user wants 5+ before 4+). The puzzle search runs against a clock (puzzle-route.js), so the
+// work budget of one floor is its share of the time budget, split over the rungs. --max-moves N (cells, the route limit from the
+// move time and touch profile) cuts every rung; without it the ladder grows the beam only and keeps the old 30-move route
+// (a longer route is not known to fit the move time).
+const PUZZLE_LADDER = [[700, 30], [1200, 45], [2000, 60]];
+const DEFAULT_FLOOR_MS = 10000;
 const names = ['water', 'fire', 'wood', 'light', 'dark', 'heart'];
 function parse(args) {
   const values = new Map();
@@ -14,7 +21,7 @@ function parse(args) {
     const key = args[i];
     if (values.has(key)) throw Error(`Duplicate option: ${key}`);
     if (key === '--dry') { values.set(key, true); continue; }
-    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--min-total-combos', '--beam', '--max-path', '--time-ms'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
+    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--min-total-combos', '--beam', '--max-path', '--max-moves', '--time-ms'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
     const value = args[++i];
     if (!value || value.startsWith('--')) throw Error(`Missing value for ${key}`);
     values.set(key, value);
@@ -45,7 +52,9 @@ function parse(args) {
   const image = values.get('--puzzle-image'), dry = values.has('--dry');
   if (image && !dry) throw Error('--puzzle-image requires --dry; archived images cannot drive the phone');
   if (!dry) throw Error('Puzzle mode requires --dry until live input readiness is verified (no touch)');
-  return { manual, cross, image, type, floors, beam:integer('--beam',700,1,4000), maxMoves:integer('--max-path',30,1,60),
+  const limitGiven = values.has('--max-moves'), limit = integer('--max-moves', 30, 1, 999);
+  const pinned = values.has('--beam') || values.has('--max-path');
+  return { manual, cross, image, type, floors, pinned, limit, beam:integer('--beam',700,1,4000), maxMoves:Math.min(integer('--max-path',30,1,60), limitGiven ? limit : 999), limitGiven,
     timeLimitMs:values.has('--time-ms') ? integer('--time-ms',0,1,60000) : undefined };
 }
 
@@ -68,14 +77,28 @@ async function runPuzzle(args, io) {
   }
   const start=observe();
   let sol = null, mask = null, floor = null;
-  for (const f of opt.floors) {
+  const rungs = opt.pinned ? [[opt.beam, opt.maxMoves]]
+    : PUZZLE_LADDER.map(([beam, moves]) => [beam, Math.min(moves, opt.limit)]).filter(([b, m], i, all) => all.findIndex(([b2, m2]) => b2 === b && m2 === m) === i);
+  if (opt.limitGiven) console.log(`[TOS] MAX_MOVES=${opt.limit} (route limit in cells from the caller; the solver never returns a longer route)`);
+  let reached = rungs[0];
+  search: for (const f of opt.floors) {
     // one time budget for the whole ladder (review): each step gets an equal share
     const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((opt.timeLimitMs ?? LADDER_TOTAL_MS) / opt.floors.length));
-    const tried = {...opt, minCombos: f, timeLimitMs: share};
-    const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
-    const m = opt.cross ? found?.mask : start.mask;
-    if (found && verifyPuzzle(start.types, m, found.path, tried)) { sol = found; mask = m; floor = f; break; }
-    mask = m ?? mask;
+    // The first rung may use the whole share of the floor, as before (a plan that the old search found is still found). A search that
+    // ends early (the beam is exhausted) leaves its time to the wider rungs, which split what is left.
+    const floorEnd = Date.now() + (share ?? DEFAULT_FLOOR_MS);
+    for (const [i, [beam, moves]] of rungs.entries()) {
+      const left = Math.max(1, floorEnd - Date.now());
+      const rungMs = rungs.length === 1 ? share : i === 0 ? left : Math.max(1, Math.floor(left / (rungs.length - i)));
+      const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
+      const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
+      const m = opt.cross ? found?.mask : start.mask;
+      const ok = found && verifyPuzzle(start.types, m, found.path, tried);
+      if (!opt.pinned) console.log(`[TOS] ESCALATE beam=${beam} maxPath=${moves} result=${ok ? 'met' : 'short'} floor=${f}+ time_share_ms=${rungMs}`);
+      reached = [beam, moves];
+      mask = m ?? mask;
+      if (ok) { sol = found; mask = m; floor = f; break search; }
+    }
   }
   if (mask) console.log(`[TOS] PUZZLE_MASK=${mask.map(k=>`${k%6},${Math.floor(k/6)}`).join(';')} source=${opt.cross?'cross-search':opt.manual?'manual':'detected'}`);
   if (!sol) {
@@ -86,6 +109,9 @@ async function runPuzzle(args, io) {
       const name = opt.type === null ? 'runes of one type' : names[opt.type][0].toUpperCase() + names[opt.type].slice(1);
       if (have < need) throw Error(`No verified puzzle route: need ${need} ${name}, board has ${have}: play a setup turn (no touch)`);
     }
+    console.log(opt.pinned
+      ? `[TOS] NOT_FOUND with pinned beam=${reached[0]} maxPath=${reached[1]} (--beam/--max-path pin the search: no ladder ran, so this is not a proof)`
+      : `[TOS] NOT_FOUND after ladder to beam=${reached[0]} maxPath=${reached[1]} (work budget used)`);
     throw Error('No verified exact first-batch puzzle route within budget (no touch)');
   }
   console.log(`[TOS] PUZZLE_FLOOR=${floor === 1 && opt.floors.length > 1 ? 'shape-only(1+)' : floor + '+'} tried=${opt.floors.slice(0, opt.floors.indexOf(floor) + 1).map(n => n + '+').join(',')}${opt.floors.length > 1 && floor < Math.max(...opt.floors) ? ' stepped_down=yes' : ''}`);

@@ -1,0 +1,5 @@
+l f h g f d
+g l g h l h
+h l f d g g
+d g w h g d
+l h f g l w

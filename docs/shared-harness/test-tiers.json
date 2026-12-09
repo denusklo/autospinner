@@ -7,7 +7,10 @@
     ".agents/skills/tos-team-glossary/scripts/test_card_numbers.py",
     ".agents/skills/tos-team-glossary/scripts/test_glossary.py",
     ".agents/skills/tos-team-glossary/scripts/test_scan_backpack_scroll.py",
-    "phone/test-have-search.js"
+    "phone/test-have-search.js",
+    "phone/test-ladder.js",
+    "phone/test-puzzle-mode.js",
+    ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

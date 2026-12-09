@@ -34,6 +34,28 @@ FAST = Profile('fast', 4, 8, 1)
 FAST_HOLD = Profile('fast-hold', 4, 8, 1, 6)
 
 
+# Work order 59: the route limit in cells for a move time. The solver must never return a route that the drag cannot finish.
+# Per cell the finger sends `steps` packets, `pause_ms` apart; a turn of direction adds `dwell` packets. An ordinary route
+# turns on about 71% of its cells (measured on 191 saved arena plan logs with 10 or more moves: 3520 turns in 4979 cell pairs),
+# and the last cell is held `end_hold` packets before UP.
+# conservative: 15 * (10 + 4 * 0.71) = 192 ms per cell; fast-hold: 8 * (4 + 1 * 0.71) = 38 ms per cell (+ 48 ms end hold).
+DEFAULT_MOVE_TIME_MS = 5000   # the game's move time when the plan does not name another one
+TURN_SHARE = 0.71
+
+
+def ms_per_cell(profile):
+    return profile.pause_ms * (profile.steps + profile.dwell * TURN_SHARE)
+
+
+def max_moves(move_time_ms=None, profile=None):
+    """Most cells a route may have so that the scheduled drag fits MOVE_TIME_MS (default 5000) with PROFILE (default: selected)."""
+    profile = profile or selected()
+    time_ms = DEFAULT_MOVE_TIME_MS if move_time_ms is None else move_time_ms
+    if type(time_ms) is not int or not 1000 <= time_ms <= 60000:
+        raise ValueError('Invalid move time: use 1000 to 60000 ms.')
+    return min(999, max(1, int((time_ms - profile.end_hold * profile.pause_ms) // ms_per_cell(profile))))
+
+
 def selected():
     name = os.environ.get('TOS_DRAG_PROFILE', 'conservative')
     for profile in (CONSERVATIVE, FAST, FAST_HOLD):

@@ -15,14 +15,26 @@ import turn
 SETTLE_SECONDS = 0.800
 
 
+def route_flags(options, profile):
+    """Work order 59: OPTIONS without --move-time-ms, plus --max-moves N, the route limit in cells from the move time
+    (--move-time-ms, default 5000) and the touch profile. The solver never returns a longer route; it escalates beam and
+    max-path by itself inside that limit."""
+    times = [s for s in options if s.startswith('--move-time-ms=')]
+    if len(times) > 1:
+        raise ValueError('Use --move-time-ms once.')
+    move_time = int(times[0].partition('=')[2]) if times else None
+    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % drag.touch_profile.max_moves(move_time, profile)]
+
+
 def run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
-    drag.touch_profile.selected()  # Refuse an invalid profile before device access.
+    profile = drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()
     ref, plan = folder/(name+'.ref.raw'), folder/(name+'.log')
     dry = '--dry' in flags
     options = [s for s in flags if s != '--dry']
+    options = route_flags(options, profile)
     expires = time.monotonic() + drag.ATTEMPT_SECONDS
     with plan.open('xb') as out:
         drag.capture_reference(adb, ref, expires)

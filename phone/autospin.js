@@ -165,6 +165,13 @@
  *   node phone/autospin.js --beam 800            # wider beam search (default 200; slower, finds more)
  *   node phone/autospin.js --max-path 40         # longer drag budget (default 30 moves)
  *   node phone/autospin.js --workers 4           # beam search shards across N worker threads
+ *   node phone/autospin.js --max-moves 25        # route limit in cells (turn.py / spin.sh pass it from the move time and the touch
+ *                                                # profile: conservative 25, fast-hold 131 at 5 s). The solver never returns a longer route.
+ *                                                # Without --beam / --max-path a missed floor (first-combos, clear-all, first-wave-have/-no,
+ *                                                # first-runes, start/end) is retried by itself up a ladder of beam/max-path (300/60, 600/90,
+ *                                                # 1200/90, 2000/120) inside one work budget: --search-states N (default 4000000 states) and
+ *                                                # --search-ms N (default 8000; 0 = no time cap). One ESCALATE line per step. --beam or
+ *                                                # --max-path pins the search (no ladder). NOT_FOUND after ladder ... = the ladder ran.
  * # (default: CPU cores - 1). --workers 1 =
  *                                                # exact sequential solve. Sharded results can
  *                                                # differ slightly from sequential either way;
@@ -2071,6 +2078,15 @@ function askYesNo(msg) {
   });
 }
 
+// Work order 59: escalation ladder. When a constrained target (first-combos floor, clear-all, first-wave-have/-no, first-runes,
+// start/end pin) is missed, the search is repeated by itself with a wider beam and a longer route, inside ONE work budget.
+// The budget counts scored states (the same on every machine); the time cap is the second guard (--search-ms, 0 = none).
+// Measured on the development machine (15 workers, fa5 board, --max-moves 26): 3.16 million states in 8.1 s, so 4 million states
+// is about 8-10 s of search; the time cap stops a slower machine (or a single worker) first.
+const SEARCH_LADDER = [[300, 60], [600, 90], [1200, 90], [2000, 120]];
+const DEFAULT_SEARCH_STATES = 4000000;
+const DEFAULT_SEARCH_MS = 8000;
+
 async function main() {
   const args = process.argv.slice(2);
   // --cell-rgb is an offline inspection add-on: it needs the offline frame mode in full, and is
@@ -2095,7 +2111,7 @@ async function main() {
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
       (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
-      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all|no-solvable|avoid-clear|avoid-clear-penalty)=[a-z0-9+,]+$/.test(s))) {
+      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|search-states|search-ms)=[a-z0-9+,]+$/.test(s))) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2911,8 +2927,43 @@ async function main() {
     if (!rearrangeMode || convertType !== null) {
       console.log(`[TOS] WORKERS=${workers}` + (workers > 1 ? ` (${rearrangeMode ? 'conversion candidates sharded across a persistent pool' : `beam sharded ~${Math.ceil(Number(argValue('--beam') ?? 200) / workers)}/worker`}; --workers 1 for exact sequential)` : ''));
     }
+    // Work order 59: --max-moves N is the route limit in cells (the caller derives it from the move time and the touch
+    // profile: turn.py / spin.sh). The solver never returns a longer route: every maxPath below is cut to it.
+    // --beam / --max-path given on the command line PIN the search (no escalation ladder). Without them a missed floor is
+    // retried by itself up a ladder of beam and maxPath inside one work budget (--search-states N states, --search-ms N
+    // milliseconds, 0 = no time cap).
+    const maxMovesRaw = argValue('--max-moves');
+    if (maxMovesRaw !== null && !/^[1-9][0-9]{0,2}$/.test(String(maxMovesRaw))) throw new Error('--max-moves must be a whole number of cells, 1 to 999');
+    const maxMoves = maxMovesRaw === null ? Infinity : Number(maxMovesRaw);
+    const capPath = p => Math.min(p, maxMoves);
+    const searchStatesRaw = argValue('--search-states'), searchMsRaw = argValue('--search-ms');
+    if ((searchStatesRaw !== null && !/^[1-9][0-9]{0,9}$/.test(String(searchStatesRaw))) || (searchMsRaw !== null && !/^[0-9]{1,6}$/.test(String(searchMsRaw)))) {
+      throw new Error('--search-states must be a positive whole number of states, --search-ms a whole number of milliseconds (0 = no time cap)');
+    }
+    const searchStates = searchStatesRaw === null ? DEFAULT_SEARCH_STATES : Number(searchStatesRaw);
+    const searchMs = searchMsRaw === null ? DEFAULT_SEARCH_MS : Number(searchMsRaw);
+    const pinned = argValue('--beam') !== null || argValue('--max-path') !== null;
+    // Hint for the abort lines further down: without a pin the ladder has already run (see the NOT_FOUND line).
+    const retryHint = pinned ? 'try a wider --beam and/or --max-path' : 'the escalation ladder already ran: see NOT_FOUND above';
+    if (maxMovesRaw !== null) console.log(`[TOS] MAX_MOVES=${maxMoves} (route limit in cells from the caller; the solver never returns a longer route)`);
     const t0 = Date.now();
     let sol, engine, rearrangeDrags = null;
+    let step0Work = 0;                                   // states the first (unescalated) search used
+    let reached = {beam: Number(argValue('--beam') ?? 200), maxPath: capPath(Number(argValue('--max-path') ?? 30))};
+    let plannerImpossible = false;                        // the planner proved the demand impossible by counting (no search limit involved)
+    let step0Planner = null;                              // beam and maxPath of the planner run of the first search
+    const makePlannerOpts = (beamWidth, maxPath, extra = {}) => ({
+        sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
+        // Attr-only requests reuse the combo-count construction with Heart
+        // excluded from color assignment (TargetPlanner.attrTarget), so the
+        // planner needs a combo target of at least the attr demand.
+        minFirstCombos: minFirstArg || minFirstAttr, exact: exactMode,
+        minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
+        convertType, convertCount, wantGroupType, wantGroupSize,
+        beamWidth, maxPath,
+        startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions,
+        ...extra,
+    });
 
     if (rearrangeMode) {
       // No path/moves/startX/startY (there is no single drag) — sol carries
@@ -3039,7 +3090,7 @@ async function main() {
     } else if (minFirstRunes > 0) {
       sol = await solveDoraParallel(board, {
         beamWidth: Number(argValue('--beam') ?? 200),
-        maxPath: Number(argValue('--max-path') ?? 30),
+        maxPath: capPath(Number(argValue('--max-path') ?? 30)),
         sealedColumns: sealedCols,
         flags: hasFlags ? flagGrid : null, priorityCells,
         minFirstRunes, exactFirstRunes: exactRunesMode,
@@ -3047,6 +3098,7 @@ async function main() {
         convertType, convertCount, wantGroupType, wantGroupSize,
         startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
       }, workers);
+      step0Work += sol.workStates || 0;
       engine = `DoraSolver(firstRunes${exactRunesMode ? '==' : '>='}${minFirstRunes})`;
     } else if (maxMode) {
       // Find the highest achievable first-wave count (bound -> planner -> baseline).
@@ -3058,9 +3110,9 @@ async function main() {
       const res = await solveMaxFirstCombosParallel(board, {
         sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
         beamWidth: Number(argValue('--beam') ?? 200),
-        maxPath: Number(argValue('--max-path') ?? 30),
+        maxPath: capPath(Number(argValue('--max-path') ?? 30)),
         plannerBeamWidth: Math.max(300, Number(argValue('--beam') ?? 0)),
-        plannerMaxPath: Math.max(60, Number(argValue('--max-path') ?? 0)),
+        plannerMaxPath: capPath(Math.max(60, Number(argValue('--max-path') ?? 0))),
         minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
         convertType, convertCount, wantGroupType, wantGroupSize,
         startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions,
@@ -3074,12 +3126,13 @@ async function main() {
       if (firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null) {
         const hs = new HaveSearch(board, {
           haveBeamWidth: Math.max(4000, Number(argValue('--beam') ?? 0)),
-          maxPath: Number(argValue('--max-path') ?? 30),
+          maxPath: capPath(Number(argValue('--max-path') ?? 30)),
           sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
           convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
           firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
         });
         sol = hs.solve();
+        step0Work += hs.stats.states;
         console.log(`[TOS] HAVE_SEARCH_STATES=${hs.stats.states} (work done; ${hs.stats.ms} ms is information only)`);
         if (sol) engine = `HaveSearch(colours=${firstWaveHaveTypes.length},evaluated=${hs.stats.evaluated})`;
         else console.log('[TOS] HAVE_SEARCH=none found; trying the ordinary solver');
@@ -3087,7 +3140,7 @@ async function main() {
       if (!sol) {
       sol = await solveDoraParallel(board, {
         beamWidth: Number(argValue('--beam') ?? 200),
-        maxPath: Number(argValue('--max-path') ?? 30),
+        maxPath: capPath(Number(argValue('--max-path') ?? 30)),
         sealedColumns: sealedCols,
         flags: hasFlags ? flagGrid : null, priorityCells,
         minFirstCombos: minFirstArg, exactFirstCombos: exactMode,
@@ -3095,19 +3148,21 @@ async function main() {
         convertType, convertCount, wantGroupType, wantGroupSize,
         startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
       }, workers);
+      step0Work += sol.workStates || 0;
       engine = 'DoraSolver';
       }
     }
 
-    const missesTarget = () => exactMode ? sol.firstCombos !== minFirstArg : sol.firstCombos < minFirstArg;
-    const attrMissesTarget = () => minFirstAttr > 0
-      && (exactAttrMode ? sol.firstAttrCombos !== minFirstAttr : sol.firstAttrCombos < minFirstAttr);
+    // Work order 59: every miss check takes the plan to judge (default: the current plan), so the ladder can judge candidates.
+    const missesTarget = (s = sol) => exactMode ? s.firstCombos !== minFirstArg : s.firstCombos < minFirstArg;
+    const attrMissesTarget = (s = sol) => minFirstAttr > 0
+      && (exactAttrMode ? s.firstAttrCombos !== minFirstAttr : s.firstAttrCombos < minFirstAttr);
     // DoraSolver's beam often can't gather a scattered scarce type into its
     // dissolving group(s), so clear-all MISSes; detect it to trigger the
     // constructive coverage planner (which CAN, unlike a wider beam).
-    const clearAllMissed = () => {
+    const clearAllMissed = (s = sol) => {
       if (clearTypes.length === 0) return false;
-      const sim = BoardSimulator.resolve(sol.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
+      const sim = BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
       // Count shielded/cursed cells of type t too (both dissolve
       // normally — shield forbids the per-color count reaching zero, curse
       // forbids the specific rune ever dissolving, but either way they're
@@ -3115,14 +3170,14 @@ async function main() {
       const totalsByType = t => board.grid.reduce((n, row) => n + row.filter(v => v === t || v === SHIELD_BASE + t || v === CURSE_BASE + t).length, 0);
       return clearTypes.some(t => sim.firstClearedByType[t] < totalsByType(t));
     };
-    const firstWaveNoMissed = () => {
+    const firstWaveNoMissed = (s = sol) => {
       if (firstWaveNoTypes.length === 0) return false;
-      const sim = BoardSimulator.resolve(sol.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
+      const sim = BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
       return firstWaveNoTypes.some(t => sim.firstClearedByType[t] > 0);
     };
-    const firstWaveHaveMissed = () => {
+    const firstWaveHaveMissed = (s = sol) => {
       if (firstWaveHaveTypes.length === 0) return false;
-      const sim = BoardSimulator.resolve(sol.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
+      const sim = BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
       return firstWaveHaveTypes.some(t => sim.firstClearedByType[t] === 0) || sim.reserveViolated;
     };
 
@@ -3141,18 +3196,10 @@ async function main() {
       // (measured live: 2000/4000 routing-failed, 8000 succeeded on a
       // solvable 5/5 case — a flat 2000 cap silently MISSed it).
       const plannerBeam = Math.max(300, Number(argValue('--beam') ?? 0));
-      const plannerMaxPath = Math.max(60, Number(argValue('--max-path') ?? 0));
-      const plannerOpts = {
-        sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
-        // Attr-only requests reuse the combo-count construction with Heart
-        // excluded from color assignment (TargetPlanner.attrTarget), so the
-        // planner needs a combo target of at least the attr demand.
-        minFirstCombos: minFirstArg || minFirstAttr, exact: exactMode,
-        minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
-        convertType, convertCount, wantGroupType, wantGroupSize,
-        beamWidth: plannerBeam, maxPath: plannerMaxPath,
-        startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions,
-      };
+      const plannerMaxPath = capPath(Math.max(60, Number(argValue('--max-path') ?? 0)));
+      const plannerOpts = makePlannerOpts(plannerBeam, plannerMaxPath);
+      step0Planner = {beam: plannerBeam, maxPath: plannerMaxPath};
+      reached = {beam: Math.max(reached.beam, plannerBeam), maxPath: Math.max(reached.maxPath, plannerMaxPath)};
       // Clear-all and first-wave-have coverage targets are independent
       // routing problems — shard them across the same worker pool; the
       // combo-target planner path stays sequential (it early-returns on the
@@ -3162,6 +3209,8 @@ async function main() {
         : firstWaveHaveTypes.length
           ? await solveHaveParallel(board, plannerOpts, workers)
           : new TargetPlanner(board, plannerOpts).solve();
+      step0Work += planned.workStates || 0;
+      if (!planned.solution && planned.reason === 'no-feasible-target') plannerImpossible = true;
       if (planned.solution) {
         sol = planned.solution;
         engine = clearTypes.length ? `TargetPlanner(clear-all,combos=${planned.solution.comboCount})`
@@ -3169,8 +3218,113 @@ async function main() {
           : `TargetPlanner(target#${planned.targetsTried})`;
       } else {
         console.log('[TOS] PLANNER=failed reason=' + planned.reason + (planned.reason === 'routing-failed'
-          ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); retry with --beam ${plannerBeam * 2} and/or --max-path ${plannerMaxPath + 30})`
+          ? ` (targets exist; escalated routing up to beam=${plannerBeam} maxPath=${plannerMaxPath} (${planned.targetsTried} target-attempts total); ${pinned ? '--beam/--max-path pin the search, so no ladder follows' : 'the escalation ladder follows by itself'})`
           : ' (demand provably impossible on this board)'));
+      }
+    }
+
+    // ---- Work order 59: automatic escalation ladder ----
+    // A plan "meets the floor" when every demand below holds and the route is not longer than --max-moves. Judged by the
+    // same checks as the aborts further down, on the plan itself (not on the solver's own claim).
+    const planMissed = (s) => {
+      const why = [];
+      const pins = startCell || endCells || avoidEndCells.length > 0;
+      if (s.moves.length === 0 && (pins || hazardPositions.length > 0 || shieldCellsList.length > 0 || curseCells.length > 0)) why.push('no-route');
+      if (s.moves.length > maxMoves) why.push('route-too-long');
+      if (!maxMode && minFirstRunes === 0 && minFirstArg > 0 && missesTarget(s)) why.push('first-combos');
+      if (attrMissesTarget(s)) why.push('first-attr-combos');
+      if (minFirstRunes > 0 && (exactRunesMode ? s.firstRunes !== minFirstRunes : s.firstRunes < minFirstRunes)) why.push('first-runes');
+      if (clearAllMissed(s)) why.push('clear-all');
+      if (firstWaveNoMissed(s)) why.push('first-wave-no');
+      if (firstWaveHaveMissed(s)) why.push('first-wave-have');
+      if (pins && s.moves.length > 0) {
+        const first = s.path[0], last = s.path[s.path.length - 1];
+        if (startCell && !(first.x === startCell.x && first.y === startCell.y)) why.push('start');
+        if (endCells && !endCells.some(e => last.x === e.x && last.y === e.y)) why.push('end');
+        if (avoidEndCells.some(q => last.x === q.x && last.y === q.y)) why.push('end-avoid');
+      }
+      return why.length ? why.join(',') : null;
+    };
+    if (!rearrangeMode && !maxMode) {
+      const miss0 = planMissed(sol);
+      if (miss0 !== null) {
+        const planNote = s => `first=${s.firstCombos} combos=${s.comboCount} moves=${s.moves.length}`;
+        if (pinned) {
+          console.log(`[TOS] NOT_FOUND with pinned beam=${reached.beam} maxPath=${reached.maxPath} (--beam/--max-path pin the search: no ladder ran, so this is not a proof; leave both out to let the solver escalate by itself)`);
+        } else if (plannerImpossible) {
+          console.log('[TOS] NOT_FOUND by count: the planner shows that no board arrangement can meet the demand (reason=no-feasible-target; a wider search cannot change this)');
+        } else {
+          const plannerApplies = minFirstRunes === 0 && (minFirstArg > 0 || minFirstAttr > 0 || clearTypes.length > 0 || firstWaveNoTypes.length > 0 || firstWaveHaveTypes.length > 0);
+          const haveSearchApplies = firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null;
+          const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
+          const doraOptions = (beamWidth, maxPath, budget) => ({
+            beamWidth, maxPath,
+            sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
+            ...(minFirstRunes > 0 ? {minFirstRunes, exactFirstRunes: exactRunesMode} : {minFirstCombos: minFirstArg, exactFirstCombos: exactMode}),
+            minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
+            convertType, convertCount, wantGroupType, wantGroupSize,
+            startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+            ...budget,
+          });
+          console.log(`[TOS] LADDER first search did not reach the floor (${miss0}); escalating by itself (beam/maxPath ${SEARCH_LADDER.map(([b, m]) => `${b}/${capPath(m)}`).join(' -> ')}, beam searches first, then the coverage planner), work budget ${searchStates} states${searchMs > 0 ? ` and ${searchMs} ms` : ''}, route limit ${Number.isFinite(maxMoves) ? maxMoves + ' moves' : 'none'}`);
+          let used = step0Work, stopped = null, found = false;
+          // The best of several plans that meet the floor: more total combos, then a shorter route.
+          const byCombosThenMoves = (a, b) => (b.s.comboCount - a.s.comboCount) || (a.s.moves.length - b.s.moves.length);
+          // Two phases, cheapest first. The beam searches (DoraSolver, HaveSearch) cost a few hundred thousand states for the whole ladder; the
+          // constructive coverage planner routes up to 30 targets per rung (about a million states at beam 600) and is the fallback when no
+          // beam finds the target (it gathers a scattered scarce colour that no beam does). The planner of the first search ran at 300/60: not repeated.
+          const rungs = SEARCH_LADDER.map(([beam, mp]) => ({kind: 'beam', beam, eff: capPath(mp)}));
+          if (plannerApplies) {
+            for (const [beam, mp] of SEARCH_LADDER) {
+              const eff = capPath(mp);
+              if (step0Planner !== null && beam <= step0Planner.beam && eff <= step0Planner.maxPath) continue;
+              rungs.push({kind: 'planner', beam, eff});
+            }
+          }
+          for (const {kind, beam, eff} of rungs) {
+            if (used >= searchStates) { stopped = 'states'; break; }
+            if (Date.now() > deadline) { stopped = 'time'; break; }
+            const usedBefore = used;
+            const budget = () => ({maxStates: searchStates - used, deadline, rankCombosFirst: true});
+            const cands = [];
+            if (kind === 'beam') {
+              if (haveSearchApplies) {
+                const hs = new HaveSearch(board, {
+                  haveBeamWidth: Math.max(4000, beam * 4), maxPath: eff, maxStates: searchStates - used,
+                  sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
+                  convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
+                  firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+                });
+                const hsol = hs.solve();
+                used += hs.stats.states;
+                if (hsol) cands.push({s: hsol, engine: `HaveSearch(beam=${Math.max(4000, beam * 4)},maxPath=${eff})`});
+              }
+              if (used < searchStates) {
+                const dsol = await solveDoraParallel(board, doraOptions(beam, eff, budget()), workers);
+                used += dsol.workStates || 0;
+                cands.push({s: dsol, engine: `DoraSolver(beam=${beam},maxPath=${eff})`});
+              }
+            } else {
+              const popts = makePlannerOpts(beam, eff, {...budget(), minBeam: beam});
+              const planned = clearTypes.length
+                ? await solveClearAllParallel(board, popts, workers)
+                : firstWaveHaveTypes.length
+                  ? await solveHaveParallel(board, popts, workers)
+                  : new TargetPlanner(board, popts).solve();
+              used += planned.workStates || 0;
+              if (planned.solution) cands.push({s: planned.solution, engine: `TargetPlanner(beam=${beam},maxPath=${eff})`});
+            }
+            reached = {beam: Math.max(reached.beam, beam), maxPath: Math.max(reached.maxPath, eff)};
+            const good = cands.filter(c => planMissed(c.s) === null).sort(byCombosThenMoves)[0];
+            const shown = good ?? cands.slice().sort(byCombosThenMoves)[0];
+            console.log(`[TOS] ESCALATE beam=${beam} maxPath=${eff} result=${good ? 'met' : 'short'} ${shown ? planNote(shown.s) + ' engine=' + shown.engine : 'no-plan engine=' + (kind === 'planner' ? 'TargetPlanner' : 'DoraSolver')} states=${used - usedBefore}`);
+            if (good) { sol = good.s; engine = good.engine + ' after ladder'; found = true; break; }
+          }
+          console.log(`[TOS] LADDER_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''}${found ? ' result=found' : ' result=not-found'}`);
+          if (!found) {
+            console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (work budget used)`);
+          }
+        }
       }
     }
 
@@ -3256,6 +3410,12 @@ async function main() {
       console.log('[TOS] RESERVE_RESULT=' + reserveDetail.join(',') + ' ' + (afterSim.reserveViolated ? 'MISS' : 'ok'));
     }
 
+    // Work order 59: defence in depth. Every maxPath above is cut to --max-moves, so this cannot fire; it stops a plan that would not fit the move time.
+    if (!rearrangeMode && sol.moves.length > maxMoves) {
+      console.log(`[TOS] ABORT=max-moves route has ${sol.moves.length} moves, limit ${maxMoves} (no touch sent)`);
+      return;
+    }
+
     // General empty-solution guard: unlike the start/end-pin abort
     // below, this fires even with NO pins set. hazardPositions is enforced
     // unconditionally now (not an opt-in demand), so it's possible — though
@@ -3268,7 +3428,7 @@ async function main() {
       } else {
         console.log('[TOS] ABORT=no-hazard-safe-path'
           + (hazardPositions.length > 0 || shieldCellsList.length > 0 || curseCells.length > 0
-            ? ` — every reachable arrangement within --max-path ${Number(argValue('--max-path') ?? 30)} violates a fire-hazard, shield, or curse constraint; try a wider --beam/--max-path`
+            ? ` — every reachable arrangement within --max-path ${Number(argValue('--max-path') ?? 30)} violates a fire-hazard, shield, or curse constraint; ${retryHint}`
             : ' — no valid path found')
           + ' (no touch sent)');
       }
@@ -3334,7 +3494,7 @@ async function main() {
       }
       console.log('[TOS] CLEAR_ALL=' + detail.join(',') + (unmet.length ? ' MISS' : ' ok'));
       if (unmet.length > 0) {
-        console.log(`[TOS] ABORT=clear-all ${unmet.join('; ')} (no touch sent; DoraSolver AND the coverage planner both fell short. Retry with a wider --beam and/or --max-path 90; if a required rune is stuck in a sealed/no-dissolve cell it may be impossible.)`);
+        console.log(`[TOS] ABORT=clear-all ${unmet.join('; ')} (no touch sent; DoraSolver AND the coverage planner both fell short; ${retryHint}; if a required rune is stuck in a sealed/no-dissolve cell it may be impossible.)`);
         return;
       }
     }
@@ -3348,7 +3508,7 @@ async function main() {
         + (hit.length ? ' MISS' : ' ok'));
       if (hit.length > 0) {
         console.log('[TOS] ABORT=first-wave-no ' + hit.map(o => `${TYPE_NAMES[o.t]}=${o.n}`).join(',')
-          + ' dissolved in wave 1 (no touch sent; try a wider --beam and/or --max-path)');
+          + ` dissolved in wave 1 (no touch sent; ${retryHint})`);
         return;
       }
     }
@@ -3360,11 +3520,11 @@ async function main() {
         + (missing.length || sim.reserveViolated ? ' MISS' : ' ok'));
       if (missing.length > 0) {
         console.log('[TOS] ABORT=first-wave-have ' + missing.map(t => TYPE_NAMES[t]).join(',')
-          + ' not dissolved in wave 1 (no touch sent; try a wider --beam and/or --max-path)');
+          + ` not dissolved in wave 1 (no touch sent; ${retryHint})`);
         return;
       }
       if (sim.reserveViolated) {
-        console.log('[TOS] ABORT=first-wave-have-reserve reserve type drained below its own min-run (no touch sent; try a wider --beam and/or --max-path)');
+        console.log(`[TOS] ABORT=first-wave-have-reserve reserve type drained below its own min-run (no touch sent; ${retryHint})`);
         return;
       }
     }
@@ -3384,7 +3544,7 @@ async function main() {
     }
 
     if (minFirstRunes > 0 && (exactRunesMode ? sol.firstRunes !== minFirstRunes : sol.firstRunes < minFirstRunes)) {
-      console.log(`[TOS] ABORT=first-runes firstRunes=${sol.firstRunes} required${exactRunesMode ? '=exactly ' : '>='}${minFirstRunes} (no touch sent; try --beam 1600 --max-path 60)`);
+      console.log(`[TOS] ABORT=first-runes firstRunes=${sol.firstRunes} required${exactRunesMode ? '=exactly ' : '>='}${minFirstRunes} (no touch sent; ${pinned ? 'try --beam 1600 --max-path 60' : retryHint})`);
       return;
     }
     if (!maxMode && minFirstRunes === 0 && minFirstArg > 0 && missesTarget()) {
@@ -3394,7 +3554,7 @@ async function main() {
     if (minFirstAttr > 0) {
       console.log(`[TOS] FIRST_ATTR_COMBOS_RESULT=${sol.firstAttrCombos}/${exactAttrMode ? '' : '>='}${minFirstAttr}` + (attrMissesTarget() ? ' MISS' : ' ok'));
       if (attrMissesTarget()) {
-        console.log(`[TOS] ABORT=first-attr-combos firstAttr=${sol.firstAttrCombos} required=${exactAttrMode ? 'exactly ' : '>='}${minFirstAttr} (no touch sent; try a wider --beam and/or --max-path)`);
+        console.log(`[TOS] ABORT=first-attr-combos firstAttr=${sol.firstAttrCombos} required=${exactAttrMode ? 'exactly ' : '>='}${minFirstAttr} (no touch sent; ${retryHint})`);
         return;
       }
     }

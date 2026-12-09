@@ -3,7 +3,7 @@ Spin options and shield settings (spin.sh, autospin solver)
 
 Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--first-attr-combos N] [--first-runes N]
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
-       [--shock-bases X]
+       [--shock-bases X] [--move-time-ms N]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
 move. Inspect NAME.log and actions.log. Unknown or special runes need the user's answer (ask_user.py --help).
@@ -47,3 +47,10 @@ Read a picture only when STATUS shows special, dialog, other, ? in a field you n
 PUZZLE FLOOR (work order 56)
 ----------------------------
 `node phone/autospin.js --puzzle ... --dry` without `--first-combos` uses the plan's floor (`--min-total-combos N`, stage plan field `min_total_combos`; default 5 for the Pandora team), steps down N+, ..., 3+, then the shape alone (1+), and prints `PUZZLE_FLOOR=3+ tried=5+,4+,3+ stepped_down=yes`. An explicit `--first-combos N+` is one floor without stepping down.
+
+SEARCH LADDER AND ROUTE LIMIT (work order 59)
+---------------------------------------------
+Do not pass `--beam` or `--max-path` to find a harder target: the solver widens its own search. When the first search does not reach a floor (`--first-combos N+`, `--clear-all`, `--first-wave-have`, `--first-wave-no`, `--first-runes`, `--start`/`--end`) it retries by itself with a wider beam and a longer route, inside one work budget (4,000,000 searched states, and 8 s of search as a second guard): beam/max-path 300/60, 600/90, 1200/90, 2000/120, first the beam searches, then the coverage planner. It prints one line per step (`ESCALATE beam=.. maxPath=.. result=met|short ...`) and stops at the first plan that meets the floor. Among plans that meet the floor it takes more total combos, then the shorter route.
+The route limit: `spin.sh` passes `--max-moves N` (cells) to the solver. N comes from the move time (`--move-time-ms`, default 5000 ms) and the active touch profile (`TOS_DRAG_PROFILE`): conservative about 192 ms per cell = 25 moves, fast and fast-hold about 38 ms per cell = 131 moves. The solver never returns a longer route; the log prints `MAX_MOVES=N`. With conservative the ladder cannot reach a 51-move route that fast-hold can play. The limit is an average (it assumes that 71% of the cells are turns): a route with more turns takes longer; `drag.py --route-timing PLAN` shows the exact schedule.
+How to read a refusal: a floor "not found" message is trustworthy only after the ladder ran. `NOT_FOUND after ladder to beam=.. maxPath=.. (work budget used)` means the ladder ran to that rung and used its budget (the next line `LADDER_WORK` gives the states used and the reason it stopped). `NOT_FOUND by count` is a real impossibility (for example too few runes of one colour): no search can change it. `NOT_FOUND with pinned beam=..` means that you pinned the search with `--beam` or `--max-path` (a pin switches the ladder off) and the message is NOT a proof. After a NOT_FOUND play the highest floor that has a plan (for example `--first-combos 4+`), as the log shows it.
+Plan defaults (`beam`, `max-path` in a stage plan) are pins as well; leave them out of a plan copy to let the solver escalate. The puzzle planner (`--puzzle`) does the same with its own time share per floor (beam 700, 1200, 2000) and takes `--max-moves N`; without it a puzzle route stays at 30 moves.

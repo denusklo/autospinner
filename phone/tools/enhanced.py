@@ -125,7 +125,11 @@ def resolve(full, cells, data=None, colour=None, exemplars=None):
         except (OSError, ValueError, KeyError):
             continue   # no model: nobody confirms the variant, the cell stays unknown
         if variant != 'enhanced' or distance > MAX_CLASSIFIER_DISTANCE:
-            taught = exemplar_distance(full, x, y, NAMES[letter].lower(), exemplars) if exemplars is not None else float('inf')
+            # The answered crops may speak only where the classifier does not know the look: it says "normal" without being sure
+            # (distance above the old limit 0.45; arena-1209 t4 Water and v3 Wood: 0.56). A special variant (shocked, locked, iced,
+            # ...), a confident "normal" and an "enhanced" that is too far away are evidence against and are never overruled.
+            unsure = variant == 'normal' and distance > 0.45
+            taught = exemplar_distance(full, x, y, NAMES[letter].lower(), exemplars) if exemplars is not None and unsure else float('inf')
             if taught > MAX_CLASSIFIER_DISTANCE:
                 continue
             base, variant, distance = NAMES[letter].lower(), 'enhanced', taught

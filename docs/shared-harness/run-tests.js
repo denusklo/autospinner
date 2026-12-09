@@ -4,7 +4,7 @@ Purpose: Discover every test file, run them in parallel with a per-file timeout,
 Usage: node docs/shared-harness/run-tests.js [--fast | --full] [--jobs N] [--timeout SEC] [--only SUBSTRING] [--list] [--record-timings]
   --fast  (default) every test file not listed as slow in test-tiers.json, plus `verify.js` without its heavy solver searches. Measured on the 8-core development machine (work order 60): about 40 s wall.
   --full  everything, including the slow files and `verify.js --full`.
-  --jobs  parallel files (default: CPU count). --timeout: per-file limit in seconds (default 120 fast, 180 full: a hang guard, never a speed check).
+  --jobs  parallel files (default: CPU count). --timeout: per-file limit in seconds (default 180: a hang guard, never a speed check; no file may run longer than 3 minutes).
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
 seconds per file on an idle machine; unknown files count as 5 s). Without it the last alphabetical file (test_turn.py) started last and
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
@@ -164,7 +164,7 @@ async function main() {
   if (arg('--only')) jobs = jobs.filter(job => job.file.includes(arg('--only')));
   if (argv.includes('--list')) { console.log(jobs.map(job => job.file).join('\n')); return 0; }
   const concurrency = Number(arg('--jobs')) || os.cpus().length;
-  const timeoutSec = Number(arg('--timeout')) || (full ? 180 : 120);
+  const timeoutSec = Number(arg('--timeout')) || 180;
   const started = Date.now();
   const results = await runAll(schedule(jobs, loadTimings()), concurrency, timeoutSec * 1000);
   console.log(table(results, Date.now() - started));

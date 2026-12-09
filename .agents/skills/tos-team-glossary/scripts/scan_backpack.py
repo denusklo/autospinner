@@ -117,7 +117,7 @@ def _same(frame, name, limit=6.0):
     # Absolute brightness of the bright pixels (text, frames): a dimmed or overlaid screen fails even
     # when its mean difference is small.
     bright = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) > 120
-    if bright.any():
+    if bright.any() and name != 'detail_tabs':  # the tab bar changes with the card's skills
         return abs(float(part[bright].mean()) - float(image[bright].mean())) < 4.0
     return True
 

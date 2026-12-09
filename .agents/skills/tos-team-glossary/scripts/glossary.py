@@ -185,7 +185,8 @@ def skin_numbers(number, cache=NUMBER_CACHE, fetch=False):
         if not fetch:
             return None
     else:
-        if not isinstance(packet, dict) or packet.get('url') != address or not isinstance(packet.get('skinto'), list)                 or not all(isinstance(v, int) and v > 0 for v in packet['skinto']):
+        if not isinstance(packet, dict) or packet.get('url') != address or not isinstance(packet.get('skinto'), list) \
+                or not all(isinstance(v, int) and v > 0 for v in packet['skinto']):
             raise ValueError('Invalid skin cache.')
         return packet['skinto']
     try:
@@ -209,7 +210,8 @@ def skin_card(number, cache=NUMBER_CACHE, fetch=False):
     """Name, attribute and race of a skin card (its own Template:NNNN, fields name/attr/race/skinfrom), or None.
 
     A skin has no 圖鑑 table, so wiki_for_number cannot read it. Cached as {number}-skincard.json. The
-    entry is refused when it has no name or no `skin = 1` mark."""
+    entry is refused when it has no name, a different id or no `skinfrom` (new skin templates have no
+    `skin = 1` field; the card's `skinto` plus this `skinfrom` is the two-way proof)."""
     if not NUMBER.fullmatch(str(number)):
         raise ValueError('Invalid card number.')
     number = int(number)
@@ -236,7 +238,7 @@ def skin_card(number, cache=NUMBER_CACHE, fetch=False):
     fields = {}
     for m in re.finditer(r'^\|\s*(\w+)\s*=(.*)$', text, re.M):
         fields.setdefault(m[1], m[2].strip())
-    if fields.get('skin') != '1' or not re.fullmatch(r'\d{1,6}', fields.get('skinfrom', '')) \
+    if not re.fullmatch(r'\d{1,6}', fields.get('skinfrom', '')) \
             or not known_name(fields.get('name')) or str(fields.get('id')) != str(number):
         raise ValueError('Not a skin card template.')
     packet = dict(url=address, name=fields['name'], attr=fields.get('attr'), race=fields.get('race'),

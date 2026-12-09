@@ -123,6 +123,16 @@ class CharacterName(unittest.TestCase):
                                ([6167], dict(skin, name='另一個名字'))):
             self.assertEqual(run(numbers, found)[0], {}, (numbers, found))
 
+    def test_slot_555_is_the_skin_of_No_2223_without_a_skin_field(self):
+        # Template:6349 has skinfrom = 2223 and no `skin = 1`; the short name inside is no longer the only proof.
+        skin = dict(id=6349, name='影中有你 ‧ 鑽石與琥珀', attribute='光', race='妖精類', skinfrom=2223)
+        seen = dict(card_id=2223, ocr_name='影中有你·鑽石與琥珀', attribute='光', race='妖精類')
+        with patch.object(inv, 'wiki_for_number', lambda n, c, f: card('恆久閃耀 ‧ 鑽石', '光', '妖精類')), \
+                patch.object(inv, 'skin_numbers', lambda n, c, f: [6313, 6349]), \
+                patch.object(inv, 'skin_card', lambda n, c, f: skin if n == 6349 else dict(skin, id=6313, name='另一名字', skinfrom=2223)):
+            accepted, reason = inv.identify(seen, None, False)
+        self.assertEqual((reason, accepted['match_rule'], accepted['skin_id']), ('', 'skin', 6349))
+
     def test_skin_names_are_strict_about_missing_data(self):
         with patch.object(inv, 'skin_numbers', side_effect=ValueError('bad')):
             self.assertEqual(inv.skin_names(1752, None, False), [])
@@ -218,9 +228,15 @@ class WikiSkinData(unittest.TestCase):
             self.assertEqual(api.call_count, 1)
         self.assertIsNone(glossary.skin_card(6168, self.cache, False))
 
+    def test_skin_card_without_skin_field_but_with_skinfrom_is_a_skin(self):
+        # Newer skin templates (6349, 6370, ...) have only skinfrom, no `skin = 1`.
+        text = self.TEMPLATE.replace('|skin = 1\n', '')
+        with patch.object(glossary, 'request_url', return_value=self.packet(text)):
+            self.assertEqual(glossary.skin_card(6167, self.cache, True)['skinfrom'], 1752)
+
     def test_skin_card_refuses_a_template_that_is_not_a_skin(self):
-        # No skin mark, a different id, no name: refused and nothing cached.
-        for bad in (self.TEMPLATE.replace('|skin = 1\n', ''), self.TEMPLATE.replace('id = 6167', 'id = 6168'),
+        # No skinfrom (Template:6061), a different id, no name: refused and nothing cached.
+        for bad in (self.TEMPLATE.replace('|skinfrom = 1752\n', ''), self.TEMPLATE.replace('id = 6167', 'id = 6168'),
                     self.TEMPLATE.replace('維珍尼亞', '')):
             with patch.object(glossary, 'request_url', return_value=self.packet(bad)), self.assertRaises(ValueError):
                 glossary.skin_card(6167, self.cache, True)

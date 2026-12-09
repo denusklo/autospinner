@@ -39,7 +39,7 @@ import time
 import labelled
 import retrain
 import review_queue as q
-from model_store import DATASETS, active
+from model_store import DATASETS, active, check
 
 HERE = Path(__file__).resolve()
 HOLD_FILE = HERE.with_name('learn-hold.json')   # answers held out of learning until corrected
@@ -159,17 +159,59 @@ def set_exclusions(review):
     return ids, report, held
 
 
+def held_marks(review):
+    """(review ids, sample keys) of the answers on hold now."""
+    held = held_items(review)
+    samples = set()
+    for key in held:
+        with contextlib.suppress(Exception):
+            samples.add(labelled.sample_key(q.item(review, key)))
+    return set(held), samples
+
+
+def rows_of(folder):
+    return json.loads((Path(folder) / 'rows.json').read_bytes())
+
+
+def is_tainted(rows, ids, samples):
+    """True when a model row was trained from an answer that is on hold now."""
+    return any(r.get('review_id') in ids or (r.get('sample') and r['sample'] in samples) for r in rows)
+
+
+def heal_held(kind, review, datasets=DATASETS):
+    """A hold added AFTER the answer was trained: the active model still holds its row. Restore the newest model
+    version that has no row of a held answer (retrain's rollback); the fit that follows retrains from there with
+    every other answer. Returns {'from': 'vN', 'to': 'vM'} or None when the active model is clean. Needs the model lock."""
+    ids, samples = held_marks(review)
+    data = Path(datasets) / kind
+    folder = active(data)
+    if not (ids or samples) or not folder or not is_tainted(rows_of(folder), ids, samples):
+        return None
+    root = data / 'models'
+    retrain.snapshot(root, kind)
+    for n in range(int(folder.name[1:]) - 1, 0, -1):
+        old = root / f'v{n}'
+        if not old.is_dir():
+            continue
+        check(old)
+        if not is_tainted(rows_of(old), ids, samples):
+            retrain.set_active(root, old.name)
+            return {'from': folder.name, 'to': old.name}
+    raise ValueError(f'{kind}: every model version holds a held answer; no clean version to restore')
+
+
 def fit_kind(kind, review, datasets=DATASETS):
     """retrain.fit for one kind under its lock; returns a result dict (never raises for a refused fit)."""
     set_exclusions(review)
     retrain.OUTCOMES.clear()
     data = Path(datasets) / kind
-    before = overall(data)
     started = time.monotonic()
     log = io.StringIO()
-    result = dict(kind=kind, before=before, after=before, promoted=None, error=None)
+    result = dict(kind=kind, before=None, after=None, promoted=None, error=None, rolled_back=None)
     try:
         with retrain.locked(data), contextlib.redirect_stdout(log):
+            result['before'] = overall(data)
+            result['rolled_back'] = heal_held(kind, review, datasets)   # a hold added after training: restore, then refit
             promoted = retrain.fit(kind, data, review)
         result['promoted'] = bool(promoted)
     except FileExistsError:
@@ -177,6 +219,8 @@ def fit_kind(kind, review, datasets=DATASETS):
     except (ValueError, OSError, KeyError) as e:
         result['error'] = str(e)
     result['after'] = overall(data)
+    if result['before'] is None:
+        result['before'] = result['after']
     result['answers'] = answer_outcomes(kind, review)
     result['log'] = log.getvalue().strip()
     result['seconds'] = round(time.monotonic() - started, 2)
@@ -297,6 +341,8 @@ def summary(result):
         else:
             (vb, sb), (va, sa) = f['before'] or (None, None), f['after'] or (None, None)
             log = f.get('log') or ''
+            if f.get('rolled_back'):
+                lines.append(f"{f['kind']}: a held answer was in model {f['rolled_back']['from']}; restored {f['rolled_back']['to']} and refitted without it")
             answers = f.get('answers') or []
             if f['promoted']:
                 verdict = 'promoted'

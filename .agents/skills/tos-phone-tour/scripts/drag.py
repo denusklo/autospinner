@@ -818,7 +818,7 @@ def main(args):
             if predicted is None or len(rows) != 5 or any(not re.fullmatch('[wfgldh]{6}', row) for row in rows):
                 raise ValueError('Comparison requires all 30 ordinary colors in the plan and observed release board.')
             match = predicted == rows
-        for p in dict.fromkeys((touch_profile.CONSERVATIVE, touch_profile.FAST, touch_profile.selected())):
+        for p in dict.fromkeys((touch_profile.CONSERVATIVE, touch_profile.FAST, touch_profile.FAST_HOLD, touch_profile.selected())):
             moves = len(checked_points(path, animated, p)) - 1
             print(json.dumps(dict(profile=p.name, cell_moves=len(path)-1, move_packets=moves,
                                   total_packets=moves+2, scheduled_ms=moves*p.pause_ms,

@@ -112,7 +112,7 @@ def detail_icons(image, banner=False):
     return attribute, str(len(marks)) if valid else ''
 
 
-def details(reader, image, layout):
+def details(reader, image, layout, weak_race=False):
     rows = portraits.detail_rows(reader, image) if layout == 'detail' else screen.rows(reader, image)
     identity = portraits.label_detail(reader, image, layout, full_rows=rows)
     banner = layout == 'detail' and has_banner(image)
@@ -130,6 +130,15 @@ def details(reader, image, layout):
         cd = reading(rows, (700, 1180, 858, 1270), r'CD(\d{1,2})')
         stats = [(390, 915, 510, 997), (880, 915, 1035, 997), (390, 1005, 510, 1075)]
     race = unique(r for r in RACES if normalize(r) == normalize(race))
+    if not race and layout == 'detail' and weak_race:
+        # The race is a closed list: a weak reading (score .6 to .78, e.g. 獸類 beside the paw icon) counts
+        # only on request (retry of a pending row) and only when it equals one list entry exactly.
+        x, y, X, Y = 600, 1000, 805, 1080
+        race = unique(r for t, s, a, b in rows if s >= .6 and x <= a <= X and y <= b <= Y
+                      for r in RACES if normalize(r) == normalize(t))
+    # The cost (空間) next to the race: OCR text such as '1空間22' or '阿1空間20' (noise before the 1).
+    space = unique(m[1] for t, s, a, b in rows if s >= .8 and 850 <= a <= 1080 and 1000 <= b <= 1085 and layout == 'detail'
+                   if (m := re.fullmatch(r'.{0,3}?1?空間(\d{1,3})', t.replace(' ', ''))))
     # Read labeled text first. For a full detail, also inspect the dedicated icon regions.
     def labeled(pattern):
         return unique(m[1] for t, s, _, _ in rows if s >= .85 and (m := re.fullmatch(pattern, t.strip())))
@@ -138,7 +147,7 @@ def details(reader, image, layout):
         return unique(v for v in (text, icon) if v)
     return dict(ocr_name=identity['ocr_name'] or '', name_unreadable='banner' if banner else '',
                 **({'banner_ocr_name': identity['banner_ocr_name']} if banner else {}), level=identity['ocr_lv'] or '',
-                card_id=identity['ocr_no'] or '', skill_level=skill, cd=cd, race=race,
+                card_id=identity['ocr_no'] or '', skill_level=skill, cd=cd, race=race, space=space,
                 attribute=consistent(labeled(r'屬性\s*[:：]?\s*([水火木光暗])'), attr),
                 rarity=consistent(labeled(r'稀有(?:度)?\s*[:：]?\s*([1-9])\s*[★星]'), rarity),
                 **dict(zip(('hp', 'attack', 'recovery'), [reading(rows, b, r'(\d+)') for b in stats])))
@@ -186,6 +195,32 @@ def skin_names(number, cache, fetch):
     return found
 
 
+def number_and_attributes(values, card):
+    """True when a name that OCR cannot read still has a complete, matching cross-check (work order 54).
+
+    The card number has 3 or more digits (the footer reading already needs its confidence score), and the
+    attribute AND the race read from the detail equal the wiki, and the rarity or the space (空間) read from
+    the detail equals the wiki, and nothing read contradicts the wiki. A missing reading never qualifies."""
+    if len(re.sub(r'\D', '', str(values.get('card_id', '')))) < 3:
+        return False
+    # A misread number can still agree on attribute, race, rarity and space (about 2.5 % of the neighbour numbers),
+    # so a readable name must share at least one character with the wiki name; no name at all is not accepted here.
+    seen_name = values.get('ocr_name', '')
+    if not known_name(seen_name) or not set(name_key(seen_name)) & set(name_key(card['name'])):
+        return False
+    if not (values.get('attribute') and values.get('race')):
+        return False
+    if values['attribute'] != card['attribute'] or values['race'] != card['race']:
+        return False
+    seen_rarity = re.search(r'[1-9]', str(values.get('rarity', '')))
+    seen_space = str(values.get('space', '') or '')
+    if seen_rarity and seen_rarity[0] != str(card['rarity']):
+        return False
+    if seen_space and seen_space != str(card.get('space', '')):
+        return False
+    return bool(seen_rarity or seen_space)
+
+
 def identify(values, cache, fetch):
     """The card NUMBER is the identity. Name, attribute, race and rarity are cross-checks:
     a missing reading never blocks, a fuzzy name is enough, a clear contradiction leaves the slot pending.
@@ -214,6 +249,8 @@ def identify(values, cache, fetch):
         match = character_match(observed, card['name'])
         if match:
             extra = dict(ocr_title=split_title(observed)[0], wiki_title=split_title(card['name'])[0])
+    if match is None and number_and_attributes(values, card):
+        match = (RULE_NUMBER_ATTRIBUTES, 0.0)  # the name is unreadable for OCR (e.g. 杨 for 楊戩 with a changed title)
     if match is None:
         return {}, 'OCR name does not match the wiki name: ' + card['name']
     for k in ('attribute', 'race'):
@@ -252,6 +289,12 @@ def retry_identity(run, old, cache, fetch, reader=None):
         if not values.get('attribute'):
             values['attribute'] = detail_icons(image, banner)[0]
     accepted, reason = identify(values, cache, fetch)
+    if (not accepted and old.get('layout') == 'detail' and 'space' not in values and reason.startswith('OCR name does not match')):
+        # An older scan did not read the space and a weak race. Read both again from the saved detail and fill
+        # only what is missing (an earlier reading is never replaced).
+        again = details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), 'detail', weak_race=True)
+        values.update(space=again['space'], **{k: again[k] for k in ('race', 'rarity') if not values.get(k)})
+        accepted, reason = identify(values, cache, fetch)
     return dict(values, status='pending', reason=reason) | accepted
 
 

@@ -326,13 +326,28 @@ if phase == 'cleanup': warn()
                 self.assertLess(time.monotonic()-started,1); self.assertIsNone(p.poll())
             finally: p.kill()
 
+    def test_fast_hold_schedule_rests_on_the_final_cell_only(self):
+        fast, hold, cons = tp.FAST, tp.FAST_HOLD, tp.CONSERVATIVE
+        self.assertEqual((hold.steps, hold.pause_ms, hold.dwell, hold.end_hold), (4, 8, 1, 6))
+        self.assertEqual(cons.end_hold, 0); self.assertEqual(tp.selected().name, 'conservative')
+        for path in (PATH, [(2, 0), (1, 0)]):
+            a, b = list(tp.points(path, fast)), list(tp.points(path, hold))
+            self.assertEqual(b[:len(a)], a)  # same route up to the normal last point
+            self.assertEqual(len(b), len(a) + 6); self.assertEqual(set(b[len(a)-1:]), {a[-1]})
+        # fast and conservative are unchanged: 9 and 24 move packets for PATH (plus the DOWN point)
+        self.assertEqual((len(list(tp.points(PATH, fast))), len(list(tp.points(PATH, cons)))), (10, 25))
+        with patch.dict(os.environ, TOS_DRAG_PROFILE='fast-hold'): self.assertIs(tp.selected(), hold)
+        with self.assertRaises(ValueError): tp.Profile('x', 4, 8, 1, 13)
+        self.assertEqual(tp.Profile('custom:7:10:2', 7, 10, 2).end_hold, 0)
+
     def test_timing_and_release_board_are_offline(self):
         plan = self.run/'route.log'; plan.write_text(self.text); rows = self.run/'observed.txt'
         self.mock(drag,'adb_command',side_effect=AssertionError('Offline report'))
         out = io.StringIO()
         with redirect_stdout(out): self.assertEqual(drag.main(['--route-timing',plan]),0)
-        a,b = map(json.loads,out.getvalue().splitlines())
-        self.assertEqual([(i['move_packets'],i['total_packets'],i['scheduled_ms']) for i in (a,b)],[(24,26,360),(9,11,72)])
+        a,b,c = map(json.loads,out.getvalue().splitlines())
+        self.assertEqual([(i['move_packets'],i['total_packets'],i['scheduled_ms']) for i in (a,b,c)],[(24,26,360),(9,11,72),(15,17,120)])
+        self.assertEqual([i['profile'] for i in (a,b,c)],['conservative','fast','fast-hold'])
         grid = list(turn.PLAIN); grid[0],grid[1],grid[7] = grid[1],grid[7],grid[0]
         predicted = [''.join(grid[i:i+6]) for i in range(0,30,6)]; self.assertEqual(a['predicted_release_rows'],predicted)
         with redirect_stdout(io.StringIO()):

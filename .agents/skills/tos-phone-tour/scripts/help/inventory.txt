@@ -22,6 +22,7 @@ CAPTURE ONE COPY AT A TIME
 IDENTITY, ANSWERS, EXPORT
 
 - A card is identified by its number through the wiki cache; the OCR name is only checked against it. `--fetch` contacts the wiki: use it only with network approval on an authorized online pass. Never let a wiki value resolve an unreadable portrait or a team change.
+- `resolve RUN [--fetch]` retries the identity of every pending slot from the wiki cache (with --fetch, read-only wiki requests) in one go: no phone, no review queue. A pending attribute is re-read from the saved detail (colour of the attribute orb).
 - A blank name is fine. Publish pending slots as one review batch with `questions RUN`; the user saves each exact name on the page at `http://127.0.0.1:8765`, then `answers RUN` imports it. A page answer confirms the name only. Disputed race, attribute or rarity stays blank in the CSV; use `review` only to correct metadata of an identified card from the saved detail, never the wiki maximum level or CD.
 - Exports are immutable: export to a new directory after each new slot or answer, never merge slots across dates, and preserve the old CSV and crops before publishing to `phone/datasets/cards/`. A partial export is not a complete account. Keep full images, account identifiers and answers local.
 - After an interruption run `status`, inspect the physical phone and re-establish the same row and neighbors, or start a new snapshot. A stale `.inventory.lock` may be removed only after confirming no operator is active. Never edit the journal or replace a capture.

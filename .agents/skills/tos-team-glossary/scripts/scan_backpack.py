@@ -34,6 +34,7 @@ FIRST_Y = layout.load().geometry['inventory_grid']['first_row_y']
 ANCHORS = layout.load().dir / 'backpack'
 FULL = (2340, 1080, 3)
 STATE = 'scan_state.json'
+WAIT_STEP, WAIT_MAX = 2, 60  # seconds: bounded wait for a dialog to go, capture only
 
 
 def utf8_console():
@@ -224,11 +225,52 @@ def measure_shift(prev, new, forward, limit=1000):
     return candidates[0][0], candidates[0][1]
 
 
-def crop_matches(frame, col, cy, crop):
-    """The saved portrait of a recorded slot appears at its expected cell in this frame."""
-    now = portraits.portrait(frame, col, 0, cy)
-    score = float(cv2.matchTemplate(now, crop, cv2.TM_CCOEFF_NORMED)[0, 0])
-    return score >= .9 or float(np.abs(now.astype(np.int16) - crop.astype(np.int16)).mean()) < 6
+# Portrait continuity. Live cards animate (the 代表 / 使用中 tag shimmers, some art breathes) and the list
+# can rest 1-3 px away from where the saved crop was cut, so a pixel-exact or whole-crop correlation
+# check fails on an unchanged grid (live trial 2026-12-09). The check blurs both crops (sigma 2), looks
+# for the best position inside a small window, and counts the share of pixels that still differ by more
+# than PIXEL_DIFF. Same card: about 0.01 of the pixels. Any other card: 0.44 or more (fixtures: the
+# five saved crops against all five cells of the live frame).
+PIXEL_DIFF = 40
+MAX_DIFF_FRACTION = .15
+MAX_MEAN_DIFF = 25.0
+SEARCH_Y, SEARCH_X = 8, 4
+MAX_SHIFT_SPREAD = 3  # the matching slots of one frame must agree on the list offset (px)
+MIN_AGREE = 3
+MAX_CHECKED = 10
+
+
+def _blur(image):
+    return cv2.GaussianBlur(image, (0, 0), 2).astype(np.int16)
+
+
+def crop_score(frame, col, cy, crop, hint=(0, 0)):
+    """Best (differing fraction, mean difference, dy, dx) of a saved portrait near its expected cell."""
+    saved = _blur(crop)
+    half = crop.shape[0] // 2
+    x0, y0 = portraits.center(col, 0, cy)
+    order = [hint, (0, 0)] + [(dy, dx) for dy in range(-SEARCH_Y, SEARCH_Y + 1) for dx in range(-SEARCH_X, SEARCH_X + 1)]
+    best = None
+    for dy, dx in order:
+        x, y = x0 + dx, y0 + dy
+        if y - half < 0 or x - half < 0 or y + half > frame.shape[0] or x + half > frame.shape[1]:
+            continue
+        diff = np.abs(_blur(frame[y - half:y + half, x - half:x + half]) - saved).max(2)
+        score = (float((diff > PIXEL_DIFF).mean()), float(diff.mean()), dy, dx)
+        if best is None or score < best:
+            best = score
+        if score[0] <= MAX_DIFF_FRACTION / 3 and score[1] < MAX_MEAN_DIFF / 2:
+            break  # a clear match, no need to search on
+    return best
+
+
+def crop_ok(score):
+    return score is not None and score[0] <= MAX_DIFF_FRACTION and score[1] < MAX_MEAN_DIFF
+
+
+def crop_matches(frame, col, cy, crop, hint=(0, 0)):
+    """The saved portrait of a recorded slot appears at its expected cell (small shift allowed)."""
+    return crop_ok(crop_score(frame, col, cy, crop, hint))
 
 
 # ---------------------------------------------------------------- scanner
@@ -326,9 +368,12 @@ class Scanner:
     def start(self):
         self.dev.start_checks()
         self.dev.ready()
-        frame, _ = self.grab()
+        frame, data = self.grab()
         if not is_grid(frame):
-            self.stop_with('Not the ordinary backpack in normal mode (title or buttons differ)')
+            got = self.wait_for(is_grid, 'start')
+            if got is None:
+                self.stop_with('Not the ordinary backpack in normal mode (title or buttons differ)')
+            frame, data = got
         try:
             anchor = self.header(self.reader, frame)
         except ValueError as exc:
@@ -353,14 +398,14 @@ class Scanner:
             self.dev.swipe(GEO['swipe_x'], GEO['swipe_to_y'], GEO['swipe_x'], GEO['swipe_from_y'], GEO['swipe_ms'])
             self.action('grid', 'grid', f"input swipe {GEO['swipe_x']} {GEO['swipe_to_y']} {GEO['swipe_x']} {GEO['swipe_from_y']} (to top)")
             self.sleep(.7)
-            new, _ = self.grab()
-            self.expect_grid(new)
+            new, new_data = self.grab()
+            new, _ = self.settle_grid(new, new_data, 'to top')
             shift, _ = measure_shift(frame, new, forward=False, limit=1100)
             frame = new
             if shift <= 2:
                 self.sleep(.4)
-                again, _ = self.grab()
-                self.expect_grid(again)
+                again, again_data = self.grab()
+                again, _ = self.settle_grid(again, again_data, 'to top')
                 if not same_list(frame, again):
                     frame = again
                     continue
@@ -370,6 +415,30 @@ class Scanner:
     def expect_grid(self, frame):
         if not is_grid(frame):
             self.stop_with('Unexpected screen: not the ordinary backpack grid')
+
+    def wait_for(self, ok, what):
+        """The gate failed. Send NO input (a game dialog such as the data download is never tapped):
+        capture again every WAIT_STEP s for up to WAIT_MAX s and return (frame, data) when the expected
+        screen is back, or None."""
+        self.say(f'{what}: unexpected screen, waiting up to {WAIT_MAX} s without any input')
+        for i in range(int(WAIT_MAX // WAIT_STEP)):
+            self.check_worker()
+            self.sleep(WAIT_STEP)
+            frame, data = self.grab()
+            if ok(frame):
+                self.say(f'{what}: expected screen is back after about {(i + 1) * WAIT_STEP} s; going on')
+                self.action('wait', 'back', f'no input; waited about {(i + 1) * WAIT_STEP} s')
+                return frame, data
+        return None
+
+    def settle_grid(self, frame, data, what):
+        """The grid frame, after a bounded wait when a dialog covers it (else stop as before)."""
+        if is_grid(frame):
+            return frame, data
+        got = self.wait_for(is_grid, what)
+        if got is None:
+            self.stop_with(f'Unexpected screen: not the ordinary backpack grid (waited {WAIT_MAX} s)')
+        return got
 
     # --- geometry
     def rows_of(self, frame, offset):
@@ -393,18 +462,37 @@ class Scanner:
         return out
 
     def verify_overlap(self, frame, rows):
-        """Recorded slots that are visible again must show their saved portrait at the expected cell."""
-        checked = 0
+        """Recorded slots that are visible again must show their saved portraits at the expected cells.
+
+        Animated overlays are tolerated (see crop_score), but never decided by one slot: with up to two
+        slots all must match; with more, at least MIN_AGREE and 75 % must match, and the matching slots
+        must agree on one small list offset. A really different card fails."""
+        found = []
         for r in rows:
             for col, cx in r['cells'].items():
                 slot = 5 * r['abs'] + col + 1
                 crop = self.crop_of(slot)
-                if crop is None or not r['usable']:
-                    continue
-                if not crop_matches(frame, col, r['cy'], crop):
-                    self.stop_with(f'Slot {slot} does not show its saved portrait: scroll position uncertain')
-                checked += 1
-        return checked
+                if crop is not None and r['usable']:
+                    found.append((slot, col, r['cy'], crop))
+        if len(found) > MAX_CHECKED:
+            found = [found[i * len(found) // MAX_CHECKED] for i in range(MAX_CHECKED)]
+        good, bad, hint = [], [], (0, 0)
+        for slot, col, cy, crop in found:
+            score = crop_score(frame, col, cy, crop, hint)
+            if crop_ok(score):
+                good.append((slot, score[2], score[3]))
+                hint = (score[2], score[3])
+            else:
+                bad.append(slot)
+        n = len(found)
+        shifts = [(dy, dx) for _, dy, dx in good]
+        spread = max([max(v) - min(v) for v in zip(*shifts)] or [0])
+        if n and ((n <= 2 and bad) or (n > 2 and (len(good) < MIN_AGREE or len(good) * 4 < n * 3))):
+            self.stop_with(f'Slot {(bad or [found[0][0]])[0]} does not show its saved portrait: scroll position uncertain '
+                           f'({len(good)} of {n} checked slots match; not matching: {bad})')
+        if spread > MAX_SHIFT_SPREAD:
+            self.stop_with(f'The saved portraits match at different list offsets ({shifts}): scroll position uncertain')
+        return len(good)
 
     def crop_of(self, slot):
         if slot in self.crops:
@@ -436,7 +524,14 @@ class Scanner:
                 detail = shot_data
                 break
             if not is_grid(shot) or not same_list(shot, frame):
-                self.stop_with(f'Slot {slot}: unexpected screen after the long press')
+                got = self.wait_for(lambda f: is_detail(f) or (is_grid(f) and same_list(f, frame)),
+                                    f'Slot {slot} after the long press')
+                if got is None:
+                    self.stop_with(f'Slot {slot}: unexpected screen after the long press')
+                shot, shot_data = got
+                if is_detail(shot):
+                    detail = shot_data
+                    break
         if detail is None:
             self.stop_with(f'Slot {slot}: no card detail page after the long press')
         (self.run / detail_name).write_bytes(detail)
@@ -449,7 +544,10 @@ class Scanner:
             if is_grid(new) and same_list(new, frame):
                 return new, new_data
             if not is_detail(new) and not is_grid(new):
-                self.stop_with(f'Slot {slot}: unexpected screen after BACK')
+                got = self.wait_for(lambda f: is_grid(f) and same_list(f, frame), f'Slot {slot} after BACK')
+                if got is None:
+                    self.stop_with(f'Slot {slot}: unexpected screen after BACK')
+                return got
         self.stop_with(f'Slot {slot}: the grid did not return after BACK (no second BACK is sent)')
 
     # --- scroll
@@ -459,13 +557,11 @@ class Scanner:
         self.action('grid', 'grid', f"input swipe {GEO['swipe_x']} {GEO['swipe_from_y']} {GEO['swipe_x']} {GEO['swipe_to_y']} (scroll)")
         self.dev.swipe(GEO['swipe_x'], GEO['swipe_from_y'], GEO['swipe_x'], GEO['swipe_to_y'], GEO['swipe_ms'])
         self.sleep(.7)
-        new, data = self.grab()
-        self.expect_grid(new)
+        new, data = self.settle_grid(*self.grab(), 'after scroll')
         shift, votes = measure_shift(frame, new, forward=True)
         if shift <= 2:
             self.sleep(.5)
-            new, data = self.grab()
-            self.expect_grid(new)
+            new, data = self.settle_grid(*self.grab(), 'after scroll')
             shift, votes = measure_shift(frame, new, forward=True)
         if shift > 1100:
             self.stop_with(f'Scroll moved {shift} px for a {GEO["swipe_from_y"] - GEO["swipe_to_y"]} px swipe')
@@ -474,19 +570,37 @@ class Scanner:
     # --- main
     def scan(self):
         t0 = self.clock()
+        self.t0, self.new_count = t0, 0
+        try:
+            return self._scan(t0)
+        except ScanStop:
+            self.report_early_stop(t0)
+            raise
+
+    def report_early_stop(self, t0):
+        """A run that stops early still reports the measured seconds per card."""
+        self.finish_worker()
+        count = self.new_count
+        elapsed = self.clock() - t0
+        per = round(elapsed / count, 1) if count else None
+        self.say(f'STOPPED EARLY: {count} new slots in {elapsed:.0f} s = '
+                 f'{f"{per} s per card" if per is not None else "no card finished, no seconds per card"}')
+        self.save_state(stopped_after_slots=count, seconds_per_card=per)
+
+    def _scan(self, t0):
         frame, anchor = self.start()
-        self.say(f'backpack {anchor[0]} sorted by {anchor[1]}; {len(self.recorded)} slots already in the checkpoint')
+        self.say(f'backpack {anchor[0]} sorted by {anchor[1]}; {len(self.recorded)} slots already in the checkpoint; '
+                 f'wiki fetch {"ON (read-only wiki requests)" if self.fetch else "OFF (cache only; resolve later with inventory.py resolve)"}')
         self.save_state(anchor=anchor, total=self.total)
         self.start_worker()
         try:
             frame = self.to_top(frame)
             data = None
             offset = 0
-            new_count = 0
             while True:
                 if data is None:
                     frame, data = self.grab()
-                self.expect_grid(frame)
+                frame, data = self.settle_grid(frame, data, 'scan')
                 rows = self.rows_of(frame, offset)
                 # Every frame: saved portraits (this run and the checkpoint) must sit at their slot numbers.
                 self.verify_overlap(frame, rows)
@@ -497,17 +611,17 @@ class Scanner:
                         slot = 5 * r['abs'] + col + 1
                         if slot > self.total or slot in self.recorded or slot in self.attempted:
                             continue
-                        if self.max_slots is not None and new_count >= self.max_slots:
-                            return self.finish(t0, new_count, 'max-slots reached')
+                        if self.max_slots is not None and self.new_count >= self.max_slots:
+                            return self.finish(t0, self.new_count, 'max-slots reached')
                         row_index = round((r['cy'] - FIRST_Y) / GEO['row_pitch'])
                         frame, data = self.do_slot(frame, data, slot, col, cx, r['cy'], row_index)
-                        new_count += 1
+                        self.new_count += 1
                         self.save_state(total=self.total, last_slot=slot, offset=offset, attempted=len(self.attempted),
                                         refused=self.refused, serial=self.dev.serial)
-                        if new_count % 25 == 0:
-                            self.progress(t0, new_count)
+                        if self.new_count % 25 == 0:
+                            self.progress(t0, self.new_count)
                 if all(s in self.attempted or s in self.recorded for s in range(1, self.total + 1)):
-                    return self.finish(t0, new_count, 'all slots handled')
+                    return self.finish(t0, self.new_count, 'all slots handled')
                 frame, data, shift = self.scroll(frame, offset)
                 if shift <= 2:
                     missing = [s for s in range(1, self.total + 1) if s not in self.attempted and s not in self.recorded]
@@ -571,7 +685,8 @@ def main(argv=None):
                                 epilog=inv._help('scan_backpack'))
     p.add_argument('run', type=Path, help='A new run directory, or an existing scan to resume.')
     p.add_argument('--max-slots', type=int, help='Scan only N new slots (a short live trial).')
-    p.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries (network approval needed).')
+    p.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries during the scan (read-only wiki requests; default OFF = cache only, '
+                   'pending slots are resolved later with: inventory.py resolve RUN --fetch).')
     p.add_argument('--check', action='store_true', help='Send no input: checks, one capture, grid detection, count.')
     p.add_argument('--make-anchors', nargs=2, metavar=('GRID_PNG', 'DETAIL_PNG'), help='Re-cut anchors for a new game version.')
     a = p.parse_args(argv)
@@ -596,7 +711,7 @@ def main(argv=None):
         scanner = Scanner(device, run, reader, fetch=a.fetch, max_slots=a.max_slots)
         result = scanner.scan()
         print(json.dumps(result, ensure_ascii=False))
-        print(f'Next: inventory.py status {run}; inventory.py questions {run} (pending identities).')
+        print(f'Next: inventory.py resolve {run} [--fetch] (pending identities, no phone); inventory.py status {run}; inventory.py questions {run}.')
         return 3 if result['refused'] else 0
     except (ScanStop, ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f'STOPPED: {exc}', file=sys.stderr)

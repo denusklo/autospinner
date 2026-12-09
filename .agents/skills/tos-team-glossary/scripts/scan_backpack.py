@@ -2,7 +2,9 @@
 
 Per slot: fresh grid, long-press only that portrait (900 ms), detail page, record through
 inventory.record, BACK, grid check. The only inputs are that long-press, the scroll swipe inside the
-grid and BACK. Any other screen, dialog or selection mode stops the run with no further input.
+grid and BACK, plus ONE recovery input: if a BACK opened the chat room (官方頻道), one tap on the X of
+that chat room (position from the matched anchor). A chat ticker banner on a detail page is waited out
+with no input before BACK. Any other screen, dialog or selection mode stops the run with no further input.
 """
 import argparse
 import functools
@@ -35,6 +37,8 @@ ANCHORS = layout.load().dir / 'backpack'
 FULL = (2340, 1080, 3)
 STATE = 'scan_state.json'
 WAIT_STEP, WAIT_MAX = 2, 60  # seconds: bounded wait for a dialog to go, capture only
+BANNER_STEP, BANNER_MAX = 1, 30  # seconds: bounded wait for the chat ticker banner to go, capture only
+RECOVER_SLOT, RECOVER_RUN = 1, 3  # chat-room recoveries (one X tap each) allowed per slot and per run
 
 
 def utf8_console():
@@ -89,6 +93,11 @@ class Device:
         self.ready()
         self.run('shell', 'input', 'keyevent', '4', timeout=10)
 
+    def tap(self, x, y):
+        """Only used for the X of the chat room that a BACK opened (see Scanner.recover_chat)."""
+        self.ready()
+        self.run('shell', 'input', 'tap', str(int(x)), str(int(y)), timeout=10)
+
 
 # ---------------------------------------------------------------- vision
 
@@ -121,6 +130,51 @@ def _same(frame, name, limit=6.0):
     if bright.any() and name != 'detail_tabs':  # the tab bar changes with the card's skills
         return abs(float(part[bright].mean()) - float(image[bright].mean())) < 4.0
     return True
+
+
+TICKER = ('ticker_icon', 'ticker_x')   # the chat ticker banner across the top of a detail page
+CHAT = ('chat_menu', 'chat_gear', 'chat_x')  # the title bar of the chat room 官方頻道
+TICKER_LIMIT, CHAT_LIMIT = 22.0, 22.0
+
+
+@functools.lru_cache(maxsize=None)
+def _ticker(name):
+    meta = json.loads((ANCHORS / 'ticker.json').read_text(encoding='utf-8'))['anchors'][name]
+    image = cv2.imread(str(ANCHORS / f'{name}.png'))
+    # Round buttons: compare only inside the ellipse, the corners show whatever is behind them.
+    mask = np.zeros(image.shape[:2], np.uint8)
+    cv2.ellipse(mask, (meta['w'] // 2, meta['h'] // 2), (meta['w'] // 2 - 4, meta['h'] // 2 - 4), 0, 0, 360, 255, -1)
+    if name in ('ticker_icon', 'chat_menu'):
+        mask[:] = 255
+    return image.astype(np.float32), meta, (cv2.merge([mask] * 3) > 0).astype(np.float32)
+
+
+def find_anchor(frame, name, margin=40):
+    """Best match of a top-strip anchor near its saved place: (rms difference, centre x, centre y)."""
+    image, m, mask = _ticker(name)
+    x0, y0 = max(0, m['x'] - margin), max(0, m['y'] - margin)
+    area = frame[y0:m['y'] + m['h'] + margin, x0:min(frame.shape[1], m['x'] + m['w'] + margin)]
+    res = cv2.matchTemplate(area.astype(np.float32), image, cv2.TM_SQDIFF, mask=mask)
+    low, _, loc, _ = cv2.minMaxLoc(res)
+    rms = (max(low, 0) / (float(mask.sum()))) ** .5
+    return rms, x0 + loc[0] + m['w'] // 2, y0 + loc[1] + m['h'] // 2
+
+
+def has_ticker(frame):
+    """The chat ticker banner (chat icon at the left, X at the right on a light bar) covers the top strip."""
+    return all(find_anchor(frame, n, 4)[0] < TICKER_LIMIT for n in TICKER)
+
+
+def chat_room(frame):
+    """The chat room title bar (menu, gear and X, mutually consistent): returns the X centre (x, y), else None."""
+    found = [find_anchor(frame, n) for n in CHAT]
+    if any(f[0] >= CHAT_LIMIT for f in found):
+        return None
+    shifts = [(f[1] - (_ticker(n)[1]['x'] + _ticker(n)[1]['w'] // 2), f[2] - (_ticker(n)[1]['y'] + _ticker(n)[1]['h'] // 2))
+              for n, f in zip(CHAT, found)]
+    if max(v for pair in zip(*shifts) for v in (max(pair) - min(pair),)) > 6:
+        return None
+    return found[2][1], found[2][2]
 
 
 def is_grid(frame):
@@ -281,10 +335,11 @@ def stamp():
 
 class Scanner:
     def __init__(self, device, run, reader, *, recorder=inv.record, header=inv.header, fetch=False,
-                 max_slots=None, sleep=time.sleep, say=None, clock=time.monotonic):
+                 max_slots=None, sleep=time.sleep, say=None, clock=time.monotonic, debug=False, resolver=inv.resolve):
         self.dev, self.run, self.reader = device, Path(run), reader
         self.recorder, self.header, self.fetch, self.max_slots = recorder, header, fetch, max_slots
-        self.sleep, self.clock = sleep, clock
+        self.sleep, self.clock, self.debug, self.resolver = sleep, clock, debug, resolver
+        self.timings, self.record_seconds, self.recoveries = [], {}, 0
         self.say = say or self._say
         self.attempted, self.crops, self.refused = set(), {}, []
         self.jobs, self.worker_error, self.worker, self.refused_streak = queue.Queue(), None, None, 0
@@ -341,8 +396,12 @@ class Scanner:
                     return
                 slot = job['slot']
                 try:
+                    started = self.clock()
+                    # No wiki request inside the scan: an unknown number stays pending and is resolved after the
+                    # last slot (resolve_pending), so a slow wiki never delays the queue or the phone.
                     result = self.recorder(self.run, slot, job['grid'], job['detail'], job['col'], job['row'],
-                                           job['cy'], 'detail', self.reader, fetch=self.fetch)
+                                           job['cy'], 'detail', self.reader, fetch=False)
+                    self.record_seconds[slot] = self.clock() - started
                     self.results[slot] = result
                     self.refused_streak = 0
                 except (ValueError, OSError) as exc:  # a refused pair is an unrecorded slot, not a crash
@@ -363,6 +422,28 @@ class Scanner:
         if self.worker:
             self.jobs.put(None)
             self.worker.join()
+            self.worker = None
+
+    def resolve_pending(self):
+        """With --fetch: after the phone loop, one pass of read-only wiki lookups over the pending slots."""
+        if not self.fetch:
+            return
+        try:
+            out = self.resolver(self.run, fetch=True)
+            self.say(f'wiki lookup after the scan: resolved {out["resolved"]}, still pending {len(out["still_pending"])}')
+        except (ValueError, OSError) as exc:
+            self.say(f'wiki lookup after the scan failed: {exc}; resolve later with inventory.py resolve')
+
+    def timing_report(self):
+        rows = [t for t in self.timings if t.get('grid') is not None]
+        if not rows:
+            return
+        keys = ('press', 'detail', 'back', 'grid')
+        avg = {k: sum(t[k] for t in rows) / len(rows) for k in keys}
+        rec = list(self.record_seconds.values())
+        line = ', '.join(f'{k} {avg[k]:.2f}' for k in keys)
+        self.say(f'average per slot over {len(rows)} slots (s): {line}, loop total {sum(avg.values()):.2f}; '
+                 f'record (worker, in parallel) {sum(rec) / len(rec) if rec else 0:.2f}')
 
     # --- start / top
     def start(self):
@@ -514,14 +595,19 @@ class Scanner:
         (self.run / grid_name).write_bytes(data)
         self.crops[slot] = portraits.portrait(frame, col, row_index, cy)
         self.action(grid_name, detail_name, f'input swipe {cx} {cy} {cx} {cy} {GEO["press_ms"]} (long press slot {slot})')
+        timing = dict(slot=slot, press=None, detail=None, back=None, grid=None)
+        t = self.clock()
         self.dev.longpress(cx, cy, GEO['press_ms'])
+        timing['press'] = self.clock() - t
         self.attempted.add(slot)
+        t = self.clock()
         detail = None
         for attempt in range(4):
-            self.sleep(.3 if attempt == 0 else .4)
+            if attempt:
+                self.sleep(.4)  # the first capture needs no sleep: the gate below tells a late page
             shot, shot_data = self.grab()
             if is_detail(shot):
-                detail = shot_data
+                detail = shot, shot_data
                 break
             if not is_grid(shot) or not same_list(shot, frame):
                 got = self.wait_for(lambda f: is_detail(f) or (is_grid(f) and same_list(f, frame)),
@@ -530,25 +616,105 @@ class Scanner:
                     self.stop_with(f'Slot {slot}: unexpected screen after the long press')
                 shot, shot_data = got
                 if is_detail(shot):
-                    detail = shot_data
+                    detail = shot, shot_data
                     break
         if detail is None:
             self.stop_with(f'Slot {slot}: no card detail page after the long press')
-        (self.run / detail_name).write_bytes(detail)
+        detail = self.clear_ticker(*detail, f'Slot {slot}')  # banner-free frame, no input while it shows
+        timing['detail'] = self.clock() - t
+        (self.run / detail_name).write_bytes(detail[1])
         self.jobs.put(dict(slot=slot, grid=grid_name, detail=detail_name, col=col, row=row_index, cy=cy))
-        self.action(detail_name, 'grid', 'input keyevent 4 (BACK)')
-        self.dev.back()
+        result = self.leave_detail(slot, frame, detail_name, timing)
+        self.timings.append(timing)
+        if self.debug:
+            self.say(f'slot {slot} time (s): ' + ', '.join(f'{k} {timing[k]:.2f}' for k in ('press', 'detail', 'back', 'grid')))
+        return result
+
+    def clear_ticker(self, shot, data, what):
+        """The chat ticker banner is on the detail page: send NO input, capture every BANNER_STEP s for up to
+        BANNER_MAX s and return the first banner-free detail frame (frame, data); else stop."""
+        if not has_ticker(shot):
+            return shot, data
+        self.say(f'{what}: chat ticker banner on the detail page, waiting up to {BANNER_MAX} s without any input')
+        for i in range(int(BANNER_MAX // BANNER_STEP)):
+            self.check_worker()
+            self.sleep(BANNER_STEP)
+            shot, data = self.grab()
+            if is_detail(shot) and not has_ticker(shot):
+                self.say(f'{what}: banner gone after about {i + 1} s; going on')
+                self.action('banner', 'detail', f'no input; waited about {i + 1} s')
+                return shot, data
+        self.stop_with(f'{what}: the chat ticker banner did not clear in {BANNER_MAX} s (no BACK is sent)')
+
+    def leave_detail(self, slot, frame, detail_name, timing):
+        """BACK from a banner-free detail page; returns the grid (frame, data). If the BACK opened the chat room,
+        the one recovery input is a tap on its X; then the gates tell the detail page from the grid."""
+        recovered = 0
+        while True:
+            self.action(detail_name, 'grid', 'input keyevent 4 (BACK)')
+            t = self.clock()
+            self.dev.back()
+            timing['back'] = (timing['back'] or 0) + self.clock() - t
+            t = self.clock()
+            state = self.after_back(slot, frame)
+            if state[0] == 'grid':
+                timing['grid'] = (timing['grid'] or 0) + self.clock() - t
+                return state[1], state[2]
+            # the chat room is showing (state[1] is its X centre)
+            if recovered >= RECOVER_SLOT or self.recoveries >= RECOVER_RUN:
+                self.stop_with(f'Slot {slot}: the chat room opened again ({recovered} recovery in this slot, '
+                               f'{self.recoveries} in this run); no further input')
+            recovered += 1
+            self.recoveries += 1
+            x, y = state[1]
+            self.say(f'Slot {slot}: BACK opened the chat room; recovery {self.recoveries}/{RECOVER_RUN}: one tap on its X at {x},{y}')
+            self.action('chat room', 'detail or grid', f'input tap {x} {y} (X of the chat room, recovery {self.recoveries})')
+            self.dev.tap(x, y)
+            got = self.after_tap(slot, frame)
+            if got[0] == 'grid':
+                timing['grid'] = (timing['grid'] or 0) + self.clock() - t
+                return got[1], got[2]
+            # the detail page is back: step 1 again (banner wait), then BACK once more
+            self.clear_ticker(got[1], got[2], f'Slot {slot}')
+
+    def after_back(self, slot, frame):
+        """Capture until the state is clear: ('grid', frame, data), ('chat', (x, y)) or stop."""
         for attempt in range(5):
-            self.sleep(.35 if attempt == 0 else .45)
+            if attempt:
+                self.sleep(.45)
             new, new_data = self.grab()
             if is_grid(new) and same_list(new, frame):
-                return new, new_data
+                return 'grid', new, new_data
+            at = chat_room(new)
+            if at:
+                return 'chat', at
             if not is_detail(new) and not is_grid(new):
-                got = self.wait_for(lambda f: is_grid(f) and same_list(f, frame), f'Slot {slot} after BACK')
+                got = self.wait_for(lambda f: (is_grid(f) and same_list(f, frame)) or chat_room(f) is not None,
+                                    f'Slot {slot} after BACK')
                 if got is None:
                     self.stop_with(f'Slot {slot}: unexpected screen after BACK')
-                return got
+                at = chat_room(got[0])
+                return ('chat', at) if at else ('grid', got[0], got[1])
         self.stop_with(f'Slot {slot}: the grid did not return after BACK (no second BACK is sent)')
+
+    def after_tap(self, slot, frame):
+        """After the X tap: ('grid', frame, data) or ('detail', frame, data); the chat room again, or anything
+        else, stops (no second tap)."""
+        for attempt in range(5):
+            if attempt:
+                self.sleep(.45)
+            new, new_data = self.grab()
+            if is_grid(new) and same_list(new, frame):
+                return 'grid', new, new_data
+            if is_detail(new):
+                return 'detail', new, new_data
+            if chat_room(new) is None and not is_grid(new):
+                got = self.wait_for(lambda f: (is_grid(f) and same_list(f, frame)) or is_detail(f),
+                                    f'Slot {slot} after the chat room X')
+                if got is None:
+                    self.stop_with(f'Slot {slot}: unexpected screen after the chat room X')
+                return ('grid' if is_grid(got[0]) else 'detail'), got[0], got[1]
+        self.stop_with(f'Slot {slot}: neither the detail page nor the grid after the chat room X (no second tap)')
 
     # --- scroll
     def scroll(self, frame, offset):
@@ -583,6 +749,7 @@ class Scanner:
         count = self.new_count
         elapsed = self.clock() - t0
         per = round(elapsed / count, 1) if count else None
+        self.timing_report()
         self.say(f'STOPPED EARLY: {count} new slots in {elapsed:.0f} s = '
                  f'{f"{per} s per card" if per is not None else "no card finished, no seconds per card"}')
         self.save_state(stopped_after_slots=count, seconds_per_card=per)
@@ -645,7 +812,9 @@ class Scanner:
 
     def finish(self, t0, count, reason):
         self.finish_worker()
-        elapsed = self.clock() - t0
+        self.timing_report()
+        elapsed = self.clock() - t0  # the phone loop only; the wiki pass below is not part of it
+        self.resolve_pending()
         done = [s for s, r in self.results.items() if r]
         pending = [s for s in done if self.results[s].get('status') == 'pending']
         self.say(f'DONE ({reason}): {count} new slots in {elapsed:.0f} s = {elapsed / max(count, 1):.1f} s per card; '
@@ -687,6 +856,7 @@ def main(argv=None):
     p.add_argument('--max-slots', type=int, help='Scan only N new slots (a short live trial).')
     p.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries during the scan (read-only wiki requests; default OFF = cache only, '
                    'pending slots are resolved later with: inventory.py resolve RUN --fetch).')
+    p.add_argument('--debug', action='store_true', help='Log the time breakdown of every slot (press, detail, BACK, grid).')
     p.add_argument('--check', action='store_true', help='Send no input: checks, one capture, grid detection, count.')
     p.add_argument('--make-anchors', nargs=2, metavar=('GRID_PNG', 'DETAIL_PNG'), help='Re-cut anchors for a new game version.')
     a = p.parse_args(argv)
@@ -708,7 +878,7 @@ def main(argv=None):
         if a.check:
             print(json.dumps(check_only(device, reader), ensure_ascii=False))
             return 0
-        scanner = Scanner(device, run, reader, fetch=a.fetch, max_slots=a.max_slots)
+        scanner = Scanner(device, run, reader, fetch=a.fetch, max_slots=a.max_slots, debug=a.debug)
         result = scanner.scan()
         print(json.dumps(result, ensure_ascii=False))
         print(f'Next: inventory.py resolve {run} [--fetch] (pending identities, no phone); inventory.py status {run}; inventory.py questions {run}.')

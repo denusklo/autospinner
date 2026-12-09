@@ -367,8 +367,10 @@ class Guards(unittest.TestCase):
         self.assertLess(sb.GEO['centre_y_max'], 1815)   # right-hand buttons start at y 1815
         self.assertEqual(sb.GEO['press_ms'], 900)
         text = Path(sb.__file__).read_text(encoding='utf-8')
-        # The device methods are the only place that sends input: long-press, swipe, BACK.
-        self.assertEqual(sorted(set(__import__('re').findall(r"'input', ([^)]+?)[,)]", text))), sorted({"'swipe'", "'keyevent'"}))
+        # The device methods are the only place that sends input: long-press, swipe, BACK, chat-room X tap.
+        self.assertEqual(sorted(set(__import__('re').findall(r"'input', ([^)]+?)[,)]", text))), sorted({"'swipe'", "'keyevent'", "'tap'"}))
+        # The tap exists only for the X of the chat room (work order 46c) and has one caller.
+        self.assertEqual(len(__import__('re').findall(r'\.dev\.tap\(', text)), 1)
 
 
 if __name__ == '__main__':

@@ -11,7 +11,7 @@ set the wall time. --record-timings rewrites the file from this run (do it on an
 Every run ends with the 10 slowest files. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
-budget that fails under load). Regenerate with `FREEZE_CACHE=update python test_freeze_live.py` in .agents/skills/tos-phone-tour/scripts.
+budget that fails under load). Regenerate with `node docs/shared-harness/regen-test-caches.js`.
 Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree]}). A file that is not listed is fast; keep each fast file under about 5 s.
 Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, *.bak*), plus verify.js.
 */
@@ -181,4 +181,4 @@ async function main() {
 }
 
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
-module.exports = { discover, plan, loadTiers, schedule };
+module.exports = { discover, plan, loadTiers, schedule, pythonCommand, testEnv };

@@ -49,7 +49,7 @@ NON-GOLD OUTLINES AND UNCERTAIN PUZZLE CELLS
 TOUCH PROFILES AND CALIBRATION
 ------------------------------
 
-`TOS_DRAG_PROFILE` (default `conservative`; `fast`; `custom:STEPS:MS:DWELL`) is read by `touch_profile.py`. `fast` is a calibration candidate, not a measured safe speed. No profile changes solver targets, route limit, scene checks or release policy. `drag.py --route-timing PLAN` compares scheduled delays offline; they are not measured turn times. Never change a profile to retry an uncertain drag. Do not reconnect or resend after a MaaTouch fault. Direct Node input is deprecated (`--legacy-live`, manual use only).
+`TOS_DRAG_PROFILE` (default `conservative`; `fast`; `fast-hold`; `custom:STEPS:MS:DWELL`) is read by `touch_profile.py`. `fast` is a calibration candidate, not a measured safe speed. Calibration 2026-12-09: fast gave 4 matches and 1 miss (run10 e2: the last swap was lost because UP followed the last MOVE at once, and 8 ms packets are shorter than one 16.7 ms game frame). `fast-hold` is fast plus 6 repeats (48 ms, about 3 frames) on the final cell before UP; the next live fast sample uses `fast-hold`. `conservative` and the default do not change. No profile changes solver targets, route limit, scene checks or release policy. `drag.py --route-timing PLAN` compares scheduled delays offline; they are not measured turn times. Never change a profile to retry an uncertain drag. Do not reconnect or resend after a MaaTouch fault. Direct Node input is deprecated (`--legacy-live`, manual use only).
 
 **Live calibration is for the commander only:**
 

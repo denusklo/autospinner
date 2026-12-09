@@ -52,7 +52,7 @@ class Rule(unittest.TestCase):
     def test_every_missing_or_wrong_reading_keeps_it_pending(self):
         cases = [dict(space='22', attribute=''), dict(space='22', race=''), dict(),  # unread race, attribute, rarity and space
                  dict(space='22', attribute='水'), dict(space='22', race='獸類'), dict(space='21'), dict(rarity='6'),
-                 dict(space='22', rarity='6'), dict(space='22', card_id=43), 
+                 dict(space='22', rarity='6'), dict(space='22', card_id=43),
                  dict(space='22', card_id='7')]
         for values in cases:
             with self.subTest(values=values):

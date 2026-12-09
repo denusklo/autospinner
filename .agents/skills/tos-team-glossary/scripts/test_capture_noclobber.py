@@ -48,6 +48,14 @@ class Noclobber(unittest.TestCase):
                 scanner.stop_with('second')   # the same second: the file stays
             self.assertEqual((Path(tmp) / name).read_bytes(), b'kept')
 
+    def test_slot_frames_are_written_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scanner = sb.Scanner(FakeDevice(), tmp, reader=None)
+            scanner.write_new('s00001-grid.png', b'first')
+            with self.assertRaises(sb.ScanStop):
+                scanner.write_new('s00001-grid.png', b'second')
+            self.assertEqual((Path(tmp) / 's00001-grid.png').read_bytes(), b'first')
+
 
 if __name__ == '__main__':
     unittest.main()

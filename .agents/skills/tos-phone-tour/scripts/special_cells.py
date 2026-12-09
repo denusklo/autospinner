@@ -383,7 +383,8 @@ class PreTouch:
             for cell, state in sorted(stop.items(), key=lambda t: (t[0][1], t[0][0])):
                 detail = next(s.detail for s in seen.cells[cell] if s.state == state)
                 self._note(f'cell {cell[0]},{cell[1]}: {state} ({detail}); the user answered {state} (do not touch); the plan route avoids it')
-                if cell in flagged:
+                # A flagged cell is explained as sticky only if the reader called it a glow candidate (`^`); any other flag stays unknown.
+                if cell in flagged and (state == 'shot' or '^' in labels.get(cell, '')):
                     explained.add(cell)
         columns = sealed_columns(self.plan_text)
         for cell in sorted(flagged, key=lambda c: (c[1], c[0])):
@@ -403,6 +404,13 @@ class PreTouch:
                 self._note(f'cell {cell[0]},{cell[1]}: thorn ({label}); the user answered thorn; the plan seals column {cell[0]} (SEALED_COLS)')
             if 'blessed' in kinds:
                 self._kind_answer('blessed', [cell], ORDINARY_HANDLING)
+                if '+' in flags:
+                    # Review 62 M1/M2: the reader's `+` is the old shield overlay, and the picture of blessed is the same. The user
+                    # has not said that the two are one state, so a `+` cell needs an answer for `shield` as well.
+                    handling, reason = self._rules().kind_handling('shield')
+                    if handling is None:
+                        raise Refused(f'Rune state blessed at {cell[0]},{cell[1]} is flagged `+` (the old state shield looks the same): {reason}. '
+                                      'No touch. ' + ASK_KIND.format(cells=f'{cell[0]},{cell[1]}', state='shield'))
                 self._blessed_colour(frame, cell, kinds['blessed'])
             explained.add(cell)
         return explained
@@ -420,7 +428,10 @@ class PreTouch:
         planned = self.letters.get(cell)
         if planned is not None and planned != marks.LETTERS[colour]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the shield is {colour}. No touch.')
-        self._note(f'cell {cell[0]},{cell[1]}: blessed ({seen.detail}); plays as {colour}; the user answered blessed (plays as its base colour)')
+        self._note(f'cell {cell[0]},{cell[1]}: blessed ({seen.detail}); plays as {colour}; the user answered blessed (plays as its base colour); '
+                   'the picture is the same as the old state shield')
+        if not self.letters:
+            self._note(f'cell {cell[0]},{cell[1]}: plan letter not checked (the plan has no BOARD_ROW lines)')
 
     def _off_plan(self, cell):
         """True when the plan proves that CELL is not on the route and not in the first-batch clear (work order 62)."""

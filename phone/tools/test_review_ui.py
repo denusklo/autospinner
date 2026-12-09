@@ -60,11 +60,19 @@ EXAMPLE_SOURCES={
 }
 
 
+def example_path(source):
+    """A builder worktree has no local data: TOS_SHOTS / TOS_CELLS_DATA point at the main folder's copy."""
+    import os
+    for prefix,env in (('screenshots/','TOS_SHOTS'),('datasets/cells/','TOS_CELLS_DATA')):
+        if source.startswith(prefix) and os.environ.get(env): return Path(os.environ[env])/source[len(prefix):]
+    return q.REPO/'phone'/source
+
+
 def extra_examples():
     import cv2
     import numpy as np
     for state,(source,x,y) in EXAMPLE_SOURCES.items():
-        im=cv2.imread(str(q.REPO/'phone'/source)); assert im is not None,source
+        im=cv2.imread(str(example_path(source))); assert im is not None,source
         if x is not None:
             side=im.shape[1]//6; top=1240*side//180+y*side; im=im[top:top+side,x*side:(x+1)*side]
         expected=cv2.resize(im,(64,64),interpolation=cv2.INTER_AREA)

@@ -105,24 +105,28 @@ class Limit(unittest.TestCase):
         def reference(adb, ref, expires):
             ref.write_bytes(raw)
 
-        def run(flags, with_choose):
+        def run(flags, serial='ABC123', **extra_env):
             seen.clear()
-            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
-                    patch.object(drag, 'adb_command', lambda: ['adb', '-s', 'ABC123']), \
-                    patch.object(drag, 'capture_reference', reference), patch.object(spin_one.subprocess, 'run', solve), \
-                    patch.object(turn, 'enhanced_marks', lambda f, **kw: ({}, [])):
-                if with_choose:
-                    with patch.object(tp, 'choose', lambda serial: tp.FAST_HOLD, create=True):
-                        code = spin_one.run(Path(tmp), 'fa5', flags)
-                else:
-                    code = spin_one.run(Path(tmp), 'fa5', flags)
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {**env, **extra_env}, clear=True),                     patch.object(drag, 'adb_command', lambda: ['adb', '-s', serial]),                     patch.object(drag, 'capture_reference', reference), patch.object(spin_one.subprocess, 'run', solve),                     patch.object(turn, 'enhanced_marks', lambda f, **kw: ({}, [])):
+                code = spin_one.run(Path(tmp), 'fa5', flags)
             self.assertEqual(code, 1)
             return [s for s in seen[0] if s.startswith('--max-moves=')]
 
+        # Work order 60: the limit follows the profile that drag.py REALLY uses for the pinned device (touch_profile.choose of
+        # the serial; work order 58 made it depend on the transport). choose() is NOT patched here: the real rule runs.
         flags = ['--clear-all=f', '--first-combos=5+']
-        self.assertEqual(run(flags, True), ['--max-moves=120'])             # USB device, no TOS_DRAG_PROFILE: fast-hold limit
-        self.assertEqual(run(flags, False), ['--max-moves=23'])             # no per-device choice: the selected (conservative) profile
-        self.assertEqual(run(flags + ['--move-time-ms=8000'], True), ['--max-moves=%d' % rl.max_moves(8000, tp.FAST_HOLD)])
+        self.assertEqual(run(flags), ['--max-moves=%d' % rl.max_moves(None, tp.FAST_HOLD)])         # USB serial: fast-hold (120 cells)
+        self.assertEqual(run(flags)[0], '--max-moves=120')
+        self.assertEqual(run(flags, '10.0.0.5:5555'), ['--max-moves=%d' % rl.max_moves(None, tp.WIFI_HOLD)])   # Wi-Fi serial: wifi-hold
+        self.assertEqual(run(flags, TOS_DRAG_PROFILE='conservative'), ['--max-moves=23'])           # an explicit profile always wins
+        self.assertEqual(run(flags + ['--move-time-ms=8000']), ['--max-moves=%d' % rl.max_moves(8000, tp.FAST_HOLD)])
+        # no device information (no serial) or a serial that is neither USB nor Wi-Fi: conservative
+        self.assertEqual(rl.profile_for(None), tp.CONSERVATIVE)
+        self.assertEqual(rl.max_moves(None, rl.profile_for(None)), 23)
+        self.assertEqual(run(flags, 'emulator-5554'), ['--max-moves=23'])
+        # whatever the serial, the limit equals the one of the profile that the drag chooses
+        for serial in ('ABC123', '10.0.0.5:5555', 'emulator-5554'):
+            self.assertEqual(run(flags, serial), ['--max-moves=%d' % rl.max_moves(None, tp.choose(serial))])
 
     def test_spin_one_route_flags_keep_the_user_flags(self):
         out = spin_one.route_flags(['--clear-all=f', '--first-combos=5+'], tp.CONSERVATIVE)

@@ -1,4 +1,5 @@
 """Build a local portrait gallery from recorded grid/detail pairs. Never operate a device."""
+import os
 import argparse
 from copy import copy
 import csv
@@ -15,7 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT/'phone/datasets/portraits'
-ARCHIVE = ROOT/'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or ROOT/'phone/screenshots')
 sys.path.insert(0,str(ROOT/'.agents/skills/tos-phone-tour/scripts'))
 import screen
 import layout

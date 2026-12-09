@@ -1,4 +1,5 @@
 """Local OCR regressions. Use .venv/Scripts/python from the repository root."""
+import os
 import contextlib
 import io
 import json
@@ -12,7 +13,7 @@ from ocr import contains, normalize
 ocr_cache.install()  # model output replayed from fixtures/ocr-cache.json; everything after the model runs for real
 
 SCRIPT = Path(__file__).resolve().with_name('ocr.py')
-ARCHIVE = SCRIPT.parents[4] / 'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or SCRIPT.parents[4] / 'phone/screenshots')
 WARNING = '分解內容包含稀有或有潛力的封印卡'
 
 

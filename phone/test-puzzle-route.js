@@ -4,6 +4,7 @@ const assert = require('assert');
 const { Board, BoardSimulator } = require('../algorithm.js');
 const { planPuzzle, verifyPuzzle, planCross } = require('./puzzle-route.js');
 const darkTs = require('./fixtures/puzzle-route/dark-t.json');
+const { withWorkClock } = require('./test-clock.js');   // work order 60: searches run on a work clock, not on the wall clock
 
 const WIDTH = 6;
 const MASK = [16, 22, 26, 27, 28];
@@ -193,7 +194,7 @@ test('searches share a deadline across strategies, colors and cross centers', ()
 let failures = 0;
 for (const { name, operation } of tests) {
   try {
-    operation();
+    withWorkClock(operation);
     console.log(`PASS ${name}`);
   } catch (error) {
     failures++;

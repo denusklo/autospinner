@@ -18,7 +18,7 @@ import screen
 ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json
 
 SCRIPTS = Path(__file__).resolve().parent
-ARCHIVE = SCRIPTS.parents[3]/'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or SCRIPTS.parents[3]/'phone/screenshots')
 
 
 def row(text, x, y, score=.99):

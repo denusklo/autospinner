@@ -87,9 +87,9 @@ async function runPuzzle(args, io) {
     const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((opt.timeLimitMs ?? LADDER_TOTAL_MS) / opt.floors.length));
     // The first rung may use the whole share of the floor, as before (a plan that the old search found is still found). A search that
     // ends early (the beam is exhausted) leaves its time to the wider rungs, which split what is left.
-    const floorEnd = Date.now() + (share ?? DEFAULT_FLOOR_MS);
+    const floorEnd = performance.now() + (share ?? DEFAULT_FLOOR_MS);
     for (const [i, [beam, moves]] of rungs.entries()) {
-      const left = Math.max(1, floorEnd - Date.now());
+      const left = Math.max(1, floorEnd - performance.now());
       const rungMs = rungs.length === 1 ? share : i === 0 ? left : Math.max(1, Math.floor(left / (rungs.length - i)));
       if (i > 0 && rungMs < MIN_RUNG_MS) continue;
       const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};

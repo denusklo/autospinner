@@ -8,7 +8,7 @@ and of every repository file that program loads (require / import graph: algorit
 shadow reader's Python modules; not the untracked model files, whose hash is in the output),
 so a changed solver, dependency or board simply misses the cache and runs for real. The file is
 fixtures/freeze-live/subprocess-cache.json. Regenerate it with `python regen_subprocess_cache.py`
-(FREEZE_CACHE=record keeps only the entries a full run used). FREEZE_CACHE=strict fails on a miss.
+(FREEZE_CACHE=record keeps only the entries a full run used; FREEZE_CACHE=update keeps the entries that hit, adds the misses and drops the rest: no real shell needed). FREEZE_CACHE=strict fails on a miss.
 """
 import atexit
 import base64
@@ -140,7 +140,7 @@ class Cache:
             hit = dict(rc=done.returncode,
                        out=base64.b64encode(out.encode('utf-8') if isinstance(out, str) else out or b'').decode(),
                        err=base64.b64encode(err.encode('utf-8') if isinstance(err, str) else err or b'').decode())
-            if MODE == 'record':
+            if MODE in ('record', 'update'):
                 self.used[k] = hit
             return done
         self.used[k] = hit
@@ -153,7 +153,7 @@ class Cache:
         return subprocess.CompletedProcess(cmd, hit['rc'], None, None)
 
     def save(self):
-        if MODE == 'record':
+        if MODE in ('record', 'update'):
             CACHE_FILE.write_text(json.dumps(self.used, indent=0, sort_keys=True), encoding='utf-8')
 
 

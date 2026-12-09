@@ -24,6 +24,7 @@ while (( $# )); do
     --first-wave-no|--first-wave-have|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
     --start|--end) pattern='^[0-5],[0-4]$' ;;
     --beam) pattern='^[0-9]{2,4}$' ;;
+    --move-time-ms) pattern='^[1-9][0-9]{3,4}$' ;;
     --max-path) pattern='^[0-9]{1,2}$' ;;
     --shock-bases) pattern="^${letters}$" ;;
     *) die "Unsupported spin option: $arg" ;;
@@ -53,7 +54,7 @@ record "$d" "$name | guarded spin ${options[*]} | $name.log"
 rc=0
 "$py" -B "$tools/spin_one.py" "$d" "$name" "${options[@]}" || rc=$?
 record "$d" "$name | guarded spin exit $rc | do not retry automatically" || true
-grep -E 'SOLVE ms|ABORT=' "$d/$name.log" || true
+grep -E 'SOLVE ms|ABORT=|MAX_MOVES=|ESCALATE |LADDER_WORK|NOT_FOUND' "$d/$name.log" || true
 if (( rc != 0 )); then exit "$rc"; fi
 # snap_pair can call exit. Keep its status separate from the executor result.
 if (sleep 9 && snap_pair "$d/$name"); then

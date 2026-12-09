@@ -59,7 +59,8 @@ def rule_for(text):
 SCHEMA = obj(dict(version=dict(type='integer',enum=[1]), id=string(r'[a-z][a-z0-9-]{0,47}'),
                   kind=dict(type='string',enum=['pve','arena']), name=TEXT, path=arr(TEXT,1),
                   cost=obj({k:num(0,999999999) for k in ('stamina','coins','tickets')}), team=TEXT, helper=TEXT,
-                  sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1), skill_rules=arr(SKILL_RULE)),
+                  sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1), skill_rules=arr(SKILL_RULE),
+                  move_time_ms=num(1000,60000)),
              ['version','id','kind','name','path','cost','team','helper','sources','preview','defaults','waves'])
 
 
@@ -130,6 +131,7 @@ def fields_summary():
         return f'  {name}: {kind}{low}'
     out = ['STAGE FIELDS (all required; unknown fields are refused)']
     out += [line(k, v) for k, v in SCHEMA['properties'].items()]
+    out += ['  (move_time_ms is optional: the move time of the stage in ms, default 5000; with the touch profile it gives the route limit in cells, see touch_profile.max_moves)']
     out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
     out += ['WAVE FIELDS (min_total_combos is optional)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]

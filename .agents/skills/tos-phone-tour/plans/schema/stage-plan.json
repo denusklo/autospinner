@@ -319,6 +319,11 @@
         ]
       },
       "minItems": 0
+    },
+    "move_time_ms": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 60000
     }
   },
   "additionalProperties": false,

@@ -1451,6 +1451,15 @@ class DoraSolver {
     // and split maxPath reproduces a direct solve EXACTLY (verify.js PW).
     this.seedBeam = options.seedBeam ?? null;
     this.emitFrontier = options.emitFrontier ?? false;
+    // Work order 59: search budget and plan ranking for the escalation ladder in phone/autospin.js.
+    // maxStates: stop expanding when this many child states were scored (a count of work, same on every machine);
+    // deadline: Date.now() value after which no further step starts (second guard, not used by tests).
+    // rankCombosFirst: among states that qualify, prefer more total combos, then a shorter route, then weight
+    // (default: weight, then combos, then a shorter route, which is the order of every earlier run).
+    this.maxStates = options.maxStates ?? Infinity;
+    this.deadline = options.deadline ?? Infinity;
+    this.rankCombosFirst = options.rankCombosFirst ?? false;
+    this.stats = {states: 0, stopped: null};
     // First-wave CLEAR-ALL demand (boss "首批消除所有X符石"): every rune of
     // each listed type must dissolve in the FIRST wave. Required count per
     // type = its total count on the input board (drags conserve runes), so
@@ -1758,6 +1767,11 @@ class DoraSolver {
     let best = null, bestQualified = null, bestHardOnly = null;
     const better = (a, b) => {
       if (b === null) return true;
+      if (this.rankCombosFirst) {
+        if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+        if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
+        return a.weight > b.weight;
+      }
       if (a.weight !== b.weight) return a.weight > b.weight;
       if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
       return a.moves.length < b.moves.length;
@@ -1771,6 +1785,9 @@ class DoraSolver {
     const scoreCache = new Map();
 
     for (let step = 0; step < this.maxPath; step++) {
+      // Work order 59: budget guards, checked between steps only (a step is never cut in the middle).
+      if (this.stats.states >= this.maxStates) { this.stats.stopped = 'states'; break; }
+      if (this.deadline !== Infinity && Date.now() > this.deadline) { this.stats.stopped = 'time'; break; }
       const children = [];
       // Dedup BEFORE scoring: two same-step states with the same board and
       // held cell have identical futures AND identical scores (the weight
@@ -1813,6 +1830,7 @@ class DoraSolver {
             chains: sc.chains,
           };
           children.push(child);
+          this.stats.states++;
           // endCells gate: a state is only eligible as the final answer when
           // the held rune sits on ANY ONE of endCells (children still expand
           // freely, so a path may pass through and come back). null = no
@@ -1876,6 +1894,7 @@ class DoraSolver {
       // seedBeam can resume) plus the answers found during the prefix to the
       // driver, which merges them with the workers' picks.
       return {
+        states: this.stats.states,
         frontier: beam.map(s => ({
           grid: s.board.grid.map(row => [...row]),
           x: s.x, y: s.y, startX: s.startX, startY: s.startY,
@@ -1951,6 +1970,10 @@ class TargetPlanner {
     this.maxPath = options.maxPath ?? 60;
     this.beamWidth = options.beamWidth ?? 300;
     this.maxTargets = options.maxTargets ?? 8;
+    // Work order 59: same budget guards as DoraSolver (states = child states scored while routing, all targets together).
+    this.maxStates = options.maxStates ?? Infinity;
+    this.deadline = options.deadline ?? Infinity;
+    this.stats = {states: 0, stopped: null};
     this.verbose = options.verbose ?? false;
     // Start/end pinning (same semantics as DoraSolver). Threaded into
     // routeToTarget's beam. NOTE: a hard endCell rarely coexists with "all
@@ -2178,6 +2201,8 @@ class TargetPlanner {
 
     const dirs = DoraSolver.DIRS8.filter(d => d.dx === 0 || d.dy === 0);
     for (let step = 0; step < this.maxPath; step++) {
+      if (this.stats.states >= this.maxStates) { this.stats.stopped = 'states'; return null; }
+      if (this.deadline !== Infinity && Date.now() > this.deadline) { this.stats.stopped = 'time'; return null; }
       const children = [];
       for (const s of beam) {
         for (const dir of dirs) {
@@ -2204,6 +2229,7 @@ class TargetPlanner {
             };
           }
           children.push(child);
+          this.stats.states++;
         }
       }
       if (children.length === 0) break;
@@ -2343,8 +2369,8 @@ class TargetPlanner {
         if (this.verbose) console.log(`[TargetPlanner] clear-all target #${tried}: combos=${sim.totalCombos}`);
       }
     }
-    return best ? {solution: best, reason: 'ok', targetsTried: tried}
-                : {solution: null, reason: 'routing-failed', targetsTried: tried};
+    return best ? {solution: best, reason: 'ok', targetsTried: tried, workStates: this.stats.states}
+                : {solution: null, reason: 'routing-failed', targetsTried: tried, workStates: this.stats.states};
   }
 
   // ---- first-wave-have via minimal coverage ----
@@ -2427,8 +2453,8 @@ class TargetPlanner {
         if (this.verbose) console.log(`[TargetPlanner] have target #${tried}: combos=${sim.totalCombos}`);
       }
     }
-    return best ? {solution: best, reason: 'ok', targetsTried: tried}
-                : {solution: null, reason: 'routing-failed', targetsTried: tried};
+    return best ? {solution: best, reason: 'ok', targetsTried: tried, workStates: this.stats.states}
+                : {solution: null, reason: 'routing-failed', targetsTried: tried, workStates: this.stats.states};
   }
 
   solve() {
@@ -2465,10 +2491,10 @@ class TargetPlanner {
           firstRunes: sim.firstRunes,
           firstClearedByType: sim.firstClearedByType, chains: sim.chains,
         },
-        reason: 'ok', targetsTried: tried,
+        reason: 'ok', targetsTried: tried, workStates: this.stats.states,
       };
     }
-    return {solution: null, reason: 'routing-failed', targetsTried: tried};
+    return {solution: null, reason: 'routing-failed', targetsTried: tried, workStates: this.stats.states};
   }
 }
 
@@ -3782,6 +3808,9 @@ class HaveSearch {
     // The budget counts work (child states generated), never time: a time budget aborts under machine load.
     // Natural bound: beam x moves x steps; options.maxStates can only lower it.
     this.maxStates = Math.min(options.maxStates ?? Infinity, 4 * this.beamWidth * this.maxPath);
+    // Work order 59: optional second guard for the escalation ladder (Date.now() value). Checked at every step and every 64 beam
+    // states, so one wide step cannot run far past it. Default none: the plain search is bounded by work only.
+    this.deadline = options.deadline ?? Infinity;
     this.W = board.width; this.H = board.height;
   }
 
@@ -3882,12 +3911,14 @@ class HaveSearch {
     };
     let best = null, firstFoundStep = -1;
     const seen = new Set();
-    let evaluated = 0, states = 0;
+    let evaluated = 0, states = 0, ticks = 0, timedOut = false;
     for (let step = 1; step <= this.maxPath; step++) {
       if (firstFoundStep >= 0 && step > firstFoundStep + this.extraSteps) break;
       if (states >= this.maxStates) break;
+      if (this.deadline !== Infinity && Date.now() > this.deadline) { timedOut = true; break; }
       const next = [];
       for (const s of beam) {
+        if (this.deadline !== Infinity && (++ticks & 63) === 0 && Date.now() > this.deadline) { timedOut = true; break; }
         for (const {n, d} of nb[s.pos]) {
           if (n === s.prev) continue;
           if (E.fireRoute > 0) {
@@ -3931,11 +3962,11 @@ class HaveSearch {
           next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc, cc});
         }
       }
-      if (next.length === 0) break;
+      if (timedOut || next.length === 0) break;
       next.sort((a, b) => a.sc - b.sc);
       beam = next.slice(0, this.beamWidth);
     }
-    this.stats = {ms: Date.now() - t0, evaluated, states};
+    this.stats = {ms: Date.now() - t0, evaluated, states, stopped: timedOut ? 'time' : null};
     if (best === null) return null;
     const p = best.path;
     return {

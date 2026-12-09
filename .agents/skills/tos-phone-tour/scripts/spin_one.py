@@ -9,10 +9,25 @@ import time
 import numpy as np
 
 import drag
+import route_limit
 import turn
 
 
 SETTLE_SECONDS = 0.800
+
+
+def move_time_of(options):
+    times = [s for s in options if s.startswith('--move-time-ms=')]
+    if len(times) > 1:
+        raise ValueError('Use --move-time-ms once.')
+    return int(times[0].partition('=')[2]) if times else None
+
+
+def route_flags(options, profile):
+    """Work order 59: OPTIONS without --move-time-ms, plus --max-moves N, the route limit in cells from the move time
+    (--move-time-ms, default 5000) and the profile of the drag (route_limit.profile_for). The solver never returns a longer
+    route; it escalates beam and max-path by itself inside that limit."""
+    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % route_limit.max_moves(move_time_of(options), profile)]
 
 
 def run(folder, name, flags):
@@ -24,6 +39,8 @@ def run(folder, name, flags):
     ref, plan = folder/(name+'.ref.raw'), folder/(name+'.log')
     dry = '--dry' in flags
     options = [s for s in flags if s != '--dry']
+    profile = route_limit.profile_for(adb[-1])   # the profile that the drag will use for this device
+    options = route_flags(options, profile)
     expires = time.monotonic() + drag.ATTEMPT_SECONDS
     with plan.open('xb') as out:
         drag.capture_reference(adb, ref, expires)
@@ -42,6 +59,10 @@ def run(folder, name, flags):
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'))
+    try:
+        route_limit.check_schedule(path, profile, move_time_of(flags))   # strict: a route that does not fit the move time is never sent
+    except ValueError as e:
+        raise turn.Stop(str(e)) from e
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas())
     with (folder/'actions.log').open('a', encoding='utf-8') as out:

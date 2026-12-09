@@ -42,6 +42,13 @@ function betterSol(a, b) {
   return a.moves.length < b.moves.length;
 }
 const mergePick = (a, b) => (b !== null && b !== undefined && betterSol(b, a ?? null) ? b : (a ?? null));
+// Work order 59: ranking for the escalation ladder (option rankCombosFirst): more total combos, then a shorter route, then weight.
+function betterCombosFirst(a, b) {
+  if (b === null) return true;
+  if (a.comboCount !== b.comboCount) return a.comboCount > b.comboCount;
+  if (a.moves.length !== b.moves.length) return a.moves.length < b.moves.length;
+  return a.score > b.score;
+}
 
 /** Does a finished solution meet every hard demand in `options`? Mirrors the
  * `qualifies` conjunction inside DoraSolver.solve (workers already gate their
@@ -147,17 +154,28 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   const opts = plainOptions(options);
   const beamWidth = opts.beamWidth ?? 450;
   const maxPath = opts.maxPath ?? 30;
-  if (workers <= 1 || maxPath <= 4) return new DoraSolver(board, opts).solve();
+  // Work order 59: work counted in states (workStates on the result); maxStates and deadline stop the search between steps.
+  const rank = opts.rankCombosFirst ? betterCombosFirst : betterSol;
+  const mergePick = (a, b) => (b !== null && b !== undefined && rank(b, a ?? null) ? b : (a ?? null));
+  if (workers <= 1 || maxPath <= 4) {
+    const solver = new DoraSolver(board, opts);
+    const r = solver.solve();
+    r.workStates = solver.stats.states;
+    return r;
+  }
+  let work = 0;
 
   // Prefix in-process until the frontier is wide enough to shard (a pinned
   // start seeds only ~3 states at step 1). Prefix steps cost little: the
   // frontier is far below beamWidth this early.
   let steps = Math.min(3, maxPath - 1);
   let pre = new DoraSolver(board, { ...opts, maxPath: steps, emitFrontier: true }).solve();
+  work += pre.states;
   let frontier = pre.frontier;
   let best = pre.best, bestQualified = pre.bestQualified, bestHardOnly = pre.bestHardOnly ?? pre.bestClearAllOnly;
   while (frontier.length > 0 && frontier.length < workers * 4 && steps < maxPath - 1) {
     const more = new DoraSolver(board, { ...opts, maxPath: 1, emitFrontier: true, seedBeam: frontier }).solve();
+    work += more.states;
     steps += 1;
     frontier = more.frontier;
     best = mergePick(best, more.best);
@@ -171,9 +189,11 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   const finalize = () => {
     const pick = bestQualified ?? bestHardOnly ?? best;
     if (pick === null) {
-      return { startX: 0, startY: 0, path: [{ x: 0, y: 0 }], moves: [], score: 0, comboCount: 0, firstCombos: 0, firstAttrCombos: 0, firstRunes: 0, firstClearedByType: Array(6).fill(0), chains: 0, board: board.clone() };
+      return { startX: 0, startY: 0, path: [{ x: 0, y: 0 }], moves: [], score: 0, comboCount: 0, firstCombos: 0, firstAttrCombos: 0, firstRunes: 0, firstClearedByType: Array(6).fill(0), chains: 0, board: board.clone(), workStates: work };
     }
-    return reviveBoard(pick);
+    const out = reviveBoard(pick);
+    out.workStates = work;
+    return out;
   };
 
   const remaining = maxPath - steps;
@@ -197,12 +217,14 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
   }
 
   const perBeam = Math.max(32, Math.ceil(beamWidth / K));
+  const perMax = Number.isFinite(opts.maxStates ?? Infinity) ? Math.max(1, Math.ceil(Math.max(0, opts.maxStates - work) / K)) : Infinity;
   const results = await Promise.all(shards.map(shard => runWorker({
     mode: 'dora',
     boardGrid: board.grid,
-    options: { ...opts, beamWidth: perBeam, maxPath: remaining },
+    options: { ...opts, beamWidth: perBeam, maxPath: remaining, maxStates: perMax },
     seedBeam: shard,
   })));
+  for (const r of results) work += (r && r.workStates) || 0;
 
   const demands = hasDemands(opts);
   for (const r of results) {
@@ -510,34 +532,40 @@ async function solveClearAllParallel(board, plannerOptions = {}, workers = defau
   const capped = targets.slice(0, budget);
 
   const ceiling = opts.beamWidth ?? 300;
-  const steps = [...new Set([300, 2000, 8000, 20000].filter(b => b < ceiling)), ceiling];
+  // Work order 59: minBeam skips the lower escalation steps a caller (the ladder in autospin.js) already ran.
+  const steps = [...new Set([300, 2000, 8000, 20000].filter(b => b < ceiling && b >= (opts.minBeam ?? 0))), ceiling];
 
-  let tried = 0;
+  let tried = 0, work = 0;
+  const maxStates = opts.maxStates ?? Infinity;
   for (const beam of steps) {
-    const stepOpts = { ...opts, beamWidth: beam };
+    if (work >= maxStates) break;
+    const stepOpts = { ...opts, beamWidth: beam, maxStates: Number.isFinite(maxStates) ? maxStates - work : Infinity };
     if (workers <= 1) {
       const res = new TargetPlanner(board, stepOpts).solveClearAll(capped);
       tried += res.targetsTried;
-      if (res.solution) return { solution: res.solution, reason: 'ok', targetsTried: tried };
+      work += res.workStates;
+      if (res.solution) return { solution: res.solution, reason: 'ok', targetsTried: tried, workStates: work };
       continue;
     }
     const K = Math.min(workers, capped.length);
     const shards = Array.from({ length: K }, () => []);
     capped.forEach((t, i) => shards[i % K].push({ index: i, target: t }));
+    if (Number.isFinite(stepOpts.maxStates)) stepOpts.maxStates = Math.max(1, Math.ceil(stepOpts.maxStates / K));
     const results = await Promise.all(shards.map(shard => runWorker({
       mode: 'clear-all', boardGrid: board.grid, options: stepOpts, targets: shard,
     })));
     let best = null, bestCombos = -1, bestIndex = Infinity;
     for (const r of results) {
       tried += r.tried;
+      work += r.states || 0;
       if (!r.solution) continue;
       if (r.solution.comboCount > bestCombos || (r.solution.comboCount === bestCombos && r.index < bestIndex)) {
         best = reviveBoard(r.solution); bestCombos = r.solution.comboCount; bestIndex = r.index;
       }
     }
-    if (best) return { solution: best, reason: 'ok', targetsTried: tried };
+    if (best) return { solution: best, reason: 'ok', targetsTried: tried, workStates: work };
   }
-  return { solution: null, reason: 'routing-failed', targetsTried: tried };
+  return { solution: null, reason: 'routing-failed', targetsTried: tried, workStates: work };
 }
 
 /**
@@ -559,34 +587,40 @@ async function solveHaveParallel(board, plannerOptions = {}, workers = defaultWo
   const capped = targets.slice(0, budget);
 
   const ceiling = opts.beamWidth ?? 300;
-  const steps = [...new Set([300, 2000, 8000, 20000].filter(b => b < ceiling)), ceiling];
+  // Work order 59: minBeam skips the lower escalation steps a caller (the ladder in autospin.js) already ran.
+  const steps = [...new Set([300, 2000, 8000, 20000].filter(b => b < ceiling && b >= (opts.minBeam ?? 0))), ceiling];
 
-  let tried = 0;
+  let tried = 0, work = 0;
+  const maxStates = opts.maxStates ?? Infinity;
   for (const beam of steps) {
-    const stepOpts = { ...opts, beamWidth: beam };
+    if (work >= maxStates) break;
+    const stepOpts = { ...opts, beamWidth: beam, maxStates: Number.isFinite(maxStates) ? maxStates - work : Infinity };
     if (workers <= 1) {
       const res = new TargetPlanner(board, stepOpts).solveHave(capped);
       tried += res.targetsTried;
-      if (res.solution) return { solution: res.solution, reason: 'ok', targetsTried: tried };
+      work += res.workStates;
+      if (res.solution) return { solution: res.solution, reason: 'ok', targetsTried: tried, workStates: work };
       continue;
     }
     const K = Math.min(workers, capped.length);
     const shards = Array.from({ length: K }, () => []);
     capped.forEach((t, i) => shards[i % K].push({ index: i, target: t }));
+    if (Number.isFinite(stepOpts.maxStates)) stepOpts.maxStates = Math.max(1, Math.ceil(stepOpts.maxStates / K));
     const results = await Promise.all(shards.map(shard => runWorker({
       mode: 'have', boardGrid: board.grid, options: stepOpts, targets: shard,
     })));
     let best = null, bestCombos = -1, bestIndex = Infinity;
     for (const r of results) {
       tried += r.tried;
+      work += r.states || 0;
       if (!r.solution) continue;
       if (r.solution.comboCount > bestCombos || (r.solution.comboCount === bestCombos && r.index < bestIndex)) {
         best = reviveBoard(r.solution); bestCombos = r.solution.comboCount; bestIndex = r.index;
       }
     }
-    if (best) return { solution: best, reason: 'ok', targetsTried: tried };
+    if (best) return { solution: best, reason: 'ok', targetsTried: tried, workStates: work };
   }
-  return { solution: null, reason: 'routing-failed', targetsTried: tried };
+  return { solution: null, reason: 'routing-failed', targetsTried: tried, workStates: work };
 }
 
 /**
@@ -654,7 +688,9 @@ if (!isMainThread && workerData && (workerData.mode === 'dora' || workerData.mod
   const board = new Board();
   board.fromArray(workerData.boardGrid);
   if (workerData.mode === 'dora') {
-    const sol = new DoraSolver(board, { ...workerData.options, seedBeam: workerData.seedBeam }).solve();
+    const solver = new DoraSolver(board, { ...workerData.options, seedBeam: workerData.seedBeam });
+    const sol = solver.solve();
+    sol.workStates = solver.stats.states;
     sol.board = sol.board.grid; // Board instances don't structured-clone
     parentPort.postMessage(sol);
   } else {
@@ -677,7 +713,7 @@ if (!isMainThread && workerData && (workerData.mode === 'dora' || workerData.mod
       }
     }
     if (best) best.board = best.board.grid;
-    parentPort.postMessage({ solution: best, tried, index: bestIndex });
+    parentPort.postMessage({ solution: best, tried, index: bestIndex, states: planner.stats.states });
   }
 }
 

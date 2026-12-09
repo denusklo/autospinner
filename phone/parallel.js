@@ -25,7 +25,7 @@
 
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const os = require('os');
-const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch } = require('../algorithm.js');
 
 /** Leave one core for the OS/adb; at least 1. Override with --workers. */
 function defaultWorkers() {
@@ -73,6 +73,10 @@ function qualifies(sol, options, clearTypeTotals) {
   for (const t of options.firstWaveHaveTypes ?? []) {
     if ((sol.firstClearedByType[t] ?? 0) === 0) return false;
   }
+  // Work order 61: the enhanced demand (the solution carries firstEnhancedByType).
+  for (const t of options.firstWaveHaveEnhancedTypes ?? []) {
+    if (((sol.firstEnhancedByType ?? [])[t] ?? 0) === 0) return false;
+  }
   const wantType = options.wantGroupType ?? null;
   if (wantType !== null) {
     // Best-effort target — sol.firstClearedByType only
@@ -93,7 +97,7 @@ function hasDemands(options) {
   return (options.minFirstCombos ?? 0) > 0 || (options.minFirstAttrCombos ?? 0) > 0
     || (options.minFirstRunes ?? 0) > 0
     || (options.clearTypes ?? []).length > 0 || (options.firstWaveNoTypes ?? []).length > 0
-    || (options.firstWaveHaveTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null;
+    || (options.firstWaveHaveTypes ?? []).length > 0 || (options.firstWaveHaveEnhancedTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null;
 }
 
 // clearTypes and firstWaveHaveTypes are MANDATORY demands, unlike
@@ -107,6 +111,9 @@ function hardDemandsSatisfied(sol, options, clearTypeTotals) {
   }
   for (const t of options.firstWaveHaveTypes ?? []) {
     if ((sol.firstClearedByType[t] ?? 0) === 0) return false;
+  }
+  for (const t of options.firstWaveHaveEnhancedTypes ?? []) {
+    if (((sol.firstEnhancedByType ?? [])[t] ?? 0) === 0) return false;
   }
   const clearTypes = options.clearTypes ?? [];
   for (const t of clearTypes ?? []) {
@@ -211,7 +218,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
       const v = board.get(x, y);
       // Shielded/cursed runes ARE owed here — both dissolve
       // normally; only true FROZEN runes never dissolve and stay un-owed.
-      const bt = v >= CURSE_BASE ? v - CURSE_BASE : (v >= SHIELD_BASE ? v - SHIELD_BASE : v);
+      const bt = baseType(v);
       if (bt >= 0 && bt < FROZEN) clearTypeTotals[bt]++;
     }
   }
@@ -231,7 +238,7 @@ async function solveDoraParallel(board, options = {}, workers = defaultWorkers()
     if (!r || r.moves.length === 0) continue;
     const sol = reviveBoard(r);
     if (demands && qualifies(sol, opts, clearTypeTotals)) bestQualified = mergePick(bestQualified, sol);
-    else if (((opts.clearTypes ?? []).length > 0 || (opts.firstWaveNoTypes ?? []).length > 0 || (opts.firstWaveHaveTypes ?? []).length > 0)
+    else if (((opts.clearTypes ?? []).length > 0 || (opts.firstWaveNoTypes ?? []).length > 0 || (opts.firstWaveHaveTypes ?? []).length > 0 || (opts.firstWaveHaveEnhancedTypes ?? []).length > 0)
         && hardDemandsSatisfied(sol, opts, clearTypeTotals)) {
       bestHardOnly = mergePick(bestHardOnly, sol);
     } else best = mergePick(best, sol);
@@ -371,7 +378,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
 
   const clearTotals = Array(6).fill(0);
   for (const row of board.grid) for (const v of row) {
-    const bt = v >= CURSE_BASE ? v - CURSE_BASE : (v >= SHIELD_BASE ? v - SHIELD_BASE : v);
+    const bt = baseType(v);
     if (bt >= 0 && bt < FROZEN) clearTotals[bt]++;
   }
   const demandMissed = sim => rearrangeConvertDemandMissed(sim, opts, clearTotals);
@@ -569,6 +576,41 @@ async function solveClearAllParallel(board, plannerOptions = {}, workers = defau
 }
 
 /**
+ * Work order 61: parallel ExactRunesSearch (`--first-runes N` exact, or N+ when the ordinary beam missed). The start cells are the
+ * independent units: they are dealt round-robin to the workers; every worker runs the search on its own start cells with its own
+ * share of the work budget. The merge keeps the answer with the fewest moves (ties: the higher weight, then the earlier start).
+ * workers <= 1 runs in-process. Returns the solution or null; {solution, workStates, reason}.
+ */
+async function solveExactRunesParallel(board, options = {}, workers = defaultWorkers()) {
+  const opts = plainOptions(options);
+  const probe = new ExactRunesSearch(board, opts);
+  const starts = probe.startCellList();
+  if (starts.length === 0) return { solution: null, workStates: 0, reason: 'no-start' };
+  const maxStates = opts.maxStates ?? Infinity;
+  if (workers <= 1 || starts.length <= 1) {
+    const search = new ExactRunesSearch(board, opts);
+    const solution = search.solve();
+    return { solution, workStates: search.stats.states, reason: solution ? 'ok' : search.stats.reason, stopped: search.stats.stopped };
+  }
+  const K = Math.min(workers, starts.length);
+  const shards = Array.from({ length: K }, () => []);
+  starts.forEach((s, i) => shards[i % K].push(s));
+  const perMax = Number.isFinite(maxStates) ? Math.max(1, Math.ceil(maxStates / K)) : Infinity;
+  const results = await Promise.all(shards.map(shard => runWorker({
+    mode: 'exact', boardGrid: board.grid, options: { ...opts, maxStates: perMax, exactStarts: shard },
+  })));
+  let best = null, work = 0, stopped = null;
+  for (const r of results) {
+    work += r.workStates || 0;
+    if (r.stopped) stopped = r.stopped;
+    if (!r.solution) continue;
+    const sol = reviveBoard(r.solution);
+    if (best === null || sol.moves.length < best.moves.length || (sol.moves.length === best.moves.length && sol.score > best.score)) best = sol;
+  }
+  return { solution: best, workStates: work, reason: best ? 'ok' : (stopped ? 'budget' : 'none'), stopped };
+}
+
+/**
  * Parallel TargetPlanner.solveHave: same escalating-beam structure
  * as solveClearAllParallel, but for --first-wave-have's minimal-coverage
  * targets (ONE min-run line per demanded type, not full-count clearance).
@@ -684,10 +726,15 @@ async function solveMaxFirstCombosParallel(board, options = {}, workers = defaul
 }
 
 // ---------- worker side ----------
-if (!isMainThread && workerData && (workerData.mode === 'dora' || workerData.mode === 'clear-all' || workerData.mode === 'have')) {
+if (!isMainThread && workerData && (workerData.mode === 'dora' || workerData.mode === 'clear-all' || workerData.mode === 'have' || workerData.mode === 'exact')) {
   const board = new Board();
   board.fromArray(workerData.boardGrid);
-  if (workerData.mode === 'dora') {
+  if (workerData.mode === 'exact') {
+    const search = new ExactRunesSearch(board, workerData.options);
+    const sol = search.solve();
+    if (sol) sol.board = sol.board.grid;
+    parentPort.postMessage({ solution: sol, workStates: search.stats.states, stopped: search.stats.stopped });
+  } else if (workerData.mode === 'dora') {
     const solver = new DoraSolver(board, { ...workerData.options, seedBeam: workerData.seedBeam });
     const sol = solver.solve();
     sol.workStates = solver.stats.states;
@@ -729,7 +776,7 @@ if (!isMainThread && workerData && workerData.mode === 'rearrange-convert-worker
   const opts = workerData.options;
   const clearTotals = Array(6).fill(0);
   for (const row of board.grid) for (const v of row) {
-    const bt = v >= CURSE_BASE ? v - CURSE_BASE : (v >= SHIELD_BASE ? v - SHIELD_BASE : v);
+    const bt = baseType(v);
     if (bt >= 0 && bt < FROZEN) clearTotals[bt]++;
   }
   parentPort.on('message', msg => {
@@ -737,4 +784,4 @@ if (!isMainThread && workerData && workerData.mode === 'rearrange-convert-worker
   });
 }
 
-module.exports = { solveDoraParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers };
+module.exports = { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers };

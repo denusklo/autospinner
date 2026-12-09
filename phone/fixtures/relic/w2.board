@@ -1,0 +1,7 @@
+# relic wave 2 (frames 139.png, 140.png): sticky runes at (2,3) Water and (1,4) Heart: a touch ends the move there (suffix s).
+# The operator marked them untouchable (!) by hand; with s the route may END on one.
+g d h g d h
+g l h d w h
+w h w f w f
+g g ws d l h
+l hs d w l f

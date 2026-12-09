@@ -11,6 +11,8 @@ COLORS = r'(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:
 # Intersection of spin.sh and autospin.js --turn-frame. Never forward a shell command.
 FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'first-runes': TARGET,
          'first-wave-no': COLORS, 'first-wave-have': COLORS, 'clear-all': COLORS,
+         # Work order 61: enhanced colours that must clear in the first batch; rows where a touch ends the move (enemy shot rows).
+         'first-wave-have-enhanced': COLORS, 'stop-rows': r'[0-4](?:,[0-4]){0,4}',
          'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}',
          # Work order 44: a colour the enemy blocks for this turn (never cleared, every batch); a colour of locked runes
          # to avoid clearing in every batch (soft, penalty per rune). turn.py also sets both itself from the marks it sees.

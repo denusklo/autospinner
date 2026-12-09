@@ -695,8 +695,18 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
     return out, lines
 
 
+def solver_flags(flags, limit, room, ladder, enhanced):
+    """The flags of one planning call: FLAGS, the route limit, --route-room (what the move time and the profile would allow, only when
+    a plan's max-path made the limit smaller: the NOT_FOUND text names the cause), --ladder, and the enhanced marks."""
+    return merge_mark_cells(flags + [f'--max-moves={limit}'] + ([f'--route-room={room}'] if limit < room else []) + (['--ladder'] if ladder else []), enhanced)
+
+
 def merge_mark_cells(flags, marks):
-    """FLAGS with --mark-cells extended by MARKS {(x, y): letter} (one flag, cells joined by +)."""
+    """FLAGS with --mark-cells extended by MARKS {(x, y): letter} (one flag, cells joined by +).
+
+    Work order 61: MARKS are enhanced runes (turn.enhanced_marks: confirmed by enhanced.resolve or by a user answer). When the solver
+    flags carry --first-wave-have-enhanced, the same cells are also passed as --enhanced-cell (the identity the demand needs); without
+    that demand the flags are exactly as before."""
     if not marks:
         return list(flags)
     extra = '+'.join(f'{x},{y}:{letter}' for (x, y), letter in sorted(marks.items()))
@@ -705,7 +715,15 @@ def merge_mark_cells(flags, marks):
         if f.startswith('--mark-cells='):
             f, merged = f + '+' + extra, True
         out.append(f)
-    return out if merged else out + ['--mark-cells=' + extra]
+    out = out if merged else out + ['--mark-cells=' + extra]
+    if any(f.startswith('--first-wave-have-enhanced=') for f in flags):
+        cells = '+'.join(f'{x},{y}' for (x, y) in sorted(marks))
+        typed = [i for i, f in enumerate(out) if f.startswith('--enhanced-cell=')]
+        if typed:
+            out[typed[0]] += '+' + cells
+        else:
+            out.append('--enhanced-cell=' + cells)
+    return out
 
 
 def enhanced_letters(framed, cells):
@@ -1240,9 +1258,13 @@ def run_turns(a, adb, output, profile, session):
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
                             for line in enhanced_lines:
                                 print(stem, line, file=f)
-                    limit = min(route_limit.max_moves(a.move_time, profile), a.move_limit or 999) if a.ladder else route_limit.max_moves(a.move_time, profile)   # a plan's max-path caps its route; a typed --max-path only pins the first search
-                    record.update(max_moves=limit, ladder=a.ladder)
-                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'] + [f'--max-moves={limit}'] + (['--ladder'] if a.ladder else []), enhanced), a.solver_seconds, plan, a.min_total_combos)
+                    # Work order 61 (review 59, M1): on the device schedule (Wi-Fi) every sleep line costs overhead, so the limit and the check count it.
+                    sleep_ms = route_limit.device_sleep_ms(adb, profile)
+                    room = route_limit.max_moves(a.move_time, profile, sleep_ms)   # what the move time and the profile allow
+                    limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
+                    record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
+                    # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
+                    path, labels = dry(frame, solver_flags(a.flags + marked['flags'], limit, room, a.ladder, enhanced), a.solver_seconds, plan, a.min_total_combos)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
@@ -1250,7 +1272,7 @@ def run_turns(a, adb, output, profile, session):
                     if moves > limit:
                         raise Stop(f'max_moves_exceeded:{moves}>{limit}')
                     try:
-                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.move_time)
+                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.move_time, sleep_ms)
                     except ValueError as e:
                         raise Stop(str(e)) from e
                 with timed(record, 'plain_cells'):

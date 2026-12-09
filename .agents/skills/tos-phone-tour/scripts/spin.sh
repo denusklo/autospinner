@@ -21,7 +21,9 @@ while (( $# )); do
     --no-final|--dry) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;
     --first-combos) pattern="^($target|max)$" ;;
     --first-attr-combos|--first-runes) pattern="^${target}$" ;;
-    --first-wave-no|--first-wave-have|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
+    --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
     --start|--end) pattern='^[0-5],[0-4]$' ;;
     --beam) pattern='^[0-9]{2,4}$' ;;
     --move-time-ms) pattern='^[1-9][0-9]{3,4}$' ;;

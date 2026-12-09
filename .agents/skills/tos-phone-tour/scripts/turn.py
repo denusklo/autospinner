@@ -426,8 +426,8 @@ def atlas():
 # cells fail exact): worst strong pixels 29, patch 27, row/column 11. An enhanced Fire (arena-task/run7 t7, 3,1)
 # has 1001 strong pixels, patch 617: only rule b or c can take it.
 CELL_BOTTOM_BAND = 82
-CELL_BAND_STRONG = 100
-CELL_BAND_LINE = 60
+CELL_BAND_STRONG = 140
+CELL_BAND_ROW = 90
 CELL_SHIFT = 2
 CELL_STRONG = 80
 CELL_MAX_STRONG = 45
@@ -490,9 +490,11 @@ def edge_line_count(cell, label, gallery, bottom=False):
 
 def within_band(cell, example):
     """Bottom-row band (rows CELL_BOTTOM_BAND..89): the frame under the board moves there, so it gets its own, looser limits.
-    Measured on run7 b3/b4 (Heart 5,4; Wood 0,4 and 5,4): 34 to 84 strong pixels, at most 53 in a row or column."""
+    Measured on 17 saved boards (arena-task run7 to run13, 92 plain bottom-row cells whose rune above the band is exact):
+    at most 90 strong pixels, at most 90 in one ROW (a whole ornament row shifts: plain Wood at 1,4). The limits keep a
+    margin: 140 pixels in total; a row may be as wide as the cell."""
     strong = cell_difference(cell, example)[CELL_BOTTOM_BAND:] > CELL_STRONG
-    return int(strong.sum()) <= CELL_BAND_STRONG and max(int(strong.sum(0).max()), int(strong.sum(1).max())) <= CELL_BAND_LINE
+    return int(strong.sum()) <= CELL_BAND_STRONG and int(strong.sum(1).max()) <= CELL_BAND_ROW
 
 
 def within_limits(stats):
@@ -517,8 +519,8 @@ def embed_board(board):
     return frame
 
 
-def answer_pixels(cell, small):
-    return within_limits(cell_strong_stats(cell, small))
+def answer_pixels(cell, small, bottom=False):
+    return within_limits(cell_strong_stats(cell, small, bottom)) and (not bottom or within_band(cell, small))
 
 
 def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None):
@@ -562,7 +564,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
-        said = board_answers.match(answers, cells[i], col, row, label, answer_pixels)
+        said = board_answers.match(answers, cells[i], col, row, label, lambda cell, small: answer_pixels(cell, small, row == 4))
         if said:
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')

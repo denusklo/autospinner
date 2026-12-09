@@ -1776,6 +1776,12 @@ class TurnTests(unittest.TestCase):
             with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:5,4'):
                 turn.ordinary(live, labels, gallery, answers=[])
         self.assertLessEqual(turn.CELL_BOTTOM_BAND, 82)
+        # a whole ornament row (plain Wood at 1,4 on run10 e2: 90 strong pixels in ONE row) passes; a block of 160 pixels does not
+        wood = next(e for b, e in gallery if b == 'Wood')
+        row = wood.copy(); row[turn.CELL_BOTTOM_BAND + 2, :] = 255 - wood[turn.CELL_BOTTOM_BAND + 2, :]
+        self.assertTrue(turn.tolerant_cell_match(row, 'Wood', gallery, bottom=True))
+        column = wood.copy(); column[turn.CELL_BOTTOM_BAND:, 30:50] = 255 - wood[turn.CELL_BOTTOM_BAND:, 30:50]
+        self.assertFalse(turn.tolerant_cell_match(column, 'Wood', gallery, bottom=True))
 
     def test_bounded_sweep_no_saved_special_rune_passes_rule_a(self):
         import sweep_special_cells

@@ -1,0 +1,120 @@
+// wait-for-file logic (plain CommonJS, tested offline by test-logic.js). No pi, no TUI.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const VERSION = 1;
+const STABLE_MS = 300;
+const POLL_MS = 100;
+const MAX_WAIT_MS = 120000;
+const SHELL_TOOLS = new Set(['bash', 'powershell']);
+
+// Same spelling for a path in a command and a read path: forward slashes, Git Bash /c/x -> c:/x, lower case on Windows.
+function norm(text, platform = process.platform) {
+  let s = String(text).replace(/\\/g, '/').replace(/(^|[\s"'=(;])\/([a-zA-Z])\//g, '$1$2:/');
+  s = s.replace(/\/\.\//g, '/');
+  return platform === 'win32' ? s.toLowerCase() : s;
+}
+
+function resolveReadPath(p, cwd) {
+  let s = String(p || '');
+  if (s.startsWith('@')) s = s.slice(1);
+  return path.resolve(cwd, s);
+}
+
+// Does the shell command text name this file (absolute or relative to cwd)?
+function commandNames(command, absPath, cwd, platform = process.platform) {
+  const cmd = norm(command, platform);
+  const abs = norm(absPath, platform);
+  if (cmd.includes(abs)) return true;
+  const rel = norm(path.relative(cwd, absPath), platform);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && cmd.includes(rel)) return true;
+  return false;
+}
+
+// PNG ends with the IEND chunk (+4 byte CRC), JPEG with FFD9. Other types: complete as soon as stable.
+function isComplete(file, buf) {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === '.png') return buf.length >= 12 && buf.subarray(buf.length - 8, buf.length - 4).toString('latin1') === 'IEND';
+  if (ext === '.jpg' || ext === '.jpeg') return buf.length >= 4 && buf[buf.length - 2] === 0xff && buf[buf.length - 1] === 0xd9;
+  return true;
+}
+
+// In-flight shell calls, fed by tool_execution_start / tool_execution_end.
+function createTracker(now = Date.now) {
+  const calls = new Map();
+  return {
+    start(id, name, args) {
+      if (!SHELL_TOOLS.has(name)) return;
+      const a = args || {};
+      calls.set(id, { id, command: String(a.command || ''), timeoutSec: Number(a.timeout) > 0 ? Number(a.timeout) : null, startedAt: now() });
+    },
+    end(id) { calls.delete(id); },
+    inflight() { return [...calls.values()]; },
+    has(id) { return calls.has(id); },
+  };
+}
+
+const realSleep = (ms, signal) => new Promise((resolve) => {
+  const t = setTimeout(resolve, ms);
+  if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+});
+
+/**
+ * Decide and wait. Returns { waited: bool, ms, reason }. Never throws for ordinary conditions.
+ * opts: { path, cwd, tracker, fsApi, sleep, now, signal, platform }
+ */
+async function waitForRead(opts) {
+  const fsApi = opts.fsApi || fs;
+  const sleep = opts.sleep || realSleep;
+  const now = opts.now || Date.now;
+  const platform = opts.platform || process.platform;
+  const abs = resolveReadPath(opts.path, opts.cwd);
+  const t0 = now();
+  const stat = () => { try { return fsApi.statSync(abs); } catch (_) { return null; } };
+  const bashes = opts.tracker.inflight();
+  if (bashes.length === 0) return { waited: false, ms: 0, reason: 'no bash in flight' };
+
+  const exists = !!stat();
+  let watched;
+  if (exists) {
+    watched = bashes.filter((b) => commandNames(b.command, abs, opts.cwd, platform));
+    if (watched.length === 0) return { waited: false, ms: 0, reason: 'file exists, no bash names it' };
+  } else {
+    watched = bashes;
+  }
+  // Longest allowed wait: the remaining time of the watched bash calls (their timeout), at most 120 s.
+  let limit = MAX_WAIT_MS;
+  if (watched.every((b) => b.timeoutSec)) {
+    const remain = Math.max(...watched.map((b) => b.startedAt + b.timeoutSec * 1000 - t0));
+    limit = Math.min(limit, Math.max(remain, 0));
+  }
+  const deadline = t0 + limit;
+  const running = () => watched.some((b) => opts.tracker.has(b.id));
+
+  let lastSize = -1;
+  let stableSince = 0;
+  while (true) {
+    if (opts.signal && opts.signal.aborted) return { waited: now() > t0, ms: now() - t0, reason: 'aborted' };
+    const st = stat();
+    if (exists) {
+      // Old content is on disk: only the end of the writer matters.
+      if (!running()) return { waited: true, ms: now() - t0, reason: 'bash ended' };
+    } else if (st && st.isFile()) {
+      if (st.size !== lastSize) { lastSize = st.size; stableSince = now(); }
+      else if (now() - stableSince >= STABLE_MS) {
+        let ok = true;
+        try { ok = isComplete(abs, fsApi.readFileSync(abs)); } catch (_) { ok = false; }
+        if (ok) return { waited: true, ms: now() - t0, reason: 'file ready' };
+      }
+      // A file that was complete-looking is returned above; incomplete: keep waiting until bash ends.
+      if (!running()) return { waited: true, ms: now() - t0, reason: 'bash ended' };
+    } else if (!running()) {
+      return { waited: true, ms: now() - t0, reason: 'bash ended, file missing' };
+    }
+    if (now() >= deadline) return { waited: true, ms: now() - t0, reason: 'timeout' };
+    await sleep(POLL_MS, opts.signal);
+  }
+}
+
+module.exports = { VERSION, STABLE_MS, POLL_MS, MAX_WAIT_MS, norm, resolveReadPath, commandNames, isComplete, createTracker, waitForRead };

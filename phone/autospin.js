@@ -3073,14 +3073,15 @@ async function main() {
       if (firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null) {
         const hs = new HaveSearch(board, {
           haveBeamWidth: Math.max(4000, Number(argValue('--beam') ?? 0)),
-          maxPath: Number(argValue('--max-path') ?? 30), timeLimitMs: 8000,
+          maxPath: Number(argValue('--max-path') ?? 30),
           sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
           convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
           firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
         });
         sol = hs.solve();
+        console.log(`[TOS] HAVE_SEARCH_STATES=${hs.stats.states} (work done; ${hs.stats.ms} ms is information only)`);
         if (sol) engine = `HaveSearch(colours=${firstWaveHaveTypes.length},evaluated=${hs.stats.evaluated})`;
-        else console.log(`[TOS] HAVE_SEARCH=none found in ${hs.stats.ms} ms; trying the ordinary solver`);
+        else console.log('[TOS] HAVE_SEARCH=none found; trying the ordinary solver');
       }
       if (!sol) {
       sol = await solveDoraParallel(board, {

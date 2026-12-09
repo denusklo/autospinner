@@ -3779,7 +3779,9 @@ class HaveSearch {
     this.beamWidth = options.haveBeamWidth ?? 4000;
     this.maxPath = options.maxPath ?? 30;
     this.extraSteps = options.extraSteps ?? 6;
-    this.timeLimitMs = options.timeLimitMs ?? 90000;
+    // The budget counts work (child states generated), never time: a time budget aborts under machine load.
+    // Natural bound: beam x moves x steps; options.maxStates can only lower it.
+    this.maxStates = Math.min(options.maxStates ?? Infinity, 4 * this.beamWidth * this.maxPath);
     this.W = board.width; this.H = board.height;
   }
 
@@ -3880,10 +3882,10 @@ class HaveSearch {
     };
     let best = null, firstFoundStep = -1;
     const seen = new Set();
-    let evaluated = 0;
+    let evaluated = 0, states = 0;
     for (let step = 1; step <= this.maxPath; step++) {
       if (firstFoundStep >= 0 && step > firstFoundStep + this.extraSteps) break;
-      if (Date.now() - t0 > this.timeLimitMs) break;
+      if (states >= this.maxStates) break;
       const next = [];
       for (const s of beam) {
         for (const {n, d} of nb[s.pos]) {
@@ -3901,6 +3903,7 @@ class HaveSearch {
           const key = f.join(',') + '|' + n;
           if (seen.has(key)) continue;
           seen.add(key);
+          states++;
           const path = s.path.concat(n);
           const cc = childScores(s.cc, f, touched);
           let sc0 = 0; for (const v of cc) sc0 += v;
@@ -3932,7 +3935,7 @@ class HaveSearch {
       next.sort((a, b) => a.sc - b.sc);
       beam = next.slice(0, this.beamWidth);
     }
-    this.stats = {ms: Date.now() - t0, evaluated};
+    this.stats = {ms: Date.now() - t0, evaluated, states};
     if (best === null) return null;
     const p = best.path;
     return {

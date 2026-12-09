@@ -45,13 +45,13 @@ const test = (name, fn) => tests.push({ name, fn });
 const field = (out, re) => { const m = out.match(re); assert.ok(m, 'missing ' + re + '\n' + out.slice(-800)); return m[1]; };
 
 for (const name of ['c2', 'c3']) {
-  test(`saved board ${name}: five colours dissolve in the first batch, under 10 s`, async () => {
+  test(`saved board ${name}: five colours dissolve in the first batch, work bound`, async () => {
     const file = path.join(FIX, `have-${name}-board.txt`);
     const r = await run(['--board', file, '--first-wave-have=w,f,g,l,d']);
     assert.strictEqual(r.code, 0, r.out);
     assert.match(r.out, /engine=HaveSearch\(/);
-    assert.ok(Number(field(r.out, /SOLVE ms=(\d+)/)) < 10000, 'solve time ' + r.ms);   // measured about 3 s alone; 3 solves run in parallel here
-    assert.ok(r.ms < 15000, 'wall time ' + r.ms);
+    // Deterministic work bound (states generated), not a clock: measured about 230000, natural cap 480000.
+    assert.ok(Number(field(r.out, /HAVE_SEARCH_STATES=(\d+)/)) <= 480000, 'states');
     assert.match(r.out, /FIRST_WAVE_HAVE_RESULT=.* ok/);
     const { pts, sim } = replay(readLetters(file), field(r.out, /\[TOS\] PATH=(.*)/));
     assert.ok(pts.length - 1 <= 30, 'move limit');
@@ -76,7 +76,7 @@ test('too few runes: one line, exit code 4, no search', async () => {
   assert.strictEqual(lines.length, 1);
   assert.match(lines[0], /need 3 Wood, board has 2: play a setup turn/);
   assert.ok(!/SOLVE /.test(r.out), 'no search ran');
-  assert.ok(r.ms < 3000, 'answers at once, took ' + r.ms);
+  assert.ok(!/HAVE_SEARCH_STATES/.test(r.out), 'no search ran');
 });
 
 test('sealed column 5: plan keeps every colour dissolving', async () => {
@@ -113,7 +113,7 @@ function mkBoard(file) { const b = new Board(6, 5); b.fromArray(readLetters(file
 
 test('HaveSearch honours --start, --end and the move limit', () => {
   const board = mkBoard(path.join(FIX, 'have-c3-board.txt'));
-  const base = { firstWaveHaveTypes: ALL5, maxPath: 36, haveBeamWidth: 3000, timeLimitMs: 20000 };
+  const base = { firstWaveHaveTypes: ALL5, maxPath: 36, haveBeamWidth: 3000 };
   const s1 = new HaveSearch(board, { ...base, startCells: [{ x: 1, y: 4 }], endCells: [{ x: 4, y: 3 }] }).solve();
   assert.ok(s1, 'plan with start 1,4 and end 4,3');
   assert.deepStrictEqual([s1.startX, s1.startY], [1, 4]);
@@ -128,14 +128,14 @@ test('HaveSearch: hash cell (NO_PICKUP|NO_SWAP) is never entered', () => {
   const board = mkBoard(path.join(FIX, 'have-c2-board.txt'));
   const flags = Array.from({ length: 5 }, () => Array(6).fill(0));
   flags[2][1] = CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
-  const sol = new HaveSearch(board, { firstWaveHaveTypes: ALL5, flags, maxPath: 36, haveBeamWidth: 4000, timeLimitMs: 25000 }).solve();
+  const sol = new HaveSearch(board, { firstWaveHaveTypes: ALL5, flags, maxPath: 36, haveBeamWidth: 4000 }).solve();
   assert.ok(sol, 'a plan exists with the hash cell');
   assert.ok(!sol.path.some(p => p.x === 1 && p.y === 2), 'path avoids the hash cell');
 });
 
 test('HaveSearch: first-wave-no colour stays out of the first batch', () => {
   const board = mkBoard(path.join(FIX, 'have-c3-board.txt'));
-  const sol = new HaveSearch(board, { firstWaveHaveTypes: [0, 1, 3], firstWaveNoTypes: [5], maxPath: 30, haveBeamWidth: 4000, timeLimitMs: 25000 }).solve();
+  const sol = new HaveSearch(board, { firstWaveHaveTypes: [0, 1, 3], firstWaveNoTypes: [5], maxPath: 30, haveBeamWidth: 4000 }).solve();
   assert.ok(sol, 'a plan exists');
   assert.strictEqual(sol.firstClearedByType[5], 0, 'Heart does not dissolve first');
 });

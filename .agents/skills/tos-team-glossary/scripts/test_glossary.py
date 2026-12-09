@@ -88,6 +88,9 @@ class Scan(unittest.TestCase):
         image = inv.screen.read_frame(ARCH / 'cards-ocr-20261204-0302/05-detail-after.png')
         self.assertEqual(inv.detail_icons(image), ('光', '3'))
         image[60:145, 55:150] = 0; image[65:107, 301:329] = 0
+        # The badge centre is gone, but the colour ring of the orb still gives the attribute (2026.700 fallback).
+        self.assertEqual(inv.detail_icons(image), ('光', ''))
+        image[20:190, 20:190] = 0  # the whole orb is gone: no attribute
         self.assertEqual(inv.detail_icons(image), ('', ''))
         with self.assertRaisesRegex(ValueError, 'ordinary backpack'):
             inv.header(self.reader, inv.screen.read_frame(OTHER / 'd01-before.png'))

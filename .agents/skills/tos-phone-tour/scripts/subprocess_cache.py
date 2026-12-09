@@ -4,7 +4,9 @@ shadow reader) so the offline suites do not start them again and again.
 Used by test_freeze_live.py. Only commands that start `node` or this Python are cached; everything else
 (adb, a fake device) goes to the real subprocess.run. The cache key hashes every argument, the CONTENT of
 every file argument (board files, PNGs and the program itself, e.g. phone/autospin.js) and the stdin bytes,
-so a changed solver or board simply misses the cache and runs for real. The file is
+and of every repository file that program loads (require / import graph: algorithm.js, parallel.js, puzzle-*.js, the
+shadow reader's Python modules; not the untracked model files, whose hash is in the output),
+so a changed solver, dependency or board simply misses the cache and runs for real. The file is
 fixtures/freeze-live/subprocess-cache.json. Regenerate it with `python regen_subprocess_cache.py`
 (FREEZE_CACHE=record keeps only the entries a full run used). FREEZE_CACHE=strict fails on a miss.
 """
@@ -13,6 +15,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +25,46 @@ CACHED = ('node', 'python', 'python.exe', Path(sys.executable).name)
 MODE = os.environ.get('FREEZE_CACHE', '')
 
 
+JS_REQUIRE = re.compile(r"""require\(\s*['"](\.{1,2}/[^'"]+)['"]\s*\)""")
+PY_IMPORT = re.compile(r'^\s*(?:from\s+([A-Za-z_][\w]*)\s+import|import\s+([A-Za-z_][\w]*))', re.M)
+_closure_memo = {}
+
+
+def local_deps(path):
+    """Files that `path` loads from the repository: JS require('./x') / require('../x') (also inside functions)
+    and Python imports that resolve to a .py file beside it. Not the standard library or site-packages."""
+    text = path.read_text(encoding='utf-8', errors='replace')
+    found = []
+    if path.suffix == '.js':
+        for rel in JS_REQUIRE.findall(text):
+            base = (path.parent/rel).resolve()
+            for cand in (base, base.with_name(base.name + '.js'), base/'index.js'):
+                if cand.is_file():
+                    found.append(cand)
+                    break
+    elif path.suffix == '.py':
+        for a, b in PY_IMPORT.findall(text):
+            cand = path.parent/((a or b) + '.py')
+            if cand.is_file():
+                found.append(cand.resolve())
+    return found
+
+
+def closure_digest(path):
+    """Digest of `path` and every repository file reachable from it (the require / import graph)."""
+    seen, todo = {}, [Path(path).resolve()]
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen[f] = hashlib.sha256(f.read_bytes()).hexdigest()
+        todo.extend(local_deps(f))
+    h = hashlib.sha256()
+    for f in sorted(seen, key=str):
+        h.update(f.name.encode() + b'=' + seen[f].encode() + b';')
+    return h.digest()
+
+
 def key(cmd, stdin):
     h = hashlib.sha256()
     for part in cmd:
@@ -29,6 +72,8 @@ def key(cmd, stdin):
         path = Path(text)
         if len(text) > 3 and path.is_file():
             h.update(b'F' + hashlib.sha256(path.read_bytes()).digest())
+            if path.suffix in ('.js', '.py'):
+                h.update(b'D' + closure_digest(path))
         elif path.name in CACHED:
             h.update(b'X' + path.name.encode())
         else:

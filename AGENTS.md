@@ -16,6 +16,8 @@ Before you edit an existing harness file, compare its index and working tree ver
 
 Treat existing untracked files as uncommitted. For uncommitted changes without an approved commit, first make one untouched sibling `.bak.YYYYMMDD-HHMMSS` copy. See section 3 of the shared policy.
 
+Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scripts\python -m pip install -r requirements.txt`.
+
 ## Find the right workflow
 
 - For game mechanics, board recognition and previous failures, start with the [game knowledge index](docs/game/README.md). Search for the relevant term; do not load entire fact or lesson files.

@@ -332,7 +332,7 @@ function manualTouch(fromFile = false) {
 }
 const fs = require('fs');
 const path = require('path');
-const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE } = require('../algorithm.js');
 const { solveDoraParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
@@ -2834,6 +2834,15 @@ async function main() {
         const shieldN = usableCells.filter(c => c.shield).length;
         return {t, n: usableCells.length, shieldN, plainN: usableCells.length - shieldN};
       });
+      // Work order 47: with three or more colours, a colour that has fewer runes than one line needs cannot be
+      // fixed by any search. Say so at once (exit code 4), do not search. --force-partial-first-wave-have keeps the old drop-and-go.
+      const tooFew = haveTotals.filter(o => o.n < (isTwoMatch(o.t) ? 2 : 3));
+      if (firstWaveHaveTypes.length >= 3 && tooFew.length > 0 && !process.argv.includes('--force-partial-first-wave-have')) {
+        console.log('[TOS] ABORT=first-wave-have-too-few ' + tooFew.map(o => `need ${isTwoMatch(o.t) ? 2 : 3} ${TYPE_NAMES[o.t]}, board has ${o.n}`).join('; ')
+          + ': play a setup turn (no touch sent)');
+        process.exitCode = 4;
+        return;
+      }
       console.log('[TOS] FIRST_WAVE_HAVE_TARGET=' + haveTotals.map(o => `${TYPE_NAMES[o.t]}:${o.n}`).join(','));
       const haveDead = haveTotals.map(o => {
         const minRun = isTwoMatch(o.t) ? 2 : 3;
@@ -3058,6 +3067,21 @@ async function main() {
       sol = res.solution;
       engine = `MaxFirstCombos(achieved=${res.achieved}/bound=${res.bound})`;
     } else {
+      // Work order 47 (backlog A2b): three or more --first-wave-have colours use the targeted search first.
+      // It replays every plan with the full simulator; when it finds none, the ordinary solver below runs as before.
+      if (firstWaveHaveTypes.length >= 3) {
+        const hs = new HaveSearch(board, {
+          haveBeamWidth: Math.max(4000, Number(argValue('--beam') ?? 0)),
+          maxPath: Number(argValue('--max-path') ?? 30),
+          sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
+          convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
+          firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+        });
+        sol = hs.solve();
+        if (sol) engine = `HaveSearch(colours=${firstWaveHaveTypes.length},evaluated=${hs.stats.evaluated})`;
+        else console.log(`[TOS] HAVE_SEARCH=none found in ${hs.stats.ms} ms; trying the ordinary solver`);
+      }
+      if (!sol) {
       sol = await solveDoraParallel(board, {
         beamWidth: Number(argValue('--beam') ?? 200),
         maxPath: Number(argValue('--max-path') ?? 30),
@@ -3069,6 +3093,7 @@ async function main() {
         startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
       }, workers);
       engine = 'DoraSolver';
+      }
     }
 
     const missesTarget = () => exactMode ? sol.firstCombos !== minFirstArg : sol.firstCombos < minFirstArg;

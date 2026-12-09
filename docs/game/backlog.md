@@ -31,11 +31,12 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Build.** A tolerant per-cell match (bounded pixel difference, like the tolerant gate in `drag.py`) plus agreement of the autospin reader and `special_cells.inspect`; outlines and overlays must still fail. An arena mode for `turn.py` with `plans/arena.json` and no per-wave reference.
 - **Status.** Built by work order 42 (tolerant match plus two readers, arena mode), reviewed and committed in `66a0056`. Battles 4 and 5 of 2026-12-09 ran with it without a false refusal on plain runes. Open: `turn.py` was not yet used for a whole arena battle (the executor still played turn by turn).
 
-### A2b. Five-colour shield: the solver finds no plan although one exists
+### A2b. Five-colour shield: the solver finds no plan although one exists (BUILT, work order 47)
 
 - **Problem.** Arena battle 5 wave 5 (2026-12-09): a five-colour shield (all of Water, Fire, Wood, Light, Dark in the first batch). `autospin.js --first-wave-have=w,f,g,l,d` ran 30 s and aborted (`MISS`) on two boards that had at least 3 runes of every colour; `--first-attr-combos 5` returned five attack-colour combos without Light. A small targeted search found a 30-move plan in 5.5 s and the battle was won (81.9 billion).
 - **Evidence.** `phone/screenshots/arena-t1/`: `c2-board.txt`, `c2-plan.log`, `c3-board.txt`, `c3-plan.log`, `c3-attr.log` (the misses), `five.js` (the search: beam over states, score = for each missing colour 20 + the cheapest sum of distances to bring three runes of it onto one line), `c3-five.txt` (result), `c4.png` (Complete).
-- **Build.** Put this search into the solver as the strategy for `--first-wave-have` with three or more colours (keep the replay check that every required colour has a line of three; then prefer more combos and shorter routes), with tests from the two saved boards. Also when a colour has fewer than 3 runes, say so at once ("need 3 Wood, board has 2: play a setup turn") instead of searching for 30 s.
+- **Done (WO47).** `HaveSearch` in `algorithm.js`, used by `autospin.js` for 3+ colours; too few runes: `ABORT=first-wave-have-too-few`, exit code 4. Tests: `phone/test-have-search.js` (slow tier), `phone/test-have-toofew.js`.
+- **Build (original).** Put this search into the solver as the strategy for `--first-wave-have` with three or more colours (keep the replay check that every required colour has a line of three; then prefer more combos and shorter routes), with tests from the two saved boards. Also when a colour has fewer than 3 runes, say so at once ("need 3 Wood, board has 2: play a setup turn") instead of searching for 30 s.
 
 ### A3. After-drag check reports "uncertain" (exit 3) on almost every drag
 

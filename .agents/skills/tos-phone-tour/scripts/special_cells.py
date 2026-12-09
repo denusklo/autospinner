@@ -278,7 +278,8 @@ class PreTouch:
             return set()
         import cv2
         native = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
-        accepted = enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native)
+        accepted = enhanced.resolve(upscale(frame), candidates, self.enhanced_data, colour=native,
+                                    exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
         for cell, note in accepted.items():
             planned = self.letters.get(cell)
             if planned is not None and planned != note['letter']:

@@ -713,8 +713,16 @@ def enhanced_letters(framed, cells):
     sys.path.insert(0, str(PHONE / 'tools'))
     import enhanced
     import special_cells
+    def taught():   # work order 62: the answered enhanced crops (any colour) teach the kind; read only when a colour needs them
+        import board_answers
+        import known_states
+        try:
+            return known_states.KnownStates(board_answers.review_dir()).exemplars_with_base('enhanced')
+        except (OSError, ValueError, KeyError, TypeError, cv2.error):
+            return []
     try:
-        return enhanced.resolve(special_cells.upscale(framed), cells, colour=cv2.resize(framed, (1080, 2340), interpolation=cv2.INTER_NEAREST))
+        return enhanced.resolve(special_cells.upscale(framed), cells, colour=cv2.resize(framed, (1080, 2340), interpolation=cv2.INTER_NEAREST),
+                                exemplars=taught)
     except (OSError, ValueError, KeyError, cv2.error):
         return {}
 

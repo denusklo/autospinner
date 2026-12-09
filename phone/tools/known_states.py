@@ -151,17 +151,21 @@ class KnownStates:
             return None, f'the user answer for the state {state} has no handling rule'
         return handling, ''
 
-    def exemplars(self, state):
-        """[BGR 180x180 crop] of the answered cells of STATE: the user's answer teaches the kind (work order 62)."""
+    def exemplars_with_base(self, state):
+        """[(base, BGR 180x180 crop)] of the answered cells of STATE: the user's answer teaches the kind (work order 62)."""
         out = []
         for pixels, keys in self.by_crop.items():
-            if keys == {(key[0], (state,)) for key in keys} and len(keys) == 1 and pixels in self._crops:
-                key, = keys
-                if key not in self.conflicts:
+            if len(keys) == 1 and pixels in self._crops:
+                (base, states), = keys
+                if states == (state,) and (base, states) not in self.conflicts:
                     crop = cv2.imdecode(np.frombuffer(self._crops[pixels], np.uint8), cv2.IMREAD_COLOR)
                     if crop is not None and crop.shape == (180, 180, 3):
-                        out.append(crop)
+                        out.append((base, crop))
         return out
+
+    def exemplars(self, state):
+        """[BGR 180x180 crop] of the answered cells of STATE (see exemplars_with_base)."""
+        return [crop for _, crop in self.exemplars_with_base(state)]
 
     def skipped_lines(self):
         """One warning line per local answer that was skipped alone (work order 62)."""

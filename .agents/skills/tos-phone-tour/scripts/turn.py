@@ -459,6 +459,33 @@ def cell_strong_stats(cell, example, bottom=False):
     return count, int(stats[1:, cv2.CC_STAT_AREA].max()), max(int(strong.sum(0).max()), int(strong.sum(1).max()))
 
 
+# A faint puzzle outline (contrast 23) is invisible to the strong-pixel limits and to the reader. On a board where only
+# a few cells are inexact (the rest exact) it shows as a straight line of weak differences along the cell edge (2 to 4
+# px inside the tile). So on such a board rule a also requires, for the best exemplar, at most CELL_EDGE_LINE pixels
+# that differ by more than CELL_WEAK in any one of the edge rows and columns (1-4 and 85-88; the bottom-row band is
+# left out). Measured: dotted outline 34-36 per line, solid 89, 1-pixel render noise 0. A board that is off as a whole
+# (CELL_GLOBAL_MIN or more inexact cells) cannot be judged this way (every cell differs at the edge there) and keeps
+# the same limits as before work order 52.
+CELL_GLOBAL_MIN = 21
+CELL_WEAK = 8
+CELL_EDGE_LINE = 10
+EDGE_LINES = (1, 2, 3, 4, 85, 86, 87, 88)
+
+
+def edge_line_count(cell, label, gallery, bottom=False):
+    """Fewest (over the exemplars of LABEL) of the largest number of weak-difference pixels in one edge row or column."""
+    best = None
+    for base, example in gallery:
+        if base != label:
+            continue
+        weak = cell_difference(cell, example) > CELL_WEAK
+        if bottom:
+            weak[CELL_BOTTOM_BAND:] = False
+        top = max([int(weak[r].sum()) for r in EDGE_LINES] + [int(weak[:, c].sum()) for c in EDGE_LINES])
+        best = top if best is None else min(best, top)
+    return 0 if best is None else best
+
+
 def within_limits(stats):
     count, blob, line = stats
     return count <= CELL_MAX_STRONG and blob <= CELL_MAX_BLOB and line <= CELL_MAX_LINE
@@ -503,12 +530,14 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
         return []
     import special_cells
     framed = embed_board(board)
+    whole_board = len(inexact) >= CELL_GLOBAL_MIN - len(exempt)   # the render changed everywhere: edge lines cannot tell an outline
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
     for i in inexact:
         col, row = i % 6, i // 6
         where, label = f'{col},{row}', labels[i]
-        if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4):
+        if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4) and (
+                whole_board or edge_line_count(cells[i], label, gallery, bottom=row == 4) <= CELL_EDGE_LINE):
             if flagged is None:
                 try:
                     flagged = {(c[0], c[1]) for c in special_cells.inspect(framed) or []} - set(exempt)   # the reader misreads a mark: marks.py explained it

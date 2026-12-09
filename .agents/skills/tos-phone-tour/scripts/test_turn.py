@@ -533,7 +533,7 @@ class TurnTests(unittest.TestCase):
         for hud,reason in [(dict(self.hud,hp=[80,200]),'low_team_hp'),(dict(self.hud,dialog=['ok']),'dialog_or_menu'),
                            (dict(self.hud,transition=True),'wave_transition')]:
             self.scan.return_value=hud; self.assertEqual(self.cli()['reason'],reason)
-        self.scan.return_value=self.hud; self.solver(); self.frames=[self.frame.copy()]; self.frames[0][700,4]^=1
+        self.scan.return_value=self.hud; self.solver(); self.frames=[self.frame.copy()]; self.frames[0][700:730,4:34]=255
         self.assertIn('unknown_or_special_cell',self.cli()['reason']); self.write.assert_not_called()
 
     def test_max_turns(self):
@@ -553,7 +553,7 @@ class TurnTests(unittest.TestCase):
             if ice:
                 turn.tiles(drag.board(marked))[0][:] = turn.tiles(drag.board(self.archived_frame('t2')))[5]
             else:
-                marked[620,0] ^= 1
+                marked[620:650,0:30] = 255   # a white patch (a single changed pixel is accepted by rule a since work order 52)
             self.frames = [base,base,marked]
             self.write.reset_mock()
             r = self.independent_cli()
@@ -664,7 +664,7 @@ class TurnTests(unittest.TestCase):
     def test_pre_touch_refusal_does_not_consume_move(self):
         self.solver()
         late = self.frame.copy()
-        late[600,130] ^= 1
+        late[600,100] ^= 1
         self.frames = [self.frame,late]
         self.assertEqual(self.cli()['reason'],'hp_hud_changed')
         self.write.assert_not_called()
@@ -1053,7 +1053,7 @@ class TurnTests(unittest.TestCase):
         self.frames = [variant,variant,self.next_board(variant)]
         r = self.independent_cli()
         self.assertEqual((r['sent'],r['reason']),(1,'max_turns'),r)
-        dest[0,45] ^= 1  # A different edge is not a verified variant.
+        dest[0:30,40:70] = 255  # A different cell picture is not a verified variant (one changed pixel would be rule a).
         self.frames = [variant]*3
         self.write.reset_mock()
         self.assertEqual(self.independent_cli()['reason'],'unknown_or_special_cell:5,2')
@@ -1600,7 +1600,7 @@ class TurnTests(unittest.TestCase):
         cell = turn.tiles(board)[9]
         ok = lambda c, s: turn.within_limits(turn.cell_strong_stats(c, s))
         a = self.answer(board, 3, 1)
-        self.assertIn('Fire/enhanced', board_answers.match([a], cell, 3, 1, 'Fire', ok))
+        self.assertIn('Fire/enhanced', board_answers.match([a], cell, 3, 1, 'Fire', ok)[0])
         self.assertIsNone(board_answers.match([a], cell, 2, 1, 'Fire', ok))
         self.assertIsNone(board_answers.match([a], cell, 3, 1, 'Water', ok))
         self.assertIsNone(board_answers.match([a], turn.tiles(board)[8], 3, 1, 'Fire', ok))
@@ -1796,7 +1796,7 @@ class TurnTests(unittest.TestCase):
                 self.frames = [live]
                 self.assertEqual(self.independent_cli()['reason'],reason)
             else:
-                live[y,130] = 240
+                live[y,100] = 240
             self.frames = [self.frame,live]
             self.assertEqual(self.independent_cli(*flags)['reason'],reason)
         self.write.assert_not_called()

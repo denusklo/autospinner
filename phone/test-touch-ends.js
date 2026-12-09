@@ -104,6 +104,13 @@ test('counting proof: impossible() names the reason, and says nothing when the c
   assert.strictEqual(ExactRunesSearch.impossible(board, { minFirstRunes: 2, exactFirstRunes: true, twoMatch: [0, 1, 2, 3, 4, 5] }), null);
   // colours that may not clear in the first batch do not count
   assert.match(ExactRunesSearch.impossible(board, { minFirstRunes: 20, exactFirstRunes: true, firstWaveNoTypes: [0, 1, 2, 3] }), /at most \d+ runes can clear/);
+  // fixed and dead runes (a cell that cannot be entered and cannot dissolve) do not count: Dark has 7 runes, 5 of them fixed and dead
+  const dead = Array.from({ length: 5 }, () => Array(6).fill(0));
+  let nd = 0;
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) if (board.get(x, y) === 4 && nd < 5) { dead[y][x] = CELL_FLAGS.NO_SWAP | CELL_FLAGS.NO_DISSOLVE; nd++; }
+  assert.strictEqual(nd, 5);
+  assert.match(ExactRunesSearch.impossible(board, { minFirstRunes: 23, exactFirstRunes: true, flags: dead }), /at most 22 runes can clear/);
+  assert.strictEqual(ExactRunesSearch.impossible(board, { minFirstRunes: 22, exactFirstRunes: true, flags: dead }), null);
   // a colour that may not clear in the first batch, a sealed column, a conversion
   assert.match(ExactRunesSearch.impossible(board, { minFirstRunes: 23, exactFirstRunes: true, sealedColumns: [0, 1, 2] }), /at most 18 runes|at most/);
   assert.strictEqual(ExactRunesSearch.impossible(board, { minFirstRunes: 31, exactFirstRunes: true, convertType: 0 }), null, 'a conversion changes the counts');

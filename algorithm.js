@@ -4205,7 +4205,8 @@ class ExactRunesSearch {
 
   /**
    * A proof that the target cannot be met, by counting only (cheap, no search), or null when none is found. A move only
-   * permutes the runes, so the first batch can only hold runes of colours that have at least one full group on the board.
+   * permutes the runes, so the first batch can only hold runes of colours that have at least one full group on the board;
+   * runes that sit fixed and dead (a cell that cannot be entered and cannot dissolve) are not counted.
    * Returns a short plain sentence.
    */
   static impossible(board, options = {}) {
@@ -4226,8 +4227,12 @@ class ExactRunesSearch {
       if (v < 0 || v === FROZEN || isCursed(v)) continue;
       const t = baseType(v);
       if (noSolve.has(t) || noFirst.has(t)) continue;
+      const canDissolveHere = !sealed.includes(x) && (fl & CELL_FLAGS.NO_DISSOLVE) === 0;
+      // A rune in a cell that cannot be entered (NO_SWAP) and cannot dissolve (sealed column or NO_DISSOLVE) is fixed and dead:
+      // it never clears and never moves out, so it does not count towards the colour.
+      if ((fl & CELL_FLAGS.NO_SWAP) !== 0 && !canDissolveHere) continue;
       counts[t]++;
-      if (!sealed.includes(x) && (fl & CELL_FLAGS.NO_DISSOLVE) === 0 && (hazard === null || !hazard.has(x * 10 + y))) dissolvable++;
+      if (canDissolveHere && (hazard === null || !hazard.has(x * 10 + y))) dissolvable++;
     }
     const minRun = t => twoMatch.has(t) ? 2 : 3;
     const usable = counts.reduce((s, c, t) => s + (c >= minRun(t) ? c : 0), 0);

@@ -29,7 +29,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 | Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |
 | Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
 | Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |
-| One approved ordinary turn, shield settings | `$S/spin.sh` |
+| One approved ordinary turn, shield settings; prints one `STATUS` line: read a picture only when it shows special, dialog, other, `?` in a field you need, or HP below the plan's stop level | `$S/spin.sh`, `$S/status.py` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
 | Unknown rune, card or decision: pi tool `ask_user` in the pane (review page as fallback); saved rules; learning | `phone/tools/ask_user.py`, `phone/tools/known_states.py`, `phone/tools/learn.py` |

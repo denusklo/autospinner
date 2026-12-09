@@ -1448,6 +1448,7 @@ class TurnTests(unittest.TestCase):
         self.frames = [base, animated, animated, self.next_board(animated)]
         r = self.cli('--plan', str(plan), '--wave', '1')
         self.assertEqual((r['sent'], r['reason']), (1, 'max_turns'), r)
+        self.assertIn(' wave=? ', r['status_line'])   # review: --wave 1 is the command line, not a reading of the frame
         # a different defender (large change of the enemy panel): stop for the agent before any touch
         changed = base.copy()
         changed[150:450, 60:480] = 255 - changed[150:450, 60:480]
@@ -1826,15 +1827,88 @@ class TurnTests(unittest.TestCase):
         # the real effect crops (enhanced, locked, shocked, ice with skull, puzzle outline) are covered by
         # test_real_effect_crops_refuse_even_if_solver_reports_plain and test_real_pandora_board_and_skull_with_ice.
 
-    def test_arena_panel_rule_on_saved_blocks(self):
-        def panel(name, kind):
-            blocks = cv2.imread(str(turn.HERE/f'fixtures/arena-scene/{name}-{kind}.png'))
-            return np.kron(blocks, np.ones((6, 6, 1), np.uint8))
-        for kind in ('enemy', 'party'):
-            self.assertTrue(turn.arena_panel_unchanged(kind, panel('same-a', kind), panel('same-b', kind)), kind)
-        self.assertFalse(turn.arena_panel_unchanged('enemy', panel('other-a', 'enemy'), panel('other-b', 'enemy')))
-        self.assertFalse(turn.arena_panel_unchanged('enemy', panel('same-a', 'enemy'), np.zeros_like(panel('same-a', 'enemy'))))
-        self.assertFalse(turn.arena_panel_unchanged('party', panel('same-a', 'party'), np.zeros_like(panel('same-a', 'party'))))
+    # --- work order 56: the arena identity check uses strong edges, not block means (the fog behind the defender moves) ---
+    def arena_fixture(self, name):
+        panel = cv2.imread(str(turn.HERE/f'fixtures/arena-scene/{name}.png'))
+        return panel[:383], panel[383:]   # enemy rows 120-503, party rows 503-596
+
+    def test_arena_panel_rule_on_saved_panels(self):
+        a, b, other = (self.arena_fixture(n) for n in ('tonight-a', 'tonight-b', 'other-defender'))
+        # 2026-12-09 arena-1209/b1 third start (refused as arena_defender_changed): same defender, moving fog
+        for i, kind in enumerate(('enemy', 'party')):
+            self.assertTrue(turn.arena_panel_unchanged(kind, a[i], b[i]), kind)
+        # a real defender change is still detected, in both directions; nothing at all is the same panel
+        self.assertFalse(turn.arena_panel_unchanged('enemy', a[0], other[0]))
+        self.assertFalse(turn.arena_panel_unchanged('enemy', other[0], a[0]))
+        self.assertFalse(turn.arena_panel_unchanged('enemy', a[0], np.zeros_like(a[0])))
+        self.assertFalse(turn.arena_panel_unchanged('party', a[1], np.zeros_like(a[1])))
+        # a dialog/banner over the panel
+        covered = a[0].copy(); covered[60:300, 40:500] = (30, 30, 30); cv2.rectangle(covered, (60, 100), (480, 260), (240, 240, 240), 3)
+        self.assertFalse(turn.arena_panel_unchanged('enemy', a[0], covered))
+
+    def test_arena_cd_badges_must_keep_count_and_place(self):
+        self.assertTrue(turn.arena_cd_unchanged([(110, 1)], [(112, 2)]))      # the digit may change, the badge stays
+        self.assertTrue(turn.arena_cd_unchanged(None, [(110, 1)]))            # not read yet is no evidence
+        self.assertTrue(turn.arena_cd_unchanged([], []))
+        self.assertFalse(turn.arena_cd_unchanged([(110, 1)], []))             # a badge that disappears (review)
+        self.assertFalse(turn.arena_cd_unchanged([], [(110, 1)]))
+        self.assertFalse(turn.arena_cd_unchanged([(110, 1)], [(110, 1), (300, 2)]))
+        self.assertFalse(turn.arena_cd_unchanged([(110, 1)], [(200, 1)]))
+
+    def shot_frame(self, rel):
+        path = SHOTS/rel
+        if not path.is_file():
+            self.skipTest(f'saved frame not available: {rel}')
+        return cv2.resize(turn.screen.read_frame(path), (540, 1170), interpolation=cv2.INTER_AREA)
+
+    def gate_frames(self):
+        files = sorted(f for f in (SHOTS/'arena-1209').glob('drag-gate-*.raw') if 'post' not in f.name)[:23]   # the operator may add later frames
+        if len(files) < 23:
+            self.skipTest('the arena-1209 pre-drag battle frames are not available')
+        return [drag.raw_frame(f.read_bytes()) for f in files]
+
+    # defenders seen in the 23 pre-drag battle frames of arena-1209 (read from the pictures; the same defender comes back
+    # in every battle: frame index lists)
+    GATE_GROUPS = [[0, 5, 10], [1, 6, 11], [2, 7, 12], [3, 8, 13], [4, 9, 14], [15, 22], [16], [17], [18, 19, 20], [21]]
+
+    def test_arena_identity_on_every_pair_of_real_battle_frames(self):
+        # Review round 1: 19 same-defender pairs must pass, 234 different-defender pairs must stop (arena_panel_unchanged).
+        frames = self.gate_frames()
+        group = {i: g for g, members in enumerate(self.GATE_GROUPS) for i in members}
+        wrong = []
+        for i, j in itertools.combinations(range(len(frames)), 2):
+            same = turn.arena_panel_unchanged('enemy', frames[i][120:503], frames[j][120:503])
+            if same != (group[i] == group[j]):
+                wrong.append((i, j, same))
+        self.assertEqual(wrong, [])
+
+    def test_arena_identity_dialog_frames_still_differ(self):
+        # selection dialogs of 2026-12-07 and 2026-12-09 are not battle frames, but a dialog over the panel must stop too
+        for folder, x, y in [('arena-dec07-0052', 'a02-before', 'a21-before'), ('arena-1209', '1-before', '10-before')]:
+            ref, live = self.shot_frame(f'{folder}/{x}.png'), self.shot_frame(f'{folder}/{y}.png')
+            self.assertFalse(turn.arena_panel_unchanged('enemy', ref[120:503], live[120:503]), (folder, x, y))
+
+    def test_arena_starts_of_2026_12_09_pass_and_the_result_screen_does_not(self):
+        base = SHOTS/'arena-1209/b1'
+        loops = sorted(base.glob('turn-loop-*'))
+        if len(loops) != 3:
+            self.skipTest('the three refused arena starts are not available')
+        turn.ARENA = True
+        try:
+            for folder in loops:
+                ref, live = (turn.screen.read_frame(folder/n) for n in ('arena-start.png', 'turn-001.png'))
+                with self.subTest(folder=folder.name):
+                    turn.exact_scene(ref, live, (232750, 232750), (232750, 232750), [(110, 1)], [(110, 1)])
+            ref = turn.screen.read_frame(loops[0]/'arena-start.png')
+            result = self.shot_frame('arena-1209/b1res.png')
+            with self.assertRaises(turn.Stop):   # a result or banner screen
+                turn.exact_scene(ref, result, (232750, 232750), (232750, 232750), [(110, 1)], [(110, 1)])
+            other = self.gate_frames()[1].copy()
+            other[:120] = ref[:120]; other[596:] = ref[596:]   # only the enemy panel differs: a different defender
+            with self.assertRaisesRegex(turn.Stop, 'arena_defender_changed'):
+                turn.exact_scene(ref, other, (232750, 232750), (232750, 232750), [(110, 1)], [(110, 1)])
+        finally:
+            turn.ARENA = False
 
     def test_planning_transition_after_confirmed_drag(self):
         base = self.archived_frame('t1')
@@ -1910,7 +1984,7 @@ class TurnTests(unittest.TestCase):
             stderr = StringIO()
             with patch.object(Path,'open',fail_log), redirect_stdout(ClosedOutput()), redirect_stderr(stderr):
                 code = turn.main(self.args + ['--max-turns','2'])
-            r = json.loads(stderr.getvalue())
+            r = json.loads(stderr.getvalue().strip().splitlines()[-1])  # the STATUS line (work order 56) comes before the final JSON
             self.assertEqual((code,r['exit'],r['down_attempted'],r['screen_confirmed'],r['sent']),
                              (2,2,True,confirmed,int(confirmed)))
             self.assertTrue(r['reason'].startswith('changed_board_stable' if confirmed else 'drag_uncertain'))

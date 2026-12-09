@@ -36,3 +36,14 @@ MATCH THE SKILL TO THE SOLVER SETTING
 | 始終盾 / 指定起點終點 | `--start c,r --end c,r`. The green **GO** tag marks the START cell; the cell with **red spikes** is the END cell (read from the screen marks; 贖罪的苦行 W4 was cleared this way on 2026-12-06). The marks move each turn: read them from a fresh frame every turn. |
 
 Rune state **Iced** (skill 491, wave 3 of 瘋拆禮物夜, user-confirmed 2026-12-04): on the first turn all 30 runes can match, so use base colors in the dry plan and clear as many iced runes as possible; each iced rune left cannot match for the next three turns. Do not apply the first-turn rule to a later turn without examining the new board. The purple skull at `(5,0)` is the Pandora team's 災害 position mark: a marked rune counts as its normal color and the skull does not prevent contact or a match. If ice or another effect is also present, apply that rule separately.
+
+STATUS LINE (work order 56)
+---------------------------
+After every spin, `spin.sh` prints ONE line that code read from a fresh frame (no touch, exit code unchanged):
+`STATUS wave=<n or ?> hp=<cur>/<max> (<pct>%) enemy_cd=<list or ?> board=ordinary|special:<cells>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>`
+Fields without a reader print `?` (never a guess): `combos_seen` is always `?` (no reader after the settle), `wave` is `?` without a wave counter on screen. `combos_planned=N` is the solver's total, not a seen count. `marks=skull:5,0` names a known harmless Pandora skull. A puzzle outline that the outline reader cannot see (faint) counts as `ordinary`: on a puzzle wave of the plan always read the picture.
+Read a picture only when STATUS shows special, dialog, other, ? in a field you need, or HP below the plan's stop level. Otherwise plan the next spin from the STATUS line and the wave plan; no screenshot is needed. Offline: `python status.py FRAME.png [--ref BEFORE.png]`.
+
+PUZZLE FLOOR (work order 56)
+----------------------------
+`node phone/autospin.js --puzzle ... --dry` without `--first-combos` uses the plan's floor (`--min-total-combos N`, stage plan field `min_total_combos`; default 5 for the Pandora team), steps down N+, ..., 3+, then the shape alone (1+), and prints `PUZZLE_FLOOR=3+ tried=5+,4+,3+ stepped_down=yes`. An explicit `--first-combos N+` is one floor without stepping down.

@@ -105,6 +105,28 @@ class Kinds(unittest.TestCase):
                 if board.shape == (450, 540, 3):
                     self.assertEqual(state_kinds.recognise(board).cells, {}, name)
 
+    def test_no_other_saved_state_is_taken_for_a_kind(self):
+        """The labelled crops (shocked, iced, frozen, locked, weathered, go, end, ...) are not sticky, blessed or shot, in any
+        cell of a plain board. The real shock is hazy like a sticky glow but looks nothing like a sticky example (distance
+        1.3 to 1.5, limit 0.70)."""
+        import labelled
+        root = ROOT/'phone/datasets/labelled'
+        rows = [r for r in labelled.catalogue(root).values()
+                if r['type'] != 'portrait' and r['state'] not in ('normal', 'enhanced') and not r['state'].startswith(('sticky', 'same as sticky'))]
+        self.assertGreater(len(rows), 8)
+        plain = cv2.imread(str(HERE/'fixtures/turn-plain.png'))
+        exemplars = state_kinds.Exemplars()
+        shocked = 0
+        for row in rows:
+            crop = cv2.imdecode(np.frombuffer(labelled.image(root, row), np.uint8), cv2.IMREAD_COLOR)
+            board = plain.copy()
+            board[180:270, 180:270] = cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA)
+            seen = state_kinds.recognise(board, exemplars).cells
+            with self.subTest(row['type'], state=row['state']):
+                self.assertFalse(any(s.confident for v in seen.values() for s in v), seen)
+            shocked += row['state'] == 'shocked' and state_kinds.hazy(cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA))
+        self.assertEqual(shocked, 2)   # both real shocks are hazy, so the look distance is what keeps them out
+
     def test_a_beam_needs_the_full_width_and_the_glow(self):
         board = cv2.imread(str(FIX/'w9-board.png'))   # no beam on this board
         self.assertEqual(state_kinds.shot_rows(board), {})

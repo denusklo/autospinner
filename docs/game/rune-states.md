@@ -16,3 +16,11 @@ Source for the texts in the pane form and on the review page: `phone/tools/state
 - **Hidden (question mark).** The type cannot be known: the answer is type unknown; a route may only guess. There is no example picture until a real question-mark crop is verified by the user.
 
 Open work for these facts: [backlog.md](backlog.md), entry B2.
+
+Animated states (work order 62, relic run 2026-12-10; recogniser `phone/tools/state_kinds.py`, handling checks in `special_cells.py`):
+
+- **Sticky, state `sticky`.** "When the drag touches it, it stops" (user, 2026-12-09). Handling `do not touch`. The glow animates, so no answer matches the same pixels twice: one answer for ANY sticky cell names the kind (its crop becomes an exemplar). The reader shows a sticky cell as `Water^` (one-frame glow candidate); the solver treats `^` as a stop cell. A route must not start on, pass through or end on a sticky cell; it may end on it only when the plan marks it electric (`^` in its board rows) or says `STOP_END_OK=x,y`.
+- **Blessed (加護), state `blessed`.** A glass shield with a pale rim covers the rune after the Pandora active. The rune plays as its base colour (the colour under the shield). The picture is close to the older state `shield` (the shield that blocks a dissolve): the two are separate answers until the user says that they are the same. No user answer for `blessed` exists yet: the first one is asked.
+- **Shot row, state `shot`.** A beam (a near-white band over the whole board width, green glow on both sides) crosses a row and washes out its colours; a touch on a cell of that row stops the move, like sticky. Same route rule as sticky. No user answer for `shot` exists yet: the first one is asked.
+- **Thorn.** The reader's `*` label. Accepted when the plan seals the column (`SEALED_COLS`) and a user answer for `thorn` exists (none exists yet).
+- **Enhanced.** Plays as its base colour (user rule, 2026-12-09). Enhanced Wood has its signature now (31,220,41 and 51,184,62) and an answered enhanced crop of a colour teaches the kind for that colour.

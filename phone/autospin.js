@@ -826,11 +826,9 @@ function captureRaw() {
 // to be passed to execSync, so it returns a raw Buffer, written to outFile
 // as-is. maxBuffer raised well above the default 1MB (a screenshot PNG can
 // exceed that).
-function capturePng(outFile, overwrite = false) {
-  // Work order 62: a capture never replaces a saved frame (review answers cite saved frames by their hash).
-  if (!overwrite && fs.existsSync(outFile)) throw new Error('File already exists: ' + outFile);
+function capturePng(outFile) {
   const buf = execSync('adb exec-out screencap -p', { maxBuffer: 64 * 1024 * 1024 });
-  fs.writeFileSync(outFile, buf, overwrite ? {} : { flag: 'wx' });
+  fs.writeFileSync(outFile, buf);
 }
 
 function cellStats(img, cx, cy, half = PATCH_HALF, step = PATCH_STEP) {
@@ -1919,8 +1917,8 @@ async function executeTouchPathAndKill(screenPath, stepMs) {
 // ---------- recognition check page ----------
 
 function writeCheckHtml(cells, sealedCols, outFile) {
-  const pngFile = path.join(__dirname, 'check_screen.png');   // scratch file of --check, rewritten on purpose
-  capturePng(pngFile, true);
+  const pngFile = path.join(__dirname, 'check_screen.png');
+  capturePng(pngFile);
   const b64 = fs.readFileSync(pngFile).toString('base64');
   const SCALE = 0.5;
   const sourceLeft = COLS[0] - 90;

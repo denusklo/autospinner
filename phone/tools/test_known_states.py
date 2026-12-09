@@ -315,6 +315,27 @@ class RulesTest(unittest.TestCase):
         self.assertIn('SKIPPED (Source frame changed.)', text)
         self.assertIn('1 of 2 saved answers skipped', text)
 
+    def test_the_answer_for_a_state_names_the_kind_for_any_cell(self):
+        """Work order 62: one answer of state S (any cell) gives the handling of S and its crop becomes an exemplar of S."""
+        rules = self.rules()
+        self.assertEqual(rules.kind_handling('sticky'), (None, 'no user answer for the state sticky'))
+        self.add(0, 'water', 'sticky', 'do not touch'); self.add(1, 'heart', 'sticky', 'do not touch')
+        self.add(2, 'dark', ['sticky', 'enhanced'], 'must not clear')   # a combination says nothing about sticky alone
+        rules = self.rules()
+        self.assertEqual(rules.kind_handling('sticky'), ('do not touch', ''))
+        self.assertEqual(sorted(base for base, _ in rules.exemplars_with_base('sticky')), ['heart', 'water'])
+        self.assertTrue(all(crop.shape == (180, 180, 3) for crop in rules.exemplars('sticky')))
+        self.assertEqual(rules.exemplars('shot'), [])
+        self.add(3, 'fire', 'sticky', 'must not clear')              # two handlings: no rule
+        self.assertIn('different handling', self.rules().kind_handling('sticky')[1])
+
+    def test_unknown_handling_and_conflicts_give_no_kind_rule(self):
+        self.add(0, 'water', 'shot', 'unknown')
+        self.assertEqual(self.rules().kind_handling('shot'), (None, 'the user answer for the state shot has no handling rule'))
+        self.add(29, 'fire', 'sticky', 'do not touch')   # same pixels as cell 0 with another label: a conflict
+        self.assertIn('conflicting', self.rules().kind_handling('shot')[1])
+        self.assertEqual(self.rules().exemplars('shot'), [])
+
 
 if __name__ == '__main__':
     unittest.main()

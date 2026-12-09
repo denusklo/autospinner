@@ -33,7 +33,7 @@ def review_dir(review=None):
     return Path(review or os.environ.get('TOS_REVIEW') or known_states.REVIEW)
 
 
-def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=None):
+def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=None, skip=()):
     """[dict(col, row, colour, state, time, crop)] of validated, current, unambiguous answers for ordinary runes.
 
     The rules of known_states.user_answers (page answer, evidence, crop pixels, no blocked question), but a row that is
@@ -42,7 +42,11 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
 
     BOARD (the 30 cells of the live board) with SIMILAR(cell, saved_cell, bottom): work order 57. The 10-minute window
     is then dropped; an answer counts, however long the user took, while all 30 cells of the board still pass SIMILAR
-    against the frame saved with the question (the board is unchanged since the question). Else the window applies."""
+    against the frame saved with the question (the board is unchanged since the question). Else the window applies.
+
+    SKIP (work order 62, review 57): cells (x, y) that a known mark explains (GO, END, skull, lock glow ...). They animate and are
+    not compared, so a board with a moving mark does not lose every answer. The unchanged-board test stops at the first cell
+    that fails, and tries the answered cell first (it is the cheap and the likely one to fail)."""
     import known_states
     import labelled
     import learn
@@ -99,7 +103,7 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
         if board is None:
             if not timedelta(0) <= now - stamp <= timedelta(minutes=minutes):
                 continue
-        elif stamp > now or not same_board(board, meta, similar, same):
+        elif stamp > now or not same_board(board, meta, similar, same, skip):
             continue
         if handling != ORDINARY or base not in COLOURS or len(states) != 1 or states[0] not in OK_STATES:
             continue
@@ -111,15 +115,27 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
     return [a for group in cells_.values() if len({(a['colour'], a['state']) for a in group}) == 1 for a in group]
 
 
-def same_board(board, meta, similar, cache):
-    """True if each of the 30 cells of BOARD passes SIMILAR(live, saved, bottom) against the frame saved with the question."""
+def same_board(board, meta, similar, cache, skip=()):
+    """True if each of the 30 cells of BOARD (but the SKIP cells) passes SIMILAR(live, saved, bottom) against the frame saved
+    with the question. "Unchanged" means: the colour layout is the same within the strong-pixel limits of the tolerant match,
+    not pixel equality (review 57). Stops at the first failing cell; the answered cell is tried first."""
     from rune_data import cells, frame
     path = Path(meta['files']['pre'])
     try:
         if path not in cache:
-            saved = [cv2.resize(c, (90, 90), interpolation=cv2.INTER_AREA) for c in cells(frame(path, True))]   # 180 px cells like the crops
-            cache[path] = [bool(similar(live, was, i // 6 == 4)) for i, (live, was) in enumerate(zip(board, saved))] if len(board) == len(saved) == 30 else [False]
-        return len(cache[path]) == 30 and all(cache[path])
+            cache[path] = ([cv2.resize(c, (90, 90), interpolation=cv2.INTER_AREA) for c in cells(frame(path, True))], {})   # 180 px cells like the crops
+        saved, done = cache[path]
+        if len(board) != 30 or len(saved) != 30:
+            return False
+        first = 6 * meta['row'] + meta['col']
+        for i in [first] + [k for k in range(30) if k != first]:
+            if (i % 6, i // 6) in skip and i != first:
+                continue
+            if i not in done:
+                done[i] = bool(similar(board[i], saved[i], i // 6 == 4))
+            if not done[i]:
+                return False
+        return True
     except (OSError, ValueError, KeyError, TypeError, cv2.error):
         return False
 

@@ -86,6 +86,9 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Question-mark rune.** No example yet: a real crop, verified by the user, is needed (`hidden`).
 - **Extra details are not used yet.** `extra` (frozen level, race) is stored with the answer and shown again in a correction; no reader, solver or classifier uses it.
 
+### B3. Animated states by kind (work order 62)
+Built: `sticky`, `blessed`, `shot` states; `phone/tools/state_kinds.py` recogniser; `special_cells.PreTouch` accepts a cell of a known kind when a user answer for the state exists and the plan obeys its handling. Open: (a) ask the user once for `blessed`, `shot` and `thorn` (no answer exists); (b) the solver (autospin.js) does not know sticky or shot cells: a hand plan that ends on one must print `[TOS] STOP_END_OK=x,y`, and `turn.py` (the arena loop) still stops on such cells because it gates before it plans; (c) the old state `shield` and `blessed` show the same picture: ask the user whether they are one state; (d) sticky, blessed and shot were seen on one colour or two each (water and heart, dark): other colours are refused until the user answers once.
+
 ## C. Evaluation and housekeeping tools
 
 - **C0. Move the builders to separate worktrees (user rule 2026-12-09, in `AGENTS.md` "Builders work in a separate copy").** On 2026-12-09 the builders of work orders 43c (w1:pC), 44 (w1:pB) and 45 (w1:pH) still edit the main folder while the phone operator plays from it; a half-built locked-rune rule made `test_tolerant_gate.py` fail and could refuse a live move. These three finish in place (moving them mid-work risks losing edits); every later work order starts in a worktree. Needed once: a small script that creates the worktree, checks that no junction or symlink leaves it, and a merge step for the commander.

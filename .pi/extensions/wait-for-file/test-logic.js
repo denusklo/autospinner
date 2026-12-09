@@ -106,6 +106,41 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
     assert.equal(r.waited, false);
   });
 
+  await test('M4: an existing text log is read at once; an existing image or other binary file still waits for the writer', async () => {
+    const written = (name, content) => {
+      const w = world(); const f = path.join(cwd, name);
+      w.files.set(f, content);
+      w.tracker.start('b1', 'bash', { command: 'python run.py > ' + name });
+      w.at(3000, () => w.tracker.end('b1'));
+      return logic.waitForRead({ path: name, cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
+    };
+    for (const name of ['run.log', 'out.txt', 'result.json', 'notes.md', 'rows.csv']) {
+      const r = await written(name, Buffer.from('partial output
+'));
+      assert.deepEqual([r.waited, r.ms], [false, 0], name);
+    }
+    for (const name of ['s4.png', 'shot.jpg', 'clip.mp4', 'frame.raw', 'a.zip']) {
+      const r = await written(name, Buffer.from([1, 2, 3, 0, 4]));
+      assert.equal(r.reason, 'bash ended', name);
+      assert.ok(r.ms >= 3000, name);
+    }
+    // unknown extension: a NUL byte means binary, plain text means text
+    let r = await written('dump.xyz', Buffer.from([65, 0, 66]));
+    assert.equal(r.reason, 'bash ended');
+    r = await written('dump.xyz', Buffer.from('plain text'));
+    assert.equal(r.waited, false);
+    // a missing file is still waited for whatever the extension (the log does not exist yet)
+    const w = world();
+    w.tracker.start('b1', 'bash', { command: 'sleep 1; echo x > new.log' });
+    w.at(1000, () => w.files.set(path.join(cwd, 'new.log'), Buffer.from('x
+')));
+    w.at(1100, () => w.tracker.end('b1'));
+    r = await logic.waitForRead({ path: 'new.log', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
+    assert.equal(r.waited, true);
+    assert.equal(logic.isBinaryTarget('x.PNG', w.fsApi), true);
+    assert.equal(logic.isBinaryTarget('x.Log', w.fsApi), false);
+  });
+
   await test('path normalisation: slashes, case, Git Bash drive paths, absolute vs relative', () => {
     const win = 'win32';
     const abs = 'C:\\Projects\\autospinner\\phone\\screenshots\\run17\\s4.png';

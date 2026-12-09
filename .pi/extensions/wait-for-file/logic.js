@@ -79,6 +79,21 @@ function isComplete(file, buf) {
   return true;
 }
 
+// Review 55 M4: an EXISTING file is waited for only when it is an image or another binary target (screencap, copy). A text log
+// (python run.py > out.log) is read at once: the agent wants the partial output, not a delay of up to 120 s.
+const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.tif', '.tiff', '.mp4', '.mkv', '.mov', '.webm', '.avi',
+  '.mp3', '.wav', '.ogg', '.zip', '.gz', '.tgz', '.7z', '.rar', '.tar', '.pdf', '.apk', '.exe', '.dll', '.so', '.bin', '.raw', '.dat', '.npy', '.npz',
+  '.db', '.sqlite', '.onnx', '.pt', '.pyc']);
+const TEXT_EXT = new Set(['.txt', '.log', '.md', '.json', '.jsonl', '.csv', '.tsv', '.yaml', '.yml', '.xml', '.html', '.htm', '.css', '.js', '.mjs',
+  '.cjs', '.ts', '.tsx', '.py', '.sh', '.bat', '.ps1', '.ini', '.toml', '.cfg', '.conf', '.out', '.err', '.diff', '.patch', '.sql', '.lock']);
+// Unknown extension: binary only when the first 8 KB hold a NUL byte (an unreadable file counts as text: read at once).
+function isBinaryTarget(file, fsApi) {
+  const ext = path.extname(file).toLowerCase();
+  if (BINARY_EXT.has(ext)) return true;
+  if (TEXT_EXT.has(ext)) return false;
+  try { return fsApi.readFileSync(file).subarray(0, 8192).includes(0); } catch (_) { return false; }
+}
+
 // In-flight shell calls, fed by tool_execution_start / tool_execution_end.
 function createTracker(now = Date.now) {
   const calls = new Map();
@@ -120,6 +135,7 @@ async function waitForRead(opts) {
   if (bashes.length === 0) return { waited: false, ms: 0, reason: 'no bash in flight' };
 
   const exists = !!stat();
+  if (exists && !isBinaryTarget(abs, fsApi)) return { waited: false, ms: 0, reason: 'existing text file is read at once' };
   // Strict: only a bash call whose command names this path (existing file: as a write target) is waited for.
   const watched = bashes.filter((b) => commandNames(b.command, abs, opts.cwd, platform, exists));
   if (watched.length === 0) return { waited: false, ms: 0, reason: exists ? 'file exists, no bash writes it' : 'no bash names the missing file' };
@@ -172,4 +188,4 @@ function makeExecute(baseExecute, tracker, getLogic) {
   };
 }
 
-module.exports = { makeExecute, isUnknownPath, occurrences, isWriteTarget, VERSION, STABLE_MS, POLL_MS, MAX_WAIT_MS, norm, resolveReadPath, commandNames, isComplete, createTracker, waitForRead };
+module.exports = { isBinaryTarget, makeExecute, isUnknownPath, occurrences, isWriteTarget, VERSION, STABLE_MS, POLL_MS, MAX_WAIT_MS, norm, resolveReadPath, commandNames, isComplete, createTracker, waitForRead };

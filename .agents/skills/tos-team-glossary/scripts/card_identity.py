@@ -55,7 +55,8 @@ RULE_NUMBER_ATTRIBUTES = 'number and attributes'   # the name is unreadable (cha
 RULE_CHARACTER = 'character name (title differs)'  # the character after the dot agrees, the title differs (skin or other title)
 RULE_SKIN = 'skin'                                 # the OCR name is a skin or other title listed by the wiki entry
 RULE_RANK = {'number only': 0, RULE_NUMBER_ATTRIBUTES: 1, RULE_CHARACTER: 2, 'fuzzy name': 3, RULE_SKIN: 4, 'exact': 5}  # weakest first
-DOTS = '‧・·•'
+CHARACTER_MIN = .6        # similarity of the character parts
+CONTAIN_MIN = 3           # a character name inside a longer one counts only with at least 3 characters
 
 
 def name_match(observed, official):
@@ -94,7 +95,9 @@ def character_match(observed, official):
 
     A card can show another title than the wiki (a skin 造型 or another title) while the character after
     the last dot is the same. Both character parts need at least 2 characters (same normalisation as
-    name_key) and similarity >= CHARACTER_MIN, or one contains the other."""
+    name_key) and similarity >= CHARACTER_MIN. One part inside a longer one (a different person can share
+    a short name part, e.g. 瓦利 in 諾瓦利斯) counts only when the shorter part has CONTAIN_MIN characters.
+    The similarity is the real ratio."""
     from difflib import SequenceMatcher
     if not all(map(known_name, (observed, official))):
         return None
@@ -103,12 +106,12 @@ def character_match(observed, official):
     if len(a) < 2 or len(b) < 2:
         return None
     ratio = SequenceMatcher(None, a, b, autojunk=False).ratio()
-    if ratio >= CHARACTER_MIN or a in b or b in a:
-        return RULE_CHARACTER, round(max(ratio, CHARACTER_MIN if (a in b or b in a) else 0), 3)
+    inside = a != b and (a in b or b in a)
+    if inside and min(len(a), len(b)) < CONTAIN_MIN:
+        return None
+    if ratio >= CHARACTER_MIN or inside:
+        return RULE_CHARACTER, round(ratio, 3)
     return None
-
-
-CHARACTER_MIN = .6
 
 
 def atomic(path, data, *, replace=True):

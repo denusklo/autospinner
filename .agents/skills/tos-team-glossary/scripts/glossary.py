@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import re
 import sys
+import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -104,6 +106,21 @@ def request_url(address):
         return json.load(response)
 
 
+def request_retry(address, *, sleep=time.sleep, tries=5):
+    """request_url, but HTTP 429 (the wiki throttles) waits (Retry-After, else 5, 10, 20, 40 s) and tries again."""
+    for i in range(tries):
+        try:
+            return request_url(address)
+        except HTTPError as exc:
+            if exc.code != 429 or i == tries - 1:
+                raise
+            try:
+                wait = float(exc.headers.get('Retry-After', '')) if exc.headers else 0
+            except ValueError:
+                wait = 0
+            sleep(min(max(wait, 5 * 2 ** i), 120))
+
+
 def request(title, prop):
     return request_url(url(title, prop))
 
@@ -133,7 +150,7 @@ def wiki_for_number(number, cache=NUMBER_CACHE, fetch=False):
         return numbered_identity(number, match, address)
 
     try:
-        html = request_url(address)['parse']['text']['*']
+        html = request_retry(address)['parse']['text']['*']
     except (TypeError, KeyError) as exc:
         raise ValueError('No rendered wiki entry.') from exc
     if not isinstance(html, str):
@@ -146,6 +163,87 @@ def wiki_for_number(number, cache=NUMBER_CACHE, fetch=False):
     entry = numbered_identity(number, matches[0] if len(matches) == 1 else None, address)
     atomic(path, (json.dumps(dict(url=address, identity=matches[0][0]), ensure_ascii=False) + '\n').encode())
     return entry
+
+
+SKIN_LIST = re.compile(r'\d{1,6}(?:\s*,\s*\d{1,6})*')
+
+
+def skin_numbers(number, cache=NUMBER_CACHE, fetch=False):
+    """Card numbers of the skins (造型) the wiki template of this card links with `skinto`, or None when unknown.
+
+    Cached as {number}-skins.json (url + list). A cache file is the only offline source; with fetch one
+    read-only request of Template:NNN (wikitext) is made."""
+    if not NUMBER.fullmatch(str(number)):
+        raise ValueError('Invalid card number.')
+    number = int(number)
+    address = API + '?' + urlencode(dict(action='parse', prop='wikitext', redirects=1, page='Template:%03d' % number,
+                                          format='json'))
+    path = cache / f'{number}-skins.json'
+    try:
+        packet = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        if not fetch:
+            return None
+    else:
+        if not isinstance(packet, dict) or packet.get('url') != address or not isinstance(packet.get('skinto'), list)                 or not all(isinstance(v, int) and v > 0 for v in packet['skinto']):
+            raise ValueError('Invalid skin cache.')
+        return packet['skinto']
+    try:
+        text = request_retry(address)['parse']['wikitext']['*']
+    except (TypeError, KeyError) as exc:
+        raise ValueError('No wikitext for the card template.') from exc
+    if not isinstance(text, str):
+        raise ValueError('No wikitext for the card template.')
+    found = re.findall(r'^\|\s*skinto\s*=(.*)$', text, re.M)
+    if len(found) > 1:
+        raise ValueError('More than one skinto field.')
+    value = found[0].strip() if found else ''
+    if value and not SKIN_LIST.fullmatch(value):
+        raise ValueError('Unreadable skinto field.')
+    skins = [int(v) for v in re.findall(r'\d+', value)]
+    atomic(path, (json.dumps(dict(url=address, skinto=skins), ensure_ascii=False) + '\n').encode())
+    return skins
+
+
+def skin_card(number, cache=NUMBER_CACHE, fetch=False):
+    """Name, attribute and race of a skin card (its own Template:NNNN, fields name/attr/race/skinfrom), or None.
+
+    A skin has no 圖鑑 table, so wiki_for_number cannot read it. Cached as {number}-skincard.json. The
+    entry is refused when it has no name or no `skin = 1` mark."""
+    if not NUMBER.fullmatch(str(number)):
+        raise ValueError('Invalid card number.')
+    number = int(number)
+    address = API + '?' + urlencode(dict(action='parse', prop='wikitext', redirects=1, page='Template:%03d' % number,
+                                          format='json'))
+    path = cache / f'{number}-skincard.json'
+    try:
+        packet = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        if not fetch:
+            return None
+    else:
+        if not isinstance(packet, dict) or packet.get('url') != address or not known_name(packet.get('name')) \
+                or not isinstance(packet.get('skinfrom'), int):
+            raise ValueError('Invalid skin card cache.')
+        return dict(id=number, name=packet['name'], attribute=packet.get('attr'), race=packet.get('race'),
+                    skinfrom=packet['skinfrom'], url=address)
+    try:
+        text = request_retry(address)['parse']['wikitext']['*']
+    except (TypeError, KeyError) as exc:
+        raise ValueError('No wikitext for the skin template.') from exc
+    if not isinstance(text, str):
+        raise ValueError('No wikitext for the skin template.')
+    fields = {}
+    for m in re.finditer(r'^\|\s*(\w+)\s*=(.*)$', text, re.M):
+        fields.setdefault(m[1], m[2].strip())
+    if fields.get('skin') != '1' or not re.fullmatch(r'\d{1,6}', fields.get('skinfrom', '')) \
+            or not known_name(fields.get('name')) or str(fields.get('id')) != str(number):
+        raise ValueError('Not a skin card template.')
+    packet = dict(url=address, name=fields['name'], attr=fields.get('attr'), race=fields.get('race'),
+                  skinfrom=int(fields['skinfrom']))
+    atomic(path, (json.dumps(packet, ensure_ascii=False) + '\n').encode())
+    return dict(id=number, name=packet['name'], attribute=packet['attr'], race=packet['race'],
+                skinfrom=packet['skinfrom'], url=address)
 
 
 def numbered_identity(number, match, address):

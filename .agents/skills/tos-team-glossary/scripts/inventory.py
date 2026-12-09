@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'phone/tools'))
 import ask_user
 import review_queue
 from card_identity import RACES, RULE_NUMBER_ATTRIBUTES, RULE_RANK, RULE_SKIN, atomic, character_match, split_title, close_name, identified, known_name, name_key, name_match
-from glossary import NUMBER, NUMBER_CACHE, wiki_for_number
+from glossary import NUMBER, NUMBER_CACHE, skin_card, skin_numbers, wiki_for_number
 import build_portrait_dataset as portraits
 import match_portrait
 from ocr import normalize
@@ -118,7 +118,7 @@ def details(reader, image, layout):
     banner = layout == 'detail' and has_banner(image)
     if banner:
         # The name area is under the banner: its text is banner text, never the card name.
-        identity = dict(identity, ocr_name='')
+        identity = dict(identity, ocr_name='', banner_ocr_name=identity['ocr_name'] or '')
     if layout == 'popup':
         skill = reading(rows, (510, 1035, 608, 1085), r'(\d{1,2})')
         race = reading(rows, (450, 1095, 608, 1165), '(.+)')
@@ -136,7 +136,8 @@ def details(reader, image, layout):
     attr, rarity = (detail_icons(image, banner) if layout == 'detail' else ('', ''))
     def consistent(text, icon):
         return unique(v for v in (text, icon) if v)
-    return dict(ocr_name=identity['ocr_name'] or '', name_unreadable='banner' if banner else '', level=identity['ocr_lv'] or '',
+    return dict(ocr_name=identity['ocr_name'] or '', name_unreadable='banner' if banner else '',
+                **({'banner_ocr_name': identity['banner_ocr_name']} if banner else {}), level=identity['ocr_lv'] or '',
                 card_id=identity['ocr_no'] or '', skill_level=skill, cd=cd, race=race,
                 attribute=consistent(labeled(r'屬性\s*[:：]?\s*([水火木光暗])'), attr),
                 rarity=consistent(labeled(r'稀有(?:度)?\s*[:：]?\s*([1-9])\s*[★星]'), rarity),
@@ -163,6 +164,28 @@ def store(run, state):
     atomic(run / 'progress.json', (json.dumps(state, indent=2, ensure_ascii=False) + '\n').encode())
 
 
+STRONG_FUZZY = .8  # similarity of a fuzzy main-title match that is not checked against the skins
+
+
+def skin_names(number, cache, fetch):
+    """[(skin number, skin name)] of the skins (wiki field skinto) of a card number.
+
+    Strict: a skin whose own template cannot be read or does not point back to this card, or an unknown skin list, gives no skin (never a guess)."""
+    try:
+        numbers = skin_numbers(number, cache, fetch)
+    except (ValueError, OSError, HTTPException):
+        return []
+    found = []
+    for n in numbers or ():
+        try:
+            skin = skin_card(n, cache, fetch)
+        except (ValueError, OSError, HTTPException):
+            skin = None
+        if skin and skin['skinfrom'] == int(number):
+            found.append((n, skin['name']))
+    return found
+
+
 def identify(values, cache, fetch):
     """The card NUMBER is the identity. Name, attribute, race and rarity are cross-checks:
     a missing reading never blocks, a fuzzy name is enough, a clear contradiction leaves the slot pending.
@@ -180,11 +203,12 @@ def identify(values, cache, fetch):
     observed = '' if unreadable else values.get('ocr_name', '')
     extra = {}
     match = name_match(observed, card['name'])
-    if match is None:
-        # Skins and other titles listed by the wiki entry first, then the character name after the dot.
-        for skin in card.get('skins') or ():
-            if (m := name_match(observed, skin)) and m[0] in ('exact', 'fuzzy name'):
-                match, extra = (RULE_SKIN, m[1]), dict(skin=skin)
+    if match is None or (match[0] != 'exact' and match[1] < STRONG_FUZZY):
+        # A skin (造型) linked by the wiki entry beats a weak match on the main title (a strong one needs no
+        # skin request).
+        for skin_id, skin in (skin_names(number, cache, fetch) if known_name(observed) else ()):
+            if (m := name_match(observed, skin)) and m[0] in ('exact', 'fuzzy name') and (match is None or m[1] >= match[1]):
+                match, extra = (RULE_SKIN, m[1]), dict(skin_id=skin_id, skin=skin)
                 break
     if match is None:
         match = character_match(observed, card['name'])
@@ -212,7 +236,7 @@ def retry_identity(run, old, cache, fetch, reader=None):
     if old.get('review_id') or old.get('review_notes') or old['status'] not in ('pending', 'question'):
         return old
     values = {k: v for k, v in old.items()
-              if k not in ('match_rule', 'match_similarity', 'unchecked', 'skin', 'ocr_title', 'wiki_title')}
+              if k not in ('match_rule', 'match_similarity', 'unchecked', 'skin', 'skin_id', 'ocr_title', 'wiki_title')}
     if old['status'] == 'question':
         # The legacy OCR used a less restrictive number region. Read its saved detail again.
         values.update(details(reader or screen.engine(), screen.read_frame(saved(run, old['detail'])), old['layout']))

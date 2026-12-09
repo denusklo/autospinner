@@ -110,3 +110,10 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Backpack.** The ordinary backpack was 908/915 on 2026-12-07 and every battle adds drops; at 915 the arena and stages refuse entry. The user approved moving low-value cards to the material backpack (not dismantling): see `phone/screenshots/arena-task/MATERIAL-MOVE-REPORT.md` for the cards moved. New cards need a new approval with the exact cards.
 - **Guild keys.** The 布蘭克之匙 cap is 500; above it the guild mission screen is blocked. On 2026-12-08 the balance was 733 after the 250-key task reward. Before guild missions, spend about 250 keys in the 公會鎖匙商店 on 鬼魅萬年靈魂石 (keys only; user-approved pattern). 靈魂的獻祭 missions may use one 鬼魅萬年靈魂石 each (user-approved).
 - **Arena.** After the 2026.700 update the arena failed to load ("與伺服器連接中斷 #3", an asset-bundle exception for card 2860); a reinstall on 2026-12-09 fixed it. Account: UID 727248745, bound to Google and Facebook; the user logs in with Facebook.
+
+## F. User rules for cards (2026-12-09)
+
+- **The user presses the final confirm himself** for every dismantle (分解), sale and feed (強化合成): the agent prepares the selection, stops at the preview or confirm dialog with it open, reports target, materials, experience, level after, fee or coins, and waits. The agent never presses that last 確定.
+- **Never merge duplicate cards into each other** (user: "never B"): extra copies of a card stay as separate cards unless the user names the exact cards and the operation.
+- **Feeding material cards (強化素材) into a card needs a plan first**: for each material its real use from the wiki (experience, skill level, evolution or other), the receiving card, experience gained, level reached and coin cost; then the user's approval of the exact cards.
+- 移至素材背包 accepts only cards the game lists as movable (Dual Max / Skill Lv. Max): the 14 強化素材 cards of the 2026-12-09 scan are not movable.

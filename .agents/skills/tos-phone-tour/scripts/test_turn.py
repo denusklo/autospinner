@@ -1624,6 +1624,115 @@ class TurnTests(unittest.TestCase):
             with self.assertRaisesRegex(turn.Stop, 'unknown_or_special_cell:3,1'):
                 turn.ordinary(board, labels, turn.atlas(), review=review, now=at(7, 45))
 
+    # --- work order 52, point 5: an enhanced rune that the reader calls X^ is passed to the solver as its base colour ---
+    def run8_frame(self):
+        board = cv2.imread(str(turn.HERE/'fixtures/run8-c2-board.png'))
+        return board, turn.embed_board(board)
+
+    def solver_text(self, frame, flags, mode='--turn-frame'):
+        proc = sp.run(['node', str(turn.PHONE/'autospin.js'), mode, '--dry', '--raw-board-log', *flags],
+                      input=turn.frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=120)
+        return proc.stdout.decode('utf-8')
+
+    def test_enhanced_dark_read_as_water_caret_goes_to_the_solver_as_dark(self):
+        board, frame = self.run8_frame()
+        self.assertIn('ABORT=unknown-or-special 3,0:Water^', self.solver_text(frame, ['--first-combos=5+']))
+        said = self.answer(board, 3, 0, colour='Dark', state='enhanced')
+        with patch.object(turn, 'enhanced_letters', return_value={}):             # isolate rule b
+            marks, lines = turn.enhanced_marks(frame, answers=[said])
+            self.assertEqual(marks, {(3, 0): 'd'})
+            self.assertTrue(len(lines) == 1 and 'read as Water^' in lines[0] and 'as Dark' in lines[0] and 'rule b' in lines[0], lines)
+            for name, a in {'state normal': self.answer(board, 3, 0, colour='Dark', state='normal'),
+                            'another cell': self.answer(board, 2, 0, colour='Dark', state='enhanced'),
+                            'another picture': self.answer(board, 3, 0, colour='Dark', state='enhanced', crop=turn.tiles(board)[8])}.items():
+                with self.subTest(name):
+                    self.assertEqual(turn.enhanced_marks(frame, answers=[a]), ({}, []))
+            self.assertEqual(turn.enhanced_marks(frame, answers=[]), ({}, []))
+        flags = turn.merge_mark_cells(['--first-combos=5+'], marks)
+        self.assertEqual(flags, ['--first-combos=5+', '--mark-cells=3,0:d'])
+        for mode in ('--turn-frame', '--spin-frame'):                              # both solver modes accept the flag
+            with self.subTest(mode=mode):
+                text = self.solver_text(frame, flags, mode)
+                self.assertNotIn('ABORT', text); self.assertIn('MARK_CELLS=3,0:d', text)
+                self.assertEqual(re.search(r'BOARD_ROW0=(.*)', text)[1].split(',')[3], 'Dark')
+        self.assertEqual(turn.merge_mark_cells(['--mark-cells=1,1:w', '--x'], {(3, 0): 'd'}), ['--mark-cells=1,1:w+3,0:d', '--x'])
+        self.assertEqual(turn.merge_mark_cells(['--x'], {}), ['--x'])
+
+    def test_enhanced_dark_with_the_real_classifier_and_real_shocks_still_stop(self):
+        data = Path(os.environ.get('TOS_CELLS_DATA') or turn.PHONE/'datasets/cells')
+        if not data.is_dir():
+            self.skipTest('no cell classifier data (set TOS_CELLS_DATA)')
+        board, frame = self.run8_frame()
+        marks, lines = turn.enhanced_marks(frame, answers=[])
+        self.assertEqual(marks, {(3, 0): 'd'}); self.assertIn('rule c', lines[0])
+        for stem, x, y in [('enota3-20261202-234518/boss', 1, 2), ('arena-run-20261203-192938/fire-full', 5, 1),
+                           ('celestial-20261204-0735/locks-ref', 0, 0), ('enota9-20261203-114650/boss', 3, 2),
+                           ('enota7-20261203-112122/boss', 1, 1), ('enota4-20261203-001504/pz', 4, 1)]:
+            special = turn.tiles(drag.board(cv2.resize(cv2.imread(str(SHOTS/(stem+'.png'))), (540, 1170), interpolation=cv2.INTER_AREA)))[6*y+x]
+            live = board.copy(); turn.tiles(live)[3][:] = special                       # in place of the enhanced Dark at 3,0
+            with self.subTest(stem=stem):
+                self.assertEqual(turn.enhanced_marks(turn.embed_board(live), answers=[]), ({}, []))
+
+    def test_spin_one_passes_the_enhanced_cell_to_the_solver_and_logs_it(self):
+        import spin_one
+        board, frame = self.run8_frame()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            def capture(adb, ref, expires): ref.write_bytes(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
+            seen = []
+            def solve(cmd, **kw): seen.append(cmd); return Mock(returncode=1)
+            with patch.dict(os.environ, TOS_SERIAL='x', TOS_DRAG_PROFILE='conservative'), patch.object(drag, 'capture_reference', capture), \
+                    patch.object(turn, 'enhanced_marks', return_value=({(3, 0): 'd'}, ['cell 3,0: read as Water^, passed to the solver as Dark (rule b: test)'])), \
+                    patch.object(spin_one.subprocess, 'run', solve):
+                self.assertEqual(spin_one.run(folder, 'c9', ['--first-combos=5+']), 1)
+            self.assertIn('--mark-cells=3,0:d', seen[0]); self.assertIn('--spin-frame', seen[0])
+            self.assertIn('passed to the solver as Dark', (folder/'actions.log').read_text(encoding='utf-8'))
+
+    # --- work order 52, point 3: animated objects do not stop the loop; a real wave change or dialog still does ---
+    def run7_scene(self):
+        folder = SHOTS/'arena-task/run7'
+        names = ('w1-ref.png', 'turn-loop-073535ecf5a74481b4810cf916284974/turn-001.png',
+                 'turn-loop-f108c4889ae0459a9c88bd2ae511f659/turn-001.png', 'w1-ref2.png')
+        if not all((folder/n).is_file() for n in names):
+            self.skipTest('run7 frames not found (set TOS_SHOTS to the main folder phone/screenshots)')
+        return [turn.screen.read_frame(folder/n) for n in names]
+
+    def test_butterfly_box_arrows_and_cd_blink_do_not_stop_the_wave_check(self):
+        ref, *lives = self.run7_scene()
+        hp, cd = (205643, 205643), [[54, 1], [291, 1]]
+        for i, live in enumerate(lives):
+            with self.subTest(frame=i):
+                self.assertFalse(np.array_equal(ref, live))
+                self.assertFalse(np.array_equal(ref[596:620], live[596:620]))             # was hp_hud_changed
+                with self.assertRaises(turn.Stop):
+                    turn.exact_scene(ref, live, hp, hp, cd, cd)                               # the old exact rule stops
+                turn.same_scene(ref, live, hp, hp, cd, cd)                                    # passes now
+                turn.same_scene(ref, live)
+
+    def test_real_wave_change_dialog_and_hp_change_still_stop_with_the_saved_frames(self):
+        ref, live, *_ = self.run7_scene()
+        hp, cd = (205643, 205643), [[54, 1], [291, 1]]
+        turn.same_scene(ref, live, hp, hp, cd, cd)
+        other = self.archived_frame('t1')
+        wave = live.copy(); wave[120:503] = other[120:503]                                 # another enemy picture (a new wave)
+        dialog = live.copy(); dialog[300:560, 70:470] = (40, 40, 40); dialog[330:360, 100:440] = (230, 230, 230)
+        banner = live.copy(); banner[20:100, 60:480] = (30, 30, 30)
+        board = live.copy(); board[1100:1160, 100:440] = (20, 20, 20)
+        enemy_patch = live.copy(); enemy_patch[200:230, 120:150] = 255                        # outside every animated box
+        hp_bar = live.copy(); hp_bar[606:612, 100:300] = (20, 20, 20)                         # the HP bar itself
+        hp_digit = live.copy(); hp_digit[604:612, 490:500] ^= 255                             # under the last arrow's columns, below its rows
+        cd_digit = live.copy(); cd_digit[225:245, 62:75, 2] = 0                               # red channel of the CD row (another digit)
+        for name, bad, why in (('wave', wave, 'wave_stage_or_dialog_changed'), ('dialog', dialog, 'wave_stage_or_dialog_changed'),
+                               ('banner', banner, 'wave_stage_or_dialog_changed'), ('board', board, 'wave_stage_or_dialog_changed'),
+                               ('enemy patch', enemy_patch, 'wave_stage_or_dialog_changed'), ('hp bar', hp_bar, 'hp_hud_changed'),
+                               ('hp digit', hp_digit, 'hp_hud_changed'), ('cd digit', cd_digit, 'wave_stage_or_dialog_changed')):
+            with self.subTest(name), self.assertRaisesRegex(turn.Stop, why):
+                turn.same_scene(ref, bad, hp, hp, cd, cd)
+        # a dialog that also covers the animated boxes stops too
+        full = live.copy(); full[100:1100, :] = (30, 30, 30)
+        with self.assertRaises(turn.Stop):
+            turn.same_scene(ref, full, hp, hp, cd, cd)
+
     def test_overlays_on_the_new_install_board_still_stop(self):
         board, labels = self.new_install_board()
         gallery = turn.atlas()

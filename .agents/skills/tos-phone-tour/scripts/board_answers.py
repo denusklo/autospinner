@@ -98,11 +98,14 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES):
     return [a for group in cells_.values() if len({(a['colour'], a['state']) for a in group}) == 1 for a in group]
 
 
-def match(answers, cell, col, row, colour, similar):
-    """The answer note for CELL (90x90 BGR tile at COL, ROW read as COLOUR), or None. SIMILAR(cell, small) is the pixel test."""
+def match(answers, cell, col, row, colour, similar, states=OK_STATES):
+    """The answer note for CELL (90x90 BGR tile at COL, ROW read as COLOUR; None = any colour), or None.
+
+    SIMILAR(cell, small) is the pixel test. STATES: the answered states that count. Returns (note, colour)."""
     for a in answers:
-        if (a['col'], a['row']) == (col, row) and a['colour'] == colour:
+        if (a['col'], a['row']) == (col, row) and a['state'] in states and colour in (None, a['colour']):
             small = cv2.resize(a['crop'], (90, 90), interpolation=cv2.INTER_AREA)
             if similar(cell, small):
-                return f"user answered {a['colour']}/{a['state']} for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}"
+                return (f"user answered {a['colour']}/{a['state']} for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}",
+                        a['colour'])
     return None

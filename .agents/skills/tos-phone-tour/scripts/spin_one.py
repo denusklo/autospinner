@@ -28,7 +28,14 @@ def run(folder, name, flags):
         drag.capture_reference(adb, ref, expires)
         settled_at = time.monotonic() + SETTLE_SECONDS
         frame = drag.raw_frame(ref.read_bytes())
-        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *options]
+        # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
+        # its base colour; a real shock or any other special cell is not, and the solver stops as before.
+        enhanced, enhanced_lines = turn.enhanced_marks(frame)
+        with (folder/'actions.log').open('a', encoding='utf-8') as note:
+            for line in enhanced_lines:
+                print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
+        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log',
+               *turn.merge_mark_cells(options, enhanced)]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:

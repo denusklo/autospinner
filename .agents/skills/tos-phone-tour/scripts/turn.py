@@ -297,7 +297,40 @@ def same_hp(before, after, old_hp, new_hp):
         raise Stop('hp_hud_changed')
 
 
+# Work order 52: small objects of the battle screen animate all the time and must not stop the loop. Measured on
+# phone/screenshots/arena-task/run7 (w1-ref.png against two live frames, arena Soul Crystal stage 1): the box with a
+# butterfly/gear at the right of the enemy area (x 454-539, y 377-470, a different frame each capture) and the six small
+# double arrows under the party portraits (21 px wide at x = 37 + 89 k, rows 586-601, they blink). Everything else in
+# the 540x1170 frame was identical. A frame that differs only there passes the same rules as an identical one; a
+# real wave change or dialog differs in the enemy art, the banner or the board area and still stops. The mask covers
+# the top rows 596-601 of the HP strip in the arrow columns only: the HP bar and number below row 601 are compared as
+# before (the last arrow shares 3 rows with the top of the last two digits). A CD digit of 1 blinks between pale pink
+# and red: only the blue and green channels change (measured: red channel identical, blue/green differ by up to 158)
+# in the CD row (rows 222-246), so in that band only the red channel is compared; a different digit or enemy art
+# changes the red channel.
+ANIMATED = ((374, 478, 448, 540),) + tuple((584, 604, 34 + 89*k, 60 + 89*k) for k in range(6))   # (y0, y1, x0, x1)
+
+
+def quiet(frame):
+    """A copy of the frame with the animated boxes blanked (compare two quiet frames, never output one)."""
+    out = frame.copy()
+    for y, Y, x, X in ANIMATED:
+        out[y:Y, x:X] = 0
+    out[222:247, :, :2] = 0   # BGR: keep the red channel of the CD row
+    return out
+
+
 def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
+    try:
+        return exact_scene(ref, frame, old_hp, new_hp, old_cd, new_cd)
+    except Stop as e:
+        if str(e) not in ('hp_hud_changed', 'wave_stage_or_dialog_changed') or ARENA:
+            raise
+    # Only the two "the picture is not the same" reasons may retry, and only without the animated boxes.
+    return exact_scene(quiet(ref), quiet(frame), old_hp, new_hp, old_cd, new_cd)
+
+
+def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
     # The party animation ends at row 595. Row 596 starts the HP bar and number.
     same_hp(ref[596:620],frame[596:620],old_hp,new_hp)
     for y,Y in ((0,120), (1070,1170)):
@@ -448,6 +481,10 @@ def embed_board(board):
     return frame
 
 
+def answer_pixels(cell, small):
+    return within_limits(cell_strong_stats(cell, small))
+
+
 def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None):
     """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
 
@@ -487,11 +524,10 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             except (OSError, ValueError, KeyError, TypeError, cv2.error):
                 answers = []   # unusable answers count as none; rule c may still apply
         import board_answers
-        said = board_answers.match(answers, cells[i], col, row, label,
-                                   lambda cell, small: within_limits(cell_strong_stats(cell, small)))
+        said = board_answers.match(answers, cells[i], col, row, label, answer_pixels)
         if said:
             covered.add((col, row))
-            notes.append(f'cell {where} {label}: accepted by rule b ({said})')
+            notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')
             continue
         if enhanced_cells is None:
             enhanced_cells = enhanced_letters(framed, [(i % 6, i // 6) for i in inexact])
@@ -511,6 +547,61 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     if left:
         raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}')
     return notes
+
+
+def enhanced_marks(frame, answers=None, now=None, review=None):
+    """Work order 52 (point 5): cells that autospin's one-frame reader flags as the electric candidate X^ (an enhanced
+    rune looks like it) and that are confirmed as enhanced runes of a base colour. Returns (marks, lines): MARKS is
+    {(x, y): letter} for the solver (--mark-cells), LINES one log line per cell with the evidence.
+
+    Confirmed by (c) enhanced.resolve (mean colour on one enhanced signature AND the classifier says enhanced), or (b) the
+    user answered THIS cell within 10 minutes with a rune colour and state enhanced (same pixels as the saved crop).
+    Everything else (a real shock, any other flagged cell, a user answer with another state) is not returned: the
+    solver stops as before. A frame the reader accepts gives ({}, [])."""
+    import special_cells
+    try:
+        flagged = special_cells.inspect(frame) or []
+    except special_cells.Refused:
+        return {}, []   # the planning run reports it
+    read_as = {(x, y): label for x, y, label in flagged if label.endswith('^') and label[:-1] in special_cells.PLAIN}
+    candidates = sorted(read_as)
+    if not candidates:
+        return {}, []
+    cells = tiles(drag.board(frame))
+    framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
+    resolved = enhanced_letters(framed, candidates)
+    out, lines = {}, []
+    for x, y in candidates:
+        note = resolved.get((x, y))
+        if note:
+            out[(x, y)] = note['letter']
+            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {note["name"]} (rule c: {enhanced_describe((x, y), note)})')
+            continue
+        if answers is None:
+            import board_answers
+            try:
+                answers = board_answers.recent(review, now)
+            except (OSError, ValueError, KeyError, TypeError, cv2.error):
+                answers = []
+        import board_answers
+        said = board_answers.match(answers, cells[6 * y + x], x, y, None, answer_pixels, states=('enhanced',))
+        if said:
+            out[(x, y)] = LETTER[said[1]]
+            lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')
+    return out, lines
+
+
+def merge_mark_cells(flags, marks):
+    """FLAGS with --mark-cells extended by MARKS {(x, y): letter} (one flag, cells joined by +)."""
+    if not marks:
+        return list(flags)
+    extra = '+'.join(f'{x},{y}:{letter}' for (x, y), letter in sorted(marks.items()))
+    out, merged = [], False
+    for f in flags:
+        if f.startswith('--mark-cells='):
+            f, merged = f + '+' + extra, True
+        out.append(f)
+    return out if merged else out + ['--mark-cells=' + extra]
 
 
 def enhanced_letters(framed, cells):
@@ -591,9 +682,10 @@ def mark_info(frame, user_flags=()):
 def inspect_cells(frame, gallery, timeout):
     # Use the planning detector, including its puzzle veto, but do not request a route.
     marked = mark_info(frame)
+    enhanced, _ = enhanced_marks(frame)   # confirmed enhanced runes that the reader calls X^ play as their base colour
     try:
         proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells',
-                       *[f for f in marked['flags'] if f.startswith('--mark-cells=')]],
+                       *[f for f in merge_mark_cells(marked['flags'], enhanced) if f.startswith('--mark-cells=')]],
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
@@ -1014,7 +1106,13 @@ def run_turns(a, adb, output, profile, session):
                     shadow(image)
                 marked = mark_info(frame, a.flags)
                 with timed(record, 'solve'):
-                    path, labels = dry(frame, a.flags + marked['flags'], a.solver_seconds, plan, a.min_total_combos)
+                    enhanced, enhanced_lines = enhanced_marks(frame)
+                    if enhanced_lines:
+                        record['enhanced_cells'] = enhanced_lines
+                        with (output/'actions.log').open('a', encoding='utf-8') as f:
+                            for line in enhanced_lines:
+                                print(stem, line, file=f)
+                    path, labels = dry(frame, merge_mark_cells(a.flags + marked['flags'], enhanced), a.solver_seconds, plan, a.min_total_combos)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:

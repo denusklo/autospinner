@@ -4,6 +4,7 @@
  * preflights first, then all executions), so a wait inside a `tool_call` handler would only delay the bash call.
  * Therefore `read` is registered again under its own name (built-in definition, renderer and prompt kept) and its
  * execute() waits first. Shell calls are tracked with tool_execution_start / tool_execution_end.
+ * An EXISTING file is waited for only when it is an image or another binary target (review 55 M4); a text log is read at once.
  * With no bash in flight nothing waits. Any failure of the wait falls back to the plain built-in read.
  * Never touches another tool. Tracked in git (.pi/extensions/wait-for-file, user-approved 2026-12-09).
  */

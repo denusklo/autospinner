@@ -928,11 +928,60 @@ def check_only(device, reader):
     return info
 
 
+def update_main(a):
+    """scan_backpack.py --update RUN_OLD RUN_NEW [--sort-check] (see update_scan.py)."""
+    import update_scan
+    old, run = (path.resolve() for path in a.update)
+    if a.run is not None:
+        print('STOPPED: with --update give only RUN_OLD RUN_NEW.', file=sys.stderr)
+        return 2
+    if old == run or run.is_relative_to(old) or old.is_relative_to(run):
+        print('STOPPED: RUN_NEW must be a different directory than RUN_OLD, not inside it and not around it.', file=sys.stderr)
+        return 2
+    lock = run / '.inventory.lock'
+    locked = False
+    try:
+        index = update_scan.OldIndex(old, allow_pending=a.allow_pending_old)
+        reader = inv.screen.engine()
+        device = Device(allow_wifi=a.allow_wifi, capture_limit=a.wifi_capture_limit)
+        if a.sort_check:   # no input and nothing written
+            info = check_only(device, reader)
+            if not info.get('grid'):
+                print('STOPPED: not the ordinary backpack grid.', file=sys.stderr)
+                return 2
+            why = update_scan.sort_difference(index.anchor, info['header'])
+            print(json.dumps(dict(sort_now=info['header'][1:], sort_old=(index.anchor or [])[1:], same=not why, difference=why), ensure_ascii=False))
+            return 2 if why else 0
+        if a.check:
+            print(json.dumps(check_only(device, reader), ensure_ascii=False))
+            return 0
+        run.mkdir(parents=True, exist_ok=True)
+        try:
+            with lock.open('x', encoding='utf-8'):
+                locked = True
+        except FileExistsError:
+            print(f'{lock} exists: another operator is active, or a stale lock after a crash (remove only after checking).')
+            return 2
+        scanner = update_scan.UpdateScanner(device, run, reader, index, allow_sort_change=a.allow_sort_change,
+                                            fetch=a.fetch, max_slots=a.max_slots, debug=a.debug)
+        result = scanner.scan()
+        print(json.dumps(result, ensure_ascii=False))
+        print(f'Next: inventory.py resolve {run} [--fetch] (pending identities, no phone); update.json in {run}; '
+              f'export: update_scan.py export {old} {run} DEST.')
+        return 3 if result['refused'] or not result['update']['complete'] else 0
+    except (ScanStop, ValueError, OSError, subprocess.SubprocessError) as exc:
+        print(f'STOPPED: {exc}', file=sys.stderr)
+        return 2
+    finally:
+        if locked:
+            lock.unlink(missing_ok=True)
+
+
 def main(argv=None):
     utf8_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=inv._help('scan_backpack'))
-    p.add_argument('run', type=Path, help='A new run directory, or an existing scan to resume.')
+    p.add_argument('run', type=Path, nargs='?', help='A new run directory, or an existing scan to resume (not with --update).')
     p.add_argument('--max-slots', type=int, help='Scan only N new slots (a short live trial).')
     p.add_argument('--fetch', action='store_true', help='Fetch missing numbered wiki entries during the scan (read-only wiki requests; default OFF = cache only, '
                    'pending slots are resolved later with: inventory.py resolve RUN --fetch).')
@@ -940,12 +989,23 @@ def main(argv=None):
     p.add_argument('--allow-wifi', action='store_true', help='Allow a Wi-Fi ADB phone (TOS_SERIAL must be its pinned IPv4:port). Default: USB only. '
                    'Every adb call has a timeout; a lost connection or a capture slower than --wifi-capture-limit stops the run before the next input; no input is repeated.')
     p.add_argument('--wifi-capture-limit', type=lambda v: float(v) if 0 < float(v) <= 30 else p.error('--wifi-capture-limit must be above 0 and at most 30 s'), default=WIFI_CAPTURE_LIMIT, metavar='SEC', help='With --allow-wifi: stop when one capture takes longer (default %(default)s).')
+    p.add_argument('--update', nargs=2, type=Path, metavar=('RUN_OLD', 'RUN_NEW'), help='Update scan: walk the grid once, compare every portrait with the saved crops of RUN_OLD '
+                   '(read-only) and open only the cards that are new; results in RUN_NEW (update.json). See the help text.')
+    p.add_argument('--sort-check', action='store_true', help='With --update: send no input; read the sort label and compare it with RUN_OLD (exit 0 same, 2 different).')
+    p.add_argument('--allow-sort-change', action='store_true', help='With --update: go on although the sort differs from RUN_OLD.')
+    p.add_argument('--allow-pending-old', action='store_true', help='With --update: accept unresolved rows in RUN_OLD (default: refuse).')
     p.add_argument('--check', action='store_true', help='Send no input: checks, one capture, grid detection, count.')
     p.add_argument('--make-anchors', nargs=2, metavar=('GRID_PNG', 'DETAIL_PNG'), help='Re-cut anchors for a new game version.')
     a = p.parse_args(argv)
     if a.make_anchors:
         make_anchors(*map(Path, a.make_anchors))
         return 0
+    if a.update:
+        return update_main(a)
+    if a.sort_check or a.allow_sort_change or a.allow_pending_old:
+        p.error('--sort-check, --allow-sort-change and --allow-pending-old need --update RUN_OLD RUN_NEW')
+    if a.run is None:
+        p.error('RUN is required (or use --update RUN_OLD RUN_NEW)')
     run = a.run.resolve()
     run.mkdir(parents=True, exist_ok=True)
     lock = run / '.inventory.lock'

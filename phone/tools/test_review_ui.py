@@ -311,7 +311,7 @@ def exercise(root):
             assert post(dict(form,**invalid))==400,invalid
         assert files()==before
         assert post(dict(form,state=list(q.STATES)))==303  # Every checkbox fits in one POST.
-        assert q.sheet(review)[key]['state']==';'.join((*q.STATES[:-1],form['new_state']))
+        assert q.sheet(review)[key]['state']==';'.join((*q.STATES[1:-1],form['new_state']))  # 'normal' means no state: dropped with the others
         assert post(form)==303
         html=req('GET','/?id='+key)[1].decode(); check_handling(html,'do not touch')
         assert '<option value="light" selected' in html and '>Test only: &lt;sample&gt;</textarea>' in html

@@ -2837,7 +2837,7 @@ async function main() {
       // Work order 47: with three or more colours, a colour that has fewer runes than one line needs cannot be
       // fixed by any search. Say so at once (exit code 4), do not search. --force-partial-first-wave-have keeps the old drop-and-go.
       const tooFew = haveTotals.filter(o => o.n < (isTwoMatch(o.t) ? 2 : 3));
-      if (firstWaveHaveTypes.length >= 3 && tooFew.length > 0 && !process.argv.includes('--force-partial-first-wave-have')) {
+      if (firstWaveHaveTypes.length >= 3 && tooFew.length > 0 && convertType === null && !process.argv.includes('--force-partial-first-wave-have')) {
         console.log('[TOS] ABORT=first-wave-have-too-few ' + tooFew.map(o => `need ${isTwoMatch(o.t) ? 2 : 3} ${TYPE_NAMES[o.t]}, board has ${o.n}`).join('; ')
           + ': play a setup turn (no touch sent)');
         process.exitCode = 4;
@@ -3069,11 +3069,12 @@ async function main() {
     } else {
       // Work order 47 (backlog A2b): three or more --first-wave-have colours use the targeted search first.
       // It replays every plan with the full simulator; when it finds none, the ordinary solver below runs as before.
-      if (firstWaveHaveTypes.length >= 3) {
+      // Strict: the search knows no combo, attribute-combo or want-group target; with one of those the old solver runs.
+      if (firstWaveHaveTypes.length >= 3 && minFirstArg === 0 && minFirstAttr === 0 && wantGroupType === null) {
         const hs = new HaveSearch(board, {
           haveBeamWidth: Math.max(4000, Number(argValue('--beam') ?? 0)),
-          maxPath: Number(argValue('--max-path') ?? 30),
-          sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
+          maxPath: Number(argValue('--max-path') ?? 30), timeLimitMs: 8000,
+          sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null,
           convertType, convertCount, startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes,
           firstWaveNoTypes, firstWaveHaveTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
         });

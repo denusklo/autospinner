@@ -3754,7 +3754,6 @@ function solveMaxFirstCombos(board, options = {}) {
   return {solution: best, achieved, bound};
 }
 
-// Export for use in content script
 /**
  * Targeted search for --first-wave-have with THREE OR MORE colours (work order 47,
  * backlog A2b). DoraSolver's weight beam and TargetPlanner's tiling often miss
@@ -3847,10 +3846,12 @@ class HaveSearch {
       }
       return best;
     };
-    const score = f => {
-      let s = 0;
-      for (const t of need) if (!hasLine(f, t)) s += 20 + cost(f, t);
-      return s;
+    const colourScore = (f, t) => hasLine(f, t) ? 0 : 20 + cost(f, t);
+    // A swap changes two cells only, so only the colours of those cells (and the convert colour) are scored again.
+    const childScores = (parent, f, touched) => {
+      const cc = parent.slice();
+      for (let i = 0; i < need.length; i++) if (touched.has(need[i])) cc[i] = colourScore(f, need[i]);
+      return cc;
     };
     const endList = E.endCells ? E.endCells.map(e => e.y * W + e.x) : null;
     const endDist = pos => endList === null ? 0 : Math.min(...endList.map(e => dist(e, pos)));
@@ -3863,11 +3864,12 @@ class HaveSearch {
 
     let beam = [];
     const startF = Int8Array.from(this.board.grid.flat());
+    const startCC = need.map(t => colourScore(startF, t));
     for (let p = 0; p < N; p++) {
       const x = p % W, y = (p / W) | 0;
       if (flags !== null && (flags[y][x] & CELL_FLAGS.NO_PICKUP) !== 0) continue;
       if (startSet && !startSet.has(x + ',' + y)) continue;
-      beam.push({f: startF, pos: p, path: [p], dirs: [], prev: -1, sc: 0});
+      beam.push({f: startF, pos: p, path: [p], dirs: [], prev: -1, sc: 0, cc: startCC});
     }
     const rank = c => [c.avoided, -c.combos, c.path.length];
     const betterC = (a, b) => {
@@ -3893,13 +3895,15 @@ class HaveSearch {
             if (blocked) continue;
           }
           const f = s.f.slice();
-          if (E.convertType !== null && s.path.length <= E.convertCount) f[n] = E.convertType;
+          const touched = new Set([tyOf(s.f[s.pos]), tyOf(s.f[n])]);
+          if (E.convertType !== null && s.path.length <= E.convertCount) { f[n] = E.convertType; touched.add(E.convertType); }
           const tmp = f[s.pos]; f[s.pos] = f[n]; f[n] = tmp;
           const key = f.join(',') + '|' + n;
           if (seen.has(key)) continue;
           seen.add(key);
           const path = s.path.concat(n);
-          const sc0 = score(f);
+          const cc = childScores(s.cc, f, touched);
+          let sc0 = 0; for (const v of cc) sc0 += v;
           let sc = sc0 + path.length * 0.05 + endDist(n) * 0.1;
           if (sc0 === 0) {
             evaluated++;
@@ -3921,7 +3925,7 @@ class HaveSearch {
               }
             } else sc += 1;
           }
-          next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc});
+          next.push({f, pos: n, path, dirs: s.dirs.concat(d.name), prev: s.pos, sc, cc});
         }
       }
       if (next.length === 0) break;
@@ -3942,6 +3946,7 @@ class HaveSearch {
   }
 }
 
+// Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, applyDragSwap};
 }

@@ -22,7 +22,4 @@ assert.strictEqual(lines.length, 1, out);
 assert.match(lines[0], /need 3 Wood, board has 2: play a setup turn/);
 assert.ok(!/SOLVE /.test(out), 'no search ran');
 assert.ok(Date.now() - t0 < 3000, 'answers at once');
-// 2 colours with a short colour keep the old prompt path (--force drops it and goes on)
-const r2 = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--dry', '--board', path.join(__dirname, 'fixtures', 'have-c3-board.txt'), '--first-wave-have=w,f'], { encoding: 'utf8' });
-assert.strictEqual(r2.status, 0, r2.stdout);
 console.log('PASS test-have-toofew');

@@ -72,7 +72,7 @@ class Device:
     def __init__(self, serial=None, allow_wifi=False, capture_limit=WIFI_CAPTURE_LIMIT, clock=time.monotonic):
         self.serial = serial or os.environ.get('TOS_SERIAL')
         self.allow_wifi, self.capture_limit, self.clock = allow_wifi, capture_limit, clock
-        self.transport_note = None
+        self.transport_note = self.frame_time = None
         if not self.serial:
             raise ScanStop('Set TOS_SERIAL to the verified Wi-Fi phone IP:port.' if allow_wifi
                            else 'Set TOS_SERIAL to the verified USB phone serial.')
@@ -117,16 +117,27 @@ class Device:
                                f'adb timeouts on, capture limit {self.capture_limit:g} s, a lost connection stops the run, no input is repeated')
 
     def ready(self):
+        t = self.clock()
         out = self.run('shell', 'dumpsys power | grep mWakefulness; dumpsys window | grep mCurrentFocus', timeout=15)
+        if self.allow_wifi and self.clock() - t > self.capture_limit:
+            raise ScanStop(f'Wi-Fi: the awake/foreground check took {self.clock() - t:.1f} s (limit {self.capture_limit:g} s); no input sent')
         if not re.search(rb'\bmWakefulness=Awake\b', out):
             raise ScanStop('Phone is not awake. Do not unlock it.')
         if not PACKAGE_FOCUS.search(out):
             raise ScanStop('Game is not in the foreground.')
 
+    def gate(self):
+        """Before every input: awake and foreground check. Over Wi-Fi the frame the input was decided on must also be
+        fresh: the capture started at most 2 x capture_limit seconds ago, else no input is sent."""
+        self.ready()
+        if self.allow_wifi and self.frame_time is not None and self.clock() - self.frame_time > 2 * self.capture_limit:
+            raise ScanStop(f'Wi-Fi: the screen the input is based on is {self.clock() - self.frame_time:.1f} s old '
+                           f'(limit {2 * self.capture_limit:g} s); no input sent')
+
     def screencap(self):
         if not self.allow_wifi:
             return self.run('exec-out', 'screencap', '-p', timeout=20)
-        t = self.clock()
+        t = self.frame_time = self.clock()
         data = self.run('exec-out', 'screencap', '-p', timeout=2 * self.capture_limit)
         took = self.clock() - t
         if took > self.capture_limit:   # a slow link: the picture may be stale by the time it is judged
@@ -134,20 +145,20 @@ class Device:
         return data
 
     def longpress(self, x, y, ms):
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'swipe', *map(str, (x, y, x, y, ms)), timeout=10 + ms / 1000)
 
     def swipe(self, x1, y1, x2, y2, ms):
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'swipe', *map(str, (x1, y1, x2, y2, ms)), timeout=10 + ms / 1000)
 
     def back(self):
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'keyevent', '4', timeout=10)
 
     def tap(self, x, y):
         """Only used for the X of the chat room that a BACK opened (see Scanner.recover_chat)."""
-        self.ready()
+        self.gate()
         self.run('shell', 'input', 'tap', str(int(x)), str(int(y)), timeout=10)
 
 
@@ -918,7 +929,7 @@ def main(argv=None):
     p.add_argument('--debug', action='store_true', help='Log the time breakdown of every slot (press, detail, BACK, grid).')
     p.add_argument('--allow-wifi', action='store_true', help='Allow a Wi-Fi ADB phone (TOS_SERIAL must be its pinned IPv4:port). Default: USB only. '
                    'Every adb call has a timeout; a lost connection or a capture slower than --wifi-capture-limit stops the run before the next input; no input is repeated.')
-    p.add_argument('--wifi-capture-limit', type=float, default=WIFI_CAPTURE_LIMIT, metavar='SEC', help='With --allow-wifi: stop when one capture takes longer (default %(default)s).')
+    p.add_argument('--wifi-capture-limit', type=lambda v: float(v) if 0 < float(v) <= 30 else p.error('--wifi-capture-limit must be above 0 and at most 30 s'), default=WIFI_CAPTURE_LIMIT, metavar='SEC', help='With --allow-wifi: stop when one capture takes longer (default %(default)s).')
     p.add_argument('--check', action='store_true', help='Send no input: checks, one capture, grid detection, count.')
     p.add_argument('--make-anchors', nargs=2, metavar=('GRID_PNG', 'DETAIL_PNG'), help='Re-cut anchors for a new game version.')
     a = p.parse_args(argv)

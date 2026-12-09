@@ -77,6 +77,7 @@ class FakeAdb:
         self.fail_input = None
         self.lost_after_input = False
         self.slow_from, self.slow = None, 0
+        self.gate_slow = 0
         self.captures = 0
         self.lost = False
 
@@ -94,6 +95,7 @@ class FakeAdb:
         if args[:1] == ['shell'] and 'getprop' in args[1]:
             return done(b'Mi9TPro\nabc123\n')
         if args[:1] == ['shell'] and 'dumpsys' in args[1]:
+            self.clock.t += self.gate_slow
             return done(FOCUS)
         if args[:1] == ['exec-out']:
             self.captures += 1
@@ -198,6 +200,31 @@ class WifiDevice(Base):
         with self.assertRaisesRegex(sb.ScanStop, 'connection lost'):
             self.scan().scan()
         self.assertEqual(len(self.adb.inputs), 1)                # the to-top swipe was delivered, then the link dropped
+
+    def test_a_slow_awake_check_sends_no_input(self):
+        self.adb.gate_slow = sb.WIFI_CAPTURE_LIMIT + 1
+        d = self.device()
+        with self.assertRaisesRegex(sb.ScanStop, 'check took'):
+            d.longpress(540, 800, 900)
+        self.assertEqual(self.adb.inputs, [])
+
+    def test_an_old_gate_frame_sends_no_input(self):
+        d = self.device()
+        d.screencap()
+        self.clock.t += 2 * sb.WIFI_CAPTURE_LIMIT + 1    # CPU work or a stall between the capture and the input
+        for send in (lambda: d.longpress(540, 800, 900), lambda: d.swipe(540, 900, 540, 800, 300), d.back, lambda: d.tap(5, 5)):
+            with self.assertRaisesRegex(sb.ScanStop, 'old'):
+                send()
+        self.assertEqual(self.adb.inputs, [])
+        d.screencap()                                      # a fresh capture allows the input again
+        d.back()
+        self.assertEqual(self.kinds(), ['keyevent'])
+
+    def test_capture_limit_is_validated(self):
+        import contextlib, io
+        for bad in ('0', '-1', 'nan', '1e9', '31'):
+            with self.subTest(bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                sb.main(['x', '--allow-wifi', '--wifi-capture-limit', bad])
 
     def test_the_state_names_the_transport(self):
         s = self.scan()

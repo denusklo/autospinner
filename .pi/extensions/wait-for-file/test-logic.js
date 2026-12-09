@@ -115,8 +115,7 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
       return logic.waitForRead({ path: name, cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
     };
     for (const name of ['run.log', 'out.txt', 'result.json', 'notes.md', 'rows.csv']) {
-      const r = await written(name, Buffer.from('partial output
-'));
+      const r = await written(name, Buffer.from('partial output\n'));
       assert.deepEqual([r.waited, r.ms], [false, 0], name);
     }
     for (const name of ['s4.png', 'shot.jpg', 'clip.mp4', 'frame.raw', 'a.zip']) {
@@ -132,8 +131,7 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
     // a missing file is still waited for whatever the extension (the log does not exist yet)
     const w = world();
     w.tracker.start('b1', 'bash', { command: 'sleep 1; echo x > new.log' });
-    w.at(1000, () => w.files.set(path.join(cwd, 'new.log'), Buffer.from('x
-')));
+    w.at(1000, () => w.files.set(path.join(cwd, 'new.log'), Buffer.from('x\n')));
     w.at(1100, () => w.tracker.end('b1'));
     r = await logic.waitForRead({ path: 'new.log', cwd, tracker: w.tracker, fsApi: w.fsApi, sleep: w.sleep, now: w.now });
     assert.equal(r.waited, true);

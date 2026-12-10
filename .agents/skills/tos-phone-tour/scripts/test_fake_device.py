@@ -337,6 +337,12 @@ class TurnMode(unittest.TestCase):
         self.assertIn('what it would do next is not shown', note)
         self.assertEqual(tr.classify_stop('recording ends: scene has no gate frame', 1, 3, {}, {})[0], rs.CANNOT)
 
+    def test_a_wave_above_the_plan_is_cannot_replay_not_a_stop(self):
+        import turn_replay as tr
+        data = {'waves': [{}] * 5}
+        self.assertFalse(tr.beyond_plan(5, data))
+        self.assertTrue(tr.beyond_plan(6, data))
+
     def test_the_stop_names_the_scene_it_belongs_to(self):
         import turn_replay as tr
         moves = [(rs.Turn(name=n), None) for n in ('v1', 'v2', 'b3w3')]

@@ -196,6 +196,12 @@ def classify_stop(reason, sent, remaining, own_options, wave_options):
     return rs.STOP, 'unexpected stop'
 
 
+def beyond_plan(wave, data):
+    """True when the wave number of a recorded move is above the number of waves of the plan (a recording that mixes two battles, or
+    more defenders than five): turn.py cannot be started on it, so the row is cannot-replay, not an unexpected stop."""
+    return wave > len(data['waves'])
+
+
 def stop_scene(moves, index, sent):
     """Name of the recorded move at which the stop happened (the scene turn.py was at), or None after the last one."""
     at = index + sent
@@ -260,6 +266,12 @@ def play_battle(session, folder, number, battle, ctx):
             wave = waves[index]
             started = time.time()
             label = f'battle{number}:W{wave}'
+            if beyond_plan(wave, data):
+                rows.append(rs.Row(session, label, 'turn', 'played', '-', rs.CANNOT,
+                                   [f'wave {wave} is above the {len(data["waves"])} waves of the plan: the recording mixes battles or has more defenders'])
+                            )
+                index += sum(1 for w in waves[index:] if w == wave)
+                continue
             work = Path(tempfile.mkdtemp(prefix='replay-turn-', dir=ctx['work']))
             profile = None if ctx.get('transport') == 'wifi' else (moves[index][1].get('profile') or None)
             dev = fake_device.FakeDevice(scenes[index:], serial=ctx['serial'], advance_on_drag=True)

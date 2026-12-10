@@ -121,3 +121,18 @@ Built: `sticky`, `blessed`, `shot` states; `phone/tools/state_kinds.py` recognis
 - **Never merge duplicate cards into each other** (user: "never B"): extra copies of a card stay as separate cards unless the user names the exact cards and the operation.
 - **Feeding material cards (強化素材) into a card needs a plan first**: for each material its real use from the wiki (experience, skill level, evolution or other), the receiving card, experience gained, level reached and coin cost; then the user's approval of the exact cards.
 - 移至素材背包 accepts only cards the game lists as movable (Dual Max / Skill Lv. Max): the 14 強化素材 cards of the 2026-12-09 scan are not movable.
+
+## G. State on 2026-12-10 (after work orders 46 to 64)
+
+- **Game.** 多重分裂 地獄級 cleared (高階 task row done) with team 1-26. Open in 高階: 淪喪於光芒 地獄級 (team 1-27 is saved), the stamina bar, summons.
+- **Game.** Arena rank is Platinum. Backpack was 876/915. The local card list is about 49 cards out of date.
+- **Merged, not proven on the phone.** `turn.py` across ordinary waves; STATUS with wave and enemy HP; exit 0 on the killing turn.
+- **Merged, not proven on the phone.** Animated states by kind (sticky, blessed, shot, enhanced); the unreadable-mark rule; the answer store that skips one bad entry.
+- **Merged, not proven on the phone.** Solver: touch-ends-move cells, exact first-batch count, enhanced targets, own escalation of beam and path.
+- **Merged, not proven on the phone.** `wifi-hold` and the device-side drag schedule; `scan_backpack.py --update`; `growth_read.py` and `growth_plan.py` (no input).
+- **Proven on the phone.** `fast-hold` over USB: 17 of 17 scored turns matched. Over Wi-Fi: 1 miss in 2, so `wifi-hold` needs a live sample.
+- **Next on the phone.** The arena test of `phone/screenshots/arena-task/ARENA-1210-PLAN.md` (Sonnet against Haiku as operator, seconds per turn).
+- **Next on the phone.** Read the 預設隊伍 tab before a relic entry; then 淪喪於光芒 over USB; then an update scan.
+- **Open Mediums.** Review 60 M1 (`board_answers.py` frame check wording and test); review 62 and 64 leftovers are fixed. Review 55 M4 is fixed.
+- **Open, not built.** A tapping tool for card growth (the user presses every final confirm); helper selection (A5); a combo counter reader for STATUS.
+- **Tests.** Full check about 190 to 260 s for 86 files; fast tier about 40 s. After a solver or reader change run `node docs/shared-harness/regen-test-caches.js`.

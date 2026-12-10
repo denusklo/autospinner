@@ -13,7 +13,7 @@ from build_portrait_dataset import ARCHIVE, detail_ocr, inventory_slot, portrait
 from match_portrait import advisory_gallery, nearest
 from model_store import DATASETS, rune_path, sha
 from rune_data import cells, digest, frame
-from review_queue import FIELDS as LABEL_FIELDS, register
+from review_queue import FIELDS as LABEL_FIELDS, register, store
 from shadow_board import UNSCORED, board_labels, detected, independent_detected
 from train_cell_classifier import features
 
@@ -76,6 +76,7 @@ def outcome(plan, post_rows, after_bases, first_only=False):
 
 
 def record(review, crop, meta):
+    review=store(review)
     meta=dict(meta,crop_hash=sha(crop.tobytes()))
     blob=json.dumps(meta,sort_keys=True,ensure_ascii=False).encode('utf-8'); key=sha(blob)
     dest=review/'items'/key; dest.mkdir(parents=True,exist_ok=True)

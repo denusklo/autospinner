@@ -111,7 +111,7 @@ def form_from_payload(review, key, payload):
 
 
 def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
-    review = Path(review)
+    review = q.store(review)
     key = payload.get('key', '')
     form = form_from_payload(review, key, payload)
     before = q.sheet(review).get(key)                        # the answer this one replaces (a correction), if any

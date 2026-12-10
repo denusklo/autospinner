@@ -11,6 +11,7 @@ import time
 
 REPO=Path(__file__).resolve().parents[2]
 REVIEW=REPO/'phone/datasets/review'
+SANDBOX_ENV='TOS_EVAL_SANDBOX'   # work order 66 (backlog C2): set by eval runners and by run-tests.js
 FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks','answer','extra')
 RUNE_PROMPT='What are the rune type, state, and handling?'
 CARD_PROMPT='What is the name on this card?'
@@ -97,6 +98,33 @@ def selected_states(choices,new_state):
     return state
 
 
+class SandboxRefused(ValueError):
+    """An eval or test run tried to write into the user's real review store."""
+
+
+def real_stores(repo=None):
+    """The review folders that hold the user's real answers: this checkout's and, in a worktree, the main checkout's."""
+    repo=Path(repo or REPO)
+    found={(repo/'phone/datasets/review').resolve()}
+    git=repo/'.git'
+    if git.is_file():   # a worktree: '.git' names <main>/.git/worktrees/<name>
+        m=re.match(r'gitdir:\s*(.+?)[/\x5c]\.git[/\x5c]worktrees[/\x5c]',git.read_text(encoding='utf-8',errors='replace').strip())
+        if m: found.add((Path(m.group(1))/'phone/datasets/review').resolve())
+    return found
+
+
+def store(review=None,repo=None):
+    """THE function that resolves a review folder for writing (every writer calls it). With TOS_EVAL_SANDBOX set (not empty, not 0)
+    the real store is refused, so an eval agent or a test can never add questions or answers to it. Give such a run its own folder."""
+    path=Path(review) if review is not None else REVIEW
+    if os.environ.get(SANDBOX_ENV,'').strip() not in ('','0'):
+        here=path.resolve()
+        for real in real_stores(repo):
+            if here==real or real in here.parents:
+                raise SandboxRefused(f'{SANDBOX_ENV} is set (eval or test run): the real review store {real} is not written. Use a folder of your own (--review PATH).')
+    return path
+
+
 def item(review,key):
     if not re.fullmatch('[0-9a-f]{64}',key): raise ValueError('Invalid item ID.')
     raw=(review/'items'/key/'item.json').read_bytes()
@@ -118,6 +146,7 @@ def sheet(review):
 
 
 def change(review, update):
+    review=store(review)
     review.mkdir(parents=True,exist_ok=True); lock=review/'labels.lock'
     with lock.open('x'): pass
     try:

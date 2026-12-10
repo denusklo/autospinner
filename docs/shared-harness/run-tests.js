@@ -105,6 +105,7 @@ function plan(files, tiers, full) {
 function testEnv() {
   const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
   if (!env.FREEZE_CACHE) env.FREEZE_CACHE = 'strict';
+  env.TOS_EVAL_SANDBOX = '1';   // tests never write the real review store (review_queue.store refuses it)
   for (const name of ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS']) if (!env[name]) env[name] = '1';
   const main = mainFolder();
   if (main !== ROOT) {

@@ -16,13 +16,14 @@ from hashlib import sha256
 from build_portrait_dataset import ARCHIVE, center, label_detail, portrait, screen
 from feedback import local, record
 import review_queue as q
-from review_queue import (CARD_PROMPT, RUNE_PROMPT, REVIEW, QuestionIndex, answered, item, normalize_lines,
+from review_queue import (store, CARD_PROMPT, RUNE_PROMPT, REVIEW, QuestionIndex, answered, item, normalize_lines,
                           prompt_version, register, sheet, state_names)
 from rune_data import cells, digest, frame
 
 
 def ask(run, coords, *, card=False, image=None, detail=None, slot='', center_y=None, layout='detail', review=REVIEW, question=None, deferred=False, reask=False):
     # reask: ask again about ONE item that is already in the queue (a correction); the pane tool pre-fills the saved answer.
+    review=store(review)
     run=run.resolve()
     if not coords or len(set(coords))!=len(coords) or (card and len(coords)!=1): raise ValueError('Specify distinct cells or one card.')
     image=local(run,image or ('grid.png' if card else 'ref.png')); h=digest(image)

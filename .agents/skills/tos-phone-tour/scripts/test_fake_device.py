@@ -1,5 +1,7 @@
 """Work order 65: the fake phone and the pure parts of the replay rig. Synthetic frames, no recorded data, no solver, no OCR, no
 adb, no touch. (The slow test test_replay_session.py replays real recorded sessions.)"""
+import contextlib
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -388,6 +390,17 @@ class TurnMode(unittest.TestCase):
         self.assertEqual(verdict('solver_refused:[TOS] ABORT', own={'first-combos': '5+'}, wave={'first-combos': '5+'}), rs.STOP)
         # the same refusal where the live move used other options than the one set of its wave: the replay cannot say
         self.assertEqual(verdict('solver_refused:[TOS] ABORT', own={'first-combos': '6+'}, wave={'first-combos': '5+'}), rs.CANNOT)
+
+    def test_only_is_refused_in_turn_mode_and_the_table_counts_uncertain_drags(self):
+        """Review 68 L6 and L7."""
+        with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
+            rs.main(['arena-1209', '--tool', 'turn', '--only', 't2'])
+        self.assertEqual(raised.exception.code, 2)
+        quiet = rs.Row('s', 'a', 'turn', 'played', 'sent 1', rs.SAME, ['the live move ended exit 3 too (window expired, uncertain): the same stop is right'])
+        plain = rs.Row('s', 'b', 'turn', 'played', 'sent 1', rs.SAME, ['expected stop'])
+        text = rs.table({'s': [quiet, plain]})
+        self.assertIn('same only because the live move ended exit 3 too: 1', text)
+        self.assertNotIn('ended exit 3 too', rs.table({'s': [plain]}))
 
     def test_recording_ends_is_not_better_and_not_hidden(self):
         import turn_replay as tr

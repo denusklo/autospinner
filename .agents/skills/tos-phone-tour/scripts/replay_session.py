@@ -795,6 +795,9 @@ def table(all_rows):
     workers = sorted({r.workers for r in every if r.workers})
     if workers:
         lines.append('solver workers: ' + ', '.join(map(str, workers)) + ' (cores minus 1: state counts, plans and the number of with-more-work rows change with it)')
+    by_exit3 = sum(1 for r in every if r.verdict == SAME and any('ended exit 3 too' in d for d in (r.detail if isinstance(r.detail, list) else [str(r.detail)])))
+    if by_exit3:   # review 68 L6: these rows show no evidence about the code after the move
+        lines.append(f'same only because the live move ended exit 3 too: {by_exit3} (an uncertain drag; no evidence about the code after the move)')
     breakdown = better_breakdown(every)
     if breakdown:
         lines.append('better: ' + ', '.join(f'{v} {k}' for k, v in breakdown.items()))
@@ -835,13 +838,15 @@ def main(argv=None):
                                 allow_abbrev=False)
     p.add_argument('session', nargs='?', help='recorded session folder (under phone/screenshots, or a path), e.g. arena-1209')
     p.add_argument('--from', dest='start', metavar='NAME', help='start at this turn')
-    p.add_argument('--only', metavar='NAME,NAME', help='replay only these turns')
+    p.add_argument('--only', metavar='NAME,NAME', help='replay only these turns (--tool spin only; turn mode takes --from)')
     p.add_argument('--tool', choices=['spin', 'turn'], default='spin', help='spin: every recorded turn alone; turn: whole battles with turn.py --plan')
     p.add_argument('--all', action='store_true', help='every session of the work order, one summary table')
     p.add_argument('--transport', choices=['usb', 'wifi'], default='usb', help='usb: recorded profile, host schedule (default). wifi: Wi-Fi serial, wifi-hold, device schedule')
     p.add_argument('--list', action='store_true', help='list the recorded turns and exit')
     p.add_argument('--json', type=Path, help='write the rows as JSON')
     a = p.parse_args(argv)
+    if a.only and a.tool == 'turn':
+        p.error('--only works with --tool spin; turn mode takes --from (it plays whole battles)')   # review 68 L7
     use_main_folder_data()
     sessions = SESSIONS if a.all else [a.session] if a.session else None
     if not sessions:

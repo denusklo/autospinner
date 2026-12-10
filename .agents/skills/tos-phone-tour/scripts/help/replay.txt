@@ -1,7 +1,7 @@
 Replay a recorded session offline (replay_session.py, fake_device.py, turn_replay.py)
 =====================================================================================
 
-Usage: replay_session.py SESSION [--from NAME] [--only NAME,NAME] [--tool spin|turn] [--transport usb|wifi] [--list] [--json FILE]
+Usage: replay_session.py SESSION [--from NAME] [--only NAME,NAME (spin only)] [--tool spin|turn] [--transport usb|wifi] [--list] [--json FILE]
        replay_session.py --all [--tool spin|turn]          every session of the work order, one summary table
 
 No phone, no adb, no touch. Run it with the repository .venv Python (it needs the node solver, the OCR model and the saved data).
@@ -100,3 +100,5 @@ Only the arena sessions (arena-1209, arena-t1) are played as battles; the other 
 fake_device.py is also a library: FakeDevice(scenes).installed() patches the adb seam (subprocess.check_output of `adb -s SERIAL ...`),
 the MaaTouch stream, the clock and the self-test of the phone's sleep loop, and refuses to start a real adb process.
 Tests: test_fake_device.py (fast, synthetic) and test_replay_session.py (slow tier: two short recorded sessions).
+
+Turn mode takes --from only (`--only` is refused). The table prints `same only because the live move ended exit 3 too: N`: those rows are uncertain drags and show no evidence about the code after the move.

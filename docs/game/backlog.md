@@ -49,6 +49,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 - **Problem.** A second `turn.py` call in the same run folder stops with `next_wave_identity_unverified`; after each wave the agent must start a new run by hand. Goal: one run per stage.
 - **Evidence.** Eval 3 rehearsal notes in `docs/instruction-audit/SCORECARD-EVAL3.md`; work order 32 (wave detection) in `REPORT.md`.
+- **Status.** Work order 63 (branch wo/wo63): the loop goes on across waves of one run when the plan says `ordinary` and the identity check passes (PvE: wave book, as before; arena: new `turn.arena_next_wave`, bars full and different, same header, party and HP maximum); it stops with `plan_handoff:..` for agent, puzzle and freeze waves and with the identity reasons otherwise; one STATUS line per move, one `WAVE n/total cleared|stopped` line per wave. A killing move whose window expires counts as played with a result screen, a verified next wave or the next arena defender. Tested with saved and synthetic frames only; no live test yet. Limit: an arena defender whose HP bar is hidden by effects (arena-1209 wave 4) has no readable bar, so the loop stops there as before.
 
 ### A5. Helper selection tool
 
@@ -58,7 +59,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 ### A6. Fast drag profile is not calibrated; routes are short and combos low
 
 - **Problem.** `drag.py` has a `fast` touch profile (work order 31) that was never calibrated on the phone, so every drag uses the slow default (about 0.15 s per cell). Because drags are slow, plans use short routes and small combo targets.
-- **Build.** Run the calibration procedure in `scripts/help/drag.txt` on 干擾 2 (育成訓練, 1 stamina; needs the user's stamina approval), choose the fastest profile with zero missed swaps, make it the default. Then raise `--max-path` and combo targets (30+ moves, larger beam) and measure. Also calibrate the freeze-probe move-time budget (it refused good routes: "needs 4.9 s, 3.2 s left") from the recordings in `phone/screenshots/demo204-20261206-105627/` and `demo703-20261206-125309/`.
+- **Build.** Run the calibration procedure in `scripts/help/drag.txt` on 干擾 2 (育成訓練, 1 stamina; needs the user's stamina approval), choose the fastest profile with zero missed swaps, make it the default (done by transport in work order 58: USB `fast-hold`, live result 2026-12-09 USB 17/17 match, Wi-Fi 1/2). Then raise `--max-path` and combo targets (30+ moves, larger beam) and measure. Also calibrate the freeze-probe move-time budget (it refused good routes: "needs 4.9 s, 3.2 s left") from the recordings in `phone/screenshots/demo204-20261206-105627/` and `demo703-20261206-125309/`.
 
 ## B. User-facing tools
 

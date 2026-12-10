@@ -37,7 +37,7 @@ class Format(unittest.TestCase):
                 wave_counters=[])
 
     def test_battle_line_has_every_field(self):
-        f = fields(status.line(self.DATA, board='ordinary', changed='yes', wave=2))
+        f = fields(status.line(self.DATA, board='ordinary', changed='yes', wave=2, verified=True))   # work order 63: a declared wave needs the enemy of the frame before
         self.assertEqual((f['wave'], f['hp'], f['enemy_cd'], f['board'], f['screen'], f['changed'], f['combos_seen']),
                          ('2', '120/200 (60%)', '2,1', 'ordinary', 'battle', 'yes', '?'))
 

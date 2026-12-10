@@ -50,8 +50,9 @@ for (const name of ['c2', 'c3']) {
     const r = await run(['--board', file, '--first-wave-have=w,f,g,l,d']);
     assert.strictEqual(r.code, 0, r.out);
     assert.match(r.out, /engine=HaveSearch\(/);
-    // Deterministic work bound (states generated), not a clock: measured about 230000, natural cap 480000.
-    assert.ok(Number(field(r.out, /HAVE_SEARCH_STATES=(\d+)/)) <= 480000, 'states');
+    // Deterministic work bound (states generated), not a clock: measured about 230000, natural cap 480000;
+    // 350000 fails on a slowdown in work that the natural cap would still allow (review 47).
+    assert.ok(Number(field(r.out, /HAVE_SEARCH_STATES=(\d+)/)) <= 350000, 'states');
     assert.match(r.out, /FIRST_WAVE_HAVE_RESULT=.* ok/);
     const { pts, sim } = replay(readLetters(file), field(r.out, /\[TOS\] PATH=(.*)/));
     assert.ok(pts.length - 1 <= 30, 'move limit');

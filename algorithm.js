@@ -3878,7 +3878,9 @@ class HaveSearch {
     this.maxPath = options.maxPath ?? 30;
     this.extraSteps = options.extraSteps ?? 6;
     // The budget counts work (child states generated), never time: a time budget aborts under machine load.
-    // Natural bound: beam x moves x steps; options.maxStates can only lower it.
+    // Natural bound: beam x moves x steps; options.maxStates can only lower it. The check is made at the start of a step, so one
+    // step can overshoot by up to beam x moves; on a large board this cap can end the search before maxPath steps (deterministic,
+    // but not the same as "no limit") (review 47).
     this.maxStates = Math.min(options.maxStates ?? Infinity, 4 * this.beamWidth * this.maxPath);
     // Work order 59: optional second guard for the escalation ladder (Date.now() value). Checked at every step and every 64 beam
     // states, so one wide step cannot run far past it. Default none: the plain search is bounded by work only.
@@ -4221,11 +4223,12 @@ class ExactRunesSearch {
     const hazard = options.hazardPositions ? new Set(options.hazardPositions.map(p => p.x * 10 + p.y)) : null;   // a plan that dissolves one is refused
     // Frozen and cursed runes travel with a swap: with a cell that cannot dissolve on the board, a move can put such a rune into the dead
     // cell and a normal rune into a live one, so the cell count below is not a bound. No proof then (a strict refusal, not a case to handle).
+    // A hazard cell (a dissolve there is refused) is such a cell as well.
     let badRune = false, deadCell = false;
     for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) {
       const v = board.get(x, y), fl0 = flags === null ? 0 : flags[y][x];
       if (v === FROZEN || isCursed(v)) badRune = true;
-      if (sealed.includes(x) || (fl0 & CELL_FLAGS.NO_DISSOLVE) !== 0) deadCell = true;
+      if (sealed.includes(x) || (fl0 & CELL_FLAGS.NO_DISSOLVE) !== 0 || (hazard !== null && hazard.has(x * 10 + y))) deadCell = true;   // a hazard cell is dead too (review 61)
     }
     if (badRune && deadCell) return null;
     const counts = Array(6).fill(0);

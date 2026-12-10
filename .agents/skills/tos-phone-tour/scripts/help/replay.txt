@@ -88,7 +88,7 @@ Replays the saved live turn.py loops (turn-loop-* with arena-start.png and turn-
 whole battles with `turn.py RUN --plan COPY --wave N --max-turns 12`, as the next live session runs it: COPY is plans/arena.json with
 every wave that was played by a recorded spin ordinary (its options in the plan) and the others (puzzle waves played by hand) on agent.
 The fake phone advances to the next recorded move after every drag, whatever route turn.py chose. A segment ends at the first stop; the
-row lists the stop, the WAVE lines and the last STATUS line. Expected stops (same): plan_handoff (turn.py is run for real on a wave of mode agent: a puzzle wave with no spin move), stage_finished,
+row lists the stop, the WAVE lines and the last STATUS line. Expected stops (same): plan_handoff (turn.py is run for real on a wave of mode agent: a puzzle wave with no spin move), stage_finished, battle_ended (the loading screen, the VICTORY banner or the result: work order 68), `drag_uncertain_do_not_resend` where the live move ended exit 3 too (the observation window expired: never resend is right on both sides),
 max_turns. `recording ends` after every recorded move of the segment was played is `same` with a note (what turn.py would do next is not
 shown); before that it is cannot-replay. A `solver_refused` at a move whose live options differ from the one option set that a wave of a
 plan can have is cannot-replay; with the same options it is UNEXPECTED-STOP. Any other stop (also unknown_or_special_cell and every

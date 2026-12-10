@@ -65,18 +65,24 @@ class ArenaBattle(unittest.TestCase):
         self.assertEqual((row.live, row.now, row.verdict), ('played', 'refused', rs.WORSE), row.line())
         self.assertIn('unknown_or_special_cell', row.line())
 
-    def test_the_verdict_does_not_depend_on_the_wall_clock_and_more_work_is_not_better(self):
-        """Review 65 round 2, H1. x7 (dry run, live: no route) needs 1,358,031 solver states: more than the work budget of the replay (1 M,
-        about the live cap of 8 s), so the real tool may or may not find it, depending on the machine. The row must say `with-more-work`
-        and name the option, never `better`. q7 needs 431,653 states: inside the budget, `better`. Both numbers are the same on every run."""
+    def test_a_plan_beyond_the_work_budget_is_never_better_and_one_inside_it_is(self):
+        """Review 65 round 2 H1 and round 3 M2. The replay solves with a fixed work budget (1 M states, no time cap): the same on every run of
+        ONE machine. The solver shards its beam over (cores - 1) workers, so the exact state counts, the plans and the number of
+        with-more-work rows change with the core count: this test asserts verdict classes only. x7 (dry run, live: no route) needs more
+        than 1 M states on the 16-core development PC: it must be `with-more-work` or (on a machine where even the full run fails) `same`,
+        never `better`. q7 needs about 0.43 M states there: `better`."""
         rows = rows_of('arena-1209', ['x7', 'q7'])
         x7, q7 = rows['x7'], rows['q7']
-        self.assertEqual((x7.now, x7.verdict), ('dry-ok', rs.LATER), x7.line())
-        self.assertIn('solver states=1358031 of 4000000', x7.line())
-        self.assertIn('--search-ms=0', x7.line())
+        self.assertNotEqual(x7.verdict, rs.BETTER, x7.line())
+        self.assertIn(x7.verdict, (rs.LATER, rs.SAME), x7.line())
+        self.assertIn('solver states=', x7.line())
+        if x7.verdict == rs.LATER:
+            self.assertIn('--search-ms=0', x7.line())
+        else:
+            self.assertIn('also found no plan', x7.line())
         self.assertEqual((q7.now, q7.verdict), ('dry-ok', rs.BETTER), q7.line())
-        self.assertIn('solver states=431653 of 1000000', q7.line())
         self.assertIn('was refused live [solver: ABORT=first-combos', q7.line())
+        self.assertIsNotNone(q7.workers)
 
     def test_turn_py_plays_the_first_defenders_with_an_arena_plan_and_stops_at_the_puzzle_wave(self):
         import tempfile

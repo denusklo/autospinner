@@ -252,6 +252,16 @@ def check_turn_plans(work, dev):
     return broken
 
 
+def work_budget_used(work):
+    """True when a plan log that turn.py wrote in WORK says `LADDER_WORK ... stopped_by=states`: the replay's work budget ended the search
+    (not a proof that no plan exists; review 65 round 3, L3)."""
+    for log in sorted(work.glob('turn-loop-*/turn-*.log')):
+        facts = rs.plan_facts(log.read_text(encoding='utf-8-sig', errors='replace'))
+        if facts['ladder'] and facts['ladder']['stopped_by'] == 'states':
+            return True
+    return False
+
+
 def play_battle(session, folder, number, battle, ctx):
     """Replay one battle with turn.py. Returns Row objects, one per segment (a run of waves between two stops)."""
     import fake_device
@@ -310,6 +320,9 @@ def play_battle(session, folder, number, battle, ctx):
             at = moves[index + sent][0] if index + sent < len(moves) else None
             verdict, note = classify_stop(reason, sent, len(moves) - index, own_options(at, stage_plan) if at else {}, solver_of.get(waves[min(index + sent, len(moves) - 1)], {}))
             row.verdict = verdict
+            if verdict == rs.STOP and reason.startswith('solver_refused') and work_budget_used(work):
+                row.verdict = verdict = rs.CANNOT
+                note = f'the replay stopped the search at its work budget ({rs.WORK_STATES} states), not a proof that no plan exists'
             if verdict != rs.SAME or not note.startswith('expected'):
                 row.detail.append(note + (f' ({scene[0]} {scene[1]})' if scene else ' (after the last recorded move)'))
             broken = check_turn_plans(work, dev)

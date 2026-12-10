@@ -27,7 +27,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_status.py": 2,
     ".agents/skills/tos-phone-tour/scripts/test_wifi_observer.py": 2,
     ".agents/skills/tos-phone-tour/scripts/test_kinds_62.py": 3,
-    ".agents/skills/tos-phone-tour/scripts/test_replay_session.py": 3
+    ".agents/skills/tos-phone-tour/scripts/test_replay_session.py": 5
   },
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"

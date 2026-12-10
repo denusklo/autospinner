@@ -67,11 +67,12 @@ class ArenaBattle(unittest.TestCase):
 
     def test_the_verdict_does_not_depend_on_the_wall_clock(self):
         """Review 65 H1: x7 is a dry run that needs the solver ladder (no route at the live time cap, 41 moves with the state budget). It
-        gave different verdicts on different runs with the 8 s time cap. Without the cap two runs give the same row."""
-        first, second = rows_of('arena-1209', ['x7'])['x7'], rows_of('arena-1209', ['x7'])['x7']
-        self.assertEqual(first.line(), second.line())
-        self.assertEqual((first.now, first.verdict), ('dry-ok', rs.BETTER), first.line())
-        self.assertIn('was refused live [solver: ABORT=first-combos', first.line())
+        gave different verdicts on different runs with the 8 s time cap. The solver now runs with --search-ms=0 (test_fake_device checks the
+        flag; one real run here checks the outcome, the second run of round 2 was left out: 20 s of solver time for nothing more)."""
+        row = rows_of('arena-1209', ['x7'])['x7']
+        self.assertEqual((row.now, row.verdict), ('dry-ok', rs.BETTER), row.line())
+        self.assertIn('was refused live [solver: ABORT=first-combos', row.line())
+        self.assertNotIn('unstable', row.line())
 
     def test_turn_py_plays_the_first_defenders_with_an_arena_plan_and_stops_at_the_puzzle_wave(self):
         import tempfile

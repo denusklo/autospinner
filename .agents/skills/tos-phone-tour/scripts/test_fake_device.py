@@ -305,6 +305,40 @@ class Review65(unittest.TestCase):
         self.assertEqual(rs.better_breakdown(rows), {'dry run': 1})   # the with-more-work row is not counted as better
         self.assertEqual(rs.summary(rows), {'more-work': 1, 'better': 1})
 
+    # round 3 M2, L2, L4, L3
+    def test_the_worker_count_is_read_and_shown_in_the_table(self):
+        self.assertEqual(rs.plan_facts('[TOS] WORKERS=15 (beam sharded)' + chr(10))['workers'], 15)
+        row = rs.Row('s', 'a', 'spin', 'dry-fail', 'dry-ok', rs.BETTER)
+        row.workers = 15
+        self.assertIn('solver workers: 15', rs.table({'s': [row]}))
+        self.assertNotIn('solver workers', rs.table({'s': [rs.Row('s', 'a', 'spin', 'played', 'played', rs.SAME)]}))
+
+    def test_a_failed_full_run_is_said(self):
+        text = rs.full_failed_note(dict(states=1002394, budget=4000000, ms=9000, stopped_by='states'))
+        self.assertIn('also found no plan', text)
+        self.assertIn('4000000', text)
+
+    def test_a_stand_in_frame_cannot_show_an_animated_live_cause(self):
+        class Dev:
+            extra = ['gate frame = reference frame (no drag was recorded)']
+        self.assertTrue(rs.stand_in_note(Dev(), 'The saved user answers are invalid (Source frame changed.)'))
+        self.assertTrue(rs.stand_in_note(Dev(), 'Unknown or special rune without a user answer: 1,4:Water^'))
+        self.assertEqual(rs.stand_in_note(Dev(), 'ABORT=first-combos first=4'), [])
+        Dev.extra = []                                                      # a real gate frame was recorded: nothing to say
+        self.assertEqual(rs.stand_in_note(Dev(), 'Source frame changed'), [])
+
+    def test_a_refused_plan_that_ran_out_the_work_budget_is_not_a_proof(self):
+        import tempfile
+        import turn_replay as tr
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            loop = work / 'turn-loop-x'
+            loop.mkdir()
+            (loop / 'turn-001.log').write_text('[TOS] LADDER_WORK states=1001000 of 1000000 ms=3000 stopped_by=states result=not-found' + chr(10), encoding='utf-8')
+            self.assertTrue(tr.work_budget_used(work))
+            (loop / 'turn-001.log').write_text('[TOS] LADDER_WORK states=900 of 1000000 ms=30 result=not-found' + chr(10), encoding='utf-8')
+            self.assertFalse(tr.work_budget_used(work))                       # the search ended by itself: that is a real refusal
+
     # round 2 L2: the answer store
     def test_a_live_refusal_about_the_answer_store_is_flagged(self):
         self.assertTrue(rs.answer_store_refusal('Refused before touch. GuardRefusal: The saved user answers are invalid (Source frame changed.).'))

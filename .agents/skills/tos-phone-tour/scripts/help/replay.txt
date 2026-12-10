@@ -30,16 +30,23 @@ WHAT IS FAKED (everything else is today's real code)
   - the clock (`drag`, `spin_one`, `turn`): a capture costs 0.45 s, a query 0.02 s, `sleep` only moves the clock. The seconds that the
     solver and the OCR really take are not charged to it.
   - `drag.pacer_test`: the self-test of the phone's sleep loop always passes with a good result (the device schedule never falls back).
-  - the solver's WORK budget, not its clock. The live tool stops a search at 8 s of wall clock (`--search-ms`, default 8000): on a slower or
-    busier machine that is less work, so two live runs on the same frame can differ (arena-1209 x7: found, not found). The replay cannot
-    copy a clock. It runs with `--search-ms=0 --search-states=1000000` (WORK_STATES, about 8 s here; 0.6 to 1.5 million states on other
-    machines), so a row is the same on every run. A plan found within that budget counts (`better` / `same`). A turn that ran out the
-    budget is run again with the full default budget (4 million states, no time cap): a plan found only by that run is the verdict
-    `with-more-work` (column `more-work`, NOT counted as better): the live tool may or may not find it, depending on the machine; add
-    `--search-ms=0` to the spin options to get it for sure. Every row with a ladder prints `solver states=N of BUDGET (S ms here)`.
-    Compare a row with a live run with this in mind: a replay `same` or `better` means "within about 8 s of work", not "the live tool
-    will find it". A plan log with `stopped_by=time` makes the row cannot-replay (unstable). Turn mode uses the work budget only (no
-    second run), with `--solver-seconds 120` as a hang guard; a `solver_timeout` stop is cannot-replay.
+  - the solver's WORK budget, not its clock. The live tool stops a search at 8 s of wall clock (`--search-ms`, default 8000): that is more
+    or less work on a faster or a busier machine, so two live runs on the same frame can differ. The replay cannot copy a clock. It runs
+    with `--search-ms=0 --search-states=1000000` (WORK_STATES). WHAT THAT GUARANTEES: the same row on every run on ONE machine. WHAT IT
+    DOES NOT: the same numbers on another machine. The solver shards its beam over (cores - 1) workers (phone/parallel.js), so with
+    another core count the state counts, the plans (moves, combos) and the number of `with-more-work` rows change (arena-1209 x7 on 4
+    or 8 cores: not found even by the full run). The tables print `solver workers: N` and every row `workers=N`. Run the table on the PC
+    that plays the live session: the live tool also uses cores minus 1, so the comparison is fair there.
+    HOW BIG IS THE BUDGET: on the 16-core development PC 1 million states take 3 to 4 s (idle), and the live cap of 8 s is about 2.3
+    million states; on a busy machine the live cap gave 0.6 to 1 million. WORK_STATES = 1 M is the careful end: a plan found within it
+    counts (`better` / `same`). A turn that ran out the budget is run again with the full default budget (4 million states, no time
+    cap): a plan found only by that run is `with-more-work` (column `more-work`, NOT counted as better). On the idle PC the live tool
+    finds such a plan inside its 8 s (x7: 1.36 million states, 4.7 s); on a busy host it may not. Add `--search-ms=0` to the spin
+    options to be sure. If the full run finds nothing either, the row says so. Every row with a ladder prints `solver states=N of BUDGET
+    (S ms here, workers=W)`. Read a replay `same` or `better` as "inside the work budget", and a live run as "inside 8 s on its machine".
+    A plan log with `stopped_by=time` makes the row cannot-replay (unstable). Turn mode uses the work budget only (no second run) with
+    `--solver-seconds 120` as a hang guard: a `solver_refused` stop whose plan log says `stopped_by=states` and a `solver_timeout` stop
+    are cannot-replay (not a proof that no plan exists).
   - the transport: `--transport usb` (default): a USB serial, the recorded profile and schedule. `--transport wifi`: a Wi-Fi serial,
     `wifi-hold` and the device schedule (the route limit counts the sleep overhead: 79 cells for fast-hold becomes 32 for wifi-hold at
     5 s). Every row prints `usb|wifi profile=.. schedule=..`. The observer is raw in both (the PNG transfers were not saved), so the

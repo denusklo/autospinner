@@ -217,6 +217,8 @@ def plan_facts(text):
     facts['clear_all'] = m[1].strip() if m else None
     facts['stopped_by_time'] = bool(re.search(r'LADDER_WORK .*stopped_by=time', text))
     m = re.search(r'^\[TOS\] LADDER_WORK states=(\d+) of (\d+) ms=(\d+)(?: stopped_by=(\w+))?', text, re.M)
+    m2 = re.search(r'^\[TOS\] WORKERS=(\d+)', text, re.M)
+    facts['workers'] = int(m2[1]) if m2 else None
     facts['ladder'] = dict(states=int(m[1]), budget=int(m[2]), ms=int(m[3]), stopped_by=m[4]) if m else None
     m = re.search(r'^\[TOS\] FIRST_WAVE_CLEARED=(.*)$', text, re.M)
     if m:
@@ -395,6 +397,7 @@ class Row:
     verdict: str = ''
     detail: list = field(default_factory=list)
     seconds: float = 0.0
+    workers: int = None   # solver workers of the plan log (WORKERS=N): the numbers of a row depend on it
     rules: str = ''      # cell-gate rules that accepted inexact cells today (a, b = saved user answer, c = enhanced rune)
 
     def shown_verdict(self):
@@ -418,14 +421,14 @@ def neighbour_profile(turns, index):
     return None
 
 
-WORK_STATES = 1000000   # solver work of one replayed turn: about what the live tool does in its 8 s cap (0.6 to 1.5 million states, by machine)
+WORK_STATES = 1000000   # solver work of one replayed turn: the careful end of what the live 8 s cap allows (0.6 million states on a busy machine, about 2.3 million on the idle 16-core PC)
 FULL_STATES = 4000000   # autospin.js DEFAULT_SEARCH_STATES: the budget of the real tool without a time cap (`--search-ms=0`)
 
 
 def solver_options(options, states=WORK_STATES):
     """The recorded options plus a fixed WORK budget and no wall-clock cap (`--search-ms=0`). The live tool stops at 8 s of wall clock
     (`--search-ms`, default 8000), which is a different amount of work on every machine; the replay stops at a number of states, so a row
-    is the same on every run. WORK_STATES stands for the live cap. A plan that needs more work is found by a second run with the full
+    is the same on every run of one machine (the beam is sharded over cores - 1 workers: another core count gives other numbers). WORK_STATES stands for the live cap. A plan that needs more work is found by a second run with the full
     budget (states=None) and the row says `with-more-work` (review 65 round 2, H1)."""
     out = list(options)
     if not any(o.startswith('--search-ms=') for o in out):
@@ -570,6 +573,25 @@ def live_refusal(t, old_text):
     return 'unknown', ''
 
 
+def full_failed_note(ladder):
+    """Text for a row whose full-budget second run found no plan either (review 65 round 3, L2)."""
+    return (f'the full run (default budget of {ladder["budget"]} states, no time cap) also found no plan: {ladder["states"]} states, '
+            f'{ladder["ms"]} ms here')
+
+
+def stand_in_note(dev, why):
+    """The live cause of a refusal that is an animation (sticky glow, `Source frame changed`, an unanswered `Water^`) cannot be replayed
+    on the stand-in frame (review 65 round 3, L4)."""
+    if gate_stand_in(dev) and re.search(r'Source frame changed|animat|user answer', why or '', re.I):
+        return ['the live cause (the animated sticky glow) cannot be replayed on the stand-in frame: accepted proves only that the answers match a still frame']
+    return []
+
+
+def gate_stand_in(dev):
+    """True when the reference frame stood in for the gate frame of this replay (no drag was recorded)."""
+    return any('gate frame = reference frame' in note for note in getattr(dev, 'extra', []))
+
+
 def answer_store_refusal(text):
     """True when the live refusal text is about the saved user answers (review 65 round 2, L2)."""
     return bool(re.search(r'saved user answers|no user answer|user answer', text or '', re.I))
@@ -583,7 +605,7 @@ def replay_turn(t, folder, turns, index, ctx):
     try:
         import fake_device
         code, reason, dev, tmp, notes, plan_text, text = run_pipeline(t, folder, ctx, profile)
-        more_work = None
+        more_work = full_failed = None
         first_facts = plan_facts(plan_text) if plan_text else None
         if t.kind == 'spin' and code == 1 and first_facts and first_facts['ladder'] and first_facts['ladder']['stopped_by'] == 'states':
             # The work budget ended the search. The live tool would have stopped at its time cap too; with the full budget the plan may exist.
@@ -591,6 +613,8 @@ def replay_turn(t, folder, turns, index, ctx):
             if again[0] in (0, 3, 'accepted'):
                 more_work = first_facts['ladder']
                 code, reason, dev, tmp, notes, plan_text, text = again
+            else:
+                full_failed = plan_facts(again[5])['ladder']
     except Exception as error:
         row.now, row.verdict, row.detail = '-', CANNOT, [f'{type(error).__name__}: {error}']
         return row
@@ -617,7 +641,9 @@ def replay_turn(t, folder, turns, index, ctx):
     detail.append(getattr(dev, 'transport', '?'))
     if facts_now and facts_now['ladder']:
         ladder = facts_now['ladder']
-        detail.append(f'solver states={ladder["states"]} of {ladder["budget"]} ({ladder["ms"]} ms here)')
+        detail.append(f'solver states={ladder["states"]} of {ladder["budget"]} ({ladder["ms"]} ms here, workers={facts_now["workers"]})')
+    if facts_now:
+        row.workers = facts_now['workers']
     if notes:
         letters = rule_letters(notes)
         row.rules = '+'.join(letters)
@@ -674,6 +700,7 @@ def replay_turn(t, folder, turns, index, ctx):
             detail.append("needed the commander's exception live (cells of the guard skipped)")
         else:
             detail.append(f'was refused live [{kind}: {why}]' + (' (the commander then sent it by hand)' if t.manual else ''))
+        detail.extend(stand_in_note(dev, why))
         if 'b' in row.rules or 'c' in row.rules or answer_store_refusal(why):
             detail.append('saved user answers or the enhanced rule may be what changed, not the tool')
     elif live == 'exception':
@@ -697,11 +724,14 @@ def replay_turn(t, folder, turns, index, ctx):
             # The follow-up frame NAME.png was saved about 9 s before the live STATUS capture, so a field may differ by the moment
             # (animation, a dim banner): a note, never a verdict.
             detail.append('STATUS same' if not diff else 'STATUS note (frame NAME.png is ~9 s older than the live capture): ' + ', '.join(diff))
+    if full_failed:
+        detail.append(full_failed_note(full_failed))
     if more_work and row.verdict in (SAME, BETTER):
         row.verdict = LATER
         used = facts_now['ladder']['states'] if facts_now and facts_now['ladder'] else '?'
         detail.append(f'found only with more work than the live tool does in its 8 s cap: {more_work["states"]} states ran out the work budget of '
-                      f'{more_work["budget"]}, the full run needed {used} (not counted as better). To get this plan live add --search-ms=0 to the spin options')
+                      f'{more_work["budget"]}, the full run needed {used} states and {facts_now["ladder"]["ms"] if facts_now and facts_now["ladder"] else "?"} ms here (not '
+                      'counted as better). The live tool finds it if its 8 s cap allows that much work on its machine; add --search-ms=0 to the spin options to be sure')
     row.seconds = round(time.time() - started, 1)
     return row
 
@@ -762,6 +792,9 @@ def table(all_rows):
         for h in heads:
             total[h] += c.get(h, 0)
     lines.append(f'{"all":<20}{n:>6}' + ''.join(f'{total[h]:>14}' for h in heads))
+    workers = sorted({r.workers for r in every if r.workers})
+    if workers:
+        lines.append('solver workers: ' + ', '.join(map(str, workers)) + ' (cores minus 1: state counts, plans and the number of with-more-work rows change with it)')
     breakdown = better_breakdown(every)
     if breakdown:
         lines.append('better: ' + ', '.join(f'{v} {k}' for k, v in breakdown.items()))

@@ -11,6 +11,7 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | Backpack, duplicates, card operations | [Backpack skill](../../.agents/skills/tos-backpack/SKILL.md) |
 | Card inventory and team candidates | [Team glossary skill](../../.agents/skills/tos-team-glossary/SKILL.md) |
 | A touch ends the move (shot rows), exact first-batch rune count, enhanced runes | [rune-states.md](rune-states.md), `spin.sh --help` (work order 61) |
+| 淪喪於光芒 地獄級 with team 1-27: damage model, verdict per wave, stops | [relic-dark-plan.md](relic-dark-plan.md), plan `plans/relic-dark.json` (work order 67) |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
 | What do the rune states mean (frozen, iced, race rune, hurricane ...)? | [rune-states.md](rune-states.md) |
 | Unbuilt mechanics and tool work | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |

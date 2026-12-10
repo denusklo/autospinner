@@ -1,0 +1,198 @@
+{
+ "version": 1,
+ "id": "relic-dark",
+ "kind": "pve",
+ "name": "淪喪於光芒 地獄級 (team 1-27, written 2026-12-10, not played)",
+ "path": [
+  "活動",
+  "遺跡特許",
+  "地獄遺跡",
+  "在永絕的黑暗中",
+  "淪喪於光芒 地獄級"
+ ],
+ "cost": {
+  "stamina": 50,
+  "coins": 250000,
+  "tickets": 0
+ },
+ "team": "1-27: 潘朵拉 2860 (leader) / 梅格蘭斯 1342 / 藍寶石 2217 / 莎娜 1869 (Dual Max copy) / 敖廣 2181",
+ "helper": "Official 希望吞蝕 ‧ 潘朵拉 (Lv 99, Dual Max, skill 10, CD 6)",
+ "sources": [
+  "docs/game/relic-dark-plan.md (the full analysis: damage model, per wave verdict, stops)",
+  "phone/screenshots/arena-task/HIGH-RELICS.md section 5 and TEAM-PLAY-PLAN-REPORT.md section 4",
+  "phone/screenshots/arena-task/RELIC-RUN-REPORT.md and relic-run/ (the 多重分裂 run)"
+ ],
+ "preview": [
+  "Before entry: six waves, two HP bars on W4 and W6, 50 stamina, the fee (not read yet), free slots, team 1-27 and the official Pandora helper; the 預設隊伍 tab of 戰鬥準備 must be read BEFORE 確定. Stop on any mismatch.",
+  "Leader skill in the game: ATK x3.5, move time +2 s, all runes carry 300% of every rune effect; at 5 or more combos ATK x5 and fairy ATK x3 (the wiki says x15). Before move 1 open each portrait dialog, write down every CD, cancel (no turn used).",
+  "Honest odds: W1, W4 bar 1, W5, W6 bar 1 are likely or uncertain; W2, W4 bar 2, W6 bar 2 are unlikely with this team. The user decides whether to enter."
+ ],
+ "defaults": {},
+ "waves": [
+  {
+   "wave": 1,
+   "enemies": [
+    "負罪役夫 ‧ 尼祿"
+   ],
+   "skills": [
+    {
+     "id": 2467,
+     "rule": "「首回合鎖定場上所有符石；每消除 1 粒被鎖定的符石，全隊攻擊力減少 20% (發動龍刻脈動視作消除場上的鎖定符石)。每回合發動攻擊時會扣除召喚師 100% 生命力」 48.7M HP, DEF 21.8k, first attack after 3 moves."
+    }
+   ],
+   "mode": "agent",
+   "solver": {
+    "first-wave-have": "d",
+    "first-combos": "5+",
+    "avoid-clear": "w,f,g,l,d,h"
+   },
+   "min_hp_percent": 60,
+   "untouchable": [
+    "locked runes (all 30 at the first move)"
+   ],
+   "skills_to_use": [],
+   "note": "LIKELY. SPIN ONLY, kill by move 3 (first hit = 100% HP). Move 1: --first-combos max, clear many locked runes (ATK is lost anyway). Moves 2-3: flags here (Dark, 5+ combos, no locked rune). Box OFF (its pulse clears locks). READ: all 30 locked? ATK loss per rune. STOP: enemy above 40% after move 2.",
+   "min_total_combos": 5
+  },
+  {
+   "wave": 2,
+   "enemies": [
+    "原初潔淨 ‧ 加塔諾托亞"
+   ],
+   "skills": [
+    {
+     "id": 3451,
+     "rule": "「首回合優先突擊 1 次。將場上的符石變回原始模樣 … 敵人只會受到強化符石的攻擊傷害；若受到非強化符石的攻擊，敵人會反擊自身 100% 攻擊傷害」 76.3M HP, DEF 15,000,000 (each hit must beat it), entry hit 18,036, counter 72,144."
+    }
+   ],
+   "mode": "agent",
+   "solver": {
+    "first-wave-no": "w,f,l,d,h",
+    "first-wave-have-enhanced": "g"
+   },
+   "min_hp_percent": 60,
+   "untouchable": [
+    "plain runes (any plain group is countered)"
+   ],
+   "skills_to_use": [
+    "莎娜 元素的音韻 (free move 12 s, touched runes become enhanced Wood)"
+   ],
+   "note": "UNLIKELY. ACTIVE 莎娜 only. Hand run: --rearrange --convert wood:N, clear ONLY enhanced Wood groups, 4 or more. Enhanced Wood is not read: --enhanced-cell. READ: 莎娜 CD, HP after the entry hit, runes after the reset. STOP: CD above 0 or HP below 60%: stall one move, never a plain attack (72k counter)."
+  },
+  {
+   "wave": 3,
+   "enemies": [
+    "悖論創造 ‧ 道羅斯"
+   ],
+   "skills": [
+    {
+     "id": 1583,
+     "rule": "「首批消除光符石 ⓵ 該回合全隊攻擊力變 0 … 每回合移動符石前，敵人會電擊 3 粒光符石；如有符石被電擊而未被消除時，該回合無法對敵人造成攻擊傷害。被電擊的符石一經觸碰，即時停止移動符石」 157.2M HP, DEF 50.4k, init CD 1."
+    }
+   ],
+   "mode": "agent",
+   "solver": {
+    "first-wave-no": "l",
+    "first-wave-have": "d",
+    "first-combos": "5+"
+   },
+   "min_hp_percent": 50,
+   "untouchable": [
+    "3 shocked Light runes (a touch ends the move)"
+   ],
+   "skills_to_use": [
+    "Pandora (leader) 絕望的詛咒 ‧ 吞噬 (removes the shocks)"
+   ],
+   "note": "UNCERTAIN, leaning unlikely: about 3 moves. ACTIVE leader Pandora (CD 6) removes the shocks. Shocked cells: --stop-cell (route may END on one, never start or pass). Without Pandora no damage: stall. READ: Pandora CD, 3 shocked cells, HP. STOP: CD above 0 and HP below 60%. Box optional (--sealed)."
+  },
+  {
+   "wave": 4,
+   "enemies": [
+    "智火解析 ‧ 恩莉兒 (bar 1)",
+    "恩莉兒 (bar 2)"
+   ],
+   "skills": [
+    {
+     "id": 3372,
+     "rule": "Bar 1 95.6M, DEF 42.2k: 「首批消除火屬性的連擊 (Combo) 及對敵人發動攻擊，敵人會回復相等於該回合召喚師所造成傷害的血量及反擊自身 100% 攻擊傷害。每回合以指定 (火符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠」"
+    },
+    {
+     "id": 3674,
+     "rule": "Bar 2 232.9M, DEF 42.2k: 「敵人首次攻擊變為 CD 1。同時消除「水、火、木」強化符石 ⇒ 才能對敵人造成傷害 … 首批消除光或暗符石 ⇒ 敵人承受傷害變為 1 … 敵人所受傷害減至 10%；只有敵人置身在點燃狀態，才會對其造成完整攻擊傷害」",
+     "requirement": "enhanced-water-fire-wood"
+    }
+   ],
+   "mode": "agent",
+   "solver": {
+    "first-wave-no": "f",
+    "first-wave-have": "d",
+    "first-combos": "5+"
+   },
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [
+    "Pandora (helper) 絕望的詛咒 ‧ 吞噬 on bar 2",
+    "天穹倒影 ‧ 藍寶石 (ignite) on bar 2"
+   ],
+   "note": "Bar 1 UNCERTAIN, about 3 moves, SPIN ONLY: --start/--end from the GO tag and red spikes of a fresh frame, flags here. Bar 2 UNLIKELY: helper Pandora + 藍寶石 (ignite) in one move; --first-wave-have w,f,g --first-wave-have-enhanced w,f,g --first-wave-no d,l. READ: both CDs, ignite on. STOP: bar 2 above 40% after the big move."
+  },
+  {
+   "wave": 5,
+   "enemies": [
+    "厲火法典 ‧ 馬杜克"
+   ],
+   "skills": [
+    {
+     "id": 3690,
+     "rule": "「隨機將 4 個位置轉化為火屬幻變空間，經過幻變空間的起手符石會轉化為火符石 … 首批消除火符石 ⓵ 該回合全隊攻擊力變 0」 129.2M HP, DEF 39.6k, init CD 1."
+    }
+   ],
+   "mode": "agent",
+   "solver": {
+    "first-wave-no": "f",
+    "first-wave-have": "d",
+    "first-combos": "5+"
+   },
+   "min_hp_percent": 50,
+   "untouchable": [
+    "four marked cells (a start rune on one turns Fire)"
+   ],
+   "skills_to_use": [],
+   "note": "UNCERTAIN, 2 to 4 moves (one plain move is worth at least a quarter of the HP). SPIN ONLY. Route off the four marked cells: the state is new, ask_user first; no Fire in the first batch. READ: the four cells, HP. STOP: a mark not read, or Fire in the first batch of the dry plan."
+  },
+  {
+   "wave": 6,
+   "enemies": [
+    "心靈崩解 ‧ 撒達 (bar 1)",
+    "撒達 (bar 2)"
+   ],
+   "skills": [
+    {
+     "id": 3719,
+     "rule": "Bar 1 98.6M, DEF 63.2k: 「首批消除 指定或 ±2 連擊 (Combo)，才會對敵人造成攻擊傷害 … 達成指定連擊數，敵人不會發動攻擊 … 移動符石時間變為 4 秒 … 每回合攻擊最多只能造成敵人生命力 20% 的傷害 (主動技除外)。霧化第 3 橫行的符石位置」"
+    },
+    {
+     "id": 3720,
+     "rule": "Bar 2 370.6M: 「以指定形狀消除龍族強化符石 (不可連同形狀旁邊的符石) 才會對敵人造成攻擊傷害。每回合以指定 (暗符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠 … 所有成員中毒，每回合扣除召喚師 90% 生命力，直至敵人死亡」"
+    }
+   ],
+   "mode": "agent",
+   "solver": {
+    "first-combos": "5",
+    "first-wave-have": "d"
+   },
+   "min_hp_percent": 50,
+   "untouchable": [
+    "fogged row 3"
+   ],
+   "skills_to_use": [
+    "敖廣 真龍懾勢 on bar 2",
+    "Pandora (leader) chase on bar 1 only if the 20% cap exempts it"
+   ],
+   "note": "Bar 1 UNCERTAIN, SPIN, 5+ turns at the 20% cap (--first-combos 5 fits every target 3-6). Bar 2 UNLIKELY: dragon shape + GO to END + 370.6M in 1-2 moves (poison 90% per turn). READ: bar 1 target, fog row, CDs. STOP: HP below 50% on bar 1; before bar 2 the user decides (heal).",
+   "min_total_combos": 5
+  }
+ ],
+ "skill_rules": [],
+ "move_time_ms": 7000
+}

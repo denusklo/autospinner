@@ -224,6 +224,15 @@ class Walk(Base):
         self.assertEqual({i[0] for i in device.inputs}, {'swipe'})
         self.assertEqual(result['update']['matched'], TOTAL)
         self.assertTrue(result['update']['complete'])
+        # the same RUN_NEW against another old run (other scan ID) is refused before any input
+        other = make_old_run(self.run_dir.parent / 'other')
+        data = json.loads((other / 'progress.json').read_text(encoding='utf-8'))
+        data['scan_id'] = 'b' * 32
+        (other / 'progress.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        again = self.device()
+        with self.assertRaisesRegex(sb.ScanStop, 'another old run'):
+            self.update(other, again).scan()
+        self.assertEqual(again.inputs, [])
 
     def test_counts_of_copies_without_opening_anything(self):
         # 323 is at slots 14 and 17. Old run has it once: the walk finds one more copy. 930 (slots 19, 21): the old run has it
@@ -238,6 +247,16 @@ class Walk(Base):
         self.assertTrue(plan['copies_added'][0]['copy_not_identified'])
         self.assertEqual([(e['card_id'], e['copy_not_identified']) for e in plan['removed']], [(930, True)])
         self.assertEqual(result['update']['copies_added'], 1)
+        # export: the added copy is a `copy` row (not an identified card), the removed copy is marked
+        dest = self.run_dir.parent / 'merged'
+        us.export_merged(old, self.new, dest)
+        with (dest / 'inventory.csv').open(encoding='utf-8', newline='') as f:
+            rows = list(csv.DictReader(f))
+        copy = [r for r in rows if r['update'] == 'copy']
+        self.assertEqual([(r['slot'], r['card_id'], r['status']) for r in copy], [('17', '323', 'copy')])
+        self.assertFalse(us.identified(copy[0]))
+        self.assertIn('not opened', copy[0]['note'])
+        self.assertEqual([(r['status'], r['update'], r['slot']) for r in rows if r['update'] == 'removed'], [('removed', 'removed', '')])
 
     def test_an_opened_card_with_the_number_of_a_leftover_old_row_is_a_reread(self):
         old = make_old_run(self.run_dir.parent / 'old', drop={63}, extra=(300,))
@@ -283,23 +302,13 @@ class Walk(Base):
         part = self.update(old, first, max_slots=1).scan()
         self.assertEqual(first.presses, [16])
         self.assertFalse(part['update']['complete'])
+        with self.assertRaisesRegex(ValueError, 'not complete'):     # an incomplete update is not exported
+            us.export_merged(old, self.new, self.run_dir.parent / 'merged-early')
         second = self.device(pos=first.pos)
         done = self.update(old, second).scan()
         self.assertEqual(second.presses, [62, 64])
         self.assertTrue(done['update']['complete'], done['update'])
         self.assertEqual(done['update']['removed'], 1)
-
-    def test_another_old_run_is_refused_on_resume(self):
-        old = make_old_run(self.run_dir.parent / 'old', drop={16})
-        self.update(old).scan()
-        other = make_old_run(self.run_dir.parent / 'other', drop={16})
-        data = json.loads((other / 'progress.json').read_text(encoding='utf-8'))
-        data['scan_id'] = 'b' * 32
-        (other / 'progress.json').write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
-        device = self.device()
-        with self.assertRaisesRegex(sb.ScanStop, 'another old run'):
-            self.update(other, device).scan()
-        self.assertEqual(device.inputs, [])
 
     def test_the_old_run_is_checked_before_the_phone(self):
         old = make_old_run(self.run_dir.parent / 'old', drop={16})
@@ -348,25 +357,6 @@ class Walk(Base):
         (dest / 'inventory.csv').write_bytes((dest / 'inventory.csv').read_bytes() + b'x')
         with self.assertRaisesRegex(ValueError, 'Archive the previous snapshot'):
             us.export_merged(old, self.new, dest)
-
-    def test_a_copy_row_is_not_an_identified_card(self):
-        old = make_old_run(self.run_dir.parent / 'old', drop={17})
-        self.update(old).scan()
-        dest = self.run_dir.parent / 'merged'
-        us.export_merged(old, self.new, dest)
-        with (dest / 'inventory.csv').open(encoding='utf-8', newline='') as f:
-            rows = list(csv.DictReader(f))
-        copy = [r for r in rows if r['update'] == 'copy']
-        self.assertEqual([(r['slot'], r['card_id'], r['status']) for r in copy], [('17', '323', 'copy')])
-        self.assertFalse(us.identified(copy[0]))
-        self.assertIn('not opened', copy[0]['note'])
-
-    def test_an_incomplete_update_is_not_exported(self):
-        old = make_old_run(self.run_dir.parent / 'old', drop={16, 63})
-        self.update(old, max_slots=1).scan()
-        with self.assertRaisesRegex(ValueError, 'not complete'):
-            us.export_merged(old, self.new, self.run_dir.parent / 'merged')
-
 
 class Guards(unittest.TestCase):
     def test_the_update_module_sends_no_input_of_its_own(self):

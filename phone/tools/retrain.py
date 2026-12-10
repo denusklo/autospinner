@@ -10,7 +10,7 @@ import tempfile
 import cv2
 import numpy as np
 import labelled
-from review_queue import QuestionIndex, item, sheet
+from review_queue import QuestionIndex, guard_data, item, sheet
 from match_portrait import nearest
 from model_store import DATASETS, active, check, sha
 from rune_data import digest, explicit, extended, records
@@ -100,10 +100,12 @@ def split_pin(rows,x): return dict(n=len(rows),labels=sha(blob(rows)),vectors=sh
 
 
 def set_active(root,name):
+    guard_data(root)
     temp=root/'ACTIVE.tmp'; temp.write_text(name+'\n',encoding='ascii'); temp.replace(root/'ACTIVE')
 
 
 def publish(root,kind,rows,x,scores,parent,extra=None):
+    guard_data(root)
     n=1+max((int(p.name[1:]) for p in root.iterdir() if re.fullmatch(r'v[1-9]\d*',p.name)),default=0); name=f'v{n}'
     with tempfile.TemporaryDirectory(dir=root) as temp:
         v=Path(temp)/name; v.mkdir(); extra={}
@@ -235,6 +237,7 @@ def extra_load(root):
 
 
 def extra_save(root,rows,x):
+    guard_data(root)
     for name in EXTRA_FILES:
         temp=root/('tmp-'+name)
         with temp.open('wb') as f:

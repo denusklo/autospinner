@@ -114,6 +114,7 @@ test('the receipt is one line: what was stored, a replaced answer, a lifted hold
   assert.match(logic.receiptText({ answer, learn: { imported: 0, refused: {}, conflicts: [{}], fits: [] } }), /CONFLICT.*not refitted/);
   assert.match(logic.receiptText({ answer: { ...answer, question: 'q', answer: 'yes' }, learn: { fits: [] } }), /Stored answer "yes".*not training data/);
   assert.match(logic.receiptText({ answer }), /learn step did not run/);
+  assert.match(logic.receiptText({ answer, learn_error: 'ValueError: model store missing' }), /learn step failed \(ValueError: model store missing\)/);   // review 50
   assert.doesNotThrow(() => logic.receiptText(undefined));
 });
 

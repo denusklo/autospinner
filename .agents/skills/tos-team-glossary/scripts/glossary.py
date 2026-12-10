@@ -166,6 +166,7 @@ def wiki_for_number(number, cache=NUMBER_CACHE, fetch=False):
 
 
 SKIN_LIST = re.compile(r'\d{1,6}(?:\s*,\s*\d{1,6})*')
+SKIN_EMPTY_MAX_AGE_S = 30 * 86400   # a cached "no skins" answer is asked again (with fetch) after 30 days: new skins appear (review 51)
 
 
 def skin_numbers(number, cache=NUMBER_CACHE, fetch=False):
@@ -188,7 +189,8 @@ def skin_numbers(number, cache=NUMBER_CACHE, fetch=False):
         if not isinstance(packet, dict) or packet.get('url') != address or not isinstance(packet.get('skinto'), list) \
                 or not all(isinstance(v, int) and v > 0 for v in packet['skinto']):
             raise ValueError('Invalid skin cache.')
-        return packet['skinto']
+        if packet['skinto'] or not fetch or time.time() - path.stat().st_mtime <= SKIN_EMPTY_MAX_AGE_S:
+            return packet['skinto']
     try:
         text = request_retry(address)['parse']['wikitext']['*']
     except (TypeError, KeyError) as exc:

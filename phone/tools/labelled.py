@@ -111,6 +111,7 @@ def image(root,r):
 
 
 def put(root,r,raw):
+    from review_queue import guard_data; guard_data(root)
     validate(r); root.mkdir(parents=True,exist_ok=True); lock=root/'writing.lock'
     with lock.open('x'): pass
     try:
@@ -291,6 +292,7 @@ def training(root,kind,skip=()):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('action',choices=('check','import-reviewed','save')); p.add_argument('--review',type=Path,default=REVIEW); p.add_argument('--id'); a=p.parse_args(); root=a.review.parent/'labelled'
     if a.action=='save':
+        from review_queue import store; store(a.review)   # an eval or test run never writes the real store
         if not a.id: p.error('Use --id with save.')
         persist(a.review,sheet(a.review)[a.id],root)
     elif a.action=='import-reviewed': print('New verified portraits:',reviewed_passes(a.review.parent))

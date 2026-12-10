@@ -129,7 +129,7 @@ function receiptText(saved) {
   if (saved && saved.replaced) parts.push('replaced the earlier answer');
   if (saved && saved.hold_lifted) parts.push('learn hold lifted');
   const learn = saved && saved.learn;
-  if (!learn) parts.push('classifier: learn step did not run');
+  if (!learn) parts.push(saved && saved.learn_error ? `classifier: learn step failed (${String(saved.learn_error).slice(0, 80)})` : 'classifier: learn step did not run');
   else if (a.question) parts.push('classifier: a decision is not training data');
   else {
     const fits = Array.isArray(learn.fits) ? learn.fits : [];

@@ -82,9 +82,11 @@ async function runPuzzle(args, io) {
     : PUZZLE_LADDER.map(([beam, moves]) => [beam, Math.min(moves, opt.limit)]).filter(([b, m], i, all) => all.findIndex(([b2, m2]) => b2 === b && m2 === m) === i);
   if (opt.limitGiven) console.log(`[TOS] MAX_MOVES=${opt.limit} (route limit in cells from the caller; the solver never returns a longer route)`);
   let reached = rungs[0];
-  search: for (const f of opt.floors) {
-    // one time budget for the whole ladder (review): each step gets an equal share
-    const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((opt.timeLimitMs ?? LADDER_TOTAL_MS) / opt.floors.length));
+  const ladderEnd = performance.now() + (opt.timeLimitMs ?? LADDER_TOTAL_MS);
+  search: for (const [fi, f] of opt.floors.entries()) {
+    // one time budget for the whole ladder: each floor gets an equal share of the time that is LEFT (time that an early floor
+    // does not use goes to the next ones; review 56 L)
+    const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((ladderEnd - performance.now()) / (opt.floors.length - fi)));
     // The first rung may use the whole share of the floor, as before (a plan that the old search found is still found). A search that
     // ends early (the beam is exhausted) leaves its time to the wider rungs, which split what is left.
     const floorEnd = performance.now() + (share ?? DEFAULT_FLOOR_MS);

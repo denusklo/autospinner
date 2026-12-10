@@ -199,8 +199,9 @@ def number_and_attributes(values, card):
     """True when a name that OCR cannot read still has a complete, matching cross-check (work order 54).
 
     The card number has 3 or more digits (the footer reading already needs its confidence score), and the
-    attribute AND the race read from the detail equal the wiki, and the rarity or the space (空間) read from
-    the detail equals the wiki, and nothing read contradicts the wiki. A missing reading never qualifies."""
+    attribute AND the race read from the detail equal the wiki, and the space (空間) read from the detail equals the wiki
+    (review 54 M1: a rarity alone is no longer enough; a rarity that was read must equal the wiki too), and nothing read
+    contradicts the wiki. A missing reading never qualifies."""
     if len(re.sub(r'\D', '', str(values.get('card_id', '')))) < 3:
         return False
     # A misread number can still agree on attribute, race, rarity and space (about 2.5 % of the neighbour numbers),
@@ -218,7 +219,7 @@ def number_and_attributes(values, card):
         return False
     if seen_space and seen_space != str(card.get('space', '')):
         return False
-    return bool(seen_rarity or seen_space)
+    return bool(seen_space)   # the space was read and it equals the wiki (a different one returned False above)
 
 
 def identify(values, cache, fetch):

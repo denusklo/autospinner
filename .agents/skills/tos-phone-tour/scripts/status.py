@@ -5,7 +5,9 @@ STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|
 
 Every field comes from an existing reader (turn.scan: HUD, HP, CD, wave counter, result, dialog; special_cells and marks:
 the board; enemy.py: the enemy HP bars and the enemy picture). A field that no reader gives is `?`; nothing is guessed.
-combos_seen is always `?`: the combo counter is gone after the settle and no reader exists for it. `combos_planned=<n>` is
+combos_seen (work order 66) is the highest number of the combo counter (combo.py) on the frames of the post-drag capture
+sequence; `?` when no frame of the sequence shows the counter (it is on screen only during the dissolve and about 2 s after the
+last combo; a late or sparse sequence can miss it, so the number is a lower bound). `combos_planned=<n>` is
 appended when the plan log of the move is known. `marks=skull:5,0` is appended when a known harmless mark (Pandora skull)
 is the only special thing on the board.
 
@@ -165,9 +167,10 @@ def screen_names(data, state):
 
 
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False):
+         enemy_hp=None, verified=False, combos=None):
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
-    WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text()."""
+    WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
+    COMBOS: the highest counter number on the post-drag frames (combo.seen), or None."""
     state = state or screen_state(data)
     battle = state == 'battle'
     cd = data.get('enemy_cd') if battle and data.get('cd_complete') else None
@@ -176,7 +179,7 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
     shown_hp = enemy_hp if battle and enemy_hp else ('-' if state in ('dialog', 'result', 'other') else '?')
     parts = [f'STATUS wave={wave_text(state, counter_of(data), wave, total, enemy, verified)}', f'hp={hp_text(data)}',
              f'enemy_hp={shown_hp}', f'enemy_cd={",".join(map(str, cd)) if cd else "?"}', f'board={board}', f'screen={state}',
-             f'changed={changed}', 'combos_seen=?']
+             f'changed={changed}', f'combos_seen={combos if combos is not None else "?"}']
     if planned is not None:
         parts.append(f'combos_planned={planned}')
     if marks:
@@ -192,8 +195,9 @@ def planned_combos(text):
     return counts[0] if len(counts) == 1 and re.fullmatch('[0-9]{1,2}', counts[0]) else None
 
 
-def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None):
-    """The whole STATUS line for one frame (offline or a fresh capture)."""
+def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=()):
+    """The whole STATUS line for one frame (offline or a fresh capture). ALSO: more frames of the post-drag sequence (for combos_seen)."""
+    import combo
     import enemy
     import turn
     small = small_frame(frame)
@@ -209,7 +213,7 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None):
     change = enemy.changed(before, small) if battle and before is not None else None
     return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
                 enemy_hp=enemy.hp_text(small) if battle else None,
-                planned=planned_combos(plan_text) if plan_text else None, state=state)
+                planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]))
 
 
 def parse_wave_arg(text):
@@ -235,6 +239,7 @@ def main(argv=None):
     p.add_argument('--ref', type=Path, help='Frame before the move (for changed=).')
     p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave= above).')
     p.add_argument('--plan-log', type=Path, help='Solver log of the move (for combos_planned=).')
+    p.add_argument('--also', type=Path, nargs='*', default=[], help='More frames of the post-drag sequence (for combos_seen=).')
     a = p.parse_args(argv)
     if a.capture == (a.frame is not None):
         p.error('Give FRAME or --capture.')
@@ -244,7 +249,8 @@ def main(argv=None):
     before = load(a.ref) if a.ref else None
     text = a.plan_log.read_text(encoding='utf-8-sig', errors='replace') if a.plan_log and a.plan_log.is_file() else None
     wave, total = a.wave or (None, None)
-    print(build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text))
+    print(build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text,
+                also=[small_frame(load(path)) for path in a.also]))
     return 0
 
 

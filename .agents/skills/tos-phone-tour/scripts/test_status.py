@@ -147,5 +147,26 @@ class Docs(unittest.TestCase):
         self.assertIn('--ref "$d/$name.ref.raw"', text)
 
 
+class PreMoveFrame(unittest.TestCase):
+    """Review 56 L: with no post-move sample the STATUS line must not show the HP, CD and wave of the frame BEFORE the move."""
+    PRE = dict(warnings=[], result=False, dialog=[], buttons=[], transition=False, hp=(1000, 1000), enemy_cd=[3], cd_complete=True,
+               wave_counters=[(2, 6)])
+
+    def line(self, down):
+        post = type('Post', (), {'final': None, 'final_frame': None, 'combos_seen': lambda self: None})()
+        attempt = type('Attempt', (), {'down': down})()
+        return turn.turn_status(post, dict(self.PRE), attempt, {}, None, None)
+
+    def test_a_move_that_touched_down_shows_no_stale_hp_cd_or_wave(self):
+        text = self.line(True)
+        self.assertIn('hp=?', text); self.assertIn('enemy_cd=?', text); self.assertIn('wave=?', text)
+        self.assertIn('changed=?', text); self.assertIn('screen=battle', text)
+
+    def test_a_move_that_never_touched_down_still_shows_the_frame_it_read(self):
+        text = self.line(False)
+        self.assertIn('hp=1000/1000 (100%)', text); self.assertIn('enemy_cd=3', text); self.assertIn('wave=2/6', text)
+        self.assertIn('changed=no', text)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -163,8 +163,9 @@ class Answers(unittest.TestCase):
         self.review = self.data/'review'
         self.tag = 0
 
-    def answer(self, state, base, handling, crop='sticky-water-139.png', col=0, row=0):
-        """A page answer: the crop sits in one cell of a saved source frame, as if it came from a live board."""
+    def answer(self, state, base, handling, crop='sticky-water-139.png', col=0, row=0, claimed=None):
+        """A page answer: the crop sits in one cell of a saved source frame, as if it came from a live board.
+        CLAIMED: the item records this crop instead (a question whose crop is not what its frame shows in that cell)."""
         self.tag += 1
         board = np.zeros((2340, 1080, 3), np.uint8)
         board[0, 0] = self.tag   # another frame hash for every answer
@@ -173,6 +174,8 @@ class Answers(unittest.TestCase):
         pre = self.data/f'pre{self.tag}.png'
         self.assertTrue(cv2.imwrite(str(pre), board))
         tile = list(cells(rune_frame(pre, True)))[6*row + col]
+        if claimed:
+            tile = cv2.imread(str(KINDS/claimed))
         meta = dict(kind='cells', col=col, row=row, run='test', frame=digest(pre), files={'pre': str(pre)}, flags=[])
         key = record(self.review, tile, meta)
         register(self.review, [key])
@@ -518,6 +521,37 @@ class Store(Answers):
         self.assertTrue(any(n.startswith('warning: saved answer ' + bad[:12] + ' skipped alone') for n in pre.notes))
         self.assertEqual(sum('sticky' in n and n.startswith('cell') for n in pre.notes), 2)
         del good
+
+
+class BoardAnswersFrame(Answers):
+    """Review 60 M1: board_answers.recent keeps an answer only while the frame saved with its question still shows the answered
+    crop. A replaced frame (found live: arena-t1/f2.png) must drop that answer alone, also through the per-file hash cache."""
+
+    def test_an_answer_whose_crop_is_not_what_its_frame_shows_is_dropped_alone(self):
+        # The source frame is intact (its sha matches), but cell (2,2) of it does not show the crop that the question recorded: the
+        # answer may not open a rule. Without the check in board_answers.recent this answer would be returned.
+        import board_answers
+        self.answer('normal', 'water', ORDINARY, 'sticky-water-139.png', col=1, row=1)
+        self.answer('normal', 'heart', ORDINARY, 'sticky-heart-140.png', col=2, row=2, claimed='sticky-water-139.png')
+        self.assertEqual(sorted((a['col'], a['row']) for a in board_answers.recent(self.review)), [(1, 1)])
+
+    def test_a_replaced_question_frame_drops_its_answer_and_only_that_one(self):
+        import board_answers
+        keep = self.answer('normal', 'water', ORDINARY, 'sticky-water-139.png', col=1, row=1)
+        drop = self.answer('normal', 'heart', ORDINARY, 'sticky-heart-140.png', col=2, row=2)
+        got = lambda: sorted((a['col'], a['row']) for a in board_answers.recent(self.review))   # noqa: E731
+        self.assertEqual(got(), [(1, 1), (2, 2)])
+        pre = Path(known_states.item(self.review, drop)['files']['pre'])
+        original = pre.read_bytes()
+        other = np.zeros((2340, 1080, 3), np.uint8)
+        other[0, 0] = 200                                    # another capture: the answered cell shows something else
+        self.assertTrue(cv2.imwrite(str(pre), other))
+        os.utime(pre, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+        self.assertEqual(got(), [(1, 1)])                    # dropped alone; the other answer stays
+        pre.write_bytes(original)                            # the original frame is back (a new modification time)
+        os.utime(pre, ns=(1_800_000_000_000_000_000, 1_800_000_000_000_000_000))
+        self.assertEqual(got(), [(1, 1), (2, 2)])
+        del keep
 
 
 class Sweep(unittest.TestCase):

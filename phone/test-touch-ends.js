@@ -134,6 +134,21 @@ test('review 61 L: no proof by counting when a frozen or cursed rune can be move
   assert.match(ExactRunesSearch.impossible(b2, { minFirstRunes: 30, exactFirstRunes: true, flags }), /at most/);
 });
 
+test('review 61 L: a hazard cell is a dead cell for the counting proof of a board with a frozen rune', () => {
+  const L = 'wfgld';
+  const rows = ['f w w w w w', 'w f f f f f', 'w g g g g g', 'l l l l l l', 'd d d d d d'];
+  const grid = rows.map(r => r.split(' ').map(c => L.indexOf(c)));
+  grid[0][0] = FROZEN;
+  const b = new Board(6, 5); b.fromArray(grid);
+  const hazard = [{ x: 1, y: 0 }];
+  assert.strictEqual(ExactRunesSearch.impossible(b, { minFirstRunes: 29, exactFirstRunes: true, hazardPositions: hazard }), null);
+  const sol = new DoraSolver(b, { beamWidth: 100, maxPath: 6, hazardPositions: hazard, minFirstRunes: 29, exactFirstRunes: true }).solve();
+  assert.strictEqual(sol.firstRunes, 29, 'the solver reaches 29 with the hazard cell, so "at most 28" would be false');
+  const g2 = grid.map(r => r.slice()); g2[0][0] = 1;            // no frozen rune: the proof stands
+  const b2 = new Board(6, 5); b2.fromArray(g2);
+  assert.match(ExactRunesSearch.impossible(b2, { minFirstRunes: 30, exactFirstRunes: true, hazardPositions: hazard }), /at most/);
+});
+
 test('TOUCH_ENDS invariants on 30 random boards: DoraSolver, HaveSearch and ExactRunesSearch never start on or pass through the cell', () => {
   let seed = 61;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

@@ -30,6 +30,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 | Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
 | Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |
 | One approved ordinary turn, shield settings; prints one `STATUS` line: read a picture only when it shows special, dialog, other, `?` in a field you need, or HP below the plan's stop level | `$S/spin.sh`, `$S/status.py` |
+| Maximum combo of a recorded turn from its video, combo counter of a frame (offline) | `$S/combo_video.py`, `$S/combo.py` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
 | Replay a recorded session offline through today's tools (fake phone, no touch): same / better / WORSE per turn | `$S/replay_session.py SESSION [--tool spin or turn]` |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |

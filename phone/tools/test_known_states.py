@@ -345,5 +345,29 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(self.rules().exemplars('shot'), [])
 
 
+class HoldWithoutLearn(unittest.TestCase):
+    """Review 62 L: reading the learn hold must not import learn (model code, onnxruntime, OCR)."""
+
+    def test_known_states_does_not_import_learn_and_reads_the_hold_file(self):
+        import subprocess
+        import sys
+        out = subprocess.run([sys.executable, '-c', 'import known_states, sys; print("learn" in sys.modules)'],
+                             capture_output=True, text=True, cwd=str(Path(__file__).parent))
+        self.assertEqual(out.stdout.strip(), 'False', out.stderr)
+        from unittest.mock import patch
+        line = {'id': 'a' * 64, 'who': 'user', 'time': '2026-12-10T10:00:00+00:00'}
+        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules):
+            sys.modules.pop('learn', None)
+            hold = Path(folder) / 'hold.json'
+            with patch.object(ks, 'HOLD_FILE', hold):
+                self.assertFalse(ks.is_held(line))                                  # no file: nothing is held
+                hold.write_text(json.dumps({'items': {'a' * 64: {'answer_time': line['time'], 'reason': 't'}}}), encoding='utf-8')
+                self.assertTrue(ks.is_held(line))
+                self.assertFalse(ks.is_held(dict(line, time='2026-12-10T11:00:00+00:00')))   # a newer answer lifts the hold
+                self.assertFalse(ks.is_held(dict(line, who='page')))
+                hold.write_text('{ not json', encoding='utf-8')
+                self.assertTrue(ks.is_held(line), 'an unreadable hold file fails closed')
+
+
 if __name__ == '__main__':
     unittest.main()

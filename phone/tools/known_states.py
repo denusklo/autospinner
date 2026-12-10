@@ -6,6 +6,7 @@ from datetime import datetime
 from functools import lru_cache
 import json
 from pathlib import Path
+import sys
 
 import cv2
 import numpy as np
@@ -14,6 +15,23 @@ from labelled import RUNE_PAGE, catalogue, image, require_item_evidence, sample_
 from review_queue import (BASES, HANDLING, ORDINARY, REVIEW, QuestionIndex, item,
                           rune_label, sheet, state_names)
 from rune_data import cells, frame
+
+HOLD_FILE = Path(__file__).resolve().with_name('learn-hold.json')   # the same file as learn.HOLD_FILE
+
+
+def is_held(line):
+    """learn.is_held without the import of learn (it pulls in the model code, onnxruntime, OCR; review 62 L): with a Python that lacks
+    those packages a plain answer lookup must still work. When learn is already loaded it answers (patches of learn.load_hold apply)."""
+    learn = sys.modules.get('learn')
+    if learn is not None:
+        return learn.is_held(line)
+    try:
+        hold = json.loads(HOLD_FILE.read_text(encoding='utf-8')).get('items', {}) if HOLD_FILE.is_file() else {}
+    except (OSError, ValueError):
+        return True   # an unreadable hold file fails closed: nothing opens a rule
+    entry = hold.get(line.get('id'))
+    return bool(entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'))
+
 
 COLORS = dict(water='w', fire='f', wood='g', light='l', dark='d', heart='h')
 ORDINARY_STATES = {'normal', 'enhanced', 'elf_mark', 'race_mark', 'disaster_mark'}
@@ -66,8 +84,7 @@ def user_answers(review, public, portable, skipped=None, crops=None):
                 continue
             if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
                 continue
-            import learn   # lazy: learn imports this module's neighbours
-            if learn.is_held(r):
+            if is_held(r):
                 # Work order 62 round 2 (review M1): an answer on hold (learn-hold.json) opens no rule, no kind and no exemplar,
                 # and no older answer of the cell takes its place (the same rule as board_answers.recent).
                 blocked.add(sample)

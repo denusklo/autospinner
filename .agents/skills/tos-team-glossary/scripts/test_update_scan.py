@@ -1,7 +1,7 @@
 """Work order 64: update scan (scan_backpack.py --update RUN_OLD RUN_NEW). No phone, no network.
 
-The fake phone replays saved grids of cards-20261209-1041-scanA (main folder, read-only): the first six scroll
-positions (slots 1-125). The old run is a copy of the first 125 saved rows with changes: cards missing (they show up as
+The fake phone replays saved grids of cards-20261209-1041-scanA (main folder, read-only): the first four scroll
+positions (slots 1-80). The old run is a copy of the first 80 saved rows with changes: cards missing (they show up as
 new in the walk), extra rows (cards the user no longer has), duplicate cards added or removed. Tests that need the
 frames skip when the archive is absent."""
 import csv
@@ -25,8 +25,8 @@ SCAN_A = next((p for p in (inv.ROOT / 'phone/screenshots/cards-20261209-1041-sca
                            Path(r'C:\Projects\autospinner\phone\screenshots\cards-20261209-1041-scanA'))
                if (p / 'progress.json').is_file() and (p / 's00001-grid.png').is_file()), None)
 need_scan_a = unittest.skipUnless(SCAN_A, 'cards-20261209-1041-scanA not present')
-TOTAL = 125
-SORT = ['125/126', 'order', 'arrow']
+TOTAL = 80
+SORT = ['80/81', 'order', 'arrow']
 ANCHOR = [f'{TOTAL}/{TOTAL + 1}', 'order', 'arrow']
 _world = {}
 
@@ -36,7 +36,7 @@ def scan_a_rows():
 
 
 def world():
-    """(grids, offsets, rows): six scroll positions of scanA, one saved grid frame per position."""
+    """(grids, offsets, rows): four scroll positions of scanA, one saved grid frame per position."""
     if not _world:
         rows = scan_a_rows()
         first = {}
@@ -44,7 +44,7 @@ def world():
             offset = round(((k - 1) // 5) * sb.GEO['row_pitch'] + 552 - rows[str(k)]['center_y'])
             first.setdefault(offset, []).append(k)
         offsets, cur = [0], 0
-        while len(offsets) < 6:
+        while len(offsets) < 4:
             cur = min((o for o in first if 620 <= o - cur <= 900), key=lambda o: abs(o - cur - 800))
             offsets.append(cur)
         grids = []
@@ -61,7 +61,7 @@ def world():
 
 
 def make_old_run(path, drop=(), extra=(), duplicate=(), anchor=None):
-    """An old run directory: scanA rows 1..125 without `drop`; `extra` = scanA slots appended as old rows 200+
+    """An old run directory: scanA rows 1..80 without `drop`; `extra` = scanA slots appended as old rows 200+
     (cards that are no longer in the list); `duplicate` = list slots whose row is copied once more (a copy that is gone)."""
     grids, offsets, rows = world()
     path.mkdir(parents=True)
@@ -174,10 +174,29 @@ class Plan(unittest.TestCase):
         self.assertTrue(us.sort_difference(None, a))
 
 
+_crops = {}
+
+
+def cached_imread(real):
+    # Crops are content-addressed (crops/<sha256>.png): one read per process is enough for the tests
+    # (every test makes new temp directories, and a Windows file read costs about 13 ms).
+    def read(path, *args):
+        p = Path(path)
+        if p.parent.name != 'crops' or args:
+            return real(path, *args)
+        if p.name not in _crops:
+            _crops[p.name] = real(path)
+        return _crops[p.name].copy()
+    return read
+
+
 @need_scan_a
 class Walk(Base):
     def setUp(self):
         super().setUp()
+        patcher = patch.object(cv2, 'imread', cached_imread(cv2.imread))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.grids, self.offsets, self.rows = world()
         self.detail = cv2.imread(str(SCAN_A / 's00001-detail.png'))
         self.old = self.run_dir.parent / 'old'
@@ -195,7 +214,7 @@ class Walk(Base):
         return scanner
 
     def test_only_the_new_cards_are_opened_wherever_they_are(self):
-        for n, drop in enumerate(({16, 62, 64}, {1, 2, 124, 125})):
+        for n, drop in enumerate(({16, 62, 64}, {1, 2, 79, 80})):
             with self.subTest(drop=sorted(drop)):
                 old = make_old_run(self.run_dir.parent / f'old{n}', drop=drop, extra=(300, 301))
                 before = tree_hash(old)

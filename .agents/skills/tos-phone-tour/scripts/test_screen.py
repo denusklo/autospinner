@@ -1,6 +1,7 @@
 """Offline tests for screen readings and the optional after-tap report."""
 from contextlib import redirect_stdout, redirect_stderr
 import io
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -150,10 +151,14 @@ def step_tests(run):
         trace = (folder/'trace').read_text().splitlines() if (folder/'trace').exists() else []
         return p.returncode, trace, p.stdout.splitlines(), folder
     args = ['.','s','10','20','label']
-    for mode,code,taps,line in [('clear',0,1,'WARNINGS=[]'), ('warning',0,1,'WARNINGS=["rare"]'),
-                                ('ocr-error',0,1,'WARNINGS=unknown'), ('timeout',0,1,'WARNINGS=unknown'),
-                                ('malformed',0,1,'WARNINGS=unknown'), ('jpeg',17,1,'WARNINGS=["rare"]'),
-                                ('png',19,1,'WARNINGS=unknown'), ('dispatch',21,1,None), ('lost-focus',1,0,None)]:
+    modes = [('clear',0,1,'WARNINGS=[]'), ('warning',0,1,'WARNINGS=["rare"]'),
+             ('ocr-error',0,1,'WARNINGS=unknown'), ('timeout',0,1,'WARNINGS=unknown'),
+             ('malformed',0,1,'WARNINGS=unknown'), ('jpeg',17,1,'WARNINGS=["rare"]'),
+             ('png',19,1,'WARNINGS=unknown'), ('dispatch',21,1,None), ('lost-focus',1,0,None)]
+    # Work order 60 round 3: the modes are independent (own folder, own bash process), so they run side by side. Each one starts two Git Bash
+    # processes; one after the other, a loaded machine (16 test files at once) made this file take 150 s for 7 s of work. Same asserts.
+    def check_mode(spec):
+        mode,code,taps,line = spec
         base,b,output,base_dir = trial(args,mode)
         scan,s,reports,folder = trial([*args,'--scan-warnings'],mode)
         assert base == scan == code and s.count('tap') == b.count('tap') == taps, (mode,base,scan,b,s)
@@ -168,6 +173,9 @@ def step_tests(run):
                 assert all((root/f's-{phase}.{ext}').exists() for phase in ('before','after') for ext in ('png','jpg'))
                 log = (root/'actions.log').read_text()
                 assert log.count('tap 10,20') == 1 and 'captured after tap' in log and 'WARNINGS=' not in log
+    with ThreadPoolExecutor(len(modes)) as pool:
+        for outcome in pool.map(check_mode, modes):   # an AssertionError of any mode is raised here
+            pass
     isolated = run/'no-venv'/'a'/'b'/'c'/'scripts'
     isolated.mkdir(parents=True)
     for file in ('snap.sh','step.sh'):

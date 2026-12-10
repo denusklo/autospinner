@@ -37,7 +37,7 @@ ROOT = HERE.parents[3]
 API = 'https://tos.fandom.com/zh/api.php'
 DEFAULT_INVENTORY = ROOT / 'phone/datasets/cards-export-20261209/inventory.csv'
 LIST_PAGES = {'evolution': '進化素材', 'fodder': '強化素材', 'skill': '技能提升技巧'}
-LIMITED = re.compile(r'限定|活動|週年|周年|周歲|獎賞|合作|聯動|紀念|禮|贈|登入|首次|通關|兌換|抽獎')
+LIMITED = re.compile(r'限定|活動|週年|周年|周歲|獎賞|獎勵|合作|聯動|紀念|禮|贈|登入|首次|通關|兌換|抽獎')
 TAG_LIMIT = .65     # template match of the 使用中 / 代表 tag (a tagged portrait scores 0.77 to 1.0, an untagged one at most 0.38)
 RETRY_WAITS = (3, 8, 20, 45)
 SERIES_MANY = 3     # other owned cards of rarity 5 or more in the same series: a collection, not fodder
@@ -240,7 +240,7 @@ def table(entries, verdict):
     for e in sorted((e for e in entries if e['verdict'] == verdict), key=lambda e: int(e['row']['slot'])):
         r, rec = e['row'], e['rec'] or {}
         facts = '; '.join(x for x in (f'series {rec["series"].strip()}' if rec.get('series') else '', f'skill {rec["skill"].strip()}' if rec.get('skill') else '',
-                                      f'sell {rec["sell"].strip()}' if rec.get('sell') else '', f'stage {re.sub(r"<[^>]+>|\[|\]", " ", rec["stage"]).strip()[:40]}' if rec.get('stage') else '') if x)
+                                      f'sell {rec["sell"].strip()}' if rec.get('sell') else '', f'source={rec.get("source", "").strip()}', f'newbie={rec.get("newbie", "").strip()}' if rec.get('newbie', '').strip() not in ('', '0') else '', f'stage {re.sub(r"<[^>]+>|\[|\]", " ", rec["stage"]).strip()[:40]}' if rec.get('stage') else '') if x)
         lines.append(f'| {r["slot"]} | {r["card_id"] or "?"} | {r["name"] or "(pending)"} | {r["level"]} | {r["rarity"] or "wiki " + rec.get("rare", "?").strip()} | '
                      f'{r["attribute"]} / {r["race"]} | {e["copies"]} | {facts} | {"; ".join(e["reasons"])} |')
     return lines

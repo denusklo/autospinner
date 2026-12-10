@@ -30,8 +30,16 @@ WHAT IS FAKED (everything else is today's real code)
   - the clock (`drag`, `spin_one`, `turn`): a capture costs 0.45 s, a query 0.02 s, `sleep` only moves the clock. The seconds that the
     solver and the OCR really take are not charged to it.
   - `drag.pacer_test`: the self-test of the phone's sleep loop always passes with a good result (the device schedule never falls back).
-  - the solver runs WITHOUT its wall-clock cap (`--search-ms=0`; default 8000 ms): the state budget is the same on every machine, so a row
-    is the same on every run. A plan log with `stopped_by=time` makes the row cannot-replay (unstable).
+  - the solver's WORK budget, not its clock. The live tool stops a search at 8 s of wall clock (`--search-ms`, default 8000): on a slower or
+    busier machine that is less work, so two live runs on the same frame can differ (arena-1209 x7: found, not found). The replay cannot
+    copy a clock. It runs with `--search-ms=0 --search-states=1000000` (WORK_STATES, about 8 s here; 0.6 to 1.5 million states on other
+    machines), so a row is the same on every run. A plan found within that budget counts (`better` / `same`). A turn that ran out the
+    budget is run again with the full default budget (4 million states, no time cap): a plan found only by that run is the verdict
+    `with-more-work` (column `more-work`, NOT counted as better): the live tool may or may not find it, depending on the machine; add
+    `--search-ms=0` to the spin options to get it for sure. Every row with a ladder prints `solver states=N of BUDGET (S ms here)`.
+    Compare a row with a live run with this in mind: a replay `same` or `better` means "within about 8 s of work", not "the live tool
+    will find it". A plan log with `stopped_by=time` makes the row cannot-replay (unstable). Turn mode uses the work budget only (no
+    second run), with `--solver-seconds 120` as a hang guard; a `solver_timeout` stop is cannot-replay.
   - the transport: `--transport usb` (default): a USB serial, the recorded profile and schedule. `--transport wifi`: a Wi-Fi serial,
     `wifi-hold` and the device schedule (the route limit counts the sleep overhead: 79 cells for fast-hold becomes 32 for wifi-hold at
     5 s). Every row prints `usb|wifi profile=.. schedule=..`. The observer is raw in both (the PNG transfers were not saved), so the
@@ -55,6 +63,7 @@ VERDICTS
                  `accepted` and `dry run` apart) refused live and accepted today (the commander had to send it by hand, or the solver found no route then), or a live
                  exit 3 that today ends as played (the last frame shows the end of the move). Read `rules`: rule b means a saved user
                  answer, rule c the classifier's confident enhanced rune, rule a plain tolerant match.
+  with-more-work a plan found only with the full solver budget (see the solver line above): not counted as better.
   WORSE          accepted live and refused today; or a constraint broken on today's plan: combo floor or exact count, `max` not below
                  the live first batch, the RESULT lines of a shield, CLEAR_ALL, AVOID_CLEAR, NO_SOLVABLE, --start / --end, --stop-cell /
                  --stop-rows, and an independent re-simulation of the first batch (swap along the route on the BOARD_ROW colours: combos and

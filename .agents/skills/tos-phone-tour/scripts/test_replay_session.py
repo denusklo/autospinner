@@ -65,14 +65,18 @@ class ArenaBattle(unittest.TestCase):
         self.assertEqual((row.live, row.now, row.verdict), ('played', 'refused', rs.WORSE), row.line())
         self.assertIn('unknown_or_special_cell', row.line())
 
-    def test_the_verdict_does_not_depend_on_the_wall_clock(self):
-        """Review 65 H1: x7 is a dry run that needs the solver ladder (no route at the live time cap, 41 moves with the state budget). It
-        gave different verdicts on different runs with the 8 s time cap. The solver now runs with --search-ms=0 (test_fake_device checks the
-        flag; one real run here checks the outcome, the second run of round 2 was left out: 20 s of solver time for nothing more)."""
-        row = rows_of('arena-1209', ['x7'])['x7']
-        self.assertEqual((row.now, row.verdict), ('dry-ok', rs.BETTER), row.line())
-        self.assertIn('was refused live [solver: ABORT=first-combos', row.line())
-        self.assertNotIn('unstable', row.line())
+    def test_the_verdict_does_not_depend_on_the_wall_clock_and_more_work_is_not_better(self):
+        """Review 65 round 2, H1. x7 (dry run, live: no route) needs 1,358,031 solver states: more than the work budget of the replay (1 M,
+        about the live cap of 8 s), so the real tool may or may not find it, depending on the machine. The row must say `with-more-work`
+        and name the option, never `better`. q7 needs 431,653 states: inside the budget, `better`. Both numbers are the same on every run."""
+        rows = rows_of('arena-1209', ['x7', 'q7'])
+        x7, q7 = rows['x7'], rows['q7']
+        self.assertEqual((x7.now, x7.verdict), ('dry-ok', rs.LATER), x7.line())
+        self.assertIn('solver states=1358031 of 4000000', x7.line())
+        self.assertIn('--search-ms=0', x7.line())
+        self.assertEqual((q7.now, q7.verdict), ('dry-ok', rs.BETTER), q7.line())
+        self.assertIn('solver states=431653 of 1000000', q7.line())
+        self.assertIn('was refused live [solver: ABORT=first-combos', q7.line())
 
     def test_turn_py_plays_the_first_defenders_with_an_arena_plan_and_stops_at_the_puzzle_wave(self):
         import tempfile

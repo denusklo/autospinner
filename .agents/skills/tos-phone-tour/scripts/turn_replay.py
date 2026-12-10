@@ -137,7 +137,7 @@ def plan_for(moves, waves, plan_dir):
 
 def no_time_cap(real_flags):
     """turn.solver_flags with `--search-ms=0` added: the solver's wall-clock cap (default 8000 ms) makes a plan depend on the machine, the
-    state budget does not (review 65 H1)."""
+    state budget does not (review 65 H1). The work budget is rs.WORK_STATES (about the live cap of 8 s)."""
     def flags(*a, **k):
         return rs.solver_options(real_flags(*a, **k))
     return flags
@@ -190,6 +190,8 @@ def classify_stop(reason, sent, remaining, own_options, wave_options):
         if sent >= remaining:
             return rs.SAME, 'turn.py played all %d recorded moves of the segment; the recording ends there, so what it would do next is not shown' % remaining
         return rs.CANNOT, 'the recording lacks a frame that turn.py asked for'
+    if reason.startswith('solver_timeout'):
+        return rs.CANNOT, 'the solver hit the wall-clock guard of the replay (machine dependent), not its work budget'
     if reason.startswith('solver_refused') and own_options != wave_options:
         return rs.CANNOT, ('the live move at this scene used other solver options than the one set of its wave in the plan copy '
                            f'(live {own_options}, plan {wave_options})')
@@ -202,10 +204,13 @@ def beyond_plan(wave, data):
     return wave > len(data['waves'])
 
 
-def stop_scene(moves, index, sent):
-    """Name of the recorded move at which the stop happened (the scene turn.py was at), or None after the last one."""
+def stop_scene(moves, index, sent, reason=''):
+    """Where a stop belongs: ('at', name) the scene where turn.py was before a touch, ('after', name) the move that was just sent for a
+    `post_release:` stop (also behind `drag_uncertain_do_not_resend:`), or None after the last recorded move (review 65 round 2, L1)."""
+    if 'post_release:' in reason and sent > 0:
+        return 'after', moves[index + sent - 1][0].name
     at = index + sent
-    return moves[at][0].name if at < len(moves) else None
+    return ('at', moves[at][0].name) if at < len(moves) else None
 
 
 def own_options(turn_obj, stage_plan):
@@ -301,12 +306,12 @@ def play_battle(session, folder, number, battle, ctx):
                 row.detail += wave_lines
                 if statuses:
                     row.detail.append('last ' + statuses[-1][:200])
-            scene = stop_scene(moves, index, sent)
+            scene = stop_scene(moves, index, sent, reason)
             at = moves[index + sent][0] if index + sent < len(moves) else None
             verdict, note = classify_stop(reason, sent, len(moves) - index, own_options(at, stage_plan) if at else {}, solver_of.get(waves[min(index + sent, len(moves) - 1)], {}))
             row.verdict = verdict
             if verdict != rs.SAME or not note.startswith('expected'):
-                row.detail.append(note + (f' (at {scene})' if scene else ' (after the last recorded move)'))
+                row.detail.append(note + (f' ({scene[0]} {scene[1]})' if scene else ' (after the last recorded move)'))
             broken = check_turn_plans(work, dev)
             if broken:
                 row.verdict = rs.WORSE

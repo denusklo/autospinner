@@ -27,6 +27,7 @@ LETTER = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
 SESSIONS = ['arena-1209', 'arena-task/run7', 'arena-task/run8', 'arena-task/run9', 'arena-task/run10', 'arena-task/run11',
             'arena-task/run12', 'arena-task/run13', 'relic-run', 'arena-t1']
 BETTER, WORSE, SAME, CANNOT = 'better', 'WORSE', 'same', 'cannot-replay'
+LATER = 'with-more-work'   # found only with more solver work than the live tool's 8 s cap allows (review 65 round 2, H1)
 PASSES = 'passes-check'   # turn mode: a saved live loop that stopped at a check; today's turn.py passes it on those frames
 STOP = 'UNEXPECTED-STOP'   # turn mode only: turn.py stopped where the live move was sent, for a reason a plan does not expect
 
@@ -215,6 +216,8 @@ def plan_facts(text):
     m = re.search(r'^\[TOS\] CLEAR_ALL=(.*)$', text, re.M)
     facts['clear_all'] = m[1].strip() if m else None
     facts['stopped_by_time'] = bool(re.search(r'LADDER_WORK .*stopped_by=time', text))
+    m = re.search(r'^\[TOS\] LADDER_WORK states=(\d+) of (\d+) ms=(\d+)(?: stopped_by=(\w+))?', text, re.M)
+    facts['ladder'] = dict(states=int(m[1]), budget=int(m[2]), ms=int(m[3]), stopped_by=m[4]) if m else None
     m = re.search(r'^\[TOS\] FIRST_WAVE_CLEARED=(.*)$', text, re.M)
     if m:
         facts['cleared'] = [tuple(map(int, c.split(','))) for c in m[1].split()]
@@ -415,12 +418,24 @@ def neighbour_profile(turns, index):
     return None
 
 
-def solver_options(options):
-    """The recorded options plus `--search-ms=0`: no wall-clock cap, the budget is the state count (review 65 H1)."""
-    return list(options) + ([] if any(o.startswith('--search-ms=') for o in options) else ['--search-ms=0'])
+WORK_STATES = 1000000   # solver work of one replayed turn: about what the live tool does in its 8 s cap (0.6 to 1.5 million states, by machine)
+FULL_STATES = 4000000   # autospin.js DEFAULT_SEARCH_STATES: the budget of the real tool without a time cap (`--search-ms=0`)
 
 
-def run_pipeline(t, folder, ctx, profile, name_for_run=None):
+def solver_options(options, states=WORK_STATES):
+    """The recorded options plus a fixed WORK budget and no wall-clock cap (`--search-ms=0`). The live tool stops at 8 s of wall clock
+    (`--search-ms`, default 8000), which is a different amount of work on every machine; the replay stops at a number of states, so a row
+    is the same on every run. WORK_STATES stands for the live cap. A plan that needs more work is found by a second run with the full
+    budget (states=None) and the row says `with-more-work` (review 65 round 2, H1)."""
+    out = list(options)
+    if not any(o.startswith('--search-ms=') for o in out):
+        out.append('--search-ms=0')
+    if states and not any(o.startswith('--search-states=') for o in out):
+        out.append(f'--search-states={states}')
+    return out
+
+
+def run_pipeline(t, folder, ctx, profile, states=WORK_STATES):
     """Run today's tool for one turn against a fake phone. Returns (code, reason text, device, tmp dir, notes, plan text)."""
     import drag
     import fake_device
@@ -461,7 +476,7 @@ def run_pipeline(t, folder, ctx, profile, name_for_run=None):
                 try:
                     # The solver's wall-clock cap (autospin.js --search-ms, default 8000) makes a result depend on the machine; the state
                     # budget does not. The replay runs without the time cap (review 65 H1).
-                    code = spin_one.run(tmp, t.name, solver_options(t.options))
+                    code = spin_one.run(tmp, t.name, solver_options(t.options, states))
                 except (OSError, ValueError, turn_mod.Stop, subprocess.SubprocessError) as error:
                     code, reason = 1, str(error)
             else:
@@ -555,6 +570,11 @@ def live_refusal(t, old_text):
     return 'unknown', ''
 
 
+def answer_store_refusal(text):
+    """True when the live refusal text is about the saved user answers (review 65 round 2, L2)."""
+    return bool(re.search(r'saved user answers|no user answer|user answer', text or '', re.I))
+
+
 def replay_turn(t, folder, turns, index, ctx):
     started = time.time()
     row = Row(ctx['session'], t.name, t.kind, live_state(t))
@@ -563,6 +583,14 @@ def replay_turn(t, folder, turns, index, ctx):
     try:
         import fake_device
         code, reason, dev, tmp, notes, plan_text, text = run_pipeline(t, folder, ctx, profile)
+        more_work = None
+        first_facts = plan_facts(plan_text) if plan_text else None
+        if t.kind == 'spin' and code == 1 and first_facts and first_facts['ladder'] and first_facts['ladder']['stopped_by'] == 'states':
+            # The work budget ended the search. The live tool would have stopped at its time cap too; with the full budget the plan may exist.
+            again = run_pipeline(t, folder, ctx, profile, states=None)
+            if again[0] in (0, 3, 'accepted'):
+                more_work = first_facts['ladder']
+                code, reason, dev, tmp, notes, plan_text, text = again
     except Exception as error:
         row.now, row.verdict, row.detail = '-', CANNOT, [f'{type(error).__name__}: {error}']
         return row
@@ -587,6 +615,9 @@ def replay_turn(t, folder, turns, index, ctx):
     ok_now = now in ('played', 'dry-ok', 'uncertain', 'accepted')
     detail = row.detail
     detail.append(getattr(dev, 'transport', '?'))
+    if facts_now and facts_now['ladder']:
+        ladder = facts_now['ladder']
+        detail.append(f'solver states={ladder["states"]} of {ladder["budget"]} ({ladder["ms"]} ms here)')
     if notes:
         letters = rule_letters(notes)
         row.rules = '+'.join(letters)
@@ -643,7 +674,7 @@ def replay_turn(t, folder, turns, index, ctx):
             detail.append("needed the commander's exception live (cells of the guard skipped)")
         else:
             detail.append(f'was refused live [{kind}: {why}]' + (' (the commander then sent it by hand)' if t.manual else ''))
-        if 'b' in row.rules or 'c' in row.rules:
+        if 'b' in row.rules or 'c' in row.rules or answer_store_refusal(why):
             detail.append('saved user answers or the enhanced rule may be what changed, not the tool')
     elif live == 'exception':
         row.verdict = SAME
@@ -666,6 +697,11 @@ def replay_turn(t, folder, turns, index, ctx):
             # The follow-up frame NAME.png was saved about 9 s before the live STATUS capture, so a field may differ by the moment
             # (animation, a dim banner): a note, never a verdict.
             detail.append('STATUS same' if not diff else 'STATUS note (frame NAME.png is ~9 s older than the live capture): ' + ', '.join(diff))
+    if more_work and row.verdict in (SAME, BETTER):
+        row.verdict = LATER
+        used = facts_now['ladder']['states'] if facts_now and facts_now['ladder'] else '?'
+        detail.append(f'found only with more work than the live tool does in its 8 s cap: {more_work["states"]} states ran out the work budget of '
+                      f'{more_work["budget"]}, the full run needed {used} (not counted as better). To get this plan live add --search-ms=0 to the spin options')
     row.seconds = round(time.time() - started, 1)
     return row
 
@@ -694,7 +730,7 @@ def route_limit_note(ctx, profile, moves_live):
 def summary(rows):
     counts = {}
     for r in rows:
-        key = 'stop?' if r.verdict == STOP else 'passes' if r.verdict == PASSES else r.verdict
+        key = 'stop?' if r.verdict == STOP else 'passes' if r.verdict == PASSES else 'more-work' if r.verdict == LATER else r.verdict
         counts[key] = counts.get(key, 0) + 1
     return counts
 
@@ -714,7 +750,8 @@ def table(all_rows):
     """Summary table of several sessions: {session: [Row]}."""
     every = [r for rows in all_rows.values() for r in rows]
     heads = ['same', 'better', 'WORSE', 'cannot-replay'] + (['stop?'] if any(r.verdict == STOP for r in every) else []) \
-        + (['passes'] if any(r.verdict == PASSES for r in every) else [])
+        + (['passes'] if any(r.verdict == PASSES for r in every) else []) \
+        + (['more-work'] if any(r.verdict == LATER for r in every) else [])
     lines = [f'{"session":<20}{"turns":>6}' + ''.join(f'{h:>14}' for h in heads)]
     total = {h: 0 for h in heads}
     n = 0

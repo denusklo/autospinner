@@ -240,10 +240,15 @@ class Review65(unittest.TestCase):
     # H1: no wall-clock cap in the solver
     def test_the_solver_runs_without_its_time_cap(self):
         import turn_replay
-        self.assertEqual(rs.solver_options(['--first-combos=5+']), ['--first-combos=5+', '--search-ms=0'])
-        self.assertEqual(rs.solver_options(['--search-ms=500']), ['--search-ms=500'])   # a recorded value is kept
+        # no wall-clock cap, a fixed WORK budget instead (about the live cap of 8 s); the full run has the default budget of the tool
+        self.assertEqual(rs.solver_options(['--first-combos=5+']), ['--first-combos=5+', '--search-ms=0', f'--search-states={rs.WORK_STATES}'])
+        self.assertEqual(rs.solver_options(['--first-combos=5+'], None), ['--first-combos=5+', '--search-ms=0'])
+        self.assertEqual(rs.solver_options(['--search-ms=500', '--search-states=9']), ['--search-ms=500', '--search-states=9'])   # recorded values are kept
         wrapped = turn_replay.no_time_cap(lambda *a, **k: ['--beam=800'])
-        self.assertEqual(wrapped(1, 2, 3), ['--beam=800', '--search-ms=0'])
+        self.assertEqual(wrapped(1, 2, 3), ['--beam=800', '--search-ms=0', f'--search-states={rs.WORK_STATES}'])
+        ladder = rs.plan_facts('[TOS] LADDER_WORK states=1001974 of 1000000 ms=5094 stopped_by=states result=not-found' + chr(10))['ladder']
+        self.assertEqual(ladder, dict(states=1001974, budget=1000000, ms=5094, stopped_by='states'))
+        self.assertIsNone(rs.plan_facts(plan_text(1))['ladder'])
         self.assertTrue(rs.plan_facts('[TOS] LADDER_WORK states=1 of 2 ms=8000 stopped_by=time result=not-found\n')['stopped_by_time'])
         self.assertFalse(rs.plan_facts('[TOS] LADDER_WORK states=1 of 2 ms=80 result=found\n')['stopped_by_time'])
 
@@ -292,6 +297,20 @@ class Review65(unittest.TestCase):
         self.assertEqual(rs.better_breakdown(rows), {'accepted (stand-in gate frame)': 1, 'played': 1, 'dry run': 1})
         self.assertIn('better: 1 accepted (stand-in gate frame), 1 played, 1 dry run', rs.table({'s': rows}))
 
+    # round 2 H1: more work than the live cap
+    def test_a_plan_that_needs_more_work_is_its_own_verdict_and_not_better(self):
+        rows = [rs.Row('s', 'x7', 'spin', 'dry-fail', 'dry-ok', rs.LATER), rs.Row('s', 'q7', 'spin', 'dry-fail', 'dry-ok', rs.BETTER)]
+        table = rs.table({'s': rows})
+        self.assertIn('more-work', table)
+        self.assertEqual(rs.better_breakdown(rows), {'dry run': 1})   # the with-more-work row is not counted as better
+        self.assertEqual(rs.summary(rows), {'more-work': 1, 'better': 1})
+
+    # round 2 L2: the answer store
+    def test_a_live_refusal_about_the_answer_store_is_flagged(self):
+        self.assertTrue(rs.answer_store_refusal('Refused before touch. GuardRefusal: The saved user answers are invalid (Source frame changed.).'))
+        self.assertTrue(rs.answer_store_refusal('Unknown or special rune without a user answer: 1,4:Water^'))
+        self.assertFalse(rs.answer_store_refusal('ABORT=first-combos first=4 required=>=7'))
+
     # M1: transport
     def test_the_wifi_transport_uses_a_wifi_serial_and_its_own_profile(self):
         import route_limit
@@ -337,6 +356,10 @@ class TurnMode(unittest.TestCase):
         self.assertIn('what it would do next is not shown', note)
         self.assertEqual(tr.classify_stop('recording ends: scene has no gate frame', 1, 3, {}, {})[0], rs.CANNOT)
 
+    def test_a_solver_timeout_of_the_replay_is_cannot_replay(self):
+        import turn_replay as tr
+        self.assertEqual(tr.classify_stop('solver_timeout', 0, 3, {}, {})[0], rs.CANNOT)   # wall clock, machine dependent
+
     def test_a_wave_above_the_plan_is_cannot_replay_not_a_stop(self):
         import turn_replay as tr
         data = {'waves': [{}] * 5}
@@ -346,9 +369,13 @@ class TurnMode(unittest.TestCase):
     def test_the_stop_names_the_scene_it_belongs_to(self):
         import turn_replay as tr
         moves = [(rs.Turn(name=n), None) for n in ('v1', 'v2', 'b3w3')]
-        self.assertEqual(tr.stop_scene(moves, 0, 1), 'v2')       # one move sent, the stop is at the next scene
-        self.assertEqual(tr.stop_scene(moves, 2, 0), 'b3w3')     # a pre-touch stop at the scene itself
-        self.assertIsNone(tr.stop_scene(moves, 1, 2))            # after the last recorded move
+        self.assertEqual(tr.stop_scene(moves, 0, 1), ('at', 'v2'))       # one move sent, a pre-touch stop is at the next scene
+        self.assertEqual(tr.stop_scene(moves, 2, 0), ('at', 'b3w3'))     # a pre-touch stop at the scene itself
+        self.assertIsNone(tr.stop_scene(moves, 1, 2))                    # after the last recorded move
+        # a post_release stop belongs to the move that was just sent (round 2 L1: `wave_transition (at t3)` after t2 sent the reader to the wrong frame)
+        self.assertEqual(tr.stop_scene(moves, 0, 1, 'post_release:wave_transition'), ('after', 'v1'))
+        self.assertEqual(tr.stop_scene(moves, 1, 1, 'drag_uncertain_do_not_resend: post_release:hp_hud_changed'), ('after', 'v2'))
+        self.assertEqual(tr.stop_scene(moves, 0, 0, 'post_release:x'), ('at', 'v1'))     # nothing was sent: the scene itself
 
     def test_the_plans_that_turn_py_wrote_are_checked(self):
         import tempfile

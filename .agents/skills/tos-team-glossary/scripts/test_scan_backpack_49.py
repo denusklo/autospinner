@@ -220,6 +220,20 @@ class WifiDevice(Base):
         d.back()
         self.assertEqual(self.kinds(), ['keyevent'])
 
+    def test_an_input_before_any_capture_sends_nothing_over_wifi(self):   # review 49 L: no frame, no input
+        d = self.device()
+        with self.assertRaisesRegex(sb.ScanStop, 'no screen was captured'):
+            d.back()
+        self.assertEqual(self.adb.inputs, [])
+
+    def test_the_stop_text_says_input_only_for_input_calls(self):          # review 49 L: wording
+        self.adb.lost = True
+        d = self.device()
+        with self.assertRaisesRegex(sb.ScanStop, 'no input was sent by this call'):
+            d.ready()
+        with self.assertRaisesRegex(sb.ScanStop, 'input may or may not have arrived'):
+            d.run('shell', 'input', 'keyevent', '4', timeout=10)
+
     def test_capture_limit_is_validated(self):
         import contextlib, io
         for bad in ('0', '-1', 'nan', '1e9', '31'):

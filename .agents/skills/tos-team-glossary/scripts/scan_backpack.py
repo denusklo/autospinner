@@ -84,14 +84,14 @@ class Device:
         if not self.allow_wifi:
             return subprocess.run(self.adb + list(args), capture_output=True, timeout=timeout, check=True).stdout
         what = ' '.join(args[:3])
+        maybe = ('an input may or may not have arrived; it is not sent again; no further input' if args[:2] == ('shell', 'input')
+                 else 'no input was sent by this call; no further input')
         try:
             return subprocess.run(self.adb + list(args), capture_output=True, timeout=timeout, check=True).stdout
         except subprocess.TimeoutExpired:
-            raise ScanStop(f'Wi-Fi: adb call timed out after {timeout:g} s ({what}); an input may or may not have '
-                           f'arrived; it is not sent again; no further input') from None
+            raise ScanStop(f'Wi-Fi: adb call timed out after {timeout:g} s ({what}); {maybe}') from None
         except (subprocess.CalledProcessError, OSError) as exc:
-            raise ScanStop(f'Wi-Fi: connection lost or adb call failed ({what}): {exc}; an input may or may not have '
-                           f'arrived; it is not sent again; no further input') from None
+            raise ScanStop(f'Wi-Fi: connection lost or adb call failed ({what}): {exc}; {maybe}') from None
 
     def start_checks(self):
         if not self.allow_wifi:
@@ -130,7 +130,9 @@ class Device:
         """Before every input: awake and foreground check. Over Wi-Fi the frame the input was decided on must also be
         fresh: the capture started at most 2 x capture_limit seconds ago, else no input is sent."""
         self.ready()
-        if self.allow_wifi and self.frame_time is not None and self.clock() - self.frame_time > 2 * self.capture_limit:
+        if self.allow_wifi and self.frame_time is None:   # no capture yet: nothing the input could be based on
+            raise ScanStop('Wi-Fi: no screen was captured yet, so no input is based on a fresh frame; no input sent')
+        if self.allow_wifi and self.clock() - self.frame_time > 2 * self.capture_limit:
             raise ScanStop(f'Wi-Fi: the screen the input is based on is {self.clock() - self.frame_time:.1f} s old '
                            f'(limit {2 * self.capture_limit:g} s); no input sent')
 
@@ -217,6 +219,8 @@ def find_anchor(frame, name, margin=40):
     image, m, mask = _ticker(name)
     x0, y0 = max(0, m['x'] - margin), max(0, m['y'] - margin)
     area = frame[y0:m['y'] + m['h'] + margin, x0:min(frame.shape[1], m['x'] + m['w'] + margin)]
+    if area.shape[0] < image.shape[0] or area.shape[1] < image.shape[1]:   # frame too small for the anchor: no match
+        return 1e9, x0, y0
     res = cv2.matchTemplate(area.astype(np.float32), image, cv2.TM_SQDIFF, mask=mask)
     low, _, loc, _ = cv2.minMaxLoc(res)
     rms = (max(low, 0) / (float(mask.sum()))) ** .5

@@ -157,5 +157,14 @@ class Timing(Base):
         self.assertLess(text.index('average per slot'), text.index('wiki lookup after the scan'))
 
 
+class SmallFrame(unittest.TestCase):
+    def test_a_frame_smaller_than_the_anchor_is_no_match_not_an_error(self):   # review 46c L
+        tiny = np.zeros((10, 10, 3), np.uint8)
+        for name in sb.TICKER + sb.CHAT:
+            self.assertGreater(sb.find_anchor(tiny, name)[0], 1e6)
+        self.assertFalse(sb.has_ticker(tiny))
+        self.assertIsNone(sb.chat_room(tiny))
+
+
 if __name__ == '__main__':
     unittest.main()

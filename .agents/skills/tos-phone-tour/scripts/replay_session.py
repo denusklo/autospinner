@@ -672,17 +672,20 @@ def replay_turn(t, folder, turns, index, ctx):
 
 def route_limit_note(ctx, profile, moves_live):
     """`by design` note when today's route limit for the profile in use is below the length of the live route."""
+    import drag
     import fake_device
     import route_limit
     import touch_profile
     with fake_device.environment(ctx['serial'], profile=profile, schedule=None):
         chosen = touch_profile.choose(ctx['serial'])
+        sleep_ms = route_limit.device_sleep_ms(['adb', '-s', ctx['serial']], chosen)   # the device schedule (Wi-Fi) counts the sleep overhead
         try:
-            limit = route_limit.max_moves(None, chosen)
+            limit = route_limit.max_moves(None, chosen, sleep_ms)
         except ValueError:
             return []
+        schedule = drag.schedule_mode(['adb', '-s', ctx['serial']])
     if moves_live > limit:
-        return [f'by design: the live route had {moves_live} moves, today the route limit for {chosen.name} and a 5 s move time is {limit} '
+        return [f'by design: the live route had {moves_live} moves, today the route limit for {chosen.name} ({schedule} schedule) and a 5 s move time is {limit} '
                 '(a margin of work order 59, not an observed fault: the live move worked)']
     return []
 

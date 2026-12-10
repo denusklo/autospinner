@@ -310,6 +310,8 @@ class Review65(unittest.TestCase):
         note = rs.route_limit_note(rs.make_context('s', 'w'), 'conservative', 27)
         self.assertTrue(note and 'by design' in note[0] and '23' in note[0])
         self.assertEqual(rs.route_limit_note(rs.make_context('s', 'w'), 'conservative', 20), [])
+        wifi = rs.route_limit_note(rs.make_context('s', 'w', 'wifi'), None, 40)   # 40 cells: inside 48 (host) but above the device-schedule limit
+        self.assertTrue(wifi and 'device schedule' in wifi[0], wifi)
 
 
 class TurnMode(unittest.TestCase):
@@ -361,6 +363,10 @@ class TurnMode(unittest.TestCase):
             (loop / 'turn-001.log').write_text(plan_text(1), encoding='utf-8')
             (loop / 'turns.jsonl').write_text('{"image": "turn-001.png", "flags": ["--first-combos=1+"], "down_attempted": true}\n', encoding='utf-8')
             self.assertEqual(tr.check_turn_plans(work, dev), [])
+            (loop / 'turn-002.log').write_text(plan_text(1, extra='[TOS] CLEAR_ALL=Fire:3/7 MISS' + chr(10)), encoding='utf-8')   # a plan that turn.py refused
+            with (loop / 'turns.jsonl').open('a', encoding='utf-8') as out:
+                out.write('{"image": "turn-002.png", "flags": ["--clear-all=f"], "down_attempted": false}' + chr(10))
+            self.assertEqual(tr.check_turn_plans(work, dev), [])   # a refused plan is not a broken constraint
             dev.drags[0].events[1] = (0.1, 'm', *centre(1, 1))   # the finger went elsewhere
             self.assertTrue(any('touch stream' in b for b in tr.check_turn_plans(work, dev)))
 

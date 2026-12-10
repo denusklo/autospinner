@@ -227,14 +227,14 @@ def check_turn_plans(work, dev):
                 continue
             record = json.loads(line)
             plan_log = loop / (str(record.get('image', ''))[:-4] + '.log')
-            if 'flags' not in record or not plan_log.is_file():
-                continue
+            if 'flags' not in record or not plan_log.is_file() or not record.get('down_attempted'):
+                continue   # only a plan that led to a touch: turn.py refused the others, and a refused plan (CLEAR_ALL ... MISS) is no result
             facts = rs.plan_facts(plan_log.read_text(encoding='utf-8-sig', errors='replace'))
             if not facts['solve'] or not facts['path']:
                 continue
             for message in rs.constraints(record['flags'], facts):
                 broken.append(f'{plan_log.name}: {message}')
-            if record.get('down_attempted') and k < len(sent):
+            if k < len(sent):
                 if sent[k].cells() != facts['path']:
                     broken.append(f'{plan_log.name}: the touch stream does not follow the route')
                 k += 1
@@ -263,7 +263,7 @@ def play_battle(session, folder, number, battle, ctx):
             work = Path(tempfile.mkdtemp(prefix='replay-turn-', dir=ctx['work']))
             profile = None if ctx.get('transport') == 'wifi' else (moves[index][1].get('profile') or None)
             dev = fake_device.FakeDevice(scenes[index:], serial=ctx['serial'], advance_on_drag=True)
-            args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12']
+            args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12', '--solver-seconds', '120']   # no solver_timeout from a loaded machine
             try:
                 result, text, ended = run_turns_main(args, dev, ctx, profile)
             except Exception as error:

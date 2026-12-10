@@ -2090,11 +2090,12 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(accepted, [])
         # with the local evidence: real labelled and reviewed crops, mark fixtures and saved effect frames (bounded, about 15 s)
         review = REAL_REVIEW
-        if SHOTS.is_dir() and (review/'labels.csv').is_file():
-            with patch.object(turn, 'enhanced_letters', return_value={}):
-                checked, accepted = sweep_special_cells.sweep(review, SHOTS, limit=40, log=lambda m: None)
-            self.assertGreater(checked, 40)
-            self.assertEqual(accepted, [])
+        if not (SHOTS.is_dir() and (review/'labels.csv').is_file()):
+            self.skipTest('the synthetic part passed; no review sheet or screenshots for the real-evidence sweep (review 60 L: not silent)')
+        with patch.object(turn, 'enhanced_letters', return_value={}):
+            checked, accepted = sweep_special_cells.sweep(review, SHOTS, limit=40, log=lambda m: None)
+        self.assertGreater(checked, 40)
+        self.assertEqual(accepted, [])
 
     def test_overlays_on_the_new_install_board_still_stop(self):
         board, labels = self.new_install_board()

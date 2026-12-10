@@ -98,6 +98,23 @@ test('merge refuses a dirty main folder (tracked or untracked)', () => {
   assert.ok(fs.existsSync(path.join(r.main, 'harness-ran.txt')));
 });
 
+test('merge refuses a worktree that holds a link; an option without a value is refused (review 49)', () => {
+  const r = makeRepo();
+  tool(r.main, 'create', '8');
+  commitIn(r.wt('8'), 'b.txt', 'b\n');
+  const target = path.join(r.holder, 'target8');
+  fs.mkdirSync(target);
+  const link = path.join(r.wt('8'), 'junction');
+  fs.symlinkSync(target, link, 'junction');
+  const out = tool(r.main, 'merge', '8');
+  assert.strictEqual(out.code, 2, out.out);
+  assert.ok(out.out.includes('junction'), out.out);
+  assert.ok(!fs.existsSync(path.join(r.main, 'b.txt')), 'nothing merged');
+  fs.rmSync(link, { recursive: true });
+  assert.strictEqual(tool(r.main, 'check', '8', '--base').code, 2, '--base without a value');
+  assert.strictEqual(tool(r.main, 'merge', '8').code, 0);
+});
+
 test('merge refuses an uncommitted worktree and a main folder on another branch', () => {
   const r = makeRepo();
   tool(r.main, 'create', '7');

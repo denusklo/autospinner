@@ -66,7 +66,6 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
     that fails, and tries the answered cell first (it is the cheap and the likely one to fail)."""
     import known_states
     import labelled
-    import learn
     import review_queue
     from review_queue import ORDINARY, BASES, HANDLING, rune_label, state_names
     review = review_dir(review)
@@ -84,7 +83,7 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
                 continue
             if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
                 continue
-            if learn.is_held(r):
+            if known_states.is_held(r):
                 blocked.add(sample)   # a held answer never opens a rule, and no older answer of the cell takes its place
                 continue
             base, state, handling = (r.get(k) or '' for k in ('base', 'state', 'handling'))

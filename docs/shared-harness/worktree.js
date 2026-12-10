@@ -94,6 +94,8 @@ function merge(repo, order, base, ignoreUntracked) {
   const current = git(main, ['branch', '--show-current']).stdout.trim();
   if (current !== base) throw new Refused(`the main folder is on ${JSON.stringify(current)}, not ${base}; nothing merged`);
   if (fs.existsSync(dir) && git(dir, ['status', '--porcelain']).stdout.trim()) throw new Refused(`the worktree ${dir} has uncommitted changes; the builder must commit first`);
+  const links = fs.existsSync(dir) ? findLinks(dir) : [];
+  if (links.length) throw new Refused(`the worktree ${dir} holds ${links.length} junction(s) or symlink(s); nothing merged:\n  ${links.join('\n  ')}`);
   const done = git(main, ['merge', '--no-ff', '-m', `Merge ${branch}`, branch], { allowFail: true });
   if (done.status !== 0) {
     git(main, ['merge', '--abort'], { allowFail: true });
@@ -125,7 +127,13 @@ function remove(repo, order) {
 
 function main(argv) {
   const args = [...argv];
-  const take = name => { const i = args.indexOf(name); if (i < 0) return null; const [, value] = args.splice(i, 2); return value; };
+  const take = name => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    const [, value] = args.splice(i, 2);
+    if (!value || value.startsWith('--')) throw new Refused(`${name} needs a value`);
+    return value;
+  };
   const flag = name => { const i = args.indexOf(name); if (i < 0) return false; args.splice(i, 1); return true; };
   try {
     const repo = path.resolve(take('--repo') || path.join(__dirname, '..', '..'));

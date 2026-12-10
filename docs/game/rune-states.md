@@ -18,7 +18,7 @@ Source for the texts in the pane form and on the review page: `phone/tools/state
 - **A touch ends the move (shot rows, sticky runes; relic 多重分裂, 2026-12-10, work order 61).** A cell the finger touches ends the move at once, and the swap that entered it counts. The solver flag `TOUCH_ENDS` (board suffix `s`, `--stop-rows`, `--stop-cell`) lets a route END on such a cell and never pass through or start on one. Relic wave 6 bar 2 needed exactly 23 runes: 22 is the most inside rows 1 to 3, 23 comes only from a last step into a shot cell.
 - **Enhanced runes (white sparkle).** They play as their colour; the mark belongs to the rune and travels with it. The reader knows enhanced Water, Fire, Light, Dark and Heart by colour signature, never enhanced Wood (mark it by hand: `--enhanced-cell`). Enemy skill 3233 wants an enhanced rune of each of the five colours in the first batch: `--first-wave-have-enhanced`.
 
-Open work for these facts: [backlog.md](backlog.md), entry B2.
+Open work for these facts: [backlog.md](backlog.md), entry B3.
 
 Animated states (work order 62, relic run 2026-12-10; recogniser `phone/tools/state_kinds.py`, handling checks in `special_cells.py`):
 

@@ -43,8 +43,8 @@ def identify(wiki, **values):
 
 
 class Rule(unittest.TestCase):
-    def test_accepted_with_space_or_rarity(self):
-        for wiki, values in ((C1043, dict(space='22')), (C2508, dict(rarity='6')), (C2508, dict(space='20', rarity='6'))):
+    def test_accepted_with_the_space_read(self):   # review 54 M1: the space is required, a rarity alone is not enough
+        for wiki, values in ((C1043, dict(space='22')), (C2508, dict(space='20')), (C2508, dict(space='20', rarity='6'))):
             accepted, reason = identify(wiki, **values)
             self.assertEqual((reason, accepted['match_rule'], accepted['name']), ('', RULE, wiki['name']))
             self.assertEqual(accepted['match_similarity'], 0.0)
@@ -53,7 +53,7 @@ class Rule(unittest.TestCase):
         cases = [dict(space='22', attribute=''), dict(space='22', race=''), dict(),  # unread race, attribute, rarity and space
                  dict(space='22', attribute='水'), dict(space='22', race='獸類'), dict(space='21'), dict(rarity='6'),
                  dict(space='22', rarity='6'), dict(space='22', card_id=43),
-                 dict(space='22', card_id='7')]
+                 dict(space='22', card_id='7'), dict(rarity='6', race='獸類', attribute='水')]   # a rarity alone
         for values in cases:
             with self.subTest(values=values):
                 accepted, reason = identify(C1043, **values)
@@ -68,6 +68,16 @@ class Rule(unittest.TestCase):
         for name in ('', 'unknown'):  # no readable name: not this rule either
             self.assertEqual(identify(wiki, ocr_name=name, space='22')[0].get('match_rule'), 'number only')
         self.assertEqual(identify(wiki, ocr_name='紫髏·克利', space='22')[0]['match_rule'], RULE)  # shares characters
+
+    def test_same_series_neighbour_is_the_documented_residual(self):
+        # Review 54 M1: a misread number can land on a neighbour of the same series (shared word 巨人) with the same attribute, race,
+        # rarity AND space. This rule cannot tell the two apart; the accepted row says 'number and attributes' and stays reviewable.
+        # If this rule is ever tightened (name similarity), this expectation must change on purpose.
+        wiki = card(1075, '赤岩巨人 ‧ 格林', '火', '人類', '6', '24')
+        accepted, _ = identify(wiki, ocr_name='紫髏巨人·尤彌爾', space='24', rarity='6')
+        self.assertEqual(accepted.get('match_rule'), RULE)
+        # the same neighbour with another space is refused
+        self.assertEqual(identify(wiki, ocr_name='紫髏巨人·尤彌爾', space='22', rarity='6')[0], {})
 
     def test_weak_race_only_on_request(self):
         import cv2

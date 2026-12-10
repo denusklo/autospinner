@@ -74,9 +74,17 @@ test('rung order: with TOUCH_ENDS cells the exact rung goes first; on a plain bo
   assert.match(first, /engine=ExactRunesSearch/, bar.out);
   const r = await run(['--board', path.join(FIX, 'plain-b10.board'), '--first-runes', '27', '--search-states=1200000', ...NOCAP]);
   const esc = lines(r.out, /\] ESCALATE /);
-  assert.ok(esc.length >= 5, r.out);
-  assert.ok(esc.slice(0, 4).every(l => /engine=DoraSolver/.test(l)), esc.join('\n'));
-  assert.match(esc[4], /result=short no-plan engine=ExactRunesSearch/);
+  // The beam is sharded per worker, so on few workers a beam rung may meet 27 and the ladder ends there (review 61 L):
+  // the test must not depend on the machine. Either the exact rung comes after the four beam rungs, or a beam rung met the target.
+  const exact = esc.findIndex(l => /engine=ExactRunesSearch/.test(l));
+  const beam = exact < 0 ? esc : esc.slice(0, exact);
+  assert.ok(beam.length >= 1 && beam.every(l => /engine=DoraSolver/.test(l)), esc.join('\n'));
+  if (exact >= 0) {
+    assert.strictEqual(exact, 4, esc.join('\n'));
+    assert.match(esc[exact], /result=short no-plan engine=ExactRunesSearch/);
+  } else {
+    assert.match(esc[esc.length - 1], /result=met/, esc.join('\n'));
+  }
 });
 
 test('bar 2 typed on the command line (--stop-rows 0,4) is the same as the s suffix in the board file', async () => {

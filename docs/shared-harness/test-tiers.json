@@ -13,20 +13,22 @@
     "phone/test-relic-61.js",
     "phone/test-puzzle-mode.js",
     ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py",
-    ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py"
+    ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo63.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
-    ".agents/skills/tos-phone-tour/scripts/test_turn.py": 3,
+    ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,
     ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py": 3,
-    ".agents/skills/tos-phone-tour/scripts/test_replay_52.py": 2,
+    ".agents/skills/tos-phone-tour/scripts/test_replay_52.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_status.py": 2,
-    ".agents/skills/tos-phone-tour/scripts/test_wifi_observer.py": 2
+    ".agents/skills/tos-phone-tour/scripts/test_wifi_observer.py": 2,
+    ".agents/skills/tos-phone-tour/scripts/test_kinds_62.py": 3
   },
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"
   ],
-  "verifyShards": 4
+  "verifyShards": 6
 }

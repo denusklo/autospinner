@@ -1,15 +1,27 @@
 """One STATUS line per move, read by code from the frame after the move (work order 56).
 
-STATUS wave=<n or ?> hp=<cur>/<max> (<pct>%) enemy_cd=<list or ?> board=ordinary|special:<cells>|not-a-board
-       screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
+STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
+       board=ordinary|special:<cells>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
 
 Every field comes from an existing reader (turn.scan: HUD, HP, CD, wave counter, result, dialog; special_cells and marks:
-the board). A field that no reader gives is `?`; nothing is guessed. combos_seen is always `?`: the combo counter is gone
-after the settle and no reader exists for it. `combos_planned=<n>` is appended when the plan log of the move is known.
-`marks=skull:5,0` is appended when a known harmless mark (Pandora skull) is the only special thing on the board.
+the board; enemy.py: the enemy HP bars and the enemy picture). A field that no reader gives is `?`; nothing is guessed.
+combos_seen is always `?`: the combo counter is gone after the settle and no reader exists for it. `combos_planned=<n>` is
+appended when the plan log of the move is known. `marks=skull:5,0` is appended when a known harmless mark (Pandora skull)
+is the only special thing on the board.
 
-Offline use: python status.py FRAME.png [--ref BEFORE.png|BEFORE.raw] [--wave N] [--plan-log PLAN.log]
+wave (work order 63): the settled battle screen has no wave counter (the counter is a banner at the start of a wave), so
+  n/total  the counter is on the frame; or the caller identified the wave on this frame (turn.py: wave book); or the wave was
+           given (--wave N[/TOTAL]) and the enemy bars and picture are the same as in --ref
+  new      the enemy line-up is not the one of --ref (another bar layout or picture, all bars full): a new wave
+  same     no wave number is known but the enemy is the one of --ref
+  done     the result screen
+  ?        really unknown (no counter, no --ref, no bar readable)
+enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying), `-` on a screen without enemies.
+screen=dialog adds `dialog=<text>`, screen=result adds `result=<name>` (戰鬥結算 when its title is read, else complete).
+
+Offline use: python status.py FRAME.png [--ref BEFORE.png|BEFORE.raw] [--wave N[/TOTAL]] [--plan-log PLAN.log]
 Live use (read-only capture, no touch): python status.py --capture [--ref BEFORE.raw] ...
+spin.sh passes the env TOS_WAVE=N[/TOTAL] as --wave.
 """
 import argparse
 import re
@@ -51,11 +63,41 @@ def screen_state(data):
     return 'battle' if data['hp'] and data['hp'][0] <= data['hp'][1] else 'other'
 
 
-def wave_of(data):
+def counter_of(data):
+    """(n, total) of the single valid wave counter on the frame, else None."""
     seen = data.get('wave_counters') or []
     if len(seen) == 1 and seen[0] is not None and 1 <= seen[0][0] <= seen[0][1]:
-        return seen[0][0]
+        return tuple(seen[0])
     return None
+
+
+def wave_of(data):
+    found = counter_of(data)
+    return found[0] if found else None
+
+
+def parse_wave(text):
+    """'3' or '3/6' -> (3, None) or (3, 6)."""
+    m = re.fullmatch(r'([0-9]{1,2})(?:/([0-9]{1,2}))?', text or '')
+    if not m or int(m[1]) < 1 or (m[2] and not 1 <= int(m[1]) <= int(m[2])):
+        raise ValueError('Give the wave as N or N/TOTAL, e.g. 2/6.')
+    return int(m[1]), int(m[2]) if m[2] else None
+
+
+def wave_text(state, counter, wave, total, enemy, verified):
+    """The wave= value. COUNTER: (n, total) read from the frame. WAVE/TOTAL: given by the caller (VERIFIED: the caller
+    identified it on this frame; otherwise it is only the wave of the move before, shown while the enemy is the one of the
+    frame before the move: review 56 refused to show a wave that is only the command line). ENEMY: enemy.changed() against
+    the frame before the move ('new', 'same' or None)."""
+    if state == 'result':
+        return 'done'
+    if counter:
+        return f'{counter[0]}/{counter[1]}'
+    if wave is not None and (verified or enemy == 'same'):   # a wave the caller only declares needs the enemy of the earlier frame
+        return f'{wave}/{total}' if total else str(wave)
+    if enemy == 'new':
+        return 'new'
+    return 'same' if enemy == 'same' else '?'
 
 
 def read_board(frame):
@@ -109,21 +151,39 @@ def hp_text(data):
     return f'{hp[0]}/{hp[1]} ({100 * hp[0] / hp[1]:.0f}%)'
 
 
-def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None):
-    """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?)."""
+def screen_names(data, state):
+    """`dialog=..` / `result=..` of the screen (no spaces, no `=` inside), or None."""
+    def word(text):
+        return re.sub(r'[\s=]+', '', text)[:20]
+    if state == 'result':
+        return 'result=' + ('戰鬥結算' if data.get('result_title') else 'complete')
+    if state == 'dialog':
+        found = [*(data.get('dialog') or []), *(data.get('warnings') or []), *(data.get('buttons') or [])]
+        names = list(dict.fromkeys(word(t) for t in found if word(t)))
+        return 'dialog=' + ('+'.join(names[:3]) if names else '?')
+    return None
+
+
+def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
+         enemy_hp=None, verified=False):
+    """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
+    WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text()."""
     state = state or screen_state(data)
     battle = state == 'battle'
     cd = data.get('enemy_cd') if battle and data.get('cd_complete') else None
-    n = wave if wave is not None else wave_of(data)
     if state in ('dialog', 'result', 'other') and board == '?':
         board = 'not-a-board'
-    parts = [f'STATUS wave={n if n is not None else "?"}', f'hp={hp_text(data)}',
-             f'enemy_cd={",".join(map(str, cd)) if cd else "?"}', f'board={board}', f'screen={state}',
+    shown_hp = enemy_hp if battle and enemy_hp else ('-' if state in ('dialog', 'result', 'other') else '?')
+    parts = [f'STATUS wave={wave_text(state, counter_of(data), wave, total, enemy, verified)}', f'hp={hp_text(data)}',
+             f'enemy_hp={shown_hp}', f'enemy_cd={",".join(map(str, cd)) if cd else "?"}', f'board={board}', f'screen={state}',
              f'changed={changed}', 'combos_seen=?']
     if planned is not None:
         parts.append(f'combos_planned={planned}')
     if marks:
         parts.append(f'marks={marks}')
+    named = screen_names(data, state)
+    if named:
+        parts.append(named)
     return ' '.join(parts)
 
 
@@ -132,8 +192,9 @@ def planned_combos(text):
     return counts[0] if len(counts) == 1 and re.fullmatch('[0-9]{1,2}', counts[0]) else None
 
 
-def build(frame, reader, *, before=None, wave=None, plan_text=None):
+def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None):
     """The whole STATUS line for one frame (offline or a fresh capture)."""
+    import enemy
     import turn
     small = small_frame(frame)
     data = turn.scan(small, reader)
@@ -144,8 +205,18 @@ def build(frame, reader, *, before=None, wave=None, plan_text=None):
     if state == 'battle' and board.startswith('special:') and board.count('+') + 1 >= SPECIAL_LIMIT:
         board = '?'   # most cells special: an animation or an overlay, not a judgement
     changed = board_changed(before, small) if before is not None else '?'
-    return line(data, board=board, marks=marks, changed=changed, wave=wave,
+    battle = state == 'battle'
+    change = enemy.changed(before, small) if battle and before is not None else None
+    return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
+                enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state)
+
+
+def parse_wave_arg(text):
+    try:
+        return parse_wave(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def load(path):
@@ -162,7 +233,7 @@ def main(argv=None):
     p.add_argument('frame', nargs='?', type=Path)
     p.add_argument('--capture', action='store_true', help='Capture a native frame (read only, like drag.py) instead of reading FRAME.')
     p.add_argument('--ref', type=Path, help='Frame before the move (for changed=).')
-    p.add_argument('--wave', type=int)
+    p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave= above).')
     p.add_argument('--plan-log', type=Path, help='Solver log of the move (for combos_planned=).')
     a = p.parse_args(argv)
     if a.capture == (a.frame is not None):
@@ -172,13 +243,17 @@ def main(argv=None):
     frame = drag.raw_frame(drag.capture_raw(drag.adb_command())) if a.capture else load(a.frame)
     before = load(a.ref) if a.ref else None
     text = a.plan_log.read_text(encoding='utf-8-sig', errors='replace') if a.plan_log and a.plan_log.is_file() else None
-    print(build(frame, screen.engine(), before=before, wave=a.wave, plan_text=text))
+    wave, total = a.wave or (None, None)
+    print(build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text))
     return 0
 
 
 if __name__ == '__main__':
+    # Review 63 M3: result=戰鬥結算 and dialog=<Chinese words> need UTF-8; the Windows default (cp1252) made the line an error.
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     try:
         sys.exit(main())
     except Exception as error:   # a status line must never block the caller: say what failed
-        print(f'STATUS wave=? hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}', file=sys.stderr)
+        print(f'STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}', file=sys.stderr)
         sys.exit(1)

@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 import drag
+import enemy
 import helptext
 import marks
 import route_limit
@@ -148,7 +149,8 @@ def scan(frame, reader):
           and re.fullmatch(r'[0-9]{1,8}/[1-9][0-9]{0,7}', text.replace(' ', ''))}
     data['hp'] = hp.pop() if len(hp) == 1 else None
     cd_rows = crop(0, 430, 1080, 505)
-    cds = [re.fullmatch(r'CD\s*([0-9]{1,2})', t, re.I) if s >= .80 else None for t, s, _, _ in cd_rows]
+    # OCR reads the gap of `CD 2` as a hyphen when lightning or glare is behind it (relic-run w1d: `CD-2` at .88; work order 63).
+    cds = [re.fullmatch(r'CD\s*[-\u2010-\u2015.:]?\s*([0-9]{1,2})', t, re.I) if s >= .80 else None for t, s, _, _ in cd_rows]
     data['cd_positions'] = sorted((round(x/2),int(m[1])) for m,(_,_,x,_) in zip(cds,cd_rows) if m)
     data['enemy_cd'] = [value for _,value in data['cd_positions']] or None
     data['cd_complete'] = bool(cds) and all(cds)
@@ -176,6 +178,9 @@ def scan(frame, reader):
                       if any(w in t for w in words) or t in ('ok','yes','no','confirm','cancel','retry')]
     # Battle itself is sufficient for refusal. OCR punctuation and digits are not reliable.
     data['transition'] = any('battle' in screen.normalize(t) for t,_,_,_ in veto_rows)
+    # OCR reads the first characters of the title 戰鬥結算 badly (b3res: `門結算` at .77), so only `結算` (settlement) is required.
+    data['victory'] = any(t == 'victory' and 300 < y < 1000 for t,x,y in labels)   # the VICTORY banner over the board (work order 63)
+    data['result_title'] = any(screen.normalize('結算') in t and 300 < x < 780 and 440 < y < 540 for t,x,y in labels)
     data.update(wave_id.observations(full))
     return data
 
@@ -384,6 +389,7 @@ def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
 # over it 46 to 83%: limit 40%. The enemy CD badges must keep count and place (a reading that exists on one side only
 # is a change; no reading on either side yet is no evidence).
 ARENA = False
+ARENA_NEW_WAVE_STOPS = ('arena_defender_changed', 'hp_hud_changed', 'hp_reading_changed_without_pixels')
 EDGE_LEVEL = 160.0   # Sobel magnitude (gx, gy of the blurred gray image)
 EDGE_REACH = 3
 ARENA_LIMITS = dict(enemy=0.10, party=0.40)   # largest share of strong edge pixels without a partner in the other frame
@@ -986,12 +992,16 @@ def timed(record, name):
         record['seconds'][name] = round(time.monotonic() - start, 3)
 
 
-def turn_status(post, pre, attempt, record, before_layout, wave):
+def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, verified=False, before_frame=None):
     """Work order 56: the ONE STATUS line of this turn (status.py), from the post-move sample when there is one, else from the
-    frame that was read before the move. Reads only what the turn already read; a field without a reader is `?`."""
+    frame that was read before the move. Reads only what the turn already read; a field without a reader is `?`.
+    Work order 63: WAVE/TOTAL is the wave of the plan (VERIFIED: the wave book identified it on the post-move frame); enemy_hp
+    and the new-wave mark (enemy.changed against BEFORE_FRAME, the frame before the move) come from the post-move frame."""
     if post.final is not None and post.final[0] is not None:
         data, state = post.final
         shown = {'battle': 'battle', 'banner': 'other', 'finished': 'result'}.get(state) or status.screen_state(data)
+        frame = post.final_frame if shown == 'battle' else None
+        change = enemy.changed(before_frame, frame) if frame is not None and before_frame is not None else None
         if state == 'battle' and data.get('layout') is not None:
             board = 'ordinary'   # inspect_cells accepted all 30 cells under the ordinary-cell rules
         else:
@@ -999,12 +1009,13 @@ def turn_status(post, pre, attempt, record, before_layout, wave):
         after = record.get('post_layout')
         changed = 'yes' if after is not None and before_layout is not None and after != before_layout else (
             'no' if after is not None and before_layout is not None else '?')
-        return status.line(data, board=board, changed=changed, wave=wave, state=shown)
+        return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
+                           enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified)
     if pre is not None:
         shown = status.screen_state(pre)
         return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
-                           changed='no' if not attempt.down else '?', wave=wave, state=shown)
-    return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, state='?')
+                           changed='no' if not attempt.down else '?', wave=wave, total=total, state=shown)
+    return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, total=total, state='?')
 
 
 def append_record(path, record):
@@ -1023,6 +1034,64 @@ def audit_stop(status, issue):
     # An uncertain drag already has exit 2 and a no-resend reason. Preserve both.
 
 
+def end_evidence(expired, state, post, book, wave_at_start, a):
+    """Work order 63: why a move whose observation window expired still counts as played, or None. EXPIRED: the window ended
+    without a confirmed change. Evidence: the result screen; a banner or a settled next wave that the wave book identified
+    strictly; the next defender of an arena plan (arena_next_wave). Anything else stays an uncertain drag (never resend)."""
+    if not expired:
+        return None
+    if state == 'finished':
+        return 'result screen after the release'
+    if state == 'banner':
+        return 'verified new wave banner after the release'
+    if book and a.wave != wave_at_start:
+        return f'verified next wave {a.wave} after the release'
+    if ARENA and post.final is not None and post.final[0] is not None and post.final[0].get('new_wave'):
+        return 'next arena defender after the release'
+    return None
+
+
+def wave_lines(a, wave_at_start, moves, exit_code, reason, said=None):
+    """Work order 63: one summary line per wave, printed when the wave ends or the run stops.
+    WAVE n/total cleared moves=k              the plan went on to the next wave (or the stage finished)
+    WAVE n/total stopped moves=k reason=..    the run stops in this wave (the reason says whether a handoff or a fault)
+    SAID: the waves whose `cleared` line was printed already (the arena prints it when it goes on)."""
+    total = len(a.stage['waves'])
+    said = set() if said is None else said
+    out = []
+    if wave_at_start is not None and a.wave != wave_at_start and wave_at_start not in said:
+        said.add(wave_at_start)
+        out.append(f'WAVE {wave_at_start}/{total} cleared moves={moves.get(wave_at_start, 0)}')
+    if exit_code is not None and a.wave is not None:
+        if reason == 'stage_finished':
+            out.append(f'WAVE {a.wave}/{total} cleared moves={moves.get(a.wave, 0)} (stage finished)')
+        else:
+            out.append(f'WAVE {a.wave}/{total} stopped moves={moves.get(a.wave, 0)} reason={reason}')
+    return out
+
+
+def arena_next_wave(a, ref, frame, data, ref_hp):
+    """Work order 63 (backlog A4): the arena wave (defender) that FRAME shows when it is the next one of the plan, else None.
+
+    Every condition must hold: the plan has a next wave; the enemy line-up is not the one of REF and all its bars are full
+    (enemy.changed); the header and the bottom frame are pixel-identical to REF; the party panel is the same team (same
+    edge rule as inside a defender); the HP strip has the same maximum and a readable value. A change in anything else
+    (dialog, result screen, another team, no bars) is not a next wave and the loop stops as before."""
+    if not a.stage or a.stage['kind'] != 'arena' or a.wave is None or a.wave >= len(a.stage['waves']):
+        return None
+    hp = data.get('hp')
+    if not hp or hp[0] > hp[1] or (ref_hp is not None and hp[1] != ref_hp[1]):
+        return None
+    if data['dialog'] or data['warnings'] or data['transition'] or data['result']:
+        return None
+    for y, Y in ((0, 120), (1070, 1170)):
+        if not np.array_equal(ref[y:Y], frame[y:Y]):
+            return None
+    if not arena_panel_unchanged('party', ref[503:596], frame[503:596]):
+        return None
+    return a.wave + 1 if enemy.changed(ref, frame) == 'new' else None
+
+
 class PostSamples:
     """Keep distinct full frames in capture order. OCR must not extend the drag observation deadline."""
     def __init__(self):
@@ -1031,6 +1100,7 @@ class PostSamples:
         self.count = 0
         self.overflow = False
         self.final = None   # (scan data, state) of the last sample that was read, for the STATUS line
+        self.final_frame = None   # the frame of that sample (enemy HP bars and enemy change of the STATUS line)
 
     def add(self, raw):
         self.count += 1
@@ -1058,7 +1128,13 @@ class PostSamples:
                 state = book.screen_state(frame,data,post=True) if book else hud_state(data,a)
                 if state == 'battle':
                     if book: book.inspect(frame,data)  # Recheck wave and HP history even on a repeated sample.
-                    else: same_scene(ref,frame,ref_hp,data['hp'],ref_cd,data.get('cd_positions'))
+                    else:
+                        try: same_scene(ref,frame,ref_hp,data['hp'],ref_cd,data.get('cd_positions'))
+                        except Stop as e:
+                            # Work order 63: the next defender of the arena plan is the end of the wave, not a fault. The
+                            # planning capture of the next turn checks it again (arena_next_wave) and takes the new reference.
+                            if not (ARENA and str(e) in ARENA_NEW_WAVE_STOPS and arena_next_wave(a,ref,frame,data,ref_hp)): raise
+                            data['new_wave'] = True
                 if state in ('battle','banner'):
                     if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds)
                     data['layout'] = layouts[index]
@@ -1075,6 +1151,7 @@ class PostSamples:
         else:
             sample = self.count  # Include consecutive copies of the final sample.
         self.final = (data, state)
+        self.final_frame = locals().get('frame')
         if state != 'battle':
             record['post_event'] = dict(sample=sample, state=state, screen=data)
             if error is not None:
@@ -1236,6 +1313,8 @@ def run_turns(a, adb, output, profile, session):
     else:
         ref=read_ref(a.wave_ref); book=WaveBook(a,ref) if a.stage else None
     sent = 0
+    wave_moves = {}   # wave -> confirmed moves of this run (the summary line of each wave)
+    said = set()      # waves whose `cleared` line is printed
     used = previous_layout = None
     ref_hp = ref_cd = None
     while True:
@@ -1249,6 +1328,8 @@ def run_turns(a, adb, output, profile, session):
         post = PostSamples()
         observation_complete = False
         audit_issue = None
+        expired = False
+        wave_at_start = wave_of_move = a.wave
         start = time.monotonic()
         try:
             with timed(record, 'ready'):
@@ -1268,7 +1349,18 @@ def run_turns(a, adb, output, profile, session):
                     if book:
                         book.inspect(frame,data)
                         record.update(wave=a.wave,wave_ref=str(a.wave_ref),flags=a.flags)
-                    else: same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
+                    else:
+                        try: same_scene(ref, frame, ref_hp, data['hp'], ref_cd, data.get('cd_positions'))
+                        except Stop as e:
+                            # Work order 63 (A4): in an arena plan the next defender goes on when the plan says ordinary and the
+                            # identity check passes (arena_next_wave); apply_wave stops with plan_handoff for agent, puzzle, freeze.
+                            n = arena_next_wave(a, ref, frame, data, ref_hp) if ARENA and str(e) in ARENA_NEW_WAVE_STOPS else None
+                            if n is None: raise
+                            said.add(a.wave)
+                            drag.emit(sys.stderr, f"WAVE {a.wave}/{len(a.stage['waves'])} cleared moves={wave_moves.get(a.wave, 0)}")
+                            apply_wave(a, n); require_hp_floor(data['hp'], a.min_hp_percent)
+                            ref, ref_hp, ref_cd, previous_layout = frame, None, None, None
+                            record.update(wave=n, wave_ref='arena: first settled frame of the wave')
                     if ref_hp is None:
                         ref_hp = tuple(data['hp'])  # The first accepted HP strip matched the reference exactly.
                         ref_cd = data.get('cd_positions')
@@ -1343,6 +1435,7 @@ def run_turns(a, adb, output, profile, session):
                         audit_issue = f'actions.log: {error}'
                         raise
 
+                wave_of_move = a.wave   # the wave this move is played in (the arena may have gone on to the next defender)
                 with timed(record, 'drag_and_settle'):
                     time.sleep(max(0, captured + 1 - time.monotonic()))
                     log(f'{image.name} | {plan.name} | send at most once')
@@ -1354,6 +1447,7 @@ def run_turns(a, adb, output, profile, session):
                 code, reason = None, 'changed_board_stable'
         except drag.ObservationExpired as e:
             observation_complete = True
+            expired = True
             code, reason = 2, str(e)
         except (Stop, drag.GuardRefusal) as e:
             code, reason = 2, str(e)
@@ -1365,9 +1459,18 @@ def run_turns(a, adb, output, profile, session):
         if attempt.down and (post.frames or attempt.confirmed):
             try:
                 with timed(record, 'post_screen'):
-                    if book: book.advance_from = a.wave if attempt.confirmed and code is None else None
+                    # Work order 63: after an expired window (the board never settled) a verified next wave may still advance:
+                    # it is itself the evidence that the move was played (the wave book checks its identity strictly).
+                    if book: book.advance_from = a.wave if (attempt.confirmed and code is None) or expired else None
+                    wave_before_post = a.wave   # review 63 H1: the wave advance of THIS planning step is no evidence for this move
                     state = post.inspect(reader, a, ref, record, output/(stem+'.post-event.png'), gallery, ref_hp, ref_cd, book)
                     if book: record['post_wave'] = a.wave
+                    ended = end_evidence(expired and not attempt.confirmed, state, post, book, wave_before_post, a)
+                    if ended:
+                        # Work order 63: a result screen or a verified new wave after the release is positive evidence.
+                        attempt.confirmed = True; code, reason = None, 'changed_board_stable'
+                        record['end_evidence'] = ended
+                        drag.record(lambda msg: append_record(output/'actions.log', msg), 'move played: ' + ended)
                 if state == 'finished' and attempt.confirmed and code is None:
                     code, reason = 0, 'stage_finished'
                 elif observation_complete and state in ('battle','banner') and record['post_layout'] == previous_layout:
@@ -1380,23 +1483,43 @@ def run_turns(a, adb, output, profile, session):
                     record['post_inspection_reason'] = post_reason  # Keep the original drag fault as the handoff reason.
         if attempt.confirmed:
             sent += 1
+            if wave_of_move is not None:
+                wave_moves[wave_of_move] = wave_moves.get(wave_of_move, 0) + 1
         elif attempt.down and reason != UNCHANGED:
             code, reason = 2, 'drag_uncertain_do_not_resend: ' + reason
         # Establish the physical outcome before any fallible audit or status I/O.
         status = dict(exit=code, reason=reason, sent=sent, down_attempted=attempt.down,
                       screen_confirmed=attempt.confirmed, log=str(output/'turns.jsonl'))
         if book: status.update(stage=a.stage['id'],wave=record['wave'],current_wave=book.observed_wave)
+        elif a.stage: status.update(stage=a.stage['id'],wave=a.wave)   # arena plan: the defender of the plan (work order 63)
         if 'post_event' in record:
             status['post_state'] = record['post_event']['state']
         if audit_issue is not None:
             audit_stop(status, audit_issue)
+        if a.stage:
+            try:
+                lines = wave_lines(a, wave_at_start, wave_moves, status['exit'], status['reason'], said)
+                if lines:
+                    status['wave_lines'] = lines
+            except Exception:   # a summary line never changes the outcome of the turn
+                pass
         try:
-            wave_now = None   # review: the wave is shown only if the post-move frame itself carries the counter
-            status['status_line'] = turn_status(post, locals().get('data'), attempt, record, locals().get('layout'), wave_now)
+            # Work order 63: with a plan the wave book identified the wave on the post-move frame (counter, enemy art, name, badge:
+            # a disagreement stops the turn), so its number is verified; an arena plan (no book) shows the defender the operator
+            # declared, and `new` as soon as the enemy bars or picture differ from the frame before the move.
+            wave_now = total = None; verified = False
+            if a.stage:
+                total = len(a.stage['waves'])
+                wave_now = book.observed_wave if book else a.wave
+                verified = bool(book) and post.final is not None and post.final[1] in ('battle', 'banner')
+            status['status_line'] = turn_status(post, locals().get('data'), attempt, record, locals().get('layout'), wave_now,
+                                                total=total, verified=verified, before_frame=locals().get('frame'))
             record['status_line'] = status['status_line']
             drag.emit(sys.stderr, status['status_line'])
         except Exception as error:   # a status line never changes the outcome of the turn
-            status['status_line'] = f'STATUS wave=? hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}'
+            status['status_line'] = f'STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}'
+        for text in status.get('wave_lines', ()):   # after the STATUS line of the move that ended the wave
+            drag.emit(sys.stderr, text)
         record.update(status, total_s=round(time.monotonic()-start, 3))
         try:
             append_record(output/'turns.jsonl', record)

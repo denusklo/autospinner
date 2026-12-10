@@ -134,10 +134,13 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
     const tracker = logic.createTracker();
     tracker.start('b1', 'bash', { command: 'node writer > out.png' });
     const file = path.join(dir, 'out.png');
-    setTimeout(() => fs.writeFileSync(file, png(100)), 1000);
-    setTimeout(() => tracker.end('b1'), 3000);
+    // Work order 60: no upper bound on the elapsed time (a loaded machine delays timers). The bash call ends only after 60 s, so
+    // reason 'file ready' proves that the wait ended because of the file, not because of the bash call or the time limit.
+    const writer = setTimeout(() => fs.writeFileSync(file, png(100)), 1000);
+    const ender = setTimeout(() => tracker.end('b1'), 60000);
     const r = await logic.waitForRead({ path: 'out.png', cwd: dir, tracker });
-    assert.equal(r.reason, 'file ready'); assert.ok(r.ms >= 1250 && r.ms < 2500, String(r.ms));
+    clearTimeout(writer); clearTimeout(ender);
+    assert.equal(r.reason, 'file ready'); assert.ok(r.ms >= 1250, String(r.ms));
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

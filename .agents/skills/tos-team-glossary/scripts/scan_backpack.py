@@ -372,7 +372,8 @@ def crop_score(frame, col, cy, crop, hint=(0, 0)):
         x, y = x0 + dx, y0 + dy
         if y - half < 0 or x - half < 0 or y + half > frame.shape[0] or x + half > frame.shape[1]:
             continue
-        diff = np.abs(_blur(frame[y - half:y + half, x - half:x + half]) - saved).max(2)
+        gap = np.abs(_blur(frame[y - half:y + half, x - half:x + half]) - saved)
+        diff = np.maximum(np.maximum(gap[..., 0], gap[..., 1]), gap[..., 2])   # gap.max(2), 20 times faster (work order 60)
         score = (float((diff > PIXEL_DIFF).mean()), float(diff.mean()), dy, dx)
         if best is None or score < best:
             best = score
@@ -658,13 +659,20 @@ class Scanner:
                 return self.crops[slot]
         return None
 
+    def write_new(self, name, data):
+        try:
+            with (self.run / name).open('xb') as dest:
+                dest.write(data)
+        except FileExistsError:
+            raise ScanStop(f'File already exists: {self.run / name}') from None
+
     # --- one slot
     def do_slot(self, frame, data, slot, col, cx, cy, row_index):
         self.check_worker()
         self.expect_grid(frame)  # no press unless the frame it is computed from passed the grid gate
         n = f's{slot:05d}'
         grid_name, detail_name = f'{n}-grid.png', f'{n}-detail.png'
-        (self.run / grid_name).write_bytes(data)
+        self.write_new(grid_name, data)   # work order 62 round 2: a capture never replaces a saved frame
         self.crops[slot] = portraits.portrait(frame, col, row_index, cy)
         self.action(grid_name, detail_name, f'input swipe {cx} {cy} {cx} {cy} {GEO["press_ms"]} (long press slot {slot})')
         timing = dict(slot=slot, press=None, detail=None, back=None, grid=None)
@@ -694,7 +702,7 @@ class Scanner:
             self.stop_with(f'Slot {slot}: no card detail page after the long press')
         detail = self.clear_ticker(*detail, f'Slot {slot}')  # banner-free frame, no input while it shows
         timing['detail'] = self.clock() - t
-        (self.run / detail_name).write_bytes(detail[1])
+        self.write_new(detail_name, detail[1])
         self.jobs.put(dict(slot=slot, grid=grid_name, detail=detail_name, col=col, row=row_index, cy=cy))
         result = self.leave_detail(slot, frame, detail_name, timing)
         self.timings.append(timing)

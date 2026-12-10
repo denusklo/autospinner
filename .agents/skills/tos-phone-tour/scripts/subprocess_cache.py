@@ -7,8 +7,9 @@ every file argument (board files, PNGs and the program itself, e.g. phone/autosp
 and of every repository file that program loads (require / import graph: algorithm.js, parallel.js, puzzle-*.js, the
 shadow reader's Python modules; not the untracked model files, whose hash is in the output),
 so a changed solver, dependency or board simply misses the cache and runs for real. The file is
-fixtures/freeze-live/subprocess-cache.json. Regenerate it with `python regen_subprocess_cache.py`
-(FREEZE_CACHE=record keeps only the entries a full run used). FREEZE_CACHE=strict fails on a miss.
+fixtures/freeze-live/subprocess-cache.json. Regenerate it with `node docs/shared-harness/regen-test-caches.js`
+(`regen_subprocess_cache.py` records the guard-shell cache too and needs WSL)
+(FREEZE_CACHE=record keeps only the entries a full run used; FREEZE_CACHE=update keeps the entries that hit, adds the misses and drops the rest: no real shell needed). FREEZE_CACHE=strict fails on a miss.
 """
 import atexit
 import base64
@@ -19,6 +20,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import strict_cache
 
 CACHE_FILE = Path(__file__).resolve().parent/'fixtures/freeze-live/subprocess-cache.json'
 CACHED = ('node', 'python', 'python.exe', Path(sys.executable).name)
@@ -31,11 +34,21 @@ REPO = Path(__file__).resolve().parents[4]
 _digests = {}   # (path, mtime_ns, size) -> sha256 of the file; a changed file is read again
 
 
+TEXT_SUFFIXES = ('.js', '.py', '.json', '.txt', '.csv', '.sh', '.md')
+
+
+def content_bytes(path):
+    """The bytes that count for a key. Work order 60: line ends of a text file do not count (Git on Windows checks files out with
+    CRLF in one folder and LF in another, and a key must be the same in the main folder and in every builder worktree)."""
+    data = Path(path).read_bytes()
+    return data.replace(b'\r\n', b'\n') if Path(path).suffix.lower() in TEXT_SUFFIXES else data
+
+
 def file_digest(path):
     st = path.stat()
     k = (str(path), st.st_mtime_ns, st.st_size)
     if k not in _digests:
-        _digests[k] = hashlib.sha256(path.read_bytes()).hexdigest()
+        _digests[k] = hashlib.sha256(content_bytes(path)).hexdigest()
     return _digests[k]
 
 
@@ -106,7 +119,7 @@ def key(cmd, stdin):
         text = str(part)
         path = Path(text)
         if len(text) > 3 and path.is_file():
-            h.update(b'F' + hashlib.sha256(path.read_bytes()).digest())
+            h.update(b'F' + hashlib.sha256(content_bytes(path)).digest())
             if path.suffix in ('.js', '.py'):
                 h.update(b'D' + closure_digest(path))
         elif path.name in CACHED:
@@ -133,14 +146,14 @@ class Cache:
         hit = self.store.get(k)
         if hit is None:
             if MODE == 'strict':
-                raise AssertionError(f'subprocess cache miss: {[str(c) for c in cmd][:4]}; run regen_subprocess_cache.py')
+                strict_cache.miss(f'subprocess cache miss: {[str(c) for c in cmd][:4]}')
             self.misses += 1
             done = self.real(cmd, *args, **kw)
             out, err = done.stdout, done.stderr
             hit = dict(rc=done.returncode,
                        out=base64.b64encode(out.encode('utf-8') if isinstance(out, str) else out or b'').decode(),
                        err=base64.b64encode(err.encode('utf-8') if isinstance(err, str) else err or b'').decode())
-            if MODE == 'record':
+            if MODE in ('record', 'update'):
                 self.used[k] = hit
             return done
         self.used[k] = hit
@@ -153,7 +166,7 @@ class Cache:
         return subprocess.CompletedProcess(cmd, hit['rc'], None, None)
 
     def save(self):
-        if MODE == 'record':
+        if MODE in ('record', 'update'):
             CACHE_FILE.write_text(json.dumps(self.used, indent=0, sort_keys=True), encoding='utf-8')
 
 
@@ -188,7 +201,7 @@ def shell_get(key):
     if hit is not None:
         _shell['used'][key] = hit
     elif MODE == 'strict':
-        raise AssertionError('guard shell cache miss; run regen_subprocess_cache.py')
+        strict_cache.miss('guard shell cache miss (needs regen_subprocess_cache.py with WSL)')
     return hit
 
 

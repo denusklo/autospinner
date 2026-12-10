@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 import scan_backpack as sb
-from test_scan_backpack import Base, CARDS, need_archive, png, stub_header, stub_recorder
+from test_scan_backpack import Base, CARDS, need_archive, png, read_image, stub_header, stub_recorder
 from test_scan_backpack_46c import Scripted
 
 IP = '192.168.1.50:5555'
@@ -20,8 +20,8 @@ FOCUS = b'  mWakefulness=Awake\n  mCurrentFocus=Window{1 u0 com.madhead.tos.zh/c
 class FastRecheckAfterBack(Base):
     def setUp(self):
         super().setUp()
-        self.grid = cv2.imread(str(CARDS / '0001-grid.png'))
-        self.clean = png(cv2.imread(str(CARDS / '0001-detail.png')), 3)
+        self.grid = read_image(str(CARDS / '0001-grid.png'))
+        self.clean = png(read_image(str(CARDS / '0001-detail.png')), 3)
         self.black = png(np.zeros_like(self.grid), 3)
         self.grid_png = png(self.grid, 3)
         self.sleeps = []
@@ -121,8 +121,8 @@ class FakeAdb:
 class WifiDevice(Base):
     def setUp(self):
         super().setUp()
-        grid = png(cv2.imread(str(CARDS / '0001-grid.png')), 3)
-        detail = png(cv2.imread(str(CARDS / '0001-detail.png')), 3)
+        grid = png(read_image(str(CARDS / '0001-grid.png')), 3)
+        detail = png(read_image(str(CARDS / '0001-detail.png')), 3)
         self.clock = Clock()
         self.adb = FakeAdb(dict(grid=grid, detail=detail), self.clock)
         for target in (patch.object(sb.subprocess, 'run', self.adb), patch('drag.capture_ready')):

@@ -3,8 +3,8 @@
 Tests that call `screen.engine()` or `ocr.read_boxes()` import this module and call `install()`.
 The fixture maps a hash of (image pixels, call options) to the raw RapidOCR result, so everything
 downstream of the model (row grouping, matching, corrections, gates) still runs for real.
-A cache miss falls back to the real model (slow but correct); nothing is written unless
-OCR_CACHE_WRITE=1 is set. No network, no device.
+A cache miss falls back to the real model (slow but correct) unless FREEZE_CACHE=strict (run-tests.js sets it), where a miss
+fails the test; nothing is written unless OCR_CACHE_WRITE=1 is set. No network, no device.
 
 Regenerate after changing an archived screenshot, a crop or the model:
     .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/ocr_cache.py --regenerate
@@ -17,13 +17,15 @@ from pathlib import Path
 import subprocess
 import sys
 
+import strict_cache
+
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / 'fixtures' / 'ocr-cache.json'
 WRITE = os.environ.get('OCR_CACHE_WRITE') == '1'
 # Test files whose OCR calls fill the cache (run with OCR_CACHE_WRITE=1 by --regenerate).
 SOURCES = [
     HERE / 'test_ocr.py', HERE / 'test_screen.py', HERE / 'test_wifi_observer.py', HERE / 'test_wave_id.py',
-    HERE / 'test_turn.py', HERE.parents[1] / 'tos-team-glossary/scripts/test_card_numbers.py',
+    HERE / 'test_turn.py', HERE / 'test_status.py', HERE.parents[1] / 'tos-team-glossary/scripts/test_card_numbers.py',
     HERE.parents[1] / 'tos-team-glossary/scripts/test_glossary.py',
     HERE.parents[3] / 'phone/tools/test_feedback.py', HERE.parents[3] / 'phone/tools/test_shadow_portraits.py',
     HERE.parents[3] / 'phone/tools/test_known_states.py', HERE.parents[3] / 'phone/tools/test_labelled.py',
@@ -31,6 +33,28 @@ SOURCES = [
 
 _cache = None
 _dirty = False
+META_KEY = '__meta__'   # not an image hash: the model files and library versions that the recorded outputs came from
+
+
+def current_meta():
+    """SHA-256 of every ONNX model file of RapidOCR and the versions of rapidocr-onnxruntime and onnxruntime (work order 60, review M2:
+    the cache key is the image only, so a new model or library would leave every test green on old recorded output)."""
+    import importlib.metadata as metadata
+    import rapidocr_onnxruntime
+    models = Path(rapidocr_onnxruntime.__file__).resolve().parent / 'models'
+    files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(models.glob('*.onnx'))}
+    return {'rapidocr-onnxruntime': metadata.version('rapidocr-onnxruntime'), 'onnxruntime': metadata.version('onnxruntime'), 'models': files}
+
+
+def stale_reason():
+    """None when the fixture was recorded with the installed model and libraries, else the reason (with the regenerate hint)."""
+    recorded = _load().get(META_KEY)
+    if recorded is None:
+        return 'fixtures/ocr-cache.json has no ' + META_KEY + ' entry'
+    now = current_meta()
+    if recorded != now:
+        return f'fixtures/ocr-cache.json was recorded with {recorded}, installed: {now}'
+    return None
 
 
 def _load():
@@ -43,6 +67,7 @@ def _load():
 def _save():
     if WRITE and _dirty:
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+        _cache[META_KEY] = current_meta()
         FIXTURE.write_text(json.dumps(_cache, ensure_ascii=False, sort_keys=True, separators=(',', ':')), encoding='utf-8')
 
 
@@ -81,6 +106,8 @@ class CachedEngine:
         cache = _load()
         if key in cache and not WRITE:
             return cache[key], [0.0, 0.0, 0.0]
+        if not WRITE and strict_cache.enabled():   # work order 60: a miss runs the model (seconds per call); the file fails instead
+            strict_cache.miss(f'ocr cache miss (image {getattr(image, "shape", None)})')
         result, timings = self._real()(image, *args, **options)
         cache[key] = _plain(result)
         _dirty = True

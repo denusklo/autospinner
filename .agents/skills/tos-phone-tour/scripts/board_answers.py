@@ -33,6 +33,23 @@ def review_dir(review=None):
     return Path(review or os.environ.get('TOS_REVIEW') or known_states.REVIEW)
 
 
+_PRE_HASHES = {}   # (path, mtime_ns, size) -> sha of each of the 30 cells of the frame saved with a question
+
+
+def pre_cell_hash(path, index):
+    """Hash of cell INDEX of the frame saved with a question. Work order 60 round 3: recent() checked every answered item by reading its
+    whole frame again at every call (about 100 PNGs, 5 s per call in the main folder, 15 calls in one test file). The 30 hashes of a
+    frame are now computed once per process; the key holds the file's modification time and size, so a changed frame (found live:
+    arena-t1/f2.png) is read again and the check stays exact. Raises OSError or ValueError as before."""
+    from rune_data import cells, frame
+    import labelled
+    stat = Path(path).stat()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    if key not in _PRE_HASHES:
+        _PRE_HASHES[key] = [labelled.sha(cell.tobytes()) for cell in cells(frame(Path(path), True))]
+    return _PRE_HASHES[key][index]
+
+
 def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=None, skip=()):
     """[dict(col, row, colour, state, time, crop)] of validated, current, unambiguous answers for ordinary runes.
 
@@ -78,8 +95,7 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
             pixels = known_states.crop_hash(png)
             if pixels != meta['crop_hash'] or not (0 <= meta['col'] < 6 and 0 <= meta['row'] < 5):
                 continue
-            from rune_data import cells, frame
-            if pixels != labelled.sha(tuple(cells(frame(Path(meta["files"]["pre"]), True)))[6 * meta['row'] + meta['col']].tobytes()):
+            if pixels != pre_cell_hash(Path(meta["files"]["pre"]), 6 * meta['row'] + meta['col']):
                 continue
             crop = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
             stamp = datetime.fromisoformat(r['time'] or '')

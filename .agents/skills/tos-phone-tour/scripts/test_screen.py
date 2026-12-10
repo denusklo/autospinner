@@ -1,6 +1,7 @@
 """Offline tests for screen readings and the optional after-tap report."""
 from contextlib import redirect_stdout, redirect_stderr
 import io
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import screen
 ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json
 
 SCRIPTS = Path(__file__).resolve().parent
-ARCHIVE = SCRIPTS.parents[3]/'phone/screenshots'
+ARCHIVE = Path(os.environ.get('TOS_SHOTS') or SCRIPTS.parents[3]/'phone/screenshots')
 
 
 def row(text, x, y, score=.99):
@@ -135,18 +136,29 @@ SHELL = '''
 
 def step_tests(run):
     shell = which('bash'); assert shell
-    def trial(args, mode='clear', script='step.sh', scripts=SCRIPTS):
+    # Work order 60: step.sh looks for <root>/.venv/Scripts/python.exe four folders above its scripts. A builder worktree has no
+    # .venv (the stubs never run it), so the test stages a copy of the two scripts with an empty stand-in for the interpreter.
+    staged = run/'with-venv'
+    scripts_dir = staged/'a'/'b'/'c'/'scripts'; scripts_dir.mkdir(parents=True)
+    (staged/'.venv'/'Scripts').mkdir(parents=True); (staged/'.venv'/'Scripts'/'python.exe').write_bytes(b'')
+    for file in ('snap.sh','step.sh','enter.sh'):
+        copyfile(SCRIPTS/file, scripts_dir/file)
+    def trial(args, mode='clear', script='step.sh', scripts=scripts_dir):
         folder = Path(tempfile.mkdtemp(dir=run))
         p = subprocess.run([shell,'--noprofile','--norc','-c',SHELL,(scripts/script).as_posix(),*args],
                            cwd=folder,env={**os.environ,'TOS_SERIAL':'offline-only','BASH_ENV':'','MODE':mode},
-                           capture_output=True,text=True,encoding='utf-8',timeout=10)
+                           capture_output=True,text=True,encoding='utf-8',timeout=120)
         trace = (folder/'trace').read_text().splitlines() if (folder/'trace').exists() else []
         return p.returncode, trace, p.stdout.splitlines(), folder
     args = ['.','s','10','20','label']
-    for mode,code,taps,line in [('clear',0,1,'WARNINGS=[]'), ('warning',0,1,'WARNINGS=["rare"]'),
-                                ('ocr-error',0,1,'WARNINGS=unknown'), ('timeout',0,1,'WARNINGS=unknown'),
-                                ('malformed',0,1,'WARNINGS=unknown'), ('jpeg',17,1,'WARNINGS=["rare"]'),
-                                ('png',19,1,'WARNINGS=unknown'), ('dispatch',21,1,None), ('lost-focus',1,0,None)]:
+    modes = [('clear',0,1,'WARNINGS=[]'), ('warning',0,1,'WARNINGS=["rare"]'),
+             ('ocr-error',0,1,'WARNINGS=unknown'), ('timeout',0,1,'WARNINGS=unknown'),
+             ('malformed',0,1,'WARNINGS=unknown'), ('jpeg',17,1,'WARNINGS=["rare"]'),
+             ('png',19,1,'WARNINGS=unknown'), ('dispatch',21,1,None), ('lost-focus',1,0,None)]
+    # Work order 60 round 3: the modes are independent (own folder, own bash process), so they run side by side. Each one starts two Git Bash
+    # processes; one after the other, a loaded machine (16 test files at once) made this file take 150 s for 7 s of work. Same asserts.
+    def check_mode(spec):
+        mode,code,taps,line = spec
         base,b,output,base_dir = trial(args,mode)
         scan,s,reports,folder = trial([*args,'--scan-warnings'],mode)
         assert base == scan == code and s.count('tap') == b.count('tap') == taps, (mode,base,scan,b,s)
@@ -161,6 +173,9 @@ def step_tests(run):
                 assert all((root/f's-{phase}.{ext}').exists() for phase in ('before','after') for ext in ('png','jpg'))
                 log = (root/'actions.log').read_text()
                 assert log.count('tap 10,20') == 1 and 'captured after tap' in log and 'WARNINGS=' not in log
+    with ThreadPoolExecutor(len(modes)) as pool:
+        for outcome in pool.map(check_mode, modes):   # an AssertionError of any mode is raised here
+            pass
     isolated = run/'no-venv'/'a'/'b'/'c'/'scripts'
     isolated.mkdir(parents=True)
     for file in ('snap.sh','step.sh'):

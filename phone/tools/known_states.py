@@ -66,6 +66,12 @@ def user_answers(review, public, portable, skipped=None, crops=None):
                 continue
             if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
                 continue
+            import learn   # lazy: learn imports this module's neighbours
+            if learn.is_held(r):
+                # Work order 62 round 2 (review M1): an answer on hold (learn-hold.json) opens no rule, no kind and no exemplar,
+                # and no older answer of the cell takes its place (the same rule as board_answers.recent).
+                blocked.add(sample)
+                continue
             base, state, handling = (r.get(k) or '' for k in ('base', 'state', 'handling'))
             if base not in BASES or handling not in HANDLING or rune_label(base, state) != r['label']:
                 raise ValueError('Inconsistent local rune answer.')
@@ -75,6 +81,8 @@ def user_answers(review, public, portable, skipped=None, crops=None):
                 raise ValueError('Local rune evidence changed.')
             if pixels != source_pixels(meta['files']['pre'], meta['frame'])[6 * meta['row'] + meta['col']]:
                 raise ValueError('Crop does not match the cited cell.')
+            if datetime.fromisoformat(r.get('time') or '').utcoffset() is None:   # a bad time skips this answer alone (review 62 L)
+                raise ValueError('Missing user answer time offset.')
             local.append((sample, r['time'], pixels, base, state, handling))
             if crops is not None:
                 crops[pixels] = (review / 'items' / key / 'crop.png').read_bytes()
@@ -151,13 +159,17 @@ class KnownStates:
             return None, f'the user answer for the state {state} has no handling rule'
         return handling, ''
 
+    def _plays_as_base(self, state, key):
+        """Review 62: enhanced crops teach only if the user gave the handling `normal` (the old `fire / enhanced / unknown` does not)."""
+        return state != 'enhanced' or self.by_state.get(key) == {ORDINARY}
+
     def exemplars_with_base(self, state):
         """[(base, BGR 180x180 crop)] of the answered cells of STATE: the user's answer teaches the kind (work order 62)."""
         out = []
         for pixels, keys in self.by_crop.items():
             if len(keys) == 1 and pixels in self._crops:
                 (base, states), = keys
-                if states == (state,) and (base, states) not in self.conflicts:
+                if states == (state,) and (base, states) not in self.conflicts and self._plays_as_base(state, (base, states)):
                     crop = cv2.imdecode(np.frombuffer(self._crops[pixels], np.uint8), cv2.IMREAD_COLOR)
                     if crop is not None and crop.shape == (180, 180, 3):
                         out.append((base, crop))

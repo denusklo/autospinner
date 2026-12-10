@@ -3,6 +3,7 @@
 Frames come from the local archive phone/screenshots (not tracked): the 2026-12-01 scroll scan and
 cards-20261206-142416. Tests that need them skip when the archive is absent.
 """
+import hashlib
 import io
 import json
 import os
@@ -30,15 +31,32 @@ need_archive = unittest.skipUnless(ARCH and (SCROLL / '054.png').is_file(), 'loc
 TABLE = '名稱 假面騎士Decade 屬性 暗 編號 2704 稀有 6★ 空間 14 種族 人類 系列 假面騎士'
 
 
+_images = {}
+
+
+def read_image(path, flags=cv2.IMREAD_COLOR):
+    """cv2.imread with a cache: the tests read the same few archive frames again in every test (50 ms each). The cache keeps the
+    decoded frame and returns a copy, so a test may change what it gets (work order 60)."""
+    key = (str(path), flags)
+    if key not in _images:
+        _images[key] = cv2.imread(str(path), flags)
+    image = _images[key]
+    return None if image is None else image.copy()
+
+
 _encoded = {}
 
 
 def png(image, level=3):
-    # Encoding a full frame is slow; the tests replay the same few frames.
-    key = (id(image), level)
+    # Encoding a full frame costs 0.1 to 0.3 s and the tests replay the same few frames, each test reading them again from the
+    # archive (a new array). Work order 60: the cache is keyed by the CONTENT of the frame (and the level, which gives different
+    # bytes to the same picture), so every distinct frame is encoded once per process, not once per test.
+    key = (hashlib.md5(np.ascontiguousarray(image).tobytes()).digest(), image.shape, level)
     if key not in _encoded:
-        _encoded[key] = (image, cv2.imencode('.png', image, [cv2.IMWRITE_PNG_COMPRESSION, level])[1].tobytes())
-    return _encoded[key][1]
+        # Stored (uncompressed) PNG: decoding is four times faster than level 3. The level only has to give the same picture different
+        # bytes (the scanner refuses two slots with the same capture): it adds that many padding bytes after IEND, which decoders ignore.
+        _encoded[key] = cv2.imencode('.png', image, [cv2.IMWRITE_PNG_COMPRESSION, 0])[1].tobytes() + b'\0' * level
+    return _encoded[key]
 
 
 class FakeDevice:
@@ -113,7 +131,7 @@ def stub_recorder(run, slot, grid, detail, col, row, cy, layout, reader, fetch=F
 
 
 def portraits_crop(run, grid, col, row, cy):
-    image = cv2.imread(str(Path(run) / grid))
+    image = read_image(str(Path(run) / grid))
     crop = sb.portraits.portrait(image, col, row, cy)
     rel = f'crops/{abs(hash((grid, col, cy)))}.png'
     (Path(run) / 'crops').mkdir(exist_ok=True)
@@ -122,7 +140,7 @@ def portraits_crop(run, grid, col, row, cy):
 
 
 def scroll_world():
-    grids = [cv2.imread(str(SCROLL / f'{i:03}.png')) for i in range(6)]
+    grids = [read_image(str(SCROLL / f'{i:03}.png')) for i in range(6)]
     offsets, total = [0], 0
     for line in (SCROLL / 'scan.jsonl').read_text(encoding='utf-8').splitlines():
         v = json.loads(line)
@@ -151,7 +169,7 @@ class Base(unittest.TestCase):
 class Geometry(unittest.TestCase):
     def test_grid_is_detected_from_the_frame_on_old_and_new_captures(self):
         for path in (CARDS / '0001-grid.png', SCROLL / '000.png', SCROLL / '030.png', SCROLL / '054.png'):
-            frame = cv2.imread(str(path))
+            frame = read_image(str(path))
             self.assertTrue(sb.is_grid(frame), path.name)
             rows = sb.detect_grid(frame)
             usable = [r for r in rows if r['usable']]
@@ -162,14 +180,14 @@ class Geometry(unittest.TestCase):
                     self.assertLessEqual(abs(cx - sb.CENTERS[col]), sb.GEO['col_tolerance'])
 
     def test_first_row_at_the_top_and_row_lattice(self):
-        rows = sb.detect_grid(cv2.imread(str(CARDS / '0001-grid.png')))
+        rows = sb.detect_grid(read_image(str(CARDS / '0001-grid.png')))
         self.assertEqual(rows[0]['top'], 466)
         self.assertEqual(rows[0]['cy'], 552)
         self.assertEqual([r['usable'] for r in rows[:7]], [True] * 6 + [False])
 
     def test_screens_are_told_apart(self):
-        grid, detail = (cv2.imread(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
-        team = cv2.imread(str(CARDS / 'team-screen.png'))
+        grid, detail = (read_image(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
+        team = read_image(str(CARDS / 'team-screen.png'))
         self.assertTrue(sb.is_grid(grid) and not sb.is_detail(grid))
         self.assertTrue(sb.is_detail(detail) and not sb.is_grid(detail))
         self.assertFalse(sb.is_grid(team) or sb.is_detail(team))
@@ -197,7 +215,7 @@ class Scan(Base):
         def request_url(address):
             cells = ''.join(f'<td>{t}</td>' for t in TABLE.split())
             return {'parse': {'text': {'*': f'<table><tr>{cells}</tr></table>'}}}
-        grid, detail = (cv2.imread(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
+        grid, detail = (read_image(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
         device = FakeDevice([grid], detail)
         reader = inv.screen.engine()
 
@@ -223,8 +241,8 @@ class Scan(Base):
 
     def test_wrong_screen_after_the_press_stops_with_no_further_input(self):
         grids, offsets = scroll_world()
-        team = png(cv2.imread(str(CARDS / 'team-screen.png')))
-        device = FakeDevice(grids, cv2.imread(str(CARDS / '0001-detail.png')), offsets, press_screen={3: team})
+        team = png(read_image(str(CARDS / 'team-screen.png')))
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets, press_screen={3: team})
         scanner = self.scanner(device, max_slots=10)
         with self.assertRaisesRegex(sb.ScanStop, 'unexpected screen'):
             scanner.scan()
@@ -235,8 +253,8 @@ class Scan(Base):
 
     def test_a_dialog_or_other_screen_at_the_start_means_no_input(self):
         grids, offsets = scroll_world()
-        device = FakeDevice(grids, cv2.imread(str(CARDS / '0001-detail.png')), offsets)
-        device.override = png(cv2.imread(str(CARDS / 'team-screen.png')))
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets)
+        device.override = png(read_image(str(CARDS / 'team-screen.png')))
         with self.assertRaisesRegex(sb.ScanStop, 'Not the ordinary backpack'):
             self.scanner(device).scan()
         self.assertEqual(device.inputs, [])
@@ -248,10 +266,10 @@ class Round2(Base):
 
     def world(self):
         grids, offsets = scroll_world()
-        return grids, offsets, cv2.imread(str(CARDS / '0001-detail.png'))
+        return grids, offsets, read_image(str(CARDS / '0001-detail.png'))
 
     def test_a_slightly_dimmed_screen_fails_both_gates(self):
-        grid, detail = (cv2.imread(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
+        grid, detail = (read_image(str(CARDS / n)) for n in ('0001-grid.png', '0001-detail.png'))
         for factor in (.97, .9, .5):
             self.assertFalse(sb.is_grid((grid * factor).astype(np.uint8)), factor)
             self.assertFalse(sb.is_detail((detail * factor).astype(np.uint8)), factor)
@@ -315,7 +333,7 @@ class Round2(Base):
         self.assertNotIn('press', [i[0] for i in second.inputs])
 
     def test_m2_rows_of_identical_cards_make_the_shift_ambiguous(self):
-        base = cv2.imread(str(CARDS / '0001-grid.png'))
+        base = read_image(str(CARDS / '0001-grid.png'))
         tile = base[466:675].copy()
         same = base.copy()
         for y in range(466, 1800, 209):

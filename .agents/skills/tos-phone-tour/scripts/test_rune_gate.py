@@ -1,4 +1,5 @@
 """Historical tests for the experimental identity reader, not the active drag gate."""
+import os
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -8,7 +9,7 @@ import numpy as np
 import drag
 import rune_gate as gate
 
-ARCHIVE=Path(__file__).resolve().parents[4]/'phone/screenshots'
+ARCHIVE=Path(os.environ.get('TOS_SHOTS') or Path(__file__).resolve().parents[4]/'phone/screenshots')
 LOCK=ARCHIVE/'celestial-20261204-0735'
 GOLD=ARCHIVE/'gold-20261203-134922'
 PZ=ARCHIVE/'enota4-20261203-001504'

@@ -41,7 +41,7 @@ The main folder `C:\Projectsutospinner` belongs to the live phone operator. It 
 
 ## Verification and independent review
 
-Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus every test file in parallel, about 15-30 s), then a behavior check for phone code. State exactly what was observed when a device is unavailable.
+Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus every test file in parallel, about 40-60 s on this 8-core machine), then a behavior check for phone code. State exactly what was observed when a device is unavailable.
 
 Use a fresh, independent, read-only reviewer session (never the implementer's session) for final acceptance of writes or external state changes. Read-only questions do not need a reviewer. The reviewer and every delegated pi pane use the strongest model currently available to the user, at high reasoning effort. Record the model actually used in the review findings. This rule does not change the main conversation's model.
 

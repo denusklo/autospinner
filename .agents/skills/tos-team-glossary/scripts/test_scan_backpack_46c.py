@@ -10,7 +10,7 @@ import numpy as np
 
 import scan_backpack as sb
 import inventory as inv
-from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, png
+from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, png, read_image
 
 LIVE = next((p for p in (inv.ROOT / 'phone/screenshots/cards-20261209-1041-scanA',
                          Path(r'C:\Projects\autospinner\phone\screenshots\cards-20261209-1041-scanA'))
@@ -53,11 +53,11 @@ class Scripted(FakeDevice):
 class Ticker(Base):
     def setUp(self):
         super().setUp()
-        self.grid = cv2.imread(str(CARDS / '0001-grid.png'))
-        self.clean = png(cv2.imread(str(CARDS / '0001-detail.png')), 3)
-        self.banner_img = cv2.imread(str(LIVE / 's00011-detail.png'))
+        self.grid = read_image(str(CARDS / '0001-grid.png'))
+        self.clean = png(read_image(str(CARDS / '0001-detail.png')), 3)
+        self.banner_img = read_image(str(LIVE / 's00011-detail.png'))
         self.banner = png(self.banner_img, 3)
-        self.chat_img = cv2.imread(str(LIVE / 'stop-20261209-104343.png'))
+        self.chat_img = read_image(str(LIVE / 'stop-20261209-104343.png'))
         self.chat = png(self.chat_img, 3)
 
     def device(self, press, backs=(), taps=()):
@@ -67,7 +67,7 @@ class Ticker(Base):
         return [i[0] for i in device.inputs]
 
     def test_the_anchors_tell_the_screens_apart(self):
-        detail = cv2.imread(str(CARDS / '0001-detail.png'))
+        detail = read_image(str(CARDS / '0001-detail.png'))
         self.assertTrue(sb.has_ticker(self.banner_img))
         self.assertTrue(sb.is_detail(self.banner_img))  # the old gate alone accepted the banner page
         self.assertFalse(sb.has_ticker(detail))
@@ -145,8 +145,8 @@ class Ticker(Base):
 @need_archive
 class Timing(Base):
     def test_time_breakdown_and_no_wiki_in_the_loop(self):
-        grid = cv2.imread(str(CARDS / '0001-grid.png'))
-        d = Scripted(grid, [png(cv2.imread(str(CARDS / '0001-detail.png')), 3)], [])
+        grid = read_image(str(CARDS / '0001-grid.png'))
+        d = Scripted(grid, [png(read_image(str(CARDS / '0001-detail.png')), 3)], [])
         calls = []
         scanner = self.scanner(d, max_slots=3, fetch=True, debug=True, resolver=lambda run, fetch: calls.append(fetch) or dict(resolved=0, still_pending=[]))
         scanner.scan()

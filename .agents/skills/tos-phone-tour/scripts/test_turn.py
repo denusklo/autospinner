@@ -1,4 +1,6 @@
 """Offline turn-loop tests. All device I/O is a mock, including the injector."""
+import atexit
+import shutil
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 import hashlib
@@ -17,10 +19,23 @@ import numpy as np
 
 import drag
 import ocr_cache
+import strict_cache
 import turn
 
 # Saved local evidence (not in Git): in a builder worktree set TOS_SHOTS=<main folder>/phone/screenshots.
 SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
+
+# Work order 60 round 3: the tests must not read the user's private answer store. In the main folder phone/datasets/review is real and
+# large (7 MB: labels, questions, crops); every turn of every test read it (special_cells.KnownStates, board_answers) and one test took
+# 100 s instead of 1 s, so whole shards hit the 180 s guard, while a worktree (no store) was fast. All tests run against a store that does
+# not exist, as in a worktree; the three tests that are about the saved answers read REAL_REVIEW (skip when it is absent).
+REAL_REVIEW = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+_ISOLATED = tempfile.mkdtemp(prefix='turn-no-review-')
+atexit.register(shutil.rmtree, _ISOLATED, True)
+os.environ['TOS_REVIEW'] = str(Path(_ISOLATED)/'review')   # never created
+import known_states
+import review_queue
+known_states.REVIEW = review_queue.REVIEW = Path(_ISOLATED)/'review'
 
 ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json; everything after the model runs for real
 
@@ -31,11 +46,14 @@ ocr_cache.install()  # OCR model output replayed from fixtures/ocr-cache.json; e
 #    Any code change, or a frame the fixture does not know, runs the real Node process instead (slow, correct).
 #    One test (test_two_turns_and_result_real_dry_solver) always uses the real solver end to end.
 #    Regenerate: TURN_CACHE_WRITE=1 .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/test_turn.py
+#    (work order 60: the file keeps only the entries that run used, and under FREEZE_CACHE=strict, which run-tests.js sets, a miss is
+#    an error with this hint instead of a slow real solver run.)
 # 2. Archived PNGs are decoded once per file version (callers get a private copy), and identical frames are
 #    PNG-encoded once.
 NODE_CACHE = turn.HERE / 'fixtures/turn-node-cache.json'
 NODE_WRITE = os.environ.get('TURN_CACHE_WRITE') == '1'
 _node_cache = None
+_node_used = set()
 _node_dirty = False
 _code_hash = None
 
@@ -77,8 +95,14 @@ def cached_inspect(cmd, input=None, **kw):
         return SUBPROCESS_RUN(cmd, input=input, **kw)
     if _node_cache is None:
         _node_cache = json.loads(NODE_CACHE.read_text(encoding='utf-8')) if NODE_CACHE.exists() else {}
-    key = hashlib.sha1(code_hash().encode() + repr(cmd).encode() + input_digest(input)).hexdigest()
+    # Work order 60: the key must not contain the folder of this checkout (main folder or a builder worktree): the repository root is
+    # replaced by a marker in the command.
+    portable = [str(part).replace(str(turn.PHONE.parent), '<root>') for part in cmd]
+    key = hashlib.sha1(code_hash().encode() + repr(portable).encode() + input_digest(input)).hexdigest()
     sink = kw.get('stdout')
+    _node_used.add(key)
+    if key not in _node_cache and not NODE_WRITE and strict_cache.enabled():
+        strict_cache.miss(f'turn node cache miss for {cmd[2:4]}: the solver code or a frame changed')
     if key in _node_cache and not NODE_WRITE:
         code, text = _node_cache[key]
         if sink is not None and sink is not sp.PIPE:
@@ -97,7 +121,7 @@ def cached_inspect(cmd, input=None, **kw):
 
 def save_node_cache():
     if NODE_WRITE and _node_dirty:
-        current = {k: v for k, v in _node_cache.items()}
+        current = {k: v for k, v in _node_cache.items() if k in _node_used}
         NODE_CACHE.write_text(json.dumps(current, sort_keys=True, separators=(',', ':')), encoding='utf-8')
 
 
@@ -1802,10 +1826,49 @@ class TurnTests(unittest.TestCase):
         self.assertIsNone(board_answers.match([a], cell, 3, 1, 'Water', ok))
         self.assertIsNone(board_answers.match([a], turn.tiles(board)[8], 3, 1, 'Fire', ok))
 
+    def test_tests_never_read_the_private_answer_store(self):
+        # Work order 60 round 3: every other test runs against a store that does not exist (as in a worktree), not against the 7 MB store of
+        # the main folder, whose answers made one test 100 s and whole shards time out.
+        import board_answers
+        import known_states
+        import review_queue
+        isolated = Path(os.environ['TOS_REVIEW'])
+        self.assertNotEqual(isolated, REAL_REVIEW)
+        self.assertEqual(board_answers.review_dir(), isolated)
+        self.assertEqual(known_states.REVIEW, isolated)
+        self.assertEqual(review_queue.REVIEW, isolated)
+        self.assertFalse(isolated.exists())
+        self.assertEqual(board_answers.recent(None, None), [])   # nothing is read, nothing is found
+
+    def test_recent_reads_the_frame_of_a_question_once_per_file_version(self):
+        # Work order 60 round 3: pre_cell_hash is what board_answers.recent uses to check an answered cell against its saved frame.
+        import board_answers
+        import rune_data
+        path = self.dir/'pre.png'
+        frame = np.zeros((2340, 1080, 3), np.uint8)
+        frame[:] = (40, 80, 120)
+        cv2.imwrite(str(path), frame)
+        reads = []
+        real = rune_data.frame
+        def counting(p, allow_half=False):
+            reads.append(str(p)); return real(p, allow_half)
+        with patch.object(rune_data, 'frame', counting):
+            first = [board_answers.pre_cell_hash(path, i) for i in (0, 7, 29)]
+            again = [board_answers.pre_cell_hash(path, i) for i in (0, 7, 29)]
+            self.assertEqual((first, len(reads)), (again, 1))             # the 30 hashes of a frame are computed once
+            frame[:] = (41, 80, 120)                                       # the frame file changes (found live: arena-t1/f2.png)
+            cv2.imwrite(str(path), frame)
+            os.utime(path, ns=(1_000_000_000_000, 1_000_000_000_000 + len(reads)))   # a new modification time, whatever the clock grain
+            changed = board_answers.pre_cell_hash(path, 0)
+        self.assertEqual(len(reads), 2)                                    # read again
+        self.assertNotEqual(changed, first[0])                             # and the check follows the new pixels
+        with self.assertRaises(OSError):
+            board_answers.pre_cell_hash(self.dir/'missing.png', 0)         # a missing frame still fails the row, as before
+
     def test_board_answers_from_the_saved_review_respect_the_time_window(self):
         from datetime import datetime, timezone
         import board_answers
-        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        review = REAL_REVIEW
         if not (review/'labels.csv').is_file():
             self.skipTest('no review sheet (set TOS_REVIEW to the main folder phone/datasets/review)')
         at = lambda h, m: datetime(2026, 12, 9, h, m, tzinfo=timezone.utc)
@@ -1973,7 +2036,7 @@ class TurnTests(unittest.TestCase):
     def test_held_answer_never_counts(self):
         from datetime import datetime, timezone
         import board_answers, learn
-        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        review = REAL_REVIEW
         if not (review/'labels.csv').is_file():
             self.skipTest('no review sheet (set TOS_REVIEW to the main folder phone/datasets/review)')
         now = datetime(2026, 12, 9, 7, 31, tzinfo=timezone.utc)
@@ -2026,7 +2089,7 @@ class TurnTests(unittest.TestCase):
         self.assertGreater(checked, 40)
         self.assertEqual(accepted, [])
         # with the local evidence: real labelled and reviewed crops, mark fixtures and saved effect frames (bounded, about 15 s)
-        review = Path(os.environ.get('TOS_REVIEW') or turn.PHONE/'datasets/review')
+        review = REAL_REVIEW
         if SHOTS.is_dir() and (review/'labels.csv').is_file():
             with patch.object(turn, 'enhanced_letters', return_value={}):
                 checked, accepted = sweep_special_cells.sweep(review, SHOTS, limit=40, log=lambda m: None)

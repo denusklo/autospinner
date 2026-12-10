@@ -4,8 +4,9 @@
 const assert = require('node:assert/strict');
 const {runPuzzle} = require('./puzzle-mode');
 const darkTs = require('./fixtures/puzzle-route/dark-t.json');
+const {withWorkClock} = require('./work-clock');   // work order 60: the time budgets of the search count work, not wall time
 
-(async () => {
+withWorkClock(async () => {
   process.env.ANDROID_SERIAL = 'fixture';
   const {rows, mask} = darkTs[0];
   const types = [...rows.join('')].map(c => 'wfgldh'.indexOf(c));
@@ -32,4 +33,4 @@ const darkTs = require('./fixtures/puzzle-route/dark-t.json');
   assert(!logs.some(l => /ESCALATE/.test(l)), logs.join('|'));
   assert(logs.some(l => /^\[TOS\] NOT_FOUND with pinned beam=700 maxPath=1 /.test(l)), logs.join('|'));
   console.log('Puzzle ladder dispatch checks passed');
-})().catch(e => { console.error(e); process.exitCode = 1; });
+}).catch(e => { console.error(e); process.exitCode = 1; });

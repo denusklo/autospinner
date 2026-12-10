@@ -1264,7 +1264,7 @@ class Round6(Base):
         import uuid
         # The result of this script on a real sh is saved (fixtures/freeze-live/guard-shell-cache.json). It is
         # keyed by the guard script and the test body, so a changed script runs for real again. Regenerate with
-        # regen_subprocess_cache.py (needs WSL).
+        # regen_subprocess_cache.py (needs WSL; node docs/shared-harness/regen-test-caches.js does not record this cache).
         cache_key = subprocess_cache.shell_key(fl.GUARD_SH, body)
         saved = subprocess_cache.shell_get(cache_key)
         if saved is not None:

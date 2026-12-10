@@ -101,6 +101,22 @@ class ArenaBattle(unittest.TestCase):
         text = '\n'.join(r.line() for r in rows)
         self.assertIn('plan_handoff', text)                                        # the puzzle wave is on agent: the loop stops there
 
+    def test_turn_py_plays_the_last_two_defenders_and_ends_the_battle(self):
+        """Work order 68: arena-1209 t5 (defender 4) and t6 (defender 5, the killing move): the arrows of the HP strip, the dimmed attack
+        animation and the next defender are no stop, and the VICTORY banner after the last kill ends the run with exit 0 (`battle_ended`)."""
+        import tempfile
+        import turn_replay
+        folder = rs.resolve('arena-1209')
+        battle = [t for t in turn_replay.split_battles(folder, rs.parse_actions(folder))[0] if t.name in ('t5', 't6')]
+        self.assertEqual([t.name for t in battle], ['t5', 't6'])
+        with tempfile.TemporaryDirectory() as work:
+            rows = turn_replay.play_battle('arena-1209', folder, 1, battle, rs.make_context('arena-1209', work))
+        self.assertEqual(len(rows), 1, [r.line() for r in rows])
+        row = rows[0]
+        self.assertEqual((row.now, row.verdict), ('sent 2', rs.SAME), row.line())
+        self.assertIn('stop: battle_ended', row.line())
+        self.assertIn('WAVE 2/5 cleared moves=1 (stage finished)', row.line())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -373,8 +373,14 @@ class TurnMode(unittest.TestCase):
     def test_only_a_handoff_a_finished_stage_and_the_turn_limit_are_expected(self):
         import turn_replay as tr
         verdict = lambda reason, **k: tr.classify_stop(reason, k.get('sent', 0), k.get('remaining', 3), k.get('own', {}), k.get('wave', {}))[0]
-        for reason in ('plan_handoff:arena:W3:agent: puzzle', 'stage_finished', 'max_turns'):
+        for reason in ('plan_handoff:arena:W3:agent: puzzle', 'stage_finished', 'battle_ended', 'max_turns'):
             self.assertEqual(verdict(reason), rs.SAME)
+        # work order 68: an uncertain drag is the right stop where the live move ended exit 3 as well; after a live exit 0 it is a stop to read
+        uncertain = 'drag_uncertain_do_not_resend: No stable changed board within the observation window.'
+        self.assertEqual(tr.classify_stop(uncertain, 1, 3, {}, {}, 3)[0], rs.SAME)
+        self.assertEqual(tr.classify_stop(uncertain, 1, 3, {}, {}, 0)[0], rs.STOP)
+        self.assertEqual(tr.classify_stop(uncertain, 1, 3, {}, {})[0], rs.STOP)
+        self.assertEqual(tr.classify_stop(uncertain, 0, 3, {}, {}, 3)[0], rs.STOP)
         # a refusal or a stop after the move at a live-played scene is a stop to read, not `same`
         self.assertEqual(verdict('post_release:unknown_or_special_cell:2,1', sent=1), rs.STOP)
         self.assertEqual(verdict('unknown_or_special_cell:5,0'), rs.STOP)

@@ -22,7 +22,7 @@ import time
 
 import replay_session as rs
 
-EXPECTED_STOPS = ('plan_handoff', 'stage_finished', 'max_turns')   # the only stops that a plan expects (review 65 H2)
+EXPECTED_STOPS = ('plan_handoff', 'stage_finished', 'battle_ended', 'max_turns')   # the only stops that a plan expects (review 65 H2)
 ARENA_SESSIONS = ('arena-1209', 'arena-t1')   # recorded arena battles; the other sessions are weapon / relic stages (a PvE plan with wave references)
 
 
@@ -177,7 +177,7 @@ def reason_of(result, ended):
     return str(result.get('reason'))
 
 
-def classify_stop(reason, sent, remaining, own_options, wave_options):
+def classify_stop(reason, sent, remaining, own_options, wave_options, live_exit=None):
     """Verdict and note for the stop of one turn.py segment. REMAINING: recorded moves left when the segment started; OWN_OPTIONS: the
     solver options of the live move at the scene where the stop happened; WAVE_OPTIONS: the options in the plan copy for that wave.
     Only a real handoff of the plan, a finished stage and the turn limit are expected. `recording ends` after every recorded move was
@@ -186,6 +186,10 @@ def classify_stop(reason, sent, remaining, own_options, wave_options):
     can have (then the replay cannot say)."""
     if reason.startswith(EXPECTED_STOPS):
         return rs.SAME, 'expected stop'
+    if reason.startswith('drag_uncertain_do_not_resend') and live_exit == 3 and sent > 0:
+        # Work order 68: the live move ended exit 3 as well (the observation window expired with no stable changed board; the recording keeps
+        # one last frame of it). Never resend is the right outcome on both sides: no evidence of a played move, a real unknown.
+        return rs.SAME, 'the live move ended exit 3 too (window expired, uncertain): the same stop is right'
     if reason.startswith('recording ends'):
         if sent >= remaining:
             return rs.SAME, 'turn.py played all %d recorded moves of the segment; the recording ends there, so what it would do next is not shown' % remaining
@@ -318,7 +322,8 @@ def play_battle(session, folder, number, battle, ctx):
                     row.detail.append('last ' + statuses[-1][:200])
             scene = stop_scene(moves, index, sent, reason)
             at = moves[index + sent][0] if index + sent < len(moves) else None
-            verdict, note = classify_stop(reason, sent, len(moves) - index, own_options(at, stage_plan) if at else {}, solver_of.get(waves[min(index + sent, len(moves) - 1)], {}))
+            live_exit = moves[index + sent - 1][1].get('exit') if sent > 0 else None   # how the move that turn.py sent last ended live
+            verdict, note = classify_stop(reason, sent, len(moves) - index, own_options(at, stage_plan) if at else {}, solver_of.get(waves[min(index + sent, len(moves) - 1)], {}), live_exit)
             row.verdict = verdict
             if verdict == rs.STOP and reason.startswith('solver_refused') and work_budget_used(work):
                 row.verdict = verdict = rs.CANNOT

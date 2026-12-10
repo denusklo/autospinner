@@ -22,12 +22,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(schema,sp.SCHEMA)
         plans={p.stem:sp.load(p) for p in sp.PLANS.glob('*.json')}
         self.assertEqual({k:(p['id'],len(p['waves'])) for k,p in plans.items()},
-                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5)]})
+                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6)]})
         self.assertEqual(plans['penance']['cost'],dict(stamina=50,tickets=0,coins=250000))
         self.assertEqual(self.data['waves'][3]['solver']['first-wave-have'],'w,f,g')
         self.assertEqual(self.data['waves'][6]['skills'][0]['id'],204)
         self.assertEqual(plans['pursuit']['waves'][6]['mode'],'puzzle-dry')
         self.assertTrue(all(w['mode']=='agent' for w in plans['arena']['waves']))
+        relic=plans['relic-dark']   # work order 67: team 1-27, 淪喪於光芒 地獄級; the leader adds 2 s to the 5 s move time
+        self.assertEqual((relic['kind'],relic['cost'],relic['move_time_ms']),('pve',dict(stamina=50,tickets=0,coins=250000),7000))
+        self.assertEqual([w['solver'].get('first-combos') for w in relic['waves']],['5+',None,'5+','5+','5+','5'])
+        self.assertTrue(all(w['mode']=='agent' for w in relic['waves']))
+        self.assertEqual([[s['id'] for s in w['skills']] for w in relic['waves']],[[2467],[3451],[1583],[3372,3674],[3690],[3719,3720]])
+        self.assertTrue(all(w['note'].split()[0].rstrip('.,') in ('LIKELY','UNLIKELY','UNCERTAIN') or 'Bar 1' in w['note'] for w in relic['waves']))
+        # review 67 round 1: W1 is not 'likely'; --avoid-clear (a soft penalty per colour) and --first-wave-have-enhanced (aborts with
+        # --rearrange / --convert) are not in the solver blocks; the two-bar waves say that bar 2 ignores the solver block
+        self.assertTrue(relic['waves'][0]['note'].startswith('UNCERTAIN'))
+        self.assertNotIn('avoid-clear',relic['waves'][0]['solver'])
+        self.assertNotIn('first-wave-have-enhanced',relic['waves'][1]['solver'])
+        self.assertTrue(all('Bar 2: ignore solver.' in relic['waves'][i]['note'] for i in (3,5)))
 
     def test_solver_unsupported_flags_and_shapes(self):
         for opts in [{'dry':True},{'no-final':''},{'command':'node'}, {'start':'0,0'}, {'puzzle':'auto'},

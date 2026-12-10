@@ -90,7 +90,9 @@ class Sandbox(unittest.TestCase):
                 with self.assertRaises(q.SandboxRefused):
                     q.guard_data(Path(self.tmp.name) / 'elsewhere/labelled')   # the folder that TOS_CELLS_DATA names counts as real
             self.assertEqual(q.guard_data(own / 'labelled'), own / 'labelled')   # an own folder is fine
-        self.assertEqual(q.guard_data(self.wt / 'phone/datasets/labelled'), self.wt / 'phone/datasets/labelled')   # no marker: unchanged
+        with patch.dict(os.environ):
+            os.environ.pop(q.SANDBOX_ENV, None)
+            self.assertEqual(q.guard_data(self.wt / 'phone/datasets/labelled'), self.wt / 'phone/datasets/labelled')   # no marker: unchanged
         self.assertFalse((self.wt / 'phone/datasets').exists() or (self.main / 'phone/datasets').exists())
 
     def test_the_labelled_command_refuses_the_real_store(self):

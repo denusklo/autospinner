@@ -1010,7 +1010,8 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
         changed = 'yes' if after is not None and before_layout is not None and after != before_layout else (
             'no' if after is not None and before_layout is not None else '?')
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
-                           enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified)
+                           enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
+                           combos=post.combos_seen())
     if pre is not None:
         shown = status.screen_state(pre)
         return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
@@ -1110,6 +1111,14 @@ class PostSamples:
         index = self.frames.setdefault(raw,len(self.frames))
         if not self.order or self.order[-1][1] != index:
             self.order.append((self.count,index))  # A repeated frame can be the final observation.
+
+    def combos_seen(self):
+        """Work order 66: the highest combo counter on any frame of the post-drag sequence, or None (a read error is None)."""
+        try:
+            import combo
+            return combo.seen(drag.raw_frame(raw) for raw in self.frames)
+        except Exception:
+            return None
 
     def inspect(self, reader, a, ref, record, image, gallery, ref_hp=None, ref_cd=None, book=None):
         if self.overflow or not self.frames:

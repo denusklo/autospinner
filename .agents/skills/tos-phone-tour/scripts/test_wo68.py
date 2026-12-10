@@ -373,5 +373,74 @@ class Unsettled(ArenaCase):
             self.assertEqual(str(raised.exception), stop)
 
 
+# ---- review 68, round 2 --------------------------------------------------------------------------------------------------------------
+class Round2(ArenaCase):
+    def capture_stub(self, frames, calls):
+        shown = list(frames)
+
+        def capture(adb, deadline=None):
+            calls.append(1)
+            return cv2.cvtColor(shown.pop(0), cv2.COLOR_BGR2RGB).tobytes()
+        return capture
+
+    def wait(self, first, frames):
+        calls = []
+        data = turn.scan(first, reader())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(drag, 'capture_raw', self.capture_stub(frames, calls)),                 patch.object(drag, 'capture_ready'), patch.object(turn.time, 'sleep'):
+            got, data, _ = turn.wait_for_defender(None, first, data, reader(), Path(tmp)/'w.png', 0.0)
+        return got, data, len(calls)
+
+    def test_m1_the_wait_stops_on_the_end_screens(self):
+        dim = frame(gate('1796815226600899900')[1])          # t5: the attack animation
+        for end in (gate('1796815780640852100')[1], gate('1796815327703582700')[1]):    # the loading screen, VICTORY
+            got, data, calls = self.wait(dim, [frame(end), dim, dim])
+            self.assertEqual(calls, 1, end.name)
+            self.assertTrue(data['settling'] or data['victory'])
+            self.assertEqual(turn.hud_state(data, plan_of(5)), 'ended')
+        self.assertTrue(turn.arena_end_screen(dict(settling=False, victory=False, result=True)))
+        self.assertFalse(turn.arena_end_screen(turn.scan(dim, reader())))
+
+    def test_l3_a_frame_that_stays_unsettled_after_the_wait_is_a_stop(self):
+        dim = frame(gate('1796815226600899900')[1])          # readable HP, dimmed board: never settles in this stub
+        with self.assertRaises(turn.Stop) as raised:
+            self.wait(dim, [dim] * turn.SETTLE_TRIES)
+        self.assertEqual(str(raised.exception), 'arena_unsettled')
+
+    def sequence(self, paths, ref='t6.ref.raw', wave=5):
+        post = turn.PostSamples()
+        for path in paths:
+            post.add(raw(path))
+        with tempfile.TemporaryDirectory() as tmp:
+            return post.inspect(reader(), plan_of(wave), frame(ARENA1/ref), dict(), Path(tmp)/'p.png', [], (232750, 232750))
+
+    def test_m2_a_later_unsettled_frame_keeps_the_end_of_the_battle(self):
+        loading, dim = gate('1796815780640852100')[1], gate('1796815226600899900')[1]
+        self.assertEqual(self.sequence([loading, dim]), 'ended')
+        self.assertEqual(self.sequence([dim, loading]), 'ended')
+
+    def test_m2_an_unknown_bright_screen_after_the_loading_screen_stops(self):
+        """A bright screen with no HP and no combo counter (another app, a menu) is no animation: the stop stays (unknown_team_hp)."""
+        bright = np.full((1170, 540, 3), 150, np.uint8)
+        data = turn.scan(bright, reader())
+        self.assertFalse(turn.arena_unsettled(bright))
+        with self.assertRaises(turn.Stop) as raised:
+            turn.arena_sample_state(plan_of(5), frame(ARENA1/'t6.ref.raw'), bright, data, (232750, 232750))
+        self.assertIn(str(raised.exception), ('unknown_team_hp', 'warning_or_unreadable_scan'))   # a stop, never `unsettled`
+
+    def test_l2_the_crop_reading_needs_the_bar_to_agree(self):
+        p4 = frame(ARENA2/'p4.ref.raw')                    # full row `224200/2327501`, crop `224200/232750`
+        self.assertEqual(turn.scan(p4, reader())['hp'], (224200, 232750))
+        self.assertTrue(turn.bar_matches(p4[596:620], (224200, 232750)))
+        self.assertFalse(turn.bar_matches(p4[596:620], (15000, 23275)))      # a crop that lost its last digit would read 6.4% as 64%: the bar (96%) says no
+        with patch.object(turn, 'bar_matches', return_value=False):
+            self.assertIsNone(turn.scan(p4, reader())['hp'])                  # without the bar as witness the disagreement stays unknown
+
+    def test_l5_the_wave_line_of_a_battle_end_does_not_say_stage_finished_early(self):
+        a = plan_of(2)
+        self.assertEqual(turn.wave_lines(a, 2, {2: 1}, 0, 'battle_ended'), ['WAVE 2/5 battle ended moves=1'])
+        self.assertEqual(turn.wave_lines(plan_of(5), 5, {5: 1}, 0, 'battle_ended'), ['WAVE 5/5 cleared moves=1 (stage finished)'])
+        self.assertEqual(turn.wave_lines(plan_of(5), 5, {5: 1}, 0, 'stage_finished'), ['WAVE 5/5 cleared moves=1 (stage finished)'])
+
+
 if __name__ == '__main__':
     unittest.main()

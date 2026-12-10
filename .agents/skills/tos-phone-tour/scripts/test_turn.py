@@ -1576,10 +1576,12 @@ class TurnTests(unittest.TestCase):
         out[447:451, x0 + (x1 - x0) * pct // 100:x1] = (8, 12, 14)
         return out
 
-    def arena_waves_plan(self, modes):
+    def arena_waves_plan(self, modes, solvers=None):
         plan = json.loads((turn.stage_plan.PLANS/'arena.json').read_text(encoding='utf-8'))
         for w, mode in zip(plan['waves'], modes):
             w['mode'] = mode
+        for w, solver in zip(plan['waves'], solvers or []):
+            w['solver'] = solver
         path = self.dir/'arena-waves.json'
         path.write_text(json.dumps(plan), encoding='utf-8')
         return path
@@ -1591,8 +1593,8 @@ class TurnTests(unittest.TestCase):
         nxt[445:454] = self.frame[445:454]   # no bar of the first defender
         return self.with_bar(nxt, 150, 400)
 
-    def run_arena_two_defenders(self, modes):
-        plan = self.arena_waves_plan(modes)
+    def run_arena_two_defenders(self, modes, solvers=None):
+        plan = self.arena_waves_plan(modes, solvers)
         base = self.with_bar(self.frame, 100, 440)
         self.ref.unlink(); turn.save_png(self.ref, base)
         two = self.next_board(self.next_defender(base))   # defender 2 with another board
@@ -1626,6 +1628,15 @@ class TurnTests(unittest.TestCase):
         rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
         self.assertEqual([x['wave'] for x in rows], [1, 2, 2])
         self.assertIn('wave=2/5', rows[1]['status_line'])
+
+    def test_the_audit_record_shows_the_flags_of_the_wave_that_is_played(self):
+        """Review 68 L1: the first turn of defender 2 was logged with the flags of defender 1."""
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], [{}, {'first-combos': '5+'}])
+        rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertEqual([x['wave'] for x in rows], [1, 2, 2])
+        self.assertNotIn('--first-combos=5+', rows[0]['flags'])
+        self.assertIn('--first-combos=5+', rows[1]['flags'])
+        self.assertIn('--first-combos=5+', rows[2]['flags'])
 
     def test_arena_plan_stops_with_a_clear_line_when_the_next_defender_is_not_ordinary(self):
         r, err = self.run_arena_two_defenders(['ordinary', 'agent', 'agent', 'agent', 'agent'])

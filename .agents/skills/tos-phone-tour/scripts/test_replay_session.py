@@ -115,7 +115,7 @@ class ArenaBattle(unittest.TestCase):
         row = rows[0]
         self.assertEqual((row.now, row.verdict), ('sent 2', rs.SAME), row.line())
         self.assertIn('stop: battle_ended', row.line())
-        self.assertIn('WAVE 2/5 cleared moves=1 (stage finished)', row.line())
+        self.assertIn('WAVE 2/5 battle ended moves=1', row.line())   # review 68 L5: the plan's wave is 2 of 5 in this two-move subset
 
 
 if __name__ == '__main__':

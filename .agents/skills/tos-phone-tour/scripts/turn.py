@@ -152,10 +152,12 @@ def scan(frame, reader):
                 if 600 <= x <= 1000 and 1190 <= y <= 1240 and score >= .90 and re.fullmatch(r'[0-9]{1,8}/[1-9][0-9]{0,7}', text.replace(' ', ''))]
     texts, crop_texts = hp_texts(full + hp_rows), set(hp_texts(hp_rows))
     hp = {tuple(map(int, text.split('/'))) for text in texts}
-    if len(hp) > 1 and len(crop_texts) == 1 and all(text.startswith(next(iter(crop_texts))) for text in texts):
+    if len(hp) > 1 and len(crop_texts) == 1 and all(text.startswith(next(iter(crop_texts))) for text in texts) and bar_matches(
+            cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)[596:620], tuple(map(int, next(iter(crop_texts)).split('/')))):
         # Work order 68: the full-screen row can add a digit at its end (the ornament at the end of the bar was read as `1`:
         # `224200/2327501` against `224200/232750` of the crop, arena-t1 p4, p6, g5: unknown_team_hp on a plain HP strip). The crop
-        # alone decides when every other reading only continues its text; any other disagreement stays unknown.
+        # alone decides when every other reading only continues its text AND the fill end of the bar agrees with it (review 68 L2: a
+        # crop that lost its last digit would read 6.4% as 64%); any other disagreement stays unknown.
         hp = {tuple(map(int, next(iter(crop_texts)).split('/')))}
     data['hp'] = hp.pop() if len(hp) == 1 else None
     cd_rows = crop(0, 430, 1080, 505)
@@ -197,6 +199,8 @@ def scan(frame, reader):
     data['settling'] = bool(data['hp'] is None and float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()) < SETTLING_DARK
                             and any(s_ >= .75 and screen.normalize('結算') in screen.normalize(t) and any(screen.normalize(w) in screen.normalize(t) for w in ('利品', '戰利', '正在'))
                                     and 480 < x < 1060 and 2100 < y < 2340 for t, s_, x, y in full))
+    # Work order 68 (review round 2): the words `Combo!!` of the combo counter at the bottom right (OCR also gives `Cembo!!`).
+    data['combo_text'] = any(re.search(r'c[eo]mbo', t, re.I) and y > 1900 for t, x, y in labels)
     data.update(wave_id.observations(full))
     return data
 
@@ -1244,7 +1248,9 @@ def wave_lines(a, wave_at_start, moves, exit_code, reason, said=None):
         said.add(wave_at_start)
         out.append(f'WAVE {wave_at_start}/{total} cleared moves={moves.get(wave_at_start, 0)}')
     if exit_code is not None and a.wave is not None:
-        if reason in ('stage_finished', 'battle_ended'):
+        if reason == 'battle_ended' and a.wave != total:   # review 68 L5: the loading screen says nothing about a win or a loss
+            out.append(f'WAVE {a.wave}/{total} battle ended moves={moves.get(a.wave, 0)}')
+        elif reason in ('stage_finished', 'battle_ended'):
             out.append(f'WAVE {a.wave}/{total} cleared moves={moves.get(a.wave, 0)} (stage finished)')
         else:
             out.append(f'WAVE {a.wave}/{total} stopped moves={moves.get(a.wave, 0)} reason={reason}')
@@ -1278,7 +1284,7 @@ def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
     seen = enemy.changed(ref, frame)
     if seen == 'new':
         return a.wave + 1
-    if banner and seen is None and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503])             and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)):
+    if banner and seen is None and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503]) and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)):
         return a.wave + 1
     return None
 
@@ -1296,12 +1302,12 @@ BATTLE_ENDED = ('BATTLE ENDED: the screen shows the loading screen (正在結算
 ARENA_DIM = 100.0
 
 
-def arena_unsettled(frame):
+def arena_unsettled(frame, data=None):
     """True while the attack animation runs: the board is dimmed (V mean below ARENA_DIM) or the combo counter is on screen."""
     import combo
     if float(cv2.cvtColor(drag.board(frame), cv2.COLOR_BGR2HSV)[..., 2].mean()) < ARENA_DIM:
         return True
-    return combo.read(frame) is not None
+    return combo.read(frame) is not None or bool(data and data.get('combo_text'))   # the digit reader misses some frames; the words `Combo!!` are read by OCR
 
 
 def arena_sample_state(a, ref, frame, data, ref_hp):
@@ -1314,10 +1320,10 @@ def arena_sample_state(a, ref, frame, data, ref_hp):
         if reason == 'wave_transition' and arena_banner(a, ref, frame, data, ref_hp):
             data['new_wave'] = True
             return 'banner'
-        if reason == 'unknown_team_hp' and not data['dialog']:
-            return 'unsettled'   # the HP number is hidden (combo counter, damage numbers): the planning frame of the next turn must show it
+        if reason == 'unknown_team_hp' and not data['dialog'] and arena_unsettled(frame, data):
+            return 'unsettled'   # the HP number is hidden by the combo counter or the dim of the attack animation (review 68 M2: not on any other screen)
         raise
-    return 'unsettled' if state == 'battle' and arena_unsettled(frame) else state
+    return 'unsettled' if state == 'battle' and arena_unsettled(frame, data) else state
 
 
 SETTLE_TRIES = 8      # captures after the first one that wait for the banner of the next defender to leave
@@ -1335,10 +1341,22 @@ def wait_for_defender(adb, frame, data, reader, path, captured):
         frame = drag.raw_frame(drag.capture_raw(adb))
         captured = time.monotonic()
         data = scan(frame, reader)
-        if data['dialog'] or data['warnings'] or not (data['transition'] or arena_unsettled(frame) or not data['hp'] or data['hp'][0] > data['hp'][1]):
-            break   # settled, or a dialog or warning: hud_state reports it
+        if arena_end_screen(data) or data['dialog'] or data['warnings'] or not (
+                data['transition'] or arena_unsettled(frame, data) or not data['hp'] or data['hp'][0] > data['hp'][1]):
+            break   # settled, the end of the battle (review 68 M1), or a dialog or warning: hud_state reports it
+    else:
+        # Review 68 L3: still not settled after the last capture. A readable frame with a combo counter or a dim must never become the
+        # reference of the next defender: stop (no touch). A banner or an unreadable HP is reported by hud_state as before.
+        if not data['transition'] and data['hp'] and data['hp'][0] <= data['hp'][1] and arena_unsettled(frame, data):
+            save_png(path, frame)
+            raise Stop('arena_unsettled')
     save_png(path, frame)
     return frame, data, captured
+
+
+def arena_end_screen(data):
+    """The loading screen, the VICTORY banner or the result screen (review 68 M1): the wait must not look past them."""
+    return bool(data.get('settling') or data.get('victory') or data.get('result'))
 
 
 def arena_banner(a, ref, frame, data, ref_hp):
@@ -1398,7 +1416,7 @@ class PostSamples:
             raise Stop('incomplete_post_observation')
         frames = tuple(self.frames)
         readings = {}; layouts = {}
-        receipt = False
+        receipt = None
         error = None
         for sample,index in self.order:
             raw = frames[index]
@@ -1443,7 +1461,10 @@ class PostSamples:
             if state in ('battle','banner') and receipt:
                 state = 'battle_after_receipt'
                 break
-            receipt |= state in ('finished','ended')
+            if state == 'unsettled' and receipt:
+                state = receipt   # review 68 M2: a later frame (rank-up screen, animation) does not undo the end of the battle
+            elif state in ('finished','ended'):
+                receipt = state
         else:
             sample = self.count  # Include consecutive copies of the final sample.
         self.final = (data, state)
@@ -1638,13 +1659,15 @@ def run_turns(a, adb, output, profile, session):
             shot = image   # the picture of the frame that is judged (the arena may replace it by a settled one)
             with timed(record, 'screen'):
                 data = scan(frame, reader)
-                if ARENA and not book and sent and (data['transition'] or (not data['dialog'] and not data['warnings'] and (
-                        arena_unsettled(frame) or not data['hp'] or data['hp'][0] > data['hp'][1]))):
+                if ARENA and not book and sent and not arena_end_screen(data) and (data['transition'] or (not data['dialog'] and not data['warnings'] and (
+                        arena_unsettled(frame, data) or not data['hp'] or data['hp'][0] > data['hp'][1]))):
                     # Work order 68 (C2, C5): right after a move the banner of the next defender or the attack animation is still on
                     # screen. Look again until the screen is settled.
                     shot = output / (stem + '-settled.png')
                     frame, data, captured = wait_for_defender(adb, frame, data, reader, shot, captured)
                 record['screen'] = data
+                if shot != image:
+                    record['settled_image'] = shot.name   # review 68 L4: the frame that is judged (the first capture is `image`)
                 state = book.screen_state(frame,data) if book else hud_state(data,a)
             if state == 'finished':
                 code, reason = 0, 'stage_finished'

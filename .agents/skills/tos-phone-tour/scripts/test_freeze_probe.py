@@ -104,7 +104,7 @@ class ArchiveTests(unittest.TestCase):
             shutil.copytree(probe.HERE.parent/'layouts', root/'.agents/skills/tos-phone-tour/layouts')   # drag.py reads the board geometry from the layout
             def run():
                 p = subprocess.run([sys.executable, '-B', str(scripts/'freeze_probe.py'), '--archive', 'reveal'],
-                                   cwd=root, capture_output=True, text=True, timeout=15)
+                                   cwd=root, capture_output=True, text=True, timeout=120)
                 return p.returncode, json.loads(p.stdout)
             code, data = run()
             self.assertEqual((code,data['rows']),(0,['hwllgf','ghwfgd','dgwwdd','llgwll','lwddhf']))

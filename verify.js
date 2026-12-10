@@ -7,6 +7,14 @@ const {Board, MatchFinder, ComboMaximizer, BeamSearchSolver, BoardSimulator, Dor
 const __verifyStart = Date.now();
 // Default tier skips the heavy solver searches (blocks marked SLOW); `node verify.js --full` runs everything.
 const FULL = process.argv.includes('--full') || process.argv.includes('--bench');
+// Work order 60: `--shard=I/N` runs every N-th slow block (starting at I) next to all fast checks, so that the slow tier can run as N
+// parallel processes (docs/shared-harness/test-tiers.json, "verifyShards"). The slow blocks are numbered in file order; `--blocks` prints
+// the second at which each block is reached, to balance the shards. Without --shard every slow block runs, as before.
+const SHARD = (() => { const m = (process.argv.find(a => a.startsWith('--shard=')) || '').match(/^--shard=([0-9]+)[/]([0-9]+)$/); return m ? { i: Number(m[1]), n: Number(m[2]) } : null; })();
+function slowBlock(number) {
+  if (process.argv.includes('--blocks')) console.log(`BLOCK ${number} reached at ${((Date.now() - __verifyStart) / 1000).toFixed(1)} s`);
+  return FULL && (!SHARD || (number - 1) % SHARD.n === SHARD.i);
+}
 let failures = 0;
 function check(name, actual, expected) {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
@@ -224,7 +232,7 @@ const hardBoard = mk([
   [4,3,0,4,1,1],
   [2,1,3,2,0,2],
 ]);
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(1)) { // SLOW: heavy solver search; run with --full
 // S9: a real board (live 2026-07-07) where DoraSolver@beam800 found only
 // first=2 — the planner must construct first=5, and prove N=7 impossible
 // (7 triples need 21 cells; only 20 are resolvable with cols 0,5 sealed).
@@ -252,7 +260,7 @@ check('S11 planner exact-4 hits exactly 4', ex4.reason === 'ok'
 const dex3 = new DoraSolver(hardBoard, {sealedColumns: [0, 5], beamWidth: 200, maxPath: 30, minFirstCombos: 3, exactFirstCombos: true}).solve();
 check('S11 DoraSolver exact-3 hits exactly 3', dex3.firstCombos, 3);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(2)) { // SLOW: heavy solver search; run with --full
 // --- Router v2 (group-aware scoring + assignment potential): 7 first-wave
 // groups routable on a live board where router v1 failed at beam 1600 ---
 var seven = mk([
@@ -439,7 +447,7 @@ check('S13 path never enters the electric cell', elecSol.path.every(p => !(p.x =
 
 // --- solveMaxFirstCombos: find the highest achievable first-wave target ---
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(3)) { // SLOW: heavy solver search; run with --full
 // S10: on hardBoard the bound is min(colorBound 8, floor(20/3)=6) = 6; the
 // planner is known to reach 5, so max mode must achieve >= 5 and stay honest.
 var maxRes = solveMaxFirstCombos(hardBoard, {sealedColumns: [0, 5]});
@@ -501,7 +509,7 @@ check('SP5 no cleared cell in sealed columns',
 const sp6 = new DoraSolver(mk(BOARDS[2]), {beamWidth: 300, maxPath: 12, startCells: [{x: 5, y: 1}], endCell: {x: 5, y: 1}, minFirstRunes: 3}).solve();
 check('SP6 pins respected while steering firstRunes', pinsRespected(sp6, {x: 5, y: 1}, {x: 5, y: 1}), true);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(4)) { // SLOW: heavy solver search; run with --full
 // SP7: planner path (solveMaxFirstCombos + TargetPlanner) also seeds from the
 // pin — every produced solution must start there
 var sp7 = solveMaxFirstCombos(hardBoard, {sealedColumns: [0, 5], startCells: [{x: 1, y: 4}]});
@@ -540,7 +548,7 @@ check('SP9 multi-end picks an outcome at least as good as either single end alon
 const sp10 = new DoraSolver(mk(BOARDS[1]), {beamWidth: 200, maxPath: 12, endCell: {x: 2, y: 2}}).solve();
 check('SP10 legacy endCell option still honored', pinsRespected(sp10, null, {x: 2, y: 2}), true);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(5)) { // SLOW: heavy solver search; run with --full
 // SP11: composes with TargetPlanner (multi-end threaded the same way as
 // startCells in SP7).
 var sp11tp = new TargetPlanner(hardBoard, {sealedColumns: [0, 5], minFirstCombos: 5, endCells: [{x: 1, y: 4}, {x: 5, y: 0}]}).solve();
@@ -569,7 +577,7 @@ const sp13 = new DoraSolver(mk(BOARDS[1]), {beamWidth: 200, maxPath: 12, endCell
 const sp13End = sp13.path[sp13.path.length - 1];
 check('SP13 avoidEndCells overrides an otherwise-allowed endCells entry', [sp13End.x, sp13End.y], [sp8EndB.x, sp8EndB.y]);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(6)) { // SLOW: heavy solver search; run with --full
 // SP14: composes with TargetPlanner the same way as endCells (SP11) — a
 // route whose only natural completion cell is avoided must be rejected.
 var sp14tp = new TargetPlanner(hardBoard, {sealedColumns: [0, 5], minFirstCombos: 5, avoidEndCells: [{x: 1, y: 4}]}).solve();
@@ -590,7 +598,7 @@ const p9 = TargetPlanner.partitionCount(9);
 check('CA1 partitionCount(9) valid (parts 3..6 summing to 9)',
   p9.reduce((s, n) => s + n, 0) === 9 && p9.every(n => n >= 3 && n <= 6), true);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(7)) { // SLOW: heavy solver search; run with --full
 // CA2: 4 Darks (3 in col 0 + 1 at (1,3)) — planner clears ALL four and the
 // solution is well-formed. No minFirstCombos passed, so this also guards the
 // clearAllComboFloor fix (a clear-all-only request must NOT be gated to >=5
@@ -864,7 +872,7 @@ const sh5Sim = BoardSimulator.resolve(sh5.board);
 check('SH5 shield composes with --first-wave-no (neither constraint violated)',
   sh5.moves.length === 0 || (!sh5Sim.shieldViolated && sh5Sim.firstClearedByType[1] === 0), true);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(8)) { // SLOW: heavy solver search; run with --full
 // SH6: TargetPlanner clear-all correctly finds NO solution when the demand
 // requires dissolving the board's only shielded rune of that color (clearing
 // ALL hearts necessarily zeroes the one shielded heart's shield count) —
@@ -1025,7 +1033,7 @@ check('HV2 planHaveTargets refuses a type that is also in firstWaveNoTypes', hv2
 const hv3 = new TargetPlanner(hv1Board, {firstWaveHaveTypes: [0], noSolvableTypes: [0]}).planHaveTargets();
 check('HV3 planHaveTargets refuses a type that is also in noSolvableTypes', hv3.length, 0);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(9)) { // SLOW: heavy solver search; run with --full
 // HV4: solveHave(targetsOverride) reproduces the same run as planning fresh
 // (style targetsOverride reproducibility, used by phone/parallel.js
 // to shard have-coverage targets across worker threads).
@@ -1035,7 +1043,7 @@ var hv4Sub = hv4Planner.solveHave(hv4Planner.planHaveTargets());
 check('HV4 solveHave(targetsOverride) reproduces the planned-targets run', [hv4Sub.reason, hv4Sub.targetsTried], [hv4Full.reason, hv4Full.targetsTried]);
 
 } // end SLOW
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(10)) { // SLOW: heavy solver search; run with --full
 // --- Mandatory-vs-optional demand priority (bug found 2026-07-09 live: a
 // board where --clear-all + --first-combos max returned 0/5 cleared even
 // though a 5/5-clearing solution existed in the same beam). clearTypes is a
@@ -1095,7 +1103,7 @@ const pwRes2 = new DoraSolver(pwBoard(), {beamWidth: 200, maxPath: 10, seedBeam:
 check('PW3 resumed solve meets the demand honestly',
   pwRes2.firstCombos >= 2 && BoardSimulator.resolve(pwRes2.board).totalCombos === pwRes2.comboCount, true);
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(11)) { // SLOW: heavy solver search; run with --full
 // PW4: solveClearAll(targetsOverride) — routing an explicitly-passed target
 // list (the clear-all shard building block) reproduces the planned run.
 var pwCA = new TargetPlanner(mk([
@@ -1364,7 +1372,7 @@ const REA_BOARD = () => mk([
   check('REA2 each side has 10 cells', comps2.map(c => c.length).sort(), [10, 10]);
 }
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(12)) { // SLOW: heavy solver search; run with --full
 // REA3: RearrangeSolver composes with --clear-all — finds an arrangement
 // that clears all 3 Waters in wave 1, something the ORIGINAL (unrearranged)
 // board cannot do (Waters are scattered with no run of 3).
@@ -1655,7 +1663,7 @@ if (FULL) { // SLOW: heavy solver search; run with --full
   check('CP6 no solution object on failure', res6.solution, null);
 }
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(13)) { // SLOW: heavy solver search; run with --full
 // --- decomposeRearrangement multi-candidate first-drag search under
 // --convert (supersedes the "provably safe" approach, which had a
 // genuine math error: it only accounted for INTERMEDIATE cells' original
@@ -1741,7 +1749,7 @@ if (FULL) { // SLOW: heavy solver search; run with --full
 }
 } // end SLOW
 
-if (FULL) { // SLOW: heavy solver search; run with --full
+if (slowBlock(14)) { // SLOW: heavy solver search; run with --full
 // --- solveRearrangeConvertAware: convert-AWARE joint solver — bakes
 // the forced first-drag conversion into TARGET SELECTION itself, rather
 // than choosing a target first and patching around conversion (
@@ -1851,7 +1859,7 @@ if (FULL) { // SLOW: heavy solver search; run with --full
   check('PB2 ordering is bound-descending',
     ordered.every((c, i) => i === 0 || ordered[i - 1].bound >= c.bound), true);
 
-  if (FULL) { // SLOW: PB3/PB4 run the full convert-aware search; PB1/PB2 (bounds, ordering) stay in the fast tier
+  if (slowBlock(15)) { // SLOW: PB3/PB4 run the full convert-aware search; PB1/PB2 (bounds, ordering) stay in the fast tier
   // PB3: the pruned loop still finds a satisfying exact full-clear when one
   // exists (the 2026-07-11 live success board), and the result replays
   // exactly — the planner-first fast path must not break the replay
@@ -1966,7 +1974,9 @@ check('REG MatchFinder smoke score', new MatchFinder(smoke).calculateScore().sco
   check('INV algorithm.js does not require worker_threads (must load in the browser)',
     /require\(\s*['"](node:)?worker_threads['"]\s*\)|from\s+['"](node:)?worker_threads['"]/.test(algoSrc), false);
   const elapsedS = (Date.now() - __verifyStart) / 1000;
-  check(FULL ? 'INV verify.js full runtime budget (< 180 s)' : 'INV verify.js fast-tier runtime budget (< 30 s)', elapsedS < (FULL ? 180 : 30), true);
+  // Work order 60: no assertion on elapsed time (it failed on a loaded machine although every result was right). The run time is
+  // printed for information; a hang is stopped by the per-file timeout of docs/shared-harness/run-tests.js.
+  console.log(`INFO verify.js ${FULL ? 'full' : 'fast tier'} run time ${elapsedS.toFixed(1)} s (not a check)`);
 }
 
 if (!FULL) console.log('\n(fast tier: heavy solver searches skipped; run node verify.js --full for all)');

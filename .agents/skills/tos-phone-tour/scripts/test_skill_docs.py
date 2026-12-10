@@ -64,6 +64,9 @@ class SkillDocs(unittest.TestCase):
         errors = []
         for doc in DOCS:
             for name in CODE_PATH.findall(doc.read_text(encoding='utf-8')):
+                shots = os.environ.get('TOS_SHOTS')   # builder worktree: local evidence is in the main folder
+                if shots and name.startswith('phone/screenshots/') and (Path(shots)/name[len('phone/screenshots/'):]).exists():
+                    continue
                 if not ((ROOT/name).exists() or (SCRIPTS.parent/name).exists() or (SCRIPTS/name.split('/')[-1]).exists()):
                     errors.append(f'{doc.relative_to(ROOT)}: `{name}` not found')
         self.assertEqual(errors, [])

@@ -487,6 +487,12 @@ CELL_MAX_BLOB = 40
 CELL_MAX_LINE = 14
 
 
+def channel_max(image):
+    """image.max(2) for a 3-channel image, 30 times faster (numpy reduces a short last axis slowly). Same values."""
+    b, g, r = cv2.split(image)
+    return cv2.max(cv2.max(b, g), r)
+
+
 def cell_difference(cell, example, shift=CELL_SHIFT):
     """Per-pixel max-channel difference after the best shift of EXAMPLE by up to SHIFT pixels (min over shifts)."""
     padded = cv2.copyMakeBorder(example, shift, shift, shift, shift, cv2.BORDER_REPLICATE)
@@ -494,7 +500,7 @@ def cell_difference(cell, example, shift=CELL_SHIFT):
     best = None
     for dy in range(2 * shift + 1):
         for dx in range(2 * shift + 1):
-            d = cv2.absdiff(cell, padded[dy:dy+h, dx:dx+w]).max(2)
+            d = channel_max(cv2.absdiff(cell, padded[dy:dy+h, dx:dx+w]))
             best = d if best is None else np.minimum(best, d)
     return best
 

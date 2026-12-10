@@ -1,8 +1,8 @@
 /*
 Status: COMPLETE
 Purpose: One command for every harness and test check (replaces the command lists repeated in AGENTS.md, CLAUDE.md and the policy).
-Usage: node docs/shared-harness/harness-check.js            harness validators, then every test file in the fast tier (about 15-30 s), stop at the first failure
-       node docs/shared-harness/harness-check.js --full     the same, then the full tier (slow files and `verify.js --full`; several minutes)
+Usage: node docs/shared-harness/harness-check.js            harness validators, then every test file in the fast tier (about 40-60 s; ends with the 10 slowest files), stop at the first failure
+       node docs/shared-harness/harness-check.js --full     the same, then the full tier (slow files and `verify.js --full`; about 3 minutes)
        node docs/shared-harness/harness-check.js --app      syntax checks of the application JS, then the fast tier only (no validators)
        node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes)
 Tests are discovered and run in parallel by docs/shared-harness/run-tests.js (tiers in test-tiers.json).
@@ -56,7 +56,10 @@ function all(checks) {
     const started = Date.now();
     const result = run(command, args);
     const lines = ((result.stdout || '') + (result.stderr || '')).trim().split(/\r?\n/).filter(line => !/^warning: .*CRLF/.test(line));
+    // Work order 60: a test step also prints its timing summary (files, wall time, the 10 slowest files).
+    const summary = /^tests/.test(label) ? lines.filter(line => /^(\d+ files,|SLOWEST|  (PASS|FAIL|TIME) )/.test(line)) : [];
     console.log(`${result.status === 0 ? 'PASS' : 'FAIL'} ${label} (exit ${result.status}, ${((Date.now() - started) / 1000).toFixed(1)} s): ${lines.pop() || ''}`);
+    if (summary.length) console.log(summary.join('\n'));
     if (result.status !== 0) {
       process.stderr.write((result.stdout || '') + (result.stderr || ''));
       return 1;

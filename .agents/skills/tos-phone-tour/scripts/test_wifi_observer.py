@@ -53,7 +53,7 @@ class WifiTests(unittest.TestCase):
         timeout() { [ "$1" = 4 ] && shift && "$@"; }
         '''
         return subprocess.run([which('bash'), '--noprofile', '--norc', '-c', setup + extra_setup + '\n' + script],
-                              cwd=self.run, capture_output=True, check=check, timeout=12,
+                              cwd=self.run, capture_output=True, check=check, timeout=120,   # a hang guard only: the verdict never depends on the speed (work order 60)
                               env={**os.environ, 'BASH_ENV': ''})
 
     def native_reply(self, native, header):

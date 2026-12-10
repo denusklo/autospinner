@@ -38,7 +38,7 @@ def cached_read_frame(path):
 inv.screen.read_frame = cached_read_frame
 os.fsync = lambda fd: None
 
-ARCH = inv.ROOT / 'phone/screenshots'
+ARCH = Path(os.environ.get('TOS_SHOTS') or inv.ROOT / 'phone/screenshots')
 SLOT1 = ARCH / 'cards-20261206-142416'
 # Test response only. The saved detail shows six marks. The archive has no wiki response for 2704.
 TABLE = '名稱 假面騎士Decade 屬性 暗 編號 2704 稀有 6★ 空間 14 種族 人類 系列 假面騎士'

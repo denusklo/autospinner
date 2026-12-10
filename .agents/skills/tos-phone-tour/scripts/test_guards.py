@@ -369,7 +369,7 @@ with patch.object(drag, 'send_once', fake_send), patch.object(drag.sp, 'Popen', 
                                          str(script_dir), str(code), str(folder), str(ref.resolve()), str(plan)],
                                         stdout=sink if code == 0 else subprocess.PIPE,
                                         stderr=sink if code == 3 else subprocess.PIPE,
-                                        env={**os.environ, 'TOS_SERIAL': 'offline-only'}, timeout=15)
+                                        env={**os.environ, 'TOS_SERIAL': 'offline-only'}, timeout=120)
             audit = (folder / 'actions.log').read_text(encoding='utf-8')
             assert result.returncode == code, (result, audit)
             assert f'exit={code} |' in audit and f'Audit error: Final status output for exit {code}' in audit
@@ -379,13 +379,13 @@ with patch.object(drag, 'send_once', fake_send), patch.object(drag.sp, 'Popen', 
 def early_refusal_pipe_checks(log):
     # Use the real entry point and the archived MISS. --plan-test has no device operations.
     args = [str(Path(drag.__file__).resolve()), '--plan-test', str(log.resolve())]
-    control = subprocess.run([sys.executable, '-B', *args], capture_output=True, timeout=15)
+    control = subprocess.run([sys.executable, '-B', *args], capture_output=True, timeout=120)
     assert control.returncode == 1 and b'Plan contains MISS. No touch.' in control.stderr, control
     for flags in ([], ['-u']):
         reader, writer = os.pipe()
         os.close(reader)
         with os.fdopen(writer, 'wb') as sink:
-            result = subprocess.run([sys.executable, '-B', *flags, *args], stderr=sink, stdout=subprocess.PIPE, timeout=15)
+            result = subprocess.run([sys.executable, '-B', *flags, *args], stderr=sink, stdout=subprocess.PIPE, timeout=120)
         assert result.returncode == 1, (flags, result.returncode)
     print('Archived MISS: exit 1 with normal stderr and with a closed stderr pipe, buffered and unbuffered.')
 
@@ -425,7 +425,7 @@ def run_spin(run, args, stubs, *, script=None, **variables):
     script = (script or Path(__file__).resolve().with_name('spin.sh')).as_posix()
     env = {**os.environ, 'TOS_SERIAL': 'offline-only', 'BASH_ENV': '', **variables}
     return subprocess.run([shell, '--noprofile', '--norc', '-c', setup + stubs + '\nsource "$0"', script, '.', *args],
-                          cwd=run, env=env, capture_output=True, text=True, timeout=10)
+                          cwd=run, env=env, capture_output=True, text=True, timeout=120)
 
 
 def spin_options(run):

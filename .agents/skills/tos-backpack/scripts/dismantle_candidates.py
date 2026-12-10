@@ -239,8 +239,9 @@ def table(entries, verdict):
     lines = ['| slot | No. | name | Lv | rarity | attribute / race | copies in scan | wiki facts | reason |', '|---|---|---|---|---|---|---|---|---|']
     for e in sorted((e for e in entries if e['verdict'] == verdict), key=lambda e: int(e['row']['slot'])):
         r, rec = e['row'], e['rec'] or {}
+        stage = re.sub(r'<[^>]+>|\[|\]', ' ', rec['stage']).strip()[:40] if rec.get('stage') else ''   # outside the f-string: Python 3.10 refuses a backslash in it (review 64)
         facts = '; '.join(x for x in (f'series {rec["series"].strip()}' if rec.get('series') else '', f'skill {rec["skill"].strip()}' if rec.get('skill') else '',
-                                      f'sell {rec["sell"].strip()}' if rec.get('sell') else '', f'source={rec.get("source", "").strip()}', f'newbie={rec.get("newbie", "").strip()}' if rec.get('newbie', '').strip() not in ('', '0') else '', f'stage {re.sub(r"<[^>]+>|\[|\]", " ", rec["stage"]).strip()[:40]}' if rec.get('stage') else '') if x)
+                                      f'sell {rec["sell"].strip()}' if rec.get('sell') else '', f'source={rec.get("source", "").strip()}', f'newbie={rec.get("newbie", "").strip()}' if rec.get('newbie', '').strip() not in ('', '0') else '', f'stage {stage}' if stage else '') if x)
         lines.append(f'| {r["slot"]} | {r["card_id"] or "?"} | {r["name"] or "(pending)"} | {r["level"]} | {r["rarity"] or "wiki " + rec.get("rare", "?").strip()} | '
                      f'{r["attribute"]} / {r["race"]} | {e["copies"]} | {facts} | {"; ".join(e["reasons"])} |')
     return lines
@@ -258,7 +259,7 @@ def render(inventory, rows, entries, lists, notes, when):
            '- The scan is **older than the phone**: since 2026-12-09 about 10 cards were summoned, 2 or more were dismantled and about 39 were moved to the material backpack. A slot number here is not a position on the phone now; a card in this list may be gone.',
            '- The scan does **not know favourite marks or locks**. A favourite card is hidden by 分解封印卡; check on the phone.',
            '- "Team" means a 使用中 or 代表 tag on the saved portrait of the scan (cards of the saved teams). A team made after the scan is not known.',
-           '- "No other use found" covers only: the wiki record of the card (evo, evoto, source, series) and the wiki pages 進化素材, 強化素材 and 技能提升技巧. A use that no page lists is not found. A duplicate is no permission to remove a card.',
+           '- "No other use found" covers only: the wiki record of the card (evo, evoto, source, series) and the wiki pages 進化素材, 強化素材 and 技能提升技巧. A use that no page lists is not found: the evolution recipes of OTHER cards (a card that is a material in the evolution of another card) are not searched. A duplicate is no permission to remove a card.',
            '- Approval for the exact cards is still needed (AGENTS.md, tos-backpack safety card); this table is not an approval and the user presses every final confirm.', '']
     out += [f'- Lists read: ' + ', '.join(f'{LIST_PAGES[k]} {len(v)} cards' for k, v in lists.items())] + [''] + [f'- Note: {n}' for n in notes] + ['']
     for verdict, title in (('safe', 'Safe (no other use found)'), ('keep', 'Keep (another use or in a team)'), ('unknown', 'Unknown (ask or check)')):
@@ -284,6 +285,8 @@ def main(argv=None):
         rows, entries, lists, notes = make_report(a.inventory, a.crops_from or a.inventory.parent, wiki, series_cache=a.series_cache or default_series)
     except (OSError, ValueError) as exc:
         print(f'STOPPED: {exc}', file=sys.stderr)
+        if not a.inventory.is_file():   # review 64: a worktree has no local data
+            print('Hint: the default inventory is under phone/datasets of this checkout; in a worktree pass --inventory with the path in the main folder.', file=sys.stderr)
         return 2
     text = render(a.inventory, rows, entries, lists, notes, datetime.now().astimezone().isoformat(timespec='minutes'))
     if a.out.exists():

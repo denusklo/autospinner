@@ -128,6 +128,17 @@ const png = (extra = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0
     assert.equal(r.reason, 'bash ended');
     r = await written('dump.xyz', Buffer.from('plain text'));
     assert.equal(r.waited, false);
+    // review 64: a file that a writer has just truncated to 0 bytes counts as binary (the bash that writes it is waited for) ...
+    r = await written('dump.xyz', Buffer.alloc(0));
+    assert.equal(r.reason, 'bash ended');
+    // ... and a big file with an unknown extension is judged from its first 8 KB, not read whole
+    const big = path.join(os.tmpdir(), `wff-big-${process.pid}.xyz`);
+    fs.writeFileSync(big, Buffer.concat([Buffer.alloc(16 * 1024, 97), Buffer.from([0])]));   // the NUL is beyond the first 8 KB
+    const spy = { ...fs, readFileSync() { throw new Error('the whole file must not be read'); } };
+    assert.equal(logic.isBinaryTarget(big, spy), false);
+    fs.writeFileSync(big, Buffer.concat([Buffer.from([0]), Buffer.alloc(16 * 1024, 97)]));
+    assert.equal(logic.isBinaryTarget(big, spy), true);
+    fs.unlinkSync(big);
     // a missing file is still waited for whatever the extension (the log does not exist yet)
     const w = world();
     w.tracker.start('b1', 'bash', { command: 'sleep 1; echo x > new.log' });

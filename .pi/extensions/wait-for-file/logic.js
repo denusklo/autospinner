@@ -1,4 +1,9 @@
 // wait-for-file logic (plain CommonJS, tested offline by test-logic.js). No pi, no TUI.
+// Limits (review 55 L5, L6; all fail in the safe direction: the read happens at once, as without this extension):
+//  - a path that the command writes with `cd DIR && ... > file`, with a variable ($OUT/file) or with ~ is not matched, so a read of
+//    a missing file in that form can still give ENOENT; write the full or the cwd-relative path in the same command;
+//  - a command that makes the file inside a script (`python shot.py out.png`, out.png already there) names no write target, so the
+//    read returns the old file at once.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -86,12 +91,21 @@ const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.
   '.db', '.sqlite', '.onnx', '.pt', '.pyc']);
 const TEXT_EXT = new Set(['.txt', '.log', '.md', '.json', '.jsonl', '.csv', '.tsv', '.yaml', '.yml', '.xml', '.html', '.htm', '.css', '.js', '.mjs',
   '.cjs', '.ts', '.tsx', '.py', '.sh', '.bat', '.ps1', '.ini', '.toml', '.cfg', '.conf', '.out', '.err', '.diff', '.patch', '.sql', '.lock']);
-// Unknown extension: binary only when the first 8 KB hold a NUL byte (an unreadable file counts as text: read at once).
+// Unknown extension: binary when the file is empty (a writer has just truncated it) or the first 8 KB hold a NUL byte; an unreadable
+// file counts as text: read at once. Only the first 8 KB are read (review 64: a large file was read whole).
 function isBinaryTarget(file, fsApi) {
   const ext = path.extname(file).toLowerCase();
   if (BINARY_EXT.has(ext)) return true;
   if (TEXT_EXT.has(ext)) return false;
-  try { return fsApi.readFileSync(file).subarray(0, 8192).includes(0); } catch (_) { return false; }
+  try {
+    if (fsApi.statSync(file).size === 0) return true;
+    if (typeof fsApi.openSync !== 'function') return fsApi.readFileSync(file).subarray(0, 8192).includes(0);
+    const fd = fsApi.openSync(file, 'r');
+    try {
+      const head = Buffer.alloc(8192);
+      return head.subarray(0, fsApi.readSync(fd, head, 0, 8192, 0)).includes(0);
+    } finally { fsApi.closeSync(fd); }
+  } catch (_) { return false; }
 }
 
 // In-flight shell calls, fed by tool_execution_start / tool_execution_end.

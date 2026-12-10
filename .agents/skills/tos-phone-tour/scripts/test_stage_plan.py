@@ -33,7 +33,13 @@ class PlanTests(unittest.TestCase):
         self.assertEqual([w['solver'].get('first-combos') for w in relic['waves']],['5+',None,'5+','5+','5+','5'])
         self.assertTrue(all(w['mode']=='agent' for w in relic['waves']))
         self.assertEqual([[s['id'] for s in w['skills']] for w in relic['waves']],[[2467],[3451],[1583],[3372,3674],[3690],[3719,3720]])
-        self.assertTrue(all(w['note'].split()[0] in ('LIKELY.','UNLIKELY.','UNCERTAIN,','UNCERTAIN.') or 'Bar 1' in w['note'] for w in relic['waves']))
+        self.assertTrue(all(w['note'].split()[0].rstrip('.,') in ('LIKELY','UNLIKELY','UNCERTAIN') or 'Bar 1' in w['note'] for w in relic['waves']))
+        # review 67 round 1: W1 is not 'likely'; --avoid-clear (a soft penalty per colour) and --first-wave-have-enhanced (aborts with
+        # --rearrange / --convert) are not in the solver blocks; the two-bar waves say that bar 2 ignores the solver block
+        self.assertTrue(relic['waves'][0]['note'].startswith('UNCERTAIN'))
+        self.assertNotIn('avoid-clear',relic['waves'][0]['solver'])
+        self.assertNotIn('first-wave-have-enhanced',relic['waves'][1]['solver'])
+        self.assertTrue(all('Bar 2: ignore solver.' in relic['waves'][i]['note'] for i in (3,5)))
 
     def test_solver_unsupported_flags_and_shapes(self):
         for opts in [{'dry':True},{'no-final':''},{'command':'node'}, {'start':'0,0'}, {'puzzle':'auto'},

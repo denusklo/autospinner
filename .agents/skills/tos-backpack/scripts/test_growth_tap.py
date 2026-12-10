@@ -67,7 +67,7 @@ class FakeGame:
     """Replays the recorded screens. Taps are checked against the places the recording tapped."""
 
     def __init__(self, *, detail='e1', factor=1.0, dialog_after_units=None, misfire=None, undo_works=True, drop_taps=(), owned_live=None,
-                 warn_after_units=None, fee_after_units=None, hide_selected=False):
+                 warn_after_units=None, fee_after_units=None, hide_selected=False, tap_error=None, read_error=None, no_mark=False):
         self.screen = 'grid'
         self.detail = detail
         self.inputs = []
@@ -85,6 +85,7 @@ class FakeGame:
             if tuple(m['tile']) in self.owned_live:
                 m['owned'] = self.owned_live[tuple(m['tile'])]
         self.hide_selected = hide_selected
+        self.tap_error, self.read_error, self.no_mark = tap_error, read_error, no_mark
         self.stopped = lambda: False
 
     # --- the device seam of scan_backpack.Device
@@ -126,7 +127,7 @@ class FakeGame:
             read['fee'] = 500
         for m in read['materials']:
             n = self.units.get(tuple(m['tile']), 0)
-            if n:
+            if n and not self.no_mark:
                 cx = gr.CENTERS[m['tile'][0]]
                 x1, y1 = cx - 70, m['exp_y'] - 165
                 img[y1:y1 + 30, x1:x1 + 30] = (0, 255, 255)
@@ -138,6 +139,8 @@ class FakeGame:
         return img
 
     def read_fn(self, img):
+        if self.read_error and sum(self.units.values()) >= self.read_error[0]:
+            raise self.read_error[1]
         if img[0, 0][0] == MARK[0] and img[0, 0][2] == MARK[1]:
             return copy.deepcopy(self.reads[int(img[0, 0][1])])
         names = {('skill', False): '14-after', ('level', False): '15-after', ('level', True): '16-after'}
@@ -182,6 +185,8 @@ class FakeGame:
                 tile = self.tile_at(x, y)
                 assert tile is not None, f'tap {x},{y} is on no tile'
                 self.tile_taps += 1
+                if self.tap_error and sum(self.units.values()) >= self.tap_error[0]:
+                    raise self.tap_error[1]
                 if self.tile_taps in self.drop_taps:
                     return
                 tile = self.misfire.get(self.tile_taps, tile)
@@ -444,6 +449,47 @@ class Mismatch(unittest.TestCase):
         self.assertTrue(any('UNDO FAILED' in line for line in log), log)
         self.assertTrue(any('do NOT press' in line for line in log))
         never_forbidden(self, game)
+
+    def test_other_errors_after_a_tap_never_exit_2(self):
+        import subprocess
+        for name, game in (('adb failure on a tap', FakeGame(tap_error=(2, subprocess.CalledProcessError(1, 'adb')))),
+                           ('KeyError in the read', FakeGame(read_error=(2, KeyError('fee')))),
+                           ('ValueError in the read', FakeGame(read_error=(2, ValueError('bad')))),
+                           ('Ctrl-C', FakeGame(read_error=(2, KeyboardInterrupt())))):
+            code, _, log, _, _ = run_game(game, clock=Clock(), max_taps=60)
+            self.assertEqual(code, 5, (name, log))
+            self.assertTrue(any('SELECTION MAY BE LEFT' in line and 'do NOT press' in line for line in log), (name, log))
+            never_forbidden(self, game)
+
+    def test_error_before_any_tile_tap_is_exit_3(self):
+        game = FakeGame(read_error=(0, KeyError('x')))
+        game.screen = 'growth'
+        game.tab, game.show = 'level', True
+        # a start on the growth screen is refused (exit 3) before any error matters; an error in the first read still says "nothing tapped"
+        code, _, log, _, _ = run_game(game, clock=Clock())
+        self.assertEqual(code, 3, log)
+
+    def test_no_selection_seen_but_panel_changed_is_exit_5(self):
+        game = FakeGame(factor=0.0, fee_after_units=1, no_mark=True)    # exp stays, fee jumps, no mark on the tile
+        code, _, log, _, _ = run_game(game, clock=Clock())
+        self.assertEqual(code, 5, log)
+        self.assertTrue(any('does not show the start values' in line for line in log), log)
+
+    def test_cli_default_is_a_one_tap_probe(self):
+        seen = []
+        real_run, real_dev = gw.run, gw.sb.Device
+        gw.run = lambda plan, run_dir, dev, **kw: (seen.append(kw), (0, None))[1]
+        gw.sb.Device = lambda **kw: object()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                plan = Path(tmp) / 'p.json'
+                plan.write_text(json.dumps(make_plan_nocache()), encoding='utf-8')
+                for extra, want in (([], 1), (['--proven'], gw.MAX_TAPS_DEFAULT), (['--max-taps', '3'], 3)):
+                    self.assertEqual(gw.main([str(plan), str(Path(tmp) / 'run')] + extra), 0)
+                    self.assertEqual(seen[-1]['max_taps'], want)
+                    self.assertEqual(seen[-1]['plan_sha'], hashlib.sha256(plan.read_bytes()).hexdigest())
+        finally:
+            gw.run, gw.sb.Device = real_run, real_dev
 
     def test_max_taps(self):
         game = FakeGame()

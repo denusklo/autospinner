@@ -32,7 +32,8 @@ portrait on the grid before the tap and by attribute, level and Exp on the 強�
 show exactly the expected Exp (plan total x factor), the fee must stay within max_fee, no warning text may show, the
 first tap on a tile must change that tile and no other tile may change. Any difference, a dialog over the screen, a warning, a reserved
 or unplanned tile selected: the selection is undone tile by tile (verified on the panel) and the tool stops. The
-unselect is by tapping the same tile again; that is NOT yet seen on the phone (first live use: --max-taps 1).
+unselect is by tapping the same tile again; that is NOT yet seen on the phone: without --proven the run is a probe (--max-taps 1: one verified
+tap, then the undo, exit 4). The sha256 of the plan file is printed at the start and by --wrap.
 It never repeats an input whose result it cannot see and sends nothing after a gate fails.
 
 Run folder RUN (new or empty): the frame before every input (NNN-before.png), final.png, actions.log, growth.log.
@@ -47,6 +48,7 @@ Exit codes
 USB only unless --allow-wifi (pinned IPv4:port in TOS_SERIAL), the rules of scan_backpack.py.
 """
 import argparse
+import hashlib
 from datetime import datetime
 import json
 from pathlib import Path
@@ -331,6 +333,7 @@ class Growth:
         self.raw = {}
         self.stack = []        # selected single units: dict(col, exp_y, value, stray)
         self.base = None       # the read at the start of the selection
+        self.last_read = None  # the newest settled read
 
     # --- plumbing
     def engine(self):
@@ -491,6 +494,7 @@ class Growth:
         while True:
             frame = self.wait_for('growth', what)
             r = self.read(frame, what)
+            self.last_read = r
             if done(r):
                 return frame, r, True
             if self.clock() - start > SETTLE_MAX:
@@ -666,7 +670,7 @@ class Growth:
         self.say('DRY: done, nothing sent')
 
 
-def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None, **kw):
+def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None, plan_sha=None, **kw):
     """Returns (exit code, Growth). The exit codes are in the module docstring."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -674,6 +678,8 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
         raise PlanError(f'{run_dir} is not empty: use a new run folder')
     g = Growth(dev, plan, run_dir, reader, dry=dry, max_taps=max_taps, **kw)
     try:
+        if plan_sha:
+            g.say(f'plan file sha256 {plan_sha} (compare it with the file you approved)')
         if not dry:
             dev.start_checks()
         g.go()
@@ -685,16 +691,28 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
             return 3, g
         if getattr(exc, 'undo', False):
             if not g.stack:
-                g.say('the last tap showed no selection: nothing is known to be selected')
-                return 4, g
+                last, base = g.last_read, g.base
+                if last is not None and base is not None and last[g.need_key()] == base[g.need_key()] and last['fee'] == base['fee']:
+                    g.say('the last tap showed no selection and the panel shows the start values: nothing is selected')
+                    return 4, g
+                g.say('the panel does not show the start values after a tile tap')
+                g.say(f'SELECTION MAY BE LEFT ON THE SCREEN: look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+                return 5, g
             try:
                 if g.unselect_all():
                     g.say('UNDONE: every selected unit was tapped again; the panel is back at the start values; nothing is selected')
                     return 4, g
                 g.say('UNDO INCOMPLETE: the panel does not show the start values')
-            except (Stop, sb.ScanStop) as exc2:
-                g.say(f'UNDO FAILED: {exc2}')
+            except (Exception, KeyboardInterrupt) as exc2:
+                g.say(f'UNDO FAILED: {type(exc2).__name__}: {exc2}')
         g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known): look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+        return 5, g
+    except (Exception, KeyboardInterrupt) as exc:     # any other error after the first input: never exit 2 ("nothing sent"), never a bare traceback
+        g.say(f'ERROR {type(exc).__name__}: {exc}')
+        if g.pad.tile_taps == 0:
+            g.say('no material was tapped: nothing is selected')
+            return 3, g
+        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known, maybe more): look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
         return 5, g
 
 
@@ -712,7 +730,8 @@ def main(argv=None):
     p.add_argument('--approved-by', help='who approved the exact cards and operation, with the date')
     p.add_argument('--name', help='card name to cross-check on the popup')
     p.add_argument('--out', type=Path)
-    p.add_argument('--max-taps', type=int, default=MAX_TAPS_DEFAULT, help='most material taps (first live use: 1)')
+    p.add_argument('--max-taps', type=int, help='most material taps; default 1 (a probe: one verified tap, then the undo)')
+    p.add_argument('--proven', action='store_true', help=f'allow the full plan (up to {MAX_TAPS_DEFAULT} taps) once a probe run has shown the tap, the mark and the undo on the phone')
     p.add_argument('--allow-wifi', action='store_true')
     p.add_argument('--wifi-capture-limit', type=float, default=sb.WIFI_CAPTURE_LIMIT)
     a = p.parse_args(argv)
@@ -725,7 +744,7 @@ def main(argv=None):
                         a.target_number, [col, row], a.max_fee, a.approved_by, a.name)
             with a.out.open('x', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=1)
-            print(f'wrote {a.out}')
+            print(f'wrote {a.out}; sha256 {hashlib.sha256(a.out.read_bytes()).hexdigest()} (the user compares this with what he approved)')
             return 0
         if a.check_plan:
             plan = load_plan(json.loads(a.check_plan.read_text(encoding='utf-8')))
@@ -738,7 +757,8 @@ def main(argv=None):
             p.error('give APPROVED.json and RUN (or --check-plan / --wrap)')
         plan = load_plan(json.loads(a.plan.read_text(encoding='utf-8')))
         dev = sb.Device(allow_wifi=a.allow_wifi, capture_limit=a.wifi_capture_limit)
-        code, _ = run(plan, a.run, dev, dry=a.dry, max_taps=a.max_taps)
+        taps = a.max_taps if a.max_taps is not None else (MAX_TAPS_DEFAULT if a.proven else 1)
+        code, _ = run(plan, a.run, dev, dry=a.dry, max_taps=taps, plan_sha=hashlib.sha256(a.plan.read_bytes()).hexdigest())
         return code
     except (PlanError, OSError, ValueError, KeyError) as exc:
         print(f'STOPPED: {exc}', file=sys.stderr)

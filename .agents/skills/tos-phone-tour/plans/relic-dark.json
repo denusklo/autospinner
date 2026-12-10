@@ -25,7 +25,7 @@
  "preview": [
   "Before entry: six waves, two HP bars on W4 and W6, 50 stamina, the fee (not read yet), free slots, team 1-27 and the official Pandora helper; the 預設隊伍 tab of 戰鬥準備 must be read BEFORE 確定. Stop on any mismatch.",
   "Leader skill in the game: ATK x3.5, move time +2 s, all runes carry 300% of every rune effect; at 5 or more combos ATK x5 and fairy ATK x3 (the wiki says x15). Before move 1 open each portrait dialog, write down every CD, cancel (no turn used).",
-  "Honest odds: W1, W4 bar 1, W5, W6 bar 1 are likely or uncertain; W2, W4 bar 2, W6 bar 2 are unlikely with this team. The user decides whether to enter."
+  "Honest odds: W1, W3, W4 bar 1, W5, W6 bar 1 are uncertain (W1 until a locked board has been seen); W2, W4 bar 2, W6 bar 2 are unlikely with this team. The user decides whether to enter."
  ],
  "defaults": {},
  "waves": [
@@ -43,15 +43,14 @@
    "mode": "agent",
    "solver": {
     "first-wave-have": "d",
-    "first-combos": "5+",
-    "avoid-clear": "w,f,g,l,d,h"
+    "first-combos": "5+"
    },
    "min_hp_percent": 60,
    "untouchable": [
     "locked runes (all 30 at the first move)"
    ],
    "skills_to_use": [],
-   "note": "LIKELY. SPIN ONLY, kill by move 3 (first hit = 100% HP). Move 1: --first-combos max, clear many locked runes (ATK is lost anyway). Moves 2-3: flags here (Dark, 5+ combos, no locked rune). Box OFF (its pulse clears locks). READ: all 30 locked? ATK loss per rune. STOP: enemy above 40% after move 2.",
+   "note": "UNCERTAIN (nobody has seen an all-locked board; the lock penalty may last). SPIN ONLY, kill by move 3 (first hit = 100% HP). Move 1: --first-combos max, clear many locked runes. Moves 2-3: flags here; a hand board marks still-locked runes x (--avoid-clear is only a soft penalty per colour). Box OFF. READ: 30 locked? ATK loss per rune. STOP: enemy above 40% after move 2.",
    "min_total_combos": 5
   },
   {
@@ -67,8 +66,7 @@
    ],
    "mode": "agent",
    "solver": {
-    "first-wave-no": "w,f,l,d,h",
-    "first-wave-have-enhanced": "g"
+    "first-wave-no": "w,f,l,d,h"
    },
    "min_hp_percent": 60,
    "untouchable": [
@@ -77,7 +75,7 @@
    "skills_to_use": [
     "莎娜 元素的音韻 (free move 12 s, touched runes become enhanced Wood)"
    ],
-   "note": "UNLIKELY. ACTIVE 莎娜 only. Hand run: --rearrange --convert wood:N, clear ONLY enhanced Wood groups, 4 or more. Enhanced Wood is not read: --enhanced-cell. READ: 莎娜 CD, HP after the entry hit, runes after the reset. STOP: CD above 0 or HP below 60%: stall one move, never a plain attack (72k counter)."
+   "note": "UNLIKELY. ACTIVE 莎娜 only. Hand run: --rearrange --convert wood:N (it cannot run with --first-wave-have-enhanced: not in the solver here); clear ONLY enhanced Wood groups, 4 or more; mark them --enhanced-cell. READ: 莎娜 CD, HP after the entry hit, runes after the reset. STOP: CD above 0 or HP below 60%: stall one move, never a plain attack (72k counter)."
   },
   {
    "wave": 3,
@@ -134,7 +132,7 @@
     "Pandora (helper) 絕望的詛咒 ‧ 吞噬 on bar 2",
     "天穹倒影 ‧ 藍寶石 (ignite) on bar 2"
    ],
-   "note": "Bar 1 UNCERTAIN, about 3 moves, SPIN ONLY: --start/--end from the GO tag and red spikes of a fresh frame, flags here. Bar 2 UNLIKELY: helper Pandora + 藍寶石 (ignite) in one move; --first-wave-have w,f,g --first-wave-have-enhanced w,f,g --first-wave-no d,l. READ: both CDs, ignite on. STOP: bar 2 above 40% after the big move."
+   "note": "Bar 1 UNCERTAIN, about 3 moves, SPIN ONLY: --start/--end from the GO tag and red spikes of a fresh frame, flags here. Bar 2 UNLIKELY: helper Pandora + 藍寶石 (ignite) in one move; --first-wave-have w,f,g --first-wave-have-enhanced w,f,g --first-wave-no d,l. READ: both CDs, ignite on. STOP: bar 2 above 40% after the big move. Bar 2: ignore solver."
   },
   {
    "wave": 5,
@@ -189,7 +187,7 @@
     "敖廣 真龍懾勢 on bar 2",
     "Pandora (leader) chase on bar 1 only if the 20% cap exempts it"
    ],
-   "note": "Bar 1 UNCERTAIN, SPIN, 5+ turns at the 20% cap (--first-combos 5 fits every target 3-6). Bar 2 UNLIKELY: dragon shape + GO to END + 370.6M in 1-2 moves (poison 90% per turn). READ: bar 1 target, fog row, CDs. STOP: HP below 50% on bar 1; before bar 2 the user decides (heal).",
+   "note": "Bar 1 UNCERTAIN, SPIN, 5+ turns at the 20% cap (--first-combos 5 fits every target 3-6). Bar 2 UNLIKELY: dragon shape + GO to END + 370.6M in 1-2 moves (poison 90% per turn). READ: bar 1 target, fog row, CDs. STOP: HP below 50% on bar 1; before bar 2 the user decides (heal). Bar 2: ignore solver.",
    "min_total_combos": 5
   }
  ],

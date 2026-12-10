@@ -8,7 +8,7 @@ Marks: **[TEXT]** wiki skill text. **[SEEN]** seen on the phone. **[CALC]** my a
 
 | Wave | Enemy HP / DEF | Verdict for a kill in the moves available | Spin only? |
 |---|---|---|---|
-| W1 尼祿 | 48.7M / 21.8k | **LIKELY** by move 3, if the lock penalty does not carry over | yes |
+| W1 尼祿 | 48.7M / 21.8k | **UNCERTAIN** (by move 3 only if the lock penalty does not carry over; nobody has seen the board) | yes |
 | W2 加塔諾托亞 | 76.3M / **15,000,000** | **UNLIKELY** | no: 莎娜 (CD 7), enhanced Wood only |
 | W3 道羅斯 | 157.2M / 50.4k | **UNCERTAIN, leaning unlikely** (about 3 moves) | no: leader Pandora removes the shocks |
 | W4 bar 1 恩莉兒 | 95.6M / 42.2k | **UNCERTAIN** (about 3 moves) | yes: GO to END route |
@@ -17,7 +17,7 @@ Marks: **[TEXT]** wiki skill text. **[SEEN]** seen on the phone. **[CALC]** my a
 | W6 bar 1 撒達 | 98.6M / 63.2k | **UNCERTAIN** (5 or more turns at the 20 percent cap) | yes |
 | W6 bar 2 撒達 | 370.6M | **UNLIKELY** | no: 敖廣, exact dragon shape, GO to END, poison |
 
-Three waves are unlikely, four are uncertain. A clear of the whole relic is **unlikely** with this team. An attempt costs 50 stamina and the entry fee; the only prize is one Magic Stone on the first clear and the 高階 row. The user decides whether to enter.
+Three waves are unlikely, five are uncertain (review round 1: W1 is no longer "likely"; it is the first look at an all-locked board and you may stop there). A clear of the whole relic is **unlikely** with this team. An attempt costs 50 stamina and the entry fee; the only prize is one Magic Stone on the first clear and the 高階 row. The user decides whether to enter.
 
 ## 2. What the leader skill really says (this changes the old numbers)
 
@@ -35,11 +35,13 @@ Dark attackers of 1-26 incl. the helper: 8,073 ATK (6,178 + 1,895). Unit = 8,073
 |---|---|---|---|
 | W1 (two enemies) | 31.0M | plain, 8 combos | 1.4 |
 | W2 | 62.7M | plain, 7 combos | 2.8 |
-| W4a | 73.8M | plain, 7+ combos | 3.3 |
+| W4a | 73.8M | 7+ combos, no Dark on the first try (see below) | 3.3 |
 | W5 | 83.7M | box on, 5 combos | 3.8 |
 | W6b | 98.1M | 23 runes | 4.4 |
 | W4b | 136.1M | leader Pandora skill + box, Dark 8/8 | 6.1 |
 | W6a | 153.1M | helper Pandora skill + shape + shock | 6.9 |
+
+Not every row is a pure Dark move: the W4a kill (`w5set1`) was a 7+ combo move planned without Dark, and W5 and W4b ran with the box. So K is a floor per Dark unit only for the plain Dark rows; for the others the damage also came from other colours, and the true Dark floor may be lower. The verdicts use it with that doubt.
 
 Dark attackers of 1-27 (two Pandoras): 3,790 ATK, unit 1.04e7 = **0.47 x** the unit of 1-26. Scaled floors for 1-27 [CALC]:
 
@@ -51,18 +53,18 @@ Rules for the verdicts: **likely** = the HP is below the floor of the moves avai
 
 ## 4. Per wave
 
-The solver settings are in the plan file (`solver`); the notes there are the short form of the lines below. Flags that the plan cannot carry (`--stop-cell`, `--start/--end`, `--sealed`, `--rearrange --convert`, `--enhanced-cell`) are named here. `spin.sh --help` has the full list. Do not pass `--beam` or `--max-path` to search harder: the solver widens its own search (ladder) and prints `ESCALATE` lines; a pin switches the ladder off.
+The solver settings are in the plan file (`solver`; for W4 and W6 it holds the flags of bar 1 only: for bar 2 ignore it and use the flags below); the notes there are the short form of the lines below. Flags that the plan cannot carry (`--stop-cell`, `--start/--end`, `--sealed`, `--rearrange --convert`, `--enhanced-cell`) are named here. `spin.sh --help` has the full list. Do not pass `--beam` or `--max-path` to search harder: the solver widens its own search (ladder) and prints `ESCALATE` lines; a pin switches the ladder off.
 
 **W1 負罪役夫 ‧ 尼祿 (2467)** 「首回合鎖定場上所有符石；每消除 1 粒被鎖定的符石，全隊攻擊力減少 20% (發動龍刻脈動視作消除場上的鎖定符石)。每回合發動攻擊時會扣除召喚師 100% 生命力」. 48.7M, init CD 3.
-- **Verdict: LIKELY.** Two plain attack moves are worth 2 x 28M to 2 x 35M = 56M to 69M against 48.7M. Move 1 is spent on the locks. [GUESS] that the 20 percent penalty is per move; the text does not say.
-- **Spin only.** Move 1: `--first-combos max` (clear as many locked runes as possible; the attack is lost anyway, a cleared locked rune becomes a fresh unlocked rune). Moves 2 and 3: the plan flags `--first-wave-have d --first-combos 5+ --avoid-clear w,f,g,l,d,h` (no locked rune in any batch; `turn.py` and `marks.py` read only the Wood glow so far: all 30 runes locked is a state nobody has seen, expect `ask_user` or a hand board).
+- **Verdict: UNCERTAIN.** If the penalty ends with the move, two plain attack moves are worth 2 x 28M to 2 x 35M = 56M to 69M against 48.7M. Move 1 is spent on the locks. The text 「全隊攻擊力減少 20%」 does not say "that turn": if the loss lasts, moves 2 and 3 do nothing and the first hit (100 percent HP) ends the run.
+- **Spin only.** Move 1: `--first-combos max` (clear as many locked runes as possible; the attack is lost anyway, a cleared locked rune becomes a fresh unlocked rune). Moves 2 and 3: the plan flags `--first-wave-have d --first-combos 5+`, planned from a hand board that marks every still-locked rune `x` (cannot dissolve). `--avoid-clear` is NOT used: it is a soft penalty per rune of the listed colours, it does not know which runes are locked, and with all colours listed it only lowers the combos. `turn.py` and `marks.py` read only the Wood glow so far: all 30 runes locked is a state nobody has seen, expect `ask_user`.
 - **Box OFF**: its pulse counts as clearing the locks.
 - **Read on entry:** every rune glows locked; the enemy HP bar; the three-move clock (first attack after move 3 takes 100 percent HP: a run-ender).
 - **Stop:** the enemy above 40 percent after move 2; any state the tools do not know.
 
 **W2 原初潔淨 ‧ 加塔諾托亞 (3451)** 「首回合優先突擊 1 次。將場上的符石變回原始模樣 … 敵人只會受到強化符石的攻擊傷害；若受到非強化符石的攻擊，敵人會反擊自身 100% 攻擊傷害」. 76.3M, **DEF 15,000,000**, entry hit 18,036, counter 72,144.
 - **Verdict: UNLIKELY.** Only enhanced runes hurt it and the only Wood member is 莎娜 (ATK 1,507 x 2 with her skill): one enhanced Wood group is worth about 8.3e6 x K = 27M at K 3.3, and **every hit must beat the 15M DEF** (12M left). That needs about six separate enhanced Wood groups in one move. Her CD is 7: after W1 (1 to 3 moves) she is probably not ready, and stalling costs a hit per move.
-- **Active:** 莎娜 元素的音韻 (12 s free move, runes touched in the first move become enhanced Wood). Hand run: `--rearrange --convert wood:N`; the reader does not mark enhanced Wood: `--enhanced-cell`. Clear ONLY enhanced Wood: any plain group is countered for 72k. The leader text 「所有符石兼具 300% 所有符石效果」 might make every rune count as enhanced: [GUESS], unverified, read the live result before relying on it.
+- **Active:** 莎娜 元素的音韻 (12 s free move, runes touched in the first move become enhanced Wood). Hand run: `--rearrange --convert wood:N`; the reader does not mark enhanced Wood: `--enhanced-cell`. `--first-wave-have-enhanced` cannot run together with `--rearrange` or `--convert` (the solver aborts), so it is not in the plan's `solver`. Clear ONLY enhanced Wood: any plain group is countered for 72k. The leader text 「所有符石兼具 300% 所有符石效果」 might make every rune count as enhanced: [GUESS], unverified, read the live result before relying on it.
 - **Read on entry:** 莎娜 CD (portrait dialog, then cancel), HP after the entry hit, the board after the reset.
 - **Stop:** CD above 0 or HP below 60 percent: stall (one safe move), never a plain attack.
 

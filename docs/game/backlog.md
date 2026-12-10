@@ -25,7 +25,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 - **State: version of work order 42 PROVEN LIVE** (battles 4 and 5 of 2026-12-09, no false refusal of plain runes). The later versions are BUILT and replayed: work orders 48 (enhanced runes as base colour), 52 (per-cell rules, bottom band, answer rule), 57 (shimmering boards, answers while the board is unchanged), 62 (animated states by kind). Tests: `test_replay_52.py`, `test_kinds_62.py`, `test_turn.py`.
 - **Accepted risk** (review 52 Medium): the bottom-row band limits are loose (140 strong pixels, 90 in one row); a wrong refusal is possible, a wrong acceptance was not found.
-- **To close.** The arena test of `phone/screenshots/arena-task/ARENA-1210-PLAN.md` runs without a false refusal of plain runes. Work order 65 (replay rig, parallel) replays the recorded battles through the real tools.
+- **To close.** The arena test of `phone/screenshots/arena-task/ARENA-1210-PLAN.md` runs without a false refusal of plain runes. Work order 65 (replay rig: `fake_device.py`, `replay_session.py`, findings in `REPLAY-FINDINGS.md`; branch `wo/wo65`, built, not proven live, not on master at the time of this merge) replays the recorded battles through the real tools.
 
 ### A2b. Five-colour shield (`--first-wave-have` with three or more colours)
 
@@ -42,7 +42,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 - **State: BUILT, replayed, not proven live.** One run goes on across ordinary waves when the identity check passes (PvE wave book; arena `arena_next_wave`); it stops with `plan_handoff:..` for agent, puzzle and freeze waves; one STATUS line per move and one `WAVE n/total cleared|stopped` line per wave (work order 63).
 - **Limits.** An arena defender whose HP bar is hidden by effects (arena-1209 wave 4) has no readable bar, so the loop stops there. A plan's `max-path` is also a hard cap of the route (review 59 Medium 2, a decision for the user: `plans/arena.json` has `max-path` 16, the ladder can then only widen the beam).
-- **To close.** One live arena battle in one `turn.py` run; the replay rig of work order 65 shows where it stops.
+- **To close.** One live arena battle in one `turn.py` run; the replay rig of work order 65 (built, see A2) shows where it stops.
 
 ### A5. Helper selection tool
 
@@ -79,8 +79,9 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 - **State.** The full read-only scan of 908 slots: **PROVEN LIVE** (`phone/screenshots/cards-20261209-1041-scanA`). Identity rules (work orders 46 to 54: number first, title and skin checks, number-and-attributes now needs the space read) are BUILT.
 - **Also BUILT, not proven live** (work order 64): the update scan `scan_backpack.py --update`, `growth_read.py` and `growth_plan.py` (no input), `dismantle_candidates.py` (information only): BUILT in work order 64, not proven live. The local card list is about 49 cards out of date (backpack 876/915 on 2026-12-10).
-- **Open.** A tapping tool for card growth (the user presses every final confirm, section F): work order 67 (branch `wo/wo67`, commit `3121b12` in the report; its merge state is not checked here). Team analysis against stage requirements (`phone/screenshots/arena-task/TEAM-ANALYSIS-REPORT.md`); demo runs with a weaker team (user idea: a defensive 蒼璧 team) to prove skills 204 and 703.
-- **To close.** A live update scan; then card growth with the tapping tool.
+- **Also BUILT, not proven live** (work order 67): `growth.py` (tos-backpack) drives 強化合成 from an approved plan file up to the 確定 button and stops (the user presses every final confirm, section F); `--dry` reads only; the selection by tile tap was never recorded, so the first live use is `--max-taps 1` (one tap, check, undo). Plan for 淪喪於光芒 地獄級 with team 1-27: [relic-dark-plan.md](relic-dark-plan.md) (three waves unlikely, four uncertain); run sheet `phone/screenshots/arena-task/SATURDAY-RUN-SHEET.md`.
+- **Open.** Scrolling in `growth.py` (the plan must use the first screen of the list). Team analysis against stage requirements (`phone/screenshots/arena-task/TEAM-ANALYSIS-REPORT.md`); demo runs with a weaker team (user idea: a defensive 蒼璧 team) to prove skills 204 and 703.
+- **To close.** A live update scan; then one `growth.py --max-taps 1` run.
 
 ### B3. Rune state examples and rules (user answers 2026-12-09, work order 50; facts in [rune-states.md](rune-states.md))
 
@@ -98,11 +99,11 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 ## C. Evaluation and housekeeping
 
-- **C2. Eval sandbox isolation: BUILT (work order 66), not proven in a real eval run.** With `TOS_EVAL_SANDBOX` set, `review_queue.store()` refuses the real review store of the checkout and of the main folder. It is the one function that resolves a review folder for writing (used by `change`, `feedback.record`, `ask_user.ask`, `pane_answer.save`, `labelled.py save`). `run-tests.js` sets it for every test. Test: `phone/tools/test_review_sandbox.py`.
+- **C2. Eval sandbox isolation: BUILT (work order 66), not proven in a real eval run.** With `TOS_EVAL_SANDBOX` set, `review_queue.store()` refuses the real review store of the checkout and of the main folder (the one function that resolves a review folder for writing: `change`, `feedback.record`, `ask_user.ask`, `pane_answer.save`, `labelled.py save`), and `review_queue.guard_data()` refuses the real datasets folders (labelled data and model store; also the one `TOS_CELLS_DATA` names) in `labelled.put`, `learn.learn`, `learn.withdraw_rows`, `retrain.publish`, `set_active`, `extra_save`, `pane_answer.save`. `run-tests.js` sets it for every test. Test: `phone/tools/test_review_sandbox.py`.
   **To close:** every eval runner sources `docs/instruction-audit/eval-sandbox.sh` before it starts an agent and gives the run its own review folder. The old kits `phone/screenshots/eval-kit*` are untracked evidence and were not edited.
 - **C5. Low and Medium review findings** of work orders 46 to 64: table in `REPORT.md`, work order 66 (fixed, not worth it, or needs the phone). New findings are batched into the next order that touches the area.
 - **Wait-for-file extension** (`.pi/extensions/wait-for-file`, user-approved 2026-12-09): BUILT (work orders 55, 64, 66). Open: one live check of the `read` override in a pi session (review 55, L4).
-- **Tests.** Fast tier about 40 to 55 s, full tier about 190 to 260 s for 86 files. After a solver or reader change run `node docs/shared-harness/regen-test-caches.js`. In a worktree run the tests with the main folder venv first in PATH (`run-tests.js` does the rest).
+- **Tests.** Fast tier about 40 to 65 s, full tier about 190 to 290 s for about 88 files. After a solver or reader change run `node docs/shared-harness/regen-test-caches.js`. In a worktree run the tests with the main folder venv first in PATH (`run-tests.js` does the rest).
 
 ## D. Enemy mechanics (research done, not implemented; plans in [mechanics-plan.md](mechanics-plan.md))
 
@@ -124,7 +125,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 ## F. User rules for cards (2026-12-09)
 
-- **The user presses the final confirm himself** for every dismantle (分解), sale and feed (強化合成): the agent prepares the selection, stops at the preview or confirm dialog with it open, reports target, materials, experience, level after, fee or coins, and waits. The agent never presses that last 確定.
+- **The user presses the final confirm himself** for every dismantle (分解), sale and feed (強化合成): the agent prepares the selection, stops at the preview or confirm dialog with it open, reports target, materials, experience, level after, fee or coins, and waits. The agent never presses that last 確定. For 強化合成 `growth.py` does the preparation and refuses every tap in the 確定 and 填滿經驗值 zones.
 - **Never merge duplicate cards into each other** (user: "never B"): extra copies of a card stay as separate cards unless the user names the exact cards and the operation.
 - **Feeding material cards (強化素材) into a card needs a plan first**: for each material its real use from the wiki (experience, skill level, evolution or other), the receiving card, experience gained, level reached and coin cost; then the user's approval of the exact cards.
 - 移至素材背包 accepts only cards the game lists as movable (Dual Max / Skill Lv. Max): the 14 強化素材 cards of the 2026-12-09 scan are not movable.

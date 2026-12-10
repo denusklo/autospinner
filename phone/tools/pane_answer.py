@@ -112,6 +112,7 @@ def form_from_payload(review, key, payload):
 
 def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
     review = q.store(review)
+    q.guard_data(datasets)   # the labelled data and models too (review 66 M1)
     key = payload.get('key', '')
     form = form_from_payload(review, key, payload)
     before = q.sheet(review).get(key)                        # the answer this one replaces (a correction), if any

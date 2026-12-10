@@ -125,6 +125,29 @@ def store(review=None,repo=None):
     return path
 
 
+def real_data(repo=None):
+    """The datasets folders that hold the tracked labelled data and the model store: this checkout's, the main folder's, and the
+    one that TOS_CELLS_DATA names (a worktree reads and would write the main folder's)."""
+    repo=Path(repo or REPO)
+    found={(repo/'phone/datasets').resolve()}
+    for review in real_stores(repo): found.add(review.parent)
+    if os.environ.get('TOS_CELLS_DATA'): found.add(Path(os.environ['TOS_CELLS_DATA']).resolve().parent)
+    return found
+
+
+def guard_data(path,repo=None):
+    """Like store(), for the labelled data and the model store (any path inside a real datasets folder): refused while
+    TOS_EVAL_SANDBOX is set. Called by every writer of those two (labelled.put, learn.withdraw_rows, retrain.publish, set_active,
+    extra_save, learn.learn), so an own --review with the default --datasets is refused too."""
+    path=Path(path)
+    if os.environ.get(SANDBOX_ENV,'').strip() not in ('','0'):
+        here=path.resolve()
+        for real in real_data(repo):
+            if here==real or real in here.parents:
+                raise SandboxRefused(f'{SANDBOX_ENV} is set (eval or test run): the real data folder {real} (labelled data, models, review) is not written. Use folders of your own (--datasets PATH).')
+    return path
+
+
 def item(review,key):
     if not re.fullmatch('[0-9a-f]{64}',key): raise ValueError('Invalid item ID.')
     raw=(review/'items'/key/'item.json').read_bytes()

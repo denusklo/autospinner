@@ -8,7 +8,9 @@ from unittest.mock import patch
 import ask_user
 import feedback
 import labelled
+import learn
 import pane_answer
+import retrain
 import review_queue as q
 
 MARK = {q.SANDBOX_ENV: '1'}
@@ -68,6 +70,28 @@ class Sandbox(unittest.TestCase):
         with patch.dict(os.environ, MARK):
             self.assertEqual(q.register(own, ['b' * 64]), 1)
         self.assertIn('b' * 64, q.sheet(own))
+
+    def test_labelled_data_and_the_model_store_are_guarded_too(self):
+        # review 66 M1: an own --review with the default --datasets must not write the real labelled data or models
+        own = Path(self.tmp.name) / 'own-datasets'
+        with patch.dict(os.environ, MARK):
+            for data in (self.wt / 'phone/datasets', self.main / 'phone/datasets', self.mine.parent):
+                for call in (lambda: q.guard_data(data / 'labelled'),
+                             lambda: learn.learn(review=Path(self.tmp.name) / 'own-review', datasets=data),
+                             lambda: pane_answer.save({'key': 'a' * 64}, review=Path(self.tmp.name) / 'own-review', datasets=data),
+                             lambda: labelled.put(data / 'labelled', {}, b''),
+                             lambda: learn.withdraw_rows(data / 'labelled', {'x'}),
+                             lambda: retrain.set_active(data / 'models', 'v1'),
+                             lambda: retrain.publish(data / 'models', 'cells', [], None, {}, None),
+                             lambda: retrain.extra_save(data / 'models', [], None)):
+                    with self.subTest(data=str(data)), self.assertRaises(q.SandboxRefused):
+                        call()
+            with patch.dict(os.environ, {'TOS_CELLS_DATA': str(Path(self.tmp.name) / 'elsewhere/cells')}):
+                with self.assertRaises(q.SandboxRefused):
+                    q.guard_data(Path(self.tmp.name) / 'elsewhere/labelled')   # the folder that TOS_CELLS_DATA names counts as real
+            self.assertEqual(q.guard_data(own / 'labelled'), own / 'labelled')   # an own folder is fine
+        self.assertEqual(q.guard_data(self.wt / 'phone/datasets/labelled'), self.wt / 'phone/datasets/labelled')   # no marker: unchanged
+        self.assertFalse((self.wt / 'phone/datasets').exists() or (self.main / 'phone/datasets').exists())
 
     def test_the_labelled_command_refuses_the_real_store(self):
         import subprocess, sys

@@ -119,6 +119,7 @@ KEY_OPTIONS = {
     'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes', '--update', '--sort-check'],
     'update_scan.py': ['export', 'plan'], 'growth_read.py': ['--json', '--save-crop'], 'growth_plan.py': ['--goal', '--reserve'],
     'dismantle_candidates.py': ['--cache', '--out'], 'combo_video.py': ['--plan-log', '--box', 'COMBO_MAX'], 'combo.py': ['COMBO value=', 'seen(frames)'],
+    'growth.py': ['--dry', '--wrap', 'Exit codes'],
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 

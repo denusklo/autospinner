@@ -87,7 +87,7 @@ def held_items(review, hold=None):
 
 def withdraw_rows(root, samples):
     """Remove portable rows (and crops no other row uses) of held samples: a held answer must not stay in the training data."""
-    root = Path(root)
+    root = q.guard_data(root)
     path = root / 'labels.csv'
     if not samples or not path.is_file():
         return 0
@@ -280,6 +280,7 @@ def learn(review=None, key=None, *, datasets=DATASETS, fit=True, wait=5.0, backg
     """Import the answer of `key` (all answers when None) and fit candidate models for its kind(s).
     wait: seconds to wait for the fit; when it takes longer it keeps running in a background process and the
     result says so (see `learn.py status`). background=False runs the fit in this process (tests)."""
+    q.guard_data(datasets)   # an eval or test run never writes the real labelled data or models (even with an own review folder)
     review_dir, labelled_root = paths(datasets) if review is None else (Path(review), Path(datasets) / 'labelled')
     started = time.monotonic()
     result = import_answers(review_dir, labelled_root, None if key is None else {key})

@@ -111,6 +111,7 @@ def image(root,r):
 
 
 def put(root,r,raw):
+    from review_queue import guard_data; guard_data(root)
     validate(r); root.mkdir(parents=True,exist_ok=True); lock=root/'writing.lock'
     with lock.open('x'): pass
     try:

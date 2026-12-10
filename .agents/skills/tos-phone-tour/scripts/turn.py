@@ -1014,6 +1014,8 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
                            combos=post.combos_seen())
     if pre is not None:
         shown = status.screen_state(pre)
+        if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
+            pre = dict(pre, hp=None, enemy_cd=None, cd_complete=False, wave_counters=[])
         return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
                            changed='no' if not attempt.down else '?', wave=wave, total=total, state=shown)
     return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, total=total, state='?')

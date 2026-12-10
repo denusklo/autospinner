@@ -224,5 +224,146 @@ class Status(unittest.TestCase):
         self.assertIn('WORSE', rs.table({'s': rows}))
 
 
+BOARD = ['Fire,Water,Fire,Fire,Wood,Wood', 'Wood,Light,Dark,Heart,Light,Dark', 'Heart,Dark,Light,Wood,Dark,Light',
+         'Light,Heart,Wood,Dark,Heart,Wood', 'Dark,Wood,Heart,Light,Wood,Heart']
+
+
+def plan_text(first, path='0,0 1,0', extra=''):
+    rows = ''.join(f'[TOS] BOARD_ROW{i}={row}\n' for i, row in enumerate(BOARD))
+    return (rows + f'[TOS] SOLVE ms=5 engine=X start=0,0 moves=1 first={first} firstAttr=1 firstRunes=3 combos={first} chains=0 weight=1\n'
+            f'[TOS] PATH={path}\n' + extra + '[TOS] DRY_RUN=1 (no touch sent)\n')
+
+
+class Review65(unittest.TestCase):
+    """Regression tests of review 65 (round 1)."""
+
+    # H1: no wall-clock cap in the solver
+    def test_the_solver_runs_without_its_time_cap(self):
+        import turn_replay
+        self.assertEqual(rs.solver_options(['--first-combos=5+']), ['--first-combos=5+', '--search-ms=0'])
+        self.assertEqual(rs.solver_options(['--search-ms=500']), ['--search-ms=500'])   # a recorded value is kept
+        wrapped = turn_replay.no_time_cap(lambda *a, **k: ['--beam=800'])
+        self.assertEqual(wrapped(1, 2, 3), ['--beam=800', '--search-ms=0'])
+        self.assertTrue(rs.plan_facts('[TOS] LADDER_WORK states=1 of 2 ms=8000 stopped_by=time result=not-found\n')['stopped_by_time'])
+        self.assertFalse(rs.plan_facts('[TOS] LADDER_WORK states=1 of 2 ms=80 result=found\n')['stopped_by_time'])
+
+    # M2: independent re-simulation, clear-all, max, drag plans
+    def test_re_simulation_counts_the_first_batch_without_the_solver(self):
+        facts = rs.plan_facts(plan_text(1))
+        self.assertEqual(rs.simulate_first_batch(facts), (1, {(1, 0), (2, 0), (3, 0)}))
+        self.assertEqual(rs.constraints(['--first-combos=1'], facts), [])
+        lie = rs.plan_facts(plan_text(2))   # the solver says 2 first-batch combos, the board gives 1
+        self.assertTrue(any('re-simulation counts 1' in b for b in rs.constraints(['--first-combos=1+'], lie)))
+        self.assertTrue(any('re-simulation counts 1' in b for b in rs.self_check(lie)))
+        wrong = rs.plan_facts(plan_text(1, extra='[TOS] FIRST_WAVE_CLEARED=0,1 1,1 2,1\n'))
+        self.assertTrue(any('FIRST_WAVE_CLEARED' in b for b in rs.self_check(wrong)))
+        marked = rs.plan_facts(plan_text(1).replace('Fire,Water,Fire', 'Fire,Water^,Fire'))
+        self.assertIsNone(rs.simulate_first_batch(marked))   # a marked board is not simulated
+
+    def test_clear_all_and_first_combos_max_are_checked(self):
+        ok = rs.plan_facts(plan_text(1, extra='[TOS] CLEAR_ALL=Fire:3/3 ok\n'))
+        miss = rs.plan_facts(plan_text(1, extra='[TOS] CLEAR_ALL=Fire:3/7 MISS\n'))
+        self.assertEqual(rs.constraints(['--clear-all=f'], ok), [])
+        self.assertTrue(any('CLEAR_ALL' in b for b in rs.constraints(['--clear-all=f'], miss)))
+        self.assertTrue(any('CLEAR_ALL' in b for b in rs.self_check(miss)))              # also for a plan without options (drag row)
+        self.assertTrue(rs.constraints(['--clear-all=f'], rs.plan_facts(plan_text(1))))   # no CLEAR_ALL line at all
+        live = rs.plan_facts(plan_text(1).replace('first=1', 'first=4'))
+        self.assertTrue(any('first-combos=max' in b for b in rs.constraints(['--first-combos=max'], rs.plan_facts(plan_text(1)), live)))
+        self.assertEqual(rs.constraints(['--first-combos=max'], rs.plan_facts(plan_text(1)), rs.plan_facts(plan_text(1))), [])
+        shield = rs.plan_facts(plan_text(1, extra='[TOS] AVOID_CLEAR_RESULT=Wood:0 locked_cleared=0 ok\n'))
+        self.assertEqual(rs.constraints(['--avoid-clear=g'], shield), [])
+        self.assertTrue(rs.constraints(['--avoid-clear=g'], rs.plan_facts(plan_text(1))))
+
+    # M3: the live refusal reason and the better breakdown
+    def test_the_live_refusal_is_named_with_its_class(self):
+        spin = rs.Turn(name='y4')
+        self.assertEqual(rs.live_refusal(spin, '[TOS] ABORT=first-combos first=4 required=>=7 (no touch sent)\n'),
+                         ('solver', 'ABORT=first-combos first=4 required=>=7 (no touch sent)'))
+        self.assertEqual(rs.live_refusal(spin, plan_text(1))[0], 'cell gate or route check')   # the solver finished, so a check after it refused
+        self.assertEqual(rs.live_refusal(spin, None)[0], 'unknown')
+        drag_turn = rs.Turn(name='w2plan', kind='drag', gate=dict(message='Refused before touch. GuardRefusal: Unknown or special rune'))
+        self.assertEqual(rs.live_refusal(drag_turn, None), ('guard', 'Refused before touch. GuardRefusal: Unknown or special rune'))
+
+    def test_better_rows_show_their_rules_and_are_counted_by_what_happened(self):
+        rows = [rs.Row('s', 'a', 'spin', 'refused', 'accepted', rs.BETTER, rules='a+b'), rs.Row('s', 'b', 'spin', 'refused', 'played', rs.BETTER),
+                rs.Row('s', 'c', 'spin', 'dry-fail', 'dry-ok', rs.BETTER), rs.Row('s', 'd', 'spin', 'played', 'played', rs.SAME, rules='a')]
+        self.assertIn('better[a+b]', rows[0].line())
+        self.assertNotIn('[', rows[3].shown_verdict())
+        self.assertEqual(rs.better_breakdown(rows), {'accepted (stand-in gate frame)': 1, 'played': 1, 'dry run': 1})
+        self.assertIn('better: 1 accepted (stand-in gate frame), 1 played, 1 dry run', rs.table({'s': rows}))
+
+    # M1: transport
+    def test_the_wifi_transport_uses_a_wifi_serial_and_its_own_profile(self):
+        import route_limit
+        usb, wifi = rs.make_context('s', 'w'), rs.make_context('s', 'w', 'wifi')
+        self.assertFalse(touch_profile.is_wifi(usb['serial']))
+        self.assertTrue(touch_profile.is_wifi(wifi['serial']))
+        with fd.environment(wifi['serial']):
+            self.assertEqual(touch_profile.choose(wifi['serial']).name, 'wifi-hold')
+            self.assertEqual(drag.schedule_mode(['adb', '-s', wifi['serial']]), 'device')
+            wifi_limit = route_limit.max_moves(None, touch_profile.choose(wifi['serial']), 15.0)
+        with fd.environment(usb['serial']):
+            self.assertEqual(drag.schedule_mode(['adb', '-s', usb['serial']]), 'host')
+        self.assertLess(wifi_limit, route_limit.max_moves(None, touch_profile.FAST_HOLD))
+
+    def test_a_route_longer_than_the_limit_is_called_by_design_not_hidden(self):
+        note = rs.route_limit_note(rs.make_context('s', 'w'), 'conservative', 27)
+        self.assertTrue(note and 'by design' in note[0] and '23' in note[0])
+        self.assertEqual(rs.route_limit_note(rs.make_context('s', 'w'), 'conservative', 20), [])
+
+
+class TurnMode(unittest.TestCase):
+    """Review 65 H2 and L1: what turn mode calls expected, and the text of a stop."""
+
+    def test_only_a_handoff_a_finished_stage_and_the_turn_limit_are_expected(self):
+        import turn_replay as tr
+        verdict = lambda reason, **k: tr.classify_stop(reason, k.get('sent', 0), k.get('remaining', 3), k.get('own', {}), k.get('wave', {}))[0]
+        for reason in ('plan_handoff:arena:W3:agent: puzzle', 'stage_finished', 'max_turns'):
+            self.assertEqual(verdict(reason), rs.SAME)
+        # a refusal or a stop after the move at a live-played scene is a stop to read, not `same`
+        self.assertEqual(verdict('post_release:unknown_or_special_cell:2,1', sent=1), rs.STOP)
+        self.assertEqual(verdict('unknown_or_special_cell:5,0'), rs.STOP)
+        self.assertEqual(verdict('post_release:hp_hud_changed', sent=1), rs.STOP)
+        self.assertEqual(verdict('solver_refused:[TOS] ABORT', own={'first-combos': '5+'}, wave={'first-combos': '5+'}), rs.STOP)
+        # the same refusal where the live move used other options than the one set of its wave: the replay cannot say
+        self.assertEqual(verdict('solver_refused:[TOS] ABORT', own={'first-combos': '6+'}, wave={'first-combos': '5+'}), rs.CANNOT)
+
+    def test_recording_ends_is_not_better_and_not_hidden(self):
+        import turn_replay as tr
+        verdict, note = tr.classify_stop('recording ends: x', 3, 3, {}, {})
+        self.assertEqual(verdict, rs.SAME)                                  # every recorded move was played
+        self.assertIn('what it would do next is not shown', note)
+        self.assertEqual(tr.classify_stop('recording ends: scene has no gate frame', 1, 3, {}, {})[0], rs.CANNOT)
+
+    def test_the_stop_names_the_scene_it_belongs_to(self):
+        import turn_replay as tr
+        moves = [(rs.Turn(name=n), None) for n in ('v1', 'v2', 'b3w3')]
+        self.assertEqual(tr.stop_scene(moves, 0, 1), 'v2')       # one move sent, the stop is at the next scene
+        self.assertEqual(tr.stop_scene(moves, 2, 0), 'b3w3')     # a pre-touch stop at the scene itself
+        self.assertIsNone(tr.stop_scene(moves, 1, 2))            # after the last recorded move
+
+    def test_the_plans_that_turn_py_wrote_are_checked(self):
+        import tempfile
+        import turn_replay as tr
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            loop = work / 'turn-loop-abc'
+            loop.mkdir()
+            (loop / 'turn-001.log').write_text(plan_text(2), encoding='utf-8')   # first=2 against a board that gives 1
+            (loop / 'turns.jsonl').write_text('{"image": "turn-001.png", "flags": ["--first-combos=2+"], "down_attempted": true}\n', encoding='utf-8')
+            dev = fd.FakeDevice([], serial=SERIAL)
+
+            def centre(x, y):
+                return drag.BOARD_LEFT + drag.CELL * x + 90, drag.BOARD_TOP + drag.CELL * y + 90
+            dev.drags.append(fd.Drag('t', events=[(0.0, 'd', *centre(0, 0)), (0.1, 'm', *centre(1, 0)), (0.2, 'u', 0, 0)]))
+            broken = tr.check_turn_plans(work, dev)
+            self.assertTrue(any('re-simulation' in b for b in broken), broken)
+            (loop / 'turn-001.log').write_text(plan_text(1), encoding='utf-8')
+            (loop / 'turns.jsonl').write_text('{"image": "turn-001.png", "flags": ["--first-combos=1+"], "down_attempted": true}\n', encoding='utf-8')
+            self.assertEqual(tr.check_turn_plans(work, dev), [])
+            dev.drags[0].events[1] = (0.1, 'm', *centre(1, 1))   # the finger went elsewhere
+            self.assertTrue(any('touch stream' in b for b in tr.check_turn_plans(work, dev)))
+
+
 if __name__ == '__main__':
     unittest.main()

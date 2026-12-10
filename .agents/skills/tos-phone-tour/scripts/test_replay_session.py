@@ -10,10 +10,16 @@ import unittest
 
 import replay_session as rs
 
+_ENVIRONMENT = dict(os.environ)   # review 65 L4: use_main_folder_data sets TOS_* variables; the module gives them back
 rs.use_main_folder_data()
 SHOTS = rs.data_root()
 WEAPON = SHOTS / 'arena-task' / 'run10'
 ARENA = SHOTS / 'arena-1209'
+
+
+def tearDownModule():
+    os.environ.clear()
+    os.environ.update(_ENVIRONMENT)
 
 
 def rows_of(session, names):
@@ -48,6 +54,24 @@ class ArenaBattle(unittest.TestCase):
         self.assertEqual((rows['t6'].live, rows['t6'].now, rows['t6'].verdict), ('uncertain', 'played', rs.BETTER), rows['t6'].line())
         self.assertIn('route same', rows['t6'].line())
         self.assertEqual((rows['b1w3'].kind, rows['b1w3'].now), ('drag', 'played'))
+
+    def test_the_rig_says_worse_when_the_answer_store_is_lost(self):
+        """Mutation check (review 65 L4): t5 was played live by rule b (a saved user answer). With an empty answer store the same frame is
+        refused, and the table must say WORSE. Without this case the rig could pass everything."""
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as empty, patch.dict(os.environ, {'TOS_REVIEW': empty}):
+            row = rows_of('arena-1209', ['t5'])['t5']
+        self.assertEqual((row.live, row.now, row.verdict), ('played', 'refused', rs.WORSE), row.line())
+        self.assertIn('unknown_or_special_cell', row.line())
+
+    def test_the_verdict_does_not_depend_on_the_wall_clock(self):
+        """Review 65 H1: x7 is a dry run that needs the solver ladder (no route at the live time cap, 41 moves with the state budget). It
+        gave different verdicts on different runs with the 8 s time cap. Without the cap two runs give the same row."""
+        first, second = rows_of('arena-1209', ['x7'])['x7'], rows_of('arena-1209', ['x7'])['x7']
+        self.assertEqual(first.line(), second.line())
+        self.assertEqual((first.now, first.verdict), ('dry-ok', rs.BETTER), first.line())
+        self.assertIn('was refused live [solver: ABORT=first-combos', first.line())
 
     def test_turn_py_plays_the_first_defenders_with_an_arena_plan_and_stops_at_the_puzzle_wave(self):
         import tempfile

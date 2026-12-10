@@ -22,8 +22,7 @@ import time
 
 import replay_session as rs
 
-EXPECTED_STOPS = ('plan_handoff', 'stage_finished', 'max_turns', 'unknown_or_special_cell', 'post_release:unknown_or_special_cell',
-                  'solver_refused')   # a wave of a plan has ONE set of options; a turn of that wave that needed other floors stops for the agent
+EXPECTED_STOPS = ('plan_handoff', 'stage_finished', 'max_turns')   # the only stops that a plan expects (review 65 H2)
 ARENA_SESSIONS = ('arena-1209', 'arena-t1')   # recorded arena battles; the other sessions are weapon / relic stages (a PvE plan with wave references)
 
 
@@ -91,7 +90,7 @@ def wave_numbers(folder, moves):
 
 
 def plan_for(moves, waves, plan_dir):
-    """A copy of plans/arena.json: waves with a recorded spin move are ordinary with its options; the others stay agent."""
+    """A copy of plans/arena.json: waves with a recorded spin move are ordinary with the options of the last one; the others stay agent."""
     base = json.loads((rs.HERE.parent / 'plans' / 'arena.json').read_text(encoding='utf-8'))
     import stage_plan
     base['id'] = 'arena-replay'
@@ -105,8 +104,8 @@ def plan_for(moves, waves, plan_dir):
         wave['min_hp_percent'] = 40
         mine = by_wave.get(n, [])
         spins = [t for t in mine if t.kind == 'spin']
-        if not mine or len(spins) != len(mine):
-            continue   # no move, or played by hand (puzzle wave): stays agent
+        if not spins:
+            continue   # no spin move in this wave (a puzzle wave played by hand): stays agent
         solver, bad = {}, []
         for option in spins[-1].options:
             key, _, value = option[2:].partition('=')
@@ -136,13 +135,28 @@ def plan_for(moves, waves, plan_dir):
     return path, base, notes
 
 
+def no_time_cap(real_flags):
+    """turn.solver_flags with `--search-ms=0` added: the solver's wall-clock cap (default 8000 ms) makes a plan depend on the machine, the
+    state budget does not (review 65 H1)."""
+    def flags(*a, **k):
+        return rs.solver_options(real_flags(*a, **k))
+    return flags
+
+
 def run_turns_main(args, dev, ctx, profile):
     """turn.main(args) against the fake phone. Returns (result dict or None, stderr text, ended text)."""
     import fake_device
     import turn
     out, err = io.StringIO(), io.StringIO()
     ended = ''
-    with dev.installed(), fake_device.environment(ctx['serial'], profile=profile), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    flags_without_time_cap = no_time_cap(turn.solver_flags)
+    from unittest.mock import patch
+    with dev.installed(), fake_device.environment(ctx['serial'], profile=profile), patch.object(turn, 'solver_flags', flags_without_time_cap), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        import drag
+        import touch_profile
+        dev.transport = '%s profile=%s schedule=%s' % (ctx.get('transport', 'usb'), touch_profile.choose(ctx['serial']).name,
+                                                          drag.schedule_mode(['adb', '-s', ctx['serial']]))
         try:
             code = turn.main(args)
         except fake_device.RecordingEnded as error:
@@ -163,13 +177,74 @@ def reason_of(result, ended):
     return str(result.get('reason'))
 
 
-def expected(reason):
-    return reason.startswith(EXPECTED_STOPS) or reason.startswith('recording ends')
+def classify_stop(reason, sent, remaining, own_options, wave_options):
+    """Verdict and note for the stop of one turn.py segment. REMAINING: recorded moves left when the segment started; OWN_OPTIONS: the
+    solver options of the live move at the scene where the stop happened; WAVE_OPTIONS: the options in the plan copy for that wave.
+    Only a real handoff of the plan, a finished stage and the turn limit are expected. `recording ends` after every recorded move was
+    played says nothing about what turn.py would do next; before that it means the recording lacks a frame. `solver_refused` is a
+    refusal at a live-played move: WORSE-like (STOP), unless the live move used other options than the one set that a wave of a plan
+    can have (then the replay cannot say)."""
+    if reason.startswith(EXPECTED_STOPS):
+        return rs.SAME, 'expected stop'
+    if reason.startswith('recording ends'):
+        if sent >= remaining:
+            return rs.SAME, 'turn.py played all %d recorded moves of the segment; the recording ends there, so what it would do next is not shown' % remaining
+        return rs.CANNOT, 'the recording lacks a frame that turn.py asked for'
+    if reason.startswith('solver_refused') and own_options != wave_options:
+        return rs.CANNOT, ('the live move at this scene used other solver options than the one set of its wave in the plan copy '
+                           f'(live {own_options}, plan {wave_options})')
+    return rs.STOP, 'unexpected stop'
+
+
+def stop_scene(moves, index, sent):
+    """Name of the recorded move at which the stop happened (the scene turn.py was at), or None after the last one."""
+    at = index + sent
+    return moves[at][0].name if at < len(moves) else None
+
+
+def own_options(turn_obj, stage_plan):
+    """The solver options of a live spin move that a plan can express (the same filter as plan_for)."""
+    out = {}
+    for option in getattr(turn_obj, 'options', []):
+        key, _, value = option[2:].partition('=')
+        if key in stage_plan.FLAGS and re.fullmatch(stage_plan.FLAGS[key], value, re.ASCII):
+            out[key] = value
+    return out
+
+
+def check_turn_plans(work, dev):
+    """The constraints of the plan flags on every plan log that turn.py wrote (turn-NNN.log), and the touch stream against the route of
+    each move that was sent (review 65 H2a). Returns the list of broken constraints."""
+    broken = []
+    sent = [d for d in dev.drags if d.events]
+    k = 0
+    for loop in sorted(work.glob('turn-loop-*')):
+        jsonl = loop / 'turns.jsonl'
+        if not jsonl.is_file():
+            continue
+        for line in jsonl.read_text(encoding='utf-8').splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            plan_log = loop / (str(record.get('image', ''))[:-4] + '.log')
+            if 'flags' not in record or not plan_log.is_file():
+                continue
+            facts = rs.plan_facts(plan_log.read_text(encoding='utf-8-sig', errors='replace'))
+            if not facts['solve'] or not facts['path']:
+                continue
+            for message in rs.constraints(record['flags'], facts):
+                broken.append(f'{plan_log.name}: {message}')
+            if record.get('down_attempted') and k < len(sent):
+                if sent[k].cells() != facts['path']:
+                    broken.append(f'{plan_log.name}: the touch stream does not follow the route')
+                k += 1
+    return broken
 
 
 def play_battle(session, folder, number, battle, ctx):
-    """Replay one battle with turn.py. Returns Row objects, one per segment (a run of waves between two handoffs)."""
+    """Replay one battle with turn.py. Returns Row objects, one per segment (a run of waves between two stops)."""
     import fake_device
+    import stage_plan
     rows = []
     moves = moves_of(folder, battle)
     if not moves:
@@ -178,21 +253,15 @@ def play_battle(session, folder, number, battle, ctx):
     with tempfile.TemporaryDirectory(prefix='replay-plan-', dir=ctx['work']) as plan_dir:
         plan, data, notes = plan_for(moves, waves, Path(plan_dir))
         modes = {w['wave']: w['mode'] for w in data['waves']}
+        solver_of = {w['wave']: w['solver'] for w in data['waves']}
         scenes = [scene_of(folder, t, g) for t, g in moves]
         index = 0
         while index < len(moves):
             wave = waves[index]
             started = time.time()
             label = f'battle{number}:W{wave}'
-            if modes.get(wave) != 'ordinary':
-                # turn.py refuses to start on an agent wave (plan_handoff): this is the expected stop; the move was played by hand live.
-                rows.append(rs.Row(session, label, 'turn', 'played', 'plan_handoff', rs.SAME,
-                                   [f'{moves[index][0].name} was sent by hand live ({moves[index][0].kind}); the plan says agent for W{wave}'
-                                    + (f' ({notes[wave]})' if wave in notes else '')]))
-                index += 1
-                continue
             work = Path(tempfile.mkdtemp(prefix='replay-turn-', dir=ctx['work']))
-            profile = (moves[index][1].get('profile')) or None
+            profile = None if ctx.get('transport') == 'wifi' else (moves[index][1].get('profile') or None)
             dev = fake_device.FakeDevice(scenes[index:], serial=ctx['serial'], advance_on_drag=True)
             args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12']
             try:
@@ -208,21 +277,32 @@ def play_battle(session, folder, number, battle, ctx):
             covered = moves[index:index + max(sent, 1)]
             live_names = ' '.join(t.name for t, _ in covered)
             row = rs.Row(session, label, 'turn', 'played', f'sent {sent}', rs.SAME)
-            row.detail = [f'from {moves[index][0].name} ({live_names}); stop: {reason[:200]}']
-            if wave in notes:
-                row.detail.append('plan copy: ' + notes[wave])
-            row.detail += [w for w in wave_lines]
-            if statuses:
-                row.detail.append('last ' + statuses[-1][:200])
-            if not expected(reason):
-                # live: the move at the scene where turn.py stopped was played (the scenes are only the sent moves)
-                stop_scene = moves[min(index + sent, len(moves) - 1)][0]
-                row.verdict = rs.STOP
-                row.detail.append(f'UNEXPECTED STOP before {stop_scene.name}, which was sent live')
+            row.detail = [getattr(dev, 'transport', '') or f'{ctx.get("transport", "usb")}']
+            if modes.get(wave) != 'ordinary':
+                row.now = 'plan_handoff'
+                row.detail.append(f'turn.py run for real on this wave: stop {reason[:120]}; the plan copy says agent for W{wave} '
+                                  f'(no spin move in it: {live_names} was sent by hand live)' + (f' ({notes[wave]})' if wave in notes else ''))
+            else:
+                row.detail.append(f'from {moves[index][0].name} (live: {live_names}); stop: {reason[:200]}')
+                if wave in notes:
+                    row.detail.append('plan copy: ' + notes[wave])
+                row.detail += wave_lines
+                if statuses:
+                    row.detail.append('last ' + statuses[-1][:200])
+            scene = stop_scene(moves, index, sent)
+            at = moves[index + sent][0] if index + sent < len(moves) else None
+            verdict, note = classify_stop(reason, sent, len(moves) - index, own_options(at, stage_plan) if at else {}, solver_of.get(waves[min(index + sent, len(moves) - 1)], {}))
+            row.verdict = verdict
+            if verdict != rs.SAME or not note.startswith('expected'):
+                row.detail.append(note + (f' (at {scene})' if scene else ' (after the last recorded move)'))
+            broken = check_turn_plans(work, dev)
+            if broken:
+                row.verdict = rs.WORSE
+                row.detail.append('CONSTRAINT BROKEN: ' + '; '.join(broken))
             row.seconds = round(time.time() - started, 1)
             rows.append(row)
-            # restart after the stop: at the scene that turn.py did not play (the operator takes over there)
-            index += max(sent, 1)
+            # continue after the stop: at the scene that turn.py did not play (the operator takes over there)
+            index += max(sent, 1) if modes.get(wave) == 'ordinary' else sum(1 for w in waves[index:] if w == wave)
     return rows
 
 
@@ -260,27 +340,26 @@ def live_loops(session, folder, ctx):
         row = rs.Row(session, name, 'loop', f'stop {live_reason}', f'stop {reason[:60]}', rs.SAME)
         if live_reason == reason:
             row.detail = ['same stop as live']
-        elif reason.startswith('recording ends') or (result and result.get('down_attempted') is not None and reason.startswith('plan_handoff')):
-            row.verdict = rs.BETTER
-            row.detail = [f'live stopped at {live_reason}; today it goes past that check (and reaches: {reason[:120]})']
-        elif live_reason and not reason.startswith(('arena_defender_changed', 'wave_stage_or_dialog_changed', 'hp_hud_changed')):
-            row.verdict = rs.BETTER
-            row.detail = [f'live stopped at {live_reason}; today: {reason[:120]}']
+        elif reason.startswith('recording ends'):
+            # The frames of the loop ran out: today's turn.py passed the check that stopped the live loop on these frames. It says nothing
+            # else (no move was planned or sent).
+            row.verdict = rs.PASSES
+            row.detail = [f'live stopped at {live_reason}; today turn.py passes that check on these frames and then the recording ends']
         else:
             row.verdict = rs.SAME
-            row.detail = [f'live stopped at {live_reason}; today it still stops on these frames, at {reason[:120]}']
+            row.detail = [f'live stopped at {live_reason}; today it stops at {reason[:120]}']
         row.seconds = round(time.time() - started, 1)
         rows.append(row)
     return rows
 
 
-def run_turn(session, start=None, out=print):
+def run_turn(session, start=None, out=print, transport='usb'):
     rs.use_main_folder_data()
     folder = rs.resolve(session)
     turns = rs.parse_actions(folder)
     rows = []
     with tempfile.TemporaryDirectory(prefix='replay-work-') as work:
-        ctx = rs.make_context(session, work)
+        ctx = rs.make_context(session, work, transport)
         for row in live_loops(session, folder, ctx):
             rows.append(row)
             out(row.line())

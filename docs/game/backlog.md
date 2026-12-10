@@ -43,6 +43,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **State: BUILT, replayed, not proven live.** One run goes on across ordinary waves when the identity check passes (PvE wave book; arena `arena_next_wave`); it stops with `plan_handoff:..` for agent, puzzle and freeze waves; one STATUS line per move and one `WAVE n/total cleared|stopped` line per wave (work order 63).
 - **Limits.** An arena defender whose HP bar is hidden by effects (arena-1209 wave 4) has no readable bar, so the loop stops there. A plan's `max-path` is also a hard cap of the route (review 59 Medium 2, a decision for the user: `plans/arena.json` has `max-path` 16, the ladder can then only widen the beam).
 - **To close.** One live arena battle in one `turn.py` run; the replay rig of work order 65 (built, see A2) shows where it stops.
+- **Replay, 2026-12-11 (work order 68).** Unexpected stops over the recorded arena battles fell from 20 of 30 turns to 1 of 24 (arena-1209) and from 26 of 39 to 2 of 35 (arena-t1). Tables: REPORT.md "Work order 68".
 
 ### A5. Helper selection tool
 

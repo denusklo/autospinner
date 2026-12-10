@@ -655,7 +655,7 @@ def end_reason(before_raw, after_raw, reader=None):
     board never settled because the screen went on (arena t6 and u4: the killing turn ended exit 3 although the release
     frames matched). Returns the reason text, or None (no evidence: the outcome stays uncertain).
 
-    Evidence is only: the result screen (Complete, title 戰鬥結算), the VICTORY banner, the counter banner of a new wave
+    Evidence is only: the result screen (Complete, title 戰鬥結算), the loading screen 正在結算戰利品 (work order 68), the VICTORY banner, the counter banner of a new wave
     (`Battle n/m`), or a battle screen whose enemy line-up is not the one of the frame before the move and whose bars are
     all full (a new wave; enemy.changed). A dialog, a warning, a dimmed screen without text or a screen that cannot be read is
     no evidence. BEFORE_RAW is the gate frame (the full frame before the touch), AFTER_RAW the last frame after the release.
@@ -669,6 +669,8 @@ def end_reason(before_raw, after_raw, reader=None):
     state = status.screen_state(data)
     if state == 'result':
         return 'result screen after the release (%s)' % ('戰鬥結算' if data.get('result_title') else 'Complete')
+    if data.get('settling') and state == 'other':   # work order 68 (C3): the dark loading screen after the last kill
+        return 'loading screen 正在結算戰利品 after the release (the battle has ended)'
     if state == 'dialog' or state == '?':
         return None
     if data.get('victory'):   # the HP strip stays readable behind the banner

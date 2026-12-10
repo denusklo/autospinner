@@ -135,6 +135,9 @@ def apply_wave(a,n):
     if a.wave_refs: a.wave_ref=reference_path(a,n)
 
 
+SETTLING_DARK = 45.0   # mean gray of the loading screen (正在結算戰利品...) is 26; the dimmest battle frames measured are 64
+
+
 def scan(frame, reader):
     im = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_CUBIC)
     full = screen.rows(reader, im)
@@ -144,9 +147,16 @@ def scan(frame, reader):
 
     data = screen.parse(full, *(crop(*bounds) for bounds in screen.CROPS.values()))
     hp_rows = crop(550, 1186, 1040, 1244)
-    hp = {tuple(map(int, text.replace(' ', '').split('/'))) for text, score, x, y in full + hp_rows
-          if 600 <= x <= 1000 and 1190 <= y <= 1240 and score >= .90
-          and re.fullmatch(r'[0-9]{1,8}/[1-9][0-9]{0,7}', text.replace(' ', ''))}
+    def hp_texts(rows):
+        return [text.replace(' ', '') for text, score, x, y in rows
+                if 600 <= x <= 1000 and 1190 <= y <= 1240 and score >= .90 and re.fullmatch(r'[0-9]{1,8}/[1-9][0-9]{0,7}', text.replace(' ', ''))]
+    texts, crop_texts = hp_texts(full + hp_rows), set(hp_texts(hp_rows))
+    hp = {tuple(map(int, text.split('/'))) for text in texts}
+    if len(hp) > 1 and len(crop_texts) == 1 and all(text.startswith(next(iter(crop_texts))) for text in texts):
+        # Work order 68: the full-screen row can add a digit at its end (the ornament at the end of the bar was read as `1`:
+        # `224200/2327501` against `224200/232750` of the crop, arena-t1 p4, p6, g5: unknown_team_hp on a plain HP strip). The crop
+        # alone decides when every other reading only continues its text; any other disagreement stays unknown.
+        hp = {tuple(map(int, next(iter(crop_texts)).split('/')))}
     data['hp'] = hp.pop() if len(hp) == 1 else None
     cd_rows = crop(0, 430, 1080, 505)
     # OCR reads the gap of `CD 2` as a hyphen when lightning or glare is behind it (relic-run w1d: `CD-2` at .88; work order 63).
@@ -181,6 +191,12 @@ def scan(frame, reader):
     # OCR reads the first characters of the title 戰鬥結算 badly (b3res: `門結算` at .77), so only `結算` (settlement) is required.
     data['victory'] = any(t == 'victory' and 300 < y < 1000 for t,x,y in labels)   # the VICTORY banner over the board (work order 63)
     data['result_title'] = any(screen.normalize('結算') in t and 300 < x < 780 and 440 < y < 540 for t,x,y in labels)
+    # Work order 68 (C3): the dark loading screen after the last kill (正在結算戰利品..., bottom right, no HP strip). OCR drops a
+    # character of it (`正在結算利品..` at .89 on arena-1209 u4), so the words 結算 with 利品 or 戰利 or 正在 and the place are enough;
+    # the frame must also be dark (mean gray below SETTLING_DARK: u4 26, a battle screen 64 or more) and show no HP.
+    data['settling'] = bool(data['hp'] is None and float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()) < SETTLING_DARK
+                            and any(s_ >= .75 and screen.normalize('結算') in screen.normalize(t) and any(screen.normalize(w) in screen.normalize(t) for w in ('利品', '戰利', '正在'))
+                                    and 480 < x < 1060 and 2100 < y < 2340 for t, s_, x, y in full))
     data.update(wave_id.observations(full))
     return data
 
@@ -195,6 +211,8 @@ def hud_state(data, a, *, defer_floor=False):
     result = data['result']
     if data['dialog'] or set(data['buttons']) - ({'返回選單', '戰鬥準備'} if result else set()):
         raise Stop('dialog_or_menu')
+    if ARENA and (data.get('settling') or data.get('victory')):
+        return 'ended'   # work order 68 (C3): the loading screen or the VICTORY banner after the last kill: the battle is over
     if data['transition']:
         raise Stop('wave_transition')
     if result:
@@ -313,6 +331,85 @@ def same_hp(before, after, old_hp, new_hp):
         raise Stop('hp_hud_changed')
 
 
+# Work order 68 (C1). In the arena the HP strip (frame rows 596 to 619) was compared pixel by pixel. Three things differ between two
+# captures of the same strip, and none of them is a changed HUD: (1) the six small arrows under the party portraits blink (rows 596 to
+# 603, x = 34 + 89 k to 60 + 89 k: the top rows of the strip); (2) the heart icon at the left (x below 52) and the ornament at the right
+# end (x above 513) shimmer a little; (3) the bar itself has render noise: over the 10,125 pairs of captures of both arena sessions, two
+# strips with the same HP differ in at most 11 pixels of the bar, by at most 10 per channel, while every pair with another HP differs in
+# at least 497 pixels. So a pixel counts as changed only above STRIP_NOISE per channel, and only inside the bar (the arrows, the icon and
+# the end cap are left out).
+# After a move the team HP itself has changed (the enemy attacked, a heal). That is explained only by the reading of the HP number (scan,
+# the existing reader): both frames have a readable value, the maximum is the same, the value differs, the fill end of the bar agrees with
+# each reading (row 598 is lit up to the fill end), and every changed pixel lies at or right of the bar end that the lower value implies
+# or of the digits (x 325 to 505). A change left of that (a dialog, a banner, a dim that touches the whole strip) is a changed HUD. The
+# floor of the plan (min_hp_percent) is checked on the reading by the caller (hud_state).
+ARROWS = tuple((34 + 89*k, 60 + 89*k) for k in range(6))
+HP_BAR = (52, 513)        # first and last column of the bar (x 52 to 513; the icon is left of it, the end cap right of it)
+HP_DIGITS_FROM = 325      # the digits of the number start here
+HP_BAR_SLACK = 6
+STRIP_NOISE = 30          # per channel: a smaller difference is render noise
+
+
+def strip_changes(before, after):
+    """Boolean mask (rows x columns) of the pixels of the HP strip that really changed (see above)."""
+    changed = np.abs(before.astype(np.int16) - after.astype(np.int16)).max(axis=2) > STRIP_NOISE
+    for x, X in ARROWS:
+        changed[0:8, x:X] = False
+    changed[:, :HP_BAR[0]] = False
+    changed[:, HP_BAR[1] + 1:] = False
+    return changed
+
+
+def bar_end(strip):
+    """x of the first column (arrow columns skipped) where row 2 of the strip (frame row 598, the lit top of the bar, above the digits)
+    is not lit any more: the end of the fill, 514 for a full bar."""
+    row = strip[2].astype(np.int32).mean(axis=1)
+    for x in range(HP_BAR[0], HP_BAR[1] + 1):
+        if any(a <= x < b for a, b in ARROWS):
+            continue
+        if row[x] <= 100:
+            return x
+    return HP_BAR[1] + 1
+
+
+def bar_matches(strip, hp):
+    """The fill end of STRIP agrees with the reading HP (within HP_BAR_SLACK px; an arrow band that holds the end adds its width)."""
+    expected = HP_BAR[0] + int((HP_BAR[1] + 1 - HP_BAR[0]) * hp[0] / hp[1])
+    slack = HP_BAR_SLACK + (max(b - a for a, b in ARROWS) if any(a - HP_BAR_SLACK <= expected < b + HP_BAR_SLACK for a, b in ARROWS) else 0)
+    return abs(bar_end(strip) - expected) <= slack
+
+
+def hp_change_explained(changed, old_hp, new_hp, raw):
+    """True when the changed pixels (strip_changes) are the drawing of the HP change old_hp -> new_hp. RAW: the two strips."""
+    if old_hp is None or new_hp is None or old_hp[1] != new_hp[1] or old_hp[0] == new_hp[0]:
+        return False
+    if not (0 <= old_hp[0] <= old_hp[1] and 0 <= new_hp[0] <= new_hp[1]) or old_hp[1] <= 0:
+        return False
+    if not (bar_matches(raw[0], old_hp) and bar_matches(raw[1], new_hp)):
+        return False
+    low = min(old_hp[0], new_hp[0]) / old_hp[1]
+    bar_end_low = HP_BAR[0] + int((HP_BAR[1] + 1 - HP_BAR[0]) * low)
+    first = max(0, min(HP_DIGITS_FROM, bar_end_low) - HP_BAR_SLACK)
+    columns = np.flatnonzero(changed.any(axis=0))
+    return len(columns) > 0 and int(columns.min()) >= first
+
+
+def arena_same_hp(before, after, old_hp, new_hp):
+    try:
+        same_hp(before, after, old_hp, new_hp)
+        return
+    except Stop as e:
+        if str(e) != 'hp_hud_changed':
+            raise
+    changed = strip_changes(before, after)
+    if not changed.any():
+        if old_hp is not None and tuple(old_hp) != tuple(new_hp):
+            raise Stop('hp_reading_changed_without_pixels')
+        return   # arrows, icon, end cap, noise
+    if not hp_change_explained(changed, old_hp, new_hp, (before, after)):
+        raise Stop('hp_hud_changed')
+
+
 # Work order 52: small objects of the battle screen animate all the time and must not stop the loop. Measured on
 # phone/screenshots/arena-task/run7 (w1-ref.png against two live frames, arena Soul Crystal stage 1): the box with a
 # butterfly/gear at the right of the enemy area (x 454-539, y 377-470, a different frame each capture) and the six small
@@ -348,7 +445,7 @@ def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
 
 def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
     # The party animation ends at row 595. Row 596 starts the HP bar and number.
-    same_hp(ref[596:620],frame[596:620],old_hp,new_hp)
+    (arena_same_hp if ARENA else same_hp)(ref[596:620],frame[596:620],old_hp,new_hp)
     for y,Y in ((0,120), (1070,1170)):
         if not np.array_equal(ref[y:Y], frame[y:Y]):
             raise Stop('wave_stage_or_dialog_changed')
@@ -358,7 +455,7 @@ def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
         if np.array_equal(ref[y:Y], live):
             continue
         if ARENA:
-            if name == 'enemy' and not arena_cd_unchanged(old_cd, new_cd):
+            if name == 'enemy' and not arena_cd_unchanged(old_cd, new_cd, ref, frame):
                 raise Stop('arena_defender_changed')
             if not arena_panel_unchanged(name, ref[y:Y], live):
                 raise Stop('arena_defender_changed' if name == 'enemy' else 'wave_stage_or_dialog_changed')
@@ -411,30 +508,109 @@ def edge_miss(ref, live):
     return max(float((a & ~near_b).sum()) / max(int(a.sum()), 1), float((b & ~near_a).sum()) / max(int(b.sum()), 1))
 
 
-def hue_profile(panel):
-    """(18-bin hue histogram of the saturated pixels, their count)."""
+def hue_profile(panel, exclude=None):
+    """(18-bin hue histogram of the saturated pixels, their count). EXCLUDE: a boolean mask of pixels that do not count."""
     hsv = cv2.cvtColor(panel, cv2.COLOR_BGR2HSV)
-    mask = ((hsv[..., 1] > 90) & (hsv[..., 2] > 70)).astype(np.uint8)
+    mask = (hsv[..., 1] > 90) & (hsv[..., 2] > 70)
+    if exclude is not None:
+        mask &= ~exclude
+    mask = mask.astype(np.uint8)
     hist = cv2.calcHist([hsv], [0], mask, [18], [0, 180]).ravel()
     return hist / max(float(hist.sum()), 1.0), int(mask.sum())
 
 
+def hue_shift(ref, live, exclude=None):
+    (ha, na), (hb, nb) = hue_profile(ref, exclude), hue_profile(live, exclude)
+    return None if na < HUE_MIN_PIXELS or nb < HUE_MIN_PIXELS else 0.5 * float(np.abs(ha - hb).sum())
+
+
+# Work order 68 (C4). arena-t1 q5 and j5: the planning frame and the gate frame of ONE board, 1 s apart, show the same defender (the
+# woman with the spear), but the glowing crystal shards around her (pale, translucent, bright, with lightning) moved between the two
+# captures: whole edges missed 13.3% and 13.1% (limit 10%), the centre 23.0% and 22.0% (limit 15%), the hue 4.6% and 5.6% (limit 6%).
+# Over the 202 frames of both arena sessions (ref and gate frames, one cluster per defender) this defender alone reaches 17.4% / 29.3% /
+# 7.5% between two of its own frames; every other defender stays under 6.2% / 13.7% / 3.3%. A different defender is at least 20.3%
+# / 36.7% away (whole / centre). So a second reading is allowed for the glow: pixels near a bright area (blurred gray above
+# GLOW_LEVEL, grown by GLOW_REACH px) of EITHER frame are left out of the edge comparison and of the hue profile, and the limits
+# keep a margin on both sides: whole 15% (same-defender maximum 9.1%, different-defender minimum 27.6%), centre 22% (13.6%, 36.5%),
+# hue 6% (4.9%). The second reading only adds a pass for a panel that the first rule refused. It needs GLOW_MIN_EDGES strong edge pixels
+# left on both sides (the 202 panels have 3,542 or more after the mask) and at most GLOW_MAX_SHARE of the panel under the mask (one panel: 10 to 22%,
+# the two frames together up to 25.5%; a mostly white picture leaves no evidence).
+GLOW_LEVEL = 230
+GLOW_REACH = 9
+GLOW_LIMITS = dict(whole=0.15, centre=0.22)
+GLOW_MIN_EDGES = 2500
+GLOW_MAX_SHARE = 0.35
+
+
+def glow_mask(panel):
+    gray = cv2.GaussianBlur(cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY), (0, 0), 1.2)
+    return cv2.dilate((gray > GLOW_LEVEL).astype(np.uint8), np.ones((GLOW_REACH,)*2, np.uint8)) > 0
+
+
+def edge_miss_outside(ref, live, skip):
+    """edge_miss over the pixels outside the mask SKIP. Returns (miss, strong edge pixels left in ref, in live)."""
+    a, b = strong_edges(ref) & ~skip, strong_edges(live) & ~skip
+    kernel = np.ones((2*EDGE_REACH+1,)*2, np.uint8)
+    near_a, near_b = cv2.dilate(a.astype(np.uint8), kernel) > 0, cv2.dilate(b.astype(np.uint8), kernel) > 0
+    miss = max(float((a & ~near_b).sum()) / max(int(a.sum()), 1), float((b & ~near_a).sum()) / max(int(b.sum()), 1))
+    return miss, int(a.sum()), int(b.sum())
+
+
+def enemy_unchanged_but_glow(ref, live):
+    skip = glow_mask(ref) | glow_mask(live)
+    if float(skip.mean()) > GLOW_MAX_SHARE:
+        return False
+    miss, na, nb = edge_miss_outside(ref, live, skip)
+    if min(na, nb) < GLOW_MIN_EDGES or miss > GLOW_LIMITS['whole']:
+        return False
+    miss, _, _ = edge_miss_outside(ref[80:350, 40:500], live[80:350, 40:500], skip[80:350, 40:500])
+    if miss > GLOW_LIMITS['centre']:
+        return False
+    shift = hue_shift(ref, live, skip)
+    return shift is None or shift <= ENEMY_HUE
+
+
 def arena_panel_unchanged(name, ref, live):
-    if edge_miss(ref, live) > ARENA_LIMITS[name]:
-        return False
-    if name != 'enemy':
-        return True
-    if edge_miss(ref[80:350, 40:500], live[80:350, 40:500]) > ENEMY_CENTRE:
-        return False
-    (ha, na), (hb, nb) = hue_profile(ref), hue_profile(live)
-    return not (na >= HUE_MIN_PIXELS and nb >= HUE_MIN_PIXELS and 0.5 * float(np.abs(ha - hb).sum()) > ENEMY_HUE)
+    if edge_miss(ref, live) <= ARENA_LIMITS[name]:
+        if name != 'enemy':
+            return True
+        if edge_miss(ref[80:350, 40:500], live[80:350, 40:500]) <= ENEMY_CENTRE:
+            shift = hue_shift(ref, live)
+            if shift is None or shift <= ENEMY_HUE:
+                return True
+    return name == 'enemy' and enemy_unchanged_but_glow(ref, live)
 
 
-def arena_cd_unchanged(old, new):
-    """CD badges: None (not read yet) is no evidence; otherwise same count (an empty reading counts) and same places."""
+BADGE = (223, 248, 26)     # rows and half width (px) of the CD badge crop around the x of its reading: the badge `CD 1` is 51 px wide
+BADGE_LEVEL = 60           # per channel
+BADGE_SHARE = 0.20         # share of the crop that may differ (a digit 1 to 2, the fog behind it)
+
+
+def badge_present(ref, frame, x):
+    """Work order 68 (C4): True when the CD badge that REF shows at x is on FRAME at the same place (the pixels of the crop agree: the CD
+    badge is the same red UI element on every defender, so this proves that a badge is there, not which defender it belongs to). OCR
+    misses a badge of an unchanged defender now and then (arena-t1 p2 to p4: `CD 1` read on one frame and not on the next, while the
+    badge is plainly on both); over the 2,451 pairs of frames of one defender the crops differ in at most 5.5% of their pixels, and a
+    frame without that badge differs much more."""
+    y, Y, half = BADGE
+    a, b = ref[y:Y, max(0, x - half):x + half].astype(np.int16), frame[y:Y, max(0, x - half):x + half].astype(np.int16)
+    return a.shape == b.shape and float((np.abs(a - b).max(axis=2) > BADGE_LEVEL).mean()) <= BADGE_SHARE
+
+
+def arena_cd_unchanged(old, new, ref=None, frame=None):
+    """CD badges: None (not read yet) is no evidence; otherwise same count (an empty reading counts) and same places. A badge that
+    one reading lacks is confirmed by the pixels when both frames are given (badge_present): OCR flicker is no change, a badge that
+    really is gone is."""
     if old is None or new is None:
         return True
-    return len(old) == len(new) and all(abs(ox-nx) <= 4 for (ox,_),(nx,_) in zip(old,new))
+    if len(old) == len(new):
+        return all(abs(ox-nx) <= 4 for (ox,_),(nx,_) in zip(old,new))
+    if ref is None or frame is None:
+        return False
+    more, less = (old, new) if len(old) > len(new) else (new, old)
+    seen = [x for x, _ in less]
+    missing = [x for x, _ in more if not any(abs(x - y) <= 4 for y in seen)]
+    return len(more) - len(less) == len(missing) and all(badge_present(ref, frame, x) for x in missing)
 
 
 def tiles(board):
@@ -1045,6 +1221,8 @@ def end_evidence(expired, state, post, book, wave_at_start, a):
         return None
     if state == 'finished':
         return 'result screen after the release'
+    if state == 'ended':
+        return 'battle-ended screen after the release (loading screen or VICTORY banner)'
     if state == 'banner':
         return 'verified new wave banner after the release'
     if book and a.wave != wave_at_start:
@@ -1066,20 +1244,25 @@ def wave_lines(a, wave_at_start, moves, exit_code, reason, said=None):
         said.add(wave_at_start)
         out.append(f'WAVE {wave_at_start}/{total} cleared moves={moves.get(wave_at_start, 0)}')
     if exit_code is not None and a.wave is not None:
-        if reason == 'stage_finished':
+        if reason in ('stage_finished', 'battle_ended'):
             out.append(f'WAVE {a.wave}/{total} cleared moves={moves.get(a.wave, 0)} (stage finished)')
         else:
             out.append(f'WAVE {a.wave}/{total} stopped moves={moves.get(a.wave, 0)} reason={reason}')
     return out
 
 
-def arena_next_wave(a, ref, frame, data, ref_hp):
+def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
     """Work order 63 (backlog A4): the arena wave (defender) that FRAME shows when it is the next one of the plan, else None.
 
     Every condition must hold: the plan has a next wave; the enemy line-up is not the one of REF and all its bars are full
     (enemy.changed); the header and the bottom frame are pixel-identical to REF; the party panel is the same team (same
     edge rule as inside a defender); the HP strip has the same maximum and a readable value. A change in anything else
-    (dialog, result screen, another team, no bars) is not a next wave and the loop stops as before."""
+    (dialog, result screen, another team, no bars) is not a next wave and the loop stops as before.
+
+    Work order 68 (BANNER): the move before showed the banner of the next defender (arena_banner), so the old defender is dead. Then a
+    frame whose enemy panel is another picture (the edge rule of arena_panel_unchanged) is the next defender even when its bars cannot
+    be read (a red or glowing bar: arena-1209 y4 to y7 read no bar, so enemy.changed said nothing), provided that no bar of FRAME is
+    readable and damaged (a damaged enemy is never a new one)."""
     if not a.stage or a.stage['kind'] != 'arena' or a.wave is None or a.wave >= len(a.stage['waves']):
         return None
     hp = data.get('hp')
@@ -1092,7 +1275,94 @@ def arena_next_wave(a, ref, frame, data, ref_hp):
             return None
     if not arena_panel_unchanged('party', ref[503:596], frame[503:596]):
         return None
-    return a.wave + 1 if enemy.changed(ref, frame) == 'new' else None
+    seen = enemy.changed(ref, frame)
+    if seen == 'new':
+        return a.wave + 1
+    if banner and seen is None and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503])             and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)):
+        return a.wave + 1
+    return None
+
+
+BATTLE_ENDED = ('BATTLE ENDED: the screen shows the loading screen (正在結算戰利品...), the VICTORY banner or the result: the battle is over. '
+                'Nothing more is sent. Exit 0.')
+
+
+# Work order 68 (C5). The last frame that the drag observer saw after a move is often NOT a settled battle screen: the board is pixel
+# stable for 0.3 s while the game still plays the attack: the runes are dimmed (board V mean 72 to 78 on 38 of the 68 last frames of
+# arena-1209 and arena-t1; a settled board has 127 to 153), or the combo counter hides the HP number (HP read as 1232750 or not at
+# all). Such a frame is no evidence of anything: it is not judged cell by cell, nor against the HUD (the dim strip is not a changed
+# HUD), and the next planning capture waits until the screen is settled. A dialog, a warning, a result and a low HP still stop at
+# once (those checks come first). Only a frame that is settled, or the last one of a window that ended, counts.
+ARENA_DIM = 100.0
+
+
+def arena_unsettled(frame):
+    """True while the attack animation runs: the board is dimmed (V mean below ARENA_DIM) or the combo counter is on screen."""
+    import combo
+    if float(cv2.cvtColor(drag.board(frame), cv2.COLOR_BGR2HSV)[..., 2].mean()) < ARENA_DIM:
+        return True
+    return combo.read(frame) is not None
+
+
+def arena_sample_state(a, ref, frame, data, ref_hp):
+    """hud_state for one frame after a move of an arena plan: 'battle', 'ended', 'banner' (the next defender's banner, arena_banner),
+    'unsettled' (arena_unsettled) or a Stop of hud_state."""
+    try:
+        state = hud_state(data, a)
+    except Stop as e:
+        reason = str(e)
+        if reason == 'wave_transition' and arena_banner(a, ref, frame, data, ref_hp):
+            data['new_wave'] = True
+            return 'banner'
+        if reason == 'unknown_team_hp' and not data['dialog']:
+            return 'unsettled'   # the HP number is hidden (combo counter, damage numbers): the planning frame of the next turn must show it
+        raise
+    return 'unsettled' if state == 'battle' and arena_unsettled(frame) else state
+
+
+SETTLE_TRIES = 8      # captures after the first one that wait for the banner of the next defender to leave
+SETTLE_PAUSE = 0.6    # seconds between two of them
+
+
+def wait_for_defender(adb, frame, data, reader, path, captured):
+    """The arena planning frame after a move shows the banner of the next defender (data['transition']) or the attack animation
+    (arena_unsettled): capture again until it is gone (at most SETTLE_TRIES times, SETTLE_PAUSE s apart). Returns (frame, data, capture
+    time); the last frame is saved to PATH. If the screen stays unsettled, that frame comes back and the checks stop as before
+    (wave_transition, or the HUD and scene checks of a dimmed frame)."""
+    for _ in range(SETTLE_TRIES):
+        time.sleep(SETTLE_PAUSE)
+        drag.capture_ready(adb)
+        frame = drag.raw_frame(drag.capture_raw(adb))
+        captured = time.monotonic()
+        data = scan(frame, reader)
+        if data['dialog'] or data['warnings'] or not (data['transition'] or arena_unsettled(frame) or not data['hp'] or data['hp'][0] > data['hp'][1]):
+            break   # settled, or a dialog or warning: hud_state reports it
+    save_png(path, frame)
+    return frame, data, captured
+
+
+def arena_banner(a, ref, frame, data, ref_hp):
+    """Work order 68 (C2): True when FRAME (a scan DATA with a banner on it) is the banner of the NEXT defender of the arena plan.
+
+    Needed: the plan has a next wave; the HUD is a battle HUD above the floor of the plan (hud_state without the banner: a warning, a
+    dialog or a low or unreadable HP still stops); the HP maximum is the one of the wave; the header and the bottom frame are
+    pixel-identical to REF; the party panel is the same team; a counter that can be read says exactly the next wave of the plan (an
+    unreadable one is a banner that still slides in). The enemy panel is under the banner: the next turn identifies the defender
+    on a settled frame (arena_next_wave) before anything is planned."""
+    if not a.stage or a.stage['kind'] != 'arena' or a.wave is None or a.wave >= len(a.stage['waves']):
+        return False
+    if data['dialog'] or data['warnings'] or data['result'] or hud_state(dict(data, transition=False), a) != 'battle':
+        return False
+    if ref_hp is not None and data['hp'][1] != ref_hp[1]:
+        return False
+    total = len(a.stage['waves'])
+    for seen in data.get('wave_counters') or []:
+        if seen is not None and tuple(seen) != (a.wave + 1, total):
+            return False
+    for y, Y in ((0, 120), (1070, 1170)):
+        if not np.array_equal(ref[y:Y], frame[y:Y]):
+            return False
+    return arena_panel_unchanged('party', ref[503:596], frame[503:596])
 
 
 class PostSamples:
@@ -1102,6 +1372,7 @@ class PostSamples:
         self.order = []
         self.count = 0
         self.overflow = False
+        self.banner = False   # work order 68: a sample showed the banner of the next defender (arena_banner)
         self.final = None   # (scan data, state) of the last sample that was read, for the STATUS line
         self.final_frame = None   # the frame of that sample (enemy HP bars and enemy change of the STATUS line)
 
@@ -1136,7 +1407,15 @@ class PostSamples:
                 frame = drag.raw_frame(raw)
                 if index not in readings: readings[index] = scan(frame, reader)
                 data = readings[index]
-                state = book.screen_state(frame,data,post=True) if book else hud_state(data,a)
+                if book:
+                    state = book.screen_state(frame,data,post=True)
+                elif ARENA:
+                    # Work order 68 (C2, C5): the banner of the next defender after the killing move is a wave advance; a frame in the
+                    # middle of the attack animation is not judged (arena_sample_state).
+                    state = arena_sample_state(a,ref,frame,data,ref_hp)
+                    self.banner |= state == 'banner'
+                else:
+                    state = hud_state(data,a)
                 if state == 'battle':
                     if book: book.inspect(frame,data)  # Recheck wave and HP history even on a repeated sample.
                     else:
@@ -1144,11 +1423,17 @@ class PostSamples:
                         except Stop as e:
                             # Work order 63: the next defender of the arena plan is the end of the wave, not a fault. The
                             # planning capture of the next turn checks it again (arena_next_wave) and takes the new reference.
-                            if not (ARENA and str(e) in ARENA_NEW_WAVE_STOPS and arena_next_wave(a,ref,frame,data,ref_hp)): raise
+                            if not (ARENA and str(e) in ARENA_NEW_WAVE_STOPS and arena_next_wave(a,ref,frame,data,ref_hp,self.banner)): raise
                             data['new_wave'] = True
                 if state in ('battle','banner'):
-                    if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds)
-                    data['layout'] = layouts[index]
+                    if data.get('new_wave'):
+                        # Work order 68 (C5): the first frame of the next defender (or its banner) is not judged cell by cell here: the new
+                        # board can show runes of the next wave (a puzzle outline, an enhanced rune: arena-1209 t3, u2, v2). The planning
+                        # frame of the next turn identifies the wave, stops on a plan that says agent, and judges the cells settled.
+                        data['layout'] = None
+                    else:
+                        if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds)
+                        data['layout'] = layouts[index]
             except Stop as e:
                 state = str(e)
                 break
@@ -1158,7 +1443,7 @@ class PostSamples:
             if state in ('battle','banner') and receipt:
                 state = 'battle_after_receipt'
                 break
-            receipt |= state == 'finished'
+            receipt |= state in ('finished','ended')
         else:
             sample = self.count  # Include consecutive copies of the final sample.
         self.final = (data, state)
@@ -1171,7 +1456,7 @@ class PostSamples:
                 save_png(image, drag.raw_frame(raw))
             except (OSError, ValueError, cv2.error) as e:
                 record['post_image_error'] = str(e)
-            if state not in ('finished','banner'):
+            if state not in ('finished','banner','ended','unsettled'):
                 raise Stop('post_release:' + state)
         if state in ('battle','banner'):
             record['post_layout'] = data['layout']  # Final sample, not an earlier animation frame.
@@ -1328,6 +1613,7 @@ def run_turns(a, adb, output, profile, session):
     said = set()      # waves whose `cleared` line is printed
     used = previous_layout = None
     ref_hp = ref_cd = None
+    after_banner = False   # work order 68: the move before ended with the banner of the next defender (arena_next_wave)
     while True:
         stem = f'turn-{sent+1:03}'
         image = output / (stem + '.png')
@@ -1349,12 +1635,22 @@ def run_turns(a, adb, output, profile, session):
                 frame = drag.raw_frame(drag.capture_raw(adb))
                 save_png(image, frame)
                 captured = time.monotonic()
+            shot = image   # the picture of the frame that is judged (the arena may replace it by a settled one)
             with timed(record, 'screen'):
                 data = scan(frame, reader)
+                if ARENA and not book and sent and (data['transition'] or (not data['dialog'] and not data['warnings'] and (
+                        arena_unsettled(frame) or not data['hp'] or data['hp'][0] > data['hp'][1]))):
+                    # Work order 68 (C2, C5): right after a move the banner of the next defender or the attack animation is still on
+                    # screen. Look again until the screen is settled.
+                    shot = output / (stem + '-settled.png')
+                    frame, data, captured = wait_for_defender(adb, frame, data, reader, shot, captured)
                 record['screen'] = data
                 state = book.screen_state(frame,data) if book else hud_state(data,a)
             if state == 'finished':
                 code, reason = 0, 'stage_finished'
+            elif state == 'ended':
+                code, reason = 0, 'battle_ended'
+                drag.emit(sys.stderr, BATTLE_ENDED)
             else:
                 with timed(record, 'wave'):
                     if book:
@@ -1365,13 +1661,13 @@ def run_turns(a, adb, output, profile, session):
                         except Stop as e:
                             # Work order 63 (A4): in an arena plan the next defender goes on when the plan says ordinary and the
                             # identity check passes (arena_next_wave); apply_wave stops with plan_handoff for agent, puzzle, freeze.
-                            n = arena_next_wave(a, ref, frame, data, ref_hp) if ARENA and str(e) in ARENA_NEW_WAVE_STOPS else None
+                            n = arena_next_wave(a, ref, frame, data, ref_hp, after_banner) if ARENA and str(e) in ARENA_NEW_WAVE_STOPS else None
                             if n is None: raise
                             said.add(a.wave)
                             drag.emit(sys.stderr, f"WAVE {a.wave}/{len(a.stage['waves'])} cleared moves={wave_moves.get(a.wave, 0)}")
                             apply_wave(a, n); require_hp_floor(data['hp'], a.min_hp_percent)
                             ref, ref_hp, ref_cd, previous_layout = frame, None, None, None
-                            record.update(wave=n, wave_ref='arena: first settled frame of the wave')
+                            record.update(wave=n, flags=a.flags, wave_ref='arena: first settled frame of the wave')   # work order 68: the audit shows the flags of the wave that is played
                     if ref_hp is None:
                         ref_hp = tuple(data['hp'])  # The first accepted HP strip matched the reference exactly.
                         ref_cd = data.get('cd_positions')
@@ -1384,7 +1680,7 @@ def run_turns(a, adb, output, profile, session):
                             raise Stop('final_board:' + str(e)) from e
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')
                 with timed(record, 'shadow'):
-                    shadow(image)
+                    shadow(shot)
                 marked = mark_info(frame, a.flags)
                 with timed(record, 'solve'):
                     enhanced, enhanced_lines = enhanced_marks(frame)
@@ -1449,7 +1745,7 @@ def run_turns(a, adb, output, profile, session):
                 wave_of_move = a.wave   # the wave this move is played in (the arena may have gone on to the next defender)
                 with timed(record, 'drag_and_settle'):
                     time.sleep(max(0, captured + 1 - time.monotonic()))
-                    log(f'{image.name} | {plan.name} | send at most once')
+                    log(f'{shot.name} | {plan.name} | send at most once')
                     drag.send_once(adb, path, board, output/(stem+'.gate.raw'), attempt,
                                    log=log, frame_veto=veto, post_sample=post.add, profile=profile, session=session)
                     if not attempt.confirmed:
@@ -1484,6 +1780,9 @@ def run_turns(a, adb, output, profile, session):
                         drag.record(lambda msg: append_record(output/'actions.log', msg), 'move played: ' + ended)
                 if state == 'finished' and attempt.confirmed and code is None:
                     code, reason = 0, 'stage_finished'
+                elif state == 'ended' and attempt.confirmed and code is None:
+                    code, reason = 0, 'battle_ended'
+                    drag.emit(sys.stderr, BATTLE_ENDED)
                 elif observation_complete and state in ('battle','banner') and record['post_layout'] == previous_layout:
                     code, reason = 2, UNCHANGED
             except (Exception, KeyboardInterrupt) as e:
@@ -1543,6 +1842,7 @@ def run_turns(a, adb, output, profile, session):
                 status['fallback_error'] = str(fallback)
         if status['exit'] is not None:
             return status
+        after_banner = post.banner
 
 
 def main(args):

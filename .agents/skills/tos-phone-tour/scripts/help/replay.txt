@@ -1,0 +1,95 @@
+Replay a recorded session offline (replay_session.py, fake_device.py, turn_replay.py)
+=====================================================================================
+
+Usage: replay_session.py SESSION [--from NAME] [--only NAME,NAME] [--tool spin|turn] [--transport usb|wifi] [--list] [--json FILE]
+       replay_session.py --all [--tool spin|turn]          every session of the work order, one summary table
+
+No phone, no adb, no touch. Run it with the repository .venv Python (it needs the node solver, the OCR model and the saved data).
+SESSION is a recorded run folder under phone/screenshots (arena-1209, arena-task/run7 .. run13, relic-run, arena-t1) or a path; a
+builder worktree reads the main folder's recordings, answers and cell model by itself (read only; TOS_SHOTS, TOS_REVIEW and
+TOS_CELLS_DATA win). Only a recording with an actions.log can be replayed.
+
+WHAT IT DOES (--tool spin, the default)
+For every turn of actions.log (a `guarded spin` line, or a drag.py run with a recorded plan) it runs TODAY's real pipeline against a fake
+phone (fake_device.py): spin_one.run (capture, enhanced marks, the node solver with the recorded options, turn.ordinary: the cell
+gate with rules a, b, c and the answer store, the route limit and schedule), special_cells.PreTouch, drag.send_once (the touch
+schedule, the capture-age and board checks, the post-drag observation), end_reason (the wave-end evidence of work order 63) and
+status.py (the STATUS line, read from the follow-up frame NAME.png). The fake phone serves, from the recording and never invented:
+NAME.ref.raw for the planning capture, drag-gate-ID.raw for the capture inside the drag, drag-gate-ID.post.raw after the release (the
+recording keeps only the LAST sample: a live exit 0 is replayed as a stable changed board, a live exit 3 as that one frame and then the
+end of the window), NAME.png for STATUS. A frame that the recording does not have stops the run with `RECORDING ENDS: ...`; the row
+says cannot-replay and why. The answers of today's answer store apply (a rule b acceptance names it); the profile and schedule are
+the recorded ones (the nearest recorded drag for a dry turn); the observer is forced to raw (the PNG transfers of the Wi-Fi turns were
+not saved).
+
+WHAT IS FAKED (everything else is today's real code)
+  - the adb command seam (`subprocess.check_output` of `adb -s SERIAL ...`): dumpsys power, focus, displays, battery and the raw capture;
+    any other adb command stops the run; a real adb process cannot start.
+  - the MaaTouch stream: it records the packets and never reports a protocol warning, a closed stream or a short write (`poll`,
+    `check_status`, `wait` always succeed), so those refusal paths are not exercised.
+  - the clock (`drag`, `spin_one`, `turn`): a capture costs 0.45 s, a query 0.02 s, `sleep` only moves the clock. The seconds that the
+    solver and the OCR really take are not charged to it.
+  - `drag.pacer_test`: the self-test of the phone's sleep loop always passes with a good result (the device schedule never falls back).
+  - the solver's WORK budget, not its clock. The live tool stops a search at 8 s of wall clock (`--search-ms`, default 8000): on a slower or
+    busier machine that is less work, so two live runs on the same frame can differ (arena-1209 x7: found, not found). The replay cannot
+    copy a clock. It runs with `--search-ms=0 --search-states=1000000` (WORK_STATES, about 8 s here; 0.6 to 1.5 million states on other
+    machines), so a row is the same on every run. A plan found within that budget counts (`better` / `same`). A turn that ran out the
+    budget is run again with the full default budget (4 million states, no time cap): a plan found only by that run is the verdict
+    `with-more-work` (column `more-work`, NOT counted as better): the live tool may or may not find it, depending on the machine; add
+    `--search-ms=0` to the spin options to get it for sure. Every row with a ladder prints `solver states=N of BUDGET (S ms here)`.
+    Compare a row with a live run with this in mind: a replay `same` or `better` means "within about 8 s of work", not "the live tool
+    will find it". A plan log with `stopped_by=time` makes the row cannot-replay (unstable). Turn mode uses the work budget only (no
+    second run), with `--solver-seconds 120` as a hang guard; a `solver_timeout` stop is cannot-replay.
+  - the transport: `--transport usb` (default): a USB serial, the recorded profile and schedule. `--transport wifi`: a Wi-Fi serial,
+    `wifi-hold` and the device schedule (the route limit counts the sleep overhead: 79 cells for fast-hold becomes 32 for wifi-hold at
+    5 s). Every row prints `usb|wifi profile=.. schedule=..`. The observer is raw in both (the PNG transfers were not saved), so the
+    Wi-Fi capture age and the PNG observer are not replayed. A route found on USB may be refused on Wi-Fi: read the rows of both.
+
+ONE LINE PER TURN: name, kind (spin | drag), live outcome, outcome today, verdict, then the facts:
+  played / uncertain (exit 3) / refused / exception / dry-ok / dry-fail   (`exception`: the commander's script sent the move with cells
+  of the guard skipped, the line `exception move` in actions.log; it counts as refused, the guard did not accept it)   `accepted` = every check before the touch passed and the fake phone took
+  the touch, but the recording has no later frame (a turn that was refused live has no drag recording);
+  the verdict column shows the cell-gate rules of a `better` row: `better[a+b]` (b = a saved user answer, c = a confident enhanced rune:
+  these change with the answer store, not with the tool);
+  `N inexact cell(s) accepted, rules a+b+c`; `plan first=F combos=C moves=M (live f/c/m)`, `route same|differs`; `touch N cells S s`
+  (the cells that the fake finger visited: they must equal the plan's route); `release (recorded plan, montage frame k) 28/28 cells
+  match|DISAGREE` where a release montage f_NAME_rel.png exists (cell colours of the recorded plan's predicted rows against the frame);
+  `STATUS same|note: field: old -> new` where the recording has a STATUS line. The follow-up frame NAME.png was saved about 9 s before the
+  live STATUS capture, so a difference is a note, never a verdict (read it: a field that the old line could read and today's cannot).
+
+VERDICTS
+  same           the same outcome, and the constraints of the options hold on today's plan.
+  better         (the live reason is printed: `was refused live [solver|guard|cell gate or route check: text]`; the table counts `played`,
+                 `accepted` and `dry run` apart) refused live and accepted today (the commander had to send it by hand, or the solver found no route then), or a live
+                 exit 3 that today ends as played (the last frame shows the end of the move). Read `rules`: rule b means a saved user
+                 answer, rule c the classifier's confident enhanced rune, rule a plain tolerant match.
+  with-more-work a plan found only with the full solver budget (see the solver line above): not counted as better.
+  WORSE          accepted live and refused today; or a constraint broken on today's plan: combo floor or exact count, `max` not below
+                 the live first batch, the RESULT lines of a shield, CLEAR_ALL, AVOID_CLEAR, NO_SOLVABLE, --start / --end, --stop-cell /
+                 --stop-rows, and an independent re-simulation of the first batch (swap along the route on the BOARD_ROW colours: combos and
+                 matched cells must equal the solver's; only a board of six plain colours). A hand-sent plan (drag row) gets the plan-log
+                 self check. Not checked: --max-path (the first search only), --shock-bases, --enhanced-cell. Or the touch stream does not follow
+                 the route. A WORSE row is a finding for the tools (or the rig): look at it. `by design: ...` names a route limit that
+                 refuses a live route that was too long for the move time (work order 59).
+  cannot-replay  the recording lacks a frame, or the live outcome is not recorded.
+The route may differ from the live one (the solver improved); the constraints that the wave needed must hold. When the route differs, the
+post frame that the fake phone serves after the touch is from the LIVE route: the exit code of that row is no evidence about today's
+route (the row says so). The exit code compares only the logic that reads that frame (the observation, the end evidence). Exit code 1 when a row is WORSE.
+
+--tool turn
+Replays the saved live turn.py loops (turn-loop-* with arena-start.png and turn-001.png) with exactly the frames that turn.py saw, then
+whole battles with `turn.py RUN --plan COPY --wave N --max-turns 12`, as the next live session runs it: COPY is plans/arena.json with
+every wave that was played by a recorded spin ordinary (its options in the plan) and the others (puzzle waves played by hand) on agent.
+The fake phone advances to the next recorded move after every drag, whatever route turn.py chose. A segment ends at the first stop; the
+row lists the stop, the WAVE lines and the last STATUS line. Expected stops (same): plan_handoff (turn.py is run for real on a wave of mode agent: a puzzle wave with no spin move), stage_finished,
+max_turns. `recording ends` after every recorded move of the segment was played is `same` with a note (what turn.py would do next is not
+shown); before that it is cannot-replay. A `solver_refused` at a move whose live options differ from the one option set that a wave of a
+plan can have is cannot-replay; with the same options it is UNEXPECTED-STOP. Any other stop (also unknown_or_special_cell and every
+post_release stop) is UNEXPECTED-STOP (column `stop?`; a finding). WORSE only when a constraint is broken on a plan that turn.py itself
+wrote (turn-NNN.log: same checks as the spin tool, and the touch stream against the route). A saved live loop that turn.py now passes is
+`passes-check` (column `passes`), never better.
+Only the arena sessions (arena-1209, arena-t1) are played as battles; the other sessions only replay their saved live loops.
+
+fake_device.py is also a library: FakeDevice(scenes).installed() patches the adb seam (subprocess.check_output of `adb -s SERIAL ...`),
+the MaaTouch stream, the clock and the self-test of the phone's sleep loop, and refuses to start a real adb process.
+Tests: test_fake_device.py (fast, synthetic) and test_replay_session.py (slow tier: two short recorded sessions).

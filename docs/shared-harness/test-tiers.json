@@ -14,7 +14,8 @@
     "phone/test-puzzle-mode.js",
     ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py",
     ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py",
-    ".agents/skills/tos-phone-tour/scripts/test_wo63.py"
+    ".agents/skills/tos-phone-tour/scripts/test_wo63.py",
+    ".agents/skills/tos-phone-tour/scripts/test_replay_session.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
@@ -26,6 +27,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_status.py": 2,
     ".agents/skills/tos-phone-tour/scripts/test_wifi_observer.py": 2,
     ".agents/skills/tos-phone-tour/scripts/test_kinds_62.py": 3,
+    ".agents/skills/tos-phone-tour/scripts/test_replay_session.py": 5,
     ".agents/skills/tos-backpack/scripts/test_growth_tap.py": 3
   },
   "needsMainFolder": [

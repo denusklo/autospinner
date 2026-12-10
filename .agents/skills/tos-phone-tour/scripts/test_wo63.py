@@ -42,6 +42,8 @@ def bar(base, x0, x1, pct=100):
     out = base.copy()
     for row, rgb in enemy.FRAME_ROWS:
         out[row, x0:x1] = rgb[::-1]
+    out[445:454, x0 - 8:x0 - 5] = (160, 168, 150)   # the ornament caps (review 63 M1)
+    out[445:454, x1 + 5:x1 + 8] = (160, 168, 150)
     cut = x0 + (x1 - x0) * pct // 100
     out[447:451, x0:cut] = (58, 230, 58)[::-1]
     out[447:451, cut:x1] = (8, 12, 14)
@@ -96,6 +98,79 @@ class Bars(unittest.TestCase):
         self.assertEqual(enemy.changed(frame(ARENA/'c3a.ref.raw'), frame(ARENA/'c3c.ref.raw')), 'same')
         # the glowing defender of wave 4: the bar is hidden, so nothing is claimed
         self.assertIsNone(enemy.hp_text(frame(ARENA/'c4a.ref.raw')))
+
+
+def pair(folder, stamp):
+    """(gate frame, last frame after the release) of one saved drag."""
+    return frame(folder/f'drag-gate-{stamp}.raw'), frame(folder/f'drag-gate-{stamp}.post.raw')
+
+
+class ReviewRound1(unittest.TestCase):
+    def test_a_bar_under_the_damage_banner_is_no_bar_and_never_new(self):
+        # M1: the same crowned boss, the banner over the left half of the bar: it was read as a short bar and `new`
+        before, after = pair(RELIC, '1796841995056270700')
+        self.assertEqual(enemy.hp_bars(before), [(103, 437, 100)])
+        self.assertEqual(enemy.hp_bars(after), [])
+        self.assertIsNone(enemy.changed(before, after))
+        self.assertIsNone(enemy.hp_text(after))
+        # one dying defender under the banner was read as two bars at 0%
+        before, after = pair(ARENA, '1796815226600899900')
+        self.assertIsNone(enemy.hp_text(after))
+        self.assertIsNone(enemy.changed(before, after))
+
+    def test_end_reason_gives_no_evidence_for_the_same_boss_under_the_banner(self):
+        before, after = RELIC/'drag-gate-1796841995056270700.raw', RELIC/'drag-gate-1796841995056270700.post.raw'
+        self.assertIsNone(drag.end_reason(before.read_bytes(), after.read_bytes(), reader()))
+
+    def test_the_picture_rule_is_not_on_the_noise(self):
+        # M2: the same real defender change measured 20.1, 19.9, 20.5 as a mean (two gave new, one same); as a share of changed
+        # cells all of them are far from the limits, and the same enemy stays far on the other side
+        for stamp in ('1796815005983921800', '1796815604609822800', '1796816017724000600', '1796815535875345800',
+                      '1796815715564744400'):
+            before, after = pair(ARENA, stamp)
+            self.assertEqual(enemy.changed(before, after), 'new', stamp)
+            self.assertGreater(enemy.picture_change(before, after), enemy.NEW_SHARE + 0.03, stamp)
+        for folder, stamp in ((ARENA, '1796829925159563600'), (ARENA, '1796830247105843500'), (RELIC, '1796839063322628300'),
+                              (RELIC, '1796840330204992500')):
+            before, after = pair(folder, stamp)
+            self.assertEqual(enemy.changed(before, after), 'same', stamp)
+        # the sixth saved change (...6656826617800): the new bar shows no cap yet (fade-in), so it is unknown, not wrong
+        self.assertIsNone(enemy.changed(*pair(ARENA, '1796816656826617800')))
+        # between the limits the answer is unknown, never `same`
+        base = np.full((1170, 540, 3), 45, np.uint8)
+        one = bar(base, 100, 440)
+        part = one.copy()
+        part[150:440, 60:160] = 255 - part[150:440, 60:160]
+        self.assertTrue(enemy.SAME_SHARE < enemy.picture_change(one, part) < enemy.NEW_SHARE)
+        self.assertIsNone(enemy.changed(one, part))
+
+    def test_arena_next_wave_on_the_saved_defender_pairs(self):
+        a = type('A', (), {})()
+        a.stage, a.wave = dict(kind='arena', waves=[1, 2, 3, 4, 5]), 1
+        data = dict(hp=(232750, 232750), dialog=[], warnings=[], transition=False, result=False)
+        advanced = 0
+        for stamp in ('1796815005983921800', '1796815604609822800', '1796816017724000600', '1796815535875345800',
+                      '1796815715564744400'):
+            before, after = pair(ARENA, stamp)
+            advanced += turn.arena_next_wave(a, before, after, data, (232750, 232750)) == 2
+        self.assertGreaterEqual(advanced, 4)   # the header, party or bottom rule may refuse one pair; none may advance wrongly
+        before, after = pair(ARENA, '1796814966167964300')   # the bar of the last frame is not readable
+        self.assertIsNone(turn.arena_next_wave(a, before, after, data, (232750, 232750)))
+
+    def test_status_py_prints_utf8_without_an_encoding_variable(self):
+        # M3: result=戰鬥結算 / dialog=.. crashed the script on the default Windows code page
+        import subprocess
+        import sys
+        env = {k: v for k, v in os.environ.items() if k not in ('PYTHONIOENCODING', 'PYTHONUTF8')}
+        env['PYTHONUTF8'] = '0'
+        path = ARENA/'u4after.png'
+        if not path.is_file():
+            self.skipTest('saved frame not available')
+        done = subprocess.run([sys.executable, '-B', str(turn.HERE/'status.py'), str(path)], capture_output=True, env=env, timeout=170)
+        text = done.stdout.decode('utf-8')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('result=戰鬥結算', text)
+        self.assertNotIn('error=', text)
 
 
 class StatusFields(unittest.TestCase):

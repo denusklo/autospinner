@@ -325,6 +325,33 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(rows[0]['end_evidence'],'verified next wave 2 after the release')
         self.assertIn('WAVE 1/6 cleared moves=1',err.getvalue())
 
+    def test_expired_window_after_a_wave_advance_in_the_planning_step_is_not_evidence(self):
+        # Review 63 H1: the wave book advanced while PLANNING this turn (the move before was confirmed). The post-release frames
+        # of this turn show the same wave and an unchanged board: nothing proves the move, so it stays uncertain.
+        def archived_hp(stage,old,new):
+            old[596:620],new[596:620]=np.vsplit(turn.screen.read_frame(turn.HERE/'fixtures/penance-hp.png'),2)
+        second=self.plan_refs(prepare=archived_hp)
+        first_after=self.next_board(self.frame)
+        self.frames=[self.frame,self.frame,second,second]
+        def solve(frame,flags,timeout,log,minimum):
+            labels=turn.inspect_cells(frame,turn.atlas(),timeout)
+            log.write_text(self.plan,encoding='utf-8'); return [(1,0),(1,1)],labels
+        self.mock('turn.dry',side_effect=solve)
+        def observe(adb,b,animated,attempt,deadline,sample):
+            if self.observe.call_count==1:
+                sample(cv2.cvtColor(first_after,cv2.COLOR_BGR2RGB).tobytes()); attempt.confirmed=True; return
+            sample(cv2.cvtColor(second,cv2.COLOR_BGR2RGB).tobytes())   # wave 2, the board did not change
+            raise drag.ObservationExpired('No stable changed board within the observation window.')
+        self.observe.side_effect=observe
+        full,low=(205643,205643),(197375,205643)
+        self.scan.side_effect=[dict(self.hud,hp=full),dict(self.hud,hp=full),dict(self.hud,hp=low),dict(self.hud,hp=low)]+[dict(self.hud,hp=low)]*4
+        err=StringIO()
+        with redirect_stderr(err): r=self.cli('--max-turns','3')
+        self.assertEqual((r['exit'],r['sent'],r['screen_confirmed']),(2,1,False),r)
+        rows=[json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertNotIn('end_evidence',rows[-1])
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),2)   # no third move was played
+
     def test_plan_expired_window_without_the_next_wave_stays_uncertain(self):
         second=self.plan_refs(); self.solver(); self.frames=[self.frame,self.frame]
         def observe(adb,b,animated,attempt,deadline,sample):
@@ -1519,6 +1546,8 @@ class TurnTests(unittest.TestCase):
         out = frame.copy()
         for row, rgb in enemy_rows():
             out[row, x0:x1] = rgb[::-1]
+        out[445:454, x0 - 8:x0 - 5] = (160, 168, 150)   # the ornament caps of the bar frame (review 63 M1: a bar needs both)
+        out[445:454, x1 + 5:x1 + 8] = (160, 168, 150)
         out[447:451, x0:x0 + (x1 - x0) * pct // 100] = colour[::-1]
         out[447:451, x0 + (x1 - x0) * pct // 100:x1] = (8, 12, 14)
         return out

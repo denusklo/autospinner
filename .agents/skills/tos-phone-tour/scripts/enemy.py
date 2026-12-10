@@ -18,7 +18,15 @@ LOOSE_MIN_BAR = 150         # the loose frame match is accepted for one long bar
 EDGE_SHIFT = 5              # px: two bars of two frames are the same bar if their ends differ by at most this
 ART = slice(150, 440)       # rows of the enemy sprite area (above the bars, below the HUD)
 ART_GRID = (27, 14)
-NEW_DIFF = 20.0             # mean colour change of the coarse picture that counts as another enemy (same enemy, idle animation: up to 7)
+# Review 63 M2: the mean change of the grid sat on the noise (real defender changes 13.6 to 25.4, same enemy up to 7, a mean is
+# diluted by the unchanged background). The share of grid cells that changed by more than CELL_LEVEL is not: measured on the 41
+# saved post-drag pairs and the saved moves, real defender changes 0.296 to 0.418, the same enemy 0.0 to 0.135 (two idle
+# relic enemies). In between the answer is unknown (None, printed `?`), never `same`.
+CELL_LEVEL = 25             # max channel change of one grid cell
+NEW_SHARE = 0.25            # at least this share of the cells changed: another enemy
+SAME_SHARE = 0.15           # at most this share: the same enemy
+CAP_REACH = (3, 14)         # px outside a bar end in which its ornament cap must be (review 63 M1)
+CAP_RIGHT_FREE = 450        # a bar that ends here or farther right may be hidden by the box at the right (no right cap needed)
 FRESH_PCT = 95              # a new wave starts with full bars; a bar below this is a damaged enemy, never a new one
 
 
@@ -44,6 +52,20 @@ def _runs(mask):
     return out
 
 
+def _cap(rgb, x, side):
+    """True if the ornament cap of a bar frame is next to the bar end X: a pale, hardly saturated pixel (cream, 150+ bright, all
+    channels 95+, spread <= 75) 3 to 14 px outside, in a row of the fill. A bar cut by a damage banner or by numbers ends in fill
+    or in the banner, never in a cap."""
+    lo, hi = CAP_REACH
+    xs = range(x - hi, x - lo + 1) if side < 0 else range(x + lo - 1, x + hi)
+    for px in xs:
+        if 0 <= px < rgb.shape[1]:
+            r = rgb[449, px]
+            if r.min() >= 95 and r.max() >= 150 and r.max() - r.min() <= 75:
+                return True
+    return False
+
+
 def hp_bars(frame):
     """[(x0, x1, percent)] of the enemy HP bars, left to right (percent 0 to 100), [] when none is found."""
     small = small_frame(frame)
@@ -58,6 +80,10 @@ def hp_bars(frame):
         bars = []
         for x0, x1 in _runs(ok):
             if x1 - x0 < MIN_BAR:
+                continue
+            # Review 63 M1: a bar partly hidden by the damage banner is a fragment (a short run, a percentage of the fragment).
+            # Only a bar with its own left cap, and its right cap (except under the box at the right), is a bar.
+            if not _cap(rgb, x0, -1) or (x1 < CAP_RIGHT_FREE and not _cap(rgb, x1, 1)):
                 continue
             seen = np.flatnonzero(column[x0:x1])
             filled = int(seen.max()) + 1 if len(seen) else 0
@@ -80,7 +106,8 @@ def _art(frame):
 
 
 def picture_change(before, after):
-    return float(np.abs(_art(before) - _art(after)).mean())
+    """Share (0 to 1) of the grid cells of the enemy picture whose colour changed by more than CELL_LEVEL."""
+    return float((np.abs(_art(before) - _art(after)).max(axis=2) > CELL_LEVEL).mean())
 
 
 def changed(before, after):
@@ -89,6 +116,8 @@ def changed(before, after):
     new   a bar of AFTER has no bar of BEFORE at its place, or the same bars show a clearly different picture; and every
           bar of AFTER is full (a damaged enemy is never a new one)
     same  every bar of AFTER is a bar of BEFORE (one enemy less: it was killed) and the picture is the same
+    None  also when the picture changed by a share between SAME_SHARE and NEW_SHARE (unknown). A bar cut by a damage banner is
+          no bar at all (hp_bars needs both caps), so a fragment never reaches this comparison.
     """
     old, now = hp_bars(before), hp_bars(after)
     if not old or not now:
@@ -97,6 +126,9 @@ def changed(before, after):
     fresh = all(p >= FRESH_PCT for _, _, p in now)
     if unmatched:
         return 'new' if fresh else None
-    if len(now) == len(old) and fresh and picture_change(before, after) >= NEW_DIFF:
+    if len(now) < len(old):
+        return 'same'   # one enemy less: it was killed (its picture changes, so it is not compared)
+    share = picture_change(before, after)
+    if len(now) == len(old) and fresh and share >= NEW_SHARE:
         return 'new'
-    return 'same'
+    return 'same' if share <= SAME_SHARE else None

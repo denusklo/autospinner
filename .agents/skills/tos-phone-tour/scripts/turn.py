@@ -1456,9 +1456,10 @@ def run_turns(a, adb, output, profile, session):
                     # Work order 63: after an expired window (the board never settled) a verified next wave may still advance:
                     # it is itself the evidence that the move was played (the wave book checks its identity strictly).
                     if book: book.advance_from = a.wave if (attempt.confirmed and code is None) or expired else None
+                    wave_before_post = a.wave   # review 63 H1: the wave advance of THIS planning step is no evidence for this move
                     state = post.inspect(reader, a, ref, record, output/(stem+'.post-event.png'), gallery, ref_hp, ref_cd, book)
                     if book: record['post_wave'] = a.wave
-                    ended = end_evidence(expired and not attempt.confirmed, state, post, book, wave_at_start, a)
+                    ended = end_evidence(expired and not attempt.confirmed, state, post, book, wave_before_post, a)
                     if ended:
                         # Work order 63: a result screen or a verified new wave after the release is positive evidence.
                         attempt.confirmed = True; code, reason = None, 'changed_board_stable'

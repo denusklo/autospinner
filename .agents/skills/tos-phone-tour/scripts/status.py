@@ -249,6 +249,9 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    # Review 63 M3: result=戰鬥結算 and dialog=<Chinese words> need UTF-8; the Windows default (cp1252) made the line an error.
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     try:
         sys.exit(main())
     except Exception as error:   # a status line must never block the caller: say what failed

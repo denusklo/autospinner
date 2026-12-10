@@ -10,6 +10,10 @@ the list edge are not. With 顯示所有 off the game lists only owned materials
 Several frames are read one by one and NOT merged (a scroll position can show the same rows again): the planner only
 accepts one frame per list.
 
+Each tile also carries `exp_y`, the y of its Exp text (growth.py taps the tile art 90 px above it). The result of read_image
+holds two private keys, `_crop` (target portrait) and `_texts` (every OCR text of the list band and the panel, for the
+warning scan of growth.py); callers drop them before they write JSON.
+
 Geometry: 2026.700, 1080x2340 frames (columns as the card grid). Positions are found from the text, not assumed.
 """
 import argparse
@@ -93,6 +97,7 @@ def show_all(image):
 def read_panel(reader, image):
     """Detail panel at the bottom: bonus, fee, levels, Exp to max."""
     rows = screen.rows(reader, image[PANEL_TOP:], 0, PANEL_TOP)
+    texts = [text for text, _, _, _ in rows]
     out = dict(bonus_percent=None, fee=None, level=None, max_level=None, skill_level=None, max_skill_level=None,
                exp_to_max=None, skill_exp_to_max=None)
     exps, levels, labels = [], [], []
@@ -117,6 +122,7 @@ def read_panel(reader, image):
         out['exp_to_max'], out['skill_exp_to_max'] = exps[0][1], exps[1][1]
     elif exps:
         out['exp_unclear'] = [e for _, e in exps]
+    out['_texts'] = texts
     return out
 
 
@@ -164,7 +170,8 @@ def read_count(image, cx, ey):
 def read_materials(reader, image):
     """[{tile: [col, row], attribute, value, owned, owned_read}], row 0 = the first row visible."""
     band = image[LIST_TOP:LIST_BOTTOM]
-    rows = [r for r in screen.rows(reader, band, 0, LIST_TOP) if r[1] >= MIN_SCORE]
+    all_rows = screen.rows(reader, band, 0, LIST_TOP)
+    rows = [r for r in all_rows if r[1] >= MIN_SCORE]
     exps = []
     for text, score, x, y in rows:
         compact = text.replace(' ', '')
@@ -182,9 +189,9 @@ def read_materials(reader, image):
         line = next(i for i, m in enumerate(merged) if abs(m - y) <= 8)
         owned = read_count(image, CENTERS[col], y)
         cx = CENTERS[col]
-        tiles.append(dict(tile=[col, line], attribute=corner_attribute(image, (cx + TILE_ICON[0], y + TILE_ICON[1], cx + TILE_ICON[2], y + TILE_ICON[3])),
+        tiles.append(dict(tile=[col, line], exp_y=y, attribute=corner_attribute(image, (cx + TILE_ICON[0], y + TILE_ICON[1], cx + TILE_ICON[2], y + TILE_ICON[3])),
                           value=value, owned=owned, owned_read='glyphs' if owned is not None else None))
-    return sorted(tiles, key=lambda t: (t['tile'][1], t['tile'][0]))
+    return sorted(tiles, key=lambda t: (t['tile'][1], t['tile'][0])), [text for text, _, _, _ in all_rows]
 
 
 def read_image(image, reader, name=''):
@@ -192,12 +199,13 @@ def read_image(image, reader, name=''):
         raise NotGrowth(f'{name}: expected a full 1080x2340 frame, got {image.shape}')
     tab = active_tab(image)
     panel = read_panel(reader, image)
+    panel_texts = panel.pop('_texts')
     if panel['exp_to_max'] is None and panel['level'] is None:
         raise NotGrowth(f'{name}: the 強化詳情 panel (levels and Exp to max) is not readable: not the 強化合成 material screen')
     x1, y1, x2, y2 = TARGET_THUMB
     ok, png = cv2.imencode('.png', image[y1:y2, x1:x2])
     warnings = []
-    tiles = read_materials(reader, image)
+    tiles, list_texts = read_materials(reader, image)
     if any(t['owned'] is None for t in tiles):
         warnings.append(f'{sum(t["owned"] is None for t in tiles)} owned counts unreadable (null)')
     if any(t['attribute'] is None for t in tiles):
@@ -210,7 +218,7 @@ def read_image(image, reader, name=''):
                             portrait_sha256=hashlib.sha256(png.tobytes()).hexdigest(), name=None),
                 exp_to_max=panel['exp_to_max'], skill_exp_to_max=panel['skill_exp_to_max'],
                 bonus_percent=panel['bonus_percent'], fee=panel['fee'], materials=tiles, warnings=warnings,
-                _crop=image[y1:y2, x1:x2])
+                _crop=image[y1:y2, x1:x2], _texts=list_texts + panel_texts)
 
 
 def read_frame(path, reader=None):
@@ -252,6 +260,7 @@ def main(argv=None):
         for path in a.frame:
             r = read_frame(path, reader)
             crop = r.pop('_crop')
+            r.pop('_texts', None)
             if a.save_crop:
                 with a.save_crop.open('xb') as f:
                     f.write(cv2.imencode('.png', crop)[1].tobytes())

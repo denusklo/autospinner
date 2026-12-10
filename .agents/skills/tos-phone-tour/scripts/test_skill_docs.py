@@ -118,7 +118,8 @@ KEY_OPTIONS = {
     'inventory.py': ['capture', 'record', 'export'], 'teams.py': ['candidate'], 'glossary.py': ['--fetch'],
     'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes', '--update', '--sort-check'],
     'update_scan.py': ['export', 'plan'], 'growth_read.py': ['--json', '--save-crop'], 'growth_plan.py': ['--goal', '--reserve'],
-    'dismantle_candidates.py': ['--cache', '--out'], 'replay_session.py': ['--tool', 'WORSE', 'RECORDING ENDS'],
+    'dismantle_candidates.py': ['--cache', '--out'], 'growth.py': ['--dry', '--wrap', 'Exit codes'],
+    'replay_session.py': ['--tool', 'WORSE', 'RECORDING ENDS'],
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 

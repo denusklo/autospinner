@@ -117,7 +117,7 @@ Built: `sticky`, `blessed`, `shot` states; `phone/tools/state_kinds.py` recognis
 
 ## F. User rules for cards (2026-12-09)
 
-- **The user presses the final confirm himself** for every dismantle (分解), sale and feed (強化合成): the agent prepares the selection, stops at the preview or confirm dialog with it open, reports target, materials, experience, level after, fee or coins, and waits. The agent never presses that last 確定.
+- **The user presses the final confirm himself** for every dismantle (分解), sale and feed (強化合成): the agent prepares the selection, stops at the preview or confirm dialog with it open, reports target, materials, experience, level after, fee or coins, and waits. The agent never presses that last 確定. For 強化合成 `growth.py` does the preparation and refuses every tap in the 確定 and 填滿經驗值 zones.
 - **Never merge duplicate cards into each other** (user: "never B"): extra copies of a card stay as separate cards unless the user names the exact cards and the operation.
 - **Feeding material cards (強化素材) into a card needs a plan first**: for each material its real use from the wiki (experience, skill level, evolution or other), the receiving card, experience gained, level reached and coin cost; then the user's approval of the exact cards.
 - 移至素材背包 accepts only cards the game lists as movable (Dual Max / Skill Lv. Max): the 14 強化素材 cards of the 2026-12-09 scan are not movable.
@@ -134,5 +134,6 @@ Built: `sticky`, `blessed`, `shot` states; `phone/tools/state_kinds.py` recognis
 - **Next on the phone.** The arena test of `phone/screenshots/arena-task/ARENA-1210-PLAN.md` (Sonnet against Haiku as operator, seconds per turn).
 - **Next on the phone.** Read the 預設隊伍 tab before a relic entry; then 淪喪於光芒 over USB; then an update scan.
 - **Open Mediums.** Review 60 M1 (`board_answers.py` frame check wording and test); review 62 and 64 leftovers are fixed. Review 55 M4 is fixed.
-- **Open, not built.** A tapping tool for card growth (the user presses every final confirm); helper selection (A5); a combo counter reader for STATUS.
+- **Built, not proven on the phone (work order 67).** `growth.py` (tos-backpack): drives 強化合成 from an approved plan file up to the 確定 button and stops; `--dry` reads only; the selection by tile tap was never recorded, so the first live use is `--max-taps 1` (one tap, check, undo). Plan for 淪喪於光芒 地獄級 with team 1-27: [relic-dark-plan.md](relic-dark-plan.md) (three waves unlikely, four uncertain). Run sheet: `phone/screenshots/arena-task/SATURDAY-RUN-SHEET.md`.
+- **Open, not built.** Helper selection (A5); a combo counter reader for STATUS; scrolling in `growth.py` (the plan must use the first screen of the list).
 - **Tests.** Full check about 190 to 260 s for 86 files; fast tier about 40 s. After a solver or reader change run `node docs/shared-harness/regen-test-caches.js`.

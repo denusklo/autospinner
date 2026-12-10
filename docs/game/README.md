@@ -13,5 +13,5 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | A touch ends the move (shot rows), exact first-batch rune count, enhanced runes | [rune-states.md](rune-states.md), `spin.sh --help` (work order 61) |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
 | What do the rune states mean (frozen, iced, race rune, hurricane ...)? | [rune-states.md](rune-states.md) |
-| Unbuilt mechanics and tool work | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |
+| What is built, proven live or open; unbuilt mechanics | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |
 | What does the solver do today? | [algorithm.js](../../algorithm.js), [verify.js](../../verify.js) |

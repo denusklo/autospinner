@@ -209,6 +209,22 @@ class WikiSkinData(unittest.TestCase):
             self.assertEqual(glossary.skin_numbers(1047, self.cache, True), [])  # no skin: cached as empty
         self.assertIsNone(glossary.skin_numbers(1048, self.cache, False))        # not cached, no fetch: unknown
 
+    def test_an_old_empty_skin_list_is_asked_again_with_fetch_only(self):   # review 51 L
+        import os
+        import time
+        for text, want in (('|name=x\n|skinto =\n', []), ('|skinto = 6038', [6038])):
+            cache = self.cache / want.__repr__()
+            cache.mkdir()
+            with patch.object(glossary, 'request_url', return_value=self.packet(text)):
+                glossary.skin_numbers(1047, cache, True)
+            old = time.time() - 31 * 86400
+            os.utime(cache / '1047-skins.json', (old, old))
+            with patch.object(glossary, 'request_url', return_value=self.packet('|skinto = 6999')) as api:
+                self.assertEqual(glossary.skin_numbers(1047, cache, False), want)      # offline: never asked
+                again = glossary.skin_numbers(1047, cache, True)
+            self.assertEqual(again, want if want else [6999])                          # empty: asked again; a list is kept
+            self.assertEqual(api.call_count, 0 if want else 1)
+
     def test_bad_skinto_is_refused_and_not_cached(self):
         for text in ('|skinto = 61x7', '|skinto = 1\n|skinto = 2'):
             with patch.object(glossary, 'request_url', return_value=self.packet(text)), self.assertRaises(ValueError):

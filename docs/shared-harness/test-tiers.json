@@ -7,6 +7,7 @@
     ".agents/skills/tos-team-glossary/scripts/test_card_numbers.py",
     ".agents/skills/tos-team-glossary/scripts/test_glossary.py",
     ".agents/skills/tos-team-glossary/scripts/test_scan_backpack_scroll.py",
+    ".agents/skills/tos-team-glossary/scripts/test_update_scan.py",
     "phone/test-have-search.js",
     "phone/test-ladder.js",
     "phone/test-relic-61.js",

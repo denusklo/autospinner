@@ -407,10 +407,13 @@ class PreTouch:
                 if '+' in flags:
                     # Review 62 M1/M2: the reader's `+` is the old shield overlay, and the picture of blessed is the same. The user
                     # has not said that the two are one state, so a `+` cell needs an answer for `shield` as well.
+                    # Review 62 round 2 (Medium): the handling is checked, not only that a rule exists. The old shield and the blessed
+                    # rune look the same, so the cell is played as its base colour only if BOTH answers say so.
                     handling, reason = self._rules().kind_handling('shield')
                     if handling is None:
                         raise Refused(f'Rune state blessed at {cell[0]},{cell[1]} is flagged `+` (the old state shield looks the same): {reason}. '
                                       'No touch. ' + ASK_KIND.format(cells=f'{cell[0]},{cell[1]}', state='shield'))
+                    self._kind_answer('shield', [cell], ORDINARY_HANDLING)   # a given handling must be the ordinary one too
                 self._blessed_colour(frame, cell, kinds['blessed'])
             explained.add(cell)
         return explained

@@ -116,7 +116,9 @@ KEY_OPTIONS = {
     'ask_user.py': ['--wait', '--card', 'RUNE STATES'], 'known_states.py': ['--crop', '--disguise-ruled-out'],
     'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'], 'layout.py': ['status', 'RE-TOUR', 'crop'], 'learn.py': ['answer', 'Which reader learns'],
     'inventory.py': ['capture', 'record', 'export'], 'teams.py': ['candidate'], 'glossary.py': ['--fetch'],
-    'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes'],
+    'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes', '--update', '--sort-check'],
+    'update_scan.py': ['export', 'plan'], 'growth_read.py': ['--json', '--save-crop'], 'growth_plan.py': ['--goal', '--reserve'],
+    'dismantle_candidates.py': ['--cache', '--out'],
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 
@@ -136,7 +138,7 @@ def index_commands(name):
         word = token.split()[0]
         if word.startswith('$S/'):
             found.append(INDEX_ROOT[name]/word[3:])
-        elif word.startswith('phone/tools/'):
+        elif word.startswith('phone/tools/') or word.startswith('.agents/skills/'):
             found.append(ROOT/word)
     return found
 

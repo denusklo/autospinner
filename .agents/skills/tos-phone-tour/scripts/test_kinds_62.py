@@ -455,6 +455,35 @@ class Round2(Answers):
         pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
         self.assertTrue(any('the picture is the same as the old state shield' in n for n in pre.notes))
 
+    def test_the_shield_handling_must_be_the_ordinary_one_too(self):
+        """Review 62 round 2 (Medium): `blessed` normal plus `shield` do not touch / must clear / ... contradict each other; the `+` cell
+        of w7 (5,0) is then refused with the handling named, never played as a plain base-colour rune."""
+        for n, handling in enumerate(('do not touch', 'must clear', 'must not clear', 'clear only if useful')):
+            with self.subTest(handling=handling):
+                self.review = self.data/f'review-shield-{n}'   # one answer store per case: answers of different cases would conflict
+                text = self.refused('w7', answers=BLESSED + THORN + [('shield', 'dark', handling, 'blessed-w4b-31.png')])
+                self.assertIn(f'the user answered the handling "{handling}"', text)
+                self.assertIn('No touch', text)
+        self.review = self.data/'review-shield-ok'
+        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)    # both ordinary: accepted, as before
+        self.assertTrue(any('the picture is the same as the old state shield' in n for n in pre.notes))
+        # the blessed answer alone is still not enough
+        self.review = self.data/'review-shield-none'
+        self.assertIn('old state shield looks the same', self.refused('w7', answers=BLESSED + THORN))
+
+    @unittest.skipUnless((SHOTS/'relic-run/w7ref.png').is_file(), 'saved frame relic-run/w7ref.png not found (set TOS_SHOTS)')
+    def test_the_saved_frame_w7ref_itself_with_a_contradicting_shield_answer(self):
+        ref = cv2.imread(str(SHOTS/'relic-run/w7ref.png'))
+        self.assertTrue((ref[620:1070] == cv2.imread(str(FIX/'w7-board.png'))).all())   # the fixture board is this frame's board
+        for answer in BLESSED + THORN + [('shield', 'dark', 'must clear', 'blessed-w4b-31.png')]:
+            self.answer(*answer)
+        path = self.data/'w7ref.png'
+        self.assertTrue(cv2.imwrite(str(path), ref))
+        text = plan_of('w7')
+        with self.assertRaises(special_cells.Refused) as caught:
+            special_cells.PreTouch(path, review=self.review, route=route_of(text), plan_text=text).preflight()
+        self.assertIn('the user answered the handling "must clear"', str(caught.exception))
+
     def test_a_missing_plan_letter_is_logged_for_a_blessed_cell(self):
         pre = self.accepted('w6', answers=BLESSED)
         self.assertTrue(any('plan letter not checked' in n for n in pre.notes))

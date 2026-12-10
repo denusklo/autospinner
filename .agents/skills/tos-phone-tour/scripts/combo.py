@@ -28,6 +28,7 @@ ROI = (170, 900, 540, 1070)          # x0, y0, x1, y1 of the counter area in a 5
 SEARCH = (55, 30, 200, 165)          # x0, y0, x1, y1 inside the ROI where a digit can be (it drops in from the top right)
 SCALES = (0.9, 1.0, 1.1)
 THRESHOLD = 0.80
+PREFILTER = 0.55                     # at the plain scale; the best score of a frame without a counter is 0.72 over all scales
 UNITS_X = (150, 186)                 # centre x of the units digit inside the ROI (settled 163 to 169; 180 while it drops in)
 GAP = (26, 52)                       # distance from a digit to the digit on its right (settled: 38); numbers grow to the left
 NAMES = ('0', '1', '1b', '2', '3', '3b', '4', '4b', '5', '6', '6b', '7', '7b', '8', '9')   # b: a second look of the same digit
@@ -66,11 +67,17 @@ def templates():
     return _loaded
 
 
-def candidates(area):
-    """Best match per digit in the search window: [(score, digit, centre x, centre y)], best first."""
+def candidates(area, quick=False):
+    """Best match per digit in the search window: [(score, digit, centre x, centre y)], best first.
+    QUICK: when no digit reaches PREFILTER at the plain scale, stop there (a frame without a counter costs a third); a counter
+    that is mid-animation at another scale is then read on a later frame."""
     x0, y0, x1, y1 = SEARCH
     window = area[y0:y1, x0:x1]
     found = []
+    if quick:
+        top = max(float(cv2.matchTemplate(window, scaled[1][1], cv2.TM_CCOEFF_NORMED).max()) for scaled in templates().values())
+        if top < PREFILTER:
+            return [(top, '?', 0, 0)]
     for name, scaled in templates().items():
         best = (-1.0, 0, 0)
         for scale, template in scaled:
@@ -85,7 +92,7 @@ def candidates(area):
 def read_area(area):
     """Reading of one counter area, or None when no number is on it (or it cannot be read with certainty)."""
     keep = []
-    for score, digit, x, y in candidates(area):
+    for score, digit, x, y in candidates(area, quick=True):
         if score >= THRESHOLD and all(abs(x - k[2]) >= 20 for k in keep):
             keep.append((score, digit, x, y))
     keep.sort(key=lambda k: k[2])

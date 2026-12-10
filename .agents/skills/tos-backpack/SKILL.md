@@ -26,3 +26,4 @@ Procedures (audit duplicates, label portraits, verify each selected copy) are in
 | Ask the user about a card | `phone/tools/ask_user.py` |
 | Read a 強化合成 material screen from a saved frame (no taps) | `scripts/growth_read.py FRAME [--json]` |
 | Plan the least-waste material selection without reserved materials (the user presses the final 確定) | `scripts/growth_plan.py READ.json` |
+| Information list: low-rarity cards of a scan that look safe / keep / unknown (wiki, team tags; no phone, no approval) | `scripts/dismantle_candidates.py --cache DIR --out MD` |

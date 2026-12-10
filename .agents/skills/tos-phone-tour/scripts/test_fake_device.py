@@ -1,0 +1,228 @@
+"""Work order 65: the fake phone and the pure parts of the replay rig. Synthetic frames, no recorded data, no solver, no OCR, no
+adb, no touch. (The slow test test_replay_session.py replays real recorded sessions.)"""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+import drag
+import fake_device as fd
+import replay_session as rs
+import touch_profile
+
+SERIAL = 'd6c36aba'
+PATH = [(0, 0), (1, 0), (1, 1), (2, 1)]
+
+
+def frame(value):
+    return bytes([value]) * fd.RAW_BYTES
+
+
+def device(**kw):
+    scene = fd.Scene('t1', pre=[frame(1)], gate=frame(2), post=frame(3), after=frame(4), **kw)
+    return fd.FakeDevice([scene, fd.Scene('t2', pre=[frame(5)])], serial=SERIAL)
+
+
+def adb(*args):
+    return subprocess.check_output(['adb', '-s', SERIAL, *args])
+
+
+class Clock(unittest.TestCase):
+    def test_sleep_moves_the_clock_and_names_never_repeat(self):
+        clock = fd.FakeClock(start=10.0)
+        clock.sleep(2.5)
+        clock.sleep(-1)
+        self.assertEqual(clock.monotonic(), 12.5)
+        self.assertNotEqual(clock.time_ns(), clock.time_ns())
+
+
+class Seam(unittest.TestCase):
+    def test_queries_and_frames_come_from_the_recording(self):
+        dev = device()
+        with dev.installed():
+            self.assertIn(b'Awake', adb('shell', 'dumpsys power'))
+            self.assertIn(b'com.madhead.tos.zh/', adb('shell', 'dumpsys window | grep mCurrentFocus'))
+            self.assertIn(b'cur=1080x2340', adb('shell', 'dumpsys window displays'))
+            self.assertIn(b'level: 80', adb('shell', 'dumpsys battery'))
+            drag.capture_ready(['adb', '-s', SERIAL])   # the real guard runs against the fake answers
+            self.assertEqual(drag.capture_raw(['adb', '-s', SERIAL])[:2], bytes([1, 1]))
+
+    def test_frames_follow_the_drag_and_the_next_scene_after_it(self):
+        dev = device()
+        cmd = ['adb', '-s', SERIAL]
+        with dev.installed():
+            self.assertEqual(drag.capture_raw(cmd)[:1], bytes([1]))             # planning capture
+            dev.begin_drag()
+            self.assertEqual(drag.capture_raw(cmd)[:1], bytes([2]))             # gate capture, before touch-down
+            with dev.stream(cmd, None) as stream:
+                stream.write(b'd 0 90 1330 100\nc\n')
+                stream.write(b'm 0 120 1330 100\nc\n')
+                stream.write(b'u 0\nc\n')
+            self.assertEqual(drag.capture_raw(cmd)[:1], bytes([3]))             # after the release: the recorded last sample
+            dev.end_drag()
+            self.assertEqual(drag.capture_raw(cmd)[:1], bytes([5]))             # next scene
+        self.assertEqual([e[1] for e in dev.drags[0].events], ['d', 'm', 'u'])
+
+    def test_the_stream_records_the_cells_of_a_real_schedule(self):
+        dev = device()
+        profile = touch_profile.FAST_HOLD
+        with dev.installed():
+            dev.begin_drag()
+            with dev.stream(['adb', '-s', SERIAL], None) as stream:
+                for kind, x, y in ((k, x, y) for _, k, x, y in touch_profile.timeline(list(touch_profile.points(PATH, profile)), profile)):
+                    stream.write(touch_profile.packet(kind, x, y))
+            dev.end_drag()
+        self.assertEqual(dev.drags[0].cells(), PATH)
+
+    def test_a_missing_frame_stops_the_run_and_no_tool_swallows_it(self):
+        dev = fd.FakeDevice([fd.Scene('t1', pre=[frame(1)], repeat_pre=False)], serial=SERIAL)
+        cmd = ['adb', '-s', SERIAL]
+        with dev.installed():
+            drag.capture_raw(cmd)
+            with self.assertRaises(fd.RecordingEnded) as stop:
+                try:
+                    drag.capture_raw(cmd)
+                except Exception:   # what the tools do with errors: must not catch it
+                    self.fail('RecordingEnded was caught as an Exception')
+            self.assertIn('RECORDING ENDS', str(stop.exception))
+            dev.begin_drag()
+            with self.assertRaisesRegex(fd.RecordingEnded, 'gate'):
+                drag.capture_raw(cmd)
+
+    def test_the_post_frame_of_an_unsettled_drag_is_served_once_then_the_window_ends(self):
+        dev = device(post_mode='ends')
+        cmd = ['adb', '-s', SERIAL]
+        with dev.installed():
+            dev.begin_drag()
+            drag.capture_raw(cmd)
+            with dev.stream(cmd, None) as stream:
+                stream.write(b'd 0 90 1330 100\nc\nu 0\nc\n')
+            before = dev.clock.now
+            drag.capture_raw(cmd)
+            self.assertLess(dev.clock.now - before, 5)
+            drag.capture_raw(cmd)
+            self.assertGreater(dev.clock.now - before, 1000)   # the live window ended without a stable board
+            dev.end_drag()
+
+    def test_no_real_adb_and_a_pinned_serial(self):
+        dev = device()
+        with dev.installed():
+            with self.assertRaises(fd.RecordingEnded):
+                subprocess.Popen(['adb', 'devices'])
+            with self.assertRaisesRegex(fd.RecordingEnded, 'pinned'):
+                subprocess.check_output(['adb', '-s', 'other', 'shell', 'dumpsys power'])
+            with self.assertRaisesRegex(fd.RecordingEnded, 'no answer'):
+                adb('shell', 'input tap 1 1')
+            self.assertEqual(subprocess.check_output(['python', '-c', 'print(7)']).strip(), b'7')   # other commands run for real
+
+    def test_frames_from_png_use_the_status_reduction(self):
+        import cv2
+        import numpy as np
+        with tempfile.TemporaryDirectory() as folder:
+            png = Path(folder) / 'a.png'
+            cv2.imwrite(str(png), np.full((2340, 1080, 3), (10, 20, 30), np.uint8))
+            data = fd.raw_bytes(png)
+        self.assertEqual((len(data), data[:3]), (fd.RAW_BYTES, bytes([30, 20, 10])))   # BGR file, RGB bytes
+
+
+LOG = '''2026-12-09T19:00:00+08:00 | 1-before.png | tap 540,2172 | battle-bar
+2026-12-09T19:15:45+08:00 | t1 | guarded spin --first-combos 5+ --dry | t1.log
+2026-12-09T19:15:48+08:00 | t1 | guarded spin exit 0 | do not retry automatically
+2026-12-09T19:16:03+08:00 | t2 | guarded spin --first-combos=5+ | t2.log
+2026-12-09T19:16:06.1+08:00 | t2 | cell 1,0 Heart: not pixel-identical, accepted by rule a (tolerant match)
+2026-12-09T19:16:06.2+08:00 | drag-gate-17968.raw | t2.ref.raw | t2.log | animated=none | guard one drag from (0, 0), 26 moves
+2026-12-09T19:16:23.0+08:00 | drag-gate-17968.raw | capture_age_s=0.485 | down_attempted=True | profile=fast-hold | schedule=host | stream_exit=137 | observer=raw | samples=13 changed=True stable_s=1.016 | down_to_up_ms=5328.0
+2026-12-09T19:16:23.1+08:00 | drag-gate-17968.raw | exit=0 | Changed board remained stable; screen check passed.
+2026-12-09T19:16:23+08:00 | t2 | guarded spin exit 0 | do not retry automatically
+2026-12-09T19:16:30+08:00 | t2 | STATUS wave=? hp=1/2 (50%) enemy_cd=? board=ordinary screen=battle changed=yes combos_seen=?
+2026-12-09T19:17:00+08:00 | t3 | guarded spin --first-combos=5+ | t3.log
+2026-12-09T19:17:05+08:00 | t3 | guarded spin exit 1 | do not retry automatically
+2026-12-09T19:17:30.1+08:00 | drag-gate-17969.raw | t3.ref.raw | t3.log | animated=none | guard one drag from (0, 0), 20 moves
+2026-12-09T19:17:40.1+08:00 | drag-gate-17969.raw | exit=3 | Touch-down attempted; drag outcome uncertain.
+2026-12-09T19:18:14.1+08:00 | drag-gate-17970.raw | b1w3-ref.png | b1w3.plan | animated=none | guard one drag from (1, 2), 20 moves
+2026-12-09T19:18:21.7+08:00 | drag-gate-17970.raw | exit=0 | Changed board remained stable; screen check passed.
+2026-12-09T19:20:00.1+08:00 | drag-gate-17971.raw | w7ref.png | w7plan.log | animated=none | guard one drag from (5, 0), 19 moves
+2026-12-09T19:20:00.2+08:00 | exception move | relic W4: the commander checked the frame | skipped [(2, 0, 'Water^')]
+2026-12-09T19:20:09.1+08:00 | drag-gate-17971.raw | exit=0 | Changed board remained stable; screen check passed.
+2026-12-09T19:21:00.1+08:00 | drag-gate-17972.raw | w7ref.png | w7plan.log | animated=none | guard one drag from (5, 0), 19 moves
+2026-12-09T19:21:01.1+08:00 | drag-gate-17972.raw | exit=1 | Refused before touch.
+'''
+
+
+class Parsing(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        (Path(self.dir.name) / 'actions.log').write_text(LOG, encoding='utf-8')
+        self.turns = {t.name: t for t in rs.parse_actions(Path(self.dir.name))}
+
+    def test_turns_options_and_live_outcomes(self):
+        t1, t2, t3, w3 = (self.turns[n] for n in ('t1', 't2', 't3', 'b1w3'))
+        self.assertEqual((t1.options, t1.dry, rs.live_state(t1)), (['--first-combos=5+', '--dry'], True, 'dry-ok'))   # `--x 5+` is joined as spin.sh does
+        self.assertEqual((rs.live_state(t2), t2.gate['profile'], t2.gate['schedule'], t2.gate['samples']), ('played', 'fast-hold', 'host', '13'))
+        self.assertEqual(t2.status[:12], 'STATUS wave=')
+        self.assertEqual(len(t2.live_notes), 1)
+        self.assertEqual(rs.live_state(t3), 'refused')                              # the spin was refused ...
+        self.assertEqual((t3.manual or {}).get('exit'), 3)                          # ... and the commander sent it by hand (uncertain)
+        self.assertEqual((w3.kind, rs.live_state(w3), w3.ref, w3.plan), ('drag', 'played', 'b1w3-ref.png', 'b1w3.plan'))
+
+    def test_order_is_the_recorded_order(self):
+        self.assertEqual([t.name for t in rs.parse_actions(Path(self.dir.name))], ['t1', 't2', 't3', 'b1w3', 'w7plan', 'w7plan#2'])
+
+    def test_an_exception_move_is_not_a_move_that_the_guard_accepted(self):
+        exception, refused = self.turns['w7plan'], self.turns['w7plan#2']
+        self.assertEqual(rs.live_state(exception), 'exception')      # played live only because the commander's script skipped cells of the guard
+        self.assertEqual(rs.live_state(refused), 'refused')
+        self.assertEqual(rs.live_state(self.turns['b1w3']), 'played')
+
+
+PLAN_OK = '''[TOS] BOARD_ROW0=Heart,Water,Wood,Wood,Fire,Fire
+[TOS] SOLVE ms=2678 engine=HaveSearch start=1,0 moves=3 first=5 firstAttr=5 firstRunes=15 combos=7 chains=2 weight=38
+[TOS] PATH=1,0 1,1 1,2 2,2
+[TOS] FIRST_WAVE_HAVE_RESULT=Water:3,Fire:3 ok
+[TOS] FIRST_WAVE_CLEARED=1,0 2,0
+[TOS] DRY_RUN=1 (no touch sent)
+'''
+
+
+class Constraints(unittest.TestCase):
+    def check(self, options, text=PLAN_OK):
+        return rs.constraints(options, rs.plan_facts(text))
+
+    def test_a_plan_that_keeps_its_options_breaks_nothing(self):
+        self.assertEqual(self.check(['--first-combos=5+', '--first-wave-have=w,f', '--start=1,0', '--end=2,2', '--stop-rows=4']), [])
+
+    def test_combo_floor_exact_count_and_cells_not_to_touch(self):
+        self.assertTrue(self.check(['--first-combos=6+']))
+        self.assertTrue(self.check(['--first-combos=6']))
+        self.assertEqual(self.check(['--first-combos=5']), [])
+        self.assertTrue(self.check(['--stop-cell=1,1']))                   # passes through 1,1
+        self.assertEqual(self.check(['--stop-cell=2,2']), [])             # may END on it
+        self.assertTrue(self.check(['--stop-cell=1,0']))                   # may not start on it
+        self.assertTrue(self.check(['--start=0,0']))
+        self.assertTrue(self.check(['--end=1,2']))
+
+    def test_a_missing_or_failed_result_line_is_a_broken_shield(self):
+        self.assertTrue(self.check(['--first-wave-no=d']))                 # no FIRST_WAVE_NO_RESULT line at all
+        self.assertTrue(self.check(['--first-wave-have=w,f'], PLAN_OK.replace(' ok', ' FAIL')))
+        self.assertEqual(rs.constraints([], rs.plan_facts('')), ['no plan'])
+
+
+class Status(unittest.TestCase):
+    def test_only_a_recorded_value_that_changed_is_a_difference(self):
+        old = 'STATUS wave=? hp=212919/212919 (100%) enemy_hp=? enemy_cd=1,1 board=ordinary screen=battle changed=no combos_seen=? combos_planned=8'
+        self.assertEqual(rs.status_diff(old, old), [])
+        self.assertEqual(rs.status_diff(old, old.replace('enemy_hp=?', 'enemy_hp=100%').replace('wave=?', 'wave=new')), [])   # a field that the old line could not read
+        self.assertEqual(rs.status_diff(old, old.replace('changed=no', 'changed=yes')), ['changed: no -> yes'])
+        self.assertEqual(rs.status_diff(old, old.replace('board=ordinary', 'board=special:2,3')), ['board: ordinary -> special:2,3'])
+
+    def test_summary_table_counts_each_verdict(self):
+        rows = [rs.Row('s', 'a', 'spin', 'played', 'played', rs.SAME), rs.Row('s', 'b', 'spin', 'refused', 'played', rs.BETTER),
+                rs.Row('s', 'c', 'spin', 'played', 'refused', rs.WORSE), rs.Row('s', 'd', 'spin', 'played', '-', rs.CANNOT)]
+        self.assertEqual(rs.summary(rows), {'same': 1, 'better': 1, 'WORSE': 1, 'cannot-replay': 1})
+        self.assertIn('WORSE', rs.table({'s': rows}))
+
+
+if __name__ == '__main__':
+    unittest.main()

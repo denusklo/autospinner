@@ -1,0 +1,71 @@
+"""Work order 65, point 5 (tier slow): the replay rig itself must not rot. Two short recorded sessions are replayed through today's
+tools against the fake phone: one weapon stage (arena-task/run10: two turns) and the first turns of one arena battle (arena-1209: an
+accepted turn with a user answer, the killing turn whose live drag ended exit 3, a hand-sent puzzle drag), and turn.py with an arena
+plan over the first two defenders of that battle. Recorded data comes from the main folder (TOS_SHOTS, TOS_CELLS_DATA, TOS_REVIEW; a
+builder worktree reads the main folder by itself); the tests are skipped when it is absent. The solver and the OCR model run for
+real, so nothing here asserts a time: only verdicts, outcomes and facts of the plan."""
+import os
+from pathlib import Path
+import unittest
+
+import replay_session as rs
+
+rs.use_main_folder_data()
+SHOTS = rs.data_root()
+WEAPON = SHOTS / 'arena-task' / 'run10'
+ARENA = SHOTS / 'arena-1209'
+
+
+def rows_of(session, names):
+    by_name = {r.name: r for r in rs.run_spin(session, only=set(names), out=lambda line: None)}
+    return by_name
+
+
+@unittest.skipUnless((WEAPON / 'actions.log').is_file() and (WEAPON / 'e1.ref.raw').is_file(), 'recorded session arena-task/run10 not found (set TOS_SHOTS)')
+class WeaponStage(unittest.TestCase):
+    def test_both_turns_play_through_today_s_pipeline(self):
+        rows = rows_of('arena-task/run10', ['e1', 'e2'])
+        self.assertEqual(set(rows), {'e1', 'e2'})
+        e1, e2 = rows['e1'], rows['e2']
+        self.assertEqual((e1.live, e1.now, e1.verdict), ('played', 'played', rs.SAME), e1.line())
+        self.assertIn('touch', e1.line())
+        self.assertNotIn(rs.WORSE, (e1.verdict, e2.verdict), e2.line())
+        # e2 was refused live (the cell gate) and sent by hand; the replay shows what today's gate says about the same frame
+        self.assertEqual(e2.live, 'refused')
+        self.assertEqual(e2.verdict, rs.BETTER, e2.line())
+
+
+@unittest.skipUnless((ARENA / 'actions.log').is_file() and (ARENA / 't2.ref.raw').is_file(), 'recorded session arena-1209 not found (set TOS_SHOTS)')
+class ArenaBattle(unittest.TestCase):
+    def test_turns_of_the_first_battle(self):
+        rows = rows_of('arena-1209', ['t2', 't5', 't6', 'b1w3'])
+        self.assertEqual(set(rows), {'t2', 't5', 't6', 'b1w3'})
+        for row in rows.values():
+            self.assertNotEqual(row.verdict, rs.WORSE, row.line())
+            self.assertNotEqual(row.verdict, rs.CANNOT, row.line())
+        self.assertEqual((rows['t2'].live, rows['t2'].now), ('played', 'played'))
+        self.assertIn('rule', rows['t5'].line())                                    # a user answer opens the cell gate (rule b)
+        self.assertEqual((rows['t6'].live, rows['t6'].now, rows['t6'].verdict), ('uncertain', 'played', rs.BETTER), rows['t6'].line())
+        self.assertIn('route same', rows['t6'].line())
+        self.assertEqual((rows['b1w3'].kind, rows['b1w3'].now), ('drag', 'played'))
+
+    def test_turn_py_plays_the_first_defenders_with_an_arena_plan_and_stops_at_the_puzzle_wave(self):
+        import tempfile
+        import turn_replay
+        folder = rs.resolve('arena-1209')
+        turns = rs.parse_actions(folder)
+        battle = turn_replay.split_battles(folder, turns)[0]
+        moves = turn_replay.moves_of(folder, battle)
+        self.assertGreaterEqual(len(moves), 3)
+        first_three = battle[:battle.index(next(t for t in battle if t.name == 'b1w3')) + 1]   # t1..t3 and the hand-sent puzzle wave
+        with tempfile.TemporaryDirectory() as work:
+            ctx = rs.make_context('arena-1209', work)
+            rows = turn_replay.play_battle('arena-1209', folder, 1, first_three, ctx)
+        self.assertTrue(rows)
+        self.assertNotIn(rs.WORSE, [r.verdict for r in rows], [r.line() for r in rows])
+        text = '\n'.join(r.line() for r in rows)
+        self.assertIn('plan_handoff', text)                                        # the puzzle wave is on agent: the loop stops there
+
+
+if __name__ == '__main__':
+    unittest.main()

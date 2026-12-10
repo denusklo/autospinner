@@ -14,7 +14,8 @@
     "phone/test-puzzle-mode.js",
     ".agents/skills/tos-phone-tour/scripts/test_ladder_frame.py",
     ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py",
-    ".agents/skills/tos-phone-tour/scripts/test_wo63.py"
+    ".agents/skills/tos-phone-tour/scripts/test_wo63.py",
+    ".agents/skills/tos-phone-tour/scripts/test_replay_session.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

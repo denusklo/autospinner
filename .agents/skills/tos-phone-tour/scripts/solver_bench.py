@@ -30,7 +30,8 @@ WORKERS = 8                  # beam shards: a state count depends on it (replay_
 STATES = 4000000             # autospin.js DEFAULT_SEARCH_STATES; no wall-clock cap (--search-ms=0)
 LIMITS = {'fast-hold': touch_profile.FAST_HOLD, 'conservative': touch_profile.CONSERVATIVE}
 FLOORS = ('f5', 'f6', 'f7', 'f8', 'f9')   # explicit first-batch floors N+ (the ladder of work order 59 runs inside the limit)
-TARGETS = ('floor', 'max', 'total') + FLOORS + ('auto',)
+CAP_MS = 8000                # autospin.js DEFAULT_SEARCH_MS: the wall-clock cap that spin.sh and turn.py really run with (review 70 round 1, M1)
+TARGETS = ('floor', 'max', 'total') + FLOORS + ('auto', 'autocap')
 KINDS = ('plain', 'colour shield', 'clear-all', 'start/end', 'exact count', 'puzzle')
 NOT_CONSTRAINTS = ('--dry', '--first-combos', '--beam', '--max-path', '--move-time-ms')   # the floor and the pins are not wave constraints
 
@@ -139,14 +140,14 @@ def target_flags(board, target):
         flags += ['--first-combos=max']
     elif target == 'total':
         flags += ([f'--first-combos={board["exact"].split("=", 1)[1]}'] if board['exact'] else []) + ['--total-combos=max']
-    elif target == 'auto':
+    elif target in ('auto', 'autocap'):   # autocap = the same flags, run with the real wall cap and the real worker count (see bench_board)
         flags += [f'--first-combos={board["exact"].split("=", 1)[1]}'] if board['exact'] else []
         flags += ['--combo-policy=auto']
     return flags
 
 
-def solver_command(board_file, flags, limit, workers=WORKERS, states=STATES):
-    return ['node', str(PHONE / 'autospin.js'), '--dry', '--board', str(board_file), '--raw-board-log', '--work-log', '--search-ms=0',
+def solver_command(board_file, flags, limit, workers=WORKERS, states=STATES, search_ms=0):
+    return ['node', str(PHONE / 'autospin.js'), '--dry', '--board', str(board_file), '--raw-board-log', '--work-log', f'--search-ms={search_ms}',
             f'--search-states={states}', f'--workers={workers}', f'--max-moves={limit}', *flags]
 
 
@@ -170,12 +171,12 @@ def parse_run(text):
     return out
 
 
-def run_solver(board, flags, limit, workers=WORKERS, states=STATES, timeout=600):
+def run_solver(board, flags, limit, workers=WORKERS, states=STATES, timeout=600, search_ms=0):
     with tempfile.TemporaryDirectory(prefix='bench-') as tmp:
         file = Path(tmp) / 'board.txt'
         file.write_text(board_text(board), encoding='utf-8')
         started = time.time()
-        proc = subprocess.run(solver_command(file, flags, limit, workers, states), capture_output=True, text=True, encoding='utf-8',
+        proc = subprocess.run(solver_command(file, flags, limit, workers, states, search_ms), capture_output=True, text=True, encoding='utf-8',
                               errors='replace', timeout=timeout)
         seconds = round(time.time() - started, 2)
     text = proc.stdout + proc.stderr
@@ -236,7 +237,8 @@ def bench_board(board, targets, limits, workers=WORKERS, states=STATES, out=None
                                  first=None, combos=None, moves=None, states=None, ms=None, seconds=0, reason='a lower floor was not found under this limit',
                                  path=None, problems=[], policy=[]))
                 continue
-            result = run_solver(board, flags, limit, workers, states)
+            capped = target == 'autocap'   # the real default of the tool: 8 s wall cap, cores - 1 workers. NOT repeatable (it depends on the machine and its load)
+            result = run_solver(board, flags, limit, max(1, (os.cpu_count() or 2) - 1) if capped else workers, states, search_ms=CAP_MS if capped else 0)
             if target in FLOORS and result['status'] != 'found':
                 missed.add(limit_name)
             problems = check_result(board, flags, result, None)   # `max` against the live first batch is a finding (report table 4), not a broken constraint
@@ -452,50 +454,51 @@ def report(boards, rows, puzzles=(), skipped=None, limits=None):
     lines.append('')
     lines.append(f'{named} of {len(allids)} boards have a plan with at least one more first-batch combo, or two more total combos, than the live run.')
     lines.append('')
-    autos = [r for r in rows if r['target'] == 'auto']
-    if autos:
-        lines += ['### 7. The combo policy (`--combo-policy=auto`, no explicit target) against the live plan', '',
-                  'Compared only where the live route fits the limit (a live plan of 29 moves cannot be matched inside 23 cells: that is the limit, not the policy). '
-                  '"better" = more total combos, or as many and more first-batch combos; "worse" = fewer total combos or (as many and fewer first-batch combos).', '',
-                  '| limit | boards with a plan now | live route fits | better | same | worse | no plan now | median states | max states | median seconds here | constraints hold |', '|---|---|---|---|---|---|---|---|---|---|---|']
-        worse_names = []
-        for l in limits:
-            sub = [r for r in autos if r['limit'] == l]
-            ok = [r for r in sub if r['status'] == 'found']
-            better = same = worse = fits = 0
-            for r in ok:
-                lv = info[r['board']]['live']
-                if not lv['valid'] or lv['first'] is None or lv['moves'] is None or lv['moves'] > limits[l]:
-                    continue
-                fits += 1
-                a, b = (r['combos'], r['first']), (lv['combos'], lv['first'])
-                if a > b:
-                    better += 1
-                elif a == b:
-                    same += 1
-                else:
-                    worse += 1
-                    worse_names.append(f'{r["board"]} {l}: now {r["first"]}/{r["combos"]} live {lv["first"]}/{lv["combos"]}')
-            lines.append(f'| {l} | {len(ok)} of {len(sub)} | {fits} | {better} | {same} | {worse} | {len(sub) - len(ok)} | {median([r["states"] for r in ok])} | '
-                         f'{max([r["states"] or 0 for r in ok], default=None)} | {median([r["seconds"] for r in ok])} | {sum(1 for r in ok if not r.get("problems"))} of {len(ok)} |')
-        lines.append('')
-        if worse_names:
-            lines += ['Worse than the live plan (the live route fits the limit):'] + [f'- {n}' for n in worse_names] + ['']
-        lines += ['By wave kind (policy first/total median against the best of all other targets, same limit):', '',
-                  '| kind | limit | boards | policy median first | policy median total | best-other median first | best-other median total | policy below best-other total | policy equal or above |', '|---|---|---|---|---|---|---|---|---|']
-        for kind in KINDS[:-1]:
+    for tname, label in (('auto', 'work budget only, no time cap (repeatable)'), ('autocap', 'with the 8 s wall cap and cores - 1 workers, as spin.sh and turn.py run it (machine dependent)')):
+        autos = [r for r in rows if r['target'] == tname]
+        if autos:
+            lines += ['### 7. The combo policy (`--combo-policy=auto`, no explicit target) against the live plan: ' + label, '',
+                      'Compared only where the live route fits the limit (a live plan of 29 moves cannot be matched inside 23 cells: that is the limit, not the policy). '
+                      '"better" = more total combos, or as many and more first-batch combos; "worse" = fewer total combos or (as many and fewer first-batch combos).', '',
+                      '| limit | boards with a plan now | live route fits | better | same | worse | no plan now | median states | max states | median seconds here | constraints hold |', '|---|---|---|---|---|---|---|---|---|---|---|']
+            worse_names = []
             for l in limits:
-                ids = [b for b in by_board if info[b]['kind'] == kind]
-                pair = []
-                for b in ids:
-                    a = next((r for r in by_board[b] if r['target'] == 'auto' and r['limit'] == l and r['status'] == 'found'), None)
-                    others = [r for r in by_board[b] if r['target'] != 'auto' and r['limit'] == l and r['status'] == 'found']
-                    if a and others:
-                        pair.append((a, max(others, key=lambda r: (r['combos'], r['first']))))
-                if pair:
-                    lines.append(f'| {kind} | {l} | {len(pair)} | {median([a["first"] for a, o in pair])} | {median([a["combos"] for a, o in pair])} | {median([o["first"] for a, o in pair])} | '
-                                 f'{median([o["combos"] for a, o in pair])} | {sum(1 for a, o in pair if a["combos"] < o["combos"])} | {sum(1 for a, o in pair if a["combos"] >= o["combos"])} |')
-        lines.append('')
+                sub = [r for r in autos if r['limit'] == l]
+                ok = [r for r in sub if r['status'] == 'found']
+                better = same = worse = fits = 0
+                for r in ok:
+                    lv = info[r['board']]['live']
+                    if not lv['valid'] or lv['first'] is None or lv['moves'] is None or lv['moves'] > limits[l]:
+                        continue
+                    fits += 1
+                    a, b = (r['combos'], r['first']), (lv['combos'], lv['first'])
+                    if a > b:
+                        better += 1
+                    elif a == b:
+                        same += 1
+                    else:
+                        worse += 1
+                        worse_names.append(f'{r["board"]} {l}: now {r["first"]}/{r["combos"]} live {lv["first"]}/{lv["combos"]}')
+                lines.append(f'| {l} | {len(ok)} of {len(sub)} | {fits} | {better} | {same} | {worse} | {len(sub) - len(ok)} | {median([r["states"] for r in ok])} | '
+                             f'{max([r["states"] or 0 for r in ok], default=None)} | {median([r["seconds"] for r in ok])} | {sum(1 for r in ok if not r.get("problems"))} of {len(ok)} |')
+            lines.append('')
+            if worse_names:
+                lines += ['Worse than the live plan (the live route fits the limit):'] + [f'- {n}' for n in worse_names] + ['']
+            lines += ['By wave kind (policy first/total median against the best of all other targets, same limit):', '',
+                      '| kind | limit | boards | policy median first | policy median total | best-other median first | best-other median total | policy below best-other total | policy equal or above |', '|---|---|---|---|---|---|---|---|---|']
+            for kind in KINDS[:-1]:
+                for l in limits:
+                    ids = [b for b in by_board if info[b]['kind'] == kind]
+                    pair = []
+                    for b in ids:
+                        a = next((r for r in by_board[b] if r['target'] == tname and r['limit'] == l and r['status'] == 'found'), None)
+                        others = [r for r in by_board[b] if r['target'] not in ('auto', 'autocap') and r['limit'] == l and r['status'] == 'found']
+                        if a and others:
+                            pair.append((a, max(others, key=lambda r: (r['combos'], r['first']))))
+                    if pair:
+                        lines.append(f'| {kind} | {l} | {len(pair)} | {median([a["first"] for a, o in pair])} | {median([a["combos"] for a, o in pair])} | {median([o["first"] for a, o in pair])} | '
+                                     f'{median([o["combos"] for a, o in pair])} | {sum(1 for a, o in pair if a["combos"] < o["combos"])} | {sum(1 for a, o in pair if a["combos"] >= o["combos"])} |')
+            lines.append('')
     if puzzles:
         lines += ['### 6. Puzzle waves (work clock, mask of the recorded plan)', '', '| board | live (first, moves) | target | limit | combos | moves | work ms | floor reached |', '|---|---|---|---|---|---|---|---|']
         for r in puzzles:

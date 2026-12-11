@@ -125,6 +125,34 @@ class Boards(unittest.TestCase):
         self.assertGreater(sb.move_limits(7000)['fast-hold'], 120)       # move time 5 s + 2 s from the leader
 
 
+class Round2(unittest.TestCase):
+    """Review 70 round 1: the benchmark runs the tool as it runs live; the arena template no longer caps the route at 16."""
+
+    def test_autocap_is_the_policy_with_the_real_wall_cap(self):
+        board = dict(constraints=['--clear-all=f'], exact='', live=dict(floor=''))
+        self.assertEqual(sb.target_flags(board, 'autocap'), sb.target_flags(board, 'auto'))
+        self.assertIn('autocap', sb.TARGETS)
+        self.assertEqual(sb.CAP_MS, 8000)                                  # = autospin.js DEFAULT_SEARCH_MS
+        self.assertIn('--search-ms=8000', sb.solver_command('b.txt', [], 120, 15, sb.STATES, 8000))
+        self.assertIn('--search-ms=0', sb.solver_command('b.txt', [], 120))   # every other target: no cap, repeatable
+
+    def test_autocap_has_its_own_report_table(self):
+        row = dict(board='s:a', kind='plain', target='autocap', limit='fast-hold', status='found', first=5, combos=8, moves=24, states=900000,
+                   ms=5, seconds=7.0, path=[(0, 0)], problems=[], reason='')
+        boards = [dict(id='s:a', kind='plain', session='s', turns=['a'], live=dict(first=5, combos=7, moves=24, floor='5+', state='played', valid=True))]
+        text = sb.report(boards, [row], [], {}, sb.move_limits())
+        self.assertIn('8 s wall cap and cores - 1 workers', text)
+
+    def test_the_arena_template_does_not_cap_the_route(self):
+        data = json.loads((stage_plan.PLANS / 'arena.json').read_text(encoding='utf-8-sig'))
+        self.assertNotIn('max-path', data['defaults'])                    # 16 cells made the policy and the old default play 2 to 5 combos
+        self.assertEqual(data['defaults'], {'beam': '800'})
+        stage_plan.load(stage_plan.PLANS / 'arena.json')                  # still a valid plan
+        wave = data['waves'][0]
+        flags = [f'--{k}={v}' for k, v in (data['defaults'] | wave['solver']).items()]
+        self.assertEqual(turn.policy_flags(flags, True), ['--combo-policy=auto'])
+
+
 class Parser(unittest.TestCase):
     def test_found(self):
         text = plan_log(7, 8, 30) + '[TOS] SEARCH_WORK states=4242 of 4000000\n'

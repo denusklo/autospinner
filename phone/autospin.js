@@ -2112,7 +2112,7 @@ const DEFAULT_SEARCH_MS = 8000;
 // --first-attr-combos, --total-combos, --rearrange, --convert, --want-group) and without a pin (--beam / --max-path without --ladder)
 // the policy CLIMBS: it solves the wave with a first-batch floor that is cheap, then with a floor one higher than what it got, and so on,
 // keeping the best plan, until a floor is not met, the floor ceiling for the route limit is reached or the work budget is used. A last
-// step (--total-combos=max) spends part of what is left on the total count. The plan with the most total combos (then the most first-batch
+// step (--total-combos=max, with the first batch that the climb reached as its floor) spends part of what is left on the total count. The plan with the most total combos (then the most first-batch
 // combos, then the fewest moves) is printed, so the policy never ends below a plan that it already had; it never undercuts a floor because
 // it has none. Each step is a complete solve with its own flags (the same code path as a typed target, so every gate and check is the
 // same) inside ONE budget: --search-states and --search-ms are shared by all steps, the route limit (--max-moves) holds for all.
@@ -2124,11 +2124,14 @@ const POLICY_TARGET_FLAGS = ['--first-combos', '--first-min-combos', '--first-ru
 const COMBO_POLICY = {
   // plain: 5+ is found in every recorded plain board (17 thousand states), 6+ and 7+ at a long route limit too; 4+ and 3+ are the way down
   'plain': {start: 5, down: [4, 3], climb: true, total: true},
-  // a wave with colour conditions, clear-all or a start/end pin: its own constraints first (a plan at once, or the reason why not), then the
-  // climb from 5+; a floor that costs the whole share when it is not met (2 to 4 million states here) ends the climb
-  'colour-shield': {start: 'base', climbFrom: 5, climb: true, total: true},
-  'clear-all': {start: 'base', climbFrom: 5, climb: true, total: true},
-  'start-end': {start: 'base', climbFrom: 5, climb: true, total: true},
+  // a wave with colour conditions, clear-all or a start/end pin (review 70 round 1, M2): its own constraints FIRST, with 40 % of the budget (a plan at once,
+  // the same plan as the old default: the replay of the recorded five-colour shield needs it with a budget of 1 million states), then the typed floor 5+ with
+  // 90 % of what is left after the quarter for the total step (a first step with 30 % of 8 s cut the recorded relic wave 1 short: typed 5+ needs 950 thousand
+  // states and 2.7 s). A floor that is not met ends the climb. So the policy is not below the old default, and not below what one typed 5+ finds
+  // inside the same budget.
+  'colour-shield': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  'clear-all': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  'start-end': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
 };
 // The highest first-batch floor the climb tries for a route limit in cells (benchmark: with 23 cells 7+ in 6 of 24 boards at 1.7 million states for each miss and 8+ never;
 // with 120 cells 8+ in 15 of 28 plain boards).
@@ -2144,8 +2147,8 @@ const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|fir
 const policyBetter = (a, b) => b === null || a.combos > b.combos || (a.combos === b.combos && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
-  // --min-total-combos N: the floor of the plan (stage plan field min_total_combos). The policy never lowers it: its ceiling is at least N
-  // and a result below it is printed. Only the policy reads it.
+  // --min-total-combos N: the floor of the plan (stage plan field min_total_combos). The policy never lowers it: a result below it is printed
+  // (it is a TOTAL floor, so it does not change the first-batch ceiling). Only the policy reads it.
   const planFloor = Number((args.find(a => a.startsWith('--min-total-combos=')) || '=0').split('=')[1]);
   const rest = args.filter(a => !a.startsWith('--combo-policy') && !a.startsWith('--min-total-combos'));
   const value = flagList.length === 1 && flagList[0].startsWith('--combo-policy=') ? flagList[0].slice('--combo-policy='.length) : null;
@@ -2167,7 +2170,7 @@ async function runComboPolicy(args) {
   const numArg = (name, def) => { const a = rest.find(x => x.startsWith(name + '=')); return a ? Number(a.slice(name.length + 1)) : def; };
   const totalStates = numArg('--search-states', DEFAULT_SEARCH_STATES), totalMs = numArg('--search-ms', DEFAULT_SEARCH_MS);
   const base = rest.filter(a => !a.startsWith('--search-states=') && !a.startsWith('--search-ms='));
-  const limit = numArg('--max-moves', null), ceiling = Math.max(policyCeiling(limit), planFloor);
+  const limit = numArg('--max-moves', null), ceiling = policyCeiling(limit);   // the plan floor is a TOTAL floor: it does not raise the first-batch ceiling (review 70 round 1, M3)
   console.log(`[TOS] POLICY auto kind=${kind} start=${spec.start} climb=${spec.climb ? 'yes' : 'no'} total=${spec.total ? 'yes' : 'no'} floor ceiling=${ceiling}+${planFloor ? ` plan floor=${planFloor}` : ''} work budget ${totalStates} states${totalMs > 0 ? ` and ${totalMs} ms` : ', no time cap'}${limit ? `, route limit ${limit} moves` : ''}`);
   // A frame is read from stdin once; every step solves the same frame.
   const fsMod = require('fs'), realRead = fsMod.readFileSync;
@@ -2175,7 +2178,7 @@ async function runComboPolicy(args) {
   fsMod.readFileSync = function (p, ...more) { return p === 0 && frame ? frame : realRead.call(fsMod, p, ...more); };
   const realLog = console.log, realArgv = process.argv, realExit = process.exitCode;
   const started = Date.now();
-  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0;
+  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0, missed = Infinity, climbed = false;
   // The total finisher keeps a quarter of the budget: a climb step that is not met costs its whole share, and must not use up what the last step needs.
   const keepStates = spec.total ? Math.floor(totalStates * 0.25) : 0, keepMs = spec.total && totalMs > 0 ? Math.floor(totalMs * 0.25) : 0;
   const attempt = async (flags, share, final = false, keep = false) => {
@@ -2210,21 +2213,23 @@ async function runComboPolicy(args) {
   const floor = n => [`--first-combos=${n}+`];
   const room = () => statesLeft > 0 && (totalMs <= 0 || Date.now() - started < totalMs);
   try {
-    let r = spec.start === 'base' ? await attempt([], 0.3) : await attempt(floor(spec.start), 0.3);
-    for (const n of spec.down ?? []) { if (r.met || !r.stepDown || !room()) break; r = await attempt(floor(n), 0.5); }
+    let r = spec.start === 'base' ? await attempt([], spec.baseShare ?? 0.3) : await attempt(floor(spec.start), 0.3);
+    if (!r.met && r.stepDown && spec.start !== 'base') missed = spec.start;   // (a start floor that was not met)
+    for (const n of spec.down ?? []) { if (r.met || !r.stepDown || !room()) break; r = await attempt(floor(n), 0.5); if (!r.met && r.stepDown) missed = Math.min(missed, n); }
     if (!r.met && spec.start !== 'base' && r.stepDown && room()) r = await attempt([], 1, true);
     if (!best && !r.stepDown) realLog(`[TOS] POLICY stops: step ${count} failed for a reason that no other target changes`);
     // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
     // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
     while (best && spec.climb && room()) {
-      const n = Math.max(reachedFirst + 1, spec.climbFrom ?? 0);
-      if (n > ceiling) break;
+      const n = climbed || !spec.climbFrom ? reachedFirst + 1 : spec.climbFrom;   // the first climb step of a constrained wave is the typed floor 5+, even when its own constraints gave a first batch of 5 (the 5+ plan can have more total combos)
+      if (n > ceiling || n >= missed) break;   // a floor that was not met is not tried again, and no higher one is
       if (statesLeft - keepStates < 100000 || (totalMs > 0 && totalMs - (Date.now() - started) - keepMs < 300)) break;   // what is left belongs to the finisher
-      const c = await attempt(floor(n), 0.5, false, true);
+      const c = await attempt(floor(n), spec.climbShare ?? 0.5, false, true);
+      climbed = true;
       if (!c.met) break;
     }
     // Finish: the total count. A plan from this step only replaces the best one when it has more total combos (or as many and more first-batch combos).
-    if (best && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max'], 0.6);
+    if (best && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max', `--first-combos=${Math.max(1, reachedFirst)}+`], 0.6);   // review 70 round 2: the total step keeps the first batch that the climb reached (a first batch of 2 for 1 more total combo was the live finding on arena u1)
   } finally {
     console.log = realLog; process.argv = realArgv; fsMod.readFileSync = realRead;
   }

@@ -49,7 +49,7 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 // What the recorded live plan of each board had (first batch, total, moves): the policy must not give less.
-const LIVE = { 'plain-t3': { first: 5, total: 8 }, 'shield-x7': { first: 5, total: 7 }, 'clearall-s7': { first: 5, total: 7 }, };
+const LIVE = { 'plain-t3': { first: 5, total: 8 }, 'shield-x7': { first: 5, total: 7 }, 'clearall-s7': { first: 5, total: 7 }, 'shield-w1a': { first: 5, total: 8 } };
 
 test('plain board: the policy starts at 5+, climbs, keeps the best plan; no regression against the live plan; independent replay agrees', async () => {
   const r = await run(['--board', board('plain-t3'), '--combo-policy=auto', `--max-moves=${FAST_HOLD}`, ...BUDGET]);
@@ -59,7 +59,7 @@ test('plain board: the policy starts at 5+, climbs, keeps the best plan; no regr
   assert.match(p[1], /^\[TOS\] POLICY step 1 target=first-combos=5\+ result=met /, p[1]);
   const steps = p.filter(l => /^\[TOS\] POLICY step /.test(l));
   assert.ok(steps.length >= 3, 'the climb has at least the 5+ step, one higher floor and the total step: ' + p.join('\n'));
-  assert.match(steps[steps.length - 1], /target=total-combos=max /, 'the last step is the total finisher');
+  assert.match(steps[steps.length - 1], /target=total-combos=max first-combos=\d+\+ /, 'the last step is the total finisher and keeps the first batch that the climb reached (review 70 round 2)');
   // floors rise by one above the first batch of the best plan so far
   const floors = steps.map(l => l.match(/target=first-combos=(\d+)\+/)).filter(Boolean).map(m => +m[1]);
   assert.ok(floors.every((f, i) => i === 0 || f > floors[i - 1]), 'floors rise: ' + floors);
@@ -83,7 +83,8 @@ test('colour shield (first-wave-have d,l): its own constraints first, the climb 
   assert.strictEqual(r.code, 0, r.out);
   const p = policy(r.out);
   assert.match(p[0], /kind=colour-shield start=base /, p[0]);
-  assert.match(p[1], /step 1 target=constraints only result=met /, p[1]);
+  assert.match(p[1], /step 1 target=constraints only result=met /, p[1]);   // the plan of the old default first, then the typed floor (review 70 round 1, M2)
+  assert.match(p[2], /step 2 target=first-combos=5\+ /, p[2]);
   const s = solve(r.out);
   assert.ok(s.first >= LIVE['shield-x7'].first && s.combos >= LIVE['shield-x7'].total, JSON.stringify(s));
   const { sim } = replay('shield-x7', r.out);
@@ -91,6 +92,25 @@ test('colour shield (first-wave-have d,l): its own constraints first, the climb 
   assert.strictEqual(sim.totalCombos, s.combos);
   assert.ok(sim.firstClearedByType[4] > 0 && sim.firstClearedByType[3] > 0, 'Dark and Light clear in the first batch');
   assert.match(r.out, /FIRST_WAVE_HAVE_RESULT=.* ok/);
+});
+
+test('review 70 M2: colour shield wave relic-run w1a (first-wave-have d): the policy is not below what ONE typed 5+ finds in the same budget', async () => {
+  const typed = await run(['--board', board('shield-w1a'), '--first-wave-have=d', '--first-combos=5+', `--max-moves=${FAST_HOLD}`, '--search-ms=0', '--search-states=4000000', '--workers=8']);
+  assert.strictEqual(typed.code, 0, typed.out);
+  const t = solve(typed.out);
+  assert.ok(t.first >= 5 && t.combos >= 8, 'the typed floor finds the live plan or better: ' + JSON.stringify(t));
+  const r = await run(['--board', board('shield-w1a'), '--first-wave-have=d', '--combo-policy=auto', `--max-moves=${FAST_HOLD}`, '--search-ms=0', '--search-states=4000000', '--workers=8']);
+  assert.strictEqual(r.code, 0, r.out);
+  const p = policy(r.out);
+  assert.match(p[1], /step 1 target=constraints only result=met /, p.join('\n'));
+  assert.match(p[2], /step 2 target=first-combos=5\+ result=met /, p.join('\n'));
+  const s = solve(r.out);
+  assert.ok(s.first >= t.first && s.combos >= t.combos, `policy ${JSON.stringify(s)} against one typed 5+ ${JSON.stringify(t)}`);
+  assert.ok(s.first >= LIVE['shield-w1a'].first && s.combos >= LIVE['shield-w1a'].total, JSON.stringify(s));
+  const { sim } = replay('shield-w1a', r.out);
+  assert.strictEqual(sim.firstCombos, s.first);
+  assert.strictEqual(sim.totalCombos, s.combos);
+  assert.ok(sim.firstClearedByType[4] > 0, 'Dark clears in the first batch');
 });
 
 test('clear-all Fire: the climb keeps every Fire rune in the first batch', async () => {
@@ -111,9 +131,13 @@ test('a board where only a low floor exists (clear-all Fire inside 23 cells: fir
   const r = await run(['--board', board('clearall-s7'), '--clear-all=f', '--combo-policy=auto', '--min-total-combos=9', `--max-moves=${CONSERVATIVE}`, '--search-ms=0', '--search-states=1500000', '--workers=4']);
   assert.strictEqual(r.code, 0, r.out);
   const p = policy(r.out);
-  assert.match(p[0], /floor ceiling=9\+ plan floor=9 /, 'the plan floor raises the ceiling: ' + p[0]);
+  assert.match(p[0], /floor ceiling=6\+ plan floor=9 /, 'the plan floor is a total floor: it does not raise the first-batch ceiling (review 70 M3): ' + p[0]);
   assert.match(p[1], /step 1 target=constraints only result=met /, p[1]);
+  assert.match(p[2], /step 2 target=first-combos=5\+ result=short /, p[2]);   // 5+ is not reachable with every Fire rune cleared inside 23 cells
   const steps = p.filter(l => /^\[TOS\] POLICY step /.test(l));
+  const asked = steps.map(l => l.match(/target=first-combos=(\d+)\+/)).filter(Boolean).map(m => +m[1]);
+  assert.strictEqual(new Set(asked).size, asked.length, 'a floor that was not met is not asked again: ' + asked);
+  assert.ok(asked.every(f => f <= 6 || f === 5), 'no floor above the ceiling of 23 cells: ' + asked);
   assert.ok(steps.some(l => /target=first-combos=5\+ result=short /.test(l)), 'the 5+ floor is not reachable in 23 cells with every Fire rune cleared:\n' + p.join('\n'));
   const s = solve(r.out);
   assert.ok(s.moves <= CONSERVATIVE && s.first <= 4, JSON.stringify(s));
@@ -122,6 +146,18 @@ test('a board where only a low floor exists (clear-all Fire inside 23 cells: fir
   const { sim } = replay('clearall-s7', r.out);
   assert.strictEqual(sim.firstClearedByType[1], letters('clearall-s7').flat().filter(t => t === 1).length);
   assert.ok(!/ABORT|MISS|WARNING|INFEASIBLE/i.test(p.join('\n')), p.join('\n'));
+});
+
+test('review 70 L3: with the wall cap of the tool the policy ends in time and prints the best plan so far (generous limit, no exact time)', async () => {
+  const started = Date.now();
+  const r = await run(['--board', board('plain-t3'), '--combo-policy=auto', `--max-moves=${FAST_HOLD}`, '--search-ms=1500', '--workers=4']);
+  const seconds = (Date.now() - started) / 1000;
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(seconds < 30, 'the cap is checked between steps: ' + seconds + ' s');
+  const s = solve(r.out);
+  assert.ok(s.first >= 5 && s.combos >= 5, JSON.stringify(s));
+  assert.ok(policy(r.out).some(l => / chosen step /.test(l)));
+  assert.match(r.out, /\[TOS\] DRY_RUN=1 \(no touch sent\)\s*$/);
 });
 
 test('the ceiling follows the route limit: 6+ with 23 cells, 8+ with 40, 9+ with 120', async () => {

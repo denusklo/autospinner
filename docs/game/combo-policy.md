@@ -103,4 +103,5 @@ cd C:\Projects\autospinner-wt\<order>
 ...solver_bench.py puzzle --out RESULTS.jsonl
 ...solver_bench.py report --out RESULTS.jsonl
 node phone/test-combo-policy.js          # the policy on recorded boards (slow tier)
+node phone/test-puzzle-policy.js         # the policy of puzzle mode (slow tier)
 ```

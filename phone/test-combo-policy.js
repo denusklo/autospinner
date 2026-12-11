@@ -2,15 +2,13 @@
 // Work order 70: the combo policy (autospin.js --combo-policy=auto) and --total-combos, on recorded boards.
 // Boards: phone/fixtures/policy/*.board, taken from the plan logs of the recorded sessions (arena-1209, arena-t1) with the constraints of their
 // waves: plain, colour shield (first-wave-have d,l), clear-all Fire, exact first-batch count 6, and a board where only a low floor exists
-// (first batch 4 at most). The puzzle wave is the saved arena-1209 battle 1 wave 3 board. Counts of work (states), never a clock: every run
-// passes --search-ms=0 and a states budget; the puzzle search runs on the work clock of work order 60.
+// (first batch 4 at most). Counts of work (states), never a clock: every run passes --search-ms=0 and a states budget. The puzzle policy is in
+// test-puzzle-policy.js (own file: the puzzle search is the slowest part).
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { Board, BoardSimulator } = require('../algorithm.js');
-const { runPuzzle } = require('./puzzle-mode');
-const { withWorkClock } = require('./work-clock');
 
 const AUTOSPIN = path.join(__dirname, 'autospin.js');
 const FIX = path.join(__dirname, 'fixtures', 'policy');
@@ -187,30 +185,6 @@ test('--total-combos N+ is a floor with the ladder, max spends the budget on wid
   assert.match(impossible.out, /ABORT=total-combos combos=\d+ required>=30/);
   const bad = await run(['--board', board('plain-t3'), '--total-combos=abc']);
   assert.match(bad.out, /ABORT=total-combos use --total-combos N\+/);
-});
-
-test('puzzle wave (arena-1209 battle 1 wave 3): the policy puts 7+ above the plan floor, steps down, says it is below the plan floor; a typed floor pins', async () => {
-  const wave3 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'puzzle-route', 'arena-1209-b1w3.json'), 'utf8'));
-  const logs = [], real = console.log;
-  await withWorkClock(async () => {
-    process.env.ANDROID_SERIAL = 'fixture';
-    const io = { capture: () => ({ w: 1080, h: 2340, off: 0 }), types: () => wave3.types };
-    console.log = (...a) => logs.push(a.join(' '));
-    try {
-      const mask = '3,1;4,1;5,1;5,2;5,3';
-      const auto = await runPuzzle(['--puzzle', mask, '--dry', '--combo-policy', 'auto', '--max-moves', '120'], io);
-      assert.ok(auto.combos >= 3, 'the recorded live plan had 1 combo; 3 exist');
-      assert.ok(auto.path.length - 1 <= 120);
-      const pinned = logs.length;
-      await assert.rejects(runPuzzle(['--puzzle', mask, '--dry', '--combo-policy', 'auto', '--first-combos', '5+', '--max-moves', '120', '--time-ms', '2000'], io), /No verified/);
-      assert.ok(!logs.slice(pinned).some(l => /POLICY/.test(l)), 'a typed floor pins: no POLICY line');
-      await assert.rejects(runPuzzle(['--puzzle', mask, '--dry', '--combo-policy', 'maybe'], io), /Invalid --combo-policy/);
-    } finally { console.log = real; }
-  });
-  assert.ok(logs.some(l => /^\[TOS\] POLICY puzzle floors=7\+,5\+,4\+,3\+,1\+ /.test(l)), logs.join('\n'));
-  assert.ok(logs.some(l => /^\[TOS\] POLICY puzzle result is below the plan floor 5\+: floor reached 3\+/.test(l)), logs.join('\n'));
-  assert.ok(logs.some(l => /PUZZLE_FLOOR=3\+ tried=7\+,5\+,4\+,3\+ stepped_down=yes/.test(l)), logs.join('\n'));
-  assert.ok(!logs.some(l => /ABORT|MISS|WARNING|INFEASIBLE/i.test(l)), 'no refusal word for turn.py');
 });
 
 (async () => {

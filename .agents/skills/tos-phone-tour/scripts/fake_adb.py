@@ -32,7 +32,7 @@ from pathlib import Path
 RAW_W, RAW_H = 540, 1170
 RAW_BYTES = RAW_W * RAW_H * 3
 NATIVE = (1080, 2340)
-TAP_TOLERANCE = 110            # a tap within this many pixels (each axis) of the recorded button counts as that button
+TAP_TOLERANCE = 60             # a tap within this many pixels (each axis) of the recorded point counts as that button (review 69: a live button is often small)
 POST_IDLE_S = 8.0              # a post-release window that nobody ends by `drag-end` is over after this many idle seconds
 BLOCK_S = float(os.environ.get('TOS_FAKE_BLOCK_S') or 60)   # a capture that the live window never got back (a recorded exit 3) hangs this long
 MAATOUCH_MARK = 'com.shxyke.MaaTouch.App'
@@ -50,7 +50,7 @@ class Refusal(Exception):
 
 class Lock:
     """One lock for the state folder: an exclusive file. Held only while the state is read and written, never while a stream is open."""
-    def __init__(self, path, timeout=30.0, stale=20.0):
+    def __init__(self, path, timeout=30.0, stale=60.0):
         self.path, self.timeout, self.stale, self.fd = Path(path), timeout, stale, None
 
     def __enter__(self):
@@ -65,7 +65,8 @@ class Lock:
                     if time.time() - self.path.stat().st_mtime > self.stale:
                         self.path.unlink()
                         continue
-                except OSError:
+                except OSError:   # the holder has it open (Windows) or it just went: look again after a short wait, never a busy loop
+                    time.sleep(0.01)
                     continue
                 if time.monotonic() > end:
                     raise Refusal(f'the state lock {self.path} stayed busy for {self.timeout:g} s')
@@ -75,7 +76,8 @@ class Lock:
         if self.fd is not None:
             os.close(self.fd)
             try:
-                self.path.unlink()
+                if self.path.read_text() == str(os.getpid()):   # only our own lock: a waiter may have broken an old one and made its own
+                    self.path.unlink()
             except OSError:
                 pass
 
@@ -518,6 +520,8 @@ def main(argv):
         append_line(folder / 'adb.jsonl', event)
     if first:
         say(NOTE)
+    elif not os.environ.get('TOS_FAKE_CMD') and args[:1] not in (['fake-note'], ['fake-mark']):
+        say(f'FAKE PHONE: recorded battle {session["session"]}, not a real phone.')   # review 69 M1: a raw adb says it on EVERY call
     if error is not None:
         say(f'FAKE PHONE: {error}')
         return 1

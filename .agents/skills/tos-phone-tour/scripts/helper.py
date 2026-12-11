@@ -26,6 +26,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import adb_seam  # noqa: E402  (work order 69: the one seam that decides which adb is started)
 import helptext  # noqa: E402
 import screen  # noqa: E402
 from ocr import contains, normalize  # noqa: E402
@@ -511,7 +512,7 @@ class Phone:
             raise Stop(DEVICE, 'Set TOS_SERIAL to the verified phone serial.')
         if not self.run.is_dir():
             raise Stop(REFUSED, f'RUN is not an existing directory: {self.run}')
-        self.adb = ['adb', '-s', self.serial]
+        self.adb = adb_seam.command(self.serial)
         self.number = 1
         while list(self.run.glob(f'helper-{self.number:02d}-*')):
             self.number += 1

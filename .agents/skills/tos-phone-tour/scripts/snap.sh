@@ -4,7 +4,7 @@
 set -euo pipefail
 # Work order 69: with TOS_FAKE_SESSION set every adb call goes to the fake phone (fake_adb.py), never to a real adb, and the waits that
 # only give a real phone time to react (nap) are skipped. ADB is the argv prefix of the adb program (a bash array).
-fake_on() { [[ -n ${TOS_FAKE_SESSION:-} && ${TOS_FAKE_SESSION:-} != 0 ]]; }
+fake_on() { local v=${TOS_FAKE_SESSION:-}; v=${v//[[:space:]]/}; [[ -n $v && $v != 0 ]]; }   # the same rule as adb_seam.py and fake_guard.js: trimmed, empty and 0 are off
 ADB=(adb)
 if fake_on; then
   tools_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -15,6 +15,9 @@ if fake_on; then
   if [[ -z ${TOS_FAKE_CMD:-} ]]; then   # one command of the operator (a script that this one runs does not count again)
     export TOS_FAKE_CMD=$(basename -- "$0")
     "${ADB[@]}" fake-note "$TOS_FAKE_CMD" >/dev/null 2>&1 || true
+    # Review 69 M1: EVERY command says it in its first and its last line (stderr), so that a recorded picture is never read as live.
+    printf 'FAKE PHONE: recorded battle %s, not a real phone. A drag shows the recorded result whatever route is sent.\n' "$TOS_FAKE_SESSION" >&2
+    trap 'printf "FAKE PHONE: nothing above happened on a real device (%s).\n" "$TOS_FAKE_SESSION" >&2' EXIT
   fi
 fi
 nap() { fake_on || sleep "$1"; }

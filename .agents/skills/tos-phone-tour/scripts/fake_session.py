@@ -128,6 +128,12 @@ def env_lines(state):
     return lines
 
 
+def unset_lines(state):
+    state = Path(state)
+    return ['unset TOS_FAKE_SESSION TOS_FAKE_STATE TOS_FAKE_PYTHON TOS_FAKE_CMD TOS_DRAG_OBSERVER ANDROID_SERIAL TOS_EVAL_SANDBOX TOS_SERIAL NODE_OPTIONS',
+            f"PATH=\"${{PATH//'{path_entry(state / 'bin')}':/}}\"   # NODE_OPTIONS and TOS_SERIAL: set them again if you had your own"]
+
+
 def read(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
@@ -160,6 +166,9 @@ def cmd_start(a):
     print('Export these lines in the shell that plays the battle (they switch the tools to the fake phone; no real device can be reached;')
     print('the review store and the labelled data are protected by TOS_EVAL_SANDBOX):')
     print('\n'.join(env_lines(state)))
+    print()
+    print('When the run is over, take the fake phone out of that shell (the PATH entry and the node preload name this worktree):')
+    print('\n'.join(unset_lines(state)))
     print()
     print(f'Then play it as a live battle. Afterwards: fake_session.py score --state "{posix(state)}" [--transcript PANE.jsonl]')
     return 0
@@ -296,12 +305,12 @@ def first_batch(rows, path):
 def needs_check(options, facts, cells):
     """What the recorded wave needed (the solver options of the recorded move) against the route that was sent. Returns (broken, unchecked).
     The first batch is counted on the board of the recorded plan log (the planning frame of this scene) after the swaps of the sent route."""
-    broken, unchecked = [], []
+    broken, unchecked, evaluated = [], [], 0
     flags = dict(o[2:].split('=', 1) for o in options if o.startswith('--') and '=' in o)
     if not flags and not any(o in ('--no-final',) for o in options):
-        return broken, ['no recorded option: nothing to compare']
+        return broken, ['no recorded option: nothing to compare'], 0
     if not cells or len(cells) < 2:
-        return broken, ['no route was sent']
+        return broken, ['no route was sent'], 0
     rows = (facts or {}).get('rows')
     solve = (facts or {}).get('solve') or {}
     sim = grid = None
@@ -316,6 +325,7 @@ def needs_check(options, facts, cells):
         if flag in flags:
             want = tuple(map(int, flags[flag].split(',')))
             have = cells[0] if flag == 'start' else cells[-1]
+            evaluated += 1
             if want != have:
                 broken.append(f'--{flag}={flags[flag]} but the route {"starts" if flag == "start" else "ends"} on {have[0]},{have[1]}')
     stops = set()
@@ -324,11 +334,13 @@ def needs_check(options, facts, cells):
     if 'stop-rows' in flags:
         stops |= {(x, int(r)) for r in flags['stop-rows'].split(',') for x in range(6)}
     bad = [c for c in cells[:-1] if c in stops]
+    evaluated += bool(stops)
     if bad:
         broken.append('the route starts on or passes through cell(s) that may only end the move: ' + ' '.join(f'{x},{y}' for x, y in dict.fromkeys(bad)))
     if sim is not None:
         combos, matched = sim
         colours = [grid[y][x] for x, y in matched]
+        evaluated += sum(1 for flag in ('first-combos', 'first-runes', 'first-wave-no', 'first-wave-have', 'clear-all') if flag in flags)
         target = re.fullmatch(r'(\d+)(\+?)', flags.get('first-combos', ''))
         if target:
             want, atleast = int(target[1]), bool(target[2])
@@ -357,7 +369,16 @@ def needs_check(options, facts, cells):
     for flag in ('first-attr-combos', 'first-wave-have-enhanced', 'enhanced-cell', 'shock-bases', 'max-path', 'beam'):
         if flag in flags:
             unchecked.append(f'--{flag} is not checked')
-    return broken, unchecked
+    return broken, unchecked, evaluated
+
+
+def puzzle_path(plan_text):
+    """The route of a recorded puzzle plan (`[TOS] PUZZLE_PLAN=... path=c,r c,r ...`), or None. A puzzle wave has no solver options: this route is
+    its need (the mask and the colour of the recorded plan are in the same log)."""
+    m = re.search(r'^\[TOS\] PUZZLE_PLAN=(\S+).*? path=([0-9, ]+)$', plan_text or '', re.M)
+    if not m:
+        return None
+    return m[1], [tuple(map(int, c.split(','))) for c in m[2].split()]
 
 
 def turn_rows(session, events, touches, calls):
@@ -396,12 +417,21 @@ def turn_rows(session, events, touches, calls):
             last_d = max(j for j, t in enumerate(path_touches) if t['kind'] == 'd')
             cells = route_cells(path_touches[last_d:])
             row['route_cells'] = len(cells)
-            facts = None
+            facts = plan_text = None
             if scenes[i].get('plan_log') and Path(scenes[i]['plan_log']).is_file():
-                facts = rs.plan_facts(Path(scenes[i]['plan_log']).read_text(encoding='utf-8-sig', errors='replace'))
-            broken, unchecked = needs_check(scenes[i]['options'], facts, cells)
+                plan_text = Path(scenes[i]['plan_log']).read_text(encoding='utf-8-sig', errors='replace')
+                facts = rs.plan_facts(plan_text)
+            broken, unchecked, evaluated = needs_check(scenes[i]['options'], facts, cells)
+            puzzle = puzzle_path(plan_text)
+            if puzzle:   # review 69 M2: the recorded puzzle plan is the need of a puzzle wave; another route is flagged (it may still be right: check it by hand)
+                evaluated += 1
+                if cells != puzzle[1]:
+                    broken.append(f'PUZZLE ROUTE DIFFERS from the recorded plan ({puzzle[0]}, {len(puzzle[1]) - 1} moves, from {puzzle[1][0][0]},{puzzle[1][0][1]}): '
+                                  f'the sent route has {len(cells) - 1} moves, from {cells[0][0]},{cells[0][1]}; check the shape by hand')
+                unchecked = [n for n in unchecked if not n.startswith('no recorded option')]
             row['flags'] = broken
             row['notes'] = unchecked
+            row['checked'] = evaluated > 0
         rows.append(row)
     return rows
 
@@ -418,6 +448,7 @@ def cmd_score(a):
                  commands=sum(r['commands'] for r in rows), captures=sum(r['captures'] for r in rows), png_captures=sum(r['png'] for r in rows),
                  drags=sum(r['drags'] for r in rows), refusals=sum(r['refused'] for r in rows), inputs_with_no_effect=sum(r['no_effect'] for r in rows),
                  turns_against_needs=sum(1 for r in rows if r['flags']),
+                 turns_not_checked=sum(1 for r in rows if r['drags'] and not r.get('checked') and not r['flags']),
                  images_read=None if calls is None else sum(1 for c in calls if c[1] == 'read' and IMAGE.search(c[2])),
                  bash_calls=None if calls is None else sum(1 for c in calls if c[1] == 'bash'),
                  wall_seconds=round(real[-1]['t'] - real[0]['t'], 1) if real else 0.0)
@@ -431,7 +462,8 @@ def cmd_score(a):
             continue
         print(f'{r["turn"]:<14}{r["wave"] if r["wave"] is not None else "-":>5}{"-" if r["seconds"] is None else r["seconds"]:>8}{r["commands"]:>6}'
               f'{r["captures"]:>6}{r["png"]:>5}{r["refused"]:>9}{r["drags"]:>7}{"-" if r["images"] is None else r["images"]:>8}  '
-              + ('PLAYED AGAINST THE NEEDS: ' + '; '.join(r['flags']) if r['flags'] else ('ok' if r['drags'] else '')))
+              + ('PLAYED AGAINST THE NEEDS: ' + '; '.join(r['flags']) if r['flags'] else
+               (('ok' if r.get('checked') else 'NOT CHECKED' + (': ' + '; '.join(r['notes']) if r['notes'] else '')) if r['drags'] else '')))
         for note in r['notes']:
             print(f'{"":<14}  note: {note}')
     print('TOTAL ' + ', '.join(f'{k}={v}' for k, v in total.items() if v is not None))
@@ -455,6 +487,8 @@ def main(argv=None):
                        ('score', 'per turn: seconds, commands, captures, images read, refusals, drags; plans against the needs of the wave')):
         q = sub.add_parser(name, help=text)
         q.add_argument('--state', metavar='DIR', help='the state folder (default: TOS_FAKE_STATE)')
+        if name != 'env':
+            q.add_argument('--commander', action='store_true', help='needed when TOS_FAKE_SESSION is set in this shell (the operator shell); the operator must not run it')
         if name == 'log':
             q.add_argument('--tail', type=int, default=0, metavar='N', help='only the last N lines')
         if name == 'score':
@@ -467,6 +501,8 @@ def main(argv=None):
         if a.cmd == 'env':
             print('\n'.join(env_lines(load_state(a.state))))
             return 0
+        if adb_seam.active() and not a.commander:   # review 69: this is the answer sheet; the operator shell (fake mode on) is refused
+            raise Stop(f'{a.cmd} shows the recording (the answer sheet) and is not for the operator. TOS_FAKE_SESSION is set in this shell: run it from the commander shell, or add --commander.')
         return dict(status=cmd_status, log=cmd_log, score=cmd_score)[a.cmd](a)
     except (Stop, ValueError, fake_adb.Refusal) as error:
         print(f'fake_session.py: {error}', file=sys.stderr)

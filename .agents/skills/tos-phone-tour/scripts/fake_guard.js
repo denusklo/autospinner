@@ -3,7 +3,8 @@
 // With TOS_FAKE_SESSION set (not empty, not 0) no node tool may start an adb: phone/autospin.js talks to a phone by itself with
 // execSync('adb ...'), and the fake phone does not serve it. The call throws before any process starts. Without the variable this
 // file changes nothing.
-const on = !!process.env.TOS_FAKE_SESSION && process.env.TOS_FAKE_SESSION !== '0';
+const flag = (process.env.TOS_FAKE_SESSION || '').trim();   // the same rule as adb_seam.py and snap.sh: trimmed, empty and 0 are off
+const on = flag !== '' && flag !== '0';
 if (on) {
   const childProcess = require('child_process');
   const ADB = /(^|[\\/\s"'])adb(\.exe|\.cmd)?(["'\s]|$)/i;

@@ -8,6 +8,7 @@ The review store and the labelled data are protected by the eval marker of work 
 Tools use `command()` (the pinned `adb -s SERIAL` prefix; `drag.adb_command()` calls it) or `program()` (the bare program, for `devices`
 and `-d`). No tool may write the literal `adb` itself: `test_fake_session.test_no_tool_starts_a_literal_adb` scans for it.
 """
+import atexit
 import os
 from pathlib import Path
 import subprocess
@@ -22,6 +23,7 @@ SANDBOX_ENV = 'TOS_EVAL_SANDBOX'
 
 _said = False
 _noted = False
+register_exit = atexit.register   # tests replace it: no `nothing above happened` line at the end of the test process
 
 
 def active():
@@ -59,6 +61,7 @@ def command(serial=None):
     """`adb -s SERIAL` as an argv prefix (the serial is last: tools read `adb[-1]`). Fake mode: the launcher and the fake serial."""
     if active():
         say_ignored(serial if serial is not None else os.environ.get('TOS_SERIAL'))
+        note_tool()   # every tool that builds its adb prefix says FAKE PHONE (first and last line) and is counted as one command
         return program() + ['-s', FAKE_SERIAL]
     return ['adb', '-s', serial]
 
@@ -71,6 +74,10 @@ def note_tool(name=None):
     _noted = True
     name = name or Path(sys.argv[0]).name or 'python'
     os.environ[CMD_ENV] = name   # children (the launcher, helper tools) inherit it
+    session = os.environ.get(FAKE_ENV, '').strip()
+    # Review 69 M1: every command says it in its first and its last line (stderr), so that a recorded picture is never read as live.
+    print(f'FAKE PHONE: recorded battle {session}, not a real phone. A drag shows the recorded result whatever route is sent.', file=sys.stderr, flush=True)
+    register_exit(lambda: print(f'FAKE PHONE: nothing above happened on a real device ({session}).', file=sys.stderr, flush=True))
     try:
         subprocess.run(program() + ['fake-note', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     except (OSError, subprocess.SubprocessError):

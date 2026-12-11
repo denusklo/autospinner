@@ -160,7 +160,8 @@ class Processes(unittest.TestCase):
         second = rig.adb('shell', 'dumpsys power')
         self.assertIn(b'WHATEVER route', first.stderr)
         self.assertIn(b'cannot show another outcome', first.stderr)
-        self.assertEqual(second.stderr, b'')
+        self.assertNotIn(b'WHATEVER route', second.stderr)
+        self.assertIn(b'FAKE PHONE: recorded battle synthetic, not a real phone.', second.stderr)   # review 69 M1: a raw adb says it on EVERY call
         self.assertIn('CANNOT SHOW ANOTHER OUTCOME', fake_session.helptext.text('fake_session'))
 
     def test_the_lock_is_exclusive_and_an_old_lock_is_broken(self):
@@ -270,7 +271,7 @@ class Drags(unittest.TestCase):
                    TOS_DRAG_OBSERVER='raw', TOS_EVAL_SANDBOX='1')
         err = io.StringIO()
         # A process start takes what the machine gives it: the guards of drag.py that count seconds (capture age, header) are not under test.
-        with patch.dict(os.environ, env), patch.object(adb_seam, '_noted', False), patch.object(adb_seam, '_said', False), \
+        with patch.dict(os.environ, env), patch.object(adb_seam, '_noted', False), patch.object(adb_seam, 'register_exit', lambda f: None), patch.object(adb_seam, '_said', False), \
                 patch.object(drag, 'MAX_CAPTURE_AGE', 120.0), patch.object(drag, 'HEADER_TIMEOUT', 60.0), patch.object(drag, 'OBSERVE_SECONDS', 300.0), \
                 patch.object(drag, 'ACTIVITY_SECONDS', 300.0), patch.object(drag, 'OBSERVE_MAX_SECONDS', 600.0), contextlib.redirect_stderr(err):
             os.environ.pop('TOS_FAKE_CMD', None)
@@ -301,7 +302,9 @@ class Ending(unittest.TestCase):
         self.assertEqual(elsewhere.returncode, 0)
         self.assertEqual(rig.state_json()['tap'], 0)
         self.assertEqual(rig.adb('shell', 'input', 'swipe', '1', '2', '3', '4', '100').returncode, 0)
-        hit = rig.adb('shell', 'input', 'tap', '560', '1480')                    # within the tolerance of the recorded button
+        near = rig.adb('shell', 'input', 'tap', '540', '1580')                   # 80 px off: a live button of that size would be missed
+        self.assertEqual((near.returncode, rig.state_json()['tap']), (0, 0))
+        hit = rig.adb('shell', 'input', 'tap', '560', '1480')                    # 20 px off: within the tolerance of the recorded button
         self.assertEqual(hit.returncode, 0)
         self.assertEqual(rig.state_json()['tap'], 1)
         self.assertEqual(rig.adb('exec-out', 'screencap', '-p').stdout, Path(rig.taps[0]['after']).read_bytes())
@@ -312,7 +315,7 @@ class Ending(unittest.TestCase):
         self.assertEqual(rig.adb('exec-out', 'screencap', '-p').stdout, Path(rig.taps[0]['after']).read_bytes())   # the last frame stays
         events, touches = rig.log()
         self.assertEqual(sum(e['result'] == 'refused' for e in events), 3)
-        self.assertEqual(sum(e['result'] == 'noeffect' for e in events), 2)
+        self.assertEqual(sum(e['result'] == 'noeffect' for e in events), 3)
         self.assertNotIn('keyevent', [t['kind'] for t in touches])              # a refused input is not a touch
 
     def test_a_session_without_tap_scenes_ends_after_the_last_drag(self):
@@ -359,7 +362,7 @@ class Safety(unittest.TestCase):
             return real_check(cmd, *a, **k)
         env = dict(TOS_FAKE_SESSION='x', TOS_SERIAL='1.2.3.4:5555', TOS_FAKE_PYTHON=PY, TOS_EVAL_SANDBOX='1')
         err = io.StringIO()
-        with patch.dict(os.environ, env), patch.object(adb_seam, 'LAUNCHER', stub), patch.object(adb_seam, '_noted', False), \
+        with patch.dict(os.environ, env), patch.object(adb_seam, 'LAUNCHER', stub), patch.object(adb_seam, '_noted', False), patch.object(adb_seam, 'register_exit', lambda f: None), \
                 patch.object(adb_seam, '_said', False), patch.object(subprocess, 'run', run), patch.object(subprocess, 'Popen', popen), \
                 patch.object(subprocess, 'check_output', check_output), contextlib.redirect_stderr(err):
             os.environ.pop('TOS_FAKE_CMD', None)
@@ -418,12 +421,9 @@ class Safety(unittest.TestCase):
         env.pop('TOS_FAKE_SESSION')
         with patch.dict(os.environ, env, clear=True):
             self.assertFalse(review_queue.sandbox_on())
-        with patch.dict(os.environ, dict(env, TOS_FAKE_SESSION='x'), clear=True):
-            os.environ.pop('TOS_EVAL_SANDBOX', None)
-            import importlib
-            importlib.reload(adb_seam)
-            self.assertEqual(os.environ.get('TOS_EVAL_SANDBOX'), '1')   # the seam sets the eval marker of work order 66 by itself
-        importlib.reload(adb_seam)
+        probe = 'import os, adb_seam; print(os.environ.get("TOS_EVAL_SANDBOX"), os.environ.get("ANDROID_SERIAL"))'   # a new process: no module is reloaded here
+        done = subprocess.run([PY, '-B', '-c', probe], capture_output=True, text=True, cwd=HERE, timeout=120, env=dict(env, TOS_FAKE_SESSION='x'))
+        self.assertEqual(done.stdout.split(), ['1', SERIAL])               # the seam sets the eval marker of work order 66 by itself
 
     @unittest.skipUnless(shutil.which('bash'), 'needs bash')
     def test_the_shell_tools_use_the_fake_phone_and_never_the_real_adb(self):
@@ -580,7 +580,10 @@ class Score(unittest.TestCase):
         self.assertTrue(fake_session.needs_check(['--first-combos=max'], facts, bad)[0])         # the recorded plan had 1
         self.assertTrue(fake_session.needs_check([f'--start={bad[1][0]},{bad[1][1]}'], facts, bad)[0])   # a wrong start cell
         self.assertTrue(fake_session.needs_check([f'--stop-cell={good[0][0]},{good[0][1]}'], facts, good)[0])   # starts on a cell that may only end
-        broken, unchecked = fake_session.needs_check(['--first-attr-combos=2', '--first-combos=1+'], facts, good)
+        broken, unchecked, evaluated = fake_session.needs_check(['--first-attr-combos=2', '--first-combos=1+'], facts, good)
+        self.assertEqual(evaluated, 1)                                        # the combo floor was checked, the attribute count was not
+        self.assertEqual(fake_session.needs_check([], facts, good)[2], 0)
+        self.assertEqual(fake_session.needs_check(['--first-attr-combos=2'], facts, good)[2], 0)   # nothing was evaluated: the turn is `not checked`
         self.assertEqual(broken, [])
         self.assertIn('--first-attr-combos is not checked', unchecked)
         self.assertEqual(fake_session.needs_check([], facts, good)[1], ['no recorded option: nothing to compare'])
@@ -591,6 +594,166 @@ class Score(unittest.TestCase):
         flag = '--first-wave-no=' + ','.join(sorted(cleared))
         self.assertTrue(fake_session.needs_check([flag], facts, good)[0])
         self.assertEqual(fake_session.needs_check(['--first-wave-have=' + ','.join(sorted(cleared))], facts, good)[0], [])
+
+
+def stderr_lines(done):
+    return done.stderr.decode('utf-8', 'replace').replace('\r', '').strip().splitlines()
+
+
+class Round2(unittest.TestCase):
+    """Review 69 round 1: the FAKE PHONE line on every command (M1) and a score that never says ok for a turn it did not check (M2)."""
+    FIRST = 'FAKE PHONE: recorded battle synthetic, not a real phone.'
+    LAST = 'FAKE PHONE: nothing above happened on a real device (synthetic).'
+
+    @unittest.skipUnless(shutil.which('bash'), 'needs bash')
+    def test_two_commands_in_a_row_both_say_fake_phone_first_and_last(self):
+        rig = Rig(self)
+        run = rig.dir / 'run'
+        run.mkdir()
+        for name in ('one', 'two'):
+            done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), name], capture_output=True, env=rig.env, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            lines = stderr_lines(done)
+            self.assertTrue(lines[0].startswith(self.FIRST), (name, lines))
+            self.assertEqual(lines[-1], self.LAST, (name, lines))
+        # a raw adb says it on every call, also the second one
+        for _ in range(2):
+            self.assertIn(self.FIRST.encode(), rig.adb('shell', 'dumpsys power').stderr)
+        # a Python tool (the seam is built by drag.adb_command) says it first and last, and only once
+        probe = 'import drag; drag.adb_command(); drag.adb_command()'
+        for _ in range(2):
+            done = subprocess.run([PY, '-B', '-c', probe], capture_output=True, env=rig.env, cwd=HERE, timeout=120)
+            lines = stderr_lines(done)
+            self.assertEqual((lines[0].startswith(self.FIRST), lines[-1], len(lines)), (True, self.LAST, 2), lines)
+
+    @unittest.skipUnless(shutil.which('bash'), 'needs bash')
+    def test_enter_sh_refuses_in_a_fake_session_and_sends_no_tap(self):
+        rig = Rig(self)
+        run = rig.dir / 'run'
+        run.mkdir()
+        done = subprocess.run([shutil.which('bash'), str(HERE / 'enter.sh'), str(run)], capture_output=True, env=rig.env, timeout=120)
+        self.assertEqual(done.returncode, 1)
+        lines = stderr_lines(done)
+        self.assertIn('enter.sh does not run in a fake session', ' '.join(lines))
+        self.assertEqual(lines[-1], self.LAST)
+        self.assertEqual([t for t in rig.log()[1] if t['kind'] == 'tap'], [])
+
+    def test_helper_and_the_backpack_tools_build_their_adb_through_the_seam(self):
+        import helper
+        rig = Rig(self)
+        (rig.dir / 'run').mkdir()
+        with patch.dict(os.environ, dict(TOS_FAKE_SESSION='synthetic', TOS_FAKE_PYTHON=PY, TOS_FAKE_STATE=str(rig.state), TOS_SERIAL='real-1')), \
+                patch.object(adb_seam, '_noted', False), patch.object(adb_seam, 'register_exit', lambda f: None), contextlib.redirect_stderr(io.StringIO()) as err:
+            os.environ.pop('TOS_FAKE_CMD', None)
+            phone = helper.Phone(rig.dir / 'run')
+            self.assertEqual(phone.adb, [PY, str(adb_seam.LAUNCHER), '-s', SERIAL])
+            sys.path.insert(0, str(ROOT / '.agents/skills/tos-team-glossary/scripts'))
+            try:
+                import scan_backpack
+                self.assertEqual(scan_backpack.Device().adb, [PY, str(adb_seam.LAUNCHER), '-s', SERIAL])
+            finally:
+                sys.path.remove(str(ROOT / '.agents/skills/tos-team-glossary/scripts'))
+        self.assertIn(self.FIRST, err.getvalue())
+
+    def puzzle_rig(self, cells_a):
+        """Scene A is a puzzle wave: no solver option, a plan log with PUZZLE_PLAN. Scene B has neither. Plays A with CELLS_A, B with one swap."""
+        rig = Rig(self)
+        plan = rig.dir / 'puzzle.log'
+        plan.write_text('[TOS] PUZZLE_MASK=1,1;2,1\n[TOS] PUZZLE_PLAN=water first=1 moves=3 path=0,0 1,0 1,1 2,1\n[TOS] DRY_RUN=1 (no touch sent)\n', encoding='utf-8')
+        session = json.loads((rig.state / 'session.json').read_text(encoding='utf-8'))
+        session['scenes'][0].update(plan_log=str(plan), options=[])
+        session['scenes'][1].update(plan_log=None, options=[])
+        fake_adb.write_json(rig.state / 'session.json', session)
+        rig.adb('fake-note', 'drag.py')
+        with rig.as_tool('drag.py'):
+            rig.play_drag(cells_a)
+            rig.play_drag([(0, 1), (1, 1)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fake_session.main(['score', '--state', str(rig.state), '--json'])
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            fake_session.main(['score', '--state', str(rig.state)])
+        return {r['turn']: r for r in json.loads(out.getvalue())['turns']}, json.loads(out.getvalue())['total'], text.getvalue()
+
+    def test_a_puzzle_turn_is_checked_against_the_recorded_plan_and_an_unchecked_turn_is_not_ok(self):
+        rows, total, text = self.puzzle_rig([(0, 0), (1, 0), (1, 1), (2, 1)])
+        self.assertEqual((rows['A']['flags'], rows['A']['checked']), ([], True))          # the sent route equals the recorded puzzle route
+        self.assertEqual((rows['B']['flags'], rows['B']['checked']), ([], False))         # no option, no puzzle plan: nothing was compared
+        self.assertIn('no recorded option: nothing to compare', rows['B']['notes'])
+        self.assertEqual(total['turns_not_checked'], 1)
+        line_b = next(l for l in text.splitlines() if l.startswith('B '))
+        self.assertIn('NOT CHECKED', line_b)
+        self.assertNotRegex(line_b, r'\bok\b')
+        self.assertRegex(next(l for l in text.splitlines() if l.startswith('A ')), r'\bok\b')
+
+    def test_a_puzzle_route_that_differs_from_the_recorded_plan_is_flagged(self):
+        rows, total, text = self.puzzle_rig([(0, 0), (0, 1), (1, 1), (2, 1)])
+        self.assertEqual(len(rows['A']['flags']), 1)
+        self.assertIn('PUZZLE ROUTE DIFFERS', rows['A']['flags'][0])
+        self.assertEqual(total['turns_against_needs'], 1)
+        self.assertIn('PLAYED AGAINST THE NEEDS: PUZZLE ROUTE DIFFERS', text)
+
+    def test_the_recorded_puzzle_logs_parse(self):
+        text = '[TOS] PUZZLE_MASK=3,1;4,1\n[TOS] PUZZLE_PLAN=fire first=1 moves=2 path=4,2 4,1 5,1\n[TOS] DRY_RUN=1\n'
+        self.assertEqual(fake_session.puzzle_path(text), ('fire', [(4, 2), (4, 1), (5, 1)]))
+        self.assertIsNone(fake_session.puzzle_path('[TOS] SOLVE ms=1 first=1\n'))
+        self.assertIsNone(fake_session.puzzle_path(None))
+
+    def test_status_log_and_score_are_refused_in_the_operator_shell(self):
+        rig = Rig(self)
+        for cmd in ('status', 'log', 'score'):
+            err, out = io.StringIO(), io.StringIO()
+            with patch.dict(os.environ, {'TOS_FAKE_SESSION': 'synthetic'}), contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                self.assertEqual(fake_session.main([cmd, '--state', str(rig.state)]), 1)
+            self.assertIn('answer sheet', err.getvalue())
+            self.assertEqual(out.getvalue(), '')
+            with patch.dict(os.environ, {'TOS_FAKE_SESSION': 'synthetic'}), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(fake_session.main([cmd, '--state', str(rig.state), '--commander']), 0)
+
+    def test_one_rule_for_fake_mode_on_in_python_bash_and_node(self):
+        probe = 'import adb_seam; print(adb_seam.active())'
+        want = {' ': 'False', '0': 'False', '': 'False', ' 1 ': 'True', 'x': 'True'}
+        bash = shutil.which('bash')
+        node = shutil.which('node')
+        tmp = Path(tempfile.mkdtemp(prefix='fake-rule-'))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / 'probe.js').write_text("const cp = require('child_process');\ntry { cp.execSync('echo adb'); console.log('False'); } catch (e) { console.log('True'); }\n", encoding='utf-8')
+        fake_on = next(l for l in (HERE / 'snap.sh').read_text(encoding='utf-8').splitlines() if l.startswith('fake_on()'))
+        for value, expected in want.items():
+            env = dict(os.environ, TOS_FAKE_SESSION=value)
+            got = subprocess.run([PY, '-B', '-c', probe], capture_output=True, text=True, env=env, cwd=HERE, timeout=120).stdout.split()
+            self.assertEqual(got, [expected], ('python', repr(value)))
+            if bash:
+                got = subprocess.run([bash, '-c', fake_on + chr(10) + 'if fake_on; then echo True; else echo False; fi'], capture_output=True, text=True, env=env, timeout=60).stdout.split()
+                self.assertEqual(got, [expected], ('bash', repr(value)))
+            if node:
+                env['NODE_OPTIONS'] = adb_seam.node_options()
+                got = subprocess.run([node, str(tmp / 'probe.js')], capture_output=True, text=True, env=env, timeout=60).stdout.split()
+                self.assertEqual(got, [expected], ('node', repr(value)))
+
+    def test_a_lock_that_another_process_took_over_is_not_removed_by_the_old_holder(self):
+        rig = Rig(self)
+        lock = rig.state / 'lock'
+        old = fake_adb.Lock(lock)
+        old.__enter__()
+        lock.write_text('999999')            # a waiter broke the old lock and made its own
+        old.__exit__(None, None, None)
+        self.assertTrue(lock.exists())
+        self.assertEqual(lock.read_text(), '999999')
+
+    @unittest.skipUnless(shutil.which('bash'), 'needs bash')
+    def test_the_unset_lines_take_the_fake_phone_out_of_the_shell(self):
+        rig = Rig(self)
+        env_lines = '\n'.join(fake_session.env_lines(rig.state))
+        unset = '\n'.join(fake_session.unset_lines(rig.state))
+        script = env_lines + '\necho "A:$PATH"\n' + unset + '\necho "B:$PATH"\necho "C:${TOS_FAKE_SESSION:-none}:${NODE_OPTIONS:-none}:${ANDROID_SERIAL:-none}"\n'
+        done = subprocess.run([shutil.which('bash'), '-c', script], capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != 'NODE_OPTIONS'}, timeout=60)
+        lines = done.stdout.splitlines()
+        entry = fake_session.path_entry(rig.state / 'bin')
+        self.assertIn(entry, lines[0])
+        self.assertNotIn(entry, lines[1])
+        self.assertEqual(lines[2], 'C:none:none:none')
 
 
 class Start(unittest.TestCase):

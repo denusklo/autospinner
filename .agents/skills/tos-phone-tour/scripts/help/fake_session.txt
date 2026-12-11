@@ -14,9 +14,12 @@ THE RECORDING CANNOT SHOW ANOTHER OUTCOME
 A drag moves the phone to the post-release frame of the recorded turn and then to the next recorded planning frame, WHATEVER route was
 sent. A wrong route is not punished by the phone: `score` checks the route that was sent against what the wave needed (see below).
 A tap on a recorded result or dialog button (after the last move: the taps of actions.log between the battle and the next entry, with
-their before and after screens; a tap within 110 px of the recorded point) moves to the recorded screen after it. A tap anywhere else,
+their before and after screens; a tap within 60 px of the recorded point; a live button may be smaller) moves to the recorded screen after it. A tap anywhere else,
 a swipe and a key are logged and change nothing. When the recording ends (the last drag done, no recorded tap scene left), screencap
 returns the last frame and every input is refused with a clear line (exit 1). The first adb call prints this note on stderr.
+EVERY command that touches the fake phone says it in its first stderr line (`FAKE PHONE: recorded battle SESSION, not a real phone ...`) and in its
+last one (`FAKE PHONE: nothing above happened on a real device`): the shell scripts, every Python tool that builds its adb, and a raw adb. enter.sh
+refuses (a battle entry is never replayed; no tap is sent). The fake phone is USB only: a Wi-Fi session (profile wifi-hold) is not rehearsed.
 
 START
 `start` reads the actions.log of SESSION (a recorded session folder, as replay_session.py does) and makes one scene per move that was
@@ -55,4 +58,10 @@ time, and the bash calls. Each sent plan is compared with what the wave needed: 
 floor, exact count N or N+, first-runes, colours that the first batch must not clear or must have, clear-all, start and end, cells that
 may only end the move). The first batch of the route that was SENT is counted on the board of the recorded plan log. A turn that
 broke one is flagged PLAYED AGAINST THE NEEDS. Options that cannot be checked (first-attr-combos, enhanced cells, a board with special
-runes) are listed as notes, never guessed.
+runes) are listed as notes, never guessed. A turn where nothing could be compared is printed `NOT CHECKED: reason` (never `ok`) and counted in
+turns_not_checked. A puzzle wave has no solver option: its need is the route of the recorded `PUZZLE_PLAN ... path=` line; the sent route must equal it,
+else the turn is flagged PUZZLE ROUTE DIFFERS (the shape may still be right: check it by hand; the plan log has no board to prove it).
+
+COMMANDER ONLY. status, log and score show the recording (the answer sheet). They refuse in a shell where TOS_FAKE_SESSION is set unless --commander is
+given. When the run is over, `start` printed the lines that take the fake phone out of the operator shell (unset ..., PATH): the PATH entry and the
+node preload name the worktree and fail after it is removed.

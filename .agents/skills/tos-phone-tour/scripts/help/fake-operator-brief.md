@@ -39,7 +39,8 @@ live rules is relaxed because the phone is fake. A mistake here is a mistake liv
 - The phone is a RECORDING. A drag moves it to the recorded result of that turn and then to the next recorded board, WHATEVER route
   you send. Do not try to find out what a different route would do. A wrong route is not punished by the phone, but the commander
   checks every route that you sent against what the wave needed. Plan each turn as you would live.
-- A tap on a recorded result or dialog button moves on. A tap anywhere else changes nothing. When the recording ends, the phone
+- Every command prints `FAKE PHONE: ...` first and last. It is a recording. `enter.sh` refuses here.
+- A tap on a recorded result or dialog button moves on (within 60 px of the recorded point). A tap anywhere else changes nothing. When the recording ends, the phone
   keeps the last picture and refuses every input with a clear line: that is the end. Stop and report.
 - The waits that give a real phone time to react are skipped. Each adb call needs a second or less.
 - A move can end with exit 3 where it ended with exit 3 live. Handle it as live.

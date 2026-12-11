@@ -34,7 +34,7 @@ SELECT (one helper, never the entry)
      been skipped: exit 3). The same picture twice means the end of the list. Not found: exit 2, only swipes were sent.
   3. take the best row by --prefer (default official, friend, guild; then the top-most), capture again and refuse when the list moved (a fling), tap the
      name line of the row ONCE (device awake and the game in front, as step.sh checks), wait 1.5 s, capture, run the warning scan of step.sh.
-  4. the helper dialog must show CARD (portrait, and the title: the card name or the card name with dropped characters), the owner when given and no
+  4. the helper dialog must show CARD (portrait, and the title: the card name or the card name with dropped characters, at least half of the name), the owner when given and no
      warning. Otherwise exit 3: ONE tap was sent, the dialog may still be open, nothing else is tapped.
   5. tap 選擇 ONCE (position from the OCR of the dialog), capture, scan: the helper slot of 戰鬥準備 must show CARD. Otherwise exit 3.
   6. print HELPER_SELECTED ... Every tap and swipe is written to RUN_DIR/actions.log like step.sh does. The tool NEVER presses 確定 or the entry
@@ -46,9 +46,13 @@ PRESET (read-only)
   read). What the 預設隊伍 tab offers has never been recorded (the user pointed to it on 2026-12-10): on a frame that shows 我的隊伍 the command says so, and on a
   frame that shows the tab it reports only the strip; the tab's own layout is unverified.
 
-Exit codes: 0 done / confirmed; 1 refused before any tap (wrong screen, unknown card number, list moved, bad option); 2 not found (nothing but the
-list scroll was sent); 3 uncertain after a tap or a scroll (do not repeat it; inspect the saved frames and the screen); 4 device or capture problem
-(asleep, game not in front, no TOS_SERIAL, decode error), nothing tapped.
+Exit codes: 0 done / confirmed; 1 refused before any tap (wrong screen, unknown card number, list moved or covered, bad option or usage error); 2 not found
+(nothing but the list scroll was sent); 3 uncertain after a tap or a scroll (do not repeat it; inspect the saved frames and the screen). EVERY failure after the
+first tap is exit 3, also a capture or device error ("TAPPED n time(s)"); 4 device or capture problem BEFORE any tap (asleep, game not in front, no TOS_SERIAL,
+decode error), nothing tapped.
+
+SCREEN CHECKS (round 2, review M1): the list must show the words of the list AND its header band and tab bar must equal the recorded undimmed screen
+(layouts/CURRENT/helper-list-chrome.png, mean difference below 4; a dim layer under a popup gives 17 or more), also on the frame taken right before the tap.
 
 STATUS: built and tested on the saved screens (test_helper.py: fake phone, recorded frames); NOT proven live. Unverified: the swipe distance and fling of
 the list, the lit-tab test on the 預設隊伍 tab, the +5 / +10 點數 marks, and any helper list that was never recorded.

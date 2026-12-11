@@ -6,6 +6,8 @@ fixtures/helper-gallery/inventory.csv + crops/*.png   the same columns as a card
   2225, 1886                    two other cards of the scan (decoys)
   mimi   闇遊戲＆三幻神          NOT a scan crop (the card is a friend's): the 116x116 art cut from the recorded helper dialog
                                 arena-run-20261203-184447/06-after.png at (164, LV line + 6), the place where the art of a dialog sits.
+layouts/<CURRENT>/helper-list-chrome.png (round 2, review M1): the header band (y 0..160) and the tab bar (y 2160..2340) of the helper list,
+  cut from relic-run/129-before.png; helper.py refuses a list whose header and tab bar differ (a dimmed layer or a popup over the list).
 Run:  .venv/Scripts/python .agents/skills/tos-phone-tour/scripts/make_helper_gallery.py
 """
 import csv
@@ -13,6 +15,7 @@ from pathlib import Path
 import sys
 
 import cv2
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -24,7 +27,16 @@ SHOTS = MAIN / 'phone/screenshots'
 OUT = HERE / 'fixtures/helper-gallery'
 
 
+def chrome():
+    frame = cv2.imread(str(SHOTS / 'relic-run/129-before.png'))
+    layouts = HERE.parent / 'layouts'
+    target = layouts / (layouts / 'CURRENT').read_text(encoding='utf-8').strip() / 'helper-list-chrome.png'
+    cv2.imwrite(str(target), np.vstack([frame[:helper.CHROME_TOP], frame[helper.H - helper.CHROME_BOTTOM:]]))
+    print('wrote', target)
+
+
 def main():
+    chrome()
     (OUT / 'crops').mkdir(parents=True, exist_ok=True)
     rows = []
     source = {r['card_id']: r for r in csv.DictReader((EXPORT / 'inventory.csv').open(encoding='utf-8', newline=''))}

@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -50,12 +51,26 @@ FILES = {
 ROW_PITCH = helper.PITCH
 
 
+MISSING = [n for n, f in FILES.items() if not (SHOTS / f).is_file()]
+
+
+class FramesPresent(unittest.TestCase):
+    """Review 71 L6: without the recorded frames most tests skip and the file looks green. Say so; fail when TOS_REQUIRE_FRAMES=1."""
+
+    def test_recorded_frames_are_present(self):
+        if MISSING:
+            print(f'WARNING: test_helper: {len(MISSING)} of {len(FILES)} recorded frames not found under {SHOTS}: most tests are SKIPPED (set TOS_SHOTS)', file=sys.stderr)
+        if os.environ.get('TOS_REQUIRE_FRAMES') == '1':
+            self.assertEqual(MISSING, [])
+
+
 def have(*names):
     return all((SHOTS / FILES[n]).is_file() for n in names)
 
 
 def row_rect(badge_y):
-    return (20, int(badge_y) - 25, 1060, int(badge_y) + 170)
+    """The name line of a row only (x 250 to 800, y badge + 30 to + 70): a tap on the portrait or the badge is not a hit."""
+    return (250, int(badge_y) + 30, 800, int(badge_y) + 70)
 
 
 def png_of(name):
@@ -148,6 +163,16 @@ def run_select(test, phone, *args, run_dir=None):
     return code, out.getvalue(), err.getvalue(), log, names
 
 
+def dimmed(name, popup=False, factor=0.55):
+    """PNG bytes of a recorded frame darkened to `factor` (a modal layer), optionally with a drawn popup box and an OK button."""
+    frame = cv2.imread(str(SHOTS / name))
+    frame = (frame.astype(np.float32) * factor).astype(np.uint8)
+    if popup:
+        cv2.rectangle(frame, (150, 800), (930, 1400), (200, 200, 200), -1)
+        cv2.putText(frame, 'OK', (480, 1150), cv2.FONT_HERSHEY_SIMPLEX, 4, (0, 0, 0), 8)
+    return cv2.imencode('.png', frame)[1].tobytes()
+
+
 def pandora_phone(official=False, prep='prep_pandora'):
     """Recorded chain of relic-run (the tool picks row 0 for the guild owner, row 1 for the official helper)."""
     frames = {'list': 'first', 'dialog': 'dlg_official' if official else 'dlg_guild', 'prep': prep}
@@ -208,6 +233,14 @@ class ReadFrames(unittest.TestCase):
         empty = self.view('prep_empty')
         self.assertIsNone(empty.prep.helper['card'])                              # an empty slot is not a card
 
+    def test_recorded_list_frames_match_the_chrome_reference_and_a_dim_does_not(self):
+        names = [n for n in ('first', 'p0', 'p1', 'p2', 'friends', 'arena_list') if have(n)]
+        for name in names:
+            self.assertLess(helper.chrome_diff(helper.load_png(SHOTS / FILES[name])), helper.CHROME_MAX_DIFF, name)
+        frame = helper.load_png(SHOTS / FILES['first'])
+        self.assertGreater(helper.chrome_diff((frame * 0.55).astype(np.uint8)), 3 * helper.CHROME_MAX_DIFF)
+        self.assertGreater(helper.chrome_diff(helper.load_png(SHOTS / FILES['dlg_guild'])), helper.CHROME_MAX_DIFF)   # a dialog over the list
+
     def test_a_dialog_is_not_a_list_and_a_list_is_not_a_dialog(self):
         self.assertEqual(self.view('dlg_guild').kind, 'helper-dialog')
         self.assertEqual(self.view('first').kind, 'list')
@@ -242,6 +275,7 @@ class Pure(unittest.TestCase):
         self.assertFalse(helper.similar('冥界指揮官潘朵拉', helper.normalize('希望吞蝕 ‧ 潘朵拉')))
         self.assertTrue(helper.title_reads('游&三幻神', '闇遊戲＆三幻神'))        # characters dropped by the OCR
         self.assertFalse(helper.title_reads('三幻', '闇遊戲＆三幻神'))             # too short
+        self.assertFalse(helper.title_reads('潘朵拉', '希望吞蝕 ‧ 潘朵拉'))       # less than half of the name (review 71 L3)
         self.assertFalse(helper.title_reads('冥界指揮官 ‧ 潘朵拉', '希望吞蝕 ‧ 潘朵拉'))
 
     def test_badges(self):
@@ -384,9 +418,10 @@ class SelectRefusals(unittest.TestCase):
         code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--max-scrolls', '0')
         self.assertEqual(code, helper.NOT_FOUND)
         self.assertEqual((phone.swipes, phone.taps), ([], []))
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit) as stop:                                # a usage error is exit 1, not 2 (review 71 L1)
             with contextlib.redirect_stderr(io.StringIO()):
                 helper.main(['select', '.', '--card', '1', '--max-scrolls', 'x'])
+        self.assertEqual(stop.exception.code, helper.REFUSED)
 
     def test_a_scroll_that_may_have_skipped_rows_is_not_trusted(self):
         """The page after the swipe has no row of the page before: rows may be missing, so it is not 'not found' but uncertain."""
@@ -423,6 +458,44 @@ class SelectRefusals(unittest.TestCase):
         self.assertEqual(code, helper.NOT_FOUND)
         self.assertEqual(phone.taps, [])
 
+    def test_device_problem_after_a_tap_is_uncertain_not_exit_4(self):
+        """Review 71 L1: the phone goes to sleep right after the row tap; the capture of the dialog fails. Exit 3, not 4 (4 means nothing was tapped)."""
+        class Sleeps(FakePhone):
+            def adb(self, cmd, **kw):
+                out = super().adb(cmd, **kw)
+                if self.taps:
+                    self.awake = False
+                return out
+        phone = Sleeps({'list': 'first', 'dialog': 'dlg_guild'}, 'list', {'list': [('tap', rows_of('first')[0], 'dialog')]})
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        self.assertEqual(code, helper.UNCERTAIN, err)
+        self.assertIn('TAPPED 1 time', err)
+        self.assertIn('do not repeat', err)
+        self.assertEqual(len(phone.taps), 1)
+
+    def test_list_covered_between_read_and_tap_is_refused(self):
+        """A dim layer appears after the read (a popup): the second capture is the dimmed list."""
+        dim = dimmed(FILES['first'])
+
+        class Covered(FakePhone):
+            def png(self):
+                return super().png() if len(self.shown) == 1 else dim
+        phone = Covered({'list': 'first'}, 'list', {})
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        self.assertEqual(code, helper.REFUSED)
+        self.assertIn('covered', err)
+        self.assertEqual(phone.taps, [])
+
+    def test_a_dimmed_list_is_not_a_list(self):
+        """Review 71 M1: the words of a list under a popup layer (dimmed to 55 %, and with a popup box that has an OK button) still read as a
+        list; the header and tab bar differ from the undimmed screen, so the screen is unknown and nothing is tapped."""
+        for name, png in (('dim', dimmed(FILES['first'])), ('dim+popup', dimmed(FILES['first'], popup=True))):
+            phone = FakePhone({'list': png}, 'list', {})
+            code, out, err, _, _ = run_select(self, phone, '--card', '2860')
+            self.assertEqual(code, helper.REFUSED, name + err)
+            self.assertIn('not the helper list', err)
+            self.assertEqual((phone.taps, phone.swipes), ([], []), name)
+
     def test_the_list_moving_between_read_and_tap_is_refused(self):
         class Moving(FakePhone):
             def png(self):
@@ -431,7 +504,7 @@ class SelectRefusals(unittest.TestCase):
         phone = Moving({'list': 'first'}, 'list', {})
         code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
         self.assertEqual(code, helper.REFUSED)
-        self.assertIn('moved between the read and the tap', err)
+        self.assertIn('between the read and the tap', err)
         self.assertEqual(phone.taps, [])
 
     def test_unknown_card_number_is_refused_before_any_capture(self):

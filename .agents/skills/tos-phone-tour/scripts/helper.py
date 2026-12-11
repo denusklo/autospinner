@@ -155,11 +155,11 @@ def similar(a, b):
 
 
 def title_reads(title, name):
-    """The OCR title is the card name, or the card name with dropped characters (a subsequence of at least 3 characters)."""
+    """The OCR title is the card name, or the card name with dropped characters (a subsequence of at least half of the name, 3 characters or more)."""
     t, target = normalize(title), normalize(name)
     if similar(t, target):
         return True
-    if len(t) < 3:
+    if len(t) < max(3, (len(target) + 1) // 2):   # at least half of the name
         return False
     it = iter(target)
     return all(ch in it for ch in t)
@@ -457,11 +457,37 @@ def read_prep(boxes, frame, gallery):
     return Prep(title_seen=True, team_label=label.strip(), tabs=dict(bar=bar, blue=lit), slots=slots, helper=helper)
 
 
+CHROME_MAX_DIFF = 4.0          # recorded list frames differ from the reference by 0.0 (the header and the tab bar never change); a dim by 55 % gives 17
+
+
+def chrome_reference():
+    path = HERE.parent / 'layouts' / (HERE.parent / 'layouts' / 'CURRENT').read_text(encoding='utf-8').strip() / 'helper-list-chrome.png'
+    image = cv2.imdecode(np.fromfile(str(path), np.uint8), cv2.IMREAD_COLOR) if path.is_file() else None
+    if image is None or image.shape != (CHROME_TOP + CHROME_BOTTOM, W, 3):
+        raise Stop(REFUSED, f'The reference of the list header and tab bar is missing or wrong: {path}. Nothing was tapped.')
+    return image
+
+
+CHROME_TOP, CHROME_BOTTOM = 160, 180   # header band y 0..160 and tab bar y 2160..2340 of the list screen
+
+
+def chrome_diff(frame):
+    """Mean absolute difference of the header band and the tab bar (選擇戰友 / 招募傭兵) to the recorded, undimmed list screen.
+    A dimmed screen (a popup layer over the list) is far from it, whatever words the OCR still reads."""
+    ref = chrome_reference()
+    part = np.vstack([frame[:CHROME_TOP], frame[H - CHROME_BOTTOM:]])
+    return float(np.mean(cv2.absdiff(part, ref)))
+
+
 def read_view(frame, reader, *, with_warnings=False):
     boxes = reader.ocr(frame)
     kind = classify(boxes)
     view = View(kind=kind, boxes=boxes, frame=frame)
     if kind == 'list':
+        diff = chrome_diff(frame)
+        if diff > CHROME_MAX_DIFF:
+            view.kind, view.detail = 'unknown', f'the words read like the helper list but the header and tab bar differ from the undimmed screen by {diff:.1f} (a dimmed layer or a popup over the list)'
+            return view
         view.rows = read_list(boxes, frame, reader.gallery)
         if not view.rows:
             view.detail = 'the list screen shows no helper row'
@@ -671,12 +697,29 @@ def need_list(view, path):
 
 
 def cmd_select(a, gallery):
+    """After the first tap every failure is exit 3 (uncertain): the phone may have changed, never repeat the tap blindly."""
+    state = {}
+    try:
+        return select_body(a, gallery, state)
+    except Stop as stop:
+        phone = state.get('phone')
+        if phone and phone.taps and stop.code != UNCERTAIN:
+            raise Stop(UNCERTAIN, f'TAPPED {len(phone.taps)} time(s) before this problem; do not repeat the tap, inspect the screen and the saved frames. {stop.message}')
+        raise
+    except (OSError, ValueError, cv2.error) as error:
+        phone = state.get('phone')
+        if phone and phone.taps:
+            raise Stop(UNCERTAIN, f'TAPPED {len(phone.taps)} time(s) before this error ({error}); do not repeat the tap, inspect the screen.')
+        raise
+
+
+def select_body(a, gallery, state):
     if a.card not in gallery.names:
         raise Stop(REFUSED, f'Card {a.card} is not in the gallery {gallery.source}: there is no portrait to match. Nothing was tapped.')
     prefer = parse_prefer(a.prefer)
     want_name = gallery.names[a.card]
     reader = Reader(gallery)
-    phone = Phone(a.run)
+    phone = state['phone'] = Phone(a.run)
     if a.max_scrolls < 0 or a.max_scrolls > MAX_SCROLLS:
         raise Stop(REFUSED, f'--max-scrolls is 0 to {MAX_SCROLLS}.')
 
@@ -719,8 +762,8 @@ def cmd_select(a, gallery):
 
     # the list must be the same picture right before the tap (a fling may still run), else the position is stale
     again_path, again = phone.capture('list-again')
-    if not same_list(frame, again):
-        raise Stop(REFUSED, f'The list moved between the read and the tap. Nothing was tapped. Frames: {path} {again_path}')
+    if not same_list(frame, again) or chrome_diff(again) > CHROME_MAX_DIFF:
+        raise Stop(REFUSED, f'The list moved or was covered (dimmed, popup) between the read and the tap. Nothing was tapped. Frames: {path} {again_path}')
     phone.tap(*row.tap, f'helper row {row.index}: {row.mark} {row.owner} = card {row.card} {row.card_name} (portrait {row.score:.2f})', before=again_path)
     dpath, dframe = phone.capture('dialog')
     phone.record(f'{dpath.name} | captured after tap')
@@ -766,8 +809,15 @@ def cmd_select(a, gallery):
     return OK
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):   # usage errors are exit 1 (refused), not 2 (not found)
+        self.print_usage(sys.stderr)
+        print(f'{self.prog}: error: {message}', file=sys.stderr)
+        sys.exit(REFUSED)
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, epilog=helptext.text('helper'), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    p = Parser(description=__doc__, epilog=helptext.text('helper'), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = p.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('read', help='list the helpers on a frame (no input)')
     r.add_argument('frame', help='a saved full PNG, or with --live the run folder')

@@ -13,6 +13,7 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | A touch ends the move (shot rows), exact first-batch rune count, enhanced runes | [rune-states.md](rune-states.md), `spin.sh --help` (work order 61) |
 | 淪喪於光芒 地獄級 with team 1-27: damage model, verdict per wave, stops | [relic-dark-plan.md](relic-dark-plan.md), plan `plans/relic-dark.json` (work order 67) |
 | How many combos should the solver aim for? Default policy, benchmark of the recorded boards (work order 70) | [combo-policy.md](combo-policy.md), `solver_bench.py --help`, `spin.sh --help` (COMBO POLICY) |
+| Arena defender skill icons: what `turn.py` reads next to the enemy and what it does for each kind (work order 72) | [defender-icons.md](defender-icons.md), `defender_eval.py table`, `turn.py --help` (DEFENDER SKILL ICON) |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
 | What do the rune states mean (frozen, iced, race rune, hurricane ...)? | [rune-states.md](rune-states.md) |
 | What is built, proven live or open; unbuilt mechanics | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |

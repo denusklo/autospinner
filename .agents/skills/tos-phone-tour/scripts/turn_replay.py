@@ -89,8 +89,10 @@ def wave_numbers(folder, moves):
     return waves
 
 
-def plan_for(moves, waves, plan_dir):
-    """A copy of plans/arena.json: waves with a recorded spin move are ordinary with the options of the last one; the others stay agent."""
+def plan_for(moves, waves, plan_dir, live_options=False):
+    """A copy of plans/arena.json: waves with a recorded spin move are ordinary; the others stay agent. LIVE_OPTIONS False (default, work order 72):
+    the solver fields stay EMPTY, as in the plan of a live session (an arena defender is not known before the battle): turn.py reads the
+    defender's skill icon and adds the flags itself. True: the options of the last spin of the wave go into the plan (the old rig)."""
     base = json.loads((rs.HERE.parent / 'plans' / 'arena.json').read_text(encoding='utf-8'))
     import stage_plan
     base['id'] = 'arena-replay'
@@ -107,7 +109,7 @@ def plan_for(moves, waves, plan_dir):
         if not spins:
             continue   # no spin move in this wave (a puzzle wave played by hand): stays agent
         solver, bad = {}, []
-        for option in spins[-1].options:
+        for option in (spins[-1].options if live_options else []):
             key, _, value = option[2:].partition('=')
             if option == '--dry':
                 continue
@@ -184,6 +186,10 @@ def classify_stop(reason, sent, remaining, own_options, wave_options, live_exit=
     played says nothing about what turn.py would do next; before that it means the recording lacks a frame. `solver_refused` is a
     refusal at a live-played move: WORSE-like (STOP), unless the live move used other options than the one set that a wave of a plan
     can have (then the replay cannot say)."""
+    if reason.startswith('plan_handoff:defender_skill'):
+        # Work order 72: turn.py read the defender's skill icon and stops before any touch (puzzle, start/end, time cut, unknown). It is a new,
+        # correct stop of the rig, listed by the table (`defender_skill stops`): the operator takes this wave.
+        return rs.SAME, 'defender_skill stop (work order 72): ' + reason[:160]
     if reason.startswith(EXPECTED_STOPS):
         return rs.SAME, 'expected stop'
     if reason.startswith('drag_uncertain_do_not_resend') and live_exit == 3 and sent > 0:
@@ -256,6 +262,20 @@ def check_turn_plans(work, dev):
     return broken
 
 
+def defender_readings(work):
+    """{wave: reading dict} of every defender turn.py read in this segment (turns.jsonl `defender`, one per wave)."""
+    out = {}
+    for loop in sorted(work.glob('turn-loop-*')):
+        jsonl = loop / 'turns.jsonl'
+        if jsonl.is_file():
+            for line in jsonl.read_text(encoding='utf-8').splitlines():
+                if line.strip():
+                    record = json.loads(line)
+                    if record.get('defender') and record.get('wave') is not None:
+                        out.setdefault(int(record['wave']), record['defender'])
+    return out
+
+
 def work_budget_used(work):
     """True when a plan log that turn.py wrote in WORK says `LADDER_WORK ... stopped_by=states`: the replay's work budget ended the search
     (not a proof that no plan exists; review 65 round 3, L3)."""
@@ -266,7 +286,7 @@ def work_budget_used(work):
     return False
 
 
-def play_battle(session, folder, number, battle, ctx):
+def play_battle(session, folder, number, battle, ctx, live_options=False):
     """Replay one battle with turn.py. Returns Row objects, one per segment (a run of waves between two stops)."""
     import fake_device
     import stage_plan
@@ -276,7 +296,7 @@ def play_battle(session, folder, number, battle, ctx):
         return rows
     waves = wave_numbers(folder, moves)
     with tempfile.TemporaryDirectory(prefix='replay-plan-', dir=ctx['work']) as plan_dir:
-        plan, data, notes = plan_for(moves, waves, Path(plan_dir))
+        plan, data, notes = plan_for(moves, waves, Path(plan_dir), live_options)
         modes = {w['wave']: w['mode'] for w in data['waves']}
         solver_of = {w['wave']: w['solver'] for w in data['waves']}
         scenes = [scene_of(folder, t, g) for t, g in moves]
@@ -330,6 +350,19 @@ def play_battle(session, folder, number, battle, ctx):
                 note = f'the replay stopped the search at its work budget ({rs.WORK_STATES} states), not a proof that no plan exists'
             if verdict != rs.SAME or not note.startswith('expected'):
                 row.detail.append(note + (f' ({scene[0]} {scene[1]})' if scene else ' (after the last recorded move)'))
+            import defender_eval
+            asked_by_wave = defender_eval.asked_options(battle, moves, waves)
+            for w, d in sorted(defender_readings(work).items()):   # work order 72: what turn.py read, against what the live operator did on that wave
+                import defender
+                import defender_eval
+                reading = defender.Reading(d['kind'], d['detail'], d['flags'], d['score'], d['rival'], d['template'],
+                                           floor=int(d['detail']) if d['kind'] in ('combo_floor', 'combo_exact') else None)
+                live = asked_by_wave.get(w)
+                verdict_w, text_w = defender_eval.agree(reading, live or [], live is not None)
+                row.detail.append(f'defender W{w}: {reading.label} flags {" ".join(reading.flags) or "none"}; live {" ".join(live) if live else "by hand"}: {verdict_w} ({text_w})')
+                if verdict_w == 'LOOSER':
+                    row.verdict = rs.WORSE
+                    row.detail.append(f'DEFENDER LOOSER: turn.py would play W{w} with less than the live operator asked for')
             broken = check_turn_plans(work, dev)
             if broken:
                 row.verdict = rs.WORSE
@@ -337,7 +370,8 @@ def play_battle(session, folder, number, battle, ctx):
             row.seconds = round(time.time() - started, 1)
             rows.append(row)
             # continue after the stop: at the scene that turn.py did not play (the operator takes over there)
-            index += max(sent, 1) if modes.get(wave) == 'ordinary' else sum(1 for w in waves[index:] if w == wave)
+            skip_wave = modes.get(wave) != 'ordinary' or (sent == 0 and reason.startswith('plan_handoff:defender_skill'))   # the operator takes the whole wave
+            index += sum(1 for w in waves[index:] if w == wave) if skip_wave else max(sent, 1)
     return rows
 
 
@@ -358,6 +392,12 @@ def live_loops(session, folder, ctx):
         if (loop / 'arena-start.png').is_file() and plan is not None:
             frames = [loop / 'arena-start.png', loop / 'turn-001.png']
             args = ['--plan', str(plan), '--wave', '1', '--max-turns', '1']
+            import cv2
+            import defender
+            if defender.read(cv2.imread(str(loop / 'arena-start.png'))).kind == 'time_cut':
+                # Work order 72: this defender has the hourglass (a shorter move time): turn.py stops unless the run declares the move time. The saved
+                # loop is replayed to see whether today's turn.py still stops at the animated defender art, so the run types --time-cut-ms 4000.
+                args += ['--time-cut-ms', '4000']
         elif record.get('wave_ref') not in (None, 'None') and (folder / ref_name).is_file():
             # a loop without a plan: turn.py RUN --wave-ref REF --first-combos ... (the flags are in turns.jsonl)
             frames = [loop / 'turn-001.png']
@@ -388,7 +428,7 @@ def live_loops(session, folder, ctx):
     return rows
 
 
-def run_turn(session, start=None, out=print, transport='usb'):
+def run_turn(session, start=None, out=print, transport='usb', live_options=False):
     rs.use_main_folder_data()
     folder = rs.resolve(session)
     turns = rs.parse_actions(folder)
@@ -409,7 +449,7 @@ def run_turn(session, start=None, out=print, transport='usb'):
             begun = begun or any(t.name == start for t in battle)
             if not begun:
                 continue
-            for row in play_battle(session, folder, number, battle, ctx):
+            for row in play_battle(session, folder, number, battle, ctx, live_options):
                 rows.append(row)
                 out(row.line())
     return rows

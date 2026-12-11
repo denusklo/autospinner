@@ -801,6 +801,9 @@ def table(all_rows):
     breakdown = better_breakdown(every)
     if breakdown:
         lines.append('better: ' + ', '.join(f'{v} {k}' for k, v in breakdown.items()))
+    stops = [f'{r.session} {r.name}' for r in every if any('defender_skill stop' in d for d in (r.detail if isinstance(r.detail, list) else [str(r.detail)]))]
+    if stops:   # work order 72: the new stops of the defender reader, never counted as unexpected
+        lines.append(f'defender_skill stops (turn.py reads the skill icon and stops before any touch): {len(stops)}: ' + ', '.join(stops))
     return '\n'.join(lines)
 
 
@@ -842,6 +845,8 @@ def main(argv=None):
     p.add_argument('--tool', choices=['spin', 'turn'], default='spin', help='spin: every recorded turn alone; turn: whole battles with turn.py --plan')
     p.add_argument('--all', action='store_true', help='every session of the work order, one summary table')
     p.add_argument('--transport', choices=['usb', 'wifi'], default='usb', help='usb: recorded profile, host schedule (default). wifi: Wi-Fi serial, wifi-hold, device schedule')
+    p.add_argument('--plan-solver', choices=['empty', 'live'], default='empty',
+                   help='turn mode: the solver fields of the plan copy. empty (default, work order 72): empty, turn.py reads the defender icon and adds the flags itself. live: the options of the recorded spin (the old rig)')
     p.add_argument('--list', action='store_true', help='list the recorded turns and exit')
     p.add_argument('--json', type=Path, help='write the rows as JSON')
     a = p.parse_args(argv)
@@ -860,7 +865,7 @@ def main(argv=None):
         print(f'== {session} ({a.tool})')
         if a.tool == 'turn':
             import turn_replay
-            everything[session] = turn_replay.run_turn(session, start=a.start, transport=a.transport)
+            everything[session] = turn_replay.run_turn(session, start=a.start, transport=a.transport, live_options=a.plan_solver == 'live')
         else:
             everything[session] = run_spin(session, start=a.start, only=set(a.only.split(',')) if a.only else None, transport=a.transport)
         print(table({session: everything[session]}))

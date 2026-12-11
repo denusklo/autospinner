@@ -2,6 +2,11 @@
 
 STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
        board=ordinary|special:<cells>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
+       [defender=<kind>]
+
+defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
+colour_shield:d,l, five_colour, clear_all:f, first_no:g, lock:g, puzzle, start_end, time_cut, unknown. `unknown` is never `none`: it is an icon
+that is covered by an effect or a number, not known, or a look-alike. Read the picture when it says puzzle, start_end, time_cut or unknown.
 
 Every field comes from an existing reader (turn.scan: HUD, HP, CD, wave counter, result, dialog; special_cells and marks:
 the board; enemy.py: the enemy HP bars and the enemy picture). A field that no reader gives is `?`; nothing is guessed.
@@ -166,8 +171,17 @@ def screen_names(data, state):
     return None
 
 
+def defender_text(frame):
+    """`defender=` value (work order 72): the kind of the defender's skill icon on a battle frame (defender.py), `?` when it cannot be read."""
+    try:
+        import defender
+        return defender.read(frame).label
+    except Exception:
+        return '?'
+
+
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None):
+         enemy_hp=None, verified=False, combos=None, defender=None):
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None."""
@@ -187,6 +201,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
     named = screen_names(data, state)
     if named:
         parts.append(named)
+    if defender is not None and battle:
+        parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
     return ' '.join(parts)
 
 
@@ -213,7 +229,8 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
     change = enemy.changed(before, small) if battle and before is not None else None
     return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
                 enemy_hp=enemy.hp_text(small) if battle else None,
-                planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]))
+                planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
+                defender=defender_text(small) if battle else None)
 
 
 def parse_wave_arg(text):

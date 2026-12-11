@@ -122,6 +122,7 @@ KEY_OPTIONS = {
     'growth.py': ['--dry', '--wrap', 'Exit codes'],
     'replay_session.py': ['--tool', 'WORSE', 'RECORDING ENDS'],
     'solver_bench.py': ['--targets', 'WORK:', 'BOARDS:'],
+    'defender_eval.py': ['table', 'loo', 'leave-one-out'],
     'fake_session.py': ['--battle', '--state', 'CANNOT SHOW ANOTHER OUTCOME', 'AGAINST A WAVE CONSTRAINT'],
     'helper.py': ['--card', 'HELPER_SELECTED', 'Exit codes', 'preset'],
 }

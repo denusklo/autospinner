@@ -402,6 +402,51 @@ class TurnMode(unittest.TestCase):
         self.assertIn('same only because the live move ended exit 3 too: 1', text)
         self.assertNotIn('ended exit 3 too', rs.table({'s': [plain]}))
 
+    def test_a_defender_skill_stop_is_listed_apart_and_is_never_a_stop_to_read(self):
+        """Work order 72: turn.py reads the skill icon and stops before any touch (puzzle, start/end, time cut, unknown). The table lists those stops
+        under their own line; they are neither expected stops of the plan nor `stop?`."""
+        import turn_replay as tr
+        verdict, note = tr.classify_stop('plan_handoff:defender_skill:time_cut', 0, 3, {}, {})
+        self.assertEqual(verdict, rs.SAME)
+        self.assertIn('defender_skill stop', note)
+        row = rs.Row('arena-1209', 'battle1:W1', 'turn', 'played', 'sent 0', rs.SAME, [note])
+        text = rs.table({'arena-1209': [row]})
+        self.assertIn('defender_skill stops', text)
+        self.assertIn('arena-1209 battle1:W1', text)
+        self.assertNotIn('stop?', text)
+        self.assertNotIn('defender_skill', rs.table({'s': [rs.Row('s', 'b', 'turn', 'played', 'sent 1', rs.SAME, ['expected stop'])]}))
+
+    def test_the_plan_copy_has_empty_solver_fields_unless_the_old_rig_is_asked_for(self):
+        import json
+        import tempfile
+        import turn_replay as tr
+
+        class Move:
+            def __init__(self, name, options):
+                self.name, self.options, self.kind, self.plan, self.folder = name, options, 'spin', None, None
+
+        moves = [(Move('a', ['--first-wave-have=d,l', '--first-combos=5+']), {}), (Move('b', ['--clear-all=f']), {})]
+        with tempfile.TemporaryDirectory() as folder:
+            plan, data, notes = tr.plan_for(moves, [1, 2], Path(folder))
+            self.assertEqual([(w['mode'], w['solver']) for w in data['waves'][:3]], [('ordinary', {}), ('ordinary', {}), ('agent', {})])
+            plan, data, notes = tr.plan_for(moves, [1, 2], Path(folder), live_options=True)
+            self.assertEqual(data['waves'][0]['solver'], {'first-wave-have': 'd,l', 'first-combos': '5+'})
+            self.assertEqual(data['waves'][1]['solver'], {'clear-all': 'f'})
+
+    def test_every_option_a_dry_try_asked_for_belongs_to_the_wave_of_the_next_sent_move(self):
+        import defender_eval as ev
+
+        class T:
+            def __init__(self, name, order, options, kind='spin'):
+                self.name, self.order, self.options, self.kind = name, order, options, kind
+
+        dry, sent, later = T('d1', 1, ['--dry', '--first-wave-have=d,l']), T('m1', 2, ['--first-combos=5+']), T('m2', 5, [])
+        battle = [dry, sent, T('d2', 4, ['--dry', '--clear-all=f']), later]
+        asked = ev.asked_options(battle, [(sent, {}), (later, {})], [1, 2])
+        self.assertEqual(asked, {1: ['--first-wave-have=d,l', '--first-combos=5+'], 2: ['--clear-all=f']})
+        hand = T('h', 9, [], kind='drag')
+        self.assertEqual(ev.asked_options([hand], [(hand, {})], [1]), {1: None})
+
     def test_recording_ends_is_not_better_and_not_hidden(self):
         import turn_replay as tr
         verdict, note = tr.classify_stop('recording ends: x', 3, 3, {}, {})

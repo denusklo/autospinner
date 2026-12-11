@@ -21,7 +21,7 @@ At the first planning step of each wave of an arena plan, before the solver and 
 | `time_cut` | hourglass with a red arrow | stop | arena-1209 w1 of all three battles of tower 欸不是; played plain with the user's floor |
 | `unknown` | anything else | stop | a star with a number (arena-t1 battle 3 to 5: the live operator mixed `--clear-all=w` and `--first-combos=5+`), a head with a sword (高階 arena), an icon covered by an effect or a damage number, a look-alike, a number no template has |
 
-A stop is `plan_handoff:defender_skill:KIND` (exit 2, before any touch, no solver call). `time_cut` goes on only when the run declares the move time: `--move-time-ms N` below 5000 (the number the operator reads from the skill text). The route limit and the schedule check then use N. Without it the reader cannot know how much the move time is cut.
+A stop is `plan_handoff:defender_skill:KIND` (exit 2, before any touch, no solver call). `time_cut` goes on only with `--time-cut-ms N` (1000 to 4999, the number the operator reads from the skill text), typed for this icon. A plan field `move_time_ms` or `--move-time-ms` is not enough (they may be set for other reasons). N is the move time of that wave: the route limit and the schedule check use it. Without it the reader cannot know how much the move time is cut.
 
 The flags are added to those of the plan. Colours are united, a combo floor becomes the higher floor. What cannot both hold (an exact count against a higher floor, a colour that must and must not be in the first batch) is `plan_handoff:defender_skill_conflict:KIND`. The reading is made once per wave and kept for the other moves of that wave.
 
@@ -31,7 +31,7 @@ A typed `--first-combos` pins the combo policy of work order 70 off (`combo-poli
 
 `defender.read(frame)` finds the `CD` label (a template of the red letters, score 0.8 or more, exactly one label), cuts the slot under it (41 x 48 px of the 540x1170 frame) and compares it with every template of `fixtures/defender/` after a high pass filter (the picture minus its Gaussian blur, sigma 3: the backdrop and a glow behind a translucent icon are low frequency), with a shift of 4 px.
 
-- A kind is accepted when its best template scores 0.60 or more, no template of another kind is within 0.20, at least 45 % of the template's saturated pixels have the same hue (a shield with other dots has the same shape), and, for `>=N COM` and the ring, the digit region matches (0.70). The three shields are 0.4 to 0.55 apart; the same icon on another backdrop scored 0.60 to 1.0.
+- A kind is accepted when its best template scores 0.60 or more, no template of another kind is within 0.20, at least 45 % of the template's saturated pixels have the same hue, and, for `>=N COM` and the ring, the digit region matches (0.70). For the shields and the clear-all plates (review 72) the colour of the glyph is checked part by part: the vivid pixels of the dots or of the flame / swirl (`glyph_box` in `library.json`) must keep their hue (+-12 of 180) in every dot or part (0.80), because the frame of a shield or a plate has the same shape whatever the dots are. A shield with one other dot, a plate with another symbol or colour: `unknown`. The three shields are 0.4 to 0.55 apart; the same icon on another backdrop scored 0.60 to 1.0.
 - `none` needs positive evidence: no template reaches 0.30, the slot has little structure and none more than around it, no near-white flash, and at least 90 % of its pixels are the warm brown of the hall (or grey). A pink flash over half of an icon, a damage number, a white flash, a look-alike with other colours, a flipped icon are `unknown`.
 - Everything else is `unknown`.
 
@@ -48,6 +48,8 @@ The templates are cut from recorded frames by `defender_eval.py build` (`library
 - Only the icons of the recordings are in the library: arena-1209, arena-t1 and one icon of the 高階 arena. Another tower can show an icon that is `unknown` until it is added.
 - Only `>=5` and the ring 6 were seen. Another number is `unknown` (the digit check), never a guess.
 - The meaning of the star with a number, of the head with a sword and of a hexagon pattern is not established.
-- A shield with other dots than purple + orange, or with three or four dots, is `unknown` or reads as the nearest known shield only when the shape and the hue of the dots match.
+- A shield with other dots than purple + orange, or with three or four dots, is `unknown` (every dot must keep its colour). Only fire and water clear-all plates were recorded; the plates of the other colours are `unknown`.
+- The numbers of this page (42 of 50 agree, the strips) measure the RECORDED towers only. A template is cut from the same frames the table reads, and the leave-one-out shows that most kinds fall to `unknown` on a new backdrop. On a tower that is not in the recordings the loop stops at most waves (safe): watch its first battle.
+- `lock:g` stops with `plan_handoff:defender_skill:lock_not_seen_on_board` when the icon says that runes are locked and no lock glow is seen on the board.
 - An enemy that animates over the slot (a number, a glow, a flash) is `unknown`: the loop stops and the operator reads the picture. Of the 142 saved frames of the 高階 session (arena-dec07-0052) that show a CD label, 50 read `unknown` (an effect over the slot, or an icon that is not in the library).
 - `time_cut`: the amount of the cut is not known. The live plays at conservative (5.3 s) and at fast-hold (1.2 s) both ended with a changed board, but the recording does not show whether the end of the route was reached.

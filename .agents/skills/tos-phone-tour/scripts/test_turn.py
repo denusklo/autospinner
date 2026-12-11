@@ -1657,9 +1657,13 @@ class TurnTests(unittest.TestCase):
         self.dir = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.ref = self.dir / 'ref.png'
 
-    def run_arena_one(self, strip, solver=None, *extra):
+    def run_arena_one(self, strip, solver=None, *extra, plan_move_time=None):
         self.read_strip(strip)
         plan = self.arena_waves_plan(['ordinary', 'agent', 'agent', 'agent', 'agent'], [solver or {}])
+        if plan_move_time:
+            data = json.loads(plan.read_text(encoding='utf-8'))
+            data['move_time_ms'] = plan_move_time
+            plan.write_text(json.dumps(data), encoding='utf-8')
         base = self.with_bar(self.frame, 100, 440)
         self.ref.unlink(missing_ok=True); turn.save_png(self.ref, base)
         calls = []
@@ -1729,19 +1733,54 @@ class TurnTests(unittest.TestCase):
         self.assertEqual((r['exit'], r['sent']), (2, 0), r)
         self.assertIn('plan_handoff:defender_skill:unknown', r['reason'])
 
-    def test_a_time_cut_goes_on_only_when_the_run_declares_a_shorter_move_time(self):
-        r, err, calls, touches = self.run_arena_one('hourglass', None, '--move-time-ms', '3000')
+    def test_a_time_cut_goes_on_only_with_the_option_typed_for_it(self):
+        r, err, calls, touches = self.run_arena_one('hourglass', None, '--time-cut-ms', '3000')
         self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
-        self.assertIn('time cut: the move time of this run is declared as 3000 ms', err)
+        self.assertIn('time cut: the move time of this wave is 3000 ms (--time-cut-ms 3000', err)
         self.assertEqual(len(calls), 1)
         limit = int(next(f for f in calls[0] if f.startswith('--max-moves=')).split('=')[1])
         self.fresh_run()
         r2, err2, calls2, _ = self.run_arena_one('backdrop', None, '--move-time-ms', '5000')
-        self.assertLess(limit, int(next(f for f in calls2[0] if f.startswith('--max-moves=')).split('=')[1]))   # the declared 3 s shortens the route limit
+        self.assertLess(limit, int(next(f for f in calls2[0] if f.startswith('--max-moves=')).split('=')[1]))   # the 3 s of the cut shorten the route limit
+        # review 72 M1: --move-time-ms (or a plan field) below 5000 does NOT unlock the hourglass
+        for extra in (('--move-time-ms', '3000'), ('--move-time-ms', '4900'), ('--move-time-ms', '5000')):
+            self.fresh_run()
+            r3, err3, calls3, touches3 = self.run_arena_one('hourglass', None, *extra)
+            self.assertEqual((r3['exit'], r3['sent'], touches3, calls3), (2, 0, 0, []), (extra, r3))
+            self.assertIn('plan_handoff:defender_skill:time_cut', r3['reason'])
         self.fresh_run()
-        r3, err3, calls3, touches3 = self.run_arena_one('hourglass', None, '--move-time-ms', '5000')   # not shorter than the default: still a stop
-        self.assertEqual((r3['exit'], r3['sent'], touches3), (2, 0, 0), r3)
-        self.assertIn('plan_handoff:defender_skill:time_cut', r3['reason'])
+        r4, err4, calls4, touches4 = self.run_arena_one('hourglass', None, plan_move_time=4000)
+        self.assertEqual((r4['exit'], r4['sent'], touches4, calls4), (2, 0, 0, []), r4)
+        self.assertIn('plan_handoff:defender_skill:time_cut', r4['reason'])      # a plan field of 4 s is no unlock either
+
+    def test_time_cut_ms_is_checked_and_only_for_an_arena_plan(self):
+        for bad in ('999', '5000', '30000'):
+            self.args = [str(self.dir)]
+            r = self.cli('--plan', str(self.arena_waves_plan(['ordinary'] * 5)), '--wave', '1', '--time-cut-ms', bad)
+            self.assertEqual(r['exit'], 1, (bad, r))
+        r = self.cli('--time-cut-ms', '3000', '--wave-ref', str(self.ref))
+        self.assertEqual(r['exit'], 1, r)
+
+    def test_a_wave_without_the_hourglass_ignores_time_cut_ms(self):
+        r, err, calls, touches = self.run_arena_one('backdrop', None, '--time-cut-ms', '2000')
+        limit = int(next(f for f in calls[0] if f.startswith('--max-moves=')).split('=')[1])
+        self.fresh_run()
+        r2, err2, calls2, _ = self.run_arena_one('backdrop', None)
+        self.assertEqual(limit, int(next(f for f in calls2[0] if f.startswith('--max-moves=')).split('=')[1]))
+
+    def test_a_none_wave_then_a_puzzle_wave_in_one_run_stops_at_the_second_without_a_touch(self):
+        self.defender.side_effect = [defender.Reading('none', '', (), 1.0, 0.0, why='stub'), defender.Reading('puzzle', '', (), 1.0, 0.1, 'puzzle')] + [
+            defender.Reading('puzzle', '', (), 1.0, 0.1, 'puzzle')] * 6
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])
+        self.assertEqual((r['exit'], r['sent']), (2, 1), (r, err))
+        self.assertTrue(r['reason'].startswith('plan_handoff:defender_skill:puzzle'), r['reason'])
+        self.assertIn('WAVE 1/5 cleared moves=1', err)
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)
+
+    def test_a_lock_icon_without_a_lock_glow_on_the_board_stops(self):
+        r, err, calls, touches = self.run_arena_one('lock')
+        self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), (r, err))
+        self.assertEqual(r['reason'], 'plan_handoff:defender_skill:lock_not_seen_on_board')
 
     def test_flags_of_the_plan_that_cannot_hold_with_the_icon_stop(self):
         r, err, calls, touches = self.run_arena_one('shield_dl', {'first-wave-no': 'd'})

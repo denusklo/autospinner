@@ -396,8 +396,8 @@ def live_loops(session, folder, ctx):
             import defender
             if defender.read(cv2.imread(str(loop / 'arena-start.png'))).kind == 'time_cut':
                 # Work order 72: this defender has the hourglass (a shorter move time): turn.py stops unless the run declares the move time. The saved
-                # loop is replayed to see whether today's turn.py still stops at the animated defender art, so the run declares 4 s.
-                args += ['--move-time-ms', '4000']
+                # loop is replayed to see whether today's turn.py still stops at the animated defender art, so the run types --time-cut-ms 4000.
+                args += ['--time-cut-ms', '4000']
         elif record.get('wave_ref') not in (None, 'None') and (folder / ref_name).is_file():
             # a loop without a plan: turn.py RUN --wave-ref REF --first-combos ... (the flags are in turns.jsonl)
             frames = [loop / 'turn-001.png']

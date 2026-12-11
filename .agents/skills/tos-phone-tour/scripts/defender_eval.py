@@ -58,6 +58,8 @@ LABELS = {
     'none_armour': ('arena-t1', 'p1', 'none', 'backdrop', 'live --first-combos=6+, plain'),
 }
 DIGIT_BOX = {'combo5': (16, 5, 30, 26), 'combo5_glow': (16, 5, 30, 26), 'combo5_purple': (16, 5, 30, 26), 'six': (12, 8, 25, 29)}   # x0, y0, x1, y1 in the slot
+GLYPH_BOX = {i: (8, 8, 32, 28) for i in ('shield3', 'shield_dl', 'shield_dl_b', 'shield4')}   # the dots of a shield
+GLYPH_BOX.update({i: (9, 10, 27, 30) for i in ('flame', 'swap_w', 'swap_w_b')})          # the symbol inside the plate
 EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings, kind, param, why)
     'head_sword': ('arena-dec07-0052/b2/drag-gate-1796582318765861500.raw', 'unknown', 'head and sword',
                    'a plate with a head and a sword (高階 arena, dec 7): no label in any report'),
@@ -112,6 +114,8 @@ def build(out=defender.FIXTURES):
         entry = dict(id=ident, file=f'{ident}.png', kind=kind, param=param, source=source, why=why)
         if kind == 'none' and param:
             entry['note'] = param
+        if ident in GLYPH_BOX:
+            entry['glyph_box'] = list(GLYPH_BOX[ident])
         if ident in DIGIT_BOX:
             entry['digit_box'] = list(DIGIT_BOX[ident])
         entries.append(entry)

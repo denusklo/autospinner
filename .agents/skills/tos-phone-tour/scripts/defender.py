@@ -14,7 +14,7 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   lock            a sword and a leaf: runes are locked (turn.py reads the lock glow on the board itself) -> no flag
   puzzle          a plate with a shape (the first batch must fill a shape)          -> stop
   start_end       a whirl: start and end cell                                        -> stop
-  time_cut        an hourglass with a red arrow: a shorter move time                -> stop (see turn.py --move-time-ms)
+  time_cut        an hourglass with a red arrow: a shorter move time                -> stop (only turn.py --time-cut-ms N goes on)
   unknown         anything else, an icon that is covered by an effect or a number, a look-alike, no CD label -> stop
 
 The reading is TEMPLATE based. The templates are cut from recorded frames (fixtures/defender/, built by defender_eval.py) and every
@@ -50,6 +50,7 @@ QUIET_RATIO, QUIET_MEAN = 1.05, 11.5   # ... and the slot is quiet: structure in
 WASHED = 0.05                # share of near white pixels (gray over 215) in the slot above which the frame is a flash (an icon can be gone in it)
 WARM_MIN = 0.90              # `none`: this share of the slot is the warm brown / gold of the arena backdrop or grey (a pink or blue flash, a number in colour is not); recorded none 0.95 to 1.0
 COLOUR_MIN = 0.45            # a look-alike with other colours: this share of the template's saturated pixels must have the same hue (+-12 of 180); recorded: the same icon on another backdrop 0.60 to 1.0, hue rotated by 20 or more 0.0
+GLYPH_MIN = 0.80            # shields and clear-all plates: this share of the glyph pixels of EVERY part of the template's glyph (each dot, the flame, each part of the swirl) must have the same vivid hue in the frame (review 72 H1, H2); recorded: the same icon on another backdrop 0.9 to 1.0, one dot or the symbol changed 0.0 to 0.6
 DIGIT_MIN = 0.70             # the number of `>=N COM` / of the ring must match the template's digit (recorded: the same digit on other backdrops 0.73 to 1.0)
 
 KINDS_STOP = ('puzzle', 'start_end', 'time_cut', 'unknown')
@@ -118,9 +119,38 @@ def library():
         for entry in data['entries']:
             image = cv2.imread(str(FIXTURES / entry['file']), cv2.IMREAD_COLOR)
             hp = high_pass(image)[MARGIN:-MARGIN, MARGIN:-MARGIN]
-            out.append((entry['id'], entry, hp, image[MARGIN:-MARGIN, MARGIN:-MARGIN]))
+            plain = image[MARGIN:-MARGIN, MARGIN:-MARGIN]
+            if entry.get('glyph_box'):
+                entry = dict(entry, glyph_mask=glyph_mask(plain, entry['glyph_box']))
+            out.append((entry['id'], entry, hp, plain))
         _LIBRARY = out
     return _LIBRARY
+
+
+def glyph_mask(tpl, box):
+    """The glyph pixels of a template: the vivid pixels (saturation over 150, value over 60, eroded by 2x2) inside BOX (x0, y0, x1, y1 of the slot). For a
+    shield these are its dots, for a clear-all plate its flame or swirl: the backdrop is not in the box or not vivid."""
+    hsv = cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV)
+    vivid = ((hsv[..., 1] > 150) & (hsv[..., 2] > 60)).astype(np.uint8)
+    inside = np.zeros_like(vivid)
+    x0, y0, x1, y1 = box
+    inside[y0:y1, x0:x1] = 1
+    return cv2.erode(vivid & inside, np.ones((2, 2), np.uint8)).astype(bool)
+
+
+def glyph_match(found, tpl, mask):
+    """Share of the glyph pixels of TPL that are vivid and of the same hue (+-12 of 180, round the circle) in FOUND. A shield whose dot has another
+    colour, or a plate with another symbol, scores low: the other pixels (frame, backdrop) are not looked at."""
+    t = cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV)
+    f = cv2.cvtColor(cv2.GaussianBlur(found, (0, 0), 0.7), cv2.COLOR_BGR2HSV)
+    d = np.abs(t[..., 0].astype(int) - f[..., 0].astype(int))
+    ok = (np.minimum(d, 180 - d) <= 12) & (f[..., 1] > 90) & (f[..., 2] > 60)
+    if not int(mask.sum()):
+        return 1.0
+    # every dot (every connected part of the glyph) must keep its colour: a shield of which ONE dot changed has most of its dot pixels right
+    count, labels = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
+    shares = [float(ok[labels == k].mean()) for k in range(1, count) if int((labels == k).sum()) >= 3]
+    return min(shares) if shares else float(ok[mask].mean())
 
 
 def hue_match(found, tpl):
@@ -136,7 +166,7 @@ def hue_match(found, tpl):
 
 
 def scores(frame, x):
-    """[(score, colour score, id, entry, digit score)] of every template at the slot (best over a shift of +-SHIFT px), best first.
+    """[(score, colour score, id, entry, digit score, glyph score)] of every template at the slot (best over a shift of +-SHIFT px), best first.
     The colour score (hue_match) is the share of the template's saturated pixels that have the same hue at the place of the best match. The digit score is the filtered correlation of
     the digit box alone (templates with a `digit_box`: `>=N COM`, the ring with a number): another digit is another kind, and the rest of the
     icon is the same for every N. 1.0 when the template has no digit."""
@@ -150,6 +180,7 @@ def scores(frame, x):
         h, w = tpl.shape[:2]
         found = plain[loc[1]:loc[1] + h, loc[0]:loc[0] + w]
         colour = hue_match(found, tpl) if found.shape == tpl.shape else -1.0
+        glyph = glyph_match(found, tpl, entry['glyph_mask']) if 'glyph_mask' in entry and found.shape == tpl.shape else 1.0
         digit = 1.0
         box = entry.get('digit_box')
         if box:
@@ -157,7 +188,7 @@ def scores(frame, x):
             piece = tpl_hp[y0:y1, x0:x1]
             area = hp[max(0, loc[1] + y0 - 2):loc[1] + y1 + 2, max(0, loc[0] + x0 - 2):loc[0] + x1 + 2]
             digit = float(cv2.matchTemplate(area, piece, cv2.TM_CCOEFF_NORMED).max()) if area.shape[0] >= piece.shape[0] and area.shape[1] >= piece.shape[1] else -1.0
-        out.append((float(best), colour, ident, entry, digit))
+        out.append((float(best), colour, ident, entry, digit, glyph))
     out.sort(key=lambda t: -t[0])
     return out
 
@@ -238,6 +269,8 @@ def read(frame):
             return Reading('unknown', '', (), best[0], rival_score, best[2], why=f'{best[2]} and {rival[2]} are too close')
         if best[1] < COLOUR_MIN:
             return Reading('unknown', '', (), best[0], rival_score, best[2], why=f'the shape of {best[2]} but not its colours (colour score {best[1]:.2f})')
+        if best[5] < GLYPH_MIN:
+            return Reading('unknown', '', (), best[0], rival_score, best[2], why=f'the frame and the shape of {best[2]} but not its glyph (dots, flame or swirl): glyph score {best[5]:.2f}')
         if best[4] < DIGIT_MIN:
             return Reading('unknown', '', (), best[0], rival_score, best[2], why=f'the marker of {best[2]} but not its number (digit score {best[4]:.2f}): a number that no template has')
         return _from_entry(best[3], best[0], rival_score, best[2])
@@ -263,6 +296,8 @@ def merge_flags(plan_flags, reading):
     that has to be in the first batch and not in it, a `max` target the icon's floor is not sure of."""
     out = list(plan_flags)
     names = {f.partition('=')[0]: i for i, f in enumerate(out)}
+    if any(f.startswith('--first-combos=') for f in reading.flags) and any(f.partition('=')[0] in ('--first-runes', '--first-attr-combos') for f in out):
+        raise Conflict('first-runes or first-attr-combos of the plan and the combo count of the defender icon: two targets of the first batch')
     for flag in reading.flags:
         name, _, value = flag.partition('=')
         if name not in names:

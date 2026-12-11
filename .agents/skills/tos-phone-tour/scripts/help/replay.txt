@@ -109,5 +109,5 @@ the skill icon itself (defender.py) and adds the flags. `--plan-solver live` put
 Every row lists `defender W<n>: KIND flags ...; live OPTIONS: agree | stricter | LOOSER`. agree: the flags are what the live operator asked for on that wave (any spin
 of it, a dry try included). stricter: turn.py stops with `plan_handoff:defender_skill:KIND` where the live operator played (puzzle, start/end, time cut, unknown); these stops
 are SAME (the rig plays on at the next wave) and the table lists them under `defender_skill stops`, apart from `stop?`. LOOSER (the reading would play the wave with less than the live
-operator asked for) is WORSE. A wave that was played by hand (a puzzle) has no live option to compare. The saved live loops of a time-cut defender run with `--move-time-ms 4000`
+operator asked for) is WORSE. A wave that was played by hand (a puzzle) has no live option to compare. The saved live loops of a time-cut defender run with `--time-cut-ms 4000`
 so that they still show the animated-art stop of work order 56.

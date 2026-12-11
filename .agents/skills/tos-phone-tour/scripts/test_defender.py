@@ -79,6 +79,56 @@ class NotSure(unittest.TestCase):
         got = defender.read(img)
         self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
 
+    def recolour(self, img, lo, hi, to):
+        x, l, t, r, b = slot_box(img)
+        piece = img[t:b, l:r]
+        hsv = cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)
+        mask = (hsv[..., 0] >= lo) & (hsv[..., 0] <= hi) & (hsv[..., 1] > 100)
+        hsv[..., 0][mask] = to
+        img[t:b, l:r] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        return int(mask.sum())
+
+    def test_a_shield_with_ONE_other_dot_is_unknown(self):
+        """Review 72 H1: the frame of a shield is the same whatever its dots are. Each dot is recoloured alone (purple, orange, blue, green, red dots)."""
+        cases = (('shield_dl', 125, 165, (60, 105, 0)), ('shield_dl', 10, 22, (105, 60, 150)), ('shield3', 100, 125, (60, 0, 150)),
+                 ('shield3', 45, 75, (0, 105, 150)), ('shield3', 0, 8, (60, 105, 150)), ('shield4', 100, 125, (60, 0, 150)), ('shield4', 45, 75, (0, 105, 150)))
+        for name, lo, hi, targets in cases:
+            for to in targets:
+                img = frame(name)
+                self.assertGreater(self.recolour(img, lo, hi, to), 5, (name, lo))
+                got = defender.read(img)
+                self.assertEqual((got.kind, got.stop), ('unknown', True), (name, lo, to, got.line()))
+
+    def test_a_clear_all_plate_with_another_symbol_is_unknown(self):
+        """Review 72 H2: the plate frame matches whatever is painted inside it. A leaf, a cross, a disc and a bar in five colours over the swirl and the flame."""
+        for name in ('swap_w', 'flame'):
+            for colour in ((0, 200, 0), (0, 220, 220), (255, 255, 255), (30, 30, 230), (200, 60, 200)):
+                for shape in ('leaf', 'cross', 'disc', 'bar'):
+                    img = frame(name)
+                    x, l, t, r, b = slot_box(img)
+                    cv2.rectangle(img, (l + 10, t + 11), (l + 28, t + 29), (35, 35, 35), -1)
+                    if shape == 'disc':
+                        cv2.circle(img, (l + 19, t + 20), 6, colour, -1)
+                    elif shape == 'cross':
+                        cv2.line(img, (l + 12, t + 20), (l + 26, t + 20), colour, 3)
+                        cv2.line(img, (l + 19, t + 13), (l + 19, t + 27), colour, 3)
+                    elif shape == 'bar':
+                        cv2.rectangle(img, (l + 12, t + 18), (l + 26, t + 22), colour, -1)
+                    else:
+                        cv2.ellipse(img, (l + 19, t + 20), (8, 4), 45, 0, 360, colour, -1)
+                    got = defender.read(img)
+                    self.assertEqual((got.kind, got.stop), ('unknown', True), (name, colour, shape, got.line()))
+
+    def test_the_unchanged_shields_and_plates_keep_their_glyph_score(self):
+        for name in ('shield_dl', 'shield3', 'shield4', 'flame', 'swap_w'):
+            img = frame(name)
+            x, *_ = slot_box(img)
+            self.assertGreaterEqual(defender.scores(img, x)[0][5], defender.GLYPH_MIN, name)
+        data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
+        for e in data['entries']:
+            if e['kind'] in ('colour_shield', 'five_colour', 'clear_all'):
+                self.assertEqual(len(e['glyph_box']), 4, e['id'])
+
     def test_a_flipped_icon_is_a_look_alike(self):
         for name in ('hourglass', 'flame', 'swap_w', 'whirl'):
             img = frame(name)
@@ -177,6 +227,12 @@ class MergeWithThePlan(unittest.TestCase):
         self.assertEqual(defender.merge_flags(['--first-combos=7+'], self.reading('combo5')), ['--first-combos=7+'])
         self.assertEqual(defender.merge_flags(['--first-combos=3+'], self.reading('combo5')), ['--first-combos=5+'])
         self.assertEqual(defender.merge_flags(['--first-combos=6'], self.reading('six')), ['--first-combos=6'])
+
+    def test_two_targets_of_the_first_batch_are_a_conflict(self):
+        for flag in ('--first-runes=12', '--first-attr-combos=3+'):
+            with self.assertRaises(defender.Conflict, msg=flag):
+                defender.merge_flags([flag], self.reading('combo5'))
+        self.assertEqual(defender.merge_flags(['--first-runes=12'], self.reading('shield_dl')), ['--first-runes=12', '--first-wave-have=d,l'])
 
     def test_what_cannot_both_hold_is_a_conflict(self):
         for plan, name in ((['--first-combos=max'], 'combo5'), (['--first-combos=4'], 'combo5'), (['--first-combos=7'], 'six'),

@@ -90,7 +90,13 @@
    "kind": "five_colour",
    "param": "",
    "source": "arena-1209/t6.ref.raw",
-   "why": "report: wave 5 Himiko five-colour; live --first-wave-have=w,f,g,l,d"
+   "why": "report: wave 5 Himiko five-colour; live --first-wave-have=w,f,g,l,d",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
   },
   {
    "id": "shield_dl",
@@ -98,7 +104,13 @@
    "kind": "colour_shield",
    "param": "d,l",
    "source": "arena-1209/x7.ref.raw",
-   "why": "report: battle 4 wave 1 Dark+Light shield; live --first-wave-have=d,l"
+   "why": "report: battle 4 wave 1 Dark+Light shield; live --first-wave-have=d,l",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
   },
   {
    "id": "flame",
@@ -106,7 +118,13 @@
    "kind": "clear_all",
    "param": "f",
    "source": "arena-1209/p7.ref.raw",
-   "why": "report: battle 4 wave 4 red flame icon: user first-clear-all Fire; live --clear-all=f"
+   "why": "report: battle 4 wave 4 red flame icon: user first-clear-all Fire; live --clear-all=f",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
   },
   {
    "id": "shield_dl_b",
@@ -114,7 +132,13 @@
    "kind": "colour_shield",
    "param": "d,l",
    "source": "arena-t1/t5.ref.raw",
-   "why": "live --first-wave-have=d,l (Dark+Light shield)"
+   "why": "live --first-wave-have=d,l (Dark+Light shield)",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
   },
   {
    "id": "shield4",
@@ -122,7 +146,13 @@
    "kind": "five_colour",
    "param": "",
    "source": "arena-t1/q4.ref.raw",
-   "why": "live --first-wave-have=w,f,g,l,d"
+   "why": "live --first-wave-have=w,f,g,l,d",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
   },
   {
    "id": "whirl",
@@ -152,7 +182,13 @@
    "kind": "clear_all",
    "param": "w",
    "source": "arena-t1/v1.ref.raw",
-   "why": "live --clear-all=w"
+   "why": "live --clear-all=w",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
   },
   {
    "id": "swap_w_b",
@@ -160,7 +196,13 @@
    "kind": "clear_all",
    "param": "w",
    "source": "arena-t1/p2.ref.raw",
-   "why": "live --clear-all=w"
+   "why": "live --clear-all=w",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
   },
   {
    "id": "lock_g",

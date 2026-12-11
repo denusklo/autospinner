@@ -63,6 +63,7 @@ def options(args):
     p.add_argument('--enemy-count', type=int, help='Verified number of enemies for --stop-cd.')
     p.add_argument('--solver-seconds', type=int, default=20)
     p.add_argument('--move-time-ms', type=int, help='Move time of the wave in ms (default: the plan field move_time_ms, else 5000). With the touch profile it sets the route limit in cells.')
+    p.add_argument('--time-cut-ms', type=int, help='Arena only (work order 72): the move time of a defender with the hourglass icon (a time cut), in ms, from 1000 to 4999, read from its skill text. The only way past that icon: a plan field or --move-time-ms is not enough. Used as the move time of that wave (the shorter of it and the move time of the run).')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
     # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
@@ -110,6 +111,12 @@ def options(args):
     # Work order 59: the route limit in cells comes from the move time and the profile of the drag (route_limit.py); the profile is
     # known in run_turns, so the limit is computed there. Here only the move time is read and checked.
     a.move_time = a.move_time_ms if a.move_time_ms is not None else (a.stage or {}).get('move_time_ms')
+    if a.time_cut_ms is not None:
+        if not 1000 <= a.time_cut_ms < route_limit.DEFAULT_MOVE_TIME_MS:
+            raise ValueError('--time-cut-ms must be from 1000 to 4999 (the hourglass shortens the move time).')
+        if not (a.stage and a.stage['kind'] == 'arena'):
+            raise ValueError('--time-cut-ms is for an arena plan.')
+    a.wave_move_time = a.move_time   # the move time of the wave that is played (a time cut shortens it, see defender_flags)
     route_limit.max_moves(a.move_time, drag.touch_profile.CONSERVATIVE)   # refuses an invalid move time
     a.ladder = False   # solver flags typed on the command line pin the search (no ladder)
     a.cli_hp_floor = a.min_hp_percent
@@ -1631,9 +1638,11 @@ def defender_flags(a, frame, record, seen):
     if first:
         reading = defender.read(frame)
     record['defender'] = reading.as_dict()
-    declared = a.move_time is not None and a.move_time < route_limit.DEFAULT_MOVE_TIME_MS
-    if reading.kind == 'time_cut' and declared:
-        note = f'time cut: the move time of this run is declared as {a.move_time} ms (--move-time-ms); the route limit and the schedule use it'
+    a.wave_move_time = a.move_time
+    if reading.kind == 'time_cut' and a.time_cut_ms is not None:
+        # Review 72 M1: only the option typed for this case unlocks the hourglass (not a plan field and not --move-time-ms, which may be set for other reasons).
+        a.wave_move_time = min(a.time_cut_ms, a.move_time if a.move_time is not None else a.time_cut_ms)
+        note = f'time cut: the move time of this wave is {a.wave_move_time} ms (--time-cut-ms {a.time_cut_ms}, typed for this icon); the route limit and the schedule use it'
         reading = defender.Reading('time_cut', '', (), reading.score, reading.rival, reading.template, why=note)
         stop = False
     else:
@@ -1760,6 +1769,9 @@ def run_turns(a, adb, output, profile, session):
                 with timed(record, 'shadow'):
                     shadow(shot)
                 marked = mark_info(frame, wave_flags)
+                if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'lock' and not marked['locked']:
+                    # Review 72 (low): the icon says that runes are locked; no lock glow is seen on the board. Playing on would clear locked runes (team attack -20 % each).
+                    raise Stop('plan_handoff:defender_skill:lock_not_seen_on_board')
                 with timed(record, 'solve'):
                     enhanced, enhanced_lines = enhanced_marks(frame)
                     if enhanced_lines:
@@ -1769,7 +1781,7 @@ def run_turns(a, adb, output, profile, session):
                                 print(stem, line, file=f)
                     # Work order 61 (review 59, M1): on the device schedule (Wi-Fi) every sleep line costs overhead, so the limit and the check count it.
                     sleep_ms = route_limit.device_sleep_ms(adb, profile)
-                    room = route_limit.max_moves(a.move_time, profile, sleep_ms)   # what the move time and the profile allow
+                    room = route_limit.max_moves(a.wave_move_time, profile, sleep_ms)   # what the move time and the profile allow
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
@@ -1783,7 +1795,7 @@ def run_turns(a, adb, output, profile, session):
                     if moves > limit:
                         raise Stop(f'max_moves_exceeded:{moves}>{limit}')
                     try:
-                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.move_time, sleep_ms)
+                        record['scheduled_ms'] = route_limit.check_schedule(path, profile, a.wave_move_time, sleep_ms)
                     except ValueError as e:
                         raise Stop(str(e)) from e
                 with timed(record, 'plain_cells'):

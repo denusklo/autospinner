@@ -54,8 +54,8 @@ class PlanAndOptions(unittest.TestCase):
 
     def test_solver_flags_name_the_room_only_when_the_plan_cap_is_smaller(self):
         self.assertEqual(turn.solver_flags(['--first-combos=5+'], 23, 23, False, {}), ['--first-combos=5+', '--max-moves=23'])
-        self.assertEqual(turn.solver_flags(['--max-path=16'], 16, 120, True, {}), ['--max-path=16', '--max-moves=16', '--route-room=120', '--ladder'])
-        self.assertEqual(turn.solver_flags([], 120, 120, True, {}), ['--max-moves=120', '--ladder'])
+        self.assertEqual(turn.solver_flags(['--max-path=16'], 16, 120, True, {}), ['--max-path=16', '--max-moves=16', '--route-room=120', '--ladder', '--combo-policy=auto'])   # work order 70: no explicit target, the plan's max-path is the first search only
+        self.assertEqual(turn.solver_flags([], 120, 120, True, {}), ['--max-moves=120', '--ladder', '--combo-policy=auto'])
 
     def test_merge_mark_cells_adds_enhanced_cells_only_with_the_enhanced_demand(self):
         marks = {(0, 4): 'd', (1, 4): 'd'}

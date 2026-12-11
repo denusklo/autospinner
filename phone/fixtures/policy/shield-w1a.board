@@ -1,0 +1,7 @@
+# Work order 70 round 2: recorded board relic-run:w1a (turns w1a w1b w1c w1d), wave constraints --first-wave-have=d.
+# Live: turn w1d played, floor 5+, first 5, total 8, moves 26.
+f w w h w w
+g w h h l d
+g d f f w l
+w h h g w g
+g l h h d g

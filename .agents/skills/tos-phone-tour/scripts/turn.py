@@ -905,10 +905,25 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
     return out, lines
 
 
-def solver_flags(flags, limit, room, ladder, enhanced):
+POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy')
+
+
+def policy_flags(flags, ladder, min_total_combos=None):
+    """Work order 70: `--combo-policy=auto` when nothing pins the search: no explicit target (--first-combos, --first-attr-combos,
+    --first-runes, --total-combos) and no typed --beam or --max-path without --ladder (a plan's beam and max-path are the first search only,
+    so a plan with them still gets the policy). autospin.js then tries the best target of the table for the wave inside the work budget and
+    the route limit (help/spin.txt, docs/game/combo-policy.md)."""
+    names = {f.split('=', 1)[0] for f in flags}
+    if names & set(POLICY_PINS) or (not ladder and names & {'--beam', '--max-path'}):
+        return []
+    return ['--combo-policy=auto'] + ([f'--min-total-combos={min_total_combos}'] if min_total_combos else [])   # the plan's floor: the policy never lowers it
+
+
+def solver_flags(flags, limit, room, ladder, enhanced, min_total_combos=None):
     """The flags of one planning call: FLAGS, the route limit, --route-room (what the move time and the profile would allow, only when
-    a plan's max-path made the limit smaller: the NOT_FOUND text names the cause), --ladder, and the enhanced marks."""
-    return merge_mark_cells(flags + [f'--max-moves={limit}'] + ([f'--route-room={room}'] if limit < room else []) + (['--ladder'] if ladder else []), enhanced)
+    a plan's max-path made the limit smaller: the NOT_FOUND text names the cause), --ladder, the combo policy (policy_flags) and the enhanced marks."""
+    return merge_mark_cells(flags + [f'--max-moves={limit}'] + ([f'--route-room={room}'] if limit < room else []) + (['--ladder'] if ladder else [])
+                            + policy_flags(flags, ladder, min_total_combos), enhanced)
 
 
 def merge_mark_cells(flags, marks):
@@ -1077,7 +1092,10 @@ def parse_plan(code, text, min_total_combos=None):
         counts=[t[7:] for s in solves for t in s.split() if t.startswith('combos=')]
         if len(solves)!=1 or len(counts)!=1 or not re.fullmatch('[0-9]{1,2}',counts[0]):
             raise Stop('missing_or_ambiguous_total_combos')
-        if int(counts[0])<min_total_combos: raise Stop(f'total_combos_below_minimum:{counts[0]}<{min_total_combos}')
+        if int(counts[0])<min_total_combos:
+            # Work order 70: the plan's floor is never lowered by the combo policy; say which step produced the plan that is below it.
+            chosen=re.search(r'^\[TOS\] POLICY (chosen [^\n]{0,160})$', text, re.M)
+            raise Stop(f'total_combos_below_minimum:{counts[0]}<{min_total_combos}' + (f' (policy: {chosen[1]})' if chosen else ''))
     return path,labels
 
 
@@ -1718,7 +1736,9 @@ def run_turns(a, adb, output, profile, session):
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
-                    path, labels = dry(frame, solver_flags(a.flags + marked['flags'], limit, room, a.ladder, enhanced), a.solver_seconds, plan, a.min_total_combos)
+                    path, labels = dry(frame, solver_flags(a.flags + marked['flags'], limit, room, a.ladder, enhanced, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos)
+                    chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
+                    if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:

@@ -121,6 +121,7 @@ KEY_OPTIONS = {
     'dismantle_candidates.py': ['--cache', '--out'], 'combo_video.py': ['--plan-log', '--box', 'COMBO_MAX'], 'combo.py': ['COMBO value=', 'seen(frames)'],
     'growth.py': ['--dry', '--wrap', 'Exit codes'],
     'replay_session.py': ['--tool', 'WORSE', 'RECORDING ENDS'],
+    'solver_bench.py': ['--targets', 'WORK:', 'BOARDS:'],
     'fake_session.py': ['--battle', '--state', 'CANNOT SHOW ANOTHER OUTCOME', 'AGAINST A WAVE CONSTRAINT'],
     'helper.py': ['--card', 'HELPER_SELECTED', 'Exit codes', 'preset'],
 }

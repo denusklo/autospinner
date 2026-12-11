@@ -4,7 +4,7 @@
   "team":"1-1, confirm the approved attack team","helper":"Approved friend helper. Do not assume the official story helper is available.",
   "sources":["phone/screenshots/arena-task/ARENA-HIGH-REPORT.md"],
   "preview":["Read all five actual defenders and skill text before entry. A tower color or rank does not identify its skills.","Copy this template for the inspected tower. Record each enemy, skill ID if verified, and its rule. Keep unknown or special waves on agent.","For a verified ordinary shield, set the matching first-batch options and mode ordinary. Do not confuse clear-all with a single group or total combos with exact first-batch combos.","Verify ticket balance, team, helper, battle points and user limits. Never refresh, buy tickets, withdraw, or run a freeze probe."],
-  "defaults":{"max-path":"16","beam":"800"},"waves":[
+  "defaults":{"beam":"800"},"waves":[
     {"wave":1,"enemies":[],"skills":[],"mode":"agent","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Read defender 1 preview, shield, CD and points. Do not infer a Light/Dark rule from a previous tower."},
     {"wave":2,"enemies":[],"skills":[],"mode":"agent","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Read defender 2 preview. If terrain is weathered, verify its exact timing and damage."},
     {"wave":3,"enemies":[],"skills":[],"mode":"agent","solver":{},"min_hp_percent":50,"untouchable":[],"skills_to_use":[],"note":"Read defender 3 preview. Verify any combo count and whether it applies to the first batch."},

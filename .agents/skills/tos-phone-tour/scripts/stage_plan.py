@@ -122,7 +122,7 @@ def load(path):
 def handoff(plan,w):
     # Work order 56: a puzzle wave carries its combo floor (plan field min_total_combos, else 5 as for Pandora); the puzzle
     # planner steps down from it (N+, ..., 3+, shape only) and prints PUZZLE_FLOOR=.
-    floor = f" [puzzle floor: --min-total-combos {w.get('min_total_combos', 5)}, no --first-combos]" if w['mode']=='puzzle-dry' else ''
+    floor = f" [puzzle floor: --min-total-combos {w.get('min_total_combos', 5)}, no --first-combos; work order 70: add --combo-policy auto --max-moves N for 7+ first]" if w['mode']=='puzzle-dry' else ''
     return f"plan_handoff:{plan['id']}:W{w['wave']}:{w['mode']}: {w['note']}{floor}"
 
 

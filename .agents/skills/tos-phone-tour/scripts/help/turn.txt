@@ -24,6 +24,10 @@ The loop sends a route at most once per board layout. After touch-down even an u
 
 On handoff inspect a fresh screen, the stopped turn and the approval. Special turns follow `drag.py --help` (PLAN FROM A FULL PNG). Never withdraw or tap a dialog to clear a refusal. If the wave changes, inspect it and choose a verified reference and flags for that wave.
 
+COMBO POLICY (work order 70)
+----------------------------
+For an ordinary wave `turn.py` passes `--combo-policy=auto` to the solver unless a typed or planned flag pins the search (`--first-combos`, `--first-attr-combos`, `--first-runes`; a typed `--beam` or `--max-path`; a plan's `beam` and `max-path` do not pin). The solver climbs from 5+ (or from the constraints of the wave) as far as the work budget and the route limit allow and prints `POLICY` lines (see `spin.sh --help`, COMBO POLICY). A plan's `min_total_combos` stays a floor that is checked after the solve: a result below it stops the loop with `total_combos_below_minimum:N<M` and the log shows which step produced the plan. The policy itself has no floor, so it never lowers one.
+
 ARENA (turn.py --plan with an arena plan)
 -----------------------------------------
 No wave reference is needed in the arena. Copy `plans/arena.json`, read the defender's preview, set that wave's `mode` to `ordinary` and its solver options, and run `turn.py RUN --plan COPY --wave N`. The first settled frame of the run is the reference. The defender and our portraits animate, so the enemy and party panels are compared as 6x6 block means with bounded differences (`turn.ARENA_LIMITS`); a different defender, a changed CD digit, a dialog or a banner stops with `arena_defender_changed` or `wave_stage_or_dialog_changed`, and you restart with `--wave N+1` after checking the next preview. The template itself stays on `agent`. All other stops are unchanged.

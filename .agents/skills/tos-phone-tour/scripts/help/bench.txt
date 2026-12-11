@@ -1,0 +1,32 @@
+Solver benchmark on the recorded boards (solver_bench.py, work order 70)
+=========================================================================
+
+Usage: solver_bench.py list [--only ID,ID]
+       solver_bench.py run --out FILE [--targets floor,max,total,f5,f6,f7,f8,f9,auto] [--only ID,ID] [--limits fast-hold,conservative]
+                           [--move-time-ms N] [--workers N] [--phone DIR] [--reverse] [--share FILE ...]
+       solver_bench.py puzzle --out FILE [--phone DIR]
+       solver_bench.py report --out FILE [FILE ...]
+
+No phone, no adb. Run it with the repository .venv Python. A builder worktree reads the recordings from the main folder (read only).
+BOARDS: every turn of the sessions of replay_session.py (arena-1209, arena-t1, relic-run, arena-task/run7..13) whose plan log has the
+five BOARD_ROW lines of six plain colours. A turn that was refused because of a special cell has no board and is left out (the list says
+how many). Turns on the same board with the same wave constraints (and the same exact first-batch count) are ONE board: a session often
+asked 7+, 6+, 5+ on one frame. The live row is the played turn of the board, else the turn with the highest first batch.
+WAVE CONSTRAINTS: the recorded options without the floor and without --beam / --max-path (colours --first-wave-have / -no, --clear-all,
+--start / --end, an exact `--first-combos=N`, sealed columns of the log). The board goes in by --board (letters, `*` = sealed column).
+WAVE KINDS: plain (no constraint), colour shield (first-wave-have / -no), clear-all, start/end, exact count (`--first-combos=N` without
+`+`), puzzle (`puzzle` command: the manual mask of the recorded plan, the gate frame of the guarded drag).
+TARGETS: floor = what the live call asked (`--first-combos=5+`, nothing, `max`); max = `--first-combos=max` (not for an exact-count wave);
+total = `--total-combos=max` (first-batch floor dropped; an exact count stays); f5 f6 f7 f8 f9 = one explicit first-batch floor N+ (a higher floor is not run
+after a lower floor was not found under the same limit: `not-run`); auto = the combo policy (`--combo-policy=auto`, no explicit target).
+Each target runs under the route limit of fast-hold (USB, 120 cells at a move time of 5 s) and of conservative (23 cells).
+WORK: a fixed budget of 4 000 000 scored states, `--search-ms=0` (no wall-clock cap), 8 workers: the same table on every run and every machine.
+The seconds in the table are information only. The puzzle search runs on the work clock of work order 60 (`phone/work-clock-preload.js`; a puzzle board
+with a BOARD_ROW log goes through `phone/bench-puzzle.js`). A run takes hours: `--phone DIR` runs a snapshot copy of phone/ (the code can change meanwhile),
+`--reverse` and `--share` let several runs split the boards, `report` merges several result files (the first file wins for a board, target and limit).
+CHECK of every plan: the constraints() of replay_session.py (work order 65: the options of the wave, the first batch re-simulated on the
+BOARD_ROW colours) and a fresh BoardSimulator replay of the route (`phone/bench-replay.js`) for the first-batch and the total count.
+REPORT: tables of live against now, how often 5+ / 7+ / 9+ is reachable, the cost in moves and states, the constraint check, and the boards
+where a higher floor exists than the live floor or the default search gives. `reachable` is what the search found inside the budget: a lower
+bound, never a proof. Damage is not measured, and the skyfall after the first drag is random in the game: total combos are the combos of the
+board after the drag without new runes falling in.

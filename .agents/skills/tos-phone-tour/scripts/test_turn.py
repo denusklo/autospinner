@@ -318,8 +318,8 @@ class TurnTests(unittest.TestCase):
         # and a plan's beam / max-path are the first search only (--ladder).
         limit=turn.route_limit.max_moves(None,turn.drag.touch_profile.selected())
         self.assertEqual([set(c.args[1]) for c in solve.call_args_list],
-                         [{'--first-wave-have=d','--first-wave-no=g',f'--max-moves={limit}','--ladder'},
-                          {'--first-wave-no=h','--first-wave-have=d','--max-path=27',f'--max-moves={min(limit,27)}','--ladder'}])
+                         [{'--first-wave-have=d','--first-wave-no=g',f'--max-moves={limit}','--ladder','--combo-policy=auto'},   # work order 70: no explicit target in the plan: the policy
+                          {'--first-wave-no=h','--first-wave-have=d','--max-path=27',f'--max-moves={min(limit,27)}','--ladder','--combo-policy=auto','--min-total-combos=6'}])   # and the plan's floor goes along
         self.assertEqual([c.args[-1] for c in solve.call_args_list],[None,6])
         rows=[json.loads(s) for s in Path(r['log']).read_text().splitlines()]
         self.assertEqual([(v['wave'],v['post_wave']) for v in rows[:2]],[(1,2),(2,2)])

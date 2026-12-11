@@ -59,7 +59,7 @@ record "$d" "$name | guarded spin exit $rc | do not retry automatically" || true
 grep -E 'SOLVE ms|ABORT=|MAX_MOVES=|ESCALATE |LADDER_WORK|NOT_FOUND' "$d/$name.log" || true
 if (( rc != 0 )); then exit "$rc"; fi
 # snap_pair can call exit. Keep its status separate from the executor result.
-if (sleep 9 && snap_pair "$d/$name"); then
+if (nap 9 && snap_pair "$d/$name"); then
   record "$d" "$name.png | captured after guarded spin" || true
 else
   snap_rc=$?

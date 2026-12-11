@@ -12,8 +12,8 @@ unused "$d/$n-after.png"; unused "$d/$n-after.jpg"
 snap_pair "$d/$n-before"
 device_ready
 record "$d" "$n-before.png | tap $x,$y | $label"
-timeout 15 adb -s "$TOS_SERIAL" shell input tap "$x" "$y"
-sleep 1.5
+timeout 15 "${ADB[@]}" -s "$TOS_SERIAL" shell input tap "$x" "$y"
+nap 1.5
 (snap_png "$d/$n-after.png") || {
   rc=$?
   if [[ ${6:-} == --scan-warnings ]]; then printf 'WARNINGS=unknown\n' || :; fi

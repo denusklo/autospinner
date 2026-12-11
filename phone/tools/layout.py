@@ -142,9 +142,19 @@ def adb_runner(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=20, encoding='utf-8', errors='replace')
 
 
+def adb_prefix(serial):
+    """`adb -s SERIAL` as an argv prefix, from the one seam of the phone tools (work order 69: with TOS_FAKE_SESSION the launcher of the fake
+    phone, never the real adb)."""
+    scripts = str(Path(__file__).resolve().parents[2] / '.agents' / 'skills' / 'tos-phone-tour' / 'scripts')
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import adb_seam
+    return adb_seam.command(serial)
+
+
 def detect_version(serial, runner=None):
     """versionName of the installed game. Read-only: `adb shell dumpsys package PACKAGE`. None if unreadable."""
-    run = (runner or adb_runner)(['adb', '-s', serial, 'shell', 'dumpsys', 'package', PACKAGE])
+    run = (runner or adb_runner)(adb_prefix(serial) + ['shell', 'dumpsys', 'package', PACKAGE])
     if run.returncode != 0:
         return None
     found = re.search(r'versionName=([0-9][0-9A-Za-z.\-]*)', run.stdout)

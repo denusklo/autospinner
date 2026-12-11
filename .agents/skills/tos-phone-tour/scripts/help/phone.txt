@@ -22,3 +22,6 @@ Places and taps: layouts/CURRENT names the layout version; the data is in `layou
 - Distinguish free 劇情 from 戰鬥 and match the cost to the approval before battle. Do not assume main-story costs apply to 副線, 以諾時代 or events.
 - 商店, 召喚, 隊伍, ≡ menu: inspect only. Do not change settings or claim rewards.
 - Stamina recovers one point per eight minutes (2026-12-04). Arena tickets reset at noon.
+
+FAKE PHONE (work order 69)
+With TOS_FAKE_SESSION set (export the lines that `fake_session.py start` prints) every tool of this skill talks to a recorded battle, never to a device; waits that give a real phone time to react are skipped. See `fake_session.py --help` and help/fake-operator-brief.md.

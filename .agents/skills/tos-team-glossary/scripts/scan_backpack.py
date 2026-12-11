@@ -78,7 +78,8 @@ class Device:
                            else 'Set TOS_SERIAL to the verified USB phone serial.')
         if allow_wifi and not WIFI_SERIAL.fullmatch(self.serial):
             raise ScanStop(f'--allow-wifi needs a pinned IPv4:port serial in TOS_SERIAL, not {self.serial!r}.')
-        self.adb = ['adb', '-s', self.serial]
+        import adb_seam   # work order 69: the one seam that decides which adb is started
+        self.adb = adb_seam.command(self.serial)
 
     def run(self, *args, timeout=15):
         if not self.allow_wifi:
@@ -104,7 +105,8 @@ class Device:
     def wifi_checks(self):
         """The pinned IP:port must be listed by adb as a ready device; nothing else is chosen for us."""
         try:
-            listing = subprocess.run(['adb', 'devices'], capture_output=True, timeout=10, check=True).stdout
+            import adb_seam
+            listing = subprocess.run(adb_seam.program() + ['devices'], capture_output=True, timeout=10, check=True).stdout
         except (subprocess.SubprocessError, OSError) as exc:
             raise ScanStop(f'Wi-Fi: adb devices failed: {exc}') from None
         states = {m.group(1).decode(): m.group(2).decode() for m in re.finditer(rb'(?m)^(\S+)\t(\S+)\s*$', listing)}

@@ -21,6 +21,8 @@ while (( $# )); do
     --no-final|--dry) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;
     --first-combos) pattern="^($target|max)$" ;;
     --first-attr-combos|--first-runes) pattern="^${target}$" ;;
+    --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
+    --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
     --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
     --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
@@ -48,6 +50,13 @@ done
 if [[ ${seen[--first-runes]+x} && ( ${seen[--first-combos]+x} || ${seen[--first-attr-combos]+x} ) ]]; then
   die 'Cannot combine --first-runes with --first-combos or --first-attr-combos. Select the required target.'
 fi
+# Work order 70: the combo policy (autospin.js --combo-policy=auto) picks the best target of its table for an ordinary wave, inside the work
+# budget and the route limit. An explicit target (--first-combos, --first-attr-combos, --first-runes, --total-combos), --beam or --max-path pins
+# the search as before; --combo-policy=off turns the policy off. The policy is added only when nothing pins the search.
+if [[ ! ${seen[--combo-policy]+x} && ! ${seen[--first-combos]+x} && ! ${seen[--first-attr-combos]+x} && ! ${seen[--first-runes]+x} &&
+      ! ${seen[--total-combos]+x} && ! ${seen[--beam]+x} && ! ${seen[--max-path]+x} ]]; then
+  options+=("--combo-policy=auto")
+fi
 unused "$d/$name.log"; unused "$d/$name.png"; unused "$d/$name.jpg"
 unused "$d/$name.ref.raw"
 device_ready
@@ -56,7 +65,7 @@ record "$d" "$name | guarded spin ${options[*]} | $name.log"
 rc=0
 "$py" -B "$tools/spin_one.py" "$d" "$name" "${options[@]}" || rc=$?
 record "$d" "$name | guarded spin exit $rc | do not retry automatically" || true
-grep -E 'SOLVE ms|ABORT=|MAX_MOVES=|ESCALATE |LADDER_WORK|NOT_FOUND' "$d/$name.log" || true
+grep -E 'POLICY |SOLVE ms|ABORT=|MAX_MOVES=|ESCALATE |LADDER_WORK|TOTAL_RUNG|TOTAL_WORK|NOT_FOUND' "$d/$name.log" || true
 if (( rc != 0 )); then exit "$rc"; fi
 # snap_pair can call exit. Keep its status separate from the executor result.
 if (sleep 9 && snap_pair "$d/$name"); then

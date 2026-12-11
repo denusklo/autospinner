@@ -1,0 +1,7 @@
+# Work order 70: recorded board arena-1209:s7 (turns s7 s6 s5 y7), wave constraints --clear-all=f.
+# Live: turn y7 played, floor 5+, first 5, total 7, moves 26.
+f l f l h f
+f l d h w l
+w w h w h g
+d f d w g w
+g g w g h w

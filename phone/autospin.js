@@ -2107,7 +2107,145 @@ const EXACT_PATHS = [60, 90];
 const DEFAULT_SEARCH_STATES = 4000000;
 const DEFAULT_SEARCH_MS = 8000;
 
+// ---------- Work order 70: combo policy (--combo-policy=auto) ----------
+// ONE flag that spin.sh and turn.py pass for an ordinary wave. Without an explicit target (--first-combos, --first-runes,
+// --first-attr-combos, --total-combos, --rearrange, --convert, --want-group) and without a pin (--beam / --max-path without --ladder)
+// the policy CLIMBS: it solves the wave with a first-batch floor that is cheap, then with a floor one higher than what it got, and so on,
+// keeping the best plan, until a floor is not met, the floor ceiling for the route limit is reached or the work budget is used. A last
+// step (--total-combos=max) spends part of what is left on the total count. The plan with the most total combos (then the most first-batch
+// combos, then the fewest moves) is printed, so the policy never ends below a plan that it already had; it never undercuts a floor because
+// it has none. Each step is a complete solve with its own flags (the same code path as a typed target, so every gate and check is the
+// same) inside ONE budget: --search-states and --search-ms are shared by all steps, the route limit (--max-moves) holds for all.
+// A step whose floor is not met costs its whole share, so the table starts low and rises. The table comes from the benchmark of work order
+// 70 (solver_bench.py, docs/game/combo-policy.md). Words in POLICY lines avoid ABORT, MISS, WARNING and INFEASIBLE: turn.py refuses a log with them.
+//   start: the first floor (a number) or 'base' (the constraints of the wave alone); down: floors to try when start is not met;
+//   climb: go on upward; total: finish with --total-combos=max.
+const POLICY_TARGET_FLAGS = ['--first-combos', '--first-min-combos', '--first-runes', '--first-attr-combos', '--total-combos', '--rearrange', '--convert', '--want-group'];
+const COMBO_POLICY = {
+  // plain: 5+ is found in every recorded plain board (17 thousand states), 6+ and 7+ at a long route limit too; 4+ and 3+ are the way down
+  'plain': {start: 5, down: [4, 3], climb: true, total: true},
+  // a wave with colour conditions, clear-all or a start/end pin: its own constraints first (a plan at once, or the reason why not), then the
+  // climb from 5+; a floor that costs the whole share when it is not met (2 to 4 million states here) ends the climb
+  'colour-shield': {start: 'base', climbFrom: 5, climb: true, total: true},
+  'clear-all': {start: 'base', climbFrom: 5, climb: true, total: true},
+  'start-end': {start: 'base', climbFrom: 5, climb: true, total: true},
+};
+// The highest first-batch floor the climb tries for a route limit in cells (benchmark: with 23 cells 7+ in 6 of 24 boards at 1.7 million states for each miss and 8+ never;
+// with 120 cells 8+ in 15 of 28 plain boards).
+const policyCeiling = limit => limit === null || limit >= 60 ? 9 : limit >= 40 ? 8 : 6;
+function policyKind(args) {
+  const has = name => args.some(a => a === name || a.startsWith(name + '='));
+  if (has('--clear-all')) return 'clear-all';
+  if (has('--start') || has('--end')) return 'start-end';
+  if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced')) return 'colour-shield';
+  return 'plain';
+}
+const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|first-wave|start-end|no-route)|NOT_FOUND/;
+const policyBetter = (a, b) => b === null || a.combos > b.combos || (a.combos === b.combos && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
+async function runComboPolicy(args) {
+  const flagList = args.filter(a => a.startsWith('--combo-policy'));
+  // --min-total-combos N: the floor of the plan (stage plan field min_total_combos). The policy never lowers it: its ceiling is at least N
+  // and a result below it is printed. Only the policy reads it.
+  const planFloor = Number((args.find(a => a.startsWith('--min-total-combos=')) || '=0').split('=')[1]);
+  const rest = args.filter(a => !a.startsWith('--combo-policy') && !a.startsWith('--min-total-combos'));
+  const value = flagList.length === 1 && flagList[0].startsWith('--combo-policy=') ? flagList[0].slice('--combo-policy='.length) : null;
+  if (!['auto', 'off'].includes(value)) {
+    console.log('[TOS] ABORT=combo-policy use --combo-policy=auto or --combo-policy=off, once (no touch sent)');
+    return;
+  }
+  const pinnedBy = rest.find(a => POLICY_TARGET_FLAGS.some(f => a === f || a.startsWith(f + '=')))
+    ?? (!rest.includes('--ladder') ? rest.find(a => a.startsWith('--beam') || a.startsWith('--max-path')) : undefined);
+  const dryMode = rest.includes('--dry') && (rest.includes('--board') || rest.some(a => a.startsWith('--board=')) || rest.includes('--spin-frame') || rest.includes('--turn-frame'));
+  if (value === 'off' || pinnedBy || !dryMode) {
+    if (value === 'auto') console.log(`[TOS] POLICY off: ${pinnedBy ? `${pinnedBy} pins the search` : 'the policy plans dry runs only (--dry with --board, --spin-frame or --turn-frame)'}`);
+    else console.log('[TOS] POLICY off (--combo-policy=off)');
+    process.argv = [process.argv[0], process.argv[1], ...rest];
+    return mainSolve();
+  }
+  const kind = policyKind(rest);
+  const spec = COMBO_POLICY[kind];
+  const numArg = (name, def) => { const a = rest.find(x => x.startsWith(name + '=')); return a ? Number(a.slice(name.length + 1)) : def; };
+  const totalStates = numArg('--search-states', DEFAULT_SEARCH_STATES), totalMs = numArg('--search-ms', DEFAULT_SEARCH_MS);
+  const base = rest.filter(a => !a.startsWith('--search-states=') && !a.startsWith('--search-ms='));
+  const limit = numArg('--max-moves', null), ceiling = Math.max(policyCeiling(limit), planFloor);
+  console.log(`[TOS] POLICY auto kind=${kind} start=${spec.start} climb=${spec.climb ? 'yes' : 'no'} total=${spec.total ? 'yes' : 'no'} floor ceiling=${ceiling}+${planFloor ? ` plan floor=${planFloor}` : ''} work budget ${totalStates} states${totalMs > 0 ? ` and ${totalMs} ms` : ', no time cap'}${limit ? `, route limit ${limit} moves` : ''}`);
+  // A frame is read from stdin once; every step solves the same frame.
+  const fsMod = require('fs'), realRead = fsMod.readFileSync;
+  const frame = rest.includes('--spin-frame') || rest.includes('--turn-frame') ? realRead.call(fsMod, 0) : null;
+  fsMod.readFileSync = function (p, ...more) { return p === 0 && frame ? frame : realRead.call(fsMod, p, ...more); };
+  const realLog = console.log, realArgv = process.argv, realExit = process.exitCode;
+  const started = Date.now();
+  let statesLeft = totalStates, best = null, last = null, count = 0, reachedFirst = 0;
+  // The total finisher keeps a quarter of the budget: a climb step that is not met costs its whole share, and must not use up what the last step needs.
+  const keepStates = spec.total ? Math.floor(totalStates * 0.25) : 0, keepMs = spec.total && totalMs > 0 ? Math.floor(totalMs * 0.25) : 0;
+  const attempt = async (flags, share, final = false, keep = false) => {
+    count++;
+    const msLeft = totalMs > 0 ? Math.max(1, totalMs - (Date.now() - started) - (keep ? keepMs : 0)) : 0;
+    const stLeft = Math.max(1, statesLeft - (keep ? keepStates : 0));
+    const states = final ? statesLeft : Math.min(stLeft, Math.max(300000, Math.floor(stLeft * share)));
+    const ms = totalMs > 0 ? (final ? Math.max(1, totalMs - (Date.now() - started)) : Math.max(1, Math.floor(msLeft * share))) : 0;
+    const out = [];
+    console.log = (...a) => { out.push(require('util').format(...a)); };
+    process.argv = [realArgv[0], realArgv[1], ...base, ...flags, `--search-states=${Math.max(1, states)}`, `--search-ms=${ms}`, '--work-log'];
+    process.exitCode = undefined;
+    let error = null;
+    try { await mainSolve(); } catch (e) { error = e; }
+    console.log = realLog;
+    const text = out.join('\n');
+    const met = /\[TOS\] DRY_RUN=1/.test(text) && !/\[TOS\] ABORT=/.test(text) && !error;
+    const work = Number((text.match(/\[TOS\] SEARCH_WORK states=(\d+)/) || text.match(/\[TOS\] LADDER_WORK states=(\d+)/) || [])[1] || 0);
+    const solve = text.match(/\[TOS\] SOLVE ms=\d+ .* moves=(\d+) first=(\d+) .* combos=(\d+)/);
+    statesLeft = Math.max(0, statesLeft - work);
+    const shown = flags.length ? flags.join(' ').replace(/--/g, '') : 'constraints only';
+    const reasonText = error ? error.message : ((text.match(/\[TOS\] (ABORT=[^\n]{0,90}|NOT_FOUND[^\n]{0,90})/) || [])[1] || 'no plan');
+    const why = met ? '' : ` reason=${reasonText.replace(/ABORT=/g, 'stopped:').replace(/MISS|WARNING|INFEASIBLE|SETTLE_|UNKNOWN_CELLS|did not settle/gi, '...')}`;   // turn.py refuses a log with these words
+    const cand = {met, text, shown, step: count, error, exitCode: process.exitCode, first: solve ? Number(solve[2]) : 0, combos: solve ? Number(solve[3]) : 0, moves: solve ? Number(solve[1]) : 0,
+      stepDown: POLICY_STEP_DOWN.test(text) || !!(error && /NOT_FOUND/.test(error.message))};
+    realLog(`[TOS] POLICY step ${count} target=${shown} result=${met ? 'met' : 'short'}${solve ? ` first=${cand.first} combos=${cand.combos} moves=${cand.moves}` : ''} states=${work} left=${statesLeft}${why}`);
+    last = cand;
+    if (met && policyBetter(cand, best)) best = cand;
+    if (met) reachedFirst = Math.max(reachedFirst, cand.first);
+    return cand;
+  };
+  const floor = n => [`--first-combos=${n}+`];
+  const room = () => statesLeft > 0 && (totalMs <= 0 || Date.now() - started < totalMs);
+  try {
+    let r = spec.start === 'base' ? await attempt([], 0.3) : await attempt(floor(spec.start), 0.3);
+    for (const n of spec.down ?? []) { if (r.met || !r.stepDown || !room()) break; r = await attempt(floor(n), 0.5); }
+    if (!r.met && spec.start !== 'base' && r.stepDown && room()) r = await attempt([], 1, true);
+    if (!best && !r.stepDown) realLog(`[TOS] POLICY stops: step ${count} failed for a reason that no other target changes`);
+    // Climb: the next floor is one above the highest first batch of any plan so far (not of the best plan: the best has the most TOTAL combos); a
+    // floor that is not met ends the climb (the plan so far stays). A met floor gives first >= floor, so every step rises and the loop ends.
+    while (best && spec.climb && room()) {
+      const n = Math.max(reachedFirst + 1, spec.climbFrom ?? 0);
+      if (n > ceiling) break;
+      if (statesLeft - keepStates < 100000 || (totalMs > 0 && totalMs - (Date.now() - started) - keepMs < 300)) break;   // what is left belongs to the finisher
+      const c = await attempt(floor(n), 0.5, false, true);
+      if (!c.met) break;
+    }
+    // Finish: the total count. A plan from this step only replaces the best one when it has more total combos (or as many and more first-batch combos).
+    if (best && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max'], 0.6);
+  } finally {
+    console.log = realLog; process.argv = realArgv; fsMod.readFileSync = realRead;
+  }
+  const result = best ?? last;
+  if (!best && last.error) throw last.error;   // an error of the solver itself (bad option, unreadable board) ends as it would without the policy: [TOS] ERROR=, exit 1
+  if (best && planFloor && best.combos < planFloor) realLog(`[TOS] POLICY result is below the plan floor ${planFloor} total combos: combos=${best.combos} (the floor is not lowered; the caller decides)`);
+  if (best) realLog(`[TOS] POLICY chosen step ${best.step} of ${count} target=${best.shown} first=${best.first} combos=${best.combos} moves=${best.moves} work=${totalStates - statesLeft} of ${totalStates} states`);
+  else realLog('[TOS] POLICY no step produced a plan; the output of the last step follows as it would without the policy');
+  const lines = result.text.split('\n').filter(l => !/^\[TOS\] SEARCH_WORK /.test(l));
+  if (rest.includes('--work-log')) lines.splice(lines.findIndex(l => /^\[TOS\] PATH=/.test(l)) + 1, 0, `[TOS] SEARCH_WORK states=${totalStates - statesLeft} of ${totalStates}`);
+  realLog(lines.join('\n'));
+  process.exitCode = result.exitCode !== undefined ? result.exitCode : realExit;
+}
+
 async function main() {
+  const args = process.argv.slice(2);
+  if (!args.some(a => a.startsWith('--puzzle')) && args.some(a => a.startsWith('--combo-policy'))) return runComboPolicy(args);   // a puzzle search has its own --combo-policy (puzzle-mode.js)
+  return mainSolve();
+}
+
+async function mainSolve() {
   const args = process.argv.slice(2);
   // --cell-rgb is an offline inspection add-on: it needs the offline frame mode in full, and is
   // rejected before any device access or subprocess otherwise (it must never reach ADB).
@@ -2123,15 +2261,15 @@ async function main() {
   if (args.some(s => s.startsWith('--turn-frame') || s.startsWith('--spin-frame'))) {
     // This mode has no capture fallback, manual overrides, prompts or live options.
     if (!args.includes('--dry') || !args.includes(spinFrame ? '--spin-frame' : '--turn-frame') || !args.every(s =>
-      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final'] :
-        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb']).includes(s) ||
+      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log'] :
+        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb', '--work-log']).includes(s) ||
       (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
       // Work order 44 (turn.py, from marks.py): pinned start/end of a GO/END shield, plain-colour override of the cells
       // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
       (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
-      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms)=[a-z0-9+,]+$/.test(s) ||
+      /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
@@ -2701,6 +2839,20 @@ async function main() {
     }
     const exactAttrMode = rawAttr !== null && !String(rawAttr).endsWith('+');
     const minFirstAttr = Number(String(rawAttr ?? 0).replace(/\+$/, ''));
+    // Work order 70: --total-combos N+ = at least N combos in ALL waves of the drag (what a team skill such as Pandora counts),
+    // --total-combos max = as many as the search finds. Not a first-batch condition. The first search is the old one; the ladder
+    // (below) widens it to the floor, and `max` spends the rest of the work budget on wider rungs that rank total combos first.
+    const rawTotal = argValue('--total-combos');
+    const maxTotalMode = rawTotal === 'max';
+    if (rawTotal !== null && !maxTotalMode && !/^[1-9][0-9]?\+$/.test(String(rawTotal))) {
+      console.log('[TOS] ABORT=total-combos use --total-combos N+ (at least N combos in all waves) or --total-combos max (no touch sent)');
+      return;
+    }
+    const minTotalArg = rawTotal === null || maxTotalMode ? 0 : Number(String(rawTotal).replace(/\+$/, ''));
+    if (rawTotal !== null && (rawExactFlag === 'max' || process.argv.includes('--rearrange'))) {
+      console.log('[TOS] ABORT=total-combos-unsupported --total-combos works with the plain solver only (not --first-combos max, not --rearrange) (no touch sent)');
+      return;
+    }
     // --convert TYPE:N — card skill: the first N runes the finger TOUCHES
     // while dragging (not counting the picked-up rune, which never converts
     // and always keeps its own type wherever the drag ends) turn into TYPE
@@ -3346,6 +3498,7 @@ async function main() {
       if (s.moves.length > maxMoves) why.push('route-too-long');
       if (!maxMode && minFirstRunes === 0 && minFirstArg > 0 && missesTarget(s)) why.push('first-combos');
       if (attrMissesTarget(s)) why.push('first-attr-combos');
+      if (minTotalArg > 0 && s.comboCount < minTotalArg) why.push('total-combos');
       if (minFirstRunes > 0 && (exactRunesMode ? s.firstRunes !== minFirstRunes : s.firstRunes < minFirstRunes)) why.push('first-runes');
       if (clearAllMissed(s)) why.push('clear-all');
       if (firstWaveNoMissed(s)) why.push('first-wave-no');
@@ -3359,6 +3512,7 @@ async function main() {
       }
       return why.length ? why.join(',') : null;
     };
+    let workUsed = step0Work;   // states of the first search and of the ladder (the --total-combos max rungs start from here)
     if (!rearrangeMode && !maxMode) {
       const miss0 = planMissed(sol);
       if (miss0 !== null) {
@@ -3458,6 +3612,7 @@ async function main() {
           }
           if (!found && !stopped && used >= searchStates) stopped = 'states';
           if (!found && !stopped && Date.now() > deadline) stopped = 'time';   // the cap ended the last rung inside its step
+          workUsed = used;
           console.log(`[TOS] LADDER_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''}${found ? ' result=found' : ' result=not-found'}`);
           if (!found) {
             // Work order 59 round 2: say which limit stopped the search, so that "not found" is not read as "impossible".
@@ -3471,6 +3626,40 @@ async function main() {
       }
     }
 
+    // Work order 70: --total-combos max. The first search (and the ladder, when a floor needed it) gave a plan; the rest of the work budget
+    // goes to wider rungs that rank TOTAL combos first (then fewer moves, then weight). A rung's plan replaces the plan only when it
+    // meets every other demand (planMissed) and has more total combos, or as many with fewer moves. The beam steers as before; the
+    // only change is the order among finished states, so a plan that exists is never lost.
+    if (maxTotalMode && !rearrangeMode && !maxMode) {
+      const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
+      let used = workUsed, stopped = null, rungsRun = 0;
+      const startCombos = sol.comboCount;
+      for (const [beam, mp] of SEARCH_LADDER) {
+        const eff = capPath(mp);
+        if (beam <= first0.beam && eff <= first0.maxPath) continue;
+        if (used >= searchStates) { stopped = 'states'; break; }
+        if (Date.now() > deadline) { stopped = 'time'; break; }
+        rungsRun++;
+        const dsol = await solveDoraParallel(board, {
+          beamWidth: beam, maxPath: eff,
+          sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
+          ...(minFirstRunes > 0 ? {minFirstRunes, exactFirstRunes: exactRunesMode} : {minFirstCombos: minFirstArg, exactFirstCombos: exactMode}),
+          minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
+          convertType, convertCount, wantGroupType, wantGroupSize,
+          startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+          maxStates: searchStates - used, deadline, rankCombosFirst: true,
+        }, workers);
+        used += dsol.workStates || 0;
+        const ok = planMissed(dsol) === null;
+        const better = ok && (dsol.comboCount > sol.comboCount || (dsol.comboCount === sol.comboCount && dsol.moves.length < sol.moves.length));
+        console.log(`[TOS] TOTAL_RUNG beam=${beam} maxPath=${eff} combos=${dsol.comboCount} moves=${dsol.moves.length} first=${dsol.firstCombos} result=${better ? 'better' : ok ? 'no-gain' : 'short'} states=${dsol.workStates || 0}`);
+        if (better) { sol = dsol; engine = `DoraSolver(beam=${beam},maxPath=${eff},total-combos-first)`; }
+      }
+      if (!stopped && used >= searchStates) stopped = 'states';
+      workUsed = used;
+      console.log(`[TOS] TOTAL_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''} combos=${sol.comboCount} start_combos=${startCombos}`);
+    }
+
     if (rearrangeMode) {
       console.log(`[TOS] SOLVE ms=${Date.now() - t0} engine=${engine} drags=${rearrangeDrags.length} first=${sol.firstCombos} firstAttr=${sol.firstAttrCombos} firstRunes=${sol.firstRunes} combos=${sol.comboCount} chains=${sol.chains} weight=${sol.score}`);
       // One [TOS] line per planned drag (R3: single-line KEY=value markers)
@@ -3482,6 +3671,8 @@ async function main() {
     } else {
       console.log(`[TOS] SOLVE ms=${Date.now() - t0} engine=${engine} start=${sol.startX},${sol.startY} moves=${sol.moves.length} first=${sol.firstCombos} firstAttr=${sol.firstAttrCombos} firstRunes=${sol.firstRunes} combos=${sol.comboCount} chains=${sol.chains} weight=${sol.score}`);
       console.log('[TOS] PATH=' + sol.path.map(p => `${p.x},${p.y}`).join(' '));
+      // Work order 70 (--work-log, used by solver_bench.py): the scored states of the whole solve, a count of work that is the same on every machine.
+      if (process.argv.includes('--work-log')) console.log(`[TOS] SEARCH_WORK states=${workUsed} of ${searchStates}`);
     }
 
     // Post-drag board (sol.board — the raw arrangement right after the drag
@@ -3722,6 +3913,10 @@ async function main() {
     }
     if (!maxMode && minFirstRunes === 0 && minFirstArg > 0 && missesTarget()) {
       console.log(`[TOS] ABORT=first-combos first=${sol.firstCombos} required=${exactMode ? 'exactly ' : '>='}${minFirstArg} (no touch sent)`);
+      return;
+    }
+    if (minTotalArg > 0 && sol.comboCount < minTotalArg) {
+      console.log(`[TOS] ABORT=total-combos combos=${sol.comboCount} required>=${minTotalArg} (no touch sent; ${retryHint})`);
       return;
     }
     if (minFirstAttr > 0) {

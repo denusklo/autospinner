@@ -33,6 +33,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 | Maximum combo of a recorded turn from its video, combo counter of a frame (offline) | `$S/combo_video.py`, `$S/combo.py` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
 | Replay a recorded session offline through today's tools (fake phone, no touch): same / better / WORSE per turn | `$S/replay_session.py SESSION [--tool spin or turn]` |
+| Benchmark the solver on every recorded board; default combo policy (`spin.sh` and `turn.py` pass `--combo-policy=auto` unless you type a target): `docs/game/combo-policy.md` | `$S/solver_bench.py list or run or report` |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
 | Unknown rune, card or decision: pi tool `ask_user` in the pane (review page as fallback); saved rules; learning | `phone/tools/ask_user.py`, `phone/tools/known_states.py`, `phone/tools/learn.py` |
 | Backpack and card operations | the `tos-backpack` skill |

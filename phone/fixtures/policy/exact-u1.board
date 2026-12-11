@@ -1,0 +1,7 @@
+# Work order 70: recorded board arena-t1:u1 (turns u1), wave constraints none --first-combos=6.
+# Live: turn u1 dry-ok, floor 6, first 6, total 6, moves 27.
+l h l w w g
+f d h l g f
+h g w g g d
+w h d w d l
+d w w g h l

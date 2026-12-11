@@ -64,6 +64,24 @@ class SavedFrame(unittest.TestCase):
         self.assertGreater(len(path) - 1, rl.max_moves(5000, tp.CONSERVATIVE))
         rl.check_schedule(path, tp.FAST_HOLD, 5000)            # and the exact schedule of that 51-move route fits 5 s
 
+    def test_combo_policy_through_the_frame_reads_stdin_once_and_gives_a_plan_that_turn_py_accepts(self):
+        # Work order 70: --combo-policy=auto solves the same frame several times (it reads stdin once); the plan of the chosen step is printed
+        # alone, DRY_RUN last, so that turn.parse_plan accepts it. On this board (clear-all Fire, battle 5 wave 4) 5+ exists only above 23 cells.
+        limit = rl.max_moves(5000, tp.FAST_HOLD)
+        code, text = self.solve('--clear-all=f', '--combo-policy=auto', '--max-moves=%d' % limit, '--search-ms=0', '--search-states=800000', '--min-total-combos=5')
+        self.assertEqual(code, 0, text)
+        policy = [l for l in text.splitlines() if l.startswith('[TOS] POLICY')]
+        self.assertTrue(policy[0].startswith('[TOS] POLICY auto kind=clear-all start=base '), policy[0])
+        self.assertTrue(any(' chosen step ' in l for l in policy), policy)
+        path, labels = turn.parse_plan(code, text, 5)             # the plan floor 5 holds: nothing below it is played
+        self.assertGreater(len(path) - 1, rl.max_moves(5000, tp.CONSERVATIVE))
+        rl.check_schedule(path, tp.FAST_HOLD, 5000)
+        self.assertEqual(sum(1 for l in text.splitlines() if l.startswith('[TOS] SOLVE ')), 1)   # one plan, the chosen one
+        # the same frame with a typed floor: the policy is off and the old output stands
+        code, text = self.solve('--clear-all=f', '--first-combos=5+', '--combo-policy=auto', '--max-moves=%d' % limit, '--search-ms=0')
+        self.assertIn('[TOS] POLICY off: --first-combos=5+ pins the search', text)
+        turn.parse_plan(code, text, 5)
+
 
 if __name__ == '__main__':
     unittest.main()

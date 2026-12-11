@@ -1,0 +1,106 @@
+# Combo policy: how many combos the solver should aim for (work order 70)
+
+The leader of the team needs 5 or more total combos. More combos give more damage. This page has the default policy for the operator and for `turn.py`, the data behind it, and what the data does not show.
+
+The policy is the solver flag `--combo-policy=auto`. `spin.sh` and `turn.py` pass it by default for an ordinary wave. A typed target wins (see "How to use it"). The benchmark is `solver_bench.py` (`solver_bench.py --help`). The full tables are in `phone/screenshots/skill-task-20261203/REPORT.md`, section "Work order 70".
+
+## The policy in one table
+
+| Wave kind | First target | Then | Ceiling and budget | Plan that is printed |
+|---|---|---|---|---|
+| plain (no colour or shield option) | `--first-combos=5+` (about 17 000 states) | if 5+ is not met: 4+, then 3+. If met: climb, the next floor is one above the best first batch found. Stop at the first floor that is not met. | floor ceiling 9+ with 60 or more cells, 8+ with 40 or more, 6+ with fewer (23 cells = conservative profile). | most total combos, then most first-batch combos, then fewest moves |
+| colour shield (`--first-wave-have`, `--first-wave-no`) | its own options alone (a plan at once, or the reason there is none) | climb from 5+ | same | same |
+| clear-all (`--clear-all`) | its own options alone | climb from 5+ | same | same |
+| start/end (`--start`, `--end`) | its own options alone | climb from 5+ | same (no recorded board: the table is unproven for this kind) | same |
+| puzzle (`--puzzle`, not `spin.sh`) | `--combo-policy auto`: 7+ above the plan floor (two rungs of 3 s of work clock), then the old steps 5+, 4+, 3+, shape only | a floor that is not met steps down | the old ladder (20 s of work clock) runs as before, so the extra floor takes no time from the plan floors | the first floor that is met |
+| exact count (`--first-combos=N`) | the typed count is an explicit target: the policy is off | add `--total-combos=max` to keep the count and add total combos | the work budget of the ladder | the plan of the solver |
+
+All kinds with the climb end with one more step, `--total-combos=max`. It gets a quarter of the work budget that the climb cannot use. A plan from this step replaces the best plan only if it has more total combos.
+
+Budget: one work budget for all steps: 4 000 000 scored states and 8 s of search (the numbers of the ladder of work order 59). The first step may use 30 % of it. A climb step may use 50 % of what is left, but never the last quarter. The route limit (`--max-moves`) holds for every step. Every step is a normal solve with its own flags, so all checks (colours, clear-all, start/end, cells that must not be touched) are the same as for a typed target.
+
+## Total combos or first-batch combos
+
+- A plain wave has no shield: use total combos. The leader (Pandora) and the damage count total combos. The policy ranks the plans by total combos, then by first-batch combos.
+- A first-batch condition belongs to an enemy shield (`固定 N 連擊盾`, `首消`, a colour shield). Type it: `--first-combos N+`, `--first-wave-have`, `--clear-all`. A typed floor pins the policy off, and the solver does what it did before.
+- A total count: `--total-combos N+` (at least N combos in all waves of the drag) or `--total-combos max`. The count is the count of the board after the drag, without new runes that fall in.
+- A plan floor `min_total_combos` stays a check after the solve (`total_combos_below_minimum:N<M`). The policy has no floor of its own. It never plays below a floor that you typed or that the plan holds. When the result is below the plan floor, the log has a `POLICY result is below the plan floor` line and `turn.py` stops as before.
+
+## How to use it
+
+- `spin.sh RUN NAME [options]`: the flag is added if you type none of `--first-combos`, `--first-attr-combos`, `--first-runes`, `--total-combos`, `--beam`, `--max-path`, `--combo-policy`. Type `--combo-policy=off` for the old search.
+- `turn.py`: same rule. A stage plan with `first-combos` in its defaults (all shipped plans except the arena template) pins the policy off. A plan with `beam` and `max-path` only does not pin it (they are the first search).
+- Log lines: `POLICY auto kind=plain start=5 ...`, one `POLICY step N target=... result=met|short first= combos= moves= states= left=` for each step, `POLICY chosen step N of M ...`. When no step gives a plan, the output of the last step follows as it would without the policy.
+
+## Data
+
+Boards: 86 boards from the 10 recorded sessions (arena-1209, arena-t1, relic-run, arena-task run7 to run13). A board is one frame with one set of wave options. Turns on the same board count once. 27 turns have no board in the plan log (the reader refused a special cell). 3 turns have no plan log. 52 boards are plain, 17 colour shield, 16 clear-all, 1 exact count, 0 start/end. Four puzzle waves are counted apart.
+
+Work: fixed budget of 4 000 000 states, no time cap, 8 workers. The numbers are the same on every run. Seconds are only a note. The route limit is 120 cells (fast-hold, USB, 5 s move time) or 23 cells (conservative).
+
+What was played live and what the solver gives now (first-batch combos, best plan of all targets):
+
+| | live (76 boards with a valid plan) | now, 120 cells | now, 23 cells |
+|---|---|---|---|
+| first batch | 5: 33 boards, 6: 17, 7: 10, 2 to 4: 15, 1: 1 | 7: 32, 8: 31, 9: 8, 5 to 6: 7 | 6: 36, 5: 20, 7: 12, 2 to 4: 8 |
+| total | 6: 25, 7: 30, 8: 13 (and 8 lower) | 7: 28, 8: 39, 9: 10, 6: 1 | 6: 26, 7: 35, 8: 6, 9: 2 (and 17 lower) |
+
+The live plan had 7+ in 10 of 76 boards. Now 7+ exists in 71 of 86 boards inside 120 cells and in 12 of 86 inside 23 cells. 8+ exists in 39 boards inside 120 cells and in none inside 23 cells. 9+ exists in 8 boards inside 120 cells. In 56 of the 76 boards with a live plan, a plan with 2 or more first-batch combos more than the live plan exists inside 120 cells. 71 of 86 boards have a plan with one more first-batch combo, or two more total combos, than the live run (the names are in table 5 of the report; the live runs asked for 5+ or 6+ and the ladder stops at the first plan that meets the floor, so the higher plan was never searched).
+
+Reach and cost of a floor (median states when the floor is found / when it is not found):
+
+| Kind | Limit | 5+ | 6+ | 7+ | 8+ | 9+ |
+|---|---|---|---|---|---|---|
+| plain (52) | 120 | 52 found, 17 000 | 52, 17 000 | 52, 393 000 | 28 found, 630 000 / 17 000 | 5 of 28, 1 280 000 / 17 000 |
+| plain (52) | 23 | 52, 13 000 | 40, 13 000 / 1 770 000 | 10 of 40, 179 000 / 1 750 000 | 0 of 10 / 1 750 000 | not tried |
+| colour shield (17) | 120 | 9 of 17 (for the other 8 the colours alone have no plan), 17 000 | 8 of 9, 275 000 / 17 000 | 6 of 8, 552 000 / 4 000 000 | 3 of 6, 985 000 / 4 000 000 | 1 of 3, 384 000 / 2 950 000 |
+| colour shield (17) | 23 | 8 of 17, 13 000 | 3 of 8, 13 000 / 1 750 000 | 1 of 3, 13 000 / 4 000 000 | 0 of 1 / 4 000 000 | - |
+| clear-all (16) | 120 | 14 of 16, 376 000 | 14 of 14, 633 000 | 12 of 14, 815 000 / 4 000 000 | 7 of 12, 1 310 000 / 4 000 000 | 2 of 7, 1 340 000 / 4 000 000 |
+| clear-all (16) | 23 | 7 of 16, 13 000 / 3 970 000 | 3 of 7, 334 000 / 3 710 000 | 1 of 3, 101 000 / 3 730 000 | 0 of 1 / 1 150 000 | - |
+
+How to read it: a floor that is found costs little up to 6+ and about 400 000 to 1 300 000 states for 7+ and 8+. A floor that is not found costs 17 000 states when a count proves it (plain boards, 120 cells) and up to the whole budget when only the search can say it (colour shield, clear-all, and every floor in 23 cells). That is why the climb starts low, goes up by the first batch it has, and stops at the first floor that is not met. It is also why the last quarter of the budget is kept for the total step.
+
+Route length: median 27 moves for 5+, 49 for 7+, 63 for 8+, 81 for 9+ (120 cells). Median 21 moves in 23 cells.
+
+Other targets: `--first-combos=max` is weaker than a floor. It gives fewer first-batch combos than the live plan in 80 of 133 plans. Against a 5+ floor on the same board it gives fewer in 85 of 131 cases, as many in 30 and more in 16 (it has no ladder). The policy does not use it. `--total-combos=max` (the last step) gives more total combos than the best floor plan in 11 of 78 boards inside 120 cells (+1 or +2) and in 32 of 74 inside 23 cells, and fewer in 13 and 4 (the policy keeps the better plan). It costs about 950 000 states in 120 cells and 200 000 in 23 cells.
+
+Constraints: 1238 solver runs (all targets and both limits), 975 with a plan. In all 975 the constraints of the wave hold (colours, clear-all, start/end, exact count, and a fresh replay of the first-batch and total combos by `BoardSimulator`).
+
+Puzzle waves (the old ladder 5+, 4+, 3+, shape only against the new floors; live gave 1 combo each time on the first three): `b1w3` 3 combos, 25 moves (1 combo inside 23 cells), `b2w3` 4 combos in 19 moves, 5+ in 28 moves (120 cells only), `b3w3` 5 combos in 27 moves (4 inside 23 cells), `w9plan` 5 combos in 16 moves, 7+ in 30 moves (not inside 23 cells). With `--combo-policy auto` 7+ is tried first (two rungs) and the ladder with the plan floor 5+ follows unchanged. A puzzle search that does not meet the plan floor prints `POLICY puzzle result is below the plan floor`.
+
+### The policy itself (`--combo-policy=auto`, no typed target, same work budget)
+
+| Limit | Boards with a plan | Live route fits the limit | Better than live | Same | Worse | No plan | Median states (max) | Median moves | Median first / total |
+|---|---|---|---|---|---|---|---|---|---|
+| 120 cells | 78 of 86 | 76 | 68 | 7 | 1 | 8 | 2 552 000 (3 433 000) | 53 | 7 / 8 |
+| 23 cells | 75 of 86 | 13 | 6 | 4 | 3 | 11 | 449 000 (2 738 000) | 20 | 5 / 7 |
+
+"Better" means more total combos, or as many total combos and more first-batch combos. The 8 and 11 boards with no plan are boards where the colours or the clear-all rule alone have no plan inside the limit; the policy then prints the output of the last step as before. The constraints hold in all 153 plans. Against the best plan of all the other targets (all floors, max, total) the policy has as many total combos or more in 49 of 52 plain boards, 10 of 11 colour shield boards and 10 of 14 clear-all boards inside 120 cells, and in all boards inside 23 cells.
+
+The four boards where the policy is worse than the live plan are `arena-1209:x7` and `arena-1209:r7` (23 cells; same total combos, one first-batch combo fewer), `run10:e1` (23 cells; 7 total combos against 8) and `arena-t1:p7` (120 cells; clear-all Water, 5 total combos against 6). Two causes. (1) The policy keeps the plan with the most total combos, and on a tie the one with more first-batch combos. A plan with 5 first-batch and 6 total combos loses to a plan with 4 and 7, and the live plan with 5 and 7 was not in the share of the budget that the 5+ step has. (2) The beam of a floor search and of the total step is not the beam of the live run, so a total that the live run had (8 on `e1`, 6 on `p7`) was not found inside the share. These are limits of the share of the budget, not a broken constraint. A plan is never lowered below a floor that you typed.
+
+Cost: the median policy run uses 2.55 million states inside 120 cells. That is about 6 to 7 s on the 15-worker development machine (about 390 000 states per second when idle), so the 8 s time cap of the tool is what stops a long climb. The cap is a second guard: the policy then ends with the best plan it has. In 23 cells the median is 449 000 states.
+
+Puzzle (`--combo-policy auto`, 7+ tried first, then the old ladder): `b1w3` 3 combos (25 moves, 120 cells; 1 combo inside 23 cells, as the old ladder), `b2w3` 4 (as the old ladder), `b3w3` 5 (4 inside 23 cells), `w9plan` 7 in 30 moves (the old ladder gave 5 in 16). The policy is never below the old ladder. One more finding: an explicit `--first-combos 5+` gives 5 combos on `b2w3` (28 moves, 120 cells) where the stepping ladder stops at 4+. The ladder shares its time between the floors, and the second rung of 5+ needs more time than its share. If time allows, run an explicit `--first-combos 5+` on a puzzle wave after the policy gave 4.
+
+## What the data does not show
+
+- Damage is not measured. The benchmark counts combos. More combos give more damage only through the multipliers of the team.
+- The skyfall combos are random. The count here is the combos of the board after the drag, without new runes. A route can give more combos in the game, and a new rune can join a group and make one combo fewer. The first batch is exact. The later batches are a lower bound in most cases.
+- A long route is not played live. The longest live drags were 58 moves (relic wave 3). The policy gives 63 moves for 8+ and 81 for 9+ in the median with the 120-cell limit (about 3 s at 38 ms per cell over USB). The check of the schedule (`route_limit.check_schedule`) holds, but no live drag of 80 cells exists. Play the first long routes with care and read the result.
+- Start/end waves: no recorded board (the turns were refused because of a special cell). The table for this kind is the same as for clear-all and is unproven. Sealed columns: no recorded board has them.
+- 27 turns without a plain board are not in the data (enhanced or special runes). `--mark-cells` boards are plain boards for the solver.
+- The numbers depend on the worker count (8 here, the tool uses one worker less than the number of cores) and on the work budget. A plan can differ with another count of workers. The wall time of the tool (8 s cap) is a second guard: on a slow machine the policy stops earlier and prints the best plan so far.
+- `reachable` is what the search found inside the budget. It is a lower bound and not a proof, except when the log says `NOT_FOUND by count`.
+- One team, one phone, ten sessions, mostly arena towers and one relic stage. Other stages can have other boards.
+
+## Reproduce
+
+```
+cd C:\Projects\autospinner-wt\<order>
+..\autospinner\.venv\Scripts\python.exe .agents\skills\tos-phone-tour\scripts\solver_bench.py list
+...solver_bench.py run --out RESULTS.jsonl --targets floor,max,total,f5,f6,f7,f8,f9,auto
+...solver_bench.py puzzle --out RESULTS.jsonl
+...solver_bench.py report --out RESULTS.jsonl
+node phone/test-combo-policy.js          # the policy on recorded boards (slow tier)
+```

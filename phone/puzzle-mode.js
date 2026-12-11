@@ -7,6 +7,12 @@ const { planPuzzle, verifyPuzzle, planCross, runeCounts } = require('./puzzle-ro
 
 const DEFAULT_FLOOR = 5;
 const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms replaces it)
+// Work order 70: --combo-policy auto tries the floors of POLICY_TOP_FLOORS above the plan's floor BEFORE the ladder (benchmark on the four recorded
+// puzzle waves with the 120-cell route limit: 7+ exists on one of four, 5+ on three). A top floor gets the first two rungs with POLICY_RUNG_MS each
+// (7+ was found in the first rung, 2 s of work). The ladder below then runs exactly as without the policy, with its own time: a floor above the plan
+// floor never takes time from the floors of the plan.
+const POLICY_TOP_FLOORS = [7];
+const POLICY_RUNG_MS = 3000;
 // Work order 59: without --beam and --max-path every floor is searched at a growing beam and route length before the planner
 // steps down to the next floor (the user wants 5+ before 4+). The puzzle search runs against a clock (puzzle-route.js), so the
 // work budget of one floor is its share of the time budget, split over the rungs. --max-moves N (cells, the route limit from the
@@ -22,7 +28,7 @@ function parse(args) {
     const key = args[i];
     if (values.has(key)) throw Error(`Duplicate option: ${key}`);
     if (key === '--dry') { values.set(key, true); continue; }
-    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--min-total-combos', '--beam', '--max-path', '--max-moves', '--time-ms'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
+    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--min-total-combos', '--beam', '--max-path', '--max-moves', '--time-ms', '--combo-policy'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
     const value = args[++i];
     if (!value || value.startsWith('--')) throw Error(`Missing value for ${key}`);
     values.set(key, value);
@@ -49,13 +55,20 @@ function parse(args) {
   const combos = values.get('--first-combos');
   if (combos !== undefined && !/^(?:[1-9]|10)\+$/.test(combos)) throw Error('Puzzle mode accepts a combo floor, e.g. --first-combos 5+');
   const team = integer('--min-total-combos', DEFAULT_FLOOR, 1, 10);
-  const floors = combos !== undefined ? [parseInt(combos)] : [...new Set([...Array.from({length: Math.max(team - 2, 0)}, (_, i) => team - i).filter(n => n >= 3), 1])];
+  const policy = values.get('--combo-policy') ?? 'off';
+  if (!['auto', 'off'].includes(policy)) throw Error('Invalid --combo-policy (expected auto or off)');
+  // An explicit --first-combos is one floor, and --beam or --max-path pin the search: the policy changes nothing then. The cross search is not in the benchmark.
+  const policyOn = policy === 'auto' && combos === undefined && !values.has('--beam') && !values.has('--max-path') && !cross;
+  const planFloors = [...new Set([...Array.from({length: Math.max(team - 2, 0)}, (_, i) => team - i).filter(n => n >= 3), 1])];
+  const floors = combos !== undefined ? [parseInt(combos)] : planFloors;
+  const topFloors = policyOn ? POLICY_TOP_FLOORS.filter(n => n > team) : [];
   const image = values.get('--puzzle-image'), dry = values.has('--dry');
   if (image && !dry) throw Error('--puzzle-image requires --dry; archived images cannot drive the phone');
   if (!dry) throw Error('Puzzle mode requires --dry until live input readiness is verified (no touch)');
   const limitGiven = values.has('--max-moves'), limit = integer('--max-moves', 30, 1, 999);
   const pinned = values.has('--beam') || values.has('--max-path');
-  return { manual, cross, image, type, floors, pinned, limit, beam:integer('--beam',700,1,4000), maxMoves:Math.min(integer('--max-path',30,1,60), limitGiven ? limit : 999), limitGiven,
+  return { manual, cross, image, type, floors, pinned, limit, policyOn, team, topFloors,
+     beam:integer('--beam',700,1,4000), maxMoves:Math.min(integer('--max-path',30,1,60), limitGiven ? limit : 999), limitGiven,
     timeLimitMs:values.has('--time-ms') ? integer('--time-ms',0,1,60000) : undefined };
 }
 
@@ -82,8 +95,24 @@ async function runPuzzle(args, io) {
     : PUZZLE_LADDER.map(([beam, moves]) => [beam, Math.min(moves, opt.limit)]).filter(([b, m], i, all) => all.findIndex(([b2, m2]) => b2 === b && m2 === m) === i);
   if (opt.limitGiven) console.log(`[TOS] MAX_MOVES=${opt.limit} (route limit in cells from the caller; the solver never returns a longer route)`);
   let reached = rungs[0];
+  const allFloors = [...opt.topFloors, ...opt.floors];
+  if (opt.policyOn) console.log(`[TOS] POLICY puzzle floors=${allFloors.map(n => n + '+').join(',')} (plan floor ${opt.team}+; the floors above it are tried first, one or two rungs each; a floor that is not met steps down)`);
+  const attempt = (f, beam, moves, rungMs) => {
+    const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
+    const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
+    const m = opt.cross ? found?.mask : start.mask;
+    const ok = found && verifyPuzzle(start.types, m, found.path, tried);
+    if (!opt.pinned) console.log(`[TOS] ESCALATE beam=${beam} maxPath=${moves} result=${ok ? 'met' : 'short'} floor=${f}+ time_share_ms=${rungMs}`);
+    reached = [beam, moves];
+    mask = m ?? mask;
+    if (ok) { sol = found; mask = m; floor = f; }
+    return ok;
+  };
+  top: for (const f of opt.topFloors) {
+    for (const [beam, moves] of rungs.slice(0, 2)) if (attempt(f, beam, moves, POLICY_RUNG_MS)) break top;
+  }
   const ladderEnd = performance.now() + (opt.timeLimitMs ?? LADDER_TOTAL_MS);
-  search: for (const [fi, f] of opt.floors.entries()) {
+  search: for (const [fi, f] of (sol ? [] : opt.floors).entries()) {
     // one time budget for the whole ladder: each floor gets an equal share of the time that is LEFT (time that an early floor
     // does not use goes to the next ones; review 56 L)
     const share = opt.floors.length === 1 ? opt.timeLimitMs : Math.max(1, Math.floor((ladderEnd - performance.now()) / (opt.floors.length - fi)));
@@ -94,14 +123,7 @@ async function runPuzzle(args, io) {
       const left = Math.max(1, floorEnd - performance.now());
       const rungMs = rungs.length === 1 ? share : i === 0 ? left : Math.max(1, Math.floor(left / (rungs.length - i)));
       if (i > 0 && rungMs < MIN_RUNG_MS) continue;
-      const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
-      const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
-      const m = opt.cross ? found?.mask : start.mask;
-      const ok = found && verifyPuzzle(start.types, m, found.path, tried);
-      if (!opt.pinned) console.log(`[TOS] ESCALATE beam=${beam} maxPath=${moves} result=${ok ? 'met' : 'short'} floor=${f}+ time_share_ms=${rungMs}`);
-      reached = [beam, moves];
-      mask = m ?? mask;
-      if (ok) { sol = found; mask = m; floor = f; break search; }
+      if (attempt(f, beam, moves, rungMs)) break search;
     }
   }
   if (mask) console.log(`[TOS] PUZZLE_MASK=${mask.map(k=>`${k%6},${Math.floor(k/6)}`).join(';')} source=${opt.cross?'cross-search':opt.manual?'manual':'detected'}`);
@@ -118,7 +140,8 @@ async function runPuzzle(args, io) {
       : `[TOS] NOT_FOUND after ladder to beam=${reached[0]} maxPath=${reached[1]} (work budget used)`);
     throw Error('No verified exact first-batch puzzle route within budget (no touch)');
   }
-  console.log(`[TOS] PUZZLE_FLOOR=${floor === 1 && opt.floors.length > 1 ? 'shape-only(1+)' : floor + '+'} tried=${opt.floors.slice(0, opt.floors.indexOf(floor) + 1).map(n => n + '+').join(',')}${opt.floors.length > 1 && floor < Math.max(...opt.floors) ? ' stepped_down=yes' : ''}`);
+  console.log(`[TOS] PUZZLE_FLOOR=${floor === 1 && allFloors.length > 1 ? 'shape-only(1+)' : floor + '+'} tried=${allFloors.slice(0, allFloors.indexOf(floor) + 1).map(n => n + '+').join(',')}${allFloors.length > 1 && floor < Math.max(...allFloors) ? ' stepped_down=yes' : ''}`);
+  if (opt.policyOn && floor < opt.team) console.log(`[TOS] POLICY puzzle result is below the plan floor ${opt.team}+: floor reached ${floor === 1 ? 'shape-only(1+)' : floor + '+'}`);
   console.log(`[TOS] PUZZLE_PLAN=${names[sol.type]} first=${sol.combos} moves=${sol.path.length-1} path=${sol.path.map(p=>`${p.x},${p.y}`).join(' ')}`);
   console.log('[TOS] DRY_RUN=1 (no touch sent)');
   return sol;

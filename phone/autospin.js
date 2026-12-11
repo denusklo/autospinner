@@ -312,7 +312,11 @@
  * pass-through, the ice travels WITH the rune, but it cannot dissolve until
  * the freeze expires. `#` marks the FROZEN state, solved as the per-rune
  * FROZEN value 6, not a positional flag. The dissolvable iced pre-state needs
- * no marker — it plays as its base element).
+ * no marker — it plays as its base element). Work order 73 (user, 2026-12-12): a frozen rune can be moved
+ * (start cell, route, swaps), never dissolves in one drag and BLOCKS a line it sits in (the other two do not
+ * dissolve through it; three or more unfrozen runes in a row dissolve as usual). `#1` `#2` `#3` = level, the
+ * turns until it thaws: logged (FROZEN_LEVELS), no effect on the drag; FROZEN_RESULT=frozen:n/n ok says that
+ * no frozen rune dissolved in any batch. --mark-cells=x,y:w# (or w#2) passes a frozen cell of turn.py.
  * Work order 61: `s` a touch on this cell ENDS the move (an enemy shot row, a sticky rune): the route may END on it (the last
  * step enters it and the swap counts) and may never pass through it or start on it (CELL_FLAGS TOUCH_ENDS); `e` the rune is an
  * enhanced rune (white sparkle), used by --first-wave-have-enhanced (the mark travels with the rune).
@@ -1603,7 +1607,10 @@ function readBoardFromFile(file) {
     const tokens = line.split(/[\s,]+/).filter(Boolean);
     if (tokens.length !== 6) throw new Error(`row ${gy} needs 6 cells, got ${tokens.length}`);
     return tokens.map((tok, gx) => {
-      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, flags = 0;
+      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, flags = 0, frozenLevel = null;
+      // Work order 73: `#1`, `#2`, `#3` = frozen with that level (turns until it thaws). The level has no effect on one drag; it is logged.
+      const levelMatch = /#([123])$/.exec(core);
+      if (levelMatch) { frozenLevel = Number(levelMatch[1]); core = core.slice(0, -1); }
       while (/[*!x^~#se]$/.test(core)) {
         const s = core.slice(-1);
         if (s === 's') flags |= CELL_FLAGS.TOUCH_ENDS;   // work order 61: a touch ends the move here (shot row, sticky rune)
@@ -1618,7 +1625,7 @@ function readBoardFromFile(file) {
       }
       const type = /^[0-5]$/.test(core) ? Number(core) : TYPE_LETTERS.indexOf(core);
       if (type === -1) throw new Error(`bad token "${tok}" at (${gx},${gy})`);
-      return { type, thorn, electric, iced, frozen, enhanced, flags, dist: 0, rgb: null, darkPct: null };
+      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, flags, dist: 0, rgb: null, darkPct: null };
     });
   });
 }
@@ -2279,7 +2286,7 @@ async function mainSolve() {
       // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
-      (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:\+[0-5],[0-4]:[wfgldh]){0,29}$/.test(s)) ||
+      (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:#[1-3]?)?(?:\+[0-5],[0-4]:[wfgldh](?:#[1-3]?)?){0,29}$/.test(s)) ||
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || s === '--ladder')) {
@@ -2309,15 +2316,18 @@ async function mainSolve() {
     if (markArg) {
       const placed = [];
       for (const part of markArg.slice('--mark-cells='.length).split('+')) {
-        const [pos, letter] = part.split(':');
+        const [pos, letterPart] = part.split(':');
         const [mx, my] = pos.split(',').map(Number);
-        turnCells[my][mx] = { type: TYPE_LETTERS.indexOf(letter), thorn: false, electric: false, iced: false, frozen: false, flags: 0, dist: 0, rgb: null, darkPct: null };
-        placed.push(`${mx},${my}:${letter}`);
+        // Work order 73: `w#` / `w#2` = a frozen rune (turn.py: kind frozen, state_kinds.py) of that base colour and optional level.
+        const frozenMark = /^([wfgldh])#([123])?$/.exec(letterPart);
+        const letter = frozenMark ? frozenMark[1] : letterPart;
+        turnCells[my][mx] = { type: TYPE_LETTERS.indexOf(letter), thorn: false, electric: false, iced: false, frozen: !!frozenMark, frozenMarked: !!frozenMark, frozenLevel: frozenMark && frozenMark[2] ? Number(frozenMark[2]) : null, flags: 0, dist: 0, rgb: null, darkPct: null };
+        placed.push(`${mx},${my}:${letterPart}`);
       }
       console.log('[TOS] MARK_CELLS=' + placed.join(' ') + ' (reader label replaced by the plain colour that marks.py read under a known mark)');
     }
     for (const [y, row] of turnCells.entries()) for (const [x, c] of row.entries()) {
-      if (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c))) {
+      if (!c.frozenMarked && (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c)))) {   // work order 73: a frozen mark of turn.py is the one label with a `#`
         // Only with --inspect-cells --cell-rgb (freeze_live): the label and mean colour of every cell,
         // so a caller can judge an enhanced rune that a single frame reads as an electric candidate.
         if (args.includes('--inspect-cells') && args.includes('--cell-rgb')) {
@@ -2756,6 +2766,13 @@ async function mainSolve() {
     const frozenList = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.frozen) frozenList.push(`${gx},${gy}`); }));
     if (frozenList.length) console.log('[TOS] FROZEN_CELLS=' + frozenList.join(' ') + ' (draggable/pass-through, never dissolve; ice travels with the rune)');
+    // Work order 73 (user, 2026-12-12): a frozen rune can be moved (start cell, route, swaps), never dissolves, and BLOCKS a line it sits in
+    // (the other two do not dissolve through it). The solver board holds the non-element value FROZEN there, so no run ever contains it.
+    // The optional level (`#1` to `#3` in a board file, `w#2` in --mark-cells) is the number of turns until it thaws: it changes nothing
+    // within ONE drag, it is only logged for the operator and for plans.
+    const frozenLevelList = [];
+    cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.frozen && c.frozenLevel) frozenLevelList.push(`${gx},${gy}:${c.frozenLevel}`); }));
+    if (frozenLevelList.length) console.log('[TOS] FROZEN_LEVELS=' + frozenLevelList.join(' ') + ' (turns until the rune thaws; no effect on this drag: a frozen rune never dissolves in it)');
     const icedList = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.iced) icedList.push(`${gx},${gy}`); }));
     if (icedList.length) console.log('[TOS] ICED_CELLS=' + icedList.join(' ') + ' (dissolvable this round; first-wave priority before they freeze)');
@@ -3725,6 +3742,13 @@ async function mainSolve() {
     }
     const firstWaveCells = afterSim.groups.slice(0, afterSim.firstCombos).flatMap(g => g.cells);
     console.log('[TOS] FIRST_WAVE_CLEARED=' + firstWaveCells.map(([x, y]) => `${x},${y}`).join(' '));
+    if (frozenList.length) {
+      // Work order 73: every frozen rune of the board must still be there after ALL batches of the simulated drag (none in any group).
+      // The line ends in ok or MISS (drag.py refuses a *_RESULT line that does not end in ok; special_cells.py wants this line).
+      const countFrozen = b => { let n = 0; for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 6; gx++) if (b.get(gx, gy) === FROZEN) n++; return n; };
+      const frozenBefore = countFrozen(sol.board), frozenKept = countFrozen(afterSim.boardAfter);
+      console.log(`[TOS] FROZEN_RESULT=frozen:${frozenKept}/${frozenBefore} ${frozenKept === frozenBefore ? 'ok' : 'MISS'}`);
+    }
     if (afterSim.hazardViolated) {
       console.log('[TOS] WARNING=this plan dissolves a fire-hazard position in some wave — this should be impossible; please report with this board+path');
     }

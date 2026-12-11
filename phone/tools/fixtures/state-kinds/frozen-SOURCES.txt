@@ -1,0 +1,15 @@
+Frozen and iced crops (work order 73), 90x90 cells cut from saved battle frames in the main folder (phone/screenshots, read only). No
+user label exists for the frozen crops: they were chosen by eye (the full ice crystal). The iced crops are the PARTLY iced runes: the
+user labelled such cells `iced`, handling must clear (2026-12-06, relics-20261204-1121/rank1/t2.png). They must NOT be read as frozen.
+
+frozen-full1..6   full ice crystal, six different tints (violet, green, yellow, salmon, blue-white, pink) of the farthest looks:
+  frozen-full1  relics-20261204-1121/rank1/drag-gate-1796357708662425000.post.raw  cell 1,2
+  frozen-full2  relics-20261204-1121/rank1/drag-gate-1796357708662425000.raw       cell 5,3
+  frozen-full3  relics-20261204-1121/rank1/drag-gate-1796357708662425000.raw       cell 3,4
+  frozen-full4  relics-20261204-1121/rank1/drag-gate-1796357708662425000.raw       cell 4,4
+  frozen-full5  relics-20261204-1121/rank1/drag-gate-1796357708662425000.post.raw  cell 1,4
+  frozen-full6  stamina2-20261203-230904/boss1idle.png                             cell 3,2
+iced-dark, iced-fire, iced-light, iced-water, iced-wood   relics-20261204-1121/rank1 (drag-gate-1796357607807640300 raw and post.raw)
+iced-heart        relics-20261204-1121/rank1/t2.png cell 1,1 (a user-labelled heart:iced cell: the label belongs to this frame; the cell of the label itself is not recorded)
+iced-fire-skull   scripts/fixtures/turn-frozen-skull.png (Fire with a Pandora skull; the same kind of cell as the labelled fire:iced)
+Which full-crystal look is level 1, 2 or 3 is not known.

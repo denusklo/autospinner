@@ -108,6 +108,7 @@ class Phone:
     def __init__(self, folder, session, state):
         self.folder, self.session, self.st = Path(folder), session, state
         self.result, self.note = 'ok', ''
+        self.notice = ''   # a line for the operator on stderr (an upscaled picture)
 
     # ---- position -------------------------------------------------------------------------------------------------------
     @property
@@ -265,7 +266,14 @@ class Phone:
                 self.note = 'recorded exit 3: the board never settled; this capture hangs like the live window'
                 return Out('block')
         self.note = f'{self.scene_name()} {st["phase"]}'
-        return Out('frame-' + form, self.current_frame())
+        source = self.current_frame()
+        if form == 'png' and st['phase'] == 'pre' and scene is not None and scene.get('pre_full'):
+            source = scene['pre_full']   # the full native capture of that moment that the recording holds
+            self.note += f' (full capture of that moment: {Path(source).name})'
+        elif form == 'png' and not is_native_png(source):
+            self.note += f' (upscaled from {Path(source).name}: the recording has no full capture of this moment)'
+            self.notice = f'this picture is UPSCALED from the saved {Path(source).name} (the recording has no full 1080x2340 capture of this moment): it is blurrier than a live capture'
+        return Out('frame-' + form, source)
 
     # ---- drags (marks of the tools, and the stream lines) -----------------------------------------------------------------
     def mark(self, name):
@@ -360,28 +368,34 @@ def raw_of(folder, source):
         image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise Refusal(f'cannot decode {path}')
-        if image.shape == (NATIVE[1], NATIVE[0], 3):
+        if image.shape != (RAW_H, RAW_W, 3):   # never refuse a capture because of the stored size
             image = cv2.resize(image, (RAW_W, RAW_H), interpolation=cv2.INTER_AREA)
-        if image.shape != (RAW_H, RAW_W, 3):
-            raise Refusal(f'{path.name}: unexpected frame size {image.shape}')
         return cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
     return cached(folder, path, 'raw', build)
 
 
-def png_of(folder, source):
-    """A native 1080x2340 PNG of a recorded frame (a PNG as it is; a raw frame enlarged, the only picture the recording has of it)."""
+def is_native_png(source):
+    """True for a PNG file whose header says 1080x2340."""
+    import struct
     path = Path(source)
-    if path.suffix.lower() == '.png':
-        data = path.read_bytes()
-        import struct
-        if not data.startswith(b'\x89PNG\r\n\x1a\n') or data[16:24] != struct.pack('>II', *NATIVE):
-            raise Refusal(f'{path.name} is not a native 1080x2340 PNG')
-        return data
+    if path.suffix.lower() != '.png':
+        return False
+    with open(path, 'rb') as f:
+        head = f.read(24)
+    return head.startswith(b'\x89PNG\r\n\x1a\n') and head[16:24] == struct.pack('>II', *NATIVE)
+
+
+def png_of(folder, source):
+    """A native 1080x2340 PNG of a recorded frame: a native PNG as it is; any other frame (a raw frame, a 540x1170 reference PNG) enlarged.
+    A capture is never refused because of the stored size."""
+    path = Path(source)
+    if is_native_png(path):
+        return path.read_bytes()
 
     def build():
         import cv2
         import numpy as np
-        rgb = np.frombuffer(raw_of(folder, path), np.uint8).reshape(RAW_H, RAW_W, 3)
+        rgb = np.frombuffer(raw_of(folder, path), np.uint8).reshape(RAW_H, RAW_W, 3)   # for a PNG that is not native this reads it and reduces it first
         big = cv2.resize(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), NATIVE, interpolation=cv2.INTER_CUBIC)
         ok, png = cv2.imencode('.png', big, [cv2.IMWRITE_PNG_COMPRESSION, 3])
         if not ok:
@@ -520,6 +534,8 @@ def main(argv):
         append_line(folder / 'adb.jsonl', event)
     if first:
         say(NOTE)
+    if phone.notice and error is None:
+        say('FAKE PHONE: ' + phone.notice)
     elif not os.environ.get('TOS_FAKE_CMD') and args[:1] not in (['fake-note'], ['fake-mark']):
         say(f'FAKE PHONE: recorded battle {session["session"]}, not a real phone.')   # review 69 M1: a raw adb says it on EVERY call
     if error is not None:

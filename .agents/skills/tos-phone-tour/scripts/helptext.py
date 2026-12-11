@@ -1,6 +1,6 @@
 """Usage text for the phone tools. The tools print these topics in --help; run `python helptext.py TOPIC` too.
 
-Topics: prep, turn, freeze, spin, drag, states, plan, backpack, inventory, replay (files in scripts/help/).
+Topics: prep, turn, freeze, spin, drag, states, plan, backpack, inventory, replay, fake_session (files in scripts/help/; the operator brief for the fake phone is help/fake-operator-brief.md).
 """
 import sys
 from pathlib import Path

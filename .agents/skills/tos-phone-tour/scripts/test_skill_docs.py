@@ -121,6 +121,7 @@ KEY_OPTIONS = {
     'dismantle_candidates.py': ['--cache', '--out'], 'combo_video.py': ['--plan-log', '--box', 'COMBO_MAX'], 'combo.py': ['COMBO value=', 'seen(frames)'],
     'growth.py': ['--dry', '--wrap', 'Exit codes'],
     'replay_session.py': ['--tool', 'WORSE', 'RECORDING ENDS'],
+    'fake_session.py': ['--battle', '--state', 'CANNOT SHOW ANOTHER OUTCOME', 'PLAYED AGAINST THE NEEDS'],
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 

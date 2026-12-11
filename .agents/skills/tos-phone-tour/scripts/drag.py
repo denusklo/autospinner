@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from threading import Thread
 import json
+import adb_seam   # work order 69: the one seam that decides which adb is started (the real one, or the fake phone)
 import helptext
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
 import layout  # board geometry, HUD regions and anchors of the game version in layouts/CURRENT
@@ -63,6 +64,12 @@ OBSERVE_SECONDS = 8.0
 ACTIVITY_SECONDS = 6.0
 OBSERVE_MAX_SECONDS = 30.0
 STABLE_SECONDS = 1.0
+if adb_seam.active():
+    # Work order 69, fake phone only: every adb call is the start of a process (0.2 to 2 s on a busy machine), not a USB round trip. The
+    # limits that count seconds of phone latency are widened, so that the speed of the machine cannot make a drag fail. The checks
+    # themselves (board comparison, one touch, never resend) are the same.
+    HEADER_TIMEOUT, MAX_CAPTURE_AGE = 30.0, 15.0
+    OBSERVE_SECONDS, ACTIVITY_SECONDS, OBSERVE_MAX_SECONDS = 20.0, 15.0, 60.0
 RAW_WIDTH, RAW_HEIGHT = 540, 1170
 RAW_BYTES = RAW_WIDTH * RAW_HEIGHT * 3
 PATCH = 90
@@ -81,10 +88,13 @@ class ObservationExpired(ValueError):
 
 
 def adb_command():
+    if adb_seam.active():   # TOS_FAKE_SESSION: the fake phone, never a real device (a real TOS_SERIAL is ignored and a line says so)
+        adb_seam.note_tool()
+        return adb_seam.command()
     serial = os.environ.get("TOS_SERIAL")
     if not serial:
         raise ValueError("Set TOS_SERIAL to the verified phone serial.")
-    return ["adb", "-s", serial]
+    return adb_seam.command(serial)
 
 
 def timeout_for(limit, deadline):
@@ -898,6 +908,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
     attempt.observer = post_observer(adb)
     if attempt.observer == 'png' and post_sample is not None:
         attempt.observer = 'recorder-callback'  # Its scene and tile references are recorder pixels.
+    adb_seam.mark('drag-begin')   # fake phone only (work order 69): the next capture is the gate capture
     try:
         device_ready(adb, limit)
         overhead = ensure_schedule(adb, profile, limit)   # before the stream: its command depends on the result
@@ -998,6 +1009,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 attempt.confirmed = False
                 raise
     finally:
+        adb_seam.mark('drag-end')   # fake phone only: the drag and its observation are over
         if attempt.stream_wait_timeout:
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
         if age is not None:
@@ -1047,13 +1059,13 @@ def main(args):
             if predicted is None or len(rows) != 5 or any(not re.fullmatch('[wfgldh]{6}', row) for row in rows):
                 raise ValueError('Comparison requires all 30 ordinary colors in the plan and observed release board.')
             match = predicted == rows
-        chosen = touch_profile.choose(os.environ.get('TOS_SERIAL'))
+        chosen = touch_profile.choose(adb_seam.serial_in_use(os.environ.get('TOS_SERIAL')))
         for p in dict.fromkeys((*touch_profile.PROFILES, chosen)):
             moves = len(checked_points(path, animated, p)) - 1
             print(json.dumps(dict(profile=p.name, cell_moves=len(path)-1, move_packets=moves,
                                   total_packets=moves+2, scheduled_ms=moves*p.pause_ms + p.end_rest_ms,
                                   selected=p == chosen, why=chosen.why if p == chosen else None,
-                                  schedule=schedule_mode(['adb', '-s', os.environ['TOS_SERIAL']])
+                                  schedule=schedule_mode(adb_seam.command(os.environ['TOS_SERIAL']))
                                   if os.environ.get('TOS_SERIAL') else None,
                                   predicted_release_rows=predicted, observed_match=match)))
         return 2 if match is False else 0

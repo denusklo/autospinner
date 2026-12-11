@@ -33,6 +33,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 | Maximum combo of a recorded turn from its video, combo counter of a frame (offline) | `$S/combo_video.py`, `$S/combo.py` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
 | Replay a recorded session offline through today's tools (fake phone, no touch): same / better / WORSE per turn | `$S/replay_session.py SESSION [--tool spin or turn]` |
+| Play a recorded battle on a fake phone with the normal commands (model comparison, no device): prepare, status, log, score | `$S/fake_session.py start SESSION --battle N --state DIR` (operator brief: scripts/help/fake-operator-brief.md) |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
 | Unknown rune, card or decision: pi tool `ask_user` in the pane (review page as fallback); saved rules; learning | `phone/tools/ask_user.py`, `phone/tools/known_states.py`, `phone/tools/learn.py` |
 | Backpack and card operations | the `tos-backpack` skill |

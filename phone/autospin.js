@@ -2230,6 +2230,12 @@ async function runComboPolicy(args) {
     }
     // Finish: the total count. A plan from this step only replaces the best one when it has more total combos (or as many and more first-batch combos).
     if (best && spec.total && room() && statesLeft >= 250000) await attempt(['--total-combos=max', `--first-combos=${Math.max(1, reachedFirst)}+`], 0.6);   // review 70 round 2: the total step keeps the first batch that the climb reached (a first batch of 2 for 1 more total combo was the live finding on arena u1)
+    // Review 70 round 2, M1: the step above keeps the first batch, so it can have fewer total combos than a plain total step. A plan with a total floor
+    // (min_total_combos) that is still below its floor gets one more total step without the first-batch floor; the better plan stays.
+    if (best && planFloor && best.combos < planFloor && spec.total && room() && statesLeft >= 100000) await attempt(['--total-combos=max'], 1, true);
+    // Review 70 round 2, M1: the step above keeps the first batch, so it can have fewer total combos than a plain total step. A plan with a total floor
+    // (min_total_combos) that is still below its floor gets one more total step without the first-batch floor; the better plan stays.
+    if (best && planFloor && best.combos < planFloor && spec.total && room() && statesLeft >= 100000) await attempt(['--total-combos=max'], 1, true);
   } finally {
     console.log = realLog; process.argv = realArgv; fsMod.readFileSync = realRead;
   }

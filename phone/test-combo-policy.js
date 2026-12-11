@@ -76,6 +76,7 @@ test('plain board: the policy starts at 5+, climbs, keeps the best plan; no regr
   assert.match(r.out, /\[TOS\] DRY_RUN=1 \(no touch sent\)\s*$/, 'DRY_RUN is the last line (turn.py parse_plan)');
   assert.ok(!/ABORT|MISS|WARNING|INFEASIBLE/i.test(p.join('\n')), 'POLICY lines look like no refusal to turn.py');
   assert.match(r.out, /SEARCH_WORK states=\d+ of 2500000/);
+  assert.strictEqual(steps.filter(l => /target=total-combos=max/.test(l)).length, 1, 'without a plan floor there is one total step');
 });
 
 test('colour shield (first-wave-have d,l): its own constraints first, the climb keeps them, replay agrees', async () => {
@@ -141,6 +142,12 @@ test('a board where only a low floor exists (clear-all Fire inside 23 cells: fir
   assert.ok(steps.some(l => /target=first-combos=5\+ result=short /.test(l)), 'the 5+ floor is not reachable in 23 cells with every Fire rune cleared:\n' + p.join('\n'));
   const s = solve(r.out);
   assert.ok(s.moves <= CONSERVATIVE && s.first <= 4, JSON.stringify(s));
+  // review 70 round 2, M1: below the plan floor, one more total step WITHOUT the first-batch floor (the first one keeps it); the better plan stays
+  const totals = steps.filter(l => /target=total-combos=max/.test(l));
+  assert.strictEqual(totals.length, 2, p.join('\n'));
+  assert.match(totals[0], /target=total-combos=max first-combos=\d+\+ /);
+  assert.match(totals[1], /target=total-combos=max result=/);
+  assert.ok(!/first-combos/.test(totals[1].split('result=')[0]), totals[1]);
   assert.ok(p.some(l => /^\[TOS\] POLICY result is below the plan floor 9 total combos: combos=\d+ /.test(l)), p.join('\n'));
   assert.ok(p.some(l => / chosen step /.test(l)));
   const { sim } = replay('clearall-s7', r.out);

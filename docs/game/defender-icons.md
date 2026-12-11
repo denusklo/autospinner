@@ -41,7 +41,7 @@ The templates are cut from recorded frames by `defender_eval.py build` (`library
 
 `defender_eval.py table`: every recorded wave of the two replayable sessions (50 waves). Read: 42 agree with what the live operator asked for on that wave, 1 is played by hand with no option to compare, 7 are stops where the live operator played (3 time cut, 1 start/end, 3 star counter). No wave is read looser than the live operator played. The table with the icon crop of every wave is in the report of work order 72.
 
-`defender_eval.py loo` (each template taken out, its own frame read again): 29 templates; 8 are read as their label by a sibling template (`>=5` on three backdrops, Dark+Light on two, the unknown star on four), 21 have no sibling and read `unknown` (the safe answer); no template is read as a wrong kind.
+`defender_eval.py loo` (each template taken out, its own frame read again): 29 templates; 11 are read as their own label (`>=5` on three backdrops, Dark+Light on two, the unknown star on four, the head with a sword as unknown, the panda slot by the clean-backdrop rule); 18 read `unknown` (the safe answer: no sibling, or a sibling on another backdrop below 0.60); no template is read as a wrong kind.
 
 ## What the reader does not know
 

@@ -1,0 +1,67 @@
+Fake phone for one recorded battle (fake_session.py, fake_adb.py, adb_seam.py)
+==============================================================================
+
+Usage: fake_session.py start SESSION --battle N --state DIR [--force]   prepare the fake phone; prints the lines to export
+       fake_session.py env|status|log|score [--state DIR]                (--state defaults to TOS_FAKE_STATE)
+       fake_session.py score --state DIR [--transcript PANE.jsonl] [--json]
+
+Purpose: an operator agent plays a recorded battle with the NORMAL commands (snap.sh, step.sh, spin.sh, turn.py, status.py, drag.py,
+ocr.py, a raw `adb exec-out screencap -p`) and nothing touches a phone. replay_session.py runs inside one Python process; this phone
+lives across processes, so a command line operator can use it. Use it to compare two operator models on the SAME battle. Run
+`fake_session.py` with the repository .venv Python. Brief for the operator: help/fake-operator-brief.md.
+
+THE RECORDING CANNOT SHOW ANOTHER OUTCOME
+A drag moves the phone to the post-release frame of the recorded turn and then to the next recorded planning frame, WHATEVER route was
+sent. A wrong route is not punished by the phone: `score` checks the route that was sent against what the wave needed (see below).
+A tap on a recorded result or dialog button (after the last move: the taps of actions.log between the battle and the next entry, with
+their before and after screens; a tap within 60 px of the recorded point; a live button may be smaller) moves to the recorded screen after it. A tap anywhere else,
+a swipe and a key are logged and change nothing. When the recording ends (the last drag done, no recorded tap scene left), screencap
+returns the last frame and every input is refused with a clear line (exit 1). The first adb call prints this note on stderr.
+EVERY command that touches the fake phone says it in its first stderr line (`FAKE PHONE: recorded battle SESSION, not a real phone ...`) and in its
+last one (`FAKE PHONE: nothing above happened on a real device`): the shell scripts, every Python tool that builds its adb, and a raw adb. enter.sh
+refuses (a battle entry is never replayed; no tap is sent). The fake phone is USB only: a Wi-Fi session (profile wifi-hold) is not rehearsed.
+
+START
+`start` reads the actions.log of SESSION (a recorded session folder, as replay_session.py does) and makes one scene per move that was
+really sent in battle N: the planning frame, the gate frame, the post-release frame (the recording keeps the last one), then the next
+planning frame. A move that ended live with exit 3 (the board never settled) hangs the observation like live: the drag ends exit 3.
+It writes the state folder (new; --force starts again): session.json (scenes), state.json (position), adb.jsonl and touch.jsonl (logs, every
+call with a timestamp), a lock, and bin/adb. Then it prints the export lines: TOS_FAKE_SESSION, TOS_FAKE_STATE, TOS_FAKE_PYTHON,
+TOS_SERIAL=FAKE0001, TOS_EVAL_SANDBOX=1, TOS_DRAG_OBSERVER=raw and PATH with bin first (so that a typed `adb` is the fake one).
+No other shell is changed. Without TOS_FAKE_SESSION nothing changes.
+
+SAFETY
+With TOS_FAKE_SESSION set every tool starts the launcher fake_adb.py through ONE seam (adb_seam.py; drag.adb_command(), the shell
+scripts snap.sh and step.sh, freeze_live, the backpack tools). The launcher never starts the real adb. A real serial in TOS_SERIAL is
+ignored and one line says so. The eval marker of work order 66 (TOS_EVAL_SANDBOX) is set by the seam and by `start`, and the review
+store treats TOS_FAKE_SESSION as the marker: the real review store and the labelled data are not written. The waits that only give a
+real phone time to react (sleep 9 after a spin, 1.5 s after a tap, 14 s after enter) are skipped in this mode.
+Every adb call is the start of a process (0.2 to 2 s on a busy machine), not a USB round trip. So drag.py widens the limits that count
+seconds of phone latency in this mode only: header 30 s, capture age 15 s, observation window 20 s (grows to 60 s while the board moves).
+A move that ended with exit 3 live therefore needs 20 s here. The checks themselves are the same.
+
+WHAT THE FAKE ADB ANSWERS
+devices, get-state, get-serialno, get-devpath; shell dumpsys power, window, window displays, battery, focus; wm size;
+exec-out screencap -p (a native PNG: a recorded PNG as it is, a raw frame enlarged); the raw 540x1170 capture (the planning capture, the
+gate capture inside a drag, the post-release samples); shell input tap, swipe, keyevent; the MaaTouch stream (or the device-side pacer
+loop and its self-test): the d, m, u lines are logged; shell screenrecord ... /sdcard/X.mp4 as a no-op that leaves a small file (pull and
+rm work on it). Everything else is refused with a clear line and logged: the PNG observer and the native digest are not replayed (the
+export sets TOS_DRAG_OBSERVER=raw). drag.py tells the fake phone when a drag begins and ends (adb_seam.mark): this is how it knows
+the gate capture and the end of the observation.
+
+SCORE
+`score` reads the logs and prints, per recorded turn: seconds from the first capture of the turn to the touch-down, commands (tool runs
+that touched the phone: snap.sh, spin.sh, turn.py, a raw adb; a tool that another tool starts does not count again), captures answered,
+PNG captures (the pictures that snap and step take), refusals (inputs after the end, unsupported commands), inputs with no effect, drags,
+and totals. With --transcript (a pi session JSONL or a plain text dump of the pane) it counts the read calls on .png and .jpg files, by
+time, and the bash calls. Each sent plan is compared with what the wave needed: the solver options of the recorded move (first-combos
+floor, exact count N or N+, first-runes, colours that the first batch must not clear or must have, clear-all, start and end, cells that
+may only end the move). The first batch of the route that was SENT is counted on the board of the recorded plan log. A turn that
+broke one is flagged PLAYED AGAINST THE NEEDS. Options that cannot be checked (first-attr-combos, enhanced cells, a board with special
+runes) are listed as notes, never guessed. A turn where nothing could be compared is printed `NOT CHECKED: reason` (never `ok`) and counted in
+turns_not_checked. A puzzle wave has no solver option: its need is the route of the recorded `PUZZLE_PLAN ... path=` line; the sent route must equal it,
+else the turn is flagged PUZZLE ROUTE DIFFERS (the shape may still be right: check it by hand; the plan log has no board to prove it).
+
+COMMANDER ONLY. status, log and score show the recording (the answer sheet). They refuse in a shell where TOS_FAKE_SESSION is set unless --commander is
+given. When the run is over, `start` printed the lines that take the fake phone out of the operator shell (unset ..., PATH): the PATH entry and the
+node preload name the worktree and fail after it is removed.

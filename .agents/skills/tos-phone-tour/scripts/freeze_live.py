@@ -16,6 +16,7 @@ Exit codes: 0 route sent; 1 refused before touch; 3 uncertain after touch (inspe
 never resend); 4 released in place after one step (turn used, no route).
 """
 import argparse
+import adb_seam   # work order 69: which adb is started (the real one, or the fake phone)
 import helptext
 import special_cells
 import ipaddress
@@ -491,7 +492,7 @@ def board_mismatch(frozen_board, expected, marks=()):
 
 class Device:
     def __init__(self, serial):
-        self.a = ['adb', '-s', serial]
+        self.a = adb_seam.command(serial)
         self._guard_pushed = False
         self.guard_token = None
         self.sessions = {}  # PID -> token of this run's touch session

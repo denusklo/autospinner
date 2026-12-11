@@ -12,6 +12,7 @@ import time
 REPO=Path(__file__).resolve().parents[2]
 REVIEW=REPO/'phone/datasets/review'
 SANDBOX_ENV='TOS_EVAL_SANDBOX'   # work order 66 (backlog C2): set by eval runners and by run-tests.js
+FAKE_ENV='TOS_FAKE_SESSION'     # work order 69: the fake phone is on; it switches the same protection on by itself
 FIELDS=('id','label','source','evidence','who','time','base','state','handling','remarks','answer','extra')
 RUNE_PROMPT='What are the rune type, state, and handling?'
 CARD_PROMPT='What is the name on this card?'
@@ -102,6 +103,11 @@ class SandboxRefused(ValueError):
     """An eval or test run tried to write into the user's real review store."""
 
 
+def sandbox_on():
+    """True when the eval marker is set (not empty, not 0), or when the fake phone is on (TOS_FAKE_SESSION: work order 69 sets the marker by itself)."""
+    return any(os.environ.get(name,'').strip() not in ('','0') for name in (SANDBOX_ENV,FAKE_ENV))
+
+
 def real_stores(repo=None):
     """The review folders that hold the user's real answers: this checkout's and, in a worktree, the main checkout's."""
     repo=Path(repo or REPO)
@@ -117,7 +123,7 @@ def store(review=None,repo=None):
     """THE function that resolves a review folder for writing (every writer calls it). With TOS_EVAL_SANDBOX set (not empty, not 0)
     the real store is refused, so an eval agent or a test can never add questions or answers to it. Give such a run its own folder."""
     path=Path(review) if review is not None else REVIEW
-    if os.environ.get(SANDBOX_ENV,'').strip() not in ('','0'):
+    if sandbox_on():
         here=path.resolve()
         for real in real_stores(repo):
             if here==real or real in here.parents:
@@ -140,7 +146,7 @@ def guard_data(path,repo=None):
     TOS_EVAL_SANDBOX is set. Called by every writer of those two (labelled.put, learn.withdraw_rows, retrain.publish, set_active,
     extra_save, learn.learn), so an own --review with the default --datasets is refused too."""
     path=Path(path)
-    if os.environ.get(SANDBOX_ENV,'').strip() not in ('','0'):
+    if sandbox_on():
         here=path.resolve()
         for real in real_data(repo):
             if here==real or real in here.parents:

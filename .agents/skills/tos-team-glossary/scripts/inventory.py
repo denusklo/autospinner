@@ -707,7 +707,8 @@ def require_usb(adb):
         # it is not a network address and adb's USB selector (-d) returns the same serial.
         if devpath != b'unknown':
             raise ValueError('The pinned ADB transport is not USB.')
-        usb = subprocess.run(['adb', '-d', 'get-serialno'], capture_output=True, timeout=10)
+        import adb_seam   # work order 69: the one seam that decides which adb is started
+        usb = subprocess.run(adb_seam.program() + ['-d', 'get-serialno'], capture_output=True, timeout=10)
         if usb.returncode != 0 or usb.stdout.rstrip(b'\r\n') != serial.encode():
             raise ValueError('The pinned ADB transport is not USB.')
 

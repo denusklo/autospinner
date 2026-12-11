@@ -26,14 +26,14 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 |---|---|
 | Connect, capture, tap once, prepare and enter a battle | `$S/snap.sh`, `$S/step.sh`, `$S/prep.sh`, `$S/enter.sh` |
 | Read a screen (stamina, counts, warnings) | `$S/screen.py`, `$S/ocr.py` |
+| Helper list: read the helpers, select the approved one by card number (2860 Pandora) and confirm it; never presses 確定 | `$S/helper.py` |
 | Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |
 | Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
 | Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |
 | One approved ordinary turn, shield settings; prints one `STATUS` line: read a picture only when it shows special, dialog, other, `?` in a field you need, or HP below the plan's stop level | `$S/spin.sh`, `$S/status.py` |
 | Maximum combo of a recorded turn from its video, combo counter of a frame (offline) | `$S/combo_video.py`, `$S/combo.py` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |
-| Replay a recorded session offline through today's tools (fake phone, no touch): same / better / WORSE per turn | `$S/replay_session.py SESSION [--tool spin or turn]` |
-| Benchmark the solver on every recorded board; default combo policy (`spin.sh` and `turn.py` pass `--combo-policy=auto` unless you type a target): `docs/game/combo-policy.md` | `$S/solver_bench.py list or run or report` |
+| Replay a recorded session offline (same / better / WORSE per turn), or play one battle on a fake phone with the normal commands (model comparison, no device); benchmark the solver on every recorded board (default combo policy: `spin.sh` and `turn.py` pass `--combo-policy=auto` unless you type a target, see `docs/game/combo-policy.md`) | `$S/replay_session.py SESSION [--tool spin or turn]`; `$S/fake_session.py start SESSION --battle N --state DIR` (operator brief: scripts/help/fake-operator-brief.md); `$S/solver_bench.py list or run or report` |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
 | Unknown rune, card or decision: pi tool `ask_user` in the pane (review page as fallback); saved rules; learning | `phone/tools/ask_user.py`, `phone/tools/known_states.py`, `phone/tools/learn.py` |
 | Backpack and card operations | the `tos-backpack` skill |

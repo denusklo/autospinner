@@ -140,7 +140,7 @@ class Look(unittest.TestCase):
 
     @unittest.skipUnless((SHOTS / 'arena-1209').is_dir(), 'saved frames not found (set TOS_SHOTS)')
     def test_no_false_positive_on_the_plain_boards_of_2026_12_09_and_10(self):
-        """Every third raw frame of arena-1209, arena-t1 and relic-run: no frozen cell (whole saved set: 1,300+ frames, 0 hits)."""
+        """Every third raw frame of arena-1209, arena-t1 and relic-run: no frozen cell (whole saved set: 1,201 frames, 0 hits)."""
         hits, counted = [], 0
         for folder in ('arena-1209', 'arena-t1', 'relic-run'):
             for path in sorted((SHOTS / folder).glob('*.ref.raw'))[::3]:

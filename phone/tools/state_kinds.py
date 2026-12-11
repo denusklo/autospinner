@@ -36,7 +36,7 @@ fitted to the single best sample.
            rejected by `top`), 32 are full crystals (top 0.43-0.65, every colour tint), one is a cell of a non-battle screen (title text over
            the board area). Limits with a margin: ice >= 0.28 (real 0.31-0.71), shard >= 0.03 (0.04-0.25), deep >= 0.03 (0.04-0.34),
            mag 175-230 (186-215), top >= 0.36 (the gap between partly iced and full is 0.28 to 0.43). Plain boards of 2026-12-09 and 12-10 (arena-1209, arena-t1, relic-run, relic-usb, relic-20261208:
-           1,300+ frames, 39,000+ cells): 0 hits. No label of a level exists, so the level is not read.
+           1,201 frames, 36,030 cells): 0 hits. No label of a level exists, so the level is not read.
   shot     13 beam frames: band lines 38-51 and 397-412 (fraction 0.99); no other board has a line above 0.66.
            Limit BEAM_FRACTION = 0.90.
 

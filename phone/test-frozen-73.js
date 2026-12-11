@@ -105,7 +105,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'frozen73-'));
 function cli(text, extra = []) {
   const file = path.join(TMP, 'b' + Math.random().toString(16).slice(2) + '.txt');
   fs.writeFileSync(file, text);
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--max-path=12', '--beam=200', ...extra], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--max-path=12', '--beam=200', '--workers', '1', ...extra], { encoding: 'utf8' });
   return { out: r.stdout + r.stderr, code: r.status, lines: (r.stdout || '').split(/\r?\n/) };
 }
 const line = (res, key) => (res.lines.find(l => l.startsWith('[TOS] ' + key)) || '');
@@ -148,6 +148,19 @@ test('rule (CLI): a level (`w#1`, `w#2`, `w#3`) is logged as turns until it thaw
 test('rule (CLI): a frozen rune of any base colour plays alike (the base colour is not used while frozen)', () => {
   const paths = ['w#', 'f#', 'g#', 'l#', 'd#', 'h#'].map(t => line(cli(BOARD(t)), 'PATH='));
   assert.ok(paths.every(p => p === paths[0]), paths.join(' | '));
+});
+
+test('rule (CLI, review 73 M): --clear-all with a frozen rune on the board is refused (it cannot dissolve this turn, its colour is not known)', () => {
+  for (const tok of ['w#', 'f#', 'w#2']) {   // a frozen rune of the target colour, of another colour (the placeholder of turn.py is not known), with a level
+    const res = cli(BOARD(tok), ['--clear-all=w']);
+    assert.match(res.out, /\[TOS\] ABORT=clear-all-frozen /, tok + ': ' + res.out.slice(-300));
+    assert.ok(!/\[TOS\] PATH=/.test(res.out) && !/CLEAR_ALL=.* ok/.test(res.out), tok + ': no plan and no success line');
+  }
+  const plain = cli(BOARD('w'), ['--clear-all=w']);   // the same board without a frozen rune: the demand works as before
+  assert.ok(!/ABORT=clear-all-frozen/.test(plain.out));
+  assert.match(plain.out, /CLEAR_ALL_TARGET=Water:/);
+  // other demands are not weakened by a frozen rune (replayed by the reviewer): they stay allowed
+  assert.ok(!/ABORT=clear-all-frozen/.test(cli(BOARD('w#'), ['--first-runes=6']).out));
 });
 
 test('no change for a board without `#`: no frozen line is printed', () => {

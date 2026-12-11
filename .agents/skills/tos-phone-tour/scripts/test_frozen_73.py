@@ -268,6 +268,18 @@ class Pretouch(Crops180, K.Answers):
         self.assertTrue(lines[0].startswith('cell 2,2: frozen (ice crystal'))
         self.assertIn('FROZEN_RESULT ok', lines[0])
 
+    def test_a_held_answer_opens_nothing(self):
+        """Review 73: an answer that is on hold never counts (also for the state frozen): the drag, the fast loop and the marks all refuse."""
+        import learn
+        key = self.answer(*self.ANSWER[0])
+        self.ok(answers=())                                   # the answer is in use ...
+        row = known_states.sheet(self.review)[key]
+        with patch.object(learn, 'load_hold', return_value={key: {'answer_time': row['time'], 'reason': 'test'}}):   # ... until it is held
+            self.assertIn('no user answer for the state frozen', self.no())
+            with self.assertRaises(special_cells.Refused):
+                special_cells.frozen_gate(self.frame, self.path, self.text, review=self.review)
+            self.assertFalse(special_cells.frozen_answered(self.review)[0])
+
     def test_a_route_may_start_on_pass_through_and_end_on_the_frozen_cell(self):
         for route in ([(2, 2), (2, 1), (2, 0)], [(2, 0), (2, 1), (2, 2), (2, 3)], [(2, 0), (2, 1), (2, 2)]):
             with self.subTest(route=route):
@@ -326,6 +338,13 @@ class Pretouch(Crops180, K.Answers):
         pre.veto(self.frame)
         with self.assertRaises(special_cells.Refused):
             pre.veto(with_crop('frozen-full3.png', ((5, 4),), self.frame))   # a new frozen rune appeared that the plan does not know
+
+    def test_clear_all_with_a_frozen_rune_is_refused_by_the_solver_and_the_plan_stops(self):
+        """Review 73 M: --clear-all cannot be met with a frozen rune (it cannot dissolve, its colour is a placeholder): ABORT, so turn.dry stops."""
+        log = Path(self.data) / 'clear.log'
+        with self.assertRaisesRegex(turn.Stop, 'solver_refused:.*clear-all-frozen'):
+            turn.dry(self.frame, ['--max-path=8', '--beam=100', '--clear-all=w', '--mark-cells=2,2:w#'], 90, log, frozen=[(2, 2)])
+        self.assertNotIn('PATH=', log.read_text(encoding='utf-8-sig'))
 
     def test_a_flagged_frozen_label_without_the_look_stays_unknown(self):
         """The reader's `#` on a cell that does not look like an ice mound is not accepted (as before work order 73)."""

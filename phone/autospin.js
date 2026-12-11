@@ -3023,6 +3023,14 @@ async function mainSolve() {
       return;
     }
     if (clearTypes.length > 0) {
+      // Work order 73 (review 73, M): a frozen rune cannot dissolve this turn, and its colour is not known (turn.py passes a placeholder; the
+      // reader's `Fire#` is a placeholder too), so "every rune of the colour clears" cannot be promised. Strict refusal, no touch.
+      const frozenHere = [];
+      cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.frozen) frozenHere.push(`${gx},${gy}`); }));
+      if (frozenHere.length > 0) {
+        console.log('[TOS] ABORT=clear-all-frozen --clear-all cannot be met: a frozen rune (' + frozenHere.join(' ') + ') cannot dissolve this turn and its colour is not known (no touch sent)');
+        return;
+      }
       // Exclude frozen/hurricane cells: their .type is a display placeholder
       // — on the solver board they are FROZEN and can never dissolve, so
       // they are not part of a clear-all demand (frozen melts in a later

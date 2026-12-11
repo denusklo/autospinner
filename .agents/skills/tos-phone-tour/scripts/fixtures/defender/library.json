@@ -190,7 +190,7 @@
    "id": "star10",
    "file": "star10.png",
    "kind": "unknown",
-   "param": "counter",
+   "param": "star with a number",
    "source": "arena-t1/q1.ref.raw",
    "why": "star with a number (10, 7, 4, 3 on the same wave): the live operator mixed --clear-all=w and --first-combos=5+; meaning not established"
   },
@@ -198,7 +198,7 @@
    "id": "star4",
    "file": "star4.png",
    "kind": "unknown",
-   "param": "counter",
+   "param": "star with a number",
    "source": "arena-t1/q2.ref.raw",
    "why": "same wave, number 4"
   },
@@ -206,7 +206,7 @@
    "id": "star7",
    "file": "star7.png",
    "kind": "unknown",
-   "param": "counter",
+   "param": "star with a number",
    "source": "arena-t1/g5.ref.raw",
    "why": "same wave, number 7"
   },
@@ -214,7 +214,7 @@
    "id": "star3",
    "file": "star3.png",
    "kind": "unknown",
-   "param": "counter",
+   "param": "star with a number",
    "source": "arena-t1/g6.ref.raw",
    "why": "same wave, number 3"
   },

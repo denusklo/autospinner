@@ -160,7 +160,7 @@ class NotSure(unittest.TestCase):
     def test_a_star_with_a_number_is_a_known_icon_with_no_rule(self):
         got = defender.read(frame('star'))
         self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
-        self.assertEqual(got.why, 'counter')
+        self.assertEqual(got.why, 'star with a number')
 
 
 class MergeWithThePlan(unittest.TestCase):
@@ -207,6 +207,32 @@ class Library(unittest.TestCase):
             x0 = 100
             canvas[defender.SLOT_TOP - m:defender.SLOT_TOP + defender.SLOT_H + m, x0 + defender.SLOT_LEFT - m:x0 + defender.SLOT_LEFT + defender.SLOT_W + m] = image
             self.assertGreater(defender.scores(canvas, x0)[0][0], 0.95, ident)
+
+
+class Comparison(unittest.TestCase):
+    """defender_eval.agree: the reading against what the live operator asked for on the wave (the table of the report)."""
+
+    def verdict(self, name, options, played=True):
+        import defender_eval
+        return defender_eval.agree(defender.read(frame(name)), options, played)[0]
+
+    def test_agree_looser_and_stricter(self):
+        self.assertEqual(self.verdict('shield_dl', ['--first-wave-have=d,l', '--first-combos=5+']), 'agree')
+        self.assertEqual(self.verdict('shield_dl', ['--first-combos=5+']), 'LOOSER')          # the reading would let it be played plain
+        self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f,g,l,d']), 'agree')
+        self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f,g']), 'LOOSER')
+        self.assertEqual(self.verdict('combo5', ['--first-combos=7+']), 'agree')
+        self.assertEqual(self.verdict('combo5', ['--first-combos=3+']), 'LOOSER')
+        self.assertEqual(self.verdict('six', ['--first-combos=6']), 'agree')
+        self.assertEqual(self.verdict('flame', ['--clear-all=f', '--first-combos=4+']), 'agree')
+        self.assertEqual(self.verdict('flame', ['--first-wave-have=f']), 'LOOSER')
+        self.assertEqual(self.verdict('crest_f', ['--first-wave-no=f']), 'agree')
+        self.assertEqual(self.verdict('backdrop', ['--first-combos=7+']), 'agree')            # a floor is the user's wish on a plain wave
+        self.assertEqual(self.verdict('backdrop', ['--first-wave-have=d,l']), 'LOOSER')        # a colour rule was played, the reading saw nothing
+        for name in ('hourglass', 'puzzle', 'whirl', 'star'):
+            self.assertEqual(self.verdict(name, ['--first-combos=5+']), 'stricter', name)
+        self.assertEqual(self.verdict('puzzle', [], played=False), 'agree')                    # a puzzle wave played by hand
+        self.assertEqual(self.verdict('shield_dl', [], played=False), 'n/a')
 
 
 class Status(unittest.TestCase):

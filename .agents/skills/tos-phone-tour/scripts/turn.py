@@ -1217,13 +1217,14 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
             'no' if after is not None and before_layout is not None else '?')
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
-                           combos=post.combos_seen(), defender=status.defender_text(frame) if frame is not None and ARENA else None)
+                           combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None)
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
             pre = dict(pre, hp=None, enemy_cd=None, cd_complete=False, wave_counters=[])
         return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
-                           changed='no' if not attempt.down else '?', wave=wave, total=total, state=shown)
+                           changed='no' if not attempt.down else '?', wave=wave, total=total, state=shown,
+                           defender=defender.label_of(record.get('defender')) if ARENA else None)
     return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, total=total, state='?')
 
 
@@ -1690,6 +1691,7 @@ def run_turns(a, adb, output, profile, session):
     sent = 0
     wave_moves = {}   # wave -> confirmed moves of this run (the summary line of each wave)
     said = set()      # waves whose `cleared` line is printed
+    lock_checked = set()   # waves whose lock icon was checked against the board (review 72 r2)
     read_waves = {}   # work order 72: wave -> the reading of its defender icon (arena plans)
     used = previous_layout = None
     ref_hp = ref_cd = None
@@ -1769,7 +1771,7 @@ def run_turns(a, adb, output, profile, session):
                 with timed(record, 'shadow'):
                     shadow(shot)
                 marked = mark_info(frame, wave_flags)
-                if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'lock' and not marked['locked']:
+                if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'lock' and a.wave not in lock_checked and not lock_checked.add(a.wave) and not marked['locked']:   # the first planning step of the wave only: later the locks may be cleared
                     # Review 72 (low): the icon says that runes are locked; no lock glow is seen on the board. Playing on would clear locked runes (team attack -20 % each).
                     raise Stop('plan_handoff:defender_skill:lock_not_seen_on_board')
                 with timed(record, 'solve'):

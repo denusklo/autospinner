@@ -119,6 +119,28 @@ class NotSure(unittest.TestCase):
                     got = defender.read(img)
                     self.assertEqual((got.kind, got.stop), ('unknown', True), (name, colour, shape, got.line()))
 
+    def test_a_blob_in_the_hue_of_the_symbol_is_not_the_symbol(self):
+        """Review 72 r2 M1: a filled leaf, disc, bar, cross or blob in the swirl's own blue (and in four other blues) has the hue of the glyph pixels
+        it covers; the frame's vivid pixels must lie on the template's glyph and cover it."""
+        for colour in ((255, 150, 30), (255, 200, 0), (255, 255, 0), (230, 120, 20), (200, 200, 255)):
+            for shape in ('leaf', 'disc', 'bar', 'cross', 'blob'):
+                img = frame('swap_w')
+                x, l, t, r, b = slot_box(img)
+                cv2.rectangle(img, (l + 10, t + 11), (l + 28, t + 29), (35, 35, 35), -1)
+                if shape == 'disc':
+                    cv2.circle(img, (l + 19, t + 20), 6, colour, -1)
+                elif shape == 'cross':
+                    cv2.line(img, (l + 12, t + 20), (l + 26, t + 20), colour, 3)
+                    cv2.line(img, (l + 19, t + 13), (l + 19, t + 27), colour, 3)
+                elif shape == 'bar':
+                    cv2.rectangle(img, (l + 12, t + 18), (l + 26, t + 22), colour, -1)
+                elif shape == 'blob':
+                    cv2.rectangle(img, (l + 12, t + 13), (l + 26, t + 27), colour, -1)
+                else:
+                    cv2.ellipse(img, (l + 19, t + 20), (8, 4), 45, 0, 360, colour, -1)
+                got = defender.read(img)
+                self.assertEqual((got.kind, got.stop), ('unknown', True), (colour, shape, got.line()))
+
     def test_the_unchanged_shields_and_plates_keep_their_glyph_score(self):
         for name in ('shield_dl', 'shield3', 'shield4', 'flame', 'swap_w'):
             img = frame(name)

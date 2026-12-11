@@ -1697,6 +1697,7 @@ class TurnTests(unittest.TestCase):
                 self.assertIn('flags: ' + ' '.join(flags), lines[0])
                 rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
                 self.assertEqual(rows[0]['defender']['flags'], flags)
+                self.assertTrue(rows[0]['status_line'].endswith('defender=' + defender.label_of(rows[0]['defender'])), rows[0]['status_line'])   # review 72 r2 L1
                 for flag in flags:
                     self.assertIn(flag, rows[0]['flags'])
                 self.fresh_run()
@@ -1719,6 +1720,7 @@ class TurnTests(unittest.TestCase):
                 self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), (r, err))
                 self.assertTrue(r['reason'].startswith(f'plan_handoff:defender_skill:{kind}'), r['reason'])
                 self.assertEqual(sum(l.startswith('DEFENDER ') for l in err.splitlines()), 1, err)
+                self.assertIn('defender=' + (kind if kind != 'unknown' else 'unknown'), r['status_line'])   # a stop before the touch carries the kind too
                 self.fresh_run()
 
     def test_a_frame_without_a_cd_label_stops_as_unknown(self):
@@ -1776,6 +1778,28 @@ class TurnTests(unittest.TestCase):
         self.assertTrue(r['reason'].startswith('plan_handoff:defender_skill:puzzle'), r['reason'])
         self.assertIn('WAVE 1/5 cleared moves=1', err)
         self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)
+
+    def test_a_lock_icon_with_a_lock_glow_goes_on_and_the_board_is_checked_at_the_first_step_only(self):
+        self.mock('turn.mark_info', return_value=dict(exempt={}, flags=[], route=None, locked=[(0, 0)], blocked=[]))
+        r, err, calls, touches = self.run_arena_one('lock')
+        self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+        # a later step of the same wave with no lock left on the board is not stopped
+        self.fresh_run()
+        calls_of_mark_info = []
+        def marks_gone_after_two(frame, user_flags=()):
+            calls_of_mark_info.append(1)   # call 1: the start check of the arena run, call 2: the first planning step; later steps: no lock left
+            return dict(exempt={}, flags=[], route=None, locked=[(0, 0)] if len(calls_of_mark_info) <= 2 else [], blocked=[])
+        self.mock('turn.mark_info', side_effect=marks_gone_after_two)
+        self.read_strip('lock')
+        plan = self.arena_waves_plan(['ordinary', 'agent', 'agent', 'agent', 'agent'])
+        base = self.with_bar(self.frame, 100, 440)
+        self.ref.unlink(missing_ok=True); turn.save_png(self.ref, base)
+        self.solver()
+        self.frames = [base, base, base, base, base]
+        self.args = [str(self.dir)]
+        r2 = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2')
+        self.assertNotIn('lock_not_seen', r2['reason'], r2)
+        self.assertGreaterEqual(r2['sent'], 1, r2)
 
     def test_a_lock_icon_without_a_lock_glow_on_the_board_stops(self):
         r, err, calls, touches = self.run_arena_one('lock')

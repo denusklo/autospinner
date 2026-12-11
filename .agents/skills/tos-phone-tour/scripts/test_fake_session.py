@@ -503,7 +503,7 @@ class Score(unittest.TestCase):
     def test_the_score_of_a_scripted_run_and_a_turn_played_against_its_needs(self):
         rows, good, bad = self.routes()
         self.assertTrue(good and bad)
-        rig = Rig(self, options_a=['--first-combos=1+'], options_b=['--first-combos=1+'], rows=rows)
+        rig = Rig(self, options_a=['--first-combos=1+'], options_b=['--first-combos=1'], rows=rows)   # B: an EXACT count is a wave constraint
         # turn A: an operator command (snap.sh), a raw adb capture, then spin.sh plays the good route
         rig.adb('fake-note', 'snap.sh')
         rig.adb('exec-out', 'screencap', '-p', cmd='snap.sh')
@@ -547,7 +547,8 @@ class Score(unittest.TestCase):
         self.assertEqual((a['drags'], b['drags']), (1, 1))
         self.assertEqual(a['flags'], [])
         self.assertEqual(len(b['flags']), 1)
-        self.assertIn('--first-combos=1+', b['flags'][0])
+        self.assertIn('--first-combos=1 ', b['flags'][0] + ' ')
+        self.assertEqual((a['info'], b['info']), ([], []))
         self.assertIsNotNone(a['seconds'])
         self.assertGreaterEqual(a['seconds'], 0.0)
         self.assertEqual(a['png'], 2)                                    # the two screencaps before the drag
@@ -556,31 +557,55 @@ class Score(unittest.TestCase):
         self.assertEqual(b['commands'], 2)                               # the raw adb and turn.py
         self.assertEqual((a['images'], b['images']), (1, 1))             # read calls on .png and .jpg, by time; notes.txt is not an image
         total = result['total']
-        self.assertEqual((total['drags'], total['turns_against_needs'], total['refusals']), (2, 1, 1))
+        self.assertEqual((total['drags'], total['turns_against_constraints'], total['refusals']), (2, 1, 1))
         self.assertEqual((total['images_read'], total['bash_calls']), (2, 1))
         self.assertEqual(total['inputs_with_no_effect'], 1)
         self.assertEqual(session['scenes'][1]['name'], 'B')
         text = io.StringIO()
         with contextlib.redirect_stdout(text):
             fake_session.main(['score', '--state', str(rig.state)])
-        self.assertIn('PLAYED AGAINST THE NEEDS', text.getvalue())
+        self.assertIn('AGAINST A WAVE CONSTRAINT', text.getvalue())
         self.assertIn('No --transcript', text.getvalue())
         log = io.StringIO()
         with contextlib.redirect_stdout(log):
             fake_session.main(['log', '--state', str(rig.state), '--tail', '5'])
         self.assertEqual(len(log.getvalue().strip().splitlines()), 5)
 
+    def test_a_missed_floor_is_information_and_not_a_wave_constraint(self):
+        rows, good, bad = self.routes()
+        rig = Rig(self, options_a=['--first-combos=1+'], rows=rows)
+        rig.adb('fake-note', 'turn.py')
+        with rig.as_tool('turn.py'):
+            rig.play_drag(bad)                                           # no combo in the first batch: below the floor of the live operator
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fake_session.main(['score', '--state', str(rig.state), '--json'])
+        result = json.loads(out.getvalue())
+        row = next(r for r in result['turns'] if r['turn'] == 'A')
+        self.assertEqual(row['flags'], [])
+        self.assertEqual(len(row['info']), 1)
+        self.assertTrue(row['checked'])
+        self.assertEqual((result['total']['turns_against_constraints'], result['total']['turns_below_live_floor']), (0, 1))
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            fake_session.main(['score', '--state', str(rig.state)])
+        self.assertNotIn('AGAINST A WAVE CONSTRAINT', text.getvalue().split('TOTAL')[0])
+        self.assertIn('info (not a wave constraint): fewer first-batch combos than the live operator asked for', text.getvalue())
+
     def test_needs_check_options(self):
         rows = board_rows()
         _, good, bad = self.routes()
         facts = dict(rows=rows, solve=dict(first='1'), path=good)
         self.assertEqual(fake_session.needs_check(['--first-combos=1+'], facts, good)[0], [])
-        self.assertTrue(fake_session.needs_check(['--first-combos=2+'], facts, good)[0])
+        self.assertEqual(fake_session.needs_check(['--first-combos=2+'], facts, good)[0], [])   # a floor that was missed is information, not a constraint
+        self.assertTrue(fake_session.needs_check(['--first-combos=2+'], facts, good)[3])
+        self.assertTrue(fake_session.needs_check(['--first-combos=2'], facts, good)[0])        # an exact count is a constraint
         self.assertTrue(fake_session.needs_check(['--first-combos=1'], facts, bad)[0])
-        self.assertTrue(fake_session.needs_check(['--first-combos=max'], facts, bad)[0])         # the recorded plan had 1
+        self.assertEqual(fake_session.needs_check(['--first-combos=max'], facts, bad)[0], [])   # max: the live operator's floor (the recorded plan had 1)
+        self.assertTrue(fake_session.needs_check(['--first-combos=max'], facts, bad)[3])
         self.assertTrue(fake_session.needs_check([f'--start={bad[1][0]},{bad[1][1]}'], facts, bad)[0])   # a wrong start cell
         self.assertTrue(fake_session.needs_check([f'--stop-cell={good[0][0]},{good[0][1]}'], facts, good)[0])   # starts on a cell that may only end
-        broken, unchecked, evaluated = fake_session.needs_check(['--first-attr-combos=2', '--first-combos=1+'], facts, good)
+        broken, unchecked, evaluated, info = fake_session.needs_check(['--first-attr-combos=2', '--first-combos=1+'], facts, good)
         self.assertEqual(evaluated, 1)                                        # the combo floor was checked, the attribute count was not
         self.assertEqual(fake_session.needs_check([], facts, good)[2], 0)
         self.assertEqual(fake_session.needs_check(['--first-attr-combos=2'], facts, good)[2], 0)   # nothing was evaluated: the turn is `not checked`
@@ -691,8 +716,8 @@ class Round2(unittest.TestCase):
         rows, total, text = self.puzzle_rig([(0, 0), (0, 1), (1, 1), (2, 1)])
         self.assertEqual(len(rows['A']['flags']), 1)
         self.assertIn('PUZZLE ROUTE DIFFERS', rows['A']['flags'][0])
-        self.assertEqual(total['turns_against_needs'], 1)
-        self.assertIn('PLAYED AGAINST THE NEEDS: PUZZLE ROUTE DIFFERS', text)
+        self.assertEqual(total['turns_against_constraints'], 1)
+        self.assertIn('AGAINST A WAVE CONSTRAINT: PUZZLE ROUTE DIFFERS', text)
 
     def test_the_recorded_puzzle_logs_parse(self):
         text = '[TOS] PUZZLE_MASK=3,1;4,1\n[TOS] PUZZLE_PLAN=fire first=1 moves=2 path=4,2 4,1 5,1\n[TOS] DRY_RUN=1\n'
@@ -754,6 +779,96 @@ class Round2(unittest.TestCase):
         self.assertIn(entry, lines[0])
         self.assertNotIn(entry, lines[1])
         self.assertEqual(lines[2], 'C:none:none:none')
+
+
+class Round3(unittest.TestCase):
+    """First use (arena-1209 battle 2): the puzzle scene b2w3 is recorded as a drag.py plan with a 540x1170 PNG reference; screencap -p refused it."""
+
+    def ref_png_rig(self, pre_full=None):
+        import cv2
+        import numpy as np
+        rig = Rig(self)
+        ref = rig.dir / 'frames' / 'puzzle-ref.png'
+        image = np.full((fake_adb.RAW_H, fake_adb.RAW_W, 3), 90, np.uint8)
+        image[700, 5] = 0
+        cv2.imwrite(str(ref), image)
+        session = json.loads((rig.state / 'session.json').read_text(encoding='utf-8'))
+        session['scenes'][0].update(name='b2w3', kind='drag', pre=str(ref), pre_full=pre_full)
+        fake_adb.write_json(rig.state / 'session.json', session)
+        return rig
+
+    def test_a_scene_with_a_540x1170_png_reference_serves_a_native_png_upscaled(self):
+        import struct
+        rig = self.ref_png_rig()
+        done = rig.adb('exec-out', 'screencap', '-p')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout[16:24], struct.pack('>II', 1080, 2340))
+        self.assertTrue(drag.complete_png(done.stdout))
+        self.assertIn(b'UPSCALED', done.stderr)
+        events, _ = rig.log()
+        self.assertIn('upscaled from puzzle-ref.png', events[-1]['note'])
+        self.assertEqual(events[-1]['result'], 'ok')
+        raw = rig.raw()                                                   # the raw form of the same frame is the PNG itself
+        self.assertEqual((raw.returncode, len(raw.stdout)), (0, fake_adb.RAW_BYTES))
+        self.assertEqual(raw.stdout[0], 90)
+        self.assertEqual(rig.state_json()['phase'], 'pre')               # a capture never refuses and never moves the scene
+
+    @unittest.skipUnless(shutil.which('bash'), 'needs bash')
+    def test_snap_sh_gets_a_picture_of_that_scene(self):
+        rig = self.ref_png_rig()
+        run = rig.dir / 'run'
+        run.mkdir()
+        done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'puzzle'], capture_output=True, env=rig.env, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertGreater((run / 'puzzle.png').stat().st_size, 1000)
+
+    def test_the_full_capture_of_that_moment_is_preferred_over_the_upscaled_reference(self):
+        import cv2
+        import numpy as np
+        rig = self.ref_png_rig()
+        full = rig.dir / 'frames' / 'puzzle-plan.png'
+        cv2.imwrite(str(full), np.full((2340, 1080, 3), 90, np.uint8))
+        session = json.loads((rig.state / 'session.json').read_text(encoding='utf-8'))
+        session['scenes'][0]['pre_full'] = str(full)
+        fake_adb.write_json(rig.state / 'session.json', session)
+        done = rig.adb('exec-out', 'screencap', '-p')
+        self.assertEqual(done.stdout, full.read_bytes())
+        self.assertNotIn(b'UPSCALED', done.stderr)
+        self.assertIn('full capture of that moment: puzzle-plan.png', rig.log()[0][-1]['note'])
+        # the gate and post frames of the scene stay what they were
+        rig.adb('fake-mark', 'drag-begin')
+        self.assertEqual(rig.first_byte(), 100)
+
+    def test_the_full_capture_is_chosen_by_time_and_by_board(self):
+        import cv2
+        import numpy as np
+        tmp = Path(tempfile.mkdtemp(prefix='fake-full-'))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        board = np.full((2340, 1080, 3), 90, np.uint8)
+        other = np.full((2340, 1080, 3), 200, np.uint8)
+        ref = tmp / 'w-ref.png'
+        cv2.imwrite(str(ref), cv2.resize(board, (fake_adb.RAW_W, fake_adb.RAW_H)))
+        for name, image, offset in (('near-other-board.png', other, 1), ('near.png', board, 3), ('far.png', board, 600)):
+            cv2.imwrite(str(tmp / name), image)
+            when = ref.stat().st_mtime + offset
+            os.utime(tmp / name, (when, when))
+        self.assertEqual(Path(fake_session.full_capture_near(tmp, ref)).name, 'near.png')   # the nearest file with the same board
+        (tmp / 'near.png').unlink()
+        self.assertIsNone(fake_session.full_capture_near(tmp, ref))                       # the other board and the far file do not count
+
+    def test_battle_2_of_arena_1209_has_a_full_capture_for_the_puzzle_scene(self):
+        import replay_session as rs
+        rs.use_main_folder_data()
+        try:
+            rs.resolve('arena-1209')
+        except ValueError:
+            self.skipTest('the recorded session arena-1209 is not available')
+        session = fake_session.build_session('arena-1209', 2)
+        scene = next(s for s in session['scenes'] if s['name'] == 'b2w3')
+        self.assertTrue(scene['pre'].endswith('b2w3-ref.png'))
+        self.assertEqual(Path(scene['pre_full']).name, 'b2w3-plan.png')
+        self.assertTrue(fake_adb.is_native_png(scene['pre_full']))
+        self.assertFalse(fake_adb.is_native_png(scene['pre']))
 
 
 class Start(unittest.TestCase):

@@ -57,7 +57,9 @@ and totals. With --transcript (a pi session JSONL or a plain text dump of the pa
 time, and the bash calls. Each sent plan is compared with what the wave needed: the solver options of the recorded move (first-combos
 floor, exact count N or N+, first-runes, colours that the first batch must not clear or must have, clear-all, start and end, cells that
 may only end the move). The first batch of the route that was SENT is counted on the board of the recorded plan log. A turn that
-broke one is flagged PLAYED AGAINST THE NEEDS. Options that cannot be checked (first-attr-combos, enhanced cells, a board with special
+broke a WAVE CONSTRAINT (an exact count, colours that the first batch must not clear or must have, clear-all, start and end, cells that may only end
+the move, a puzzle route) is flagged AGAINST A WAVE CONSTRAINT. A missed first-batch FLOOR (--first-combos N+ or max, --first-runes N+) is only information
+(`info`, counted in turns_below_live_floor): the plan of turn.py may have no such need, and the live operator chose it. Options that cannot be checked (first-attr-combos, enhanced cells, a board with special
 runes) are listed as notes, never guessed. A turn where nothing could be compared is printed `NOT CHECKED: reason` (never `ok`) and counted in
 turns_not_checked. A puzzle wave has no solver option: its need is the route of the recorded `PUZZLE_PLAN ... path=` line; the sent route must equal it,
 else the turn is flagged PUZZLE ROUTE DIFFERS (the shape may still be right: check it by hand; the plan log has no board to prove it).

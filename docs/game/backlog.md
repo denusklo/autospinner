@@ -47,8 +47,9 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 ### A5. Helper selection tool
 
-- **State: OPEN.** Choosing the approved helper on the preparation screen is a common stall (eval 3, task P1).
-- **To close.** A script that selects a helper by name (OCR and a verified tap), confirms it from a fresh frame, and refuses if the name is not found; tested on saved preparation screens.
+- **State: BUILT (work order 71), not proven live.** `helper.py read | select | preset` (`help/helper.txt`): `read` lists the helpers of a saved or live frame (row, owner, mark official / friend / guild, owner level, card by portrait match against the scan crops, CD, skill chip); `select RUN --card 2860 [--owner NAME] [--prefer ...]` taps the wanted row once, confirms the helper dialog (portrait, title, owner, warning scan), taps 選擇 once, confirms the helper slot of 戰鬥準備 from a fresh frame, scrolls the list when the card is not on the page (bounded, each scroll verified), and exits with 2 (not found) or 3 (uncertain) without a further tap; it never presses 確定. `preset` reads the tab bar and the strip.
+- **Tested** on the recorded screens with a fake phone (`test_helper.py`: first in the list, further down, absent, 希望吞蝕 ‧ 潘朵拉 against 冥界指揮官 ‧ 潘朵拉, a dialog over the list, wrong dialog, wrong preparation screen). **Not seen live:** the swipe distance and fling of the list (the order used 1260 px and the page moved about 1740 px; the tool uses 1000 px and needs one row of overlap), the +5 / +10 友情點數 marks as guild / friend, and the 預設隊伍 tab (no frame exists).
+- **To close.** One live `select --card 2860` before a relic entry (over USB, the frames in the run folder); then `enter.sh` as before.
 
 ### A6. Drag speed and the route limit
 

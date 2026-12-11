@@ -1,0 +1,54 @@
+Helper selection on 戰鬥準備 (helper.py)
+=========================================
+
+Usage: helper.py read FRAME [--json] [--warnings] [--gallery DIR]       list the helpers of a saved frame (no phone, no input)
+       helper.py read RUN_DIR --live                                    capture the screen first (adb screencap only), then read it
+       helper.py select RUN_DIR --card N [--owner NAME] [--prefer official,friend,guild] [--max-scrolls 3]
+       helper.py preset FRAME                                           read-only: tab bar and team strip of 戰鬥準備
+
+Run it with the repository .venv Python from the repository root (OCR model, OpenCV). `select` needs TOS_SERIAL and an existing run folder.
+The gallery is the newest phone/datasets/cards-export-* (the scan crops, read-only; a builder worktree finds the main folder's), or
+--gallery DIR / TOS_CARDS_EXPORT (a folder with inventory.csv and crops/). CARD is the card number of the scan: 2860 is 希望吞蝕 ‧ 潘朵拉
+(the Pandora helper of the relic stages; official, friend or guild member); 10078 is the other version, 冥界指揮官 ‧ 潘朵拉.
+
+THE SCREENS (layout 2026.700, 1080x2340)
+  helper list (選擇戰友 / 招募傭兵 tab bar): rows 210.9 px apart; each row has a portrait (art 116 px at x 63), the owner name (the card
+  name for an official helper), a badge at the top right (官方戰友, 朋友 Lv. N, 公會成員 Lv. N, or +10 / +5 友情點數), the active skill chip
+  (消除符石), a second chip (guild or title), CD or EP, and Dual Max / All Max with the skill level.
+  helper dialog (after a row tap): card name, Lv, SKILL, HP, attack, recovery, the owner and UID (a player), 個人紀錄 and 選擇.
+  戰鬥準備: the team strip (leader slot at the left, the helper slot at the right); 我的隊伍 / 預設隊伍 tabs when the stage has them (not in the arena).
+
+READ
+  Prints SCREEN=list | helper-dialog | dialog | prep | unknown and one ROW line per helper: row, y, mark (official / friend / guild; "(points)" when
+  the mark was inferred from +10 / +5 友情點數), owner level (the Lv. of the badge is the OWNER's level; the card level is in the dialog), owner,
+  card (portrait match against the scan crops: confident only at a score of 0.80 or more and 0.10 above every other card), via
+  (portrait | portrait+name | name | conflict | unknown), score best/second, CD, max mark, skill chip. PARTIAL: the row is cut by the screen edge.
+  Unknown stays unknown: a card that is not in the scan has no name here. A row whose name (official helpers) says one card and whose
+  portrait says another is a conflict and has no card. The dialog line gives card, level, skill level, owner and the 選擇 tap position.
+
+SELECT (one helper, never the entry)
+  1. capture the screen (helper-NN-SS-list.png into RUN_DIR, never overwritten); it must be the helper list, else exit 1, nothing tapped.
+  2. find the rows whose card is CARD with confidence (portrait; whole row visible; the owner when --owner is given, "official" matches the official helper).
+     Not on the page: swipe the list (540,1800 to 540,800, 800 ms; at most --max-scrolls pages, 0 to 6), capture, read again. Each scroll is
+     verified: the screen is still the list, the picture changed, and at least one row of the page before is on the page after (else rows may have
+     been skipped: exit 3). The same picture twice means the end of the list. Not found: exit 2, only swipes were sent.
+  3. take the best row by --prefer (default official, friend, guild; then the top-most), capture again and refuse when the list moved (a fling), tap the
+     name line of the row ONCE (device awake and the game in front, as step.sh checks), wait 1.5 s, capture, run the warning scan of step.sh.
+  4. the helper dialog must show CARD (portrait, and the title: the card name or the card name with dropped characters), the owner when given and no
+     warning. Otherwise exit 3: ONE tap was sent, the dialog may still be open, nothing else is tapped.
+  5. tap 選擇 ONCE (position from the OCR of the dialog), capture, scan: the helper slot of 戰鬥準備 must show CARD. Otherwise exit 3.
+  6. print HELPER_SELECTED ... Every tap and swipe is written to RUN_DIR/actions.log like step.sh does. The tool NEVER presses 確定 or the entry
+     button and does not read the stage: check stage, difficulty, cost and the approvals, then enter.sh.
+  The recruit tab (招募傭兵) is never tapped. A relic stage needs the Pandora helper: without HELPER_SELECTED card=2860 do not enter.
+
+PRESET (read-only)
+  Reports the team label, which tab is lit (blue minus red of the two tab boxes), and the leader and helper slots of the strip (the four middle slots are not
+  read). What the 預設隊伍 tab offers has never been recorded (the user pointed to it on 2026-12-10): on a frame that shows 我的隊伍 the command says so, and on a
+  frame that shows the tab it reports only the strip; the tab's own layout is unverified.
+
+Exit codes: 0 done / confirmed; 1 refused before any tap (wrong screen, unknown card number, list moved, bad option); 2 not found (nothing but the
+list scroll was sent); 3 uncertain after a tap or a scroll (do not repeat it; inspect the saved frames and the screen); 4 device or capture problem
+(asleep, game not in front, no TOS_SERIAL, decode error), nothing tapped.
+
+STATUS: built and tested on the saved screens (test_helper.py: fake phone, recorded frames); NOT proven live. Unverified: the swipe distance and fling of
+the list, the lit-tab test on the 預設隊伍 tab, the +5 / +10 點數 marks, and any helper list that was never recorded.

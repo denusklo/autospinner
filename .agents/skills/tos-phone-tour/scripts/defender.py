@@ -138,7 +138,7 @@ def glyph_mask(tpl, box):
     return cv2.erode(vivid & inside, np.ones((2, 2), np.uint8)).astype(bool)
 
 
-def glyph_match(found, tpl, mask):
+def glyph_match(found, tpl, mask, box=None):
     """Share of the glyph pixels of TPL that are vivid and of the same hue (+-12 of 180, round the circle) in FOUND. A shield whose dot has another
     colour, or a plate with another symbol, scores low: the other pixels (frame, backdrop) are not looked at."""
     t = cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV)
@@ -150,7 +150,17 @@ def glyph_match(found, tpl, mask):
     # every dot (every connected part of the glyph) must keep its colour: a shield of which ONE dot changed has most of its dot pixels right
     count, labels = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
     shares = [float(ok[labels == k].mean()) for k in range(1, count) if int((labels == k).sum()) >= 3]
-    return min(shares) if shares else float(ok[mask].mean())
+    score = min(shares) if shares else float(ok[mask].mean())
+    if box is not None:
+        # Review 72 r2 M1: the frame's vivid pixels inside the box must lie on the template's glyph. A filled blob in the swirl's own blue has the hue
+        # of every glyph pixel it covers, but most of its vivid pixels are not on the swirl.
+        seen = glyph_mask(found, box)
+        near = cv2.dilate(mask.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2).astype(bool)
+        grown = cv2.dilate(seen.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=1).astype(bool)
+        if int(seen.sum()):
+            score = min(score, float((seen & near).sum()) / float(seen.sum()))   # the frame's glyph lies on the template's
+        score = min(score, float((grown & mask).sum()) / float(mask.sum()))      # and the template's glyph is covered by the frame's
+    return score
 
 
 def hue_match(found, tpl):
@@ -180,7 +190,7 @@ def scores(frame, x):
         h, w = tpl.shape[:2]
         found = plain[loc[1]:loc[1] + h, loc[0]:loc[0] + w]
         colour = hue_match(found, tpl) if found.shape == tpl.shape else -1.0
-        glyph = glyph_match(found, tpl, entry['glyph_mask']) if 'glyph_mask' in entry and found.shape == tpl.shape else 1.0
+        glyph = glyph_match(found, tpl, entry['glyph_mask'], entry['glyph_box']) if 'glyph_mask' in entry and found.shape == tpl.shape else 1.0
         digit = 1.0
         box = entry.get('digit_box')
         if box:
@@ -253,6 +263,13 @@ def _from_entry(entry, score, rival, ident):
     if kind == 'lock':
         return Reading(kind, param, (), score, rival, ident, why='runes are locked: the lock glow on the board is read by turn.py (mark_info)')
     return Reading(kind, '', (), score, rival, ident, why=entry.get('param', ''))
+
+
+def label_of(record):
+    """The `defender=` text of a reading that `as_dict` made (the one the loop used, kept in turns.jsonl), or None."""
+    if not record:
+        return None
+    return (record['kind'] if not record.get('detail') else f"{record['kind']}:{record['detail']}").replace(' ', '-')
 
 
 def read(frame):

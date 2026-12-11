@@ -96,7 +96,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 - **State: OPEN** (collection and decisions).
 - **Clean hurricane example.** The saved example also carries thorn. Collect a hurricane cell without thorn.
-- **Frozen levels.** Collect one example per level (1, 2, 3). Until then training keeps one class `frozen`. Solver: a frozen cell cannot dissolve for as many turns as its level. **Open question for the user (do not guess): may a frozen rune be moved (dragged over, swapped) while it cannot be dissolved, or does it stay fixed?**
+- **Frozen levels.** Collect one example per level (1, 2, 3); which look is which level is not known. Until then training keeps one class `frozen`. Settled by the user on 2026-12-12 (work order 73, [rune-states.md](rune-states.md)): a frozen rune can be moved, never dissolves, and blocks a line it sits in. The look: only the FULL ice crystal is frozen; a partly iced rune is ICED (user labels fire:iced and heart:iced, 2026-12-06), so `turn-frozen-skull.png` is an iced example. BUILT in work order 73: solver (`#`, optional `#1` to `#3`, `FROZEN_RESULT`), recogniser kind `frozen`, pre-touch rule, `turn.py` / `spin_one.py` pass the cell. Open: the base colour under the crystal is not read (turn.py passes the placeholder `w#`; it matters for a later thaw, and `--clear-all` stops when a frozen rune is on the board); no user answer for the state `frozen` exists yet (the first drag over a frozen cell asks once; handling "may be moved, does not dissolve"); not proven live.
 - **Race rune examples.** Only the elf mark (妖精類) exists; collect 神族, 魔族, 人類, 獸類, 龍類, 機械族. Training keeps one class `race_mark`; the race is only stored in `extra`.
 - **Question-mark rune.** No example yet (`hidden`); a real crop verified by the user is needed.
 - **Extra details unused.** `extra` (frozen level, race) is stored and shown in a correction; no reader, solver or classifier uses it.
@@ -130,7 +130,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Guild keys.** The 布蘭克之匙 cap is 500; above it the guild mission screen is blocked (733 on 2026-12-08 after a 250-key reward). Before guild missions spend about 250 keys in the 公會鎖匙商店 on 鬼魅萬年靈魂石 (keys only; user-approved). 靈魂的獻祭 missions may use one 鬼魅萬年靈魂石 each.
 - **Account.** UID 727248745, bound to Google and Facebook; the user logs in with Facebook. The arena failed to load after the 2026.700 update (card 2860); a reinstall on 2026-12-09 fixed it.
 - **Next on the phone.** The arena test of `ARENA-1210-PLAN.md` (Sonnet against Haiku as operator, seconds per turn); read the 預設隊伍 tab before a relic entry; 淪喪於光芒 over USB; an update scan; a live `wifi-hold` drag.
-- **Decisions waiting for the user.** Frozen rune movable or fixed (B3); one state or two for `shield` and `blessed` (B4); the `max-path` cap of arena plans (A4); correct the three held answers (B1).
+- **Decisions waiting for the user.** One state or two for `shield` and `blessed` (B4); the `max-path` cap of arena plans (A4); correct the three held answers (B1).
 
 ## F. User rules for cards (2026-12-09)
 

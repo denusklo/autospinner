@@ -29,7 +29,7 @@ EXAMPLE_NOTES={'hurricane':'example also carries thorn',
 STATE_HINTS={
     'normal':'Plain color symbol. Use the ordinary match rule unless the current skill names this color or position.',
     'enhanced':'Bright rune with a highlighted symbol. Read the shield text for an enhanced-rune requirement.',
-    'frozen':'The rune CANNOT be dissolved. It has 3 levels; each level has a different shape and colour. After each turn the level drops by one, so it can be dissolved only after 3 turns (from level 3). Optional: choose the level. Iced is a different state: an iced rune CAN be dissolved. Under skill 491 a survivor cannot match for three turns.',
+    'frozen':'Ice shards cover the rune (3 levels, each with its own shape and colour; the level drops by one every turn). A frozen rune CANNOT be dissolved before it has thawed (3 turns from level 3), but it CAN be moved (user, 2026-12-12). It blocks a line: a frozen rune inside a line of three of one colour does not make the other two dissolve. Handling: choose "may be moved, does not dissolve". Optional: choose the level. Iced is a different state: an iced rune CAN be dissolved. Under skill 491 a survivor cannot match for three turns.',
     'fogged':'Gray fog hides the color. Read the fog skill before you select a route. Do not guess the base.',
     'shocked':'Electric light crosses the rune. Read 電擊 for the contact restriction and the required clear.',
     'locked':'The rune has a lock shimmer. Skill 1750 permits matches but reduces attack for each lock cleared.',

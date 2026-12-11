@@ -50,22 +50,23 @@ def run(folder, name, flags):
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
+        frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
-            for line in enhanced_lines:
+            for line in enhanced_lines + frozen_lines:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
         cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log',
-               *turn.merge_mark_cells(options, enhanced)]
+               *turn.merge_mark_cells(options, {**enhanced, **frozen})]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
-    path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'))
+    path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen)
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:
         raise turn.Stop(str(e)) from e
     before = drag.board(frame)
-    accepted = turn.ordinary(before, labels, turn.atlas())
+    accepted = turn.ordinary(before, labels, turn.atlas(), {c: 'frozen' for c in frozen})   # a frozen cell is judged by drag.execute_plan (PreTouch: answer + plan)
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)

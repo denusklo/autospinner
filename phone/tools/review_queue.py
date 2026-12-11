@@ -62,7 +62,9 @@ def legacy_view(states,extra):
         for k,v in add.items(): extra.setdefault(k,v)
     return out,extra
 ORDINARY='normal (no special rule)'
-HANDLING=(ORDINARY,'clear only if useful','must clear','must not clear','do not touch','unknown')
+# Work order 73: MOVABLE is for the state frozen (user, 2026-12-12: a frozen rune can be moved, it does not dissolve and it blocks a line). Last, so the older digits keep their place.
+MOVABLE='may be moved, does not dissolve'
+HANDLING=(ORDINARY,'clear only if useful','must clear','must not clear','do not touch','unknown',MOVABLE)
 
 
 def state_names(value):

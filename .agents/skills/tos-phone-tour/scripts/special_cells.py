@@ -31,7 +31,15 @@ handling: sticky and shot cells (a touch stops the move, handling do not touch):
 through or end on such a cell, and may end on it only when the plan marks the cell as electric (`^` in its board rows:
 the solver planned the stop) or says STOP_END_OK=x,y; blessed (plays as its base colour): the plan's letter at the cell is
 the colour under the shield; thorn (the reader's `*`): the plan names the column in SEALED_COLS. One line per accepted cell
-goes to PreTouch.notes (drag.py logs it). An unknown look (a hazy cell far from every sticky example, a shield below the
+goes to PreTouch.notes (drag.py logs it).
+
+Work order 73 (frozen runes, user 2026-12-09 and 2026-12-12): a frozen rune can be moved, never dissolves and blocks a line it sits in.
+state_kinds.py recognises the full ice crystal on EVERY cell (the reader may call it an ordinary colour or an unknown cell, so its flag
+is not needed; a PARTLY iced rune is not frozen: the user labelled it `iced`, it can be dissolved, and it is handled as before). A frozen cell is accepted only when (1) a user answer for the state frozen exists and its handling is
+"may be moved, does not dissolve" (any other handling, or no answer, refuses and asks once) and (2) the plan proves that it never
+dissolves: its log lists the cell in FROZEN_CELLS, ends FROZEN_RESULT=frozen:n/n ok (no frozen rune is in any group of any batch of the
+simulated drag) and no cell of FIRST_WAVE_CLEARED is a Frozen cell of BOARD_AFTER_ROW. A plan without these lines (made by hand, or by a
+solver that did not know the cell) is refused. The route itself is not restricted: it may start on, pass through and end on a frozen cell. An unknown look (a hazy cell far from every sticky example, a shield below the
 limit, a flag that no kind explains) still refuses and asks. A mark whose colour cannot be read (a skull under a thorn)
 refuses only when its cell is on the route or in the first-batch clear (FIRST_WAVE_CLEARED); otherwise it is accepted with a
 log line.
@@ -50,6 +58,7 @@ ROOT = Path(__file__).resolve().parents[4]
 PHONE = ROOT/'phone'
 PLAIN = ('Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart')
 ORDINARY_HANDLING = 'normal (no special rule)'
+MOVABLE_HANDLING = 'may be moved, does not dissolve'   # review_queue.MOVABLE: the handling of the state frozen (work order 73)
 ASK_KIND = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame and let the user answer with the state {state} '
             'and its handling (one answer for any cell names the kind), then plan again.')
 ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame, let the user answer on the '
@@ -243,6 +252,7 @@ class PreTouch:
         """Drop the cells explained by a GO tag or a Pandora skull; raise Refused if the plan does not fit them."""
         import marks
         found = marks.analyse(frame)
+        seen = self._recognise(frame)
         self._flagged = cells
         flagged = {(x, y) for x, y, _ in cells}
         known = set()
@@ -257,11 +267,13 @@ class PreTouch:
             for cell, tag in ((found.go, True), (found.end, False)):
                 self._colour_agrees(frame, cell, tag=tag)
             known |= {found.go, found.end}
-        for cell in flagged & found.skulls:
+        frozen_now = self._frozen_seen(seen)   # a frozen rune plays as nothing (never dissolves): its base colour is not needed under a skull
+        for cell in (flagged & found.skulls) - frozen_now:
             self._colour_agrees(frame, cell, skull=True)
             known.add(cell)
         known |= self._enhanced(frame, flagged)
-        known |= self._kinds(frame, found, flagged, known)
+        known |= self._frozen(seen, flagged)
+        known |= self._kinds(frame, found, flagged, known, seen)
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
         return [c for c in cells if (c[0], c[1]) not in known]
 
@@ -363,16 +375,65 @@ class PreTouch:
                           + ('A route may end on it only if the plan marks the cell electric (^ in BOARD_ROW) or has STOP_END_OK=%d,%d. ' % cell if i == last else '')
                           + 'No touch.')
 
-    def _kinds(self, frame, found, flagged, done):
+    def _recognise(self, frame):
+        """state_kinds.recognise(frame) (the saved examples and the user's answers are the exemplars); Refused when the frame cannot be read."""
+        import state_kinds
+        try:
+            return state_kinds.recognise(frame, self._kind_exemplars())
+        except (OSError, ValueError, KeyError, cv2_error()) as error:
+            raise Refused(f'Cannot read the rune states of the board ({error}). No touch.') from error
+
+    @staticmethod
+    def _frozen_seen(seen):
+        return frozen_seen(seen)
+
+    def _frozen(self, seen, flagged):
+        """Work order 73: accept the frozen cells of the frame. Needs the user's answer (handling MOVABLE_HANDLING) and a plan that
+        proves that no frozen rune dissolves in any batch (module docstring). Returns the set of accepted frozen cells."""
+        cells = self._frozen_seen(seen)
+        if not cells:
+            return set()
+        where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+        self._kind_answer('frozen', cells, MOVABLE_HANDLING)
+        text = self.plan_text or ''
+        planned = re.search(r'^\[TOS\] FROZEN_CELLS=(\S.*?)(?: \(|$)', text, re.M)
+        listed = {tuple(map(int, p.split(','))) for p in planned[1].split()} if planned else set()
+        missing = sorted(cells - listed, key=lambda c: (c[1], c[0]))
+        if missing:
+            raise Refused('Frozen runes at ' + where + ' but the plan does not treat '
+                          + ' '.join(f'{x},{y}' for x, y in missing) + ' as frozen (no FROZEN_CELLS= entry): it could dissolve them. '
+                          'Plan again with the frozen cells marked (turn.py and spin_one.py do it). No touch.')
+        result = re.search(r'^\[TOS\] FROZEN_RESULT=frozen:(\d+)/(\d+) ok\s*$', text, re.M)
+        if result is None or result[1] != result[2] or int(result[2]) < len(cells):
+            raise Refused('Frozen runes at ' + where + ': the plan log lacks FROZEN_RESULT=frozen:n/n ok (no frozen rune in any group of any batch). No touch.')
+        after = {}
+        for m in re.finditer(r'^\[TOS\] BOARD_AFTER_ROW([0-4])=(.*)$', text, re.M):
+            for x, v in enumerate(m[2].split(',')):
+                after[(x, int(m[1]))] = v.strip()
+        first = first_batch(text)
+        if len(after) != 30 or first is None:
+            raise Refused('Frozen runes at ' + where + ': the plan log lacks BOARD_AFTER_ROW or FIRST_WAVE_CLEARED, so a frozen rune in the first batch '
+                          'cannot be excluded. No touch.')
+        carried = {c for c, v in after.items() if v.startswith('Frozen')}
+        if len(carried) != int(result[2]):
+            raise Refused(f'Frozen runes at {where}: the plan log shows {len(carried)} Frozen cells after the drag but {result[2]} frozen runes. No touch.')
+        hit = sorted(carried & first, key=lambda c: (c[1], c[0]))
+        if hit:
+            raise Refused('The plan clears a frozen rune in the first batch at ' + ' '.join(f'{x},{y}' for x, y in hit) + '. No touch.')
+        for x, y in sorted(cells, key=lambda c: (c[1], c[0])):
+            detail = next(s.detail for s in seen.cells[(x, y)] if s.state == 'frozen')
+            self._note(f'cell {x},{y}: frozen ({detail}); the user answered frozen ({MOVABLE_HANDLING}); the plan lists it in FROZEN_CELLS and '
+                       f'no frozen rune is in any group of any batch (FROZEN_RESULT ok)')
+        return cells
+
+    def _kinds(self, frame, found, flagged, done, seen=None):
         """Work order 62: explain cells by the kind of their state. Returns the set of flagged cells that a kind explains.
 
         Sticky and shot cells are looked for on EVERY cell (the reader may not flag them) because the route must avoid them.
         Blessed shields and thorn columns only explain cells that the reader flagged."""
         import state_kinds
-        try:
-            seen = state_kinds.recognise(frame, self._kind_exemplars())
-        except (OSError, ValueError, KeyError, cv2_error()) as error:
-            raise Refused(f'Cannot read the rune states of the board ({error}). No touch.') from error
+        if seen is None:
+            seen = self._recognise(frame)
         labels = {(x, y): label for x, y, label in self._flagged}
         stop = {cell: s.state for cell, kinds in seen.cells.items() for s in kinds if s.state in state_kinds.STOP_KINDS and s.confident}
         explained = set()
@@ -475,6 +536,27 @@ class PreTouch:
         fresh = [c for c in cells if crop_png(full, c[0], c[1]) not in self.covered]
         if fresh:
             self._require(full, fresh)
+
+
+def frozen_seen(seen):
+    """The cells that the recogniser sees as frozen (full ice crystal, confident); SEEN is a state_kinds.Recognised."""
+    return {cell for cell, kinds in seen.cells.items() if any(s.state == 'frozen' and s.confident for s in kinds)}
+
+
+def frozen_gate(frame, route, plan_text, review=None):
+    """Work order 73, for callers that do not run PreTouch (the fast loop of turn.py): the frozen cells of FRAME are accepted only with the
+    user's answer and a plan that never dissolves them (module docstring). Returns the log lines (one per frozen cell); raises Refused."""
+    pre = PreTouch(None, review=review, route=route, plan_text=plan_text)
+    pre._frozen(pre._recognise(frame), set())
+    return pre.notes
+
+
+def frozen_answered(review=None):
+    """(True, '') when the user answered the state frozen with the handling MOVABLE_HANDLING, else (False, reason)."""
+    handling, reason = PreTouch(None, review=review)._rules().kind_handling('frozen')
+    if handling is None:
+        return False, reason
+    return (True, '') if handling == MOVABLE_HANDLING else (False, f'the user answered the handling "{handling}" for frozen, this check only knows "{MOVABLE_HANDLING}"')
 
 
 def require_answers(frame, cells, review=None):

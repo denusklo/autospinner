@@ -9,6 +9,15 @@ user's answer for ONE such cell names the KIND. This module says, for a frame, w
            (the crops of the user's answers, plus the saved examples in fixtures/state-kinds).
   blessed  the glass shield sprite (加護). Cell level: the pale rim of the shield matches the template that is the
            median of the saved blessed crops (rim pixels outside the central symbol), and no pale pixels lie off the rim.
+  frozen   (work order 73) the FULL ice crystal: white and deep-blue ice shards over the whole cell with a dark-blue rim; only a faint
+           tint of the rune colour shows through (a frozen rune: it can be moved, it never dissolves, it blocks a line; user, 2026-12-09
+           and 2026-12-12). The look does not animate. NOT frozen: a PARTLY iced rune (ice shards over the lower half, the coloured top
+           of the rune still clear): the user labelled those cells `iced` (fire:iced and heart:iced, relics-20261204-1121/rank1/t2.png,
+           2026-12-06, handling must clear), and an iced rune CAN be dissolved. Cell level, five numbers: on the lower LEFT part of the cell
+           (rows 50-84, columns 8-45) the share of ice pixels (`ice`: S <= 110, V >= 170, B >= R-5), of blue shard pixels (`shard`:
+           H 112-135, S >= 150, V >= 140), of deep-blue pixels (`deep`: H 112-135, S >= 190) and the mean Sobel gradient (`mag`: the
+           shards make a very busy texture); and on the UPPER part (rows 6-33, columns 22-67) the share of ice pixels (`top`): a full
+           crystal covers it (0.43-0.65), a partly iced rune does not (0.03-0.28).
   shot     a beam: a band of near-white lines that spans the whole board width (>= BEAM_FRACTION of every line, at least
            BEAM_LINES lines), with a green glow on both sides. Every cell of the row(s) it covers is a shot cell.
 
@@ -22,6 +31,12 @@ fitted to the single best sample.
            blessed shields are removed first). Look-alikes: enhanced Dark S_core 89+, GO tag grad_core 210+, blessed grad 78+.
   blessed  151 blessed cells: rim score 0.92-1.00 (partly covered or washed cells 0.59-0.77); the best other cell
            scores 0.52 (a faded heart). Limit BLESSED_MIN = 0.70.
+  frozen   9364 saved frames (every png and raw frame of phone/screenshots, the fixtures and datasets that is a 1170x540 or 2340x1080
+           board frame: 280,920 cells): 97 distinct looks pass the lower-part limits; 64 of them are partly iced runes (top 0.03-0.28,
+           rejected by `top`), 32 are full crystals (top 0.43-0.65, every colour tint), one is a cell of a non-battle screen (title text over
+           the board area). Limits with a margin: ice >= 0.28 (real 0.31-0.71), shard >= 0.03 (0.04-0.25), deep >= 0.03 (0.04-0.34),
+           mag 175-230 (186-215), top >= 0.36 (the gap between partly iced and full is 0.28 to 0.43). Plain boards of 2026-12-09 and 12-10 (arena-1209, arena-t1, relic-run, relic-usb, relic-20261208:
+           1,201 frames, 36,030 cells): 0 hits. No label of a level exists, so the level is not read.
   shot     13 beam frames: band lines 38-51 and 397-412 (fraction 0.99); no other board has a line above 0.66.
            Limit BEAM_FRACTION = 0.90.
 
@@ -36,7 +51,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'fixtures' / 'state-kinds'
-KINDS = ('sticky', 'blessed', 'shot')
+KINDS = ('sticky', 'blessed', 'shot', 'frozen')
 STOP_KINDS = ('sticky', 'shot')        # a touch stops the move: the route must not pass through the cell
 CELL = 90                              # a cell of the 540x1170 frame
 BOARD_TOP, BOARD_ROWS, BOARD_COLS = 620, 5, 6
@@ -48,6 +63,9 @@ BEAM_GLOW_HUE = (30, 75)
 HAZE_S, HAZE_V, HAZE_GRAD = 115, 230, 95
 STICKY_DISTANCE = 0.70                 # feature distance to the nearest sticky exemplar
 BLESSED_MIN = 0.70
+FROZEN_BAND = (slice(50, 85), slice(8, 46))   # rows 50-84, columns 8-45 of the 90x90 cell
+FROZEN_TOP = (slice(6, 34), slice(22, 68))    # rows 6-33, columns 22-67: a full crystal covers it, a partly iced rune shows its colour here
+FROZEN_ICE, FROZEN_SHARD, FROZEN_DEEP, FROZEN_MAG, FROZEN_TOP_ICE = 0.28, 0.03, 0.03, (175.0, 230.0), 0.36
 RIM_RADIUS = 28                        # the rim is looked for outside the central symbol
 
 Seen = namedtuple('Seen', 'state score confident detail')
@@ -173,6 +191,36 @@ def hazy(cell):
     return s <= HAZE_S and v >= HAZE_V and g <= HAZE_GRAD
 
 
+# ---------------------------------------------------------------- frozen (full ice crystal)
+
+def frozen_numbers(cell):
+    """(ice, shard, deep, mag, top) of a 90x90 cell: the first four of the lower left part, top of the upper part (see the module docstring)."""
+    band = cell[FROZEN_BAND]
+    hsv = cv2.cvtColor(cell, cv2.COLOR_BGR2HSV).astype(int)[FROZEN_BAND]
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    b, r = band[..., 0].astype(int), band[..., 2].astype(int)
+    gray = cv2.cvtColor(cell, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    magnitude = np.hypot(cv2.Sobel(gray, cv2.CV_32F, 1, 0), cv2.Sobel(gray, cv2.CV_32F, 0, 1))[FROZEN_BAND]
+    ice = (s <= 110) & (v >= 170) & (b >= r - 5)
+    blue = (h >= 112) & (h <= 135)
+    top_hsv = cv2.cvtColor(cell, cv2.COLOR_BGR2HSV).astype(int)[FROZEN_TOP]
+    top_part = cell[FROZEN_TOP]
+    top = (top_hsv[..., 1] <= 110) & (top_hsv[..., 2] >= 170) & (top_part[..., 0].astype(int) >= top_part[..., 2].astype(int) - 5)
+    return float(ice.mean()), float((blue & (s >= 150) & (v >= 140)).mean()), float((blue & (s >= 190)).mean()), float(magnitude.mean()), float(top.mean())
+
+
+def frozen_score(cell):
+    """(score, numbers): SCORE is the smallest margin to a limit (>= 1.0 = frozen: every number is on the right side of its limit)."""
+    ice, shard, deep, mag, top = numbers = frozen_numbers(cell)
+    lo, hi = FROZEN_MAG
+    score = min(ice / FROZEN_ICE, shard / FROZEN_SHARD, deep / FROZEN_DEEP, mag / lo, hi / max(mag, 1e-6), top / FROZEN_TOP_ICE)
+    return score, numbers
+
+
+def is_frozen(cell):
+    return frozen_score(small(cell))[0] >= 1.0
+
+
 def _features(cell):
     from train_cell_classifier import features   # lazy: the portable readers copy only some modules
     return features(cv2.resize(cell, (180, 180), interpolation=cv2.INTER_CUBIC))
@@ -227,7 +275,8 @@ def recognise(frame, exemplars=None):
     """What kinds does FRAME show? -> Recognised(cells={(x, y): [Seen]}, shot_rows={row: score}).
 
     A shot row gives every cell of the row the state shot. Blessed and sticky are judged per cell; a cell in a beam row
-    is not judged for them (the beam washes it out; the route must avoid the row anyway)."""
+    is not judged for them (the beam washes it out; the route must avoid the row anyway). A frozen cell (full ice crystal) is judged on
+    every cell outside a beam row; it does not look like a blessed shield or a glow."""
     board = to_board(frame)
     exemplars = exemplars or Exemplars()
     rows = shot_rows(board)
@@ -240,7 +289,10 @@ def recognise(frame, exemplars=None):
                 seen.append(Seen('shot', rows[y], True, f'beam over row {y}'))
             else:
                 score = blessed_score(cell)
-                if score >= BLESSED_MIN:
+                frozen, numbers = frozen_score(cell)
+                if frozen >= 1.0:
+                    seen.append(Seen('frozen', frozen, True, 'ice crystal: ice %.2f, shard %.2f, deep %.2f, texture %.0f, top %.2f' % numbers))
+                elif score >= BLESSED_MIN:
                     seen.append(Seen('blessed', score, True, f'shield rim score {score:.2f}'))
                 elif hazy(cell):
                     s, v, g = haze(cell)

@@ -913,6 +913,41 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
     return out, lines
 
 
+def frozen_marks(frame, review=None):
+    """Work order 73 (user, 2026-12-09 and 2026-12-12: a frozen rune can be moved, never dissolves and blocks a line): the frozen runes of
+    FRAME as solver marks. Returns (marks, lines): MARKS is {(x, y): 'w#'}, LINES one log line per frozen cell. The base colour of a full
+    crystal is NOT read (only a faint tint shows through): the letter is the placeholder w, which the solver does not use while the rune is
+    frozen (the value FROZEN has no colour).
+
+    A frozen cell is recognised by its look (state_kinds.py, kind frozen). It is passed to the solver ONLY when the user answered the state
+    frozen with the handling "may be moved, does not dissolve"; without that answer (or if the answers cannot be read) nothing is passed
+    and the turn stops as before on the unknown cell, with a line that names the missing answer."""
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import special_cells
+    import state_kinds
+    try:
+        seen = state_kinds.recognise(frame)
+    except (OSError, ValueError, KeyError, cv2.error):
+        return {}, []
+    cells = sorted(special_cells.frozen_seen(seen), key=lambda c: (c[1], c[0]))
+    if not cells:
+        return {}, []
+    try:
+        import board_answers
+        ok, reason = special_cells.frozen_answered(board_answers.review_dir())
+    except (OSError, ValueError, KeyError, TypeError, cv2.error, special_cells.Refused) as error:
+        ok, reason = False, f'the saved user answers cannot be read ({error})'
+    if not ok:
+        return {}, [f'cell {x},{y}: frozen look, not passed to the solver: {reason}. Ask the user once (phone/tools/ask_user.py, state frozen, '
+                    f'handling "{special_cells.MOVABLE_HANDLING}")' for x, y in cells]
+    marks, lines = {}, []
+    for x, y in cells:
+        marks[(x, y)] = 'w#'
+        lines.append(f'cell {x},{y}: frozen ({next(s.detail for s in seen.cells[(x, y)] if s.state == "frozen")}), passed to the solver as frozen; '
+                     'base colour not readable under the crystal (placeholder Water, unused while frozen); it can be moved, never dissolves, blocks a line')
+    return marks, lines
+
+
 POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy')
 
 
@@ -942,6 +977,7 @@ def merge_mark_cells(flags, marks):
     that demand the flags are exactly as before."""
     if not marks:
         return list(flags)
+    plain = {c: l for c, l in marks.items() if not l.endswith('#')}   # work order 73: a frozen mark (`w#`) is no enhanced rune
     extra = '+'.join(f'{x},{y}:{letter}' for (x, y), letter in sorted(marks.items()))
     out, merged = [], False
     for f in flags:
@@ -949,8 +985,8 @@ def merge_mark_cells(flags, marks):
             f, merged = f + '+' + extra, True
         out.append(f)
     out = out if merged else out + ['--mark-cells=' + extra]
-    if any(f.startswith('--first-wave-have-enhanced=') for f in flags):
-        cells = '+'.join(f'{x},{y}' for (x, y) in sorted(marks))
+    if plain and any(f.startswith('--first-wave-have-enhanced=') for f in flags):
+        cells = '+'.join(f'{x},{y}' for (x, y) in sorted(plain))
         typed = [i for i, f in enumerate(out) if f.startswith('--enhanced-cell=')]
         if typed:
             out[typed[0]] += '+' + cells
@@ -1046,25 +1082,27 @@ def inspect_cells(frame, gallery, timeout):
     # Use the planning detector, including its puzzle veto, but do not request a route.
     marked = mark_info(frame)
     enhanced, _ = enhanced_marks(frame)   # confirmed enhanced runes that the reader calls X^ play as their base colour
+    frozen, _ = frozen_marks(frame)       # work order 73: frozen runes (look + the user's answer) are passed as frozen marks
     try:
         proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells',
-                       *[f for f in merge_mark_cells(marked['flags'], enhanced) if f.startswith('--mark-cells=')]],
+                       *[f for f in merge_mark_cells(marked['flags'], {**enhanced, **frozen}) if f.startswith('--mark-cells=')]],
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
     text = re.sub(r'^\[TOS\] MARK_CELLS=.*$', '', text, flags=re.M).strip()
-    match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z,]+)',text)
+    match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])
     labels = match[1].split(',')
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
-    ordinary(drag.board(frame), labels, gallery, marked['exempt'])
+    labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery
+    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}})
     return tuple(labels)
 
 
-def dry(frame, flags, timeout, log, min_total_combos=None):
+def dry(frame, flags, timeout, log, min_total_combos=None, frozen=()):
     # Node reads this exact image from stdin. It cannot capture another board in this mode.
     with log.open('xb') as f:
         try:
@@ -1074,10 +1112,16 @@ def dry(frame, flags, timeout, log, min_total_combos=None):
         except sp.TimeoutExpired as e:
             raise Stop('solver_timeout') from e
     text = log.read_text(encoding='utf-8-sig')
-    return parse_plan(proc.returncode, text, min_total_combos)
+    return parse_plan(proc.returncode, text, min_total_combos, frozen)
 
 
-def parse_plan(code, text, min_total_combos=None):
+def plan_frozen(text):
+    """The cells that a plan log lists as frozen (`[TOS] FROZEN_CELLS=x,y ...`), as a set of (x, y)."""
+    m = re.search(r'^\[TOS\] FROZEN_CELLS=(\S.*?)(?: \(|$)', text, re.M)
+    return {tuple(map(int, p.split(','))) for p in m[1].split() if re.fullmatch(r'\d,\d', p)} if m else set()
+
+
+def parse_plan(code, text, min_total_combos=None, frozen=()):
     refusal = re.search(r'^.*(?:ABORT|MISS|WARNING|SETTLE_|did not settle|UNKNOWN_CELLS|INFEASIBLE).*$', text, re.I | re.M)
     if refusal:
         raise Stop('solver_refused:' + refusal[0][:200])
@@ -1088,7 +1132,8 @@ def parse_plan(code, text, min_total_combos=None):
     rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
     if [r for r,_ in rows] != list('01234') or any(len(s.split(',')) != 6 for _,s in rows):
         raise Stop('incomplete_recognition')
-    labels = [v for _,s in rows for v in s.split(',')]
+    # Work order 73: `Water#` is read as Water ONLY at a cell in FROZEN, the frozen marks that turn.py passed (frozen_marks); a `#` anywhere else stays an unknown label.
+    labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in set(map(tuple, frozen)) else v for i, v in enumerate(v for _,s in rows for v in s.split(','))]
     if any(t not in NAMES.values() for t in labels):
         raise Stop('unknown_or_special_solver_cell')
     try:
@@ -1163,7 +1208,8 @@ def prior_moves(run_dir, current):
                     if row['down_attempted']:
                         if plan is None:
                             raise ValueError('Attempted move without a saved plan.')
-                        path,labels = parse_plan(0,plan.read_text(encoding='utf-8-sig'))
+                        text = plan.read_text(encoding='utf-8-sig')
+                        path,labels = parse_plan(0,text,frozen=plan_frozen(text))   # work order 73: an earlier plan may carry frozen marks
                         used.add((tuple(labels),tuple(path)))
             if plans:
                 raise ValueError('Plan without a recorded touch outcome.')
@@ -1776,6 +1822,12 @@ def run_turns(a, adb, output, profile, session):
                     raise Stop('plan_handoff:defender_skill:lock_not_seen_on_board')
                 with timed(record, 'solve'):
                     enhanced, enhanced_lines = enhanced_marks(frame)
+                    frozen, frozen_lines = frozen_marks(frame)   # work order 73
+                    if frozen_lines:
+                        record['frozen_cells'] = frozen_lines
+                        with (output/'actions.log').open('a', encoding='utf-8') as f:
+                            for line in frozen_lines:
+                                print(stem, line, file=f)
                     if enhanced_lines:
                         record['enhanced_cells'] = enhanced_lines
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
@@ -1787,7 +1839,7 @@ def run_turns(a, adb, output, profile, session):
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
-                    path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, enhanced, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos)
+                    path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen else []))   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
@@ -1801,7 +1853,14 @@ def run_turns(a, adb, output, profile, session):
                     except ValueError as e:
                         raise Stop(str(e)) from e
                 with timed(record, 'plain_cells'):
-                    accepted = ordinary(board, labels, gallery, marked['exempt'])
+                    if frozen:   # work order 73: the plan must prove that no frozen rune dissolves (special_cells.frozen_gate); the pixels of a frozen cell are no gallery match
+                        import special_cells
+                        try:
+                            frozen_notes = special_cells.frozen_gate(frame, path, plan.read_text(encoding='utf-8-sig'))
+                        except special_cells.Refused as e:
+                            raise Stop('frozen_refused:' + str(e)[:200]) from e
+                        record['frozen_gate'] = frozen_notes
+                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}})
                     if accepted:
                         record['cell_rules'] = accepted
                         with (output/'actions.log').open('a', encoding='utf-8') as f:

@@ -158,7 +158,7 @@ class Plan(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.frame = with_crop('frozen-full1.png', ((2, 2),))
         log = Path(cls.tmp.name) / 'plan.log'
-        cls.path, cls.labels = turn.dry(cls.frame, ['--max-path=10', '--beam=150', '--mark-cells=2,2:w#'], 90, log)
+        cls.path, cls.labels = turn.dry(cls.frame, ['--max-path=10', '--beam=150', '--mark-cells=2,2:w#'], 90, log, frozen=[(2, 2)])
         cls.text = log.read_text(encoding='utf-8-sig')
 
     @classmethod
@@ -170,7 +170,19 @@ class Plan(unittest.TestCase):
         self.assertRegex(self.text, r'(?m)^\[TOS\] FROZEN_RESULT=frozen:1/1 ok$')
         self.assertRegex(self.text, r'(?m)^\[TOS\] BOARD_ROW2=.*Water#')
 
-    def test_parse_plan_reads_a_frozen_mark_as_its_colour(self):
+    def test_parse_plan_reads_a_hash_label_only_at_a_frozen_mark(self):
+        with self.assertRaisesRegex(turn.Stop, 'unknown_or_special'):
+            turn.parse_plan(0, self.text)                       # no frozen cell named: `Water#` is an unknown label, as before
+        with self.assertRaisesRegex(turn.Stop, 'unknown_or_special'):
+            turn.parse_plan(0, self.text, frozen=[(3, 3)])      # a frozen cell elsewhere does not excuse this one
+        path, labels = turn.parse_plan(0, self.text, frozen=[(2, 2)])
+        self.assertEqual(labels[2 * 6 + 2], 'Water')
+
+    def test_plan_frozen_reads_the_cells_of_the_log(self):
+        self.assertEqual(turn.plan_frozen(self.text), {(2, 2)})
+        self.assertEqual(turn.plan_frozen('[TOS] PATH=0,0 1,0\n'), set())
+
+    def test_the_labels_of_the_plan_read_as_colours(self):
         self.assertEqual(self.labels[2 * 6 + 2], 'Water')
         self.assertEqual(len(self.labels), 30)
         self.assertTrue(all(t in turn.NAMES.values() for t in self.labels))

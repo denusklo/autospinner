@@ -60,7 +60,7 @@ def run(folder, name, flags):
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
-    path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'))
+    path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen)
     try:
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:

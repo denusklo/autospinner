@@ -385,8 +385,7 @@ class PreTouch:
 
     @staticmethod
     def _frozen_seen(seen):
-        """The cells that the recogniser sees as frozen (full ice crystal, confident)."""
-        return {cell for cell, kinds in seen.cells.items() if any(s.state == 'frozen' and s.confident for s in kinds)}
+        return frozen_seen(seen)
 
     def _frozen(self, seen, flagged):
         """Work order 73: accept the frozen cells of the frame. Needs the user's answer (handling MOVABLE_HANDLING) and a plan that
@@ -537,6 +536,11 @@ class PreTouch:
         fresh = [c for c in cells if crop_png(full, c[0], c[1]) not in self.covered]
         if fresh:
             self._require(full, fresh)
+
+
+def frozen_seen(seen):
+    """The cells that the recogniser sees as frozen (full ice crystal, confident); SEEN is a state_kinds.Recognised."""
+    return {cell for cell, kinds in seen.cells.items() if any(s.state == 'frozen' and s.confident for s in kinds)}
 
 
 def frozen_gate(frame, route, plan_text, review=None):

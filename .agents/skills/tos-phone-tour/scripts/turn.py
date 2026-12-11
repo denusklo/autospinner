@@ -929,7 +929,7 @@ def frozen_marks(frame, review=None):
         seen = state_kinds.recognise(frame)
     except (OSError, ValueError, KeyError, cv2.error):
         return {}, []
-    cells = sorted(special_cells.PreTouch._frozen_seen(seen), key=lambda c: (c[1], c[0]))
+    cells = sorted(special_cells.frozen_seen(seen), key=lambda c: (c[1], c[0]))
     if not cells:
         return {}, []
     try:
@@ -1097,12 +1097,12 @@ def inspect_cells(frame, gallery, timeout):
     labels = match[1].split(',')
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
-    labels = [re.sub(r'#$', '', v) for v in labels]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery
+    labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery
     ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}})
     return tuple(labels)
 
 
-def dry(frame, flags, timeout, log, min_total_combos=None):
+def dry(frame, flags, timeout, log, min_total_combos=None, frozen=()):
     # Node reads this exact image from stdin. It cannot capture another board in this mode.
     with log.open('xb') as f:
         try:
@@ -1112,10 +1112,16 @@ def dry(frame, flags, timeout, log, min_total_combos=None):
         except sp.TimeoutExpired as e:
             raise Stop('solver_timeout') from e
     text = log.read_text(encoding='utf-8-sig')
-    return parse_plan(proc.returncode, text, min_total_combos)
+    return parse_plan(proc.returncode, text, min_total_combos, frozen)
 
 
-def parse_plan(code, text, min_total_combos=None):
+def plan_frozen(text):
+    """The cells that a plan log lists as frozen (`[TOS] FROZEN_CELLS=x,y ...`), as a set of (x, y)."""
+    m = re.search(r'^\[TOS\] FROZEN_CELLS=(\S.*?)(?: \(|$)', text, re.M)
+    return {tuple(map(int, p.split(','))) for p in m[1].split() if re.fullmatch(r'\d,\d', p)} if m else set()
+
+
+def parse_plan(code, text, min_total_combos=None, frozen=()):
     refusal = re.search(r'^.*(?:ABORT|MISS|WARNING|SETTLE_|did not settle|UNKNOWN_CELLS|INFEASIBLE).*$', text, re.I | re.M)
     if refusal:
         raise Stop('solver_refused:' + refusal[0][:200])
@@ -1126,7 +1132,8 @@ def parse_plan(code, text, min_total_combos=None):
     rows = re.findall(r'^\[TOS\] BOARD_ROW(\d+)=(.*)$', text, re.M)
     if [r for r,_ in rows] != list('01234') or any(len(s.split(',')) != 6 for _,s in rows):
         raise Stop('incomplete_recognition')
-    labels = [re.sub(r'#[123]?$', '', v) for _,s in rows for v in s.split(',')]   # work order 73: `Water#` is a frozen mark that turn.py passed (frozen_marks); the colour is the label
+    # Work order 73: `Water#` is read as Water ONLY at a cell in FROZEN, the frozen marks that turn.py passed (frozen_marks); a `#` anywhere else stays an unknown label.
+    labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in set(map(tuple, frozen)) else v for i, v in enumerate(v for _,s in rows for v in s.split(','))]
     if any(t not in NAMES.values() for t in labels):
         raise Stop('unknown_or_special_solver_cell')
     try:
@@ -1201,7 +1208,8 @@ def prior_moves(run_dir, current):
                     if row['down_attempted']:
                         if plan is None:
                             raise ValueError('Attempted move without a saved plan.')
-                        path,labels = parse_plan(0,plan.read_text(encoding='utf-8-sig'))
+                        text = plan.read_text(encoding='utf-8-sig')
+                        path,labels = parse_plan(0,text,frozen=plan_frozen(text))   # work order 73: an earlier plan may carry frozen marks
                         used.add((tuple(labels),tuple(path)))
             if plans:
                 raise ValueError('Plan without a recorded touch outcome.')
@@ -1831,7 +1839,7 @@ def run_turns(a, adb, output, profile, session):
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
-                    path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos)
+                    path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen else []))   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)

@@ -1,0 +1,66 @@
+{
+ "hourglass": {
+  "source": "arena-1209/b2w1.png",
+  "label": "time_cut"
+ },
+ "combo5": {
+  "source": "arena-run-20261203-193524/b3/w1.png",
+  "label": "combo_floor:5"
+ },
+ "puzzle": {
+  "source": "arena-dec07-0052/b2/t4-puzzle.png",
+  "label": "puzzle"
+ },
+ "shield_dl": {
+  "source": "arena-1209/b4w1.png",
+  "label": "colour_shield:d,l"
+ },
+ "shield3": {
+  "source": "arena-1209/t5after.png",
+  "label": "five_colour"
+ },
+ "shield4": {
+  "source": "arena-t1/f0.png",
+  "label": "five_colour"
+ },
+ "flame": {
+  "source": "arena-dec07-0052/b1/inspect-fire-after.png",
+  "label": "clear_all:f"
+ },
+ "swap_w": {
+  "source": "arena-t1/c.png",
+  "label": "clear_all:w"
+ },
+ "crest_f": {
+  "source": "arena-t1/g8.png",
+  "label": "first_no:f"
+ },
+ "crest_g": {
+  "source": "arena-t1/c5.png",
+  "label": "first_no:g"
+ },
+ "whirl": {
+  "source": "arena-t1/b-now.png",
+  "label": "start_end"
+ },
+ "six": {
+  "source": "arena-t1/b2w1.png",
+  "label": "combo_exact:6"
+ },
+ "lock": {
+  "source": "arena-t1/v2-now.png",
+  "label": "lock:g"
+ },
+ "orb": {
+  "source": "arena-1209/c2w2.png",
+  "label": "none"
+ },
+ "backdrop": {
+  "source": "arena-run-20261203-193524/b3/t4.png",
+  "label": "none"
+ },
+ "star": {
+  "source": "arena-t1/j2.png",
+  "label": "unknown"
+ }
+}

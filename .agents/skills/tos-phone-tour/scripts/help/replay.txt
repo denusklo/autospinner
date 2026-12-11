@@ -1,7 +1,7 @@
 Replay a recorded session offline (replay_session.py, fake_device.py, turn_replay.py)
 =====================================================================================
 
-Usage: replay_session.py SESSION [--from NAME] [--only NAME,NAME (spin only)] [--tool spin|turn] [--transport usb|wifi] [--list] [--json FILE]
+Usage: replay_session.py SESSION [--from NAME] [--only NAME,NAME (spin only)] [--tool spin|turn] [--plan-solver empty|live (turn only)] [--transport usb|wifi] [--list] [--json FILE]
        replay_session.py --all [--tool spin|turn]          every session of the work order, one summary table
 
 No phone, no adb, no touch. Run it with the repository .venv Python (it needs the node solver, the OCR model and the saved data).
@@ -102,3 +102,12 @@ the MaaTouch stream, the clock and the self-test of the phone's sleep loop, and 
 Tests: test_fake_device.py (fast, synthetic) and test_replay_session.py (slow tier: two short recorded sessions).
 
 Turn mode takes --from only (`--only` is refused). The table prints `same only because the live move ended exit 3 too: N`: those rows are uncertain drags and show no evidence about the code after the move.
+
+--tool turn and the defender icon (work order 72)
+The plan copy of a whole battle has EMPTY solver fields (`--plan-solver empty`, the default): an arena defender is not known before the battle, so turn.py reads
+the skill icon itself (defender.py) and adds the flags. `--plan-solver live` puts the recorded options of the wave into the plan (the rig of work order 65).
+Every row lists `defender W<n>: KIND flags ...; live OPTIONS: agree | stricter | LOOSER`. agree: the flags are what the live operator asked for on that wave (any spin
+of it, a dry try included). stricter: turn.py stops with `plan_handoff:defender_skill:KIND` where the live operator played (puzzle, start/end, time cut, unknown); these stops
+are SAME (the rig plays on at the next wave) and the table lists them under `defender_skill stops`, apart from `stop?`. LOOSER (the reading would play the wave with less than the live
+operator asked for) is WORSE. A wave that was played by hand (a puzzle) has no live option to compare. The saved live loops of a time-cut defender run with `--move-time-ms 4000`
+so that they still show the animated-art stop of work order 56.

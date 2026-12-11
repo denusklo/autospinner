@@ -20,6 +20,7 @@ import numpy as np
 import drag
 import ocr_cache
 import strict_cache
+import defender
 import turn
 
 # Saved local evidence (not in Git): in a builder worktree set TOS_SHOTS=<main folder>/phone/screenshots.
@@ -152,6 +153,9 @@ def cached_save_png(path, frame):
         f.write(_png[key])
 
 
+REAL_DEFENDER_READ = defender.read   # work order 72: setUp stubs defender.read; the arena tests below put the real reader back on a saved strip
+
+
 class TurnTests(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack()
@@ -182,6 +186,9 @@ class TurnTests(unittest.TestCase):
 
         self.mock('drag.capture_raw', side_effect=capture)
         self.mock('turn.screen.engine')
+        # Work order 72: the synthetic frames of this file have no skill icon and no CD label; an arena plan would stop on `unknown`. The reading of the
+        # defender's icon is tested in test_defender.py and in ArenaDefenderTests below with real strips.
+        self.defender = self.mock('defender.read', return_value=defender.Reading('none', '', (), 1.0, 0.0, why='stub'))
         self.scan = self.mock('turn.scan', return_value=self.hud)
         self.shadow = self.mock('turn.shadow')
         self.mock('time.sleep')
@@ -1462,7 +1469,7 @@ class TurnTests(unittest.TestCase):
     def test_gate_rejects_new_dialog_and_wave_with_zero_packets(self):
         base = self.archived_frame('t1')
         self.ref.unlink()
-        turn.save_png(self.ref, base)
+        self.ref.unlink(missing_ok=True); turn.save_png(self.ref, base)
         reader = OCR_ENGINE()
         self.scan.side_effect = lambda frame,_: SCAN(frame,reader)
         for text, scale, shade, key in [('OK',.55,165,'dialog'), ('Battle 02/08',.56,155,'transition')]:
@@ -1637,6 +1644,124 @@ class TurnTests(unittest.TestCase):
         self.assertNotIn('--first-combos=5+', rows[0]['flags'])
         self.assertIn('--first-combos=5+', rows[1]['flags'])
         self.assertIn('--first-combos=5+', rows[2]['flags'])
+
+    # --- work order 72: the defender's skill icon is read before the first move of a wave -----------------------------------------------------
+    def read_strip(self, name):
+        """Make turn.py read the saved strip NAME (fixtures/defender/frames) with the real reader, whatever the planning frame is."""
+        strip = cv2.imread(str(defender.FIXTURES / 'frames' / f'{name}.png'))
+        self.defender.side_effect = lambda frame: REAL_DEFENDER_READ(strip)
+
+    def fresh_run(self):
+        """A second battle in one test: a fresh run folder and reference, the mocks of setUp are kept (their counters reset)."""
+        self.write.reset_mock(); self.observe.reset_mock(); self.defender.reset_mock(); self.opens = 0
+        self.dir = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.ref = self.dir / 'ref.png'
+
+    def run_arena_one(self, strip, solver=None, *extra):
+        self.read_strip(strip)
+        plan = self.arena_waves_plan(['ordinary', 'agent', 'agent', 'agent', 'agent'], [solver or {}])
+        base = self.with_bar(self.frame, 100, 440)
+        self.ref.unlink(missing_ok=True); turn.save_png(self.ref, base)
+        calls = []
+        def solve(cmd, input, stdout, **kw):
+            if '--inspect-cells' in cmd:
+                return cached_inspect(cmd, input=input, stdout=stdout, **kw)
+            calls.append(cmd)
+            stdout.write(self.plan.encode())
+            return Mock(returncode=0)
+        self.mock('turn.sp.run', side_effect=solve)
+        self.frames = [base, base, base]
+        self.args = [str(self.dir)]
+        err = StringIO()
+        with redirect_stderr(err):
+            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '1', *extra)
+        touches = sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list)
+        return r, err.getvalue(), calls, touches
+
+    def test_a_shield_icon_adds_its_flags_to_the_solver_call_and_one_line_says_so(self):
+        for strip, flags in (('shield3', ['--first-wave-have=w,f,g,l,d']), ('shield_dl', ['--first-wave-have=d,l']), ('flame', ['--clear-all=f']),
+                             ('crest_g', ['--first-wave-no=g']), ('combo5', ['--first-combos=5+']), ('six', ['--first-combos=6'])):
+            with self.subTest(strip):
+                r, err, calls, touches = self.run_arena_one(strip)
+                self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+                self.assertEqual(len(calls), 1)
+                for flag in flags:
+                    self.assertIn(flag, calls[0])
+                lines = [l for l in err.splitlines() if l.startswith('DEFENDER ')]
+                self.assertEqual(len(lines), 1, err)
+                self.assertIn('wave 1/5', lines[0])
+                self.assertIn('flags: ' + ' '.join(flags), lines[0])
+                rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+                self.assertEqual(rows[0]['defender']['flags'], flags)
+                for flag in flags:
+                    self.assertIn(flag, rows[0]['flags'])
+                self.fresh_run()
+
+    def test_a_clean_backdrop_adds_nothing_and_the_plan_flags_stay(self):
+        r, err, calls, touches = self.run_arena_one('backdrop', {'first-combos': '6+'})
+        self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+        self.assertIn('--first-combos=6+', calls[0])
+        self.assertIn('DEFENDER wave 1/5: none', err)
+        self.assertIn('flags: none', err)
+
+    def test_a_floor_of_the_icon_and_a_higher_floor_of_the_plan_give_the_higher_one(self):
+        r, err, calls, touches = self.run_arena_one('combo5', {'first-combos': '7+'})
+        self.assertEqual([f for f in calls[0] if f.startswith('--first-combos')], ['--first-combos=7+'])
+
+    def test_puzzle_start_end_and_unknown_icons_stop_before_any_touch_and_before_the_solver(self):
+        for strip, kind in (('puzzle', 'puzzle'), ('whirl', 'start_end'), ('star', 'unknown'), ('hourglass', 'time_cut')):
+            with self.subTest(strip):
+                r, err, calls, touches = self.run_arena_one(strip)
+                self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), (r, err))
+                self.assertTrue(r['reason'].startswith(f'plan_handoff:defender_skill:{kind}'), r['reason'])
+                self.assertEqual(sum(l.startswith('DEFENDER ') for l in err.splitlines()), 1, err)
+                self.fresh_run()
+
+    def test_a_frame_without_a_cd_label_stops_as_unknown(self):
+        self.defender.side_effect = lambda frame: REAL_DEFENDER_READ(np.zeros((1170, 540, 3), np.uint8))
+        plan = self.arena_waves_plan(['ordinary', 'agent', 'agent', 'agent', 'agent'])
+        base = self.with_bar(self.frame, 100, 440)
+        self.ref.unlink(missing_ok=True); turn.save_png(self.ref, base)
+        self.solver()
+        self.frames = [base, base]
+        self.args = [str(self.dir)]
+        r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '1')
+        self.assertEqual((r['exit'], r['sent']), (2, 0), r)
+        self.assertIn('plan_handoff:defender_skill:unknown', r['reason'])
+
+    def test_a_time_cut_goes_on_only_when_the_run_declares_a_shorter_move_time(self):
+        r, err, calls, touches = self.run_arena_one('hourglass', None, '--move-time-ms', '3000')
+        self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+        self.assertIn('time cut: the move time of this run is declared as 3000 ms', err)
+        self.assertEqual(len(calls), 1)
+        limit = int(next(f for f in calls[0] if f.startswith('--max-moves=')).split('=')[1])
+        self.fresh_run()
+        r2, err2, calls2, _ = self.run_arena_one('backdrop', None, '--move-time-ms', '5000')
+        self.assertLess(limit, int(next(f for f in calls2[0] if f.startswith('--max-moves=')).split('=')[1]))   # the declared 3 s shortens the route limit
+        self.fresh_run()
+        r3, err3, calls3, touches3 = self.run_arena_one('hourglass', None, '--move-time-ms', '5000')   # not shorter than the default: still a stop
+        self.assertEqual((r3['exit'], r3['sent'], touches3), (2, 0, 0), r3)
+        self.assertIn('plan_handoff:defender_skill:time_cut', r3['reason'])
+
+    def test_flags_of_the_plan_that_cannot_hold_with_the_icon_stop(self):
+        r, err, calls, touches = self.run_arena_one('shield_dl', {'first-wave-no': 'd'})
+        self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), r)
+        self.assertIn('plan_handoff:defender_skill_conflict:colour_shield:d,l', r['reason'])
+
+    def test_the_icon_is_read_once_per_wave_not_once_per_move(self):
+        self.defender.return_value = defender.Reading('combo_floor', '5', ['--first-combos=5+'], 1.0, 0.1, 'combo5', floor=5)
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])
+        self.assertEqual(len([l for l in err.splitlines() if l.startswith('DEFENDER ')]), 2, err)   # defender 1 once, defender 2 once (it has two planning steps)
+        rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertEqual([x['wave'] for x in rows], [1, 2, 2])
+        self.assertTrue(all('--first-combos=5+' in x['flags'] for x in rows[:2]), [x['flags'] for x in rows])   # the two planning steps (the last row is the stop)
+
+    def test_a_plan_without_an_arena_does_not_read_a_defender_for_the_flags(self):
+        self.solver()
+        self.frames = [self.frame, self.frame]
+        r = self.cli('--max-turns', '1')
+        err_rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertTrue(all('defender' not in row for row in err_rows), err_rows)
 
     def test_arena_plan_stops_with_a_clear_line_when_the_next_defender_is_not_ordinary(self):
         r, err = self.run_arena_two_defenders(['ordinary', 'agent', 'agent', 'agent', 'agent'])

@@ -14,6 +14,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
+import defender
 import drag
 import enemy
 import helptext
@@ -1209,7 +1210,7 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
             'no' if after is not None and before_layout is not None else '?')
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
-                           combos=post.combos_seen())
+                           combos=post.combos_seen(), defender=status.defender_text(frame) if frame is not None and ARENA else None)
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
@@ -1619,6 +1620,36 @@ def run_loop(a, adb, output):
             drag.record(lambda msg: append_record(output/'actions.log', msg), status['reason'])
 
 
+def defender_flags(a, frame, record, seen):
+    """Work order 72: the solver flags of the arena wave that FRAME shows. The defender's skill icon is read once per wave (defender.py, at the
+    first planning step of the wave; the icon does not change inside a defender) and then decides: `none` or a kind with solver flags goes on
+    (the flags are added to the plan's; the combo policy of work order 70 then works inside them); puzzle, start/end, a time cut that the
+    run did not declare (--move-time-ms), an icon that is not known, covered or a look-alike stop with `plan_handoff:defender_skill:KIND`
+    BEFORE any touch. One line per wave names the kind and the flags that were added."""
+    reading = seen.get(a.wave)
+    first = reading is None
+    if first:
+        reading = defender.read(frame)
+    record['defender'] = reading.as_dict()
+    declared = a.move_time is not None and a.move_time < route_limit.DEFAULT_MOVE_TIME_MS
+    if reading.kind == 'time_cut' and declared:
+        note = f'time cut: the move time of this run is declared as {a.move_time} ms (--move-time-ms); the route limit and the schedule use it'
+        reading = defender.Reading('time_cut', '', (), reading.score, reading.rival, reading.template, why=note)
+        stop = False
+    else:
+        stop = reading.stop
+    if first:
+        drag.emit(sys.stderr, reading.line().replace('DEFENDER ', f'DEFENDER wave {a.wave}/{len(a.stage["waves"])}: ', 1))
+    if stop:
+        raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else ''))
+    try:
+        flags = defender.merge_flags(a.flags, reading)
+    except defender.Conflict as error:
+        raise Stop(f'plan_handoff:defender_skill_conflict:{reading.label}: {error}') from error
+    seen[a.wave] = reading
+    return flags
+
+
 def run_turns(a, adb, output, profile, session):
     reader, gallery = screen.engine(), atlas(); library=None
     if a.stage and a.wave is None:
@@ -1650,6 +1681,7 @@ def run_turns(a, adb, output, profile, session):
     sent = 0
     wave_moves = {}   # wave -> confirmed moves of this run (the summary line of each wave)
     said = set()      # waves whose `cleared` line is printed
+    read_waves = {}   # work order 72: wave -> the reading of its defender icon (arena plans)
     used = previous_layout = None
     ref_hp = ref_cd = None
     after_banner = False   # work order 68: the move before ended with the banner of the next defender (arena_next_wave)
@@ -1720,9 +1752,14 @@ def run_turns(a, adb, output, profile, session):
                         except Stop as e:
                             raise Stop('final_board:' + str(e)) from e
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')
+                wave_flags = a.flags
+                if ARENA:
+                    with timed(record, 'defender'):
+                        wave_flags = defender_flags(a, frame, record, read_waves)   # a stop here is before any touch
+                    record['flags'] = wave_flags
                 with timed(record, 'shadow'):
                     shadow(shot)
-                marked = mark_info(frame, a.flags)
+                marked = mark_info(frame, wave_flags)
                 with timed(record, 'solve'):
                     enhanced, enhanced_lines = enhanced_marks(frame)
                     if enhanced_lines:
@@ -1736,7 +1773,7 @@ def run_turns(a, adb, output, profile, session):
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
-                    path, labels = dry(frame, solver_flags(a.flags + marked['flags'], limit, room, a.ladder, enhanced, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos)
+                    path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, enhanced, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos)
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)

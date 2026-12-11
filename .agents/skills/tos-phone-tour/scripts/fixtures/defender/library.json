@@ -1,0 +1,275 @@
+{
+ "version": 1,
+ "slot": [
+  247,
+  48,
+  -3,
+  41
+ ],
+ "margin": 8,
+ "entries": [
+  {
+   "id": "hourglass",
+   "file": "hourglass.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/t1.ref.raw",
+   "why": "report: \"1 time-cut hourglass\"; played plain with the user floor 5+"
+  },
+  {
+   "id": "combo5",
+   "file": "combo5.png",
+   "kind": "combo_floor",
+   "param": "5",
+   "source": "arena-1209/t3.ref.raw",
+   "why": "report: wave 2 \">=5 combo\"; live --first-combos=5+; c3a at 6+ with no damage: the shield is real",
+   "digit_box": [
+    16,
+    5,
+    30,
+    26
+   ]
+  },
+  {
+   "id": "combo5_glow",
+   "file": "combo5_glow.png",
+   "kind": "combo_floor",
+   "param": "5",
+   "source": "arena-1209/q7.ref.raw",
+   "why": "battle 4 wave 3 \">=5 combo\", fire glow behind the marker; live 6+/7+",
+   "digit_box": [
+    16,
+    5,
+    30,
+    26
+   ]
+  },
+  {
+   "id": "combo5_purple",
+   "file": "combo5_purple.png",
+   "kind": "combo_floor",
+   "param": "5",
+   "source": "arena-t1/t3.ref.raw",
+   "why": "tower 1 wave 2 \">=5 combo\" on a purple effect; live --first-combos=5+",
+   "digit_box": [
+    16,
+    5,
+    30,
+    26
+   ]
+  },
+  {
+   "id": "puzzle",
+   "file": "puzzle.png",
+   "kind": "puzzle",
+   "param": "",
+   "source": "arena-1209/b1w3-ref.png",
+   "why": "report: wave 3 puzzle shape; played by hand with --puzzle"
+  },
+  {
+   "id": "cross",
+   "file": "cross.png",
+   "kind": "none",
+   "param": "gold cross",
+   "source": "arena-1209/t4.ref.raw",
+   "why": "report: wave 4 \"Kamen Rider Light icon\", user: no shield, 5+",
+   "note": "gold cross"
+  },
+  {
+   "id": "orb",
+   "file": "orb.png",
+   "kind": "none",
+   "param": "orange orb",
+   "source": "arena-1209/z7.ref.raw",
+   "why": "report: battle 4 wave 2 \"orange orb icon\", user: no shield; live 7+",
+   "note": "orange orb"
+  },
+  {
+   "id": "shield3",
+   "file": "shield3.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "arena-1209/t6.ref.raw",
+   "why": "report: wave 5 Himiko five-colour; live --first-wave-have=w,f,g,l,d"
+  },
+  {
+   "id": "shield_dl",
+   "file": "shield_dl.png",
+   "kind": "colour_shield",
+   "param": "d,l",
+   "source": "arena-1209/x7.ref.raw",
+   "why": "report: battle 4 wave 1 Dark+Light shield; live --first-wave-have=d,l"
+  },
+  {
+   "id": "flame",
+   "file": "flame.png",
+   "kind": "clear_all",
+   "param": "f",
+   "source": "arena-1209/p7.ref.raw",
+   "why": "report: battle 4 wave 4 red flame icon: user first-clear-all Fire; live --clear-all=f"
+  },
+  {
+   "id": "shield_dl_b",
+   "file": "shield_dl_b.png",
+   "kind": "colour_shield",
+   "param": "d,l",
+   "source": "arena-t1/t5.ref.raw",
+   "why": "live --first-wave-have=d,l (Dark+Light shield)"
+  },
+  {
+   "id": "shield4",
+   "file": "shield4.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "arena-t1/q4.ref.raw",
+   "why": "live --first-wave-have=w,f,g,l,d"
+  },
+  {
+   "id": "whirl",
+   "file": "whirl.png",
+   "kind": "start_end",
+   "param": "",
+   "source": "arena-t1/t9.ref.raw",
+   "why": "live --start=5,4 --end=3,2 (GO and END tags)"
+  },
+  {
+   "id": "six",
+   "file": "six.png",
+   "kind": "combo_exact",
+   "param": "6",
+   "source": "arena-t1/u1.ref.raw",
+   "why": "live --first-combos=6 (exact)",
+   "digit_box": [
+    12,
+    8,
+    25,
+    29
+   ]
+  },
+  {
+   "id": "swap_w",
+   "file": "swap_w.png",
+   "kind": "clear_all",
+   "param": "w",
+   "source": "arena-t1/v1.ref.raw",
+   "why": "live --clear-all=w"
+  },
+  {
+   "id": "swap_w_b",
+   "file": "swap_w_b.png",
+   "kind": "clear_all",
+   "param": "w",
+   "source": "arena-t1/p2.ref.raw",
+   "why": "live --clear-all=w"
+  },
+  {
+   "id": "lock_g",
+   "file": "lock_g.png",
+   "kind": "lock",
+   "param": "g",
+   "source": "arena-t1/v2.ref.raw",
+   "why": "skill text: locks Wood runes before each move, a locked rune cleared = team attack -20%"
+  },
+  {
+   "id": "crest_g",
+   "file": "crest_g.png",
+   "kind": "first_no",
+   "param": "g",
+   "source": "arena-t1/w1.ref.raw",
+   "why": "live --first-wave-no=g"
+  },
+  {
+   "id": "crest_f",
+   "file": "crest_f.png",
+   "kind": "first_no",
+   "param": "f",
+   "source": "arena-t1/q3.ref.raw",
+   "why": "live --first-wave-no=f"
+  },
+  {
+   "id": "star10",
+   "file": "star10.png",
+   "kind": "unknown",
+   "param": "counter",
+   "source": "arena-t1/q1.ref.raw",
+   "why": "star with a number (10, 7, 4, 3 on the same wave): the live operator mixed --clear-all=w and --first-combos=5+; meaning not established"
+  },
+  {
+   "id": "star4",
+   "file": "star4.png",
+   "kind": "unknown",
+   "param": "counter",
+   "source": "arena-t1/q2.ref.raw",
+   "why": "same wave, number 4"
+  },
+  {
+   "id": "star7",
+   "file": "star7.png",
+   "kind": "unknown",
+   "param": "counter",
+   "source": "arena-t1/g5.ref.raw",
+   "why": "same wave, number 7"
+  },
+  {
+   "id": "star3",
+   "file": "star3.png",
+   "kind": "unknown",
+   "param": "counter",
+   "source": "arena-t1/g6.ref.raw",
+   "why": "same wave, number 3"
+  },
+  {
+   "id": "none_panda",
+   "file": "none_panda.png",
+   "kind": "none",
+   "param": "backdrop",
+   "source": "arena-1209/t7.ref.raw",
+   "why": "report: wave 5 \"panda no icon\"; live 7+",
+   "note": "backdrop"
+  },
+  {
+   "id": "none_cloud",
+   "file": "none_cloud.png",
+   "kind": "none",
+   "param": "backdrop",
+   "source": "arena-t1/t1.ref.raw",
+   "why": "live --dry, plain",
+   "note": "backdrop"
+  },
+  {
+   "id": "none_t4",
+   "file": "none_t4.png",
+   "kind": "none",
+   "param": "backdrop",
+   "source": "arena-t1/t4.ref.raw",
+   "why": "live --dry, plain",
+   "note": "backdrop"
+  },
+  {
+   "id": "none_disc",
+   "file": "none_disc.png",
+   "kind": "none",
+   "param": "backdrop",
+   "source": "arena-t1/u2.ref.raw",
+   "why": "no icon; the skill shows as no-entry signs on the board (marks.py)",
+   "note": "backdrop"
+  },
+  {
+   "id": "none_armour",
+   "file": "none_armour.png",
+   "kind": "none",
+   "param": "backdrop",
+   "source": "arena-t1/p1.ref.raw",
+   "why": "live --first-combos=6+, plain",
+   "note": "backdrop"
+  },
+  {
+   "id": "head_sword",
+   "file": "head_sword.png",
+   "kind": "unknown",
+   "param": "head and sword",
+   "source": "arena-dec07-0052/b2/drag-gate-1796582318765861500.raw",
+   "why": "a plate with a head and a sword (高階 arena, dec 7): no label in any report"
+  }
+ ]
+}

@@ -45,6 +45,13 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **To close.** One live arena battle in one `turn.py` run; the replay rig of work order 65 (built, see A2) shows where it stops.
 - **Replay, 2026-12-11 (work order 68).** Unexpected stops over the recorded arena battles fell from 20 of 30 turns to 1 of 24 (arena-1209) and from 26 of 39 to 2 of 35 (arena-t1). Tables: REPORT.md "Work order 68".
 
+### A9. Offline test beds and arena automation (work orders 65, 68 to 72)
+
+- **State: BUILT, replayed, not proven live.** `replay_session.py` and `fake_session.py` play recorded sessions through the real tools with no phone.
+- **State: BUILT, replayed, not proven live.** `defender.py` reads the arena defender's skill icon; `turn.py` adds the shield's solver flags or stops before the first move.
+- **State: BUILT, replayed, not proven live.** `--combo-policy auto` is the default of ordinary waves (benchmark and policy: [combo-policy.md](combo-policy.md)).
+- **To close.** One live arena day with `turn.py --plan`: compare the stops and the combos with the replay tables in REPORT.md (work orders 68, 70, 72).
+
 ### A5. Helper selection tool
 
 - **State: BUILT (work order 71), not proven live.** `helper.py read | select | preset` (`help/helper.txt`): `read` lists the helpers of a saved or live frame (row, owner, mark official / friend / guild, owner level, card by portrait match against the scan crops, CD, skill chip); `select RUN --card 2860 [--owner NAME] [--prefer ...]` taps the wanted row once, confirms the helper dialog (portrait, title, owner, warning scan), taps 選擇 once, confirms the helper slot of 戰鬥準備 from a fresh frame, scrolls the list when the card is not on the page (bounded, each scroll verified), and exits with 2 (not found) or 3 (uncertain) without a further tap; it never presses 確定. `preset` reads the tab bar and the strip.

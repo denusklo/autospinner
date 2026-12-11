@@ -26,6 +26,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 |---|---|
 | Connect, capture, tap once, prepare and enter a battle | `$S/snap.sh`, `$S/step.sh`, `$S/prep.sh`, `$S/enter.sh` |
 | Read a screen (stamina, counts, warnings) | `$S/screen.py`, `$S/ocr.py` |
+| Helper list: read the helpers, select the approved one by card number (2860 Pandora) and confirm it; never presses 確定 | `$S/helper.py` |
 | Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |
 | Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
 | Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |

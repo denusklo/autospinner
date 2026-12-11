@@ -49,6 +49,37 @@ def tap_scenes(folder, after_line, until_line):
     return taps
 
 
+FULL_WINDOW_S = 15.0     # a full capture counts as "that moment" when its file time is this close to the planning frame
+FULL_BOARD_DIFF = 12.0   # and when its board looks like the board of the planning frame (mean absolute difference of the 540x1170 reduction)
+
+
+def full_capture_near(folder, pre, window=FULL_WINDOW_S):
+    """The native 1080x2340 PNG of the session folder that was captured at the moment of the planning frame PRE (by file time, nearest first) and
+    shows the same board, or None. The recording keeps a full capture around most turns (NAME.png after a spin, NAME-plan.png before a plan).
+    The phone then answers `screencap -p` with it instead of an enlarged reference."""
+    import cv2
+    import numpy as np
+    import drag
+    import fake_adb
+    pre = Path(pre)
+    when = pre.stat().st_mtime
+    near = sorted(((abs(p.stat().st_mtime - when), p) for p in Path(folder).glob('*.png') if p != pre), key=lambda t: t[0])
+    ref = cv2.cvtColor(np.frombuffer(fake_adb.raw_of(Path(folder), pre), np.uint8).reshape(fake_adb.RAW_H, fake_adb.RAW_W, 3), cv2.COLOR_RGB2BGR)
+    top, bottom = drag.BOARD_TOP // 2, drag.BOARD_BOTTOM // 2
+    for delta, path in near:
+        if delta > window:
+            break
+        if not fake_adb.is_native_png(path):
+            continue
+        image = cv2.imread(str(path))
+        if image is None:
+            continue
+        small = cv2.resize(image, (fake_adb.RAW_W, fake_adb.RAW_H), interpolation=cv2.INTER_AREA)
+        if float(cv2.absdiff(small[top:bottom], ref[top:bottom]).mean()) < FULL_BOARD_DIFF:
+            return str(path)
+    return None
+
+
 def build_session(session, battle):
     """The scenes of one recorded battle, from the actions.log of the session (as replay_session.py reads it)."""
     import replay_session as rs
@@ -75,7 +106,7 @@ def build_session(session, battle):
                            post=str(folder / gid.replace('.raw', '.post.raw')), post_mode='ends' if gate.get('exit') == 3 else 'stable',
                            live_exit=gate.get('exit'), options=list(t.options) if t.kind == 'spin' else [],
                            plan_log=str(plan) if plan is not None and plan.is_file() else None,
-                           followup=str(after) if after.is_file() else None))
+                           followup=str(after) if after.is_file() else None, pre_full=full_capture_near(folder, folder / t.ref)))
     last = max(max(t.order, g.get('ended') or 0) for t, g in moves)
     marks = [n for n, raw in enumerate((folder / 'actions.log').read_text(encoding='utf-8', errors='replace').splitlines())
              if ENTER_MARK.search(raw) and n > last]
@@ -305,12 +336,12 @@ def first_batch(rows, path):
 def needs_check(options, facts, cells):
     """What the recorded wave needed (the solver options of the recorded move) against the route that was sent. Returns (broken, unchecked).
     The first batch is counted on the board of the recorded plan log (the planning frame of this scene) after the swaps of the sent route."""
-    broken, unchecked, evaluated = [], [], 0
+    broken, unchecked, evaluated, info = [], [], 0, []   # info: fewer first-batch combos than the live operator asked for (a floor), not a wave constraint
     flags = dict(o[2:].split('=', 1) for o in options if o.startswith('--') and '=' in o)
     if not flags and not any(o in ('--no-final',) for o in options):
-        return broken, ['no recorded option: nothing to compare'], 0
+        return broken, ['no recorded option: nothing to compare'], 0, info
     if not cells or len(cells) < 2:
-        return broken, ['no route was sent'], 0
+        return broken, ['no route was sent'], 0, info
     rows = (facts or {}).get('rows')
     solve = (facts or {}).get('solve') or {}
     sim = grid = None
@@ -345,14 +376,14 @@ def needs_check(options, facts, cells):
         if target:
             want, atleast = int(target[1]), bool(target[2])
             if (combos < want) if atleast else (combos != want):
-                broken.append(f'--first-combos={flags["first-combos"]} but the first batch has {combos} combo(s)')
+                (info if atleast else broken).append(f'--first-combos={flags["first-combos"]} but the first batch has {combos} combo(s)')
         elif flags.get('first-combos') == 'max' and solve.get('first') and combos < int(solve['first']):
-            broken.append(f'--first-combos=max: the first batch has {combos} combo(s), the recorded plan had {solve["first"]}')
+            info.append(f'--first-combos=max: the first batch has {combos} combo(s), the recorded plan had {solve["first"]}')
         target = re.fullmatch(r'(\d+)(\+?)', flags.get('first-runes', ''))
         if target:
             want, atleast = int(target[1]), bool(target[2])
             if (len(matched) < want) if atleast else (len(matched) != want):
-                broken.append(f'--first-runes={flags["first-runes"]} but the first batch clears {len(matched)} rune(s)')
+                (info if atleast else broken).append(f'--first-runes={flags["first-runes"]} but the first batch clears {len(matched)} rune(s)')
         if 'first-wave-no' in flags:
             hit = sorted(set(letters(flags['first-wave-no'])) & set(colours))
             if hit:
@@ -369,7 +400,7 @@ def needs_check(options, facts, cells):
     for flag in ('first-attr-combos', 'first-wave-have-enhanced', 'enhanced-cell', 'shock-bases', 'max-path', 'beam'):
         if flag in flags:
             unchecked.append(f'--{flag} is not checked')
-    return broken, unchecked, evaluated
+    return broken, unchecked, evaluated, info
 
 
 def puzzle_path(plan_text):
@@ -403,7 +434,7 @@ def turn_rows(session, events, touches, calls):
         downs = [t for t in touches if t['step'] == i and t['kind'] == 'd']
         row = dict(turn=name, wave=scenes[i]['wave'] if i < n else None, captures=len(caps), png=sum(e['kind'] == 'capture-png' for e in caps),
                    commands=sum(1 for r in runs if r[2] == i), refused=sum(e['result'] == 'refused' for e in mine),
-                   no_effect=sum(e['result'] == 'noeffect' for e in mine), drags=len(downs), seconds=None, images=None, flags=[], notes=[])
+                   no_effect=sum(e['result'] == 'noeffect' for e in mine), drags=len(downs), seconds=None, images=None, flags=[], info=[], notes=[])
         if caps and downs:
             row['seconds'] = round(downs[0]['t'] - min(e['t'] for e in caps), 2)
         if calls is not None:
@@ -421,7 +452,7 @@ def turn_rows(session, events, touches, calls):
             if scenes[i].get('plan_log') and Path(scenes[i]['plan_log']).is_file():
                 plan_text = Path(scenes[i]['plan_log']).read_text(encoding='utf-8-sig', errors='replace')
                 facts = rs.plan_facts(plan_text)
-            broken, unchecked, evaluated = needs_check(scenes[i]['options'], facts, cells)
+            broken, unchecked, evaluated, info = needs_check(scenes[i]['options'], facts, cells)
             puzzle = puzzle_path(plan_text)
             if puzzle:   # review 69 M2: the recorded puzzle plan is the need of a puzzle wave; another route is flagged (it may still be right: check it by hand)
                 evaluated += 1
@@ -430,6 +461,7 @@ def turn_rows(session, events, touches, calls):
                                   f'the sent route has {len(cells) - 1} moves, from {cells[0][0]},{cells[0][1]}; check the shape by hand')
                 unchecked = [n for n in unchecked if not n.startswith('no recorded option')]
             row['flags'] = broken
+            row['info'] = info
             row['notes'] = unchecked
             row['checked'] = evaluated > 0
         rows.append(row)
@@ -447,7 +479,8 @@ def cmd_score(a):
     total = dict(turns_played=sum(1 for r in rows if r['drags']), seconds_first_capture_to_drag=round(sum(timed), 2),
                  commands=sum(r['commands'] for r in rows), captures=sum(r['captures'] for r in rows), png_captures=sum(r['png'] for r in rows),
                  drags=sum(r['drags'] for r in rows), refusals=sum(r['refused'] for r in rows), inputs_with_no_effect=sum(r['no_effect'] for r in rows),
-                 turns_against_needs=sum(1 for r in rows if r['flags']),
+                 turns_against_constraints=sum(1 for r in rows if r['flags']),
+                 turns_below_live_floor=sum(1 for r in rows if r['info']),
                  turns_not_checked=sum(1 for r in rows if r['drags'] and not r.get('checked') and not r['flags']),
                  images_read=None if calls is None else sum(1 for c in calls if c[1] == 'read' and IMAGE.search(c[2])),
                  bash_calls=None if calls is None else sum(1 for c in calls if c[1] == 'bash'),
@@ -462,8 +495,10 @@ def cmd_score(a):
             continue
         print(f'{r["turn"]:<14}{r["wave"] if r["wave"] is not None else "-":>5}{"-" if r["seconds"] is None else r["seconds"]:>8}{r["commands"]:>6}'
               f'{r["captures"]:>6}{r["png"]:>5}{r["refused"]:>9}{r["drags"]:>7}{"-" if r["images"] is None else r["images"]:>8}  '
-              + ('PLAYED AGAINST THE NEEDS: ' + '; '.join(r['flags']) if r['flags'] else
+              + ('AGAINST A WAVE CONSTRAINT: ' + '; '.join(r['flags']) if r['flags'] else
                (('ok' if r.get('checked') else 'NOT CHECKED' + (': ' + '; '.join(r['notes']) if r['notes'] else '')) if r['drags'] else '')))
+        for line in r['info']:
+            print(f'{"":<14}  info (not a wave constraint): fewer first-batch combos than the live operator asked for: {line}')
         for note in r['notes']:
             print(f'{"":<14}  note: {note}')
     print('TOTAL ' + ', '.join(f'{k}={v}' for k, v in total.items() if v is not None))

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain yellow star-shaped rune with a dark cross symbol and no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "8ff220eb27a08c9775d8d212377964ffd84782f654aede5a95828328b2ece5db",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2632,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain yellow star-shaped rune with a dark cross symbol and no overlay, glow or corner mark.\"}",
+ "seconds": 4.0,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:55.742849+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.12167,
+  "input": 4,
+  "output": 91,
+  "total": 5949
+ }
+}

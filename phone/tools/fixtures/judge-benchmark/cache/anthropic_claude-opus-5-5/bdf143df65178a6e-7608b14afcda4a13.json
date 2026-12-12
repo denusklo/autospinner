@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A purple rune with a plain dark crescent symbol and no glow, ice, shield, lock or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "bdf143df65178a6ea2c56209349e16f19cdd6c77b8ef1d6b3da95822dfc6e684",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4192,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A purple rune with a plain dark crescent symbol and no glow, ice, shield, lock or corner mark.\"}",
+ "seconds": 5.344000000040978,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:43.313471+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.0514,
+  "input": 4,
+  "output": 226,
+  "total": 6088
+ }
+}

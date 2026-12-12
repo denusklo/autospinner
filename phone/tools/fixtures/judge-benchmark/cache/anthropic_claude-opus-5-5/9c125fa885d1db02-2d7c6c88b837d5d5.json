@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.5,
+  "handling": "unknown",
+  "reason": "A fire rune with red rays bursting around it, like the green rays of the GO tile on this board, suggests the end marker, but this is not certain.",
+  "states": [
+   "end"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "9c125fa885d1db029048429ce341f2df92d5c86d5ef4906bfa17fe22e1c83ccb",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 6424,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"fire\", \"states\": [\"end\"], \"handling\": \"unknown\", \"confidence\": 0.5, \"reason\": \"A fire rune with red rays bursting around it, like the green rays of the GO tile on this board, suggests the end marker, but this is not certain.\"}\n```",
+ "seconds": 7.625,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:23.397171+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.05684,
+  "input": 4,
+  "output": 498,
+  "total": 6360
+ }
+}

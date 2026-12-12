@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.85,
+  "handling": "unknown",
+  "reason": "A pink heart rune shows a white GO label with green sparks, which marks the required starting tile.",
+  "states": [
+   "go"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "b8e686338939c201a1c9fc164250ae5fc49a2d259ea26caeb7e0b9be8215440a",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4649,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"go\"], \"handling\": \"unknown\", \"confidence\": 0.85, \"reason\": \"A pink heart rune shows a white GO label with green sparks, which marks the required starting tile.\"}",
+ "seconds": 5.797000000020489,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:26.693314+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.05038,
+  "input": 4,
+  "output": 175,
+  "total": 6037
+ }
+}

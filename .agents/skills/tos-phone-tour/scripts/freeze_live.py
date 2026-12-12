@@ -421,6 +421,9 @@ def enhanced_as_candidate(label_rgb, letter):
     return d <= ENHANCED_TOL and all(d < math.dist(rgb, e) for e in ELECTRIC_RGB)
 
 
+SERIAL_IN_USE = None   # work order 76 round 2: the serial that gets the input (set by run()); the device class of a provisional judge answer follows it
+
+
 def autospin_ordinary(img, timeout=30, enhanced=None):
     """Second, independent reader: autospin must see 30 ordinary runes (no locks, shocks,
     puzzle outline or other special cells). Returns the letters or None.
@@ -462,7 +465,7 @@ def autospin_ordinary(img, timeout=30, enhanced=None):
             board.append(row)
         if needs_answer:
             try:
-                special_cells.require_answers(img, needs_answer)
+                special_cells.require_answers(img, needs_answer, serial=SERIAL_IN_USE or '')   # '' = no known serial = a real phone
             except (special_cells.Refused, ValueError):
                 return None  # no user answer for an unknown or special rune: refuse
         return board
@@ -1058,6 +1061,8 @@ def run(args, dev=None):
         raise Refused('Set TOS_SERIAL / --serial to the verified phone.')
     if not valid_serial(args.serial):
         raise Refused('The serial must be a USB serial or a Wi-Fi ADB serial IP:PORT.')
+    global SERIAL_IN_USE
+    SERIAL_IN_USE = args.serial
     try:
         profile = touch_profile.selected()
     except ValueError as e:

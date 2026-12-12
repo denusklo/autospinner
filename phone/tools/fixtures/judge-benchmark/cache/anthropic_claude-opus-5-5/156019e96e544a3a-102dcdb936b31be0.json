@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain red rune with a dark flame symbol and no overlay, badge or highlight, matching the normal fire example.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "156019e96e544a3a8b18f3c7bbcf2cba687d904b92639a8f0084735b76e17a89",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2259,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain red rune with a dark flame symbol and no overlay, badge or highlight, matching the normal fire example.\"}",
+ "seconds": 3.405999999959022,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:01.789985+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5850,
+  "cost": 0.048676000000000004,
+  "input": 4,
+  "output": 93,
+  "total": 5947
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.8,
+  "handling": "normal (no special rule)",
+  "reason": "The water rune is brighter than the plain water rune beside it and has a glowing white symbol, like the enhanced example, with no ice, glow particles or other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "361e048f0a335f49e1e1f779b75b17aee8772da730db380d60034bb782ae8ec6",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4974,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.8, \"reason\": \"The water rune is brighter than the plain water rune beside it and has a glowing white symbol, like the enhanced example, with no ice, glow particles or other mark.\"}",
+ "seconds": 6.297000000020489,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:45.176658+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.052480000000000006,
+  "input": 4,
+  "output": 280,
+  "total": 6142
+ }
+}

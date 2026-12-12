@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A bright orange-red fire rune with a white highlighted flame symbol, unlike the dark-flamed plain fire runes on the board, so it reads as enhanced fire.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "cb8347ff057f79394a549a1db070855ff0223205cd937fa5abbcca02b7c01142",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3564,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A bright orange-red fire rune with a white highlighted flame symbol, unlike the dark-flamed plain fire runes on the board, so it reads as enhanced fire.\"}",
+ "seconds": 4.811999999918044,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:32.540348+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.050460000000000005,
+  "input": 4,
+  "output": 179,
+  "total": 6041
+ }
+}

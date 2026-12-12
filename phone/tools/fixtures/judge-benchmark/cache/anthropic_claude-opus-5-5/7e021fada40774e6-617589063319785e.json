@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue water rune with a dark swirl symbol and no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "7e021fada40774e606b80da820cc0f1746272d41334da6f48f73595babbba3fd",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2499,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain blue water rune with a dark swirl symbol and no overlay, glow or corner mark.\"}",
+ "seconds": 3.75,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:00.610796+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.048588,
+  "input": 4,
+  "output": 87,
+  "total": 5945
+ }
+}

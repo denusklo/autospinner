@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.8,
+  "handling": "unknown",
+  "reason": "A pink heart rune with a white GO marker and green sparks over it, matching the GO (start) example.",
+  "states": [
+   "go"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "b8e686338939c201a1c9fc164250ae5fc49a2d259ea26caeb7e0b9be8215440a",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2611,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"go\"], \"handling\": \"unknown\", \"confidence\": 0.8, \"reason\": \"A pink heart rune with a white GO marker and green sparks over it, matching the GO (start) example.\"}",
+ "seconds": 3.827999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:16.631675+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.12138,
+  "input": 4,
+  "output": 82,
+  "total": 5948
+ }
+}

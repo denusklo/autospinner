@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.55,
+  "handling": "do not touch",
+  "reason": "Green leaf rune with a bright glow and light speckles drifting outside its edge, which fits sticky, though the brightness could also be an enhanced rune.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "7cf7e6a39b963febf4421a38bd500cdefb47326c8c5faa412e773724e25c38d2",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 12668,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.55, \"reason\": \"Green leaf rune with a bright glow and light speckles drifting outside its edge, which fits sticky, though the brightness could also be an enhanced rune.\"}",
+ "seconds": 14.047000000020489,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:22.872622+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.16032000000000002,
+  "input": 4,
+  "output": 864,
+  "total": 6722
+ }
+}

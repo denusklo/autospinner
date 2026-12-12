@@ -1,0 +1,136 @@
+"""What a PROVISIONAL judge answer may open (work order 76). The policy is a file, `judge-policy.json`, read by the pre-touch checks.
+
+A provisional answer (judge_store.py) is a model's reading of a rune that the user has not confirmed yet. It is never a user answer:
+it does not train the classifier and is never an exemplar. This module decides only whether a provisional answer may COUNT like a
+user answer in the pre-touch checks (known_states.KnownStates, board_answers.recent), per DEVICE CLASS:
+
+  fake      the fake phone (TOS_FAKE_SESSION)       provisional answers at or above the threshold count like user answers
+  emulator  an Android emulator (serial emulator-N)  the same
+  phone     every other device, and "no device known"   default NONE. One switch, `use: true`, set by the commander after the user
+            approved it, and then only for the states listed in `states` (the states the benchmark shows safe).
+
+A judge `unknown`, a type `unknown`, or a confidence below the threshold never counts. A file that cannot be read, has an unknown key,
+a bad value or a class that is not listed fails CLOSED: nothing counts. There is no environment override of the policy.
+
+  judge_policy.py [--class CLASS] [--file FILE]    print the effective policy for a device class
+
+Only the models listed under `models` (each with its own threshold, from the benchmark) may count; an answer of another model never does.
+"""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sys
+
+POLICY_FILE = Path(__file__).resolve().with_name('judge-policy.json')
+CLASSES = ('fake', 'emulator', 'phone')
+FAKE_ENV = 'TOS_FAKE_SESSION'
+EMULATOR_SERIAL = re.compile(r'emulator-\d+')
+
+
+class PolicyError(ValueError):
+    pass
+
+
+def device_class(env=None, serial=None):
+    """'fake', 'emulator' or 'phone'. The fake phone wins. Otherwise the class comes from the serial of the device that gets the input:
+    SERIAL when the caller gives one (freeze_live.py --serial), else TOS_SERIAL (what drag.py and turn.py use). ANDROID_SERIAL is not read.
+    When a serial is given and TOS_SERIAL names another device, the class is phone. Only an exact emulator-N serial is an emulator;
+    anything else, also no serial at all, is a real phone (the strict class)."""
+    env = os.environ if env is None else env
+    if (env.get(FAKE_ENV) or '').strip() not in ('', '0'):
+        return 'fake'
+    tos = (env.get('TOS_SERIAL') or '').strip()
+    if serial is None:
+        serial = tos
+    else:
+        serial = str(serial).strip()
+        if tos and tos != serial:
+            return 'phone'
+    return 'emulator' if EMULATOR_SERIAL.fullmatch(serial) else 'phone'
+
+
+def load(path=None):
+    """The validated policy dict. Raises PolicyError for anything unexpected (the callers fail closed)."""
+    path = Path(path or POLICY_FILE)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        raise PolicyError(f'cannot read the judge policy {path.name}: {error}') from error
+    if not isinstance(data, dict) or set(data) - {'version', 'note', 'models', 'classes'} or data.get('version') != 1:
+        raise PolicyError('the judge policy needs version 1 and only the keys version, note, models, classes')
+    models = data.get('models')
+    if not isinstance(models, dict) or not models:
+        raise PolicyError('the judge policy needs models: {model: threshold}')
+    for model, threshold in models.items():
+        if (not isinstance(model, str) or not model or isinstance(threshold, bool) or not isinstance(threshold, (int, float))
+                or not math.isfinite(threshold) or not 0 < threshold <= 1):
+            raise PolicyError('each model threshold must be a number above 0 and at most 1')
+    classes = data.get('classes')
+    if not isinstance(classes, dict) or set(classes) != set(CLASSES):
+        raise PolicyError(f'the judge policy needs exactly the classes {", ".join(CLASSES)}')
+    import review_queue as q
+    for name, entry in classes.items():
+        if not isinstance(entry, dict) or set(entry) - {'use', 'states'} or not isinstance(entry.get('use'), bool):
+            raise PolicyError(f'class {name}: use must be true or false (and only use, states are allowed)')
+        states = entry.get('states')
+        if states is not None and (not isinstance(states, list) or any(s not in q.STATES or s == 'new' for s in states)):
+            raise PolicyError(f'class {name}: states must be a list of known rune states')
+        if name == 'phone' and entry['use'] and not states:
+            raise PolicyError('class phone: use true needs a non-empty list of states (the states the benchmark shows safe)')
+    return data
+
+
+def decide(answer, policy, klass):
+    """(True, '') when the provisional ANSWER (a dict: base, states, handling, confidence) may count like a user answer for the
+    device class KLASS; else (False, reason). POLICY is the dict of load()."""
+    entry = policy['classes'].get(klass)
+    if not entry or not entry['use']:
+        return False, f'the judge policy does not let provisional answers count on a {klass} (the user must answer)'
+    threshold = policy['models'].get(answer.get('model'))
+    if threshold is None:
+        return False, f'the model {answer.get("model")} is not in the judge policy (only benchmarked models may count)'
+    confidence = answer.get('confidence')
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(confidence):
+        return False, 'the provisional answer has no usable confidence'
+    if confidence < threshold:
+        return False, f'confidence {confidence:.2f} is below the threshold {threshold:.2f} of {answer["model"]}'
+    if answer.get('base') in (None, '', 'unknown') and 'hidden' not in (answer.get('states') or ()):
+        return False, 'the judge did not name a rune type'
+    allowed = entry.get('states')
+    if allowed is not None:
+        import review_queue as q
+        outside = [s for s in q.canonical_states(answer.get('states') or []) if s not in allowed]
+        if outside:
+            return False, f'the state {", ".join(outside)} is not in the list of states that may count on a {klass}'
+    return True, ''
+
+
+def effective(klass=None, path=None, env=None, serial=None):
+    """(policy or None, class, error text): the policy for this process. Never raises; a broken file gives (None, class, why)."""
+    klass = klass or device_class(env, serial)
+    try:
+        return load(path), klass, ''
+    except PolicyError as error:
+        return None, klass, str(error)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--class', dest='klass', choices=CLASSES)
+    p.add_argument('--file', type=Path)
+    a = p.parse_args(argv)
+    policy, klass, error = effective(a.klass, a.file)
+    if policy is None:
+        print(json.dumps(dict(device_class=klass, error=error, counts=False)))
+        return 1
+    entry = policy['classes'][klass]
+    print(json.dumps(dict(device_class=klass, models=policy['models'], use=entry['use'], states=entry.get('states'),
+                          counts=entry['use'])))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain green rune with the leaf symbol and no overlay, glow, or corner mark, matching the other wood runes on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "462ce7bc8e49ba0d33ce2c0ddcf8769e445ac5d46efc6a361f0c57f3221cbe75",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2399,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain green rune with the leaf symbol and no overlay, glow, or corner mark, matching the other wood runes on the board.\"}",
+ "seconds": 3.6719999999040738,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:11:10.400271+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.12213,
+  "input": 4,
+  "output": 97,
+  "total": 5963
+ }
+}

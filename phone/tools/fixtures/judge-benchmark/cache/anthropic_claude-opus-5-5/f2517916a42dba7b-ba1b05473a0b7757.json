@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.6,
+  "handling": "do not touch",
+  "reason": "A pink heart rune glows bright white with green speckles drifting around it, like the sticky water rune above it, but it also matches the sheet's unlabelled 'New' example, so the state is uncertain.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "f2517916a42dba7bed932b623d66effe3631219a04eb6f02e9383b1b22df8aa4",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5315,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"heart\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.6, \"reason\": \"A pink heart rune glows bright white with green speckles drifting around it, like the sticky water rune above it, but it also matches the sheet's unlabelled 'New' example, so the state is uncertain.\"}\n```",
+ "seconds": 6.545999999972992,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:04.908439+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.054188,
+  "input": 4,
+  "output": 367,
+  "total": 6225
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "The rune is a plain blue water drop with the wave symbol and no overlay, glow or corner mark, the same as the other water runes on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ea7031cd1bc92fb71677c1f3ece01266eafa46ea97d03301e7e36419cf5d30a6",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2710,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"The rune is a plain blue water drop with the wave symbol and no overlay, glow or corner mark, the same as the other water runes on the board.\"}",
+ "seconds": 3.827999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:59.694842+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.04888,
+  "input": 4,
+  "output": 100,
+  "total": 5962
+ }
+}

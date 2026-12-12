@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A bright red fire rune with a glowing white flame symbol, unlike the dark flame on the plain fire runes, and no other mark on it.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "2394eeb55d1f67686fa022c427cfbd233547bf6d76528f903a912caad83bf469",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2763,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A bright red fire rune with a glowing white flame symbol, unlike the dark flame on the plain fire runes, and no other mark on it.\"}",
+ "seconds": 3.890999999945052,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:32.490604+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.12243,
+  "input": 4,
+  "output": 103,
+  "total": 5969
+ }
+}

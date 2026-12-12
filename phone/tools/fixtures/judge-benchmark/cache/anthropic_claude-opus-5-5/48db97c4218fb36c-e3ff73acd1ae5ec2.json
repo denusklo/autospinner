@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue water drop with the dark wave symbol, and no ice, glow, ring, or corner mark on it.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "48db97c4218fb36c07a6c12bbf5fd366461a0ca496b9090dc426e861fa4c48c7",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2514,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain blue water drop with the dark wave symbol, and no ice, glow, ring, or corner mark on it.\"}",
+ "seconds": 3.687999999965541,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:36.899366+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.048687999999999995,
+  "input": 4,
+  "output": 92,
+  "total": 5950
+ }
+}

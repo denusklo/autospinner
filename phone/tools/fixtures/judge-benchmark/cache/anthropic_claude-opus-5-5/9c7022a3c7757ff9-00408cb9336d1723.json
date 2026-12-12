@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain green wood rune with its leaf symbol and no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "9c7022a3c7757ff948f8b5ca632f978aa774a96499216eba3c6e2a1836f09b4d",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2732,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain green wood rune with its leaf symbol and no overlay, glow or corner mark.\"}",
+ "seconds": 3.922000000020489,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:26.347662+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.048600000000000004,
+  "input": 4,
+  "output": 86,
+  "total": 5948
+ }
+}

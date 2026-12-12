@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.85,
+  "handling": "normal (no special rule)",
+  "reason": "A plain green rune with dark leaf symbols, matching the other wood runes on the board, with no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "18c63ad1f3b60533fc47c24910bdc529a8f4d430dfd7cc4a227e96e1324ad49e",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5118,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.85, \"reason\": \"A plain green rune with dark leaf symbols, matching the other wood runes on the board, with no overlay, glow or corner mark.\"}",
+ "seconds": 6.407000000006519,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:26.743252+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.052668,
+  "input": 4,
+  "output": 291,
+  "total": 6149
+ }
+}

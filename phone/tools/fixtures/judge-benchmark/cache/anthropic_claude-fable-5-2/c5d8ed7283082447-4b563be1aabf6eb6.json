@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "Blue teardrop rune with a bright white highlighted water symbol and glow, unlike the plain water rune above it, and no other marks.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "c5d8ed72830824478fd92fb65477a4efa151766456e30364305768b456f84951",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2401,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"Blue teardrop rune with a bright white highlighted water symbol and glow, unlike the plain water rune above it, and no other marks.\"}",
+ "seconds": 3.655999999959022,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:32.699558+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.12217,
+  "input": 4,
+  "output": 101,
+  "total": 5959
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.62,
+  "handling": "unknown",
+  "reason": "Red flame rune with red sparks radiating around it, which matches the End marker example on the sheet; the hint for that state does not decide the handling.",
+  "states": [
+   "end"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "9c125fa885d1db029048429ce341f2df92d5c86d5ef4906bfa17fe22e1c83ccb",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 5195,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"end\"], \"handling\": \"unknown\", \"confidence\": 0.62, \"reason\": \"Red flame rune with red sparks radiating around it, which matches the End marker example on the sheet; the hint for that state does not decide the handling.\"}",
+ "seconds": 6.453000000095926,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:13.269929+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.13465,
+  "input": 4,
+  "output": 349,
+  "total": 6211
+ }
+}

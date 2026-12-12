@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain yellow star-shaped rune with a cross symbol and no overlay mark, matching the light rune on the sheet.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ea7e5807d2327a9ea914346c8ed77c6173825982d643d0989fcb68deb797b0da",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3686,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain yellow star-shaped rune with a cross symbol and no overlay mark, matching the light rune on the sheet.\"}",
+ "seconds": 4.875,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:42.748774+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.048780000000000004,
+  "input": 4,
+  "output": 95,
+  "total": 5957
+ }
+}

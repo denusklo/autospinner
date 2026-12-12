@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain yellow star-shaped light rune with a dark cross symbol and no overlay or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "8ff220eb27a08c9775d8d212377964ffd84782f654aede5a95828328b2ece5db",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2454,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain yellow star-shaped light rune with a dark cross symbol and no overlay or corner mark.\"}",
+ "seconds": 3.6869999999180436,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:57.804357+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.04866,
+  "input": 4,
+  "output": 89,
+  "total": 5951
+ }
+}

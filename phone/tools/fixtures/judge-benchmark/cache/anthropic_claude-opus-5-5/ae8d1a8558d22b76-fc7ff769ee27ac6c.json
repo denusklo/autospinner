@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.85,
+  "handling": "normal (no special rule)",
+  "reason": "A plain purple rune with a dark crescent and no glow, ice, fog or other overlay matches the normal dark example.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ae8d1a8558d22b76f00f8c62a136c374701797cf270d202e3011e6cf69a476d7",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4161,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.85, \"reason\": \"A plain purple rune with a dark crescent and no glow, ice, fog or other overlay matches the normal dark example.\"}",
+ "seconds": 5.390999999945052,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:04.277678+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.051480000000000005,
+  "input": 4,
+  "output": 230,
+  "total": 6092
+ }
+}

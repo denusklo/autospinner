@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue water-drop rune shows its dark swirl symbol, with no ice, glow, ring, corner badge or other overlay.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "b57e64aab1d5fb5f17ef67bb97bc468c7bcf3267c3bc6c163e5c18be8bfd07a4",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2747,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain blue water-drop rune shows its dark swirl symbol, with no ice, glow, ring, corner badge or other overlay.\"}",
+ "seconds": 4.030999999959022,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:50.918624+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.048892,
+  "input": 4,
+  "output": 99,
+  "total": 5965
+ }
+}

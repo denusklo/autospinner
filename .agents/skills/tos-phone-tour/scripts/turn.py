@@ -4,6 +4,7 @@ import hashlib
 from contextlib import contextmanager
 from functools import lru_cache
 import json
+import os
 from pathlib import Path
 import re
 import subprocess as sp
@@ -2095,6 +2096,7 @@ def main(args):
         adb = drag.adb_command()
         output = a.run_dir / ('turn-loop-' + uuid4().hex)
         output.mkdir()
+        os.environ['TOS_JUDGE_RUN'], os.environ['TOS_JUDGE_TURN'] = str(a.run_dir), output.name   # work order 76: where a provisional judge answer was used (judge_store.context)
         result = run(a, adb, output)
     except Stop as e:
         result = dict(exit=2, reason=str(e), sent=0, down_attempted=False)

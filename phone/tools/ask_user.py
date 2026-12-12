@@ -3,10 +3,19 @@
 With --wait the tool then polls the user's answers on the review page (labels.csv, user-verified answers only)
 and prints them as JSON when every item of the question is answered. 'ask_user.py wait QUESTION' does the same
 for a question that already exists. Exit codes of the waiting modes: 0 answered, 2 timeout (report and stop),
-1 error or conflict. Never use it while a battle timer or a freeze is running."""
+1 error or conflict, 3 PROVISIONAL (see below). Never use it while a battle timer or a freeze is running.
+
+Judge (work order 76), environment ASK_USER_JUDGE (or --judge) = off | first | after:SECONDS, default off. With --wait on a plain rune
+question: `first` asks the judge model at once; `after:N` waits N seconds for the user and then asks the judge. A usable judge answer is
+printed as {"status": "provisional", ...} with exit 3: it is NOT a user answer, trains nothing, is listed for the user (`ask_user.py confirm`)
+and what it may open is decided by the policy of the device class (judge-policy.json). A judge `unknown` (or an error) changes nothing:
+the wait goes on as today. A decision, a card and a question with a text are never judged.
+
+  ask_user.py confirm [--list] [--key ID --verdict correct|wrong|skip]   the user confirms the provisional answers (picture in the terminal)"""
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -211,9 +220,76 @@ def check_wait_options(timeout, poll):
         raise WaitError(f'--poll must be a finite number of seconds from {MIN_POLL:g} to {MAX_POLL:g}.')
 
 
-def finish(review, summary, keys, timeout, poll, out):
-    """Wait and print the JSON result. Returns the exit code: 0 answered, 2 timeout."""
+PROVISIONAL_NOTE = ('PROVISIONAL: a judge model reading, NOT a user answer. It trains nothing and the user has not confirmed it. '
+                    'Whether a move may use it is decided by the pre-touch policy of the device class (judge-policy.json); on a real phone '
+                    'the default is no. Do not report it to the user as their answer.')
+
+
+def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None):
+    """Ask the judge about every item of KEYS. Returns the provisional payload (list of answers) only when EVERY item got a usable answer
+    AND each answer counts on this device class (judge-policy.json), else None: an unknown, an invalid reply, an error, a refusal (the user
+    settled the item), a partial result or an answer that does not count (a real phone, a low confidence) changes nothing and the wait goes on
+    with the user. A usable answer is stored as provisional even when it does not count (the user confirms it later). With several items,
+    answers that were already stored stay stored (and listed for the user) when a later item has none. If the user already answered an
+    item, nobody is asked."""
+    import judge
+    import judge_store
+    answers = []
+    try:
+        if any(judge_store.user_row(review, key) is not None for key in keys):
+            return None
+        for key in keys:
+            r = judge.provisional_answer(review, key, model, cache=cache, runner=runner, enemy_skill=enemy_skill)
+            print(f'judge {key[:12]}: {r["status"]}' + (f' ({r.get("reason")})' if r.get('reason') else ''), file=sys.stderr, flush=True)
+            if r['status'] != 'provisional':
+                return None
+            if not r['policy']['counts']:
+                print(f'judge {key[:12]}: the answer is stored for the user to confirm, but it does not count on this device '
+                      f'({r["policy"]["device_class"]}: {r["policy"]["reason"]}); the wait goes on with the user', file=sys.stderr, flush=True)
+                return None
+            usage = r.get('usage') or {}
+            print(f'judge {key[:12]}: {r["model"]} {usage.get("input", 0) + usage.get("cache_read", 0) + usage.get("cache_write", 0)} tokens in, '
+                  f'{usage.get("output", 0)} out, ${usage.get("cost", 0):.3f}' + (' (cached)' if r.get('cached') else ''), file=sys.stderr, flush=True)
+            meta = item(review, key)
+            answers.append(dict(id=key, col=meta.get('col'), row=meta.get('row'), kind=meta.get('kind'), provisional=True, who=r['who'],
+                                base=r['answer']['base'], states=r['answer']['states'], handling=r['answer']['handling'],
+                                confidence=r['answer']['confidence'], reason=r['answer']['reason'], policy=r['policy']))
+    except (ValueError, OSError, RuntimeError, KeyError) as error:
+        print(f'judge failed: {error}; the wait goes on with the user', file=sys.stderr, flush=True)
+        return None
+    return answers
+
+
+def finish(review, summary, keys, timeout, poll, out, judge_mode=('off', 0), judge=None):
+    """Wait and print the JSON result. Returns the exit code: 0 answered, 2 timeout, 3 provisional (work order 76).
+    JUDGE_MODE (kind, seconds) as judge_store.parse_mode; JUDGE() returns the provisional answers or None."""
     check_wait_options(timeout, poll)
+    kind, seconds = judge_mode
+    def provisional():
+        answers = judge() if judge else None
+        if answers is None:
+            return None
+        print(json.dumps(dict(status='provisional', question=summary.name, note=PROVISIONAL_NOTE, answers=answers), indent=1, ensure_ascii=True), file=out)
+        return 3
+    if kind == 'first' and judge:
+        code = provisional()
+        if code is not None:
+            return code
+    elif kind == 'after' and judge:
+        first = min(seconds, timeout)
+        print(f'Waiting {first:g} s for the user; then the judge model answers (provisional).', file=sys.stderr, flush=True)
+        status, answers, pending = wait_for_answers(review, keys, first, poll)
+        if status == 'answered':
+            print(json.dumps(dict(status='answered', question=summary.name, answers=answers), indent=1, ensure_ascii=True), file=out)
+            return 0
+        code = provisional()
+        if code is not None:
+            return code
+        timeout -= first
+        if timeout <= 0:
+            print(json.dumps(dict(status='timeout', question=summary.name, answered=[a['id'] for a in answers], pending=pending), indent=1, ensure_ascii=True), file=out)
+            print('Timeout: the user has not answered. Report this and stop; do not continue without the answer.', file=sys.stderr)
+            return 2
     print(f'Waiting for the user to answer {len(keys)} item(s) of {summary.name} on http://127.0.0.1:8765 '
           f'(timeout {timeout:g} s, poll {poll:g} s).', file=sys.stderr, flush=True)
     status, answers, pending = wait_for_answers(review, keys, timeout, poll)
@@ -239,6 +315,133 @@ class OneParser(argparse.ArgumentParser):
         raise UsageError(message)
 
 
+def _choose(stdin, out, title, options, many=False):
+    """Ask for one (or several, comma separated) of OPTIONS by number or name. Returns the choice (a list when MANY) or None at the end of input."""
+    print(title, file=out)
+    for n, name in enumerate(options, 1):
+        print(f'  {n:2d} {name}', file=out)
+    while True:
+        print('> ', end='', file=out, flush=True)
+        line = stdin.readline()
+        if not line:
+            return None
+        picked = []
+        for part in [x.strip() for x in line.split(',') if x.strip()]:
+            if part.isdigit() and 1 <= int(part) <= len(options):
+                picked.append(options[int(part) - 1])
+            elif part in options:
+                picked.append(part)
+            else:
+                picked = None
+                break
+        if picked and (many or len(picked) == 1):
+            return picked if many else picked[0]
+        print('Give the number or the name' + (' (several: separate with commas)' if many else '') + '.', file=out)
+
+
+def confirm_main(argv, out, stdin, runner=None):
+    """`ask_user.py confirm`: the user confirms or rejects the PROVISIONAL judge answers (work order 76).
+    --list prints them as JSON; --key ID --verdict wrong|skip --stamp TIME settles one without a terminal (TIME from --list; for wrong,
+    --base/--states/--handling give the user's own answer, else the item stays open for the review page or the pane form); without both
+    the terminal asks, with the crop drawn in block characters. Correct exists ONLY in the terminal dialog, and only when stdin is a real
+    terminal (work order 76 round 2: no command line turns a judge answer into the user's answer; an agent never runs this command itself).
+    Correct becomes a user answer and trains now (the normal learn path); wrong stops the answer at once and lists the moves that used it
+    (judge_store.mark_wrong, provisional-flagged.jsonl)."""
+    import blocks
+    import judge_store
+    import pane_answer
+    from model_store import DATASETS
+    p = OneParser(prog='ask_user.py confirm', description=confirm_main.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--list', action='store_true')
+    p.add_argument('--key')
+    p.add_argument('--verdict', choices=('wrong', 'skip'))
+    p.add_argument('--stamp', help='the time of the judge record that the user saw (--list); needed for wrong')
+    p.add_argument('--base')
+    p.add_argument('--states', help='the own states of the user for a wrong answer, separated by commas')
+    p.add_argument('--handling')
+    p.add_argument('--remarks', default='')
+    p.add_argument('--review', type=Path, default=REVIEW)
+    p.add_argument('--datasets', type=Path, default=DATASETS)
+    p.add_argument('--no-learn', action='store_true')
+    p.add_argument('--cols', type=int, default=26)
+    p.add_argument('--plain', action='store_true', help='block shades without colour codes')
+    try:
+        a = p.parse_args(argv)
+        review = a.review
+        if a.list:
+            print(json.dumps(pane_answer.pending(review), ensure_ascii=False, indent=1), file=out)
+            return 0
+        learn = not a.no_learn
+
+        def wrong_answer(key, base, states, handling, remarks):
+            """The user's own answer after 'wrong': stored through the normal path (save)."""
+            return pane_answer.save(dict(key=key, base=base, states=states, handling=handling, remarks=remarks), review, a.datasets, learn)
+        if a.key or a.verdict:
+            if not (a.key and a.verdict):
+                raise UsageError('--key and --verdict go together.')
+            result = pane_answer.confirm(a.key, a.verdict, review, a.datasets, learn, a.stamp)
+            if a.verdict == 'wrong' and a.base:
+                states = [x.strip() for x in (a.states or '').split(',') if x.strip()]
+                result['user_answer'] = wrong_answer(a.key, a.base, states, a.handling or '', a.remarks)
+            print(json.dumps(result, ensure_ascii=False), file=out)
+            return 0
+        shown = pane_answer.pending(review)['items']
+        if not shown:
+            print('No provisional judge answers wait for you.', file=out)
+            return 0
+        print(f'{len(shown)} provisional judge answer(s). [c] correct (becomes your answer and trains), [w] wrong (you answer), [s] skip, [q] quit.', file=out)
+        counts = dict(correct=0, wrong=0, skip=0)
+        for n, item_ in enumerate(shown, 1):
+            print(f'\n--- {n} of {len(shown)}: column {item_["col"]}, row {item_["row"]}   frame {item_["frame"]}', file=out)
+            try:
+                print('\n'.join(blocks.render(item_['crop'], a.cols, max(4, a.cols // 2), color=not a.plain)), file=out)
+            except (OSError, ValueError) as error:
+                print(f'(the crop cannot be drawn: {error}; open {item_["crop"]})', file=out)
+            print(f'judge {item_["model"]} says: type {item_["base"]}; states {", ".join(item_["states"])}; handling {item_["handling"]}', file=out)
+            print(f'confidence {item_["confidence"]:.2f}; reason: {item_["reason"]}; moves that used it so far: {item_["uses"]}', file=out)
+            print('the judge was told: ' + (item_.get('enemy_skill') or '(only the pictures and the fixed rules; no enemy skill text)'), file=out)
+            while True:
+                print('[c]orrect / [w]rong / [s]kip / [q]uit > ', end='', file=out, flush=True)
+                line = stdin.readline()
+                if not line:
+                    line = 'q'
+                choice = line.strip().lower()[:1]
+                if choice == 'c' and not stdin.isatty():
+                    print('Correct turns the judge answer into YOUR answer: it needs a real terminal and you at the keyboard. Not accepted here.', file=out)
+                    continue
+                if choice in ('c', 'w', 's', 'q'):
+                    break
+            if choice == 'q':
+                break
+            if choice == 's':
+                counts['skip'] += 1
+                continue
+            if choice == 'c':
+                pane_answer.confirm(item_['key'], 'correct', review, a.datasets, learn, item_['stamp'], 'terminal')
+                counts['correct'] += 1
+                print('Stored as YOUR answer.', file=out)
+                continue
+            flagged = pane_answer.confirm(item_['key'], 'wrong', review, a.datasets, learn, item_['stamp'])
+            counts['wrong'] += 1
+            if flagged['flagged']:
+                print(f'{len(flagged["flagged"])} move(s) used this answer; they are listed for the commander.', file=out)
+            import review_queue as rq
+            base = _choose(stdin, out, 'Your rune type:', list(rq.BASES))
+            states = _choose(stdin, out, 'Your rune states (several: separate with commas):', [x for x in rq.STATES if x != 'new'], many=True) if base else None
+            handling = _choose(stdin, out, 'Your handling:', list(rq.HANDLING)) if states else None
+            if not (base and states and handling):
+                print('No answer given: the item stays open for the review page or the pane form.', file=out)
+                break
+            wrong_answer(item_['key'], base, states, handling, a.remarks)
+            print('Stored as YOUR answer.', file=out)
+        print(f'Done: {counts["correct"]} correct, {counts["wrong"]} wrong, {counts["skip"]} skipped.', file=out)
+        return 0
+    except (UsageError, WaitError, ValueError, OSError, RuntimeError) as e:
+        print(json.dumps(dict(status='error', error=str(e)), ensure_ascii=True), file=out)
+        print(f'Error: {e}', file=sys.stderr)
+        return 1
+
+
 def _help(topic):
     import sys
     for stream in (sys.stdout, sys.stderr):
@@ -247,11 +450,30 @@ def _help(topic):
     return (Path(__file__).resolve().parents[2]/'.agents/skills/tos-phone-tour/scripts/help'/f'{topic}.txt').read_text(encoding='utf-8')
 
 
-def main(argv=None, out=None):
+def main(argv=None, out=None, judge_runner=None, stdin=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     out = out or sys.stdout
+    if argv and argv[0] == 'confirm':
+        return confirm_main(argv[1:], out, stdin or sys.stdin, judge_runner)
     waiting = bool(argv) and (argv[0] == 'wait' or any(
         a in ('--wait', '--timeout', '--poll') or a.startswith(('--timeout=', '--poll=')) for a in argv))
+
+    def judge_options(parser):
+        parser.add_argument('--judge', metavar='MODE', help='off | first | after:SECONDS (default: the environment variable ASK_USER_JUDGE, else off)')
+        parser.add_argument('--judge-model', metavar='MODEL', help='the judge model (default: ASK_USER_JUDGE_MODEL, else judge.DEFAULT_MODEL)')
+        parser.add_argument('--enemy-skill', default='', help='the enemy skill text of the wave, for the judge')
+
+    def judge_setup(a, review, keys, judgeable):
+        """(mode, judge callable) of this call. A wrong mode text is said and means off (no judge)."""
+        import judge_store
+        try:
+            mode = judge_store.parse_mode(a.judge if a.judge is not None else os.environ.get(judge_store.MODE_ENV))
+        except judge_store.StoreError as error:
+            print(f'Warning: {error}. The judge stays off.', file=sys.stderr)
+            return ('off', 0), None
+        if mode[0] == 'off' or not judgeable:
+            return ('off', 0), None
+        return mode, lambda: judge_all(review, keys, a.judge_model, a.enemy_skill, judge_runner)
     Parser = OneParser if waiting else argparse.ArgumentParser
     try:
         if argv and argv[0] == 'wait':
@@ -260,11 +482,18 @@ def main(argv=None, out=None):
             p.add_argument('--review', type=Path, default=REVIEW)
             p.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
             p.add_argument('--poll', type=float, default=DEFAULT_POLL)
+            judge_options(p)
             a = p.parse_args(argv[1:])
             review = a.review.resolve()
             check_wait_options(a.timeout, a.poll)
             summary = question_file(review, a.question)
-            return finish(review, summary, question_keys(summary), a.timeout, a.poll, out)
+            keys = question_keys(summary)
+            try:
+                plain = all(not item(review, k).get('question') and item(review, k).get('kind') == 'cells' for k in keys)
+            except (OSError, ValueError, KeyError):
+                plain = False   # an unreadable item: the wait reports it; no judge
+            mode, judge = judge_setup(a, review, keys, plain)
+            return finish(review, summary, keys, a.timeout, a.poll, out, mode, judge)
         p = Parser(epilog=_help('states'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
         p.add_argument('run', type=Path)
         p.add_argument('cells', nargs='*')
@@ -281,6 +510,7 @@ def main(argv=None, out=None):
         p.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT, metavar='SEC')
         p.add_argument('--poll', type=float, default=DEFAULT_POLL, metavar='SEC')
         p.add_argument('--review', type=Path, default=REVIEW, help='review folder (default: phone/datasets/review)')
+        judge_options(p)
         a = p.parse_args(argv)
         if bool(a.card) == bool(a.cells):
             p.error('Specify CELL... or --card COL,ROW.')
@@ -298,7 +528,8 @@ def main(argv=None, out=None):
             print(summary, file=out)
             return 0
         print(summary, file=sys.stderr, flush=True)
-        return finish(review, summary, keys, a.timeout, a.poll, out)
+        mode, judge = judge_setup(a, review, keys, not a.card and a.question is None)
+        return finish(review, summary, keys, a.timeout, a.poll, out, mode, judge)
     except (WaitError, UsageError, ValueError, OSError) as e:
         if waiting:  # the waiting modes always answer in JSON on stdout
             print(json.dumps(dict(status='error', error=str(e)), ensure_ascii=True), file=out)
@@ -311,4 +542,7 @@ def main(argv=None, out=None):
 
 
 if __name__ == '__main__':
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')   # the block picture needs UTF-8 also on a pipe
     sys.exit(main())

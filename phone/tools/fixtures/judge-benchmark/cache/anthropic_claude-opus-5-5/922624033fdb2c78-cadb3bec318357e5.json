@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.8,
+  "handling": "normal (no special rule)",
+  "reason": "A purple dark rune shows a bright white, highlighted crescent and a glowing centre, like the enhanced example, with no other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "922624033fdb2c7814c71774863a7bf18a5b8d4db219adb90fa598a7438ced2f",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5310,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.8, \"reason\": \"A purple dark rune shows a bright white, highlighted crescent and a glowing centre, like the enhanced example, with no other mark.\"}",
+ "seconds": 6.530999999959022,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:43.550795+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.052912,
+  "input": 4,
+  "output": 300,
+  "total": 6166
+ }
+}

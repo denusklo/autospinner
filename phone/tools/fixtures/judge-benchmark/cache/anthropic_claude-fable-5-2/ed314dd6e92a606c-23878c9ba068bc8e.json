@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain yellow star-shaped rune with a dark four-petal cross symbol and no overlay, glow or mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ed314dd6e92a606c25608376692844220b98131b29000e10453cf26f866187b7",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2427,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain yellow star-shaped rune with a dark four-petal cross symbol and no overlay, glow or mark.\"}",
+ "seconds": 3.562999999965541,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:34.528983+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.12185,
+  "input": 4,
+  "output": 93,
+  "total": 5955
+ }
+}

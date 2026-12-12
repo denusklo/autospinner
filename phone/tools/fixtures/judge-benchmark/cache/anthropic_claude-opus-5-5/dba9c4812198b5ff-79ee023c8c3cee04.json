@@ -1,0 +1,27 @@
+{
+ "answer": {
+  "base": null,
+  "confidence": 0.5,
+  "handling": null,
+  "reason": "The heart rune has a bright white glow with speckles that matches the unnamed 'New' example, and it could also be the sticky glow or the shocked light, so its state is not decided.",
+  "states": null,
+  "unknown": true
+ },
+ "crop_hash": "dba9c4812198b5ffef7be505b3f4367c3dbb900b42bedb5bd2bbd6f56ba0d535",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5857,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": true, \"confidence\": 0.5, \"reason\": \"The heart rune has a bright white glow with speckles that matches the unnamed 'New' example, and it could also be the sticky glow or the shocked light, so its state is not decided.\"}",
+ "seconds": 7.077999999979511,
+ "status": "unknown",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:57.337238+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.054852,
+  "input": 4,
+  "output": 397,
+  "total": 6263
+ }
+}

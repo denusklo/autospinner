@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue water drop with a dark swirl symbol and no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "950a77ab0ff317f6025231d5bbc3876410535956e42f734636de264cac93bb21",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3251,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain blue water drop with a dark swirl symbol and no overlay, glow or corner mark.\"}",
+ "seconds": 4.422000000020489,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:45.762118+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.048588,
+  "input": 4,
+  "output": 87,
+  "total": 5945
+ }
+}

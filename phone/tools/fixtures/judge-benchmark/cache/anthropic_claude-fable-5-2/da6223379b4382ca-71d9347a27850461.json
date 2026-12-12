@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "Yellow star-shaped light rune with a bright white glowing cross symbol and a more saturated body than the other light runes, with no other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "da6223379b4382cabe6773c7e486f18a05ccfb07a14b5f442476f07015312b4b",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2471,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"Yellow star-shaped light rune with a bright white glowing cross symbol and a more saturated body than the other light runes, with no other mark.\"}",
+ "seconds": 3.6869999999180436,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:27.837261+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.1223,
+  "input": 4,
+  "output": 102,
+  "total": 5964
+ }
+}

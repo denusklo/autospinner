@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.8,
+  "handling": "normal (no special rule)",
+  "reason": "A bright, glowing green wood rune whose leaf symbols are lit white-yellow instead of dark, which matches the enhanced highlight.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "129656a7a8737fa2c2cdcb79ec3fd5e8f2c11f169d734fe9d1e3ad7b68d053f8",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5056,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.8, \"reason\": \"A bright, glowing green wood rune whose leaf symbols are lit white-yellow instead of dark, which matches the enhanced highlight.\"}",
+ "seconds": 6.202999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:52.521357+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.051928,
+  "input": 4,
+  "output": 254,
+  "total": 6112
+ }
+}

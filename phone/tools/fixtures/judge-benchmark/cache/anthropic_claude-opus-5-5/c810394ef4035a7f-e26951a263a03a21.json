@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A plain red fire rune with a dark flame symbol and no overlay, unlike the white-flame enhanced fire rune at row 2.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "c810394ef4035a7faa34438105b160a7c7b2cbeae650e08bf22e1ce1a6e3fe5e",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3847,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A plain red fire rune with a dark flame symbol and no overlay, unlike the white-flame enhanced fire rune at row 2.\"}",
+ "seconds": 5.344000000040978,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:20.613992+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.05072,
+  "input": 4,
+  "output": 192,
+  "total": 6054
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "Purple rune with a bright white glowing crescent moon and brighter magenta body, matching the enhanced dark example, with no other marks.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "49a5a07637f8861685ad1b1d7fcb90e87ccd376c1a928b1795821b96872d45d4",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 3414,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"Purple rune with a bright white glowing crescent moon and brighter magenta body, matching the enhanced dark example, with no other marks.\"}",
+ "seconds": 4.718999999924563,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:51.323935+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.12238,
+  "input": 4,
+  "output": 102,
+  "total": 5968
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain yellow eight-point light rune with a dark cross symbol and no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "52f0e7b95f9c0ffd63240aaafc3aadb3d5127229de7f9b19a0557ab5b688d3d8",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2632,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain yellow eight-point light rune with a dark cross symbol and no overlay, glow or corner mark.\"}",
+ "seconds": 3.875,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:30.707803+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.0487,
+  "input": 4,
+  "output": 91,
+  "total": 5953
+ }
+}

@@ -47,6 +47,10 @@ class Rule:
     reason: str = ''
 
 
+def label_of(record):
+    return rune_label(record['base'], ';'.join(record['states']))
+
+
 def crop_hash(raw):
     if (not raw.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR') or
             raw[16:24] != (180).to_bytes(4, 'big') * 2):
@@ -57,8 +61,12 @@ def crop_hash(raw):
     return sha(crop.tobytes())
 
 
-def user_answers(review, public, portable, skipped=None, crops=None):
+def user_answers(review, public, portable, skipped=None, crops=None, provisional=None, provisional_out=None):
     """Yield (sample, time, pixels, base, state, handling) of every valid local and portable user answer.
+
+    Work order 76: PROVISIONAL is a list of (record, row) from judge_store.usable (the judge answers that the policy lets count on this
+    device class). Such an answer is read like a user answer, but only for a sample that has no user answer at all, never as an exemplar
+    (CROPS does not get its pixels) and never held. PROVISIONAL_OUT (a dict, optional) receives {sample: record} of the ones yielded.
 
     Work order 62: one local answer whose evidence is unusable (the source frame changed or is missing, the crop does not
     match the frame, an inconsistent row) is skipped ALONE. It is appended to SKIPPED as (key, reason) and its sample is
@@ -71,8 +79,13 @@ def user_answers(review, public, portable, skipped=None, crops=None):
 
     questions = QuestionIndex(review)
     local, blocked = [], set()
-    for key, r in sheet(review).items():
+    entries = list(sheet(review).items())
+    if provisional:
+        import judge_store
+        entries += judge_store.provisional_entries(review, entries, provisional, portable)
+    for key, r in entries:
         sample = None
+        prov = r.get('_provisional')
         try:
             meta = item(review, key)
             if meta['kind'] != 'cells':
@@ -82,9 +95,9 @@ def user_answers(review, public, portable, skipped=None, crops=None):
                 # A portable row has no local question ID. Do not let it bypass a block.
                 blocked.add(sample)
                 continue
-            if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
+            if r.get('answer') or (not prov and (r.get('source') != 'user' or r.get('who') != 'user')):
                 continue
-            if is_held(r):
+            if not prov and is_held(r):
                 # Work order 62 round 2 (review M1): an answer on hold (learn-hold.json) opens no rule, no kind and no exemplar,
                 # and no older answer of the cell takes its place (the same rule as board_answers.recent).
                 blocked.add(sample)
@@ -101,7 +114,9 @@ def user_answers(review, public, portable, skipped=None, crops=None):
             if datetime.fromisoformat(r.get('time') or '').utcoffset() is None:   # a bad time skips this answer alone (review 62 L)
                 raise ValueError('Missing user answer time offset.')
             local.append((sample, r['time'], pixels, base, state, handling))
-            if crops is not None:
+            if prov and provisional_out is not None:
+                provisional_out[sample] = prov
+            if crops is not None and not prov:   # a provisional answer is never an exemplar
                 crops[pixels] = (review / 'items' / key / 'crop.png').read_bytes()
         except (OSError, ValueError, KeyError, TypeError, cv2.error) as error:
             if sample is not None:
@@ -123,22 +138,49 @@ def user_answers(review, public, portable, skipped=None, crops=None):
 
 
 class KnownStates:
-    def __init__(self, review=REVIEW, public=None):
+    def __init__(self, review=REVIEW, public=None, provisional='auto', context=None, notify=None, serial=None):
+        """PROVISIONAL (work order 76): 'auto' reads the judge answers that judge-policy.json lets count on this device class (none on a real
+        phone by default); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
+        answer, never teaches (no exemplar), and every use prints one line and is logged (judge_store.log_use) with CONTEXT (run, turn);
+        NOTIFY(line) receives the line too. SERIAL: the serial of the device that gets the input (None: TOS_SERIAL), for the device class.
+        A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict."""
         review = Path(review)
+        self.review = review
         self.by_state = defaultdict(set)
         self.by_crop = defaultdict(set)
         self.conflicts = set()
         self.skipped = []   # (item key, reason) of every local answer that was skipped alone (work order 62)
         self._crops = {}    # pixel hash -> PNG bytes of the answered crops (the exemplars of the kinds)
+        self.device_class = ''
+        self.provisional_notes = []   # one line per provisional answer that was used
+        self._context, self._notify, self._noted = context, notify, set()
+        self._prov_crops, self._prov_keys, self._user_crops, self._user_keys = {}, defaultdict(list), set(), set()
+        if provisional == 'auto':
+            try:
+                import judge_store
+                provisional, self.device_class = judge_store.current(review, serial=serial)
+            except (OSError, ValueError, KeyError, TypeError) as error:   # a broken provisional store counts nothing
+                print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
+                provisional = []
+        if provisional and not self.device_class:
+            import judge_policy
+            self.device_class = judge_policy.device_class(None, serial)
         versions = defaultdict(dict)
         public = Path(public) if public is not None else review.parent / 'labelled'
         portable = catalogue(public)
-        for sample, when, pixels, base, state, handling in user_answers(review, public, portable, self.skipped, self._crops):
+        used = {}
+        extra = []   # the provisional answers: added after the user answers, only where they do not conflict
+        for sample, when, pixels, base, state, handling in user_answers(review, public, portable, self.skipped, self._crops, provisional or None, used):
             stamp = datetime.fromisoformat(when or '')
             if stamp.utcoffset() is None:
                 raise ValueError('Missing user answer time offset.')
             key = base, tuple(sorted(canonical_states(state_names(state))))   # work order 74: the old name shield is the state blessed
+            if sample in used:
+                extra.append((stamp, pixels, key, handling, used[sample]))
+                continue
             versions[sample].setdefault(stamp, set()).add((pixels, key, handling))
+            self._user_crops.add(pixels)
+            self._user_keys.add(key)
         for sample, history in versions.items():
             stamp = max(history)
             latest = history[stamp]
@@ -156,6 +198,40 @@ class KnownStates:
         for keys in self.by_crop.values():
             if len(keys) > 1:
                 self.conflicts.update(keys)
+        for stamp, pixels, key, handling, record in sorted(extra, key=lambda e: (e[0], e[4]['key'])):
+            # Work order 76 round 2: the user's answers decide first. A provisional answer that disagrees with them (the same pixels with another
+            # type or states, or the same type and states with another handling), or with an earlier provisional one, is dropped with one line.
+            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling})                 or key in self.conflicts
+            if clash:
+                line = (f'PROVISIONAL judge answer {record["key"][:12]} ({label_of(record)} / {record["handling"]}) dropped: it disagrees with a saved answer '
+                        f'for the same pixels or the same type and states; the saved answers are unchanged')
+                print(line, file=sys.stderr)
+                self.provisional_notes.append(line)
+                if self._notify:
+                    self._notify(line)
+                continue
+            self._prov_crops[pixels] = record
+            self._prov_keys[key].append(record)
+            if key not in self.by_state:
+                self.by_state[key].add(handling)
+            self.by_crop[pixels].add(key)
+
+    def _use(self, records, what):
+        """One line (printed, logged) for each provisional answer in RECORDS that decided something just now (once per answer and object)."""
+        import judge_store
+        for record in records:
+            mark = (record['key'], what)
+            if mark in self._noted:
+                continue
+            self._noted.add(mark)
+            line = judge_store.log_use(self.review, record, self.device_class or 'unknown', what, self._context)
+            self.provisional_notes.append(line)
+            if self._notify:
+                self._notify(line)
+
+    def _prov_of_keys(self, keys):
+        """The provisional records behind the answers for KEYS, when no user answer names the same type and states."""
+        return [r for k in keys if k not in self._user_keys for r in self._prov_keys.get(k, ())]
 
     def kind_handling(self, state):
         """(handling, '') or (None, reason): the handling the user gave for the rune state STATE (work order 62).
@@ -174,6 +250,7 @@ class KnownStates:
         handling, = handlings
         if handling == 'unknown':
             return None, f'the user answer for the state {state} has no handling rule'
+        self._use(self._prov_of_keys(keys), f'it names the state {state} ({handling})')
         return handling, ''
 
     def _plays_as_base(self, state, key):
@@ -211,6 +288,7 @@ class KnownStates:
             gone = f'; {len(self.skipped)} saved answer(s) skipped alone, first: {self.skipped[0][1]}' if self.skipped else ''
             return Rule(reason='no user answer for this base and state set' + gone)
         handling, = answers
+        self._use(self._prov_of_keys([key]), f'it names {base} / {state}')
         names = set(key[1])
         token = None
         if base in COLORS:
@@ -225,7 +303,8 @@ class KnownStates:
 
         For a cell that a reader already called unknown or special; it gives no token and no handling
         rule (use lookup for that). Same evidence rules as the other lookups."""
-        keys = self.by_crop.get(crop_hash(png), set())
+        png_hash = crop_hash(png)
+        keys = self.by_crop.get(png_hash, set())
         if len(keys) != 1:
             return False, 'no unique user answer for these pixels'
         key, = keys
@@ -237,6 +316,8 @@ class KnownStates:
             return False, 'the answer does not name a rune color'
         if handling == 'unknown':
             return False, 'the answer has no handling rule'
+        if png_hash in self._prov_crops and png_hash not in self._user_crops:
+            self._use([self._prov_crops[png_hash]], 'it covers an unknown or special cell')
         return True, ''
 
     def lookup_crop(self, png, *, disguise_ruled_out=False):

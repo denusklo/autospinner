@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A purple rune with a dark magenta crescent and no overlay, matching the other plain dark runes on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "a11cd549a89c0aa7fee28828f09406e5c5adc5d2b400f0557510a9d784cef854",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3509,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A purple rune with a dark magenta crescent and no overlay, matching the other plain dark runes on the board.\"}",
+ "seconds": 4.719000000040978,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:41.594168+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.050428,
+  "input": 4,
+  "output": 179,
+  "total": 6037
+ }
+}

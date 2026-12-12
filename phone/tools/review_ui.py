@@ -117,11 +117,79 @@ def prompt_content(review,key,meta,prompt,archive,wanted=None):
     return ''.join(parts)+esc(prompt[end:])
 
 
+def pending_judge(review):
+    """[record] of the provisional judge answers that wait for the user (work order 76); [] when the store cannot be read."""
+    try:
+        import judge_store
+        return judge_store.pending(review)
+    except (OSError,ValueError,KeyError,TypeError): return []
+
+
+def provisional_link(review):
+    return f'<a href="/provisional">Judge answers to confirm ({len(pending_judge(review))})</a>'
+
+
+def provisional_banner(review,key):
+    for r in pending_judge(review):
+        if r['key']==key:
+            return (f'<p class="judge"><b>The judge model {esc(r["model"])} answered this question</b> (provisional, not your answer): type {esc(r["base"])}; '
+                    f'states {esc(", ".join(r["states"]))}; handling {esc(r["handling"])}; confidence {r["confidence"]:.2f}. {esc(r["reason"])} '
+                    '<a href="/provisional">Confirm or reject it</a> or answer below (your answer replaces it).</p>')
+    return ''
+
+
+JUDGE_CSS=('.card{display:grid;grid-template-columns:200px 1fr;gap:18px;border:1px solid #607493;background:#fff;padding:12px;margin:14px 0}'
+           '.card img{width:180px;image-rendering:pixelated;border:3px solid #674481}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.row form{display:inline}')
+
+
+def provisional_page(review,token):
+    """The section 'Judge answers to confirm': each provisional answer with its picture; correct / wrong / skip (work order 76)."""
+    import judge_store
+    items=pending_judge(review)
+    head=('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Judge answers</title><style>'
+          +CSS+JUDGE_CSS+'</style><main><nav><a href="/">Review queue</a></nav><h1>Judge answers to confirm</h1>')
+    head+=('<p>A judge model read these runes before you did. Its answer is <b>provisional</b>: it does not train the classifier and is not your answer. '
+           '<b>Correct</b> turns it into your answer (it trains now). <b>Wrong</b> stops it at once, lists the moves that used it for the commander, and opens the normal form.</p>')
+    if not items: return head+'<p>No provisional answers wait for you.</p></main></html>'
+    for r in items:
+        d=judge_store.describe(review,r); k=r['key']
+        def button(verdict,label):
+            return (f'<form method="post" action="/confirm"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{k}">'
+                    f'<input type="hidden" name="stamp" value="{esc(r["time"])}"><input type="hidden" name="verdict" value="{verdict}"><button type="submit">{label}</button></form>')
+        head+=(f'<section class="card"><img src="/image/{k}/crop" alt="Rune at column {d["col"]}, row {d["row"]}"><div>'
+               f'<h2>Column {d["col"]}, row {d["row"]}</h2><p>Judge {esc(r["model"])}: type <b>{esc(r["base"])}</b>; states <b>{esc(", ".join(r["states"]))}</b>; '
+               f'handling <b>{esc(r["handling"])}</b>; confidence {r["confidence"]:.2f}.</p><p>{esc(r["reason"])}</p>'
+               f'<p class="hint">Moves that used it so far: {d["uses"]}. The judge was told: {esc(d["enemy_skill"]) or "only the pictures and the fixed rules (no enemy skill text)"}. '
+               f'<a href="/image/{k}/screen">Open the full screen</a></p>'
+               f'<div class="row">{button("correct","Correct (my answer)")}{button("wrong","Wrong (I answer)")}{button("skip","Skip")}</div></div></section>')
+    return head+'</main></html>'
+
+
+def settle_provisional(review,form,learn=None):
+    """POST /confirm: correct -> the user's answer through human_label (it trains: LEARN hook); wrong -> the answer stops, the moves that used it are
+    listed, and the caller opens the normal form; skip -> nothing. Returns the address to go to."""
+    import judge_store
+    key=form['id']; verdict=form['verdict']
+    record=judge_store.load(review).get(key)
+    if verdict not in ('correct','wrong','skip') or record is None or record['status']!='provisional' or judge_store.user_row(review,key) is not None:
+        raise ValueError('There is no open provisional answer for this item.')
+    if verdict=='skip': return '/provisional'
+    judge_store.check_stamp(record,form.get('stamp'))   # the page may have been open for hours: the answer must be the one that was shown
+    if verdict=='wrong':
+        judge_store.mark_wrong(review,key); return f'/?id={key}&view=unanswered'
+    f=judge_store.confirm_form(record,'page')
+    human_label(review,key,dict(base=f['base'],state=f['states'],handling=f['handling'],remarks=f['remarks'],new_state=''))
+    if learn:
+        try: learn(review,key)
+        except Exception as e: print('learn step failed:',e,file=sys.stderr)
+    return '/provisional'
+
+
 def page(review,key,token,view=None,archive=ARCHIVE):
     queue,saved,prompts,done,errors,blocked,view,ids=queue_view(review,key,view); items=dict(queue)
     style=CSS+'''nav{flex-wrap:wrap}a[aria-current]{font-weight:bold;text-decoration-thickness:3px}.badge{background:#dce7e5;color:#1b4941;padding:.15em .55em;border-radius:.4em;font-size:.86em}.prompt{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}legend{font-weight:600}.states{display:grid;gap:5px}.choice{display:grid;grid-template-columns:1.2em 54px 1fr;gap:10px;align-items:center;margin:0;padding:5px;border:1px solid #c5cfda;cursor:pointer}.choice:has(:checked){background:#fff;border-color:#324d78}.choice input{margin:0}.choice img{border-radius:4px}.choice small{display:block;font-weight:400;line-height:1.35}'''
     head='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rune and portrait review</title><style>'+style+'</style><main>'
-    head+='<nav aria-label="Queue filter">'+''.join(f'<a href="/?view={v}"'+(' aria-current="page"' if v==view else '')+f'>{title}</a>' for v,title in VIEWS.items())+'</nav>'
+    head+='<nav aria-label="Queue filter">'+''.join(f'<a href="/?view={v}"'+(' aria-current="page"' if v==view else '')+f'>{title}</a>' for v,title in VIEWS.items())+provisional_link(review)+'</nav>'
     if errors: head+='<p>Repair question summaries: '+', '.join(map(esc,sorted(errors)))+'.</p>'
     verified=catalogue(review.parent/'labelled')
     head+=f'<p>Verified samples in the portable dataset: {len(verified)}.</p>'
@@ -143,6 +211,7 @@ def page(review,key,token,view=None,archive=ARCHIVE):
     out=head+f'<header><h1>Recognition review</h1><span>{i+1} of {len(ids)}</span>{badge(key)}</header><div class="desk"><section><svg class="screen" viewBox="0 0 1080 2340" role="img" aria-label="{noun} at column {x}, row {y}"><image href="{image}" width="1080" height="2340"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#182638" stroke-width="13"/><rect x="{sx}" y="{sy}" width="{w}" height="{w}" fill="none" stroke="#ffe571" stroke-width="7"/></svg><a href="{image}">Open full screen</a></section>'
     out+=f'<section><div class="lens"><img src="{crop}" alt="Enlarged {noun.lower()} crop"><div><h2>{noun} at ({x}, {y})</h2><small>{esc(r["run"])}</small></div></div><p class="hint">{esc(", ".join(r["flags"]))}</p>'
     if 'detail' in r['files']: out+=f'<p><a href="{detail}">Open card detail</a></p>'
+    out+=provisional_banner(review,key)
     out+=f'<form method="post" action="/save"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{key}">'
     out+=f'<input type="hidden" name="view" value="{view}">'+actions(ids,i,view,'Top')
     if prompt:
@@ -207,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                 _,_,source,key=u.path.split('/'); self.reply(200,example_bytes(self.server.review,source,key),'image/png')
             elif u.path.startswith('/image/'):
                 _,_,key,target=u.path.split('/'); raw,mime=image_bytes(self.server.review,key,target,self.server.archive); self.reply(200,raw,mime)
+            elif u.path=='/provisional': self.reply(200,provisional_page(self.server.review,self.server.token),'text/html; charset=utf-8')
             elif u.path=='/end': self.reply(200,f'<p>End of this review pass. <a href="/?view={view or "unanswered"}">Return to the queue</a>.</p>','text/html; charset=utf-8')
             else: self.send_error(404)
         except (OSError,ValueError,KeyError): self.send_error(404,'Item or image unavailable')
@@ -215,13 +285,17 @@ class Handler(BaseHTTPRequestHandler):
         try: n=int(self.headers.get('Content-Length',0))
         except ValueError: n=0
         body=self.rfile.read(n) if 0<n<=65536 else b''  # read the body first: replying early and closing on unread data resets the connection
-        if self.path!='/save' or self.headers.get('Host')!=self.host() or self.headers.get('Origin','http://'+self.host())!='http://'+self.host(): return self.send_error(403)
+        if self.path not in ('/save','/confirm') or self.headers.get('Host')!=self.host() or self.headers.get('Origin','http://'+self.host())!='http://'+self.host(): return self.send_error(403)
         try:
             if not 0<n<=65536 or self.headers.get_content_type()!='application/x-www-form-urlencoded': return self.send_error(400)
             values=parse_qs(body.decode(),keep_blank_values=True,strict_parsing=True,max_num_fields=len(STATES)+8)
             if any(len(v)!=1 for k,v in values.items() if k!='state'): raise ValueError('Duplicate form field.')
             form={k:v if k=='state' else v[0] for k,v in values.items()}
             if not secrets.compare_digest(form.pop('token',''),self.server.token): return self.send_error(403)
+            if self.path=='/confirm':
+                if set(form)!={'id','verdict','stamp'}: raise ValueError('Unexpected form fields.')
+                destination=settle_provisional(self.server.review,form,getattr(self.server,'learn',None))
+                self.send_response(303); self.send_header('Location',destination); self.end_headers(); return
             key=form.pop('id'); *_,view,ids=queue_view(self.server.review,key,form.pop('view',None)); i=ids.index(key)
             human_label(self.server.review,key,form)
             learn=getattr(self.server,'learn',None)

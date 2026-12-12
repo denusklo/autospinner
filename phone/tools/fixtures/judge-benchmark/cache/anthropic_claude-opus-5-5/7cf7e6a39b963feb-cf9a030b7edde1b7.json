@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.55,
+  "handling": "normal (no special rule)",
+  "reason": "A wood leaf rune, brighter than the plain wood example, with pale highlighted leaves and green sparkles that suggest enhanced, though it could be a plain rune under bright lighting.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "7cf7e6a39b963febf4421a38bd500cdefb47326c8c5faa412e773724e25c38d2",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 9154,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.55, \"reason\": \"A wood leaf rune, brighter than the plain wood example, with pale highlighted leaves and green sparkles that suggest enhanced, though it could be a plain rune under bright lighting.\"}",
+ "seconds": 10.34299999999348,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:28.678382+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.060412,
+  "input": 4,
+  "output": 675,
+  "total": 6541
+ }
+}

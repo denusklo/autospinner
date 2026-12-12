@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.8,
+  "handling": "do not touch",
+  "reason": "A water rune with a bright pulsing glow, a greenish symbol and drifting green speckles matches the sticky example.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "989ad7ecdac48537123cb4ce2e6d8e4bc0da7fa92fd67a4756e1e08311a98e2c",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3697,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"water\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.8, \"reason\": \"A water rune with a bright pulsing glow, a greenish symbol and drifting green speckles matches the sticky example.\"}\n```",
+ "seconds": 4.875,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:58.411230+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.051840000000000004,
+  "input": 4,
+  "output": 248,
+  "total": 6110
+ }
+}

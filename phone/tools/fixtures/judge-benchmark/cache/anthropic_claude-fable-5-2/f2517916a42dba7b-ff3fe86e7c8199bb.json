@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.6,
+  "handling": "do not touch",
+  "reason": "A pink heart rune with a bright white glow bursting over the centre and faint green speckles at its left edge, like the sticky example, though an enhanced reading is not fully excluded.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "f2517916a42dba7bed932b623d66effe3631219a04eb6f02e9383b1b22df8aa4",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 4912,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.6, \"reason\": \"A pink heart rune with a bright white glow bursting over the centre and faint green speckles at its left edge, like the sticky example, though an enhanced reading is not fully excluded.\"}",
+ "seconds": 6.093999999924563,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:50.495784+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.13215,
+  "input": 4,
+  "output": 299,
+  "total": 6161
+ }
+}

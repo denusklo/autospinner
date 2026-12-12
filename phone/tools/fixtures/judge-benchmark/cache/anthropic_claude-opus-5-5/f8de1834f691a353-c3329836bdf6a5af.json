@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.55,
+  "handling": "do not touch",
+  "reason": "The heart rune has a bright white glow with grainy speckles over its centre and faint green specks at its edge, like the sticky example, though it could also be an enhanced or animating rune.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "f8de1834f691a3537dbff72ca4519362fe7047ea72f44a6cac31ebe2b5a388cb",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5753,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"heart\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.55, \"reason\": \"The heart rune has a bright white glow with grainy speckles over its centre and faint green specks at its edge, like the sticky example, though it could also be an enhanced or animating rune.\"}\n```",
+ "seconds": 6.937999999965541,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:57.956092+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.05494,
+  "input": 4,
+  "output": 403,
+  "total": 6265
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.8,
+  "handling": "normal (no special rule)",
+  "reason": "A heart rune with a bright white glowing body and highlighted heart symbol, brighter than the plain heart runes on the board, with no other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "a624a2b003bf345c39753e85106a3c7c4b6b05dc887f3db016af5d2568c80f14",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2808,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.8, \"reason\": \"A heart rune with a bright white glowing body and highlighted heart symbol, brighter than the plain heart runes on the board, with no other mark.\"}",
+ "seconds": 3.9380000000819564,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:02.148501+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5850,
+  "cost": 0.12224,
+  "input": 4,
+  "output": 104,
+  "total": 5958
+ }
+}

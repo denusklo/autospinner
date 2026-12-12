@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.85,
+  "handling": "normal (no special rule)",
+  "reason": "A plain pink heart rune shows a dark heart symbol with no overlay, ice, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "938faef5eb8f6224f1aef129fa7726d3dde2bca817d87592cd68d59688e11f5a",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4554,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.85, \"reason\": \"A plain pink heart rune shows a dark heart symbol with no overlay, ice, glow or corner mark.\"}",
+ "seconds": 5.734000000054948,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:58.733606+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.05160000000000001,
+  "input": 4,
+  "output": 236,
+  "total": 6098
+ }
+}

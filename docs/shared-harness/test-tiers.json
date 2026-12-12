@@ -22,6 +22,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
+    "phone/tools/test_judge.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,
     ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_replay_52.py": 3,

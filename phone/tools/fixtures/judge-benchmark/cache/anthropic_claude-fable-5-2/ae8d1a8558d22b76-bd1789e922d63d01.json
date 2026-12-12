@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "Purple rune with a dark crescent moon symbol and no overlay, glow, or corner mark, matching the plain dark runes on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ae8d1a8558d22b76f00f8c62a136c374701797cf270d202e3011e6cf69a476d7",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2764,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"Purple rune with a dark crescent moon symbol and no overlay, glow, or corner mark, matching the plain dark runes on the board.\"}",
+ "seconds": 4.032000000006519,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:11:00.818302+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.12217,
+  "input": 4,
+  "output": 101,
+  "total": 5959
+ }
+}

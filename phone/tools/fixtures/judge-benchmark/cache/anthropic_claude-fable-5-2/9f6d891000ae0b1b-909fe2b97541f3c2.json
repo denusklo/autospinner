@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain pink gem with a dark pink heart symbol and no overlay, mark or glow on it.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "9f6d891000ae0b1b0db8e2854b2c3e1de4863d1f934bf691cb777812a48714d9",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2447,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain pink gem with a dark pink heart symbol and no overlay, mark or glow on it.\"}",
+ "seconds": 3.7339999999385327,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:12.596374+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.12168,
+  "input": 4,
+  "output": 88,
+  "total": 5954
+ }
+}

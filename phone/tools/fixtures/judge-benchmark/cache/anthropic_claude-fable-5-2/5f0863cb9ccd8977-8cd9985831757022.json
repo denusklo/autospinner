@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.8,
+  "handling": "do not touch",
+  "reason": "Blue water drop with a bright pulsing glow in the centre and greenish speckles drifting around it, matching the sticky example on the sheet.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "5f0863cb9ccd89770b94e54952e68071c572946e17fa1a7051f8cffbf0a97f79",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 3505,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.8, \"reason\": \"Blue water drop with a bright pulsing glow in the centre and greenish speckles drifting around it, matching the sticky example on the sheet.\"}",
+ "seconds": 4.827999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:51.096740+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.1221,
+  "input": 4,
+  "output": 98,
+  "total": 5960
+ }
+}

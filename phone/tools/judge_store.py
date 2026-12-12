@@ -1,0 +1,405 @@
+"""Provisional answers of the judge model (work order 76). Never user answers.
+
+A judge (judge.py) reads a rune that the user has not answered yet. Its answer is stored HERE, in `provisional.jsonl` next to the
+review sheet, and never in `labels.csv`. That is what keeps it out of learning by construction: every reader of user answers
+(learn.py, labelled.persist, retrain, state_examples, known_states, board_answers) reads labels.csv and takes rows with
+who == 'user'; none of them opens this file. Only the pre-touch checks read it, through usable(), and only as far as the policy
+(judge_policy.py) allows for the device class. A provisional answer is therefore never labelled data, never an exemplar and never
+trains the classifier. It is listed for the user (pending()), who confirms it (confirm_form(): then it becomes a normal user answer
+through the normal path) or replaces it (mark_wrong(): the moves that used it are listed for the commander).
+
+Record (one JSON per line, one per review item; the newest judge answer replaces the older one):
+  key, who 'judge:<model>', model, time, base, states, handling, confidence 0..1, reason, status
+  status: provisional | confirmed | wrong | superseded
+Other files in the review folder: provisional-use.jsonl (one line per use in a pre-touch check: run, turn, device class),
+provisional-flagged.jsonl (the moves that used an answer the user then called wrong).
+"""
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+
+import review_queue as q
+
+STORE = 'provisional.jsonl'
+USE_LOG = 'provisional-use.jsonl'
+FLAGGED = 'provisional-flagged.jsonl'
+STATUSES = ('provisional', 'confirmed', 'wrong', 'superseded')
+RUN_ENV, TURN_ENV = 'TOS_JUDGE_RUN', 'TOS_JUDGE_TURN'
+
+
+class StoreError(ValueError):
+    pass
+
+
+MODE_ENV = 'ASK_USER_JUDGE'
+
+
+def parse_mode(text):
+    """('off', 0), ('first', 0) or ('after', SECONDS) from the value of ASK_USER_JUDGE (off | first | after:SECONDS). An empty value is off;
+    a value that is not one of the three raises StoreError (the callers say so and stay at off: no judge)."""
+    text = (text or '').strip().lower()
+    if text in ('', 'off'):
+        return 'off', 0
+    if text == 'first':
+        return 'first', 0
+    kind, _, seconds = text.partition(':')
+    if kind == 'after' and seconds.replace('.', '', 1).isdigit() and 0 < float(seconds) <= 86400:
+        return 'after', float(seconds)
+    raise StoreError(f'{MODE_ENV} must be off, first or after:SECONDS (SECONDS from above 0 to 86400), not {text!r}')
+
+
+def paths(review):
+    review = Path(review)
+    return review / STORE, review / USE_LOG, review / FLAGGED
+
+
+# ---------------------------------------------------------------------------------------------------- the answer
+def clean_answer(base, states, handling):
+    """(base, [states], handling) after the state rules of work order 50 (the same as pane_answer.normalise): 'normal' means no state,
+    a question-mark rune (hidden) has type unknown; the old name shield reads as blessed. Raises StoreError for anything unknown."""
+    if base not in q.BASES:
+        raise StoreError(f'unknown rune type {base!r}')
+    if handling in ('normal',):
+        handling = q.ORDINARY
+    if handling not in q.HANDLING:
+        raise StoreError(f'unknown handling {handling!r}')
+    if not isinstance(states, (list, tuple)) or not states:
+        raise StoreError('no rune state')
+    names = []
+    for s in states:
+        s = 'blessed' if s == 'shield' else s
+        if s not in q.STATES or s == 'new':
+            raise StoreError(f'unknown rune state {s!r}')
+        if s not in names:
+            names.append(s)
+    names = q.drop_normal(names)
+    if 'hidden' in names:
+        base = 'unknown'
+    return base, [s for s in q.STATES if s in names], handling
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def make_record(key, model, answer, when=None, enemy_skill=''):
+    """The record of a judge ANSWER (judge.py: base, states, handling, confidence, reason) for the review item KEY. ENEMY_SKILL: the text the
+    judge was told besides the pictures; it is stored so that the user sees it when confirming (work order 76 round 2)."""
+    base, states, handling = clean_answer(answer.get('base'), answer.get('states'), answer.get('handling'))
+    confidence = answer.get('confidence')
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(confidence) or not 0 <= confidence <= 1:
+        raise StoreError('the confidence must be a number from 0 to 1')
+    return dict(key=key, who='judge:' + model, model=model, time=when or timestamp(), base=base, states=states, handling=handling,
+                confidence=float(confidence), reason=str(answer.get('reason') or '')[:600], status='provisional',
+                enemy_skill=str(enemy_skill or '').strip()[:3000])
+
+
+def label_of(record):
+    return q.rune_label(record['base'], ';'.join(record['states']))
+
+
+def same_answer(record, row):
+    """True when the user ROW (a labels.csv row) says what the judge RECORD says: type, the states (merged names read alike), handling."""
+    states = q.canonical_states(q.state_names(row.get('state') or ''))
+    return (row.get('base') == record['base'] and set(states) == set(q.canonical_states(record['states']))
+            and row.get('handling') == record['handling'])
+
+
+# ---------------------------------------------------------------------------------------------------- the file
+def _valid(record):
+    if not isinstance(record, dict) or record.get('status') not in STATUSES or not isinstance(record.get('key'), str):
+        raise StoreError('not a provisional record')
+    clean = dict(record)
+    base, states, handling = clean_answer(record.get('base'), record.get('states'), record.get('handling'))
+    if (base, states, handling) != (record['base'], list(record['states']), record['handling']):
+        raise StoreError('record is not in its canonical form')
+    if not str(record.get('who', '')).startswith('judge:') or record['who'] != 'judge:' + str(record.get('model')):
+        raise StoreError('who must be judge:<model>')
+    if datetime.fromisoformat(record.get('time') or '').utcoffset() is None:
+        raise StoreError('the time needs an offset')
+    c = record.get('confidence')
+    if isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c) or not 0 <= c <= 1:
+        raise StoreError('bad confidence')
+    return clean
+
+
+def load(review, skipped=None):
+    """{item key: record}. A line that is not a valid record is skipped alone (appended to SKIPPED as text), never trusted."""
+    path = paths(review)[0]
+    records = {}
+    if not path.is_file():
+        return records
+    for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            records_ = _valid(json.loads(line))
+            records[records_['key']] = records_
+        except (ValueError, TypeError, KeyError) as error:
+            if skipped is not None:
+                skipped.append(f'{path.name} line {number}: {error}')
+    return records
+
+
+def _locked(review, update):
+    review = q.store(review)
+    review.mkdir(parents=True, exist_ok=True)
+    lock = review / 'provisional.lock'
+    try:
+        if time.time() - lock.stat().st_mtime > 60:   # a lock left by a killed process
+            lock.unlink()
+    except OSError:
+        pass
+    end = time.monotonic() + 10
+    while True:
+        try:
+            with lock.open('x'):
+                break
+        except FileExistsError:
+            if time.monotonic() > end:
+                raise StoreError('the provisional store is locked by another process')
+            time.sleep(0.05)
+    try:
+        rows = load(review)
+        result = update(rows)
+        path = paths(review)[0]
+        with tempfile.NamedTemporaryFile(mode='w', dir=review, encoding='utf-8', newline='\n', delete=False) as tmp:
+            for record in rows.values():
+                tmp.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + '\n')
+        for attempt in range(100):
+            try:
+                os.replace(tmp.name, path)
+                break
+            except PermissionError:
+                if attempt == 99:
+                    raise
+                time.sleep(0.02)
+        return result
+    finally:
+        lock.unlink()
+
+
+def put(review, record):
+    """Store (replace) the provisional answer of one item. The item must be a rune question without free text. Work order 76 round 2: a verdict
+    of the user is final. An item whose answer the user called wrong, or that the user answered, takes no new provisional answer (StoreError):
+    the judge cannot bring a rejected answer back, not even from its cache."""
+    record = _valid(record)
+    meta = q.item(review, record['key'])
+    if meta['kind'] != 'cells' or q.QuestionIndex(review).prompt(record['key'], meta):
+        raise StoreError('a provisional answer exists only for a plain rune question')
+    if user_row(review, record['key']) is not None:
+        raise StoreError('the user has answered this item')
+
+    def add(rows):
+        old = rows.get(record['key'])
+        if old and old['status'] in ('wrong', 'confirmed'):
+            raise StoreError(f'the user already settled the judge answer of this item ({old["status"]}); it takes no new one')
+        rows[record['key']] = record
+    return _locked(review, add)
+
+
+def set_status(review, key, status, **extra):
+    if status not in STATUSES:
+        raise StoreError(f'unknown status {status}')
+
+    def change(rows):
+        if key not in rows:
+            return None
+        rows[key] = dict(rows[key], status=status, status_time=timestamp(), **extra)
+        return rows[key]
+    return _locked(review, change)
+
+
+# ---------------------------------------------------------------------------------------------------- user view
+def user_row(review, key, rows=None):
+    """The saved USER answer of an item (labels.csv, who user, a rune answer) or None. ROWS: the sheet, when the caller has read it."""
+    row = (q.sheet(review) if rows is None else rows).get(key)
+    if row and row.get('who') == 'user' and row.get('source') == 'user' and row.get('label') and not row.get('answer'):
+        return row
+    return None
+
+
+def pending(review):
+    """[record] of the provisional answers the user has not settled: status provisional and no user answer for the item yet."""
+    out = []
+    rows = q.sheet(review)
+    for key, record in load(review).items():
+        if record['status'] == 'provisional' and user_row(review, key, rows) is None:
+            out.append(record)
+    return sorted(out, key=lambda r: (r['time'], r['key']))
+
+
+def describe(review, record):
+    """What the confirm views show: the record, its crop file, the frame, the cell and the number of uses so far."""
+    meta = q.item(review, record['key'])
+    return dict(record, crop=str(Path(review) / 'items' / record['key'] / 'crop.png'), frame=meta['files'].get('pre', ''),
+                col=meta.get('col'), row=meta.get('row'), label=label_of(record), uses=len(uses(review, record['key'])),
+                enemy_skill=record.get('enemy_skill', ''), stamp=record['time'])
+
+
+CHANNELS = ('pane', 'page', 'terminal')   # the places where the user themselves confirms (the pi pane, the review page, a terminal)
+
+
+def confirm_form(record, channel='', remark=''):
+    """The pane_answer payload (key, base, states, handling, remarks) that stores this answer as the USER's answer. The caller runs
+    pane_answer.save, the normal path: human_label, then learn.py. Only the user's 'correct' reaches here; the channel is written into the remark."""
+    return dict(key=record['key'], base=record['base'], states=list(record['states']), handling=record['handling'],
+                remarks=remark or f'confirmed by the user in the {channel or "unknown channel"}: judge answer of {record["model"]} (confidence {record["confidence"]:.2f})')
+
+
+def check_stamp(record, stamp):
+    """The verdict must be about the judge answer that the user saw: STAMP is the time of that record. Raises StoreError otherwise."""
+    if not stamp or stamp != record['time']:
+        raise StoreError('The judge answer changed (or the verdict has no stamp): look at the answer again before you confirm it.')
+
+
+# ---------------------------------------------------------------------------------------------------- uses
+def context(run=None, turn=None):
+    return dict(run=str(run or os.environ.get(RUN_ENV) or os.getcwd()), turn=str(turn or os.environ.get(TURN_ENV) or ''))
+
+
+def _append(review, name, line):
+    """Append one JSON line to a log file of the review folder. Under the eval marker the real store is not written: the line goes to
+    a file in the temp folder instead (the caller also prints it)."""
+    path = Path(review) / name
+    try:
+        q.store(review)
+    except q.SandboxRefused:
+        path = Path(tempfile.gettempdir()) / ('tos-judge-' + name)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a', encoding='utf-8') as out:
+            out.write(json.dumps(line, ensure_ascii=False, sort_keys=True) + '\n')
+    except OSError as error:
+        print(f'warning: could not log the use of a provisional answer to {path}: {error}', file=sys.stderr)
+    return path
+
+
+def log_use(review, record, klass, what, where=None):
+    """Log and print ONE line for a use of a provisional answer in a pre-touch check. Returns the printed line."""
+    where = where or context()
+    line = (f'PROVISIONAL judge answer used ({klass}): item {record["key"][:12]} {label_of(record)} / {record["handling"]} by {record["model"]} '
+            f'confidence {record["confidence"]:.2f}, NOT confirmed by the user; {what}')
+    print(line, file=sys.stderr, flush=True)
+    _append(review, USE_LOG, dict(time=timestamp(), key=record['key'], model=record['model'], confidence=record['confidence'],
+                                  device_class=klass, what=what, run=where['run'], turn=where['turn'], answer=label_of(record),
+                                  handling=record['handling']))
+    return line
+
+
+def uses(review, key=None):
+    path = paths(review)[1]
+    out = []
+    if path.is_file():
+        for line in path.read_text(encoding='utf-8').splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and (key is None or row.get('key') == key):
+                out.append(row)
+    return out
+
+
+def flagged(review):
+    path = paths(review)[2]
+    return [json.loads(x) for x in path.read_text(encoding='utf-8').splitlines() if x.strip()] if path.is_file() else []
+
+
+def mark_wrong(review, key, user=None):
+    """The user says the judge was wrong: the answer stops counting at once, and every move that used it is written to the flagged
+    list (run folder, turn) for the commander. USER: the user's answer (a dict) when known. Returns the list of flagged uses."""
+    record = set_status(review, key, 'wrong')
+    if record is None:
+        return []
+    hits = uses(review, key)
+    for use in hits:
+        _append(review, FLAGGED, dict(flagged=timestamp(), key=key, run=use.get('run'), turn=use.get('turn'), used_at=use.get('time'),
+                                       device_class=use.get('device_class'), judge_answer=label_of(record), judge_handling=record['handling'],
+                                       judge_model=record['model'], judge_confidence=record['confidence'], user_answer=user or None))
+    if hits:
+        print(f'{len(hits)} move(s) used the wrong provisional answer {key[:12]}: listed in {paths(review)[2]}', file=sys.stderr)
+    return hits
+
+
+def reconcile(review, key, row):
+    """Called by review_queue.human_label after the USER saved a rune answer ROW for item KEY: a judge answer for it is settled.
+    The same answer: confirmed. Another one: wrong (the moves that used it are flagged). Returns the new status or None."""
+    record = load(review).get(key)
+    if record is None or record['status'] != 'provisional':
+        return None
+    if same_answer(record, row):
+        set_status(review, key, 'confirmed')
+        return 'confirmed'
+    mark_wrong(review, key, user=dict(base=row.get('base'), state=row.get('state'), handling=row.get('handling')))
+    return 'wrong'
+
+
+# ---------------------------------------------------------------------------------------------------- the pre-touch view
+def usable(review, policy, klass):
+    """[(record, row)]: provisional answers that the POLICY lets count like a user answer on a device of class KLASS. ROW is shaped
+    like a labels.csv row (so the pre-touch readers can validate it like one) and carries _provisional = the record, who judge:<model>,
+    source 'judge'. An item with a user answer, a wrong / confirmed answer, or a record that does not pass the policy is left out."""
+    import judge_policy
+    out = []
+    rows = index = None
+    for key, record in load(review).items():
+        if record['status'] != 'provisional':
+            continue
+        ok, _ = judge_policy.decide(record, policy, klass)
+        if not ok:
+            continue
+        if rows is None:   # read the sheet and the questions once, and only when a record passes the policy
+            rows, index = q.sheet(review), q.QuestionIndex(review)
+        try:
+            meta = q.item(review, key)
+            if meta['kind'] != 'cells' or index.prompt(key, meta) or user_row(review, key, rows) is not None:
+                continue
+            row = dict(id=key, label=label_of(record), source='judge', who=record['who'], time=record['time'], base=record['base'],
+                       state=';'.join(record['states']), handling=record['handling'], answer='', remarks='', extra='',
+                       evidence=meta['files']['pre'], _provisional=record)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        out.append((record, row))
+    return out
+
+
+def provisional_entries(review, entries, provisional, portable=()):
+    """[(key, row)] of the PROVISIONAL (record, row) pairs (usable()) to read next to ENTRIES, the (key, row) pairs of the review sheet.
+    Only for a cell that has no user answer in ENTRIES and none in PORTABLE (the portable labelled rows, by sample key): a user answer
+    always wins, and a user answer that is invalid or held blocks the cell for the judge answer too (the callers block that sample)."""
+    import labelled
+    have = set(portable)
+    for key, row in entries:
+        if row.get('who') == 'user' and row.get('source') == 'user' and row.get('label') and not row.get('answer'):
+            try:
+                have.add(labelled.sample_key(q.item(review, key)))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    out = []
+    for record, row in provisional:
+        try:
+            sample = labelled.sample_key(q.item(review, row['id']))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if sample not in have:
+            out.append((row['id'], row))
+    return out
+
+
+def current(review, env=None, path=None, serial=None):
+    """usable() for this process: the device class (SERIAL: the device that gets the input, see judge_policy.device_class), the policy file.
+    A broken policy counts nothing."""
+    import judge_policy
+    if not paths(review)[0].is_file():
+        return [], judge_policy.device_class(env, serial)
+    policy, klass, error = judge_policy.effective(None, path, env, serial)
+    if policy is None:
+        print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
+        return [], klass
+    return usable(review, policy, klass), klass

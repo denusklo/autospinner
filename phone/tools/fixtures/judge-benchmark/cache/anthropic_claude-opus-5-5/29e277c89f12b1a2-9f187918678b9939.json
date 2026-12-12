@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain pink heart rune with no ice, glow, badge, shield or other mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "29e277c89f12b1a22fbe54e4a0f16f81bfe81915e4174578305caee1401b6cf0",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2298,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain pink heart rune with no ice, glow, badge, shield or other mark.\"}",
+ "seconds": 3.5,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:08.126896+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.048572,
+  "input": 4,
+  "output": 83,
+  "total": 5949
+ }
+}

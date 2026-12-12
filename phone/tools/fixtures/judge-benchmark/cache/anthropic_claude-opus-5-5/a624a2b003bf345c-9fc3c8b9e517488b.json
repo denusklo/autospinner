@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.55,
+  "handling": "normal (no special rule)",
+  "reason": "A heart rune with a bright white glow and a pale highlighted heart symbol looks enhanced, though the glow could also be a sticky pulse.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "a624a2b003bf345c39753e85106a3c7c4b6b05dc887f3db016af5d2568c80f14",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 5604,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.55, \"reason\": \"A heart rune with a bright white glow and a pale highlighted heart symbol looks enhanced, though the glow could also be a sticky pulse.\"}",
+ "seconds": 6.75,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:12.419650+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.054372000000000004,
+  "input": 4,
+  "output": 373,
+  "total": 6239
+ }
+}

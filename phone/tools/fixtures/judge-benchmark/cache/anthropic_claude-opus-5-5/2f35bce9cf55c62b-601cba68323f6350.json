@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue water-drop rune with the dark water symbol and no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "2f35bce9cf55c62b6279f331d9a1434edb54d2b863948569336c4ded697a3f04",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2604,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain blue water-drop rune with the dark water symbol and no overlay, glow or corner mark.\"}",
+ "seconds": 3.780999999959022,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:31.259211+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.04864,
+  "input": 4,
+  "output": 88,
+  "total": 5950
+ }
+}

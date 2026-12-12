@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue teardrop rune with the water swirl symbol and no overlay, mark or glow.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ea7031cd1bc92fb71677c1f3ece01266eafa46ea97d03301e7e36419cf5d30a6",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 3237,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain blue teardrop rune with the water swirl symbol and no overlay, mark or glow.\"}",
+ "seconds": 4.359000000054948,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:11:52.818342+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.12163,
+  "input": 4,
+  "output": 87,
+  "total": 5953
+ }
+}

@@ -1,0 +1,4239 @@
+{
+ "prompt_version": "wo76-2",
+ "model": "anthropic/claude-opus-5-5",
+ "summary": {
+  "n": 95,
+  "answered": 94,
+  "unknown": 1,
+  "invalid": 0,
+  "errors": 0,
+  "type_ok": 93,
+  "state_ok": 91,
+  "both_ok": 90,
+  "handling_ok": 74,
+  "rates": {
+   "type": 0.9789,
+   "state": 0.9579,
+   "both": 0.9474
+  },
+  "by_state": {
+   "normal": {
+    "n": 71,
+    "answered": 71,
+    "type_ok": 71,
+    "state_ok": 71,
+    "both_ok": 71,
+    "unknown": 0
+   },
+   "weathered": {
+    "n": 1,
+    "answered": 1,
+    "type_ok": 1,
+    "state_ok": 1,
+    "both_ok": 1,
+    "unknown": 0
+   },
+   "enhanced": {
+    "n": 12,
+    "answered": 12,
+    "type_ok": 11,
+    "state_ok": 11,
+    "both_ok": 10,
+    "unknown": 0
+   },
+   "iced": {
+    "n": 2,
+    "answered": 2,
+    "type_ok": 2,
+    "state_ok": 1,
+    "both_ok": 1,
+    "unknown": 0
+   },
+   "end": {
+    "n": 1,
+    "answered": 1,
+    "type_ok": 1,
+    "state_ok": 1,
+    "both_ok": 1,
+    "unknown": 0
+   },
+   "locked": {
+    "n": 1,
+    "answered": 1,
+    "type_ok": 1,
+    "state_ok": 0,
+    "both_ok": 0,
+    "unknown": 0
+   },
+   "go": {
+    "n": 1,
+    "answered": 1,
+    "type_ok": 1,
+    "state_ok": 1,
+    "both_ok": 1,
+    "unknown": 0
+   },
+   "sticky": {
+    "n": 6,
+    "answered": 5,
+    "type_ok": 5,
+    "state_ok": 5,
+    "both_ok": 5,
+    "unknown": 1
+   }
+  },
+  "thresholds": [
+   {
+    "threshold": 0.5,
+    "answered": 94,
+    "correct": 90,
+    "wrong": 4
+   },
+   {
+    "threshold": 0.6,
+    "answered": 90,
+    "correct": 88,
+    "wrong": 2
+   },
+   {
+    "threshold": 0.7,
+    "answered": 88,
+    "correct": 86,
+    "wrong": 2
+   },
+   {
+    "threshold": 0.8,
+    "answered": 83,
+    "correct": 83,
+    "wrong": 0
+   },
+   {
+    "threshold": 0.85,
+    "answered": 77,
+    "correct": 77,
+    "wrong": 0
+   },
+   {
+    "threshold": 0.9,
+    "answered": 56,
+    "correct": 56,
+    "wrong": 0
+   },
+   {
+    "threshold": 0.95,
+    "answered": 0,
+    "correct": 0,
+    "wrong": 0
+   },
+   {
+    "threshold": 0.98,
+    "answered": 0,
+    "correct": 0,
+    "wrong": 0
+   }
+  ],
+  "confidently_wrong": [],
+  "tokens": {
+   "input": 364,
+   "output": 15055,
+   "cache_read": 0,
+   "cache_write": 533002
+  },
+  "cost": 4.5666,
+  "seconds_per_answer": 4.8,
+  "model_seconds_per_answer": 3.5
+ },
+ "rows": [
+  {
+   "key": "140864c94ae73ede6d6dd130abfb93366a34518b8a0abe7359808e044408ace3",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\140864c94ae73ede6d6dd130abfb93366a34518b8a0abe7359808e044408ace3\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "base": "light",
+    "confidence": 0.9,
+    "handling": "normal (no special rule)",
+    "reason": "A plain yellow star-shaped rune with a dark cross symbol and no overlay or corner mark, matching the normal light rune.",
+    "states": [
+     "normal"
+    ],
+    "unknown": false
+   },
+   "error": null,
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 5854,
+    "cost": 0.048788,
+    "input": 4,
+    "output": 97,
+    "total": 5955
+   },
+   "seconds": 3.719000000040978,
+   "model_ms": 2584,
+   "cached": true,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "14bb3f2673a5892d9e586525e1e3791ca8ddcf7152746fdf227b619e36a02a2a",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\14bb3f2673a5892d9e586525e1e3791ca8ddcf7152746fdf227b619e36a02a2a\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain green rune with the dark leaf symbol and no overlay, badge or glow, matching the wood example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 155,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6017,
+    "cost": 0.049980000000000004
+   },
+   "seconds": 6.0,
+   "model_ms": 4656,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "14c6928a65a9ab55782253aa681af5b14dce7e8fd288211320b0dc8153f0da82",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\14c6928a65a9ab55782253aa681af5b14dce7e8fd288211320b0dc8153f0da82\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain pink heart rune with no ice, fog, glow, shield, badge or other overlay."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5945,
+    "cost": 0.048588
+   },
+   "seconds": 4.015999999945052,
+   "model_ms": 2668,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "3a7c1acb1ee14a40de56b3cd7c5e1d03c287df57f1f992cb1e5a5dcd9c576dc2",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\3a7c1acb1ee14a40de56b3cd7c5e1d03c287df57f1f992cb1e5a5dcd9c576dc2\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain pink heart rune with no overlay, glow or corner mark, matching the other heart runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5957,
+    "cost": 0.048732
+   },
+   "seconds": 3.98499999998603,
+   "model_ms": 2641,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "8c904d8388f97f9f604920e8e2af1d050211712ae91a511505f410fcf1a87588",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\8c904d8388f97f9f604920e8e2af1d050211712ae91a511505f410fcf1a87588\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A plain red fire rune with a dark flame symbol and no overlay, unlike the white-flame enhanced fire rune at row 2."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 192,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6054,
+    "cost": 0.05072
+   },
+   "seconds": 5.344000000040978,
+   "model_ms": 3847,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "dd6ee31a513c70105715752800275ba6a00490d5635c6bb961934f4c923c5720",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\dd6ee31a513c70105715752800275ba6a00490d5635c6bb961934f4c923c5720\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain pink heart rune with an ordinary heart symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 90,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5956,
+    "cost": 0.048712
+   },
+   "seconds": 4.030999999959022,
+   "model_ms": 2543,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "67c0801542a1eaa6a0bc9166ccd22f0f9a8cd90660294b3d484ece1c6e25e361",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\67c0801542a1eaa6a0bc9166ccd22f0f9a8cd90660294b3d484ece1c6e25e361\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain purple dark rune with a dark crescent symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 89,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5955,
+    "cost": 0.048692
+   },
+   "seconds": 3.6869999999180436,
+   "model_ms": 2499,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "ef871bca2e6ec1e522309c070fe17c025806a8daf3e18fe2709d92262213053d",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\ef871bca2e6ec1e522309c070fe17c025806a8daf3e18fe2709d92262213053d\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A plain green rune with dark leaf symbols, matching the other wood runes on the board, with no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 291,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6149,
+    "cost": 0.052668
+   },
+   "seconds": 6.407000000006519,
+   "model_ms": 5118,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "3f500f8773546e07beedf469f99ed47ffefff2165e0eaff451407a41edb5121c",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\3f500f8773546e07beedf469f99ed47ffefff2165e0eaff451407a41edb5121c\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain yellow star-shaped rune with a dark cross symbol and no overlay, glow, or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 92,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5954,
+    "cost": 0.04872
+   },
+   "seconds": 3.952999999979511,
+   "model_ms": 2652,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "37edfc13acdc59b5532180f3b25f47c3e5324ee431c433a460fcf4bb140ff12e",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\37edfc13acdc59b5532180f3b25f47c3e5324ee431c433a460fcf4bb140ff12e\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A purple rune with a dark crescent symbol and no special mark, matching the other plain dark runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 237,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6099,
+    "cost": 0.051620000000000006
+   },
+   "seconds": 5.327999999979511,
+   "model_ms": 4075,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "6b57138ce8c45bfd61f3f2288340b47a62801a6977fe2e8a1f57ca54ac2068a8",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\6b57138ce8c45bfd61f3f2288340b47a62801a6977fe2e8a1f57ca54ac2068a8\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain yellow eight-point light rune with a dark cross symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5953,
+    "cost": 0.0487
+   },
+   "seconds": 3.875,
+   "model_ms": 2632,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "febfdd8c3a298d5c754766c0e647693824f4a80a9e9984ea5836068ad54292b7",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\febfdd8c3a298d5c754766c0e647693824f4a80a9e9984ea5836068ad54292b7\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "weathered"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "weathered"
+    ],
+    "handling": "unknown",
+    "confidence": 0.85,
+    "reason": "A green wood rune with leaf symbols has a white X-shaped mark across its centre, matching the weathered example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 151,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6013,
+    "cost": 0.0499
+   },
+   "seconds": 4.296999999904074,
+   "model_ms": 3097,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "a101d45bde55f7715c19908a82db03ae2acf3994c014bdcc521779c501beff72",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\a101d45bde55f7715c19908a82db03ae2acf3994c014bdcc521779c501beff72\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "unknown",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A bright red fire rune with a glowing white flame symbol matches the enhanced example, and it shows no other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 141,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6003,
+    "cost": 0.0497
+   },
+   "seconds": 5.39000000001397,
+   "model_ms": 4182,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "802519c5cdd59aaca335ff4c87dd03d266663f9778ff0b350d3b79c4c813cdf3",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\802519c5cdd59aaca335ff4c87dd03d266663f9778ff0b350d3b79c4c813cdf3\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain yellow star-shaped rune with a dark cross symbol and no overlay, matching the light rune example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5949,
+    "cost": 0.048667999999999996
+   },
+   "seconds": 3.8119999999180436,
+   "model_ms": 2530,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "8e686262a1c9ca7099197155c8573e5517fb43be4c8fdfbb805aa1031c6a819c",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\8e686262a1c9ca7099197155c8573e5517fb43be4c8fdfbb805aa1031c6a819c\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water drop with the dark wave symbol, and no ice, glow, ring, or corner mark on it."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 92,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5950,
+    "cost": 0.048687999999999995
+   },
+   "seconds": 3.687999999965541,
+   "model_ms": 2514,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "83d5a2ebe4bc56dc28d6d81451846827986fcfa38c40dfede1b8c926cbe56115",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\83d5a2ebe4bc56dc28d6d81451846827986fcfa38c40dfede1b8c926cbe56115\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A plain purple rune with a dark crescent and no overlay mark, matching the other normal dark runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 175,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6033,
+    "cost": 0.050348
+   },
+   "seconds": 4.592999999993481,
+   "model_ms": 3455,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "e901fbe34911f29ecacfa45b7304b035e51f6749408c8ba9068cfbfc0e15917b",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\e901fbe34911f29ecacfa45b7304b035e51f6749408c8ba9068cfbfc0e15917b\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water drop with the dark swirl symbol, and no ice, glow, fog, ring or other mark on it."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 94,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5952,
+    "cost": 0.048728
+   },
+   "seconds": 3.702999999979511,
+   "model_ms": 2465,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "25d49c420c45d8cce6eaa52d315f967ab84c01f19f0b10e0762c5a2a449ae224",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\25d49c420c45d8cce6eaa52d315f967ab84c01f19f0b10e0762c5a2a449ae224\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A purple rune with a plain dark crescent symbol and no glow, ice, shield, lock or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 226,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6088,
+    "cost": 0.0514
+   },
+   "seconds": 5.344000000040978,
+   "model_ms": 4192,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "37e41186cc967d7979ea771af5ab5cba1ca70a71bde5a9cdaee075d2cd041a20",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\37e41186cc967d7979ea771af5ab5cba1ca70a71bde5a9cdaee075d2cd041a20\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A plain red fire rune with a dark flame symbol and no overlay, unlike the enhanced fire above it with its bright white flame."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 213,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6079,
+    "cost": 0.051172
+   },
+   "seconds": 5.032000000006519,
+   "model_ms": 3825,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "da417658569dbf70dda4402b66dcba6da1c2aec92757f7c6c27787581124f431",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\da417658569dbf70dda4402b66dcba6da1c2aec92757f7c6c27787581124f431\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water drop with a dark swirl symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5945,
+    "cost": 0.048588
+   },
+   "seconds": 4.422000000020489,
+   "model_ms": 3251,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "35a46fd1488850306bb3c55549efb45d6a6154d29ce819cfba014d22cca515e8",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\35a46fd1488850306bb3c55549efb45d6a6154d29ce819cfba014d22cca515e8\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain pink heart rune with no overlay, badge, ice, glow or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 84,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5942,
+    "cost": 0.048528
+   },
+   "seconds": 3.406000000075437,
+   "model_ms": 2279,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "a042db166f6a0d6d46f1bac57d1341c9ae72731079cf023717f03d7cecef072c",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\a042db166f6a0d6d46f1bac57d1341c9ae72731079cf023717f03d7cecef072c\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A red rune with a dark flame symbol and no overlay; it lacks the white symbol of the enhanced fire rune at column 0, row 2."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 213,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6075,
+    "cost": 0.051140000000000005
+   },
+   "seconds": 5.14000000001397,
+   "model_ms": 3867,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "59802f19a285d24cd3697bef294a8cff7ac84b984f786bad4e90e8103aa74c11",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\59802f19a285d24cd3697bef294a8cff7ac84b984f786bad4e90e8103aa74c11\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain blue water-drop rune shows its dark swirl symbol, with no ice, glow, ring, corner badge or other overlay."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 99,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5965,
+    "cost": 0.048892
+   },
+   "seconds": 4.030999999959022,
+   "model_ms": 2747,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "d94914ca6e55a2943aaaf9e4070a04d981c9f6674668925f9400ab85b6c0929a",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\d94914ca6e55a2943aaaf9e4070a04d981c9f6674668925f9400ab85b6c0929a\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain green wood rune with its leaf symbol and no overlay, glow, or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5949,
+    "cost": 0.048620000000000003
+   },
+   "seconds": 4.25,
+   "model_ms": 3102,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "23dfb6febd675d0af2144087d1ec53968fd40c172432ae21e6d57afcf89a8d51",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\23dfb6febd675d0af2144087d1ec53968fd40c172432ae21e6d57afcf89a8d51\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain green wood rune with a leaf symbol and no special mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 78,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5936,
+    "cost": 0.048408
+   },
+   "seconds": 3.937999999965541,
+   "model_ms": 2668,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "04e1b7e4b3d5d65ee65ab141a5916eb92f2a1c54a9b9f77104dc8e1170344df1",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\04e1b7e4b3d5d65ee65ab141a5916eb92f2a1c54a9b9f77104dc8e1170344df1\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A plain pink heart rune shows a dark heart symbol with no overlay, ice, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 236,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6098,
+    "cost": 0.05160000000000001
+   },
+   "seconds": 5.734000000054948,
+   "model_ms": 4554,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "070e7bd47833074eeee21b15aab4eccf5fd4d9213322d867ee045306ebccb0aa",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\070e7bd47833074eeee21b15aab4eccf5fd4d9213322d867ee045306ebccb0aa\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain yellow star-shaped light rune with a dark cross symbol and no overlay or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 89,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5951,
+    "cost": 0.04866
+   },
+   "seconds": 3.6869999999180436,
+   "model_ms": 2454,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "69d668cb367e40584362c0ba1744e4e10b47ea1bdfeb492f1c92fd061c824486",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\69d668cb367e40584362c0ba1744e4e10b47ea1bdfeb492f1c92fd061c824486\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water rune with a dark swirl symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5945,
+    "cost": 0.048588
+   },
+   "seconds": 3.75,
+   "model_ms": 2499,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "7879ddab759ee9d7961e5bbbd7c0d245e01b177ee940345ce57c2f7e92d1fe54",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\7879ddab759ee9d7961e5bbbd7c0d245e01b177ee940345ce57c2f7e92d1fe54\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A plain purple rune with a dark crescent and no glow, ice, fog or other overlay matches the normal dark example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 230,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6092,
+    "cost": 0.051480000000000005
+   },
+   "seconds": 5.390999999945052,
+   "model_ms": 4161,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "9a59f5ef67100fbec6ed73d7c0d3d3ee55ceb437d0b6954acfb7d0104e7a256f",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\9a59f5ef67100fbec6ed73d7c0d3d3ee55ceb437d0b6954acfb7d0104e7a256f\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain pink heart rune with no overlay, glow, corner badge or ice mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 84,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5950,
+    "cost": 0.048592
+   },
+   "seconds": 3.7040000000270084,
+   "model_ms": 2469,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "4c76477682c5c579034ff35c74c167da3eb64d8635f2f1f7e943c67bf18021e7",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\4c76477682c5c579034ff35c74c167da3eb64d8635f2f1f7e943c67bf18021e7\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain pink heart rune with no ice, lock, shield, corner badge or other overlay."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 86,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5952,
+    "cost": 0.048632
+   },
+   "seconds": 4.157000000006519,
+   "model_ms": 3054,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "452b2dd7e4b20a6b653ae3a852bb900a50ebd7e484122e7e7f8802331acc6a1e",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\452b2dd7e4b20a6b653ae3a852bb900a50ebd7e484122e7e7f8802331acc6a1e\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain pink heart rune with no ice, glow, badge, shield or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 83,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5949,
+    "cost": 0.048572
+   },
+   "seconds": 3.5,
+   "model_ms": 2298,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "4ab615ee6120382ac0bf56a55c1323a5d9fc4d4323da82fd428a4909bbcf91d1",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\4ab615ee6120382ac0bf56a55c1323a5d9fc4d4323da82fd428a4909bbcf91d1\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain pink heart rune with no ice, fog, shield, corner badge or other overlay."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 86,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5944,
+    "cost": 0.048568
+   },
+   "seconds": 3.452999999979511,
+   "model_ms": 2204,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "19bffc6da4e5b92c0e53aa7f2b2aa31a5d172aa2125b40de257478cb3ff9c537",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\19bffc6da4e5b92c0e53aa7f2b2aa31a5d172aa2125b40de257478cb3ff9c537\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain purple rune with a dark crescent symbol, with no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 88,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5950,
+    "cost": 0.04864
+   },
+   "seconds": 3.952999999979511,
+   "model_ms": 2817,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "7c0172e2c6be5b0d515c0209894d2b8f309dd81c4df753e76e751ba574885318",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\7c0172e2c6be5b0d515c0209894d2b8f309dd81c4df753e76e751ba574885318\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain green wood rune with the leaf symbol and no extra mark, matching the normal wood example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 88,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5954,
+    "cost": 0.048672
+   },
+   "seconds": 3.406000000075437,
+   "model_ms": 2184,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "a239ddfea3340a50251b618de638f055c104afbfd7dff5a107f3743a0bc36cbf",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\a239ddfea3340a50251b618de638f055c104afbfd7dff5a107f3743a0bc36cbf\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain green wood rune with its leaf symbol shows no overlay, glow, corner badge or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5953,
+    "cost": 0.0487
+   },
+   "seconds": 3.5320000000065193,
+   "model_ms": 2258,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "b634ca8ba690455286833172faebeb8d8c26a65875cc7db89fd30b9b85fd3155",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\b634ca8ba690455286833172faebeb8d8c26a65875cc7db89fd30b9b85fd3155\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A purple rune with a dark crescent moon and no overlay, glow or corner mark, matching the plain dark runes elsewhere on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 200,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6058,
+    "cost": 0.050848
+   },
+   "seconds": 4.702999999979511,
+   "model_ms": 3570,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "b326378a455322cdc527c599909ed5169cc3d67b01d886fdc476449e7c700220",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\b326378a455322cdc527c599909ed5169cc3d67b01d886fdc476449e7c700220\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue teardrop rune with the water swirl symbol and no overlay, glow, or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 90,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5948,
+    "cost": 0.048648
+   },
+   "seconds": 4.780999999959022,
+   "model_ms": 3491,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "8af1bddd589c1e7fa155554e83c84452c7bf94014076553de17b79de0fe586ab",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\8af1bddd589c1e7fa155554e83c84452c7bf94014076553de17b79de0fe586ab\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain pink heart rune with no overlay, corner badge or glow, matching the other heart runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5949,
+    "cost": 0.048667999999999996
+   },
+   "seconds": 3.60999999998603,
+   "model_ms": 2360,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "997d7d6de6779f8b040c1a0d87a51098f8dc1b442ac616a7bda8391203d74c28",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\997d7d6de6779f8b040c1a0d87a51098f8dc1b442ac616a7bda8391203d74c28\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain green wood rune with the leaf symbol and no overlay, glow, ice, or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 90,
+    "cache_read": 0,
+    "cache_write": 5850,
+    "total": 5944,
+    "cost": 0.048616
+   },
+   "seconds": 3.719000000040978,
+   "model_ms": 2596,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "06777d367e41c31e18d70ba8e2c8eaf5df2e2a410ca32f7d40d0f0d20f3a6899",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\06777d367e41c31e18d70ba8e2c8eaf5df2e2a410ca32f7d40d0f0d20f3a6899\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain pink heart rune with no overlay, badge, ice, glow or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 84,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5946,
+    "cost": 0.048560000000000006
+   },
+   "seconds": 4.655999999959022,
+   "model_ms": 3424,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "f5002cbc08be73e4e411c835db0c911d341e8279a91efa3b605fad0a06c3cd65",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\f5002cbc08be73e4e411c835db0c911d341e8279a91efa3b605fad0a06c3cd65\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A plain purple rune with a dark crescent, the same as the other dark runes on the board, with no glow, overlay or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 217,
+    "cache_read": 0,
+    "cache_write": 5850,
+    "total": 6071,
+    "cost": 0.051156
+   },
+   "seconds": 6.202999999979511,
+   "model_ms": 4960,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "a2495eb8426707b71f73a3d6282f137c7b6e685c57125f4b0beecdf68fe74263",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\a2495eb8426707b71f73a3d6282f137c7b6e685c57125f4b0beecdf68fe74263\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain green wood rune with its leaf symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 86,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5948,
+    "cost": 0.048600000000000004
+   },
+   "seconds": 3.922000000020489,
+   "model_ms": 2732,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "1c9aa1c23c86675bff4d36a828bc691eb54e9c26c81ec58438443d6e7a5c9d1b",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\1c9aa1c23c86675bff4d36a828bc691eb54e9c26c81ec58438443d6e7a5c9d1b\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A purple rune with a dark magenta crescent, matching the other dark runes on the board, with no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 227,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6085,
+    "cost": 0.051387999999999996
+   },
+   "seconds": 5.76500000001397,
+   "model_ms": 4646,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "dfbc38df4d14607f44f069ba596dcece78b9b0d2678eee1ace2e651adffef154",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\dfbc38df4d14607f44f069ba596dcece78b9b0d2678eee1ace2e651adffef154\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water drop with the wave symbol, with no ice, glow, fog, ring, or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5949,
+    "cost": 0.048667999999999996
+   },
+   "seconds": 4.280999999959022,
+   "model_ms": 3081,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "16c04aa76fb7c10bb64066212bff16ceddd4eb1feddfbc2f7dedd91049e24b15",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\16c04aa76fb7c10bb64066212bff16ceddd4eb1feddfbc2f7dedd91049e24b15\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain blue water-drop rune with the dark water symbol and no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 88,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5950,
+    "cost": 0.04864
+   },
+   "seconds": 3.780999999959022,
+   "model_ms": 2604,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "5b3c66f53c99dcfc816f1dd3a6a3f8f4d909c8e8d26b38fa1ed6fe847c0a1512",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\5b3c66f53c99dcfc816f1dd3a6a3f8f4d909c8e8d26b38fa1ed6fe847c0a1512\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain green rune with the leaf symbol and no special mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 76,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5934,
+    "cost": 0.048368
+   },
+   "seconds": 3.531000000075437,
+   "model_ms": 2221,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "c1280430a1f2567446457e280f2a3feb8daa1ea1f8ce9fa0d13ac4b6ffc18b21",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\c1280430a1f2567446457e280f2a3feb8daa1ea1f8ce9fa0d13ac4b6ffc18b21\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain yellow star-shaped rune with a cross symbol and no overlay, glow or corner mark, matching the normal light rune."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 98,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5956,
+    "cost": 0.048808
+   },
+   "seconds": 4.125,
+   "model_ms": 2784,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "6dbe9e502943395ea7b49de24a1cc0ced7dc3621f2d160bb8abb6eac0224fcc0",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\6dbe9e502943395ea7b49de24a1cc0ced7dc3621f2d160bb8abb6eac0224fcc0\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain green wood rune with its leaf symbol shows no overlay, glow, corner badge or other mark, and it looks the same as the other wood runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 108,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5970,
+    "cost": 0.04904
+   },
+   "seconds": 3.952999999979511,
+   "model_ms": 2636,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "3a4a056b21c1eb1baf1142ebf6ee606cb2c8c1ec31b083b6fbd0068cc58d55d7",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\3a4a056b21c1eb1baf1142ebf6ee606cb2c8c1ec31b083b6fbd0068cc58d55d7\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A purple rune with a dark magenta crescent and no overlay, matching the other plain dark runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 179,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6037,
+    "cost": 0.050428
+   },
+   "seconds": 4.719000000040978,
+   "model_ms": 3509,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "e6d4fe108257e72ebe6c0045b75f284df2840da0c3cfed1e665c0a0ab33e08ef",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\e6d4fe108257e72ebe6c0045b75f284df2840da0c3cfed1e665c0a0ab33e08ef\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water rune with the wave symbol and no overlay, glow, or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 85,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5943,
+    "cost": 0.048548
+   },
+   "seconds": 4.827999999979511,
+   "model_ms": 3635,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "bf9815c823d7e5151e3a0baa420e0ceddf746585cb2ce1e9d97aff7c2c622e5d",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\bf9815c823d7e5151e3a0baa420e0ceddf746585cb2ce1e9d97aff7c2c622e5d\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain yellow star-shaped rune with a cross symbol and no overlay mark, matching the light rune on the sheet."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 95,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5957,
+    "cost": 0.048780000000000004
+   },
+   "seconds": 4.875,
+   "model_ms": 3686,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "e627328d9664bb99eeca4b7d4dd0b9272d1cfbb9300296143e3f89bb36541e07",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\e627328d9664bb99eeca4b7d4dd0b9272d1cfbb9300296143e3f89bb36541e07\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain blue water rune with the swirl symbol and no overlay, glow, or corner mark, matching the other water runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 97,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5959,
+    "cost": 0.04882
+   },
+   "seconds": 3.702999999979511,
+   "model_ms": 2422,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "c2264332cdbc0e596275043806da348454d4fc2b9c5e59eed87ca61717862736",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\c2264332cdbc0e596275043806da348454d4fc2b9c5e59eed87ca61717862736\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.75,
+    "reason": "A red rune with a dark flame symbol and no overlay; it is slightly brighter than the other fire runes, but the symbol is not highlighted, so I do not read it as enhanced."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 293,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6159,
+    "cost": 0.052772
+   },
+   "seconds": 6.077999999979511,
+   "model_ms": 4892,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.75
+   }
+  },
+  {
+   "key": "ecc994569396ddc033a1b44596957f75f5b773c568dd09f35841910aadb1c8cc",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\ecc994569396ddc033a1b44596957f75f5b773c568dd09f35841910aadb1c8cc\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "The rune is a plain purple dark rune with a crescent moon and has no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5949,
+    "cost": 0.048667999999999996
+   },
+   "seconds": 3.812999999965541,
+   "model_ms": 2630,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "209d1cd0250d70da8d0a5cda1f7f3e66043dc6da3ae02459effa4a4ca2ec10ca",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\209d1cd0250d70da8d0a5cda1f7f3e66043dc6da3ae02459effa4a4ca2ec10ca\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.8,
+    "reason": "A plain red rune shows the dark flame symbol, with no overlay, mark or glow beyond what the other fire runes on the board show."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 230,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6096,
+    "cost": 0.051512
+   },
+   "seconds": 5.125,
+   "model_ms": 3988,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.8
+   }
+  },
+  {
+   "key": "1de732af458f6266de1a49a79aa11382e362c0b0d853dbd764883e359f29c29e",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\1de732af458f6266de1a49a79aa11382e362c0b0d853dbd764883e359f29c29e\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain pink heart rune with no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 79,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5945,
+    "cost": 0.048492
+   },
+   "seconds": 3.3589999999385327,
+   "model_ms": 2139,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "27589fe755fb1032302d2610c3f878c9e9fed48249d2a1057f0e54cd01897ebd",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\27589fe755fb1032302d2610c3f878c9e9fed48249d2a1057f0e54cd01897ebd\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain red fire rune with a dark flame symbol and no overlay, corner mark or glow."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5945,
+    "cost": 0.048588
+   },
+   "seconds": 3.76500000001397,
+   "model_ms": 2628,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "bf65cc1e8112fd2e7054128eac613ec729449ace99c0e54ae57ee4ba340160fd",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\bf65cc1e8112fd2e7054128eac613ec729449ace99c0e54ae57ee4ba340160fd\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain yellow star-shaped rune with a cross symbol and no overlay, glow or corner mark, matching the normal light example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 97,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5959,
+    "cost": 0.04882
+   },
+   "seconds": 3.984000000054948,
+   "model_ms": 2757,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "0d72e39375f0c083b376749241b4b0abc5f98acd458fa6fe40584a86337f41ed",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\0d72e39375f0c083b376749241b4b0abc5f98acd458fa6fe40584a86337f41ed\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A plain purple rune with a dark magenta crescent and no overlay or corner mark; it looks like the other dark runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 200,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6058,
+    "cost": 0.050848
+   },
+   "seconds": 5.922000000020489,
+   "model_ms": 4667,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "98e66adfa429137b3861f8c1b2732260e094d895c552d90030dee3a240a4955a",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\98e66adfa429137b3861f8c1b2732260e094d895c552d90030dee3a240a4955a\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "The rune is a plain blue water drop with the wave symbol and no overlay, glow or corner mark, the same as the other water runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 100,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5962,
+    "cost": 0.04888
+   },
+   "seconds": 3.827999999979511,
+   "model_ms": 2710,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "2706cebebaeec5a6e0737c16b7539042be082613ddce48f8da6d7d2e7ef49cc3",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\2706cebebaeec5a6e0737c16b7539042be082613ddce48f8da6d7d2e7ef49cc3\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain red rune with a dark flame symbol and no overlay, badge or highlight, matching the normal fire example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 93,
+    "cache_read": 0,
+    "cache_write": 5850,
+    "total": 5947,
+    "cost": 0.048676000000000004
+   },
+   "seconds": 3.405999999959022,
+   "model_ms": 2259,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "761bca02be6c876dd1b99ca507113d1698444dea0d846c70b16105a2d4f78da3",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\761bca02be6c876dd1b99ca507113d1698444dea0d846c70b16105a2d4f78da3\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain yellow star-shaped rune with a cross symbol and no overlay or corner mark, matching the sheet's light example and the other light runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 105,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5963,
+    "cost": 0.048948
+   },
+   "seconds": 3.875,
+   "model_ms": 2589,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "8f1a0e2f0e42b7f44c0af2ddf2f06a3efe52a730958a57359d2a6b715bdd6ace",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\8f1a0e2f0e42b7f44c0af2ddf2f06a3efe52a730958a57359d2a6b715bdd6ace\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "iced"
+    ],
+    "handling": "must clear",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "iced"
+    ],
+    "handling": "unknown",
+    "confidence": 0.65,
+    "reason": "A pink heart rune with blue-white ice crystals over its lower half, like the Iced example; it could also be a lower frozen level."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 349,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6211,
+    "cost": 0.053860000000000005
+   },
+   "seconds": 7.640999999945052,
+   "model_ms": 6350,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.65
+   }
+  },
+  {
+   "key": "dea1defab62f153bed0720fdc38ecd47cacd204bcfc8a2e9cf0589da1f8b9658",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\dea1defab62f153bed0720fdc38ecd47cacd204bcfc8a2e9cf0589da1f8b9658\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "iced"
+    ],
+    "handling": "must clear",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "iced",
+     "disaster_mark"
+    ],
+    "handling": "unknown",
+    "confidence": 0.72,
+    "reason": "A red fire rune has ice crystals over its lower half, matching the iced example, and a purple skull in the corner (Pandora mark)."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 316,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6174,
+    "cost": 0.053168
+   },
+   "seconds": 7.875,
+   "model_ms": 6742,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": false,
+    "both_ok": false,
+    "handling_ok": false,
+    "confidence": 0.72
+   }
+  },
+  {
+   "key": "3fc2e938761929a3735fce24b825d8a23309452e8d947ce4313f7b42c3bf6cb4",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\3fc2e938761929a3735fce24b825d8a23309452e8d947ce4313f7b42c3bf6cb4\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.55,
+    "reason": "A heart rune with a bright white glow and a pale highlighted heart symbol looks enhanced, though the glow could also be a sticky pulse."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 373,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6239,
+    "cost": 0.054372000000000004
+   },
+   "seconds": 6.75,
+   "model_ms": 5604,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": false,
+    "state_ok": true,
+    "both_ok": false,
+    "handling_ok": true,
+    "confidence": 0.55
+   }
+  },
+  {
+   "key": "90a865839e84746241ee85be8967db0031daff18d85f56e508237a9d6f92f57f",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\90a865839e84746241ee85be8967db0031daff18d85f56e508237a9d6f92f57f\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A plain purple dark rune with a dark crescent and no extra mark, matching the normal dark example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 223,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6085,
+    "cost": 0.051340000000000004
+   },
+   "seconds": 5.109000000054948,
+   "model_ms": 4001,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "7094ced8044da27b51c79fc020caa509796fd6934880aa85efca7ba50afd5b1a",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\7094ced8044da27b51c79fc020caa509796fd6934880aa85efca7ba50afd5b1a\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain purple rune with a dark crescent symbol and no overlay, glow, or corner mark, matching the normal dark example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 97,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5963,
+    "cost": 0.048852
+   },
+   "seconds": 3.547000000020489,
+   "model_ms": 2343,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "c0154b91523507700b1d3c92033fc2fa20e029a857760d6324cdaf62093870bb",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\c0154b91523507700b1d3c92033fc2fa20e029a857760d6324cdaf62093870bb\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain blue teardrop shows the dark water swirl symbol and carries no overlay, glow or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 92,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5950,
+    "cost": 0.048687999999999995
+   },
+   "seconds": 3.781000000075437,
+   "model_ms": 2558,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "218a1648634dc799daf8b98bbfa5cf044bf2f80d45002d5acba9743add2f199c",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\218a1648634dc799daf8b98bbfa5cf044bf2f80d45002d5acba9743add2f199c\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "end"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "end"
+    ],
+    "handling": "unknown",
+    "confidence": 0.5,
+    "reason": "A fire rune with red rays bursting around it, like the green rays of the GO tile on this board, suggests the end marker, but this is not certain."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 498,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6360,
+    "cost": 0.05684
+   },
+   "seconds": 7.625,
+   "model_ms": 6424,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.5
+   }
+  },
+  {
+   "key": "a9b5ca76e71aed63a309a738bde4c735316dc03185115fdf5d1fd5b16032df6c",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\a9b5ca76e71aed63a309a738bde4c735316dc03185115fdf5d1fd5b16032df6c\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A plain green wood rune with its leaf symbol, with no overlay, glow, corner badge or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5953,
+    "cost": 0.0487
+   },
+   "seconds": 3.405999999959022,
+   "model_ms": 2222,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "24844c66ff732376339abf0b92b72059b42321fe75d15b7fc8842063fbff807d",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\24844c66ff732376339abf0b92b72059b42321fe75d15b7fc8842063fbff807d\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "locked"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.55,
+    "reason": "A wood leaf rune, brighter than the plain wood example, with pale highlighted leaves and green sparkles that suggest enhanced, though it could be a plain rune under bright lighting."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 675,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6541,
+    "cost": 0.060412
+   },
+   "seconds": 10.34299999999348,
+   "model_ms": 9154,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": false,
+    "both_ok": false,
+    "handling_ok": true,
+    "confidence": 0.55
+   }
+  },
+  {
+   "key": "7b59316bd19e7829bca90f9a91911a31a50b17ea42658bd3b0f41a9d0df3b6f6",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\7b59316bd19e7829bca90f9a91911a31a50b17ea42658bd3b0f41a9d0df3b6f6\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "go"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "go"
+    ],
+    "handling": "unknown",
+    "confidence": 0.85,
+    "reason": "A pink heart rune shows a white GO label with green sparks, which marks the required starting tile."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 175,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6037,
+    "cost": 0.05038
+   },
+   "seconds": 5.797000000020489,
+   "model_ms": 4649,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "903950ba0d38d91aa2c26b6d80d8453044b3b638fe9a45f2af296eb18569ddcb",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\903950ba0d38d91aa2c26b6d80d8453044b3b638fe9a45f2af296eb18569ddcb\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "The crop shows a plain pink heart rune with no overlay, glow, ring or corner mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5949,
+    "cost": 0.048620000000000003
+   },
+   "seconds": 3.422000000020489,
+   "model_ms": 2230,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "c873dbad6eaba5435439265a5ab04c0a0e3376cf08faded1a74f630b1b8191f8",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\c873dbad6eaba5435439265a5ab04c0a0e3376cf08faded1a74f630b1b8191f8\\crop.png",
+   "truth": {
+    "base": "fire",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "fire",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.88,
+    "reason": "A bright orange-red fire rune with a white highlighted flame symbol, unlike the dark-flamed plain fire runes on the board, so it reads as enhanced fire."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 179,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6041,
+    "cost": 0.050460000000000005
+   },
+   "seconds": 4.811999999918044,
+   "model_ms": 3564,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.88
+   }
+  },
+  {
+   "key": "e87aa7846fcb7abd187c8bb50ba2559fb1096126d4b071afeba122e1bed015cc",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\e87aa7846fcb7abd187c8bb50ba2559fb1096126d4b071afeba122e1bed015cc\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A bright magenta dark rune with a glowing white crescent, matching the enhanced example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 87,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5949,
+    "cost": 0.048620000000000003
+   },
+   "seconds": 3.39000000001397,
+   "model_ms": 2215,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "981a55219316cf0d6165c4280b71688b0d154b51cacae2019261ccbed6d7bafe",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\981a55219316cf0d6165c4280b71688b0d154b51cacae2019261ccbed6d7bafe\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "enhanced",
+     "disaster_mark"
+    ],
+    "handling": "unknown",
+    "confidence": 0.72,
+    "reason": "A bright green wood rune with glowing highlighted leaf symbols, and a purple skull Pandora mark in the lower right corner."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 333,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6199,
+    "cost": 0.053572
+   },
+   "seconds": 6.202999999979511,
+   "model_ms": 4936,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": false,
+    "both_ok": false,
+    "handling_ok": false,
+    "confidence": 0.72
+   }
+  },
+  {
+   "key": "e55d441812adadd1d02f750ff1807f6c60b8eeed3fc9d8432c27e639448fed23",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\e55d441812adadd1d02f750ff1807f6c60b8eeed3fc9d8432c27e639448fed23\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain green wood rune with its leaf symbol and no overlay, corner mark or glow."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 86,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5948,
+    "cost": 0.048600000000000004
+   },
+   "seconds": 3.984000000054948,
+   "model_ms": 2759,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "fae0bdf4be607b8981fb6db47dd79f6921b24114b6d9face5f680c07b0765309",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\fae0bdf4be607b8981fb6db47dd79f6921b24114b6d9face5f680c07b0765309\\crop.png",
+   "truth": {
+    "base": "light",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "light",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A yellow light rune whose cross symbol glows white with a bright orange body, the same as the enhanced example and unlike the dark brown cross on plain light runes."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 109,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 5967,
+    "cost": 0.049028
+   },
+   "seconds": 3.9380000000819564,
+   "model_ms": 2691,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "b83a75bdb06a5065d0f83ba0c47c2380224524f41be881a1152db042ce779bf2",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\b83a75bdb06a5065d0f83ba0c47c2380224524f41be881a1152db042ce779bf2\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.8,
+    "reason": "A purple dark rune shows a bright white, highlighted crescent and a glowing centre, like the enhanced example, with no other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 300,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6166,
+    "cost": 0.052912
+   },
+   "seconds": 6.530999999959022,
+   "model_ms": 5310,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.8
+   }
+  },
+  {
+   "key": "9a5f0d642e306d588aff8eb1c5892cd19a084e39189300961795ab3da28f25f6",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\9a5f0d642e306d588aff8eb1c5892cd19a084e39189300961795ab3da28f25f6\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.8,
+    "reason": "The water rune is brighter than the plain water rune beside it and has a glowing white symbol, like the enhanced example, with no ice, glow particles or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 280,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6142,
+    "cost": 0.052480000000000006
+   },
+   "seconds": 6.297000000020489,
+   "model_ms": 4974,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.8
+   }
+  },
+  {
+   "key": "0fa2c573a04dc57443379e6754108ce76c4f05029d33bb2b67f15afdd0403e5f",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\0fa2c573a04dc57443379e6754108ce76c4f05029d33bb2b67f15afdd0403e5f\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.8,
+    "reason": "A water rune with a bright white symbol and a radiant glow, like the enhanced example, with no ice, fog, shield or other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 231,
+    "cache_read": 0,
+    "cache_write": 5850,
+    "total": 6085,
+    "cost": 0.051436
+   },
+   "seconds": 5.594000000040978,
+   "model_ms": 4307,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.8
+   }
+  },
+  {
+   "key": "215099adf95631980e73bb488f7b089af84890c899ff400b5aabdf3e75c3f076",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\215099adf95631980e73bb488f7b089af84890c899ff400b5aabdf3e75c3f076\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.85,
+    "reason": "A bright green wood rune with glowing white leaf symbols, like the other enhanced runes on the board, and no other mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 197,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6055,
+    "cost": 0.050788
+   },
+   "seconds": 5.312999999965541,
+   "model_ms": 4086,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.85
+   }
+  },
+  {
+   "key": "4edd87c202d27055da2f66a6a8673bc007e0b74dd5eb9b7713327ae82a26af2a",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\4edd87c202d27055da2f66a6a8673bc007e0b74dd5eb9b7713327ae82a26af2a\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain pink heart rune with no ice, fog, shield, glow, corner badge or other mark, matching the other heart runes on the board."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 100,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5966,
+    "cost": 0.048912
+   },
+   "seconds": 3.5,
+   "model_ms": 2340,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "783718558ff0a7a4c3c13b501e343c86e9a516796c85b3256b617ab466e96f0a",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\783718558ff0a7a4c3c13b501e343c86e9a516796c85b3256b617ab466e96f0a\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "base": "wood",
+    "confidence": 0.93,
+    "handling": "normal (no special rule)",
+    "reason": "A plain green wood rune with its leaf symbol shows no overlay, glow, corner badge or other mark.",
+    "states": [
+     "normal"
+    ],
+    "unknown": false
+   },
+   "error": null,
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 5858,
+    "cost": 0.0487,
+    "input": 4,
+    "output": 91,
+    "total": 5953
+   },
+   "seconds": 3.5320000000065193,
+   "model_ms": 2258,
+   "cached": true,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "7c42e7fba5294e4fe7d7829db9f1f6d30c1f6d6165214cba029e08b38ee4eba7",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\7c42e7fba5294e4fe7d7829db9f1f6d30c1f6d6165214cba029e08b38ee4eba7\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "base": "water",
+    "confidence": 0.93,
+    "handling": "normal (no special rule)",
+    "reason": "A plain blue water-drop rune with the dark water symbol and no overlay, glow or corner mark.",
+    "states": [
+     "normal"
+    ],
+    "unknown": false
+   },
+   "error": null,
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 5858,
+    "cost": 0.04864,
+    "input": 4,
+    "output": 88,
+    "total": 5950
+   },
+   "seconds": 3.780999999959022,
+   "model_ms": 2604,
+   "cached": true,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  },
+  {
+   "key": "1361193373f35e73c4174e181ab1a76cb8ce786026cd36f93772d6d7a21208f4",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\1361193373f35e73c4174e181ab1a76cb8ce786026cd36f93772d6d7a21208f4\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.8,
+    "reason": "A bright, glowing green wood rune whose leaf symbols are lit white-yellow instead of dark, which matches the enhanced highlight."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 254,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6112,
+    "cost": 0.051928
+   },
+   "seconds": 6.202999999979511,
+   "model_ms": 5056,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.8
+   }
+  },
+  {
+   "key": "6b42d2bb469998be9cb16ff957fb2fcd60a6cc3d6aa38b27b7dc1f61f873d776",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\6b42d2bb469998be9cb16ff957fb2fcd60a6cc3d6aa38b27b7dc1f61f873d776\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "sticky"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": [
+     "state text 'sticky. when drag touched, it will stop.' read as sticky"
+    ]
+   },
+   "status": "answer",
+   "answer": {
+    "base": "water",
+    "confidence": 0.75,
+    "handling": "do not touch",
+    "reason": "A water-drop rune with a bright pulsing glow over its symbol and green speckles drifting around it matches the sticky example on the sheet.",
+    "states": [
+     "sticky"
+    ],
+    "unknown": false
+   },
+   "error": null,
+   "usage": {
+    "cache_read": 0,
+    "cache_write": 5858,
+    "cost": 0.051800000000000006,
+    "input": 4,
+    "output": 246,
+    "total": 6108
+   },
+   "seconds": 5.469000000040978,
+   "model_ms": 4309,
+   "cached": true,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.75
+   }
+  },
+  {
+   "key": "f3666d8df0e21c8de7df0ffe3b06445c7e405d4c73010a4d28501c7de511857e",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\f3666d8df0e21c8de7df0ffe3b06445c7e405d4c73010a4d28501c7de511857e\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "sticky"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": [
+     "state text 'same as sticky' read as sticky"
+    ]
+   },
+   "status": "unknown",
+   "answer": {
+    "unknown": true,
+    "base": null,
+    "states": null,
+    "handling": null,
+    "confidence": 0.5,
+    "reason": "The heart rune has a bright white glow with speckles that matches the unnamed 'New' example, and it could also be the sticky glow or the shocked light, so its state is not decided."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 397,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 6263,
+    "cost": 0.054852
+   },
+   "seconds": 7.077999999979511,
+   "model_ms": 5857,
+   "cached": false,
+   "score": {
+    "answered": false,
+    "type_ok": false,
+    "state_ok": false,
+    "both_ok": false,
+    "handling_ok": false,
+    "confidence": 0.5
+   }
+  },
+  {
+   "key": "e71a44beb799c8738067e8bf30db7e9087efd497da77ea5cb806944183451eca",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\e71a44beb799c8738067e8bf30db7e9087efd497da77ea5cb806944183451eca\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "sticky"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": [
+     "state text 'sticky.' read as sticky"
+    ]
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "confidence": 0.55,
+    "reason": "The heart rune has a bright white glow with grainy speckles over its centre and faint green specks at its edge, like the sticky example, though it could also be an enhanced or animating rune."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 403,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6265,
+    "cost": 0.05494
+   },
+   "seconds": 6.937999999965541,
+   "model_ms": 5753,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": false,
+    "confidence": 0.55
+   }
+  },
+  {
+   "key": "ca79aa18cd5e5d7347b8c395b2766039423722f324cf5fc3695f808526d023e0",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\ca79aa18cd5e5d7347b8c395b2766039423722f324cf5fc3695f808526d023e0\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "confidence": 0.8,
+    "reason": "A water rune with a bright pulsing glow, a greenish symbol and drifting green speckles matches the sticky example."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 248,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6110,
+    "cost": 0.051840000000000004
+   },
+   "seconds": 4.875,
+   "model_ms": 3697,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.8
+   }
+  },
+  {
+   "key": "4030b0e3049499839a47426a97afe3936dd0ca5907cd7a5c7f56400a0657ebcf",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\4030b0e3049499839a47426a97afe3936dd0ca5907cd7a5c7f56400a0657ebcf\\crop.png",
+   "truth": {
+    "base": "heart",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "heart",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "confidence": 0.6,
+    "reason": "A pink heart rune glows bright white with green speckles drifting around it, like the sticky water rune above it, but it also matches the sheet's unlabelled 'New' example, so the state is uncertain."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 367,
+    "cache_read": 0,
+    "cache_write": 5854,
+    "total": 6225,
+    "cost": 0.054188
+   },
+   "seconds": 6.545999999972992,
+   "model_ms": 5315,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.6
+   }
+  },
+  {
+   "key": "d816bcc301a4a2b96b5876d8b8f1979e0bc35d6090db8cfc4ab8aa1e037a3abd",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\d816bcc301a4a2b96b5876d8b8f1979e0bc35d6090db8cfc4ab8aa1e037a3abd\\crop.png",
+   "truth": {
+    "base": "water",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "water",
+    "states": [
+     "sticky"
+    ],
+    "handling": "do not touch",
+    "confidence": 0.75,
+    "reason": "A water drop rune has a bright white glow pulsing over its symbol and green speckles drifting around it, matching the sticky example on the sheet."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 290,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 6152,
+    "cost": 0.052680000000000005
+   },
+   "seconds": 6.75,
+   "model_ms": 5515,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.75
+   }
+  },
+  {
+   "key": "8793c87a738749dfa713e7e144f69772fb515d4b101129df473d397275d23fce",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\8793c87a738749dfa713e7e144f69772fb515d4b101129df473d397275d23fce\\crop.png",
+   "truth": {
+    "base": "dark",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "dark",
+    "states": [
+     "enhanced"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.9,
+    "reason": "A bright magenta dark rune with a glowing white crescent symbol, matching the enhanced example, with no other marks."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 96,
+    "cache_read": 0,
+    "cache_write": 5858,
+    "total": 5958,
+    "cost": 0.0488
+   },
+   "seconds": 3.422000000020489,
+   "model_ms": 2229,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.9
+   }
+  },
+  {
+   "key": "248964e164f564cdb762f3fc0b60a8c995402f8f6d94db063887802ef2b2d8d2",
+   "crop": "C:\\Projects\\autospinner\\phone\\datasets\\review\\items\\248964e164f564cdb762f3fc0b60a8c995402f8f6d94db063887802ef2b2d8d2\\crop.png",
+   "truth": {
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "notes": []
+   },
+   "status": "answer",
+   "answer": {
+    "unknown": false,
+    "base": "wood",
+    "states": [
+     "normal"
+    ],
+    "handling": "normal (no special rule)",
+    "confidence": 0.93,
+    "reason": "A plain green wood rune with a leaf symbol and no overlay, glow, corner mark or other state mark."
+   },
+   "error": null,
+   "usage": {
+    "input": 4,
+    "output": 91,
+    "cache_read": 0,
+    "cache_write": 5862,
+    "total": 5957,
+    "cost": 0.048732
+   },
+   "seconds": 3.468999999924563,
+   "model_ms": 2356,
+   "cached": false,
+   "score": {
+    "answered": true,
+    "type_ok": true,
+    "state_ok": true,
+    "both_ok": true,
+    "handling_ok": true,
+    "confidence": 0.93
+   }
+  }
+ ]
+}

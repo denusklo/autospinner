@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.75,
+  "handling": "normal (no special rule)",
+  "reason": "A red rune with a dark flame symbol and no overlay; it is slightly brighter than the other fire runes, but the symbol is not highlighted, so I do not read it as enhanced.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "9cd2eb91755690ed3423fc170ba3a97684d75cc53b0da53813696d7f1891eb58",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4892,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"fire\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.75, \"reason\": \"A red rune with a dark flame symbol and no overlay; it is slightly brighter than the other fire runes, but the symbol is not highlighted, so I do not read it as enhanced.\"}\n```",
+ "seconds": 6.077999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:49.926052+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.052772,
+  "input": 4,
+  "output": 293,
+  "total": 6159
+ }
+}

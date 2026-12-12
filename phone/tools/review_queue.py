@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 import time
 
@@ -299,7 +300,12 @@ def human_label(review,key,form,source='user'):   # form may carry 'extra': {'fr
     def replace(rows):
         if key not in rows: raise ValueError('This item is not in the queue.')
         rows[key]=answer
-    change(review,replace); return answer
+    change(review,replace)
+    if not prompt and r['kind']!='portraits':   # work order 76: a judge answer for this rune is settled by the user's answer (confirmed, or wrong: the moves that used it are listed)
+        try:
+            import judge_store; judge_store.reconcile(review,key,answer)
+        except Exception as e: print(f'warning: the provisional judge answer for {key[:12]} was not reconciled: {e}',file=sys.stderr)
+    return answer
 
 
 def ordered(review,rows=None):

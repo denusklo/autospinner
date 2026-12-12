@@ -8,7 +8,7 @@ const path = require('node:path');
 
 // Shared by index.ts, logic.js and form.js: after /reload, pi may keep an older logic.js or form.js in its module cache.
 // index.ts loads both fresh and compares this number with its own; a difference means "restart pi".
-const VERSION = 5;
+const VERSION = 6;
 
 const FROZEN_LEVELS = ['level 1', 'level 2', 'level 3', 'not sure'];
 const RACES = ['神族', '魔族', '人類', '獸類', '龍類', '妖精類', '機械族', 'not sure'];
@@ -21,6 +21,9 @@ const MAX_TEXT = 3000;
 /** Validate the tool parameters. Returns { ok: true, kind, cell } or { ok: false, error }. */
 function validateParams(params, cwd, exists = fs.existsSync) {
   const p = params || {};
+  if (typeof p.cell === 'string' && p.cell.trim().toLowerCase() === 'confirm') return { ok: true, kind: 'confirm' };   // work order 76: no frame needed
+  if (p.enemy_skill !== undefined && (typeof p.enemy_skill !== 'string' || p.enemy_skill.length > MAX_TEXT)) return { ok: false, error: `enemy_skill must be text of at most ${MAX_TEXT} characters.` };
+  const enemySkill = typeof p.enemy_skill === 'string' ? p.enemy_skill.trim() : '';
   if (typeof p.frame !== 'string' || !p.frame.trim()) return { ok: false, error: 'frame must be the path of a saved PNG.' };
   const frame = path.resolve(cwd, p.frame.replace(/^@/, ''));
   if (path.extname(frame).toLowerCase() !== '.png') return { ok: false, error: 'frame must be a .png file.' };
@@ -39,11 +42,11 @@ function validateParams(params, cwd, exists = fs.existsSync) {
   }
   if (cell === 'decision') {
     if (!question) return { ok: false, error: 'a decision needs a question text.' };
-    return { ok: true, kind: 'decision', frame, question, options };
+    return { ok: true, kind: 'decision', frame, question, options, enemySkill };
   }
   if (!CELL.test(cell)) return { ok: false, error: "cell must be 'col,row' (col 0-5, row 0-4) or 'decision'." };
   if (options.length && !question) return { ok: false, error: 'options need a question text. A rune question without one uses the fixed type, state and handling lists.' };
-  return { ok: true, kind: question ? 'cell-question' : 'rune', frame, cell, question, options };
+  return { ok: true, kind: question ? 'cell-question' : 'rune', frame, cell, question, options, enemySkill };
 }
 
 /** Command line (after the python executable) of `pane_answer.py prepare`. */
@@ -180,6 +183,131 @@ Answer stored; receipt failed: ${error && error.message ? error.message : error}
   return { content: [{ type: 'text', text: `${note}${text}` }], details };
 }
 
+// ---- Judge (work order 76) -------------------------------------------------------------------------------------------------
+// A judge model answers a rune question first; the user confirms later. ASK_USER_JUDGE = off | first | after:SECONDS (default off).
+// A judge answer is PROVISIONAL: stored apart from the user's answers (judge_store.py), never trains, never an exemplar.
+
+/** Parse ASK_USER_JUDGE. Returns { kind: 'off' | 'first' | 'after', seconds, warning? }. A value that is not valid means off (no judge) with a warning. */
+function judgeMode(text) {
+  const value = String(text === undefined || text === null ? '' : text).trim().toLowerCase();
+  if (value === '' || value === 'off') return { kind: 'off', seconds: 0 };
+  if (value === 'first') return { kind: 'first', seconds: 0 };
+  const match = /^after:(\d+(?:\.\d+)?)$/.exec(value);
+  if (match && Number(match[1]) > 0 && Number(match[1]) <= 86400) return { kind: 'after', seconds: Number(match[1]) };
+  return { kind: 'off', seconds: 0, warning: `ASK_USER_JUDGE must be off, first or after:SECONDS (above 0, at most 86400), not "${value}": the judge stays off.` };
+}
+
+/** True when the judge may answer this question: a plain rune question (no free text), never a decision, a card or a cell question with a text. */
+function judgeable(checked, prepared) {
+  return Boolean(checked && checked.kind === 'rune' && prepared && prepared.kind === 'cells' && !prepared.question);
+}
+
+/** Command line of `pane_answer.py judge`. */
+function judgeArgs(key, extra = [], options = {}) {
+  const args = [SCRIPT, 'judge', '--key', key, ...extra];
+  if (options.model) args.push('--model', options.model);
+  if (options.enemySkill) args.push('--enemy-skill', options.enemySkill);
+  return args;
+}
+
+function pendingArgs(extra = []) {
+  return [SCRIPT, 'pending', ...extra];
+}
+
+/** Command line of `pane_answer.py confirm`. STAMP is the time of the judge record that the user saw (a changed record is refused); the
+ *  channel `pane` says that the user confirmed in the pi pane. */
+function confirmArgs(key, verdict, extra = [], stamp = '') {
+  if (!['correct', 'wrong', 'skip'].includes(verdict)) throw new Error('verdict must be correct, wrong or skip');
+  if (verdict !== 'skip' && !stamp) throw new Error('a verdict needs the stamp of the judge answer that the user saw');
+  return [SCRIPT, 'confirm', '--key', key, '--verdict', verdict, ...(verdict === 'skip' ? [] : ['--stamp', stamp]), ...(verdict === 'correct' ? ['--channel', 'pane'] : []), ...extra];
+}
+
+/**
+ * An idle timer for after:N. start() arms it; touch() (any key of the user) or stop() disarms it for good: a user who types is there, so the
+ * judge never takes the question from a half-filled form. fire() runs once, only when no key came in `ms` milliseconds.
+ */
+function idleTimer(ms, fire, timers = { setTimeout, clearTimeout }) {
+  let handle = null;
+  let stopped = false;
+  const stop = () => { stopped = true; if (handle !== null) { timers.clearTimeout(handle); handle = null; } };
+  return {
+    start() { if (!stopped && ms > 0 && handle === null) handle = timers.setTimeout(() => { handle = null; if (!stopped) { stopped = true; fire(); } }, ms); },
+    touch: stop,
+    stop,
+    get armed() { return handle !== null; },
+  };
+}
+
+/** The component with a key watcher: every key press goes to idle.touch() before the component sees it. */
+function watchKeys(component, idle) {
+  return { ...component, handleInput(data) { idle.touch(); return component.handleInput(data); } };
+}
+
+/** What the agent reads after a judge answer. It says plainly that this is NOT a user answer. */
+function judgeText(result) {
+  const a = result.answer || {};
+  const policy = result.policy || {};
+  const lines = [
+    `PROVISIONAL answer of the judge model ${result.model} (NOT a user answer, NOT confirmed by the user): type=${a.base}; states=${(a.states || []).join(', ') || '-'}; handling=${a.handling}; confidence ${Number(a.confidence).toFixed(2)}.`,
+    `Reason: ${a.reason}`,
+    `The judge was told: ${result.enemy_skill || (result.answer && result.answer.enemy_skill) || 'only the pictures and the fixed rules (no enemy skill text)'}`,
+    `Stored as provisional (review item ${String(result.key).slice(0, 12)}). It does not train the classifier. The user confirms it later (ask_user with cell 'confirm'). Do not tell the user that they answered.`,
+  ];
+  if (policy.counts) lines.push(`Policy (device class ${policy.device_class}): it counts like a user answer in the pre-touch checks. Every use is printed and logged.`);
+  else lines.push(`Policy (device class ${policy.device_class || 'unknown'}): it does NOT count (${policy.reason || 'no reason given'}). The pre-touch checks still refuse the cell: wait for the user's answer, or stop.`);
+  return lines.join('\n');
+}
+
+/**
+ * The flow of one rune question with a judge. deps: { showForm(afterMs | null) -> the form values, null (cancel), { error } or { timeout: true },
+ * judge() -> the result of `pane_answer.py judge` (a thrown error counts as an error), note?(text) }.
+ *  off: the form, as before.  first: the judge answers at once; a usable answer returns without a form, anything else shows the form.
+ *  after:N: the form for N seconds; when nobody answered, the judge; a judge unknown (or error) shows the form again, without a timer.
+ * Returns { type: 'judge', judge } or { type: 'form', form }.
+ */
+async function askFlow(deps, mode, canJudge) {
+  const on = Boolean(canJudge) && mode && mode.kind !== 'off';
+  const ask = async () => {
+    try {
+      const result = await deps.judge();
+      // Only an answer that COUNTS on this device class ends the question without the user (work order 76 round 2). A stored answer that does
+      // not count (a real phone, a low confidence) is listed for the user to confirm, and the question stays with the user.
+      if (result && result.status === 'provisional' && result.policy && result.policy.counts === true) return result;
+      if (result && result.status === 'provisional') {
+        if (deps.note) deps.note(`judge: answer stored for you to confirm, but it does not count on this device (${result.policy && result.policy.device_class}: ${result.policy && result.policy.reason}): the question stays with the user`);
+        return null;
+      }
+      if (deps.note) deps.note(`judge: ${result && result.status}${result && result.reason ? ` (${result.reason})` : ''}: the question stays with the user`);
+    } catch (error) {
+      if (deps.note) deps.note(`judge failed: ${error && error.message ? error.message : error}: the question stays with the user`);
+    }
+    return null;
+  };
+  if (on && mode.kind === 'first') {
+    const judge = await ask();
+    if (judge) return { type: 'judge', judge };
+  }
+  let afterMs = on && mode.kind === 'after' ? mode.seconds * 1000 : null;
+  for (;;) {
+    const form = await deps.showForm(afterMs);
+    if (on && form && form.timeout === true) {      // nobody answered in time: the judge, once; then the form without a timer
+      const judge = await ask();
+      if (judge) return { type: 'judge', judge };
+      afterMs = null;
+      continue;
+    }
+    return { type: 'form', form };
+  }
+}
+
+/** One line for the agent after a confirm session: what the user settled. entries: [{ key, verdict, text }]. */
+function confirmSummary(entries, total) {
+  if (!total) return 'No provisional judge answers wait for the user.';
+  const lines = entries.map((e) => `- ${String(e.key).slice(0, 12)}: ${e.text}`);
+  const left = total - entries.length;
+  return [`Confirm session: ${entries.length} of ${total} provisional answer(s) handled.`, ...lines, ...(left > 0 ? [`${left} not handled (skipped or cancelled): they stay provisional.`] : [])].join('\n');
+}
+
 /** Text when no pane UI exists (pi -p, JSON or RPC mode): the question is queued for the review page. */
 function fallbackText(prepared) {
   return [
@@ -203,4 +331,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };
+module.exports = { idleTimer, watchKeys, judgeMode, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.93,
+  "handling": "normal (no special rule)",
+  "reason": "A plain blue teardrop shows the dark water swirl symbol and carries no overlay, glow or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "ed129081f2295204efe64975811becc53788174d6e133f80f952c354a72557c9",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2558,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"water\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.93, \"reason\": \"A plain blue teardrop shows the dark water swirl symbol and carries no overlay, glow or corner mark.\"}",
+ "seconds": 3.781000000075437,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:17.300447+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.048687999999999995,
+  "input": 4,
+  "output": 92,
+  "total": 5950
+ }
+}

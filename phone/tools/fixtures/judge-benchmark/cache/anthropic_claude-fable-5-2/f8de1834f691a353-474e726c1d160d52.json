@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.62,
+  "handling": "do not touch",
+  "reason": "Pink heart rune covered by a diffuse white pulsing glow with speckles and faint green streaks at its left edge, like the sticky example rather than a clean enhanced highlight.",
+  "states": [
+   "sticky"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "f8de1834f691a3537dbff72ca4519362fe7047ea72f44a6cac31ebe2b5a388cb",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 4636,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"sticky\"], \"handling\": \"do not touch\", \"confidence\": 0.62, \"reason\": \"Pink heart rune covered by a diffuse white pulsing glow with speckles and faint green streaks at its left edge, like the sticky example rather than a clean enhanced highlight.\"}",
+ "seconds": 5.875,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:45.414147+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.13147,
+  "input": 4,
+  "output": 287,
+  "total": 6145
+ }
+}

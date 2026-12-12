@@ -1,0 +1,30 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.72,
+  "handling": "unknown",
+  "reason": "A red fire rune has ice crystals over its lower half, matching the iced example, and a purple skull in the corner (Pandora mark).",
+  "states": [
+   "iced",
+   "disaster_mark"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "20fc1da44e89f02b0add95dadcc4e9064a6eca94747230e013143615cf257ae0",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 6742,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"iced\", \"disaster_mark\"], \"handling\": \"unknown\", \"confidence\": 0.72, \"reason\": \"A red fire rune has ice crystals over its lower half, matching the iced example, and a purple skull in the corner (Pandora mark).\"}",
+ "seconds": 7.875,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:10.748322+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.053168,
+  "input": 4,
+  "output": 316,
+  "total": 6174
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "The crop shows a plain pink heart rune with no overlay, glow, ring or corner mark.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "f1cc1dcd8885a141b5e835c2835f579fbe71f63aa3a54c8a828769628e025c36",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2230,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"The crop shows a plain pink heart rune with no overlay, glow, ring or corner mark.\"}",
+ "seconds": 3.422000000020489,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:27.858212+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.048620000000000003,
+  "input": 4,
+  "output": 87,
+  "total": 5949
+ }
+}

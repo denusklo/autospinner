@@ -2259,6 +2259,7 @@ async function runComboPolicy(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a)) && args.some(a => a.startsWith('--combo-policy'))) throw Error('A mechanic target (--l-groups, --squares, --colour-runes) has no combo policy (work order 75)');
   if (!args.some(a => a.startsWith('--puzzle')) && args.some(a => a.startsWith('--combo-policy'))) return runComboPolicy(args);   // a puzzle search has its own --combo-policy (puzzle-mode.js)
   return mainSolve();
 }
@@ -2287,6 +2288,7 @@ async function mainSolve() {
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
       (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:#[1-3]?)?(?:\+[0-5],[0-4]:[wfgldh](?:#[1-3]?)?){0,29}$/.test(s)) ||
+      /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || s === '--ladder')) {
@@ -2536,6 +2538,8 @@ async function mainSolve() {
       if (cellUnknown(c)) unknowns.push(`(${gx},${gy})d=${distStr(c)}rgb=(${c.rgb})dark=${Math.round(c.darkPct * 100)}%`);
     }));
     logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
+    // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
+    if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard });
 
     if (afterSpinKill) {
       // Deliberately ignores every other flag/solver: this is just a probe

@@ -31,6 +31,9 @@ while (( $# )); do
     --move-time-ms) pattern='^[1-9][0-9]{3,4}$' ;;
     --max-path) pattern='^[0-9]{1,2}$' ;;
     --shock-bases) pattern="^${letters}$" ;;
+    --l-groups) pattern='^[1-3](,[wfgldh])?$' ;;           # work order 75: first-batch L groups (phone/mech-search.js); alone, see docs/game/mechanics-plan.md
+    --squares) pattern='^[34],[wfgldha]$' ;;
+    --colour-runes) pattern='^[wfgldh],([1-9]|[12][0-9]|30)$' ;;
     *) die "Unsupported spin option: $arg" ;;
   esac
   [[ ! ${seen[$key]+x} ]] || die "Duplicate option: $key. Use each option once. For rune types, use one comma list, e.g. --first-wave-no=w,f."
@@ -50,11 +53,19 @@ done
 if [[ ${seen[--first-runes]+x} && ( ${seen[--first-combos]+x} || ${seen[--first-attr-combos]+x} ) ]]; then
   die 'Cannot combine --first-runes with --first-combos or --first-attr-combos. Select the required target.'
 fi
+# Work order 75: a mechanic target (--l-groups, --squares, --colour-runes) is solved alone: one of them, and no other target or search option.
+mech=0; for k in --l-groups --squares --colour-runes; do [[ ${seen[$k]+x} ]] && mech=$((mech+1)); done
+if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
+if (( mech == 1 )); then
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --start --end --beam --max-path --shock-bases; do
+    [[ ! ${seen[$k]+x} ]] || die "A mechanic target is solved alone: remove $k."
+  done
+fi
 # Work order 70: the combo policy (autospin.js --combo-policy=auto) picks the best target of its table for an ordinary wave, inside the work
 # budget and the route limit. An explicit target (--first-combos, --first-attr-combos, --first-runes, --total-combos), --beam or --max-path pins
 # the search as before; --combo-policy=off turns the policy off. The policy is added only when nothing pins the search.
 if [[ ! ${seen[--combo-policy]+x} && ! ${seen[--first-combos]+x} && ! ${seen[--first-attr-combos]+x} && ! ${seen[--first-runes]+x} &&
-      ! ${seen[--total-combos]+x} && ! ${seen[--beam]+x} && ! ${seen[--max-path]+x} ]]; then
+      ! ${seen[--total-combos]+x} && ! ${seen[--beam]+x} && ! ${seen[--max-path]+x} && $mech -eq 0 ]]; then
   options+=("--combo-policy=auto")
 fi
 unused "$d/$name.log"; unused "$d/$name.png"; unused "$d/$name.jpg"

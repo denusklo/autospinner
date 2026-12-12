@@ -19,6 +19,7 @@ import drag
 import enemy
 import helptext
 import marks
+import mechanics
 import route_limit
 import screen
 import stage_plan
@@ -64,6 +65,7 @@ def options(args):
     p.add_argument('--solver-seconds', type=int, default=20)
     p.add_argument('--move-time-ms', type=int, help='Move time of the wave in ms (default: the plan field move_time_ms, else 5000). With the touch profile it sets the route limit in cells.')
     p.add_argument('--time-cut-ms', type=int, help='Arena only (work order 72): the move time of a defender with the hourglass icon (a time cut), in ms, from 1000 to 4999, read from its skill text. The only way past that icon: a plan field or --move-time-ms is not enough. Used as the move time of that wave (the shorter of it and the move time of the run).')
+    p.add_argument('--mech-read', help='Work order 75: what the operator read for ONE move of a wave with a `mechanics` field (layers=7,marked=8, flow=water, attacks=1, survives=yes). Needs --plan and --max-turns 1; without it such a wave stops with plan_handoff:<mechanic>:read.')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
     # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
@@ -121,6 +123,9 @@ def options(args):
     a.ladder = False   # solver flags typed on the command line pin the search (no ladder)
     a.cli_hp_floor = a.min_hp_percent
     a.min_total_combos = None
+    a.mech = None   # work order 75: the `mechanics` field of the wave that is played (apply_wave), inert when the plan has none
+    a.mech_read = mechanics.parse_read(a.mech_read)
+    if a.mech_read and (a.stage is None or a.max_turns != 1): raise ValueError('--mech-read holds for one move of a plan wave: use --plan and --max-turns 1.')
     if a.stage and a.wave is not None: apply_wave(a,a.wave)
     return a
 
@@ -140,6 +145,13 @@ def apply_wave(a,n):
     a.ladder=True
     a.min_hp_percent=max(a.cli_hp_floor,w['min_hp_percent'])
     a.min_total_combos=w.get('min_total_combos')
+    a.mech=w.get('mechanics')
+    if a.mech or a.mech_read:   # work order 75: a wave that names a mechanic needs the operator's reading BEFORE any capture; no field, no change
+        if not a.mech: raise Stop('mech_read_without_mechanics: this wave of the plan has no mechanics field')
+        extra=set(a.mech_read)-set(mechanics.needs(a.mech))
+        if extra: raise Stop('mech_read_not_needed:'+','.join(sorted(extra)))
+        try: mechanics.prepare(a.mech,a.mech_read)
+        except mechanics.Handoff as e: raise Stop('plan_handoff:'+str(e)) from e
     if a.wave_refs: a.wave_ref=reference_path(a,n)
 
 
@@ -948,7 +960,7 @@ def frozen_marks(frame, review=None):
     return marks, lines
 
 
-POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy')
+POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy', '--l-groups', '--squares', '--colour-runes')
 
 
 def policy_flags(flags, ladder, min_total_combos=None):
@@ -1816,6 +1828,17 @@ def run_turns(a, adb, output, profile, session):
                     record['flags'] = wave_flags
                 with timed(record, 'shadow'):
                     shadow(shot)
+                mech_turn = None
+                if a.mech:   # work order 75: the rules of the wave's mechanics for this move (the operator's reading, the board); a stop here is before any touch
+                    record['plan_rule'] = f'{mechanics.label_of(a.mech)}(handoff)'
+                    with timed(record, 'mechanics'):
+                        try:
+                            mech_turn = mechanics.prepare(a.mech, a.mech_read, inspect_cells(frame, gallery, a.solver_seconds) if mechanics.inspection_needed(a.mech) else None)
+                        except mechanics.Handoff as e:
+                            raise Stop('plan_handoff:' + str(e)) from e
+                    record.pop('plan_rule')
+                    wave_flags = [f for f in wave_flags if f[2:].partition('=')[0] not in mech_turn.drop] + mech_turn.flags
+                    record['flags'] = wave_flags
                 marked = mark_info(frame, wave_flags)
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'lock' and a.wave not in lock_checked and not lock_checked.add(a.wave) and not marked['locked']:   # the first planning step of the wave only: later the locks may be cleared
                     # Review 72 (low): the icon says that runes are locked; no lock glow is seen on the board. Playing on would clear locked runes (team attack -20 % each).
@@ -1843,6 +1866,9 @@ def run_turns(a, adb, output, profile, session):
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
+                    if mech_turn:   # work order 75: an independent replay of the route must show what the rule needs (plan_rule= in STATUS)
+                        try: mech_turn.check(path, labels, plan.read_text(encoding='utf-8-sig'), record)
+                        except mechanics.Handoff as e: raise Stop('plan_handoff:' + str(e)) from e
                     moves = len(path) - 1  # Count edges of the actual route, not a solver summary.
                     if a.move_limit is not None and moves > a.move_limit:
                         raise Stop(f'max_path_exceeded:{moves}>{a.move_limit}')
@@ -1977,6 +2003,7 @@ def run_turns(a, adb, output, profile, session):
                 verified = bool(book) and post.final is not None and post.final[1] in ('battle', 'banner')
             status['status_line'] = turn_status(post, locals().get('data'), attempt, record, locals().get('layout'), wave_now,
                                                 total=total, verified=verified, before_frame=locals().get('frame'))
+            status['status_line'] += mechanics.rule_suffix(record)   # work order 75: the rule of the wave's mechanics (empty without a mechanics field)
             record['status_line'] = status['status_line']
             drag.emit(sys.stderr, status['status_line'])
         except Exception as error:   # a status line never changes the outcome of the turn

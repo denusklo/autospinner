@@ -288,6 +288,142 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 99
+          },
+          "mechanics": {
+            "type": "object",
+            "properties": {
+              "aura": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "cold",
+                      "thunder",
+                      "flame",
+                      "yin",
+                      "yang"
+                    ]
+                  },
+                  "layers": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 30
+                  },
+                  "mark": {
+                    "type": "string",
+                    "pattern": "^(?:[wfgldh]|water|fire|wood|light|dark|heart)$"
+                  },
+                  "survival": {
+                    "type": "string",
+                    "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "layers",
+                  "mark"
+                ]
+              },
+              "flow": {
+                "type": "object",
+                "properties": {
+                  "scene": {
+                    "type": "integer",
+                    "minimum": 10922,
+                    "maximum": 10927
+                  },
+                  "required": {
+                    "type": "string",
+                    "enum": [
+                      "water",
+                      "fire",
+                      "wood",
+                      "light",
+                      "dark",
+                      "non-white"
+                    ]
+                  },
+                  "casts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "water",
+                        "fire",
+                        "wood",
+                        "light",
+                        "dark"
+                      ]
+                    },
+                    "minItems": 1
+                  }
+                },
+                "additionalProperties": false,
+                "required": []
+              },
+              "replace": {
+                "type": "object",
+                "properties": {
+                  "colour": {
+                    "type": "string",
+                    "pattern": "^(?:(?:[wfgldh]|water|fire|wood|light|dark|heart)|random)$"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "colour"
+                ]
+              },
+              "l-shield": {
+                "type": "object",
+                "properties": {
+                  "groups": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
+                  },
+                  "colour": {
+                    "type": "string",
+                    "pattern": "^(?:[wfgldh]|water|fire|wood|light|dark|heart)$"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "groups"
+                ]
+              },
+              "spirit": {
+                "type": "object",
+                "properties": {
+                  "size": {
+                    "type": "integer",
+                    "enum": [
+                      3,
+                      4
+                    ]
+                  },
+                  "colour": {
+                    "type": "string",
+                    "pattern": "^(?:(?:[wfgldh]|water|fire|wood|light|dark|heart)|any)$"
+                  },
+                  "drain": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "size",
+                  "colour",
+                  "drain"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": []
           }
         },
         "additionalProperties": false,

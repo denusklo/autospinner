@@ -17,6 +17,10 @@ Meaning that no validator can check:
 - A first-batch color count does not prove that a rune was enhanced. Work order 61: the solver keys `first-wave-have-enhanced` (colours whose enhanced rune must clear in the first batch) and `stop-rows` (rows where a touch ends the move) are valid in a plan; a wave with an enhanced-colour shield still needs a handoff until the enhanced runes of that frame are marked and checked (`--enhanced-cell`, see `spin.sh --help`).
 
 
+MECHANICS FIELD (work order 75)
+Optional wave field `mechanics`: aura {kind, layers, mark, survival}, flow {scene, required, casts}, replace {colour}, l-shield {groups, colour}, spirit {size, colour, drain}. One solver target per wave (aura except flame, l-shield, spirit) and then no other solver key except `max-path`; an arena plan refuses it. The rules, the readings that the operator gives (`turn.py --mech-read`) and what each mechanic does per move: `turn.py --help` (ENEMY MECHANICS OF A WAVE); the quoted texts: `python mechanics.py --rules`. Examples: `phone/screenshots/skill-task-20261203/wo75-plans/`.
+
+
 WAVE EVIDENCE (OPTIONAL)
 
 Evidence goes beside the plan in `PLAN_ID/refs/wN/`, written by `scripts/wave_id.py record` (new directory only; see its `--help`). Verify the stage, lineup, skill icon and wave yourself on a settled lossless native frame before recording. Omit `--badge-x` if the icon or its meaning is unclear. Never edit fingerprints to approve a mismatch. Do not infer missing waves from coins, chests, elapsed turns or the expected order. `identify` never authorizes input.

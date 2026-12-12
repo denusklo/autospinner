@@ -114,13 +114,15 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Wait-for-file extension** (`.pi/extensions/wait-for-file`, user-approved 2026-12-09): BUILT (work orders 55, 64, 66). Open: one live check of the `read` override in a pi session (review 55, L4).
 - **Tests.** Fast tier about 40 to 65 s, full tier about 190 to 290 s for about 88 files. After a solver or reader change run `node docs/shared-harness/regen-test-caches.js`. In a worktree run the tests with the main folder venv first in PATH (`run-tests.js` does the rest).
 
-## D. Enemy mechanics (research done, not implemented; plans in [mechanics-plan.md](mechanics-plan.md))
+## D. Enemy mechanics (rule side BUILT in work order 75, no reader, NOT proven live; plans in [mechanics-plan.md](mechanics-plan.md))
 
-- a: 寒、雷、炎、陰、陽之氣 (enemy layers and marked runes)
-- b: 脈流狀態 (scene rule that limits active skills)
-- c: 符石佑律 (what replaces exploded or removed runes). First test: 第四間章 眾生貪婪 › 第六話 欺凌 W1.
-- e: L 字限盾 (≥3 groups), not three outlined puzzles. First test: 石碇岩 W2.
-- f: 靈罩 (earn a player layer, then account for enemy attacks)
+Plan field `mechanics` per wave (`stage_plan.py --help`, `turn.py --help` ENEMY MECHANICS OF A WAVE); no field, no change. No saved frame shows any of the five mechanics, so NO on-screen reader exists: the operator gives the on-screen values for one move with `turn.py --mech-read` (without them `plan_handoff:<mechanic>:read`). Example plans: `phone/screenshots/skill-task-20261203/wo75-plans/`.
+
+- a: 寒、雷、炎、陰、陽之氣. BUILT (rule side): solver target `--colour-runes=<mark colour>,<min(layers, marked)>` (first batch), thunder needs `survival` + `survives=yes`, flame stops while layers > 0. Reader: no. Not proven live. First live test (陰 stage 弗栗多 W3): the marked runes are really ALL runes of the paired colour (the count read equals the board count), and the layer numeral falls by the marked runes cleared, with the aura gone at turn END.
+- b + d: 脈流狀態 (WS10922-10927) and the required flow (ES7935-7940). BUILT (rule side, no solver change): `mechanics.flow_plan` checks planned casts (white is neutral, other flows allow their attribute only), `required` stops a drag that would deal no damage. Reader: no (`--mech-read flow=`). Not proven live. First live test: the scene panel (SKI1598) before and after one cast matches `flow_after` (WS10924/10925/10926 from a non-white flow are inferred, not quoted).
+- c: 符石佑律 (ES7920-7926). BUILT as an ESTIMATE only: `plan_rule=replace(...second_batch_est=N)` assumes the emptied top cells fill with the colour; the solver and the route do not change; random (7926) gives none. Reader: no. Not proven live. First live test (欺凌 W1, 7924 Dark): which cells were replaced by what, and whether the estimate holds.
+- e: L 字限盾 (ES7279-7296). BUILT: solver target `--l-groups=N[,c]` (`phone/mech-search.js`: a first-batch group that is exactly two arms of 3 runes sharing the elbow, 4 rotations; replayed twice, in Node and in Python). Reader: not needed (the board reader is enough). Not proven live. First live test (石碇岩 W2): the damage of the first move (1 = the shield was not met: is the L only 3+3 arms?).
+- f: 靈罩. BUILT: counter rule in STATUS `plan_rule=spirit(...forecast=N)` (`min(99, layers + earned) - attacks x drain`, stops at 0 or less) and solver target `--squares=K,c` (an exact first-batch KxK square). Reader: no (`--mech-read layers=,attacks=`). Not proven live. First live test (a 靈罩塔 stage when one is open): the counter before the move, after the gain and after each attack.
 
 ## E. Game state and tasks (2026-12-10; the user decides spending)
 

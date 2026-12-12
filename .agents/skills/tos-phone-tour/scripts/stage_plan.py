@@ -2,6 +2,7 @@
 import argparse
 import helptext
 import json
+import mechanics
 from pathlib import Path
 import re
 
@@ -43,6 +44,8 @@ WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(SKILL),
                 untouchable=arr(TEXT), skills_to_use=arr(TEXT), note=TEXT))
 # Optional result gate, not a solver flag. Version 1 plans without it remain valid.
 WAVE['properties']['min_total_combos']=num(1,99)
+# Work order 75: optional enemy mechanics of the wave (aura, flow, replace, l-shield, spirit): rules in mechanics.py, all inert without the field.
+WAVE['properties']['mechanics']=mechanics.schema(obj, arr, num, string, TEXT)
 # Work order 44: enemy skill text -> the rule of the mark it causes, so the agent does not improvise. Optional
 # field `skill_rules` of a plan (the arena template carries DEFAULT_RULES). `rule_for(text)` returns the matches.
 RULES = ['locked', 'no_solvable', 'start_end', 'shield']
@@ -123,6 +126,7 @@ def load(path):
                     if not ({'w','f','g'}<=have or {'water','fire','wood'}<=have):
                         raise ValueError('The three-color shield requires first-batch Water, Fire, and Wood.')
             if 3248 in ids and w.get('min_total_combos',0)<6: raise ValueError('Skill 3248 requires at least six total combos.')
+        mechanics.validate(w, flags, i, plan["kind"])
         if plan['kind']=='arena' and w['mode'].startswith('freeze-'): raise ValueError('Never use a freeze probe in the arena.')
     return plan
 
@@ -131,7 +135,7 @@ def handoff(plan,w):
     # Work order 56: a puzzle wave carries its combo floor (plan field min_total_combos, else 5 as for Pandora); the puzzle
     # planner steps down from it (N+, ..., 3+, shape only) and prints PUZZLE_FLOOR=.
     floor = f" [puzzle floor: --min-total-combos {w.get('min_total_combos', 5)}, no --first-combos; work order 70: add --combo-policy auto --max-moves N for 7+ first]" if w['mode']=='puzzle-dry' else ''
-    return f"plan_handoff:{plan['id']}:W{w['wave']}:{w['mode']}: {w['note']}{floor}"
+    return f"plan_handoff:{plan['id']}:W{w['wave']}:{w['mode']}: {w['note']}{floor}{mechanics.note(w)}"
 
 
 def fields_summary():
@@ -143,7 +147,7 @@ def fields_summary():
     out += [line(k, v) for k, v in SCHEMA['properties'].items()]
     out += ['  (move_time_ms is optional: the move time of the stage in ms, default 5000; with the touch profile it gives the route limit in cells, see touch_profile.max_moves)']
     out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
-    out += ['WAVE FIELDS (min_total_combos is optional)']
+    out += ['WAVE FIELDS (min_total_combos and mechanics are optional; mechanics: aura, flow, replace, l-shield, spirit, see mechanics.py and docs/game/mechanics-plan.md)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]
     out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS) + ' (shield-rule: a wave only, never defaults)', 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
     return chr(10).join(out) + chr(10)

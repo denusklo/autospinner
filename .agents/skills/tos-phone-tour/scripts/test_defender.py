@@ -388,6 +388,25 @@ class WorkOrder80(unittest.TestCase):
         with patch.object(turn.defender, 'read', return_value=defender.read(img)):
             flags = turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
         self.assertEqual(flags, ['--total-combos=6+'])       # typed --time-cut-ms: the wave goes on WITH the combo floor of the mark
+        # review 80 round 2 (N1): the hourglass as a SIDE mark must not hide the icon under the label: the recorded plate stays a stop, also with --time-cut-ms
+        hourglass_strip = frame('hourglass_side')
+        for plate in ('puzzle', 'sat_plate_dim'):
+            img = frame(plate)
+            img[270:430, 0:90] = hourglass_strip[270:430, 0:90]
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop), ('puzzle', True), (plate, got.line()))
+            self.assertIn('time_cut@side', got.label)
+            a.time_cut_ms = 3000
+            with patch.object(turn.defender, 'read', return_value=got):
+                with self.assertRaises(turn.Stop) as stopped:
+                    turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
+            self.assertTrue(str(stopped.exception).startswith('plan_handoff:defender_skill:puzzle'), str(stopped.exception))
+        for icon in ('whirl', 'lock'):                       # start/end and lock are tested on the kind by turn.py: refused beside an hourglass mark
+            img = frame(icon)
+            img[270:430, 0:90] = hourglass_strip[270:430, 0:90]
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop), ('unknown', True), (icon, got.line()))
+        self.assertEqual(defender.read(hourglass_strip).label.count('time_cut'), 2)   # hourglass in both places: one icon label and the mark, not three
         for name in ('hourglass', 'puzzle'):                 # an unexplained strip beside them: unknown (also with --time-cut-ms)
             img = frame(name)
             cv2.circle(img, (30, 340), 9, (255, 255, 255), 3)

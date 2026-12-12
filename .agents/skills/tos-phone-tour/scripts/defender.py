@@ -473,12 +473,20 @@ def read(frame):
     if timed:
         # Work order 80: the hourglass as a timed mark at the left edge (arena-1209: wave 2 of three battles, `1` turn left): the move time is cut for the turns left.
         # The kind is time_cut (a stop unless the run types --time-cut-ms); the flags of the icon under the label and of the other marks stay with it.
+        # Review 80 round 2 (N1): the kind `time_cut` must not hide the kind of the icon under the label. A puzzle plate stays a stop of its own (`puzzle`, with the
+        # labels of the marks); start/end and lock are checked by turn.py on the KIND, so beside an hourglass mark they are refused (`unknown`): a simple strict stop.
+        if slot.kind == 'puzzle':
+            slot.marks = tuple(label for m in marks for label in m.marks)
+            slot.why = (slot.why + '; ' if slot.why else '') + 'hourglass side mark: ' + slot.marks[0]
+            return slot
+        if slot.kind in ('start_end', 'lock'):
+            return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'the icon {slot.label} with an hourglass side mark (time cut): not played, read the picture')
         rest = [m for m in marks if m.kind != 'time_cut']
         try:
             flags = merge_flags(list(slot.flags), Reading('side', '', [f for m in rest for f in m.flags]))
         except Conflict as error:
             return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'{slot.label} and the side marks cannot both hold: {error}')
-        labels = ([] if slot.kind == 'none' else [slot.label]) + [label for m in marks for label in m.marks]
+        labels = ([] if slot.kind in ('none', 'time_cut') else [slot.label]) + [label for m in marks for label in m.marks]
         return Reading('time_cut', '', flags, timed[0].score, timed[0].rival, timed[0].template, why=f'hourglass side mark {timed[0].marks[0]}: the move time is cut for the turns left', marks=labels)
     try:
         flags = merge_flags(list(slot.flags), Reading('side', '', [f for m in marks for f in m.flags]))

@@ -13,6 +13,8 @@ A judge `unknown`, a type `unknown`, or a confidence below the threshold never c
 a bad value or a class that is not listed fails CLOSED: nothing counts. There is no environment override of the policy.
 
   judge_policy.py [--class CLASS] [--file FILE]    print the effective policy for a device class
+
+Only the models listed under `models` (each with its own threshold, from the benchmark) may count; an answer of another model never does.
 """
 import argparse
 import json
@@ -32,17 +34,22 @@ class PolicyError(ValueError):
     pass
 
 
-def device_class(env=None):
-    """'fake', 'emulator' or 'phone'. The fake phone wins; an emulator serial in TOS_SERIAL / ANDROID_SERIAL is an emulator;
+def device_class(env=None, serial=None):
+    """'fake', 'emulator' or 'phone'. The fake phone wins. Otherwise the class comes from the serial of the device that gets the input:
+    SERIAL when the caller gives one (freeze_live.py --serial), else TOS_SERIAL (what drag.py and turn.py use). ANDROID_SERIAL is not read.
+    When a serial is given and TOS_SERIAL names another device, the class is phone. Only an exact emulator-N serial is an emulator;
     anything else, also no serial at all, is a real phone (the strict class)."""
     env = os.environ if env is None else env
     if (env.get(FAKE_ENV) or '').strip() not in ('', '0'):
         return 'fake'
-    for name in ('TOS_SERIAL', 'ANDROID_SERIAL'):
-        serial = (env.get(name) or '').strip()
-        if serial:
-            return 'emulator' if EMULATOR_SERIAL.fullmatch(serial) else 'phone'
-    return 'phone'
+    tos = (env.get('TOS_SERIAL') or '').strip()
+    if serial is None:
+        serial = tos
+    else:
+        serial = str(serial).strip()
+        if tos and tos != serial:
+            return 'phone'
+    return 'emulator' if EMULATOR_SERIAL.fullmatch(serial) else 'phone'
 
 
 def load(path=None):
@@ -52,11 +59,15 @@ def load(path=None):
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as error:
         raise PolicyError(f'cannot read the judge policy {path.name}: {error}') from error
-    if not isinstance(data, dict) or set(data) - {'version', 'note', 'threshold', 'classes'} or data.get('version') != 1:
-        raise PolicyError('the judge policy needs version 1 and only the keys version, note, threshold, classes')
-    threshold = data.get('threshold')
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0 < threshold <= 1:
-        raise PolicyError('the judge policy threshold must be a number above 0 and at most 1')
+    if not isinstance(data, dict) or set(data) - {'version', 'note', 'models', 'classes'} or data.get('version') != 1:
+        raise PolicyError('the judge policy needs version 1 and only the keys version, note, models, classes')
+    models = data.get('models')
+    if not isinstance(models, dict) or not models:
+        raise PolicyError('the judge policy needs models: {model: threshold}')
+    for model, threshold in models.items():
+        if (not isinstance(model, str) or not model or isinstance(threshold, bool) or not isinstance(threshold, (int, float))
+                or not math.isfinite(threshold) or not 0 < threshold <= 1):
+            raise PolicyError('each model threshold must be a number above 0 and at most 1')
     classes = data.get('classes')
     if not isinstance(classes, dict) or set(classes) != set(CLASSES):
         raise PolicyError(f'the judge policy needs exactly the classes {", ".join(CLASSES)}')
@@ -78,11 +89,14 @@ def decide(answer, policy, klass):
     entry = policy['classes'].get(klass)
     if not entry or not entry['use']:
         return False, f'the judge policy does not let provisional answers count on a {klass} (the user must answer)'
+    threshold = policy['models'].get(answer.get('model'))
+    if threshold is None:
+        return False, f'the model {answer.get("model")} is not in the judge policy (only benchmarked models may count)'
     confidence = answer.get('confidence')
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(confidence):
         return False, 'the provisional answer has no usable confidence'
-    if confidence < policy['threshold']:
-        return False, f'confidence {confidence:.2f} is below the threshold {policy["threshold"]:.2f}'
+    if confidence < threshold:
+        return False, f'confidence {confidence:.2f} is below the threshold {threshold:.2f} of {answer["model"]}'
     if answer.get('base') in (None, '', 'unknown') and 'hidden' not in (answer.get('states') or ()):
         return False, 'the judge did not name a rune type'
     allowed = entry.get('states')
@@ -94,9 +108,9 @@ def decide(answer, policy, klass):
     return True, ''
 
 
-def effective(klass=None, path=None, env=None):
+def effective(klass=None, path=None, env=None, serial=None):
     """(policy or None, class, error text): the policy for this process. Never raises; a broken file gives (None, class, why)."""
-    klass = klass or device_class(env)
+    klass = klass or device_class(env, serial)
     try:
         return load(path), klass, ''
     except PolicyError as error:
@@ -113,7 +127,7 @@ def main(argv=None):
         print(json.dumps(dict(device_class=klass, error=error, counts=False)))
         return 1
     entry = policy['classes'][klass]
-    print(json.dumps(dict(device_class=klass, threshold=policy['threshold'], use=entry['use'], states=entry.get('states'),
+    print(json.dumps(dict(device_class=klass, models=policy['models'], use=entry['use'], states=entry.get('states'),
                           counts=entry['use'])))
     return 0
 

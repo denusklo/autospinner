@@ -47,6 +47,10 @@ class Rule:
     reason: str = ''
 
 
+def label_of(record):
+    return rune_label(record['base'], ';'.join(record['states']))
+
+
 def crop_hash(raw):
     if (not raw.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR') or
             raw[16:24] != (180).to_bytes(4, 'big') * 2):
@@ -134,11 +138,12 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
 
 
 class KnownStates:
-    def __init__(self, review=REVIEW, public=None, provisional='auto', context=None, notify=None):
+    def __init__(self, review=REVIEW, public=None, provisional='auto', context=None, notify=None, serial=None):
         """PROVISIONAL (work order 76): 'auto' reads the judge answers that judge-policy.json lets count on this device class (none on a real
         phone by default); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
         answer, never teaches (no exemplar), and every use prints one line and is logged (judge_store.log_use) with CONTEXT (run, turn);
-        NOTIFY(line) receives the line too."""
+        NOTIFY(line) receives the line too. SERIAL: the serial of the device that gets the input (None: TOS_SERIAL), for the device class.
+        A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict."""
         review = Path(review)
         self.review = review
         self.by_state = defaultdict(set)
@@ -153,29 +158,29 @@ class KnownStates:
         if provisional == 'auto':
             try:
                 import judge_store
-                provisional, self.device_class = judge_store.current(review)
+                provisional, self.device_class = judge_store.current(review, serial=serial)
             except (OSError, ValueError, KeyError, TypeError) as error:   # a broken provisional store counts nothing
                 print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
                 provisional = []
         if provisional and not self.device_class:
             import judge_policy
-            self.device_class = judge_policy.device_class()
+            self.device_class = judge_policy.device_class(None, serial)
         versions = defaultdict(dict)
         public = Path(public) if public is not None else review.parent / 'labelled'
         portable = catalogue(public)
         used = {}
+        extra = []   # the provisional answers: added after the user answers, only where they do not conflict
         for sample, when, pixels, base, state, handling in user_answers(review, public, portable, self.skipped, self._crops, provisional or None, used):
             stamp = datetime.fromisoformat(when or '')
             if stamp.utcoffset() is None:
                 raise ValueError('Missing user answer time offset.')
             key = base, tuple(sorted(canonical_states(state_names(state))))   # work order 74: the old name shield is the state blessed
-            versions[sample].setdefault(stamp, set()).add((pixels, key, handling))
             if sample in used:
-                self._prov_crops[pixels] = used[sample]
-                self._prov_keys[key].append(used[sample])
-            else:
-                self._user_crops.add(pixels)
-                self._user_keys.add(key)
+                extra.append((stamp, pixels, key, handling, used[sample]))
+                continue
+            versions[sample].setdefault(stamp, set()).add((pixels, key, handling))
+            self._user_crops.add(pixels)
+            self._user_keys.add(key)
         for sample, history in versions.items():
             stamp = max(history)
             latest = history[stamp]
@@ -193,6 +198,23 @@ class KnownStates:
         for keys in self.by_crop.values():
             if len(keys) > 1:
                 self.conflicts.update(keys)
+        for stamp, pixels, key, handling, record in sorted(extra, key=lambda e: (e[0], e[4]['key'])):
+            # Work order 76 round 2: the user's answers decide first. A provisional answer that disagrees with them (the same pixels with another
+            # type or states, or the same type and states with another handling), or with an earlier provisional one, is dropped with one line.
+            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling})                 or key in self.conflicts
+            if clash:
+                line = (f'PROVISIONAL judge answer {record["key"][:12]} ({label_of(record)} / {record["handling"]}) dropped: it disagrees with a saved answer '
+                        f'for the same pixels or the same type and states; the saved answers are unchanged')
+                print(line, file=sys.stderr)
+                self.provisional_notes.append(line)
+                if self._notify:
+                    self._notify(line)
+                continue
+            self._prov_crops[pixels] = record
+            self._prov_keys[key].append(record)
+            if key not in self.by_state:
+                self.by_state[key].add(handling)
+            self.by_crop[pixels].add(key)
 
     def _use(self, records, what):
         """One line (printed, logged) for each provisional answer in RECORDS that decided something just now (once per answer and object)."""

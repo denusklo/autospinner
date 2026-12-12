@@ -139,16 +139,32 @@ function suite(name, lib) {
     assert.match(text, /column 3, row 1/);
     assert.equal(r.calls, 0);
   });
-  test('confirm view: c, w, s and Esc end it with the verdict; o opens the crop; other keys change nothing', () => {
-    for (const [key, verdict] of [['c', 'correct'], ['w', 'wrong'], ['s', 'skip'], ['esc', 'quit']]) {
+  test('confirm view: c and w need Enter as a second step; s and Esc end at once; o opens the crop; other keys change nothing', () => {
+    for (const [key, verdict] of [['c', 'correct'], ['w', 'wrong']]) {
       const r = confirmView(PENDING);
       r.send('x', 'enter', 'down');
       assert.equal(r.calls, 0, 'other keys do nothing');
       r.send(key);
+      assert.equal(r.calls, 0, 'one key settles nothing');
+      assert.match(r.comp.render(100).join('\n'), /Enter = YES/);
+      r.send('x');                                                  // any other key goes back
+      assert.equal(r.calls, 0);
+      assert.doesNotMatch(r.comp.render(100).join('\n'), /Enter = YES/);
+      r.send(key, 'enter');
       assert.equal(r.value, verdict);
-      r.send('c', 'w');
+      r.send('c', 'enter', 'w', 'enter');
       assert.equal(r.calls, 1, 'only the first verdict counts');
     }
+    const r2 = confirmView(PENDING);                                  // c, then Esc, then Enter: back, and Enter alone does nothing
+    r2.send('c', 'esc', 'enter');
+    assert.equal(r2.calls, 0);
+    for (const [key, verdict] of [['s', 'skip'], ['esc', 'quit']]) {
+      const r = confirmView(PENDING);
+      r.send(key);
+      assert.equal(r.value, verdict);
+    }
+    assert.match(confirmView({ ...PENDING, enemy_skill: 'Water runes are blocked' }).comp.render(100).join('\n'), /The judge was told: Water runes are blocked/);
+    assert.match(confirmView(PENDING).comp.render(100).join('\n'), /The judge was told: only the pictures and the fixed rules/);
     const r = confirmView(PENDING);
     r.send('o');
     assert.deepEqual(r.opened, [crop]);
@@ -158,7 +174,7 @@ function suite(name, lib) {
     for (const item of [{ ...PENDING, crop: path.join(os.tmpdir(), 'does-not-exist.png') }, { ...PENDING, crop: corrupt }, {}, null, undefined, { ...PENDING, states: 'x', confidence: 'a' }]) {
       const r = confirmView(item);
       for (const w of WIDTHS) assert.ok(r.comp.render(w).length > 0);
-      r.send('o', 'c');
+      r.send('o', 'c', 'enter');
       assert.equal(r.value, 'correct');
     }
   });

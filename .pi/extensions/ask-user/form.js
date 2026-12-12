@@ -678,8 +678,8 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
 
 /**
  * The confirm view of the ask_user tool (work order 76): ONE provisional answer of the judge model, with the picture of the rune.
- * Keys: c = correct (it becomes the user's answer and trains now), w = wrong (the normal form follows), s = skip, o = open the crop,
- * Esc = stop the session (nothing changes). `done` gets 'correct', 'wrong', 'skip', 'quit' or { error }.
+ * Keys: c = correct (it becomes the user's answer and trains now), w = wrong (the normal form follows): both need Enter as a second step;
+ * s = skip, o = open the crop, Esc = stop the session (nothing changes). `done` gets 'correct', 'wrong', 'skip', 'quit' or { error }.
  * Same rules as makeForm: render() and handleInput() never throw; the picture is inline when the terminal draws images, else half blocks.
  * @param p one item of `pane_answer.py pending` (key, base, states, handling, confidence, reason, model, uses, crop, frame, col, row)
  *          plus position { n, total } (optional)
@@ -691,6 +691,7 @@ function makeConfirm(lib, tui, theme, done, p, open) {
   const truecolor = halfblock.isTruecolor(lib.colorterm !== undefined ? lib.colorterm : process.env.COLORTERM);
   let finished = false;
   let failure = null;
+  let chosen = null;                                  // 'correct' or 'wrong' after the key; Enter confirms it (a stray key settles nothing)
   let cache;
   let cacheWidth;
   let image;
@@ -742,7 +743,9 @@ function makeConfirm(lib, tui, theme, done, p, open) {
     add(bold(`${item.model || 'judge'} says: type ${item.base}; states ${states}; handling ${item.handling}`));
     add(`confidence ${Number(item.confidence).toFixed(2)}. ${item.reason || ''}`);
     add(t('dim', `Provisional: not your answer, it trains nothing until you confirm it. Moves that used it so far: ${item.uses ?? 0}.`));
-    add(t('accent', 'c = correct (your answer, trains now)   w = wrong (you answer next)   s = skip   o = open the crop   Esc = stop'));
+    add(t('dim', `The judge was told: ${item.enemy_skill || 'only the pictures and the fixed rules (no enemy skill text)'}`));
+    if (chosen) add(t('warning', bold(chosen === 'correct' ? 'Enter = YES, this is correct: it becomes your answer and trains now. Any other key goes back.' : 'Enter = YES, this is wrong: the judge answer stops and you answer next. Any other key goes back.')));
+    else add(t('accent', 'c = correct (then Enter)   w = wrong (then Enter)   s = skip   o = open the crop   Esc = stop'));
     lines.push(t('accent', '─'.repeat(w)));
     return lines;
   }
@@ -767,8 +770,13 @@ function makeConfirm(lib, tui, theme, done, p, open) {
       try {
         if (failure) return finish({ error: String(failure && failure.message || failure) });
         const key = String(data);
-        if (key === 'c') finish('correct');
-        else if (key === 'w') finish('wrong');
+        if (chosen) {                                    // the second step: Enter confirms, any other key goes back
+          if (lib.matchesKey(key, lib.Key.enter)) finish(chosen);
+          else { chosen = null; refresh(); }
+          return undefined;
+        }
+        if (key === 'c') { chosen = 'correct'; refresh(); }
+        else if (key === 'w') { chosen = 'wrong'; refresh(); }
         else if (key === 's') finish('skip');
         else if (key === 'o') { if (item.crop) open(item.crop); }
         else if (lib.matchesKey(key, lib.Key.escape)) finish('quit');

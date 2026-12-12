@@ -166,10 +166,12 @@ def pending(review=q.REVIEW):
     return dict(status='ok', items=items)
 
 
-def confirm(key, verdict, review=q.REVIEW, datasets=DATASETS, run_learn=True):
+def confirm(key, verdict, review=q.REVIEW, datasets=DATASETS, run_learn=True, stamp=None, channel=None):
     """The user's verdict on a provisional answer. 'correct': the answer becomes a USER answer through save() (human_label, then learn.py: it
     trains now). 'wrong': the answer stops counting at once and the moves that used it are listed for the commander; the caller then
-    shows the normal form. 'skip': nothing changes."""
+    shows the normal form. 'skip': nothing changes. STAMP (the time of the record the user saw) is required for 'correct' and 'wrong': a record that
+    changed meanwhile is refused. CHANNEL (pane, page or terminal: where the USER confirmed) is required for 'correct' and goes into the remark.
+    A shell command of an operator is none of them: SKILL.md says an agent never runs confirm itself."""
     import judge_store
     review = Path(review)
     if verdict not in ('correct', 'wrong', 'skip'):
@@ -181,12 +183,20 @@ def confirm(key, verdict, review=q.REVIEW, datasets=DATASETS, run_learn=True):
         raise ValueError('The user has already answered this item.')
     if verdict == 'skip':
         return dict(status='skipped', key=key)
+    judge_store.check_stamp(record, stamp)
+    if verdict == 'correct' and channel not in judge_store.CHANNELS:
+        raise ValueError(f'correct needs the channel where the user confirmed: {", ".join(judge_store.CHANNELS)}')
     if verdict == 'wrong':
         hits = judge_store.mark_wrong(review, key)
         return dict(status='wrong', key=key, flagged=[dict(run=h.get('run'), turn=h.get('turn'), time=h.get('time')) for h in hits])
-    out = save(judge_store.confirm_form(record), review, datasets, run_learn)
+    out = save(judge_store.confirm_form(record, channel), review, datasets, run_learn)
     out['confirmed'] = key
     return out
+
+
+def judge_store_channels():
+    import judge_store
+    return judge_store.CHANNELS
 
 
 def main(argv=None, out=None):
@@ -212,6 +222,8 @@ def main(argv=None, out=None):
     c_.add_argument('--key', required=True)
     c_.add_argument('--verdict', required=True, choices=('correct', 'wrong', 'skip'))
     c_.add_argument('--no-learn', action='store_true')
+    c_.add_argument('--stamp', help='the time of the judge record that the user saw (from `pending`); a changed record is refused')
+    c_.add_argument('--channel', choices=judge_store_channels(), help='where the USER confirmed (pane, page, terminal); needed for correct')
     for sp in (a_, s_, j_, p_, c_):
         sp.add_argument('--review', type=Path, default=q.REVIEW)
         sp.add_argument('--datasets', type=Path, default=DATASETS)
@@ -224,7 +236,7 @@ def main(argv=None, out=None):
         elif a.cmd == 'pending':
             result = pending(a.review)
         elif a.cmd == 'confirm':
-            result = confirm(a.key, a.verdict, a.review, a.datasets, not a.no_learn)
+            result = confirm(a.key, a.verdict, a.review, a.datasets, not a.no_learn, a.stamp, a.channel)
         else:
             result = save(json.loads(a.payload.read_text(encoding='utf-8')), a.review, a.datasets, not a.no_learn)
     except (ValueError, OSError, KeyError, RuntimeError) as e:

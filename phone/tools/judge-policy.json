@@ -1,7 +1,10 @@
 {
   "version": 1,
-  "note": "What a PROVISIONAL judge answer may open in the pre-touch checks (work order 76, judge_policy.py). threshold: the confidence at or above which a provisional answer counts like a user answer, set from the benchmark (docs/game/judge.md): claude-opus-5-5 had no wrong answer at 0.80 or more, 0.85 keeps a margin. fake and emulator: use true. phone (a real device, also when no device is known): use false = the user must answer. The commander may set phone.use to true ONLY after the user approved it, and then phone.states lists the states the benchmark shows safe (normal only: 71 of 71 right, no state beyond it has enough samples).",
-  "threshold": 0.85,
+  "note": "What a PROVISIONAL judge answer may open in the pre-touch checks (work order 76, judge_policy.py). models: ONLY these models may count, each with the confidence at or above which its answer counts like a user answer (from the benchmark, docs/game/judge.md: opus-5-5 had no wrong answer at 0.80 or more, fable-5-2 none at 0.85; 0.85 keeps a margin for both). An answer of any other model never counts. fake and emulator: use true. phone (a real device, also when no device is known): use false = the user must answer. The commander may set phone.use to true ONLY after the user approved it, and then phone.states lists the states the benchmark shows safe (normal only: 71 of 71 right, no state beyond it has enough samples).",
+  "models": {
+    "anthropic/claude-opus-5-5": 0.85,
+    "anthropic/claude-fable-5-2": 0.85
+  },
   "classes": {
     "fake": {"use": true},
     "emulator": {"use": true},

@@ -29,11 +29,19 @@ import state_examples
 from rune_data import cells, digest
 
 ORDINARY = q.ORDINARY
+MODEL = 'anthropic/claude-opus-5-5'
 REAL_SHEET = state_examples.live_sheet
 EMULATOR = {'TOS_SERIAL': 'emulator-5554'}
 FAKE = {'TOS_FAKE_SESSION': 'x1'}
 PHONE = {'TOS_SERIAL': 'R58M12ABCDE'}
 CLEAN = ('TOS_SERIAL', 'ANDROID_SERIAL', 'TOS_FAKE_SESSION', judge_store.RUN_ENV, judge_store.TURN_ENV, judge_store.MODE_ENV)
+
+
+class Tty(io.StringIO):
+    """A stdin that says it is a terminal (the user at the keyboard)."""
+
+    def isatty(self):
+        return True
 
 
 def env(**extra):
@@ -121,6 +129,9 @@ class Store(unittest.TestCase):
         q.human_label(self.review, key, dict(base=base, state=state if isinstance(state, list) else [state], handling=handling))
         return key
 
+    def stamp(self, key):
+        return judge_store.load(self.review)[key]['time']
+
     def judged(self, col, row, base='fire', states=('normal',), handling=ORDINARY, confidence=0.93, model='anthropic/claude-opus-5-5', status=None):
         key = self.keys.get((col, row)) or self.ask(col, row)
         record = judge_store.make_record(key, model, dict(base=base, states=list(states), handling=handling, confidence=confidence, reason='sample'))
@@ -143,7 +154,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(judge_policy.device_class({'TOS_FAKE_SESSION': '1'}), 'fake')
         self.assertEqual(judge_policy.device_class({'TOS_FAKE_SESSION': '0'}), 'phone')
         self.assertEqual(judge_policy.device_class({'TOS_SERIAL': 'emulator-5554'}), 'emulator')
-        self.assertEqual(judge_policy.device_class({'ANDROID_SERIAL': 'emulator-5556'}), 'emulator')
+        self.assertEqual(judge_policy.device_class({'ANDROID_SERIAL': 'emulator-5556'}), 'phone')          # only TOS_SERIAL (or the serial given) counts
         self.assertEqual(judge_policy.device_class({'TOS_SERIAL': 'R58M12ABCDE'}), 'phone')
         self.assertEqual(judge_policy.device_class({'TOS_SERIAL': '192.168.1.5:5555'}), 'phone')
         self.assertEqual(judge_policy.device_class({'TOS_SERIAL': 'emulator-5554x'}), 'phone')   # only the exact emulator serial
@@ -154,16 +165,17 @@ class Policy(unittest.TestCase):
         self.assertEqual(set(policy['classes']), {'fake', 'emulator', 'phone'})
         self.assertTrue(policy['classes']['fake']['use'] and policy['classes']['emulator']['use'])
         self.assertFalse(policy['classes']['phone']['use'])
-        self.assertTrue(0.5 <= policy['threshold'] <= 1)
-        answer = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.999)
+        self.assertEqual(set(policy['models']), {'anthropic/claude-opus-5-5', 'anthropic/claude-fable-5-2'})
+        self.assertTrue(all(0.5 <= t <= 1 for t in policy['models'].values()))
+        answer = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.999, model=MODEL)
         self.assertEqual(judge_policy.decide(answer, policy, 'phone')[0], False)
         self.assertEqual(judge_policy.decide(answer, policy, 'emulator')[0], True)
         self.assertEqual(judge_policy.decide(answer, policy, 'fake')[0], True)
 
     def test_decide(self):
         policy = judge_policy.load()
-        t = policy['threshold']
-        ok = dict(base='water', states=['enhanced'], handling=ORDINARY, confidence=t)
+        t = policy['models'][MODEL]
+        ok = dict(base='water', states=['enhanced'], handling=ORDINARY, confidence=t, model=MODEL)
         self.assertEqual(judge_policy.decide(ok, policy, 'emulator'), (True, ''))
         self.assertIn('below the threshold', judge_policy.decide(dict(ok, confidence=t - 0.01), policy, 'emulator')[1])
         self.assertFalse(judge_policy.decide(dict(ok, base='unknown'), policy, 'emulator')[0])          # no type
@@ -186,7 +198,7 @@ class Policy(unittest.TestCase):
         classes = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))['classes']
         classes['phone'] = dict(use=True, states=['normal'])
         policy = judge_policy.load(self.policy_file(classes=classes))
-        normal = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99)
+        normal = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99, model=MODEL)
         self.assertEqual(judge_policy.decide(normal, policy, 'phone'), (True, ''))
         verdict = judge_policy.decide(dict(normal, states=['enhanced']), policy, 'phone')
         self.assertFalse(verdict[0])
@@ -199,7 +211,8 @@ class Policy(unittest.TestCase):
 
     def test_a_broken_policy_fails_closed(self):
         classes = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))['classes']
-        for bad in (dict(threshold=0), dict(threshold=1.5), dict(threshold='x'), dict(threshold=True), dict(version=2), dict(extra=1),
+        for bad in (dict(models={}), dict(models={MODEL: 0}), dict(models={MODEL: 1.5}), dict(models={MODEL: 'x'}), dict(models={MODEL: True}), dict(models=[MODEL]),
+                    dict(threshold=0.85), dict(version=2), dict(extra=1),
                     dict(classes={'fake': classes['fake']}), dict(classes=dict(classes, phone=dict(use='yes'))),
                     dict(classes=dict(classes, phone=dict(use=False, states=['nonsense']))), dict(classes=dict(classes, phone=dict(use=False, junk=1)))):
             with self.assertRaises(judge_policy.PolicyError, msg=str(bad)):
@@ -527,7 +540,7 @@ class OpensDoors(Store):
             return rules, rules.lookup(base, state)
 
     def test_emulator_and_fake_count_at_or_above_the_threshold_like_a_user_answer(self):
-        key = self.judged(0, 0, 'fire', ['normal'], confidence=judge_policy.load()['threshold'])
+        key = self.judged(0, 0, 'fire', ['normal'], confidence=judge_policy.load()['models'][MODEL])
         for environment in (EMULATOR, FAKE):
             rules, rule = self.rule(**environment)
             self.assertEqual((rule.token, rule.handling), ('f', ORDINARY), environment)
@@ -546,7 +559,7 @@ class OpensDoors(Store):
         self.assertEqual(judge_store.uses(self.review), [])                                 # nothing was used, nothing is logged
 
     def test_below_the_threshold_unknown_or_unsettled_never_counts(self):
-        self.judged(0, 0, 'fire', ['normal'], confidence=judge_policy.load()['threshold'] - 0.01)
+        self.judged(0, 0, 'fire', ['normal'], confidence=judge_policy.load()['models'][MODEL] - 0.01)
         self.assertIsNone(self.rule(**EMULATOR)[1].token)
         self.judged(1, 0, 'water', ['normal'], status='wrong')
         self.judged(2, 0, 'wood', ['normal'], status='confirmed')       # confirmed means the user's own answer exists; the record alone opens nothing
@@ -570,7 +583,7 @@ class OpensDoors(Store):
         hold.write_text(json.dumps(dict(items={key: dict(answer_time=row['time'], reason='test')})), encoding='utf-8')
         # the judge answers the SAME cell later (an old record); the held user answer must keep the cell closed
         record = judge_store.make_record(key, 'm1', dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99, reason='r'))
-        judge_store.put(self.review, record)
+        judge_store._locked(self.review, lambda rows: rows.__setitem__(key, record))   # an old record (put() refuses an item that the user answered)
         with patch.object(ks, 'HOLD_FILE', hold), patch.object(learn, 'HOLD_FILE', hold), env(**EMULATOR):
             rules, _ = silent(ks.KnownStates, self.review)
             self.assertIsNone(rules.lookup('fire', 'normal').token)
@@ -678,24 +691,24 @@ class Verdicts(Store):
         key = self.judged(0, 0, 'fire', ['normal'], confidence=0.9)
         with patch.object(learn, 'learn', return_value=dict(imported=[], refused={}, conflicts=[], fits=[], seconds=0.1)) as trained, \
                 patch.object(learn, 'summary', return_value='ok'):
-            out = pane_answer.confirm(key, 'correct', self.review, self.tmp / 'datasets', True)
+            out = pane_answer.confirm(key, 'correct', self.review, self.tmp / 'datasets', True, self.stamp(key), 'pane')
         self.assertEqual(out['status'], 'stored')
         row = q.sheet(self.review)[key]
         self.assertEqual((row['who'], row['source'], row['label'], row['handling']), ('user', 'user', 'fire:normal', ORDINARY))
-        self.assertIn('confirmed by the user', row['remarks'])
+        self.assertIn('confirmed by the user in the pane', row['remarks'])
         trained.assert_called_once()
         self.assertEqual(trained.call_args.args[:2], (self.review, key))
         self.assertEqual(judge_store.load(self.review)[key]['status'], 'confirmed')
         self.assertEqual([k for k, _, _ in learn.user_answers(self.review)], [key])      # now it is training data
         self.assertEqual(judge_store.pending(self.review), [])
         with self.assertRaises(ValueError):
-            pane_answer.confirm(key, 'correct', self.review, self.tmp / 'datasets', False)      # nothing open any more
+            pane_answer.confirm(key, 'correct', self.review, self.tmp / 'datasets', False, '2026-01-01T00:00:00+00:00', 'pane')      # nothing open any more
 
     def test_wrong_stops_it_at_once_and_lists_the_moves_that_used_it(self):
         key = self.judged(0, 0, 'fire', ['normal'], confidence=0.9)
         self.use('RUN-1', 'turn-9')
         self.use('RUN-2', 'turn-1')
-        out = pane_answer.confirm(key, 'wrong', self.review, self.tmp / 'datasets', False)
+        out = pane_answer.confirm(key, 'wrong', self.review, self.tmp / 'datasets', False, self.stamp(key))
         self.assertEqual(out['status'], 'wrong')
         self.assertEqual({(f['run'], f['turn']) for f in out['flagged']}, {('RUN-1', 'turn-9'), ('RUN-2', 'turn-1')})
         self.assertEqual(judge_store.load(self.review)[key]['status'], 'wrong')
@@ -733,7 +746,7 @@ class Verdicts(Store):
         self.assertEqual(pane_answer.confirm(d, 'skip', self.review, self.tmp / 'datasets', False)['status'], 'skipped')
         self.assertEqual(judge_store.load(self.review)[d]['status'], 'provisional')
         # the user: a correct, b wrong then answers light / normal, c skip, d quit
-        typed = io.StringIO('c\nw\n4\n1\n1\ns\nq\n')
+        typed = Tty('c\nw\n4\n1\n1\ns\nq\n')
         out = io.StringIO()
         with patch.object(learn, 'learn', return_value=dict(imported=[], refused={}, conflicts=[], fits=[], seconds=0.1)), patch.object(learn, 'summary', return_value=''):
             code = ask_user.main(['confirm', '--review', str(self.review), '--datasets', str(self.tmp / 'datasets'), '--plain', '--cols', '8'], out=out, stdin=typed)
@@ -756,8 +769,15 @@ class Verdicts(Store):
         out = io.StringIO()
         self.assertEqual(ask_user.main(['confirm', '--key', key], out=out), 1)                       # --key needs --verdict
         out = io.StringIO()
-        code = ask_user.main(['confirm', '--key', key, '--verdict', 'wrong', '--base', 'light', '--states', 'enhanced', '--handling', ORDINARY,
-                              '--review', str(self.review), '--datasets', str(self.tmp / 'd'), '--no-learn'], out=out)
+        base = ['confirm', '--key', key, '--review', str(self.review), '--datasets', str(self.tmp / 'd'), '--no-learn']
+        # no command line turns a judge answer into the user's answer: there is no --verdict correct, and wrong needs the stamp the user saw
+        self.assertEqual(ask_user.main(base + ['--verdict', 'correct', '--stamp', self.stamp(key)], out=out), 1)
+        self.assertEqual(q.sheet(self.review)[key].get('who') or '', '')
+        self.assertEqual(ask_user.main(base + ['--verdict', 'wrong'], out=io.StringIO()), 1)
+        self.assertEqual(ask_user.main(base + ['--verdict', 'wrong', '--stamp', '2026-01-01T00:00:00+00:00'], out=io.StringIO()), 1)
+        self.assertEqual(judge_store.load(self.review)[key]['status'], 'provisional')
+        out = io.StringIO()
+        code = ask_user.main(base + ['--verdict', 'wrong', '--stamp', self.stamp(key), '--base', 'light', '--states', 'enhanced', '--handling', ORDINARY], out=out)
         result = json.loads(out.getvalue())
         self.assertEqual((code, result['status']), (0, 'wrong'))
         self.assertEqual(q.sheet(self.review)[key]['label'], 'light:enhanced')
@@ -861,11 +881,10 @@ class Modes(Store):
         runner = FakeJudge()
         with patch.object(judge, 'DEFAULT_MODEL', 'm-env'), patch.object(judge, 'default_cache', lambda review: self.tmp / 'cache'):
             code, result, err = self.run_cli(runner=runner, **{'ASK_USER_JUDGE': 'first'})
-        self.assertEqual((code, result['status']), (3, 'provisional'), err)
-        a = result['answers'][0]
-        self.assertEqual((a['base'], a['states'], a['who'], a['policy']['device_class'], a['policy']['counts']),
-                         ('fire', ['normal'], 'judge:m-env', 'phone', False))      # a real phone (no device set): provisional, does not count
-        self.assertEqual(len(judge_store.pending(self.review)), 1)
+        # a real phone (no device set): the answer is stored for the user to confirm, but it does not count, so the wait goes on with the user
+        self.assertEqual((code, result['status']), (2, 'timeout'), err)
+        self.assertIn('does not count on this device (phone', err)
+        self.assertEqual([(r['base'], r['model']) for r in judge_store.pending(self.review)], [('fire', 'm-env')])
         self.assertEqual(list(learn.user_answers(self.review)), [])
         code, result, err = self.run_cli(runner=runner)                                # off: nobody answers, as today
         self.assertEqual((code, result['status']), (2, 'timeout'))
@@ -917,15 +936,15 @@ class Pictures(Store):
         self.assertIn('answered this question', ui.provisional_banner(self.review, a))
         self.assertEqual(ui.provisional_banner(self.review, self.ask(5, 4)), '')
         trained = []
-        where = ui.settle_provisional(self.review, dict(id=a, verdict='correct'), lambda review, key: trained.append(key))
+        where = ui.settle_provisional(self.review, dict(id=a, verdict='correct', stamp=self.stamp(a)), lambda review, key: trained.append(key))
         self.assertEqual((where, trained), ('/provisional', [a]))
         self.assertEqual((q.sheet(self.review)[a]['who'], q.sheet(self.review)[a]['label']), ('user', 'fire:normal'))
         self.assertEqual(judge_store.load(self.review)[a]['status'], 'confirmed')
-        where = ui.settle_provisional(self.review, dict(id=b, verdict='wrong'))
+        where = ui.settle_provisional(self.review, dict(id=b, verdict='wrong', stamp=self.stamp(b)))
         self.assertEqual(where, f'/?id={b}&view=unanswered')
         self.assertEqual(judge_store.load(self.review)[b]['status'], 'wrong')
         self.assertIn('No provisional answers wait for you', ui.provisional_page(self.review, 'T'))
-        for bad in (dict(id=a, verdict='correct'), dict(id=b, verdict='skip'), dict(id=self.ask(2, 0), verdict='correct'), dict(id=b, verdict='maybe')):
+        for bad in (dict(id=a, verdict='correct', stamp='x'), dict(id=b, verdict='skip'), dict(id=self.ask(2, 0), verdict='correct'), dict(id=b, verdict='maybe')):
             with self.assertRaises(ValueError):
                 ui.settle_provisional(self.review, bad)
 
@@ -954,15 +973,256 @@ class Pictures(Store):
             self.assertEqual(request('GET', f'/image/{key}/crop')[0], 200)
             page = request('GET', '/?id=' + key)[2]
             self.assertIn(b'answered this question', page)
-            self.assertEqual(request('POST', '/confirm', urlencode(dict(id=key, verdict='correct')), typ)[0], 403)        # no token
-            self.assertEqual(request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', token=server.token, x='1')), typ)[0], 400)   # extra field
+            self.assertEqual(request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', stamp=self.stamp(key))), typ)[0], 403)        # no token
+            self.assertEqual(request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', stamp=self.stamp(key), token=server.token, x='1')), typ)[0], 400)   # extra field
             self.assertEqual(judge_store.load(self.review)[key]['status'], 'provisional')
-            code, where, _ = request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', token=server.token)), typ)
+            self.assertEqual(request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', stamp='2026-01-01T00:00:00+00:00', token=server.token)), typ)[0], 400)   # a stale stamp
+            self.assertEqual(request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', token=server.token)), typ)[0], 400)                               # no stamp
+            self.assertEqual(judge_store.load(self.review)[key]['status'], 'provisional')
+            code, where, _ = request('POST', '/confirm', urlencode(dict(id=key, verdict='correct', stamp=self.stamp(key), token=server.token)), typ)
             self.assertEqual((code, where), (303, '/provisional'))
             self.assertEqual(q.sheet(self.review)[key]['who'], 'user')
         finally:
             server.shutdown()
             server.server_close()
+
+
+# ------------------------------------------------------------------------------------------------ work order 76 round 2 (review findings)
+class RoundTwo(Store):
+    def provisional_for(self, col=0, row=0, confidence=0.93, model=MODEL, **kw):
+        """Store a provisional answer through the real path (fake judge, cache)."""
+        key = self.keys.get((col, row)) or self.ask(col, row)
+        runner = FakeJudge(default=reply('fire', ['normal'], confidence=confidence))
+        r = judge.provisional_answer(self.review, key, model, cache=self.tmp / 'cache', runner=runner, **kw)
+        return key, r, runner
+
+    # --- H2: a verdict of the user is final -------------------------------------------------------------------------------------
+    def test_wrong_is_final_the_judge_cannot_bring_the_rejected_answer_back(self):
+        key, first, runner = self.provisional_for()
+        self.assertEqual(first['status'], 'provisional')
+        pane_answer.confirm(key, 'wrong', self.review, self.tmp / 'd', False, self.stamp(key))
+        again = FakeJudge()
+        r = judge.provisional_answer(self.review, key, MODEL, cache=self.tmp / 'cache', runner=again)   # the cache holds the same reply
+        self.assertEqual(r['status'], 'rejected')
+        self.assertEqual(again.calls, [])                                       # no model call either
+        self.assertEqual(judge_store.load(self.review)[key]['status'], 'wrong')
+        self.assertEqual(judge_store.pending(self.review), [])
+        with env(**EMULATOR):
+            self.assertEqual(judge_store.current(self.review)[0], [])
+            self.assertIsNone(silent(ks.KnownStates, self.review)[0].lookup('fire', 'normal').token)
+        result = judge.judge_key(self.review, key, MODEL, cache=self.tmp / 'cache', runner=again, sheet_file=self.sheet)   # even a direct cache hit cannot store it
+        with self.assertRaises(judge_store.StoreError):
+            judge.store_provisional(self.review, key, result)
+        with self.assertRaises(judge_store.StoreError):
+            judge_store.put(self.review, judge_store.make_record(key, MODEL, dict(base='water', states=['normal'], handling=ORDINARY, confidence=0.99, reason='r')))
+        # the modes: first and after:N do not return the rejected answer, and the judge is not asked
+        with env(**EMULATOR):
+            self.assertIsNone(silent(ask_user.judge_all, self.review, [key], MODEL, '', again, self.tmp / 'cache')[0])
+        self.assertEqual(again.calls, [])
+
+    def test_an_answer_of_the_user_closes_the_item_for_the_judge(self):
+        key = self.user(0, 0, 'water', 'normal')
+        runner = FakeJudge()
+        self.assertEqual(judge.provisional_answer(self.review, key, MODEL, cache=self.tmp / 'c', runner=runner)['status'], 'rejected')
+        self.assertEqual(runner.calls, [])
+        with self.assertRaises(judge_store.StoreError):
+            judge_store.put(self.review, judge_store.make_record(key, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99, reason='r')))
+        self.assertEqual(judge_store.load(self.review), {})
+
+    def test_the_pane_confirm_flow_shows_the_normal_form_with_the_judge_off(self):
+        index = (Path(__file__).resolve().parents[2] / '.pi/extensions/ask-user/index.ts').read_text(encoding='utf-8')
+        self.assertIn('signal, sandbox, true);', index)                                      # ask(..., judgeOff = true) after "wrong"
+        self.assertIn('const mode = judgeOff ?', index)
+        self.assertIn('const canJudge = !judgeOff', index)
+
+    # --- M5: an answer that does not count never ends the wait -------------------------------------------------------------------
+    def test_an_answer_that_does_not_count_is_stored_for_the_user_but_the_wait_goes_on(self):
+        for n, (environment, confidence, model) in enumerate(((PHONE, 0.99, MODEL), ({}, 0.99, MODEL), (EMULATOR, 0.30, MODEL), (EMULATOR, 0.99, 'other/model'))):
+            key = self.ask(n, 0)
+            with env(**environment):
+                runner = FakeJudge(default=reply(confidence=confidence))
+                got, err = silent(ask_user.judge_all, self.review, [key], model, '', runner, self.tmp / 'cache')
+            self.assertIsNone(got, (environment, confidence, model))
+            self.assertIn('does not count on this device', err)
+            self.assertIn(key, [r['key'] for r in judge_store.pending(self.review)])               # stored, listed for the user
+        key = self.ask(5, 0)
+        with env(**EMULATOR):                                                                      # a counting answer ends it
+            got, err = silent(ask_user.judge_all, self.review, [key], MODEL, '', FakeJudge(default=reply(confidence=0.9)), self.tmp / 'cache2')
+        self.assertEqual([(a['base'], a['policy']['counts'], a['policy']['device_class']) for a in got], [('fire', True, 'emulator')])
+        self.assertIn('tokens in', err)                                                            # the cost of the live call is printed
+
+    def test_the_command_line_ends_with_exit_3_only_for_an_answer_that_counts(self):
+        with patch.object(judge, 'DEFAULT_MODEL', MODEL), patch.object(judge, 'default_cache', lambda review: self.tmp / 'cache'):
+            out, err = io.StringIO(), io.StringIO()
+            with env(**dict(EMULATOR, ASK_USER_JUDGE='first')), contextlib.redirect_stderr(err):
+                code = ask_user.main([str(self.run), '0,0', '--wait', '--timeout', '1', '--poll', '0.2', '--review', str(self.review)], out=out,
+                                     judge_runner=FakeJudge())
+        self.assertEqual((code, json.loads(out.getvalue())['status']), (3, 'provisional'), err.getvalue())
+        self.assertTrue(json.loads(out.getvalue())['answers'][0]['policy']['counts'])
+
+    def test_judge_all_survives_an_error_and_asks_nobody_when_the_user_answered(self):
+        key = self.ask(0, 0)
+        with patch.object(judge, 'provisional_answer', side_effect=OSError('crop not readable')):
+            got, err = silent(ask_user.judge_all, self.review, [key])
+        self.assertIsNone(got)
+        self.assertIn('judge failed: crop not readable', err)
+        user_key = self.user(1, 0, 'water', 'normal')
+        runner = FakeJudge()
+        self.assertIsNone(ask_user.judge_all(self.review, [key, user_key], MODEL, '', runner, self.tmp / 'c'))
+        self.assertEqual(runner.calls, [])
+
+    # --- H3: the device class follows the device that gets the input ------------------------------------------------------------------
+    def test_the_serial_in_use_decides_the_class(self):
+        dc = judge_policy.device_class
+        self.assertEqual(dc({'ANDROID_SERIAL': 'emulator-5554'}), 'phone')                         # not read at all
+        self.assertEqual(dc({'ANDROID_SERIAL': 'emulator-5554'}, 'R58M12ABCDE'), 'phone')
+        self.assertEqual(dc({'TOS_SERIAL': 'emulator-5554'}, 'R58M12ABCDE'), 'phone')             # given serial and TOS_SERIAL differ
+        self.assertEqual(dc({'TOS_SERIAL': 'R58M12ABCDE'}, 'emulator-5554'), 'phone')
+        self.assertEqual(dc({}, 'emulator-5554'), 'emulator')
+        self.assertEqual(dc({'TOS_SERIAL': 'emulator-5554'}, 'emulator-5554'), 'emulator')
+        self.assertEqual(dc({'TOS_SERIAL': 'emulator-5554'}), 'emulator')
+        self.assertEqual(dc({}, ''), 'phone')                                                      # no known serial: a real phone
+        self.assertEqual(dc({'TOS_FAKE_SESSION': '1'}, 'R58M12ABCDE'), 'fake')
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '.agents/skills/tos-phone-tour/scripts'))
+        import special_cells
+        self.judged(0, 0, 'fire', ['normal'], confidence=0.97)
+        png = cv2.imencode('.png', self.tiles[0])[1].tobytes()
+
+        def covered(serial, **environment):
+            with env(**environment):
+                pre = special_cells.PreTouch(None, review=self.review, serial=serial)
+                return silent(pre._rules().covered, png)[0][0]
+        self.assertTrue(covered(None, TOS_SERIAL='emulator-5554'))
+        self.assertTrue(covered('emulator-5554'))
+        self.assertFalse(covered('R58M12ABCDE', ANDROID_SERIAL='emulator-5554'))                   # freeze_live.py --serial REAL with a stale shell
+        self.assertFalse(covered('R58M12ABCDE', TOS_SERIAL='emulator-5554'))
+        self.assertFalse(covered('', TOS_SERIAL='emulator-5554'))
+        self.assertFalse(covered(None, ANDROID_SERIAL='emulator-5554'))
+        # freeze_live hands the serial that gets the input to the pre-touch check
+        text = (Path(__file__).resolve().parents[2] / '.agents/skills/tos-phone-tour/scripts/freeze_live.py').read_text(encoding='utf-8')
+        self.assertIn("special_cells.require_answers(img, needs_answer, serial=SERIAL_IN_USE or '')", text)
+        self.assertIn('SERIAL_IN_USE = args.serial', text)
+        frame = np.zeros((1170, 540, 3), np.uint8)
+        with patch.object(special_cells, 'PreTouch') as pretouch:
+            special_cells.require_answers(frame, [(0, 0, 'Water')], self.review, serial='R58M12ABCDE')
+        self.assertEqual(pretouch.call_args.kwargs['serial'], 'R58M12ABCDE')
+
+    # --- M4: only the benchmarked models count ---------------------------------------------------------------------------------------
+    def test_only_the_models_of_the_policy_count_each_with_its_own_threshold(self):
+        policy = judge_policy.load()
+        answer = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99)
+        self.assertTrue(judge_policy.decide(dict(answer, model='anthropic/claude-fable-5-2'), policy, 'emulator')[0])
+        self.assertTrue(judge_policy.decide(dict(answer, model=MODEL), policy, 'fake')[0])
+        verdict = judge_policy.decide(dict(answer, model='anthropic/claude-opus-4-8'), policy, 'emulator')
+        self.assertFalse(verdict[0])
+        self.assertIn('not in the judge policy', verdict[1])
+        self.assertFalse(judge_policy.decide(answer, policy, 'emulator')[0])                       # no model at all
+        self.judged(0, 0, 'fire', ['normal'], confidence=0.99, model='some/other-model')
+        with env(**EMULATOR):
+            self.assertIsNone(silent(ks.KnownStates, self.review)[0].lookup('fire', 'normal').token)
+
+    # --- M6: a verdict is about the answer that the user saw --------------------------------------------------------------------------
+    def test_a_changed_judge_answer_is_refused_at_confirm(self):
+        key = self.judged(0, 0, 'fire', ['normal'], confidence=0.9)
+        seen = self.stamp(key)
+        judge_store.put(self.review, judge_store.make_record(key, 'anthropic/claude-fable-5-2', dict(base='water', states=['sticky'], handling='do not touch',
+                                                                                                    confidence=0.95, reason='other'), when='2030-01-01T00:00:00+00:00'))
+        for verdict in ('correct', 'wrong'):
+            with self.assertRaises(ValueError) as caught:
+                pane_answer.confirm(key, verdict, self.review, self.tmp / 'd', False, seen, 'pane')
+            self.assertIn('changed', str(caught.exception))
+        with self.assertRaises(ValueError):
+            pane_answer.confirm(key, 'wrong', self.review, self.tmp / 'd', False, None)             # no stamp
+        self.assertEqual(q.sheet(self.review)[key].get('who') or '', '')                           # nothing was stored as the user's answer
+        self.assertEqual(judge_store.load(self.review)[key]['status'], 'provisional')
+        with self.assertRaises(ValueError):                                                          # the review page, too
+            ui.settle_provisional(self.review, dict(id=key, verdict='correct', stamp=seen))
+        self.assertEqual(q.sheet(self.review)[key].get('who') or '', '')
+        self.assertEqual(pane_answer.confirm(key, 'skip', self.review, self.tmp / 'd', False)['status'], 'skipped')
+
+    def test_correct_needs_the_channel_of_the_user_and_the_remark_names_it(self):
+        key = self.judged(0, 0, 'fire', ['normal'], confidence=0.9)
+        for channel in (None, '', 'shell', 'agent'):
+            with self.assertRaises(ValueError, msg=str(channel)):
+                pane_answer.confirm(key, 'correct', self.review, self.tmp / 'd', False, self.stamp(key), channel)
+        out = io.StringIO()
+        self.assertEqual(pane_answer.main(['confirm', '--key', key, '--verdict', 'correct', '--stamp', self.stamp(key), '--no-learn',
+                                           '--review', str(self.review), '--datasets', str(self.tmp / 'd')], out), 1)       # no --channel
+        self.assertEqual(q.sheet(self.review)[key].get('who') or '', '')
+        for channel in ('page', 'terminal'):
+            k = self.judged(1 if channel == 'page' else 2, 0, 'water', ['normal'], confidence=0.9)
+            pane_answer.confirm(k, 'correct', self.review, self.tmp / 'd', False, self.stamp(k), channel)
+            self.assertIn(f'confirmed by the user in the {channel}', q.sheet(self.review)[k]['remarks'])
+
+    def test_the_terminal_dialog_does_not_take_c_from_a_pipe(self):
+        key = self.judged(0, 0, 'fire', ['normal'], confidence=0.9)
+        out = io.StringIO()
+        code = ask_user.main(['confirm', '--review', str(self.review), '--datasets', str(self.tmp / 'd'), '--plain', '--cols', '8'], out=out,
+                             stdin=io.StringIO('c' + chr(10) + 'c' + chr(10) + 'q' + chr(10)))
+        self.assertEqual(code, 0)
+        self.assertIn('needs a real terminal', out.getvalue())
+        self.assertEqual(q.sheet(self.review)[key].get('who') or '', '')
+        self.assertEqual(judge_store.load(self.review)[key]['status'], 'provisional')
+
+    # --- M7: a provisional answer never changes what the user answers say --------------------------------------------------------------
+    def test_a_provisional_answer_cannot_take_a_user_rule_or_exemplar_away(self):
+        self.user(0, 0, 'fire', 'enhanced', ORDINARY)
+        with env(**EMULATOR):
+            before, _ = silent(ks.KnownStates, self.review)
+            self.assertEqual((before.lookup('fire', 'enhanced').token, len(before.exemplars_with_base('enhanced'))), ('f', 1))
+        # another cell, the same type and state, another handling: it used to make the user's rule "conflicting"
+        self.judged(1, 0, 'fire', ['enhanced'], 'unknown', confidence=0.97)
+        with env(**EMULATOR):
+            rules, err = silent(ks.KnownStates, self.review)
+            rule = rules.lookup('fire', 'enhanced')
+            self.assertEqual((rule.token, rule.handling), ('f', ORDINARY))
+            self.assertEqual(len(rules.exemplars_with_base('enhanced')), 1)
+            self.assertEqual(rules.by_state[('fire', ('enhanced',))], {ORDINARY})
+        self.assertIn('dropped: it disagrees with a saved answer', err)
+        self.assertEqual(judge_store.uses(self.review), [])                    # a dropped answer is not a use
+        # the same type and state with the same handling is no conflict, and still never an exemplar
+        self.judged(2, 0, 'fire', ['enhanced'], ORDINARY, confidence=0.97)
+        with env(**EMULATOR):
+            rules, err = silent(ks.KnownStates, self.review)
+            self.assertEqual(len(rules.exemplars_with_base('enhanced')), 1)
+            self.assertTrue(rules.covered(cv2.imencode('.png', self.tiles[2])[1].tobytes())[0])
+            self.assertFalse(rules.covered(cv2.imencode('.png', self.tiles[1])[1].tobytes())[0])   # the dropped one covers nothing
+
+    def test_two_provisional_answers_that_disagree_do_not_both_count(self):
+        self.judged(0, 0, 'fire', ['sticky'], 'do not touch', confidence=0.97)
+        self.judged(1, 0, 'fire', ['sticky'], 'unknown', confidence=0.97)
+        with env(**EMULATOR):
+            rules, err = silent(ks.KnownStates, self.review)
+        self.assertEqual(rules.by_state[('fire', ('sticky',))], {'do not touch'})
+        self.assertEqual(err.count('dropped'), 1)
+
+    # --- M9: the text that the judge was told is stored and shown -----------------------------------------------------------------------
+    def test_the_enemy_skill_text_is_stored_and_shown_to_the_user(self):
+        key, result, runner = self.provisional_for(enemy_skill='  Dark runes cannot be matched.  ')
+        self.assertEqual(result['enemy_skill'], 'Dark runes cannot be matched.')
+        self.assertIn('Dark runes cannot be matched.', runner.prompts[0])
+        self.assertEqual(judge_store.load(self.review)[key]['enemy_skill'], 'Dark runes cannot be matched.')
+        item = pane_answer.pending(self.review)['items'][0]
+        self.assertEqual(item['enemy_skill'], 'Dark runes cannot be matched.')
+        self.assertEqual(item['stamp'], self.stamp(key))
+        self.assertIn('Dark runes cannot be matched.', ui.provisional_page(self.review, 'T'))
+        out = io.StringIO()
+        ask_user.main(['confirm', '--review', str(self.review), '--plain', '--cols', '8'], out=out, stdin=Tty('q' + chr(10)))
+        self.assertIn('the judge was told: Dark runes cannot be matched.', out.getvalue())
+        none_key, _, _ = self.provisional_for(1, 0)
+        self.assertEqual(judge_store.load(self.review)[none_key]['enemy_skill'], '')
+        self.assertIn('no enemy skill text', ui.provisional_page(self.review, 'T'))
+
+    # --- low findings that were cheap -----------------------------------------------------------------------------------------------------
+    def test_a_stale_lock_of_a_killed_process_is_cleared(self):
+        self.review.mkdir(parents=True, exist_ok=True)
+        lock = self.review / 'provisional.lock'
+        lock.write_text('', encoding='utf-8')
+        old = lock.stat().st_mtime - 3600
+        os.utime(lock, (old, old))
+        self.judged(0, 0, 'fire', ['normal'])
+        self.assertEqual(len(judge_store.load(self.review)), 1)
+        self.assertFalse(lock.exists())
 
 
 class PreTouchWiring(Store):

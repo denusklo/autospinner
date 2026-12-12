@@ -226,19 +226,37 @@ PROVISIONAL_NOTE = ('PROVISIONAL: a judge model reading, NOT a user answer. It t
 
 
 def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None):
-    """Ask the judge about every item of KEYS. Returns the provisional payload (list of answers) only when EVERY item got a usable answer,
-    else None (an unknown, an invalid reply, an error or a partial result changes nothing: the wait goes on)."""
+    """Ask the judge about every item of KEYS. Returns the provisional payload (list of answers) only when EVERY item got a usable answer
+    AND each answer counts on this device class (judge-policy.json), else None: an unknown, an invalid reply, an error, a refusal (the user
+    settled the item), a partial result or an answer that does not count (a real phone, a low confidence) changes nothing and the wait goes on
+    with the user. A usable answer is stored as provisional even when it does not count (the user confirms it later). With several items,
+    answers that were already stored stay stored (and listed for the user) when a later item has none. If the user already answered an
+    item, nobody is asked."""
     import judge
+    import judge_store
     answers = []
-    for key in keys:
-        r = judge.provisional_answer(review, key, model, cache=cache, runner=runner, enemy_skill=enemy_skill)
-        print(f'judge {key[:12]}: {r["status"]}' + (f' ({r.get("reason")})' if r.get('reason') else ''), file=sys.stderr, flush=True)
-        if r['status'] != 'provisional':
+    try:
+        if any(judge_store.user_row(review, key) is not None for key in keys):
             return None
-        meta = item(review, key)
-        answers.append(dict(id=key, col=meta.get('col'), row=meta.get('row'), kind=meta.get('kind'), provisional=True, who=r['who'],
-                            base=r['answer']['base'], states=r['answer']['states'], handling=r['answer']['handling'],
-                            confidence=r['answer']['confidence'], reason=r['answer']['reason'], policy=r['policy']))
+        for key in keys:
+            r = judge.provisional_answer(review, key, model, cache=cache, runner=runner, enemy_skill=enemy_skill)
+            print(f'judge {key[:12]}: {r["status"]}' + (f' ({r.get("reason")})' if r.get('reason') else ''), file=sys.stderr, flush=True)
+            if r['status'] != 'provisional':
+                return None
+            if not r['policy']['counts']:
+                print(f'judge {key[:12]}: the answer is stored for the user to confirm, but it does not count on this device '
+                      f'({r["policy"]["device_class"]}: {r["policy"]["reason"]}); the wait goes on with the user', file=sys.stderr, flush=True)
+                return None
+            usage = r.get('usage') or {}
+            print(f'judge {key[:12]}: {r["model"]} {usage.get("input", 0) + usage.get("cache_read", 0) + usage.get("cache_write", 0)} tokens in, '
+                  f'{usage.get("output", 0)} out, ${usage.get("cost", 0):.3f}' + (' (cached)' if r.get('cached') else ''), file=sys.stderr, flush=True)
+            meta = item(review, key)
+            answers.append(dict(id=key, col=meta.get('col'), row=meta.get('row'), kind=meta.get('kind'), provisional=True, who=r['who'],
+                                base=r['answer']['base'], states=r['answer']['states'], handling=r['answer']['handling'],
+                                confidence=r['answer']['confidence'], reason=r['answer']['reason'], policy=r['policy']))
+    except (ValueError, OSError, RuntimeError, KeyError) as error:
+        print(f'judge failed: {error}; the wait goes on with the user', file=sys.stderr, flush=True)
+        return None
     return answers
 
 
@@ -323,10 +341,12 @@ def _choose(stdin, out, title, options, many=False):
 
 def confirm_main(argv, out, stdin, runner=None):
     """`ask_user.py confirm`: the user confirms or rejects the PROVISIONAL judge answers (work order 76).
-    --list prints them as JSON; --key ID --verdict correct|wrong|skip settles one (for wrong, --base/--states/--handling give the user's own
-    answer, else the item stays open for the review page or the pane form); without both the terminal asks, with the crop drawn in block
-    characters. Correct becomes a user answer and trains now (the normal learn path); wrong stops the answer at once and lists the moves
-    that used it (judge_store.mark_wrong, provisional-flagged.jsonl)."""
+    --list prints them as JSON; --key ID --verdict wrong|skip --stamp TIME settles one without a terminal (TIME from --list; for wrong,
+    --base/--states/--handling give the user's own answer, else the item stays open for the review page or the pane form); without both
+    the terminal asks, with the crop drawn in block characters. Correct exists ONLY in the terminal dialog, and only when stdin is a real
+    terminal (work order 76 round 2: no command line turns a judge answer into the user's answer; an agent never runs this command itself).
+    Correct becomes a user answer and trains now (the normal learn path); wrong stops the answer at once and lists the moves that used it
+    (judge_store.mark_wrong, provisional-flagged.jsonl)."""
     import blocks
     import judge_store
     import pane_answer
@@ -334,7 +354,8 @@ def confirm_main(argv, out, stdin, runner=None):
     p = OneParser(prog='ask_user.py confirm', description=confirm_main.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--list', action='store_true')
     p.add_argument('--key')
-    p.add_argument('--verdict', choices=('correct', 'wrong', 'skip'))
+    p.add_argument('--verdict', choices=('wrong', 'skip'))
+    p.add_argument('--stamp', help='the time of the judge record that the user saw (--list); needed for wrong')
     p.add_argument('--base')
     p.add_argument('--states', help='the own states of the user for a wrong answer, separated by commas')
     p.add_argument('--handling')
@@ -358,7 +379,7 @@ def confirm_main(argv, out, stdin, runner=None):
         if a.key or a.verdict:
             if not (a.key and a.verdict):
                 raise UsageError('--key and --verdict go together.')
-            result = pane_answer.confirm(a.key, a.verdict, review, a.datasets, learn)
+            result = pane_answer.confirm(a.key, a.verdict, review, a.datasets, learn, a.stamp)
             if a.verdict == 'wrong' and a.base:
                 states = [x.strip() for x in (a.states or '').split(',') if x.strip()]
                 result['user_answer'] = wrong_answer(a.key, a.base, states, a.handling or '', a.remarks)
@@ -378,12 +399,16 @@ def confirm_main(argv, out, stdin, runner=None):
                 print(f'(the crop cannot be drawn: {error}; open {item_["crop"]})', file=out)
             print(f'judge {item_["model"]} says: type {item_["base"]}; states {", ".join(item_["states"])}; handling {item_["handling"]}', file=out)
             print(f'confidence {item_["confidence"]:.2f}; reason: {item_["reason"]}; moves that used it so far: {item_["uses"]}', file=out)
+            print('the judge was told: ' + (item_.get('enemy_skill') or '(only the pictures and the fixed rules; no enemy skill text)'), file=out)
             while True:
                 print('[c]orrect / [w]rong / [s]kip / [q]uit > ', end='', file=out, flush=True)
                 line = stdin.readline()
                 if not line:
                     line = 'q'
                 choice = line.strip().lower()[:1]
+                if choice == 'c' and not stdin.isatty():
+                    print('Correct turns the judge answer into YOUR answer: it needs a real terminal and you at the keyboard. Not accepted here.', file=out)
+                    continue
                 if choice in ('c', 'w', 's', 'q'):
                     break
             if choice == 'q':
@@ -392,11 +417,11 @@ def confirm_main(argv, out, stdin, runner=None):
                 counts['skip'] += 1
                 continue
             if choice == 'c':
-                pane_answer.confirm(item_['key'], 'correct', review, a.datasets, learn)
+                pane_answer.confirm(item_['key'], 'correct', review, a.datasets, learn, item_['stamp'], 'terminal')
                 counts['correct'] += 1
                 print('Stored as YOUR answer.', file=out)
                 continue
-            flagged = pane_answer.confirm(item_['key'], 'wrong', review, a.datasets, learn)
+            flagged = pane_answer.confirm(item_['key'], 'wrong', review, a.datasets, learn, item_['stamp'])
             counts['wrong'] += 1
             if flagged['flagged']:
                 print(f'{len(flagged["flagged"])} move(s) used this answer; they are listed for the commander.', file=out)
@@ -517,4 +542,7 @@ def main(argv=None, out=None, judge_runner=None, stdin=None):
 
 
 if __name__ == '__main__':
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')   # the block picture needs UTF-8 also on a pipe
     sys.exit(main())

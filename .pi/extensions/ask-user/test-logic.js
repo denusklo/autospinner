@@ -210,8 +210,13 @@ test('command lines of judge, pending and confirm call only pane_answer.py', () 
   assert.deepEqual(logic.judgeArgs(key, ['--review', 'R'], { model: 'anthropic/claude-opus-5-5', enemySkill: 'text' }),
     ['phone/tools/pane_answer.py', 'judge', '--key', key, '--review', 'R', '--model', 'anthropic/claude-opus-5-5', '--enemy-skill', 'text']);
   assert.deepEqual(logic.pendingArgs(['--review', 'R']), ['phone/tools/pane_answer.py', 'pending', '--review', 'R']);
-  assert.deepEqual(logic.confirmArgs(key, 'correct'), ['phone/tools/pane_answer.py', 'confirm', '--key', key, '--verdict', 'correct']);
+  const stamp = '2026-12-12T10:00:00+00:00';
+  assert.deepEqual(logic.confirmArgs(key, 'correct', [], stamp), ['phone/tools/pane_answer.py', 'confirm', '--key', key, '--verdict', 'correct', '--stamp', stamp, '--channel', 'pane']);
+  assert.deepEqual(logic.confirmArgs(key, 'wrong', ['--review', 'R'], stamp), ['phone/tools/pane_answer.py', 'confirm', '--key', key, '--verdict', 'wrong', '--stamp', stamp, '--review', 'R']);
+  assert.deepEqual(logic.confirmArgs(key, 'skip'), ['phone/tools/pane_answer.py', 'confirm', '--key', key, '--verdict', 'skip']);
   assert.throws(() => logic.confirmArgs(key, 'yes'), /verdict/);
+  assert.throws(() => logic.confirmArgs(key, 'correct'), /stamp/);       // a verdict is about the answer that the user saw
+  assert.throws(() => logic.confirmArgs(key, 'wrong', [], ''), /stamp/);
 });
 
 test('the text for the agent says that a judge answer is provisional and what the policy says', () => {
@@ -293,6 +298,7 @@ test('index.ts parses (types stripped) and the extension asks for the judge only
   count += 1; console.log('PASS a failed save or a refused payload is "not stored"');
   // ---- work order 76: askFlow (the mode switch) with fake deps -------------------------------------------------------------
   const provisional = { status: 'provisional', key: 'd'.repeat(64), model: 'm', answer: { base: 'fire', states: ['normal'], handling: 'normal (no special rule)', confidence: 0.9, reason: 'r' }, policy: { device_class: 'emulator', counts: true } };
+  const notCounting = { ...provisional, policy: { device_class: 'phone', counts: false, reason: 'the judge policy does not let provisional answers count on a phone (the user must answer)' } };
   const flowDeps = (over = {}) => {
     const calls = { form: [], judge: 0, notes: [] };
     return { calls, deps: {
@@ -311,6 +317,7 @@ test('index.ts parses (types stripped) and the extension asks for the judge only
     const { calls, deps } = flowDeps();
     const r = await logic.askFlow(deps, { kind: 'first', seconds: 0 }, true);
     assert.equal(r.type, 'judge'); assert.equal(r.judge.status, 'provisional'); assert.equal(calls.form.length, 0); assert.equal(calls.judge, 1);
+    assert.equal(logic.judgeText({ ...r.judge, enemy_skill: 'Dark runes are blocked' }).includes('The judge was told: Dark runes are blocked'), true);
     count += 1; console.log('PASS mode first: the judge answers at once, no form is shown');
   }
   {
@@ -357,12 +364,69 @@ test('index.ts parses (types stripped) and the extension asks for the judge only
     count += 1; console.log('PASS a question that may not be judged never reaches the judge, and never gets a timer');
   }
   {
-    const { deps } = flowDeps({ judge: { status: 'provisional' } });   // an answer that says provisional but is not for this device still returns as given
-    const r = await logic.askFlow(deps, { kind: 'first', seconds: 0 }, true);
-    assert.equal(r.type, 'judge');
+    // work order 76 round 2: an answer that does NOT count on this device never ends the question (real phone, low confidence)
+    for (const mode of [{ kind: 'first', seconds: 0 }, { kind: 'after', seconds: 5 }]) {
+      const forms = mode.kind === 'after' ? [{ timeout: true }, { base: 'light' }] : [{ base: 'light' }];
+      const { calls, deps } = flowDeps({ judge: notCounting, forms });
+      const r = await logic.askFlow(deps, mode, true);
+      assert.equal(r.type, 'form', mode.kind);
+      assert.equal(r.form.base, 'light');
+      assert.match(calls.notes[0], /stored for you to confirm, but it does not count on this device \(phone: .*the question stays with the user/);
+      assert.equal(calls.judge, 1);
+    }
+    const noPolicy = flowDeps({ judge: { status: 'provisional' } });                 // no policy verdict at all: it does not count
+    assert.equal((await logic.askFlow(noPolicy.deps, { kind: 'first', seconds: 0 }, true)).type, 'form');
+    count += 1; console.log('PASS an answer that does not count on this device never ends the question');
     const { deps: skipped } = flowDeps({ judge: { status: 'skipped', reason: 'only a plain rune question is judged' } });
     assert.equal((await logic.askFlow(skipped, { kind: 'first', seconds: 0 }, true)).type, 'form');
     count += 1; console.log('PASS only the status provisional ends the flow without the user');
+  }
+
+  // ---- work order 76 round 2: the idle timer of after:N ------------------------------------------------------------------------
+  {
+    const clock = { now: 0, jobs: [] };
+    const timers = {
+      setTimeout: (fn, ms) => { const job = { at: clock.now + ms, fn, live: true }; clock.jobs.push(job); return job; },
+      clearTimeout: (job) => { job.live = false; },
+    };
+    const advance = (to) => { clock.now = to; for (const job of clock.jobs) if (job.live && job.at <= to) { job.live = false; job.fn(); } };
+    // no key: it fires once at N
+    let fired = 0;
+    const idle = logic.idleTimer(30000, () => { fired += 1; }, timers);
+    idle.start();
+    assert.equal(idle.armed, true);
+    advance(29999); assert.equal(fired, 0);
+    advance(30000); assert.equal(fired, 1);
+    advance(90000); assert.equal(fired, 1, 'once');
+    // a key at N-1 s: it never fires, not at N and not later
+    clock.now = 0; clock.jobs.length = 0; fired = 0;
+    const typing = logic.idleTimer(30000, () => { fired += 1; }, timers);
+    const seen = [];
+    const component = logic.watchKeys({ render: () => ['x'], handleInput: (d) => { seen.push(d); return 'handled'; }, invalidate() {} }, typing);
+    typing.start();
+    advance(29000);
+    assert.equal(component.handleInput('a'), 'handled');                  // the key still reaches the form
+    assert.deepEqual(seen, ['a']);
+    assert.equal(typing.armed, false);
+    advance(30000); advance(120000);
+    assert.equal(fired, 0, 'a user who typed is never interrupted');
+    assert.deepEqual(component.render(80), ['x']);
+    // stop() (the form ended) and a zero or missing time never arm it
+    clock.jobs.length = 0;
+    const stopped = logic.idleTimer(5000, () => { fired += 1; }, timers);
+    stopped.start(); stopped.stop(); stopped.start(); advance(99999);
+    assert.equal(fired, 0);
+    assert.equal(logic.idleTimer(0, () => { fired += 1; }, timers).start(), undefined);
+    assert.equal(clock.jobs.filter((j) => j.live).length, 0);
+    count += 1; console.log('PASS after:N is an idle timer: a key before N stops it for good, the form still gets the key');
+  }
+  {
+    const index = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
+    assert.match(index, /logic\.idleTimer\(afterMs \?\? 0, \(\) => done\(\{ timeout: true \}\)\)/);
+    assert.match(index, /return logic\.watchKeys\(component, idle\)/);
+    assert.match(index, /, signal, sandbox, true\);/, 'the normal form after wrong runs with the judge off');
+    assert.match(index, /logic\.confirmArgs\(item\.key, verdict, extra, item\.stamp\)/);
+    count += 1; console.log('PASS index.ts wires the idle timer, the judge-off form after wrong and the stamp');
   }
   console.log(`ASK_USER_LOGIC PASS ${count}`);
 })().catch((e) => { console.error(e); process.exit(1); });

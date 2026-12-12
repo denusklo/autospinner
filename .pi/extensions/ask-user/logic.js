@@ -214,9 +214,33 @@ function pendingArgs(extra = []) {
   return [SCRIPT, 'pending', ...extra];
 }
 
-function confirmArgs(key, verdict, extra = []) {
+/** Command line of `pane_answer.py confirm`. STAMP is the time of the judge record that the user saw (a changed record is refused); the
+ *  channel `pane` says that the user confirmed in the pi pane. */
+function confirmArgs(key, verdict, extra = [], stamp = '') {
   if (!['correct', 'wrong', 'skip'].includes(verdict)) throw new Error('verdict must be correct, wrong or skip');
-  return [SCRIPT, 'confirm', '--key', key, '--verdict', verdict, ...extra];
+  if (verdict !== 'skip' && !stamp) throw new Error('a verdict needs the stamp of the judge answer that the user saw');
+  return [SCRIPT, 'confirm', '--key', key, '--verdict', verdict, ...(verdict === 'skip' ? [] : ['--stamp', stamp]), ...(verdict === 'correct' ? ['--channel', 'pane'] : []), ...extra];
+}
+
+/**
+ * An idle timer for after:N. start() arms it; touch() (any key of the user) or stop() disarms it for good: a user who types is there, so the
+ * judge never takes the question from a half-filled form. fire() runs once, only when no key came in `ms` milliseconds.
+ */
+function idleTimer(ms, fire, timers = { setTimeout, clearTimeout }) {
+  let handle = null;
+  let stopped = false;
+  const stop = () => { stopped = true; if (handle !== null) { timers.clearTimeout(handle); handle = null; } };
+  return {
+    start() { if (!stopped && ms > 0 && handle === null) handle = timers.setTimeout(() => { handle = null; if (!stopped) { stopped = true; fire(); } }, ms); },
+    touch: stop,
+    stop,
+    get armed() { return handle !== null; },
+  };
+}
+
+/** The component with a key watcher: every key press goes to idle.touch() before the component sees it. */
+function watchKeys(component, idle) {
+  return { ...component, handleInput(data) { idle.touch(); return component.handleInput(data); } };
 }
 
 /** What the agent reads after a judge answer. It says plainly that this is NOT a user answer. */
@@ -226,6 +250,7 @@ function judgeText(result) {
   const lines = [
     `PROVISIONAL answer of the judge model ${result.model} (NOT a user answer, NOT confirmed by the user): type=${a.base}; states=${(a.states || []).join(', ') || '-'}; handling=${a.handling}; confidence ${Number(a.confidence).toFixed(2)}.`,
     `Reason: ${a.reason}`,
+    `The judge was told: ${result.enemy_skill || (result.answer && result.answer.enemy_skill) || 'only the pictures and the fixed rules (no enemy skill text)'}`,
     `Stored as provisional (review item ${String(result.key).slice(0, 12)}). It does not train the classifier. The user confirms it later (ask_user with cell 'confirm'). Do not tell the user that they answered.`,
   ];
   if (policy.counts) lines.push(`Policy (device class ${policy.device_class}): it counts like a user answer in the pre-touch checks. Every use is printed and logged.`);
@@ -245,7 +270,13 @@ async function askFlow(deps, mode, canJudge) {
   const ask = async () => {
     try {
       const result = await deps.judge();
-      if (result && result.status === 'provisional') return result;
+      // Only an answer that COUNTS on this device class ends the question without the user (work order 76 round 2). A stored answer that does
+      // not count (a real phone, a low confidence) is listed for the user to confirm, and the question stays with the user.
+      if (result && result.status === 'provisional' && result.policy && result.policy.counts === true) return result;
+      if (result && result.status === 'provisional') {
+        if (deps.note) deps.note(`judge: answer stored for you to confirm, but it does not count on this device (${result.policy && result.policy.device_class}: ${result.policy && result.policy.reason}): the question stays with the user`);
+        return null;
+      }
       if (deps.note) deps.note(`judge: ${result && result.status}${result && result.reason ? ` (${result.reason})` : ''}: the question stays with the user`);
     } catch (error) {
       if (deps.note) deps.note(`judge failed: ${error && error.message ? error.message : error}: the question stays with the user`);
@@ -300,4 +331,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { judgeMode, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };
+module.exports = { idleTimer, watchKeys, judgeMode, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

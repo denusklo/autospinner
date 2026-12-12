@@ -77,7 +77,7 @@ export default function askUser(pi: ExtensionAPI) {
 		return json;
 	}
 
-	async function ask(ctx: any, params: any, signal?: AbortSignal, sandbox?: { review: string; datasets: string }) {
+	async function ask(ctx: any, params: any, signal?: AbortSignal, sandbox?: { review: string; datasets: string }, judgeOff = false) {
 		// ASK_USER_SANDBOX=<folder>: store into <folder>/review and learn in <folder> (live tests; never the real review queue)
 		if (!sandbox && process.env.ASK_USER_SANDBOX) sandbox = { review: join(process.env.ASK_USER_SANDBOX, "review"), datasets: process.env.ASK_USER_SANDBOX };
 		const loaded = loadFresh();
@@ -95,8 +95,9 @@ export default function askUser(pi: ExtensionAPI) {
 			return { content: [{ type: "text", text: message }], details: { error: message }, isError: true };
 		}
 		// The judge (work order 76): ASK_USER_JUDGE = off | first | after:SECONDS. Its answer is PROVISIONAL (not a user answer, no learning).
-		const mode = logic.judgeMode(process.env.ASK_USER_JUDGE);
-		const canJudge = logic.judgeable(checked, prepared);
+		// judgeOff: the normal form after the user called a judge answer wrong: the judge is not asked again (a parameter, not the environment).
+		const mode = judgeOff ? { kind: "off", seconds: 0 } : logic.judgeMode(process.env.ASK_USER_JUDGE);
+		const canJudge = !judgeOff && logic.judgeable(checked, prepared);
 		const judgeRun = () => python(ctx.cwd, logic.judgeArgs(prepared.key, extra, { model: process.env.ASK_USER_JUDGE_MODEL, enemySkill: checked.enemySkill }), signal);
 		if (ctx.mode !== "tui" || !ctx.hasUI) {
 			if (mode.kind === "first" && canJudge) {    // nobody can answer in this mode: the judge answers at once
@@ -113,10 +114,14 @@ export default function askUser(pi: ExtensionAPI) {
 		if (sandboxNote) ctx.ui.notify(sandboxNote, "error");
 		const showForm = (afterMs: number | null) => ctx.ui.custom<Record<string, unknown> | null>(
 			(tui: any, theme: any, _kb: any, done: (v: Record<string, unknown> | null) => void) => {
-				let timer: ReturnType<typeof setTimeout> | undefined;
-				const finish = (value: Record<string, unknown> | null) => { if (timer) clearTimeout(timer); done(value); };
-				if (afterMs) timer = setTimeout(() => finish({ timeout: true }), afterMs);   // after:N: nobody answered, the judge steps in
-				return loaded.makeForm(piTui, tui, theme, finish, prepared, checked.options, (file: string) => openFile(file), () => contactSheet(ctx.cwd, sandbox?.review, signal));
+				// after:N is an IDLE timer: the first key press of the user stops it for good (logic.idleTimer, logic.watchKeys), so the judge never
+				// takes the question from a half-filled form.
+				const idle = logic.idleTimer(afterMs ?? 0, () => done({ timeout: true }));
+				const finish = (value: Record<string, unknown> | null) => { idle.stop(); done(value); };
+				const component = loaded.makeForm(piTui, tui, theme, finish, prepared, checked.options, (file: string) => openFile(file), () => contactSheet(ctx.cwd, sandbox?.review, signal));
+				if (!afterMs) return component;
+				idle.start();
+				return logic.watchKeys(component, idle);
 			},
 			{ blocked: { kind: "question", message: prepared.question ?? "Identify this rune" } } as any,
 		);
@@ -160,13 +165,13 @@ export default function askUser(pi: ExtensionAPI) {
 			if (verdict.error) return text(`The confirm view failed: ${verdict.error}. The answers stay provisional; use the review page (http://127.0.0.1:8765/provisional).`, true);
 			if (verdict === "skip") continue;
 			try {
-				const settled = await python(ctx.cwd, logic.confirmArgs(item.key, verdict, extra), signal);
+				const settled = await python(ctx.cwd, logic.confirmArgs(item.key, verdict, extra, item.stamp), signal);
 				if (verdict === "correct") {
 					ctx.ui.notify(logic.receiptText(settled), "info");
 					entries.push({ key: item.key, verdict, text: `correct: now the user's answer (${logic.receiptText(settled)})` });
 				} else {
 					const flagged = (settled.flagged || []).length;
-					const answered: any = await ask(ctx, { frame: item.frame, cell: `${item.col},${item.row}` }, signal, sandbox);
+					const answered: any = await ask(ctx, { frame: item.frame, cell: `${item.col},${item.row}` }, signal, sandbox, true);   // the normal form, the judge off
 					entries.push({ key: item.key, verdict, text: `wrong${flagged ? `; ${flagged} move(s) that used it are listed for the commander` : ""}; the user's own answer: ${answered.content?.[0]?.text ?? "(none)"}` });
 				}
 			} catch (error) {

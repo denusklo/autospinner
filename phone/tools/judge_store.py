@@ -87,14 +87,16 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
-def make_record(key, model, answer, when=None):
-    """The record of a judge ANSWER (judge.py: base, states, handling, confidence, reason) for the review item KEY."""
+def make_record(key, model, answer, when=None, enemy_skill=''):
+    """The record of a judge ANSWER (judge.py: base, states, handling, confidence, reason) for the review item KEY. ENEMY_SKILL: the text the
+    judge was told besides the pictures; it is stored so that the user sees it when confirming (work order 76 round 2)."""
     base, states, handling = clean_answer(answer.get('base'), answer.get('states'), answer.get('handling'))
     confidence = answer.get('confidence')
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(confidence) or not 0 <= confidence <= 1:
         raise StoreError('the confidence must be a number from 0 to 1')
     return dict(key=key, who='judge:' + model, model=model, time=when or timestamp(), base=base, states=states, handling=handling,
-                confidence=float(confidence), reason=str(answer.get('reason') or '')[:600], status='provisional')
+                confidence=float(confidence), reason=str(answer.get('reason') or '')[:600], status='provisional',
+                enemy_skill=str(enemy_skill or '').strip()[:3000])
 
 
 def label_of(record):
@@ -148,6 +150,11 @@ def _locked(review, update):
     review = q.store(review)
     review.mkdir(parents=True, exist_ok=True)
     lock = review / 'provisional.lock'
+    try:
+        if time.time() - lock.stat().st_mtime > 60:   # a lock left by a killed process
+            lock.unlink()
+    except OSError:
+        pass
     end = time.monotonic() + 10
     while True:
         try:
@@ -178,12 +185,22 @@ def _locked(review, update):
 
 
 def put(review, record):
-    """Store (replace) the provisional answer of one item. The item must be a rune question without free text."""
+    """Store (replace) the provisional answer of one item. The item must be a rune question without free text. Work order 76 round 2: a verdict
+    of the user is final. An item whose answer the user called wrong, or that the user answered, takes no new provisional answer (StoreError):
+    the judge cannot bring a rejected answer back, not even from its cache."""
     record = _valid(record)
     meta = q.item(review, record['key'])
     if meta['kind'] != 'cells' or q.QuestionIndex(review).prompt(record['key'], meta):
         raise StoreError('a provisional answer exists only for a plain rune question')
-    return _locked(review, lambda rows: rows.__setitem__(record['key'], record))
+    if user_row(review, record['key']) is not None:
+        raise StoreError('the user has answered this item')
+
+    def add(rows):
+        old = rows.get(record['key'])
+        if old and old['status'] in ('wrong', 'confirmed'):
+            raise StoreError(f'the user already settled the judge answer of this item ({old["status"]}); it takes no new one')
+        rows[record['key']] = record
+    return _locked(review, add)
 
 
 def set_status(review, key, status, **extra):
@@ -221,14 +238,24 @@ def describe(review, record):
     """What the confirm views show: the record, its crop file, the frame, the cell and the number of uses so far."""
     meta = q.item(review, record['key'])
     return dict(record, crop=str(Path(review) / 'items' / record['key'] / 'crop.png'), frame=meta['files'].get('pre', ''),
-                col=meta.get('col'), row=meta.get('row'), label=label_of(record), uses=len(uses(review, record['key'])))
+                col=meta.get('col'), row=meta.get('row'), label=label_of(record), uses=len(uses(review, record['key'])),
+                enemy_skill=record.get('enemy_skill', ''), stamp=record['time'])
 
 
-def confirm_form(record, remark=''):
+CHANNELS = ('pane', 'page', 'terminal')   # the places where the user themselves confirms (the pi pane, the review page, a terminal)
+
+
+def confirm_form(record, channel='', remark=''):
     """The pane_answer payload (key, base, states, handling, remarks) that stores this answer as the USER's answer. The caller runs
-    pane_answer.save, the normal path: human_label, then learn.py. Only the user's 'correct' reaches here."""
+    pane_answer.save, the normal path: human_label, then learn.py. Only the user's 'correct' reaches here; the channel is written into the remark."""
     return dict(key=record['key'], base=record['base'], states=list(record['states']), handling=record['handling'],
-                remarks=remark or f'confirmed by the user: judge answer of {record["model"]} (confidence {record["confidence"]:.2f})')
+                remarks=remark or f'confirmed by the user in the {channel or "unknown channel"}: judge answer of {record["model"]} (confidence {record["confidence"]:.2f})')
+
+
+def check_stamp(record, stamp):
+    """The verdict must be about the judge answer that the user saw: STAMP is the time of that record. Raises StoreError otherwise."""
+    if not stamp or stamp != record['time']:
+        raise StoreError('The judge answer changed (or the verdict has no stamp): look at the answer again before you confirm it.')
 
 
 # ---------------------------------------------------------------------------------------------------- uses
@@ -365,12 +392,13 @@ def provisional_entries(review, entries, provisional, portable=()):
     return out
 
 
-def current(review, env=None, path=None):
-    """usable() for this process: the device class from the environment, the policy file. A broken policy counts nothing."""
+def current(review, env=None, path=None, serial=None):
+    """usable() for this process: the device class (SERIAL: the device that gets the input, see judge_policy.device_class), the policy file.
+    A broken policy counts nothing."""
     import judge_policy
     if not paths(review)[0].is_file():
-        return [], judge_policy.device_class(env)
-    policy, klass, error = judge_policy.effective(None, path, env)
+        return [], judge_policy.device_class(env, serial)
+    policy, klass, error = judge_policy.effective(None, path, env, serial)
     if policy is None:
         print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
         return [], klass

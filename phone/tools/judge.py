@@ -292,12 +292,13 @@ def judge_key(review, key, model, **kwargs):
     return judge_crop(meta, Path(review) / 'items' / key / 'crop.png', meta['files']['pre'], model, review=review, **kwargs)
 
 
-def store_provisional(review, key, result):
-    """Store the answer of judge_key as a PROVISIONAL answer (judge_store.py). Returns the record, or None for unknown / invalid / error."""
+def store_provisional(review, key, result, enemy_skill=''):
+    """Store the answer of judge_key as a PROVISIONAL answer (judge_store.py). Returns the record, or None for unknown / invalid / error.
+    Raises judge_store.StoreError when the user settled the item (answered it, or called the judge answer wrong): the cache never brings it back."""
     import judge_store
     if result.get('status') != 'answer':
         return None
-    record = judge_store.make_record(key, result['model'], result['answer'])
+    record = judge_store.make_record(key, result['model'], result['answer'], enemy_skill=enemy_skill)
     judge_store.put(review, record)
     return record
 
@@ -310,6 +311,11 @@ def provisional_answer(review, key, model=None, **kwargs):
     meta = q.item(review, key)
     if meta['kind'] != 'cells' or q.QuestionIndex(review).prompt(key, meta):
         return dict(status='skipped', key=key, model=model, reason='only a plain rune question is judged; a decision or a card name is for the user')
+    import judge_store
+    old = judge_store.load(review).get(key)
+    if judge_store.user_row(review, key) is not None or (old and old['status'] in ('wrong', 'confirmed')):
+        # the user's verdict is final: no model call, nothing stored, and the cache cannot bring a rejected answer back
+        return dict(status='rejected', key=key, model=model, reason='the user answered this item or called the judge answer wrong; it is for the user')
     result = judge_key(review, key, model, **kwargs)
     out = dict(status=result['status'], key=key, model=model, cached=result.get('cached', False), usage=result.get('usage'), seconds=result.get('seconds'))
     if result['status'] in ('error', 'invalid'):
@@ -318,11 +324,14 @@ def provisional_answer(review, key, model=None, **kwargs):
         out['reason'] = result['answer']['reason']
         out['confidence'] = result['answer']['confidence']
     else:
-        record = store_provisional(review, key, result)
+        try:
+            record = store_provisional(review, key, result, kwargs.get('enemy_skill', ''))
+        except judge_store.StoreError as error:
+            return dict(out, status='rejected', reason=str(error))
         a = result['answer']
         out.update(status='provisional', answer=dict(base=record['base'], states=record['states'], handling=record['handling'],
                                                      confidence=record['confidence'], reason=record['reason']), who=record['who'],
-                   policy=verdict(review, key, record))
+                   policy=verdict(review, key, record), enemy_skill=record.get('enemy_skill', ''))
     return out
 
 
@@ -606,7 +615,7 @@ def main(argv=None, out=None, runner=None):
                 prepared = pane_answer.prepare(a.frame, f'{col},{row}', None, a.review)
                 key = prepared['key']
                 result = judge_key(a.review, key, a.model, cache=a.cache, runner=runner, enemy_skill=skill, thinking=a.thinking)
-                record = store_provisional(a.review, key, result)
+                record = store_provisional(a.review, key, result, skill)
                 print(json.dumps(dict(key=key, result=result, stored=bool(record), policy=verdict(a.review, key, record) if record else None),
                                  ensure_ascii=False), file=out)
                 return 0 if result['status'] != 'error' else 1

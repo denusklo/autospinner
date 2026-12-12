@@ -232,8 +232,9 @@ def judge_store_context(run=None, turn=None):
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text=''):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None):
         self.path = Path(reference_path) if reference_path is not None else None
+        self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
         self.route = [tuple(p) for p in route] if route else None   # the plan's cells, start first
         self.plan_text = plan_text or ''
@@ -252,7 +253,7 @@ class PreTouch:
             import known_states
             try:
                 where = dict(run=str(self.path.parent) if self.path else None, turn=self.path.name if self.path else None)
-                self.rules = known_states.KnownStates(self.review or known_states.REVIEW, context=judge_store_context(**where), notify=self._note)
+                self.rules = known_states.KnownStates(self.review or known_states.REVIEW, context=judge_store_context(**where), notify=self._note, serial=self.serial)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise Refused(f'The saved user answers are invalid ({error}). No touch.') from error
             for line in self.rules.skipped_lines():   # work order 62: one bad answer is skipped alone, never the whole store
@@ -660,9 +661,9 @@ def frozen_answered(review=None):
     return (True, '') if handling == MOVABLE_HANDLING else (False, f'the user answered the handling "{handling}" for frozen, this check only knows "{MOVABLE_HANDLING}"')
 
 
-def require_answers(frame, cells, review=None):
+def require_answers(frame, cells, review=None, serial=None):
     """Raise Refused unless every (x, y, label) cell of the frame has a user-verified answer.
 
     Used by freeze_live for enhanced runes that the signature gate would otherwise accept alone.
     """
-    PreTouch(None, review=review)._require(upscale(frame), cells)
+    PreTouch(None, review=review, serial=serial)._require(upscale(frame), cells)

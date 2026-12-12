@@ -155,11 +155,12 @@ def provisional_page(review,token):
         d=judge_store.describe(review,r); k=r['key']
         def button(verdict,label):
             return (f'<form method="post" action="/confirm"><input type="hidden" name="token" value="{token}"><input type="hidden" name="id" value="{k}">'
-                    f'<input type="hidden" name="verdict" value="{verdict}"><button type="submit">{label}</button></form>')
+                    f'<input type="hidden" name="stamp" value="{esc(r["time"])}"><input type="hidden" name="verdict" value="{verdict}"><button type="submit">{label}</button></form>')
         head+=(f'<section class="card"><img src="/image/{k}/crop" alt="Rune at column {d["col"]}, row {d["row"]}"><div>'
                f'<h2>Column {d["col"]}, row {d["row"]}</h2><p>Judge {esc(r["model"])}: type <b>{esc(r["base"])}</b>; states <b>{esc(", ".join(r["states"]))}</b>; '
                f'handling <b>{esc(r["handling"])}</b>; confidence {r["confidence"]:.2f}.</p><p>{esc(r["reason"])}</p>'
-               f'<p class="hint">Moves that used it so far: {d["uses"]}. <a href="/image/{k}/screen">Open the full screen</a></p>'
+               f'<p class="hint">Moves that used it so far: {d["uses"]}. The judge was told: {esc(d["enemy_skill"]) or "only the pictures and the fixed rules (no enemy skill text)"}. '
+               f'<a href="/image/{k}/screen">Open the full screen</a></p>'
                f'<div class="row">{button("correct","Correct (my answer)")}{button("wrong","Wrong (I answer)")}{button("skip","Skip")}</div></div></section>')
     return head+'</main></html>'
 
@@ -173,9 +174,10 @@ def settle_provisional(review,form,learn=None):
     if verdict not in ('correct','wrong','skip') or record is None or record['status']!='provisional' or judge_store.user_row(review,key) is not None:
         raise ValueError('There is no open provisional answer for this item.')
     if verdict=='skip': return '/provisional'
+    judge_store.check_stamp(record,form.get('stamp'))   # the page may have been open for hours: the answer must be the one that was shown
     if verdict=='wrong':
         judge_store.mark_wrong(review,key); return f'/?id={key}&view=unanswered'
-    f=judge_store.confirm_form(record)
+    f=judge_store.confirm_form(record,'page')
     human_label(review,key,dict(base=f['base'],state=f['states'],handling=f['handling'],remarks=f['remarks'],new_state=''))
     if learn:
         try: learn(review,key)
@@ -291,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             form={k:v if k=='state' else v[0] for k,v in values.items()}
             if not secrets.compare_digest(form.pop('token',''),self.server.token): return self.send_error(403)
             if self.path=='/confirm':
-                if set(form)!={'id','verdict'}: raise ValueError('Unexpected form fields.')
+                if set(form)!={'id','verdict','stamp'}: raise ValueError('Unexpected form fields.')
                 destination=settle_provisional(self.server.review,form,getattr(self.server,'learn',None))
                 self.send_response(303); self.send_header('Location',destination); self.end_headers(); return
             key=form.pop('id'); *_,view,ids=queue_view(self.server.review,key,form.pop('view',None)); i=ids.index(key)

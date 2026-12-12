@@ -337,8 +337,15 @@ def agree(reading, options, played, combos=None):
 KINDS_STOP = defender.KINDS_STOP
 
 
-SUPERSEDED = {('arena-1209', b, 4): 'the gold cross: played plain with 5+ on 2026-12-11 on the word "no shield" (the icon was "not readable"); the user answered on 2026-12-13 (sat-1212 battle 2 wave 2): clear all Light in the first batch, and plain moves did no damage there'
-              for b in (1, 2, 3)}
+SUPERSEDED_NOTE = ('the gold cross: played plain with 5+ on 2026-12-11 on the word "no shield" (the icon was "not readable"); the user answered on 2026-12-13 '
+                   '(sat-1212 battle 2 wave 2): clear all Light in the first batch, and plain moves did no damage there')
+SUPERSEDED = {'arena-1209': {'t5': SUPERSEDED_NOTE, 'u3': SUPERSEDED_NOTE, 'v3b': SUPERSEDED_NOTE}}   # first move of the wave of the gold cross in arena-1209 battles 1 to 3
+
+
+def superseded(session, names):
+    """The note when the live play of this wave (the turn NAMES of the session) is overruled by a later answer of the user, else None."""
+    notes = SUPERSEDED.get(session.replace(chr(92), '/').rstrip('/').split('/')[-1], {})
+    return next((notes[n] for n in names if n in notes), None)
 BOARD_MARKS = {('arena-t1', 2, 2): 'no icon: the skill (Water cannot be cleared) shows as grey no-entry signs on the Water runes; turn.py reads them (marks.py, --no-solvable=w), '
                                    'the live --first-wave-no=w asked for the same'}
 
@@ -404,8 +411,8 @@ def table(sessions=('arena-1209', 'arena-t1'), md=None, crops=None):
             verdict, text = agree(reading, options or [], options is not None, combos)
             if verdict == 'LOOSER' and (session, battle, wave) in BOARD_MARKS:
                 verdict, text = 'agree', BOARD_MARKS[(session, battle, wave)]
-            elif verdict == 'LOOSER' and (session, battle, wave) in SUPERSEDED:
-                verdict, text = 'superseded', SUPERSEDED[(session, battle, wave)]
+            elif verdict == 'LOOSER' and superseded(session, names):
+                verdict, text = 'superseded', superseded(session, names)
             crop_file = ''
             if crops:   # the icon slot, with the label above it, enlarged 4 times
                 x, _ = defender.locate_cd(frame)

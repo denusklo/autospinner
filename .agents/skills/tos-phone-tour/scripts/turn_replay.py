@@ -361,6 +361,9 @@ def play_battle(session, folder, number, battle, ctx, live_options=False):
                 live = asked_by_wave.get(w)
                 verdict_w, text_w = defender_eval.agree(reading, live or [], live is not None, combos_by_wave.get(w))
                 row.detail.append(f'defender W{w}: {reading.label} flags {" ".join(reading.flags) or "none"}; live {" ".join(live) if live else "by hand"}: {verdict_w} ({text_w})')
+                if verdict_w == 'LOOSER' and defender_eval.superseded(session, [t.name for (t, _), ww in zip(moves, waves) if ww == w]):
+                    verdict_w = 'superseded'      # the live play was overruled by a later answer of the user (the gold cross of arena-1209)
+                    row.detail[-1] += ' [superseded: ' + defender_eval.superseded(session, [t.name for (t, _), ww in zip(moves, waves) if ww == w]) + ']'
                 if verdict_w == 'LOOSER':
                     row.verdict = rs.WORSE
                     row.detail.append(f'DEFENDER LOOSER: turn.py would play W{w} with less than the live operator asked for')

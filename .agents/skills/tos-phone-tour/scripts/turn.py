@@ -1693,7 +1693,7 @@ def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
     if data['dialog'] or data['warnings'] or data['transition'] or data['result']:
         return None
     for y, Y in ((0, 120), (1070, 1170)):
-        if not np.array_equal(ref[y:Y], frame[y:Y]):
+        if not strips_unchanged(ref[y:Y], frame[y:Y]):   # work order 80: the glow of a defender may reach the last row of the top strip
             return None
     if not arena_panel_unchanged('party', ref[503:596], frame[503:596]):
         return None

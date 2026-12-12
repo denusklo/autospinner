@@ -49,7 +49,7 @@ class Kinds(unittest.TestCase):
                 'sat_arms': ((), False), 'sat_side_only': ((), True), 'sat_burst_side': (('--clear-all=f', '--total-combos=6+'), False),
                 'sat_flame_side': (('--clear-all=f', '--total-combos=6+'), False), 'sat_blank_fx': ((), True),
                 'sat_shield_white': (('--first-wave-have=w,f,g,l,d',), False), 'sat_arms_fx': ((), False), 'sat_ring5': (('--first-combos=5',), False),
-                'sat_burst_h': (('--clear-all=h',), False), 'sat_crest_d': (('--first-wave-no=d',), False), 'sat_whirl': ((), False), 'sat_whirl_side': (('--total-combos=6+',), False), 'sat_number': ((), True)}
+                'sat_burst_h': (('--clear-all=h',), False), 'sat_crest_d': (('--first-wave-no=d',), False), 'sat_whirl': ((), False), 'sat_whirl_side': (('--total-combos=6+',), False), 'hourglass_side': (('--total-combos=5+',), True), 'sat_number': ((), True)}
         for name, (flags, stop) in want.items():
             r = defender.read(frame(name))
             self.assertEqual((r.flags, r.stop), (flags, stop), (name, r.line()))
@@ -348,6 +348,26 @@ class WorkOrder80(unittest.TestCase):
         got = defender.read(img)
         self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
 
+    def test_an_hourglass_at_the_left_edge_is_a_time_cut_and_keeps_the_other_flags(self):
+        """arena-1209 wave 2 of three battles: `>=5 COM` under the label and an hourglass with `1` turn left at the left edge. The kind is time_cut (a stop unless
+        the run types --time-cut-ms), and when it goes on the flags of the other skill are still asked for."""
+        got = defender.read(frame('hourglass_side'))
+        self.assertEqual((got.kind, got.stop, got.flags), ('time_cut', True, ('--total-combos=5+',)), got.line())
+        self.assertIn('combo_floor:5', got.marks)
+        self.assertEqual(defender.label_of(got.as_dict()), got.label)
+        import turn
+        a = type('A', (), {})()
+        a.wave, a.move_time, a.time_cut_ms, a.flags, a.stage = 1, 5000, 3000, [], dict(waves=[1] * 5)
+        record = {}
+        with patch.object(turn.defender, 'read', return_value=got):
+            flags = turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), record, {})
+        self.assertEqual((flags, a.wave_move_time), (['--total-combos=5+'], 3000))      # typed for this icon: it goes on, with the combo floor
+        a.time_cut_ms = None
+        with patch.object(turn.defender, 'read', return_value=got):
+            with self.assertRaises(turn.Stop) as stopped:
+                turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
+        self.assertTrue(str(stopped.exception).startswith('plan_handoff:defender_skill:time_cut'))
+
     def test_an_empty_slot_with_a_side_mark_is_the_mark(self):
         img = frame('backdrop')
         side = frame('sat_burst_side')
@@ -438,7 +458,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(self.verdict('combo5', ['--first-combos=3+']), 'LOOSER')
         self.assertEqual(self.verdict('combo5', ['--total-combos=5+']), 'agree')
         self.assertEqual(self.verdict('combo5', ['--total-combos=4+']), 'LOOSER')
-        self.assertEqual(self.verdict('combo5', ['--total-combos=max']), 'LOOSER')           # max says nothing about the floor ...
+        self.assertEqual(self.verdict('combo5', ['--total-combos=max']), 'LOOSER')           # max says nothing about the floor ... (and no found count is known)
         import defender_eval
         self.assertEqual(defender_eval.agree(defender.read(frame('combo5')), ['--total-combos=max'], True, 8)[0], 'agree')   # ... unless the move found enough
         self.assertEqual(defender_eval.agree(defender.read(frame('combo5')), ['--total-combos=max'], True, 4)[0], 'LOOSER')

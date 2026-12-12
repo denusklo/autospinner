@@ -97,6 +97,9 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
 SIDE = {
     'side_com6': ('sat-1212/110-cap.png', 'combo_floor', '6', 'sat-1212 b3 w2: `>=6 COM` at the left edge with the turns left (5); the slot was empty; played --total-combos=max (8 combos): killed',
                   (4, 318, 40, 358), 'com_side', 6, (15, 3, 32, 26)),
+    'side_hourglass': ('arena-1209/t3.ref.raw', 'time_cut', '', 'arena-1209 battle 1 wave 2: an hourglass with a red arrow and the turns left (1) at the left edge: the move time is cut for the turns left; the icon under the label was `>=5 COM`', (4, 318, 40, 358), None, None, None),
+    'side_hourglass_b': ('arena-1209/u2.ref.raw', 'time_cut', '', 'arena-1209 battle 2 wave 2: the same mark', (4, 318, 40, 358), None, None, None),
+    'side_hourglass_c': ('arena-1209/v2.ref.raw', 'time_cut', '', 'arena-1209 battle 3 wave 2: the same mark', (4, 318, 40, 358), None, None, None),
     'side_com6_b': ('sat-1212/112-cap.png', 'combo_floor', '6', 'sat-1212 b3 w4: the same mark (3 turns left) next to a Fire counter burst in the slot', (4, 318, 40, 358), 'com_side', 6, (15, 3, 32, 26)),
     'side_com6_c': ('sat-1212/113-cap.png', 'combo_floor', '6', 'sat-1212 b3 w4: the same mark (2 turns left)', (4, 318, 40, 358), 'com_side', 6, (15, 3, 32, 26)),
 }
@@ -176,8 +179,10 @@ def build(out=defender.FIXTURES):
     for ident, (rel, kind, param, why, box, family, digit, digit_box) in SIDE.items():
         window = side_window(load(root / rel), box)
         cv2.imwrite(str(out / f'{ident}.png'), window)
-        entries.append(dict(id=ident, file=f'{ident}.png', kind=kind, param=param, source=rel, why=why, where='side', window=list(box),
-                            family=family, digit=digit, digit_box=list(digit_box)))
+        entry = dict(id=ident, file=f'{ident}.png', kind=kind, param=param, source=rel, why=why, where='side', window=list(box))
+        if digit_box:
+            entry.update(family=family, digit=digit, digit_box=list(digit_box))
+        entries.append(entry)
     (out / 'library.json').write_text(json.dumps(dict(version=1, slot=[defender.SLOT_TOP, defender.SLOT_H, defender.SLOT_LEFT, defender.SLOT_W],
                                                       margin=defender.MARGIN, entries=entries), indent=1, ensure_ascii=False), encoding='utf-8')
     print(f'{len(entries)} templates in {out}')
@@ -222,6 +227,7 @@ TEST_FRAMES = {
     'sat_crest_d': ('sat-1212/b5/w4m2.ref.raw', 'first_no:d'),
     'sat_whirl': ('sat-1212/cy1.ref.raw', 'start_end'),
     'sat_whirl_side': ('sat-1212/drag-gate-1797095032523578900.raw', 'start_end+combo_floor:6@side'),
+    'hourglass_side': ('arena-1209/v2.ref.raw', 'time_cut+combo_floor:5+time_cut@side'),   # the hourglass as a timed mark at the left edge, `>=5 COM` under the label
     'sat_number': ('sat-1212/b2/drag-gate-1797092465080848700.post.raw', 'unknown'),
 }
 FRAME_DIR = defender.FIXTURES / 'frames'
@@ -272,9 +278,13 @@ def live_constraints(options):
     return out
 
 
+def live_text(live):
+    return [f'{k}={live[k]}' for k in ('floor', 'exact', 'total') if live[k]]
+
+
 def flag_agrees(flag, live, combos=None):
     """(ok, text) of one solver flag of a reading against what the live operator asked for. COMBOS: the combos of the live move (its plan log), which
-    decide a `--total-combos=max` (the most the search found: it holds the floor of the icon only when the found count does)."""
+    decide a `--total-combos` floor that no typed option states (a `max`, or a plan found by the combo policy: the floor holds when the found count does)."""
     name, _, value = flag.partition('=')
     letters = set(value.split(','))
     if name == '--first-wave-have':
@@ -293,8 +303,8 @@ def flag_agrees(flag, live, combos=None):
         have = max(live['floor'] or 0, live['exact'] or 0, live['total'] if isinstance(live['total'], int) else 0)
         if have >= floor:
             return True, f'live floor {have}'
-        if live['total'] == 'max' and combos is not None and combos >= floor:
-            return True, f'live total-combos=max found {combos} combos'
+        if combos is not None and combos >= floor:
+            return True, f'the live move found {combos} combos ({" ".join(live_text(live)) or "no combo option"})'
         return False, f'live total {live["total"]}, first floor {live["floor"] or live["exact"]}, found {combos}'
     return False, f'flag {flag} is not compared'
 

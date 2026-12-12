@@ -135,6 +135,10 @@
   "source": "sat-1212/drag-gate-1797095032523578900.raw",
   "label": "start_end+combo_floor:6@side"
  },
+ "hourglass_side": {
+  "source": "arena-1209/v2.ref.raw",
+  "label": "time_cut+combo_floor:5+time_cut@side"
+ },
  "sat_number": {
   "source": "sat-1212/b2/drag-gate-1797092465080848700.post.raw",
   "label": "unknown"

@@ -2051,7 +2051,7 @@ def defender_flags(a, frame, record, seen, adb=None):
         # Review 72 M1: only the option typed for this case unlocks the hourglass (not a plan field and not --move-time-ms, which may be set for other reasons).
         a.wave_move_time = min(a.time_cut_ms, a.move_time if a.move_time is not None else a.time_cut_ms)
         note = f'time cut: the move time of this wave is {a.wave_move_time} ms (--time-cut-ms {a.time_cut_ms}, typed for this icon); the route limit and the schedule use it'
-        reading = defender.Reading('time_cut', '', (), reading.score, reading.rival, reading.template, why=note)
+        reading = defender.Reading('time_cut', '', reading.flags, reading.score, reading.rival, reading.template, why=note, marks=reading.marks)   # work order 80: the flags of the other skills stay
         stop = False
     else:
         stop = reading.stop

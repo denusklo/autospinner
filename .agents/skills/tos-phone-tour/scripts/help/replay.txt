@@ -5,7 +5,7 @@ Usage: replay_session.py SESSION [--from NAME] [--only NAME,NAME (spin only)] [-
        replay_session.py --all [--tool spin|turn]          every session of the work order, one summary table
 
 No phone, no adb, no touch. Run it with the repository .venv Python (it needs the node solver, the OCR model and the saved data).
-SESSION is a recorded run folder under phone/screenshots (arena-1209, arena-task/run7 .. run13, relic-run, arena-t1) or a path; a
+SESSION is a recorded run folder under phone/screenshots (arena-1209, arena-task/run7 .. run13, relic-run, arena-t1, sat-1212/b1 .. b5) or a path; a
 builder worktree reads the main folder's recordings, answers and cell model by itself (read only; TOS_SHOTS, TOS_REVIEW and
 TOS_CELLS_DATA win). Only a recording with an actions.log can be replayed.
 
@@ -95,7 +95,7 @@ plan can have is cannot-replay; with the same options it is UNEXPECTED-STOP. Any
 post_release stop) is UNEXPECTED-STOP (column `stop?`; a finding). WORSE only when a constraint is broken on a plan that turn.py itself
 wrote (turn-NNN.log: same checks as the spin tool, and the touch stream against the route). A saved live loop that turn.py now passes is
 `passes-check` (column `passes`), never better.
-Only the arena sessions (arena-1209, arena-t1) are played as battles; the other sessions only replay their saved live loops.
+Only the arena sessions (arena-1209, arena-t1, sat-1212/b1 .. b5: one folder per battle of the arena of 2026-12-12/13, work order 80) are played as battles; the saved turn loops of a sat-1212 folder are replayed with the plan copy `arena.json` that the run folder holds and the wave that each loop recorded; the other sessions only replay their saved live loops.
 
 fake_device.py is also a library: FakeDevice(scenes).installed() patches the adb seam (subprocess.check_output of `adb -s SERIAL ...`),
 the MaaTouch stream, the clock and the self-test of the phone's sleep loop, and refuses to start a real adb process.

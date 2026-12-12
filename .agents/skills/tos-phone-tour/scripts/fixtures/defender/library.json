@@ -691,6 +691,51 @@
    ]
   },
   {
+   "id": "side_hourglass",
+   "file": "side_hourglass.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/t3.ref.raw",
+   "why": "arena-1209 battle 1 wave 2: an hourglass with a red arrow and the turns left (1) at the left edge: the move time is cut for the turns left; the icon under the label was `>=5 COM`",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ]
+  },
+  {
+   "id": "side_hourglass_b",
+   "file": "side_hourglass_b.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/u2.ref.raw",
+   "why": "arena-1209 battle 2 wave 2: the same mark",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ]
+  },
+  {
+   "id": "side_hourglass_c",
+   "file": "side_hourglass_c.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/v2.ref.raw",
+   "why": "arena-1209 battle 3 wave 2: the same mark",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ]
+  },
+  {
    "id": "side_com6_b",
    "file": "side_com6_b.png",
    "kind": "combo_floor",

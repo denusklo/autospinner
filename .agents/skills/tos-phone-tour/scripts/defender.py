@@ -419,12 +419,12 @@ def read_side(frame):
         if colour < COLOUR_MIN:
             issue = issue or f'the shape of the side mark {ident} but not its colours (colour score {colour:.2f})'
             continue
-        found_marks.append((digit_of(piece, entry), score, ident, entry, (sx0 + loc[0], sy0 + loc[1], w, h)))
+        found_marks.append((digit_of(piece, entry) if entry.get('digit_box') else 1.0, score, ident, entry, (sx0 + loc[0], sy0 + loc[1], w, h)))
     chosen = []
     if found_marks:
         best_digit = max(f[0] for f in found_marks)
         for digit, score, ident, entry, box in sorted(found_marks, key=lambda t: -t[0]):
-            if digit < DIGIT_IOU[entry['family']] or digit < best_digit - DIGIT_MARGIN:
+            if entry.get('digit_box') and (digit < DIGIT_IOU[entry['family']] or digit < best_digit - DIGIT_MARGIN):
                 continue
             if any(abs(box[0] - c[4][0]) < 12 and abs(box[1] - c[4][1]) < 12 for c in chosen):
                 continue   # the same place: one mark, read once
@@ -439,7 +439,7 @@ def read_side(frame):
     keep = np.ones(strip.shape, bool)
     for digit, score, ident, entry, (bx, by, bw, bh) in chosen:
         r = _from_entry(entry, score, 0.0, ident)
-        r.marks = (f'{r.kind}:{r.detail}@side',)
+        r.marks = (f'{r.kind}{":" + r.detail if r.detail else ""}@side',)
         out.append(r)
         keep[max(0, by - SIDE_PAD[2] - qy0):max(0, by + bh + SIDE_PAD[2] - qy0), max(0, bx - SIDE_PAD[0] - qx0):max(0, bx + bw + SIDE_PAD[1] - qx0)] = False
     rest = strip[keep]
@@ -467,6 +467,17 @@ def read(frame):
     if slot.kind == 'unknown':
         slot.why += f'; side mark {marks[0].marks[0]}'
         return slot
+    timed = [m for m in marks if m.kind == 'time_cut']
+    if timed:
+        # Work order 80: the hourglass as a timed mark at the left edge (arena-1209: wave 2 of three battles, `1` turn left): the move time is cut for the turns left.
+        # The kind is time_cut (a stop unless the run types --time-cut-ms); the flags of the icon under the label and of the other marks stay with it.
+        rest = [m for m in marks if m.kind != 'time_cut']
+        try:
+            flags = merge_flags(list(slot.flags), Reading('side', '', [f for m in rest for f in m.flags]))
+        except Conflict as error:
+            return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'{slot.label} and the side marks cannot both hold: {error}')
+        labels = ([] if slot.kind == 'none' else [slot.label]) + [label for m in marks for label in m.marks]
+        return Reading('time_cut', '', flags, timed[0].score, timed[0].rival, timed[0].template, why=f'hourglass side mark {timed[0].marks[0]}: the move time is cut for the turns left', marks=labels)
     try:
         flags = merge_flags(list(slot.flags), Reading('side', '', [f for m in marks for f in m.flags]))
     except Conflict as error:

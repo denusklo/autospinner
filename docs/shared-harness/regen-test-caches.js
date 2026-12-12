@@ -12,13 +12,17 @@ Runs, one after the other (about 7 minutes for steps 1 to 3 on an idle machine; 
      (phone/autospin-cache.js: the output of every offline 'node phone/autospin.js --dry' call; a call with a positive --search-ms is never cached)
 The keys do not contain the folder of the checkout and ignore line ends, so a cache made in a builder worktree is valid in the main folder.
 The OCR cache (fixtures/ocr-cache.json) changes only with a screenshot, a crop or the model: `python ocr_cache.py --regenerate` (13 minutes).
+Rule after a merge: when master or your branch changes a file of the solver closure, run this script on the merged tree and commit the cache files BEFORE the --full check and the merge.
+Two branches that both regenerate conflict in the cache JSON: take either side, then run this script again.
+The script runs at normal priority (its searches have wall-clock budgets that fail when starved); REGEN_PRIORITY=low lowers it.
 In a builder worktree the main folder's .venv and local data are used (read only), as in run-tests.js.
 */
 'use strict';
 
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { pythonCommand, testEnv } = require('./run-tests.js');
+const { pythonCommand, testEnv, setPriority } = require('./run-tests.js');
+const os = require('os');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPTS = '.agents/skills/tos-phone-tour/scripts';
@@ -29,6 +33,11 @@ const STEPS = [
   [`${SCRIPTS}/test_ladder_frame.py`, { FREEZE_CACHE: 'update' }],   // work order 78: fixtures/ladder-frame-subprocess-cache.json
   [`${SCRIPTS}/test_replay_52.py`, { FREEZE_CACHE: 'update' }],     // work order 78: fixtures/replay-52-subprocess-cache.json
 ];
+
+// Work order 78 round 2: the regeneration is the heaviest job of the harness (real searches, all cores). It runs at NORMAL priority on purpose: some of
+// its real searches have a wall-clock budget (test_turn.py, the --search-ms=1500 test of test-combo-policy.js) and fail when the process is starved
+// (tried: test_turn.py took 1,475 s and failed at below-normal priority on a busy machine). Opt in with REGEN_PRIORITY=low when the machine is free enough.
+if (String(process.env.REGEN_PRIORITY || '').toLowerCase() === 'low') setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
 
 let code = 0;
 const steps = [...STEPS.map(([file, extra]) => [pythonCommand(), ['-B', file], file, extra]), ...NODE_TESTS.map(file => [process.execPath, [file], file, { FREEZE_CACHE: 'update' }])];

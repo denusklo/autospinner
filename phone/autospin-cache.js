@@ -8,7 +8,10 @@ How it stays honest (the same idea as subprocess_cache.py of the Python tests): 
 (a board file, also `--board=FILE`; line ends do not count), of the content of autospin.js and of every repository file it loads (the require graph,
 also the requires inside functions: algorithm.js, parallel.js, puzzle-*.js, mech-mode.js, ...) and of the CPU count (the solver shards its beam over
 cores - 1 workers, so the result depends on it). A changed solver, dependency, board or machine misses the cache.
-A call with a positive wall-clock cap (--search-ms=N, N above 0) tests the cap itself and is never cached.
+A call with a positive wall-clock cap (--search-ms=N, N above 0) tests the cap itself and is never cached. A call WITHOUT --search-ms uses the default cap of the tool
+(8000 ms, wall clock) and IS cached: its result is then the one of the machine that recorded it (stable, never flaky).
+The CPU count and the Node version are part of the key: on another machine every call misses (loud), never a silent old answer.
+The cache sees only literal relative require() calls: a closure file with a computed require() is refused (a strict error), because the key could not cover what it loads.
 FREEZE_CACHE (the same variable as the Python caches):
   (unset)  no cache: every call starts the real solver (what `node phone/test-ladder.js` does by hand).
   strict   (run-tests.js sets it) a hit is served, a miss FAILS the test with the line to regenerate (a real search would be slow and has a budget).
@@ -45,6 +48,7 @@ function fileDigest(file) {
   return digests.get(k);
 }
 
+const COMPUTED_REQUIRE = /(^|[^.\w])require\(\s*[^'"\s)]/;
 function requireClosure(entry) {
   const seen = new Set();
   const todo = [path.resolve(entry)];
@@ -53,6 +57,9 @@ function requireClosure(entry) {
     if (seen.has(file)) continue;
     seen.add(file);
     const text = fs.readFileSync(file, 'utf8');
+    for (const line of text.split(/\r?\n/)) {
+      if (COMPUTED_REQUIRE.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)) throw new Error(`autospin cache: ${label(file)} has a computed require(): the cache key cannot cover what it loads. Use a literal require('./x') or do not cache this program.`);
+    }
     for (const m of text.matchAll(REQUIRE)) {
       const base = path.resolve(path.dirname(file), m[1]);
       for (const candidate of [base, `${base}.js`, `${base}.json`, path.join(base, 'index.js')]) {
@@ -84,7 +91,7 @@ function part(arg) {
 
 function keyOf(args) {
   const h = crypto.createHash('sha256');
-  h.update(`v1;cpus=${os.cpus().length};${closureDigest()};`);
+  h.update(`v2;node=${process.version};cpus=${os.cpus().length};${closureDigest()};`);
   const shown = [];
   for (const arg of args) {
     const p = part(arg);

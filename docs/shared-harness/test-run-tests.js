@@ -138,6 +138,10 @@ function makeRepo() {
   put(dir, 'data/one.txt', '1\n');
   put(dir, 'test-g.js', "require('./lib/mid');\n");
   put(dir, 'test_h.py', '"""Docstring: talks about "helper.py" and "fixtures/b.txt"."""' + String.fromCharCode(10) + '# comment: "tools/run.js"' + String.fromCharCode(10) + 'X = 1' + String.fromCharCode(10));
+  put(dir, 'test-i.js', "require('fs').readFileSync(require('path').join(__dirname, 'sheet.png'));\n");
+  put(dir, 'sheet.png', 'png\n');
+  put(dir, 'sheet.json', '{}\n');
+  put(dir, 'odd/loaded-by-computed-name.json', '{}\n');
   put(dir, 'docs/readme.md', 'text\n');
   put(dir, 'requirements.txt', 'numpy\n');
   git(dir, 'add', '-A');
@@ -145,7 +149,7 @@ function makeRepo() {
   return dir;
 }
 
-const TESTS = ['test-a.js', 'test-b.js', 'test-c.js', 'test_d.py', 'test-e.js', 'test-f.js', 'test-g.js', 'test_h.py'];
+const TESTS = ['test-a.js', 'test-b.js', 'test-c.js', 'test_d.py', 'test-e.js', 'test-f.js', 'test-g.js', 'test_h.py', 'test-i.js'];
 const picked = (dir, changed, options = {}) => runner.selectChanged(dir, TESTS, changed, options).selected.map(s => s.file).sort();
 
 test('changedFiles: committed since the merge base, working tree, untracked, deleted', () => {
@@ -204,6 +208,58 @@ test('selection: smoke set always runs, a global trigger selects everything, rea
   assert.ok(result.skipped.every(s => /no changed file/.test(s.why)));
   assert.strictEqual(result.selected.length + result.skipped.length, TESTS.length);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('review M1: a changed file that no test reaches selects the FULL tier; prose does not; a sibling data file counts', () => {
+  const dir = makeRepo();
+  const all = TESTS.slice().sort();
+  assert.deepStrictEqual(picked(dir, ['odd/loaded-by-computed-name.json']), all);
+  const result = runner.selectChanged(dir, TESTS, ['odd/loaded-by-computed-name.json'], {});
+  assert.deepStrictEqual(result.unknown, ['odd/loaded-by-computed-name.json']);
+  assert.ok(result.selected.every(s => /UNKNOWN DEPENDENCY: odd\/loaded-by-computed-name\.json/.test(s.why)));
+  assert.strictEqual(result.skipped.length, 0);
+  assert.deepStrictEqual(picked(dir, ['docs/readme.md']), []);
+  assert.deepStrictEqual(runner.selectChanged(dir, TESTS, ['docs/readme.md'], {}).unknown, []);
+  // test-i.js names sheet.png; sheet.json (same stem, other suffix) is read by the same code in real life (growth_digits)
+  assert.deepStrictEqual(picked(dir, ['sheet.json']), ['test-i.js']);
+  assert.deepStrictEqual(picked(dir, ['sheet.png']), ['test-i.js']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('review M1: the runner, the tiers file and the CPU wrapper are global triggers', () => {
+  const dir = makeRepo();
+  for (const file of ['docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py', 'requirements.txt']) {
+    assert.ok(runner.GLOBAL_TRIGGERS.includes(file), file);
+    assert.deepStrictEqual(picked(dir, [file]), TESTS.slice().sort(), file);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('review M2: SLOW is INCOMPLETE (exit 3) in --full, never PASS; --fast and --changed pass and name the file; failures stay FAIL', () => {
+  const ok = { file: 'a.py', code: 0 };
+  const slow = { file: 'b.py', code: 0, slow: true };
+  const bad = { file: 'c.py', code: 1 };
+  assert.deepStrictEqual(runner.finalVerdict([ok], { full: true, changedMode: false }), { code: 0, line: 'RUN_TESTS PASS (full)' });
+  const incomplete = runner.finalVerdict([ok, slow], { full: true, changedMode: false });
+  assert.strictEqual(incomplete.code, 3);
+  assert.match(incomplete.line, /^RUN_TESTS INCOMPLETE: 1 files slow, machine busy: run again \(b\.py\)$/);
+  assert.doesNotMatch(incomplete.line, /PASS/);
+  const fast = runner.finalVerdict([ok, slow], { full: false, changedMode: false });
+  assert.strictEqual(fast.code, 0);
+  assert.match(fast.line, /^RUN_TESTS PASS \(fast, 1 SLOW \(machine busy\): b\.py\)$/);
+  const changed = runner.finalVerdict([ok, slow], { full: true, changedMode: true, changedNote: ', changed mode: 2 of 9 files, NOT the merge check' });
+  assert.strictEqual(changed.code, 0);
+  assert.match(changed.line, /SLOW \(machine busy\): b\.py/);
+  const failed = runner.finalVerdict([ok, slow, bad], { full: true, changedMode: false });
+  assert.strictEqual(failed.code, 1);
+  assert.match(failed.line, /^RUN_TESTS FAIL \(full\), 1 SLOW: b\.py$/);
+});
+
+test('review L: a bad ref gives one clear line and exit 2, no stack trace', () => {
+  const r = spawnSync(NODE, [path.join(__dirname, 'run-tests.js'), '--changed', 'no-such-ref-78', '--list'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /^RUN_TESTS ERROR: .*no-such-ref-78/m);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
 });
 
 test('command line: --help and --changed --list work on this repository', () => {

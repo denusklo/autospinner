@@ -7,7 +7,7 @@ Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]]
   --changed [REF]  day-to-day run (work order 78): only the test files whose dependency closure contains a file changed against REF (default master: committed changes since the
              merge base, working-tree changes and untracked files), plus the smoke set (test-tiers.json "smoke"). The closure follows require/import, every quoted file name or
              folder a file mentions (fixtures, boards, JSON, scripts started as subprocesses) and the files of a folder that is read as a whole. It is a static, over-careful guess:
-             when in doubt a file is run. It prints the changed files, every file it runs with the reason, and every file it skips. It includes the slow files (add --fast to leave them out).
+             when in doubt a file is run: a changed file (not a .md file) that no test closure reaches selects the FULL tier and prints UNKNOWN DEPENDENCY. It prints the changed files, every file it runs with the reason, and every file it skips. It includes the slow files (add --fast to leave them out).
              NOT the merge check: run --full once at the end of a work order.
   --jobs N   parallel files. Default: logical CPUs minus 2 (at least 1), so the machine stays usable. Env RUN_TESTS_JOBS also sets it; --jobs wins.
   --timeout SEC  one fixed limit for every file. Default: a limit from the measured time of the file (see Timeouts).
@@ -17,7 +17,7 @@ Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]]
   --list  print the files that would run. --only SUBSTRING  run only files with that text in the name. --record-timings  rewrite test-timings.json from this run (idle machine, green run).
 Timeouts (work order 78): a file may run 6 times its measured time plus 60 s (at least 120 s, at most 900 s); a file without a measured time gets 180 s. A lower priority makes files slower
 on a busy machine, so a timeout is not a verdict: the file runs once more alone after the other files. It passes: `SLOW (machine busy)` (a warning, the run stays green). It times out
-again: `TIME` (a real failure, a hang). A file that exits with an error is `FAIL` and is not run again, except when its output says that a time limit inside the test ran out (TimeoutExpired, "timed out"): that one gets the same second run alone.
+again: `TIME` (a real failure, a hang). In --full (the merge check) a SLOW file makes the run INCOMPLETE (last line `RUN_TESTS INCOMPLETE: n files slow, machine busy: run again`, exit 3, never PASS); --fast and --changed pass and name the SLOW files in the last line. A file that exits with an error is `FAIL` and is not run again, except when its output says that a time limit inside the test ran out (TimeoutExpired, "timed out"): that one gets the same second run alone.
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
 seconds per file on an idle machine; unknown files count as 5 s). Without it the last alphabetical file (test_turn.py) started last and
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
@@ -276,7 +276,9 @@ function loadLine(before, after, wallMs, jobs, priority) {
 const CODE_FILE = /\.(js|mjs|cjs|py|sh)$/;
 const TEST_FILE = /(^|\/)(test[_-][^/]*\.(py|js)|verify\.js)$/;
 const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\r\n]){1,240})\1/g;
-const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py'];   // a change here can change every test file
+// A change here can change every test file (the runner sets the environment of every test, test-tiers.json decides what runs and how it is sharded).
+const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py', 'docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py'];
+const INERT = /\.md$/i;   // prose: a changed file of this kind that no test reaches selects nothing; any other unreached file selects the full tier
 
 // Comments and docstrings only talk about files, they do not read them: a name in prose must not make an edge (it would link unrelated tests).
 function stripProse(text, file) {
@@ -329,6 +331,13 @@ function buildGraph(root, files, extraPaths = []) {
     return underDir.get(dir);
   };
   const edgeCache = new Map();
+  const byStem = new Map();
+  for (const f of all) {
+    const dot = f.lastIndexOf('.');
+    const key = dot > f.lastIndexOf('/') ? f.slice(0, dot) : f;
+    if (!byStem.has(key)) byStem.set(key, []);
+    byStem.get(key).push(f);
+  }
   const norm = (dir, rel) => path.posix.normalize(dir ? `${dir}/${rel}` : rel);
 
   function edges(file) {
@@ -338,14 +347,19 @@ function buildGraph(root, files, extraPaths = []) {
     if (!CODE_FILE.test(file) || !fs.existsSync(path.join(root, file))) return out;
     let text = '';
     try { text = fs.readFileSync(path.join(root, file), 'utf8'); } catch (_) { return out; }
-    if (text.length > 3000000) return out;
     text = stripProse(text, file);
     const dir = path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file);
     const ancestors = [];
     for (let d = dir; ; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') { ancestors.push(d); if (d === '') break; }
     const isTest = TEST_FILE.test(file);
     const own = new Set(ancestors.filter(Boolean));   // folders that contain this file: never "read as a whole" by name
-    const add = (target, kind) => { if (out.get(target) !== 'load') out.set(target, kind); };
+    const add = (target, kind) => {
+      if (out.get(target) !== 'load') out.set(target, kind);
+      if (kind === 'name' && !CODE_FILE.test(target)) {   // the data files of the same stem in the same folder (a sheet .png and its .json)
+        const dot = target.lastIndexOf('.');
+        for (const sibling of byStem.get(dot > target.lastIndexOf('/') ? target.slice(0, dot) : target) || []) if (sibling !== target && !CODE_FILE.test(sibling) && !out.has(sibling)) out.set(sibling, 'name');
+      }
+    };
     const addFileAt = (rel, kind = 'name') => { const p = norm('', rel); if (set.has(p)) add(p, kind); };
     if (/\.(js|mjs|cjs)$/.test(file)) {
       for (const m of text.matchAll(/(?:require\(\s*|from\s+|import\s+|import\(\s*)['"](\.{1,2}\/[^'"]*|\.{1,2})['"]/g)) {
@@ -392,6 +406,8 @@ function buildGraph(root, files, extraPaths = []) {
 }
 
 // For each test file: the first changed file its closure reaches (breadth first, so the shortest chain), or none.
+// A changed file (not prose) that NO test closure reaches is an unknown dependency (a path built from pieces, a data file read by a computed name):
+// then every test file is selected and `unknown` lists the files (work order 78 round 2, review M1).
 function selectChanged(root, testFiles, changed, options = {}) {
   const changedSet = new Set(changed);
   const files = options.files || repoFiles(root);
@@ -400,6 +416,8 @@ function selectChanged(root, testFiles, changed, options = {}) {
   const globalHit = changed.find(f => GLOBAL_TRIGGERS.includes(f));
   const selected = [];
   const skipped = [];
+  const reached = new Set();
+  const whyOf = new Map();
   for (const test of testFiles) {
     if (globalHit) { selected.push({ file: test, why: `${globalHit} changed (can change every test file)` }); continue; }
     let why = null;
@@ -407,33 +425,57 @@ function selectChanged(root, testFiles, changed, options = {}) {
     else {
       const parent = new Map([[test, null]]);
       const queue = [test];
-      while (queue.length && !why) {
+      while (queue.length) {
         const node = queue.shift();
         for (const [next, kind] of graph.edges(node)) {
           if (parent.has(next)) continue;
           parent.set(next, node);
           if (changedSet.has(next)) {
-            const chain = [];
-            for (let n = next; n; n = parent.get(n)) chain.unshift(path.posix.basename(n));
-            why = `${next} changed (${chain.join(' -> ')})`;
-            break;
+            reached.add(next);
+            if (!why) {
+              const chain = [];
+              for (let n = next; n; n = parent.get(n)) chain.unshift(path.posix.basename(n));
+              why = `${next} changed (${chain.join(' -> ')})`;
+            }
           }
           if (kind === 'load' || !TEST_FILE.test(next)) queue.push(next);   // a test file that is only mentioned by name (ocr_cache.py hashes them) is not read further
         }
       }
     }
+    if (changedSet.has(test)) reached.add(test);
     if (!why && smoke.has(test)) why = 'smoke set (always runs)';
     if (why) selected.push({ file: test, why }); else skipped.push({ file: test, why: 'no changed file in its dependency closure' });
   }
-  return { selected, skipped };
+  const unknown = globalHit ? [] : changed.filter(f => !reached.has(f) && !INERT.test(f));
+  if (unknown.length && testFiles.length) {
+    const why = `UNKNOWN DEPENDENCY: ${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ` and ${unknown.length - 3} more` : ''} (no test closure reaches it: full tier)`;
+    for (const x of skipped) selected.push({ file: x.file, why });
+    skipped.length = 0;
+  }
+  return { selected, skipped, unknown };
 }
 
 function printChanged(changed, ref, result, total) {
   console.log(`CHANGED against ${ref}: ${changed.length} file(s)${changed.length ? '\n  ' + changed.slice(0, 40).join('\n  ') + (changed.length > 40 ? `\n  ... ${changed.length - 40} more` : '') : ''}`);
+  for (const file of result.unknown || []) console.log(`UNKNOWN DEPENDENCY: ${file} (full tier)`);
   console.log(`RUN ${result.selected.length} of ${total} test files:`);
   for (const s of result.selected) console.log(`  run  ${s.file}: ${s.why}`);
   console.log(`SKIPPED ${result.skipped.length} test files (${result.skipped.length ? result.skipped[0].why : 'none'}):`);
   for (const s of result.skipped) console.log(`  skip ${s.file}`);
+}
+
+// The last line and the exit code (work order 78 round 2, review M2). A file that passed only on the second run (SLOW, machine busy) did not prove its
+// test in the normal run: in the merge check (--full, not --changed) that is INCOMPLETE (exit 3), never PASS. --fast and --changed pass and name the files.
+function finalVerdict(results, { full, changedMode, changedNote = '' }) {
+  const tier = full ? 'full' : 'fast';
+  const failed = results.filter(r => r.code !== 0);
+  const slow = results.filter(r => r.slow);
+  const names = slow.map(r => r.file).join(', ');
+  if (failed.length) return { code: 1, line: `RUN_TESTS FAIL (${tier}${changedNote})${slow.length ? `, ${slow.length} SLOW: ${names}` : ''}` };
+  if (slow.length && full && !changedMode) {
+    return { code: 3, line: `RUN_TESTS INCOMPLETE: ${slow.length} files slow, machine busy: run again (${names})` };
+  }
+  return { code: 0, line: `RUN_TESTS PASS (${tier}${changedNote}${slow.length ? `, ${slow.length} SLOW (machine busy): ${names}` : ''})` };
 }
 
 async function main() {
@@ -453,7 +495,8 @@ async function main() {
   if (changedMode) {
     const next = arg('--changed');
     const ref = next && !next.startsWith('--') ? next : 'master';
-    const changed = changedFiles(ROOT, ref);
+    let changed;
+    try { changed = changedFiles(ROOT, ref); } catch (error) { console.error(`RUN_TESTS ERROR: ${error.message}`); return 2; }
     const bases = [...new Set(jobs.map(job => job.base))];
     const result = selectChanged(ROOT, bases, changed, { smoke: tiers.smoke || [] });
     printChanged(changed, ref, result, bases.length);
@@ -485,12 +528,13 @@ async function main() {
     fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...(full && !changedMode ? {} : loadTimings()), ...timingsNow }, null, 1) + '\n');
     console.log(`timings of ${Object.keys(timingsNow).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
   }
-  console.log(failed.length ? `RUN_TESTS FAIL (${full ? 'full' : 'fast'}${changedNote})` : `RUN_TESTS PASS (${full ? 'full' : 'fast'}${changedNote})`);
-  return failed.length ? 1 : 0;
+  const verdict = finalVerdict(results, { full, changedMode, changedNote });
+  console.log(verdict.line);
+  return verdict.code;
 }
 
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
   discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
-  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS,
+  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

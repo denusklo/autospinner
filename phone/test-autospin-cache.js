@@ -46,6 +46,16 @@ test('a change in a loaded file changes the closure digest; a change of line end
   assert.notStrictEqual(cache.closureDigest(lazy), d1, 'a require inside a function counts');
 });
 
+test('review L: a computed require() in a loaded file is refused; a comment is not', () => {
+  const bad = write('bad.js', "const p = './x';\nmodule.exports = require(p);\n");
+  assert.throws(() => cache.requireClosure(bad), /computed require\(\)/);
+  const bad2 = write('bad2.js', "module.exports = require(path.join(__dirname, 'x'));\n");
+  assert.throws(() => cache.requireClosure(bad2), /computed require\(\)/);
+  const fine = write('fine.js', "// require(path) in a comment\nconst a = require('./fine2');\nconst b = x.require(y);\n");
+  write('fine2.js', 'module.exports = 1;\n');
+  assert.strictEqual(cache.requireClosure(fine).length, 2);
+});
+
 test('strict mode: a miss fails with the regeneration line; a call with a wall-clock cap runs for real and is not an error', async () => {
   const saved = process.env.FREEZE_CACHE;
   process.env.FREEZE_CACHE = 'strict';

@@ -69,6 +69,10 @@ def label(review, key, form):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # Work order 79: the judge mode comes from the policy (a phone waits 90 s and then asks the judge model). A test never calls a model: the judge is off.
+        patcher = patch.dict(os.environ, {'ASK_USER_JUDGE': 'off'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name)

@@ -8,7 +8,7 @@ const path = require('node:path');
 
 // Shared by index.ts, logic.js and form.js: after /reload, pi may keep an older logic.js or form.js in its module cache.
 // index.ts loads both fresh and compares this number with its own; a difference means "restart pi".
-const VERSION = 6;
+const VERSION = 7;
 
 const FROZEN_LEVELS = ['level 1', 'level 2', 'level 3', 'not sure'];
 const RACES = ['神族', '魔族', '人類', '獸類', '龍類', '妖精類', '機械族', 'not sure'];
@@ -17,6 +17,7 @@ const SHEET_SCRIPT = 'phone/tools/state_examples.py';
 const CELL = /^[0-5],[0-4]$/;
 const MAX_OPTIONS = 8;
 const MAX_TEXT = 3000;
+const SERIAL = /^[A-Za-z0-9][A-Za-z0-9._:\-]{0,63}$/;   // a device serial (R58M12ABCDE, emulator-5554, 192.168.1.5:5555)
 
 /** Validate the tool parameters. Returns { ok: true, kind, cell } or { ok: false, error }. */
 function validateParams(params, cwd, exists = fs.existsSync) {
@@ -24,6 +25,9 @@ function validateParams(params, cwd, exists = fs.existsSync) {
   if (typeof p.cell === 'string' && p.cell.trim().toLowerCase() === 'confirm') return { ok: true, kind: 'confirm' };   // work order 76: no frame needed
   if (p.enemy_skill !== undefined && (typeof p.enemy_skill !== 'string' || p.enemy_skill.length > MAX_TEXT)) return { ok: false, error: `enemy_skill must be text of at most ${MAX_TEXT} characters.` };
   const enemySkill = typeof p.enemy_skill === 'string' ? p.enemy_skill.trim() : '';
+  // Work order 79: the serial of the device that gets the input decides the device class (emulator, fake, phone) and so the judge mode. None = a phone.
+  if (p.serial !== undefined && (typeof p.serial !== 'string' || (p.serial.trim() !== '' && !SERIAL.test(p.serial.trim())))) return { ok: false, error: 'serial must be a device serial such as emulator-5554 (letters, digits, . _ : -).' };
+  const serial = typeof p.serial === 'string' ? p.serial.trim() : '';
   if (typeof p.frame !== 'string' || !p.frame.trim()) return { ok: false, error: 'frame must be the path of a saved PNG.' };
   const frame = path.resolve(cwd, p.frame.replace(/^@/, ''));
   if (path.extname(frame).toLowerCase() !== '.png') return { ok: false, error: 'frame must be a .png file.' };
@@ -42,11 +46,11 @@ function validateParams(params, cwd, exists = fs.existsSync) {
   }
   if (cell === 'decision') {
     if (!question) return { ok: false, error: 'a decision needs a question text.' };
-    return { ok: true, kind: 'decision', frame, question, options, enemySkill };
+    return { ok: true, kind: 'decision', frame, question, options, enemySkill, ...(serial ? { serial } : {}) };
   }
   if (!CELL.test(cell)) return { ok: false, error: "cell must be 'col,row' (col 0-5, row 0-4) or 'decision'." };
   if (options.length && !question) return { ok: false, error: 'options need a question text. A rune question without one uses the fixed type, state and handling lists.' };
-  return { ok: true, kind: question ? 'cell-question' : 'rune', frame, cell, question, options, enemySkill };
+  return { ok: true, kind: question ? 'cell-question' : 'rune', frame, cell, question, options, enemySkill, ...(serial ? { serial } : {}) };
 }
 
 /** Command line (after the python executable) of `pane_answer.py prepare`. */
@@ -202,12 +206,36 @@ function judgeable(checked, prepared) {
   return Boolean(checked && checked.kind === 'rune' && prepared && prepared.kind === 'cells' && !prepared.question);
 }
 
-/** Command line of `pane_answer.py judge`. */
+/** Command line of `pane_answer.py judge`. options.serial: the device that gets the input (it decides whether the answer counts). */
 function judgeArgs(key, extra = [], options = {}) {
   const args = [SCRIPT, 'judge', '--key', key, ...extra];
   if (options.model) args.push('--model', options.model);
+  if (options.serial) args.push('--serial', options.serial);
   if (options.enemySkill) args.push('--enemy-skill', options.enemySkill);
   return args;
+}
+
+/** Command line of `pane_answer.py judge-mode` (work order 79): the judge mode in force for the device that gets the input. judge_policy.py decides it:
+ *  the environment variable ASK_USER_JUDGE of the pi PROCESS (the python child inherits it) overrides the policy file per device class. */
+function modeArgs(serial) {
+  return [SCRIPT, 'judge-mode', ...(serial ? ['--serial', serial] : [])];
+}
+
+/** The answer of `judge-mode` as judgeMode() returns it, plus the line for the footer. A broken answer means off (the user answers). */
+function modeFromInfo(info) {
+  if (!info || typeof info !== 'object' || typeof info.text !== 'string') return { kind: 'off', seconds: 0, line: 'Judge mode: off (the mode could not be read: the user answers)', source: 'error', warning: 'the judge mode could not be read' };
+  const mode = judgeMode(info.text);
+  const line = typeof info.line === 'string' && info.line ? info.line : `Judge mode: ${mode.kind}`;
+  return { ...mode, line, source: info.source || '', deviceClass: info.device_class || '', ...(info.warning && !mode.warning ? { warning: String(info.warning) } : {}) };
+}
+
+/** The line at the bottom of the form: which judge mode is in force and why (work order 79). Empty for a question that is never judged. */
+function footerLine(mode, judged, afterWrong) {
+  if (afterWrong) return 'Judge mode: off for this question (you called the judge answer wrong: you answer now)';
+  if (!judged) return '';
+  const when = mode.kind === 'first' ? ' The judge answers first; you see this form only when its answer does not count on this device.'
+    : mode.kind === 'after' ? ` The judge answers when nobody touches this form for ${mode.seconds} s.` : '';
+  return `${mode.line}.${when}`;
 }
 
 function pendingArgs(extra = []) {
@@ -244,15 +272,17 @@ function watchKeys(component, idle) {
 }
 
 /** What the agent reads after a judge answer. It says plainly that this is NOT a user answer. */
-function judgeText(result) {
+function judgeText(result, mode) {
   const a = result.answer || {};
   const policy = result.policy || {};
+  const modeInfo = mode || result.mode;
   const lines = [
     `PROVISIONAL answer of the judge model ${result.model} (NOT a user answer, NOT confirmed by the user): type=${a.base}; states=${(a.states || []).join(', ') || '-'}; handling=${a.handling}; confidence ${Number(a.confidence).toFixed(2)}.`,
     `Reason: ${a.reason}`,
     `The judge was told: ${result.enemy_skill || (result.answer && result.answer.enemy_skill) || 'only the pictures and the fixed rules (no enemy skill text)'}`,
     `Stored as provisional (review item ${String(result.key).slice(0, 12)}). It does not train the classifier. The user confirms it later (ask_user with cell 'confirm'). Do not tell the user that they answered.`,
   ];
+  if (modeInfo && modeInfo.line) lines.push(`${modeInfo.line}.`);
   if (policy.counts) lines.push(`Policy (device class ${policy.device_class}): it counts like a user answer in the pre-touch checks. Every use is printed and logged.`);
   else lines.push(`Policy (device class ${policy.device_class || 'unknown'}): it does NOT count (${policy.reason || 'no reason given'}). The pre-touch checks still refuse the cell: wait for the user's answer, or stop.`);
   return lines.join('\n');
@@ -331,4 +361,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { idleTimer, watchKeys, judgeMode, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };
+module.exports = { idleTimer, watchKeys, judgeMode, modeArgs, modeFromInfo, footerLine, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

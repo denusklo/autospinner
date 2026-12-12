@@ -1,0 +1,9 @@
+Work order 79 rounds 5 and 6. Real phone frames, halved to 540x1170 and cropped to the board rows (the rest black), from phone/screenshots (read only).
+Each group is ONE board; the cells that pulse or glow fail the plain pixel test, so judge_store.same_rune must leave out what rule b of turn.py leaves out.
+  relic-138.png, relic-139.png, relic-w2ref-up.png   relic-run 138.png, 139.png, w2ref-up.png (2026-12-10)   two pulsing sticky runes at 1,4 and 2,3
+  lock-v1.png, lock-v2.png                           arena-t1 r-v1.png, v2-now.png                          8 locked Wood runes with the lock glow
+  goend-096.png, goend-097.png, goend-098.png        sat-1212 096-cap.png, 097-cap.png, 098-cap.png (2026-12-12)   GO at 5,2 and END at 1,3, sparks in the neighbours
+Used by test_judge_79_phone.RealRelic, RealLock, RealGoEnd.
+  brackets-w1.png  (emulator/tour3 w1.png), brackets-p01.png (emulator/tour2 p01.png)   position brackets at 0,4 and 5,4 (two different boards)
+  iced-fz01.png    (emulator/tour2 fz01.png),  iced-p0.png (emulator/tour3 p0.png)       iced Light runes (two different boards)
+Used by test_judge_79_phone.SkipFromPictureReadersOnly (round 7).

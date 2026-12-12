@@ -27,7 +27,7 @@ user's answer for ONE such cell names the KIND. This module says, for a frame, w
            phone has the same numbers: 0.47, 0.08, 0.07, 206, 0.08); the seven older crops (iced-*.png) pass the same lower limits with top
            0.03-0.28. Round 2 (review 77): a cell is CLEARLY iced only when every lower number is on the right side of its limit, `top` is at most 0.30 (ICED_TOP_MAX),
            the ice share of the middle rows 20-30 is at most 0.22 (iced 0.00-0.14, crystals 0.38-0.84) and the rune-colour share of the top region is at least 0.40
-           (iced 0.45-0.85, crystals 0.14-0.39). A cell with the lower look that is neither clearly iced nor clearly frozen (top 0.30 to 0.36, a dimmed crystal, a
+           (iced 0.45-0.89 over all base colours: Heart 0.51-0.58 with the pale pink counted, Water 0.45-0.49; crystals 0.14-0.39; work order 79). A cell with the lower look that is neither clearly iced nor clearly frozen (top 0.30 to 0.36, a dimmed crystal, a
            blend) is `unclear_ice`: confident, and every caller refuses it (turn.iced_cells, PreTouch._iced, STATUS `ice?@c,r`): a thawing frozen rune must never play
            as a plain rune. Frozen levels 2 and 1 were never captured.
   shot     a beam: a band of near-white lines that spans the whole board width (>= BEAM_FRACTION of every line, at least
@@ -81,7 +81,8 @@ FROZEN_ICE, FROZEN_SHARD, FROZEN_DEEP, FROZEN_MAG, FROZEN_TOP_ICE = 0.28, 0.03, 
 ICED_TOP_MAX = 0.30                    # work order 77 round 2: iced needs `top` at or below this (measured iced 0.03-0.28; the frozen limit is 0.36: the gap is an uncertain zone that refuses)
 ICED_MID = (slice(20, 31), slice(10, 80))   # rows 20-30: an iced rune shows its colour here (ice 0.00-0.14 on the 13 crops); a crystal is ice here (0.38-0.84 on the 6 frozen crops)
 ICED_MID_MAX = 0.22
-ICED_COLOUR_MIN = 0.40                 # share of saturated rune-colour pixels (not ice, not blue shards) in the top region: iced 0.45-0.85 on the 13 crops, the six crystals 0.14-0.39
+ICED_COLOUR_MIN = 0.40                 # share of rune-colour pixels (S >= 100, V >= 100, not ice, not blue shards; plus the pale pink of a Heart, see ICED_PALE) in the top region. Work order 79 (review 77 M2), measured on 79 real iced cells (t2.png and its relatives, the post frame, p0.png, fz01.png) and the 13 crops: iced Heart 0.51-0.58, Water 0.45-0.49 (the lowest), Light 0.61-0.63, Dark 0.64-0.67, Wood 0.69-0.71, Fire 0.84-0.89; the six crystals 0.14-0.39. Every iced base colour is at least 12 % above the limit
+ICED_PALE = (157, 176, 70, 240)        # work order 79: the pale pink of a Heart (hue 157-176, S 70-99, V >= 240; real iced Hearts: 15 % of the top region, V 249-255) counts as rune colour. With S >= 100 only, the real iced Hearts measured 0.38-0.42 = ON the limit and two read unclear_ice. A plain S >= 70 would move the blend boundary (a crystal with 20 % iced rune reads iced); this gate does not (35 %, as before). No crystal has such a pixel
 RIM_RADIUS = 28                        # the rim is looked for outside the central symbol
 
 Seen = namedtuple('Seen', 'state score confident detail')
@@ -242,13 +243,15 @@ def iced_mid(cell):
 
 
 def iced_colour(cell):
-    """Share of rune-colour pixels (S >= 100, V >= 100, no ice, no blue shard) in the top region rows 6-33, columns 22-67."""
+    """Share of rune-colour pixels (S >= 100 or the pale pink of ICED_PALE, V >= 100, no ice, no blue shard) in the top region rows 6-33, columns 22-67."""
     part = cell[FROZEN_TOP]
     hsv = cv2.cvtColor(part, cv2.COLOR_BGR2HSV).astype(int)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     ice = (s <= 110) & (v >= 170) & (part[..., 0].astype(int) >= part[..., 2].astype(int) - 5)
     blue = (h >= 112) & (h <= 135) & (s >= 150)
-    return float(((s >= 100) & (v >= 100) & ~ice & ~blue).mean())
+    low, high, sat, bright = ICED_PALE
+    pale = (h >= low) & (h <= high) & (s >= sat) & (v >= bright)
+    return float((((s >= 100) | pale) & (v >= 100) & ~ice & ~blue).mean())
 
 
 def iced_score(cell):
@@ -267,6 +270,18 @@ def lower_look(cell):
     ice, shard, deep, mag, top = frozen_numbers(cell)
     lo, hi = FROZEN_MAG
     return min(ice / FROZEN_ICE, shard / FROZEN_SHARD, deep / FROZEN_DEEP, mag / lo, hi / max(mag, 1e-6)) >= 1.0
+
+
+def ice_look(cell):
+    """The ice reading of one 90x90 cell: 'frozen', 'unclear_ice', 'iced' or None (work order 79: the same order of the three tests as in
+    recognise(); the tests that sweep many looks call it without the rest of the board)."""
+    frozen, _ = frozen_score(cell)
+    if frozen >= 1.0:
+        return 'frozen'
+    iced = iced_score(cell)[0]
+    if iced < 1.0 and lower_look(cell):
+        return 'unclear_ice'
+    return 'iced' if iced >= 1.0 else None
 
 
 def is_iced(cell):

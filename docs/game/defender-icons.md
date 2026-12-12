@@ -26,7 +26,7 @@ A stop is `plan_handoff:defender_skill:KIND` (exit 2, before any touch, no solve
 
 The flags are added to those of the plan. Colours are united, a combo floor becomes the higher floor. What cannot both hold (an exact count against a higher floor, a colour that must and must not be in the first batch) is `plan_handoff:defender_skill_conflict:KIND`. The reading is made once per wave and kept for the other moves of that wave.
 
-A typed `--first-combos` pins the combo policy of work order 70 off (`combo-policy.md`). So a `combo_floor` or `combo_exact` wave is played at its floor and is not climbed to 7+. The colour kinds (`--first-wave-have`, `--clear-all`, `--first-wave-no`) keep the policy: it works inside those flags.
+A typed `--first-combos` or `--total-combos` pins the combo policy of work order 70 off (`combo-policy.md`). So a `combo_floor` or `combo_exact` wave is played at its floor and is not climbed to 7+. The colour kinds (`--first-wave-have`, `--clear-all`, `--first-wave-no`) keep the policy: it works inside those flags; but a colour kind with a side mark `>=N COM` carries `--total-combos=N+` and so also plays at its floor.
 
 ## How the reader decides
 

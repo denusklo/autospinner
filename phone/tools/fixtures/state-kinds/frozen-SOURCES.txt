@@ -13,3 +13,9 @@ iced-dark, iced-fire, iced-light, iced-water, iced-wood   relics-20261204-1121/r
 iced-heart        relics-20261204-1121/rank1/t2.png cell 1,1 (a user-labelled heart:iced cell: the label belongs to this frame; the cell of the label itself is not recorded)
 iced-fire-skull   scripts/fixtures/turn-frozen-skull.png (Fire with a Pandora skull; the same kind of cell as the labelled fire:iced)
 Which full-crystal look is level 1, 2 or 3 is not known.
+
+Work order 77 (emulator tour 2, game 2026.701, 1080x2340; frames in phone/screenshots/emulator/tour2, read only):
+fz01-iced-<col><row>.png   six Light runes with ice over the lower two thirds, the yellow top visible (fz01.png cells 4,0 1,1 5,1 0,2 4,3 5,4), 180x180 native crops.
+                           User, 2026-12-12: this look is 凍結 = iced (it can still dissolve); 冰封 is frozen. They are the iced examples of the kind `iced`.
+position-heart-p01-54.png  the Heart rune inside yellow position brackets (p01.png cell 5,4); review-states/position.png is the Dark rune of cell 0,4.
+                           User, 2026-12-12: the brackets mark the positions that the skill 符石轉光 names; information only, the rune inside plays normally.

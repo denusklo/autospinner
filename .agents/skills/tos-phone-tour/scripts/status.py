@@ -1,7 +1,7 @@
 """One STATUS line per move, read by code from the frame after the move (work order 56).
 
 STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
-       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a glass shield shield@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
+       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
        [defender=<kind>]
 
 defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
@@ -14,7 +14,8 @@ combos_seen (work order 66) is the highest number of the combo counter (combo.py
 sequence; `?` when no frame of the sequence shows the counter (it is on screen only during the dissolve and about 2 s after the
 last combo; a late or sparse sequence can miss it, so the number is a lower bound). `combos_planned=<n>` is
 appended when the plan log of the move is known. `marks=skull:5,0` is appended when a known harmless mark (Pandora skull)
-is the only special thing on the board.
+is the only special thing on the board. `marks=position:0,4+5,4` (work order 77) lists the cells inside yellow position brackets
+(符石轉光, information only: the rune inside plays as its colour; the line says nothing about a plan); several marks are joined with `;`.
 
 wave (work order 63): the settled battle screen has no wave counter (the counter is a banner at the start of a wave), so
   n/total  the counter is on the frame; or the caller identified the wave on this frame (turn.py: wave book); or the wave was
@@ -117,6 +118,16 @@ def _frozen_cells(frame):
         return set()
 
 
+def _iced_cells(frame):
+    """Work order 77: the cells that look partly iced (凍結, state_kinds kind iced: the rune still shows on top, it can be dissolved); an unreadable frame gives none."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+    try:
+        import state_kinds
+        return {c for c, kinds in state_kinds.recognise(frame).cells.items() if any(s.state == 'iced' and s.confident for s in kinds)}
+    except Exception:
+        return set()
+
+
 def _shield_cells(frame):
     """Work order 74: the cells that look like a glass shield (加護, state_kinds kind blessed); an unreadable frame gives none."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
@@ -149,13 +160,22 @@ def read_board(frame):
     cells -= frozen
     shield = _shield_cells(frame)                # work order 74: glass shields (state_kinds): `shield@x,y`, answered or not
     cells -= shield
+    iced = _iced_cells(frame)                    # work order 77: partly iced runes (凍結, state_kinds): `iced@x,y`, answered or not
+    cells -= iced
     skulls = set(found.skulls)
     cells -= skulls & cells                      # a Pandora skull: known mark, reported separately
+    position = set(found.position)               # work order 77: yellow position brackets: information only, `marks=position:c,r`
+    cells -= position
+    order = lambda c: (c[1], c[0])   # noqa: E731
+    marks_text = ';'.join(part for part in (
+        ('skull:' + '+'.join(f'{x},{y}' for x, y in sorted(skulls, key=order))) if skulls else '',
+        ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else '') if part) or None
     other = (set(found.noentry) | set(found.locked) | {c for c in (found.go, found.end) if c}) | cells
-    if other or frozen or shield:
-        order = lambda c: (c[1], c[0])   # noqa: E731
-        return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)] + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)]), None
-    return 'ordinary', ('skull:' + '+'.join(f'{x},{y}' for x, y in sorted(skulls, key=lambda c: (c[1], c[0])))) if skulls else None
+    if other or frozen or shield or iced:
+        return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)]
+                                     + [f'iced@{x},{y}' for x, y in sorted(iced, key=order)] + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)]), (
+            ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else None)   # the skull is not named in a special board (as before work order 77)
+    return 'ordinary', marks_text
 
 
 def board_changed(before, after):

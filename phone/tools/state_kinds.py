@@ -18,6 +18,14 @@ user's answer for ONE such cell names the KIND. This module says, for a frame, w
            H 112-135, S >= 150, V >= 140), of deep-blue pixels (`deep`: H 112-135, S >= 190) and the mean Sobel gradient (`mag`: the
            shards make a very busy texture); and on the UPPER part (rows 6-33, columns 22-67) the share of ice pixels (`top`): a full
            crystal covers it (0.43-0.65), a partly iced rune does not (0.03-0.28).
+  iced     (work order 77) the PARTLY iced rune: the same lower-part look as frozen (ice over the lower two thirds of the cell) but the upper
+           part shows the rune (top < 0.36). User, 2026-12-12, shown the emulator frame fz01.png (six Light runes in the test stage, skill 凍結之光):
+           "six Light runes with white ice crystals over the lower two-thirds, the yellow top still visible; the skill text says Light runes first
+           become 凍結 and at the end of the turn get 冰封. My reading: this look is 凍結 = your 'iced' (can still dissolve); 冰封 is 'frozen'."
+           User: "correct". So `iced` (凍結) dissolves like any rune and becomes `frozen` (冰封) at the end of the turn when it was not dissolved.
+           Numbers: ice 0.48, shard 0.07-0.08, deep 0.07, texture 207-208, top 0.08 on all six fz01 cells (the saved crop iced-light.png of the
+           phone has the same numbers: 0.47, 0.08, 0.07, 206, 0.08); the seven older crops (iced-*.png) pass the same lower limits with top
+           0.03-0.28. A cell is iced when every lower number is on the right side of its limit and top is BELOW the limit of frozen.
   shot     a beam: a band of near-white lines that spans the whole board width (>= BEAM_FRACTION of every line, at least
            BEAM_LINES lines), with a green glow on both sides. Every cell of the row(s) it covers is a shot cell.
 
@@ -51,7 +59,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'fixtures' / 'state-kinds'
-KINDS = ('sticky', 'blessed', 'shot', 'frozen')
+KINDS = ('sticky', 'blessed', 'shot', 'frozen')   # the kinds with exemplar crops; `iced` (work order 77) is read by numbers only, like `frozen`
 STOP_KINDS = ('sticky', 'shot')        # a touch stops the move: the route must not pass through the cell
 CELL = 90                              # a cell of the 540x1170 frame
 BOARD_TOP, BOARD_ROWS, BOARD_COLS = 620, 5, 6
@@ -217,6 +225,20 @@ def frozen_score(cell):
     return score, numbers
 
 
+def iced_score(cell):
+    """(score, numbers): SCORE is the smallest margin to a limit of the LOWER part (ice, shard, deep, texture) and, for the upper part, the margin
+    of `top` BELOW the frozen limit (>= 1.0 = iced: the same lower look as a frozen rune, but the rune still shows on top). A full crystal (top at
+    or above the limit) is frozen, not iced."""
+    ice, shard, deep, mag, top = numbers = frozen_numbers(cell)
+    lo, hi = FROZEN_MAG
+    lower = min(ice / FROZEN_ICE, shard / FROZEN_SHARD, deep / FROZEN_DEEP, mag / lo, hi / max(mag, 1e-6))
+    return min(lower, FROZEN_TOP_ICE / max(top, 1e-6)), numbers
+
+
+def is_iced(cell):
+    return iced_score(small(cell))[0] >= 1.0
+
+
 def is_frozen(cell):
     return frozen_score(small(cell))[0] >= 1.0
 
@@ -276,7 +298,8 @@ def recognise(frame, exemplars=None):
 
     A shot row gives every cell of the row the state shot. Blessed and sticky are judged per cell; a cell in a beam row
     is not judged for them (the beam washes it out; the route must avoid the row anyway). A frozen cell (full ice crystal) is judged on
-    every cell outside a beam row; it does not look like a blessed shield or a glow."""
+    every cell outside a beam row; it does not look like a blessed shield or a glow. A partly iced cell (work order 77, state iced) is judged first
+    among the rest: it has the lower look of frozen, so it can not be a shield or a glow."""
     board = to_board(frame)
     exemplars = exemplars or Exemplars()
     rows = shot_rows(board)
@@ -290,8 +313,11 @@ def recognise(frame, exemplars=None):
             else:
                 score = blessed_score(cell)
                 frozen, numbers = frozen_score(cell)
+                iced = iced_score(cell)
                 if frozen >= 1.0:
                     seen.append(Seen('frozen', frozen, True, 'ice crystal: ice %.2f, shard %.2f, deep %.2f, texture %.0f, top %.2f' % numbers))
+                elif iced[0] >= 1.0:   # work order 77: the partly iced rune (凍結): the same lower look, the rune still shows on top
+                    seen.append(Seen('iced', iced[0], True, 'partly iced: ice %.2f, shard %.2f, deep %.2f, texture %.0f, top %.2f' % iced[1]))
                 elif score >= BLESSED_MIN:
                     seen.append(Seen('blessed', score, True, f'shield rim score {score:.2f}'))
                 elif hazy(cell):

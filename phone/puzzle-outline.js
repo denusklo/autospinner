@@ -26,10 +26,18 @@ function isOutlineGold(rgb) {
     && r + g - 2 * b >= 45;
 }
 
-function detectOutline(pixel, { allowMissing = false } = {}) {
+// Work order 77 (user, 2026-12-12): yellow corner brackets around a cell mark a position of the wave (符石轉光); they are information only and no
+// puzzle outline. Their olive glow lines pass the gold test (emulator tour 2, p01.png: two bracket cells made two lone gold edges and the
+// outline became "ambiguous"). `brackets` is a Set of cell indexes (row * 6 + column, from detectBrackets): an edge on the border of such a
+// cell is OWNED by the bracket. Owned edges never start an outline: a frame whose only gold edges are owned has no outline (unless they
+// close one loop of their own, which stays an outline: the stricter side). They are used only to COMPLETE a loop that other edges
+// started, so a real outline next to a bracket cell is still found, and when it cannot be completed it is refused, never hidden.
+function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
   if (typeof pixel !== 'function') {
     throw new Error('Puzzle outline pixel must be a function');
   }
+  const owners = brackets instanceof Set ? brackets : new Set(brackets || []);
+  const owned = (column, row) => owners.has(row * BOARD_COLUMNS + column);
 
   const cache = new Map();
   function goldAt(x, y) {
@@ -50,8 +58,8 @@ function detectOutline(pixel, { allowMissing = false } = {}) {
   }
 
   const edges = [];
-  function addEdge(ax, ay, bx, by) {
-    edges.push({ a: `${ax},${ay}`, b: `${bx},${by}` });
+  function addEdge(ax, ay, bx, by, isOwned) {
+    edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned });
   }
 
   for (let rowEdge = 0; rowEdge <= BOARD_ROWS; rowEdge++) {
@@ -63,7 +71,7 @@ function detectOutline(pixel, { allowMissing = false } = {}) {
         points.push([x + anchor, y - 6]);
         if (rowEdge < BOARD_ROWS) points.push([x + anchor, y + 10]);
       }
-      if (allGold(points)) addEdge(column, rowEdge, column + 1, rowEdge);
+      if (allGold(points)) addEdge(column, rowEdge, column + 1, rowEdge, (rowEdge > 0 && owned(column, rowEdge - 1)) || (rowEdge < BOARD_ROWS && owned(column, rowEdge)));
     }
   }
 
@@ -76,15 +84,32 @@ function detectOutline(pixel, { allowMissing = false } = {}) {
       for (const anchor of EDGE_ANCHORS) {
         for (const offset of offsets) points.push([x + offset, y + anchor]);
       }
-      if (allGold(points)) addEdge(columnEdge, row, columnEdge, row + 1);
+      if (allGold(points)) addEdge(columnEdge, row, columnEdge, row + 1, (columnEdge > 0 && owned(columnEdge - 1, row)) || (columnEdge < BOARD_COLUMNS && owned(columnEdge, row)));
     }
   }
 
-  if (edges.length === 0) {
+  const plain = edges.filter(edge => !edge.owned);
+  if (plain.length === 0) {
+    // Only bracket-owned edges (or none): bracket glow, not an outline, unless the owned edges close one loop by themselves.
+    if (edges.length > 0) {
+      try {
+        return outlineOf(edges);
+      } catch (e) {
+        // lone glow edges: no outline
+      }
+    }
     if (allowMissing) return null;
     throw new Error('Puzzle outline is missing');
   }
+  try {
+    return outlineOf(plain);
+  } catch (e) {
+    if (plain.length === edges.length) throw e;
+    return outlineOf(edges);   // the owned edges may complete the loop of a real outline next to a bracket cell; otherwise this throws too
+  }
+}
 
+function outlineOf(edges) {
   const adjacency = new Map();
   function connect(vertex, edgeIndex) {
     if (!adjacency.has(vertex)) adjacency.set(vertex, []);
@@ -172,8 +197,63 @@ function detectOutline(pixel, { allowMissing = false } = {}) {
   return result;
 }
 
+// Work order 77: the yellow corner brackets of a position (符石轉光 "specified positions"; user, 2026-12-12: information only, the rune inside plays
+// normally). Emulator tour 2, p01.png (game 2026.701, 1080x2340): four olive-yellow blocks (about 30 px) sit on the corners of the cell,
+// RGB (175,168,13); 82 to 90 % of the pixels of each 24 px corner patch pass the colour test, the next cell only up to 18 %. A Light rune
+// (hue 14 to 36 but a gold body, S below 210 at the corner) and plain runes show none. A cell has a bracket when at least three of its four
+// corner patches are yellow (the bottom corners can be washed out by the fade of the board). marks.py has the same test on the 540x1170 frame.
+const BRACKET_PATCH = 24;
+const BRACKET_INSET = 4;
+const BRACKET_STEP = 6;
+const BRACKET_SHARE = 0.6;
+const BRACKET_CORNERS = 3;
+
+function isBracketYellow(rgb) {
+  if (!Array.isArray(rgb) || rgb.length < 3) {
+    throw new Error('Position bracket pixel must return an RGB array');
+  }
+  const [r, g, b] = rgb;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max < 120 || max === min || (max - min) * 255 < 170 * max) return false;
+  let hue;
+  if (max === r) hue = 60 * (((g - b) / (max - min)) % 6);
+  else if (max === g) hue = 60 * ((b - r) / (max - min) + 2);
+  else hue = 60 * ((r - g) / (max - min) + 4);
+  if (hue < 0) hue += 360;
+  return hue >= 44 && hue <= 76;
+}
+
+function detectBrackets(pixel) {
+  if (typeof pixel !== 'function') {
+    throw new Error('Position bracket pixel must be a function');
+  }
+  const found = new Set();
+  const last = CELL_SIZE - BRACKET_INSET - BRACKET_PATCH;
+  for (let row = 0; row < BOARD_ROWS; row++) {
+    for (let column = 0; column < BOARD_COLUMNS; column++) {
+      let corners = 0;
+      for (const oy of [BRACKET_INSET, last]) {
+        for (const ox of [BRACKET_INSET, last]) {
+          let yellow = 0;
+          let total = 0;
+          for (let dy = 2; dy < BRACKET_PATCH; dy += BRACKET_STEP) {
+            for (let dx = 2; dx < BRACKET_PATCH; dx += BRACKET_STEP) {
+              total++;
+              if (isBracketYellow(pixel(column * CELL_SIZE + ox + dx, BOARD_TOP + row * CELL_SIZE + oy + dy))) yellow++;
+            }
+          }
+          if (yellow >= BRACKET_SHARE * total) corners++;
+        }
+      }
+      if (corners >= BRACKET_CORNERS) found.add(row * BOARD_COLUMNS + column);
+    }
+  }
+  return found;
+}
+
 function edgeKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-module.exports = { detectOutline };
+module.exports = { detectOutline, detectBrackets };

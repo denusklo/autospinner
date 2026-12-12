@@ -52,6 +52,18 @@ solver that did not know the cell) is refused. The route itself is not restricte
 limit, a flag that no kind explains) still refuses and asks. A mark whose colour cannot be read (a skull under a thorn)
 refuses only when its cell is on the route or in the first-batch clear (FIRST_WAVE_CLEARED); otherwise it is accepted with a
 log line.
+
+Work order 77 (user, 2026-12-12, shown the emulator pictures fz01.png and p01.png):
+  iced (凍結, state iced): "six Light runes with white ice crystals over the lower two-thirds, the yellow top still visible; the skill text says Light
+  runes first become 凍結 and at the end of the turn get 冰封. My reading: this look is 凍結 = your 'iced' (can still dissolve); 冰封 is 'frozen'." User:
+  "correct". state_kinds.py recognises the look on EVERY cell (kind iced); the rune plays as its base colour (read from the visible top: marks.base_colour
+  iced=True) and dissolves normally. It is accepted when the user answered the state iced (handling must clear, clear only if useful or normal: all three say
+  that the rune can be dissolved; the older answers fire:iced and heart:iced of 2026-12-06 are such answers) and the plan's colour at the cell agrees. An
+  iced rune that is not dissolved this turn becomes frozen (冰封) at the end of it: the note says that clearing it is usually wanted; it is NOT forced.
+  position (yellow corner brackets, state position): "the brackets mark those specified positions and are only information; the runes inside play normally"
+  (user: "correct"). marks.py reads the brackets and the base colour of the rune inside; the cell is accepted when the user answered the state position (handling
+  normal) and the plan's colour agrees. The wave rule that uses the positions (符石轉光: the kinds at the marked positions turn to Light at the end of the turn)
+  is a plan note, never a solver constraint.
 """
 import re
 import sys
@@ -68,6 +80,11 @@ PHONE = ROOT/'phone'
 PLAIN = ('Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart')
 ORDINARY_HANDLING = 'normal (no special rule)'
 MOVABLE_HANDLING = 'may be moved, does not dissolve'   # review_queue.MOVABLE: the handling of the state frozen (work order 73)
+ICED_HANDLINGS = ('must clear', 'clear only if useful', ORDINARY_HANDLING)   # work order 77: every handling that says "an iced rune can be dissolved" (the old answers fire:iced, heart:iced say must clear)
+ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally; when it is not dissolved this turn it becomes frozen (冰封) at the end of the turn '
+             'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
+POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
+                 '(符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) is a plan note, not a solver constraint')
 ASK_KIND = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame and let the user answer with the state {state} '
             'and its handling (one answer for any cell names the kind), then plan again.')
 ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame, let the user answer on the '
@@ -304,6 +321,8 @@ class PreTouch:
             known.add(cell)
         known |= self._enhanced(frame, flagged)
         known |= self._frozen(seen, flagged)
+        known |= self._iced(frame, seen, flagged)        # work order 77: partly iced runes (凍結) play as their base colour
+        known |= self._position(frame, found, flagged)   # work order 77: yellow position brackets are information only
         known |= self._kinds(frame, found, flagged, known, seen)
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
@@ -458,6 +477,39 @@ class PreTouch:
                        f'no frozen rune is in any group of any batch (FROZEN_RESULT ok)')
         return cells
 
+    def _iced(self, frame, seen, flagged):
+        """Work order 77: accept the partly iced runes (state iced, 凍結) of the frame: the user answered the state with a handling that lets the rune dissolve
+        and the plan's colour at the cell is the colour of the visible top. Looked for on EVERY cell (the reader calls such a rune `Fire+` or ordinary).
+        Returns the set of accepted cells; Refused otherwise."""
+        cells = iced_seen(seen)
+        if not cells:
+            return set()
+        where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+        handling, reason = self._rules().kind_handling('iced')
+        if handling is None:
+            raise Refused(f'Rune state iced at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state='iced'))
+        if handling not in ICED_HANDLINGS:
+            raise Refused(f'Rune state iced at {where}: the user answered the handling "{handling}", but an iced rune can be dissolved; this check knows '
+                          f'{" / ".join(ICED_HANDLINGS)}. No touch.')
+        for cell in sorted(cells, key=lambda c: (c[1], c[0])):
+            self._colour_agrees(frame, cell, iced=True)
+            detail = next(s.detail for s in seen.cells[cell] if s.state == 'iced')
+            self._note(f'cell {cell[0]},{cell[1]}: {detail}; the user answered iced ({handling}); {ICED_NOTE}')
+        return cells
+
+    def _position(self, frame, found, flagged):
+        """Work order 77: accept the runes inside yellow position brackets (state position): the user's answer (handling normal) exists and the plan's colour
+        at the cell is the colour of the rune inside. Looked for on EVERY cell. Returns the set of accepted cells; Refused otherwise."""
+        cells = set(found.position)
+        if not cells:
+            return set()
+        where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+        self._kind_answer('position', cells, ORDINARY_HANDLING)
+        for cell in sorted(cells, key=lambda c: (c[1], c[0])):
+            self._colour_agrees(frame, cell)
+        self._note(f'position brackets at {where}: the user answered position (normal); {POSITION_NOTE}')
+        return cells
+
     def _shield_rule(self, seen):
         """Work order 74: the glass shields of the frame (state blessed, one state) are accepted only with the user's answer and a plan that
         names the decision of the wave and proves it (module docstring). Looked for on EVERY cell: the reader may call such a rune plain.
@@ -574,9 +626,9 @@ class PreTouch:
         batch = first_batch(self.plan_text)
         return self.route is not None and batch is not None and cell not in self.route and cell not in batch
 
-    def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False):
+    def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False, iced=False):
         import marks
-        seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow)
+        seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow, iced=iced)
         if seen is None:
             # Work order 62: a skull under a thorn hides its colour. That matters only if the cell is played: on the route or
             # cleared by the first batch. A GO or END tag is always on the route.
@@ -629,6 +681,27 @@ def shield_gate(frame, route, plan_text, review=None):
     pre = PreTouch(None, review=review, route=route, plan_text=plan_text)
     pre._shield_rule(pre._recognise(frame))
     return pre.notes
+
+
+def iced_seen(seen):
+    """The cells that the recogniser sees as partly iced (state iced, confident); SEEN is a state_kinds.Recognised (work order 77)."""
+    return {cell for cell, kinds in seen.cells.items() if any(s.state == 'iced' and s.confident for s in kinds)}
+
+
+def iced_answered(review=None):
+    """(True, '') when the user answered the state iced with a handling that lets the rune dissolve (ICED_HANDLINGS), else (False, reason)."""
+    handling, reason = PreTouch(None, review=review)._rules().kind_handling('iced')
+    if handling is None:
+        return False, reason
+    return (True, '') if handling in ICED_HANDLINGS else (False, f'the user answered the handling "{handling}" for iced, an iced rune can be dissolved: this check knows {" / ".join(ICED_HANDLINGS)}')
+
+
+def position_answered(review=None):
+    """(True, '') when the user answered the state position (yellow brackets) with the ordinary handling, else (False, reason)."""
+    handling, reason = PreTouch(None, review=review)._rules().kind_handling('position')
+    if handling is None:
+        return False, reason
+    return (True, '') if handling == ORDINARY_HANDLING else (False, f'the user answered the handling "{handling}" for the position brackets, this check only knows "{ORDINARY_HANDLING}"')
 
 
 def shield_seen(seen):

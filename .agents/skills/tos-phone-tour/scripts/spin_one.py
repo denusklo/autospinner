@@ -53,11 +53,12 @@ def run(folder, name, flags):
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
         turn.require_shield_decision(shielded, options)   # work order 74: shields on the board and no --shield-rule: stop before the solver (plan_handoff:shield_decision)
+        info, info_lines = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
-            for line in enhanced_lines + frozen_lines + shield_lines:
+            for line in enhanced_lines + frozen_lines + shield_lines + ['NOTE ' + n for n in info_lines]:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
         cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log',
-               *turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded})]
+               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), info)]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
@@ -67,8 +68,11 @@ def run(folder, name, flags):
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:
         raise turn.Stop(str(e)) from e
+    for cell, name in info.items():   # work order 77: the plan must play the cell as the colour that was read
+        if labels[cell[1] * 6 + cell[0]] != name:
+            raise turn.Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
     before = drag.board(frame)
-    accepted = turn.ordinary(before, labels, turn.atlas(), {**{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}})   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+    accepted = turn.ordinary(before, labels, turn.atlas(), {**info, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}})   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)

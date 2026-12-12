@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
-const { detectOutline } = require('./puzzle-outline');
+const { detectOutline, detectBrackets } = require('./puzzle-outline');
 const { planPuzzle, verifyPuzzle, planCross, runeCounts } = require('./puzzle-route');
 
 const DEFAULT_FLOOR = 5;
@@ -86,7 +86,7 @@ async function runPuzzle(args, io) {
   function observe() {
     const im = opt.image ? archivedImage(opt.image) : io.capture();
     if (im.w!==1080 || im.h!==2340) throw Error('Unsupported puzzle screen geometry');
-    const mask = opt.cross ? null : opt.manual ?? detectOutline((x,y)=>{const i=im.off+(y*im.w+x)*4;return [im.buf[i],im.buf[i+1],im.buf[i+2]];});
+    const mask = opt.cross ? null : opt.manual ?? (()=>{const at=(x,y)=>{const i=im.off+(y*im.w+x)*4;return [im.buf[i],im.buf[i+1],im.buf[i+2]];};return detectOutline(at,{brackets:detectBrackets(at)});})();   // work order 77: position brackets are no outline
     return {mask,types:io.types(im)};
   }
   const start=observe();

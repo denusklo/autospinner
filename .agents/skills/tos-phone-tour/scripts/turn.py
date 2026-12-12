@@ -1088,6 +1088,85 @@ def frame_input(frame):
 LETTER = {name: letter for letter, name in NAMES.items()}
 
 
+def special_cells_note(name):
+    import special_cells
+    return getattr(special_cells, name)
+
+
+def require_answered(state, cells):
+    """Work order 77: the user's answer for a state (position brackets, partly iced runes) must exist before the cells are passed on; Stop with the missing answer otherwise."""
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import special_cells
+    where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+    try:
+        import board_answers
+        ok, reason = (special_cells.position_answered if state == 'position' else special_cells.iced_answered)(board_answers.review_dir())
+    except (OSError, ValueError, KeyError, TypeError, cv2.error, special_cells.Refused) as error:
+        ok, reason = False, f'the saved user answers cannot be read ({error})'
+    if not ok:
+        raise Stop(f'{state}_answer_missing:{where}: {reason}. Ask the user once (phone/tools/ask_user.py, state {state})')
+
+
+def iced_cells(frame):
+    """Work order 77 (user, 2026-12-12: 凍結 = iced, it can still dissolve): {(x, y): base colour} of the partly iced runes of FRAME, read from the visible top
+    (marks.base_colour iced=True). They are passed to the solver as that colour, ONLY with the user's answer for the state iced; without it the turn stops
+    (iced_answer_missing). A colour that cannot be read stops the turn (mark_colour_unreadable) like any mark."""
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import special_cells
+    import state_kinds
+    try:
+        seen = state_kinds.recognise(frame)
+    except (OSError, ValueError, KeyError, cv2.error):
+        return {}
+    cells = special_cells.iced_seen(seen)
+    if not cells:
+        return {}
+    require_answered('iced', cells)
+    out = {}
+    for x, y in sorted(cells, key=lambda c: (c[1], c[0])):
+        colour = marks.base_colour(frame, x, y, iced=True)
+        if colour is None:
+            raise Stop(f'mark_colour_unreadable:{x},{y}')
+        out[(x, y)] = colour
+    return out
+
+
+def info_marks(frame, found=None):
+    """Work order 77: ({(x, y): base colour}, [note]) of the runes that play as their colour although their look is special: the partly iced runes (凍結; the
+    user's answer for iced is needed) and the runes inside yellow position brackets (information only; the user's answer for position is needed). Stop when an
+    answer is missing or a colour cannot be read. The notes say that clearing iced runes this turn is usually wanted (not forced) and that the wave rule of the
+    positions is a plan note."""
+    found = found or marks.analyse(frame)
+    out, notes = {}, []
+    iced = iced_cells(frame)
+    out.update(iced)
+    if iced:
+        notes += [f'cell {x},{y}: {name} rune, partly iced ({special_cells_note("ICED_NOTE")})' for (x, y), name in sorted(iced.items(), key=lambda t: (t[0][1], t[0][0]))]
+    if found.position:
+        require_answered('position', found.position)
+        for cell, name in sorted(found.position.items(), key=lambda t: (t[0][1], t[0][0])):
+            if name is None:
+                raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}')
+            if out.get(cell, name) != name:
+                raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
+            out[cell] = name
+        notes.append('position brackets at ' + ' '.join(f'{x},{y}' for x, y in sorted(found.position, key=lambda c: (c[1], c[0]))) + ': ' + special_cells_note('POSITION_NOTE'))
+    return out, notes
+
+
+def with_info_cells(flags, cells):
+    """FLAGS with the cells {(x, y): colour name} added to --mark-cells (one flag, cells joined by +). Unlike merge_mark_cells these are no enhanced runes."""
+    if not cells:
+        return list(flags)
+    extra = '+'.join(f'{x},{y}:{LETTER[name]}' for (x, y), name in sorted(cells.items(), key=lambda t: (t[0][1], t[0][0])))
+    out, merged = [], False
+    for f in flags:
+        if f.startswith('--mark-cells='):
+            f, merged = f + '+' + extra, True
+        out.append(f)
+    return out if merged else out + ['--mark-cells=' + extra]
+
+
 def mark_info(frame, user_flags=()):
     """Known marks of this frame (marks.py) as solver input, or all-empty when there are none.
 
@@ -1097,7 +1176,7 @@ def mark_info(frame, user_flags=()):
     a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count. A colour that cannot be read under a mark stops the turn.
     """
     found = marks.analyse(frame)
-    exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[])
+    exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[], notes=[])
 
     def put(cell, name):
         if name is None:
@@ -1130,6 +1209,10 @@ def mark_info(frame, user_flags=()):
             put(cell, name)
         flags.append('--avoid-clear=' + ','.join(sorted({LETTER[c] for c in found.locked.values()})))
         info['locked'] = sorted(found.locked)
+    plain, notes = info_marks(frame, found)   # work order 77: partly iced runes (凍結) and runes inside position brackets play as their base colour
+    for cell, name in plain.items():
+        put(cell, name)
+    info['notes'] += notes
     named = {f.partition('=')[0] for f in user_flags}
     if named & {f.partition('=')[0] for f in flags}:
         raise Stop('mark_flag_conflict:' + ','.join(sorted(named & {f.partition("=")[0] for f in flags})))
@@ -1151,7 +1234,7 @@ def inspect_cells(frame, gallery, timeout):
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
-    text = re.sub(r'^\[TOS\] MARK_CELLS=.*$', '', text, flags=re.M).strip()
+    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only)
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#+,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])
@@ -1890,6 +1973,11 @@ def run_turns(a, adb, output, profile, session):
                     wave_flags = [f for f in wave_flags if f[2:].partition('=')[0] not in mech_turn.drop] + mech_turn.flags
                     record['flags'] = wave_flags
                 marked = mark_info(frame, wave_flags)
+                if marked.get('notes'):   # work order 77: iced runes (clearing them this turn is usually wanted) and position brackets (the wave rule is a plan note)
+                    record['mark_notes'] = marked['notes']
+                    with (output/'actions.log').open('a', encoding='utf-8') as f:
+                        for line in marked['notes']:
+                            print(stem, 'NOTE', line, file=f)
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'lock' and a.wave not in lock_checked and not lock_checked.add(a.wave) and not marked['locked']:   # the first planning step of the wave only: later the locks may be cleared
                     # Review 72 (low): the icon says that runes are locked; no lock glow is seen on the board. Playing on would clear locked runes (team attack -20 % each).
                     raise Stop('plan_handoff:defender_skill:lock_not_seen_on_board')

@@ -65,9 +65,9 @@ test('a failure caused by a time limit inside the test is retried; other failure
 test('per-file limit follows the measured time; a fixed limit wins', () => {
   const timings = { fast: 0.2, mid: 10, long: 96.5, huge: 500 };
   assert.strictEqual(runner.fileLimitSec('unknown', timings, 0), 180);
-  assert.strictEqual(runner.fileLimitSec('fast', timings, 0), 60);
-  assert.strictEqual(runner.fileLimitSec('mid', timings, 0), 70);
-  assert.strictEqual(runner.fileLimitSec('long', timings, 0), 416);
+  assert.strictEqual(runner.fileLimitSec('fast', timings, 0), 120);
+  assert.strictEqual(runner.fileLimitSec('mid', timings, 0), 120);
+  assert.strictEqual(runner.fileLimitSec('long', timings, 0), 639);
   assert.strictEqual(runner.fileLimitSec('huge', timings, 0), 900);
   assert.strictEqual(runner.fileLimitSec('fast', timings, 7), 7);
 });

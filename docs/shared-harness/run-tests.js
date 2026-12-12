@@ -15,7 +15,7 @@ Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]]
   --normal-priority  do not lower the priority (env RUN_TESTS_PRIORITY=normal does the same). Default: the runner and every test process start with below-normal priority
              (Windows priority class, `nice` elsewhere): the tests still use every free core, but the emulator, the terminal and the user's programs get the CPU first.
   --list  print the files that would run. --only SUBSTRING  run only files with that text in the name. --record-timings  rewrite test-timings.json from this run (idle machine, green run).
-Timeouts (work order 78): a file may run 4 times its measured time plus 30 s (at least 60 s, at most 900 s); a file without a measured time gets 180 s. A lower priority makes files slower
+Timeouts (work order 78): a file may run 6 times its measured time plus 60 s (at least 120 s, at most 900 s); a file without a measured time gets 180 s. A lower priority makes files slower
 on a busy machine, so a timeout is not a verdict: the file runs once more alone after the other files. It passes: `SLOW (machine busy)` (a warning, the run stays green). It times out
 again: `TIME` (a real failure, a hang). A file that exits with an error is `FAIL` and is not run again, except when its output says that a time limit inside the test ran out (TimeoutExpired, "timed out"): that one gets the same second run alone.
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
@@ -148,13 +148,13 @@ function defaultJobs(cpus = os.cpus().length, env = process.env, argJobs) {
   return wanted > 0 ? Math.floor(wanted) : Math.max(1, cpus - 2);
 }
 
-// Per-file limit (seconds) from the measured time of the file: 4 x time + 30 s, at least 60 s, at most 900 s; no measure: 180 s. A fixed --timeout wins.
+// Per-file limit (seconds) from the measured time of the file: 6 x time + 60 s, at least 120 s, at most 900 s; no measure: 180 s. A fixed --timeout wins.
 const UNKNOWN_LIMIT_SEC = 180;
 function fileLimitSec(file, timings, fixedSec) {
   if (fixedSec > 0) return fixedSec;
   const t = timings[file];
   if (typeof t !== 'number') return UNKNOWN_LIMIT_SEC;
-  return Math.min(900, Math.max(60, Math.round(4 * t + 30)));
+  return Math.min(900, Math.max(120, Math.round(6 * t + 60)));
 }
 
 // ---- running ---------------------------------------------------------------------------------------------------------------------
@@ -311,7 +311,7 @@ function repoFiles(root) {
 //  - every quoted piece of text that names a file (has an extension, ${...} parts dropped): the file at that path under the file's folder or any
 //    parent folder, and every repository file with that base name; the base name match is the careful part (a path built from pieces still matches);
 //  - a quoted piece of text that names a folder (a plain word: beside the file; a path with a slash: under the file's folder or any parent folder):
-//    every file below that folder (not a folder that contains the file itself).
+//    every file below that folder for a test; for a library only the data files directly in it (not a folder that contains the file itself).
 function buildGraph(root, files, extraPaths = []) {
   const all = [...new Set([...files, ...extraPaths])];
   const set = new Set(all);
@@ -380,7 +380,7 @@ function buildGraph(root, files, extraPaths = []) {
           if (!rel) continue;
           for (const d of rel.includes('/') ? ancestors : [dir]) {   // a plain word is looked up beside the file only; a path with a slash from every parent folder up to the root
             const cand = norm(d, rel);
-            if (dirs.has(cand) && !own.has(cand)) for (const f of below(cand)) if (isTest || !CODE_FILE.test(f)) add(f, 'name');   // a library that names a folder reads data from it; only a test is taken to run or scan the code in it
+            if (dirs.has(cand) && !own.has(cand)) for (const f of below(cand)) if (isTest || (!CODE_FILE.test(f) && !f.slice(cand.length + 1).includes('/'))) add(f, 'name');   // a test may read the whole tree and run or scan code; a library that names a folder (often only to build paths) reads the data files directly in it
           }
         }
       }

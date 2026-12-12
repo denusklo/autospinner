@@ -468,11 +468,24 @@ def same_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
     return exact_scene(quiet(ref), quiet(frame), old_hp, new_hp, old_cd, new_cd)
 
 
+# Work order 80: in the arena the defender's art and glow reach over the edge of its panel into the last row of the top strip (rows 0-119): on sat-1212 battle 2
+# 4 of 4 loops stopped at move 0 with `wave_stage_or_dialog_changed` for 1 or 2 pixels in row 119 that differ by 1 to 3 levels (the enemy glow and the pink arrows under the
+# portraits move). A dialog, a banner or a result screen changes thousands of pixels strongly. The strips may differ in at most ARENA_STRIP_PIXELS pixels by more than
+# ARENA_STRIP_LEVEL; outside the arena they stay exact.
+ARENA_STRIP_LEVEL, ARENA_STRIP_PIXELS = 24, 40
+
+
+def strips_unchanged(ref, live):
+    if np.array_equal(ref, live):
+        return True
+    return ARENA and int((channel_max(cv2.absdiff(ref, live)) > ARENA_STRIP_LEVEL).sum()) <= ARENA_STRIP_PIXELS
+
+
 def exact_scene(ref, frame, old_hp=None, new_hp=None, old_cd=None, new_cd=None):
     # The party animation ends at row 595. Row 596 starts the HP bar and number.
     (arena_same_hp if ARENA else same_hp)(ref[596:620],frame[596:620],old_hp,new_hp)
     for y,Y in ((0,120), (1070,1170)):
-        if not np.array_equal(ref[y:Y], frame[y:Y]):
+        if not strips_unchanged(ref[y:Y], frame[y:Y]):
             raise Stop('wave_stage_or_dialog_changed')
     groups = idle_phases()
     for name,y,Y in (('enemy',120,503), ('party',503,596)):

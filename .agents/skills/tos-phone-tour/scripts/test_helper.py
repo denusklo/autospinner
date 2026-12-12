@@ -223,10 +223,10 @@ class ReadFrames(unittest.TestCase):
         dialog = self.view('dlg_guild').dialog
         self.assertEqual((dialog.card, dialog.level, dialog.skill_level, dialog.owner, dialog.owner_level), ('2860', 99, 10, 'Prefix_Com', 494))
         self.assertTrue(helper.title_reads(dialog.title, '希望吞蝕 ‧ 潘朵拉'))
-        self.assertEqual(dialog.select_tap, (676, 1498))                         # the recorded tap was 677,1500
+        self.assertEqual(dialog.select_tap, (676, 1613))                         # the label of the 選擇 tile (work order 80); the recorded tap of 2026-12-12 was 680,1610
         if have('dlg_official'):
             official = self.view('dlg_official').dialog
-            self.assertEqual((official.card, official.owner, official.mark, official.select_tap), ('2860', '', 'official', (676, 1397)))
+            self.assertEqual((official.card, official.owner, official.mark, official.select_tap), ('2860', '', 'official', (676, 1512)))
         prep = self.view('prep_pandora')
         self.assertEqual(prep.kind, 'prep')
         self.assertEqual(prep.prep.helper['card'], '2860')
@@ -316,11 +316,11 @@ class SelectPandora(unittest.TestCase):
         self.assertEqual(phone.screen, 'prep')
         self.assertEqual(len(phone.taps), 2)                                       # one row, one 選擇, nothing else
         self.assertEqual(phone.taps[0][:2], (540, 264))
-        self.assertEqual(phone.taps[1][:2], (676, 1498))
+        self.assertEqual(phone.taps[1][:2], (676, 1613))
         phone.only_expected_taps(self, ['list', 'dialog'])
         self.assertEqual(phone.swipes, [])
         self.assertIn('tap 540,264 | helper row 0: guild Prefix_Com', log)
-        self.assertIn('tap 676,1498 | 選擇 helper', log)
+        self.assertIn('tap 676,1613 | 選擇 helper', log)
         self.assertEqual(len(names), 4)                                           # list, list-again, dialog, prep: one file each, never overwritten
         self.assertEqual(len(set(names)), 4)
 
@@ -329,7 +329,7 @@ class SelectPandora(unittest.TestCase):
         code, out, err, log, _ = run_select(self, phone, '--card', '2860')
         self.assertEqual(code, helper.OK, err + out)
         self.assertIn('official', out.split('CHOSEN', 1)[1].splitlines()[0])
-        self.assertEqual([t[:2] for t in phone.taps], [(540, 475), (676, 1397)])
+        self.assertEqual([t[:2] for t in phone.taps], [(540, 475), (676, 1512)])
         phone.only_expected_taps(self)
 
     def test_prefer_guild(self):
@@ -537,7 +537,7 @@ class SelectAfterScroll(unittest.TestCase):
         self.assertEqual(code, helper.OK, out + err)
         self.assertIn('HELPER_SELECTED card=mimi', out)
         self.assertEqual(len(phone.swipes), 1)
-        self.assertEqual([t[:2] for t in phone.taps], [(540, 1479 + 50), (676, 1498)])
+        self.assertEqual([t[:2] for t in phone.taps], [(540, 1479 + 50), (676, 1613)])
         phone.only_expected_taps(self, ['page1', 'dialog'])
         self.assertLess(log.index('swipe'), log.index('tap 540,1529'))
 

@@ -387,12 +387,12 @@ def live_loops(session, folder, ctx):
         final = lines[-1]
         live_reason = final.get('reason') or ''
         record = lines[0]
-        plan = next((p for p in (folder / 'plan-b1.json', folder.parent / 'plan-b1.json') if p.is_file()), None)
+        plan = next((p for p in (folder / 'plan-b1.json', folder.parent / 'plan-b1.json', loop.parent / 'arena.json', loop.parent.parent / 'arena.json') if p.is_file()), None)
         name = loop.name[:18]
         ref_name = Path(str(record.get('wave_ref') or '').replace(chr(92), '/')).name
         if (loop / 'arena-start.png').is_file() and plan is not None:
             frames = [loop / 'arena-start.png', loop / 'turn-001.png']
-            args = ['--plan', str(plan), '--wave', '1', '--max-turns', '1']
+            args = ['--plan', str(plan), '--wave', str(record.get('wave') or 1), '--max-turns', '1']   # work order 80: the wave of the saved loop (sat-1212 loops of wave 2 to 5)
             import cv2
             import defender
             if defender.read(cv2.imread(str(loop / 'arena-start.png'))).kind == 'time_cut':

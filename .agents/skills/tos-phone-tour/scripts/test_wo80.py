@@ -190,5 +190,90 @@ class SpinPlaysStartEnd(unittest.TestCase):
         self.assertEqual((got['options'], got['exempt'], got['marked']), (['--clear-all=l'], {}, None))
 
 
+class ArenaStripsAnimate(unittest.TestCase):
+    """Work order 80, point 4: `wave_stage_or_dialog_changed` at move 0 on sat-1212 battle 2 (4 of 4 loops): the top strip (rows 0-119) of the reference and
+    of the planning capture differ in 1 or 2 pixels of row 119 by 1 to 3 levels (the glow of the defender and the pink arrows under the portraits move)."""
+
+    def pairs(self):
+        out = []
+        for ref in sorted((FIX / 'strips').glob('*-ref.png')):
+            out.append((ref.name, cv2.imread(str(ref)), cv2.imread(str(ref).replace('-ref.png', '-live.png'))))
+        self.assertEqual(len(out), 4)
+        return out
+
+    def test_the_recorded_strips_differ_a_little_and_pass_in_the_arena_only(self):
+        for name, ref, live in self.pairs():
+            with self.subTest(name):
+                self.assertFalse(np.array_equal(ref, live))
+                self.assertLessEqual(int((np.abs(ref.astype(int) - live.astype(int)).max(2) > 3).sum()), 0)   # 1 to 3 levels
+                with patch.object(turn, 'ARENA', True):
+                    self.assertTrue(turn.strips_unchanged(ref, live))
+                with patch.object(turn, 'ARENA', False):
+                    self.assertFalse(turn.strips_unchanged(ref, live))      # a PvE plan keeps the exact comparison
+
+    def test_a_dialog_a_banner_or_a_result_screen_still_changes_the_scene(self):
+        _, ref, live = self.pairs()[0]
+        with patch.object(turn, 'ARENA', True):
+            for rows, cols in ((slice(30, 60), slice(100, 400)), (slice(0, 120), slice(0, 540)), (slice(110, 120), slice(0, 540)), (slice(50, 54), slice(10, 20))):
+                changed = live.copy()
+                changed[rows, cols] = 255 - changed[rows, cols]
+                pixels = int((np.abs(changed.astype(int) - ref.astype(int)).max(2) > turn.ARENA_STRIP_LEVEL).sum())
+                self.assertEqual(turn.strips_unchanged(ref, changed), pixels <= turn.ARENA_STRIP_PIXELS, (rows, cols, pixels))
+            big = live.copy()
+            big[30:60, 100:400] = 255 - big[30:60, 100:400]
+            self.assertFalse(turn.strips_unchanged(ref, big))
+            few = live.copy()
+            few[119, 270:272] = 255                      # two bright pixels: a glow (24 levels or more) is still within the limit
+            self.assertTrue(turn.strips_unchanged(ref, few))
+
+
+class HelperList(unittest.TestCase):
+    """Work order 80, point 5: helper.py select refused twice ("the list moved or was covered") because the portraits and chips of the list animate: two captures of
+    a resting list differ by 5.1 and 5.2 on average (the limit was 1.5). The rows are now compared by their SHIFT."""
+
+    def frame(self, name):
+        import helper
+        band = cv2.imread(str(FIX / name))      # 300 recorded rows of the list, repeated over the list area
+        out = np.zeros((helper.H, helper.W, 3), np.uint8)
+        rows = helper.LIST_BOTTOM - helper.LIST_TOP
+        out[helper.LIST_TOP:helper.LIST_BOTTOM] = np.tile(band, (rows // 300 + 1, 1, 1))[:rows]
+        return out
+
+    def test_two_captures_of_a_resting_list_are_the_same_list(self):
+        import helper
+        first, second = self.frame('helper-list1-a.png'), self.frame('helper-list1-b.png')   # the two animation phases that both recorded attempts showed
+        for n, (a, b) in enumerate(((first, second), (second, first)), 1):
+            self.assertGreater(float(np.mean(cv2.absdiff(a[helper.LIST_TOP:helper.LIST_BOTTOM], b[helper.LIST_TOP:helper.LIST_BOTTOM]))), 1.5)   # the old limit refused them
+            self.assertTrue(helper.same_list(a, b), n)
+            dx, dy, peak = helper.list_shift(a, b)
+            self.assertLess(max(abs(dx), abs(dy)), 0.2)
+            self.assertGreater(peak, 0.5)
+
+    def test_a_list_that_moved_is_not_the_same_list(self):
+        import helper
+        a, b = self.frame('helper-list1-a.png'), self.frame('helper-list1-b.png')
+        for shift in (3, 6, 40, 120):
+            self.assertFalse(helper.same_list(a, np.roll(b, shift, axis=0)), shift)       # a fling that still runs
+            self.assertFalse(helper.same_list(a, np.roll(b, -shift, axis=0)), shift)
+        self.assertFalse(helper.same_list(a, np.roll(b, 4, axis=1)))                      # sideways too
+        self.assertAlmostEqual(helper.list_shift(a, np.roll(b, 3, axis=0))[1], 3.0, delta=0.2)
+
+    def test_a_covered_or_other_screen_is_not_the_same_list(self):
+        import helper
+        a = self.frame('helper-list1-a.png')
+        self.assertFalse(helper.same_list(a, np.zeros_like(a)))
+        dimmed = (a * 0.4).astype(np.uint8)
+        self.assertFalse(helper.same_list(a, dimmed))
+        popup = a.copy()
+        popup[helper.LIST_TOP + 500:helper.LIST_TOP + 1200, 100:980] = 200
+        self.assertFalse(helper.same_list(a, popup))
+
+    def test_the_select_button_is_tapped_at_its_label(self):
+        import helper
+        src = (HERE / 'helper.py').read_text(encoding='utf-8')
+        self.assertIn("select_tap=(int(button[0]), int(button[1])) if button else None", src)
+        self.assertNotIn("int(button[1]) - 115", src)
+
+
 if __name__ == '__main__':
     unittest.main()

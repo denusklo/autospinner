@@ -41,7 +41,13 @@ The main folder `C:\Projectsutospinner` belongs to the live phone operator. It 
 
 ## Verification and independent review
 
-Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus every test file in parallel, about 40-60 s on this 8-core machine), then a behavior check for phone code. State exactly what was observed when a device is unavailable.
+Run the check that exercises the change, not just a syntax check. For application code run `node docs/shared-harness/harness-check.js --app` (syntax plus the fast test files in parallel), then a behavior check for phone code. State exactly what was observed when a device is unavailable.
+
+Test runs share the machine with the emulator and other panes (work order 78): `run-tests.js` starts every test at below-normal priority and uses logical CPUs minus 2 jobs (`RUN_TESTS_PRIORITY=normal`, `RUN_TESTS_JOBS=N`, `--jobs N` override). During work use `node docs/shared-harness/run-tests.js --changed` (only the test files that can see a changed file; it prints what it skips); run `--full` once at the end of a work order. `--changed` is not the merge check.
+
+A changed file that no test reaches makes `--changed` run the full tier (`UNKNOWN DEPENDENCY`).
+
+After a change of the solver (`algorithm.js`, `phone/autospin.js`, `phone/parallel.js`, `phone/puzzle-*.js`, `phone/mech-*.js`) or after merging master into your branch with such a change, run `node docs/shared-harness/regen-test-caches.js` and commit the cache files before `--full`: strict mode makes 6 test files fail on a stale key (two branches that regenerate conflict: take either side, regenerate).
 
 Use a fresh, independent, read-only reviewer session (never the implementer's session) for final acceptance of writes or external state changes. Read-only questions do not need a reviewer. The reviewer and every delegated pi pane use the strongest model currently available to the user, at high reasoning effort. Record the model actually used in the review findings. This rule does not change the main conversation's model.
 
@@ -56,7 +62,7 @@ Use a fresh, independent, read-only reviewer session (never the implementer's se
 
 Pass the reviewer the goal, file scope, pre-existing changes, acceptance criteria, commands and results. Restrict tools to read-only access where possible. If shell access is necessary for Git, restrict the brief to read-only commands and disclose that this is procedural, not a sandbox. Preserve the shared limits on delegation depth, concurrency and parallel writes.
 
-For harness or adapter changes, run `node docs/shared-harness/harness-check.js`. It runs `validate-shared-harness.js` and the other validators, `git diff --check` and the fast test tier via `run-tests.js`; add `--full` for the slow files and `verify.js --full`.
+For harness or adapter changes, run `node docs/shared-harness/harness-check.js`. It runs `validate-shared-harness.js` and the other validators, `git diff --check` and the fast test tier via `run-tests.js`; add `--full` for the slow files and `verify.js --full`. A file that times out on a busy machine runs once more alone: `SLOW (machine busy)` is a warning in `--fast` and `--changed`; in `--full` it makes the run `RUN_TESTS INCOMPLETE` (exit 3, not a pass: run again); `TIME` is a hang.
 
 ## What pi enforces
 

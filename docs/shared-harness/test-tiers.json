@@ -37,5 +37,14 @@
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"
   ],
-  "verifyShards": 6
+  "verifyShards": 6,
+  "smoke": [
+    "phone/test-signatures.js",
+    ".agents/skills/tos-phone-tour/scripts/test_stage_plan.py",
+    ".agents/skills/tos-phone-tour/scripts/test_subprocess_cache.py",
+    ".agents/skills/tos-phone-tour/scripts/test_ocr.py",
+    ".agents/skills/tos-phone-tour/scripts/test_cache_strict.py",
+    ".agents/skills/tos-phone-tour/scripts/test_skill_docs.py",
+    "docs/shared-harness/test-run-tests.js"
+  ]
 }

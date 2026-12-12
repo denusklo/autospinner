@@ -5,22 +5,15 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const { Board, BoardSimulator } = require('../algorithm.js');
 
 const AUTOSPIN = path.join(__dirname, 'autospin.js');
 const FIX = path.join(__dirname, 'fixtures', 'relic');
 const LETTERS = 'wfgldh';
 
-function run(args) {
-  return new Promise(resolve => {
-    const p = spawn(process.execPath, [AUTOSPIN, '--dry', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    p.stdout.on('data', d => { out += d; });
-    p.stderr.on('data', d => { out += d; });
-    p.on('close', code => resolve({ code, out }));
-  });
-}
+// Work order 78: the offline solver searches are cached (phone/autospin-cache.js; FREEZE_CACHE=strict in run-tests.js).
+const { runAutospin } = require('./autospin-cache');
+const run = args => runAutospin(['--dry', ...args]);
 const field = (out, re) => { const m = out.match(re); assert.ok(m, 'missing ' + re + '\n' + out.slice(-1500)); return m[1]; };
 const lines = (out, re) => out.split(/\r?\n/).filter(l => re.test(l));
 

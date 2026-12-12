@@ -1,0 +1,64 @@
+{
+ "anchors": [
+  {
+   "name": "menu_coin",
+   "screen": "menu",
+   "file": "anchors/menu_coin.png",
+   "x": 688,
+   "y": 66,
+   "margin": 10,
+   "min_score": 0.85,
+   "source": "phone\\screenshots\\cards-ocr-20261204-0302\\01-pack-after.png"
+  },
+  {
+   "name": "menu_battle",
+   "screen": "menu",
+   "file": "anchors/menu_battle.png",
+   "x": 445,
+   "y": 2152,
+   "margin": 10,
+   "min_score": 0.85,
+   "source": "phone\\screenshots\\cards-ocr-20261204-0302\\01-pack-after.png"
+  },
+  {
+   "name": "pve_coin",
+   "screen": "pve_battle",
+   "file": "anchors/pve_coin.png",
+   "x": 137,
+   "y": 217,
+   "margin": 10,
+   "min_score": 0.85,
+   "source": "phone\\screenshots\\enota4-20261203-001504\\pz.png"
+  },
+  {
+   "name": "pve_hp_heart",
+   "screen": "pve_battle",
+   "file": "anchors/pve_hp_heart.png",
+   "x": 25,
+   "y": 1178,
+   "margin": 10,
+   "min_score": 0.85,
+   "source": "phone\\screenshots\\enota4-20261203-001504\\pz.png"
+  },
+  {
+   "name": "arena_icon",
+   "screen": "arena_battle",
+   "file": "anchors/arena_icon.png",
+   "x": 12,
+   "y": 215,
+   "margin": 10,
+   "min_score": 0.85,
+   "source": "phone\\screenshots\\arena-w5-20261208-034101\\001-start.png"
+  },
+  {
+   "name": "menu_backpack_icon",
+   "screen": "menu",
+   "file": "anchors/menu_backpack_icon.png",
+   "x": 225,
+   "y": 2160,
+   "margin": 20,
+   "min_score": 0.85,
+   "source": "phone\\screenshots\\sat-1212\\003-after.png"
+  }
+ ]
+}

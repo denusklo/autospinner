@@ -1,0 +1,48 @@
+{
+ "version": "2026.700",
+ "source": "phone/screenshots/cards-20261206-142416/0001-grid.png and 0001-detail.png (game 2026.700)",
+ "anchors": {
+  "grid_title": {
+   "x": 160,
+   "y": 260,
+   "w": 470,
+   "h": 66
+  },
+  "grid_buttons": {
+   "x": 0,
+   "y": 2000,
+   "w": 360,
+   "h": 130
+  },
+  "detail_hp": {
+   "x": 30,
+   "y": 925,
+   "w": 200,
+   "h": 60
+  },
+  "detail_atk": {
+   "x": 560,
+   "y": 925,
+   "w": 140,
+   "h": 60
+  },
+  "detail_tabs": {
+   "x": 40,
+   "y": 2190,
+   "w": 1000,
+   "h": 90
+  },
+  "edge_top": {
+   "x": 70,
+   "y": 466,
+   "w": 90,
+   "h": 8
+  },
+  "edge_left": {
+   "x": 28,
+   "y": 520,
+   "w": 9,
+   "h": 60
+  }
+ }
+}

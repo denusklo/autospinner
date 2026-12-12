@@ -1,0 +1,35 @@
+{
+ "source": "phone/screenshots/cards-20261209-1041-scanA: s00011-detail.png (ticker banner) and stop-20261209-104343.png (chat room \u5b98\u65b9\u983b\u9053)",
+ "anchors": {
+  "ticker_icon": {
+   "x": 12,
+   "y": 10,
+   "w": 80,
+   "h": 80
+  },
+  "ticker_x": {
+   "x": 998,
+   "y": 18,
+   "w": 62,
+   "h": 66
+  },
+  "chat_menu": {
+   "x": 12,
+   "y": 28,
+   "w": 80,
+   "h": 66
+  },
+  "chat_gear": {
+   "x": 820,
+   "y": 26,
+   "w": 100,
+   "h": 98
+  },
+  "chat_x": {
+   "x": 954,
+   "y": 26,
+   "w": 100,
+   "h": 98
+  }
+ }
+}

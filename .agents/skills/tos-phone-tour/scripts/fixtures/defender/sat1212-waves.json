@@ -1,0 +1,402 @@
+{
+"version": 1,
+"session": "sat-1212",
+"waves": {
+"b1w1": {
+"truth": "combo_floor:6",
+"icon": ">=6 COM under the label",
+"play": "the user table: >=6 COM marker; played --total-combos=max (8 combos): the shield counts all combos",
+"frames": [
+"064-cap.png",
+"b1/drag-gate-1797091363113014900.raw",
+"b1/turn-loop-c4ed072bf80f4771a635d2e3c1a1a547/arena-start.png",
+"b1/turn-loop-c4ed072bf80f4771a635d2e3c1a1a547/turn-001.png",
+"b1/w1m1.ref.raw",
+"b1/w1m1b.png",
+"b1/w1m1b.ref.raw",
+"b1/w1m1c.ref.raw"
+]
+},
+"b1w2": {
+"truth": "clear_all:g",
+"icon": "three leaves in a plate",
+"play": "user: all Wood runes of the first batch",
+"frames": [
+"065-cap.png",
+"066-cap.png",
+"067-after.png",
+"067-before.png",
+"068-after.png",
+"068-before.png",
+"069-cap.png",
+"b1/drag-gate-1797091363113014900.post.raw",
+"b1/drag-gate-1797091714274982700.post.raw",
+"b1/drag-gate-1797091714274982700.raw",
+"b1/drag-gate-1797091824030397000.raw",
+"b1/turn-loop-12dbd3ab6d904d36b8bbd37989b4de7e/arena-start.png",
+"b1/turn-loop-12dbd3ab6d904d36b8bbd37989b4de7e/turn-001.png",
+"b1/turn-loop-3a5436c3c9344115957272147121ae87/arena-start.png",
+"b1/turn-loop-3a5436c3c9344115957272147121ae87/turn-001.png",
+"b1/w1m1c.png",
+"b1/w2m1.ref.raw",
+"b1/w2m2.png",
+"b1/w2m2.ref.raw",
+"b1/w2m3.ref.raw",
+"b1/w2m3d.png",
+"b1/w2m3d.ref.raw"
+]
+},
+"b1w3": {
+"truth": "puzzle",
+"icon": "puzzle plate",
+"play": "played by hand with --puzzle (silver outline)",
+"frames": [
+"070-cap.png",
+"b1/drag-gate-1797091824030397000.post.raw",
+"b1/drag-gate-1797091934654155100.raw",
+"b1/w2m3.png",
+"b1/w3-full.png",
+"b1/w3-ref.raw"
+]
+},
+"b1w4": {
+"truth": "five_colour",
+"icon": "five-colour shield",
+"play": "played --first-wave-have=w,f,g,l,d",
+"frames": [
+"071-cap.png",
+"b1/drag-gate-1797091934654155100.post.raw",
+"b1/turn-loop-593d2f36a8494fd297af3f2a8a71b571/arena-start.png",
+"b1/turn-loop-593d2f36a8494fd297af3f2a8a71b571/turn-001.gate.raw",
+"b1/turn-loop-593d2f36a8494fd297af3f2a8a71b571/turn-001.png"
+]
+},
+"b1w5": {
+"truth": "none",
+"icon": "orange orb",
+"play": "no shield (user, 2026-12-11)",
+"frames": [
+"b1/turn-loop-38327ece7fd1462b9f992e2d1b7ee240/arena-start.png",
+"b1/turn-loop-38327ece7fd1462b9f992e2d1b7ee240/turn-001.gate.raw",
+"b1/turn-loop-38327ece7fd1462b9f992e2d1b7ee240/turn-001.png",
+"b1/turn-loop-593d2f36a8494fd297af3f2a8a71b571/turn-001.gate.post.raw",
+"b1/turn-loop-593d2f36a8494fd297af3f2a8a71b571/turn-001.post-event.png",
+"b1/turn-loop-593d2f36a8494fd297af3f2a8a71b571/turn-002.png"
+]
+},
+"b2w1": {
+"truth": "five_colour",
+"icon": "five-colour shield under an ice effect",
+"play": "played --first-wave-have=w,f,g,l,d",
+"frames": [
+"082-cap.png",
+"083-cap.png",
+"b2/drag-gate-1797092465080848700.raw",
+"b2/turn-loop-29299393d0a345c39f504ef8be981f78/arena-start.png",
+"b2/turn-loop-29299393d0a345c39f504ef8be981f78/turn-001.png",
+"b2/w1m1.ref.raw",
+"b2/w1m2.ref.raw",
+"b2/drag-gate-1797092465080848700.post.raw"
+]
+},
+"b2w2": {
+"truth": "clear_all:l",
+"icon": "gold four-point cross",
+"play": "user: clear all Light in the first batch",
+"frames": [
+"084-cap.png",
+"085-cap.png",
+"086-cap.png",
+"087-cap.png",
+"088-cap.png",
+"b2/drag-gate-1797092707587772600.post.raw",
+"b2/drag-gate-1797092707587772600.raw",
+"b2/drag-gate-1797092872876487800.raw",
+"b2/turn-loop-37eb5ce09576451887205611a50fe6da/arena-start.png",
+"b2/turn-loop-37eb5ce09576451887205611a50fe6da/turn-001.png",
+"b2/turn-loop-3f3f20f0730d4f4db19061fa4fb7b997/arena-start.png",
+"b2/turn-loop-3f3f20f0730d4f4db19061fa4fb7b997/turn-001.png",
+"b2/turn-loop-94ae16be1db54cf2b1e9a7fcce1fc4c0/arena-start.png",
+"b2/turn-loop-94ae16be1db54cf2b1e9a7fcce1fc4c0/turn-001.png",
+"b2/turn-loop-f843d88e381644f2ba27bd10a376c7aa/arena-start.png",
+"b2/turn-loop-f843d88e381644f2ba27bd10a376c7aa/turn-001.gate.post.raw",
+"b2/turn-loop-f843d88e381644f2ba27bd10a376c7aa/turn-001.gate.raw",
+"b2/turn-loop-f843d88e381644f2ba27bd10a376c7aa/turn-001.png",
+"b2/turn-loop-fc718b2e1de0486d9575ad59120b7dd3/arena-start.png",
+"b2/turn-loop-fc718b2e1de0486d9575ad59120b7dd3/turn-001.png",
+"b2/w1m2.png",
+"b2/w2m2.png",
+"b2/w2m2.ref.raw",
+"b2/w2m3.ref.raw",
+"b2/w2m3d.png",
+"b2/w2m3d.ref.raw"
+]
+},
+"b2w3": {
+"truth": "accumulate:l",
+"icon": "gold star with a counter 10",
+"play": "accumulating 10 Light: --clear-all=l (counter 10 to 1), then --first-wave-have=l",
+"frames": [
+"089-cap.png",
+"090-cap.png",
+"091-cap.png",
+"092-cap.png",
+"b2/drag-gate-1797093062925024600.post.raw",
+"b2/drag-gate-1797093062925024600.raw",
+"b2/drag-gate-1797093209417562500.raw",
+"b2/drag-gate-1797093333117108800.raw",
+"b2/turn-loop-3c8c249eb2f144f69e2163999f75a156/arena-start.png",
+"b2/turn-loop-3c8c249eb2f144f69e2163999f75a156/turn-001.png",
+"b2/w2m3.png",
+"b2/w3m1.png",
+"b2/w3m1.ref.raw",
+"b2/w3m1d.png",
+"b2/w3m1d.ref.raw",
+"b2/w3m2.ref.raw",
+"b2/w3m2b.ref.raw"
+]
+},
+"b2w4": {
+"truth": "puzzle",
+"icon": "puzzle plate",
+"play": "played by hand with --puzzle",
+"frames": [
+"093-cap.png",
+"094-cap.png",
+"b2/drag-gate-1797093560741821000.raw",
+"b2/turn-loop-09a0948271804b62a1fa4852c5006136/arena-start.png",
+"b2/w4-full.png",
+"b2/w4-ref.raw"
+]
+},
+"b2w5": {
+"truth": "start_end",
+"icon": "whirl",
+"play": "GO and END marks: start and end cell",
+"frames": [
+"095-cap.png",
+"096-cap.png",
+"097-cap.png",
+"098-cap.png",
+"b2/turn-loop-0a1bb5ea9ec3458eb8ec331e425559c6/arena-start.png",
+"b2/turn-loop-115fb545c5ad437bb96fd8d946a3ef5f/arena-start.png",
+"b2/turn-loop-448fdd9f56aa45aba0f1d8752e8a804d/arena-start.png",
+"b2/turn-loop-73afea535f774951ad38ae8eeb015077/arena-start.png",
+"b2/turn-loop-c0e394f796a343a28a39a2991ff472a3/arena-start.png",
+"b2/turn-loop-f492b13f011e4e3d9be0009ed5e42299/arena-start.png",
+"b2/w5m1d.ref.raw",
+"b2/w5m1e.ref.raw",
+"cmd-b2w5.png",
+"cw5.ref.raw",
+"cw6.ref.raw",
+"cw7.ref.raw",
+"drag-gate-1797094401283407200.raw",
+"drag-gate-1797094458727238700.raw"
+]
+},
+"b3w1": {
+"truth": "none",
+"icon": "arms-up figure",
+"play": "user: no shield",
+"frames": [
+"109-cap.png",
+"b3/drag-gate-1797094775658264800.raw",
+"b3/turn-loop-03f6402ef71f49708464aff47b6a52e0/arena-start.png",
+"b3/turn-loop-03f6402ef71f49708464aff47b6a52e0/turn-001.png",
+"b3/w1m1.ref.raw"
+]
+},
+"b3w2": {
+"truth": "combo_floor:6",
+"icon": "empty slot, side mark >=6 COM with 5 turns",
+"play": "played --total-combos=max (8 combos): killed",
+"frames": [
+"110-cap.png",
+"b3/drag-gate-1797094836357980100.raw",
+"b3/w1m1.png",
+"b3/w2m1.ref.raw"
+]
+},
+"b3w3": {
+"truth": "start_end",
+"icon": "whirl",
+"play": "GO and END marks",
+"frames": [
+"111-cap.png",
+"b3/drag-gate-1797094836357980100.post.raw",
+"b3/turn-loop-35c9e9b9578b4c8fb4f79dc795e3fe7a/arena-start.png",
+"b3/w2m1.png",
+"cmd-b3w3.png",
+"cx1-after.png",
+"cx1.ref.raw",
+"cx2.ref.raw",
+"drag-gate-1797095032523578900.raw",
+"b3/drag-gate-1797095282536000900.post.raw"
+]
+},
+"b3w4": {
+"truth": "accumulate:f+combo_floor:6@side",
+"icon": "red burst with a counter 10 (then 6), side mark >=6 COM",
+"play": "--clear-all=f twice: counter 10, 6, dead",
+"frames": [
+"112-cap.png",
+"b3/drag-gate-1797095144944701800.raw",
+"b3/w4m1.ref.raw",
+"b3/w4m1d.png",
+"b3/w4m1d.ref.raw",
+"cx2-after.png",
+"113-cap.png",
+"b3/drag-gate-1797095144944701800.post.raw",
+"b3/drag-gate-1797095209184827000.raw",
+"b3/w4m1.png",
+"b3/w4m2.ref.raw"
+]
+},
+"b3w5": {
+"truth": "clear_all:f+combo_floor:6@side",
+"icon": "flame in a plate, side mark >=6 COM",
+"play": "--clear-all=f killed it (by analogy with the leaf)",
+"frames": [
+"114-cap.png",
+"b3/drag-gate-1797095209184827000.post.raw",
+"b3/drag-gate-1797095282536000900.raw",
+"b3/w4m2.png",
+"b3/w5m1.ref.raw"
+]
+},
+"b4w1": {
+"truth": "none",
+"icon": "empty slot under a blue lightning effect",
+"play": "no skill (user and operator); an effect covers the slot",
+"frames": [
+"125-cap.png",
+"b4/drag-gate-1797095526484810400.raw",
+"b4/turn-loop-75264acbb3fe46a3bf483a9a2466f8e6/arena-start.png",
+"b4/turn-loop-75264acbb3fe46a3bf483a9a2466f8e6/turn-001.png",
+"b4/w1m1.ref.raw"
+]
+},
+"b4w2": {
+"truth": "five_colour",
+"icon": "five-colour shield on a white cloud",
+"play": "played --first-wave-have=w,f,g,l,d",
+"frames": [
+"126-cap.png",
+"127-cap.png",
+"b4/drag-gate-1797095620638151200.raw",
+"b4/turn-loop-4db5db188f6f4230867e13e5b31c255e/arena-start.png",
+"b4/turn-loop-4db5db188f6f4230867e13e5b31c255e/turn-001.png",
+"b4/turn-loop-fe8a454f45a740089610c5d015416fc1/arena-start.png",
+"b4/turn-loop-fe8a454f45a740089610c5d015416fc1/turn-001.png",
+"b4/w1m1.png",
+"b4/w2m1.ref.raw"
+]
+},
+"b4w3": {
+"truth": "none",
+"icon": "arms-up figure under a pink effect",
+"play": "played plain, damage dealt",
+"frames": [
+"128-cap.png",
+"129-cap.png",
+"b4/drag-gate-1797095707988090500.raw",
+"b4/turn-loop-5f21ae0d1b8040439b036e1ac5f00331/arena-start.png",
+"b4/turn-loop-5f21ae0d1b8040439b036e1ac5f00331/turn-001.png",
+"b4/w2m1.png",
+"b4/w3m1.ref.raw"
+]
+},
+"b4w4": {
+"truth": "combo_exact:5",
+"icon": "ring with 5",
+"play": "played --first-combos=5 (exact)",
+"frames": [
+"130-cap.png",
+"b4/drag-gate-1797095707988090500.post.raw",
+"b4/drag-gate-1797095786743712600.raw",
+"b4/w3m1.png",
+"b4/w4m1.ref.raw"
+]
+},
+"b4w5": {
+"truth": "puzzle",
+"icon": "puzzle plate",
+"play": "played by hand with --puzzle",
+"frames": [
+"131-cap.png",
+"b4/drag-gate-1797095786743712600.post.raw",
+"b4/drag-gate-1797095882200310700.raw",
+"b4/w4m1.png",
+"b4/w5-full.png",
+"b4/w5-ref.raw"
+]
+},
+"b5w1": {
+"truth": "accumulate:h",
+"icon": "pink burst with a heart and a counter 6",
+"play": "played --clear-all=h: cleared",
+"frames": [
+"143-cap.png",
+"b5/drag-gate-1797096105660052500.raw",
+"b5/turn-loop-965983bf76fa41ecb15ab472578c2771/arena-start.png",
+"b5/turn-loop-965983bf76fa41ecb15ab472578c2771/turn-001.png",
+"b5/w1m1.ref.raw"
+]
+},
+"b5w2": {
+"truth": "five_colour",
+"icon": "five-colour shield on red",
+"play": "played --first-wave-have=w,f,g,l,d",
+"frames": [
+"144-cap.png",
+"b5/drag-gate-1797096175868354400.raw",
+"b5/turn-loop-5ca65683e35746879c3007ad46be2498/arena-start.png",
+"b5/turn-loop-5ca65683e35746879c3007ad46be2498/turn-001.png",
+"b5/w1m1.png",
+"b5/w2m1.ref.raw"
+]
+},
+"b5w3": {
+"truth": "clear_all:l",
+"icon": "gold four-point cross",
+"play": "user (battle 2): clear all Light",
+"frames": [
+"145-cap.png",
+"b5/drag-gate-1797096175868354400.post.raw",
+"b5/drag-gate-1797096239496240900.raw",
+"b5/w2m1.png",
+"b5/w3m1.ref.raw"
+]
+},
+"b5w4": {
+"truth": "first_no:d",
+"icon": "purple round crest",
+"play": "--first-wave-no=d cleared it; --clear-all=d did no damage",
+"frames": [
+"146-cap.png",
+"147-cap.png",
+"b5/drag-gate-1797096239496240900.post.raw",
+"b5/drag-gate-1797096300102878100.post.raw",
+"b5/drag-gate-1797096300102878100.raw",
+"b5/drag-gate-1797096372634937400.post.raw",
+"b5/drag-gate-1797096372634937400.raw",
+"b5/w3m1.png",
+"b5/w4m1.png",
+"b5/w4m1.ref.raw",
+"b5/w4m2.ref.raw"
+]
+},
+"b5w5": {
+"truth": "start_end",
+"icon": "whirl",
+"play": "GO and END marks",
+"frames": [
+"148-cap.png",
+"b5/w4m2.png",
+"cmd-b5w5.png",
+"cy1.ref.raw",
+"drag-gate-1797096512675598700.raw"
+]
+}
+}
+}

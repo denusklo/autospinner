@@ -1912,7 +1912,23 @@ def run_loop(a, adb, output):
             drag.record(lambda msg: append_record(output/'actions.log', msg), status['reason'])
 
 
-def defender_flags(a, frame, record, seen):
+CONFIRM_EMPTY_S = 0.8   # work order 80: the wait before the second capture that confirms an empty icon slot
+
+
+def confirm_empty(adb, reading, record):
+    """Work order 80: `none` from an EMPTY slot (the positive test or a backdrop look-alike) is read from one capture, and an icon can still be fading in
+    (sat-1212 battle 2 wave 4: a puzzle plate at a fifth of its opacity passed for a quiet backdrop). A second capture CONFIRM_EMPTY_S later is read
+    too: the later picture is the settled one and is the reading (it is `none` only when both captures show the empty slot)."""
+    time.sleep(CONFIRM_EMPTY_S)
+    later = defender.read(drag.raw_frame(drag.capture_raw(adb)))
+    record['defender_first'] = reading.as_dict()
+    if later.kind == 'none':
+        later.why += ' (the same on a second capture %.1f s later)' % CONFIRM_EMPTY_S
+        later.confirm = False
+    return later
+
+
+def defender_flags(a, frame, record, seen, adb=None):
     """Work order 72: the solver flags of the arena wave that FRAME shows. The defender's skill icon is read once per wave (defender.py, at the
     first planning step of the wave; the icon does not change inside a defender) and then decides: `none` or a kind with solver flags goes on
     (the flags are added to the plan's; the combo policy of work order 70 then works inside them); puzzle, start/end, a time cut that the
@@ -1922,6 +1938,8 @@ def defender_flags(a, frame, record, seen):
     first = reading is None
     if first:
         reading = defender.read(frame)
+        if reading.confirm and adb is not None:
+            reading = confirm_empty(adb, reading, record)
     record['defender'] = reading.as_dict()
     a.wave_move_time = a.move_time
     if reading.kind == 'time_cut' and a.time_cut_ms is not None:
@@ -2050,7 +2068,7 @@ def run_turns(a, adb, output, profile, session):
                 wave_flags = a.flags
                 if ARENA:
                     with timed(record, 'defender'):
-                        wave_flags = defender_flags(a, frame, record, read_waves)   # a stop here is before any touch
+                        wave_flags = defender_flags(a, frame, record, read_waves, adb)   # a stop here is before any touch
                     record['flags'] = wave_flags
                 with timed(record, 'shadow'):
                     shadow(shot)

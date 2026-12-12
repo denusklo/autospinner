@@ -1235,6 +1235,11 @@ class BoardSimulator {
       }
     }
     const shieldRemaining = shieldTotal.slice();
+    // Work order 74: the decision of the wave for the glass-shield (加護) runes (BoardSimulator.shieldRule, set by autospin.js from
+    // --shield-rule; options.shieldRule overrides it). null = the old floor (a colour keeps >= 1 shielded rune). Counts of the
+    // shielded runes that dissolve: in the first batch and in all batches.
+    const shieldRule = options.shieldRule !== undefined ? options.shieldRule : BoardSimulator.shieldRule;
+    let shieldFirstCleared = 0, shieldCleared = 0;
     // Reserve-floor types (--first-wave-have's partial-infeasibility
     // fallback): track total cleared per type across ALL waves (not just
     // wave 1 — a type drained via later cascades is just as unavailable next
@@ -1283,7 +1288,7 @@ class BoardSimulator {
       for (const g of groups) {
         for (const [x, y] of g.cells) {
           const v = work.get(x, y);
-          if (isShielded(v)) shieldRemaining[baseType(v)]--;
+          if (isShielded(v)) { shieldRemaining[baseType(v)]--; shieldCleared++; if (chains === 1) shieldFirstCleared++; }
           if (isCursed(v)) curseViolated = true;
           work.set(x, y, -1);
         }
@@ -1303,12 +1308,41 @@ class BoardSimulator {
       }
     }
 
-    const shieldViolated = shieldTotal.some((n, t) => n > 0 && shieldRemaining[t] < 1);
+    const shieldTotalAll = shieldTotal.reduce((a, b) => a + b, 0);
+    // clear_all is a DEMAND of the first batch (steered like clear-all, see DoraSolver.steerFor), not a violation: every beam state
+    // before the last step would be -Infinity and the search would have no gradient. clear_none and keep N are violations.
+    const shieldViolated = shieldRule
+      ? (shieldRule.mode === 'clear_none' ? shieldCleared > 0
+        : shieldRule.mode === 'keep' ? shieldTotalAll > 0 && shieldTotalAll - shieldCleared < shieldRule.keep
+        : false)
+      : shieldTotal.some((n, t) => n > 0 && shieldRemaining[t] < 1);
+    const shieldFirstOk = shieldTotalAll === 0 || shieldFirstCleared === shieldTotalAll;
     const reserveViolated = reserveTypes
       ? [...reserveTypes].some(t => (reserveTotal[t] - totalClearedByType[t]) < minRunOf(t))
       : false;
-    return {totalCombos, firstCombos, firstAttrCombos, firstRunes, firstClearedByType, firstEnhancedByType, totalClearedByType, chains, groups: allGroups, boardAfter: work, hazardViolated, shieldViolated, shieldRemaining, shieldTotal, reserveViolated, curseViolated};
+    return {totalCombos, firstCombos, firstAttrCombos, firstRunes, firstClearedByType, firstEnhancedByType, totalClearedByType, chains, groups: allGroups, boardAfter: work, hazardViolated, shieldViolated, shieldRemaining, shieldTotal, shieldTotalAll, shieldCleared, shieldFirstCleared, shieldFirstOk, reserveViolated, curseViolated};
   }
+}
+
+/**
+ * Work order 74: what the plan must do with the glass-shield (加護) runes of one wave. The state is ONE state; a shielded rune always dissolves
+ * when it is matched in three, like any rune (user, 2026-12-12). Whether the plan SHOULD dissolve them comes from the enemy skill of the wave:
+ *   {mode: 'clear_all'}          every shielded rune dissolves in the FIRST batch (a demand, steered like --clear-all);
+ *   {mode: 'keep', keep: N}      shielded runes may dissolve but at least N must remain after the whole drag (keep_one = N 1);
+ *   {mode: 'clear_none'}         no shielded rune is in any group of any batch.
+ * null (no rule) is the old floor: every colour keeps at least one shielded rune. The rule is per RUNE (the shield travels with the rune,
+ * board value SHIELD_BASE + type), so a shielded Dark and a plain Dark differ. It is a process-wide setting (autospin.js sets it before
+ * any solver is built; parallel.js hands it to its workers); BoardSimulator.resolve(board, {shieldRule}) overrides it for one call.
+ */
+BoardSimulator.shieldRule = null;
+
+/** `clear_all`, `keep_one`, `keep:N`, `clear_none` -> the rule object, or null for an invalid text. */
+function parseShieldRule(text) {
+  if (text === 'clear_all') return {mode: 'clear_all'};
+  if (text === 'clear_none') return {mode: 'clear_none'};
+  if (text === 'keep_one') return {mode: 'keep', keep: 1};
+  const m = /^keep:([1-9])$/.exec(text ?? '');
+  return m ? {mode: 'keep', keep: Number(m[1])} : null;
 }
 
 /**
@@ -1512,6 +1546,17 @@ class DoraSolver {
           if (bt >= 0 && bt < FROZEN) this.clearTypeTotals[bt]++;
         }
       }
+    }
+    // Work order 74: shield rule clear_all = every shielded rune dissolves in the first batch. A demand like clearTypes (steered by
+    // pairs of the shielded colours, qualified by steerFor's clearAllOk). The colours are those of the shielded runes on the input board.
+    const shieldRule = options.shieldRule !== undefined ? options.shieldRule : BoardSimulator.shieldRule;
+    this.shieldClearAll = false;
+    this.shieldTypes = [];
+    if (shieldRule && shieldRule.mode === 'clear_all') {
+      const types = new Set();
+      for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) { const v = board.get(x, y); if (isShielded(v)) types.add(baseType(v)); }
+      this.shieldTypes = [...types];
+      this.shieldClearAll = types.size > 0;
     }
     // TUNABLE (spec §9: exact values unpublished). colorWeights indexed by
     // PROJECT encoding: [Water, Fire, Wood, Light, Dark, Heart].
@@ -1746,6 +1791,14 @@ class DoraSolver {
         steer += this.pairPotential(board, this.clearTypes) * this.tunable.pairSteer;
       }
     }
+    // Work order 74: the shield rule clear_all, a per-rune demand: every shielded rune dissolves in the first batch.
+    if (this.shieldClearAll) {
+      steer += sim.shieldFirstCleared * this.tunable.firstComboSteer;
+      if (!sim.shieldFirstOk) {
+        clearAllOk = false;
+        steer += this.pairPotential(board, this.shieldTypes) * this.tunable.pairSteer;
+      }
+    }
     const firstWaveNoClear = this.firstWaveNoTypes.reduce((n, t) => n + sim.firstClearedByType[t], 0);
     const firstWaveNoOk = firstWaveNoClear === 0;
     if (this.firstWaveNoTypes.length > 0) {
@@ -1933,7 +1986,7 @@ class DoraSolver {
             && sc.firstWaveHaveEnhancedOk
             && sc.wantGroupOk;
           if ((this.minFirstCombos > 0 || this.minFirstAttrCombos > 0 || this.minFirstRunes > 0
-                || this.clearTypes.length > 0 || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0 || this.wantGroupType !== null)
+                || this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0 || this.wantGroupType !== null)
               && qualifies && constraintsOk && endOk && better(child, bestQualified)) bestQualified = child;
           // clearTypes, firstWaveNoTypes, and firstWaveHaveTypes are all
           // MANDATORY demands, unlike minFirstCombos/minFirstRunes which are
@@ -1943,7 +1996,7 @@ class DoraSolver {
           // required rune) can't make the final pick silently drop a
           // mandatory demand and fall all the way to the fully-unconstrained
           // `best`.
-          if ((this.clearTypes.length > 0 || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0)
+          if ((this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0)
               && sc.clearAllOk && sc.firstWaveNoOk && sc.firstWaveHaveOk && sc.firstWaveHaveEnhancedOk && constraintsOk && endOk && better(child, bestHardOnly)) {
             bestHardOnly = child;
           }
@@ -2711,7 +2764,7 @@ class RearrangeSolver {
     };
     const hasOptionalTarget = opts.minFirstCombos > 0 || opts.minFirstAttrCombos > 0
       || opts.minFirstRunes > 0 || opts.wantGroupType !== null;
-    const hasHardDemand = opts.clearTypes.length > 0 || opts.firstWaveNoTypes.length > 0 || opts.firstWaveHaveTypes.length > 0;
+    const hasHardDemand = opts.clearTypes.length > 0 || opts.firstWaveNoTypes.length > 0 || opts.firstWaveHaveTypes.length > 0 || this.scorer.shieldClearAll === true;
 
     for (const comp of components) {
       let beam = [board];
@@ -4260,5 +4313,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, applyDragSwap};
 }

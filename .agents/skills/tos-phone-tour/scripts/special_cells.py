@@ -23,15 +23,24 @@ blocked (NO_SOLVABLE= for every batch, or FIRST_WAVE_NO=) AND the first-batch ce
 BOARD_AFTER_ROW and FIRST_WAVE_CLEARED, hold none of that colour. A rune under the lock glow (state locked) is accepted
 when the plan log reports AVOID_CLEAR_RESULT (the predicted count of locked runes cleared, which the commander reads).
 
-Work order 62 (animated states by KIND, state_kinds.py): the glow of a sticky rune, the shield of a blessed (加護) rune and
+Work order 62 (animated states by KIND, state_kinds.py): the glow of a sticky rune, the glass shield (加護, state blessed) and
 the beam over a shot row animate, so no two frames show the same pixels. The user's answer for ONE cell names the kind (the
 crop becomes an exemplar of it). A cell is accepted when (1) state_kinds sees the kind with confidence, (2) a user answer
 for that state exists (known_states.KnownStates.kind_handling: any cell, the handling was given) and (3) the plan obeys the
 handling: sticky and shot cells (a touch stops the move, handling do not touch): the route does not start on, pass
 through or end on such a cell, and may end on it only when the plan marks the cell as electric (`^` in its board rows:
-the solver planned the stop) or says STOP_END_OK=x,y; blessed (plays as its base colour): the plan's letter at the cell is
+the solver planned the stop) or says STOP_END_OK=x,y; blessed (a glass shield, plays as its base colour): the plan's letter at the cell is
 the colour under the shield; thorn (the reader's `*`): the plan names the column in SEALED_COLS. One line per accepted cell
 goes to PreTouch.notes (drag.py logs it).
+
+Work order 74 (the glass shield is ONE state; user, 2026-12-12: "the 2 shield are the same", "definitely resolvable when match with 3"): the old state
+`shield` and the state `blessed` are one state, a glass shield (加護); an old answer `shield` is read as `blessed` (known_states.py). A shielded rune
+always dissolves when it is matched in three. What the PLAN does with it is the decision of the wave (the enemy skill): `clear_all` (every shielded
+rune in the first batch), `keep_one` / `keep:N` (at least N stay after the drag) or `clear_none` (none in any group). Every recognised glass shield
+(looked for on EVERY cell, flagged by the reader or not) is accepted only with (1) the user's answer for the state (handling normal) and (2) a plan
+log that names the decision and proves it: SHIELD_CELLS lists the cell, SHIELD_RESULT=cleared k of n (first batch j); rule R ok with R one of the
+four rules (the old floor `floor` is no decision), and the counts agree with BOARD_AFTER_ROW (the cells with `+`) and FIRST_WAVE_CLEARED. No plan
+rule: refused with the three choices (turn.py and spin_one.py stop earlier, `plan_handoff:shield_decision`).
 
 Work order 73 (frozen runes, user 2026-12-09 and 2026-12-12): a frozen rune can be moved, never dissolves and blocks a line it sits in.
 state_kinds.py recognises the full ice crystal on EVERY cell (the reader may call it an ordinary colour or an unknown cell, so its flag
@@ -127,6 +136,28 @@ def stop_end_ok(text):
     for m in re.finditer(r'^\[TOS\] STOP_END_OK=(.*)$', text or '', re.M):
         cells |= {tuple(map(int, p.split(','))) for p in m[1].split() if re.fullmatch(r'\d,\d', p)}
     return cells
+
+
+# Work order 74: the decision of a wave for the glass-shield (加護) runes. The plan or the command line names one of these (--shield-rule=...);
+# the solver log says which one it applied (SHIELD_RESULT=...; rule R ok).
+SHIELD_RULES = ('clear_all', 'keep_one', 'keep:N', 'clear_none')
+SHIELD_DECISION = ('Glass-shield runes (加護) are on the board and the wave has NO decision for them. Read the enemy skill text of this wave '
+                   '(what it says about the shielded runes), then give the wave ONE of: clear_all (every shielded rune dissolves in the first batch), '
+                   'keep_one or keep:N (shielded runes may dissolve, at least N stay after the drag), clear_none (no shielded rune is in any group). '
+                   'In a stage plan: wave solver field "shield-rule"; typed: --shield-rule=VALUE. A shielded rune always dissolves when it is matched in three; '
+                   'the rule is the decision of the wave, never a default.')
+
+
+def shield_cells(text):
+    """The cells of `[TOS] SHIELD_CELLS=x,y ...` (the glass-shield runes the solver knew before the drag), or None when the plan has no such line."""
+    m = re.search(r'^\[TOS\] SHIELD_CELLS=(\S.*?)(?: \(|$)', text or '', re.M)
+    return None if m is None else {tuple(map(int, p.split(','))) for p in m[1].split() if re.fullmatch(r'\d,\d', p)}
+
+
+def shield_result(text):
+    """(cleared, total, first, rule, ok) of `[TOS] SHIELD_RESULT=cleared k of n (first batch j); rule R ok`, or None."""
+    m = re.search(r'^\[TOS\] SHIELD_RESULT=cleared (\d+) of (\d+) \(first batch (\d+)\); rule (\S+) (ok|MISS)', text or '', re.M)
+    return None if m is None else (int(m[1]), int(m[2]), int(m[3]), m[4], m[5] == 'ok')
 
 
 def cv2_error():
@@ -274,6 +305,7 @@ class PreTouch:
         known |= self._enhanced(frame, flagged)
         known |= self._frozen(seen, flagged)
         known |= self._kinds(frame, found, flagged, known, seen)
+        self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
         return [c for c in cells if (c[0], c[1]) not in known]
 
@@ -426,6 +458,57 @@ class PreTouch:
                        f'no frozen rune is in any group of any batch (FROZEN_RESULT ok)')
         return cells
 
+    def _shield_rule(self, seen):
+        """Work order 74: the glass shields of the frame (state blessed, one state) are accepted only with the user's answer and a plan that
+        names the decision of the wave and proves it (module docstring). Looked for on EVERY cell: the reader may call such a rune plain.
+        Returns the set of the shielded cells; Refused otherwise."""
+        cells = {cell for cell, kinds in seen.cells.items() if any(s.state == 'blessed' and s.confident for s in kinds)}
+        if not cells:
+            return set()
+        where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
+        text = self.plan_text or ''
+        if re.search(r'^\[TOS\] PUZZLE_MASK=', text, re.M):
+            # A puzzle plan (an exact outlined shape) has its own planner and its own gates (a puzzle-outline frame is not judged cell by cell here);
+            # it has no --shield-rule, so no decision can be asked of it. Open item, backlog B4 (e); the replay of the recorded puzzle turn w9plan needs this.
+            self._note(f'glass shield (加護) at {where}: puzzle plan (PUZZLE_MASK), the shield decision of the wave does not apply to the puzzle planner')
+            return set()
+        self._kind_answer('blessed', cells, ORDINARY_HANDLING)
+        found = shield_result(text)
+        if found is None:
+            raise Refused(f'Glass-shield runes at {where}: the plan log has no SHIELD_RESULT line, so it names no decision for them. No touch. ' + SHIELD_DECISION)
+        cleared, total, first, rule, ok = found
+        if rule == 'floor' or not (rule in ('clear_all', 'keep_one', 'clear_none') or re.fullmatch(r'keep:[1-9]', rule)):
+            raise Refused(f'Glass-shield runes at {where}: the plan applied "{rule}", which is no decision of the wave. No touch. ' + SHIELD_DECISION)
+        if not ok:
+            raise Refused(f'Glass-shield runes at {where}: the plan does not meet its rule {rule} (SHIELD_RESULT ends in MISS). No touch.')
+        listed = shield_cells(text)
+        missing = sorted(cells - (listed or set()), key=lambda c: (c[1], c[0]))
+        if missing:
+            raise Refused('Glass-shield runes at ' + where + ' but the plan does not treat ' + ' '.join(f'{x},{y}' for x, y in missing)
+                          + ' as shielded (no SHIELD_CELLS= entry): its rule could be broken for them. Plan again with the shielded cells marked '
+                          '(turn.py and spin_one.py do it). No touch.')
+        after = {}
+        for m in re.finditer(r'^\[TOS\] BOARD_AFTER_ROW([0-4])=(.*)$', text, re.M):
+            for x, v in enumerate(m[2].split(',')):
+                after[(x, int(m[1]))] = v.strip()
+        batch = first_batch(text)
+        if len(after) != 30 or batch is None:
+            raise Refused(f'Glass-shield runes at {where}: the plan log lacks BOARD_AFTER_ROW or FIRST_WAVE_CLEARED, so its rule {rule} cannot be checked. No touch.')
+        carried = {c for c, v in after.items() if '+' in v}   # the shield travels with the rune: these are the shielded runes after the drag
+        if len(carried) != total or total < len(cells):
+            raise Refused(f'Glass-shield runes at {where}: the plan log shows {len(carried)} shielded cells after the drag but SHIELD_RESULT says {total} '
+                          f'({len(cells)} seen on the frame). No touch.')
+        in_first = len(carried & batch)
+        if in_first != first:
+            raise Refused(f'Glass-shield runes at {where}: SHIELD_RESULT says {first} in the first batch, FIRST_WAVE_CLEARED holds {in_first}. No touch.')
+        keep = 0 if rule in ('clear_all', 'clear_none') else 1 if rule == 'keep_one' else int(rule.split(':')[1])
+        broken = (rule == 'clear_all' and in_first != total) or (rule == 'clear_none' and cleared != 0) or (keep and total - cleared < keep)
+        if broken:
+            raise Refused(f'Glass-shield runes at {where}: rule {rule} is not met ({cleared} of {total} dissolve, {in_first} in the first batch). No touch.')
+        self._note(f'glass shield (加護) at {where}: the user answered blessed (plays as its base colour); the plan applies the decision of the wave: rule {rule}, '
+                   f'SHIELD_RESULT cleared {cleared} of {total} (first batch {first}) ok, shielded cells after the drag match BOARD_AFTER_ROW and FIRST_WAVE_CLEARED')
+        return cells
+
     def _kinds(self, frame, found, flagged, done, seen=None):
         """Work order 62: explain cells by the kind of their state. Returns the set of flagged cells that a kind explains.
 
@@ -464,17 +547,7 @@ class PreTouch:
                 self._kind_answer('thorn', [cell], None)
                 self._note(f'cell {cell[0]},{cell[1]}: thorn ({label}); the user answered thorn; the plan seals column {cell[0]} (SEALED_COLS)')
             if 'blessed' in kinds:
-                self._kind_answer('blessed', [cell], ORDINARY_HANDLING)
-                if '+' in flags:
-                    # Review 62 M1/M2: the reader's `+` is the old shield overlay, and the picture of blessed is the same. The user
-                    # has not said that the two are one state, so a `+` cell needs an answer for `shield` as well.
-                    # Review 62 round 2 (Medium): the handling is checked, not only that a rule exists. The old shield and the blessed
-                    # rune look the same, so the cell is played as its base colour only if BOTH answers say so.
-                    handling, reason = self._rules().kind_handling('shield')
-                    if handling is None:
-                        raise Refused(f'Rune state blessed at {cell[0]},{cell[1]} is flagged `+` (the old state shield looks the same): {reason}. '
-                                      'No touch. ' + ASK_KIND.format(cells=f'{cell[0]},{cell[1]}', state='shield'))
-                    self._kind_answer('shield', [cell], ORDINARY_HANDLING)   # a given handling must be the ordinary one too
+                self._kind_answer('blessed', [cell], ORDINARY_HANDLING)   # work order 74: one state (an old answer shield counts, known_states.py)
                 self._blessed_colour(frame, cell, kinds['blessed'])
             explained.add(cell)
         return explained
@@ -492,8 +565,7 @@ class PreTouch:
         planned = self.letters.get(cell)
         if planned is not None and planned != marks.LETTERS[colour]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the shield is {colour}. No touch.')
-        self._note(f'cell {cell[0]},{cell[1]}: blessed ({seen.detail}); plays as {colour}; the user answered blessed (plays as its base colour); '
-                   'the picture is the same as the old state shield')
+        self._note(f'cell {cell[0]},{cell[1]}: blessed ({seen.detail}); a glass shield (加護), plays as {colour}; the user answered blessed (plays as its base colour)')
         if not self.letters:
             self._note(f'cell {cell[0]},{cell[1]}: plan letter not checked (the plan has no BOARD_ROW lines)')
 
@@ -549,6 +621,27 @@ def frozen_gate(frame, route, plan_text, review=None):
     pre = PreTouch(None, review=review, route=route, plan_text=plan_text)
     pre._frozen(pre._recognise(frame), set())
     return pre.notes
+
+
+def shield_gate(frame, route, plan_text, review=None):
+    """Work order 74, for callers that do not run PreTouch (the fast loop of turn.py): the glass shields of FRAME are accepted only with the user's
+    answer and a plan that names the decision and proves it (module docstring). Returns the log lines; raises Refused."""
+    pre = PreTouch(None, review=review, route=route, plan_text=plan_text)
+    pre._shield_rule(pre._recognise(frame))
+    return pre.notes
+
+
+def shield_seen(seen):
+    """The cells that the recogniser sees as a glass shield (state blessed, confident); SEEN is a state_kinds.Recognised."""
+    return {cell for cell, kinds in seen.cells.items() if any(s.state == 'blessed' and s.confident for s in kinds)}
+
+
+def blessed_answered(review=None):
+    """(True, '') when the user answered the state blessed (the glass shield, old name shield too) with the ordinary handling, else (False, reason)."""
+    handling, reason = PreTouch(None, review=review)._rules().kind_handling('blessed')
+    if handling is None:
+        return False, reason
+    return (True, '') if handling == ORDINARY_HANDLING else (False, f'the user answered the handling "{handling}" for the glass shield, this check only knows "{ORDINARY_HANDLING}"')
 
 
 def frozen_answered(review=None):

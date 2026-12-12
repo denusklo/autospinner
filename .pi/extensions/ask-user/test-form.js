@@ -448,7 +448,7 @@ function suite(name, lib) {
 
   // ---- work order 50: pictures without terminal image support (half blocks), state rules, contact sheet ----------
   const noImages = !lib.getCapabilities().images;
-  const STATE_IDS = ['normal', 'enhanced', 'frozen', 'fogged', 'shocked', 'locked', 'weathered', 'bubble', 'shattered', 'briar', 'thorn', 'shield', 'curse', 'iced', 'hurricane', 'burning', 'edge_no_clear', 'no_solvable', 'hidden', 'monochrome', 'disguised', 'race_mark', 'disaster_mark', 'go', 'end', 'puzzle_outline', 'new'];
+  const STATE_IDS = ['normal', 'enhanced', 'frozen', 'fogged', 'shocked', 'locked', 'weathered', 'bubble', 'shattered', 'briar', 'thorn', 'blessed', 'curse', 'iced', 'hurricane', 'burning', 'edge_no_clear', 'no_solvable', 'hidden', 'monochrome', 'disguised', 'race_mark', 'disaster_mark', 'go', 'end', 'puzzle_outline', 'new'];
   const TYPE_IDS = ['water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown'];
   const withPictures = () => {
     const state_info = {};
@@ -731,6 +731,17 @@ function suite(name, lib) {
     const plain = make({ ...prepared, existing_answer: { base: 'wood', states: ['normal'], handling: 'must clear' } }, undefined);
     plain.send('tab', 'tab', 'tab', 'tab', 'enter');
     assert.equal(require('./logic.js').buildPayload({ ...prepared, bases: PREPARED.bases, handling: PREPARED.handling }, plain.value).extra, undefined);
+  });
+
+  test('work order 74: an old shield answer opens as blessed (one state, a glass shield); shield is not offered', () => {
+    const prepared = { ...PREPARED, crop, states: ['normal', 'shield', 'blessed', 'new'] };
+    const r = make({ ...prepared, existing_answer: { base: 'dark', states: ['shield'], handling: 'normal (no special rule)', extra: {} } }, undefined);
+    assert.match(r.comp.render(100).join(NL), /2 States: blessed/);
+    r.send('tab', 'tab');                                          // to the states list: no shield entry
+    r.send('shiftTab', 'shiftTab');
+    assert.doesNotMatch(r.comp.render(100).join(NL), /shield/);
+    const both = make({ ...prepared, existing_answer: { base: 'dark', states: ['shield', 'blessed'], handling: 'normal (no special rule)', extra: {} } }, undefined);
+    assert.match(both.comp.render(100).join(NL), /2 States: blessed(?!;)/);   // the two names are one state: no repeat
   });
 
   test('done is called once even if keys keep arriving', () => {

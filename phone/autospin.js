@@ -265,6 +265,18 @@
  *   node phone/autospin.js --ignore-shield    # drop the shield floor entirely: shielded runes
  *                                             # become normal runes of their element (all may
  *                                             # dissolve; no ">=1 must survive" constraint).
+ *   node phone/autospin.js --shield-rule=clear_all|keep_one|keep:N|clear_none
+ *                                             # work order 74: the glass shield (加護, one state; a shielded rune
+ *                                             # ALWAYS dissolves when matched in three) and what the WAVE wants done
+ *                                             # with such runes (the enemy skill decides, never a default):
+ *                                             # clear_all = every shielded rune dissolves in the FIRST batch;
+ *                                             # keep_one / keep:N = shielded runes may dissolve, at least N remain after
+ *                                             # the whole drag; clear_none = no shielded rune in any group of any batch.
+ *                                             # Per RUNE (the shield travels with the rune: a shielded Dark and a plain
+ *                                             # Dark differ). Board file token `d+` = shielded Dark; turn.py passes
+ *                                             # --mark-cells=x,y:d@. The log ends with SHIELD_RESULT=cleared k of n
+ *                                             # (first batch j); rule R ok|MISS (MISS: ABORT=shield-rule). Without the
+ *                                             # flag the old floor stays (every colour keeps >= 1 shielded rune).
  *   node phone/autospin.js --after-spin-kill  # ignores every other flag/solver: after recognizing
  *                                             # the board, moves ONE cell into any free neighbor,
  *                                             # holds (never sends the release), screenshots it
@@ -357,7 +369,7 @@ function manualTouch(fromFile = false) {
 }
 const fs = require('fs');
 const path = require('path');
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule } = require('../algorithm.js');
 const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
@@ -1607,14 +1619,15 @@ function readBoardFromFile(file) {
     const tokens = line.split(/[\s,]+/).filter(Boolean);
     if (tokens.length !== 6) throw new Error(`row ${gy} needs 6 cells, got ${tokens.length}`);
     return tokens.map((tok, gx) => {
-      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, flags = 0, frozenLevel = null;
+      let core = tok.toLowerCase(), thorn = false, electric = false, iced = false, frozen = false, enhanced = false, shield = false, flags = 0, frozenLevel = null;
       // Work order 73: `#1`, `#2`, `#3` = frozen with that level (turns until it thaws). The level has no effect on one drag; it is logged.
       const levelMatch = /#([123])$/.exec(core);
       if (levelMatch) { frozenLevel = Number(levelMatch[1]); core = core.slice(0, -1); }
-      while (/[*!x^~#se]$/.test(core)) {
+      while (/[*!x^~#se+]$/.test(core)) {
         const s = core.slice(-1);
         if (s === 's') flags |= CELL_FLAGS.TOUCH_ENDS;   // work order 61: a touch ends the move here (shot row, sticky rune)
         if (s === 'e') enhanced = true;                   // work order 61: enhanced rune (white sparkle)
+        if (s === '+') shield = true;                     // work order 74: glass shield (加護); the same suffix as the label `Dark+`
         if (s === '*') thorn = true;
         if (s === '!') flags |= CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
         if (s === 'x') flags |= CELL_FLAGS.NO_DISSOLVE;
@@ -1625,7 +1638,7 @@ function readBoardFromFile(file) {
       }
       const type = /^[0-5]$/.test(core) ? Number(core) : TYPE_LETTERS.indexOf(core);
       if (type === -1) throw new Error(`bad token "${tok}" at (${gx},${gy})`);
-      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, flags, dist: 0, rgb: null, darkPct: null };
+      return { type, thorn, electric, iced, frozen, frozenLevel, enhanced, shield, flags, dist: 0, rgb: null, darkPct: null };
     });
   });
 }
@@ -2147,10 +2160,10 @@ function policyKind(args) {
   const has = name => args.some(a => a === name || a.startsWith(name + '='));
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
-  if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced')) return 'colour-shield';
+  if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
   return 'plain';
 }
-const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|first-wave|start-end|no-route)|NOT_FOUND/;
+const POLICY_STEP_DOWN = /ABORT=(first-combos|total-combos|first-attr-combos|first-runes|clear-all|shield-rule|first-wave|start-end|no-route)|NOT_FOUND/;
 const policyBetter = (a, b) => b === null || a.combos > b.combos || (a.combos === b.combos && (a.first > b.first || (a.first === b.first && a.moves < b.moves)));
 async function runComboPolicy(args) {
   const flagList = args.filter(a => a.startsWith('--combo-policy'));
@@ -2286,7 +2299,8 @@ async function mainSolve() {
       // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
       // Work order 52: --mark-cells also works with --spin-frame (an enhanced rune read as Water^ that turn.py or spin_one.py confirmed).
       (!spinFrame && /^--(?:start|end)=[0-5],[0-4]$/.test(s)) ||
-      (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:#[1-3]?)?(?:\+[0-5],[0-4]:[wfgldh](?:#[1-3]?)?){0,29}$/.test(s)) ||
+      (/^--mark-cells=[0-5],[0-4]:[wfgldh](?:#[1-3]?|@)?(?:\+[0-5],[0-4]:[wfgldh](?:#[1-3]?|@)?){0,29}$/.test(s)) ||
+      /^--shield-rule=(?:clear_all|keep_one|clear_none|keep:[1-9])$/.test(s) ||   // work order 74: what the wave wants done with the glass-shield (加護) runes
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
       /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || s === '--ladder')) {
@@ -2320,14 +2334,16 @@ async function mainSolve() {
         const [mx, my] = pos.split(',').map(Number);
         // Work order 73: `w#` / `w#2` = a frozen rune (turn.py: kind frozen, state_kinds.py) of that base colour and optional level.
         const frozenMark = /^([wfgldh])#([123])?$/.exec(letterPart);
-        const letter = frozenMark ? frozenMark[1] : letterPart;
-        turnCells[my][mx] = { type: TYPE_LETTERS.indexOf(letter), thorn: false, electric: false, iced: false, frozen: !!frozenMark, frozenMarked: !!frozenMark, frozenLevel: frozenMark && frozenMark[2] ? Number(frozenMark[2]) : null, flags: 0, dist: 0, rgb: null, darkPct: null };
+        // Work order 74: `d@` = a glass-shield (加護) rune of that base colour (turn.py: kind blessed, state_kinds.py, and the user's answer).
+        const shieldMark = /^([wfgldh])@$/.exec(letterPart);
+        const letter = frozenMark ? frozenMark[1] : shieldMark ? shieldMark[1] : letterPart;
+        turnCells[my][mx] = { type: TYPE_LETTERS.indexOf(letter), thorn: false, electric: false, iced: false, shield: !!shieldMark, shieldMarked: !!shieldMark, frozen: !!frozenMark, frozenMarked: !!frozenMark, frozenLevel: frozenMark && frozenMark[2] ? Number(frozenMark[2]) : null, flags: 0, dist: 0, rgb: null, darkPct: null };
         placed.push(`${mx},${my}:${letterPart}`);
       }
       console.log('[TOS] MARK_CELLS=' + placed.join(' ') + ' (reader label replaced by the plain colour that marks.py read under a known mark)');
     }
     for (const [y, row] of turnCells.entries()) for (const [x, c] of row.entries()) {
-      if (!c.frozenMarked && (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c)))) {   // work order 73: a frozen mark of turn.py is the one label with a `#`
+      if (!c.frozenMarked && !c.shieldMarked && (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c)))) {   // work order 73: a frozen mark of turn.py is the one label with a `#`; work order 74: a shield mark has `+`
         // Only with --inspect-cells --cell-rgb (freeze_live): the label and mean colour of every cell,
         // so a caller can judge an enhanced rune that a single frame reads as an electric candidate.
         if (args.includes('--inspect-cells') && args.includes('--cell-rgb')) {
@@ -2600,7 +2616,39 @@ async function mainSolve() {
     if (curseCells.length) console.log('[TOS] CURSE_CELLS=' + curseCells.join(' ') + ' (must never dissolve, any wave — travels WITH the rune, enforced via solver CURSE_BASE board value, not position; User unsure if locked to one element in future battles)');
     const shieldCellsList = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.shield) shieldCellsList.push(`${gx},${gy}`); }));
-    if (shieldCellsList.length) console.log('[TOS] SHIELD_CELLS=' + shieldCellsList.join(' ') + ' (dissolves normally, travels with the rune; solver enforces >=1 shielded rune of each color must survive every wave — not a full freeze)');
+    // Work order 74 (user, 2026-12-12: the two pictures of a shield are ONE state, a glass shield (加護); it always dissolves when it is matched in
+    // three): what the plan should do with such runes comes from the enemy skill of the wave, never from the state. --shield-rule:
+    //   clear_all   every shielded rune dissolves in the FIRST batch;   keep_one / keep:N   shielded runes may dissolve, at least N remain after
+    //   the whole drag;   clear_none   no shielded rune is in any group of any batch.
+    // The rule is per RUNE (the shield travels with the rune): a shielded Dark and a plain Dark differ. Without --shield-rule the old floor stays
+    // (every colour keeps >= 1 shielded rune); turn.py and spin_one.py never run without a decision when shields are on the board.
+    const shieldRuleText = argValue('--shield-rule');
+    let shieldRule = null;
+    if (shieldRuleText !== null) {
+      shieldRule = parseShieldRule(shieldRuleText);
+      if (shieldRule === null) {
+        console.log('[TOS] ABORT=shield-rule-invalid --shield-rule must be clear_all, keep_one, keep:N (1 to 9) or clear_none, got "' + shieldRuleText + '" (no touch sent)');
+        return;
+      }
+    }
+    const shieldRuleName = shieldRule === null ? 'floor' : shieldRule.mode === 'keep' ? (shieldRule.keep === 1 ? 'keep_one' : `keep:${shieldRule.keep}`) : shieldRule.mode;
+    BoardSimulator.shieldRule = shieldRule;   // read by every BoardSimulator.resolve (and handed to the worker threads by parallel.js); null = the old floor
+    const shieldRunes = cells.flat().filter(c => c.shield && !c.frozen && !c.hurricane && !c.curse).length;   // the runes that carry the shield value on the solver board
+    if (shieldRule !== null) {
+      if (shieldRule.mode === 'keep' && shieldRunes > 0 && shieldRule.keep > shieldRunes) {
+        console.log(`[TOS] ABORT=shield-rule-keep-impossible keep ${shieldRule.keep} shielded runes, the board has ${shieldRunes} (no touch sent)`);
+        return;
+      }
+      console.log(`[TOS] SHIELD_RULE=${shieldRuleName} (${{clear_all: 'every shielded rune dissolves in the first batch', clear_none: 'no shielded rune is in any group of any batch', keep: `shielded runes may dissolve, at least ${shieldRule.keep} remain after the drag`}[shieldRule.mode]}; ${shieldRunes} shielded rune(s) on the board)`);
+    }
+    if (shieldCellsList.length) console.log('[TOS] SHIELD_CELLS=' + shieldCellsList.join(' ') + (shieldRule === null
+      ? ' (dissolves normally, travels with the rune; no --shield-rule: the old floor keeps >=1 shielded rune of each color after every wave)'
+      : ' (a glass shield: dissolves normally when matched in three, travels with the rune; the rule is --shield-rule=' + shieldRuleName + ')'));
+    // The rule as a check on a simulated result (one place, used by the escalation ladder and by the final gate).
+    const shieldRuleOk = sim => shieldRule === null ? !sim.shieldViolated
+      : shieldRule.mode === 'clear_all' ? sim.shieldFirstOk
+      : shieldRule.mode === 'clear_none' ? sim.shieldCleared === 0
+      : sim.shieldTotalAll === 0 || sim.shieldTotalAll - sim.shieldCleared >= shieldRule.keep;
     // Briar cells (2026-07-12, User-stated): POSITIONAL (stays with the cell,
     // unlike shield/curse) — touching/dragging through and dissolving are
     // both fine, the ONLY rule is the drag must not END on one of these
@@ -3098,8 +3146,10 @@ async function mainSolve() {
       // beam width, and without this gate the solver grinds through beam +
       // planner escalation before aborting.
       const haveTotals = firstWaveHaveTypes.map(t => {
-        const usableCells = cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane && !c.curse);
-        const shieldN = usableCells.filter(c => c.shield).length;
+        // Work order 74: the old floor (one shielded rune per colour stays) exists only without --shield-rule. With a rule: clear_all and keep:N leave
+        // no per-colour floor (keep:N is checked on the whole drag by the final gate), clear_none makes the shielded runes unusable for a group.
+        const usableCells = cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane && !c.curse && !(shieldRule !== null && shieldRule.mode === 'clear_none' && c.shield));
+        const shieldN = shieldRule === null ? usableCells.filter(c => c.shield).length : 0;
         return {t, n: usableCells.length, shieldN, plainN: usableCells.length - shieldN};
       });
       // Work order 47: with three or more colours, a colour that has fewer runes than one line needs cannot be
@@ -3182,8 +3232,8 @@ async function mainSolve() {
       let maxAttr = 0;
       for (const t of [0, 1, 2, 3, 4]) {
         if (noSolvableTypes.includes(t) || firstWaveNoTypes.includes(t)) continue;
-        const usableCells = cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane && !c.curse);
-        const shieldN = usableCells.filter(c => c.shield).length;
+        const usableCells = cells.flat().filter(c => c.type === t && !c.frozen && !c.hurricane && !c.curse && !(shieldRule !== null && shieldRule.mode === 'clear_none' && c.shield));   // work order 74: see the first-wave-have gate
+        const shieldN = shieldRule === null ? usableCells.filter(c => c.shield).length : 0;
         const dissolvable = usableCells.length - (shieldN > 0 ? 1 : 0);
         maxAttr += Math.floor(Math.max(0, dissolvable) / (isTwoMatch(t) ? 2 : 3));
       }
@@ -3475,6 +3525,11 @@ async function mainSolve() {
       return firstWaveHaveTypes.some(t => sim.firstClearedByType[t] === 0) || sim.reserveViolated;
     };
 
+    const shieldRuleMissed = (s = sol) => {
+      if (shieldRule === null) return false;
+      return !shieldRuleOk(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null }));
+    };
+
     const firstWaveHaveEnhancedMissed = (s = sol) => {
       if (firstWaveHaveEnhancedTypes.length === 0) return false;
       const sim = BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null, trackEnhanced: true });
@@ -3540,6 +3595,7 @@ async function mainSolve() {
       if (firstWaveNoMissed(s)) why.push('first-wave-no');
       if (firstWaveHaveMissed(s)) why.push('first-wave-have');
       if (firstWaveHaveEnhancedMissed(s)) why.push('first-wave-have-enhanced');
+      if (shieldRuleMissed(s)) why.push('shield-rule');
       if (pins && s.moves.length > 0) {
         const first = s.path[0], last = s.path[s.path.length - 1];
         if (startCell && !(first.x === startCell.x && first.y === startCell.y)) why.push('start');
@@ -3769,9 +3825,14 @@ async function mainSolve() {
     if (curseCells.length) {
       console.log('[TOS] CURSE_RESULT=' + (afterSim.curseViolated ? 'MISS' : 'ok'));
     }
-    if (shieldCellsList.length) {
+    if (shieldCellsList.length || shieldRule !== null) {
+      // Work order 74: `cleared k of n` counts the shielded runes that dissolve in ALL batches of the simulated drag, `first batch j` in the
+      // first batch; the rule that was applied and ok / MISS (turn.py and the pre-touch check of special_cells.py read this line).
       const shieldTypesPresent = afterSim.shieldTotal.map((n, t) => ({ t, n })).filter(o => o.n > 0);
-      console.log('[TOS] SHIELD_RESULT=' + shieldTypesPresent.map(o => `${TYPE_NAMES[o.t]}:${afterSim.shieldRemaining[o.t]}/${o.n}`).join(',') + (afterSim.shieldViolated ? ' MISS' : ' ok'));
+      console.log(`[TOS] SHIELD_RESULT=cleared ${afterSim.shieldCleared} of ${afterSim.shieldTotalAll} (first batch ${afterSim.shieldFirstCleared}); rule ${shieldRuleName} ${shieldRuleOk(afterSim) ? 'ok' : 'MISS'}`
+        );
+      // drag.py wants every *_RESULT line to end in ok: the per-colour detail of the old floor is a line of its own
+      if (shieldRule === null && shieldTypesPresent.length) console.log('[TOS] SHIELD_FLOOR=' + shieldTypesPresent.map(o => `${TYPE_NAMES[o.t]}:${afterSim.shieldRemaining[o.t]}/${o.n}`).join(',') + ' (shielded runes left / before, per colour; the old floor wants >= 1 of each)');
     }
     if (avoidClearTypes.length) {
       const counts = avoidClearTypes.map(t => `${TYPE_NAMES[t]}:${afterSim.totalClearedByType[t]}`);
@@ -3893,6 +3954,11 @@ async function mainSolve() {
         console.log(`[TOS] ABORT=clear-all ${unmet.join('; ')} (no touch sent; DoraSolver AND the coverage planner both fell short; ${retryHint}; if a required rune is stuck in a sealed/no-dissolve cell it may be impossible.)`);
         return;
       }
+    }
+
+    if (shieldRule !== null && !shieldRuleOk(afterSim)) {
+      console.log(`[TOS] ABORT=shield-rule rule ${shieldRuleName} is not met: ${afterSim.shieldCleared} of ${afterSim.shieldTotalAll} shielded runes dissolve (${afterSim.shieldFirstCleared} in the first batch) (no touch sent; ${retryHint})`);
+      return;
     }
 
     if (firstWaveNoTypes.length > 0) {

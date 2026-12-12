@@ -51,7 +51,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   const question = typeof prepared.question === 'string' && prepared.question.trim() ? prepared.question : null;
   const free = Boolean(question);                       // a question text means a free-text answer, with or without options
   const bases = list(prepared.bases);
-  const states = list(prepared.states).filter((x) => x !== 'elf_mark');   // old spelling: the form shows Race rune
+  const states = list(prepared.states).filter((x) => x !== 'elf_mark' && x !== 'shield');   // old spellings: the form shows Race rune and Glass shield (work order 74: shield and blessed are one state)
   const frozenLevels = list(prepared.frozen_levels).length ? list(prepared.frozen_levels) : logic.FROZEN_LEVELS;
   const races = list(prepared.races).length ? list(prepared.races) : logic.RACES;
   const handling = list(prepared.handling);
@@ -124,6 +124,9 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
         if (names.includes('elf_mark')) {                     // an old elf_mark label reads as race_mark with race 妖精類
           names = names.map((x) => (x === 'elf_mark' ? 'race_mark' : x)).filter((x, i, all) => all.indexOf(x) === i);
           if (!form.extra.race) form.extra.race = '妖精類';
+        }
+        if (names.includes('shield')) {                       // work order 74: an old shield label reads as blessed (the one state, a glass shield 加護)
+          names = names.map((x) => (x === 'shield' ? 'blessed' : x)).filter((x, i, all) => all.indexOf(x) === i);
         }
         form.states = names.filter((x) => states.includes(x) && x !== 'new');
         const custom = names.filter((x) => !states.includes(x));

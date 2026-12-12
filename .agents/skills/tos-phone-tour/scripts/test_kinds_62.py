@@ -203,7 +203,14 @@ class Answers(unittest.TestCase):
 
 STICKY = [('sticky', 'water', DO_NOT_TOUCH)]
 BLESSED = [('blessed', 'dark', ORDINARY, 'blessed-w4b-20.png')]
-SHIELD = [('shield', 'dark', ORDINARY, 'blessed-w4b-31.png')]
+OLD_SHIELD = [('shield', 'dark', ORDINARY, 'blessed-w4b-31.png')]   # work order 74: the old state name; it is the same state as blessed
+RULES = ('clear_all', 'keep_one', 'clear_none')
+
+
+def rule_plan(name, rule):
+    """The plan log of the solver for the board of wave NAME (w6, w7: eight shielded Dark) with the decision RULE (fixtures/kinds-62/NAME-RULE-plan.log:
+    `node phone/autospin.js --board FILE --dry --shield-rule=RULE`, the board is relic-run/w6.board or w7.board with `d+` on the eight shielded cells)."""
+    return (FIX/f'{name}-{rule}-plan.log').read_text(encoding='utf-8-sig')
 THORN = [('thorn', 'heart', DO_NOT_TOUCH, 'sticky-heart-139.png')]
 SHOT = [('shot', 'heart', DO_NOT_TOUCH, 'blessed-w6b-53.png')]
 
@@ -332,34 +339,116 @@ class Enhanced(Answers):
 
 @model
 class Blessed(Answers):
-    """Case c (wave 4 bar 2, w6ref.png and w7ref.png): 加護 shields after the Pandora active, thorn columns."""
+    """Case c (wave 4 bar 2, w6ref.png and w7ref.png): 加護 shields after the Pandora active, thorn columns. Work order 74: ONE state, a glass
+    shield; the wave decides what the plan does with it (clear_all, keep_one, clear_none), and the plan log must say which."""
 
     def test_w6_needs_the_blessed_answer_then_passes(self):
-        self.assertIn('no user answer for the state blessed', self.refused('w6'))
-        pre = self.accepted('w6', answers=BLESSED)
+        plan = rule_plan('w6', 'clear_all')
+        self.assertIn('no user answer for the state blessed', self.refused('w6', plan))
+        pre = self.accepted('w6', plan, answers=BLESSED)
         self.assertEqual(len([n for n in pre.notes if 'blessed' in n and 'plays as Dark' in n]), 8)
 
+    def test_each_of_the_three_decisions_is_accepted_with_its_own_line(self):
+        for n, rule in enumerate(RULES):
+            with self.subTest(rule=rule):
+                self.review = self.data/f'review-rule-{n}'
+                pre = self.accepted('w6', rule_plan('w6', rule), answers=BLESSED)
+                lines = [x for x in pre.notes if x.startswith('glass shield')]
+                self.assertEqual(len(lines), 1)
+                self.assertIn(f'rule {rule}', lines[0]); self.assertIn('SHIELD_RESULT cleared', lines[0])
+
+    def test_a_plan_without_a_decision_is_refused_with_the_three_choices(self):
+        """The recorded hand plan of wave 4 bar 2 has no SHIELD_RESULT: the shields are on the board and the plan names no decision."""
+        text = self.refused('w6', answers=BLESSED)
+        self.assertIn('no SHIELD_RESULT line', text)
+        for choice in ('clear_all', 'keep_one', 'clear_none', 'enemy skill'):
+            self.assertIn(choice, text)
+
+    def test_the_old_floor_is_no_decision(self):
+        plan = rule_plan('w6', 'clear_all').replace('rule clear_all ok', 'rule floor ok')
+        self.assertIn('"floor", which is no decision', self.refused('w6', plan, BLESSED))
+
+    def test_a_plan_that_does_not_meet_its_rule_is_refused(self):
+        lie = rule_plan('w6', 'clear_all').replace('rule clear_all ok', 'rule keep_one ok')          # eight of eight dissolve: keep_one is broken
+        self.assertIn('rule keep_one is not met (8 of 8 dissolve', self.refused('w6', lie, BLESSED))
+        lie = rule_plan('w6', 'keep_one').replace('rule keep_one ok', 'rule clear_all ok')           # first batch 0 of 8: clear_all is broken
+        self.assertIn('rule clear_all is not met', self.refused('w6', lie, BLESSED))
+        lie = rule_plan('w6', 'keep_one').replace('rule keep_one ok', 'rule clear_none ok')          # six dissolve: clear_none is broken
+        self.assertIn('rule clear_none is not met', self.refused('w6', lie, BLESSED))
+        miss = rule_plan('w6', 'clear_all').replace('rule clear_all ok', 'rule clear_all MISS')
+        with self.assertRaises(ValueError) as caught:   # drag.route refuses any log with a MISS first (a plan with a route that was cut)
+            route_of(miss)
+        self.assertIn('MISS', str(caught.exception))
+        self.answer(*BLESSED[0])
+        ref = self.data/'w6-ref.png'
+        cv2.imwrite(str(ref), frame_of('w6'))
+        pre = special_cells.PreTouch(ref, review=self.review, route=route_of(rule_plan('w6', 'clear_all')), plan_text=miss)   # the pre-touch check on its own
+        with self.assertRaises(special_cells.Refused) as caught:
+            pre.preflight()
+        self.assertIn('ends in MISS', str(caught.exception))
+
+    def test_the_counts_must_agree_with_the_board_after_the_drag_and_the_first_batch(self):
+        plan = rule_plan('w6', 'clear_all')
+        self.assertIn('SHIELD_RESULT says 7 in the first batch', self.refused('w6', plan.replace('(first batch 8)', '(first batch 7)'), BLESSED))
+        self.assertIn('shielded cells after the drag but SHIELD_RESULT says 7', self.refused('w6', plan.replace('cleared 8 of 8', 'cleared 7 of 7').replace('(first batch 8)', '(first batch 8)'), BLESSED))
+        # a cell the solver did not know as shielded: the rule could be broken for it
+        shortened = '\n'.join(('[TOS] SHIELD_CELLS=2,0 3,0 5,0 2,1 3,1 4,1 1,2 (a glass shield)' if l.startswith('[TOS] SHIELD_CELLS=') else l) for l in plan.splitlines()) + '\n'
+        self.assertIn('does not treat 1,4 as shielded', self.refused('w6', shortened, BLESSED))
+        self.assertIn('does not treat', self.refused('w6', '\n'.join(l for l in plan.splitlines() if not l.startswith('[TOS] SHIELD_CELLS=')) + '\n', BLESSED))
+
+    def test_the_decision_is_checked_for_a_shield_the_reader_does_not_flag(self):
+        """The reader may call a shielded rune plain; the recogniser sees every cell, so the plan still has to name the decision."""
+        pre = self.pretouch('w6', plan_of('w6'), BLESSED, inspector=lambda frame: [])
+        with self.assertRaises(special_cells.Refused) as caught:
+            pre.preflight()
+        self.assertIn('no SHIELD_RESULT line', str(caught.exception))
+        self.review = self.data/'review-unflagged'
+        pre = self.pretouch('w6', rule_plan('w6', 'clear_none'), BLESSED, inspector=lambda frame: [])
+        pre.preflight()
+        self.assertTrue(any(x.startswith('glass shield') and 'rule clear_none' in x for x in pre.notes))
+
     def test_w7_needs_blessed_and_thorn_then_passes_with_a_line_for_each_cell(self):
-        self.assertIn('blessed', self.refused('w7'))
-        self.assertIn('state thorn', self.refused('w7', answers=BLESSED))
-        text = self.refused('w7', answers=BLESSED + THORN)   # review 62 M2: the `+` cell (5,0) looks like the old shield
-        self.assertIn('old state shield looks the same', text); self.assertIn('state shield', text)
-        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
+        plan = rule_plan('w7', 'clear_none')
+        self.assertIn('blessed', self.refused('w7', plan))
+        self.assertIn('state thorn', self.refused('w7', plan, BLESSED))
+        pre = self.accepted('w7', plan, answers=BLESSED + THORN)   # work order 74: one state, no second answer for the old name
         text = '\n'.join(pre.notes)
         self.assertEqual(len([n for n in pre.notes if ': blessed' in n]), 8)
         self.assertIn('thorn', text); self.assertIn('seals column 0', text); self.assertIn('seals column 5', text)
         self.assertIn('colour under the mark at (0, 0) is not readable', text)
+        self.assertIn('rule clear_none', text)
+
+    def test_the_old_name_shield_is_the_same_state(self):
+        """Work order 74: an answer for the old state name `shield` is an answer for the state blessed (and the other way round)."""
+        for n, (answers, label) in enumerate(((OLD_SHIELD, 'shield'), (BLESSED, 'blessed'), (OLD_SHIELD + BLESSED, 'both'))):
+            with self.subTest(answered=label):
+                self.review = self.data/f'review-name-{n}'
+                pre = self.accepted('w6', rule_plan('w6', 'clear_all'), answers=answers)
+                self.assertEqual(len([x for x in pre.notes if ': blessed' in x]), 8)
+        rules = known_states.KnownStates(self.review)
+        self.assertEqual(rules.kind_handling('blessed'), (ORDINARY, ''))
+        self.assertEqual(rules.lookup('dark', 'shield').reason, rules.lookup('dark', 'blessed').reason)
+        self.assertEqual(len(rules.exemplars('blessed')), 2)   # both crops teach the one kind
+
+    def test_old_and_new_answers_with_different_handling_conflict(self):
+        """One state, one handling: `shield` must clear and `blessed` normal contradict each other and open nothing."""
+        for n, handling in enumerate(('do not touch', 'must clear', 'must not clear', 'clear only if useful')):
+            with self.subTest(handling=handling):
+                self.review = self.data/f'review-conflict-{n}'
+                text = self.refused('w6', rule_plan('w6', 'clear_all'), BLESSED + [('shield', 'dark', handling, 'blessed-w4b-31.png')])
+                self.assertIn('different handling', text); self.assertIn('No touch', text)
 
     def test_a_blessed_rune_plays_as_its_base_colour_the_plan_must_agree(self):
-        plan = compose('w6', extra=''.join(f'[TOS] BOARD_ROW{y}=' + ','.join('Light' if (x, y) == (2, 0) else 'Dark' for x in range(6)) + '\n' for y in range(5)))
+        plan = rule_plan('w6', 'clear_all') + ''.join(f'[TOS] BOARD_ROW{y}=' + ','.join('Light' if (x, y) == (2, 0) else 'Dark' for x in range(6)) + '\n' for y in range(5))
+        plan = plan.replace('[TOS] DRY_RUN=1 (no touch sent)\n', '') + '[TOS] DRY_RUN=1\n'
         self.assertIn('plan has l at (2, 0) but the rune under the shield is Dark', self.refused('w6', plan, BLESSED))
 
     def test_only_the_ordinary_handling_is_known(self):
-        self.assertIn('only knows "normal (no special rule)"', self.refused('w6', answers=[('blessed', 'dark', DO_NOT_TOUCH, 'blessed-w4b-20.png')]))
+        self.assertIn('only knows "normal (no special rule)"', self.refused('w6', rule_plan('w6', 'clear_all'), answers=[('blessed', 'dark', DO_NOT_TOUCH, 'blessed-w4b-20.png')]))
 
     def test_a_thorn_column_the_plan_does_not_seal_stays_unknown(self):
-        plan = compose('w7').replace('SEALED_COLS=[0,5]', 'SEALED_COLS=[0]')
-        self.assertIn('no unique user answer for these pixels', self.refused('w7', plan, BLESSED + THORN + SHIELD))
+        plan = rule_plan('w7', 'clear_all').replace('SEALED_COLS=[0,5]', 'SEALED_COLS=[0]')
+        self.assertIn('no unique user answer for these pixels', self.refused('w7', plan, BLESSED + THORN))
 
 
 @model
@@ -367,23 +456,23 @@ class Skull(Answers):
     """Case d: the colour under a skull on a thorn cannot be read; that matters only if the cell is played."""
 
     def test_a_cell_off_the_route_and_out_of_the_first_batch_is_accepted_with_a_line(self):
-        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
+        pre = self.accepted('w7', rule_plan('w7', 'clear_all'), answers=BLESSED + THORN)
         self.assertEqual(len([n for n in pre.notes if 'not readable' in n]), 1)
 
     def test_a_cell_on_the_route_is_refused(self):
-        text = self.refused('w8', answers=BLESSED + THORN + SHIELD)   # the recorded plan of w8 runs over 0,0
+        text = self.refused('w8', answers=BLESSED + THORN)   # the recorded plan of w8 runs over 0,0
         self.assertIn('not readable', text); self.assertIn('FIRST_WAVE_CLEARED', text)
         self.assertIn((0, 0), route_of(plan_of('w8')))
 
     def test_a_cell_in_the_first_batch_is_refused(self):
         plan = compose('w7')
         batch = [l for l in plan.splitlines() if 'FIRST_WAVE_CLEARED=' in l][0]
-        self.assertIn('not readable', self.refused('w7', plan.replace(batch, batch + ' 0,0'), BLESSED + THORN + SHIELD))
+        self.assertIn('not readable', self.refused('w7', plan.replace(batch, batch + ' 0,0'), BLESSED + THORN))
 
     def test_a_plan_that_does_not_say_what_it_clears_is_refused(self):
         plan = compose('w7')
         batch = [l for l in plan.splitlines() if 'FIRST_WAVE_CLEARED=' in l][0]
-        self.assertIn('not readable', self.refused('w7', plan.replace(batch, ''), BLESSED + THORN + SHIELD))
+        self.assertIn('not readable', self.refused('w7', plan.replace(batch, ''), BLESSED + THORN))
 
     def test_a_go_tag_is_always_on_the_route(self):
         pre = special_cells.PreTouch(None, route=[(0, 0), (1, 0)], plan_text='[TOS] FIRST_WAVE_CLEARED=2,2 3,3\n')
@@ -400,7 +489,13 @@ class Shot(Answers):
 
     def test_the_recorded_plan_passes_when_it_says_it_ends_on_the_shot_cell(self):
         plan = compose('w11', extra='[TOS] STOP_END_OK=1,0\n')
-        pre = self.accepted('w11', plan, SHOT)
+        # work order 74: this board has a glass shield too (5,3, Dark). The recorded hand plan names no decision for it, so it is refused;
+        # this test is about the shot row, so the shield check is switched off for the second part (it is tested in class Blessed).
+        self.assertIn('no SHIELD_RESULT line', self.refused('w11', plan, SHOT + BLESSED))
+        self.review = self.data/'review-shot-shield'
+        pre = self.pretouch('w11', plan, SHOT)
+        pre._shield_rule = lambda seen: set()
+        pre.preflight()
         self.assertEqual(len([n for n in pre.notes if 'shot' in n]), 12)
         self.assertEqual(route_of(plan)[-1], (1, 0))
 
@@ -417,11 +512,13 @@ class Shot(Answers):
         self.assertIn('no user answer for the state shot', self.refused('w11', answers=STICKY))
 
     def test_a_board_without_a_beam_needs_nothing(self):
-        self.accepted('w9')   # the puzzle plan of wave 6 bar 1 (accepted before this work order too)
+        pre = self.accepted('w9')   # the puzzle plan of wave 6 bar 1 (accepted before this work order too)
+        # work order 74: the board carries glass shields (7 cells); a puzzle plan has its own planner and no --shield-rule, so it names no decision and is not asked for one
+        self.assertTrue(any('puzzle plan (PUZZLE_MASK)' in n for n in pre.notes))
 
 
 class Round2(Answers):
-    """Review 62, round 1: held answers, blessed against shield, sticky only for a glow flag, taught enhanced handling."""
+    """Review 62, round 1: held answers, sticky only for a glow flag, taught enhanced handling (work order 74 removed the separation of blessed and shield)."""
 
     def hold(self, key):
         import learn
@@ -452,43 +549,24 @@ class Round2(Answers):
         with self.hold(key):
             self.assertEqual(known_states.KnownStates(self.review).exemplars_with_base('enhanced'), [])
 
-    def test_a_plus_cell_needs_the_shield_answer_too(self):
-        text = self.refused('w7', answers=BLESSED + THORN)
-        self.assertIn('state shield', text)
-        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)
-        self.assertTrue(any('the picture is the same as the old state shield' in n for n in pre.notes))
-
-    def test_the_shield_handling_must_be_the_ordinary_one_too(self):
-        """Review 62 round 2 (Medium): `blessed` normal plus `shield` do not touch / must clear / ... contradict each other; the `+` cell
-        of w7 (5,0) is then refused with the handling named, never played as a plain base-colour rune."""
-        for n, handling in enumerate(('do not touch', 'must clear', 'must not clear', 'clear only if useful')):
-            with self.subTest(handling=handling):
-                self.review = self.data/f'review-shield-{n}'   # one answer store per case: answers of different cases would conflict
-                text = self.refused('w7', answers=BLESSED + THORN + [('shield', 'dark', handling, 'blessed-w4b-31.png')])
-                self.assertIn(f'the user answered the handling "{handling}"', text)
-                self.assertIn('No touch', text)
-        self.review = self.data/'review-shield-ok'
-        pre = self.accepted('w7', answers=BLESSED + THORN + SHIELD)    # both ordinary: accepted, as before
-        self.assertTrue(any('the picture is the same as the old state shield' in n for n in pre.notes))
-        # the blessed answer alone is still not enough
-        self.review = self.data/'review-shield-none'
-        self.assertIn('old state shield looks the same', self.refused('w7', answers=BLESSED + THORN))
-
-    @unittest.skipUnless((SHOTS/'relic-run/w7ref.png').is_file(), 'saved frame relic-run/w7ref.png not found (set TOS_SHOTS)')
-    def test_the_saved_frame_w7ref_itself_with_a_contradicting_shield_answer(self):
+    def test_the_saved_frame_w7ref_itself_with_a_contradicting_old_shield_answer(self):
+        """Work order 74: the old name `shield` with another handling contradicts the answer for `blessed`; the saved frame is refused."""
+        if not (SHOTS/'relic-run/w7ref.png').is_file():
+            self.skipTest('saved frame relic-run/w7ref.png not found (set TOS_SHOTS)')
         ref = cv2.imread(str(SHOTS/'relic-run/w7ref.png'))
         self.assertTrue((ref[620:1070] == cv2.imread(str(FIX/'w7-board.png'))).all())   # the fixture board is this frame's board
         for answer in BLESSED + THORN + [('shield', 'dark', 'must clear', 'blessed-w4b-31.png')]:
             self.answer(*answer)
         path = self.data/'w7ref.png'
         self.assertTrue(cv2.imwrite(str(path), ref))
-        text = plan_of('w7')
+        text = rule_plan('w7', 'clear_all')
         with self.assertRaises(special_cells.Refused) as caught:
             special_cells.PreTouch(path, review=self.review, route=route_of(text), plan_text=text).preflight()
-        self.assertIn('the user answered the handling "must clear"', str(caught.exception))
+        self.assertIn('different handling', str(caught.exception))
 
     def test_a_missing_plan_letter_is_logged_for_a_blessed_cell(self):
-        pre = self.accepted('w6', answers=BLESSED)
+        plan = '\n'.join(l for l in rule_plan('w6', 'clear_all').splitlines() if not l.startswith('[TOS] BOARD_ROW')) + '\n'
+        pre = self.accepted('w6', plan, answers=BLESSED)
         self.assertTrue(any('plan letter not checked' in n for n in pre.notes))
 
     def test_a_hazy_cell_with_another_flag_is_not_explained_as_sticky(self):
@@ -567,6 +645,7 @@ class Sweep(unittest.TestCase):
     def test_a_flag_next_to_a_kind_stays_unknown_when_the_kind_does_not_explain_it(self):
         """A blessed shield with a frozen mark (`#`) is not just a shield."""
         pre = special_cells.PreTouch(None, route=[(0, 0), (1, 0)], plan_text='')
+        pre._shield_rule = lambda seen: set()   # work order 74: the decision of the wave for shields is tested in class Blessed; this test is about the flag
         seen = state_kinds.Recognised({(2, 0): [state_kinds.Seen('blessed', 1.0, True, 'test')]}, {})
         with patch.object(state_kinds, 'recognise', return_value=seen):
             self.assertEqual(pre.known_marks(frame_of('w7'), [(2, 0, 'Dark+#')]), [(2, 0, 'Dark+#')])

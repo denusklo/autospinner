@@ -103,8 +103,8 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 
 ### B4. Animated states by kind (work order 62)
 
-- **State: BUILT, replayed, not proven live.** States `sticky`, `blessed`, `shot`; `state_kinds.py`; `special_cells.PreTouch` accepts a cell of a known kind when a user answer for the state exists and the plan obeys its handling. A `+` cell needs the answers for `blessed` and `shield`, both with the ordinary handling (work order 64). Tests: `test_kinds_62.py` (the frames of the relic run).
-- **Open.** (a) Ask the user once for `blessed`, `shot` and `thorn` (no answer exists). (b) `autospin.js` does not know sticky or shot cells: a hand plan that ends on one must print `[TOS] STOP_END_OK=x,y`, and the `turn.py` arena loop still stops on such cells. (c) `shield` and `blessed` show nearly the same picture: ask whether they are one state. (d) Seen on one or two colours only: other colours are refused until answered.
+- **State: BUILT, replayed, not proven live.** States `sticky`, `blessed`, `shot`; `state_kinds.py`; `special_cells.PreTouch` accepts a cell of a known kind when a user answer for the state exists and the plan obeys its handling. Work order 74: one answer for the state `blessed` (an old answer `shield` counts), handling normal, and the plan log must name the decision of the wave (`SHIELD_RESULT ... rule R ok`). Tests: `test_kinds_62.py` (the frames of the relic run).
+- **Open.** (a) Ask the user once for `blessed`, `shot` and `thorn` (no answer exists). (b) `autospin.js` does not know sticky or shot cells: a hand plan that ends on one must print `[TOS] STOP_END_OK=x,y`, and the `turn.py` arena loop still stops on such cells. (c) CLOSED by the user on 2026-12-12 (work order 74): `shield` and `blessed` are ONE state, a glass shield (加護); the enemy skill of the wave decides whether the plan clears all, keeps at least N, or clears none of them (`--shield-rule`, [rune-states.md](rune-states.md)). (d) Seen on one or two colours only: other colours are refused until answered. (e) Work order 74 (glass shield, built, replayed, not proven live): `clear_all` is solved by the beam search only (`DoraSolver` steers like `--clear-all`; the coverage planner `TargetPlanner` does not know the demand), so a hard board may need the escalation ladder or a wider beam; an arena defender icon is not mapped to a shield rule (shielded runes in the arena always stop with `plan_handoff:shield_decision` until the plan names the decision); a shielded rune that is also enhanced or frozen is not modelled; the old `shield` name has no stored answer, so nothing needed migrating.
 
 ## C. Evaluation and housekeeping
 
@@ -130,7 +130,7 @@ Rules that stay: PvE-only freezing, no refills or purchases, summons only by the
 - **Guild keys.** The 布蘭克之匙 cap is 500; above it the guild mission screen is blocked (733 on 2026-12-08 after a 250-key reward). Before guild missions spend about 250 keys in the 公會鎖匙商店 on 鬼魅萬年靈魂石 (keys only; user-approved). 靈魂的獻祭 missions may use one 鬼魅萬年靈魂石 each.
 - **Account.** UID 727248745, bound to Google and Facebook; the user logs in with Facebook. The arena failed to load after the 2026.700 update (card 2860); a reinstall on 2026-12-09 fixed it.
 - **Next on the phone.** The arena test of `ARENA-1210-PLAN.md` (Sonnet against Haiku as operator, seconds per turn); read the 預設隊伍 tab before a relic entry; 淪喪於光芒 over USB; an update scan; a live `wifi-hold` drag.
-- **Decisions waiting for the user.** One state or two for `shield` and `blessed` (B4); the `max-path` cap of arena plans (A4); correct the three held answers (B1).
+- **Decisions waiting for the user.** The `max-path` cap of arena plans (A4); correct the three held answers (B1).
 
 ## F. User rules for cards (2026-12-09)
 

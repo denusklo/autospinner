@@ -215,11 +215,12 @@ class PlanRules(unittest.TestCase):
         self.assertEqual(names('Water runes cannot be cleared for 1 turn'), ['no_solvable'])
         self.assertEqual(names('指定起點與終點的符石'), ['start_end'])
         self.assertEqual(names('全隊血量減少'), [])        # unknown text: no rule, the agent stops
+        self.assertEqual(names('敵人會為場上的符石施加加護'), ['shield'])   # work order 74: the decision for a glass shield comes from the skill text
 
     def test_arena_template_carries_the_rules_and_old_plans_stay_valid(self):
         import stage_plan
         arena = stage_plan.load(stage_plan.PLANS / 'arena.json')
-        self.assertEqual([r['rule'] for r in arena['skill_rules']], ['locked', 'no_solvable', 'start_end'])
+        self.assertEqual([r['rule'] for r in arena['skill_rules']], ['locked', 'no_solvable', 'start_end', 'shield'])   # work order 74: the glass shield (加護) rule
         self.assertNotIn('skill_rules', stage_plan.load(stage_plan.PLANS / 'penance.json'))
         for flag in ('no-solvable', 'avoid-clear', 'avoid-clear-penalty'):
             self.assertIn(flag, stage_plan.FLAGS)

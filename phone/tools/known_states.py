@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from labelled import RUNE_PAGE, catalogue, image, require_item_evidence, sample_key, sha
-from review_queue import (BASES, HANDLING, ORDINARY, REVIEW, QuestionIndex, item,
+from review_queue import (BASES, HANDLING, ORDINARY, REVIEW, QuestionIndex, canonical_states, item,
                           rune_label, sheet, state_names)
 from rune_data import cells, frame
 
@@ -137,7 +137,7 @@ class KnownStates:
             stamp = datetime.fromisoformat(when or '')
             if stamp.utcoffset() is None:
                 raise ValueError('Missing user answer time offset.')
-            key = base, tuple(sorted(state_names(state)))
+            key = base, tuple(sorted(canonical_states(state_names(state))))   # work order 74: the old name shield is the state blessed
             versions[sample].setdefault(stamp, set()).add((pixels, key, handling))
         for sample, history in versions.items():
             stamp = max(history)
@@ -145,7 +145,7 @@ class KnownStates:
             old = portable.get(sample)
             if old and old['source'] == 'user-verified' and old['type'] != 'portrait' and datetime.fromisoformat(old['time']) >= stamp:
                 # An ambiguous newer or tied export can veto stale evidence, never supply a rule.
-                legacy = (old['pixel_hash'], (old['type'], tuple(sorted(state_names(old['state'])))), old['handling'])
+                legacy = (old['pixel_hash'], (old['type'], tuple(sorted(canonical_states(state_names(old['state']))))), old['handling'])
                 if latest != {legacy}:
                     self.conflicts.update(key for _, key, _ in latest)
             for pixels, key, handling in latest:
@@ -203,7 +203,7 @@ class KnownStates:
 
     def lookup(self, base, state):
         """Use the independently identified base and all marks, not a model guess."""
-        key = base, tuple(sorted(state_names(state)))
+        key = base, tuple(sorted(canonical_states(state_names(state))))   # work order 74: shield reads as blessed
         answers = self.by_state.get(key, set())
         if key in self.conflicts or len(answers) > 1:
             return Rule(reason='conflicting user answers')

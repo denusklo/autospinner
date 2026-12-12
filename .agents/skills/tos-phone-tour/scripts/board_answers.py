@@ -13,7 +13,7 @@ Several answers for one cell that disagree (another colour or state, or an older
 newest one) count as no answer.
 
 Work order 76: a PROVISIONAL judge answer (judge_store.py) counts like a user answer here only when judge-policy.json lets it count on
-this device class (no real phone by default), only for a cell without any user answer, and never teaches. The answer dict then carries
+this device class (on a real phone only a plain normal rune whose colour the reader confirms), only for a cell without any user answer, and never teaches. The answer dict then carries
 `provisional` (the record); match() prints one line and logs the use (run folder, turn) and says so in its note.
 """
 from datetime import datetime, timedelta, timezone

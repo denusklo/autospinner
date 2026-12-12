@@ -559,8 +559,8 @@ class OpensDoors(Store):
         self.assertEqual(self.rule('fire', 'enhanced', **EMULATOR)[1].token, None)          # a state nobody answered
 
     def test_a_real_phone_waits_for_the_user_for_every_state_but_normal_and_for_a_cell_without_a_colour(self):
-        """(Work order 79: normal counts on the phone when the reader sees the same colour; see test_judge_79.PhonePolicy. Here the tiles are grey
-        gradients: the reader sees no colour, so even a normal answer does not count; an enhanced answer never does.)"""
+        """(Work order 79: normal counts on the phone when the reader sees the same colour; see test_judge_79.PhonePolicy. Here the tiles are dull
+        gradients: the reader names another colour than the judge, so a normal answer does not count; an enhanced answer never does.)"""
         self.judged(0, 0, 'fire', ['normal'], confidence=0.999)
         self.judged(1, 0, 'water', ['enhanced'], confidence=0.999)
         for environment in (PHONE, {}):
@@ -866,6 +866,8 @@ class Modes(Store):
         calls = []
         code, result, now, _ = self.finish(('after', 500), self.judge_fn(calls, answer=False), timeout=30)
         self.assertEqual((code, result['status']), (2, 'timeout'))
+        self.assertEqual(calls, [])                      # work order 79 round 2 (L4): the judge is never asked before the full N seconds have passed
+        self.assertEqual(now, 30)
 
     def run_cli(self, *args, runner=None, **environment):
         out, err = io.StringIO(), io.StringIO()

@@ -13,7 +13,7 @@ user answer in the pre-touch checks (known_states.KnownStates, board_answers.rec
 A judge `unknown`, a type `unknown`, or a confidence below the threshold never counts. A file that cannot be read, has an unknown key,
 a bad value or a class that is not listed fails CLOSED: nothing counts. There is no environment override of what counts.
 
-Work order 79: the policy also holds the judge MODE of each class (`mode`: off | first | after:SECONDS; fake and emulator `first`, phone `off`).
+Work order 79: the policy also holds the judge MODE of each class (`mode`: off | first | after:SECONDS; fake and emulator `first`, phone `after:90`).
 judge_mode() resolves it for the device that gets the input. The environment variable ASK_USER_JUDGE, when it is set in the process that asks
 (for the pi tool: the pi process, not the shell of the operator), and an explicit --judge option override the policy; the reason is always said.
 

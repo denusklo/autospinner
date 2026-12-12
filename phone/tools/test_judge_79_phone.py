@@ -29,6 +29,7 @@ from rune_data import cells
 SCRIPTS = Path(__file__).resolve().parents[2] / '.agents/skills/tos-phone-tour/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import special_cells  # noqa: E402
+MOVABLE = special_cells.MOVABLE_HANDLING
 
 HUES = dict(fire=2, light=25, wood=60, water=105, dark=140, heart=165)   # OpenCV hue of a plain, saturated rune colour
 
@@ -50,8 +51,6 @@ class Coloured(Store):
         cls.TILES = [t.copy() for t in cells(board)]
         cls.PNG = cv2.imencode('.png', board)[1].tobytes()
 
-
-class PhonePolicy(Coloured):
     def covered(self, col, row, **environment):
         with env(**environment):
             rules, err = silent(ks.KnownStates, self.review, context=dict(run='RUN-9', turn='turn-9'))
@@ -61,6 +60,8 @@ class PhonePolicy(Coloured):
     def decide(self, key, klass='phone'):
         return judge_store.decide(self.review, judge_store.load(self.review)[key], judge_policy.load(), klass)
 
+
+class PhonePolicy(Coloured):
     def test_the_shipped_policy_pins_exactly_this(self):
         data = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))
         self.assertEqual(data['classes'], {'fake': {'use': True, 'mode': 'first'}, 'emulator': {'use': True, 'mode': 'first'},
@@ -244,6 +245,122 @@ class PhonePolicy(Coloured):
         self.assertIsNone(cell_colour.colour_of(np.zeros((90, 90), np.uint8)))
         self.assertIsNone(cell_colour.colour_of(np.zeros((90, 60, 3), np.uint8)))
         self.assertIsNone(cell_colour.colour_of(np.full((90, 90, 3), 128, np.uint8)))
+
+
+class SecondCapture(Coloured):
+    def second_frame(self, name='run2'):
+        """Another capture of the unchanged board: one other cell differs (another frame hash, so another item); cell 0,0 has the same pixels."""
+        run = self.tmp / name
+        run.mkdir()
+        board = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
+        list(cells(board))[29][:] = (200, 10, 10) if name == 'run2' else (10, 200, 10) if name.startswith('cap') else (10, 10, 200)
+        cv2.imwrite(str(run / 'ref.png'), board)
+        return run
+
+    def board(self):
+        return [cv2.resize(t, (90, 90), interpolation=cv2.INTER_AREA) for t in self.tiles]
+
+
+class Round2(SecondCapture):
+    """Review 79 round 1, M1 and M2: the user's verdict settles the RUNE, not one capture of it. Phone class, strict refusals."""
+
+    SIMILAR = staticmethod(lambda live, saved, bottom=False: True)
+
+    def recent(self, **environment):
+        import board_answers
+        with env(**(environment or PHONE)):
+            return silent(board_answers.recent, self.review, board=self.board(), similar=self.SIMILAR)
+
+    def test_a_later_user_answer_of_any_kind_for_the_same_rune_beats_the_older_judge_answer(self):
+        answers = (('fire', ['frozen'], MOVABLE), ('fire', ['sticky'], 'do not touch'), ('fire', ['enhanced'], 'do not touch'),
+                   ('unknown', ['hidden'], 'unknown'), ('fire', ['normal'], 'unknown'), ('water', ['normal'], ORDINARY))
+        for n, (base, states, handling) in enumerate(answers):
+            with self.subTest(answer=(base, states, handling)):
+                review = self.review = self.tmp / f'review{n}'
+                self.keys = {}
+                self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+                found, _ = self.recent()
+                self.assertEqual([(a['colour'], a['provisional'] is not None) for a in found], [('Fire', True)])      # before: the judge answer counts
+                run2 = self.second_frame(f'cap{n}')
+                _, keys = ask_user.ask(run2, ['0,0'], review=review)
+                with patch.object(judge_store, 'reconcile', lambda *a, **k: None):   # the older record stays provisional: the READER must refuse it by itself
+                    q.human_label(review, keys[0], dict(base=base, state=states, handling=handling))
+                self.assertEqual(judge_store.load(review)[self.keys[(0, 0)]]['status'], 'provisional')
+                found, err = self.recent()
+                self.assertEqual([a for a in found if a['provisional']], [], err)                                    # after: no provisional answer, rule b has none
+                if (base, states, handling) != ('water', ['normal'], ORDINARY):
+                    self.assertEqual(found, [])                                                                       # nothing at all: the turn stops as before
+                self.assertIn('dropped', err)
+                with env(**PHONE):
+                    self.assertEqual(judge_store.provisional_entries(review, list(q.sheet(review).items()), judge_store.current(review)[0]), [])
+
+    def test_a_held_user_answer_on_the_second_capture_also_blocks_the_judge_answer(self):
+        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+        run2 = self.second_frame()
+        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
+        with patch.object(judge_store, 'reconcile', lambda *a, **k: None):
+            q.human_label(self.review, keys[0], dict(base='fire', state=['frozen'], handling=MOVABLE))
+        with patch.object(ks, 'is_held', lambda line: True):
+            found, err = self.recent()
+            self.assertEqual(found, [])
+            self.assertFalse(self.covered(0, 0, **PHONE))
+        self.assertEqual(judge_store.uses(self.review), [])
+
+    def test_the_time_decides_an_old_user_answer_for_another_cell_does_not_remove_it(self):
+        run2 = self.second_frame()
+        _, keys = ask_user.ask(run2, ['3,3'], review=self.review)                     # another cell: says nothing about 0,0
+        q.human_label(self.review, keys[0], dict(base='water', state=['normal'], handling=ORDINARY))
+        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+        found, _ = self.recent()
+        self.assertEqual([(a['col'], a['row']) for a in found if a['provisional']], [(0, 0)])
+        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)                     # the same cell, answered NOW (later than the judge): it decides
+        q.human_label(self.review, keys[0], dict(base='fire', state=['normal'], handling=ORDINARY))
+        found, _ = self.recent()
+        self.assertEqual([a['provisional'] for a in found if (a['col'], a['row']) == (0, 0)], [None])
+
+    def test_wrong_for_one_record_stops_the_sibling_record_with_the_same_pixels_and_flags_its_uses(self):
+        key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+        run2 = self.second_frame()
+        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
+        key2 = keys[0]
+        judge_store.put(self.review, judge_store.make_record(key2, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='again')))
+        self.assertEqual(len(judge_store.usable(self.review, judge_policy.load(), 'phone')), 2)           # both count before the verdict
+        for key in (key1, key2):
+            judge_store.log_use(self.review, judge_store.load(self.review)[key], 'phone', 'a move of the test', dict(run='RUN-X', turn=f'turn-{key[:4]}'))
+        pane_answer.confirm(key2, 'wrong', self.review, self.tmp / 'data', False, judge_store.load(self.review)[key2]['time'])
+        records = judge_store.load(self.review)
+        self.assertEqual((records[key1]['status'], records[key2]['status']), ('wrong', 'wrong'))
+        self.assertEqual(sorted(f['key'] for f in judge_store.flagged(self.review)), sorted([key1, key2]))        # the uses of BOTH are listed
+        found, _ = self.recent()
+        self.assertEqual(found, [])
+        self.assertFalse(self.covered(0, 0, **PHONE))
+        self.assertFalse(self.covered(0, 0, **EMULATOR))
+        self.assertEqual(judge_store.pending(self.review), [])
+
+    def test_a_provisional_record_is_left_out_when_a_wrong_record_with_the_same_pixels_and_answer_exists(self):
+        key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+        run2 = self.second_frame()
+        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
+        judge_store.put(self.review, judge_store.make_record(keys[0], MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='again')))
+        judge_store.set_status(self.review, keys[0], 'wrong')                          # only the status of one record (no sibling pass)
+        self.assertEqual(judge_store.usable(self.review, judge_policy.load(), 'phone'), [])
+        self.assertEqual(judge_store.load(self.review)[key1]['status'], 'provisional')
+        self.assertFalse(self.covered(0, 0, **PHONE))
+
+    def test_a_sibling_with_another_answer_stays(self):
+        key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+        run2 = self.second_frame()
+        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
+        judge_store.put(self.review, judge_store.make_record(keys[0], MODEL, dict(base='fire', states=['enhanced'], handling=ORDINARY, confidence=0.95, reason='x')))
+        pane_answer.confirm(keys[0], 'wrong', self.review, self.tmp / 'data', False, judge_store.load(self.review)[keys[0]]['time'])
+        self.assertEqual(judge_store.load(self.review)[key1]['status'], 'provisional')
+
+    def test_the_user_answering_another_item_settles_the_sibling_record_with_another_answer(self):
+        key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
+        run2 = self.second_frame()
+        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
+        q.human_label(self.review, keys[0], dict(base='fire', state=['frozen'], handling=MOVABLE))
+        self.assertEqual(judge_store.load(self.review)[key1]['status'], 'wrong')
 
 
 if __name__ == '__main__':

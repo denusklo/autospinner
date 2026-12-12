@@ -492,7 +492,7 @@ class PreTouch:
         sticky and the other stop states, thorn, covered cells, enhanced and the marks of turn.py) reads through the ONE gate: KnownStates.kind_handling
         (and `covered`, board_answers.recent). That gate takes the user's answers and, only where judge-policy.json says so (device class, model,
         threshold), a PROVISIONAL judge answer. Before work order 79 this method read the user's answers only (work order 77 round 2, L5); on a
-        real phone nothing changes (the policy lets no provisional answer count there). The name is kept for the callers and the tests."""
+        real phone only a plain `normal` answer with the right colour can count (judge_store.decide). The name is kept for the callers and the tests."""
         return self._rules().kind_handling(state)
 
     def _other_mark(self, cell, found, allowed='', frame=None):

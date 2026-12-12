@@ -6,7 +6,7 @@ for a question that already exists. Exit codes of the waiting modes: 0 answered,
 1 error or conflict, 3 PROVISIONAL (see below). Never use it while a battle timer or a freeze is running.
 
 Judge (work order 76, 79), mode off | first | after:SECONDS. The mode comes from judge-policy.json per device class (the serial that gets
-the input: --serial, else TOS_SERIAL, none = phone; emulator and fake phone: first, phone: off). The environment variable ASK_USER_JUDGE of
+the input: --serial, else TOS_SERIAL, none = phone; emulator and fake phone: first, phone: after:90). The environment variable ASK_USER_JUDGE of
 this process and the --judge option override it. The line "Judge mode: ..." on stderr says which mode is in force and why. With --wait on a plain rune
 question: `first` asks the judge model at once; `after:N` waits N seconds for the user and then asks the judge. A usable judge answer is
 printed as {"status": "provisional", ...} with exit 3: it is NOT a user answer, trains nothing, is listed for the user (`ask_user.py confirm`)
@@ -277,8 +277,8 @@ def finish(review, summary, keys, timeout, poll, out, judge_mode=('off', 0), jud
         code = provisional()
         if code is not None:
             return code
-    elif kind == 'after' and judge:
-        first = min(seconds, timeout)
+    elif kind == 'after' and judge and seconds <= timeout:   # work order 79 round 2 (review 79 L4): the judge answers only after the FULL idle time; a shorter wait never asks it
+        first = seconds
         print(f'Waiting {first:g} s for the user; then the judge model answers (provisional).', file=sys.stderr, flush=True)
         status, answers, pending = wait_for_answers(review, keys, first, poll)
         if status == 'answered':

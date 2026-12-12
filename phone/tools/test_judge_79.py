@@ -1,9 +1,9 @@
 """Work order 79: the judge follow-ups of the first emulator use.
 
-1. The judge MODE comes from judge-policy.json per device class (emulator and fake: first; phone: off); the environment variable of the process that
+1. The judge MODE comes from judge-policy.json per device class (emulator and fake: first; phone: after:90); the environment variable of the process that
    asks and the --judge option override it; the line says which mode is in force and why.
 2. Every "is there an answer for this state" check reads through the ONE policy gate (a provisional judge answer counts exactly where judge-policy.json
-   says so; on a real phone nothing changes).
+   says so; on a real phone only a plain normal answer with the right colour counts).
 3. The two Mediums of review 76 round 2 (M1: a rejected answer comes back for the same pixels; M2: a provisional answer takes a user rule away).
 
 No model call, no phone: a FAKE judge stands in for pi, every store is a private temp folder.
@@ -181,9 +181,9 @@ class ModeInTheTools(Store):
         code, result, err = self.run_cli('--serial', 'R58M12ABCDE', runner=runner, TOS_SERIAL='emulator-5554')   # another device: a phone: after:90, the form first
         self.assertEqual((code, result['status']), (2, 'timeout'))
         self.assertIn('Judge mode: after:90 (phone class; judge-policy.json', err)
-        self.assertIn('Waiting 1 s for the user; then the judge model answers', err)             # (the 90 s are cut to the 1 s timeout of this test)
-        self.assertIn('does not count on this device (phone', err)                              # the judge asked, the grey tile has no reader colour
-        self.assertEqual(len(runner.calls), 1)                                                # the answer came from the cache: no second model call
+        self.assertNotIn('then the judge model answers', err)                                 # work order 79 round 2 (L4): 90 s do not fit in the 1 s timeout: the judge is not asked
+        self.assertIn('Waiting for the user to answer', err)
+        self.assertEqual(len(runner.calls), 1)                                                # no new model call
         code, result, err = self.run_cli(runner=runner)                                       # no serial: a phone
         self.assertIn('Judge mode: after:90 (phone class', err)
         code, result, err = self.run_cli(runner=runner, TOS_SERIAL='emulator-5554', ASK_USER_JUDGE='off')
@@ -417,7 +417,8 @@ class ProvisionalNeverTakesAUserRuleAway(SecondCapture):
         self.judged(0, 0, 'fire', ['normal'], confidence=0.97)
         run2 = self.second_frame()                                                     # a newer capture of the unchanged cell: another item
         _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
-        q.human_label(self.review, keys[0], dict(base='water', state=['normal'], handling=ORDINARY))
+        with patch.object(judge_store, 'reconcile', lambda *a, **k: None):         # round 2: reconcile would settle the older record at once; here the READER must refuse it by itself
+            q.human_label(self.review, keys[0], dict(base='water', state=['normal'], handling=ORDINARY))
         board = [cv2.resize(t, (90, 90), interpolation=cv2.INTER_AREA) for t in self.tiles]
         similar = lambda live, saved, bottom=False: True
         for environment in (PHONE, EMULATOR):

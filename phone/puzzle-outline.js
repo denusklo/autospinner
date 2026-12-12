@@ -125,10 +125,10 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
 // gold of the relic stages. `--puzzle auto` said "Puzzle outline is missing" 4 of 4 times. The gold test looks at 8 pixels per edge at y-6 and y+10, which fall on
 // the dark outer edge of the silver rail and on the board behind it, so it never fires.
 //
-// Silver edge: on each of the 4 anchors along an edge, 3 to 10 of the 21 pixels across the nominal edge line (+-10 px) are silver (value 140 to 225, the three
-// channels within 45 of each other; recorded rail 5 to 7, the board frame at the bottom 9, a Light rune or a UI panel more). 140 recorded true edges of 3 silver outlines
-// of sat-1212 and 12 recorded silver outlines of arena-1209 and arena-dec07 give at least 5 on each anchor; 683 battle frames without a puzzle give at most 2 stray edges
-// (the position brackets of work order 77 and an editor screen give 5). A board edge at the left and right border of the screen is cut by the screen: 2 to 10.
+// Silver edge: on each of the 4 anchors along an edge, 4 to 10 of the 21 pixels across the nominal edge line (+-10 px) are silver (value 140 to 225, the three
+// channels within 45 of each other; recorded rail 5 to 7, the board frame at the bottom 9, a Light rune or a UI panel more). The true edges of 10 recorded silver plates
+// (3 of sat-1212, 3 of arena-1209, 4 of the 高階 arena; 22 frames) have at least 5 on each anchor, 2 to 3 under a skull; 673 other battle frames give at most 2 stray strong
+// edges (the position brackets of work order 77 and an editor screen give 5). An edge on the left or right border of the screen is cut by the screen: 2 to 10.
 //
 // The BOTTOM border of the board (the lower edge of row 4) is the metal frame of the board: it has silver pixels everywhere (9 on every anchor) whether a rail runs
 // there or not, so it is not read. A shape that touches the bottom is closed there: the loose ends of the rail on that line are joined in pairs from left to right

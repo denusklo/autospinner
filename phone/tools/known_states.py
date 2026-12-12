@@ -139,8 +139,8 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
 
 class KnownStates:
     def __init__(self, review=REVIEW, public=None, provisional='auto', context=None, notify=None, serial=None):
-        """PROVISIONAL (work order 76): 'auto' reads the judge answers that judge-policy.json lets count on this device class (none on a real
-        phone by default); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
+        """PROVISIONAL (work order 76): 'auto' reads the judge answers that judge-policy.json lets count on this device class (on a real phone only a plain
+        normal answer with the colour that the reader confirms); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
         answer, never teaches (no exemplar), and every use prints one line and is logged (judge_store.log_use) with CONTEXT (run, turn);
         NOTIFY(line) receives the line too. SERIAL: the serial of the device that gets the input (None: TOS_SERIAL), for the device class.
         A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict."""

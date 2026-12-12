@@ -206,6 +206,19 @@ def put(review, record):
     return _locked(review, add)
 
 
+def cell_of(meta):
+    """(run folder, column, row) of a rune question of the review queue, or None (a card, a decision, a question without a run). Work order 79 round 3
+    (review 79 round 2 M1): the same cell of the same run folder is, as a strict refusal, the same rune on another capture of the board."""
+    if not isinstance(meta, dict) or meta.get('kind') != 'cells' or not meta.get('run') or meta.get('col') is None or meta.get('row') is None:
+        return None
+    return meta['run'], meta['col'], meta['row']
+
+
+def user_answered(row):
+    """True for a row of the label sheet that the USER wrote about a rune item: a rune answer (any state, any handling, held or not) or a free-text answer."""
+    return bool(row and row.get('who') == 'user' and (row.get('label') or row.get('answer')))
+
+
 def pixel_block(review, key, record=None):
     """Why the item KEY takes no provisional answer because of the PIXELS of its crop (work order 79, review 76 round 2 M1), or ''. The refusal of
     work order 76 round 2 reads the record of the item; the answer cache reads the crop hash. A new question for the same rune on a new capture is
@@ -221,13 +234,17 @@ def pixel_block(review, key, record=None):
         return ''
     if not pixels:
         return ''
+    mine = cell_of(meta)
     rows = q.sheet(review)
     for other, row in rows.items():
-        if other == key or user_row(review, other, rows) is None:
+        if other == key or not user_answered(row):
             continue
         try:
-            if q.item(review, other).get('crop_hash') == pixels:
+            other_meta = q.item(review, other)
+            if row.get('label') and not row.get('answer') and other_meta.get('crop_hash') == pixels:
                 return f'the user answered the same pixels (item {other[:12]}): that answer covers them'
+            if mine and cell_of(other_meta) == mine:   # round 3: the same cell of the same run, in any order of time and with any pixels
+                return f'the user answered this cell of this run (item {other[:12]}): the user decides, the judge is not asked'
         except (OSError, ValueError, KeyError):
             continue
     if record is not None:
@@ -235,8 +252,9 @@ def pixel_block(review, key, record=None):
             if other == key or old['status'] != 'wrong' or (old['base'], old['states']) != (record['base'], record['states']):
                 continue
             try:
-                if q.item(review, other).get('crop_hash') == pixels:
-                    return f'the user called this answer ({label_of(old)}) wrong for the same pixels (item {other[:12]}); a rejected answer does not come back'
+                other_meta = q.item(review, other)
+                if other_meta.get('crop_hash') == pixels or (mine and cell_of(other_meta) == mine):
+                    return f'the user called this answer ({label_of(old)}) wrong for the same pixels or the same cell of this run (item {other[:12]}); a rejected answer does not come back'
             except (OSError, ValueError, KeyError):
                 continue
     return ''
@@ -357,6 +375,7 @@ def mark_wrong(review, key, user=None):
     if record is None:
         return []
     hits = []
+    done = {(f.get('key'), f.get('used_at')) for f in flagged(review)}
     # Work order 79 round 2 (review 79 M2): "wrong" is about the rune, not about one capture. A sibling record (another item with the same crop pixels
     # and the same type and states, asked on another capture of the unchanged board) is the same answer: it stops too, and its uses are flagged.
     for other in [key] + siblings(review, key, record):
@@ -365,6 +384,9 @@ def mark_wrong(review, key, user=None):
             if old is None:
                 continue
         for use in uses(review, other):
+            if (other, use.get('time')) in done:
+                continue   # a use is flagged once
+            done.add((other, use.get('time')))
             hits.append(use)
             _append(review, FLAGGED, dict(flagged=timestamp(), key=other, run=use.get('run'), turn=use.get('turn'), used_at=use.get('time'),
                                            device_class=use.get('device_class'), judge_answer=label_of(record), judge_handling=record['handling'],
@@ -381,31 +403,46 @@ def _pixels(review, key):
         return None
 
 
+def same_rune(review, key, other):
+    """True when the items KEY and OTHER are, as a strict rule, the same rune on two captures: the same crop pixels, or the same cell of the same run folder."""
+    try:
+        a, b = q.item(review, key), q.item(review, other)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return bool((a.get('crop_hash') and a.get('crop_hash') == b.get('crop_hash')) or (cell_of(a) and cell_of(a) == cell_of(b)))
+
+
 def siblings(review, key, record=None):
-    """Keys of the OTHER provisional records (status provisional) whose item has the same crop pixels and whose answer has the same type and states."""
+    """Keys of the OTHER provisional records (status provisional) for the same rune (same_rune) with the same type and states."""
     record = record or load(review).get(key)
-    pixels = _pixels(review, key)
-    if record is None or not pixels:
+    if record is None:
         return []
     return [other for other, old in load(review).items()
-            if other != key and old['status'] == 'provisional' and (old['base'], old['states']) == (record['base'], record['states']) and _pixels(review, other) == pixels]
+            if other != key and old['status'] == 'provisional' and (old['base'], old['states']) == (record['base'], record['states']) and same_rune(review, key, other)]
 
 
 def reconcile(review, key, row):
     """Called by review_queue.human_label after the USER saved a rune answer ROW for item KEY: a judge answer for it is settled.
-    The same answer: confirmed. Another one: wrong (the moves that used it are flagged). Returns the new status or None."""
+    The same answer: confirmed. Another one: wrong (the moves that used it are flagged). Returns the new status or None.
+    Work order 79 round 2 and 3 (review 79): the records for the same rune on another capture (same_rune) are settled by the same answer: the same
+    answer confirms them, another one stops them (and flags their uses). The own record is settled FIRST, so that no use is flagged twice."""
     record = load(review).get(key)
-    pixels = _pixels(review, key)   # work order 79 round 2 (review 79 M1): a record of another capture with the same pixels is settled by the answer of the user too
+    user = dict(base=row.get('base'), state=row.get('state'), handling=row.get('handling'))
+    result = None
+    if record is not None and record['status'] == 'provisional':
+        if same_answer(record, row):
+            set_status(review, key, 'confirmed')
+            result = 'confirmed'
+        else:
+            mark_wrong(review, key, user=user)
+            result = 'wrong'
     for other, old in load(review).items():
-        if other != key and old['status'] == 'provisional' and pixels and _pixels(review, other) == pixels and not same_answer(old, row):
-            mark_wrong(review, other, user=dict(base=row.get('base'), state=row.get('state'), handling=row.get('handling')))
-    if record is None or record['status'] != 'provisional':
-        return None
-    if same_answer(record, row):
-        set_status(review, key, 'confirmed')
-        return 'confirmed'
-    mark_wrong(review, key, user=dict(base=row.get('base'), state=row.get('state'), handling=row.get('handling')))
-    return 'wrong'
+        if other != key and old['status'] == 'provisional' and same_rune(review, key, other):
+            if same_answer(old, row):
+                set_status(review, other, 'confirmed')   # it no longer waits in `pending` for a rune that the user answered
+            else:
+                mark_wrong(review, other, user=user)
+    return result
 
 
 # ---------------------------------------------------------------------------------------------------- the pre-touch view
@@ -437,11 +474,22 @@ def usable(review, policy, klass):
     out = []
     rows = index = None
     everything = load(review)
-    rejected = {(_pixels(review, k), r['base'], tuple(r['states'])) for k, r in everything.items() if r['status'] == 'wrong'}
+    rejected, rejected_cells = set(), set()
+    for k, r in everything.items():
+        if r['status'] == 'wrong':
+            rejected.add((_pixels(review, k), r['base'], tuple(r['states'])))
+            try:
+                rejected_cells.add((cell_of(q.item(review, k)), r['base'], tuple(r['states'])))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
     for key, record in everything.items():
         if record['status'] != 'provisional':
             continue
-        if (_pixels(review, key), record['base'], tuple(record['states'])) in rejected:   # work order 79 round 2 (review 79 M2): rejected for the same pixels
+        try:
+            mine = cell_of(q.item(review, key))
+        except (OSError, ValueError, KeyError, TypeError):
+            mine = None
+        if (_pixels(review, key), record['base'], tuple(record['states'])) in rejected or (mine and (mine, record['base'], tuple(record['states'])) in rejected_cells):   # work order 79 round 2 (review 79 M2): rejected for the same pixels
             continue
         ok, _ = decide(review, record, policy, klass)
         if not ok:
@@ -467,23 +515,31 @@ def provisional_entries(review, entries, provisional, portable=()):
     always wins, and a user answer that is invalid or held blocks the cell for the judge answer too (the callers block that sample).
     Work order 79 round 2 (review 79 M1), a strict refusal that does not look at the kind of the user's answer: a provisional answer is also left
     out (with one line) when the user answered, in ANY way (any state, any handling, held or not), a rune with the same crop pixels, or the same
-    cell (column, row) later than the judge answered. The user's later look at the cell decides, never the older judge answer."""
+    cell (column, row) later than the judge answered. The user's later look at the cell decides, never the older judge answer.
+    Round 3 (review 79 round 2 M1), also in any ORDER of time and with any pixels: the same cell of the same run folder (a second capture of the board)
+    with a user row of any kind, a free-text answer included. Strict: the turn then stops as it did before the judge."""
     import labelled
     from datetime import datetime
     have = set(portable)
-    pixels, cells_ = set(), {}
+    pixels, cells_, run_cells = set(), {}, set()
     for key, row in entries:
-        if row.get('who') == 'user' and row.get('source') == 'user' and row.get('label') and not row.get('answer'):
-            try:
-                meta = q.item(review, key)
+        if not user_answered(row):
+            continue
+        try:
+            meta = q.item(review, key)
+            if meta.get('kind') != 'cells':   # a card name given at a grid position says nothing about a rune cell
+                continue
+            if cell_of(meta):
+                run_cells.add(cell_of(meta))   # round 3: any user row for the cell (also free text, also on hold) of this run
+            if row.get('source') == 'user' and row.get('label') and not row.get('answer'):
                 have.add(labelled.sample_key(meta))
                 pixels.add(meta.get('crop_hash'))
                 when = datetime.fromisoformat(row.get('time') or '')
                 if when.utcoffset() is None:
                     when = when.replace(tzinfo=timezone.utc)
                 cells_.setdefault((meta.get('col'), meta.get('row')), []).append(when)
-            except (OSError, ValueError, KeyError, TypeError):
-                continue
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
     out = []
     for record, row in provisional:
         try:
@@ -498,9 +554,9 @@ def provisional_entries(review, entries, provisional, portable=()):
         except (ValueError, TypeError, KeyError):
             continue
         later = [t for t in cells_.get((meta.get('col'), meta.get('row')), ()) if t > judged]
-        if (meta.get('crop_hash') and meta.get('crop_hash') in pixels) or later:
-            print(f'PROVISIONAL judge answer {row["id"][:12]} ({label_of(record)}) dropped: the user answered the same pixels or the same cell '
-                  f'later; the answer of the user decides', file=sys.stderr)
+        if (meta.get('crop_hash') and meta.get('crop_hash') in pixels) or later or (cell_of(meta) and cell_of(meta) in run_cells):
+            print(f'PROVISIONAL judge answer {row["id"][:12]} ({label_of(record)}) dropped: the user answered the same pixels, the same cell later, or '
+                  f'this cell of this run; the answer of the user decides', file=sys.stderr)
             continue
         out.append((row['id'], row))
     return out

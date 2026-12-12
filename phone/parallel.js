@@ -27,6 +27,10 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 const os = require('os');
 const { Board, BoardSimulator, DoraSolver, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, applyDragSwap, solveMaxFirstCombos, computeMaxFirstCombosBound, FROZEN, SHIELD_BASE, CURSE_BASE, baseType, ExactRunesSearch } = require('../algorithm.js');
 
+// Work order 74: the shield rule (BoardSimulator.shieldRule) is a process-wide setting. A worker is a new isolate with its own copy of
+// algorithm.js, so the driver hands the rule over in workerData and the worker sets it before it builds any solver.
+if (!isMainThread && workerData && workerData.shieldRule !== undefined) BoardSimulator.shieldRule = workerData.shieldRule;
+
 /** Leave one core for the OS/adb; at least 1. Override with --workers. */
 function defaultWorkers() {
   return Math.max(1, os.cpus().length - 1);
@@ -77,6 +81,7 @@ function qualifies(sol, options, clearTypeTotals) {
   for (const t of options.firstWaveHaveEnhancedTypes ?? []) {
     if (((sol.firstEnhancedByType ?? [])[t] ?? 0) === 0) return false;
   }
+  if (!shieldClearAllOk(sol, options)) return false;
   const wantType = options.wantGroupType ?? null;
   if (wantType !== null) {
     // Best-effort target — sol.firstClearedByType only
@@ -93,11 +98,24 @@ function qualifies(sol, options, clearTypeTotals) {
   return true;
 }
 
+// Work order 74: the shield rule clear_all (every shielded rune in the first batch) is a hard demand. The solution carries its final
+// board; one resolve() per worker result gives the count (the worker already gates its own picks, this is the driver's re-derivation).
+function shieldClearAllOk(sol, options) {
+  const rule = BoardSimulator.shieldRule;
+  if (!rule || rule.mode !== 'clear_all') return true;
+  const sim = BoardSimulator.resolve(sol.board, {
+    sealedColumns: options.sealedColumns, flags: options.flags, twoMatch: options.twoMatch,
+    noSolvableTypes: options.noSolvableTypes, hazardPositions: options.hazardPositions,
+  });
+  return sim.shieldFirstOk;
+}
+
 function hasDemands(options) {
   return (options.minFirstCombos ?? 0) > 0 || (options.minFirstAttrCombos ?? 0) > 0
     || (options.minFirstRunes ?? 0) > 0
     || (options.clearTypes ?? []).length > 0 || (options.firstWaveNoTypes ?? []).length > 0
-    || (options.firstWaveHaveTypes ?? []).length > 0 || (options.firstWaveHaveEnhancedTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null;
+    || (options.firstWaveHaveTypes ?? []).length > 0 || (options.firstWaveHaveEnhancedTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null
+    || (BoardSimulator.shieldRule && BoardSimulator.shieldRule.mode === 'clear_all');
 }
 
 // clearTypes and firstWaveHaveTypes are MANDATORY demands, unlike
@@ -119,6 +137,7 @@ function hardDemandsSatisfied(sol, options, clearTypeTotals) {
   for (const t of clearTypes ?? []) {
     if (sol.firstClearedByType[t] < clearTypeTotals[t]) return false;
   }
+  if (!shieldClearAllOk(sol, options)) return false;
   return true;
 }
 
@@ -145,7 +164,7 @@ function runWorker(payload) {
     // Bigger young generation: the beam allocates hard (children/paths/key
     // strings) and default scavenger sizing cost ~15% (measured with
     // --max-semi-space-size=64; workers only expose the resourceLimits knob).
-    const w = new Worker(__filename, { workerData: payload, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
+    const w = new Worker(__filename, { workerData: { ...payload, shieldRule: BoardSimulator.shieldRule }, resourceLimits: { maxYoungGenerationSizeMb: 128 } });
     w.once('message', resolve);
     w.once('error', reject);
     w.once('exit', code => { if (code !== 0) reject(new Error(`solver worker exited with code ${code}`)); });
@@ -456,7 +475,7 @@ function solveRearrangeConvertAwareParallel(board, options = {}, workers = defau
     };
     for (let i = 0; i < K; i++) {
       const w = new Worker(__filename, {
-        workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts },
+        workerData: { mode: 'rearrange-convert-worker', boardGrid: board.grid, options: opts, shieldRule: BoardSimulator.shieldRule },
         resourceLimits: { maxYoungGenerationSizeMb: 128 },
       });
       pool.push(w);

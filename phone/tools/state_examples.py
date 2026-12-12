@@ -21,7 +21,7 @@ ARCHIVED_EXAMPLES=Path(__file__).with_name('fixtures')/'review-states'
 # No example until a real question-mark crop is verified by the user (work order 50): hidden.png was a grey rune
 # with a visible symbol, which is a black-and-white rune (monochrome). Neither labelled data nor the archive may offer one.
 NO_EXAMPLE=frozenset({'hidden'})
-LEGACY_EXAMPLE={'elf_mark':'race_mark'}   # an old elf_mark example shows under race_mark
+LEGACY_EXAMPLE={'elf_mark':'race_mark','shield':'blessed'}   # an old elf_mark example shows under race_mark; an old shield example under blessed (work order 74: one state)
 # User answers of 2026-12-09 about the saved pictures: they replace the generic caption of an ARCHIVE example only.
 EXAMPLE_NOTES={'hurricane':'example also carries thorn',
                'briar':'the dark faded ring is briar; the corner mark is a race rune',
@@ -38,7 +38,7 @@ STATE_HINTS={
     'shattered':'Cracks cross a dark, broken cell. The 碎裂 rule excludes that position from the route and matches.',
     'briar':'The mark of briar is the dark faded ring. You can cross it and match there, but must not end the drag there. A mark in the corner is a different attribute (a race rune).',
     'thorn':'A black thorn fence marks a sealed column. Runes can move through the column but cannot match inside it.',
-    'shield':'A pale shield rim covers the rune. The shield travels with it. Read the skill for how many shields must remain.',
+    'shield':'Old label. It reads as Glass shield (加護), the state blessed: the two old pictures shield and blessed are ONE state (user, 2026-12-12: "the 2 shield are the same"). New answers use Glass shield.',
     'curse':'A pink flower badge sits in the top-right corner. It travels with the rune. Avoid clearing that rune.',
     'iced':'New ice crystals cover a rune that CAN be dissolved. Under skill 491, clear it on this turn before it freezes. Frozen is a different state: a frozen rune cannot be dissolved.',
     'hurricane':'A gray cyclone hides a column. Its cells cannot match, start a drag, or form part of a route. States can stack: tick every state the rune shows (the saved example also carries thorn).',
@@ -55,7 +55,7 @@ STATE_HINTS={
     'end':'The end marker identifies an allowed release tile. It is not the GO marker.',
     'puzzle_outline':'A border or dotted line marks the puzzle shape. Tick this for a cell inside the outlined shape; the shape is read from the whole board. A puzzle is not about one rune: the outline spans several cells. Read the shield text for the required color and shape.',
     'sticky':'A bright glow pulses on the rune and speckles drift around it. When a drag touches it, the move stops there (user answer, 2026-12-10). Never route through it; handling: do not touch. A route may only end on it when the solver says so.',
-    'blessed':'加護: a glass shield with a pale rim covers the rune (seen after the Pandora active). The rune plays as its base colour: read the colour under the shield. The picture is close to the old state shield (the shield that blocks a dissolve): tick blessed only when the skill is 加護.',
+    'blessed':'Glass shield (加護): a glass shield with a pale rim covers the rune (seen after the Pandora active). It is ONE state (user, 2026-12-12: "the 2 shield are the same"). The rune plays as its base colour (read the colour under the shield) and it is definitely resolvable when matched in three (user: "it is definitely resolvable when match with 3"). Whether the plan should resolve it depends on the enemy skill (user: "some times it depends on the enemy skill on the result of the rune decision"): resolve all of them, resolve some but keep at least one, or resolve none. The skill of the wave decides, not this state: choose the handling normal.',
     'shot':'A beam crosses a whole row and washes out the colours of its runes. A touch on a cell of that row stops the move, like sticky. Tick it for the cells of the beam row; a route must not pass through the row.',
     'new':'A visible mark is not on this list. Name it and read its skill text, or choose Unknown for handling.',
 }
@@ -63,7 +63,7 @@ STATE_HINTS={
 
 STATE_TITLES={'thorn':'Thorn (sealed column)','shocked':'Shocked (electric)','edge_no_clear':'Fiery no-clear position',
               'no_solvable':'No-solvable color ring','hidden':'Hidden (question mark)','monochrome':'Black and white (黑白符石)','disaster_mark':'Pandora mark (災害)',
-              'go':'GO (start)','end':'End marker','sticky':'Sticky (touch stops the move)','blessed':'Blessed (加護, shield badge)','shot':'Shot row (beam, touch stops the move)','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
+              'go':'GO (start)','end':'End marker','sticky':'Sticky (touch stops the move)','blessed':'Glass shield (加護)','shield':'Shield (old label: glass shield 加護)','shot':'Shot row (beam, touch stops the move)','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
 
 
 def local_crop(review,key,meta):

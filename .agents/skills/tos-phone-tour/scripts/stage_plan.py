@@ -16,7 +16,11 @@ FLAGS = {'first-combos': f'(?:max|{TARGET})', 'first-attr-combos': TARGET, 'firs
          'beam': r'[0-9]{2,4}', 'max-path': r'[0-9]{1,2}',
          # Work order 44: a colour the enemy blocks for this turn (never cleared, every batch); a colour of locked runes
          # to avoid clearing in every batch (soft, penalty per rune). turn.py also sets both itself from the marks it sees.
-         'no-solvable': COLORS, 'avoid-clear': COLORS, 'avoid-clear-penalty': r'[0-9]{1,2}'}
+         'no-solvable': COLORS, 'avoid-clear': COLORS, 'avoid-clear-penalty': r'[0-9]{1,2}',
+         # Work order 74: what the wave wants done with the glass-shield (加護) runes: the decision comes from the enemy skill of the wave.
+         # clear_all (every shielded rune dissolves in the first batch), keep_one / keep:N (at least N stay after the drag), clear_none (none dissolves).
+         # A wave field only (not in `defaults`): turn.py and spin_one.py stop with plan_handoff:shield_decision when shielded runes are on the board and the wave has none.
+         'shield-rule': r'(?:clear_all|keep_one|keep:[1-9]|clear_none)'}
 
 
 def obj(properties, required=None):
@@ -41,7 +45,7 @@ WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(SKILL),
 WAVE['properties']['min_total_combos']=num(1,99)
 # Work order 44: enemy skill text -> the rule of the mark it causes, so the agent does not improvise. Optional
 # field `skill_rules` of a plan (the arena template carries DEFAULT_RULES). `rule_for(text)` returns the matches.
-RULES = ['locked', 'no_solvable', 'start_end']
+RULES = ['locked', 'no_solvable', 'start_end', 'shield']
 SKILL_RULE = obj(dict(pattern=TEXT, rule=dict(type='string', enum=RULES), action=TEXT))
 DEFAULT_RULES = [
     dict(pattern=r'鎖定.*符石|locks? .*runes?|locked rune', rule='locked',
@@ -50,6 +54,9 @@ DEFAULT_RULES = [
          action='Grey no-entry sign on every rune of the colour (state no_solvable), it moves WITH the rune. turn.py reads it and sets --no-solvable=COLOUR (never cleared in any batch). Do not type the board with x tokens (cell based, wrong).'),
     dict(pattern=r'指定起點|始終盾|起點.*終點|start.*end', rule='start_end',
          action='GO tag = the drag must START there, red spikes = it must END there (states go and end; they move every turn). turn.py reads both and sets --start and --end. Typed plans: drag.py accepts them only on a route from GO to END.'),
+    # Work order 74: the glass shield (加護) is ONE state; its decision belongs to the wave. The text says which of the three it is.
+    dict(pattern=r'加護|glass shield', rule='shield',
+         action='Glass shield (state blessed): it always dissolves when matched in three; THIS skill text decides what the plan does. Set the wave solver field shield-rule: clear_all (dissolve all in the first batch), keep_one or keep:N (dissolve some, keep at least N), clear_none (dissolve none). Without it turn.py stops with plan_handoff:shield_decision.'),
 ]
 
 
@@ -97,6 +104,7 @@ def load(path):
         except re.error as exc: raise ValueError('skill_rules: invalid pattern: '+str(exc)) from exc
     for i,w in enumerate(plan['waves'],1):
         if w['wave']!=i: raise ValueError('List each wave once, in order, starting at 1.')
+        if 'shield-rule' in plan['defaults']: raise ValueError('shield-rule is a decision of one wave (the enemy skill of that wave): put it in the solver block of the wave, not in defaults.')
         flags=plan['defaults'] | w['solver']
         if 'first-runes' in flags and flags.keys() & {'first-combos','first-attr-combos'}: raise ValueError('Conflicting rune and combo targets.')
         if 'max-path' in flags and int(flags['max-path'])==0: raise ValueError('A move limit must be positive.')
@@ -137,7 +145,7 @@ def fields_summary():
     out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
     out += ['WAVE FIELDS (min_total_combos is optional)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]
-    out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS), 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
+    out += ['SOLVER KEYS (string values): ' + ', '.join(FLAGS) + ' (shield-rule: a wave only, never defaults)', 'Validate: stage_plan.py [PLAN.json ...] (no path = all plans); --schema prints the JSON Schema.', '']
     return chr(10).join(out) + chr(10)
 
 

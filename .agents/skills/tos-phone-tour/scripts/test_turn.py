@@ -1709,6 +1709,44 @@ class TurnTests(unittest.TestCase):
         self.assertIn('DEFENDER wave 1/5: none', err)
         self.assertIn('flags: none', err)
 
+    # --- work order 74: glass shields (加護) need the decision of the wave -----------------------------------------------------------------
+    SHIELDED = ({(2, 2): 'd@', (4, 0): 'd@'}, ['cell 2,2: glass shield (test)', 'cell 4,0: glass shield (test)'])
+
+    def test_shielded_runes_and_no_decision_stop_before_the_solver_and_before_any_touch(self):
+        """The plan is silent and the arena defender icon maps to no shield rule: plan_handoff:shield_decision, nothing is chosen by default."""
+        self.mock('turn.shield_marks', return_value=self.SHIELDED)
+        r, err, calls, touches = self.run_arena_one('backdrop')
+        self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), (r, err))
+        self.assertTrue(r['reason'].startswith('plan_handoff:shield_decision: shielded runes at 4,0 2,2'), r['reason'])
+        for word in ('enemy skill', 'clear_all', 'keep_one', 'keep:N', 'clear_none', 'never a default'):
+            self.assertIn(word, r['reason'])
+
+    def test_a_decision_of_the_wave_goes_to_the_solver_with_the_shield_marks(self):
+        self.mock('turn.shield_marks', return_value=self.SHIELDED)
+        for rule in ('clear_all', 'keep_one', 'keep:2', 'clear_none'):
+            with self.subTest(rule):
+                r, err, calls, touches = self.run_arena_one('backdrop', {'shield-rule': rule})
+                self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+                self.assertIn('--shield-rule=' + rule, calls[0])
+                self.assertIn('--mark-cells=2,2:d@+4,0:d@', calls[0])
+                rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+                self.assertIn('--shield-rule=' + rule, rows[0]['flags'])
+                self.assertEqual(len(rows[0]['shield_cells']), 2)
+                self.fresh_run()
+
+    def test_without_shielded_runes_the_decision_is_not_asked(self):
+        self.mock('turn.shield_marks', return_value=({}, []))
+        r, err, calls, touches = self.run_arena_one('backdrop')
+        self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+        self.assertFalse(any(f.startswith('--shield-rule') for f in calls[0]))
+
+    def test_the_command_line_flag_is_the_decision_of_a_typed_run(self):
+        a = turn.options([str(self.dir), '--wave-ref', str(self.ref), '--shield-rule=keep:2'])
+        self.assertEqual(a.flags, ['--shield-rule=keep:2'])
+        for bad in ('all', 'keep', 'keep:0', 'keep:10', 'KEEP_ONE'):
+            with self.assertRaises(ValueError):
+                turn.options([str(self.dir), '--wave-ref', str(self.ref), '--shield-rule=' + bad])
+
     def test_a_floor_of_the_icon_and_a_higher_floor_of_the_plan_give_the_higher_one(self):
         r, err, calls, touches = self.run_arena_one('combo5', {'first-combos': '7+'})
         self.assertEqual([f for f in calls[0] if f.startswith('--first-combos')], ['--first-combos=7+'])

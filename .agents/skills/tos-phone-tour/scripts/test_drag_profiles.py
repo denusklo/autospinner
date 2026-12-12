@@ -390,6 +390,27 @@ if phase == 'cleanup': warn()
         self.assertEqual(ref.read_bytes(),self.raw); self.assertTrue(np.array_equal(before,drag.board(self.frame)))
         self.assertTrue(log.read_text().strip().endswith('[TOS] DRY_RUN=1 (no touch sent)'))
 
+    def test_spin_with_shielded_runes_needs_the_decision_of_the_wave_before_the_solver_runs(self):
+        """Work order 74: glass shields on the board and no --shield-rule: spin_one stops with plan_handoff:shield_decision, the solver is never called.
+        With the flag the solver gets the rule and the shield marks (`d@`)."""
+        marks = {(2, 2): 'd@', (4, 0): 'd@'}
+        self.mock(turn, 'shield_marks', return_value=(marks, ['cell 2,2: glass shield (test)', 'cell 4,0: glass shield (test)']))
+        self.mock(drag, 'capture_reference', side_effect=lambda adb,ref,deadline: ref.write_bytes(self.raw))
+        solve = self.mock(spin_one.subprocess, 'run')
+        with self.assertRaises(turn.Stop) as caught:
+            spin_one.run(self.run, 'silent', ['--beam=10'])
+        self.assertTrue(str(caught.exception).startswith('plan_handoff:shield_decision: shielded runes at 4,0 2,2.'), str(caught.exception))
+        self.assertIn('enemy skill', str(caught.exception))
+        solve.assert_not_called()
+        commands = []
+        def reply(cmd, *_, stdout, **kw): commands.append(cmd); stdout.write(self.text.encode()); return Mock(returncode=0)
+        solve.side_effect = reply
+        self.assertEqual(spin_one.run(self.run, 'decided', ['--beam=10', '--max-path=3', '--shield-rule=keep:2', '--dry']), 0)
+        self.assertEqual(len(commands), 1)
+        self.assertIn('--shield-rule=keep:2', commands[0])
+        self.assertIn('--mark-cells=2,2:d@+4,0:d@', commands[0])
+        self.assertIn('glass shield', (self.run / 'actions.log').read_text(encoding='utf-8'))
+
     def test_refused_solver_cannot_dispatch(self):
         self.mock(drag, 'capture_reference', side_effect=lambda adb,ref,deadline: ref.write_bytes(self.raw))
         dispatch = self.mock(drag,'execute_plan'); solve = self.mock(spin_one.subprocess,'run')

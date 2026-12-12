@@ -1,0 +1,13 @@
+[TOS] SEALED_COLS=[0,5] (inferred from thorn overlay)
+[TOS] SHIELD_RULE=clear_none (no shielded rune is in any group of any batch; 8 shielded rune(s) on the board)
+[TOS] SHIELD_CELLS=2,0 3,0 5,0 2,1 3,1 4,1 1,2 1,4 (a glass shield: dissolves normally when matched in three, travels with the rune; the rule is --shield-rule=clear_none)
+[TOS] SOLVE ms=289 engine=DoraSolver start=4,3 moves=27 first=3 firstAttr=1 firstRunes=9 combos=5 chains=2 weight=27
+[TOS] PATH=4,3 3,3 3,2 3,1 2,1 2,2 3,2 4,2 5,2 5,1 4,1 3,1 2,1 1,1 0,1 0,2 1,2 1,1 0,1 0,2 0,3 0,4 1,4 2,4 3,4 3,3 2,3 2,2
+[TOS] BOARD_AFTER_ROW0=Heart,Light,Dark+,Dark+,Heart,Dark+
+[TOS] BOARD_AFTER_ROW1=Dark+,Heart,Heart,Heart,Dark+,Dark+
+[TOS] BOARD_AFTER_ROW2=Heart,Light,Heart,Heart,Light,Light
+[TOS] BOARD_AFTER_ROW3=Heart,Light,Dark+,Light,Light,Heart
+[TOS] BOARD_AFTER_ROW4=Dark+,Heart,Heart,Heart,Light,Heart
+[TOS] FIRST_WAVE_CLEARED=1,1 2,1 3,1 4,2 4,3 4,4 1,4 2,4 3,4
+[TOS] SHIELD_RESULT=cleared 0 of 8 (first batch 0); rule clear_none ok
+[TOS] DRY_RUN=1 (no touch sent)

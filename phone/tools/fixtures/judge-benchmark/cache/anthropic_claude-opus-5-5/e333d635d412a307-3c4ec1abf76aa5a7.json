@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A purple rune with a dark crescent symbol and no special mark, matching the other plain dark runes on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "e333d635d412a307315636d7c669e10341bd16e1d50850dbe754d39ec1f53fd7",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4075,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A purple rune with a dark crescent symbol and no special mark, matching the other plain dark runes on the board.\"}",
+ "seconds": 5.327999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:27.448568+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.051620000000000006,
+  "input": 4,
+  "output": 237,
+  "total": 6099
+ }
+}

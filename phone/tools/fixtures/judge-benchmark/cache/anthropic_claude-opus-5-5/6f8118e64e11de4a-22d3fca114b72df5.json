@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.85,
+  "handling": "unknown",
+  "reason": "A green wood rune with leaf symbols has a white X-shaped mark across its centre, matching the weathered example.",
+  "states": [
+   "weathered"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "6f8118e64e11de4a905801118a480494c60531f4d0bb50b66baa32f69d8f5ac0",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3097,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"weathered\"], \"handling\": \"unknown\", \"confidence\": 0.85, \"reason\": \"A green wood rune with leaf symbols has a white X-shaped mark across its centre, matching the weathered example.\"}",
+ "seconds": 4.296999999904074,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:32.153220+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.0499,
+  "input": 4,
+  "output": 151,
+  "total": 6013
+ }
+}

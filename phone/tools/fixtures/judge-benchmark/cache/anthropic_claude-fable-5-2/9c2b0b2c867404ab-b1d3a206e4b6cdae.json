@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain pink heart rune with a dark pink heart symbol and no overlay, mark, or glow, matching the other normal hearts on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "9c2b0b2c867404ab87daeeec4202546586feedca5461a11b39f977613943209c",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2705,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain pink heart rune with a dark pink heart symbol and no overlay, mark, or glow, matching the other normal hearts on the board.\"}",
+ "seconds": 3.969000000040978,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:18.023308+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.1223,
+  "input": 4,
+  "output": 102,
+  "total": 5964
+ }
+}

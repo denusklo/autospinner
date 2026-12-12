@@ -11,6 +11,10 @@ blocked question) that
     different rune or a rune with an effect does not).
 Several answers for one cell that disagree (another colour or state, or an older answer with other values than the
 newest one) count as no answer.
+
+Work order 76: a PROVISIONAL judge answer (judge_store.py) counts like a user answer here only when judge-policy.json lets it count on
+this device class (no real phone by default), only for a cell without any user answer, and never teaches. The answer dict then carries
+`provisional` (the record); match() prints one line and logs the use (run folder, turn) and says so in its note.
 """
 from datetime import datetime, timedelta, timezone
 import os
@@ -72,7 +76,17 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
     now = now or datetime.now(timezone.utc)
     questions = review_queue.QuestionIndex(review)
     rows, blocked = [], set()   # BLOCKED: samples with a free-text question or an answer on hold (learn-hold.json): no rule for them
-    for key, r in review_queue.sheet(review).items():
+    entries = list(review_queue.sheet(review).items())
+    klass = ''
+    try:
+        import judge_store
+        provisional, klass = judge_store.current(review)
+        if provisional:
+            entries += judge_store.provisional_entries(review, entries, provisional)
+    except (OSError, ValueError, KeyError, TypeError) as error:   # a broken provisional store counts nothing
+        print(f'warning: provisional judge answers are not used: {error}', file=sys.stderr)
+    for key, r in entries:
+        prov = r.get('_provisional')
         try:
             meta = review_queue.item(review, key)
             if meta['kind'] != 'cells':
@@ -81,9 +95,9 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
             if not questions.recognition(key, meta):
                 blocked.add(sample)
                 continue
-            if r.get('source') != 'user' or r.get('who') != 'user' or r.get('answer'):
+            if r.get('answer') or (not prov and (r.get('source') != 'user' or r.get('who') != 'user')):
                 continue
-            if known_states.is_held(r):
+            if not prov and known_states.is_held(r):
                 blocked.add(sample)   # a held answer never opens a rule, and no older answer of the cell takes its place
                 continue
             base, state, handling = (r.get(k) or '' for k in ('base', 'state', 'handling'))
@@ -100,21 +114,21 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
             stamp = datetime.fromisoformat(r['time'] or '')
             if crop is None or crop.shape != (180, 180, 3) or stamp.utcoffset() is None:
                 continue
-            rows.append((sample, stamp, meta, base, tuple(sorted(state_names(state))), handling, pixels, crop))
+            rows.append((sample, stamp, meta, base, tuple(sorted(state_names(state))), handling, pixels, crop, prov))
         except (OSError, ValueError, KeyError, TypeError, cv2.error):
             continue   # this row is unusable; fail closed for its cell only
     history = {}
-    for sample, stamp, meta, base, states, handling, pixels, crop in rows:
-        history.setdefault(sample, {}).setdefault(stamp, []).append((meta, base, states, handling, pixels, crop))
+    for sample, stamp, meta, base, states, handling, pixels, crop, prov in rows:
+        history.setdefault(sample, {}).setdefault(stamp, []).append((meta, base, states, handling, pixels, crop, prov))
     found, same = [], {}
     for sample, versions in history.items():
         if sample in blocked:
             continue
         stamp = max(versions)
         latest = versions[stamp]
-        if len({(b, s, h) for _, b, s, h, _, _ in latest}) != 1:
+        if len({(b, s, h) for _, b, s, h, _, _, _ in latest}) != 1:
             continue
-        meta, base, states, handling, pixels, crop = latest[0]
+        meta, base, states, handling, pixels, crop, prov = latest[0]
         if board is None:
             if not timedelta(0) <= now - stamp <= timedelta(minutes=minutes):
                 continue
@@ -122,7 +136,8 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
             continue
         if handling != ORDINARY or base not in COLOURS or len(states) != 1 or states[0] not in OK_STATES:
             continue
-        found.append(dict(col=meta['col'], row=meta['row'], colour=COLOURS[base], state=states[0], time=stamp, crop=crop))
+        found.append(dict(col=meta['col'], row=meta['row'], colour=COLOURS[base], state=states[0], time=stamp, crop=crop,
+                          provisional=prov, review=review, device_class=klass))
     # Two answers for one cell with another colour or state: no answer.
     cells_ = {}
     for a in found:
@@ -163,6 +178,12 @@ def match(answers, cell, col, row, colour, similar, states=OK_STATES):
         if (a['col'], a['row']) == (col, row) and a['state'] in states and colour in (None, a['colour']):
             small = cv2.resize(a['crop'], (90, 90), interpolation=cv2.INTER_AREA)
             if similar(cell, small):
+                if a.get('provisional'):   # work order 76: say so, print one line, log the use
+                    import judge_store
+                    p = a['provisional']
+                    judge_store.log_use(a['review'], p, a.get('device_class') or 'unknown', f"it names {a['colour']}/{a['state']} for cell {col},{row}")
+                    return (f"PROVISIONAL judge answer {p['model']} (confidence {p['confidence']:.2f}, not confirmed by the user) named {a['colour']}/{a['state']} "
+                            f"for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}", a['colour'])
                 return (f"user answered {a['colour']}/{a['state']} for this cell at {a['time'].astimezone().isoformat(timespec='seconds')}",
                         a['colour'])
     return None

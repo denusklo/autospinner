@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.8,
+  "handling": "normal (no special rule)",
+  "reason": "Bright green wood rune with glowing white-highlighted leaf symbol, like the enhanced fire and light runes on the board, with no other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "fd058f4cbdb6865130f3f0586a438e0df508f4353ca1958ade6b0220e2a5692b",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 3014,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.8, \"reason\": \"Bright green wood rune with glowing white-highlighted leaf symbol, like the enhanced fire and light runes on the board, with no other mark.\"}",
+ "seconds": 4.202999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:35.949491+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.12245,
+  "input": 4,
+  "output": 105,
+  "total": 5967
+ }
+}

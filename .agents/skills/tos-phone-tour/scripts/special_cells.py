@@ -222,6 +222,13 @@ def inspect(frame, timeout=10, detail=False):
     return special
 
 
+def judge_store_context(run=None, turn=None):
+    """Where a provisional judge answer was used (work order 76): the run folder and the turn (the reference frame) of this check."""
+    sys.path.insert(0, str(PHONE/'tools'))
+    import judge_store
+    return judge_store.context(run, turn)
+
+
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
@@ -244,7 +251,8 @@ class PreTouch:
             sys.path.insert(0, str(PHONE/'tools'))
             import known_states
             try:
-                self.rules = known_states.KnownStates(self.review or known_states.REVIEW)
+                where = dict(run=str(self.path.parent) if self.path else None, turn=self.path.name if self.path else None)
+                self.rules = known_states.KnownStates(self.review or known_states.REVIEW, context=judge_store_context(**where), notify=self._note)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise Refused(f'The saved user answers are invalid ({error}). No touch.') from error
             for line in self.rules.skipped_lines():   # work order 62: one bad answer is skipped alone, never the whole store

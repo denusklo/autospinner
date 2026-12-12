@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.9,
+  "handling": "normal (no special rule)",
+  "reason": "A plain red rune with a dark flame symbol and no overlay, corner badge, glow or other mark, matching the other fire runes on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "156019e96e544a3a8b18f3c7bbcf2cba687d904b92639a8f0084735b76e17a89",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2335,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.9, \"reason\": \"A plain red rune with a dark flame symbol and no overlay, corner badge, glow or other mark, matching the other fire runes on the board.\"}",
+ "seconds": 3.60999999998603,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:11:55.787669+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.12225,
+  "input": 4,
+  "output": 101,
+  "total": 5963
+ }
+}

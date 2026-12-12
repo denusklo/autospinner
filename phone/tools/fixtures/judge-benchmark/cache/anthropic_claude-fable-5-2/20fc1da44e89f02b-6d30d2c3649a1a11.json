@@ -1,0 +1,30 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.72,
+  "handling": "unknown",
+  "reason": "A red fire rune with ice crystals covering its lower half like the iced example, plus a purple flaming skull in the bottom-right corner.",
+  "states": [
+   "iced",
+   "disaster_mark"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "20fc1da44e89f02b0add95dadcc4e9064a6eca94747230e013143615cf257ae0",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 2831,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"iced\", \"disaster_mark\"], \"handling\": \"unknown\", \"confidence\": 0.72, \"reason\": \"A red fire rune with ice crystals covering its lower half like the iced example, plus a purple flaming skull in the bottom-right corner.\"}",
+ "seconds": 4.015999999945052,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:00.822186+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5850,
+  "cost": 0.12219000000000001,
+  "input": 4,
+  "output": 103,
+  "total": 5957
+ }
+}

@@ -23,19 +23,19 @@ import { Type } from "typebox";
 // logic.js in its module cache (once: "receiptText is not a function" after a stored answer). So they are loaded fresh
 // on every question (the cache entries are removed first), and the shared VERSION number must match this one; if it does
 // not, the tool says "restart pi" instead of running half old, half new code.
-const EXPECTED_VERSION = 5;
+const EXPECTED_VERSION = 6;
 const HERE = typeof __filename === "string" ? dirname(__filename) : dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(join(HERE, "index.ts"));
-function loadFresh(): { logic: any; makeForm: any; error?: string } {
+function loadFresh(): { logic: any; makeForm: any; makeConfirm?: any; error?: string } {
 	for (const file of ["halfblock.js", "logic.js", "form.js"]) {
 		try { delete nodeRequire.cache[nodeRequire.resolve(join(HERE, file))]; } catch { /* not loaded yet */ }
 	}
 	const logic = nodeRequire(join(HERE, "logic.js"));
 	const form = nodeRequire(join(HERE, "form.js"));
 	if (logic.VERSION !== EXPECTED_VERSION || form.VERSION !== EXPECTED_VERSION) {
-		return { logic, makeForm: form.makeForm, error: `The ask-user files are out of step (index.ts ${EXPECTED_VERSION}, logic.js ${logic.VERSION}, form.js ${form.VERSION}). /reload kept an old copy: restart pi.` };
+		return { logic, makeForm: form.makeForm, makeConfirm: form.makeConfirm, error: `The ask-user files are out of step (index.ts ${EXPECTED_VERSION}, logic.js ${logic.VERSION}, form.js ${form.VERSION}). /reload kept an old copy: restart pi.` };
 	}
-	return { logic, makeForm: form.makeForm };
+	return { logic, makeForm: form.makeForm, makeConfirm: form.makeConfirm };
 }
 
 interface Prepared {
@@ -54,8 +54,9 @@ interface Prepared {
 }
 
 const Params = Type.Object({
-	frame: Type.String({ description: "Path of a saved full-screen PNG (1080x2340) that shows the thing to identify" }),
-	cell: Type.String({ description: "Rune position 'col,row' (col 0-5, row 0-4), or 'decision' for a free decision about the screen. With a question text the answer is free text about that cell" }),
+	frame: Type.Optional(Type.String({ description: "Path of a saved full-screen PNG (1080x2340) that shows the thing to identify. Not needed with cell 'confirm'" })),
+	cell: Type.String({ description: "Rune position 'col,row' (col 0-5, row 0-4), or 'decision' for a free decision about the screen, or 'confirm' to let the user confirm the provisional answers of the judge model. With a question text the answer is free text about that cell" }),
+	enemy_skill: Type.Optional(Type.String({ description: "The enemy skill text of the wave. Only the judge model reads it (ASK_USER_JUDGE), to explain a mark that it can see" })),
 	question: Type.Optional(Type.String({ description: "The question text. Required for 'decision'. With a rune cell it turns the question into a free-text answer about that cell" })),
 	options: Type.Optional(Type.Array(Type.String(), { description: "Answer options for a question (at most 8, needs a question text); the user can also type an answer" })),
 });
@@ -85,6 +86,7 @@ export default function askUser(pi: ExtensionAPI) {
 		const checked = logic.validateParams(params, ctx.cwd);
 		if (!checked.ok) return { content: [{ type: "text", text: `Error: ${checked.error}` }], details: { error: checked.error }, isError: true };
 		const extra = sandbox ? ["--review", sandbox.review, "--datasets", sandbox.datasets] : [];
+		if (checked.kind === "confirm") return confirmFlow(ctx, loaded, checked, signal, sandbox, extra);
 		let prepared: Prepared;
 		try {
 			prepared = await python(ctx.cwd, logic.prepareArgs(checked, extra), signal);
@@ -92,17 +94,38 @@ export default function askUser(pi: ExtensionAPI) {
 			const message = `Error: ${(error as Error).message} (${ROOT_HINT})`;
 			return { content: [{ type: "text", text: message }], details: { error: message }, isError: true };
 		}
+		// The judge (work order 76): ASK_USER_JUDGE = off | first | after:SECONDS. Its answer is PROVISIONAL (not a user answer, no learning).
+		const mode = logic.judgeMode(process.env.ASK_USER_JUDGE);
+		const canJudge = logic.judgeable(checked, prepared);
+		const judgeRun = () => python(ctx.cwd, logic.judgeArgs(prepared.key, extra, { model: process.env.ASK_USER_JUDGE_MODEL, enemySkill: checked.enemySkill }), signal);
 		if (ctx.mode !== "tui" || !ctx.hasUI) {
+			if (mode.kind === "first" && canJudge) {    // nobody can answer in this mode: the judge answers at once
+				try {
+					const judged = await judgeRun();
+					if (judged.status === "provisional") return { content: [{ type: "text", text: logic.judgeText(judged) }], details: { judge: judged, key: prepared.key } };
+				} catch { /* the question stays queued for the review page */ }
+			}
 			return { content: [{ type: "text", text: logic.fallbackText(prepared) }], details: { fallback: true, key: prepared.key } };
 		}
+		if (mode.warning) ctx.ui.notify(mode.warning, "warning");
 		// A sandbox left on in the shell must never pass for a real answer: say so before and after.
 		const sandboxNote = sandbox ? `TEST SANDBOX (${sandbox.datasets}): this answer is NOT stored in the real review queue and does not train the classifier. Unset ASK_USER_SANDBOX for real answers.` : "";
 		if (sandboxNote) ctx.ui.notify(sandboxNote, "error");
-		const form = await ctx.ui.custom<Record<string, unknown> | null>(
-			(tui: any, theme: any, _kb: any, done: (v: Record<string, unknown> | null) => void) =>
-				loaded.makeForm(piTui, tui, theme, done, prepared, checked.options, (file: string) => openFile(file), () => contactSheet(ctx.cwd, sandbox?.review, signal)),
+		const showForm = (afterMs: number | null) => ctx.ui.custom<Record<string, unknown> | null>(
+			(tui: any, theme: any, _kb: any, done: (v: Record<string, unknown> | null) => void) => {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const finish = (value: Record<string, unknown> | null) => { if (timer) clearTimeout(timer); done(value); };
+				if (afterMs) timer = setTimeout(() => finish({ timeout: true }), afterMs);   // after:N: nobody answered, the judge steps in
+				return loaded.makeForm(piTui, tui, theme, finish, prepared, checked.options, (file: string) => openFile(file), () => contactSheet(ctx.cwd, sandbox?.review, signal));
+			},
 			{ blocked: { kind: "question", message: prepared.question ?? "Identify this rune" } } as any,
 		);
+		const flow = await logic.askFlow({ showForm, judge: judgeRun, note: (text: string) => ctx.ui.notify(text, "info") }, mode, canJudge);
+		if (flow.type === "judge") {
+			ctx.ui.notify(`Judge answer stored as PROVISIONAL (item ${prepared.key.slice(0, 12)}). Confirm it later: ask_user with cell 'confirm'.`, "info");
+			return { content: [{ type: "text", text: `${sandboxNote ? sandboxNote + "\n" : ""}${logic.judgeText(flow.judge)}` }], details: { judge: flow.judge, key: prepared.key } };
+		}
+		const form = flow.form;
 		if (form && (form as any).error) {   // the form failed internally: the question stays queued for the review page
 			const text = `${logic.fallbackText(prepared)}
 (The pane form failed: ${(form as any).error})`;
@@ -114,6 +137,43 @@ export default function askUser(pi: ExtensionAPI) {
 			{ run: (args: string[]) => python(ctx.cwd, args, signal), notify: (text: string, level: string) => ctx.ui.notify(text, level) },
 			prepared, form, extra, sandbox, sandboxNote,
 		);
+	}
+
+	// Cell 'confirm': the user settles the provisional answers of the judge model one by one (correct / wrong / skip). Correct becomes a user answer
+	// through the normal save and learn path; wrong stops the answer at once, lists the moves that used it and opens the normal form.
+	async function confirmFlow(ctx: any, loaded: any, _checked: any, signal: AbortSignal | undefined, sandbox: any, extra: string[]) {
+		const text = (value: string, isError = false) => ({ content: [{ type: "text", text: value }], details: { confirm: true }, isError });
+		let listed: any;
+		try { listed = await python(ctx.cwd, logic.pendingArgs(extra), signal); } catch (error) { return text(`Error: ${(error as Error).message} (${ROOT_HINT})`, true); }
+		const items: any[] = listed.items || [];
+		if (!items.length) return text(logic.confirmSummary([], 0));
+		if (ctx.mode !== "tui" || !ctx.hasUI) {
+			return text(`${items.length} provisional judge answer(s) wait for the user. No interactive UI in this pi mode: the user confirms them on http://127.0.0.1:8765/provisional or with: python phone/tools/ask_user.py confirm`);
+		}
+		const entries: { key: string; verdict: string; text: string }[] = [];
+		for (const [n, item] of items.entries()) {
+			const verdict: any = await ctx.ui.custom<any>(
+				(tui: any, theme: any, _kb: any, done: (v: any) => void) => loaded.makeConfirm(piTui, tui, theme, done, { ...item, position: { n: n + 1, total: items.length } }, (file: string) => openFile(file)),
+				{ blocked: { kind: "question", message: "Confirm the judge answer" } } as any,
+			);
+			if (!verdict || verdict === "quit") break;
+			if (verdict.error) return text(`The confirm view failed: ${verdict.error}. The answers stay provisional; use the review page (http://127.0.0.1:8765/provisional).`, true);
+			if (verdict === "skip") continue;
+			try {
+				const settled = await python(ctx.cwd, logic.confirmArgs(item.key, verdict, extra), signal);
+				if (verdict === "correct") {
+					ctx.ui.notify(logic.receiptText(settled), "info");
+					entries.push({ key: item.key, verdict, text: `correct: now the user's answer (${logic.receiptText(settled)})` });
+				} else {
+					const flagged = (settled.flagged || []).length;
+					const answered: any = await ask(ctx, { frame: item.frame, cell: `${item.col},${item.row}` }, signal, sandbox);
+					entries.push({ key: item.key, verdict, text: `wrong${flagged ? `; ${flagged} move(s) that used it are listed for the commander` : ""}; the user's own answer: ${answered.content?.[0]?.text ?? "(none)"}` });
+				}
+			} catch (error) {
+				entries.push({ key: item.key, verdict, text: `could not settle: ${(error as Error).message}` });
+			}
+		}
+		return text(logic.confirmSummary(entries, items.length));
 	}
 
 	// Key [a] of the form: build ONE contact sheet PNG (all types and states with their names) on demand in the temp folder
@@ -136,11 +196,14 @@ export default function askUser(pi: ExtensionAPI) {
 		label: "Ask user",
 		description:
 			"Ask the user to identify a rune (type, states, handling) or to decide something, shown in the pi pane with the crop. " +
-			"The answer is stored as a user answer and trains the classifier. Use it whenever a rune, card or state is uncertain; never guess.",
+			"The answer is stored as a user answer and trains the classifier. Use it whenever a rune, card or state is uncertain; never guess. " +
+			"With the environment variable ASK_USER_JUDGE (off | first | after:SECONDS) a judge model may answer a plain rune question first: the result is then a PROVISIONAL answer, " +
+			"not a user answer (it trains nothing; the pre-touch policy of the device class decides what it may open). cell 'confirm' lets the user confirm those provisional answers.",
 		promptSnippet: "Ask the user in the pane about an uncertain rune (frame PNG + cell) or a decision (frame PNG + 'decision' + question)",
 		promptGuidelines: [
 			"Use ask_user instead of guessing when a rune, card or state is uncertain; stop and wait for its result before any phone input.",
 			"Use ask_user with cell 'decision' and a question for choices the user must make; give options when there are few.",
+			"A result that says PROVISIONAL is a judge model's reading, never the user's answer: do not report it as an answer of the user, and do not act on it unless it says the policy lets it count.",
 		],
 		parameters: Params,
 		executionMode: "sequential",

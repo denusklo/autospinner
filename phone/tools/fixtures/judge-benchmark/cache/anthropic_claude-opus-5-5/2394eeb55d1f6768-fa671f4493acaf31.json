@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "fire",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A bright red fire rune with a glowing white flame symbol matches the enhanced example, and it shows no other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "2394eeb55d1f67686fa022c427cfbd233547bf6d76528f903a912caad83bf469",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4182,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"fire\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A bright red fire rune with a glowing white flame symbol matches the enhanced example, and it shows no other mark.\"}",
+ "seconds": 5.39000000001397,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:07:33.923187+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.0497,
+  "input": 4,
+  "output": 141,
+  "total": 6003
+ }
+}

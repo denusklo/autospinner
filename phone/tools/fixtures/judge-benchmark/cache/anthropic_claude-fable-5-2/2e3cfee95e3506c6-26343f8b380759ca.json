@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.6,
+  "handling": "must clear",
+  "reason": "A pink heart rune with ice crystals covering only its lower half, which matches the iced example rather than the fully covered frozen one; the handling is less certain because the iced hint depends on skill 491.",
+  "states": [
+   "iced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "2e3cfee95e3506c6780b2bf7746b489c5e0d0f5483ebf0bc139c2d611a8e9b05",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 6713,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"iced\"], \"handling\": \"must clear\", \"confidence\": 0.6, \"reason\": \"A pink heart rune with ice crystals covering only its lower half, which matches the iced example rather than the fully covered frozen one; the handling is less certain because the iced hint depends on skill 491.\"}",
+ "seconds": 7.905999999959022,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:12:01.879293+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.1379,
+  "input": 4,
+  "output": 414,
+  "total": 6276
+ }
+}

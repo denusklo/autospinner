@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.86,
+  "handling": "unknown",
+  "reason": "Green leaf rune with a white scratch-like mark crossing its center, matching the weathered example.",
+  "states": [
+   "weathered"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "6f8118e64e11de4a905801118a480494c60531f4d0bb50b66baa32f69d8f5ac0",
+ "model": "anthropic/claude-fable-5-2",
+ "model_ms": 3420,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"wood\", \"states\": [\"weathered\"], \"handling\": \"unknown\", \"confidence\": 0.86, \"reason\": \"Green leaf rune with a white scratch-like mark crossing its center, matching the weathered example.\"}",
+ "seconds": 4.592999999993481,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:10:29.840120+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.12135,
+  "input": 4,
+  "output": 83,
+  "total": 5945
+ }
+}

@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const zlib = require('node:zlib');
-const { makeForm } = require('./form.js');
+const { makeForm, makeConfirm } = require('./form.js');
 const halfblock = require('./halfblock.js');
 
 const KEYS = { esc: '\x1b', enter: '\r', down: '\x1b[B', up: '\x1b[A', tab: '\t', shiftTab: '\x1b[Z', space: ' ', left: '\x1b[D', right: '\x1b[C' };
@@ -113,6 +113,63 @@ function suite(name, lib) {
     if (result && typeof result.then === 'function') pending.push(result.then(finish));   // an async test: awaited at the end
     else finish();
   }
+
+  // ---- work order 76: the confirm view of a provisional judge answer ----------------------------------------------------------
+  const PENDING = { key: 'a'.repeat(64), col: 3, row: 1, frame: 'C:/x/frame.png', crop, model: 'anthropic/claude-opus-5-5', base: 'fire', states: ['normal'],
+    handling: 'normal (no special rule)', confidence: 0.93, reason: 'A plain red rune.', uses: 2, position: { n: 1, total: 3 } };
+  function confirmView(item, tag = {}) {
+    const result = { value: undefined, calls: 0, opened: [] };
+    const comp = makeConfirm({ ...lib, ...tag }, tui, theme, (v) => { result.value = v; result.calls += 1; }, item, open(result.opened));
+    result.comp = comp;
+    result.send = (...keys) => keys.forEach((k) => comp.handleInput(KEYS[k] ?? k));
+    return result;
+  }
+  test('confirm view: the judge answer, its confidence and the word provisional are drawn at every width; no throw', () => {
+    const r = confirmView(PENDING);
+    for (const w of WIDTHS) {
+      const lines = r.comp.render(w);
+      assert.ok(Array.isArray(lines) && lines.length > 0 && lines.every((l) => typeof l === 'string'), `width ${w}`);
+    }
+    const text = r.comp.render(100).join('\n');
+    assert.match(text, /anthropic\/claude-opus-5-5 says: type fire; states normal; handling normal \(no special rule\)/);
+    assert.match(text, /confidence 0\.93/);
+    assert.match(text, /Provisional: not your answer/);
+    assert.match(text, /Moves that used it so far: 2/);
+    assert.match(text, /\(1 of 3\)/);
+    assert.match(text, /column 3, row 1/);
+    assert.equal(r.calls, 0);
+  });
+  test('confirm view: c, w, s and Esc end it with the verdict; o opens the crop; other keys change nothing', () => {
+    for (const [key, verdict] of [['c', 'correct'], ['w', 'wrong'], ['s', 'skip'], ['esc', 'quit']]) {
+      const r = confirmView(PENDING);
+      r.send('x', 'enter', 'down');
+      assert.equal(r.calls, 0, 'other keys do nothing');
+      r.send(key);
+      assert.equal(r.value, verdict);
+      r.send('c', 'w');
+      assert.equal(r.calls, 1, 'only the first verdict counts');
+    }
+    const r = confirmView(PENDING);
+    r.send('o');
+    assert.deepEqual(r.opened, [crop]);
+    assert.equal(r.calls, 0);
+  });
+  test('confirm view: a missing or corrupt crop, or an empty item, never throws', () => {
+    for (const item of [{ ...PENDING, crop: path.join(os.tmpdir(), 'does-not-exist.png') }, { ...PENDING, crop: corrupt }, {}, null, undefined, { ...PENDING, states: 'x', confidence: 'a' }]) {
+      const r = confirmView(item);
+      for (const w of WIDTHS) assert.ok(r.comp.render(w).length > 0);
+      r.send('o', 'c');
+      assert.equal(r.value, 'correct');
+    }
+  });
+  test('confirm view: pictures as half blocks without image support and as an image with it', () => {
+    const r = confirmView(PENDING, { env: { ASK_USER_PICTURES: 'blocks' } });
+    assert.ok(r.comp.render(80).join('\n').includes('▀') || r.comp.render(80).join('\n').includes('pictures: blocks'));
+    const inline = confirmView(PENDING, { env: { ASK_USER_PICTURES: 'inline' } });
+    assert.match(inline.comp.render(80).join('\n'), /<image>|pictures: inline/);
+    const none = confirmView(PENDING, { env: { ASK_USER_PICTURES: 'off' } });
+    assert.match(none.comp.render(80).join('\n'), /no picture: pictures are off/);
+  });
 
   test('rune question without options: every section renders at every width and the keys fill the form', () => {
     const r = make({ ...PREPARED, crop }, undefined);

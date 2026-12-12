@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "heart",
+  "confidence": 0.65,
+  "handling": "unknown",
+  "reason": "A pink heart rune with blue-white ice crystals over its lower half, like the Iced example; it could also be a lower frozen level.",
+  "states": [
+   "iced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "2e3cfee95e3506c6780b2bf7746b489c5e0d0f5483ebf0bc139c2d611a8e9b05",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 6350,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"heart\", \"states\": [\"iced\"], \"handling\": \"unknown\", \"confidence\": 0.65, \"reason\": \"A pink heart rune with blue-white ice crystals over its lower half, like the Iced example; it could also be a lower frozen level.\"}",
+ "seconds": 7.640999999945052,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:08.530434+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5858,
+  "cost": 0.053860000000000005,
+  "input": 4,
+  "output": 349,
+  "total": 6211
+ }
+}

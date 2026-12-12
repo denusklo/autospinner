@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "water",
+  "confidence": 0.8,
+  "handling": "normal (no special rule)",
+  "reason": "A water rune with a bright white symbol and a radiant glow, like the enhanced example, with no ice, fog, shield or other mark.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "c5d8ed72830824478fd92fb65477a4efa151766456e30364305768b456f84951",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4307,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"water\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.8, \"reason\": \"A water rune with a bright white symbol and a radiant glow, like the enhanced example, with no ice, fog, shield or other mark.\"}\n```",
+ "seconds": 5.594000000040978,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:44.489935+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5850,
+  "cost": 0.051436,
+  "input": 4,
+  "output": 231,
+  "total": 6085
+ }
+}

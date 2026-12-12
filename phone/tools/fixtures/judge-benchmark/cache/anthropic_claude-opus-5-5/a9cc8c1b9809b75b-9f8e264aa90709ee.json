@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "dark",
+  "confidence": 0.88,
+  "handling": "normal (no special rule)",
+  "reason": "A purple rune with a dark crescent moon and no overlay, glow or corner mark, matching the plain dark runes elsewhere on the board.",
+  "states": [
+   "normal"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "a9cc8c1b9809b75b68114c8e6b7cba4bfb126e7f4f1fe5e3dcbfd3d409588f4f",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 3570,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"dark\", \"states\": [\"normal\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.88, \"reason\": \"A purple rune with a dark crescent moon and no overlay, glow or corner mark, matching the plain dark runes elsewhere on the board.\"}",
+ "seconds": 4.702999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:08:16.642167+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.050848,
+  "input": 4,
+  "output": 200,
+  "total": 6058
+ }
+}

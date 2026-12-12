@@ -676,4 +676,107 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
   };
 }
 
-module.exports = { VERSION: logic.VERSION, makeForm, pictureMode };
+/**
+ * The confirm view of the ask_user tool (work order 76): ONE provisional answer of the judge model, with the picture of the rune.
+ * Keys: c = correct (it becomes the user's answer and trains now), w = wrong (the normal form follows), s = skip, o = open the crop,
+ * Esc = stop the session (nothing changes). `done` gets 'correct', 'wrong', 'skip', 'quit' or { error }.
+ * Same rules as makeForm: render() and handleInput() never throw; the picture is inline when the terminal draws images, else half blocks.
+ * @param p one item of `pane_answer.py pending` (key, base, states, handling, confidence, reason, model, uses, crop, frame, col, row)
+ *          plus position { n, total } (optional)
+ */
+function makeConfirm(lib, tui, theme, done, p, open) {
+  const item = p && typeof p === 'object' ? p : {};
+  const t = (color, text) => { try { return theme.fg(color, text); } catch (_) { return text; } };
+  const bold = (text) => { try { return theme.bold(text); } catch (_) { return text; } };
+  const truecolor = halfblock.isTruecolor(lib.colorterm !== undefined ? lib.colorterm : process.env.COLORTERM);
+  let finished = false;
+  let failure = null;
+  let cache;
+  let cacheWidth;
+  let image;
+  let buffer = null;
+  let mode = 'off';
+  let note = '';
+  try {
+    const caps = lib.getCapabilities && lib.getCapabilities();
+    mode = pictureMode(caps, lib.env || process.env);
+    if (item.crop) buffer = fs.readFileSync(item.crop);
+  } catch (_) { note = 'the crop image could not be read'; }
+  const terminalRows = () => {
+    const rows = Number(tui && tui.terminal && tui.terminal.rows);
+    return Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : 30;
+  };
+  const finish = (value) => {
+    if (finished) return;
+    finished = true;
+    try { done(value); } catch (_) { /* the caller is gone */ }
+  };
+  const refresh = () => { cache = undefined; try { tui.requestRender(); } catch (_) { /* a closing tui */ } };
+
+  function draw(width) {
+    const w = Math.max(1, Math.floor(Number(width)) || 1);
+    const lines = [];
+    const add = (text, prefix = ' ') => {
+      for (const line of lib.wrapTextWithAnsi(String(text), Math.max(1, w - lib.visibleWidth(prefix)))) lines.push(prefix + line);
+    };
+    const position = item.position && item.position.total ? ` (${item.position.n} of ${item.position.total})` : '';
+    lines.push(t('accent', '─'.repeat(w)));
+    add(bold(`The judge model answered a rune question${position}: is it correct?`));
+    add(t('muted', `column ${item.col ?? '?'}, row ${item.row ?? '?'}   frame: ${item.frame || '(unknown)'}   [pictures: ${mode}]`));
+    const rows = Math.max(0, Math.min(12, terminalRows() - 14));
+    let drawn = false;
+    if (buffer && rows >= 4 && mode !== 'off') {
+      try {
+        if (mode === 'inline') {
+          image = image || new lib.Image(buffer.toString('base64'), 'image/png', { fallbackColor: (x) => t('muted', x) }, { maxWidthCells: 22, maxHeightCells: rows, filename: 'crop.png' });
+          for (const line of image.render(w)) lines.push(line);
+        } else {
+          const picture = halfblock.render(buffer, Math.max(1, Math.min(rows * 2, w - 1)), rows, truecolor);
+          for (const line of picture.lines) lines.push(line);
+        }
+        drawn = true;
+      } catch (_) { image = undefined; note = 'the crop image could not be drawn'; }
+    }
+    if (!drawn) add(t('warning', `(no picture: ${note || (mode === 'off' ? 'pictures are off' : 'the pane is too short')}; open the crop with [o]: ${item.crop || '(none)'})`));
+    const states = Array.isArray(item.states) ? item.states.join(', ') : '-';
+    add(bold(`${item.model || 'judge'} says: type ${item.base}; states ${states}; handling ${item.handling}`));
+    add(`confidence ${Number(item.confidence).toFixed(2)}. ${item.reason || ''}`);
+    add(t('dim', `Provisional: not your answer, it trains nothing until you confirm it. Moves that used it so far: ${item.uses ?? 0}.`));
+    add(t('accent', 'c = correct (your answer, trains now)   w = wrong (you answer next)   s = skip   o = open the crop   Esc = stop'));
+    lines.push(t('accent', '─'.repeat(w)));
+    return lines;
+  }
+
+  function render(width) {
+    const w = Math.max(1, Math.floor(Number(width)) || 1);
+    if (cache && cacheWidth === w) return cache;
+    try {
+      if (failure) throw failure;
+      cache = draw(w);
+    } catch (e) {
+      failure = failure || e;
+      cache = [t('error', `ask_user confirm error: ${String(e && e.message || e)}`.slice(0, Math.max(1, w * 3))), t('dim', 'Press any key: the answers stay provisional (use the review page: http://127.0.0.1:8765/provisional).')];
+    }
+    cacheWidth = w;
+    return cache;
+  }
+
+  return {
+    render,
+    handleInput(data) {
+      try {
+        if (failure) return finish({ error: String(failure && failure.message || failure) });
+        const key = String(data);
+        if (key === 'c') finish('correct');
+        else if (key === 'w') finish('wrong');
+        else if (key === 's') finish('skip');
+        else if (key === 'o') { if (item.crop) open(item.crop); }
+        else if (lib.matchesKey(key, lib.Key.escape)) finish('quit');
+        return undefined;
+      } catch (e) { failure = failure || e; refresh(); return undefined; }
+    },
+    invalidate() { cache = undefined; },
+  };
+}
+
+module.exports = { VERSION: logic.VERSION, makeForm, makeConfirm, pictureMode };

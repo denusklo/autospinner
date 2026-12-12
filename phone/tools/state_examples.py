@@ -115,9 +115,16 @@ def example_candidates(review,verified,queue,saved,issues):
     return [(sample,key,state) for _,_,_,sample,key,state in sorted(candidates)]
 
 
-def pick(review,verified,queue,saved):
+def archive_pixels(state):
+    """sha256 of the pixels (BGR bytes, like the crop hash of a review item) of the saved example of STATE."""
+    import cv2
+    im=cv2.imread(str(ARCHIVED_EXAMPLES/(state+'.png')))
+    return sha256(im.tobytes()).hexdigest() if im is not None else ''
+
+
+def pick(review,verified,queue,saved,exclude=()):
     """-> ({state: (kind, ref, caption)}, issues). kind 'local' (ref = review item key), 'verified' (ref = sample)
-    or 'archive' (ref = state). A state without an example is absent."""
+    or 'archive' (ref = state). A state without an example is absent. EXCLUDE: pixel hashes whose pictures are not offered (also not the archive's)."""
     issues=set(); examples={}; items=dict(queue)
     def offer(state,kind,ref,caption,frame):
         for name in state_names(state):
@@ -137,7 +144,7 @@ def pick(review,verified,queue,saved):
                 offer(state,'verified',sample,'Verified: '+state,row['frame'])
         except (OSError,ValueError): issues.add(key or sample)
     for state in STATES:
-        if state not in examples and state!='new' and state not in NO_EXAMPLE and (ARCHIVED_EXAMPLES/(state+'.png')).is_file():
+        if state not in examples and state!='new' and state not in NO_EXAMPLE and (ARCHIVED_EXAMPLES/(state+'.png')).is_file() and not (exclude and archive_pixels(state) in exclude):
             examples[state]=('archive',state,EXAMPLE_NOTES.get(state,'Saved example: '+state))
     return examples,issues
 
@@ -152,12 +159,16 @@ def example_file_bytes(review,kind,ref,verified):
     return (ARCHIVED_EXAMPLES/(ref+'.png')).read_bytes()
 
 
-def describe(review=REVIEW,out=None):
-    """{state: dict(title, hint, caption, image)} for every state; image is a PNG file in `out` or None."""
+def describe(review=REVIEW,out=None,exclude=()):
+    """{state: dict(title, hint, caption, image)} for every state; image is a PNG file in `out` or None.
+    EXCLUDE (work order 76): pixel hashes (crop hashes) whose crops are never offered as an example, so a judge that looks at a crop
+    is not shown that very crop with its answer (the leave-one-out sheet of the judge benchmark)."""
     review=Path(review); verified=catalogue(review.parent/'labelled'); saved=sheet(review)
+    exclude=frozenset(exclude)
+    if exclude: verified={k:r for k,r in verified.items() if r['pixel_hash'] not in exclude}
     try:
-        index=QuestionIndex(review); queue=[(k,m) for k,m in ordered(review,saved) if not index.prompt(k,m)]   # like the review page
-        examples,issues=pick(review,verified,queue,saved)
+        index=QuestionIndex(review); queue=[(k,m) for k,m in ordered(review,saved) if not index.prompt(k,m) and m.get('crop_hash') not in exclude]   # like the review page
+        examples,issues=pick(review,verified,queue,saved,exclude)
     except (OSError,ValueError): examples,issues={},set()
     out=Path(out) if out else None
     if out: out.mkdir(parents=True,exist_ok=True)
@@ -177,17 +188,17 @@ def describe(review=REVIEW,out=None):
 TYPE_TITLES={'water':'Water (水)','fire':'Fire (火)','wood':'Wood (木)','light':'Light (光)','dark':'Dark (暗)','heart':'Heart (心)'}
 
 
-def type_examples(review=REVIEW,out=None):
+def type_examples(review=REVIEW,out=None,exclude=()):
     """{base: PNG file in `out` or None} for the six rune types: a user-verified plain ('normal') crop from the labelled
-    data, the earliest user-verified one of each type (one source, no copied files in the repository)."""
-    review=Path(review); root=review.parent/'labelled'; result={b:None for b in TYPE_TITLES}
+    data, the earliest user-verified one of each type (one source, no copied files in the repository). EXCLUDE: pixel hashes never used."""
+    review=Path(review); root=review.parent/'labelled'; result={b:None for b in TYPE_TITLES}; exclude=frozenset(exclude)
     try: rows=catalogue(root)
     except (OSError,ValueError): return result
     out=Path(out) if out else None
     if out: out.mkdir(parents=True,exist_ok=True)
     for base in TYPE_TITLES:
         pool=sorted(((r['verified_by']!='user',r['time'],r['sample'],r) for r in rows.values()
-                    if r['type']==base and r['state']=='normal' and r['handling']==HANDLING[0]),key=lambda t:t[:3])
+                    if r['type']==base and r['state']=='normal' and r['handling']==HANDLING[0] and r['pixel_hash'] not in exclude),key=lambda t:t[:3])
         for *_,row in pool:
             try:
                 raw=verified_image(root,row)
@@ -232,11 +243,11 @@ def contact_sheet(sections,path,columns=6,tile=108):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True); sheet.save(path,format='PNG'); return path
 
 
-def live_sheet(path,review=REVIEW,folder=None):
-    """The contact sheet of the pane form: all rune types, then all states, with their names."""
+def live_sheet(path,review=REVIEW,folder=None,exclude=()):
+    """The contact sheet of the pane form: all rune types, then all states, with their names. EXCLUDE: see describe()."""
     import tempfile
     folder=Path(folder) if folder else Path(tempfile.mkdtemp(prefix='ask-user-sheet-'))
-    types=type_examples(review,folder); states=describe(review,folder)
+    types=type_examples(review,folder,exclude); states=describe(review,folder,exclude)
     return contact_sheet([('Rune types',[(TYPE_TITLES[b],types[b]) for b in TYPE_TITLES]),
                           ('Rune states',[(states[n]['title'],states[n]['image']) for n in STATES])],path)
 

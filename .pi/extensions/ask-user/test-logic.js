@@ -170,6 +170,86 @@ test('the shared version number is the same in logic.js and form.js, and index.t
   assert.match(index, new RegExp(`EXPECTED_VERSION = ${logic.VERSION};`), 'index.ts must expect the same version');
 });
 
+// ---- work order 76: the judge --------------------------------------------------------------------------------------------
+test('ASK_USER_JUDGE: off, first, after:N; a bad value means off with a warning', () => {
+  assert.deepEqual(logic.judgeMode(undefined), { kind: 'off', seconds: 0 });
+  assert.deepEqual(logic.judgeMode(''), { kind: 'off', seconds: 0 });
+  assert.deepEqual(logic.judgeMode(' OFF '), { kind: 'off', seconds: 0 });
+  assert.deepEqual(logic.judgeMode('first'), { kind: 'first', seconds: 0 });
+  assert.deepEqual(logic.judgeMode('after:90'), { kind: 'after', seconds: 90 });
+  assert.deepEqual(logic.judgeMode('after:0.5'), { kind: 'after', seconds: 0.5 });
+  for (const bad of ['after:0', 'after:', 'after:-3', 'after:90000', 'after:x', 'on', 'always', 'after', 'first:5']) {
+    const mode = logic.judgeMode(bad);
+    assert.equal(mode.kind, 'off', bad);
+    assert.match(mode.warning, /the judge stays off/, bad);
+  }
+});
+
+test('only a plain rune question is judged; a decision, a card or a cell question with a text never is', () => {
+  const rune = logic.validateParams({ frame: 'x.png', cell: '2,1' }, cwd, present);
+  assert.equal(logic.judgeable(rune, prepared), true);
+  assert.equal(logic.judgeable(logic.validateParams({ frame: 'x.png', cell: 'decision', question: 'Which?' }, cwd, present), prepared), false);
+  assert.equal(logic.judgeable(logic.validateParams({ frame: 'x.png', cell: '2,1', question: 'Is it frozen?' }, cwd, present), { ...prepared, question: 'Is it frozen?' }), false);
+  assert.equal(logic.judgeable(rune, { ...prepared, kind: 'portraits' }), false);
+  assert.equal(logic.judgeable(rune, { ...prepared, question: 'text' }), false);
+  assert.equal(logic.judgeable(undefined, prepared), false);
+});
+
+test("cell 'confirm' needs no frame; the enemy skill text is checked and passed on", () => {
+  assert.deepEqual(logic.validateParams({ cell: 'confirm' }, cwd, absent), { ok: true, kind: 'confirm' });
+  assert.deepEqual(logic.validateParams({ cell: ' Confirm ' }, cwd, absent), { ok: true, kind: 'confirm' });
+  assert.equal(logic.validateParams({ frame: 'x.png', cell: '2,1', enemy_skill: '  Dark runes are blocked  ' }, cwd, present).enemySkill, 'Dark runes are blocked');
+  assert.equal(logic.validateParams({ frame: 'x.png', cell: '2,1' }, cwd, present).enemySkill, '');
+  assert.match(logic.validateParams({ frame: 'x.png', cell: '2,1', enemy_skill: 5 }, cwd, present).error, /enemy_skill/);
+  assert.match(logic.validateParams({ frame: 'x.png', cell: '2,1', enemy_skill: 'x'.repeat(3001) }, cwd, present).error, /enemy_skill/);
+});
+
+test('command lines of judge, pending and confirm call only pane_answer.py', () => {
+  const key = 'a'.repeat(64);
+  assert.deepEqual(logic.judgeArgs(key), ['phone/tools/pane_answer.py', 'judge', '--key', key]);
+  assert.deepEqual(logic.judgeArgs(key, ['--review', 'R'], { model: 'anthropic/claude-opus-5-5', enemySkill: 'text' }),
+    ['phone/tools/pane_answer.py', 'judge', '--key', key, '--review', 'R', '--model', 'anthropic/claude-opus-5-5', '--enemy-skill', 'text']);
+  assert.deepEqual(logic.pendingArgs(['--review', 'R']), ['phone/tools/pane_answer.py', 'pending', '--review', 'R']);
+  assert.deepEqual(logic.confirmArgs(key, 'correct'), ['phone/tools/pane_answer.py', 'confirm', '--key', key, '--verdict', 'correct']);
+  assert.throws(() => logic.confirmArgs(key, 'yes'), /verdict/);
+});
+
+test('the text for the agent says that a judge answer is provisional and what the policy says', () => {
+  const answer = { base: 'fire', states: ['normal'], handling: 'normal (no special rule)', confidence: 0.93, reason: 'A plain red rune.' };
+  const counts = logic.judgeText({ key: 'b'.repeat(64), model: 'anthropic/claude-opus-5-5', answer, policy: { device_class: 'emulator', counts: true, reason: '' } });
+  assert.match(counts, /^PROVISIONAL answer of the judge model anthropic\/claude-opus-5-5 \(NOT a user answer/);
+  assert.match(counts, /confidence 0\.93/);
+  assert.match(counts, /does not train the classifier/);
+  assert.match(counts, /Do not tell the user that they answered/);
+  assert.match(counts, /device class emulator\): it counts like a user answer/);
+  const no = logic.judgeText({ key: 'b'.repeat(64), model: 'm', answer, policy: { device_class: 'phone', counts: false, reason: 'the judge policy does not let provisional answers count on a phone' } });
+  assert.match(no, /it does NOT count \(the judge policy does not let provisional answers count on a phone\)/);
+  assert.match(no, /still refuse the cell: wait for the user's answer, or stop/);
+  assert.doesNotMatch(no, /counts like a user answer/);
+});
+
+test('confirmSummary lists what was settled and what stays provisional', () => {
+  assert.equal(logic.confirmSummary([], 0), 'No provisional judge answers wait for the user.');
+  const text = logic.confirmSummary([{ key: 'c'.repeat(64), verdict: 'correct', text: 'correct: now the answer' }], 3);
+  assert.match(text, /1 of 3 provisional answer\(s\) handled/);
+  assert.match(text, /- cccccccccccc: correct: now the answer/);
+  assert.match(text, /2 not handled .* stay provisional/);
+});
+
+test('index.ts parses (types stripped) and the extension asks for the judge only through logic.askFlow', () => {
+  const index = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
+  assert.match(index, /logic\.askFlow\(/);
+  assert.match(index, /logic\.judgeMode\(process\.env\.ASK_USER_JUDGE\)/);
+  assert.match(index, /confirmFlow\(/);
+  const mod = require('node:module');
+  if (typeof mod.stripTypeScriptTypes === 'function') {
+    const out = mod.stripTypeScriptTypes(index);
+    const file = path.join(require('node:os').tmpdir(), `ask-user-index-${process.pid}.mjs`);
+    fs.writeFileSync(file, out);
+    try { require('node:child_process').execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' }); } finally { fs.rmSync(file, { force: true }); }
+  }
+});
+
 (async () => {
   const lateSaved = { status: 'stored', learn_error: 'ValueError: model store missing', answer: { id: 'c'.repeat(64), kind: 'cells', base: 'fire', states: ['normal'], handling: 'unknown', remarks: '', question: null, answer: '' } };
   const late = await logic.storeAnswer({ run: async () => lateSaved, notify: () => {} }, prepared, { base: 'fire', states: ['normal'], handling: 'unknown', remarks: '' }, [], undefined, '');
@@ -211,5 +291,78 @@ test('the shared version number is the same in logic.js and form.js, and index.t
   assert.match(boxed.content[0].text, /^TEST SANDBOX\n/);
   assert.equal(boxed.details.sandbox, 'D');
   count += 1; console.log('PASS a failed save or a refused payload is "not stored"');
+  // ---- work order 76: askFlow (the mode switch) with fake deps -------------------------------------------------------------
+  const provisional = { status: 'provisional', key: 'd'.repeat(64), model: 'm', answer: { base: 'fire', states: ['normal'], handling: 'normal (no special rule)', confidence: 0.9, reason: 'r' }, policy: { device_class: 'emulator', counts: true } };
+  const flowDeps = (over = {}) => {
+    const calls = { form: [], judge: 0, notes: [] };
+    return { calls, deps: {
+      showForm: async (ms) => { calls.form.push(ms); return over.forms ? over.forms.shift() : { base: 'fire' }; },
+      judge: async () => { calls.judge += 1; if (over.judgeThrows) throw new Error('pi is gone'); return over.judge || provisional; },
+      note: (t) => calls.notes.push(t),
+    } };
+  };
+  {
+    const { calls, deps } = flowDeps();
+    const r = await logic.askFlow(deps, { kind: 'off', seconds: 0 }, true);
+    assert.equal(r.type, 'form'); assert.deepEqual(calls.form, [null]); assert.equal(calls.judge, 0);
+    count += 1; console.log('PASS mode off: the form, no judge');
+  }
+  {
+    const { calls, deps } = flowDeps();
+    const r = await logic.askFlow(deps, { kind: 'first', seconds: 0 }, true);
+    assert.equal(r.type, 'judge'); assert.equal(r.judge.status, 'provisional'); assert.equal(calls.form.length, 0); assert.equal(calls.judge, 1);
+    count += 1; console.log('PASS mode first: the judge answers at once, no form is shown');
+  }
+  {
+    const { calls, deps } = flowDeps({ judge: { status: 'unknown', reason: 'the picture does not decide it' } });
+    const r = await logic.askFlow(deps, { kind: 'first', seconds: 0 }, true);
+    assert.equal(r.type, 'form'); assert.deepEqual(calls.form, [null]); assert.equal(calls.judge, 1);
+    assert.match(calls.notes[0], /judge: unknown .*stays with the user/);
+    count += 1; console.log('PASS mode first: a judge unknown shows the form (the user decides, as today)');
+  }
+  {
+    const { calls, deps } = flowDeps({ judgeThrows: true });
+    const r = await logic.askFlow(deps, { kind: 'first', seconds: 0 }, true);
+    assert.equal(r.type, 'form'); assert.match(calls.notes[0], /judge failed: pi is gone/);
+    count += 1; console.log('PASS mode first: a failing judge never loses the question');
+  }
+  {
+    const { calls, deps } = flowDeps({ forms: [{ base: 'water' }] });
+    const r = await logic.askFlow(deps, { kind: 'after', seconds: 30 }, true);
+    assert.equal(r.type, 'form'); assert.equal(r.form.base, 'water'); assert.deepEqual(calls.form, [30000]); assert.equal(calls.judge, 0);
+    count += 1; console.log('PASS mode after:N: the user answers in time, the judge is not asked');
+  }
+  {
+    const { calls, deps } = flowDeps({ forms: [{ timeout: true }] });
+    const r = await logic.askFlow(deps, { kind: 'after', seconds: 30 }, true);
+    assert.equal(r.type, 'judge'); assert.deepEqual(calls.form, [30000]); assert.equal(calls.judge, 1);
+    count += 1; console.log('PASS mode after:N: nobody answered in N seconds, the judge answers');
+  }
+  {
+    const { calls, deps } = flowDeps({ forms: [{ timeout: true }, { base: 'light' }], judge: { status: 'unknown', reason: 'x' } });
+    const r = await logic.askFlow(deps, { kind: 'after', seconds: 5 }, true);
+    assert.equal(r.type, 'form'); assert.equal(r.form.base, 'light');
+    assert.deepEqual(calls.form, [5000, null]);   // after the judge said unknown the form is shown again WITHOUT a timer
+    assert.equal(calls.judge, 1);
+    count += 1; console.log('PASS mode after:N: a judge unknown after the timeout shows the form again, without a timer');
+  }
+  {
+    for (const mode of [{ kind: 'first', seconds: 0 }, { kind: 'after', seconds: 1 }]) {
+      const { calls, deps } = flowDeps({ forms: [{ base: 'light' }] });
+      const r = await logic.askFlow(deps, mode, false);   // not judgeable (a decision, a card, a text question)
+      assert.equal(calls.judge, 0, mode.kind);
+      assert.equal(r.type, 'form');
+      assert.deepEqual(calls.form.slice(0, 1), [null]);
+    }
+    count += 1; console.log('PASS a question that may not be judged never reaches the judge, and never gets a timer');
+  }
+  {
+    const { deps } = flowDeps({ judge: { status: 'provisional' } });   // an answer that says provisional but is not for this device still returns as given
+    const r = await logic.askFlow(deps, { kind: 'first', seconds: 0 }, true);
+    assert.equal(r.type, 'judge');
+    const { deps: skipped } = flowDeps({ judge: { status: 'skipped', reason: 'only a plain rune question is judged' } });
+    assert.equal((await logic.askFlow(skipped, { kind: 'first', seconds: 0 }, true)).type, 'form');
+    count += 1; console.log('PASS only the status provisional ends the flow without the user');
+  }
   console.log(`ASK_USER_LOGIC PASS ${count}`);
 })().catch((e) => { console.error(e); process.exit(1); });

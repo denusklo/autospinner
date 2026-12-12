@@ -3,6 +3,9 @@
   pane_answer.py prepare FRAME --cell COL,ROW            a rune question (the crop is shown to the user)
   pane_answer.py prepare FRAME --decision --question TEXT  a free-text/option decision about a saved screen
   pane_answer.py save --payload FILE                       store the user's answer, then run learn.py
+  pane_answer.py judge --key ID [--model M]                the judge model answers the queued rune: a PROVISIONAL answer (work order 76)
+  pane_answer.py pending                                   the provisional answers the user has not confirmed yet
+  pane_answer.py confirm --key ID --verdict correct|wrong  the user confirms (a user answer, trains now) or rejects a provisional answer
 
 Both print one JSON document. The answer is stored by review_queue.human_label with source 'user', the same
 code path as the review page; no other writer exists. prepare/save never send phone input.
@@ -143,6 +146,49 @@ def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
     return out
 
 
+def judge(key, review=q.REVIEW, model=None, enemy_skill='', cache=None, runner=None):
+    """The judge model answers the queued rune item KEY. A usable answer is stored as PROVISIONAL (judge_store.py): not a user answer, no
+    learning. See judge.provisional_answer for the result."""
+    import judge as judge_module
+    return judge_module.provisional_answer(Path(review), key, model, cache=cache, runner=runner, enemy_skill=enemy_skill)
+
+
+def pending(review=q.REVIEW):
+    """The provisional answers that wait for the user, each with its crop, frame, cell and the number of moves that used it."""
+    import judge_store
+    review = Path(review)
+    items = []
+    for record in judge_store.pending(review):
+        try:
+            items.append(judge_store.describe(review, record))
+        except (OSError, ValueError, KeyError):
+            continue   # an item that cannot be read is not shown
+    return dict(status='ok', items=items)
+
+
+def confirm(key, verdict, review=q.REVIEW, datasets=DATASETS, run_learn=True):
+    """The user's verdict on a provisional answer. 'correct': the answer becomes a USER answer through save() (human_label, then learn.py: it
+    trains now). 'wrong': the answer stops counting at once and the moves that used it are listed for the commander; the caller then
+    shows the normal form. 'skip': nothing changes."""
+    import judge_store
+    review = Path(review)
+    if verdict not in ('correct', 'wrong', 'skip'):
+        raise ValueError('verdict must be correct, wrong or skip')
+    record = judge_store.load(review).get(key)
+    if record is None or record['status'] != 'provisional':
+        raise ValueError('There is no open provisional answer for this item.')
+    if judge_store.user_row(review, key) is not None:
+        raise ValueError('The user has already answered this item.')
+    if verdict == 'skip':
+        return dict(status='skipped', key=key)
+    if verdict == 'wrong':
+        hits = judge_store.mark_wrong(review, key)
+        return dict(status='wrong', key=key, flagged=[dict(run=h.get('run'), turn=h.get('turn'), time=h.get('time')) for h in hits])
+    out = save(judge_store.confirm_form(record), review, datasets, run_learn)
+    out['confirmed'] = key
+    return out
+
+
 def main(argv=None, out=None):
     out = out or sys.stdout
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -156,16 +202,32 @@ def main(argv=None, out=None):
     s_ = sub.add_parser('save')
     s_.add_argument('--payload', type=Path, required=True, help='JSON file: key plus base/states/handling/remarks, answer or name')
     s_.add_argument('--no-learn', action='store_true')
-    for sp in (a_, s_):
+    j_ = sub.add_parser('judge')
+    j_.add_argument('--key', required=True)
+    j_.add_argument('--model')
+    j_.add_argument('--enemy-skill', default='')
+    j_.add_argument('--cache', type=Path)
+    p_ = sub.add_parser('pending')
+    c_ = sub.add_parser('confirm')
+    c_.add_argument('--key', required=True)
+    c_.add_argument('--verdict', required=True, choices=('correct', 'wrong', 'skip'))
+    c_.add_argument('--no-learn', action='store_true')
+    for sp in (a_, s_, j_, p_, c_):
         sp.add_argument('--review', type=Path, default=q.REVIEW)
         sp.add_argument('--datasets', type=Path, default=DATASETS)
     a = p.parse_args(argv)
     try:
         if a.cmd == 'prepare':
             result = prepare(a.frame, None if a.decision else a.cell, a.question, a.review)
+        elif a.cmd == 'judge':
+            result = judge(a.key, a.review, a.model, a.enemy_skill, a.cache)
+        elif a.cmd == 'pending':
+            result = pending(a.review)
+        elif a.cmd == 'confirm':
+            result = confirm(a.key, a.verdict, a.review, a.datasets, not a.no_learn)
         else:
             result = save(json.loads(a.payload.read_text(encoding='utf-8')), a.review, a.datasets, not a.no_learn)
-    except (ValueError, OSError, KeyError) as e:
+    except (ValueError, OSError, KeyError, RuntimeError) as e:
         print(json.dumps(dict(status='error', error=str(e)), ensure_ascii=False), file=out)
         return 1
     print(json.dumps(result, ensure_ascii=False), file=out)

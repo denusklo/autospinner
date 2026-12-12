@@ -1,0 +1,30 @@
+{
+ "answer": {
+  "base": "wood",
+  "confidence": 0.72,
+  "handling": "unknown",
+  "reason": "A bright green wood rune with glowing highlighted leaf symbols, and a purple skull Pandora mark in the lower right corner.",
+  "states": [
+   "enhanced",
+   "disaster_mark"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "6f86c7051fa6aa4fbd9e0c8e099bc990f8d97b04e2ade9169a9930d70d3e0504",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 4936,
+ "prompt_version": "wo76-2",
+ "raw": "```json\n{\"unknown\": false, \"type\": \"wood\", \"states\": [\"enhanced\", \"disaster_mark\"], \"handling\": \"unknown\", \"confidence\": 0.72, \"reason\": \"A bright green wood rune with glowing highlighted leaf symbols, and a purple skull Pandora mark in the lower right corner.\"}\n```",
+ "seconds": 6.202999999979511,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:35.941784+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5862,
+  "cost": 0.053572,
+  "input": 4,
+  "output": 333,
+  "total": 6199
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "answer": {
+  "base": "light",
+  "confidence": 0.85,
+  "handling": "normal (no special rule)",
+  "reason": "A yellow light rune whose cross symbol glows white with a bright orange body, the same as the enhanced example and unlike the dark brown cross on plain light runes.",
+  "states": [
+   "enhanced"
+  ],
+  "unknown": false
+ },
+ "crop_hash": "da6223379b4382cabe6773c7e486f18a05ccfb07a14b5f442476f07015312b4b",
+ "model": "anthropic/claude-opus-5-5",
+ "model_ms": 2691,
+ "prompt_version": "wo76-2",
+ "raw": "{\"unknown\": false, \"type\": \"light\", \"states\": [\"enhanced\"], \"handling\": \"normal (no special rule)\", \"confidence\": 0.85, \"reason\": \"A yellow light rune whose cross symbol glows white with a bright orange body, the same as the enhanced example and unlike the dark brown cross on plain light runes.\"}",
+ "seconds": 3.9380000000819564,
+ "status": "answer",
+ "thinking": "medium",
+ "time": "2026-12-12T09:09:37.613635+00:00",
+ "usage": {
+  "cache_read": 0,
+  "cache_write": 5854,
+  "cost": 0.049028,
+  "input": 4,
+  "output": 109,
+  "total": 5967
+ }
+}

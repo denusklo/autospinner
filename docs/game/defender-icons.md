@@ -4,7 +4,7 @@ An arena defender is not known before the battle, so a plan cannot name its shie
 
 ## What `turn.py` does
 
-At the first planning step of each wave of an arena plan, before the solver and before any touch, `turn.py` reads the icon and prints one line: `DEFENDER wave 2/5: combo_floor:5 (score 1.00, next kind 0.19, template combo5) flags: --first-combos=5+`.
+At the first planning step of each wave of an arena plan, before the solver and before any touch, `turn.py` reads the icon and prints one line: `DEFENDER wave 2/5: combo_floor:5 (score 1.00, next kind 0.19, template combo5) flags: --total-combos=5+`.
 
 | Kind | Icon | Flags added | Evidence (what the live operator did, what the user said) |
 |---|---|---|---|

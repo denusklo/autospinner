@@ -57,6 +57,7 @@ HEADER_TIMEOUT = 5.0
 ATTEMPT_SECONDS = 180.0
 MAX_PACKET_GAP = 1.0
 MAX_CAPTURE_AGE = 3.0
+CAPTURE_TRIES = 3   # work order 80: gate captures before a too old one refuses the move (one capture and two fresh ones; every one must pass every check)
 OBSERVE_SECONDS = 8.0
 # Work order 48 (backlog A3): the combo animation after the release can outlast the fixed window (arena logs: 5 to 11 s of
 # drag, one sample per 0.7 s). While the board keeps moving the window grows, never beyond OBSERVE_MAX_SECONDS from the
@@ -932,28 +933,38 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 observation['png_before'] = board(fast_png(png))
                 capture_ready(adb, limit)
                 observation['native_before'] = native_board_digest(adb, min(limit, time.monotonic() + OBSERVE_SECONDS))
-            capture_ready(adb, limit)
-            started = time.monotonic()
-            try:
-                raw = capture_raw(adb, limit)
-                frame = raw_frame(raw)
-                before = board(frame)
-                bad, detail = compare_boards(reference, before, animated)
-                if observation and not bad:
-                    bad, detail = compare_boards(observation['png_before'], before, animated)
-                if frame_veto is not None and not bad:
-                    frame_veto(frame)  # An extra refusal only, inside the existing capture-age limit.
-            finally:
-                # Include transfer, decode, and comparison. Defer all disk I/O until after release.
-                age = time.monotonic() - started
-            if bad:
-                raise GuardRefusal(f'Board comparison refused {bad}. {detail}. No touch.')
             check_status = session.check if session else proc.check_status
-            check_status()
-            down_at = time.monotonic()
-            age = down_at - started  # Include the stream status check before the first packet.
-            if age > MAX_CAPTURE_AGE:
-                raise GuardRefusal(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.')
+            # Work order 80: a gate capture that took too long (sat-1212: one capture of 4.4 s among 0.5 to 1.5 s, a USB or machine hiccup) is not a reason to give up the
+            # move: nothing was touched, so a FRESH gate capture is taken and judged by every check again (board equal to the reference, the caller's veto, status, age).
+            # The veto is not weakened: an old capture is never used, and the third too old capture still refuses.
+            for tries in range(1, CAPTURE_TRIES + 1):
+                capture_ready(adb, limit)
+                started = time.monotonic()
+                try:
+                    raw = capture_raw(adb, limit)
+                    captured_at = time.monotonic()
+                    frame = raw_frame(raw)
+                    before = board(frame)
+                    bad, detail = compare_boards(reference, before, animated)
+                    if observation and not bad:
+                        bad, detail = compare_boards(observation['png_before'], before, animated)
+                    if frame_veto is not None and not bad:
+                        frame_veto(frame)  # An extra refusal only, inside the existing capture-age limit.
+                finally:
+                    # Include transfer, decode, and comparison. Defer all disk I/O until after release.
+                    age = time.monotonic() - started
+                if bad:
+                    raise GuardRefusal(f'Board comparison refused {bad}. {detail}. No touch.')
+                checked_at = time.monotonic()
+                check_status()
+                down_at = time.monotonic()
+                age = down_at - started  # Include the stream status check before the first packet.
+                if age <= MAX_CAPTURE_AGE:
+                    break
+                phases = f'capture and transfer {captured_at - started:.2f} s, decode, compare and veto {checked_at - captured_at:.2f} s, status {down_at - checked_at:.2f} s'
+                if tries == CAPTURE_TRIES or time.monotonic() + HEADER_TIMEOUT >= limit:
+                    raise GuardRefusal(f'Capture age {age:.6f} s exceeds {MAX_CAPTURE_AGE:.1f} s. No touch.' + (f' ({tries} gate captures, every one too old; last: {phases})' if tries > 1 else f' ({phases})'))
+                record(log, f'{gate.name} | gate capture {tries} was {age:.3f} s old (limit {MAX_CAPTURE_AGE:.1f} s; {phases}): nothing was touched, a fresh gate capture follows')
             if down_at >= limit:
                 raise GuardRefusal('Live attempt expired. No touch.')
             packet_limit = min(limit, down_at + MAX_PACKET_GAP)

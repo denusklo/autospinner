@@ -91,6 +91,88 @@ class Profiles(unittest.TestCase):
             self.send(stream,'stale',a)
         self.assertFalse(a.down); self.proc.stdin.write.assert_not_called(); self.assertTrue(stream.closed)
 
+    # ---- work order 80, point 6: a gate capture that is too old is replaced by a fresh one, never trusted ----------------------------------------------------
+    def slow_captures(self, ages):
+        """capture_raw advances a fake clock by AGES[i] seconds on the i-th gate capture (the last age repeats)."""
+        now = [0.0]; calls = []
+        self.mock(drag.time, 'monotonic', side_effect=lambda: now[0])
+
+        def capture(adb, limit=None):
+            age = ages[min(len(calls), len(ages) - 1)]
+            calls.append(age); now[0] += age
+            return self.raw
+        self.mock(drag, 'capture_raw', side_effect=capture)
+        return calls
+
+    def test_a_gate_capture_that_was_too_old_is_replaced_by_a_fresh_one(self):
+        self.stream(); stream = drag.TurnStream(ADB)
+        calls = self.slow_captures([4.4, 0.7])
+        messages = []
+        a = drag.Attempt()
+        try:
+            drag.send_once(ADB, PATH, drag.board(self.frame), self.run/'slow.raw', a, session=stream, log=lambda *m: messages.append(' '.join(map(str, m))))
+        finally:
+            stream.close()
+        self.assertEqual(calls, [4.4, 0.7])                 # the old capture was dropped, the second was taken
+        self.assertTrue(a.down and a.confirmed)
+        self.assertTrue(any('gate capture 1 was 4.4' in m and 'nothing was touched' in m for m in messages), messages)
+        packets = [c.args[0] for c in self.proc.stdin.write.call_args_list]
+        self.assertEqual(sum(p.startswith(b'd ') for p in packets), 1)   # exactly one touch
+
+    def test_three_captures_that_are_too_old_refuse_and_nothing_is_touched(self):
+        self.stream(); stream = drag.TurnStream(ADB)
+        calls = self.slow_captures([4.4])
+        a = drag.Attempt()
+        try:
+            with self.assertRaisesRegex(drag.GuardRefusal, r'Capture age 4\.4.*3 gate captures, every one too old.*capture and transfer'):
+                self.send(stream, 'stale3', a)
+        finally:
+            stream.close()
+        self.assertEqual(len(calls), drag.CAPTURE_TRIES)
+        self.assertFalse(a.down)
+        self.proc.stdin.write.assert_not_called()
+
+    def test_a_fresh_capture_must_pass_every_check_the_veto_is_not_weakened(self):
+        """The first capture is too old, the second is fresh but the board changed (the caller's veto): refused, no touch."""
+        self.stream(); stream = drag.TurnStream(ADB)
+        self.slow_captures([4.4, 0.5])
+        seen = []
+
+        def veto(frame):
+            seen.append(1)
+            if len(seen) == 2:
+                raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
+        a = drag.Attempt()
+        try:
+            with self.assertRaisesRegex(drag.GuardRefusal, 'board changed after planning'):
+                drag.send_once(ADB, PATH, drag.board(self.frame), self.run/'veto.raw', a, session=stream, frame_veto=veto, log=lambda *_: None)
+        finally:
+            stream.close()
+        self.assertEqual(len(seen), 2)
+        self.assertFalse(a.down)
+
+    def test_a_fresh_capture_of_another_board_is_refused_by_the_comparison(self):
+        self.stream(); stream = drag.TurnStream(ADB)
+        other = self.frame.copy()
+        drag.board(other)[0:90, 0:90] = 255
+        raws = [self.raw, cv2.cvtColor(other, cv2.COLOR_BGR2RGB).tobytes()]
+        now = [0.0]; calls = []
+        self.mock(drag.time, 'monotonic', side_effect=lambda: now[0])
+
+        def capture(adb, limit=None):
+            now[0] += 4.4 if not calls else 0.5
+            calls.append(1)
+            return raws[min(len(calls) - 1, 1)]
+        self.mock(drag, 'capture_raw', side_effect=capture)
+        a = drag.Attempt()
+        try:
+            with self.assertRaisesRegex(drag.GuardRefusal, 'Board comparison refused'):
+                self.send(stream, 'other', a)
+        finally:
+            stream.close()
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(a.down)
+
     def test_status_fault_after_observation_does_not_confirm_the_send(self):
         self.stream(); stream = drag.TurnStream(ADB); a = drag.Attempt()
         def observe(*args, **kwargs):

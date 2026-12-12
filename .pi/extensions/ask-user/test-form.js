@@ -114,6 +114,24 @@ function suite(name, lib) {
     else finish();
   }
 
+  // ---- work order 79: the footer says which judge mode is in force and why --------------------------------------------------------
+  test('the form shows the judge mode line at the bottom at every width, and without it nothing changes', () => {
+    const line = 'Judge mode: first (emulator class; judge-policy.json sets it for the emulator class).';
+    const withLine = make({ ...PREPARED, crop, judge_line: line }, []);
+    renders(withLine, 'judge line');
+    const lines = withLine.comp.render(100);
+    const joined = lines.join(NL);
+    assert.match(joined, /Judge mode: first \(emulator class; judge-policy\.json sets it for the emulator class\)/);
+    const last = lines.length - 1;
+    assert.match(lines[last - 1], /Judge mode: first/, 'the line is the last line before the closing rule');
+    const plain = make({ ...PREPARED, crop }, []);
+    assert.doesNotMatch(plain.comp.render(100).join(NL), /Judge mode/);
+    assert.ok(withLine.comp.render(100).length <= 40, 'the line takes a row from the picture, never from the controls (the pane has 40 rows)');
+    for (const bad of [42, null, '', {}, ['x']]) renders(make({ ...PREPARED, crop, judge_line: bad }, []), 'bad judge line');
+    withLine.send('esc');
+    assert.match(withLine.comp.render(100).join(NL), /Judge mode: first/);
+  });
+
   // ---- work order 76: the confirm view of a provisional judge answer ----------------------------------------------------------
   const PENDING = { key: 'a'.repeat(64), col: 3, row: 1, frame: 'C:/x/frame.png', crop, model: 'anthropic/claude-opus-5-5', base: 'fire', states: ['normal'],
     handling: 'normal (no special rule)', confidence: 0.93, reason: 'A plain red rune.', uses: 2, position: { n: 1, total: 3 } };

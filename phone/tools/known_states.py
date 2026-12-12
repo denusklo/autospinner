@@ -139,8 +139,8 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
 
 class KnownStates:
     def __init__(self, review=REVIEW, public=None, provisional='auto', context=None, notify=None, serial=None):
-        """PROVISIONAL (work order 76): 'auto' reads the judge answers that judge-policy.json lets count on this device class (none on a real
-        phone by default); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
+        """PROVISIONAL (work order 76): 'auto' reads the judge answers that judge-policy.json lets count on this device class (on a real phone only a plain
+        normal answer with the colour that the reader confirms); None or [] reads none; a list of (record, row) is used as given (tests). Such an answer opens a rule like a user
         answer, never teaches (no exemplar), and every use prints one line and is logged (judge_store.log_use) with CONTEXT (run, turn);
         NOTIFY(line) receives the line too. SERIAL: the serial of the device that gets the input (None: TOS_SERIAL), for the device class.
         A provisional answer never changes what the user answers say (work order 76 round 2): it is added only where it does not conflict."""
@@ -201,7 +201,14 @@ class KnownStates:
         for stamp, pixels, key, handling, record in sorted(extra, key=lambda e: (e[0], e[4]['key'])):
             # Work order 76 round 2: the user's answers decide first. A provisional answer that disagrees with them (the same pixels with another
             # type or states, or the same type and states with another handling), or with an earlier provisional one, is dropped with one line.
-            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling})                 or key in self.conflicts
+            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling}) or key in self.conflicts
+            if not clash and len(key[1]) == 1 and key[1] != ('normal',):
+                # Work order 79 (review 76 round 2, M2 a): kind_handling joins the handlings of ALL types with this state. A provisional answer for
+                # another type with another handling would remove the user's kind and blame the user's answers. The user's handling for the
+                # single state decides: such an answer is dropped, with the same line. The same holds against a provisional answer that was
+                # accepted earlier in this loop (the older one stays).
+                known = set().union(*(handlings for k, handlings in self.by_state.items() if k[1] == key[1]), set())
+                clash = bool(known) and known != {handling}
             if clash:
                 line = (f'PROVISIONAL judge answer {record["key"][:12]} ({label_of(record)} / {record["handling"]}) dropped: it disagrees with a saved answer '
                         f'for the same pixels or the same type and states; the saved answers are unchanged')

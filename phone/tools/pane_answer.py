@@ -3,7 +3,7 @@
   pane_answer.py prepare FRAME --cell COL,ROW            a rune question (the crop is shown to the user)
   pane_answer.py prepare FRAME --decision --question TEXT  a free-text/option decision about a saved screen
   pane_answer.py save --payload FILE                       store the user's answer, then run learn.py
-  pane_answer.py judge --key ID [--model M]                the judge model answers the queued rune: a PROVISIONAL answer (work order 76)
+  pane_answer.py judge --key ID [--model M] [--serial S]                the judge model answers the queued rune: a PROVISIONAL answer (work order 76)
   pane_answer.py pending                                   the provisional answers the user has not confirmed yet
   pane_answer.py confirm --key ID --verdict correct|wrong  the user confirms (a user answer, trains now) or rejects a provisional answer
 
@@ -146,11 +146,20 @@ def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
     return out
 
 
-def judge(key, review=q.REVIEW, model=None, enemy_skill='', cache=None, runner=None):
+def judge(key, review=q.REVIEW, model=None, enemy_skill='', cache=None, runner=None, serial=None):
     """The judge model answers the queued rune item KEY. A usable answer is stored as PROVISIONAL (judge_store.py): not a user answer, no
     learning. See judge.provisional_answer for the result."""
     import judge as judge_module
-    return judge_module.provisional_answer(Path(review), key, model, cache=cache, runner=runner, enemy_skill=enemy_skill)
+    result = judge_module.provisional_answer(Path(review), key, model, serial=serial, cache=cache, runner=runner, enemy_skill=enemy_skill)
+    import judge_policy
+    result['mode'] = judge_policy.judge_mode(serial=serial)   # work order 79: the mode in force, for the text that the operator reads
+    return result
+
+
+def judge_mode(serial=None):
+    """The judge mode in force for the device that gets the input (judge_policy.judge_mode): the pi tool asks this before it shows the form."""
+    import judge_policy
+    return judge_policy.judge_mode(serial=serial)
 
 
 def pending(review=q.REVIEW):
@@ -217,6 +226,9 @@ def main(argv=None, out=None):
     j_.add_argument('--model')
     j_.add_argument('--enemy-skill', default='')
     j_.add_argument('--cache', type=Path)
+    j_.add_argument('--serial', help='the serial of the device that gets the input (default: TOS_SERIAL; none = phone)')
+    m_ = sub.add_parser('judge-mode', help='print the judge mode in force (work order 79)')
+    m_.add_argument('--serial', help='the serial of the device that gets the input (default: TOS_SERIAL; none = phone)')
     p_ = sub.add_parser('pending')
     c_ = sub.add_parser('confirm')
     c_.add_argument('--key', required=True)
@@ -232,7 +244,9 @@ def main(argv=None, out=None):
         if a.cmd == 'prepare':
             result = prepare(a.frame, None if a.decision else a.cell, a.question, a.review)
         elif a.cmd == 'judge':
-            result = judge(a.key, a.review, a.model, a.enemy_skill, a.cache)
+            result = judge(a.key, a.review, a.model, a.enemy_skill, a.cache, serial=a.serial)
+        elif a.cmd == 'judge-mode':
+            result = judge_mode(a.serial)
         elif a.cmd == 'pending':
             result = pending(a.review)
         elif a.cmd == 'confirm':

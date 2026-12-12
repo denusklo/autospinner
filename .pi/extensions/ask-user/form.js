@@ -158,7 +158,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     const rows = Number(tui && tui.terminal && tui.terminal.rows);
     return Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : 30;
   };
-  const FIXED_ROWS = free ? 13 : 15;                      // rules, heading, paths, step overview, section title, scroll line, summary, prompt, hints, message
+  const FIXED_ROWS = (free ? 13 : 15) + (typeof prepared.judge_line === 'string' && prepared.judge_line ? 1 : 0);                     // rules, heading, paths, step overview, section title, scroll line, summary, prompt, hints, message
   const STATE_TEXT_ROWS = 5;                              // state title, description (wrapped), example caption
   const inStates = () => !free && sections[section] === 'states';
   let overflow = 0;                                        // rows the wrapped fixed lines take beyond FIXED_ROWS (set by draw)
@@ -646,6 +646,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
         add(t('dim', name === 'states' ? `${move}, Space toggles, Enter next, Tab sections${more}, Esc cancels (asks first)` : `${move}, Enter selects and continues, Tab sections${more}, Esc cancels (asks first)`));
       }
     }
+    if (typeof prepared.judge_line === 'string' && prepared.judge_line) add(t('muted', prepared.judge_line));   // work order 79: which judge mode is in force, and why
     lines.push(t('accent', '─'.repeat(w)));
     return lines;
   }

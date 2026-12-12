@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "note": "What a PROVISIONAL judge answer may open in the pre-touch checks (work order 76, judge_policy.py). models: ONLY these models may count, each with the confidence at or above which its answer counts like a user answer (from the benchmark, docs/game/judge.md: opus-5-5 had no wrong answer at 0.80 or more, fable-5-2 none at 0.85; 0.85 keeps a margin for both). An answer of any other model never counts. fake and emulator: use true. phone (a real device, also when no device is known): use false = the user must answer. The commander may set phone.use to true ONLY after the user approved it, and then phone.states lists the states the benchmark shows safe (normal only: 71 of 71 right, no state beyond it has enough samples).",
+  "note": "What a PROVISIONAL judge answer may open in the pre-touch checks (work orders 76 and 79, judge_policy.py). models: ONLY these models may count, each with the confidence at or above which its answer counts like a user answer (from the benchmark, docs/game/judge.md: opus-5-5 had no wrong answer at 0.80 or more, fable-5-2 none at 0.85; 0.85 keeps a margin for both). An answer of any other model never counts. fake and emulator: use true, every state. phone (a real device, also when no device is known): use true ONLY for the states in `states` = [normal], by the approval of the user on 2026-12-12 (\"can we make judge online for real phone also?\"; the benchmark supports only the state normal: 71 of 71 right, no special rune was ever called normal). On the phone an answer counts ONLY when the model is listed, the confidence is at or above its threshold, the state is exactly normal (a plain rune of one of the six colours, handling normal), and the colour of the judge is the colour that the reader sees in the cell (reader_colour, cell_colour.py: another colour, or no clear colour = it does not count and the form stays). Everything else on the phone (enhanced, iced, frozen, sticky, shield, shot, marks, unknown) waits for the user: the answer is stored for his confirmation only. mode: the judge MODE of the class, off | first | after:SECONDS. fake and emulator: first (the judge answers at once, nobody waits for an absent user); phone: after:90 (the form is shown first, the first key press of the user stops the timer for good, after 90 idle seconds the judge answers). The environment variable ASK_USER_JUDGE, when it is set in the process that asks (for the pi tool: the pi process), and the --judge option of ask_user.py override the mode; they never change what counts. To switch the judge off on the phone again: use false (the class then needs no states).",
   "models": {
     "anthropic/claude-opus-5-5": 0.85,
     "anthropic/claude-fable-5-2": 0.85
   },
   "classes": {
-    "fake": {"use": true},
-    "emulator": {"use": true},
-    "phone": {"use": false, "states": []}
+    "fake": {"use": true, "mode": "first"},
+    "emulator": {"use": true, "mode": "first"},
+    "phone": {"use": true, "states": ["normal"], "mode": "after:90", "reader_colour": true}
   }
 }

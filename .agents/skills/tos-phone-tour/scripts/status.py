@@ -2,7 +2,10 @@
 
 STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
        board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
-       [defender=<kind>]
+       [defender=<kind>] [judge_used=<n>]
+
+judge_used=<n> (work order 79, only when n > 0): the turn used n PROVISIONAL judge answers (not confirmed by the user). Each use is also a line in actions.log and in
+review/provisional-use.jsonl; `python phone/tools/judge.py pending` lists the answers for the user to confirm, `judge.py flagged` the moves to look at after a `wrong`.
 
 defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
 colour_shield:d,l, five_colour, clear_all:f, first_no:g, lock:g, puzzle, start_end, time_cut, unknown. `unknown` is never `none`: it is an icon
@@ -237,10 +240,11 @@ def defender_text(frame):
 
 
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None, defender=None):
+         enemy_hp=None, verified=False, combos=None, defender=None, judge=None):
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
-    COMBOS: the highest counter number on the post-drag frames (combo.seen), or None."""
+    COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
+    JUDGE: the number of PROVISIONAL judge answers that this turn used (work order 79); `judge_used=N` is appended only when N > 0."""
     state = state or screen_state(data)
     battle = state == 'battle'
     cd = data.get('enemy_cd') if battle and data.get('cd_complete') else None
@@ -259,6 +263,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(named)
     if defender is not None and battle:
         parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
+    if judge:
+        parts.append(f'judge_used={judge}')   # work order 79: this turn played on a judge answer that the user has not confirmed (judge.py pending lists them)
     return ' '.join(parts)
 
 

@@ -708,6 +708,20 @@ def same_list(a, b):
     return peak >= SAME_LIST_PEAK and abs(dx) < SAME_LIST_SHIFT and abs(dy) < SAME_LIST_SHIFT
 
 
+SAME_ROW_DIFF = 13.0      # review 80 round 1 (M2): the chosen row band (badge y - 25 to + 130) of two captures of a resting list differs by 10.2 at most (recorded 0.0 to 10.2); another helper in it by 16 or more
+
+
+def same_row(first, second, row, gallery):
+    """The chosen ROW is still the same helper on the second capture: the row band differs by an animation at most (SAME_ROW_DIFF) and the portrait at the same
+    place is the same card by the gallery (the first capture is the one that was read; the second capture is only compared by same_list, which an average over
+    the whole list cannot see a changed row in: 1 to 3 rows with another helper passed it)."""
+    y0, y1 = max(LIST_TOP, row.y - 25), min(LIST_BOTTOM, row.y + 130)
+    if float(np.mean(cv2.absdiff(first[y0:y1], second[y0:y1]))) >= SAME_ROW_DIFF:
+        return False
+    card, _, _ = gallery.identify(window_at(second, ART_X + FACE[1].start, row.y + ART_DY))
+    return card == row.card
+
+
 def need_list(view, path):
     if view.kind != 'list':
         raise Stop(REFUSED, f'The screen is {view.kind}, not the helper list (選擇戰友). Nothing was tapped. Frame: {path}')
@@ -783,6 +797,8 @@ def select_body(a, gallery, state):
     again_path, again = phone.capture('list-again')
     if not same_list(frame, again) or chrome_diff(again) > CHROME_MAX_DIFF:
         raise Stop(REFUSED, f'The list moved or was covered (dimmed, popup) between the read and the tap. Nothing was tapped. Frames: {path} {again_path}')
+    if not same_row(frame, again, row, gallery):
+        raise Stop(REFUSED, f'The chosen row {row.index} shows another helper (or another picture) on the second capture. Nothing was tapped. Frames: {path} {again_path}')
     phone.tap(*row.tap, f'helper row {row.index}: {row.mark} {row.owner} = card {row.card} {row.card_name} (portrait {row.score:.2f})', before=again_path)
     dpath, dframe = phone.capture('dialog')
     phone.record(f'{dpath.name} | captured after tap')

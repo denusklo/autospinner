@@ -454,8 +454,10 @@ def read(frame):
     (read_side). A side mark adds its flags; an empty slot with a timed mark is that mark; a strip that holds something unexplained makes the wave
     `unknown` (an empty slot is `none` only with a quiet strip). Never raises for a picture that does not show an icon."""
     slot = read_slot(frame)
-    if slot.kind in ('puzzle', 'time_cut') or locate_cd(frame)[0] is None:
-        return slot    # a stop of its own, whatever else is on the screen
+    if locate_cd(frame)[0] is None:
+        return slot
+    # Review 80 round 1 (M1): a puzzle plate and an hourglass are stops of their own, but a side mark beside them is still read: `time_cut` goes on with
+    # --time-cut-ms and must then keep the combo floor of the mark; an unexplained strip makes it `unknown` (a stop also with --time-cut-ms).
     marks, issue = read_side(frame)
     if issue:
         if slot.kind == 'unknown':

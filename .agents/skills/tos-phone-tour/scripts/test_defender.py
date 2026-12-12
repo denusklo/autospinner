@@ -368,6 +368,32 @@ class WorkOrder80(unittest.TestCase):
                 turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
         self.assertTrue(str(stopped.exception).startswith('plan_handoff:defender_skill:time_cut'))
 
+    def test_a_side_mark_is_read_beside_an_hourglass_and_a_puzzle_plate(self):
+        """Review 80 round 1 (M1): the recorded hourglass and puzzle plate with the recorded side mark `>=6 COM` (sat-1212 battle 3 strip)."""
+        side = frame('sat_burst_side')
+        for name, kind in (('hourglass', 'time_cut'), ('puzzle', 'puzzle')):
+            img = frame(name)
+            self.assertEqual(defender.read(img).kind, kind)
+            img[270:430, 0:90] = side[270:430, 0:90]
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop, got.flags), (kind, True, ('--total-combos=6+',)), (name, got.line()))
+            self.assertIn('combo_floor:6@side', got.marks, name)
+            self.assertIn('combo_floor:6@side', got.label)
+            self.assertEqual(defender.label_of(got.as_dict()), got.label)
+        import turn
+        a = type('A', (), {})()
+        a.wave, a.move_time, a.time_cut_ms, a.flags, a.stage = 1, 5000, 3000, [], dict(waves=[1] * 5)
+        img = frame('hourglass')
+        img[270:430, 0:90] = side[270:430, 0:90]
+        with patch.object(turn.defender, 'read', return_value=defender.read(img)):
+            flags = turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
+        self.assertEqual(flags, ['--total-combos=6+'])       # typed --time-cut-ms: the wave goes on WITH the combo floor of the mark
+        for name in ('hourglass', 'puzzle'):                 # an unexplained strip beside them: unknown (also with --time-cut-ms)
+            img = frame(name)
+            cv2.circle(img, (30, 340), 9, (255, 255, 255), 3)
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop), ('unknown', True), (name, got.line()))
+
     def test_an_empty_slot_with_a_side_mark_is_the_mark(self):
         img = frame('backdrop')
         side = frame('sat_burst_side')

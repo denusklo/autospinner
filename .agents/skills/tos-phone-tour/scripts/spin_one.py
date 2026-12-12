@@ -31,7 +31,7 @@ def route_flags(options, profile, sleep_ms=None):
 
 
 def start_end_marks(frame, options, adb):
-    """Work order 80: spin.sh plays a start/end wave (始終盾) by itself. When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
+    """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾); the gate before the touch then refuses it (review 80 round 1: the boards of two captures are never identical). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
     a mark seen in any capture counts, GO and END each at least once, never in two places) and the flags --start and --end (and the cells under the marks)
     come from them. A typed --start / --end is allowed only when it names the same cells. Returns dict(options, exempt, marked): MARKED is the mark_info
     result (or None when there is no GO tag), EXEMPT the cells under the GO and END tags with the colour that was read under them."""

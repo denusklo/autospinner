@@ -54,5 +54,35 @@ class SatBattles(unittest.TestCase):
         self.assertFalse([r for r in rows if r.verdict == rs.WORSE], [r.line() for r in rows])
 
 
+@unittest.skipUnless((SHOTS / 'sat-1212' / 'cw7.ref.raw').is_file(), 'the recording sat-1212 is not on this machine (set TOS_SHOTS)')
+class StartEndGateIsNotPassed(unittest.TestCase):
+    """Review 80 round 1 (H1). The tools READ and PLAN a start/end wave (marks over three captures, the spill of the burst over the neighbours), but the check
+    directly before the touch is the old exact one and it refuses such a board: the GO burst and the END sparks move in every capture, so the planning capture
+    and the gate capture of the same board are never identical. The three moves that the commander sent by hand (drag.py, exit 0) pin this: the route is read right,
+    and both tools refuse at the gate. This is a strict refusal, not a play: a gate for a board with a route is not built (it needs a review of its own)."""
+    MOVES = (('cw7', 'drag-gate-1797094458727238700', ((5, 2), (1, 3))), ('cx2', 'drag-gate-1797095032523578900', ((0, 0), (1, 4))),
+             ('cy1', 'drag-gate-1797096512675598700', ((2, 1), (4, 0))))
+
+    def frames(self, ref, gate):
+        import drag
+        folder = SHOTS / 'sat-1212'
+        return drag.raw_frame((folder / f'{ref}.ref.raw').read_bytes()), drag.raw_frame((folder / f'{gate}.raw').read_bytes())
+
+    def test_the_route_is_read_from_the_planning_capture_and_the_gate_capture_together(self):
+        import turn
+        for ref, gate, route in self.MOVES:
+            planning, live = self.frames(ref, gate)
+            self.assertEqual(turn.mark_info(planning, more=lambda: [live, live])['route'], route, ref)
+
+    def test_the_board_of_the_gate_capture_is_never_the_board_of_the_planning_capture(self):
+        import numpy as np
+        import drag
+        for ref, gate, route in self.MOVES:
+            planning, live = self.frames(ref, gate)
+            # spin_one.veto and the veto of turn.py (`board_did_not_settle`) are exactly this comparison: no touch
+            self.assertFalse(np.array_equal(drag.board(planning), drag.board(live)), ref)
+            self.assertGreater(int((drag.board(planning) != drag.board(live)).any(2).sum()), 5000, ref)   # not a few pixels: 12,000 to 15,000 on these boards
+
+
 if __name__ == '__main__':
     unittest.main()

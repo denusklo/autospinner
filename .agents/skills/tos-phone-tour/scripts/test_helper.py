@@ -486,6 +486,44 @@ class SelectRefusals(unittest.TestCase):
         self.assertIn('covered', err)
         self.assertEqual(phone.taps, [])
 
+    def test_another_helper_in_the_chosen_row_on_the_second_capture_is_refused(self):
+        """Review 80 round 1 (M2): the mean difference of the whole list accepted 1 to 3 rows with another helper. The chosen row (row 0, Prefix_Com) now shows the
+        picture of another row on the second capture: nothing is tapped. The recorded resting captures of the other tests stay accepted."""
+        frame = cv2.imread(str(SHOTS / FILES['first']))
+        other = frame.copy()
+        y = helper.LIST_TOP
+        other[y:y + 211] = frame[y + 211 * 3:y + 211 * 4]       # the first 211 px of the list: the content of row 3
+
+        class Swapped(FakePhone):
+            def png(self):
+                return super().png() if len(self.shown) == 1 else cv2.imencode('.png', other)[1].tobytes()
+        phone = Swapped({'list': 'first'}, 'list', {})
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        self.assertEqual(code, helper.REFUSED, out + err)
+        self.assertIn('shows another helper', err)
+        self.assertEqual(phone.taps, [])
+
+    def test_same_row_needs_the_same_band_and_the_same_portrait(self):
+        frame = cv2.imread(str(SHOTS / FILES['first']))
+
+        class Row:
+            y, card = 214 + 211, '2860'
+
+        class Gallery:
+            def __init__(self, card):
+                self.card = card
+
+            def identify(self, window):
+                return self.card, 1.0, 0.0
+        row = Row()
+        self.assertTrue(helper.same_row(frame, frame, row, Gallery('2860')))
+        self.assertFalse(helper.same_row(frame, frame, row, Gallery('1111')))          # the portrait is another card
+        swapped = frame.copy()
+        swapped[row.y - 25:row.y + 130] = frame[row.y - 25 + 633:row.y + 130 + 633]
+        self.assertFalse(helper.same_row(frame, swapped, row, Gallery('2860')))        # the band shows another row
+        noisy = np.clip(frame.astype(np.int16) + np.random.RandomState(1).randint(-8, 9, frame.shape), 0, 255).astype(np.uint8)
+        self.assertTrue(helper.same_row(frame, noisy, row, Gallery('2860')))           # an animation is no other helper
+
     def test_a_dimmed_list_is_not_a_list(self):
         """Review 71 M1: the words of a list under a popup layer (dimmed to 55 %, and with a popup box that has an OK button) still read as a
         list; the header and tab bar differ from the undimmed screen, so the screen is unknown and nothing is tapped."""

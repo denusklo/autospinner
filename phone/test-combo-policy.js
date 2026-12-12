@@ -7,7 +7,6 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const { Board, BoardSimulator } = require('../algorithm.js');
 
 const AUTOSPIN = path.join(__dirname, 'autospin.js');
@@ -20,15 +19,9 @@ const board = name => path.join(FIX, name + '.board');
 const letters = name => fs.readFileSync(board(name), 'utf8').split(/\r?\n/).filter(l => l.trim() && !l.startsWith('#'))
   .map(r => r.trim().split(/\s+/).map(t => LETTERS.indexOf(t[0])));
 
-function run(args) {
-  return new Promise(resolve => {
-    const p = spawn(process.execPath, [AUTOSPIN, '--dry', '--raw-board-log', '--work-log', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    p.stdout.on('data', d => { out += d; });
-    p.stderr.on('data', d => { out += d; });
-    p.on('close', code => resolve({ code, out }));
-  });
-}
+// Work order 78: the offline solver searches are cached (phone/autospin-cache.js; FREEZE_CACHE=strict in run-tests.js).
+const { runAutospin } = require('./autospin-cache');
+const run = args => runAutospin(['--dry', '--raw-board-log', '--work-log', ...args]);
 const lines = (out, re) => out.split(/\r?\n/).filter(l => re.test(l));
 const solve = out => {
   const m = out.match(/\[TOS\] SOLVE ms=\d+ .* moves=(\d+) first=(\d+) .* combos=(\d+)/);

@@ -8,7 +8,6 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
 const { Board, BoardSimulator, DoraSolver, TargetPlanner } = require('../algorithm.js');
 
 const AUTOSPIN = path.join(__dirname, 'autospin.js');
@@ -19,15 +18,9 @@ const LETTERS = 'wfgldh';
 // (route_limit.max_moves, worst case: a turn on every cell, 150 ms spare; test_ladder.py checks these two numbers against the Python code).
 const LIMIT_CONSERVATIVE = 23, LIMIT_FAST_HOLD = 120;
 
-function run(args) {
-  return new Promise(resolve => {
-    const p = spawn(process.execPath, [AUTOSPIN, '--dry', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    p.stdout.on('data', d => { out += d; });
-    p.stderr.on('data', d => { out += d; });
-    p.on('close', code => resolve({ code, out }));
-  });
-}
+// Work order 78: the offline solver searches are cached (phone/autospin-cache.js; FREEZE_CACHE=strict in run-tests.js).
+const { runAutospin } = require('./autospin-cache');
+const run = args => runAutospin(['--dry', ...args]);
 const readLetters = file => fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).map(r => r.trim().split(/\s+/).map(t => LETTERS.indexOf(t[0])));
 const lines = (out, re) => out.split(/\r?\n/).filter(l => re.test(l));
 const field = (out, re) => { const m = out.match(re); assert.ok(m, 'missing ' + re + '\n' + out.slice(-1200)); return m[1]; };

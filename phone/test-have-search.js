@@ -5,7 +5,6 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
 const { Board, BoardSimulator, HaveSearch, CELL_FLAGS } = require('../algorithm.js');
 
 const AUTOSPIN = path.join(__dirname, 'autospin.js');
@@ -13,16 +12,9 @@ const FIX = path.join(__dirname, 'fixtures');
 const LETTERS = 'wfgldh';
 const ALL5 = [0, 1, 2, 3, 4];
 
-function run(args) {
-  return new Promise(resolve => {
-    const t0 = Date.now();
-    const p = spawn(process.execPath, [AUTOSPIN, '--dry', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    p.stdout.on('data', d => { out += d; });
-    p.stderr.on('data', d => { out += d; });
-    p.on('close', code => resolve({ code, out, ms: Date.now() - t0 }));
-  });
-}
+// Work order 78: the offline solver searches are cached (phone/autospin-cache.js; FREEZE_CACHE=strict in run-tests.js).
+const { runAutospin } = require('./autospin-cache');
+const run = async args => { const t0 = Date.now(); const r = await runAutospin(['--dry', ...args]); return { ...r, ms: Date.now() - t0 }; };
 
 function readLetters(file) {
   return fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).map(r => r.trim().split(/\s+/).map(t => LETTERS.indexOf(t[0])));

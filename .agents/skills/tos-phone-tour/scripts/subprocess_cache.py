@@ -131,13 +131,14 @@ def key(cmd, stdin):
 
 
 class Cache:
-    def __init__(self, real_run):
+    def __init__(self, real_run, cache_file=None):
         self.real = real_run
+        self.file = Path(cache_file) if cache_file else CACHE_FILE
         self.store = {}
         self.used = {}
         self.misses = 0
-        if CACHE_FILE.exists() and MODE != 'record':
-            self.store = json.loads(CACHE_FILE.read_text(encoding='utf-8'))
+        if self.file.exists() and MODE != 'record':
+            self.store = json.loads(self.file.read_text(encoding='utf-8'))
 
     def run(self, cmd, *args, **kw):
         if not (isinstance(cmd, (list, tuple)) and cmd and Path(str(cmd[0])).name in CACHED):
@@ -167,14 +168,15 @@ class Cache:
 
     def save(self):
         if MODE in ('record', 'update'):
-            CACHE_FILE.write_text(json.dumps(self.used, indent=0, sort_keys=True), encoding='utf-8')
+            self.file.write_text(json.dumps(self.used, indent=0, sort_keys=True), encoding='utf-8')
 
 
-def install(module=subprocess):
-    """Replace subprocess.run (the module object that freeze_live and the tests share) once."""
+def install(module=subprocess, cache_file=None):
+    """Replace subprocess.run (the module object that freeze_live and the tests share) once. cache_file: another cache file than the freeze-live one
+    (work order 78: a test file that has its own cache; run that file unsharded with FREEZE_CACHE=update, it keeps only the entries that it used)."""
     if getattr(module.run, 'is_cache', False):
         return module.run.cache
-    cache = Cache(module.run)
+    cache = Cache(module.run, cache_file)
     def run(*args, **kw):
         return cache.run(*args, **kw)
     run.is_cache, run.cache = True, cache

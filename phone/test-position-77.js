@@ -200,6 +200,17 @@ assert(far.length > 0 && touching.length > 0);
   checks += 2;
 }
 
+{   // Round 2 (L2): one closed loop on bracket borders plus a stray glow edge of another bracket cell is uncertain (as on master), not "no outline"
+  for (const [loop, stray, brackets] of [[[14], [24], [14, 24]], [[14, 15], [24], [14, 15, 24]], [[8], [29], [8, 29]]]) {
+    const overrides = new Map();
+    paintCells(overrides, loop);
+    setEdge(overrides, 'V', stray[0] % BOARD_COLUMNS === 0 ? 1 : 5, Math.floor(stray[0] / BOARD_COLUMNS));   // a lone edge of the stray bracket cell
+    assert.throws(() => detectOutline(makePixel(negative.samples, overrides), { allowMissing: true, brackets: new Set(brackets) }), /ambiguous/);
+    assert.throws(() => detectOutline(makePixel(negative.samples, overrides), { allowMissing: true }), /ambiguous/);   // master's answer
+    checks += 2;
+  }
+}
+
 {   // a real outline whose loop is closed only with the help of an owned edge, and a partial outline stays refused
   const overrides = new Map();
   paintCells(overrides, [8, 9, 10]);

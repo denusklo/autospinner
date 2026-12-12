@@ -95,7 +95,17 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
       try {
         return outlineOf(edges);
       } catch (e) {
-        // lone glow edges: no outline
+        // Round 2 (L2): lone glow edges are no outline, but a closed loop among them plus stray owned edges is as uncertain as it was before: refuse.
+        for (const part of splitEdges(edges)) {
+          let closed = false;
+          try {
+            outlineOf(part);
+            closed = true;
+          } catch (inner) {
+            closed = false;
+          }
+          if (closed) throw e;
+        }
       }
     }
     if (allowMissing) return null;
@@ -107,6 +117,28 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
     if (plain.length === edges.length) throw e;
     return outlineOf(edges);   // the owned edges may complete the loop of a real outline next to a bracket cell; otherwise this throws too
   }
+}
+
+// The connected parts of a list of edges (each part is a list of edges).
+function splitEdges(edges) {
+  const parent = new Map();
+  const find = vertex => {
+    let root = vertex;
+    while (parent.get(root) !== root) root = parent.get(root);
+    parent.set(vertex, root);
+    return root;
+  };
+  for (const edge of edges) {
+    for (const vertex of [edge.a, edge.b]) if (!parent.has(vertex)) parent.set(vertex, vertex);
+    parent.set(find(edge.a), find(edge.b));
+  }
+  const parts = new Map();
+  for (const edge of edges) {
+    const root = find(edge.a);
+    if (!parts.has(root)) parts.set(root, []);
+    parts.get(root).push(edge);
+  }
+  return [...parts.values()];
 }
 
 function outlineOf(edges) {

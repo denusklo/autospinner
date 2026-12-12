@@ -118,14 +118,17 @@ def _frozen_cells(frame):
         return set()
 
 
-def _iced_cells(frame):
-    """Work order 77: the cells that look partly iced (凍結, state_kinds kind iced: the rune still shows on top, it can be dissolved); an unreadable frame gives none."""
+def _ice_cells(frame):
+    """Work order 77: ({clearly iced cells}, {unclear ice cells}) of state_kinds: iced = 凍結, the rune still shows on top, it can be dissolved; unclear = a look between
+    iced and frozen (round 2: it refuses). An unreadable frame gives none."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
     try:
         import state_kinds
-        return {c for c, kinds in state_kinds.recognise(frame).cells.items() if any(s.state == 'iced' and s.confident for s in kinds)}
+        seen = state_kinds.recognise(frame).cells
+        return ({c for c, kinds in seen.items() if any(s.state == 'iced' and s.confident for s in kinds)},
+                {c for c, kinds in seen.items() if any(s.state == 'unclear_ice' for s in kinds)})
     except Exception:
-        return set()
+        return set(), set()
 
 
 def _shield_cells(frame):
@@ -151,6 +154,7 @@ def read_board(frame):
     if flagged == 'puzzle':
         return 'special:puzzle', None
     cells = {(x, y) for x, y, _ in flagged or []}
+    labels = {(x, y): label for x, y, label in flagged or []}
     try:
         enhanced, _ = turn.enhanced_marks(frame)
     except Exception:
@@ -160,20 +164,27 @@ def read_board(frame):
     cells -= frozen
     shield = _shield_cells(frame)                # work order 74: glass shields (state_kinds): `shield@x,y`, answered or not
     cells -= shield
-    iced = _iced_cells(frame)                    # work order 77: partly iced runes (凍結, state_kinds): `iced@x,y`, answered or not
-    cells -= iced
+    iced, unclear = _ice_cells(frame)            # work order 77: partly iced runes (凍結, state_kinds): `iced@x,y`, answered or not; `ice?@x,y`: neither iced nor frozen (refuses)
+    plus = lambda c: c in labels and re.fullmatch(r'[A-Za-z]+\+', labels[c])   # noqa: E731  the `+` that the reader reads from ice
+    odd = {c for c in iced if c in labels and not plus(c)}   # round 2: an iced rune with another reader flag stays a plain special cell
+    iced -= odd
+    cells -= iced | unclear
     skulls = set(found.skulls)
     cells -= skulls & cells                      # a Pandora skull: known mark, reported separately
-    position = set(found.position)               # work order 77: yellow position brackets: information only, `marks=position:c,r`
+    # work order 77: yellow position brackets: information only, `marks=position:c,r`. Round 2: the rune inside is judged as usual: a bracket cell with a skull
+    # or another reader flag stays a special cell (an iced rune inside brackets may carry the reader's `+`).
+    position = {c for c in found.position if c not in skulls and (c not in labels or c in iced)}
+    cells |= set(found.position) - position
     cells -= position
     order = lambda c: (c[1], c[0])   # noqa: E731
     marks_text = ';'.join(part for part in (
         ('skull:' + '+'.join(f'{x},{y}' for x, y in sorted(skulls, key=order))) if skulls else '',
         ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else '') if part) or None
     other = (set(found.noentry) | set(found.locked) | {c for c in (found.go, found.end) if c}) | cells
-    if other or frozen or shield or iced:
+    if other or frozen or shield or iced or unclear:
         return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)]
-                                     + [f'iced@{x},{y}' for x, y in sorted(iced, key=order)] + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)]), (
+                                     + [f'iced@{x},{y}' for x, y in sorted(iced, key=order)] + [f'ice?@{x},{y}' for x, y in sorted(unclear, key=order)]
+                                     + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)]), (
             ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else None)   # the skull is not named in a special board (as before work order 77)
     return 'ordinary', marks_text
 

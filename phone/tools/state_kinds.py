@@ -25,7 +25,11 @@ user's answer for ONE such cell names the KIND. This module says, for a frame, w
            User: "correct". So `iced` (凍結) dissolves like any rune and becomes `frozen` (冰封) at the end of the turn when it was not dissolved.
            Numbers: ice 0.48, shard 0.07-0.08, deep 0.07, texture 207-208, top 0.08 on all six fz01 cells (the saved crop iced-light.png of the
            phone has the same numbers: 0.47, 0.08, 0.07, 206, 0.08); the seven older crops (iced-*.png) pass the same lower limits with top
-           0.03-0.28. A cell is iced when every lower number is on the right side of its limit and top is BELOW the limit of frozen.
+           0.03-0.28. Round 2 (review 77): a cell is CLEARLY iced only when every lower number is on the right side of its limit, `top` is at most 0.30 (ICED_TOP_MAX),
+           the ice share of the middle rows 20-30 is at most 0.22 (iced 0.00-0.14, crystals 0.38-0.84) and the rune-colour share of the top region is at least 0.40
+           (iced 0.45-0.85, crystals 0.14-0.39). A cell with the lower look that is neither clearly iced nor clearly frozen (top 0.30 to 0.36, a dimmed crystal, a
+           blend) is `unclear_ice`: confident, and every caller refuses it (turn.iced_cells, PreTouch._iced, STATUS `ice?@c,r`): a thawing frozen rune must never play
+           as a plain rune. Frozen levels 2 and 1 were never captured.
   shot     a beam: a band of near-white lines that spans the whole board width (>= BEAM_FRACTION of every line, at least
            BEAM_LINES lines), with a green glow on both sides. Every cell of the row(s) it covers is a shot cell.
 
@@ -74,6 +78,10 @@ BLESSED_MIN = 0.70
 FROZEN_BAND = (slice(50, 85), slice(8, 46))   # rows 50-84, columns 8-45 of the 90x90 cell
 FROZEN_TOP = (slice(6, 34), slice(22, 68))    # rows 6-33, columns 22-67: a full crystal covers it, a partly iced rune shows its colour here
 FROZEN_ICE, FROZEN_SHARD, FROZEN_DEEP, FROZEN_MAG, FROZEN_TOP_ICE = 0.28, 0.03, 0.03, (175.0, 230.0), 0.36
+ICED_TOP_MAX = 0.30                    # work order 77 round 2: iced needs `top` at or below this (measured iced 0.03-0.28; the frozen limit is 0.36: the gap is an uncertain zone that refuses)
+ICED_MID = (slice(20, 31), slice(10, 80))   # rows 20-30: an iced rune shows its colour here (ice 0.00-0.14 on the 13 crops); a crystal is ice here (0.38-0.84 on the 6 frozen crops)
+ICED_MID_MAX = 0.22
+ICED_COLOUR_MIN = 0.40                 # share of saturated rune-colour pixels (not ice, not blue shards) in the top region: iced 0.45-0.85 on the 13 crops, the six crystals 0.14-0.39
 RIM_RADIUS = 28                        # the rim is looked for outside the central symbol
 
 Seen = namedtuple('Seen', 'state score confident detail')
@@ -225,14 +233,40 @@ def frozen_score(cell):
     return score, numbers
 
 
+def iced_mid(cell):
+    """Share of ice pixels in the middle rows 20-30 of a 90x90 cell (an iced rune shows its colour there, a crystal is ice)."""
+    band = cell[ICED_MID]
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV).astype(int)
+    ice = (hsv[..., 1] <= 110) & (hsv[..., 2] >= 170) & (band[..., 0].astype(int) >= band[..., 2].astype(int) - 5)
+    return float(ice.mean())
+
+
+def iced_colour(cell):
+    """Share of rune-colour pixels (S >= 100, V >= 100, no ice, no blue shard) in the top region rows 6-33, columns 22-67."""
+    part = cell[FROZEN_TOP]
+    hsv = cv2.cvtColor(part, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    ice = (s <= 110) & (v >= 170) & (part[..., 0].astype(int) >= part[..., 2].astype(int) - 5)
+    blue = (h >= 112) & (h <= 135) & (s >= 150)
+    return float(((s >= 100) & (v >= 100) & ~ice & ~blue).mean())
+
+
 def iced_score(cell):
-    """(score, numbers): SCORE is the smallest margin to a limit of the LOWER part (ice, shard, deep, texture) and, for the upper part, the margin
-    of `top` BELOW the frozen limit (>= 1.0 = iced: the same lower look as a frozen rune, but the rune still shows on top). A full crystal (top at
-    or above the limit) is frozen, not iced."""
+    """(score, numbers): SCORE is the smallest margin to a limit of the LOWER part (ice, shard, deep, texture) and, for the upper part, the margin of
+    `top` BELOW ICED_TOP_MAX, of the ice share of the middle rows BELOW ICED_MID_MAX and of the rune-colour share of the top ABOVE ICED_COLOUR_MIN (>= 1.0 = clearly iced: the same lower look as a frozen rune,
+    the rune still shows on top). A look between the iced and the frozen limit (top 0.30 to 0.36, or a crystal-like middle) is NOT clearly iced and not
+    clearly frozen: `unclear_ice` refuses it (work order 77 round 2). The numbers are the five of frozen_numbers."""
     ice, shard, deep, mag, top = numbers = frozen_numbers(cell)
     lo, hi = FROZEN_MAG
     lower = min(ice / FROZEN_ICE, shard / FROZEN_SHARD, deep / FROZEN_DEEP, mag / lo, hi / max(mag, 1e-6))
-    return min(lower, FROZEN_TOP_ICE / max(top, 1e-6)), numbers
+    return min(lower, ICED_TOP_MAX / max(top, 1e-6), ICED_MID_MAX / max(iced_mid(cell), 1e-6), iced_colour(cell) / ICED_COLOUR_MIN), numbers
+
+
+def lower_look(cell):
+    """True when the lower part has the ice look of frozen and iced (every lower number on the right side of its limit)."""
+    ice, shard, deep, mag, top = frozen_numbers(cell)
+    lo, hi = FROZEN_MAG
+    return min(ice / FROZEN_ICE, shard / FROZEN_SHARD, deep / FROZEN_DEEP, mag / lo, hi / max(mag, 1e-6)) >= 1.0
 
 
 def is_iced(cell):
@@ -316,6 +350,8 @@ def recognise(frame, exemplars=None):
                 iced = iced_score(cell)
                 if frozen >= 1.0:
                     seen.append(Seen('frozen', frozen, True, 'ice crystal: ice %.2f, shard %.2f, deep %.2f, texture %.0f, top %.2f' % numbers))
+                elif iced[0] < 1.0 and lower_look(cell):   # work order 77 round 2: ice that is neither clearly iced nor clearly frozen refuses
+                    seen.append(Seen('unclear_ice', iced[0], True, 'ice look between iced and frozen (top %.2f, middle ice %.2f): not clearly iced, not clearly frozen' % (iced[1][4], iced_mid(cell))))
                 elif iced[0] >= 1.0:   # work order 77: the partly iced rune (凍結): the same lower look, the rune still shows on top
                     seen.append(Seen('iced', iced[0], True, 'partly iced: ice %.2f, shard %.2f, deep %.2f, texture %.0f, top %.2f' % iced[1]))
                 elif score >= BLESSED_MIN:

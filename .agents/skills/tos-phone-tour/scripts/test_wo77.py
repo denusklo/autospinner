@@ -333,7 +333,9 @@ class Stored(F.Crops180, K.Answers):
         self.answer(*self.ICED)
         self.answer(*self.POSITION)
         info = turn.mark_info(self.frame(position=((5, 4),)))
-        self.assertEqual(info['exempt'], {(2, 2): 'Light', (5, 4): 'Heart'})
+        self.assertEqual(info['exempt'], {})   # round 2: not exempt, ordinary() compares them with soft_masks
+        self.assertEqual(info['plain'], {(2, 2): 'Light', (5, 4): 'Heart'})
+        self.assertEqual(info['soft'], {(2, 2): 'iced', (5, 4): 'position'})
         self.assertEqual(info['flags'], ['--mark-cells=2,2:l+5,4:h'])
         self.assertEqual((info['route'], info['locked'], info['blocked']), (None, [], []))
         text = ' | '.join(info['notes'])
@@ -345,23 +347,24 @@ class Stored(F.Crops180, K.Answers):
             self.review = self.data / f'review{n}'
             self.answer('iced', 'light', handling, 'fz01-iced-40.png')
             with self.subTest(handling=handling):
-                self.assertEqual(turn.mark_info(self.frame())['exempt'], {(2, 2): 'Light'})
+                self.assertEqual(turn.mark_info(self.frame())['plain'], {(2, 2): 'Light'})
 
     def test_the_old_answers_of_2026_12_06_count(self):
         """fire:iced and heart:iced (must clear) are answers for the state: one more answer with another cell and colour gives no conflict."""
         self.answer('iced', 'heart', 'must clear', 'iced-heart.png')
         self.answer('iced', 'fire', 'must clear', 'iced-fire.png')
-        self.assertEqual(turn.mark_info(self.frame())['exempt'], {(2, 2): 'Light'})
+        self.assertEqual(turn.mark_info(self.frame())['plain'], {(2, 2): 'Light'})
         self.assertTrue(special_cells.iced_answered(self.review)[0])
 
     def test_info_marks_for_the_single_move_tool(self):
         """spin_one.py uses info_marks and with_info_cells: the cells go to --mark-cells and are never enhanced runes."""
-        self.assertEqual(turn.info_marks(F.plain_frame()), ({}, []))
+        self.assertEqual(turn.info_marks(F.plain_frame()), ({}, [], {}))
         with self.assertRaisesRegex(turn.Stop, 'iced_answer_missing'):
             turn.info_marks(self.frame())
         self.answer(*self.ICED); self.answer(*self.POSITION)
-        cells, notes = turn.info_marks(self.frame(position=((5, 4),)))
+        cells, notes, kinds = turn.info_marks(self.frame(position=((5, 4),)))
         self.assertEqual(cells, {(2, 2): 'Light', (5, 4): 'Heart'})
+        self.assertEqual(kinds, {(2, 2): 'iced', (5, 4): 'position'})
         self.assertEqual(len(notes), 2)
         self.assertEqual(turn.with_info_cells(['--first-wave-have-enhanced=w', '--mark-cells=0,0:w'], cells),
                          ['--first-wave-have-enhanced=w', '--mark-cells=0,0:w+2,2:l+5,4:h'])
@@ -371,12 +374,12 @@ class Stored(F.Crops180, K.Answers):
 
     def test_a_plain_board_is_unchanged(self):
         info = turn.mark_info(F.plain_frame())
-        self.assertEqual((info['exempt'], info['flags'], info['notes']), ({}, [], []))
+        self.assertEqual((info['exempt'], info['plain'], info['soft'], info['flags'], info['notes']), ({}, {}, {}, [], []))
 
     # ---- the planner and the pre-touch checks
     def plan(self, frame, info):
         log = self.data / 'plan.log'
-        path, labels = turn.dry(frame, turn.solver_flags(info['flags'], 12, 12, False, {}), 60, log)
+        path, labels = turn.dry(frame, turn.solver_flags(info['flags'] + ['--beam=100', '--max-path=10'], 12, 12, False, {}), 90, log)   # typed beam and max-path: no combo policy (its wall-clock budget fails under load)
         text = log.read_text(encoding='utf-8-sig')
         return path, labels, text
 
@@ -465,6 +468,227 @@ class Stored(F.Crops180, K.Answers):
         self.assertEqual(len([n for n in pre.notes if 'partly iced' in n]), 6)
 
 
+def paste(frame, crop, cell):
+    """FRAME (540x1170) with CROP (any size, BGR) scaled into the cell CELL."""
+    frame = frame.copy()
+    x, y = cell
+    frame[620 + 90 * y:620 + 90 * (y + 1), 90 * x:90 * (x + 1)] = cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA)
+    return frame
+
+
+def with_brackets(crop):
+    """CROP (any size) with the four olive-yellow corner blocks of a position bracket painted on it (as in p01.png: 175,168,13 RGB, about a sixth of the cell)."""
+    crop = cv2.resize(crop, (180, 180), interpolation=cv2.INTER_CUBIC)
+    for ys in (slice(2, 34), slice(146, 178)):
+        for xs in (slice(0, 34), slice(146, 180)):
+            crop[ys, xs] = (13, 168, 175)
+    return crop
+
+
+def phone_cell(name, cell):
+    """The 180x180 cell CELL of the real phone frame NAME (fixtures/wo77)."""
+    x, y = cell
+    return native(name)[1240 + 180 * y:1240 + 180 * (y + 1), 180 * x:180 * (x + 1)]
+
+
+def blend(a, b, share):
+    return (a.astype(np.float32) * (1 - share) + b.astype(np.float32) * share).astype(np.uint8)
+
+
+class IceLooks(unittest.TestCase):
+    """Round 2, H1: a look between iced and frozen is neither: it refuses. Frozen is never read as iced."""
+
+    CRYSTALS = [cv2.resize(cv2.imread(str(KINDS / n)), (90, 90), interpolation=cv2.INTER_AREA) for n in FROZEN_CROPS]
+    ICED = cv2.resize(cv2.imread(str(KINDS / 'iced-light.png')), (90, 90), interpolation=cv2.INTER_AREA)
+    EXEMPLARS = state_kinds.Exemplars()
+
+    def states(self, crop):
+        frame = paste(F.plain_frame(), crop, (2, 2))
+        return [s.state for s in state_kinds.recognise(frame, self.EXEMPLARS).cells.get((2, 2), [])]
+
+    def test_a_dimmed_crystal_is_never_iced(self):
+        for n, crystal in enumerate(self.CRYSTALS):
+            for dim in (0.95, 0.9, 0.85, 0.8):
+                with self.subTest(crystal=n, dim=dim):
+                    self.assertNotIn('iced', self.states((crystal * dim).astype(np.uint8)))
+
+    def test_a_crystal_with_a_little_rune_on_top_is_never_iced(self):
+        for n, crystal in enumerate(self.CRYSTALS):
+            for rows in (10, 20, 26):
+                top = crystal.copy()
+                top[:rows] = self.ICED[:rows]
+                with self.subTest(crystal=n, rows=rows):
+                    self.assertNotIn('iced', self.states(top))
+
+    def test_the_blend_series_never_reads_a_mostly_frozen_look_as_iced(self):
+        for n, crystal in enumerate(self.CRYSTALS):
+            for share in (0.1, 0.2, 0.3):
+                with self.subTest(crystal=n, iced_share=share):
+                    self.assertNotIn('iced', self.states(blend(crystal, self.ICED, share)))
+        seen = {state for crystal in self.CRYSTALS for share in (0.1, 0.2, 0.3, 0.5) for state in self.states(blend(crystal, self.ICED, share))}
+        self.assertIn('unclear_ice', seen)   # the zone between the two looks exists and has a name
+
+    def test_the_unclear_look_stops_the_turn_and_the_pre_touch_and_is_named_in_status(self):
+        crop = (self.CRYSTALS[3] * 0.85).astype(np.uint8)
+        frame = paste(F.plain_frame(), crop, (2, 2))
+        self.assertEqual(self.states(crop), ['unclear_ice'])
+        with self.assertRaisesRegex(turn.Stop, 'ice_look_unclear:2,2'):
+            turn.iced_cells(frame)
+        with self.assertRaisesRegex(turn.Stop, 'ice_look_unclear:2,2'):
+            turn.mark_info(frame)
+        ref = Path(tempfile.mkdtemp()) / 'ref.png'
+        cv2.imwrite(str(ref), frame)
+        with self.assertRaisesRegex(special_cells.Refused, 'neither clearly iced .* nor clearly frozen'):
+            special_cells.PreTouch(ref, review=ref.parent / 'none', inspector=patient_inspect).preflight()
+        board, _ = status.read_board(frame)
+        self.assertIn('ice?@2,2', board)
+
+    def test_the_real_crops_keep_their_kind(self):
+        for crystal in self.CRYSTALS:
+            self.assertEqual(self.states(crystal), ['frozen'])
+        for name in ICED_CROPS:
+            self.assertEqual(self.states(cv2.resize(cv2.imread(str(KINDS / name)), (90, 90), interpolation=cv2.INTER_AREA)), ['iced'], name)
+
+
+class Round2(F.Crops180, K.Answers):
+    """Review round 1: the rune inside a bracket or under ice is judged as usual (M2), the evidence frames pass the turn loop's cell inspection (M3)."""
+
+    def runTest(self):
+        pass
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(board_answers, 'review_dir', lambda review=None: self.review)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.answer('iced', 'light', 'must clear', 'fz01-iced-40.png')
+        self.answer('position', 'heart', ORDINARY, 'position-heart-p01-54.png')
+        self.atlas = turn.atlas()
+
+    def stops(self, frame, pattern='unknown_or_special_cell|cells_refused'):
+        with self.assertRaisesRegex(turn.Stop, pattern):
+            turn.inspect_cells(frame, self.atlas, 90)
+
+    # ---- M3: the evidence frames of the order pass with the stored answers
+    def test_the_evidence_frames_pass_the_cell_inspection_with_both_answers(self):
+        for name in ('p01', 'fz01'):
+            labels = turn.inspect_cells(small(native(name)), self.atlas, 90)
+            self.assertEqual(len(labels), 30, name)
+            self.assertTrue(all(label in turn.NAMES.values() for label in labels), name)
+        labels = turn.inspect_cells(small(native('fz01')), self.atlas, 90)
+        for x, y in ICED_CELLS:
+            self.assertEqual(labels[6 * y + x], 'Light')   # the six iced Light runes play as Light
+        labels = turn.inspect_cells(small(native('p01')), self.atlas, 90)
+        self.assertEqual((labels[6 * 4 + 0], labels[6 * 4 + 5]), ('Dark', 'Heart'))
+
+    def test_without_the_answers_the_evidence_frames_stop(self):
+        self.review = self.data / 'empty'
+        with self.assertRaisesRegex(turn.Stop, 'iced_answer_missing'):
+            turn.inspect_cells(small(native('fz01')), self.atlas, 90)
+        with self.assertRaisesRegex(turn.Stop, 'position_answer_missing'):
+            turn.inspect_cells(small(native('p01')), self.atlas, 90)
+
+    def test_the_spill_of_a_bracket_is_left_out_for_the_neighbour_only(self):
+        """The neighbour of a bracket cell passes; a damaged neighbour still stops (the strip is only 8 px)."""
+        frame = small(native('p01'))
+        turn.inspect_cells(frame, self.atlas, 90)
+        damaged = frame.copy()
+        damaged[620 + 90 * 4 + 20:620 + 90 * 4 + 40, 90 + 30:90 + 60] = (0, 0, 255)   # a red patch inside cell 1,4, next to the bracket cell 0,4
+        self.stops(damaged)
+
+    def test_the_rune_inside_a_bracket_is_judged_as_usual(self):
+        frame = paste(F.plain_frame(), cv2.imread(str(KINDS / 'position-heart-p01-54.png')), (2, 2))
+        turn.inspect_cells(frame, self.atlas, 90)
+        for rows in ((40, 52), (24, 34)):   # a stripe over the middle of the rune: not a corner block, not the glow
+            damaged = frame.copy()
+            damaged[620 + 180 + rows[0]:620 + 180 + rows[1], 180 + 15:180 + 75] = (30, 30, 30)
+            with self.subTest(rows=rows):
+                self.stops(damaged)
+
+    # ---- M2: another mark under a bracket is not covered by the answer for position
+    def test_real_phone_cells_with_a_bracket_and_another_mark_stop(self):
+        for name, cell in (('phone-mid-hold', (0, 1)), ('phone-mid-hold', (0, 0)), ('phone-after-spin', (0, 2)), ('phone-after-spin', (4, 3))):
+            frame = paste(F.plain_frame(), phone_cell(name, cell), (2, 2))
+            with self.subTest(frame=name, cell=cell):
+                self.assertEqual(marks.position_cells(frame), {(2, 2)})
+                self.stops(frame)
+
+    def test_the_saved_examples_of_other_states_with_painted_brackets_stop(self):
+        examples = {state: cv2.imread(str(ROOT / f'phone/tools/fixtures/review-states/{state}.png')) for state in ('weathered', 'edge_no_clear', 'bubble', 'race_mark', 'shocked')}   # not 'enhanced': an enhanced rune plays as its base colour and rule c (the cell model) may accept it, with or without brackets
+        examples['pandora skull'] = cv2.imread(str(HERE / 'fixtures/turn-pandora-light.png'))   # the real skull of the phone
+        for state, example in examples.items():
+            frame = paste(F.plain_frame(), with_brackets(example), (2, 2))
+            with self.subTest(state=state):
+                self.assertEqual(marks.position_cells(frame), {(2, 2)})
+                self.stops(frame, 'unknown_or_special_cell|cells_refused|mark_colour_unreadable|position_other_mark')
+
+    def test_pre_touch_refuses_a_bracket_cell_that_the_reader_flags(self):
+        frame = paste(F.plain_frame(), phone_cell('phone-mid-hold', (0, 1)), (2, 2))
+        ref = self.data / 'ref.png'
+        cv2.imwrite(str(ref), frame)
+        pre = special_cells.PreTouch(ref, review=self.review, route=None, plan_text='', inspector=patient_inspect)
+        with self.assertRaisesRegex(special_cells.Refused, 'carries another mark'):
+            pre.preflight()
+
+    def test_an_iced_rune_with_a_skull_is_not_covered_by_the_iced_answer(self):
+        skull = cv2.imread(str(HERE / 'fixtures/turn-frozen-skull.png'))
+        frame = paste(F.plain_frame(), skull, (2, 2))
+        self.assertEqual(recognised(frame, 'iced'), [(2, 2)])
+        with self.assertRaisesRegex(turn.Stop, 'iced_other_mark:2,2'):
+            turn.mark_info(frame)
+        ref = self.data / 'ref.png'
+        cv2.imwrite(str(ref), frame)
+        with self.assertRaisesRegex(special_cells.Refused, 'another mark'):
+            special_cells.PreTouch(ref, review=self.review, route=None, plan_text='', inspector=patient_inspect).preflight()
+        self.stops(frame, 'iced_other_mark')
+
+    def test_status_keeps_a_bracket_cell_with_another_flag_special(self):
+        board, marks_text = status.read_board(small(native('phone-mid-hold')))
+        self.assertTrue(board.startswith('special:'))
+        for cell in ('0,0', '0,1'):   # thorn cells inside brackets
+            self.assertIn(cell, board)
+        self.assertEqual(marks_text, 'position:1,0+2,2')
+
+    # ---- L1
+    def test_an_iced_rune_inside_brackets_reads_its_colour_from_the_top(self):
+        crop = with_brackets(cv2.imread(str(KINDS / 'fz01-iced-40.png')))
+        frame = paste(F.plain_frame(), crop, (2, 2))
+        self.assertEqual(marks.position_cells(frame), {(2, 2)})
+        self.assertEqual(recognised(frame, 'iced'), [(2, 2)])
+        info = turn.mark_info(frame)
+        self.assertEqual((info['plain'], info['soft']), ({(2, 2): 'Light'}, {(2, 2): 'both'}))
+        self.assertEqual(info['flags'], ['--mark-cells=2,2:l'])
+
+    # ---- L4
+    def test_the_reader_and_marks_py_must_see_the_same_bracket_cells(self):
+        frame = small(native('p01'))
+        turn.check_position_cells('[TOS] POSITION_CELLS=0,4 5,4 (yellow position brackets)\n', frame)
+        for text in ('', '[TOS] POSITION_CELLS=0,4 (x)\n', '[TOS] POSITION_CELLS=0,4 5,4 4,4 (x)\n'):
+            with self.subTest(text=text), self.assertRaisesRegex(turn.Stop, 'position_cells_differ'):
+                turn.check_position_cells(text, frame)
+        turn.check_position_cells('', F.plain_frame())
+        turn.check_position_cells('', native('p01'))   # a native frame is not checked here
+
+    # ---- L5
+    def test_a_provisional_judge_answer_never_opens_iced_or_position(self):
+        seen = []
+        real = known_states.KnownStates
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs.get('provisional', 'auto'))
+            return real(*args, **kwargs)
+        with patch.object(known_states, 'KnownStates', spy):
+            self.assertEqual(special_cells.iced_answered(self.review), (True, ''))
+            self.assertEqual(special_cells.position_answered(self.review), (True, ''))
+        self.assertEqual(seen, [None, None])
+
+    # ---- L3
+    def test_spin_one_does_not_reuse_the_move_name(self):
+        text = (HERE / 'spin_one.py').read_text(encoding='utf-8')
+        self.assertNotRegex(text, r'for cell, name in info')
+        self.assertIn('check_position_cells', text)
+
+
 class Documents(unittest.TestCase):
     def test_the_facts_are_in_the_game_docs_with_both_quotes(self):
         text = (ROOT / 'docs/game/rune-states.md').read_text(encoding='utf-8')
@@ -480,6 +704,16 @@ class Documents(unittest.TestCase):
         self.assertIn('position', review_queue.STATES)
         self.assertEqual(set(hints), set(review_queue.STATES))
         self.assertTrue((ROOT / 'phone/tools/fixtures/review-states/position.png').is_file())
+
+    def test_round_2_texts(self):
+        states = (ROOT / '.agents/skills/tos-phone-tour/scripts/help/states.txt').read_text(encoding='utf-8')
+        self.assertIn('The ONE exception is the state `iced`', states)
+        doc = (ROOT / 'docs/game/rune-states.md').read_text(encoding='utf-8')
+        for phrase in ('unclear_ice', 'ice_look_unclear', 'soft_masks', 'never on a provisional judge answer', 'is a DARK rune'):
+            self.assertIn(phrase, doc)
+        self.assertNotIn('the label cannot be checked', doc)
+        self.assertIn('the skill of the wave that names them', special_cells.POSITION_NOTE)
+        self.assertIn('ice_look_unclear', (ROOT / '.agents/skills/tos-phone-tour/scripts/help/spin.txt').read_text(encoding='utf-8'))
 
     def test_the_marks_docstring_names_the_brackets(self):
         self.assertIn('POSITION', marks.__doc__); self.assertIn('p01.png', marks.__doc__)

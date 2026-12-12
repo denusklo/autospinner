@@ -84,7 +84,8 @@ ICED_HANDLINGS = ('must clear', 'clear only if useful', ORDINARY_HANDLING)   # w
 ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally; when it is not dissolved this turn it becomes frozen (冰封) at the end of the turn '
              'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
-                 '(符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) is a plan note, not a solver constraint')
+                 '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
+                 'is a plan note, not a solver constraint')
 ASK_KIND = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame and let the user answer with the state {state} '
             'and its handling (one answer for any cell names the kind), then plan again.')
 ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame, let the user answer on the '
@@ -330,8 +331,8 @@ class PreTouch:
             known.add(cell)
         known |= self._enhanced(frame, flagged)
         known |= self._frozen(seen, flagged)
-        known |= self._iced(frame, seen, flagged)        # work order 77: partly iced runes (凍結) play as their base colour
-        known |= self._position(frame, found, flagged)   # work order 77: yellow position brackets are information only
+        known |= self._iced(frame, seen, flagged, found)  # work order 77: partly iced runes (凍結) play as their base colour
+        known |= self._position(frame, found, flagged, seen)  # work order 77: yellow position brackets are information only
         known |= self._kinds(frame, found, flagged, known, seen)
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
@@ -486,36 +487,77 @@ class PreTouch:
                        f'no frozen rune is in any group of any batch (FROZEN_RESULT ok)')
         return cells
 
-    def _iced(self, frame, seen, flagged):
+    def _user_kind_handling(self, state):
+        """(handling, reason) of the USER's answers for STATE only: a provisional judge answer (work order 76) never opens iced or position (work order 77 round 2, L5)."""
+        sys.path.insert(0, str(PHONE/'tools'))
+        import known_states
+        if getattr(self, '_user_rules', None) is None:
+            try:
+                self._user_rules = known_states.KnownStates(self.review or known_states.REVIEW, provisional=None)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise Refused(f'The saved user answers are invalid ({error}). No touch.') from error
+        return self._user_rules.kind_handling(state)
+
+    def _other_mark(self, cell, found, allowed='', frame=None):
+        """Why the rune at CELL carries another mark than the one that is judged (work order 77 round 2, M2), or None: a Pandora skull, or a reader flag
+        (thorn, curse, weathered, fiery position ...) that is not ALLOWED (a regular expression for the whole label, e.g. the `+` that the reader reads from ice)."""
+        import marks
+        if cell in found.skulls or (frame is not None and cell in found.position and marks.skull_in_bracket(frame, *cell)):   # the corner block of a bracket hides part of a skull
+            return 'a Pandora skull'
+        for x, y, label in self._flagged:
+            if (x, y) == cell and not (allowed and re.fullmatch(allowed, label)):
+                return f'the reader flags it as {label}'
+        return None
+
+    def _iced(self, frame, seen, flagged, found):
         """Work order 77: accept the partly iced runes (state iced, 凍結) of the frame: the user answered the state with a handling that lets the rune dissolve
         and the plan's colour at the cell is the colour of the visible top. Looked for on EVERY cell (the reader calls such a rune `Fire+` or ordinary).
+        Round 2: a look between iced and frozen (unclear_ice) refuses; so does an iced rune that carries another mark (skull, another reader flag).
         Returns the set of accepted cells; Refused otherwise."""
+        unclear = unclear_ice_seen(seen)
+        if unclear:
+            where = ' '.join(f'{x},{y}' for x, y in sorted(unclear, key=lambda c: (c[1], c[0])))
+            raise Refused(f'Ice at {where} is neither clearly iced (the rune shows on top) nor clearly frozen (the full crystal): the look is not known, the cell may be a frozen rune. '
+                          'No touch. Ask the user what it is (phone/tools/ask_user.py).')
         cells = iced_seen(seen)
         if not cells:
             return set()
         where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
-        handling, reason = self._rules().kind_handling('iced')
+        handling, reason = self._user_kind_handling('iced')
         if handling is None:
             raise Refused(f'Rune state iced at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state='iced'))
         if handling not in ICED_HANDLINGS:
             raise Refused(f'Rune state iced at {where}: the user answered the handling "{handling}", but an iced rune can be dissolved; this check knows '
                           f'{" / ".join(ICED_HANDLINGS)}. No touch.')
         for cell in sorted(cells, key=lambda c: (c[1], c[0])):
+            other = self._other_mark(cell, found, r'[A-Za-z]+\+')
+            if other:
+                raise Refused(f'The iced rune at {cell[0]},{cell[1]} carries another mark ({other}): the answer for iced does not cover it. No touch. ' + ASK.format(cells=f'{cell[0]},{cell[1]}'))
             self._colour_agrees(frame, cell, iced=True)
             detail = next(s.detail for s in seen.cells[cell] if s.state == 'iced')
             self._note(f'cell {cell[0]},{cell[1]}: {detail}; the user answered iced ({handling}); {ICED_NOTE}')
         return cells
 
-    def _position(self, frame, found, flagged):
+    def _position(self, frame, found, flagged, seen):
         """Work order 77: accept the runes inside yellow position brackets (state position): the user's answer (handling normal) exists and the plan's colour
-        at the cell is the colour of the rune inside. Looked for on EVERY cell. Returns the set of accepted cells; Refused otherwise."""
+        at the cell is the colour of the rune inside. Looked for on EVERY cell. Round 2: the rune inside is judged as usual: a rune with another mark
+        (skull, any reader flag) is not covered by the answer. Returns the set of accepted cells; Refused otherwise."""
         cells = set(found.position)
         if not cells:
             return set()
         where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
-        self._kind_answer('position', cells, ORDINARY_HANDLING)
+        handling, reason = self._user_kind_handling('position')
+        if handling is None:
+            raise Refused(f'Rune state position at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state='position'))
+        if handling != ORDINARY_HANDLING:
+            raise Refused(f'Rune state position at {where}: the user answered the handling "{handling}", this check only knows "{ORDINARY_HANDLING}". No touch.')
         for cell in sorted(cells, key=lambda c: (c[1], c[0])):
-            self._colour_agrees(frame, cell)
+            iced = cell in iced_seen(seen)   # an iced rune inside brackets: the reader's `+` is its ice, its colour is read from the visible top
+            other = self._other_mark(cell, found, r'[A-Za-z]+\+' if iced else '', frame)
+            if other:
+                raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} carries another mark ({other}): the answer for position does not cover it. No touch. '
+                              + ASK.format(cells=f'{cell[0]},{cell[1]}'))
+            self._colour_agrees(frame, cell, iced=iced)
         self._note(f'position brackets at {where}: the user answered position (normal); {POSITION_NOTE}')
         return cells
 
@@ -692,6 +734,11 @@ def shield_gate(frame, route, plan_text, review=None):
     return pre.notes
 
 
+def unclear_ice_seen(seen):
+    """The cells with an ice look that is neither clearly iced nor clearly frozen (work order 77 round 2); they refuse."""
+    return {cell for cell, kinds in seen.cells.items() if any(s.state == 'unclear_ice' for s in kinds)}
+
+
 def iced_seen(seen):
     """The cells that the recogniser sees as partly iced (state iced, confident); SEEN is a state_kinds.Recognised (work order 77)."""
     return {cell for cell, kinds in seen.cells.items() if any(s.state == 'iced' and s.confident for s in kinds)}
@@ -699,7 +746,7 @@ def iced_seen(seen):
 
 def iced_answered(review=None):
     """(True, '') when the user answered the state iced with a handling that lets the rune dissolve (ICED_HANDLINGS), else (False, reason)."""
-    handling, reason = PreTouch(None, review=review)._rules().kind_handling('iced')
+    handling, reason = PreTouch(None, review=review)._user_kind_handling('iced')
     if handling is None:
         return False, reason
     return (True, '') if handling in ICED_HANDLINGS else (False, f'the user answered the handling "{handling}" for iced, an iced rune can be dissolved: this check knows {" / ".join(ICED_HANDLINGS)}')
@@ -707,7 +754,7 @@ def iced_answered(review=None):
 
 def position_answered(review=None):
     """(True, '') when the user answered the state position (yellow brackets) with the ordinary handling, else (False, reason)."""
-    handling, reason = PreTouch(None, review=review)._rules().kind_handling('position')
+    handling, reason = PreTouch(None, review=review)._user_kind_handling('position')
     if handling is None:
         return False, reason
     return (True, '') if handling == ORDINARY_HANDLING else (False, f'the user answered the handling "{handling}" for the position brackets, this check only knows "{ORDINARY_HANDLING}"')

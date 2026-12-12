@@ -712,13 +712,15 @@ def cell_difference(cell, example, shift=CELL_SHIFT):
     return best
 
 
-def cell_strong_stats(cell, example, bottom=False):
+def cell_strong_stats(cell, example, bottom=False, mask=None):
     """(strong pixels, largest connected patch, most strong pixels in one row or column).
 
     BOTTOM: the cell is in the bottom row of the board; its last rows show the frame under the board and are skipped."""
     strong = cell_difference(cell, example) > CELL_STRONG
     if bottom:
         strong[CELL_BOTTOM_BAND:] = False
+    if mask is not None:
+        strong[mask] = False   # work order 77 round 2: pixels that a bracket, its glow or an ice crystal cover are not compared (soft_masks)
     count = int(strong.sum())
     if not count:
         return 0, 0, 0
@@ -750,14 +752,16 @@ CELL_EDGE_STRONG_LINE = 15
 EDGE_LINES = (1, 2, 3, 4, 85, 86, 87, 88)
 
 
-def _edge_top(diff, threshold, bottom):
+def _edge_top(diff, threshold, bottom, mask=None):
     flags = diff > threshold
     if bottom:
         flags[CELL_BOTTOM_BAND:] = False
+    if mask is not None:
+        flags[mask] = False
     return max([int(flags[r].sum()) for r in EDGE_LINES] + [int(flags[:, c].sum()) for c in EDGE_LINES])
 
 
-def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False):
+def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False, mask=None):
     """True if no edge row or column of CELL stands out against its exemplars of LABEL (work orders 52, 57 and 62).
 
     SHIMMER is false (few inexact cells on the board): the cell passes if for ANY exemplar of the label at most CELL_EDGE_LINE
@@ -774,21 +778,25 @@ def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False):
         weak = diff > CELL_WEAK
         if bottom:
             weak[CELL_BOTTOM_BAND:] = False
-        if not shimmer and _edge_top(diff, CELL_WEAK, bottom) <= CELL_EDGE_LINE:
+        if mask is not None:
+            weak[mask] = False
+        if not shimmer and _edge_top(diff, CELL_WEAK, bottom, mask) <= CELL_EDGE_LINE:
             return True
         if nearest is None or int(weak.sum()) < nearest[0]:
             nearest = (int(weak.sum()), diff)
     if nearest is None:
         return True
-    return shimmer and _edge_top(nearest[1], CELL_EDGE_STRONG, bottom) <= CELL_EDGE_STRONG_LINE
+    return shimmer and _edge_top(nearest[1], CELL_EDGE_STRONG, bottom, mask) <= CELL_EDGE_STRONG_LINE
 
 
-def within_band(cell, example):
+def within_band(cell, example, mask=None):
     """Bottom-row band (rows CELL_BOTTOM_BAND..89): the frame under the board moves there, so it gets its own, looser limits.
     Measured on 17 saved boards (arena-task run7 to run13, 92 plain bottom-row cells whose rune above the band is exact):
     at most 90 strong pixels, at most 90 in one ROW (a whole ornament row shifts: plain Wood at 1,4). The limits keep a
     margin: 140 pixels in total; a row may be as wide as the cell."""
     strong = cell_difference(cell, example)[CELL_BOTTOM_BAND:] > CELL_STRONG
+    if mask is not None:
+        strong[mask[CELL_BOTTOM_BAND:]] = False
     return int(strong.sum()) <= CELL_BAND_STRONG and int(strong.sum(1).max()) <= CELL_BAND_ROW
 
 
@@ -797,13 +805,13 @@ def within_limits(stats):
     return count <= CELL_MAX_STRONG and blob <= CELL_MAX_BLOB and line <= CELL_MAX_LINE
 
 
-def tolerant_cell_match(cell, label, gallery, bottom=False):
+def tolerant_cell_match(cell, label, gallery, bottom=False, mask=None):
     """True if CELL matches an exemplar of LABEL within the rules above."""
     small = cv2.resize(cell, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)
     ranked = sorted((int(np.abs(small - cv2.resize(ex, (18, 18), interpolation=cv2.INTER_AREA).astype(np.int16)).sum()), n)
                     for n, (base, ex) in enumerate(gallery) if base == label)
     for _, n in ranked:   # every exemplar of the color, nearest first; the first one inside the limits is enough
-        if within_limits(cell_strong_stats(cell, gallery[n][1], bottom)) and (not bottom or within_band(cell, gallery[n][1])):
+        if within_limits(cell_strong_stats(cell, gallery[n][1], bottom, mask)) and (not bottom or within_band(cell, gallery[n][1], mask)):
             return True
     return False
 
@@ -818,16 +826,70 @@ def answer_pixels(cell, small, bottom=False):
     return within_limits(cell_strong_stats(cell, small, bottom)) and (not bottom or within_band(cell, small))
 
 
-def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None):
+SOFT_BORDER, SOFT_BOTTOM, SOFT_CORNER, SPILL = 8, 18, 24, 8   # pixels (90x90 cell): the glow lines along a bracket cell, the glow at its bottom (p01.png), its corner blocks, the spill into a neighbour
+
+
+def soft_masks(soft):
+    """{cell: bool mask 90x90, True = not compared} for the cells next to and the cells that are SOFT (work order 77 round 2). SOFT is {(x, y): kind}:
+    `position` (yellow brackets): the border band, the bottom 18 rows (the glow) and the four corner blocks of the cell are left out, the rest of the rune is judged as usual;
+    `iced`: only the two top corner patches are compared (the crystal covers the rest; a skull or an emblem in a top corner still shows);
+    `both` (an iced rune inside brackets): nothing is compared (the reader flags, the skull test and the colour read still apply).
+    Every neighbour (8 directions) leaves out the strip or corner square that faces such a cell: the corner blocks and the crystal hang over the cell edge
+    (measured on fz01.png and p01.png: the neighbours failed the edge-line rule)."""
+    masks = {}
+    def get(cell):
+        return masks.setdefault(cell, np.zeros((90, 90), bool))
+    for (x, y) in soft:
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if (dx or dy) and 0 <= x + dx < 6 and 0 <= y + dy < 5:
+                    ys = slice(0, SPILL) if dy == 1 else slice(90 - SPILL, 90) if dy == -1 else slice(0, 90)
+                    xs = slice(0, SPILL) if dx == 1 else slice(90 - SPILL, 90) if dx == -1 else slice(0, 90)
+                    get((x + dx, y + dy))[ys, xs] = True
+    for cell, kind in soft.items():
+        own = get(cell)
+        if kind == 'position':
+            own[:SOFT_BORDER, :] = own[-SOFT_BOTTOM:, :] = own[:, :SOFT_BORDER] = own[:, -SOFT_BORDER:] = True
+            for ys in (slice(0, SOFT_CORNER), slice(90 - SOFT_CORNER, 90)):
+                for xs in (slice(0, SOFT_CORNER), slice(90 - SOFT_CORNER, 90)):
+                    own[ys, xs] = True
+        else:
+            keep = np.zeros((90, 90), bool)
+            if kind == 'iced':
+                keep[:22, :20] = keep[:22, 70:] = True
+            own |= ~keep
+    return masks
+
+
+def reader_flags(framed, exempt, soft):
+    """The cells that autospin's reader flags, without the exempt cells; a soft iced cell is not flagged for the `+` that the reader reads from ice (`Fire+`),
+    every other flag on a soft cell stays (thorn, curse, weathered ...)."""
+    import special_cells
+    out = set()
+    for x, y, label in special_cells.inspect(framed) or []:
+        if (x, y) in exempt:
+            continue
+        if soft.get((x, y)) in ('iced', 'both') and re.fullmatch(r'[A-Za-z]+\+', label):
+            continue
+        out.add((x, y))
+    return out
+
+
+def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None):
     """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
 
     Exact pixels always pass. Every other cell passes by rule a, b or c (see the comment above CELL_BOTTOM_BAND).
     Compare only with exemplars of the recognizer's color. Never supply a solver label.
     EXEMPT: cells under a known mark (mark_info: GO, END, skull, no-entry sign, lock glow). marks.py read the colour
     under each of them; they are not compared with the gallery. Every other cell keeps the full rule.
+    SOFT (work order 77 round 2): {(x, y): 'position' | 'iced' | 'both'}, the cells that play as their colour although a bracket or ice covers part of
+    them. They are NOT exempt: they are compared with the gallery without the covered pixels (soft_masks), the reader's flags still count, and
+    their neighbours leave out the strip that the bracket glow or the crystal spills into.
     ANSWERS: list from board_answers.recent (default: read the saved answers when a cell needs them); NOW and REVIEW
     are for tests.
     """
+    soft = dict(soft or {})
+    masks = soft_masks(soft)
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
                if (i % 6, i // 6) not in exempt
@@ -842,11 +904,12 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     for i in inexact:
         col, row = i % 6, i // 6
         where, label = f'{col},{row}', labels[i]
-        if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4) and (
-                whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN)):
+        mask = masks.get((col, row))
+        if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4, mask=mask) and (
+                whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN, mask=mask)):
             if flagged is None:
                 try:
-                    flagged = {(c[0], c[1]) for c in special_cells.inspect(framed) or []} - set(exempt)   # the reader misreads a mark: marks.py explained it
+                    flagged = reader_flags(framed, exempt, soft)   # the reader misreads a mark: marks.py explained it
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             if (col, row) not in flagged:
@@ -875,7 +938,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
-            flagged = {(c[0], c[1]) for c in special_cells.inspect(framed) or []} - set(exempt)
+            flagged = reader_flags(framed, exempt, soft)
         except special_cells.Refused as e:
             raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
     left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
@@ -1089,6 +1152,18 @@ def frame_input(frame):
 LETTER = {name: letter for letter, name in NAMES.items()}
 
 
+def check_position_cells(text, frame):
+    """Work order 77 round 2 (L4): the reader (JS, `[TOS] POSITION_CELLS=` of its log) and marks.py (Python) must see the same bracket cells; Stop when they differ
+    (a fading frame: JS only would relax the outline check without an answer, Python only would refuse). FRAME is a 540x1170 frame (other shapes are not checked)."""
+    if getattr(frame, 'shape', None) != (1170, 540, 3):
+        return
+    found = re.search(r'^\[TOS\] POSITION_CELLS=((?:\d,\d ?)+)', text or '', re.M)
+    js = {tuple(map(int, p.split(','))) for p in found[1].split()} if found else set()
+    py = set(marks.position_cells(frame))
+    if js != py:
+        raise Stop('position_cells_differ:reader=' + (' '.join(f'{x},{y}' for x, y in sorted(js)) or '-') + ' marks.py=' + (' '.join(f'{x},{y}' for x, y in sorted(py)) or '-'))
+
+
 def special_cells_note(name):
     import special_cells
     return getattr(special_cells, name)
@@ -1108,10 +1183,11 @@ def require_answered(state, cells):
         raise Stop(f'{state}_answer_missing:{where}: {reason}. Ask the user once (phone/tools/ask_user.py, state {state})')
 
 
-def iced_cells(frame):
-    """Work order 77 (user, 2026-12-12: 凍結 = iced, it can still dissolve): {(x, y): base colour} of the partly iced runes of FRAME, read from the visible top
-    (marks.base_colour iced=True). They are passed to the solver as that colour, ONLY with the user's answer for the state iced; without it the turn stops
-    (iced_answer_missing). A colour that cannot be read stops the turn (mark_colour_unreadable) like any mark."""
+def iced_cells(frame, skulls=()):
+    """Work order 77 (user, 2026-12-12: 凍結 = iced, it can still dissolve): {(x, y): base colour} of the CLEARLY iced runes of FRAME, read from the visible
+    top (marks.base_colour iced=True). They are passed to the solver as that colour, ONLY with the user's answer for the state iced; without it the turn stops
+    (iced_answer_missing). Round 2: an ice look between iced and frozen stops (ice_look_unclear: it may be a frozen rune that is thawing), so does an iced
+    rune with a Pandora skull (iced_other_mark) and a colour that cannot be read (mark_colour_unreadable)."""
     sys.path.insert(0, str(PHONE / 'tools'))
     import special_cells
     import state_kinds
@@ -1119,12 +1195,17 @@ def iced_cells(frame):
         seen = state_kinds.recognise(frame)
     except (OSError, ValueError, KeyError, cv2.error):
         return {}
+    unclear = special_cells.unclear_ice_seen(seen)
+    if unclear:
+        raise Stop('ice_look_unclear:' + ' '.join(f'{x},{y}' for x, y in sorted(unclear, key=lambda c: (c[1], c[0]))) + ': neither clearly iced nor clearly frozen; ask the user')
     cells = special_cells.iced_seen(seen)
     if not cells:
         return {}
     require_answered('iced', cells)
     out = {}
     for x, y in sorted(cells, key=lambda c: (c[1], c[0])):
+        if (x, y) in skulls:
+            raise Stop(f'iced_other_mark:{x},{y}: a Pandora skull; the answer for iced does not cover it')
         colour = marks.base_colour(frame, x, y, iced=True)
         if colour is None:
             raise Stop(f'mark_colour_unreadable:{x},{y}')
@@ -1133,26 +1214,32 @@ def iced_cells(frame):
 
 
 def info_marks(frame, found=None):
-    """Work order 77: ({(x, y): base colour}, [note]) of the runes that play as their colour although their look is special: the partly iced runes (凍結; the
-    user's answer for iced is needed) and the runes inside yellow position brackets (information only; the user's answer for position is needed). Stop when an
-    answer is missing or a colour cannot be read. The notes say that clearing iced runes this turn is usually wanted (not forced) and that the wave rule of the
-    positions is a plan note."""
+    """Work order 77: ({(x, y): base colour}, [note], {(x, y): kind}) of the runes that play as their colour although their look is special: the clearly iced
+    runes (凍結; the user's answer for iced is needed) and the runes inside yellow position brackets (information only; the user's answer for position is needed).
+    KIND is `position`, `iced` or `both` (ordinary() judges such a cell with soft_masks, never as exempt). Stop when an answer is missing, a colour cannot be
+    read, the ice look is unclear, or the rune carries another mark (a Pandora skull). The notes say that clearing iced runes this turn is usually wanted (not
+    forced) and that the wave rule of the positions is a plan note."""
     found = found or marks.analyse(frame)
-    out, notes = {}, []
-    iced = iced_cells(frame)
+    out, notes, kinds = {}, [], {}
+    iced = iced_cells(frame, found.skulls)
     out.update(iced)
+    kinds.update({cell: 'iced' for cell in iced})
     if iced:
         notes += [f'cell {x},{y}: {name} rune, partly iced ({special_cells_note("ICED_NOTE")})' for (x, y), name in sorted(iced.items(), key=lambda t: (t[0][1], t[0][0]))]
     if found.position:
         require_answered('position', found.position)
         for cell, name in sorted(found.position.items(), key=lambda t: (t[0][1], t[0][0])):
+            if cell in found.skulls or marks.skull_in_bracket(frame, *cell):
+                raise Stop(f'position_other_mark:{cell[0]},{cell[1]}: a Pandora skull inside the brackets; the answer for position does not cover it')
+            if cell in iced:
+                kinds[cell] = 'both'   # an iced rune inside brackets: its colour is the one read from the visible top
+                continue
             if name is None:
                 raise Stop(f'mark_colour_unreadable:{cell[0]},{cell[1]}')
-            if out.get(cell, name) != name:
-                raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
             out[cell] = name
+            kinds[cell] = 'position'
         notes.append('position brackets at ' + ' '.join(f'{x},{y}' for x, y in sorted(found.position, key=lambda c: (c[1], c[0]))) + ': ' + special_cells_note('POSITION_NOTE'))
-    return out, notes
+    return out, notes, kinds
 
 
 def with_info_cells(flags, cells):
@@ -1177,7 +1264,7 @@ def mark_info(frame, user_flags=()):
     a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count. A colour that cannot be read under a mark stops the turn.
     """
     found = marks.analyse(frame)
-    exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[], notes=[])
+    exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[], notes=[], soft={}, plain={})
 
     def put(cell, name):
         if name is None:
@@ -1210,15 +1297,17 @@ def mark_info(frame, user_flags=()):
             put(cell, name)
         flags.append('--avoid-clear=' + ','.join(sorted({LETTER[c] for c in found.locked.values()})))
         info['locked'] = sorted(found.locked)
-    plain, notes = info_marks(frame, found)   # work order 77: partly iced runes (凍結) and runes inside position brackets play as their base colour
+    plain, notes, kinds = info_marks(frame, found)   # work order 77: iced runes (凍結) and runes inside position brackets play as their base colour
     for cell, name in plain.items():
-        put(cell, name)
+        if exempt.get(cell, name) != name:
+            raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
+    info['plain'], info['soft'] = plain, kinds   # round 2: not exempt: ordinary() compares them with soft_masks, check_marked_plan checks their colour
     info['notes'] += notes
     named = {f.partition('=')[0] for f in user_flags}
     if named & {f.partition('=')[0] for f in flags}:
         raise Stop('mark_flag_conflict:' + ','.join(sorted(named & {f.partition("=")[0] for f in flags})))
-    if exempt:
-        flags.append('--mark-cells=' + '+'.join(f'{x},{y}:{LETTER[n]}' for (x, y), n in sorted(exempt.items())))
+    if exempt or info['plain']:
+        flags.append('--mark-cells=' + '+'.join(f'{x},{y}:{LETTER[n]}' for (x, y), n in sorted({**exempt, **info['plain']}.items())))
     return dict(exempt=exempt, flags=flags, **info)
 
 
@@ -1235,6 +1324,7 @@ def inspect_cells(frame, gallery, timeout):
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
+    check_position_cells(text, frame)
     text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only)
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#+,]+)',text)
     if proc.returncode or not match:
@@ -1243,7 +1333,7 @@ def inspect_cells(frame, gallery, timeout):
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
     labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else re.sub(r'\+$', '', v) if (i % 6, i // 6) in shielded else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery (work order 74: the same for a glass shield, `Dark+`)
-    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}})
+    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'))
     return tuple(labels)
 
 
@@ -1257,6 +1347,8 @@ def dry(frame, flags, timeout, log, min_total_combos=None, frozen=(), shielded=(
         except sp.TimeoutExpired as e:
             raise Stop('solver_timeout') from e
     text = log.read_text(encoding='utf-8-sig')
+    if proc.returncode == 0:
+        check_position_cells(text, frame)
     return parse_plan(proc.returncode, text, min_total_combos, frozen, shielded)
 
 
@@ -1302,7 +1394,7 @@ def check_marked_plan(marked, path, labels, text, record):
     """The plan must obey the rule of every known mark, checked on the solver log and not trusted from the flags."""
     if marked['route'] and (tuple(path[0]), tuple(path[-1])) != marked['route']:
         raise Stop(f'plan_not_go_to_end:{path[0]}..{path[-1]} wants {marked["route"]}')
-    for cell, name in marked['exempt'].items():
+    for cell, name in {**marked['exempt'], **marked.get('plain', {})}.items():
         if labels[cell[1]*6 + cell[0]] != name:
             raise Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
     if marked['blocked']:
@@ -1321,8 +1413,8 @@ def check_marked_plan(marked, path, labels, text, record):
         if not result:
             raise Stop('plan_does_not_report_locked_runes_cleared')
         record['locked_cleared_predicted'] = int(result[1])
-    if marked['exempt']:
-        record['marks'] = dict(cells={f'{x},{y}': n for (x, y), n in sorted(marked['exempt'].items())}, flags=marked['flags'],
+    if marked['exempt'] or marked.get('plain'):
+        record['marks'] = dict(cells={f'{x},{y}': n for (x, y), n in sorted({**marked['exempt'], **marked.get('plain', {})}.items())}, flags=marked['flags'],
                                blocked=marked['blocked'], locked=[f'{x},{y}' for x, y in marked['locked']])
 
 
@@ -2011,7 +2103,7 @@ def run_turns(a, adb, output, profile, session):
                     path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen, **shielded}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen or shielded else []), *([shielded] if shielded else []))   # the cells only when there are marks (a test double of dry() takes none)   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
-                    if marked['exempt']: check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
+                    if marked['exempt'] or marked.get('plain'): check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
                     if mech_turn:   # work order 75: an independent replay of the route must show what the rule needs (plan_rule= in STATUS)
                         try: mech_turn.check(path, labels, plan.read_text(encoding='utf-8-sig'), record)
                         except mechanics.Handoff as e: raise Stop('plan_handoff:' + str(e)) from e
@@ -2039,7 +2131,7 @@ def run_turns(a, adb, output, profile, session):
                         except special_cells.Refused as e:
                             raise Stop('shield_refused:' + str(e)[:300]) from e
                         record['shield_gate'] = shield_notes
-                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}})
+                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'))
                     if accepted:
                         record['cell_rules'] = accepted
                         with (output/'actions.log').open('a', encoding='utf-8') as f:

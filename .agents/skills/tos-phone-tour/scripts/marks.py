@@ -143,9 +143,22 @@ def find_end(frame):
     return int(x), int(y)
 
 
-def has_skull(frame, x, y):
+def skull_score(frame, x, y):
     corner = cv2.cvtColor(cell_of(board(frame), x, y)[30:90, 30:90], cv2.COLOR_BGR2GRAY)
-    return float(cv2.matchTemplate(corner, template('skull'), cv2.TM_CCOEFF_NORMED).max()) >= SKULL_MIN
+    return float(cv2.matchTemplate(corner, template('skull'), cv2.TM_CCOEFF_NORMED).max())
+
+
+def has_skull(frame, x, y):
+    return skull_score(frame, x, y) >= SKULL_MIN
+
+
+# Work order 77 round 2: the lower-right corner block of a position bracket covers part of a Pandora skull (real skull 0.94 plain, 0.73 with a block painted over it);
+# inside brackets a skull is looked for with this lower limit (measured: no rune without a skull scores above 0.44 on p01, the two phone frames with brackets and the plain boards).
+SKULL_IN_BRACKET_MIN = 0.55
+
+
+def skull_in_bracket(frame, x, y):
+    return skull_score(frame, x, y) >= SKULL_IN_BRACKET_MIN
 
 
 def base_colour(frame, x, y, skull=False, tag=False, glow=False, iced=False):
@@ -161,7 +174,10 @@ def base_colour(frame, x, y, skull=False, tag=False, glow=False, iced=False):
     if skull:
         mask &= ~((yy >= 40) & (xx >= 45))
     if iced:
-        mask &= yy <= 38
+        # Work order 77 round 2: only rune colour counts, never the ice (white crystal pixels, blue shards): a hue read from ice would be a made-up colour.
+        ice = (s <= 110) & (v >= 170) & (c[..., 0].astype(int) >= c[..., 2].astype(int) - 5)
+        shard = (h >= 112) & (h <= 135) & (s >= 150)
+        mask &= (yy <= 38) & ~ice & ~shard & (s >= 100)
     if tag:
         mask &= ~((yy >= 18) & (yy <= 72) & (xx >= 12) & (xx <= 80) & (s < 120))
     if int(mask.sum()) < 150:

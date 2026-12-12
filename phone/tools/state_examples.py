@@ -29,7 +29,7 @@ EXAMPLE_NOTES={'hurricane':'example also carries thorn',
 STATE_HINTS={
     'normal':'Plain color symbol. Use the ordinary match rule unless the current skill names this color or position.',
     'enhanced':'Bright rune with a highlighted symbol. Read the shield text for an enhanced-rune requirement.',
-    'frozen':'Ice shards cover the rune (3 levels, each with its own shape and colour; the level drops by one every turn). A frozen rune CANNOT be dissolved before it has thawed (3 turns from level 3), but it CAN be moved (user, 2026-12-12). It blocks a line: a frozen rune inside a line of three of one colour does not make the other two dissolve. Handling: choose "may be moved, does not dissolve". Optional: choose the level. Iced is a different state: an iced rune CAN be dissolved. Under skill 491 a survivor cannot match for three turns.',
+    'frozen':'Frozen (冰封): ice shards cover the whole rune (3 levels, each with its own shape and colour; the level drops by one every turn). A frozen rune CANNOT be dissolved before it has thawed (3 turns from level 3), but it CAN be moved (user, 2026-12-12). It blocks a line: a frozen rune inside a line of three of one colour does not make the other two dissolve. Handling: choose "may be moved, does not dissolve". Optional: choose the level. Iced is a different state: an iced rune CAN be dissolved. Under skill 491 a survivor cannot match for three turns.',
     'fogged':'Gray fog hides the color. Read the fog skill before you select a route. Do not guess the base.',
     'shocked':'Electric light crosses the rune. Read 電擊 for the contact restriction and the required clear.',
     'locked':'The rune has a lock shimmer. Skill 1750 permits matches but reduces attack for each lock cleared.',
@@ -40,7 +40,7 @@ STATE_HINTS={
     'thorn':'A black thorn fence marks a sealed column. Runes can move through the column but cannot match inside it.',
     'shield':'Old label. It reads as Glass shield (加護), the state blessed: the two old pictures shield and blessed are ONE state (user, 2026-12-12: "the 2 shield are the same"). New answers use Glass shield.',
     'curse':'A pink flower badge sits in the top-right corner. It travels with the rune. Avoid clearing that rune.',
-    'iced':'New ice crystals cover a rune that CAN be dissolved. Under skill 491, clear it on this turn before it freezes. Frozen is a different state: a frozen rune cannot be dissolved.',
+    'iced':'Iced (凍結): white ice crystals cover the lower two thirds of a rune, its top is still visible (user, 2026-12-12, shown the picture of six iced Light runes: "this look is 凍結 = your iced (can still dissolve); 冰封 is frozen", answer "correct"). An iced rune CAN be dissolved like any rune and plays as its base colour. At the end of the turn an iced rune that was not dissolved becomes frozen (冰封), so clearing iced runes this turn is usually wanted (a note, not a rule). Frozen is a different state: a frozen rune is covered by the full crystal and cannot be dissolved. Handling: normal, clear only if useful or must clear.',
     'hurricane':'A gray cyclone hides a column. Its cells cannot match, start a drag, or form part of a route. States can stack: tick every state the rune shows (the saved example also carries thorn).',
     'burning':'A fire trail marks cells touched during the drag. Read the skill for how long each position burns.',
     'edge_no_clear':'Flames cover a fixed position. Avoid dissolving its rune, even in a cascade. This hazard is not limited to edge columns.',
@@ -57,13 +57,14 @@ STATE_HINTS={
     'sticky':'A bright glow pulses on the rune and speckles drift around it. When a drag touches it, the move stops there (user answer, 2026-12-10). Never route through it; handling: do not touch. A route may only end on it when the solver says so.',
     'blessed':'Glass shield (加護): a glass shield with a pale rim covers the rune (seen after the Pandora active). It is ONE state (user, 2026-12-12: "the 2 shield are the same"). The rune plays as its base colour (read the colour under the shield) and it is definitely resolvable when matched in three (user: "it is definitely resolvable when match with 3"). Whether the plan should resolve it depends on the enemy skill (user: "some times it depends on the enemy skill on the result of the rune decision"): resolve all of them, resolve some but keep at least one, or resolve none. The skill of the wave decides, not this state: choose the handling normal.',
     'shot':'A beam crosses a whole row and washes out the colours of its runes. A touch on a cell of that row stops the move, like sticky. Tick it for the cells of the beam row; a route must not pass through the row.',
+    'position':'Position brackets (指定位置): yellow corner brackets sit around a cell (user, 2026-12-12, shown the picture: "the brackets mark those specified positions [of the skill 符石轉光] and are only information; the runes inside play normally", answer "correct"). Tick it for the cell inside the brackets and name the rune type as usual; the rune plays as its colour, nothing else changes. Skill 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light. Handling: normal.',
     'new':'A visible mark is not on this list. Name it and read its skill text, or choose Unknown for handling.',
 }
 
 
 STATE_TITLES={'thorn':'Thorn (sealed column)','shocked':'Shocked (electric)','edge_no_clear':'Fiery no-clear position',
               'no_solvable':'No-solvable color ring','hidden':'Hidden (question mark)','monochrome':'Black and white (黑白符石)','disaster_mark':'Pandora mark (災害)',
-              'go':'GO (start)','end':'End marker','sticky':'Sticky (touch stops the move)','blessed':'Glass shield (加護)','shield':'Shield (old label: glass shield 加護)','shot':'Shot row (beam, touch stops the move)','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
+              'go':'GO (start)','end':'End marker','sticky':'Sticky (touch stops the move)','blessed':'Glass shield (加護)','shield':'Shield (old label: glass shield 加護)','shot':'Shot row (beam, touch stops the move)','position':'Position bracket (指定位置)','iced':'Iced (凍結, can dissolve)','frozen':'Frozen (冰封, cannot dissolve)','race_mark':'Race rune (種族符石)','elf_mark':'Elf mark (old label: race rune 妖精類)'}
 
 
 def local_crop(review,key,meta):

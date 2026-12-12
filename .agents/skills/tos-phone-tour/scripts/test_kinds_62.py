@@ -106,7 +106,7 @@ class Kinds(unittest.TestCase):
                     self.assertEqual(state_kinds.recognise(board).cells, {}, name)
 
     def test_no_other_saved_state_is_taken_for_a_kind(self):
-        """The labelled crops (shocked, iced, frozen, locked, weathered, go, end, ...) are not sticky, blessed or shot, in any
+        """The labelled crops (shocked, iced, frozen, locked, weathered, go, end, ...) are not sticky, blessed or shot (the iced ones are the kind iced, work order 77), in any
         cell of a plain board. The real shock is hazy like a sticky glow but looks nothing like a sticky example (distance
         1.3 to 1.5, limit 0.70)."""
         import labelled
@@ -123,7 +123,8 @@ class Kinds(unittest.TestCase):
             board[180:270, 180:270] = cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA)
             seen = state_kinds.recognise(board, exemplars).cells
             with self.subTest(row['type'], state=row['state']):
-                self.assertFalse(any(s.confident for v in seen.values() for s in v), seen)
+                confident = {s.state for v in seen.values() for s in v if s.confident}
+                self.assertEqual(confident, {'iced'} if row['state'] == 'iced' else set(), seen)   # work order 77: the labelled iced crops ARE the kind iced (partly iced, 凍結)
             shocked += row['state'] == 'shocked' and state_kinds.hazy(cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA))
         self.assertEqual(shocked, 2)   # both real shocks are hazy, so the look distance is what keeps them out
 

@@ -22,7 +22,7 @@ BASES=('water','fire','wood','light','dark','heart','unknown')
 STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bubble','shattered',
         'briar','thorn','shield','curse','iced','hurricane','burning','edge_no_clear','no_solvable',
         'hidden','monochrome','disguised','elf_mark','race_mark','disaster_mark','go','end','puzzle_outline',
-        'sticky','blessed','shot','new')   # sticky, blessed, shot: work order 62
+        'sticky','blessed','shot','position','new')   # sticky, blessed, shot: work order 62; position: work order 77
 # Optional details stored with an answer (column 'extra', JSON). They never change the label: training keeps ONE class
 # (frozen, race_mark) until examples of each level or race exist. elf_mark is the old spelling of race_mark with race 妖精類.
 FROZEN_LEVELS=('level 1','level 2','level 3','not sure')

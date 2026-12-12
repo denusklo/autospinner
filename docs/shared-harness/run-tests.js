@@ -1,19 +1,33 @@
 /*
 Status: COMPLETE
 Purpose: Discover every test file, run them in parallel with a per-file timeout, print a timing table, exit non-zero on any failure.
-Usage: node docs/shared-harness/run-tests.js [--fast | --full] [--jobs N] [--timeout SEC] [--only SUBSTRING] [--list] [--record-timings]
-  --fast  (default) every test file not listed as slow in test-tiers.json, plus `verify.js` without its heavy solver searches. Measured on the 8-core development machine (work order 60): about 40 s wall.
-  --full  everything, including the slow files and `verify.js --full`.
-  --jobs  parallel files (default: CPU count). --timeout: per-file limit in seconds (default 180: a hang guard, never a speed check; no file may run longer than 3 minutes).
+Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]] [--jobs N] [--timeout SEC] [--only SUBSTRING] [--list] [--cpu] [--normal-priority] [--record-timings] [--help]
+  --fast     (default) every test file not listed as slow in test-tiers.json, plus `verify.js` without its heavy solver searches. About 40 s wall on the 8-core development machine (work order 60).
+  --full     everything, including the slow files and `verify.js --full`. This is the check before a merge (harness-check.js --full uses it).
+  --changed [REF]  day-to-day run (work order 78): only the test files whose dependency closure contains a file changed against REF (default master: committed changes since the
+             merge base, working-tree changes and untracked files), plus the smoke set (test-tiers.json "smoke"). The closure follows require/import, every quoted file name or
+             folder a file mentions (fixtures, boards, JSON, scripts started as subprocesses) and the files of a folder that is read as a whole. It is a static, over-careful guess:
+             when in doubt a file is run. It prints the changed files, every file it runs with the reason, and every file it skips. It includes the slow files (add --fast to leave them out).
+             NOT the merge check: run --full once at the end of a work order.
+  --jobs N   parallel files. Default: logical CPUs minus 2 (at least 1), so the machine stays usable. Env RUN_TESTS_JOBS also sets it; --jobs wins.
+  --timeout SEC  one fixed limit for every file. Default: a limit from the measured time of the file (see Timeouts).
+  --cpu      measure the CPU seconds of each file and of the child processes it starts (cpu_run.py; Windows job object) and print the 15 files with the most CPU.
+  --normal-priority  do not lower the priority (env RUN_TESTS_PRIORITY=normal does the same). Default: the runner and every test process start with below-normal priority
+             (Windows priority class, `nice` elsewhere): the tests still use every free core, but the emulator, the terminal and the user's programs get the CPU first.
+  --list  print the files that would run. --only SUBSTRING  run only files with that text in the name. --record-timings  rewrite test-timings.json from this run (idle machine, green run).
+Timeouts (work order 78): a file may run 4 times its measured time plus 30 s (at least 60 s, at most 900 s); a file without a measured time gets 180 s. A lower priority makes files slower
+on a busy machine, so a timeout is not a verdict: the file runs once more alone after the other files. It passes: `SLOW (machine busy)` (a warning, the run stays green). It times out
+again: `TIME` (a real failure, a hang). A file that exits with an error is `FAIL` and is not run again, except when its output says that a time limit inside the test ran out (TimeoutExpired, "timed out"): that one gets the same second run alone.
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
 seconds per file on an idle machine; unknown files count as 5 s). Without it the last alphabetical file (test_turn.py) started last and
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
-Every run ends with the 10 slowest files. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
+Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
 budget that fails under load). Regenerate with `node docs/shared-harness/regen-test-caches.js`.
-Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree]}). A file that is not listed is fast; keep each fast file under about 5 s.
+Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree], "smoke": [files that --changed always runs]}). A file that is not listed is fast; keep each fast file under about 5 s.
 Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, *.bak*), plus verify.js.
+Tests of the runner itself: node docs/shared-harness/test-run-tests.js
 */
 'use strict';
 
@@ -89,12 +103,12 @@ function plan(files, tiers, full) {
     const count = Number(shards[file]) || 1;
     if (file.endsWith('.py') && count > 1) {   // one long unittest file runs as COUNT parallel shards (shard_unittest.py)
       for (let index = 0; index < count; index++) {
-        jobs.push({ file: `${file}#${index + 1}/${count}`, command: pythonCommand(), args: ['-B', 'docs/shared-harness/shard_unittest.py', file, String(index), String(count)] });
+        jobs.push({ file: `${file}#${index + 1}/${count}`, base: file, command: pythonCommand(), args: ['-B', 'docs/shared-harness/shard_unittest.py', file, String(index), String(count)] });
       }
-    } else if (file.endsWith('.py')) jobs.push({ file, command: pythonCommand(), args: ['-B', file] });
+    } else if (file.endsWith('.py')) jobs.push({ file, base: file, command: pythonCommand(), args: ['-B', file] });
     else if (file === 'verify.js' && full && Number(tiers.verifyShards) > 1) {   // the slow blocks of verify.js run as parallel shards
-      for (let index = 0; index < tiers.verifyShards; index++) jobs.push({ file: `verify.js#${index + 1}/${tiers.verifyShards}`, command: process.execPath, args: [file, '--full', `--shard=${index}/${tiers.verifyShards}`] });
-    } else jobs.push({ file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] });
+      for (let index = 0; index < tiers.verifyShards; index++) jobs.push({ file: `verify.js#${index + 1}/${tiers.verifyShards}`, base: file, command: process.execPath, args: [file, '--full', `--shard=${index}/${tiers.verifyShards}`] });
+    } else jobs.push({ file, base: file, command: process.execPath, args: file === 'verify.js' && full ? [file, '--full'] : [file] });
   }
   return jobs;
 }
@@ -115,72 +129,368 @@ function testEnv() {
   return env;
 }
 
-function runOne(job, timeoutMs) {
+// ---- Work order 78: priority, job count, per-file limits -------------------------------------------------------------------------
+// Priority: the runner lowers its own priority first, so every process it starts (and every process those start: the Python launcher of a
+// venv starts the real interpreter) inherits it; each child also gets the level explicitly. Env RUN_TESTS_PRIORITY=normal or --normal-priority: off.
+function priorityLevel(env = process.env, argv = process.argv.slice(2)) {
+  if (argv.includes('--normal-priority') || String(env.RUN_TESTS_PRIORITY || '').toLowerCase() === 'normal') return null;
+  return os.constants.priority.PRIORITY_BELOW_NORMAL;
+}
+
+function setPriority(pid, level) {
+  if (level === null || level === undefined) return false;
+  try { os.setPriority(pid, level); return true; } catch (_) { return false; }
+}
+
+// Default jobs: logical CPUs minus 2 (at least 1). RUN_TESTS_JOBS and --jobs override.
+function defaultJobs(cpus = os.cpus().length, env = process.env, argJobs) {
+  const wanted = Number(argJobs) || Number(env.RUN_TESTS_JOBS);
+  return wanted > 0 ? Math.floor(wanted) : Math.max(1, cpus - 2);
+}
+
+// Per-file limit (seconds) from the measured time of the file: 4 x time + 30 s, at least 60 s, at most 900 s; no measure: 180 s. A fixed --timeout wins.
+const UNKNOWN_LIMIT_SEC = 180;
+function fileLimitSec(file, timings, fixedSec) {
+  if (fixedSec > 0) return fixedSec;
+  const t = timings[file];
+  if (typeof t !== 'number') return UNKNOWN_LIMIT_SEC;
+  return Math.min(900, Math.max(60, Math.round(4 * t + 30)));
+}
+
+// ---- running ---------------------------------------------------------------------------------------------------------------------
+function cpuWrap(job, reportFile) {
+  const wrapper = path.join(__dirname, 'cpu_run.py');
+  return { ...job, command: pythonCommand(), args: ['-B', wrapper, reportFile, '--', job.command, ...job.args] };
+}
+
+function runOne(job, timeoutMs, options = {}) {
   return new Promise(resolve => {
     const started = Date.now();
-    const child = spawn(job.command, job.args, { cwd: ROOT, env: testEnv() });
+    let reportFile = null;
+    let spawnJob = job;
+    if (options.cpu) {
+      reportFile = path.join(os.tmpdir(), `run-tests-cpu-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+      spawnJob = cpuWrap(job, reportFile);
+    }
+    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env: testEnv() });
+    setPriority(child.pid, options.priority);
     let output = '';
     let timedOut = false;
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
+    const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeoutMs);
+    const cpuSeconds = () => {
+      if (!reportFile) return undefined;
+      try { return JSON.parse(fs.readFileSync(reportFile, 'utf8')).cpu; } catch (_) { return undefined; } finally { try { fs.unlinkSync(reportFile); } catch (_) { /* none */ } }
+    };
     child.on('error', error => { clearTimeout(timer); resolve({ ...job, code: 127, ms: Date.now() - started, output: String(error) }); });
     child.on('close', code => {
       clearTimeout(timer);
-      resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut });
+      resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, cpu: cpuSeconds() });
     });
   });
 }
 
-async function runAll(jobs, concurrency, timeoutMs) {
+// A killed wrapper or launcher must not leave its children running (they would keep the CPU and the next run would be slow).
+function killTree(child) {
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); return; } catch (_) { /* fall back */ }
+  }
+  try { child.kill(); } catch (_) { /* gone */ }
+}
+
+async function runAll(jobs, concurrency, limitOf, options = {}) {
   const results = [];
   let next = 0;
   async function worker() {
     while (next < jobs.length) {
       const job = jobs[next++];
-      results.push(await runOne(job, timeoutMs));
+      results.push(await runOne(job, limitOf(job) * 1000, options));
     }
   }
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
   return results;
 }
 
-function table(results, wallMs) {
+// A timed-out file is not yet a verdict (work order 78): it runs once more, alone. Passes: SLOW (machine busy), green. Times out again: TIME (hang, red).
+// The same holds for a file that failed because a time limit INSIDE the test ran out (Python TimeoutExpired, "timed out"): a lower priority on a
+// saturated machine can starve a child process of the test for minutes. Any other failure (assertion, error) is never retried.
+const OWN_TIMEOUT = /TimeoutExpired|timed out|TimeoutError|ETIMEDOUT|deadline exceeded/i;
+function retryable(result) {
+  return result.code !== 0 && (result.timedOut || OWN_TIMEOUT.test(String(result.output).split('\n').slice(-60).join('\n')));
+}
+
+async function retryTimeouts(results, limitOf, options = {}) {
+  for (let index = 0; index < results.length; index++) {
+    const first = results[index];
+    if (!retryable(first)) continue;
+    const again = await runOne(first, limitOf(first) * 1000, options);
+    results[index] = again.code === 0
+      ? { ...again, slow: true, firstMs: first.ms, firstTimedOut: first.timedOut }
+      : { ...again, firstMs: first.ms, firstTimedOut: first.timedOut };
+  }
+  return results;
+}
+
+function machineTimes() {
+  return os.cpus().reduce((a, c) => {
+    const t = c.times;
+    a.busy += t.user + t.sys + t.irq;
+    a.all += t.user + t.sys + t.irq + t.idle + t.nice;
+    return a;
+  }, { busy: 0, all: 0 });
+}
+
+function statusOf(r) {
+  return r.slow ? 'SLOW' : r.code === 0 ? 'PASS' : r.timedOut ? 'TIME' : 'FAIL';
+}
+
+function table(results, wallMs, extra = {}) {
   const rows = results.slice().sort((a, b) => b.ms - a.ms);
-  const line = r => `${r.code === 0 ? 'PASS' : r.timedOut ? 'TIME' : 'FAIL'} ${(r.ms / 1000).toFixed(1).padStart(6)} s  exit ${String(r.code).padEnd(3)} ${r.file}`;
+  const line = r => `${statusOf(r)} ${(r.ms / 1000).toFixed(1).padStart(6)} s  exit ${String(r.code).padEnd(3)} ${r.file}${r.slow ? `  (SLOW (machine busy): ${r.firstTimedOut ? 'timed out' : 'a time limit inside the test ran out'} after ${(r.firstMs / 1000).toFixed(0)} s, passed alone)` : ''}`;
   const failed = rows.filter(r => r.code !== 0);
   const sum = rows.reduce((s, r) => s + r.ms, 0);
-  const lines = rows.map(line);
+  const lines = rows.map(r => `${line(r)}${typeof r.cpu === 'number' ? `  cpu ${r.cpu.toFixed(1)} s` : ''}`);
   lines.push(`${rows.length} files, ${failed.length} failed, wall ${(wallMs / 1000).toFixed(1)} s, sum ${(sum / 1000).toFixed(1)} s, sum/wall ${(sum / Math.max(1, wallMs)).toFixed(1)}`);
   lines.push('SLOWEST 10 FILES:');
   for (const r of rows.slice(0, 10)) lines.push('  ' + line(r));
+  const withCpu = rows.filter(r => typeof r.cpu === 'number');
+  if (withCpu.length) {
+    const total = withCpu.reduce((s, r) => s + r.cpu, 0);
+    lines.push(`CPU: ${total.toFixed(0)} s in total over ${withCpu.length} files (wall ${(wallMs / 1000).toFixed(1)} s); MOST CPU, 15 FILES:`);
+    for (const r of withCpu.slice().sort((a, b) => b.cpu - a.cpu).slice(0, 15)) lines.push(`  cpu ${r.cpu.toFixed(1).padStart(6)} s  wall ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.file}`);
+  }
+  const slow = rows.filter(r => r.slow);
+  if (slow.length) lines.push(`SLOW (machine busy): ${slow.length} file(s) timed out in the parallel run and passed alone. Not a failure; the machine was busy.`);
+  if (extra.load) lines.push(extra.load);
   return lines.join('\n');
+}
+
+function loadLine(before, after, wallMs, jobs, priority) {
+  const cpus = os.cpus().length;
+  const busy = (after.busy - before.busy) / Math.max(1, after.all - before.all);
+  return `MACHINE: ${(busy * 100).toFixed(0)} % of ${cpus} logical CPUs busy over the run (all programs), jobs ${jobs}, priority ${priority === null ? 'normal' : 'below normal'}, wall ${(wallMs / 1000).toFixed(1)} s`;
+}
+
+// ---- --changed: which test files can see a changed file (work order 78) -----------------------------------------------------------
+const CODE_FILE = /\.(js|mjs|cjs|py|sh)$/;
+const TEST_FILE = /(^|\/)(test[_-][^/]*\.(py|js)|verify\.js)$/;
+const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\r\n]){1,240})\1/g;
+const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py'];   // a change here can change every test file
+
+// Comments and docstrings only talk about files, they do not read them: a name in prose must not make an edge (it would link unrelated tests).
+function stripProse(text, file) {
+  if (file.endsWith('.py')) return text.replace(/^[ \t]*[rRuUbB]?("{3}|'{3})[\s\S]*?\1/gm, '').replace(/^[ \t]*#.*$/gm, '');
+  if (/\.(js|mjs|cjs)$/.test(file)) return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  return text;
+}
+
+function gitLines(root, args) {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : null;
+}
+
+// Files changed against REF: committed since the merge base, working tree and index, untracked. No rename detection: old and new path both count.
+function changedFiles(root, ref = 'master') {
+  const base = (gitLines(root, ['merge-base', ref, 'HEAD']) || [])[0] || ref;
+  const diff = gitLines(root, ['diff', '--name-only', '--no-renames', base]);
+  if (diff === null) throw new Error(`git diff against ${ref} failed (is "${ref}" a known ref?)`);
+  const untracked = gitLines(root, ['ls-files', '--others', '--exclude-standard']) || [];
+  return [...new Set([...diff, ...untracked])].map(f => f.replace(/\\/g, '/')).sort();
+}
+
+function repoFiles(root) {
+  const tracked = gitLines(root, ['ls-files']) || [];
+  const untracked = gitLines(root, ['ls-files', '--others', '--exclude-standard']) || [];
+  return [...new Set([...tracked, ...untracked])].map(f => f.replace(/\\/g, '/'));
+}
+
+// Static graph. nodes: repository files (plus changed files that no longer exist). Edges of a code file (never of a data file):
+//  - require('./x') / import ... from './x': the exact file (x, x.js, x.json, x/index.js);
+//  - a Python import (import a.b / from a.b import c, d): any code file whose path ends with a/b.py, a/b/__init__.py, c.py or d.py (a submodule);
+//  - every quoted piece of text that names a file (has an extension, ${...} parts dropped): the file at that path under the file's folder or any
+//    parent folder, and every repository file with that base name; the base name match is the careful part (a path built from pieces still matches);
+//  - a quoted piece of text that names a folder (a plain word: beside the file; a path with a slash: under the file's folder or any parent folder):
+//    every file below that folder (not a folder that contains the file itself).
+function buildGraph(root, files, extraPaths = []) {
+  const all = [...new Set([...files, ...extraPaths])];
+  const set = new Set(all);
+  const byBase = new Map();
+  const dirs = new Set();
+  for (const f of all) {
+    const b = f.slice(f.lastIndexOf('/') + 1);
+    if (!byBase.has(b)) byBase.set(b, []);
+    byBase.get(b).push(f);
+    for (let i = f.indexOf('/'); i >= 0; i = f.indexOf('/', i + 1)) dirs.add(f.slice(0, i));
+  }
+  const underDir = new Map();
+  const below = dir => {
+    if (!underDir.has(dir)) underDir.set(dir, all.filter(f => f.startsWith(dir + '/')));
+    return underDir.get(dir);
+  };
+  const edgeCache = new Map();
+  const norm = (dir, rel) => path.posix.normalize(dir ? `${dir}/${rel}` : rel);
+
+  function edges(file) {
+    if (edgeCache.has(file)) return edgeCache.get(file);
+    const out = new Map();   // target -> 'load' (require / import) or 'name' (a mentioned file or folder)
+    edgeCache.set(file, out);
+    if (!CODE_FILE.test(file) || !fs.existsSync(path.join(root, file))) return out;
+    let text = '';
+    try { text = fs.readFileSync(path.join(root, file), 'utf8'); } catch (_) { return out; }
+    if (text.length > 3000000) return out;
+    text = stripProse(text, file);
+    const dir = path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file);
+    const ancestors = [];
+    for (let d = dir; ; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') { ancestors.push(d); if (d === '') break; }
+    const isTest = TEST_FILE.test(file);
+    const own = new Set(ancestors.filter(Boolean));   // folders that contain this file: never "read as a whole" by name
+    const add = (target, kind) => { if (out.get(target) !== 'load') out.set(target, kind); };
+    const addFileAt = (rel, kind = 'name') => { const p = norm('', rel); if (set.has(p)) add(p, kind); };
+    if (/\.(js|mjs|cjs)$/.test(file)) {
+      for (const m of text.matchAll(/(?:require\(\s*|from\s+|import\s+|import\(\s*)['"](\.{1,2}\/[^'"]*|\.{1,2})['"]/g)) {
+        const base = norm(dir, m[1]);
+        for (const cand of [base, base + '.js', base + '.json', base + '.mjs', base + '/index.js']) addFileAt(cand, 'load');
+      }
+    }
+    if (file.endsWith('.py')) {
+      for (const m of text.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+([^\r\n#]+)|import[ \t]+([A-Za-z_][\w.]*(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*)*))/gm)) {
+        const names = [];
+        if (m[1]) {
+          names.push(m[1]);
+          for (const n of m[2].replace(/[()]/g, '').split(',')) { const w = n.trim().split(/\s+as\s+/)[0].trim(); if (/^[A-Za-z_]\w*$/.test(w)) names.push(`${m[1]}.${w}`); }
+        } else for (const n of m[3].split(',')) names.push(n.trim());
+        for (const name of names) {
+          const tail = name.replace(/\./g, '/');
+          for (const cand of all) if (cand.endsWith('.py') && (cand === `${tail}.py` || cand.endsWith(`/${tail}.py`) || cand.endsWith(`/${tail}/__init__.py`))) add(cand, 'load');
+        }
+      }
+    }
+    for (const m of text.matchAll(QUOTED)) {
+      const pieces = m[2].split(/\$\{[^}]*\}|\{[^}]*\}|%[sd]/);
+      for (let piece of pieces) {
+        piece = piece.trim().replace(/\\\\/g, '/').replace(/\\/g, '/');
+        if (!piece || /\s/.test(piece) || /^[./]*$/.test(piece) || piece.length > 200) continue;
+        const last = piece.slice(piece.lastIndexOf('/') + 1);
+        if (/\.[A-Za-z0-9]{1,8}$/.test(last) && last.length > 3) {
+          for (const d of ancestors) addFileAt(norm(d, piece.replace(/^\.\//, '')));
+          for (const f of byBase.get(last) || []) add(f, 'name');
+        } else if (/^[\w./-]+$/.test(piece) && piece.length > 1) {
+          const rel = piece.replace(/^(\.\.?\/)+/, '').replace(/\/+$/, '');
+          if (!rel) continue;
+          for (const d of rel.includes('/') ? ancestors : [dir]) {   // a plain word is looked up beside the file only; a path with a slash from every parent folder up to the root
+            const cand = norm(d, rel);
+            if (dirs.has(cand) && !own.has(cand)) for (const f of below(cand)) if (isTest || !CODE_FILE.test(f)) add(f, 'name');   // a library that names a folder reads data from it; only a test is taken to run or scan the code in it
+          }
+        }
+      }
+    }
+    out.delete(file);
+    return out;
+  }
+  return { edges };
+}
+
+// For each test file: the first changed file its closure reaches (breadth first, so the shortest chain), or none.
+function selectChanged(root, testFiles, changed, options = {}) {
+  const changedSet = new Set(changed);
+  const files = options.files || repoFiles(root);
+  const graph = buildGraph(root, files, changed);
+  const smoke = new Set(options.smoke || []);
+  const globalHit = changed.find(f => GLOBAL_TRIGGERS.includes(f));
+  const selected = [];
+  const skipped = [];
+  for (const test of testFiles) {
+    if (globalHit) { selected.push({ file: test, why: `${globalHit} changed (can change every test file)` }); continue; }
+    let why = null;
+    if (changedSet.has(test)) why = 'the test file itself changed';
+    else {
+      const parent = new Map([[test, null]]);
+      const queue = [test];
+      while (queue.length && !why) {
+        const node = queue.shift();
+        for (const [next, kind] of graph.edges(node)) {
+          if (parent.has(next)) continue;
+          parent.set(next, node);
+          if (changedSet.has(next)) {
+            const chain = [];
+            for (let n = next; n; n = parent.get(n)) chain.unshift(path.posix.basename(n));
+            why = `${next} changed (${chain.join(' -> ')})`;
+            break;
+          }
+          if (kind === 'load' || !TEST_FILE.test(next)) queue.push(next);   // a test file that is only mentioned by name (ocr_cache.py hashes them) is not read further
+        }
+      }
+    }
+    if (!why && smoke.has(test)) why = 'smoke set (always runs)';
+    if (why) selected.push({ file: test, why }); else skipped.push({ file: test, why: 'no changed file in its dependency closure' });
+  }
+  return { selected, skipped };
+}
+
+function printChanged(changed, ref, result, total) {
+  console.log(`CHANGED against ${ref}: ${changed.length} file(s)${changed.length ? '\n  ' + changed.slice(0, 40).join('\n  ') + (changed.length > 40 ? `\n  ... ${changed.length - 40} more` : '') : ''}`);
+  console.log(`RUN ${result.selected.length} of ${total} test files:`);
+  for (const s of result.selected) console.log(`  run  ${s.file}: ${s.why}`);
+  console.log(`SKIPPED ${result.skipped.length} test files (${result.skipped.length ? result.skipped[0].why : 'none'}):`);
+  for (const s of result.skipped) console.log(`  skip ${s.file}`);
 }
 
 async function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    const text = fs.readFileSync(__filename, 'utf8');
+    console.log(text.slice(text.indexOf('/*') + 3, text.indexOf('*/')).trim());
+    return 0;
+  }
   const arg = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-  const full = argv.includes('--full');
+  const changedMode = argv.includes('--changed');
+  const full = argv.includes('--full') || (changedMode && !argv.includes('--fast'));
   const files = discover();
-  let jobs = plan(files, loadTiers(), full);
+  const tiers = loadTiers();
+  let jobs = plan(files, tiers, full);
+  let changedNote = '';
+  if (changedMode) {
+    const next = arg('--changed');
+    const ref = next && !next.startsWith('--') ? next : 'master';
+    const changed = changedFiles(ROOT, ref);
+    const bases = [...new Set(jobs.map(job => job.base))];
+    const result = selectChanged(ROOT, bases, changed, { smoke: tiers.smoke || [] });
+    printChanged(changed, ref, result, bases.length);
+    const keep = new Set(result.selected.map(s => s.file));
+    jobs = jobs.filter(job => keep.has(job.base));
+    changedNote = `, changed mode: ${keep.size} of ${bases.length} files, NOT the merge check`;
+  }
   if (arg('--only')) jobs = jobs.filter(job => job.file.includes(arg('--only')));
   if (argv.includes('--list')) { console.log(jobs.map(job => job.file).join('\n')); return 0; }
-  const concurrency = Number(arg('--jobs')) || os.cpus().length;
-  const timeoutSec = Number(arg('--timeout')) || 180;
+  const concurrency = defaultJobs(os.cpus().length, process.env, arg('--jobs'));
+  const fixed = Number(arg('--timeout')) || 0;
+  const timings = loadTimings();
+  const limitOf = job => fileLimitSec(job.file, timings, fixed);
+  const priority = priorityLevel(process.env, argv);
+  setPriority(process.pid, priority);   // children inherit it, including the ones that a Python launcher starts
+  const options = { priority, cpu: argv.includes('--cpu') };
   const started = Date.now();
-  const results = await runAll(schedule(jobs, loadTimings()), concurrency, timeoutSec * 1000);
-  console.log(table(results, Date.now() - started));
+  const before = machineTimes();
+  const results = await runAll(schedule(jobs, timings), concurrency, limitOf, options);
+  await retryTimeouts(results, limitOf, options);
+  const wall = Date.now() - started;
+  console.log(table(results, wall, { load: loadLine(before, machineTimes(), wall, concurrency, priority) }));
   const failed = results.filter(r => r.code !== 0);
-  for (const r of failed) console.error(`\n--- ${r.file} (exit ${r.code}${r.timedOut ? ', timed out' : ''}) ---\n${r.output.split(/\r?\n/).slice(-25).join('\n')}`);
+  for (const r of failed) console.error(`\n--- ${r.file} (exit ${r.code}${r.timedOut ? ', timed out twice: the file hangs or the machine is stuck' : ''}) ---\n${r.output.split(/\r?\n/).slice(-25).join('\n')}`);
   if (argv.includes('--record-timings')) {
     // Only files that passed are recorded (a failing file can stop early and look fast); a full run replaces the whole table (no stale keys).
-    const timings = Object.fromEntries(results.filter(r => r.code === 0).sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
-    fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...(full ? {} : loadTimings()), ...timings }, null, 1) + '\n');
-    console.log(`timings of ${Object.keys(timings).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
+    // A file that needed the retry is not recorded (its time is a busy-machine time).
+    const timingsNow = Object.fromEntries(results.filter(r => r.code === 0 && !r.slow).sort((a, b) => a.file.localeCompare(b.file)).map(r => [r.file, Math.round(r.ms / 100) / 10]));
+    fs.writeFileSync(TIMINGS_FILE, JSON.stringify({ ...(full && !changedMode ? {} : loadTimings()), ...timingsNow }, null, 1) + '\n');
+    console.log(`timings of ${Object.keys(timingsNow).length} passed files recorded in ${path.relative(ROOT, TIMINGS_FILE)}`);
   }
-  console.log(failed.length ? `RUN_TESTS FAIL (${full ? 'full' : 'fast'})` : `RUN_TESTS PASS (${full ? 'full' : 'fast'})`);
+  console.log(failed.length ? `RUN_TESTS FAIL (${full ? 'full' : 'fast'}${changedNote})` : `RUN_TESTS PASS (${full ? 'full' : 'fast'}${changedNote})`);
   return failed.length ? 1 : 0;
 }
 
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
-module.exports = { discover, plan, loadTiers, schedule, pythonCommand, testEnv };
+module.exports = {
+  discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
+  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS,
+};

@@ -9,7 +9,11 @@ import unittest
 from unittest.mock import patch
 
 import drag
+import subprocess_cache
 import turn
+
+# Work order 78: the node solver calls are cached (subprocess_cache.py; keyed on the arguments, the frame and every solver file; FREEZE_CACHE=strict in run-tests.js).
+subprocess_cache.install(cache_file=Path(__file__).resolve().parent/'fixtures/replay-52-subprocess-cache.json')
 
 SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE / 'screenshots')
 ARENA = SHOTS / 'arena-task'

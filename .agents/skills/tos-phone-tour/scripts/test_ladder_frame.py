@@ -11,8 +11,12 @@ import unittest
 
 import drag
 import route_limit as rl
+import subprocess_cache
 import touch_profile as tp
 import turn
+
+# Work order 78: the node solver calls are cached (subprocess_cache.py; keyed on the arguments, the frame and every solver file; FREEZE_CACHE=strict in run-tests.js).
+subprocess_cache.install(cache_file=Path(__file__).resolve().parent/'fixtures/ladder-frame-subprocess-cache.json')
 
 SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
 FA5 = SHOTS/'arena-1209/fa5.ref.raw'

@@ -142,7 +142,21 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
     cells_ = {}
     for a in found:
         cells_.setdefault((a['col'], a['row']), []).append(a)
-    return [a for group in cells_.values() if len({(a['colour'], a['state']) for a in group}) == 1 for a in group]
+    out = []
+    for group in cells_.values():
+        users = [a for a in group if not a['provisional']]
+        if users and len(users) < len(group):
+            # Work order 79 (review 76 round 2, M2 b): the user's answer for the cell wins over a provisional judge answer, also when the user answered
+            # a newer capture of the unchanged board (another item). The provisional answer is dropped, with one line when it disagrees.
+            for a in group:
+                if a['provisional'] and (a['colour'], a['state']) not in {(u['colour'], u['state']) for u in users}:
+                    p = a['provisional']
+                    print(f"PROVISIONAL judge answer {p['key'][:12]} ({a['colour']}/{a['state']}) for cell {a['col']},{a['row']} dropped: it disagrees with the "
+                          f"user's answer for the same cell; the user's answer is used", file=sys.stderr)
+            group = users
+        if len({(a['colour'], a['state']) for a in group}) == 1:
+            out += group
+    return out
 
 
 def same_board(board, meta, similar, cache, skip=()):

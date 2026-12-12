@@ -5,7 +5,9 @@ and prints them as JSON when every item of the question is answered. 'ask_user.p
 for a question that already exists. Exit codes of the waiting modes: 0 answered, 2 timeout (report and stop),
 1 error or conflict, 3 PROVISIONAL (see below). Never use it while a battle timer or a freeze is running.
 
-Judge (work order 76), environment ASK_USER_JUDGE (or --judge) = off | first | after:SECONDS, default off. With --wait on a plain rune
+Judge (work order 76, 79), mode off | first | after:SECONDS. The mode comes from judge-policy.json per device class (the serial that gets
+the input: --serial, else TOS_SERIAL, none = phone; emulator and fake phone: first, phone: off). The environment variable ASK_USER_JUDGE of
+this process and the --judge option override it. The line "Judge mode: ..." on stderr says which mode is in force and why. With --wait on a plain rune
 question: `first` asks the judge model at once; `after:N` waits N seconds for the user and then asks the judge. A usable judge answer is
 printed as {"status": "provisional", ...} with exit 3: it is NOT a user answer, trains nothing, is listed for the user (`ask_user.py confirm`)
 and what it may open is decided by the policy of the device class (judge-policy.json). A judge `unknown` (or an error) changes nothing:
@@ -225,7 +227,7 @@ PROVISIONAL_NOTE = ('PROVISIONAL: a judge model reading, NOT a user answer. It t
                     'the default is no. Do not report it to the user as their answer.')
 
 
-def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None):
+def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None, serial=None):
     """Ask the judge about every item of KEYS. Returns the provisional payload (list of answers) only when EVERY item got a usable answer
     AND each answer counts on this device class (judge-policy.json), else None: an unknown, an invalid reply, an error, a refusal (the user
     settled the item), a partial result or an answer that does not count (a real phone, a low confidence) changes nothing and the wait goes on
@@ -239,7 +241,7 @@ def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None)
         if any(judge_store.user_row(review, key) is not None for key in keys):
             return None
         for key in keys:
-            r = judge.provisional_answer(review, key, model, cache=cache, runner=runner, enemy_skill=enemy_skill)
+            r = judge.provisional_answer(review, key, model, serial=serial, cache=cache, runner=runner, enemy_skill=enemy_skill)
             print(f'judge {key[:12]}: {r["status"]}' + (f' ({r.get("reason")})' if r.get('reason') else ''), file=sys.stderr, flush=True)
             if r['status'] != 'provisional':
                 return None
@@ -260,7 +262,7 @@ def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None)
     return answers
 
 
-def finish(review, summary, keys, timeout, poll, out, judge_mode=('off', 0), judge=None):
+def finish(review, summary, keys, timeout, poll, out, judge_mode=('off', 0), judge=None, mode_line=''):
     """Wait and print the JSON result. Returns the exit code: 0 answered, 2 timeout, 3 provisional (work order 76).
     JUDGE_MODE (kind, seconds) as judge_store.parse_mode; JUDGE() returns the provisional answers or None."""
     check_wait_options(timeout, poll)
@@ -269,7 +271,7 @@ def finish(review, summary, keys, timeout, poll, out, judge_mode=('off', 0), jud
         answers = judge() if judge else None
         if answers is None:
             return None
-        print(json.dumps(dict(status='provisional', question=summary.name, note=PROVISIONAL_NOTE, answers=answers), indent=1, ensure_ascii=True), file=out)
+        print(json.dumps(dict(status='provisional', question=summary.name, note=PROVISIONAL_NOTE, judge_mode=mode_line, answers=answers), indent=1, ensure_ascii=True), file=out)
         return 3
     if kind == 'first' and judge:
         code = provisional()
@@ -459,21 +461,25 @@ def main(argv=None, out=None, judge_runner=None, stdin=None):
         a in ('--wait', '--timeout', '--poll') or a.startswith(('--timeout=', '--poll=')) for a in argv))
 
     def judge_options(parser):
-        parser.add_argument('--judge', metavar='MODE', help='off | first | after:SECONDS (default: the environment variable ASK_USER_JUDGE, else off)')
+        parser.add_argument('--judge', metavar='MODE', help='off | first | after:SECONDS (default: the environment variable ASK_USER_JUDGE of this process, else the policy of the device class in judge-policy.json)')
         parser.add_argument('--judge-model', metavar='MODEL', help='the judge model (default: ASK_USER_JUDGE_MODEL, else judge.DEFAULT_MODEL)')
         parser.add_argument('--enemy-skill', default='', help='the enemy skill text of the wave, for the judge')
+        parser.add_argument('--serial', metavar='SERIAL', help='the serial of the device that gets the input; it decides the device class (default: TOS_SERIAL; none = a real phone)')
 
     def judge_setup(a, review, keys, judgeable):
-        """(mode, judge callable) of this call. A wrong mode text is said and means off (no judge)."""
-        import judge_store
-        try:
-            mode = judge_store.parse_mode(a.judge if a.judge is not None else os.environ.get(judge_store.MODE_ENV))
-        except judge_store.StoreError as error:
-            print(f'Warning: {error}. The judge stays off.', file=sys.stderr)
-            return ('off', 0), None
-        if mode[0] == 'off' or not judgeable:
-            return ('off', 0), None
-        return mode, lambda: judge_all(review, keys, a.judge_model, a.enemy_skill, judge_runner)
+        """(mode, judge callable, mode line) of this call (work order 79: the mode comes from the policy of the device class; ASK_USER_JUDGE and --judge
+        override it). The line says which mode is in force and why; it is printed on stderr. A wrong mode text is said and means off (no judge)."""
+        import judge_policy
+        info = judge_policy.judge_mode(serial=a.serial, flag=a.judge)
+        if info['warning']:
+            print(f'Warning: {info["warning"]}. The judge stays off.', file=sys.stderr)
+        line = info['line']
+        if not judgeable:
+            line += '; this question is never judged (a decision, a card and a question with a text are for the user)'
+        print(line, file=sys.stderr, flush=True)
+        if info['kind'] == 'off' or not judgeable:
+            return ('off', 0), None, line
+        return (info['kind'], info['seconds']), (lambda: judge_all(review, keys, a.judge_model, a.enemy_skill, judge_runner, serial=a.serial)), line
     Parser = OneParser if waiting else argparse.ArgumentParser
     try:
         if argv and argv[0] == 'wait':
@@ -492,8 +498,8 @@ def main(argv=None, out=None, judge_runner=None, stdin=None):
                 plain = all(not item(review, k).get('question') and item(review, k).get('kind') == 'cells' for k in keys)
             except (OSError, ValueError, KeyError):
                 plain = False   # an unreadable item: the wait reports it; no judge
-            mode, judge = judge_setup(a, review, keys, plain)
-            return finish(review, summary, keys, a.timeout, a.poll, out, mode, judge)
+            mode, judge, line = judge_setup(a, review, keys, plain)
+            return finish(review, summary, keys, a.timeout, a.poll, out, mode, judge, line)
         p = Parser(epilog=_help('states'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__)
         p.add_argument('run', type=Path)
         p.add_argument('cells', nargs='*')
@@ -528,8 +534,8 @@ def main(argv=None, out=None, judge_runner=None, stdin=None):
             print(summary, file=out)
             return 0
         print(summary, file=sys.stderr, flush=True)
-        mode, judge = judge_setup(a, review, keys, not a.card and a.question is None)
-        return finish(review, summary, keys, a.timeout, a.poll, out, mode, judge)
+        mode, judge, line = judge_setup(a, review, keys, not a.card and a.question is None)
+        return finish(review, summary, keys, a.timeout, a.poll, out, mode, judge, line)
     except (WaitError, UsageError, ValueError, OSError) as e:
         if waiting:  # the waiting modes always answer in JSON on stdout
             print(json.dumps(dict(status='error', error=str(e)), ensure_ascii=True), file=out)

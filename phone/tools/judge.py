@@ -303,7 +303,7 @@ def store_provisional(review, key, result, enemy_skill=''):
     return record
 
 
-def provisional_answer(review, key, model=None, **kwargs):
+def provisional_answer(review, key, model=None, serial=None, **kwargs):
     """Ask the judge about the queued rune item KEY and store a PROVISIONAL answer. -> dict(status, key, model, ...):
     'provisional' (stored; answer, policy = what it may open on this device), 'unknown' (the judge refused: nothing stored), 'invalid' or
     'error' (no usable reply: nothing stored). Only a plain rune question is judged: a decision or a card is the user's (stricter)."""
@@ -316,6 +316,9 @@ def provisional_answer(review, key, model=None, **kwargs):
     if judge_store.user_row(review, key) is not None or (old and old['status'] in ('wrong', 'confirmed')):
         # the user's verdict is final: no model call, nothing stored, and the cache cannot bring a rejected answer back
         return dict(status='rejected', key=key, model=model, reason='the user answered this item or called the judge answer wrong; it is for the user')
+    why = judge_store.pixel_block(review, key)
+    if why:   # work order 79 (review 76 round 2, M1): the user's answer for the same pixels covers them; no model call
+        return dict(status='rejected', key=key, model=model, reason=why)
     result = judge_key(review, key, model, **kwargs)
     out = dict(status=result['status'], key=key, model=model, cached=result.get('cached', False), usage=result.get('usage'), seconds=result.get('seconds'))
     if result['status'] in ('error', 'invalid'):
@@ -331,14 +334,14 @@ def provisional_answer(review, key, model=None, **kwargs):
         a = result['answer']
         out.update(status='provisional', answer=dict(base=record['base'], states=record['states'], handling=record['handling'],
                                                      confidence=record['confidence'], reason=record['reason']), who=record['who'],
-                   policy=verdict(review, key, record), enemy_skill=record.get('enemy_skill', ''))
+                   policy=verdict(review, key, record, serial), enemy_skill=record.get('enemy_skill', ''))
     return out
 
 
-def verdict(review, key, record):
-    """The policy verdict for a provisional RECORD on this device: dict(device_class, counts, reason)."""
+def verdict(review, key, record, serial=None):
+    """The policy verdict for a provisional RECORD on the device that gets the input (SERIAL, else TOS_SERIAL): dict(device_class, counts, reason)."""
     import judge_policy
-    policy, klass, error = judge_policy.effective()
+    policy, klass, error = judge_policy.effective(serial=serial)
     if policy is None:
         return dict(device_class=klass, counts=False, reason=error)
     ok, why = judge_policy.decide(record, policy, klass)

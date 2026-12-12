@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "note": "What a PROVISIONAL judge answer may open in the pre-touch checks (work order 76, judge_policy.py). models: ONLY these models may count, each with the confidence at or above which its answer counts like a user answer (from the benchmark, docs/game/judge.md: opus-5-5 had no wrong answer at 0.80 or more, fable-5-2 none at 0.85; 0.85 keeps a margin for both). An answer of any other model never counts. fake and emulator: use true. phone (a real device, also when no device is known): use false = the user must answer. The commander may set phone.use to true ONLY after the user approved it, and then phone.states lists the states the benchmark shows safe (normal only: 71 of 71 right, no state beyond it has enough samples).",
+  "note": "What a PROVISIONAL judge answer may open in the pre-touch checks (work order 76, judge_policy.py). models: ONLY these models may count, each with the confidence at or above which its answer counts like a user answer (from the benchmark, docs/game/judge.md: opus-5-5 had no wrong answer at 0.80 or more, fable-5-2 none at 0.85; 0.85 keeps a margin for both). An answer of any other model never counts. fake and emulator: use true. phone (a real device, also when no device is known): use false = the user must answer. The commander may set phone.use to true ONLY after the user approved it, and then phone.states lists the states the benchmark shows safe (normal only: 71 of 71 right, no state beyond it has enough samples). mode (work order 79): the judge MODE of the class, off | first | after:SECONDS. fake and emulator: first (the judge answers at once, nobody waits for an absent user); phone: off (the form, the user answers). The environment variable ASK_USER_JUDGE, when it is set in the process that asks (for the pi tool: the pi process), and the --judge option of ask_user.py override the mode; they never change what counts.",
   "models": {
     "anthropic/claude-opus-5-5": 0.85,
     "anthropic/claude-fable-5-2": 0.85
   },
   "classes": {
-    "fake": {"use": true},
-    "emulator": {"use": true},
-    "phone": {"use": false, "states": []}
+    "fake": {"use": true, "mode": "first"},
+    "emulator": {"use": true, "mode": "first"},
+    "phone": {"use": false, "states": [], "mode": "off"}
   }
 }

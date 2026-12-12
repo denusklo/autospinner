@@ -488,15 +488,12 @@ class PreTouch:
         return cells
 
     def _user_kind_handling(self, state):
-        """(handling, reason) of the USER's answers for STATE only: a provisional judge answer (work order 76) never opens iced or position (work order 77 round 2, L5)."""
-        sys.path.insert(0, str(PHONE/'tools'))
-        import known_states
-        if getattr(self, '_user_rules', None) is None:
-            try:
-                self._user_rules = known_states.KnownStates(self.review or known_states.REVIEW, provisional=None)
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                raise Refused(f'The saved user answers are invalid ({error}). No touch.') from error
-        return self._user_rules.kind_handling(state)
+        """(handling, reason) of the answers for STATE (work order 79). Every check "is there an answer for this state" (iced, position, frozen, blessed,
+        sticky and the other stop states, thorn, covered cells, enhanced and the marks of turn.py) reads through the ONE gate: KnownStates.kind_handling
+        (and `covered`, board_answers.recent). That gate takes the user's answers and, only where judge-policy.json says so (device class, model,
+        threshold), a PROVISIONAL judge answer. Before work order 79 this method read the user's answers only (work order 77 round 2, L5); on a
+        real phone nothing changes (the policy lets no provisional answer count there). The name is kept for the callers and the tests."""
+        return self._rules().kind_handling(state)
 
     def _other_mark(self, cell, found, allowed='', frame=None):
         """Why the rune at CELL carries another mark than the one that is judged (work order 77 round 2, M2), or None: a Pandora skull, or a reader flag
@@ -744,17 +741,17 @@ def iced_seen(seen):
     return {cell for cell, kinds in seen.cells.items() if any(s.state == 'iced' and s.confident for s in kinds)}
 
 
-def iced_answered(review=None):
+def iced_answered(review=None, serial=None):
     """(True, '') when the user answered the state iced with a handling that lets the rune dissolve (ICED_HANDLINGS), else (False, reason)."""
-    handling, reason = PreTouch(None, review=review)._user_kind_handling('iced')
+    handling, reason = PreTouch(None, review=review, serial=serial)._user_kind_handling('iced')
     if handling is None:
         return False, reason
     return (True, '') if handling in ICED_HANDLINGS else (False, f'the user answered the handling "{handling}" for iced, an iced rune can be dissolved: this check knows {" / ".join(ICED_HANDLINGS)}')
 
 
-def position_answered(review=None):
+def position_answered(review=None, serial=None):
     """(True, '') when the user answered the state position (yellow brackets) with the ordinary handling, else (False, reason)."""
-    handling, reason = PreTouch(None, review=review)._user_kind_handling('position')
+    handling, reason = PreTouch(None, review=review, serial=serial)._user_kind_handling('position')
     if handling is None:
         return False, reason
     return (True, '') if handling == ORDINARY_HANDLING else (False, f'the user answered the handling "{handling}" for the position brackets, this check only knows "{ORDINARY_HANDLING}"')
@@ -765,17 +762,17 @@ def shield_seen(seen):
     return {cell for cell, kinds in seen.cells.items() if any(s.state == 'blessed' and s.confident for s in kinds)}
 
 
-def blessed_answered(review=None):
+def blessed_answered(review=None, serial=None):
     """(True, '') when the user answered the state blessed (the glass shield, old name shield too) with the ordinary handling, else (False, reason)."""
-    handling, reason = PreTouch(None, review=review)._rules().kind_handling('blessed')
+    handling, reason = PreTouch(None, review=review, serial=serial)._user_kind_handling('blessed')
     if handling is None:
         return False, reason
     return (True, '') if handling == ORDINARY_HANDLING else (False, f'the user answered the handling "{handling}" for the glass shield, this check only knows "{ORDINARY_HANDLING}"')
 
 
-def frozen_answered(review=None):
+def frozen_answered(review=None, serial=None):
     """(True, '') when the user answered the state frozen with the handling MOVABLE_HANDLING, else (False, reason)."""
-    handling, reason = PreTouch(None, review=review)._rules().kind_handling('frozen')
+    handling, reason = PreTouch(None, review=review, serial=serial)._user_kind_handling('frozen')
     if handling is None:
         return False, reason
     return (True, '') if handling == MOVABLE_HANDLING else (False, f'the user answered the handling "{handling}" for frozen, this check only knows "{MOVABLE_HANDLING}"')

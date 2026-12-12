@@ -8,7 +8,16 @@ Why: the operator stops at every `ask_user` question until the user answers. Whe
 - Its answer is **PROVISIONAL**. It is stored in `review/provisional.jsonl` (`judge_store.py`), never in `labels.csv`. Every reader that trains or teaches (`learn.py`, `labelled.persist`, `retrain.py`, `state_examples.py`, the exemplars of `known_states.py`) reads `labels.csv` and takes rows with `who == user`. None of them opens the provisional file (`test_judge.Wiring` checks this). So a provisional answer never trains the classifier and is never an exemplar, by construction and not by a hold list. `who` is `judge:<model>`; confidence and reason are stored with it.
 - A decision, a card name and a rune question with a free text are never judged (stricter than the work order asked: a judge decision would bypass the policy below). `judge.py ask --question` exists but is advisory only and is never stored.
 
-## Modes (environment `ASK_USER_JUDGE`, default `off`)
+## Modes (work order 79: the policy file decides per device class; the environment overrides)
+
+Which mode is in force (`off | first | after:SECONDS`):
+
+1. the `--judge` option of `ask_user.py`;
+2. else the environment variable `ASK_USER_JUDGE`, when it is set (not empty) **in the process that asks**: for the pi tool this is the pi process. The shell of an operator is another process: an `export ASK_USER_JUDGE=first` there never reached the pi tool (EMU-TOUR3, 2026-12-12: the form was shown to an absent user);
+3. else `mode` of the device class in `phone/tools/judge-policy.json`: **fake and emulator `first`, phone `off`** (a class without `mode`, a broken file: `off`).
+
+The device class follows the device that gets the input, the same rule as the pre-touch policy: the pi tool takes the optional parameter `serial` (pass `emulator-5554` when you work on the emulator), `ask_user.py` takes `--serial`; else `TOS_SERIAL` of the process; `TOS_FAKE_SESSION` is the fake phone; no serial is a phone; a serial that differs from `TOS_SERIAL` is a phone. The form's last line and the stderr line of `ask_user.py` (`Judge mode: first (emulator class; ...)`) say which mode is in force and why; the `provisional` JSON and the text for the operator carry the same line. `python phone/tools/judge_policy.py --mode [--class C] [--serial S]` and `pane_answer.py judge-mode [--serial S]` print it. The mode never changes what counts (that is `use` / `models` / `states` of the same file).
+
 
 | value | pi tool `ask_user` | `ask_user.py --wait` |
 |---|---|---|
@@ -16,7 +25,7 @@ Why: the operator stops at every `ask_user` question until the user answers. Whe
 | `first` | the judge answers at once; when the answer COUNTS on this device (see below) no form is shown. A judge `unknown`, or an answer that does not count (a real phone, a low confidence, another model), is stored for the user to confirm and the form is shown (as today). | the judge answers at once; JSON `status: provisional`, exit **3** |
 | `after:N` | the form with an IDLE timer: the first key press of the user stops it for good (a half-filled form is never taken away); when nobody touched the form in N seconds, the judge answers. A judge `unknown` or a non-counting answer shows the form again, without a timer. | waits N seconds, then the judge; `unknown` goes on waiting for the rest of `--timeout` (exit 2 at the end) |
 
-A wrong value means `off` with a warning. `off` switches only the ask flow: `judge.py ask --store` and `pane_answer.py judge` still store provisional answers, and stored ones keep counting on the emulator and the fake phone (the policy file is the only gate there). The model is `ASK_USER_JUDGE_MODEL` (default `anthropic/claude-opus-5-5`). `ask_user` has an optional `enemy_skill` text for the wave. The tool text for the operator says PROVISIONAL, says that it is not the user's answer, and says what the policy lets it do.
+A wrong value in the option or in the environment means `off` with a warning (no fall back to the policy). `off` switches only the ask flow: `judge.py ask --store` and `pane_answer.py judge` still store provisional answers, and stored ones keep counting on the emulator and the fake phone (the policy file is the only gate there). The model is `ASK_USER_JUDGE_MODEL` (default `anthropic/claude-opus-5-5`). `ask_user` has an optional `enemy_skill` text for the wave. The tool text for the operator says PROVISIONAL, says that it is not the user's answer, and says what the policy lets it do.
 
 ## What a provisional answer may open
 
@@ -66,6 +75,28 @@ Limits of the benchmark (review round 1): the leave-one-out works on exact pixel
 - **Emulator and fake phone: use it.** Counts at 0.85 and above.
 - **Real phone: not for any state yet.** Neither model is good enough for `enhanced` (2 of 12 wrong), `iced`, `locked` (1 of 2 and 0 of 1) and the others have fewer than 10 samples (`sticky` 6, the rest 1 or 2): no result about them is evidence. Only `normal` has the numbers (71 of 71 right at every threshold, both models; no special rune was called normal). With 71 clean rows the 95 % upper bound of the error rate is still about 4 % (3 / 71), and the benchmark rows are the plain runes of the first sessions: an easy sample. So the switch stays off. If the user approves it, set `classes.phone` to `{"use": true, "states": ["normal"]}` and nothing else.
 - The benchmark is small and dominated by `normal`. More user answers for the rare states (and the three doubtful rows above) would change the numbers: re-run the benchmark after.
+
+## Work order 79: follow-ups of the first emulator use
+
+**Where a provisional answer is read (the ONE gate).** Every check "is there an answer for this state" goes through `known_states.KnownStates` (`kind_handling`, `covered`, `lookup`) or `board_answers.recent`; both take a provisional answer only through `judge_store.current` -> `judge_policy.decide` (device class, model, threshold). Before work order 79 the two checks `iced_answered` and `position_answered` (`PreTouch._user_kind_handling`) built `KnownStates(provisional=None)`: on the emulator a counting answer for `position` still ended in `position_answer_missing` (EMU-TOUR3). Now:
+
+| Check | Called from | Reads |
+|---|---|---|
+| `special_cells.position_answered(review, serial)` | `turn.require_answered('position')`, `turn.info_marks` | `PreTouch(...)._user_kind_handling` = `KnownStates.kind_handling('position')` (gate; was: user only) |
+| `special_cells.iced_answered(review, serial)` | `turn.require_answered('iced')`, `turn.iced_cells` | the same, state `iced` (gate; was: user only) |
+| `special_cells.frozen_answered(review, serial)` | `turn.frozen_marks` | the same, state `frozen` (gate; was already) |
+| `special_cells.blessed_answered(review, serial)` | `turn.shield_marks` | the same, state `blessed` (gate; was already) |
+| `PreTouch._kind_answer(state, ...)` | sticky, shot (stop cells), frozen, blessed, thorn in `PreTouch.preflight` | `KnownStates.kind_handling` (gate) |
+| `PreTouch._iced`, `PreTouch._position` | the pre-touch | `_user_kind_handling` (gate, as above) |
+| `PreTouch._require` (cells the reader calls unknown or special; enhanced runes of `freeze_live`) | `drag.py`, `freeze_live.py --serial` | `KnownStates.covered` (gate) |
+| `turn.ordinary` rule b, `turn.enhanced_marks` | the turn | `board_answers.recent` / `match` (gate) |
+| exemplars of the kinds and of enhanced runes | `state_kinds.Exemplars`, `enhanced.py` | `KnownStates.exemplars*`: the user's crops only, **never** a provisional answer (it never teaches) |
+
+On a real phone nothing changes: the policy lets no provisional answer count there, so every check reads the user's answers only. The module functions take an optional `serial`; without it the class comes from `TOS_SERIAL`, as before. Test: `test_judge_79.OneGate` (every check, every class, below the threshold, another model, a wrong answer).
+
+**Review 76 round 2, M1 (fixed).** `judge_store.pixel_block` reads the PIXELS, not only the item: (a) the user answered another item with the same crop pixels: that answer covers them and the judge is not asked (no model call); (b) the user called an answer wrong for an item with the same crop pixels: the same type and states do not come back from the cache for a new item (`rejected`; another answer is allowed). `judge_store.put` refuses both.
+
+**Review 76 round 2, M2 (fixed).** (a) A provisional answer for another type with another handling for the same single state (not `normal`) is dropped with the usual line, also against a provisional answer accepted earlier; the user's kind stays and the text no longer blames the user's answers. (b) `board_answers.recent`: for a cell with a user answer and a provisional answer (another capture of the unchanged board is another item) the user's answer is kept and the provisional one is dropped, with one line when it disagrees.
 
 ## Files
 

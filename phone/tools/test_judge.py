@@ -1032,7 +1032,8 @@ class RoundTwo(Store):
     def test_the_pane_confirm_flow_shows_the_normal_form_with_the_judge_off(self):
         index = (Path(__file__).resolve().parents[2] / '.pi/extensions/ask-user/index.ts').read_text(encoding='utf-8')
         self.assertIn('signal, sandbox, true);', index)                                      # ask(..., judgeOff = true) after "wrong"
-        self.assertIn('const mode = judgeOff ?', index)
+        self.assertIn('let mode: any = { kind: "off", seconds: 0, line: "Judge mode: off" };', index)   # work order 79: off unless the policy is read, and that only when canJudge
+        self.assertIn('if (canJudge) {', index)
         self.assertIn('const canJudge = !judgeOff', index)
 
     # --- M5: an answer that does not count never ends the wait -------------------------------------------------------------------

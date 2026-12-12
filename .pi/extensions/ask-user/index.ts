@@ -23,7 +23,7 @@ import { Type } from "typebox";
 // logic.js in its module cache (once: "receiptText is not a function" after a stored answer). So they are loaded fresh
 // on every question (the cache entries are removed first), and the shared VERSION number must match this one; if it does
 // not, the tool says "restart pi" instead of running half old, half new code.
-const EXPECTED_VERSION = 6;
+const EXPECTED_VERSION = 7;
 const HERE = typeof __filename === "string" ? dirname(__filename) : dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(join(HERE, "index.ts"));
 function loadFresh(): { logic: any; makeForm: any; makeConfirm?: any; error?: string } {
@@ -51,12 +51,14 @@ interface Prepared {
 	states: string[];
 	handling: string[];
 	existing_answer: unknown;
+	judge_line?: string;
 }
 
 const Params = Type.Object({
 	frame: Type.Optional(Type.String({ description: "Path of a saved full-screen PNG (1080x2340) that shows the thing to identify. Not needed with cell 'confirm'" })),
 	cell: Type.String({ description: "Rune position 'col,row' (col 0-5, row 0-4), or 'decision' for a free decision about the screen, or 'confirm' to let the user confirm the provisional answers of the judge model. With a question text the answer is free text about that cell" }),
-	enemy_skill: Type.Optional(Type.String({ description: "The enemy skill text of the wave. Only the judge model reads it (ASK_USER_JUDGE), to explain a mark that it can see" })),
+	serial: Type.Optional(Type.String({ description: "Serial of the device that gets the input after this question (emulator-5554, or a phone serial; the extension never sends input itself). It decides the device class and so the judge mode and what a judge answer may open. Not given = a real phone (the strict class)" })),
+	enemy_skill: Type.Optional(Type.String({ description: "The enemy skill text of the wave. Only the judge model reads it (judge mode), to explain a mark that it can see" })),
 	question: Type.Optional(Type.String({ description: "The question text. Required for 'decision'. With a rune cell it turns the question into a free-text answer about that cell" })),
 	options: Type.Optional(Type.Array(Type.String(), { description: "Answer options for a question (at most 8, needs a question text); the user can also type an answer" })),
 });
@@ -94,16 +96,28 @@ export default function askUser(pi: ExtensionAPI) {
 			const message = `Error: ${(error as Error).message} (${ROOT_HINT})`;
 			return { content: [{ type: "text", text: message }], details: { error: message }, isError: true };
 		}
-		// The judge (work order 76): ASK_USER_JUDGE = off | first | after:SECONDS. Its answer is PROVISIONAL (not a user answer, no learning).
+		// The judge (work order 76): its answer is PROVISIONAL (not a user answer, no learning). Work order 79: the MODE (off | first | after:SECONDS) comes
+		// from judge-policy.json for the device class of the device that gets the input (checked.serial, else TOS_SERIAL of this pi process, none = phone).
+		// The environment variable ASK_USER_JUDGE of THIS process still overrides it (the shell of the operator is another process, so it does not count).
+		// pane_answer.py judge-mode resolves it and says why; the line is shown at the bottom of the form.
 		// judgeOff: the normal form after the user called a judge answer wrong: the judge is not asked again (a parameter, not the environment).
-		const mode = judgeOff ? { kind: "off", seconds: 0 } : logic.judgeMode(process.env.ASK_USER_JUDGE);
 		const canJudge = !judgeOff && logic.judgeable(checked, prepared);
-		const judgeRun = () => python(ctx.cwd, logic.judgeArgs(prepared.key, extra, { model: process.env.ASK_USER_JUDGE_MODEL, enemySkill: checked.enemySkill }), signal);
+		let mode: any = { kind: "off", seconds: 0, line: "Judge mode: off" };
+		if (canJudge) {
+			try {
+				mode = logic.modeFromInfo(await python(ctx.cwd, logic.modeArgs(checked.serial), signal));
+			} catch (error) {   // the resolver failed: only the environment of this process counts, else off; the line says so
+				const fallback = logic.judgeMode(process.env.ASK_USER_JUDGE);
+				mode = { ...fallback, line: `Judge mode: ${fallback.kind} (the policy could not be read: ${(error as Error).message}; only the environment variable ASK_USER_JUDGE of this process was used)` };
+			}
+		}
+		prepared.judge_line = logic.footerLine(mode, canJudge, judgeOff);
+		const judgeRun = () => python(ctx.cwd, logic.judgeArgs(prepared.key, extra, { model: process.env.ASK_USER_JUDGE_MODEL, enemySkill: checked.enemySkill, serial: checked.serial }), signal);
 		if (ctx.mode !== "tui" || !ctx.hasUI) {
 			if (mode.kind === "first" && canJudge) {    // nobody can answer in this mode: the judge answers at once
 				try {
 					const judged = await judgeRun();
-					if (judged.status === "provisional") return { content: [{ type: "text", text: logic.judgeText(judged) }], details: { judge: judged, key: prepared.key } };
+					if (judged.status === "provisional") return { content: [{ type: "text", text: logic.judgeText(judged, mode) }], details: { judge: judged, key: prepared.key } };
 				} catch { /* the question stays queued for the review page */ }
 			}
 			return { content: [{ type: "text", text: logic.fallbackText(prepared) }], details: { fallback: true, key: prepared.key } };
@@ -128,7 +142,7 @@ export default function askUser(pi: ExtensionAPI) {
 		const flow = await logic.askFlow({ showForm, judge: judgeRun, note: (text: string) => ctx.ui.notify(text, "info") }, mode, canJudge);
 		if (flow.type === "judge") {
 			ctx.ui.notify(`Judge answer stored as PROVISIONAL (item ${prepared.key.slice(0, 12)}). Confirm it later: ask_user with cell 'confirm'.`, "info");
-			return { content: [{ type: "text", text: `${sandboxNote ? sandboxNote + "\n" : ""}${logic.judgeText(flow.judge)}` }], details: { judge: flow.judge, key: prepared.key } };
+			return { content: [{ type: "text", text: `${sandboxNote ? sandboxNote + "\n" : ""}${logic.judgeText(flow.judge, mode)}` }], details: { judge: flow.judge, key: prepared.key } };
 		}
 		const form = flow.form;
 		if (form && (form as any).error) {   // the form failed internally: the question stays queued for the review page
@@ -202,7 +216,7 @@ export default function askUser(pi: ExtensionAPI) {
 		description:
 			"Ask the user to identify a rune (type, states, handling) or to decide something, shown in the pi pane with the crop. " +
 			"The answer is stored as a user answer and trains the classifier. Use it whenever a rune, card or state is uncertain; never guess. " +
-			"With the environment variable ASK_USER_JUDGE (off | first | after:SECONDS) a judge model may answer a plain rune question first: the result is then a PROVISIONAL answer, " +
+			"A judge model may answer a plain rune question first (mode off | first | after:SECONDS from judge-policy.json for the device class of the optional serial: emulator and fake phone first, a real phone off; the environment variable ASK_USER_JUDGE of the pi process overrides it): the result is then a PROVISIONAL answer, " +
 			"not a user answer (it trains nothing; the pre-touch policy of the device class decides what it may open). cell 'confirm' lets the user confirm those provisional answers.",
 		promptSnippet: "Ask the user in the pane about an uncertain rune (frame PNG + cell) or a decision (frame PNG + 'decision' + question)",
 		promptGuidelines: [

@@ -201,7 +201,14 @@ class KnownStates:
         for stamp, pixels, key, handling, record in sorted(extra, key=lambda e: (e[0], e[4]['key'])):
             # Work order 76 round 2: the user's answers decide first. A provisional answer that disagrees with them (the same pixels with another
             # type or states, or the same type and states with another handling), or with an earlier provisional one, is dropped with one line.
-            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling})                 or key in self.conflicts
+            clash = (pixels in self.by_crop and self.by_crop[pixels] != {key}) or (key in self.by_state and self.by_state[key] != {handling}) or key in self.conflicts
+            if not clash and len(key[1]) == 1 and key[1] != ('normal',):
+                # Work order 79 (review 76 round 2, M2 a): kind_handling joins the handlings of ALL types with this state. A provisional answer for
+                # another type with another handling would remove the user's kind and blame the user's answers. The user's handling for the
+                # single state decides: such an answer is dropped, with the same line. The same holds against a provisional answer that was
+                # accepted earlier in this loop (the older one stays).
+                known = set().union(*(handlings for k, handlings in self.by_state.items() if k[1] == key[1]), set())
+                clash = bool(known) and known != {handling}
             if clash:
                 line = (f'PROVISIONAL judge answer {record["key"][:12]} ({label_of(record)} / {record["handling"]}) dropped: it disagrees with a saved answer '
                         f'for the same pixels or the same type and states; the saved answers are unchanged')

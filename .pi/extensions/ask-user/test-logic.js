@@ -185,6 +185,70 @@ test('ASK_USER_JUDGE: off, first, after:N; a bad value means off with a warning'
   }
 });
 
+// ---- work order 79: the mode comes from the policy of the device class ---------------------------------------------------------
+test('the tool passes the serial of the device that gets the input; it is checked and given to the mode and to the judge', () => {
+  const ok = logic.validateParams({ frame: 'x.png', cell: '2,1', serial: ' emulator-5554 ' }, cwd, present);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.serial, 'emulator-5554');
+  assert.equal('serial' in logic.validateParams({ frame: 'x.png', cell: '2,1' }, cwd, present), false, 'no serial = a phone: the key is absent');
+  assert.equal('serial' in logic.validateParams({ frame: 'x.png', cell: '2,1', serial: '  ' }, cwd, present), false);
+  assert.equal(logic.validateParams({ frame: 'x.png', cell: 'decision', question: 'q', serial: 'R58M12ABCDE' }, cwd, present).serial, 'R58M12ABCDE');
+  for (const bad of ['emulator 5554', '-s emulator-5554', 'emulator-5554; rm', 'x'.repeat(65), 5, ['a'], '../x']) {
+    assert.match(logic.validateParams({ frame: 'x.png', cell: '2,1', serial: bad }, cwd, present).error, /serial must be/, String(bad));
+  }
+  assert.deepEqual(logic.modeArgs('emulator-5554'), ['phone/tools/pane_answer.py', 'judge-mode', '--serial', 'emulator-5554']);
+  assert.deepEqual(logic.modeArgs(undefined), ['phone/tools/pane_answer.py', 'judge-mode']);
+  assert.deepEqual(logic.modeArgs(''), ['phone/tools/pane_answer.py', 'judge-mode']);
+  assert.deepEqual(logic.judgeArgs('k', [], { serial: 'emulator-5554' }), ['phone/tools/pane_answer.py', 'judge', '--key', 'k', '--serial', 'emulator-5554']);
+  assert.equal(logic.judgeArgs('k', [], {}).includes('--serial'), false);
+});
+
+test('the mode that python resolved is read as the mode of the flow, with its line; a broken answer means off', () => {
+  const first = logic.modeFromInfo({ kind: 'first', seconds: 0, text: 'first', source: 'policy', device_class: 'emulator', warning: '', line: 'Judge mode: first (emulator class; judge-policy.json sets it for the emulator class)' });
+  assert.equal(first.kind, 'first');
+  assert.match(first.line, /^Judge mode: first \(emulator class;/);
+  assert.equal(logic.modeFromInfo({ text: 'after:45', line: 'x', source: 'environment' }).seconds, 45);
+  assert.equal(logic.modeFromInfo({ text: 'off', line: 'Judge mode: off (phone class; policy)', source: 'policy' }).kind, 'off');
+  for (const broken of [undefined, null, 'first', {}, { text: 5 }]) {
+    const mode = logic.modeFromInfo(broken);
+    assert.equal(mode.kind, 'off', String(broken));
+    assert.match(mode.line, /could not be read/);
+  }
+  assert.equal(logic.modeFromInfo({ text: 'banana', line: 'x' }).kind, 'off');                   // a value that is not a mode is off
+});
+
+test('the footer of the form says which mode is in force and why; a question that is never judged has none', () => {
+  const first = logic.modeFromInfo({ text: 'first', line: 'Judge mode: first (emulator class; judge-policy.json sets it for the emulator class)' });
+  assert.match(logic.footerLine(first, true, false), /Judge mode: first \(emulator class; judge-policy.json sets it/);
+  assert.match(logic.footerLine(first, true, false), /you see this form only when its answer does not count/);
+  const after = logic.modeFromInfo({ text: 'after:30', line: 'Judge mode: after:30 (phone class; the environment variable ASK_USER_JUDGE of this process overrides the policy of the phone class (off))' });
+  assert.match(logic.footerLine(after, true, false), /answers when nobody touches this form for 30 s/);
+  assert.match(logic.footerLine(logic.modeFromInfo({ text: 'off', line: 'Judge mode: off (phone class; policy)' }), true, false), /^Judge mode: off \(phone class; policy\)\.$/);
+  assert.equal(logic.footerLine(first, false, false), '');
+  assert.match(logic.footerLine(first, true, true), /off for this question \(you called the judge answer wrong/);
+});
+
+test('the text for the operator names the mode in force next to the policy verdict', () => {
+  const result = { model: 'anthropic/claude-opus-5-5', key: 'k'.repeat(64), answer: { base: 'wood', states: ['position'], handling: 'normal (no special rule)', confidence: 0.85, reason: 'brackets' }, policy: { counts: true, device_class: 'emulator' } };
+  const mode = logic.modeFromInfo({ text: 'first', line: 'Judge mode: first (emulator class; judge-policy.json sets it for the emulator class)' });
+  const text = logic.judgeText(result, mode);
+  assert.match(text, /PROVISIONAL answer of the judge model/);
+  assert.match(text, /Judge mode: first \(emulator class;/);
+  assert.match(text, /it counts like a user answer in the pre-touch checks/);
+  assert.doesNotMatch(logic.judgeText(result), /Judge mode:/, 'without a mode the text is as before');
+});
+
+test('index.ts resolves the mode through python for the serial, never from the shell, and passes the serial on', () => {
+  const index = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
+  assert.match(index, /logic\.modeFromInfo\(await python\(ctx\.cwd, logic\.modeArgs\(checked\.serial\), signal\)\)/);
+  assert.match(index, /serial: checked\.serial \}\), signal\);/, 'the judge call gets the serial');
+  assert.match(index, /prepared\.judge_line = logic\.footerLine\(mode, canJudge, judgeOff\)/);
+  assert.match(index, /serial: Type\.Optional\(Type\.String/, 'the tool has the parameter serial');
+  assert.doesNotMatch(index, /const mode = judgeOff \? .*logic\.judgeMode\(process\.env\.ASK_USER_JUDGE\)/, 'the mode is no longer read from the environment alone');
+  const form = fs.readFileSync(path.join(__dirname, 'form.js'), 'utf8');
+  assert.match(form, /prepared\.judge_line/);
+});
+
 test('only a plain rune question is judged; a decision, a card or a cell question with a text never is', () => {
   const rune = logic.validateParams({ frame: 'x.png', cell: '2,1' }, cwd, present);
   assert.equal(logic.judgeable(rune, prepared), true);

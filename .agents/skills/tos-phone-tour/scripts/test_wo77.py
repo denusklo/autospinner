@@ -44,7 +44,7 @@ SHOTS = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone/screenshots')
 ORDINARY = special_cells.ORDINARY_HANDLING
 MOVABLE = special_cells.MOVABLE_HANDLING
 ICED_CELLS = [(4, 0), (1, 1), (5, 1), (0, 2), (4, 3), (5, 4)]   # fz01.png
-ICED_CROPS = sorted(p.name for p in KINDS.glob('iced-*.png')) + sorted(p.name for p in KINDS.glob('fz01-iced-*.png'))
+ICED_CROPS = sorted(p.name for p in KINDS.glob('iced-*.png')) + sorted(p.name for p in KINDS.glob('fz01-iced-*.png')) + sorted(p.name for p in KINDS.glob('wo79-iced-*.png'))   # 13 of work orders 73 and 77, 14 of work order 79
 FROZEN_CROPS = sorted(p.name for p in KINDS.glob('frozen-full*.png'))
 PHONE_BRACKETS = {'phone-mid-hold': [(0, 0), (0, 1), (1, 0), (2, 2)], 'phone-after-spin': [(0, 2), (0, 3), (3, 4), (4, 3)]}
 
@@ -93,7 +93,7 @@ class IcedKind(unittest.TestCase):
             self.assertIn('partly iced', seen[(4, 0)][0].detail)
 
     def test_every_iced_crop_is_iced_in_any_cell_and_never_frozen(self):
-        self.assertEqual(len(ICED_CROPS), 13)
+        self.assertEqual(len(ICED_CROPS), 27)
         for name in ICED_CROPS:
             for cell in ((0, 0), (2, 2), (5, 4)):
                 with self.subTest(crop=name, cell=cell):
@@ -528,6 +528,60 @@ class IceLooks(unittest.TestCase):
         seen = {state for crystal in self.CRYSTALS for share in (0.1, 0.2, 0.3, 0.5) for state in self.states(blend(crystal, self.ICED, share))}
         self.assertIn('unclear_ice', seen)   # the zone between the two looks exists and has a name
 
+    # ---- work order 79 (review 77 M1 and M2): the real boundary, measured on every iced crop
+    ALL_ICED = [(n, cv2.resize(cv2.imread(str(KINDS / n)), (90, 90), interpolation=cv2.INTER_AREA)) for n in ICED_CROPS]
+
+    @staticmethod
+    def look(crop):
+        return state_kinds.ice_look(crop)
+
+    def test_no_blend_of_a_crystal_with_any_iced_crop_reads_iced_up_to_30_percent_rune(self):
+        """Measured (work order 79, 6 crystals x 27 crops, steps of 5 %): the first share at which a blend reads iced is 35 % (it was 35 % before the Heart fix:
+        the pale-pink gate does not move it). Up to 30 % rune is never iced; between 10 % and 60 % the look is mostly unclear_ice or frozen."""
+        seen = set()
+        for n, crystal in enumerate(self.CRYSTALS):
+            for name, iced in self.ALL_ICED:
+                for share in (0.05, 0.1, 0.15, 0.2, 0.25, 0.3):
+                    state = self.look(blend(crystal, iced, share))
+                    seen.add(state)
+                    self.assertNotEqual(state, 'iced', (n, name, share))
+        self.assertIn('unclear_ice', seen)   # the zone between the two looks exists and has a name
+
+    def test_the_rows_of_an_iced_rune_on_a_crystal_that_read_iced_start_at_25(self):
+        """Measured: pasting the top rows of any iced crop on any crystal reads iced from 25 rows (of 90) on, at the latest at 34; with fewer rows never."""
+        for crystal in self.CRYSTALS:
+            for name, iced in self.ALL_ICED:
+                for rows in range(0, 24):
+                    top = crystal.copy()
+                    top[:rows] = iced[:rows]
+                    self.assertNotEqual(self.look(top), 'iced', (name, rows))
+
+    def test_the_real_hearts_sit_well_inside_the_colour_limit_and_every_colour_has_a_margin_of_10_percent(self):
+        """Review 77 M2: the real iced Hearts (t2.png, the post frame) were ON the colour limit (0.38-0.42 of 0.40); with the pale pink counted: 0.51-0.56.
+        Every base colour (frames of the real phone and the emulator) is at least 10 % above the limit; the crystals stay at or below 0.39."""
+        hearts = [n for n in ICED_CROPS if n.startswith('wo79-iced-heart')]
+        self.assertEqual(len(hearts), 7)
+        for name in hearts:
+            cell = dict(self.ALL_ICED)[name]
+            with self.subTest(crop=name):
+                self.assertGreaterEqual(state_kinds.iced_colour(cell), 1.2 * state_kinds.ICED_COLOUR_MIN)
+                self.assertEqual(self.states(cell), ['iced'])
+        for name, cell in self.ALL_ICED:
+            with self.subTest(crop=name):
+                self.assertGreaterEqual(state_kinds.iced_colour(cell), 1.1 * state_kinds.ICED_COLOUR_MIN, name)
+        for n, crystal in enumerate(self.CRYSTALS):
+            self.assertLessEqual(state_kinds.iced_colour(crystal), 0.39, n)
+
+    def test_the_seven_light_runes_of_p0_have_the_numbers_of_fz01(self):
+        """tour3 p0.png: seven iced Light runes, the same look as the six of fz01.png: ice 0.47-0.49, shard 0.07-0.08, deep 0.07, texture 207-208, top 0.08, middle 0.00, colour 0.61-0.62."""
+        for name in [n for n in ICED_CROPS if n.startswith('wo79-iced-light-p0')]:
+            score, (ice, shard, deep, mag, top) = state_kinds.iced_score(dict(self.ALL_ICED)[name])
+            with self.subTest(crop=name):
+                self.assertTrue(0.46 <= ice <= 0.50 and 0.06 <= shard <= 0.09 and 0.06 <= deep <= 0.08 and 205 <= mag <= 210 and 0.07 <= top <= 0.09, (ice, shard, deep, mag, top))
+                self.assertLessEqual(state_kinds.iced_mid(dict(self.ALL_ICED)[name]), 0.01)
+                self.assertTrue(0.60 <= state_kinds.iced_colour(dict(self.ALL_ICED)[name]) <= 0.64)
+                self.assertGreaterEqual(score, 1.08)
+
     def test_the_unclear_look_stops_the_turn_and_the_pre_touch_and_is_named_in_status(self):
         crop = (self.CRYSTALS[3] * 0.85).astype(np.uint8)
         frame = paste(F.plain_frame(), crop, (2, 2))
@@ -670,7 +724,9 @@ class Round2(F.Crops180, K.Answers):
         turn.check_position_cells('', native('p01'))   # a native frame is not checked here
 
     # ---- L5
-    def test_a_provisional_judge_answer_never_opens_iced_or_position(self):
+    def test_iced_and_position_read_through_the_one_policy_gate(self):
+        """Work order 79 (was L5 of review 77: a provisional answer never opened them): iced and position read like every other kind check, through KnownStates with the
+        default provisional='auto'; the policy of the device class decides (test_judge_79.OneGate). The user's answers open them on every class, as before."""
         seen = []
         real = known_states.KnownStates
 
@@ -680,7 +736,7 @@ class Round2(F.Crops180, K.Answers):
         with patch.object(known_states, 'KnownStates', spy):
             self.assertEqual(special_cells.iced_answered(self.review), (True, ''))
             self.assertEqual(special_cells.position_answered(self.review), (True, ''))
-        self.assertEqual(seen, [None, None])
+        self.assertEqual(seen, ['auto', 'auto'])
 
     # ---- L3
     def test_spin_one_does_not_reuse_the_move_name(self):
@@ -709,7 +765,7 @@ class Documents(unittest.TestCase):
         states = (ROOT / '.agents/skills/tos-phone-tour/scripts/help/states.txt').read_text(encoding='utf-8')
         self.assertIn('The ONE exception is the state `iced`', states)
         doc = (ROOT / 'docs/game/rune-states.md').read_text(encoding='utf-8')
-        for phrase in ('unclear_ice', 'ice_look_unclear', 'soft_masks', 'never on a provisional judge answer', 'is a DARK rune'):
+        for phrase in ('unclear_ice', 'ice_look_unclear', 'soft_masks', 'through the one policy gate', 'is a DARK rune'):
             self.assertIn(phrase, doc)
         self.assertNotIn('the label cannot be checked', doc)
         self.assertIn('the skill of the wave that names them', special_cells.POSITION_NOTE)

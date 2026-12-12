@@ -194,6 +194,9 @@ def put(review, record):
         raise StoreError('a provisional answer exists only for a plain rune question')
     if user_row(review, record['key']) is not None:
         raise StoreError('the user has answered this item')
+    why = pixel_block(review, record['key'], record)
+    if why:
+        raise StoreError(why)
 
     def add(rows):
         old = rows.get(record['key'])
@@ -201,6 +204,42 @@ def put(review, record):
             raise StoreError(f'the user already settled the judge answer of this item ({old["status"]}); it takes no new one')
         rows[record['key']] = record
     return _locked(review, add)
+
+
+def pixel_block(review, key, record=None):
+    """Why the item KEY takes no provisional answer because of the PIXELS of its crop (work order 79, review 76 round 2 M1), or ''. The refusal of
+    work order 76 round 2 reads the record of the item; the answer cache reads the crop hash. A new question for the same rune on a new capture is
+    another item with the same pixels, so it would have got the rejected answer back. Two rules, both on the pixels:
+      - the user answered another item with the same crop pixels (a rune answer of the user): that answer covers these pixels, the judge is not needed;
+      - the user called a judge answer WRONG for an item with the same crop pixels (status wrong), and RECORD (when given) says the same type and
+        states again: a rejected answer does not come back. (Without RECORD only the first rule is checked, so that no model call is made for the
+        first case.)"""
+    try:
+        meta = q.item(review, key)
+        pixels = meta.get('crop_hash')
+    except (OSError, ValueError, KeyError):
+        return ''
+    if not pixels:
+        return ''
+    rows = q.sheet(review)
+    for other, row in rows.items():
+        if other == key or user_row(review, other, rows) is None:
+            continue
+        try:
+            if q.item(review, other).get('crop_hash') == pixels:
+                return f'the user answered the same pixels (item {other[:12]}): that answer covers them'
+        except (OSError, ValueError, KeyError):
+            continue
+    if record is not None:
+        for other, old in load(review).items():
+            if other == key or old['status'] != 'wrong' or (old['base'], old['states']) != (record['base'], record['states']):
+                continue
+            try:
+                if q.item(review, other).get('crop_hash') == pixels:
+                    return f'the user called this answer ({label_of(old)}) wrong for the same pixels (item {other[:12]}); a rejected answer does not come back'
+            except (OSError, ValueError, KeyError):
+                continue
+    return ''
 
 
 def set_status(review, key, status, **extra):

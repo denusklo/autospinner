@@ -224,7 +224,7 @@ def check_wait_options(timeout, poll):
 
 PROVISIONAL_NOTE = ('PROVISIONAL: a judge model reading, NOT a user answer. It trains nothing and the user has not confirmed it. '
                     'Whether a move may use it is decided by the pre-touch policy of the device class (judge-policy.json); on a real phone '
-                    'the default is no. Do not report it to the user as their answer.')
+                    'only a plain normal rune whose colour the reader confirms counts. Do not report it to the user as their answer.')
 
 
 def judge_all(review, keys, model=None, enemy_skill='', runner=None, cache=None, serial=None):

@@ -341,10 +341,11 @@ def provisional_answer(review, key, model=None, serial=None, **kwargs):
 def verdict(review, key, record, serial=None):
     """The policy verdict for a provisional RECORD on the device that gets the input (SERIAL, else TOS_SERIAL): dict(device_class, counts, reason)."""
     import judge_policy
+    import judge_store
     policy, klass, error = judge_policy.effective(serial=serial)
     if policy is None:
         return dict(device_class=klass, counts=False, reason=error)
-    ok, why = judge_policy.decide(record, policy, klass)
+    ok, why = judge_store.decide(review, record, policy, klass)
     return dict(device_class=klass, counts=ok, reason=why)
 
 

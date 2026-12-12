@@ -160,15 +160,18 @@ class Policy(unittest.TestCase):
         self.assertEqual(judge_policy.device_class({'TOS_SERIAL': 'emulator-5554x'}), 'phone')   # only the exact emulator serial
         self.assertEqual(judge_policy.device_class({'TOS_FAKE_SESSION': '1', 'TOS_SERIAL': 'R58M12ABCDE'}), 'fake')
 
-    def test_the_shipped_policy_is_valid_and_defaults_to_none_on_a_real_phone(self):
+    def test_the_shipped_policy_is_valid_and_pins_exactly_what_the_user_approved(self):
         policy = judge_policy.load()
         self.assertEqual(set(policy['classes']), {'fake', 'emulator', 'phone'})
         self.assertTrue(policy['classes']['fake']['use'] and policy['classes']['emulator']['use'])
-        self.assertFalse(policy['classes']['phone']['use'])
+        # Work order 79, user approval 2026-12-12: the judge on the real phone, state normal only, ask mode after:90, colour check against the reader.
+        self.assertEqual(policy['classes'], {'fake': {'use': True, 'mode': 'first'}, 'emulator': {'use': True, 'mode': 'first'},
+                                             'phone': {'use': True, 'states': ['normal'], 'mode': 'after:90', 'reader_colour': True}})
         self.assertEqual(set(policy['models']), {'anthropic/claude-opus-5-5', 'anthropic/claude-fable-5-2'})
         self.assertTrue(all(0.5 <= t <= 1 for t in policy['models'].values()))
         answer = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.999, model=MODEL)
-        self.assertEqual(judge_policy.decide(answer, policy, 'phone')[0], False)
+        self.assertEqual(judge_policy.decide(answer, policy, 'phone')[0], True)                       # a plain colour rune counts on the phone (the colour check follows in judge_store.decide)
+        self.assertEqual(judge_policy.decide(dict(answer, states=['enhanced']), policy, 'phone')[0], False)
         self.assertEqual(judge_policy.decide(answer, policy, 'emulator')[0], True)
         self.assertEqual(judge_policy.decide(answer, policy, 'fake')[0], True)
 
@@ -196,7 +199,7 @@ class Policy(unittest.TestCase):
 
     def test_real_phone_switch_and_its_states(self):
         classes = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))['classes']
-        classes['phone'] = dict(use=True, states=['normal'])
+        classes['phone'] = dict(use=True, states=['normal'], reader_colour=True)
         policy = judge_policy.load(self.policy_file(classes=classes))
         normal = dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99, model=MODEL)
         self.assertEqual(judge_policy.decide(normal, policy, 'phone'), (True, ''))
@@ -205,9 +208,15 @@ class Policy(unittest.TestCase):
         self.assertIn('not in the list of states', verdict[1])
         self.assertFalse(judge_policy.decide(dict(normal, states=['normal', 'sticky']), policy, 'phone')[0])
         self.assertFalse(judge_policy.decide(dict(normal, states=['shield']), policy, 'phone')[0])   # the old name reads as blessed: not listed
-        classes['phone'] = dict(use=True)
+        classes['phone'] = dict(use=True, reader_colour=True)
         with self.assertRaises(judge_policy.PolicyError):                  # the switch without the list of safe states is refused
             judge_policy.load(self.policy_file(classes=classes))
+        classes['phone'] = dict(use=True, states=['normal'])
+        with self.assertRaises(judge_policy.PolicyError):                  # work order 79: the switch without the colour check is refused
+            judge_policy.load(self.policy_file(classes=classes))
+        classes['phone'] = dict(use=False)
+        self.assertFalse(judge_policy.decide(dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.99, model=MODEL),
+                                             judge_policy.load(self.policy_file(classes=classes)), 'phone')[0])   # the commander can switch the phone off again
 
     def test_a_broken_policy_fails_closed(self):
         classes = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))['classes']
@@ -549,13 +558,17 @@ class OpensDoors(Store):
             self.assertEqual(rules.lookup_crop(png, disguise_ruled_out=True).token, 'f')
         self.assertEqual(self.rule('fire', 'enhanced', **EMULATOR)[1].token, None)          # a state nobody answered
 
-    def test_a_real_phone_waits_for_the_user_by_default(self):
+    def test_a_real_phone_waits_for_the_user_for_every_state_but_normal_and_for_a_cell_without_a_colour(self):
+        """(Work order 79: normal counts on the phone when the reader sees the same colour; see test_judge_79.PhonePolicy. Here the tiles are grey
+        gradients: the reader sees no colour, so even a normal answer does not count; an enhanced answer never does.)"""
         self.judged(0, 0, 'fire', ['normal'], confidence=0.999)
+        self.judged(1, 0, 'water', ['enhanced'], confidence=0.999)
         for environment in (PHONE, {}):
             rules, rule = self.rule(**environment)
             self.assertIsNone(rule.token, environment)
             self.assertIn('no user answer', rule.reason)
             self.assertEqual(rules.covered(cv2.imencode('.png', self.tiles[0])[1].tobytes())[0], False)
+            self.assertEqual(rules.covered(cv2.imencode('.png', self.tiles[1])[1].tobytes())[0], False)
         self.assertEqual(judge_store.uses(self.review), [])                                 # nothing was used, nothing is logged
 
     def test_below_the_threshold_unknown_or_unsettled_never_counts(self):
@@ -618,23 +631,6 @@ class OpensDoors(Store):
         logged = judge_store.uses(self.review, key)
         self.assertEqual(len(logged), 1)
         self.assertEqual((logged[0]['run'], logged[0]['turn'], logged[0]['device_class'], logged[0]['answer']), ('RUN-7', 'turn-3', 'emulator', 'fire:normal'))
-
-    def test_the_real_phone_switch_opens_only_the_listed_states(self):
-        self.judged(0, 0, 'fire', ['normal'], confidence=0.97)
-        self.judged(1, 0, 'water', ['enhanced'], confidence=0.97)
-        classes = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))['classes']
-        classes['phone'] = dict(use=True, states=['normal'])
-        data = json.loads(judge_policy.POLICY_FILE.read_text(encoding='utf-8'))
-        data['classes'] = classes
-        path = self.tmp / 'policy.json'
-        path.write_text(json.dumps(data), encoding='utf-8')
-        policy = judge_policy.load(path)
-        usable = judge_store.usable(self.review, policy, 'phone')
-        self.assertEqual([r['key'] for r, _ in usable], [self.keys[(0, 0)]])
-        with env(**PHONE):
-            rules, _ = silent(ks.KnownStates, self.review, provisional=usable)
-        self.assertEqual(rules.lookup('fire', 'normal').token, 'f')
-        self.assertIsNone(rules.lookup('water', 'enhanced').token)
 
     def test_a_broken_policy_file_opens_nothing(self):
         self.judged(0, 0, 'fire', ['normal'])
@@ -1041,7 +1037,7 @@ class RoundTwo(Store):
         for n, (environment, confidence, model) in enumerate(((PHONE, 0.99, MODEL), ({}, 0.99, MODEL), (EMULATOR, 0.30, MODEL), (EMULATOR, 0.99, 'other/model'))):
             key = self.ask(n, 0)
             with env(**environment):
-                runner = FakeJudge(default=reply(confidence=confidence))
+                runner = FakeJudge(default=reply(states=['enhanced'] if environment in (PHONE, {}) else ['normal'], confidence=confidence))   # the phone counts normal only (work order 79)
                 got, err = silent(ask_user.judge_all, self.review, [key], model, '', runner, self.tmp / 'cache')
             self.assertIsNone(got, (environment, confidence, model))
             self.assertIn('does not count on this device', err)

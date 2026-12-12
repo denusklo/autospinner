@@ -1482,6 +1482,22 @@ def timed(record, name):
         record['seconds'][name] = round(time.monotonic() - start, 3)
 
 
+def judge_uses_this_turn():
+    """Work order 79: how many PROVISIONAL judge answers this turn used (judge_store.log_use writes run and turn of TOS_JUDGE_RUN / TOS_JUDGE_TURN). 0 when none or unreadable."""
+    try:
+        sys.path.insert(0, str(PHONE / 'tools'))
+        import board_answers
+        import judge_store
+        if not os.environ.get(judge_store.RUN_ENV):
+            return 0   # not a turn of turn.py main(): no run to count for
+        where = judge_store.context()
+        folder = Path(where['run']) / where['turn']   # the pre-touch of drag.py logs the output folder of the turn as `run` and the reference frame as `turn`
+        return sum(1 for use in judge_store.uses(board_answers.review_dir())
+                   if (use.get('run') == where['run'] and use.get('turn') == where['turn']) or (use.get('run') and Path(use['run']) == folder))
+    except (OSError, ValueError, KeyError, TypeError, ImportError):
+        return 0
+
+
 def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, verified=False, before_frame=None):
     """Work order 56: the ONE STATUS line of this turn (status.py), from the post-move sample when there is one, else from the
     frame that was read before the move. Reads only what the turn already read; a field without a reader is `?`.
@@ -1501,14 +1517,14 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
             'no' if after is not None and before_layout is not None else '?')
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
-                           combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None)
+                           combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn())
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
             pre = dict(pre, hp=None, enemy_cd=None, cd_complete=False, wave_counters=[])
         return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
                            changed='no' if not attempt.down else '?', wave=wave, total=total, state=shown,
-                           defender=defender.label_of(record.get('defender')) if ARENA else None)
+                           defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn())
     return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, total=total, state='?')
 
 

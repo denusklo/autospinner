@@ -380,6 +380,26 @@ def reconcile(review, key, row):
 
 
 # ---------------------------------------------------------------------------------------------------- the pre-touch view
+def decide(review, record, policy, klass):
+    """(True, '') when the provisional RECORD may count like a user answer on a device of class KLASS: judge_policy.decide (device class, model, threshold,
+    states) and, when the class says `reader_colour` (the real phone), the colour that the judge names must be the colour that the reader sees in the
+    crop of the item (cell_colour.py). A cell without a readable colour, or another colour, does not count: the form stays with the user."""
+    import judge_policy
+    ok, why = judge_policy.decide(record, policy, klass)
+    if not ok:
+        return ok, why
+    if policy['classes'][klass].get('reader_colour'):
+        import cell_colour
+        import cv2
+        crop = cv2.imread(str(Path(review) / 'items' / record['key'] / 'crop.png'))
+        seen = cell_colour.colour_of(crop)
+        if seen is None:
+            return False, 'the reader sees no clear colour in this cell, so the judge colour cannot be checked'
+        if seen != record['base']:
+            return False, f'the judge says {record["base"]} but the reader sees {seen} in this cell'
+    return True, ''
+
+
 def usable(review, policy, klass):
     """[(record, row)]: provisional answers that the POLICY lets count like a user answer on a device of class KLASS. ROW is shaped
     like a labels.csv row (so the pre-touch readers can validate it like one) and carries _provisional = the record, who judge:<model>,
@@ -390,7 +410,7 @@ def usable(review, policy, klass):
     for key, record in load(review).items():
         if record['status'] != 'provisional':
             continue
-        ok, _ = judge_policy.decide(record, policy, klass)
+        ok, _ = decide(review, record, policy, klass)
         if not ok:
             continue
         if rows is None:   # read the sheet and the questions once, and only when a record passes the policy

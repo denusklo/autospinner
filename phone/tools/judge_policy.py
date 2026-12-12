@@ -7,7 +7,8 @@ user answer in the pre-touch checks (known_states.KnownStates, board_answers.rec
   fake      the fake phone (TOS_FAKE_SESSION)       provisional answers at or above the threshold count like user answers
   emulator  an Android emulator (serial emulator-N)  the same
   phone     every other device, and "no device known"   default NONE. One switch, `use: true`, set by the commander after the user
-            approved it, and then only for the states listed in `states` (the states the benchmark shows safe).
+            approved it (2026-12-12: the judge on the real phone, state `normal` only), only for the states listed in `states`, and only when the colour of
+            the judge agrees with the colour that the reader sees in the cell (`reader_colour`, judge_store.decide).
 
 A judge `unknown`, a type `unknown`, or a confidence below the threshold never counts. A file that cannot be read, has an unknown key,
 a bad value or a class that is not listed fails CLOSED: nothing counts. There is no environment override of what counts.
@@ -30,6 +31,7 @@ import sys
 
 POLICY_FILE = Path(__file__).resolve().with_name('judge-policy.json')
 CLASSES = ('fake', 'emulator', 'phone')
+COLOURS = ('water', 'fire', 'wood', 'light', 'dark', 'heart')
 FAKE_ENV = 'TOS_FAKE_SESSION'
 MODE_ENV = 'ASK_USER_JUDGE'
 EMULATOR_SERIAL = re.compile(r'emulator-\d+')
@@ -78,8 +80,10 @@ def load(path=None):
         raise PolicyError(f'the judge policy needs exactly the classes {", ".join(CLASSES)}')
     import review_queue as q
     for name, entry in classes.items():
-        if not isinstance(entry, dict) or set(entry) - {'use', 'states', 'mode'} or not isinstance(entry.get('use'), bool):
-            raise PolicyError(f'class {name}: use must be true or false (and only use, states, mode are allowed)')
+        if not isinstance(entry, dict) or set(entry) - {'use', 'states', 'mode', 'reader_colour'} or not isinstance(entry.get('use'), bool):
+            raise PolicyError(f'class {name}: use must be true or false (and only use, states, mode, reader_colour are allowed)')
+        if 'reader_colour' in entry and not isinstance(entry['reader_colour'], bool):
+            raise PolicyError(f'class {name}: reader_colour must be true or false')
         if 'mode' in entry:
             import judge_store
             try:
@@ -93,6 +97,8 @@ def load(path=None):
             raise PolicyError(f'class {name}: states must be a list of known rune states')
         if name == 'phone' and entry['use'] and not states:
             raise PolicyError('class phone: use true needs a non-empty list of states (the states the benchmark shows safe)')
+        if name == 'phone' and entry['use'] and entry.get('reader_colour') is not True:
+            raise PolicyError('class phone: use true needs reader_colour true (the judge colour must agree with the colour that the reader sees in the cell)')
     return data
 
 
@@ -114,7 +120,12 @@ def decide(answer, policy, klass):
         return False, 'the judge did not name a rune type'
     allowed = entry.get('states')
     if allowed is not None:
+        # A class that counts only some states (the real phone: normal) counts only a plain rune of a colour with the ordinary handling.
         import review_queue as q
+        if answer.get('base') not in COLOURS:
+            return False, 'on this device only a plain rune of one of the six colours counts'
+        if answer.get('handling') != q.ORDINARY:
+            return False, f'on this device only the handling "{q.ORDINARY}" counts'
         outside = [s for s in q.canonical_states(answer.get('states') or []) if s not in allowed]
         if outside:
             return False, f'the state {", ".join(outside)} is not in the list of states that may count on a {klass}'

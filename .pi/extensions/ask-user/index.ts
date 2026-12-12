@@ -216,7 +216,7 @@ export default function askUser(pi: ExtensionAPI) {
 		description:
 			"Ask the user to identify a rune (type, states, handling) or to decide something, shown in the pi pane with the crop. " +
 			"The answer is stored as a user answer and trains the classifier. Use it whenever a rune, card or state is uncertain; never guess. " +
-			"A judge model may answer a plain rune question first (mode off | first | after:SECONDS from judge-policy.json for the device class of the optional serial: emulator and fake phone first, a real phone off; the environment variable ASK_USER_JUDGE of the pi process overrides it): the result is then a PROVISIONAL answer, " +
+			"A judge model may answer a plain rune question first (mode off | first | after:SECONDS from judge-policy.json for the device class of the optional serial: emulator and fake phone first, a real phone after:90; the environment variable ASK_USER_JUDGE of the pi process overrides it): the result is then a PROVISIONAL answer, " +
 			"not a user answer (it trains nothing; the pre-touch policy of the device class decides what it may open). cell 'confirm' lets the user confirm those provisional answers.",
 		promptSnippet: "Ask the user in the pane about an uncertain rune (frame PNG + cell) or a decision (frame PNG + 'decision' + question)",
 		promptGuidelines: [

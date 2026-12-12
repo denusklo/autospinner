@@ -54,10 +54,10 @@ class ModeFromPolicy(unittest.TestCase):
     def mode(self, environment=None, **kwargs):
         return judge_policy.judge_mode(env=environment or {}, **kwargs)
 
-    def test_the_shipped_policy_gives_emulator_and_fake_first_and_phone_off(self):
+    def test_the_shipped_policy_gives_emulator_and_fake_first_and_phone_after_90(self):
         policy = judge_policy.load()
-        self.assertEqual({k: v.get('mode') for k, v in policy['classes'].items()}, {'fake': 'first', 'emulator': 'first', 'phone': 'off'})
-        for klass, text in (('emulator', 'first'), ('fake', 'first'), ('phone', 'off')):
+        self.assertEqual({k: v.get('mode') for k, v in policy['classes'].items()}, {'fake': 'first', 'emulator': 'first', 'phone': 'after:90'})
+        for klass, text in (('emulator', 'first'), ('fake', 'first'), ('phone', 'after:90')):
             info = self.mode(klass=klass)
             self.assertEqual((info['text'], info['source'], info['device_class']), (text, 'policy', klass))
             self.assertIn(f'Judge mode: {text} ({klass} class;', info['line'])
@@ -65,12 +65,12 @@ class ModeFromPolicy(unittest.TestCase):
 
     def test_the_serial_that_gets_the_input_decides_the_class_and_no_serial_is_a_phone(self):
         self.assertEqual(self.mode()['device_class'], 'phone')
-        self.assertEqual(self.mode()['text'], 'off')
+        self.assertEqual((self.mode()['text'], self.mode()['kind'], self.mode()['seconds']), ('after:90', 'after', 90.0))
         self.assertEqual(self.mode(serial='emulator-5554')['text'], 'first')
         self.assertEqual(self.mode({'TOS_SERIAL': 'emulator-5554'})['text'], 'first')
-        self.assertEqual(self.mode({'TOS_SERIAL': 'emulator-5554'}, serial='R58M12ABCDE')['text'], 'off')      # the tool names another device: a phone
-        self.assertEqual(self.mode({'TOS_SERIAL': 'R58M12ABCDE'}, serial='emulator-5554')['text'], 'off')
-        self.assertEqual(self.mode({'ANDROID_SERIAL': 'emulator-5554'})['text'], 'off')                          # not read
+        self.assertEqual(self.mode({'TOS_SERIAL': 'emulator-5554'}, serial='R58M12ABCDE')['text'], 'after:90')      # the tool names another device: a phone
+        self.assertEqual(self.mode({'TOS_SERIAL': 'R58M12ABCDE'}, serial='emulator-5554')['text'], 'after:90')
+        self.assertEqual(self.mode({'ANDROID_SERIAL': 'emulator-5554'})['text'], 'after:90')                          # not read
         self.assertEqual(self.mode({'TOS_FAKE_SESSION': '1'})['text'], 'first')
         self.assertEqual(self.mode({'TOS_FAKE_SESSION': '1'}, serial='R58M12ABCDE')['device_class'], 'fake')
 
@@ -114,15 +114,13 @@ class ModeFromPolicy(unittest.TestCase):
             self.assertEqual((info['kind'], info['seconds'], info['text']), ('after', 45.0, 'after:45'))
 
     def test_the_mode_never_changes_what_counts(self):
-        policy = judge_policy.load()
-        for mode in ('first', 'after:5'):
+        for mode in ('off', 'first', 'after:5'):
             with tempfile.TemporaryDirectory() as folder:
-                path = policy_file(folder, phone=mode)
-                loaded = judge_policy.load(path)
-                self.assertFalse(loaded['classes']['phone']['use'])
-                ok, why = judge_policy.decide(dict(model=MODEL, base='fire', states=['normal'], handling=ORDINARY, confidence=0.99), loaded, 'phone')
-                self.assertFalse(ok)
-        self.assertEqual(policy['classes']['phone']['use'], False)
+                loaded = judge_policy.load(policy_file(folder, phone=mode))
+                self.assertEqual(loaded['classes']['phone']['states'], ['normal'])
+                base = dict(model=MODEL, base='fire', states=['normal'], handling=ORDINARY, confidence=0.99)
+                self.assertTrue(judge_policy.decide(base, loaded, 'phone')[0])
+                self.assertFalse(judge_policy.decide(dict(base, states=['enhanced']), loaded, 'phone')[0])
 
     def test_the_policy_cli_prints_the_mode(self):
         out = io.StringIO()
@@ -133,7 +131,7 @@ class ModeFromPolicy(unittest.TestCase):
         out = io.StringIO()
         with env(), contextlib.redirect_stdout(out):
             judge_policy.main(['--class', 'phone'])
-        self.assertEqual(json.loads(out.getvalue())['mode'], 'off')
+        self.assertEqual(json.loads(out.getvalue())['mode'], 'after:90')
 
 
 class ModeInTheTools(Store):
@@ -147,9 +145,9 @@ class ModeInTheTools(Store):
         code, info = self.pane('judge-mode', '--serial', 'emulator-5554')
         self.assertEqual((code, info['text'], info['device_class']), (0, 'first', 'emulator'))
         code, info = self.pane('judge-mode')
-        self.assertEqual((info['text'], info['device_class']), ('off', 'phone'))
+        self.assertEqual((info['text'], info['device_class']), ('after:90', 'phone'))
         code, info = self.pane('judge-mode', '--serial', 'R58M12ABCDE', TOS_SERIAL='emulator-5554')
-        self.assertEqual((info['text'], info['device_class']), ('off', 'phone'))
+        self.assertEqual((info['text'], info['device_class']), ('after:90', 'phone'))
         code, info = self.pane('judge-mode', '--serial', 'emulator-5554', ASK_USER_JUDGE='off')
         self.assertEqual((info['text'], info['source']), ('off', 'environment'))
 
@@ -164,8 +162,8 @@ class ModeInTheTools(Store):
             key2 = self.ask(1, 0)
             with env(TOS_SERIAL='emulator-5554'):            # the environment says emulator, the tool names a phone: a phone
                 result, _ = silent(pane_answer.judge, key2, self.review, runner=runner, serial='R58M12ABCDE')
-                self.assertEqual((result['policy']['device_class'], result['policy']['counts']), ('phone', False))
-                self.assertEqual(result['mode']['text'], 'off')
+                self.assertEqual((result['policy']['device_class'], result['policy']['counts']), ('phone', False))   # grey tile: the reader sees no colour
+                self.assertEqual(result['mode']['text'], 'after:90')
 
     def run_cli(self, *args, runner=None, **environment):
         out, err = io.StringIO(), io.StringIO()
@@ -180,19 +178,21 @@ class ModeInTheTools(Store):
         self.assertIn('Judge mode: first (emulator class; judge-policy.json', err)
         self.assertIn('Judge mode: first', result['judge_mode'])
         self.assertEqual(len(runner.calls), 1)
-        code, result, err = self.run_cli('--serial', 'R58M12ABCDE', runner=runner, TOS_SERIAL='emulator-5554')   # another device: a phone: off
+        code, result, err = self.run_cli('--serial', 'R58M12ABCDE', runner=runner, TOS_SERIAL='emulator-5554')   # another device: a phone: after:90, the form first
         self.assertEqual((code, result['status']), (2, 'timeout'))
-        self.assertIn('Judge mode: off (phone class; judge-policy.json', err)
-        self.assertEqual(len(runner.calls), 1)                                                # no new call
+        self.assertIn('Judge mode: after:90 (phone class; judge-policy.json', err)
+        self.assertIn('Waiting 1 s for the user; then the judge model answers', err)             # (the 90 s are cut to the 1 s timeout of this test)
+        self.assertIn('does not count on this device (phone', err)                              # the judge asked, the grey tile has no reader colour
+        self.assertEqual(len(runner.calls), 1)                                                # the answer came from the cache: no second model call
         code, result, err = self.run_cli(runner=runner)                                       # no serial: a phone
-        self.assertIn('Judge mode: off (phone class', err)
+        self.assertIn('Judge mode: after:90 (phone class', err)
         code, result, err = self.run_cli(runner=runner, TOS_SERIAL='emulator-5554', ASK_USER_JUDGE='off')
         self.assertEqual((code, result['status']), (2, 'timeout'))
         self.assertIn('overrides the policy of the emulator class (first)', err)
         code, result, err = self.run_cli('--judge', 'off', runner=runner, TOS_SERIAL='emulator-5554')
         self.assertIn('the --judge option overrides', err)
         self.assertEqual(code, 2)
-        self.assertEqual(len(runner.calls), 1)
+        self.assertEqual(len(runner.calls), 1)                                                # off: no new call
 
     def test_a_question_that_is_never_judged_says_so_in_the_line(self):
         runner = FakeJudge()

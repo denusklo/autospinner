@@ -218,8 +218,9 @@ class Status(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()):
                 code = layout.main(argv)
             return code, out.getvalue()
-        self.assertEqual(run(['status', '--serial', 'SERIAL', '--frame', str(PACK), '--screen', 'menu'], '2026.700')[0], 0)
-        self.assertEqual(run(['status', '--serial', 'SERIAL', '--frame', str(PACK), '--screen', 'menu'], '2026.999')[0], 1)
+        # The saved frame PACK is of game 2026.700: pin that layout, so a newer CURRENT (2026.701 since 2026-12-12) does not change this test.
+        self.assertEqual(run(['status', '--serial', 'SERIAL', '--frame', str(PACK), '--screen', 'menu', '--layout', '2026.700'], '2026.700')[0], 0)
+        self.assertEqual(run(['status', '--serial', 'SERIAL', '--frame', str(PACK), '--screen', 'menu', '--layout', '2026.700'], '2026.999')[0], 1)
         self.assertEqual(run(['status', '--serial', 'SERIAL'], None)[0], 2)
         code, out = run(['status', '--frame', str(PVE)])
         self.assertEqual((code, json.loads(out)['screen']), (0, 'pve_battle'))

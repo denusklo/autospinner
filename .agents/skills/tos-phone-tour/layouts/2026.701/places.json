@@ -1,0 +1,454 @@
+{
+ "version": "2026.701",
+ "screen": "1080x2340",
+ "note": "Observed taps. Seasonal icons change: read the label on a fresh screenshot before tapping; tap is only where it was seen. status stale-possible means the 2026.701 city layout dropped or moved it.",
+ "events_tabs": {
+  "y": 505,
+  "tabs": {
+   "古神遺跡": 150,
+   "大型活動": 390,
+   "遺跡特許": 690,
+   "育成訓練": 930
+  }
+ },
+ "first_login": [
+  "你有新情報: OK only",
+  "Stream or merchandise advert: X at top right",
+  "活動 list: X (994,80)",
+  "遊戲公告 login notice: 確定 (540,1577)",
+  "簽到獎賞: 確定 (540,1310)",
+  "瘋頭月禮包: close with X (970,293) only, never 購買",
+  "Quest reward or collaboration notice: 確定, never 前往連結 or 官方網站"
+ ],
+ "places": [
+  {
+   "name": "BATTLE (bottom bar)",
+   "tap": [
+    540,
+    2172
+   ],
+   "opens": "Returns to the city; does nothing if the city is open",
+   "exit": "-",
+   "risk": "none",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "any"
+  },
+  {
+   "name": "背包",
+   "tap": [
+    271,
+    2196
+   ],
+   "opens": "召喚獸背包",
+   "exit": "BATTLE bar",
+   "risk": "Selection and dismantle modes change inventory; see tos-backpack",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "bottom bar"
+  },
+  {
+   "name": "額外任務",
+   "tap": [
+    125,
+    372
+   ],
+   "opens": "Quest board 初階/中階/高階/簽到",
+   "exit": "X (989,96)",
+   "risk": "Some tasks need stamina or summons",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "Collaboration PV",
+   "tap": [
+    329,
+    384
+   ],
+   "opens": "YouTube outside the game",
+   "exit": "Android BACK; drag any video window off the bottom edge",
+   "risk": "Leaves the game; avoid",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "盛宴聖果",
+   "tap": [
+    530,
+    372
+   ],
+   "opens": "Daily chest, choose one reward from 12:00",
+   "exit": "X (1006,84) without selecting",
+   "risk": "Selecting claims a reward",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "訓練所 S2",
+   "tap": [
+    132,
+    576
+   ],
+   "opens": "召喚師訓練所: 建構試煉, 資訊中心, 補給商店, 每週試煉, 挑戰試煉",
+   "exit": "X leads to 召喚師自設關卡; its back arrow (108,293) leads to 活動",
+   "risk": "none while inspecting",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "限時任務賞",
+   "tap": [
+    329,
+    576
+   ],
+   "opens": "Login reward notice, then an event quest board",
+   "exit": "X (989,96)",
+   "risk": "Tasks include stamina and summons",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "元素連鎖",
+   "tap": [
+    530,
+    576
+   ],
+   "opens": "Enemy grid with 開始戰鬥, no bottom bar",
+   "exit": "Back arrow (108,293)",
+   "risk": "Do not start the fight",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "時光旅塔",
+   "tap": [
+    883,
+    948
+   ],
+   "opens": "神魔戰鬥通行證 and task list",
+   "exit": "X (989,79)",
+   "risk": "Entry claims completed tasks automatically",
+   "seen_in": "2026.611",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "靈罩塔",
+   "tap": [
+    197,
+    1272
+   ],
+   "opens": "Did not open the tower; use 活動 > 大型活動",
+   "exit": "-",
+   "risk": "none",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "召喚師基地",
+   "tap": [
+    902,
+    1296
+   ],
+   "opens": "First visit: five tutorial pages (Next (1027,1169), 確定 (557,1987)); tabs 休息房間/功能房間/朋友房間",
+   "exit": "X (994,72)",
+   "risk": "Friend gifts; rooms; do not unlock or use resource controls",
+   "seen_in": "2026.611",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "新故事",
+   "tap": [
+    560,
+    1423
+   ],
+   "opens": "主線故事, 副線 (202,1838), 以諾時代 (878,1838)",
+   "exit": "Back arrow (108,293)",
+   "risk": "Distinguish 劇情 (free) from 戰鬥 before entry",
+   "seen_in": "2026.611",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "交錯命途",
+   "tap": [
+    552,
+    1728
+   ],
+   "opens": "尋覓聖果之力 with 古神遺跡, 任務, centre item control, 召喚",
+   "exit": "X (989,79)",
+   "risk": "The centre item control replaces BATTLE at (540,2172); do not tap it",
+   "seen_in": "2026.611",
+   "status": "stale-possible",
+   "from": "city"
+  },
+  {
+   "name": "深淵祭壇 / 召喚",
+   "tap": [
+    984,
+    2196
+   ],
+   "opens": "封印召喚 banner and pity counter",
+   "exit": "Back arrow (108,293)",
+   "risk": "Spends Magic Stones (5 per summon, 50 per ten); explicit approval required",
+   "seen_in": "2026.611",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "商店",
+   "tap": [
+    811,
+    2196
+   ],
+   "opens": "元素球商店, 魔石商店, 禮包商店 and others",
+   "exit": "Close paid offers with X only",
+   "risk": "Purchases need explicit approval",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "bottom bar"
+  },
+  {
+   "name": "隊伍",
+   "tap": [
+    96,
+    2196
+   ],
+   "opens": "編輯隊伍, leader skill text, 分享隊伍",
+   "exit": "BATTLE bar",
+   "risk": "Inspect only; a team change needs approval",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "bottom bar"
+  },
+  {
+   "name": "≡ menu",
+   "tap": [
+    991,
+    79
+   ],
+   "opens": "獎賞, 遊戲公告, 聊天室, 狂歡命運儀, 社群, 掃描, 設定, 其他",
+   "exit": "Tap ≡ again",
+   "risk": "Do not change settings or claim rewards",
+   "seen_in": "2026.611",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "回鍋任務 > 高階 > stamina details",
+   "tap": [
+    920,
+    866
+   ],
+   "opens": "Exact task progress",
+   "exit": "Empty margin (60,1585) closes details; X (989,98) closes board",
+   "risk": "A free arena receipt can cover the board after login",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "額外任務"
+  },
+  {
+   "name": "Guild castle",
+   "tap": [
+    166,
+    1590
+   ],
+   "opens": "TOP 100 公會; 任務 (943,1484) showed a key-cap notice",
+   "exit": "確定 (540,1276) returned to the hall without spending keys",
+   "risk": "Do not spend keys",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "Guild hall > 成員",
+   "tap": [
+    316,
+    1490
+   ],
+   "opens": "Member ranking",
+   "exit": "Back (108,296)",
+   "risk": "none",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "guild hall"
+  },
+  {
+   "name": "Guild hall > 展覽室",
+   "tap": [
+    227,
+    1665
+   ],
+   "opens": "Exhibition list",
+   "exit": "BATTLE bar (542,2174) returns to the city",
+   "risk": "none",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "guild hall"
+  },
+  {
+   "name": "Guild hall > 公會代表",
+   "tap": [
+    842,
+    1665
+   ],
+   "opens": "Representative and equipped item",
+   "exit": "Empty margin (52,1809)",
+   "risk": "Avoid 更改公會代表",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "guild hall"
+  },
+  {
+   "name": "City > 召喚師基地",
+   "tap": [
+    904,
+    1295
+   ],
+   "opens": "休息房間; 功能房間 (541,189) B1 練技房間1; 朋友房間 (902,187) gift limit 0/30",
+   "exit": "X",
+   "risk": "Avoid unlock, gift and resource controls",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "City > 時光旅塔 > 任務",
+   "tap": [
+    899,
+    947
+   ],
+   "opens": "Reward track; then task tab at (996,569) shows four tasks and timed slots",
+   "exit": "X",
+   "risk": "Do not press 刷新 or 領取",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "時光旅塔 > 商店兌換",
+   "tap": [
+    901,
+    2232
+   ],
+   "opens": "通行證商店, 旅塔印花 tab (30 stamps per card, one purchase per card)",
+   "exit": "X (1003,74) to the pass; X (1003,72) to the city",
+   "risk": "Do not select an item",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "時光旅塔"
+  },
+  {
+   "name": "≡ > 設定 / 其他",
+   "tap": [
+    928,
+    1144
+   ],
+   "opens": "設定 (system, preference, music); 其他 at (928,1279) lists reward codes, contacts, game information",
+   "exit": "確定 (540,1836) closes unchanged settings",
+   "risk": "Avoid changes",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "≡ menu"
+  },
+  {
+   "name": "≡ > 獎賞",
+   "tap": [
+    926,
+    352
+   ],
+   "opens": "目標獎賞, 限時獎賞, 往日獎賞",
+   "exit": "≡ remains available",
+   "risk": "Do not tap reward rows or 自動領取",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "≡ menu"
+  },
+  {
+   "name": "≡ > 社群 > 朋友 / 信箱",
+   "tap": [
+    931,
+    885
+   ],
+   "opens": "朋友 (367,506), 朋友列表 (391,724); 信箱 (348,1149)",
+   "exit": "Back (108,295); mail X (1003,74)",
+   "risk": "Avoid batch deletion, requests, Facebook sync; do not select threads",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "≡ menu"
+  },
+  {
+   "name": "商店 > 公會鎖匙商店",
+   "tap": [
+    813,
+    2203
+   ],
+   "opens": "Key shop (shop at (804,1281)): 靈魂石, 練技素材, 進化素材",
+   "exit": "Normal bottom bar exits without buying",
+   "risk": "The key ratio is not backpack usage",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "商店"
+  },
+  {
+   "name": "背包 > owned card popup",
+   "tap": [
+    326,
+    551
+   ],
+   "opens": "Hold a verified slot 900 ms; card-specific controls (No. 216: 強化合成, 潛能解放; No. 2306: 突破等級)",
+   "exit": "Android BACK or empty margin",
+   "risk": "Never use in selection mode",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "背包"
+  },
+  {
+   "name": "City > 心動之約 > 古神遺跡",
+   "tap": [
+    540,
+    1737
+   ],
+   "opens": "Event venue with centre 精靈觀測 control (not BATTLE); lower-left 古神遺跡 at (108,2236) opens the event tabs",
+   "exit": "BATTLE bar",
+   "risk": "none",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "city"
+  },
+  {
+   "name": "活動 > 育成訓練 / 遺跡特許",
+   "tap": [
+    933,
+    506
+   ],
+   "opens": "育成訓練 daily resources; 遺跡特許 at (672,511): scroll (530,1900) to (530,710) for 地獄遺跡",
+   "exit": "BATTLE bar returns to the city",
+   "risk": "No portrait tap or unlock needed",
+   "seen_in": "2026.701",
+   "status": "observed",
+   "from": "活動"
+  },
+  {
+   "name": "大型活動 > 召喚師自設關卡",
+   "tap": [
+    403,
+    506
+   ],
+   "opens": "Four events on December 7 at (542,1516); the 召喚師訓練所 control (890,1838) did not open",
+   "exit": "Back (108,295)",
+   "risk": "none",
+   "seen_in": "2026.700",
+   "status": "observed",
+   "from": "活動"
+  }
+ ]
+}

@@ -42,12 +42,16 @@ class Coloured(Store):
     @classmethod
     def setUpClass(cls):
         board = np.zeros((2340, 1080, 3), np.uint8)
+        yy, xx = np.mgrid[:180, :180]
+        disc = np.hypot(yy - 90, xx - 90) <= 62                     # a plain rune: a coloured disc on a dark ground (a solid cell would look like a mark)
         for n, tile in enumerate(cells(board)):
             hsv = np.zeros((180, 180, 3), np.uint8)
             hsv[..., 0] = HUES[cls.ORDER[n % 6]]
             hsv[..., 1] = 200
             hsv[..., 2] = 150 + n
-            tile[:] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+            colour = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+            tile[:] = 40
+            tile[disc] = colour[disc]
         cls.TILES = [t.copy() for t in cells(board)]
         cls.PNG = cv2.imencode('.png', board)[1].tobytes()
 
@@ -568,25 +572,29 @@ class Identity(SecondCapture):
         self.assertEqual([k for k, _ in kept], [key])
 
 
-class RealCaptures(Coloured):
-    """Review 79 round 4 M1: three REAL phone captures of one board (relic-run, two pulsing sticky runes at 1,4 and 2,3; fixtures/judge-boards). The same
-    rune on another capture must stop the judge and be settled by the user's verdict, although the pulsing runes fail the plain pixel test."""
+class RealBoardCases:   # a mixin: the cases of review 79 round 4 M1 and round 5 M1 on real captures of one board
+    """Review 79 round 4 M1 and round 5 M1: REAL phone captures of one board (fixtures/judge-boards, cropped to the board). The same rune on another capture
+    must stop the judge and be settled by the user's verdict, although the pulsing or glowing runes fail the plain pixel test. Subclasses name the board."""
 
     FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'judge-boards'
+    NAMES = ()      # the captures of ONE board (fixtures)
+    PLAIN = '0,0'   # a plain rune
+    PULSE = '1,4'   # a cell that carries a mark or a pulsing rune on these captures
 
     def setUp(self):
         super().setUp()
         import shutil
-        self.real = self.tmp / 'relic-run'
+        self.real = self.tmp / 'real-run'
         self.real.mkdir()
-        for name in ('relic-138.png', 'relic-139.png', 'relic-w2ref-up.png'):
+        for name in self.NAMES:
             shutil.copyfile(self.FIXTURES / name, self.real / name)
 
     def ask_real(self, name, cell, **kw):
         _, keys = ask_user.ask(self.real, [cell], image=name, review=self.review, **kw)
         return keys[0]
 
-    def judge_real(self, name, cell='0,0', base='wood'):
+    def judge_real(self, name, cell=None, base='wood'):
+        cell = cell or self.PLAIN
         key = self.ask_real(name, cell)
         judge_store.put(self.review, judge_store.make_record(key, MODEL, dict(base=base, states=['normal'], handling=ORDINARY, confidence=0.95, reason='t')))
         return key
@@ -601,28 +609,30 @@ class RealCaptures(Coloured):
             q.human_label(self.review, key, dict(base=base, state=states, handling=handling))
 
     def test_the_real_captures_are_one_board_and_the_pulsing_runes_do_not_matter(self):
-        keys = [self.ask_real(n, '0,0') for n in ('relic-138.png', 'relic-139.png', 'relic-w2ref-up.png')]
+        keys = [self.ask_real(n, self.PLAIN) for n in self.NAMES]
         for a in keys:
             for b in keys:
                 self.assertTrue(judge_store.same_rune(self.review, a, b), (a[:6], b[:6]))
-        sticky = [self.ask_real(n, '1,4') for n in ('relic-138.png', 'relic-139.png')]
+        sticky = [self.ask_real(n, self.PULSE) for n in (self.NAMES[0], self.NAMES[1])]
         self.assertTrue(judge_store.same_rune(self.review, sticky[0], sticky[1]))                  # the pulsing cell itself too (it is left out)
         self.assertFalse(judge_store.same_rune(self.review, keys[0], sticky[0]))                   # another cell
 
     def test_a_cell_of_a_new_board_is_not_the_same_rune_as_the_real_capture(self):
-        old = self.ask_real('relic-138.png', '0,0')
-        board = cv2.imread(str(self.real / 'relic-138.png'))
-        keep = board[620:710, 0:90].copy()
+        old = self.ask_real(self.NAMES[0], self.PLAIN)
+        board = cv2.imread(str(self.real / self.NAMES[0]))
+        x, y = map(int, self.PLAIN.split(','))
+        rows, cols = slice(620 + 90 * y, 710 + 90 * y), slice(90 * x, 90 * x + 90)
+        keep = board[rows, cols].copy()
         board[:] = np.roll(board, 1, axis=2)
-        board[620:710, 0:90] = keep                                                                # another board, the cell 0,0 pixels are equal
+        board[rows, cols] = keep                                                                # another board, the pixels of the cell are equal
         cv2.imwrite(str(self.real / 'new-board.png'), board)
-        new = self.ask_real('new-board.png', '0,0')
+        new = self.ask_real('new-board.png', self.PLAIN)
         self.assertFalse(judge_store.same_rune(self.review, old, new))
 
     def test_case_a_the_user_answered_the_pulsing_cell_then_the_judge_on_the_next_capture_is_refused(self):
-        first = self.ask_real('relic-138.png', '1,4')
+        first = self.ask_real(self.NAMES[0], self.PULSE)
         self.answer(first, 'sticky')
-        second = self.ask_real('relic-139.png', '1,4')
+        second = self.ask_real(self.NAMES[1], self.PULSE)
         runner = FakeJudge(default=reply('heart', confidence=0.95))
         result = judge.provisional_answer(self.review, second, MODEL, cache=self.tmp / 'cache', runner=runner, sheet_file=self.sheet)
         self.assertEqual(result['status'], 'rejected', result)
@@ -633,9 +643,9 @@ class RealCaptures(Coloured):
             with self.subTest(user=how):
                 self.review = self.tmp / f'review{n}'
                 extra = dict(question='Is it usable?') if how == 'text' else {}
-                first = self.ask_real('relic-138.png', '0,0', **extra)
+                first = self.ask_real(self.NAMES[0], self.PLAIN, **extra)
                 self.answer(first, how)
-                second = self.ask_real('relic-139.png', '0,0')
+                second = self.ask_real(self.NAMES[1], self.PLAIN)
                 runner = FakeJudge(default=reply('wood', confidence=0.95))
                 with patch.object(ks, 'is_held', lambda line: how == 'held'):
                     result = judge.provisional_answer(self.review, second, MODEL, cache=self.tmp / f'cache{n}', runner=runner, sheet_file=self.sheet)
@@ -643,8 +653,8 @@ class RealCaptures(Coloured):
                 self.assertEqual(runner.calls, [])
 
     def test_case_c_wrong_for_the_newer_record_stops_the_older_one_and_flags_both_uses(self):
-        older = self.judge_real('relic-138.png')
-        newer = self.judge_real('relic-139.png')
+        older = self.judge_real(self.NAMES[0])
+        newer = self.judge_real(self.NAMES[1])
         for key in (older, newer):
             judge_store.log_use(self.review, judge_store.load(self.review)[key], 'phone', 'a move', dict(run='RUN-X', turn=f'turn-{key[:4]}'))
         pane_answer.confirm(newer, 'wrong', self.review, self.tmp / 'data', False, judge_store.load(self.review)[newer]['time'])
@@ -654,12 +664,48 @@ class RealCaptures(Coloured):
         self.assertEqual(judge_store.pending(self.review), [])
 
     def test_case_d_the_user_answers_the_next_capture_and_the_older_judge_record_is_settled(self):
-        older = self.judge_real('relic-138.png')
+        older = self.judge_real(self.NAMES[0])
         judge_store.log_use(self.review, judge_store.load(self.review)[older], 'phone', 'a move', dict(run='RUN-X', turn='turn-1'))
-        newer = self.ask_real('relic-139.png', '0,0')
+        newer = self.ask_real(self.NAMES[1], self.PLAIN)
         self.answer(newer, 'sticky')
         self.assertEqual(judge_store.load(self.review)[older]['status'], 'wrong')
         self.assertEqual([f['key'] for f in judge_store.flagged(self.review)], [older])
+
+
+class RealRelic(RealBoardCases, Coloured):
+    """relic-run 138, 139, w2ref-up (2026-12-10): two pulsing sticky runes at 1,4 and 2,3."""
+    NAMES = ('relic-138.png', 'relic-139.png', 'relic-w2ref-up.png')
+    PLAIN, PULSE = '0,0', '1,4'
+
+    def test_the_skip_is_what_the_marks_of_the_turn_name_and_the_floor_holds(self):
+        skipped = judge_store.skipped_cells(self.FIXTURES / 'relic-138.png')
+        self.assertTrue({(1, 4), (2, 3)} <= skipped)                                   # the two sticky runes (state_kinds)
+        with patch.object(judge_store, 'skipped_cells', lambda path: frozenset((x, y) for y in range(5) for x in range(6) if (x + y) % 3)):   # 20 cells skipped, 10 left
+            with self.assertRaises(ValueError):
+                judge_store.same_board_frames(self.FIXTURES / 'relic-138.png', self.FIXTURES / 'relic-139.png', (0, 0))
+        real = judge_store.skipped_cells
+        with patch.object(judge_store, 'skipped_cells', lambda path: real(path) | {(0, 0), (1, 0)}):      # the first cells are skipped: another one is compared
+            self.assertTrue(judge_store.same_board_frames(self.FIXTURES / 'relic-138.png', self.FIXTURES / 'relic-139.png', (2, 0)))
+            self.assertFalse(judge_store.same_board_frames(self.FIXTURES / 'relic-138.png', self.FIXTURES / 'lock-v1.png', (2, 0)))
+
+
+class RealLock(RealBoardCases, Coloured):
+    """arena-t1 r-v1 and v2-now: one board, 8 locked Wood runes with the green lock glow (5 of them fail the pixel test, state_kinds names none)."""
+    NAMES = ('lock-v1.png', 'lock-v2.png')
+    PLAIN, PULSE = '1,0', '2,1'
+
+    def test_the_locked_runes_are_in_the_skip_of_the_turn(self):
+        self.assertGreaterEqual(len(judge_store.skipped_cells(self.FIXTURES / 'lock-v1.png')), 8)
+
+
+class RealGoEnd(RealBoardCases, Coloured):
+    """sat-1212 096, 097, 098 (the phone session of 2026-12-12): one board with GO at 5,2 and END at 1,3, whose sparks spill into the neighbours."""
+    NAMES = ('goend-096.png', 'goend-097.png', 'goend-098.png')
+    PLAIN, PULSE = '5,1', '1,2'
+
+    def test_go_end_and_their_neighbours_are_in_the_skip(self):
+        skipped = judge_store.skipped_cells(self.FIXTURES / 'goend-097.png')
+        self.assertTrue({(5, 2), (1, 3), (5, 1), (4, 2), (1, 2), (0, 3), (2, 3), (1, 4)} <= skipped)
 
 
 class CacheRule(SecondCapture):

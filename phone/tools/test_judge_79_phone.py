@@ -248,17 +248,50 @@ class PhonePolicy(Coloured):
 
 
 class SecondCapture(Coloured):
-    def second_frame(self, name='run2'):
-        """Another capture of the unchanged board: one other cell differs (another frame hash, so another item); cell 0,0 has the same pixels."""
+    """Captures of the board of `Coloured` (work order 79 round 4). SAME board = the other cells differ only a little (inside the tolerance of the
+    unchanged-board test of work order 57), the cell in question gets other pixels. NEW board = every other cell changed, the cell in question keeps its
+    pixels EXACTLY (equal pixels of the cell on another board are another rune)."""
+
+    def capture(self, name, folder=None, board='same', cell=(0, 0), delta=40):
+        folder = folder or self.run
+        folder.mkdir(parents=True, exist_ok=True)
+        image = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
+        tiles = list(cells(image))
+        mine = tiles[6 * cell[1] + cell[0]]
+        if board == 'same':
+            other = tiles[29 if cell != (5, 4) else 28]
+            other[40:100, 40:100] = np.clip(other[40:100, 40:100].astype(int) + 10, 0, 255).astype(np.uint8)
+            mine[40:100, 40:100] = np.clip(mine[40:100, 40:100].astype(int) + delta, 0, 255).astype(np.uint8)
+        else:
+            keep = mine.copy()
+            for tile in tiles:
+                tile[:] = np.roll(tile, 1 if board == 'new' else 2, axis=2)    # 'new' and 'new2' are two different new boards
+            mine[:] = keep
+        cv2.imwrite(str(folder / name), image)
+        return name
+
+    def second_frame(self, name='run2', board='same'):
+        """A new run folder with `ref.png`: another capture of the board (or a new board)."""
         run = self.tmp / name
-        run.mkdir()
-        board = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
-        list(cells(board))[29][:] = (200, 10, 10) if name == 'run2' else (10, 200, 10) if name.startswith('cap') else (10, 10, 200)
-        cv2.imwrite(str(run / 'ref.png'), board)
+        self.capture('ref.png', run, board)
         return run
+
+    def ask_on(self, name, cell='0,0', folder=None, **kw):
+        _, keys = ask_user.ask(folder or self.run, [cell], image=name, review=self.review, **kw)
+        return keys[0]
 
     def board(self):
         return [cv2.resize(t, (90, 90), interpolation=cv2.INTER_AREA) for t in self.tiles]
+
+    def user_answers(self, key, how):
+        if how == 'text':
+            meta = q.item(self.review, key)
+            q.human_label(self.review, key, dict(answer='Yes, frozen', question_version=q.prompt_version(q.QuestionIndex(self.review).prompt(key, meta))))
+        else:
+            base, states, handling = {'sticky': ('fire', ['sticky'], 'do not touch'), 'frozen': ('fire', ['frozen'], MOVABLE),
+                                      'enhanced': ('fire', ['enhanced'], 'do not touch'), 'held': ('fire', ['frozen'], MOVABLE),
+                                      'normal': ('fire', ['normal'], ORDINARY), 'water': ('water', ['normal'], ORDINARY)}[how]
+            q.human_label(self.review, key, dict(base=base, state=states, handling=handling))
 
 
 class Round2(SecondCapture):
@@ -291,8 +324,6 @@ class Round2(SecondCapture):
                 if (base, states, handling) != ('water', ['normal'], ORDINARY):
                     self.assertEqual(found, [])                                                                       # nothing at all: the turn stops as before
                 self.assertIn('dropped', err)
-                with env(**PHONE):
-                    self.assertEqual(judge_store.provisional_entries(review, list(q.sheet(review).items()), judge_store.current(review)[0]), [])
 
     def test_a_held_user_answer_on_the_second_capture_also_blocks_the_judge_answer(self):
         self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
@@ -306,19 +337,7 @@ class Round2(SecondCapture):
             self.assertFalse(self.covered(0, 0, **PHONE))
         self.assertEqual(judge_store.uses(self.review), [])
 
-    def test_the_time_decides_an_old_user_answer_for_another_cell_does_not_remove_it(self):
-        run2 = self.second_frame()
-        _, keys = ask_user.ask(run2, ['3,3'], review=self.review)                     # another cell: says nothing about 0,0
-        q.human_label(self.review, keys[0], dict(base='water', state=['normal'], handling=ORDINARY))
-        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        found, _ = self.recent()
-        self.assertEqual([(a['col'], a['row']) for a in found if a['provisional']], [(0, 0)])
-        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)                     # the same cell, answered NOW (later than the judge): it decides
-        q.human_label(self.review, keys[0], dict(base='fire', state=['normal'], handling=ORDINARY))
-        found, _ = self.recent()
-        self.assertEqual([a['provisional'] for a in found if (a['col'], a['row']) == (0, 0)], [None])
-
-    def test_wrong_for_one_record_stops_the_sibling_record_with_the_same_pixels_and_flags_its_uses(self):
+    def test_wrong_for_one_record_stops_the_sibling_record_with_the_same_rune_and_flags_its_uses(self):
         key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
         run2 = self.second_frame()
         _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
@@ -337,7 +356,7 @@ class Round2(SecondCapture):
         self.assertFalse(self.covered(0, 0, **EMULATOR))
         self.assertEqual(judge_store.pending(self.review), [])
 
-    def test_a_provisional_record_is_left_out_when_a_wrong_record_with_the_same_pixels_and_answer_exists(self):
+    def test_a_provisional_record_is_left_out_when_a_wrong_record_for_the_same_rune_exists(self):
         key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
         run2 = self.second_frame()
         _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
@@ -355,7 +374,7 @@ class Round2(SecondCapture):
         pane_answer.confirm(keys[0], 'wrong', self.review, self.tmp / 'data', False, judge_store.load(self.review)[keys[0]]['time'])
         self.assertEqual(judge_store.load(self.review)[key1]['status'], 'provisional')
 
-    def test_the_user_answering_another_item_settles_the_sibling_record_with_another_answer(self):
+    def test_the_user_answering_another_capture_settles_the_sibling_record_with_another_answer(self):
         key1 = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
         run2 = self.second_frame()
         _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
@@ -363,93 +382,140 @@ class Round2(SecondCapture):
         self.assertEqual(judge_store.load(self.review)[key1]['status'], 'wrong')
 
 
-class Round3(SecondCapture):
-    """Review 79 round 2, M1 and L1 to L4: the same rune on another capture usually has OTHER crop pixels. Strict rule: the same cell of the same run
-    folder is the same rune, in any order of time. The pixel test is the real one of turn.py (turn.answer_pixels)."""
+class Identity(SecondCapture):
+    """Work order 79 round 4: ONE identity rule (judge_store.same_rune): the same cell AND the same board (the unchanged-board test of work order 57,
+    the cell itself left out). Not the run folder, not the time, not equal pixels of the cell. The pixel test is the real one of turn.py."""
 
     def setUp(self):
         super().setUp()
         import turn
         self.similar = lambda live, saved, bottom=False: turn.answer_pixels(live, saved, bottom)
 
-    def capture(self, name, patch_cell=(0, 0), delta=40):
-        """Another file in the SAME run folder: the board of `ref.png` with the pixels of cell `patch_cell` brighter (so another crop hash)."""
-        board = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
-        x, y = patch_cell
-        cell = list(cells(board))[6 * y + x]
-        cell[40:100, 40:100] = np.clip(cell[40:100, 40:100].astype(int) + delta, 0, 255).astype(np.uint8)
-        cv2.imwrite(str(self.run / name), board)
-        return name
-
-    def ask_on(self, name, cell='0,0', **kw):
-        _, keys = ask_user.ask(self.run, [cell], image=name, review=self.review, **kw)
-        return keys[0]
-
     def recent(self, board=None, **environment):
         import board_answers
         with env(**(environment or PHONE)):
             return silent(board_answers.recent, self.review, board=board or self.board(), similar=self.similar)
 
-    def user_answers(self, key, how):
-        if how == 'text':
-            meta = q.item(self.review, key)
-            q.human_label(self.review, key, dict(answer='Yes, frozen', question_version=q.prompt_version(q.QuestionIndex(self.review).prompt(key, meta))))
-        else:
-            base, states, handling = {'sticky': ('fire', ['sticky'], 'do not touch'), 'frozen': ('fire', ['frozen'], MOVABLE),
-                                      'enhanced': ('fire', ['enhanced'], 'do not touch'), 'held': ('fire', ['frozen'], MOVABLE)}[how]
-            q.human_label(self.review, key, dict(base=base, state=states, handling=handling))
+    def live(self, name):
+        """The 30 cells (90x90) of the saved capture NAME: what the turn sees when the board on the phone is that one."""
+        return [cv2.resize(t, (90, 90), interpolation=cv2.INTER_AREA) for t in cells(cv2.imread(str(self.run / name)))]
 
-    def test_the_second_capture_has_other_pixels_here(self):
-        k1 = self.ask(0, 0)
-        name = self.capture('ref2.png')
-        k2 = self.ask_on(name)
-        self.assertNotEqual(q.item(self.review, k1)['crop_hash'], q.item(self.review, k2)['crop_hash'])
-        self.assertEqual(judge_store.cell_of(q.item(self.review, k1)), judge_store.cell_of(q.item(self.review, k2)))
+    def judge_on(self, name, base='fire', folder=None, cell='0,0', states=('normal',), confidence=0.95):
+        key = self.ask_on(name, cell, folder)
+        judge_store.put(self.review, judge_store.make_record(key, MODEL, dict(base=base, states=list(states), handling=ORDINARY, confidence=confidence, reason='t')))
+        return key
 
+    # ---- the rule itself
+    def test_two_captures_of_one_board_with_other_pixels_are_the_same_rune_in_any_run_folder(self):
+        first = self.ask_on(self.capture('a.png', delta=0))
+        for folder in (self.run, self.tmp / 'other-run'):
+            second = self.ask_on(self.capture('b.png', folder, delta=45), folder=folder)
+            self.assertNotEqual(q.item(self.review, first)['crop_hash'], q.item(self.review, second)['crop_hash'])
+            self.assertTrue(judge_store.same_rune(self.review, first, second))
+            self.assertTrue(judge_store.same_rune(self.review, second, first))
+
+    def test_a_new_board_in_the_same_run_folder_is_another_rune_even_with_equal_pixels_in_the_cell(self):
+        first = self.ask_on(self.capture('a.png', delta=0))
+        second = self.ask_on(self.capture('new.png', board='new'))
+        self.assertEqual(q.item(self.review, first)['crop_hash'], q.item(self.review, second)['crop_hash'])          # equal pixels of the cell
+        self.assertFalse(judge_store.same_rune(self.review, first, second))
+        self.assertFalse(judge_store.same_rune(self.review, second, first))
+        self.assertTrue(judge_store.same_rune(self.review, first, first))
+
+    def test_another_cell_of_the_same_board_is_another_rune(self):
+        first = self.ask_on(self.capture('a.png', delta=0), '0,0')
+        second = self.ask_on('a.png', '1,0')
+        self.assertFalse(judge_store.same_rune(self.review, first, second))
+
+    def test_a_frame_that_cannot_be_read_refuses_and_settles_nothing(self):
+        first = self.ask_on(self.capture('a.png'))
+        second = self.ask_on(self.capture('b.png', delta=45))
+        (self.run / 'b.png').unlink()
+        self.assertFalse(judge_store.same_rune(self.review, first, second))                       # the settling side: no guess
+        self.assertTrue(judge_store.same_rune(self.review, first, second, unreadable=True))       # the refusing side
+        self.user_answers(first, 'sticky')
+        self.assertIn('the user decides', judge_store.pixel_block(self.review, second))          # the judge stays out
+
+    # ---- cases a to d of the review: a NEW board must stay apart
+    def test_confirming_one_answer_does_not_settle_the_answers_of_other_boards(self):
+        keys = []
+        for n, (base, board) in enumerate((('fire', 'same'), ('water', 'new'), ('fire', 'new2'))):    # three different boards, one rune each at 0,0
+            name = self.capture(f'board{n}.png', board=board, delta=0)
+            keys.append(self.judge_on(name, base))
+            judge_store.log_use(self.review, judge_store.load(self.review)[keys[-1]], 'phone', 'a move', dict(run='RUN-X', turn=f'turn-{n}'))
+        pane_answer.confirm(keys[0], 'correct', self.review, self.tmp / 'data', False, judge_store.load(self.review)[keys[0]]['time'], 'terminal')
+        records = judge_store.load(self.review)
+        self.assertEqual(records[keys[0]]['status'], 'confirmed')
+        self.assertEqual((records[keys[1]]['status'], records[keys[2]]['status']), ('provisional', 'provisional'))        # untouched
+        self.assertEqual(judge_store.flagged(self.review), [])
+        self.assertEqual(sorted(r['key'] for r in judge_store.pending(self.review)), sorted(keys[1:]))
+
+    def test_a_form_answer_on_another_board_does_not_confirm_or_flag_an_older_answer(self):
+        old = self.judge_on(self.capture('a.png'), 'fire')
+        judge_store.log_use(self.review, judge_store.load(self.review)[old], 'phone', 'a move', dict(run='RUN-X', turn='turn-3'))
+        for n, how in enumerate(('normal', 'water')):                       # the same colour, another colour
+            new = self.ask_on(self.capture(f'new{n}.png', board='new'))
+            self.user_answers(new, how)
+            self.assertEqual(judge_store.load(self.review)[old]['status'], 'provisional', how)
+        self.assertEqual(judge_store.flagged(self.review), [])
+
+    def test_wrong_for_the_record_of_another_board_does_not_stop_this_one(self):
+        old = self.judge_on(self.capture('a.png'), 'fire')
+        new = self.judge_on(self.capture('new.png', board='new'), 'fire')
+        pane_answer.confirm(new, 'wrong', self.review, self.tmp / 'data', False, judge_store.load(self.review)[new]['time'])
+        self.assertEqual((judge_store.load(self.review)[old]['status'], judge_store.load(self.review)[new]['status']), ('provisional', 'wrong'))
+        self.assertTrue(any(r['key'] == old for r, _ in judge_store.usable(self.review, judge_policy.load(), 'phone')))
+
+    def test_the_judge_is_not_refused_at_a_position_after_a_user_row_on_another_board(self):
+        first = self.ask_on(self.capture('a.png'))
+        self.user_answers(first, 'sticky')
+        new = self.ask_on(self.capture('new.png', board='new'))
+        self.assertEqual(judge_store.pixel_block(self.review, new), '')
+        runner = FakeJudge(default=reply('fire', confidence=0.95))
+        result = judge.provisional_answer(self.review, new, MODEL, cache=self.tmp / 'cache', runner=runner, sheet_file=self.sheet)
+        self.assertEqual(result['status'], 'provisional')
+        self.assertEqual(len(runner.calls), 1)
+        found, err = self.recent(self.live('new.png'))                      # the reader keeps the answer of the new board
+        self.assertEqual([a['provisional'] is not None for a in found if (a['col'], a['row']) == (0, 0)], [True])
+
+    # ---- the rule where it must hold: the same board
     def test_user_first_then_the_judge_on_another_capture_is_refused_for_every_kind_of_user_row(self):
         for n, how in enumerate(('sticky', 'frozen', 'enhanced', 'held', 'text')):
             with self.subTest(user=how):
                 self.review = self.tmp / f'review{n}'
                 self.keys = {}
-                first = self.ask(0, 0) if how != 'text' else self.ask_on('ref.png', question='Is it frozen?')
+                extra = dict(question='Is it frozen?') if how == 'text' else {}
+                first = self.ask_on(self.capture(f'a{n}.png', delta=0), **extra)
                 self.user_answers(first, how)
-                name = self.capture(f'cap{n}.png', delta=20 + n)
-                second = self.ask_on(name)
+                second = self.ask_on(self.capture(f'b{n}.png', delta=20 + n))
                 runner = FakeJudge(default=reply('fire', confidence=0.95))
                 with patch.object(ks, 'is_held', lambda line: how == 'held'):
                     result = judge.provisional_answer(self.review, second, MODEL, cache=self.tmp / f'cache{n}', runner=runner, sheet_file=self.sheet)
                     self.assertEqual(result['status'], 'rejected', result)           # the ask side: no model call, the form stays
-                    self.assertIn('this cell of this run', result['reason'])
+                    self.assertIn('the user decides', result['reason'])
                     self.assertEqual(runner.calls, [])
                     with self.assertRaises(judge_store.StoreError):
                         judge_store.put(self.review, judge_store.make_record(second, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='x')))
-                    # an old record that was stored before the rule (written without the guard): the READER refuses it too
-                    with patch.object(judge_store, 'pixel_block', lambda *a, **k: ''):
+                    with patch.object(judge_store, 'pixel_block', lambda *a, **k: ''):     # a record stored before the rule: the READER refuses it too
                         judge_store.put(self.review, judge_store.make_record(second, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='x')))
                     found, err = self.recent()
                     self.assertEqual([a for a in found if a['provisional']], [], err)
                     self.assertIn('dropped', err)
-                    self.assertFalse(self.covered(0, 0, **PHONE) and judge_store.uses(self.review))
                 self.assertEqual(judge_store.uses(self.review), [])
 
     def test_a_record_judged_again_after_the_user_answer_does_not_count(self):
-        name = self.capture('ref2.png')
-        second = self.ask_on(name)
-        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        first = self.keys[(0, 0)]
+        first = self.judge_on(self.capture('a.png', delta=0))
+        second = self.ask_on(self.capture('b.png', delta=45))
         self.user_answers(second, 'frozen')                                                 # the user answers the second capture: the first record is settled
         self.assertEqual(judge_store.load(self.review)[first]['status'], 'wrong')
         with patch.object(judge_store, 'pixel_block', lambda *a, **k: ''):                  # the same frame judged again: put refuses a settled item
             with self.assertRaises(judge_store.StoreError):
                 judge_store.put(self.review, judge_store.make_record(first, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='again')))
-        found, _ = self.recent()
-        self.assertEqual([a for a in found if a['provisional']], [])
+        self.assertEqual([a for a in self.recent()[0] if a['provisional']], [])
 
-    def test_wrong_without_an_own_answer_stops_the_older_record_with_other_pixels(self):
-        first = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        name = self.capture('ref2.png')
-        second = self.ask_on(name)
-        judge_store.put(self.review, judge_store.make_record(second, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='again')))
+    def test_wrong_without_an_own_answer_stops_the_older_record_of_the_same_board(self):
+        first = self.judge_on(self.capture('a.png', delta=0))
+        second = self.judge_on(self.capture('b.png', delta=45))
         self.assertNotEqual(q.item(self.review, first)['crop_hash'], q.item(self.review, second)['crop_hash'])
         for key in (first, second):
             judge_store.log_use(self.review, judge_store.load(self.review)[key], 'phone', 'a move', dict(run='RUN-X', turn=f'turn-{key[:4]}'))
@@ -460,70 +526,46 @@ class Round3(SecondCapture):
         self.assertEqual(judge_store.pending(self.review), [])
         self.assertEqual([a for a in self.recent()[0] if a['provisional']], [])
 
-    # ---- L1: each clause of the rule is pinned by a case that only it can stop
-    def test_only_the_run_and_cell_rule_stops_other_pixels_with_an_older_user_answer(self):
-        first = self.ask(0, 0)
-        self.user_answers(first, 'sticky')                                                  # the user answers FIRST (older than the judge), another capture follows
-        name = self.capture('ref2.png')
-        second = self.ask_on(name)
+    def test_a_wrong_record_of_the_same_board_keeps_the_same_answer_out_at_the_ask_side_and_in_usable(self):
+        first = self.judge_on(self.capture('a.png', delta=0))
+        judge_store.set_status(self.review, first, 'wrong')
+        second = self.ask_on(self.capture('b.png', delta=45))
+        record = judge_store.make_record(second, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='again'))
+        self.assertIn('wrong for the same rune', judge_store.pixel_block(self.review, second, record))             # the ask side
         with patch.object(judge_store, 'pixel_block', lambda *a, **k: ''):
-            judge_store.put(self.review, judge_store.make_record(second, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='x')))
-        self.assertNotEqual(q.item(self.review, first)['crop_hash'], q.item(self.review, second)['crop_hash'])   # not the pixel clause
-        self.assertEqual([a for a in self.recent()[0] if a['provisional']], [])
-        with patch.object(judge_store, 'cell_of', lambda meta: None):                       # without the run and cell clause the judge answer counts
-            found, _ = self.recent()
-            self.assertEqual([a['provisional'] is not None for a in found], [True])
+            judge_store.put(self.review, record)
+        self.assertEqual(judge_store.usable(self.review, judge_policy.load(), 'phone'), [])                         # the reader side
+        other = judge_store.make_record(second, MODEL, dict(base='water', states=['normal'], handling=ORDINARY, confidence=0.95, reason='x'))
+        self.assertEqual(judge_store.pixel_block(self.review, second, other), '')                                  # another answer is allowed
 
-    def test_only_the_time_clause_stops_another_run_with_other_pixels(self):
-        run2 = self.second_frame()                                                          # another run folder: the run clause does not apply
-        board = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
-        list(cells(board))[0][40:100, 40:100] += 30
-        cv2.imwrite(str(run2 / 'ref.png'), board)
-        self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
-        with patch.object(judge_store, 'reconcile', lambda *a, **k: None):                  # the record stays provisional: the reader must drop it
-            q.human_label(self.review, keys[0], dict(base='fire', state=['frozen'], handling=MOVABLE))      # later than the judge, other pixels, other run
-        self.assertNotEqual(q.item(self.review, keys[0])['crop_hash'], q.item(self.review, self.keys[(0, 0)])['crop_hash'])
-        found, err = self.recent()
-        self.assertEqual([a for a in found if a['provisional']], [], err)
-
-    def test_only_the_pixel_clause_stops_the_same_pixels_at_another_position_and_run_before_the_judge(self):
-        run2 = self.second_frame()
-        board = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
-        list(cells(board))[6 * 1 + 1][:] = list(cells(board))[0]                            # cell 1,1 of run2 has the pixels of cell 0,0
-        cv2.imwrite(str(run2 / 'ref.png'), board)
-        _, keys = ask_user.ask(run2, ['1,1'], review=self.review)
-        q.human_label(self.review, keys[0], dict(base='fire', state=['sticky'], handling='do not touch'))   # the user answers FIRST
-        with patch.object(judge_store, 'pixel_block', lambda *a, **k: ''):                  # a record that was stored before the rule
-            key = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        self.assertEqual(q.item(self.review, key)['crop_hash'], q.item(self.review, keys[0])['crop_hash'])
-        self.assertEqual([a for a in self.recent()[0] if a['provisional']], [])
-
-    # ---- L2, L3, L4
     def test_a_use_is_flagged_once_and_the_own_record_is_settled_first(self):
-        first = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        second = self.ask_on(self.capture('ref2.png'))
-        judge_store.put(self.review, judge_store.make_record(second, MODEL, dict(base='fire', states=['normal'], handling=ORDINARY, confidence=0.95, reason='again')))
+        first = self.judge_on(self.capture('a.png', delta=0))
+        second = self.judge_on(self.capture('b.png', delta=45))
         for key in (first, second):
             judge_store.log_use(self.review, judge_store.load(self.review)[key], 'phone', 'a move', dict(run='RUN-X', turn=f'turn-{key[:4]}'))
         self.user_answers(second, 'frozen')
-        lines = judge_store.flagged(self.review)
-        self.assertEqual(sorted(f['key'] for f in lines), sorted([first, second]))          # 2 uses: 2 lines, not 3
-        self.assertEqual({judge_store.load(self.review)[k]['status'] for k in (first, second)}, {'wrong'})
+        self.assertEqual(sorted(f['key'] for f in judge_store.flagged(self.review)), sorted([first, second]))          # 2 uses: 2 lines, not 3
+        judge_store.mark_wrong(self.review, first)                                                                     # again: nothing new is flagged
+        judge_store.mark_wrong(self.review, second)
+        self.assertEqual(len(judge_store.flagged(self.review)), 2)
 
-    def test_the_same_answer_on_a_sibling_confirms_the_other_record_and_it_leaves_pending(self):
-        first = self.judged(0, 0, 'fire', ['normal'], confidence=0.95)
-        second = self.ask_on(self.capture('ref2.png'))
+    def test_the_same_answer_on_the_same_board_confirms_the_other_record_and_it_leaves_pending(self):
+        first = self.judge_on(self.capture('a.png', delta=0))
+        second = self.ask_on(self.capture('b.png', delta=45))
         q.human_label(self.review, second, dict(base='fire', state=['normal'], handling=ORDINARY))
         self.assertEqual(judge_store.load(self.review)[first]['status'], 'confirmed')
         self.assertEqual(judge_store.pending(self.review), [])
 
-    def test_a_card_at_the_same_grid_position_says_nothing_about_a_rune_cell(self):
-        self.assertIsNone(judge_store.cell_of(dict(kind='portraits', run='run', col=0, row=0)))
-        self.assertIsNone(judge_store.cell_of(dict(kind='cells', col=0, row=0)))            # no run: no rule
-        self.assertEqual(judge_store.cell_of(dict(kind='cells', run='run', col=0, row=0)), ('run', 0, 0))
-        self.assertFalse(judge_store.user_answered(dict(who='judge:x', label='fire')))
-        self.assertTrue(judge_store.user_answered(dict(who='user', answer='yes')))
+    def test_a_card_item_at_the_grid_position_does_not_drop_a_judge_answer(self):
+        key = self.judge_on(self.capture('a.png'))
+        rows = [('card-key', dict(who='user', source='user', label='Some Card', answer='', time='2026-01-01T00:00:00+00:00'))]
+        real = q.item
+
+        def item(review, k):
+            return dict(kind='portraits', col=0, row=0, files={}, frame='x') if k == 'card-key' else real(review, k)
+        with patch.object(q, 'item', item), patch.object(judge_store, 'user_row', lambda *a, **k: None):
+            kept = judge_store.provisional_entries(self.review, rows, judge_store.usable(self.review, judge_policy.load(), 'phone'))
+        self.assertEqual([k for k, _ in kept], [key])
 
 
 if __name__ == '__main__':

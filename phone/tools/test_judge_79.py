@@ -318,17 +318,18 @@ class OneGate(Store):
 # ------------------------------------------------------------------------------------------------ point 3: review 76 round 2, M1 and M2
 class SecondCapture(Store):
     def second_frame(self):
-        """Another capture: one other cell differs (another frame hash, so another item), the cell 0,0 has the same pixels."""
+        """Another capture of the same board: a small change in one other cell (another frame hash, so another item), the cell 0,0 has the same pixels."""
         run = self.tmp / 'run2'
         run.mkdir()
         board = cv2.imdecode(np.frombuffer(self.PNG, np.uint8), cv2.IMREAD_COLOR)
-        list(cells(board))[29][:] = (200, 10, 10)
+        tile = list(cells(board))[29]
+        tile[40:100, 40:100] = np.clip(tile[40:100, 40:100].astype(int) + 10, 0, 255).astype(np.uint8)   # a small change: still the same board (work order 79 round 4)
         cv2.imwrite(str(run / 'ref.png'), board)
         return run
 
 
 class WrongIsFinalForThePixels(SecondCapture):
-    def test_a_rejected_answer_does_not_come_back_for_the_same_pixels_in_a_new_item(self):
+    def test_a_rejected_answer_does_not_come_back_for_the_same_rune_in_a_new_item(self):
         runner = FakeJudge(default=reply('fire', confidence=0.97))
         cache = self.tmp / 'cache'
         key, result, record = self.provisional(runner)
@@ -340,7 +341,7 @@ class WrongIsFinalForThePixels(SecondCapture):
         with patch.object(judge, 'default_cache', lambda review: cache):
             result = judge.provisional_answer(self.review, keys[0], MODEL, cache=cache, runner=runner, sheet_file=self.sheet)
         self.assertEqual(result['status'], 'rejected', result)
-        self.assertIn('wrong for the same pixels', result['reason'])
+        self.assertIn('wrong for the same rune', result['reason'])
         self.assertEqual(len(runner.calls), 1)                                      # the cache gave the answer; nothing was stored
         self.assertNotIn(keys[0], judge_store.load(self.review))
         self.assertEqual(judge_store.usable(self.review, judge_policy.load(), 'emulator'), [])
@@ -356,14 +357,14 @@ class WrongIsFinalForThePixels(SecondCapture):
         result = judge.provisional_answer(self.review, keys[0], MODEL, cache=self.tmp / 'cache2', runner=other, sheet_file=self.sheet)
         self.assertEqual((result['status'], result['answer']['base']), ('provisional', 'water'))
 
-    def test_a_user_answer_for_the_same_pixels_covers_them_and_the_judge_is_not_asked(self):
+    def test_a_user_answer_for_the_same_rune_covers_it_and_the_judge_is_not_asked(self):
         self.user(0, 0, 'fire', 'normal')
         run2 = self.second_frame()
         _, keys = ask_user.ask(run2, ['0,0'], review=self.review)
         runner = FakeJudge(default=reply('fire', confidence=0.97))
         result = judge.provisional_answer(self.review, keys[0], MODEL, cache=self.tmp / 'cache', runner=runner, sheet_file=self.sheet)
         self.assertEqual(result['status'], 'rejected')
-        self.assertIn('user answered the same pixels', result['reason'])
+        self.assertIn('answered the same rune on another capture of this board', result['reason'])
         self.assertEqual(runner.calls, [])                                           # no model call at all
 
     def test_a_different_rune_is_not_blocked(self):

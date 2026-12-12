@@ -331,6 +331,27 @@ class JudgeCall(Store):
         self.assertIn('advisory only', out.getvalue())
         self.assertEqual(judge_store.load(self.review), {})
 
+    def test_the_ask_command_with_and_without_store(self):
+        runner = FakeJudge({(2, 1): reply('wood', ['enhanced'], confidence=0.88)})
+        out = io.StringIO()
+        args = ['ask', '--frame', str(self.frame), '--cell', '2,1', '--model', 'm1', '--review', str(self.review), '--cache', str(self.tmp / 'c')]
+        self.assertEqual(judge.main(args, out, runner=runner), 0)
+        result = json.loads(out.getvalue())
+        self.assertEqual((result['status'], result['answer']['base'], result['answer']['states']), ('answer', 'wood', ['enhanced']))
+        self.assertFalse(self.review.exists())                 # without --store nothing is written to the review folder
+        out = io.StringIO()
+        self.assertEqual(judge.main(args + ['--store'], out, runner=runner), 0)
+        stored = json.loads(out.getvalue())
+        self.assertEqual((stored['stored'], stored['policy']['device_class'], stored['policy']['counts']), (True, 'phone', False))
+        self.assertEqual([(r['base'], r['states']) for r in judge_store.pending(self.review)], [('wood', ['enhanced'])])
+        self.assertEqual(len(runner.calls), 1)                  # the second call came from the cache (same crop, model, text)
+        out = io.StringIO()
+        self.assertEqual(judge.main(['ask', '--frame', str(self.frame), '--cell', '2,1', '--model', 'm1', '--review', str(self.review),
+                                     '--cache', str(self.tmp / 'c'), '--question', 'Is it enhanced?', '--options', 'yes', 'no'], out,
+                                    runner=FakeJudge(default=json.dumps(dict(unknown=False, answer='yes', confidence=0.8, reason='bright')))), 0)
+        self.assertEqual(json.loads(out.getvalue())['answer']['answer'], 'yes')
+        self.assertEqual(judge.main(['ask', '--frame', str(self.frame), '--cell', '9,9', '--review', str(self.review)], io.StringIO()), 1)
+
     def test_only_a_plain_rune_question_is_judged(self):
         _, keys = ask_user.ask(self.run, ['0,0'], question='Which colour is the rune?', review=self.review)
         runner = FakeJudge()

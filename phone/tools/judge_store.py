@@ -199,9 +199,9 @@ def set_status(review, key, status, **extra):
 
 
 # ---------------------------------------------------------------------------------------------------- user view
-def user_row(review, key):
-    """The saved USER answer of an item (labels.csv, who user, a rune answer) or None."""
-    row = q.sheet(review).get(key)
+def user_row(review, key, rows=None):
+    """The saved USER answer of an item (labels.csv, who user, a rune answer) or None. ROWS: the sheet, when the caller has read it."""
+    row = (q.sheet(review) if rows is None else rows).get(key)
     if row and row.get('who') == 'user' and row.get('source') == 'user' and row.get('label') and not row.get('answer'):
         return row
     return None
@@ -210,8 +210,9 @@ def user_row(review, key):
 def pending(review):
     """[record] of the provisional answers the user has not settled: status provisional and no user answer for the item yet."""
     out = []
+    rows = q.sheet(review)
     for key, record in load(review).items():
-        if record['status'] == 'provisional' and user_row(review, key) is None:
+        if record['status'] == 'provisional' and user_row(review, key, rows) is None:
             out.append(record)
     return sorted(out, key=lambda r: (r['time'], r['key']))
 
@@ -319,15 +320,18 @@ def usable(review, policy, klass):
     source 'judge'. An item with a user answer, a wrong / confirmed answer, or a record that does not pass the policy is left out."""
     import judge_policy
     out = []
+    rows = index = None
     for key, record in load(review).items():
         if record['status'] != 'provisional':
             continue
         ok, _ = judge_policy.decide(record, policy, klass)
         if not ok:
             continue
+        if rows is None:   # read the sheet and the questions once, and only when a record passes the policy
+            rows, index = q.sheet(review), q.QuestionIndex(review)
         try:
             meta = q.item(review, key)
-            if meta['kind'] != 'cells' or q.QuestionIndex(review).prompt(key, meta) or user_row(review, key) is not None:
+            if meta['kind'] != 'cells' or index.prompt(key, meta) or user_row(review, key, rows) is not None:
                 continue
             row = dict(id=key, label=label_of(record), source='judge', who=record['who'], time=record['time'], base=record['base'],
                        state=';'.join(record['states']), handling=record['handling'], answer='', remarks='', extra='',

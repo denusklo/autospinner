@@ -431,6 +431,15 @@ class Library(unittest.TestCase):
                 self.assertIn(e['family'], defender.DIGIT_STYLE, e['id'])
                 self.assertEqual(str(e['digit']), e['param'], e['id'])
 
+    def test_no_template_file_has_the_name_of_a_windows_device(self):
+        """Work order 80: `com6.png` could not be written or committed on Windows (COM1 to COM9, LPT1 to LPT9, CON, PRN, AUX, NUL are devices)."""
+        import re
+        data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
+        for e in data['entries']:
+            self.assertIsNone(re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?', e['file']), e['file'])
+        for path in defender.FIXTURES.rglob('*'):
+            self.assertIsNone(re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?', path.name), path)
+
     def test_each_template_is_read_as_itself(self):
         for ident, entry, _, _ in defender.library():
             image = cv2.imread(str(defender.FIXTURES / entry['file']))

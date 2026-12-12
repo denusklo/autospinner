@@ -235,12 +235,14 @@ MIN_COMPARED = 12   # fewer compared cells are no board test: "cannot be compare
 
 
 def skipped_cells(path):
-    """The cells of the frame at PATH that rule b of turn.py leaves out of the unchanged-board test because they animate, taken from the SAME functions
-    (work order 79 round 6; not a second list of marks): `turn.mark_info` (its `exempt` cells: GO, END, no-entry sign, lock glow; its `plain` and `soft`
-    cells: position brackets and iced runes), the Pandora skulls of `marks.analyse`, and the cells that `state_kinds.recognise` names (sticky, shot row,
-    shield, crystal, iced: the look that `frozen_marks` and `shield_marks` use). One addition, measured on the real GO and END boards of 2026-12-12 (sat-1212
-    096 to 098): the sparks of GO and END spill into their 8 neighbours, which fail the pixel test, so those neighbours are left out too.
-    Raises ValueError when the frame cannot be read or `turn.mark_info` stops on it (then it cannot be compared)."""
+    """The cells of the frame at PATH that the unchanged-board test does not compare because they animate, as rule b of turn.py does not compare them
+    (work order 79 round 7). Built from PURE PICTURE READERS only, which read pixels and never an answer store: `marks.analyse` (GO, END, Pandora skulls,
+    no-entry sign, lock glow, position brackets) and `state_kinds.recognise` (sticky glow, shot row, shield, crystal, iced). It must not call
+    `turn.mark_info`, `require_answered`, `special_cells.*_answered`, `PreTouch`, `KnownStates` or this module: those read the answers, and the answers read
+    this test again (round 6: an unbounded loop). The test `SkipFromPictureReadersOnly` checks on the saved frames that this set covers what `turn.mark_info` skips
+    (its `exempt`, `plain` and `soft` cells). One addition to what rule b skips, measured on the real GO and END boards of 2026-12-12 (sat-1212 096 to 098):
+    the sparks of GO and END spill into their 8 neighbours, which fail the pixel test, so those neighbours are left out too.
+    Raises ValueError when the frame cannot be read or the readers fail on it."""
     key = _stat(path)
     if key not in _SKIPS:
         import cv2
@@ -249,20 +251,19 @@ def skipped_cells(path):
             sys.path.insert(0, str(scripts))
         import marks
         import state_kinds
-        import turn
         image = cv2.imread(str(path))
         if image is None or image.shape not in ((1170, 540, 3), (2340, 1080, 3)):
             raise ValueError(f'{Path(path).name} is not a board frame')
         half = cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA) if image.shape[0] == 2340 else image
         try:
-            marked = turn.mark_info(half)
             found = marks.analyse(half)
             seen = state_kinds.recognise(half).cells
-        except Exception as error:   # turn.Stop and every reader error: this frame cannot be compared
+        except Exception as error:   # a reader error: this frame cannot be compared
             raise ValueError(f'the marks of {Path(path).name} cannot be read: {error}') from error
-        out = set(marked['exempt']) | set(marked['plain']) | set(marked['soft']) | set(found.skulls) | set(seen)
+        out = set(found.skulls) | set(found.noentry) | set(found.locked) | set(found.position) | set(seen)
         for cell in (found.go, found.end):
             if cell:
+                out.add(tuple(cell))
                 out |= {(cell[0] + dx, cell[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if 0 <= cell[0] + dx < 6 and 0 <= cell[1] + dy < 5}
         _SKIPS[key] = frozenset(out)
     return _SKIPS[key]
@@ -271,8 +272,8 @@ def skipped_cells(path):
 def same_board_frames(path_a, path_b, cell=(0, 0)):
     """True when the frames A and B show the same board: the cells of A pass the unchanged-board test of work order 57 against the frame B
     (`board_answers.same_board` with `turn.answer_pixels`, the function and the limits that rule b of turn.py uses, nothing added). The cells that are not
-    compared are the cell in question (a special rune may look different on two captures) and `skipped_cells` of both frames (what rule b skips, see
-    there). `same_board` always compares its `first` cell, so `first` is a cell that is not skipped; fewer than MIN_COMPARED compared cells is no board
+    compared are the cell in question (a special rune may look different on two captures) and `skipped_cells` of both frames (the animating cells that rule b skips,
+    built from picture readers only, see there). `same_board` always compares its `first` cell, so `first` is a cell that is not skipped; fewer than MIN_COMPARED compared cells is no board
     test (a board of 30 iced runes would match any board at one cell). Raises OSError / ValueError when a frame cannot be read or compared (both frames
     are decoded here, so that either error raises)."""
     key = _stat(path_a) + _stat(path_b) + tuple(cell)

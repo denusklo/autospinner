@@ -822,5 +822,109 @@ class FramesThatChanged(SecondCapture):
         self.assertFalse(judge_store.same_rune(self.review, first, third))
 
 
+class SkipFromPictureReadersOnly(Coloured):
+    """Review 79 round 6 M1: the same-board test must read pixels only. It once called turn.mark_info, whose answer checks read the judge store, which
+    calls the board test again (181 s for one read, 60 false use lines). The skip is built from marks.analyse and state_kinds.recognise alone."""
+
+    FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'judge-boards'
+    BOARDS = ('relic-138.png', 'lock-v1.png', 'goend-097.png', 'brackets-w1.png', 'brackets-p01.png', 'iced-fz01.png', 'iced-p0.png')
+
+    def test_the_skip_covers_what_turn_mark_info_skips_on_the_saved_frames(self):
+        import turn
+        for name in self.BOARDS:
+            with self.subTest(frame=name):
+                image = cv2.imread(str(self.FIXTURES / name))
+                with patch.object(turn, 'require_answered', lambda state, cells: None):      # the answers are not the question here: only WHERE the marks are
+                    try:
+                        marked = turn.mark_info(image)
+                    except turn.Stop as stop:
+                        self.skipTest(f'mark_info stops on {name}: {stop}')
+                wanted = set(marked['exempt']) | set(marked['plain']) | set(marked['soft'])
+                self.assertTrue(wanted <= judge_store.skipped_cells(self.FIXTURES / name), (name, sorted(wanted - judge_store.skipped_cells(self.FIXTURES / name))))
+        self.assertTrue({(0, 4), (5, 4)} <= judge_store.skipped_cells(self.FIXTURES / 'brackets-w1.png'))     # the position brackets
+        self.assertTrue({(4, 0), (1, 1)} <= judge_store.skipped_cells(self.FIXTURES / 'iced-fz01.png'))       # the iced runes
+
+    def second_capture(self, src, dst, cell):
+        """Another capture of the same board: a patch of the cell (a skipped cell: bracket or iced) gets other pixels."""
+        image = cv2.imread(str(self.FIXTURES / src))
+        x, y = cell
+        patch_ = image[620 + 90 * y + 30:620 + 90 * y + 60, 90 * x + 30:90 * x + 60]
+        patch_[:] = np.clip(patch_.astype(int) + 25, 0, 255).astype(np.uint8)
+        cv2.imwrite(str(dst), image)
+
+    def test_the_board_test_never_reads_an_answer_or_the_judge_store(self):
+        import special_cells
+        import turn
+
+        def boom(*a, **k):
+            raise AssertionError('the board test read an answer store')
+        run = self.tmp / 'run-b'
+        run.mkdir()
+        import shutil
+        for name in ('brackets-p01.png', 'iced-fz01.png', 'iced-p0.png'):
+            shutil.copyfile(self.FIXTURES / name, run / name)
+        self.second_capture('brackets-p01.png', run / 'brackets-p01b.png', (0, 4))
+        keys = {}
+        for name in ('brackets-p01.png', 'brackets-p01b.png'):
+            _, k = ask_user.ask(run, ['0,4'], image=name, review=self.review)
+            keys[name] = k[0]
+        judge_store._SKIPS.clear()
+        judge_store._BOARDS.clear()
+        with patch.object(judge_store, 'current', boom), patch.object(ks, 'KnownStates', boom), patch.object(special_cells, 'PreTouch', boom),                 patch.object(turn, 'mark_info', boom), patch.object(turn, 'require_answered', boom),                 patch.object(special_cells, 'position_answered', boom), patch.object(special_cells, 'iced_answered', boom):
+            self.assertTrue(judge_store.same_board_frames(run / 'brackets-p01.png', run / 'brackets-p01b.png', (0, 4)))
+            self.assertTrue(judge_store.same_rune(self.review, keys['brackets-p01.png'], keys['brackets-p01b.png']))
+            self.assertFalse(judge_store.same_board_frames(run / 'iced-fz01.png', run / 'iced-p0.png', (0, 0)))   # two different iced boards
+
+    def loop_case(self, name_a, name_b, cell, answer, same_board):
+        import marks
+        run = self.tmp / f'run-{name_a}-{name_b}'
+        run.mkdir()
+        import shutil
+        shutil.copyfile(self.FIXTURES / name_a, run / name_a)
+        if same_board:
+            self.second_capture(name_a, run / name_b, tuple(map(int, cell.split(','))))
+        else:
+            shutil.copyfile(self.FIXTURES / name_b, run / name_b)
+        first = ask_user.ask(run, [cell], image=name_a, review=self.review)[1][0]
+        second = ask_user.ask(run, [cell], image=name_b, review=self.review)[1][0]
+        judge_store.put(self.review, judge_store.make_record(first, MODEL, answer))
+        judge_store.set_status(self.review, first, 'wrong')
+        with patch.object(judge_store, 'pixel_block', lambda *a, **k: ''):                      # a record stored before the rule
+            judge_store.put(self.review, judge_store.make_record(second, MODEL, answer))
+        real = marks.analyse
+        out = {}
+        for klass in ('emulator', 'phone'):
+            calls = []
+            judge_store._SKIPS.clear()
+            judge_store._BOARDS.clear()
+            with patch.object(marks, 'analyse', lambda frame: calls.append(1) or real(frame)), env(**(EMULATOR if klass == 'emulator' else PHONE)):
+                usable, err = silent(judge_store.current, self.review)
+            self.assertLessEqual(len(calls), 2, (klass, len(calls)))                              # once per frame, no recursion
+            self.assertEqual(judge_store.uses(self.review), [], klass)                           # a read of the store is no move: no use line
+            self.assertNotIn('PROVISIONAL judge answer used', err)
+            out[klass] = usable[0]
+        return out
+
+    def test_a_wrong_and_a_provisional_record_on_bracket_frames_finish_without_recursion_and_without_use_lines(self):
+        answer = dict(base='wood', states=['position'], handling=ORDINARY, confidence=0.95, reason='t')
+        out = self.loop_case('brackets-p01.png', 'brackets-p01b.png', '0,4', answer, same_board=True)
+        self.assertEqual(out['emulator'], [])                                                   # the same rune, rejected: nothing counts
+        self.assertEqual(out['phone'], [])
+
+    def test_the_same_on_two_different_bracket_boards(self):
+        answer = dict(base='wood', states=['position'], handling=ORDINARY, confidence=0.95, reason='t')
+        out = self.loop_case('brackets-w1.png', 'brackets-p01.png', '0,4', answer, same_board=False)
+        self.assertEqual(len(out['emulator']), 1)                                               # another board: the answer is not covered by the verdict
+        self.assertEqual(out['phone'], [])                                                      # position never counts on a phone
+
+    def test_the_same_with_iced_frames(self):
+        answer = dict(base='light', states=['iced'], handling='must clear', confidence=0.95, reason='t')
+        same = self.loop_case('iced-fz01.png', 'iced-fz01b.png', '4,0', answer, same_board=True)
+        self.assertEqual(same['emulator'], [])
+        self.review = self.tmp / 'review-other'
+        other = self.loop_case('iced-fz01.png', 'iced-p0.png', '4,0', answer, same_board=False)
+        self.assertEqual(len(other['emulator']), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

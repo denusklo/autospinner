@@ -282,8 +282,34 @@ class Marks:
         return cells | {c for c in (self.go, self.end) if c}
 
 
-def analyse(frame):
-    go = find_go(frame)
-    end = find_end(frame) if go else None
+class RouteIssue(Exception):
+    """The GO and END marks of several captures do not make one route (work order 80)."""
+
+
+def read_route(frames):
+    """Work order 80: (go, end) read over several captures of one board. The END mark's red sparks animate and one capture can miss them (sat-1212: 2 of 36
+    captures), so a mark seen in ANY capture counts. GO and END must each be seen at least once (END is only looked for in a capture that shows the GO tag, as in
+    analyse), and a mark never in two places: two cells for GO or two for END raise RouteIssue. Returns (None, None) when no capture shows a GO tag;
+    (go, None) when GO was seen and END never (the caller refuses)."""
+    gos, ends = set(), set()
+    for frame in frames:
+        go = find_go(frame)
+        if go is None:
+            continue
+        gos.add(go)
+        end = find_end(frame)
+        if end is not None:
+            ends.add(end)
+    if len(gos) > 1:
+        raise RouteIssue(f'start_end_marks_moved:go_in_{len(gos)}_places:' + '+'.join(f'{x},{y}' for x, y in sorted(gos)))
+    if len(ends) > 1:
+        raise RouteIssue(f'start_end_marks_moved:end_in_{len(ends)}_places:' + '+'.join(f'{x},{y}' for x, y in sorted(ends)))
+    return (next(iter(gos)) if gos else None), (next(iter(ends)) if ends else None)
+
+
+def analyse(frame, route=None):
+    """ROUTE: (go, end) read over several captures (read_route); the other marks are read from FRAME alone."""
+    go = find_go(frame) if route is None else route[0]
+    end = (find_end(frame) if go else None) if route is None else route[1]
     skulls = {(x, y) for y in range(5) for x in range(6) if has_skull(frame, x, y)}
     return Marks(go, end, skulls, find_noentry(frame), find_locked(frame), find_position(frame))

@@ -1674,7 +1674,7 @@ class TurnTests(unittest.TestCase):
             stdout.write(self.plan.encode())
             return Mock(returncode=0)
         self.mock('turn.sp.run', side_effect=solve)
-        self.frames = [base, base, base]
+        self.frames = [base] * 8   # an empty icon slot is confirmed by a second capture (work order 80: turn.confirm_empty)
         self.args = [str(self.dir)]
         err = StringIO()
         with redirect_stderr(err):
@@ -1684,7 +1684,8 @@ class TurnTests(unittest.TestCase):
 
     def test_a_shield_icon_adds_its_flags_to_the_solver_call_and_one_line_says_so(self):
         for strip, flags in (('shield3', ['--first-wave-have=w,f,g,l,d']), ('shield_dl', ['--first-wave-have=d,l']), ('flame', ['--clear-all=f']),
-                             ('crest_g', ['--first-wave-no=g']), ('combo5', ['--first-combos=5+']), ('six', ['--first-combos=6'])):
+                             ('crest_g', ['--first-wave-no=g']), ('combo5', ['--total-combos=5+']), ('six', ['--first-combos=6']),
+                             ('sat_leaf', ['--clear-all=g']), ('sat_burst_side', ['--clear-all=f', '--total-combos=6+']), ('sat_ring5', ['--first-combos=5'])):
             with self.subTest(strip):
                 r, err, calls, touches = self.run_arena_one(strip)
                 self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
@@ -1752,7 +1753,7 @@ class TurnTests(unittest.TestCase):
         self.assertEqual([f for f in calls[0] if f.startswith('--first-combos')], ['--first-combos=7+'])
 
     def test_puzzle_start_end_and_unknown_icons_stop_before_any_touch_and_before_the_solver(self):
-        for strip, kind in (('puzzle', 'puzzle'), ('whirl', 'start_end'), ('star', 'unknown'), ('hourglass', 'time_cut')):
+        for strip, kind in (('puzzle', 'puzzle'), ('sat_number', 'unknown'), ('sat_side_only', 'unknown'), ('sat_blank_fx', 'unknown'), ('hourglass', 'time_cut')):
             with self.subTest(strip):
                 r, err, calls, touches = self.run_arena_one(strip)
                 self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), (r, err))
@@ -1824,7 +1825,7 @@ class TurnTests(unittest.TestCase):
         # a later step of the same wave with no lock left on the board is not stopped
         self.fresh_run()
         calls_of_mark_info = []
-        def marks_gone_after_two(frame, user_flags=()):
+        def marks_gone_after_two(frame, user_flags=(), more=None):
             calls_of_mark_info.append(1)   # call 1: the start check of the arena run, call 2: the first planning step; later steps: no lock left
             return dict(exempt={}, flags=[], route=None, locked=[(0, 0)] if len(calls_of_mark_info) <= 2 else [], blocked=[])
         self.mock('turn.mark_info', side_effect=marks_gone_after_two)
@@ -1838,6 +1839,21 @@ class TurnTests(unittest.TestCase):
         r2 = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2')
         self.assertNotIn('lock_not_seen', r2['reason'], r2)
         self.assertGreaterEqual(r2['sent'], 1, r2)
+
+    def test_a_start_end_icon_goes_on_with_the_marks_of_the_board_and_stops_without_them(self):
+        """Work order 80: the whirl is no stop of its own any more: the GO and END marks of the board (turn.mark_info) give --start and --end; with no marks on
+        the board the wave is never played plain."""
+        self.mock('turn.mark_info', return_value=dict(exempt={}, flags=[], route=None, locked=[], blocked=[]))
+        r, err, calls, touches = self.run_arena_one('sat_whirl')
+        self.assertEqual((r['exit'], r['sent'], touches, calls), (2, 0, 0, []), (r, err))
+        self.assertEqual(r['reason'], 'plan_handoff:defender_skill:start_end_marks_not_seen')
+        self.fresh_run()
+        self.mock('turn.mark_info', return_value=dict(exempt={}, flags=['--start=0,0', '--end=1,0'], route=((0, 0), (1, 0)), locked=[], blocked=[], notes=[], soft={}, plain={}))
+        self.mock('turn.check_marked_plan')
+        r, err, calls, touches = self.run_arena_one('sat_whirl')
+        self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
+        self.assertIn('--start=0,0', calls[0])
+        self.assertIn('--end=1,0', calls[0])
 
     def test_a_lock_icon_without_a_lock_glow_on_the_board_stops(self):
         r, err, calls, touches = self.run_arena_one('lock')

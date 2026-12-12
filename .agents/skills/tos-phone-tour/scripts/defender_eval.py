@@ -220,7 +220,8 @@ TEST_FRAMES = {
     'sat_ring5': ('sat-1212/b4/w4m1.ref.raw', 'combo_exact:5'),
     'sat_burst_h': ('sat-1212/b5/w1m1.ref.raw', 'accumulate:h'),
     'sat_crest_d': ('sat-1212/b5/w4m2.ref.raw', 'first_no:d'),
-    'sat_whirl': ('sat-1212/drag-gate-1797095032523578900.raw', 'start_end'),
+    'sat_whirl': ('sat-1212/cy1.ref.raw', 'start_end'),
+    'sat_whirl_side': ('sat-1212/drag-gate-1797095032523578900.raw', 'start_end+combo_floor:6@side'),
     'sat_number': ('sat-1212/b2/drag-gate-1797092465080848700.post.raw', 'unknown'),
 }
 FRAME_DIR = defender.FIXTURES / 'frames'
@@ -312,6 +313,8 @@ def agree(reading, options, played, combos=None):
         return ('agree' if not extra else 'LOOSER'), ('no colour rule played live' if not extra else f'live also played {" ".join(options)}')
     if kind == 'lock':
         return ('agree' if not (live['have'] or live['no'] or live['clear']) else 'LOOSER'), 'no colour rule played live (lock handled by the board marks)'
+    if kind == 'start_end':
+        return ('agree' if live['start'] else 'LOOSER'), 'live --start/--end' if live['start'] else 'played with no --start/--end (the GO and END marks decide)'
     if kind == 'accumulate' and not reading.flags:
         return 'n/a', ''
     checks = [flag_agrees(f, live, combos) for f in reading.flags]

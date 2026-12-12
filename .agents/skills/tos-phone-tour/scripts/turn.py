@@ -712,6 +712,12 @@ def cell_difference(cell, example, shift=CELL_SHIFT):
     return best
 
 
+def resolve_mask(mask, cell, example):
+    """Work order 80: a mask is a boolean 90x90 array (True = not compared) or a function of (cell, exemplar) that makes one (the spill of a GO or END cell
+    depends on what the exemplar looks like at the same pixels)."""
+    return mask(cell, example) if callable(mask) else mask
+
+
 def cell_strong_stats(cell, example, bottom=False, mask=None):
     """(strong pixels, largest connected patch, most strong pixels in one row or column).
 
@@ -719,6 +725,7 @@ def cell_strong_stats(cell, example, bottom=False, mask=None):
     strong = cell_difference(cell, example) > CELL_STRONG
     if bottom:
         strong[CELL_BOTTOM_BAND:] = False
+    mask = resolve_mask(mask, cell, example)
     if mask is not None:
         strong[mask] = False   # work order 77 round 2: pixels that a bracket, its glow or an ice crystal cover are not compared (soft_masks)
     count = int(strong.sum())
@@ -778,15 +785,16 @@ def edge_line_ok(cell, label, gallery, bottom=False, shimmer=False, mask=None):
         weak = diff > CELL_WEAK
         if bottom:
             weak[CELL_BOTTOM_BAND:] = False
-        if mask is not None:
-            weak[mask] = False
-        if not shimmer and _edge_top(diff, CELL_WEAK, bottom, mask) <= CELL_EDGE_LINE:
+        own = resolve_mask(mask, cell, example)
+        if own is not None:
+            weak[own] = False
+        if not shimmer and _edge_top(diff, CELL_WEAK, bottom, own) <= CELL_EDGE_LINE:
             return True
         if nearest is None or int(weak.sum()) < nearest[0]:
-            nearest = (int(weak.sum()), diff)
+            nearest = (int(weak.sum()), diff, own)
     if nearest is None:
         return True
-    return shimmer and _edge_top(nearest[1], CELL_EDGE_STRONG, bottom, mask) <= CELL_EDGE_STRONG_LINE
+    return shimmer and _edge_top(nearest[1], CELL_EDGE_STRONG, bottom, nearest[2]) <= CELL_EDGE_STRONG_LINE
 
 
 def within_band(cell, example, mask=None):
@@ -795,6 +803,7 @@ def within_band(cell, example, mask=None):
     at most 90 strong pixels, at most 90 in one ROW (a whole ornament row shifts: plain Wood at 1,4). The limits keep a
     margin: 140 pixels in total; a row may be as wide as the cell."""
     strong = cell_difference(cell, example)[CELL_BOTTOM_BAND:] > CELL_STRONG
+    mask = resolve_mask(mask, cell, example)
     if mask is not None:
         strong[mask[CELL_BOTTOM_BAND:]] = False
     return int(strong.sum()) <= CELL_BAND_STRONG and int(strong.sum(1).max()) <= CELL_BAND_ROW
@@ -861,6 +870,67 @@ def soft_masks(soft):
     return masks
 
 
+SPILL_DEPTH = 45        # pixels (90x90 cell): how far the burst of a GO tag and the sparks of an END mark reach into a neighbour
+SPILL_MAX = 450         # more new pixels of the spill colours than this in the strip are no spill (a real glow or a blob is not excused); recorded: 73 to 335 strong pixels in the strip, all of them in the colours of the mark
+SPILL_KINDS = ('go', 'end')
+
+
+def spill_palette(cell, kind):
+    """The pixels of CELL in the colours of the GO burst (lime and green sparks) or of the END sparks (red and orange)."""
+    h, s, v = (c.astype(int) for c in cv2.split(cv2.cvtColor(cell, cv2.COLOR_BGR2HSV)))
+    white = (s < 70) & (v >= 225)   # the hot centre of a spark
+    if kind == 'go':
+        return ((h >= 25) & (h <= 130) & (s >= 70) & (v >= 140)) | white
+    return (((h <= 25) | (h >= 165)) & (s >= 110) & (v >= 150)) | white
+
+
+def spill_masks(spill):
+    """Work order 80 (the start/end shield 始終盾): {cell: mask function} for the neighbours (8 directions) of the GO and END cells. SPILL is {(x, y): `go` | `end`}.
+    The GO burst and the END sparks reach over the edge into the next cell (sat-1212 battle 2 wave 5: 5,1 and 1,2; battle 3 wave 3: 1,0; battle 5 wave 5: 2,0)
+    and move every frame, so a user answer for such a cell never fits twice. In the strip of the neighbour that faces the mark (SPILL_DEPTH pixels, a corner
+    square for a diagonal neighbour) the pixels in the colours of that mark that the exemplar of the rune does not have at the same place are not compared:
+    the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt."""
+    parts = {}
+    for (sx, sy), kind in spill.items():
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                nx, ny = sx + dx, sy + dy
+                if (dx or dy) and 0 <= nx < 6 and 0 <= ny < 5 and (nx, ny) not in spill:
+                    strip = np.zeros((90, 90), bool)
+                    rows = slice(90 - SPILL_DEPTH, 90) if dy == -1 else slice(0, SPILL_DEPTH) if dy == 1 else slice(0, 90)   # the mark is below (dy = -1 for the neighbour: sy - ny = -dy)
+                    cols = slice(90 - SPILL_DEPTH, 90) if dx == -1 else slice(0, SPILL_DEPTH) if dx == 1 else slice(0, 90)
+                    strip[rows, cols] = True
+                    parts.setdefault((nx, ny), []).append((strip, kind))
+    out = {}
+    for cell, items in parts.items():
+        def make(items=items):
+            def fn(frame_cell, example):
+                found = np.zeros((90, 90), bool)
+                for strip, kind in items:
+                    mine = spill_palette(frame_cell, kind) & strip
+                    theirs = cv2.dilate(spill_palette(example, kind).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+                    new = mine & ~theirs
+                    if int(new.sum()) <= SPILL_MAX:
+                        found |= new
+                return cv2.dilate(found.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+            return fn
+        out[cell] = make()
+    return out
+
+
+def both_masks(first, second):
+    """One mask from two (arrays or functions of (cell, exemplar)); None when both are None."""
+    if first is None or second is None:
+        return first if second is None else second
+    return lambda cell, example: resolve_mask(first, cell, example) | resolve_mask(second, cell, example)
+
+
+def spill_of(marked):
+    """{cell: kind} of the GO and END cells of a mark_info result (none when the board has no start/end marks)."""
+    route = marked.get('route') if marked else None
+    return {route[0]: 'go', route[1]: 'end'} if route else {}
+
+
 def reader_flags(framed, exempt, soft):
     """The cells that autospin's reader flags, without the exempt cells; a soft iced cell is not flagged for the `+` that the reader reads from ice (`Fire+`),
     every other flag on a soft cell stays (thorn, curse, weathered ...)."""
@@ -875,13 +945,15 @@ def reader_flags(framed, exempt, soft):
     return out
 
 
-def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None):
+def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, review=None, soft=None, spill=None):
     """Raise Stop unless every cell is ordinary. Returns one line per accepted inexact cell (the caller logs them).
 
     Exact pixels always pass. Every other cell passes by rule a, b or c (see the comment above CELL_BOTTOM_BAND).
     Compare only with exemplars of the recognizer's color. Never supply a solver label.
     EXEMPT: cells under a known mark (mark_info: GO, END, skull, no-entry sign, lock glow). marks.py read the colour
     under each of them; they are not compared with the gallery. Every other cell keeps the full rule.
+    SPILL (work order 80): {(x, y): 'go' | 'end'}, the GO and END cells (they are also EXEMPT); their neighbours are compared without the burst and the sparks
+    that reach over the edge (spill_masks).
     SOFT (work order 77 round 2): {(x, y): 'position' | 'iced' | 'both'}, the cells that play as their colour although a bracket or ice covers part of
     them. They are NOT exempt: they are compared with the gallery without the covered pixels (soft_masks), the reader's flags still count, and
     their neighbours leave out the strip that the bracket glow or the crystal spills into.
@@ -890,6 +962,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     """
     soft = dict(soft or {})
     masks = soft_masks(soft)
+    spills = spill_masks(spill or {})   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
                if (i % 6, i // 6) not in exempt
@@ -904,7 +977,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     for i in inexact:
         col, row = i % 6, i // 6
         where, label = f'{col},{row}', labels[i]
-        mask = masks.get((col, row))
+        mask = both_masks(masks.get((col, row)), spills.get((col, row)))
         if tolerant_cell_match(cells[i], label, gallery, bottom=row == 4, mask=mask) and (
                 whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN, mask=mask)):
             if flagged is None:
@@ -1255,7 +1328,19 @@ def with_info_cells(flags, cells):
     return out if merged else out + ['--mark-cells=' + extra]
 
 
-def mark_info(frame, user_flags=()):
+MORE_FRAMES, MORE_GAP_S = 2, 0.15   # work order 80: captures after the first one when only one of the GO / END marks was read (the END sparks animate)
+
+
+def more_frames(adb):
+    """MORE_FRAMES further captures of the same board (read only; no touch), MORE_GAP_S apart."""
+    out = []
+    for _ in range(MORE_FRAMES):
+        time.sleep(MORE_GAP_S)
+        out.append(drag.raw_frame(drag.capture_raw(adb)))
+    return out
+
+
+def mark_info(frame, user_flags=(), more=None):
     """Known marks of this frame (marks.py) as solver input, or all-empty when there are none.
 
     Returns dict(exempt={(x, y): colour}, flags=[...], route=(go, end) or None, locked=[cells], blocked=[colours]).
@@ -1264,6 +1349,13 @@ def mark_info(frame, user_flags=()):
     a lock glow makes the colour soft-avoided in every batch (--avoid-clear) and the plan reports the count. A colour that cannot be read under a mark stops the turn.
     """
     found = marks.analyse(frame)
+    if found.go and not found.end and more is not None:
+        # Work order 80: the END mark's red sparks animate and one capture can miss them. Read the marks over this capture and MORE: a mark seen in any counts,
+        # GO and END must each be seen at least once, never in two places (marks.read_route).
+        try:
+            found = marks.analyse(frame, route=marks.read_route([frame, *more()]))
+        except marks.RouteIssue as error:
+            raise Stop(str(error)) from error
     exempt, flags, info = {}, [], dict(route=None, locked=[], blocked=[], notes=[], soft={}, plain={})
 
     def put(cell, name):
@@ -1311,9 +1403,9 @@ def mark_info(frame, user_flags=()):
     return dict(exempt=exempt, flags=flags, **info)
 
 
-def inspect_cells(frame, gallery, timeout):
+def inspect_cells(frame, gallery, timeout, more=None):
     # Use the planning detector, including its puzzle veto, but do not request a route.
-    marked = mark_info(frame)
+    marked = mark_info(frame, more=more)
     enhanced, _ = enhanced_marks(frame)   # confirmed enhanced runes that the reader calls X^ play as their base colour
     frozen, _ = frozen_marks(frame)       # work order 73: frozen runes (look + the user's answer) are passed as frozen marks
     shielded, _ = shield_marks(frame)     # work order 74: glass-shield runes (look + the user's answer); the decision of the wave is checked when the wave is planned
@@ -1333,7 +1425,7 @@ def inspect_cells(frame, gallery, timeout):
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
     labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else re.sub(r'\+$', '', v) if (i % 6, i // 6) in shielded else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery (work order 74: the same for a glass shield, `Dark+`)
-    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'))
+    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
     return tuple(labels)
 
 
@@ -1761,7 +1853,7 @@ class PostSamples:
                         # frame of the next turn identifies the wave, stops on a plan that says agent, and judges the cells settled.
                         data['layout'] = None
                     else:
-                        if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds)
+                        if index not in layouts: layouts[index] = inspect_cells(frame,gallery,a.solver_seconds,more=lambda: [drag.raw_frame(r) for k,r in enumerate(frames) if k != index][-MORE_FRAMES:])
                         data['layout'] = layouts[index]
             except Stop as e:
                 state = str(e)
@@ -1964,6 +2056,7 @@ def defender_flags(a, frame, record, seen, adb=None):
 
 def run_turns(a, adb, output, profile, session):
     reader, gallery = screen.engine(), atlas(); library=None
+    more = lambda: more_frames(adb)   # work order 80: further captures for the GO / END marks (mark_info)
     if a.stage and a.wave is None:
         library=wave_id.Library(a.plan,a.stage)
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'starting-wave.png',initial)
@@ -1981,12 +2074,12 @@ def run_turns(a, adb, output, profile, session):
             ref=initial; a.wave_ref=wave_id.library_path(a.plan,a.stage)/f'w{n}/reference.json'
         else: raise Stop('starting_scene_unverified')
         book=WaveBook(a,ref,library); book.inspect(initial,data)
-        inspect_cells(initial,gallery,a.solver_seconds)  # A later capture cannot clear a transient unsafe tile.
+        inspect_cells(initial,gallery,a.solver_seconds,more=more)  # A later capture cannot clear a transient unsafe tile.
     elif a.stage and a.stage['kind']=='arena':
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'arena-start.png',initial)
         data=scan(initial,reader)
         if hud_state(dict(data,transition=False),a,defer_floor=False)!='battle': raise Stop('not_a_settled_start')
-        inspect_cells(initial,gallery,a.solver_seconds)  # an unsafe tile at the start stops before any plan
+        inspect_cells(initial,gallery,a.solver_seconds,more=more)  # an unsafe tile at the start stops before any plan
         ref=initial; book=None
     else:
         ref=read_ref(a.wave_ref); book=WaveBook(a,ref) if a.stage else None
@@ -2061,7 +2154,7 @@ def run_turns(a, adb, output, profile, session):
                 if sent == a.max_turns:
                     with timed(record, 'final_cells'):
                         try:
-                            layout = inspect_cells(frame, gallery, a.solver_seconds)
+                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more)
                         except Stop as e:
                             raise Stop('final_board:' + str(e)) from e
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')
@@ -2077,13 +2170,16 @@ def run_turns(a, adb, output, profile, session):
                     record['plan_rule'] = f'{mechanics.label_of(a.mech)}(handoff)'
                     with timed(record, 'mechanics'):
                         try:
-                            mech_turn = mechanics.prepare(a.mech, a.mech_read, inspect_cells(frame, gallery, a.solver_seconds) if mechanics.inspection_needed(a.mech) else None)
+                            mech_turn = mechanics.prepare(a.mech, a.mech_read, inspect_cells(frame, gallery, a.solver_seconds, more=more) if mechanics.inspection_needed(a.mech) else None)
                         except mechanics.Handoff as e:
                             raise Stop('plan_handoff:' + str(e)) from e
                     record.pop('plan_rule')
                     wave_flags = [f for f in wave_flags if f[2:].partition('=')[0] not in mech_turn.drop] + mech_turn.flags
                     record['flags'] = wave_flags
-                marked = mark_info(frame, wave_flags)
+                marked = mark_info(frame, wave_flags, more=more)
+                if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'start_end' and not marked['route']:
+                    # Work order 80: the icon says start/end and the board shows no GO and END (a dialog, an effect, the wrong frame): never played plain.
+                    raise Stop('plan_handoff:defender_skill:start_end_marks_not_seen')
                 if marked.get('notes'):   # work order 77: iced runes (clearing them this turn is usually wanted) and position brackets (the wave rule is a plan note)
                     record['mark_notes'] = marked['notes']
                     with (output/'actions.log').open('a', encoding='utf-8') as f:
@@ -2149,7 +2245,7 @@ def run_turns(a, adb, output, profile, session):
                         except special_cells.Refused as e:
                             raise Stop('shield_refused:' + str(e)[:300]) from e
                         record['shield_gate'] = shield_notes
-                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'))
+                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
                     if accepted:
                         record['cell_rules'] = accepted
                         with (output/'actions.log').open('a', encoding='utf-8') as f:

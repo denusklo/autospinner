@@ -218,9 +218,9 @@
 ]
 },
 "b3w3": {
-"truth": "start_end",
-"icon": "whirl",
-"play": "GO and END marks",
+"truth": "start_end+combo_floor:6@side",
+"icon": "whirl, side mark >=6 COM",
+"play": "GO and END marks; the side mark >=6 COM runs through the battle (5 turns left at wave 2)",
 "frames": [
 "111-cap.png",
 "b3/drag-gate-1797094836357980100.post.raw",

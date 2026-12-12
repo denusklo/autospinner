@@ -128,8 +128,12 @@
   "label": "first_no:d"
  },
  "sat_whirl": {
-  "source": "sat-1212/drag-gate-1797095032523578900.raw",
+  "source": "sat-1212/cy1.ref.raw",
   "label": "start_end"
+ },
+ "sat_whirl_side": {
+  "source": "sat-1212/drag-gate-1797095032523578900.raw",
+  "label": "start_end+combo_floor:6@side"
  },
  "sat_number": {
   "source": "sat-1212/b2/drag-gate-1797092465080848700.post.raw",

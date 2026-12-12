@@ -41,7 +41,7 @@ class Kinds(unittest.TestCase):
                 'shield_dl': (('--first-wave-have=d,l',), False), 'shield3': (('--first-wave-have=w,f,g,l,d',), False),
                 'shield4': (('--first-wave-have=w,f,g,l,d',), False), 'flame': (('--clear-all=f',), False),
                 'swap_w': (('--clear-all=w', '--total-combos=6+'), False), 'crest_f': (('--first-wave-no=f',), False), 'crest_g': (('--first-wave-no=g',), False),
-                'whirl': ((), True), 'six': (('--first-combos=6',), False), 'lock': ((), False), 'orb': ((), False), 'backdrop': ((), False),
+                'whirl': ((), False), 'six': (('--first-combos=6',), False), 'lock': ((), False), 'orb': ((), False), 'backdrop': ((), False),
                 'star': (('--clear-all=w',), False),
                 # work order 80: the 25 waves of sat-1212
                 'sat_com6': (('--total-combos=6+',), False), 'sat_leaf': (('--clear-all=g',), False), 'sat_plate_dim': ((), True),
@@ -49,7 +49,7 @@ class Kinds(unittest.TestCase):
                 'sat_arms': ((), False), 'sat_side_only': ((), True), 'sat_burst_side': (('--clear-all=f', '--total-combos=6+'), False),
                 'sat_flame_side': (('--clear-all=f', '--total-combos=6+'), False), 'sat_blank_fx': ((), True),
                 'sat_shield_white': (('--first-wave-have=w,f,g,l,d',), False), 'sat_arms_fx': ((), False), 'sat_ring5': (('--first-combos=5',), False),
-                'sat_burst_h': (('--clear-all=h',), False), 'sat_crest_d': (('--first-wave-no=d',), False), 'sat_whirl': ((), True), 'sat_number': ((), True)}
+                'sat_burst_h': (('--clear-all=h',), False), 'sat_crest_d': (('--first-wave-no=d',), False), 'sat_whirl': ((), False), 'sat_whirl_side': (('--total-combos=6+',), False), 'sat_number': ((), True)}
         for name, (flags, stop) in want.items():
             r = defender.read(frame(name))
             self.assertEqual((r.flags, r.stop), (flags, stop), (name, r.line()))
@@ -451,7 +451,9 @@ class Comparison(unittest.TestCase):
         self.assertEqual(self.verdict('crest_f', ['--first-wave-no=f']), 'agree')
         self.assertEqual(self.verdict('backdrop', ['--first-combos=7+']), 'agree')            # a floor is the user's wish on a plain wave
         self.assertEqual(self.verdict('backdrop', ['--first-wave-have=d,l']), 'LOOSER')        # a colour rule was played, the reading saw nothing
-        for name in ('hourglass', 'puzzle', 'whirl', 'sat_side_only'):
+        self.assertEqual(self.verdict('whirl', ['--first-combos=5+']), 'LOOSER')              # a start/end wave played with no --start/--end
+        self.assertEqual(self.verdict('whirl', ['--start=5,4', '--end=3,2']), 'agree')
+        for name in ('hourglass', 'puzzle', 'sat_side_only'):
             self.assertEqual(self.verdict(name, ['--first-combos=5+']), 'stricter', name)
         self.assertEqual(self.verdict('star', ['--first-combos=5+']), 'LOOSER')              # a counter shield played plain
         self.assertEqual(self.verdict('star', ['--clear-all=w', '--first-combos=5+']), 'agree')

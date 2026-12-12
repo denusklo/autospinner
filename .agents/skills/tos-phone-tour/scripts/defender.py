@@ -16,7 +16,8 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d
   lock            a sword and a leaf: runes are locked (turn.py reads the lock glow on the board itself) -> no flag
   puzzle          a plate with a shape (the first batch must fill a shape)          -> stop
-  start_end       a whirl: start and end cell                                        -> stop
+  start_end       a whirl: start and end cell; the GO and END marks on the board (marks.py, over three captures) give --start / --end   -> no flag here;
+                  turn.py stops with plan_handoff:defender_skill:start_end_marks_not_seen when the board shows no GO and END (work order 80)
   time_cut        an hourglass with a red arrow: a shorter move time                -> stop (only turn.py --time-cut-ms N goes on)
   unknown         anything else, an icon that is covered by an effect or a number, a look-alike, no CD label -> stop
 
@@ -73,7 +74,7 @@ SIDE_QUIET = (0, 280, 70, 420)         # the strip that must be quiet outside a 
 SIDE_QUIET_MEAN, SIDE_QUIET_SHARE = 4.0, 0.03   # recorded on 25 waves: quiet 1.3-2.6 / 0.002-0.017, a side mark 8.2-8.7 / 0.086-0.094
 SIDE_PAD = (4, 26, 4)                  # around a found mark that is left out of the quiet test: left, right (the counter), top and bottom
 
-KINDS_STOP = ('puzzle', 'start_end', 'time_cut', 'unknown')
+KINDS_STOP = ('puzzle', 'time_cut', 'unknown')   # work order 80: start_end is no stop any more (the marks of the board decide)
 COLOURS = 'wfgldh'
 ALL_COLOURS = 'w,f,g,l,d'
 
@@ -359,6 +360,8 @@ def _from_entry(entry, score, rival, ident):
         return Reading('none', '', (), score, rival, ident, why=('empty slot like the backdrop sample ' if empty else 'known no-shield icon: ') + entry.get('note', ident), confirm=empty)
     if kind == 'lock':
         return Reading(kind, param, (), score, rival, ident, why='runes are locked: the lock glow on the board is read by turn.py (mark_info)')
+    if kind == 'start_end':
+        return Reading(kind, '', (), score, rival, ident, why='the GO and END marks of the board give --start and --end (turn.mark_info)')
     return Reading(kind, '', (), score, rival, ident, why=entry.get('param', ''))
 
 
@@ -451,7 +454,7 @@ def read(frame):
     (read_side). A side mark adds its flags; an empty slot with a timed mark is that mark; a strip that holds something unexplained makes the wave
     `unknown` (an empty slot is `none` only with a quiet strip). Never raises for a picture that does not show an icon."""
     slot = read_slot(frame)
-    if slot.kind in ('puzzle', 'start_end', 'time_cut') or locate_cd(frame)[0] is None:
+    if slot.kind in ('puzzle', 'time_cut') or locate_cd(frame)[0] is None:
         return slot    # a stop of its own, whatever else is on the screen
     marks, issue = read_side(frame)
     if issue:

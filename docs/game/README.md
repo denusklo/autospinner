@@ -16,6 +16,6 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | Arena defender skill icons: what `turn.py` reads next to the enemy and what it does for each kind (work order 72) | [defender-icons.md](defender-icons.md), `defender_eval.py table`, `turn.py --help` (DEFENDER SKILL ICON) |
 | A judge model answers a rune question first, the user confirms later: modes, provisional answers, what they may open per device class, benchmark (work order 76) | [judge.md](judge.md), [judge-benchmark.md](judge-benchmark.md), `ask_user.py --help`, `judge.py --help` |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
-| What do the rune states mean (frozen, iced, race rune, hurricane, glass shield 加護 and what a wave does with it ...)? | [rune-states.md](rune-states.md) |
+| What do the rune states mean (frozen 冰封, iced 凍結, yellow position brackets, race rune, hurricane, glass shield 加護 and what a wave does with it ...)? | [rune-states.md](rune-states.md) |
 | What is built, proven live or open; unbuilt mechanics | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |
 | What does the solver do today? | [algorithm.js](../../algorithm.js), [verify.js](../../verify.js) |

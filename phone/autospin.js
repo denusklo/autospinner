@@ -2311,12 +2311,16 @@ async function mainSolve() {
     const buf = fs.readFileSync(0);
     if (buf.length !== 1080 * 2340 * 4) throw Error('Incomplete turn frame');
     // Only a frame with no detected puzzle edges is eligible for ordinary play.
-    const { detectOutline } = require('./puzzle-outline');
+    const { detectOutline, detectBrackets } = require('./puzzle-outline');
     try {
-      const outline = detectOutline((x, y) => {
+      const pixelAt = (x, y) => {
         const i = (1080 * y + x) * 4;
         return [buf[i], buf[i + 1], buf[i + 2]];
-      }, { allowMissing: true });
+      };
+      // Work order 77: yellow position brackets (符石轉光) are information only and no outline (puzzle-outline.js).
+      const brackets = detectBrackets(pixelAt);
+      if (brackets.size) console.log('[TOS] POSITION_CELLS=' + [...brackets].sort((a, b) => a - b).map(i => `${i % 6},${Math.floor(i / 6)}`).join(' ') + ' (yellow position brackets: information only, the runes inside play as their colour; the wave rule is a plan note)');
+      const outline = detectOutline(pixelAt, { allowMissing: true, brackets });
       if (outline !== null) {
         console.log(`[TOS] ABORT=puzzle_outline cells=${outline.join(',')}`);
         return;

@@ -27,6 +27,16 @@ Work order 44 (review_queue states `no_solvable` and `locked`):
         board glow and there are at least LOCK_MIN_RUNES of them (the lock covers every rune of the colour). The glow
         pulses: a board at the dim end of the pulse is not recognised and then refuses (safe side). Only Wood
         was seen; no other colour is recognised.
+
+Work order 77 (user, 2026-12-12, shown the picture p01.png of emulator tour 2; the skill 符石轉光 says "at the end of the turn every rune of
+the same kind as the runes at the specified positions becomes Light"):
+  POSITION yellow corner brackets around a cell: "the brackets mark those specified positions and are only information; the runes inside
+        play normally" (user: "correct"). Four olive-yellow blocks (RGB about 175,168,13, 15 px on the 540x1170 frame) sit on the corners
+        of the cell. A corner patch of 12x12 px (2 px in from the cell corner) is yellow when 60 % of its pixels pass H 22-38, S >= 170, V >= 120;
+        the cell has a bracket when 3 of its 4 corner patches are yellow (the bottom ones can fade). p01.png: both bracket cells 0.82-0.90 on
+        all four corners, the cells next to them at most 0.18 on two; no other cell of the saved boards (see test_wo77.py). The rune inside is
+        read like the rune under a skull (base colour of the disc). phone/puzzle-outline.js has the same test (detectBrackets) so that the
+        puzzle-outline detector does not take the glow lines of a bracket for an outline.
 """
 from pathlib import Path
 
@@ -46,6 +56,10 @@ LOCK_V = 210
 LOCK_VHI = 0.5
 LOCK_WHITE_MAX = 0.02
 LOCK_MIN_RUNES = 3
+POSITION_SHARE = 0.6
+POSITION_CORNERS = 3
+POSITION_PATCH = 12
+POSITION_INSET = 2
 LETTERS = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
 _ANGLES = np.deg2rad(np.arange(0, 360, 3))
 _templates = {}
@@ -129,14 +143,29 @@ def find_end(frame):
     return int(x), int(y)
 
 
-def has_skull(frame, x, y):
+def skull_score(frame, x, y):
     corner = cv2.cvtColor(cell_of(board(frame), x, y)[30:90, 30:90], cv2.COLOR_BGR2GRAY)
-    return float(cv2.matchTemplate(corner, template('skull'), cv2.TM_CCOEFF_NORMED).max()) >= SKULL_MIN
+    return float(cv2.matchTemplate(corner, template('skull'), cv2.TM_CCOEFF_NORMED).max())
 
 
-def base_colour(frame, x, y, skull=False, tag=False, glow=False):
+def has_skull(frame, x, y):
+    return skull_score(frame, x, y) >= SKULL_MIN
+
+
+# Work order 77 round 2: the lower-right corner block of a position bracket covers part of a Pandora skull (real skull 0.94 plain, 0.73 with a block painted over it);
+# inside brackets a skull is looked for with this lower limit (measured: no rune without a skull scores above 0.44 on p01, the two phone frames with brackets and the plain boards).
+SKULL_IN_BRACKET_MIN = 0.55
+
+
+def skull_in_bracket(frame, x, y):
+    return skull_score(frame, x, y) >= SKULL_IN_BRACKET_MIN
+
+
+def base_colour(frame, x, y, skull=False, tag=False, glow=False, iced=False):
     """Base colour name of the rune from its uncovered part: the median hue of saturated, not-too-bright pixels
-    of the central disc, without the skull corner and without white or spike pixels."""
+    of the central disc, without the skull corner and without white or spike pixels. ICED (work order 77): a partly iced rune shows only
+    its top; the ice crystals (white and deep blue shards) cover the lower part and would pull the hue to blue, so only the rows 0-38 of the cell count
+    (the top of the cell: fz01.png of the emulator, six Light runes, and the saved iced crops of five colours read right; see test_wo77.py)."""
     c = cell_of(board(frame), x, y).copy()
     hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(int) for i in range(3))
@@ -144,6 +173,11 @@ def base_colour(frame, x, y, skull=False, tag=False, glow=False):
     mask = (np.hypot(yy - 45, xx - 45) <= 30) & (s >= 70) & (v >= 80) & (v <= (255 if glow else 235))
     if skull:
         mask &= ~((yy >= 40) & (xx >= 45))
+    if iced:
+        # Work order 77 round 2: only rune colour counts, never the ice (white crystal pixels, blue shards): a hue read from ice would be a made-up colour.
+        ice = (s <= 110) & (v >= 170) & (c[..., 0].astype(int) >= c[..., 2].astype(int) - 5)
+        shard = (h >= 112) & (h <= 135) & (s >= 150)
+        mask &= (yy <= 38) & ~ice & ~shard & (s >= 100)
     if tag:
         mask &= ~((yy >= 18) & (yy <= 72) & (xx >= 12) & (xx <= 80) & (s < 120))
     if int(mask.sum()) < 150:
@@ -195,6 +229,30 @@ def find_noentry(frame):
     return found
 
 
+def position_cells(frame):
+    """The set of (x, y) cells with yellow corner brackets (work order 77), {} when none."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV).astype(int)
+    yellow = (hsv[..., 0] >= 22) & (hsv[..., 0] <= 38) & (hsv[..., 1] >= 170) & (hsv[..., 2] >= 120)
+    last = 90 - POSITION_INSET - POSITION_PATCH
+    found = set()
+    for y in range(5):
+        for x in range(6):
+            corners = 0
+            for oy in (POSITION_INSET, last):
+                for ox in (POSITION_INSET, last):
+                    patch = yellow[90*y + oy:90*y + oy + POSITION_PATCH, 90*x + ox:90*x + ox + POSITION_PATCH]
+                    corners += float(patch.mean()) >= POSITION_SHARE
+            if corners >= POSITION_CORNERS:
+                found.add((x, y))
+    return found
+
+
+def find_position(frame):
+    """{(x, y): base colour name or None} of the runes inside yellow position brackets (information only: they play as that colour)."""
+    return {cell: base_colour(frame, *cell) for cell in sorted(position_cells(frame), key=lambda c: (c[1], c[0]))}
+
+
 def find_locked(frame):
     """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
     wood, glowing = [], []
@@ -212,14 +270,15 @@ def find_locked(frame):
 
 class Marks:
     """What analyse() found. go and end are (x, y) or None; skulls is a set of (x, y); noentry and locked map
-    (x, y) to the base colour name of the rune under the sign or glow."""
-    def __init__(self, go, end, skulls, noentry=None, locked=None):
+    (x, y) to the base colour name of the rune under the sign or glow; position maps (x, y) to the base colour of the rune inside yellow brackets."""
+    def __init__(self, go, end, skulls, noentry=None, locked=None, position=None):
         self.go, self.end, self.skulls = go, end, skulls
         self.noentry, self.locked = noentry or {}, locked or {}
+        self.position = position or {}   # work order 77: yellow position brackets, {(x, y): base colour or None}
 
     def explained(self):
         """Every cell that a known mark explains."""
-        cells = set(self.skulls) | set(self.noentry) | set(self.locked)
+        cells = set(self.skulls) | set(self.noentry) | set(self.locked) | set(self.position)
         return cells | {c for c in (self.go, self.end) if c}
 
 
@@ -227,4 +286,4 @@ def analyse(frame):
     go = find_go(frame)
     end = find_end(frame) if go else None
     skulls = {(x, y) for y in range(5) for x in range(6) if has_skull(frame, x, y)}
-    return Marks(go, end, skulls, find_noentry(frame), find_locked(frame))
+    return Marks(go, end, skulls, find_noentry(frame), find_locked(frame), find_position(frame))

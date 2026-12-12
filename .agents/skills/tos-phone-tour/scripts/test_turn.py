@@ -544,7 +544,7 @@ class TurnTests(unittest.TestCase):
         plan=self.dir/'plan.json'; plan.write_text(json.dumps(s)); turn.wave_id.record(plan,s,1,clean,skill='1926',x=82)
         unsafe=clean.copy(); turn.tiles(drag.board(unsafe))[0][:]=turn.screen.read_frame(turn.HERE/'fixtures/turn-frozen-skull.png')
         self.args=[str(self.dir),'--plan',str(plan)]; self.solver(); self.frames=[unsafe,clean,clean]
-        r=self.cli(); self.assertRegex(r['reason'],'unknown_or_special_cell:0,0|unknown-or-special 0,0'); self.assertEqual(r['sent'],0)
+        r=self.cli(); self.assertRegex(r['reason'],'unknown_or_special_cell:0,0|unknown-or-special 0,0|iced_answer_missing:0,0'); self.assertEqual(r['sent'],0)
         self.assertEqual(len(self.frames),2); self.write.assert_not_called()
 
     def test_auto_start_refuses_old_team_or_helper_scene(self):
@@ -612,7 +612,7 @@ class TurnTests(unittest.TestCase):
                 if case=='frozen': post(cv2.cvtColor(settled,cv2.COLOR_BGR2RGB).tobytes())
             self.write.reset_mock(); self.observe.side_effect=observe; r=self.independent_cli('--max-turns','2')
             self.assertEqual((r['exit'],r['sent']),(2,1),r)
-            if case=='frozen': self.assertRegex(r['reason'],'unknown_or_special_cell:0,0|unknown-or-special 0,0')
+            if case=='frozen': self.assertRegex(r['reason'],'unknown_or_special_cell:0,0|unknown-or-special 0,0|iced_answer_missing:0,0')
             else: self.assertEqual(r['reason'],turn.UNCHANGED)
             self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1,r)
             self.assertFalse((Path(r['log']).parent/'turn-002.log').exists())
@@ -661,7 +661,7 @@ class TurnTests(unittest.TestCase):
             self.write.reset_mock()
             r = self.independent_cli()
             self.assertEqual((r['exit'],r['sent']),(2,1),r)
-            self.assertRegex(r['reason'],'final_board:.*(unknown.or.special|ABORT=)')
+            self.assertRegex(r['reason'],'final_board:.*(unknown.or.special|ABORT=|iced_answer_missing)')
             self.assertFalse((Path(r['log']).parent/'turn-002.log').exists())
             self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
 
@@ -1098,7 +1098,7 @@ class TurnTests(unittest.TestCase):
             self.assertGreaterEqual(len(samples),4)
             self.assertEqual((r['exit'],r['sent'],r['screen_confirmed']),(2,1,True),r)
             self.assertTrue(r['reason'].startswith('post_release:'),r)
-            self.assertRegex(r['reason'], 'unknown_or_special_cell:0,0|ABORT=unknown-or-special 0,0')
+            self.assertRegex(r['reason'], 'unknown_or_special_cell:0,0|ABORT=unknown-or-special 0,0|iced_answer_missing:0,0')
             self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list),1)
             out = Path(r['log']).parent
             self.assertFalse((out/'turn-002.log').exists())

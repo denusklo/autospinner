@@ -135,6 +135,10 @@
         "avoid-clear-penalty": {
           "type": "string",
           "pattern": "^[0-9]{1,2}$"
+        },
+        "shield-rule": {
+          "type": "string",
+          "pattern": "^(?:clear_all|keep_one|keep:[1-9]|clear_none)$"
         }
       },
       "additionalProperties": false,
@@ -254,6 +258,10 @@
               "avoid-clear-penalty": {
                 "type": "string",
                 "pattern": "^[0-9]{1,2}$"
+              },
+              "shield-rule": {
+                "type": "string",
+                "pattern": "^(?:clear_all|keep_one|keep:[1-9]|clear_none)$"
               }
             },
             "additionalProperties": false,
@@ -358,6 +366,17 @@
                       ]
                     },
                     "minItems": 1
+                  },
+                  "start": {
+                    "type": "string",
+                    "enum": [
+                      "white",
+                      "water",
+                      "fire",
+                      "wood",
+                      "light",
+                      "dark"
+                    ]
                   }
                 },
                 "additionalProperties": false,
@@ -455,7 +474,8 @@
             "enum": [
               "locked",
               "no_solvable",
-              "start_end"
+              "start_end",
+              "shield"
             ]
           },
           "action": {

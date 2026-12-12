@@ -7,7 +7,7 @@ user's answer for ONE such cell names the KIND. This module says, for a frame, w
   sticky   glow haze over the symbol (a touch stops the move). Cell level: low saturation and a bright, flat centre
            (`haze`), the cell is not in a beam row and not a shield, and its look is close to an exemplar of sticky
            (the crops of the user's answers, plus the saved examples in fixtures/state-kinds).
-  blessed  the glass shield sprite (加護). Cell level: the pale rim of the shield matches the template that is the
+  blessed  the glass shield sprite (加護; work order 74: ONE state with the old `shield`, user 2026-12-12 "the 2 shield are the same"). Cell level: the pale rim of the shield matches the template that is the
            median of the saved blessed crops (rim pixels outside the central symbol), and no pale pixels lie off the rim.
   frozen   (work order 73) the FULL ice crystal: white and deep-blue ice shards over the whole cell with a dark-blue rim; only a faint
            tint of the rune colour shows through (a frozen rune: it can be moved, it never dissolves, it blocks a line; user, 2026-12-09

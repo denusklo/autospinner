@@ -24,6 +24,7 @@ while (( $# )); do
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
     --combo-policy) pattern='^(auto|off)$' ;;
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
+    --shield-rule) pattern='^(clear_all|keep_one|keep:[1-9]|clear_none)$' ;;   # work order 74: the decision of the wave for the glass-shield (加護) runes
     --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
     --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
     --start|--end) pattern='^[0-5],[0-4]$' ;;

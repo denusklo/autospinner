@@ -95,6 +95,32 @@ class Schema(unittest.TestCase):
         self.refuse('outside range', flow={'scene': 10921})
         self.refuse('invalid text', replace={'colour': 'purple'})
 
+    def test_casts_after_wave_one_need_the_start_flow(self):
+        """Review 75 M1: 「若場上已存有脈流時則不變」: the flow of an earlier wave can still be on, so wave 2 or later must name the start flow."""
+        def two_waves(flow):
+            def change(w):
+                w.update(mode='agent', note='Cast.', mechanics={'flow': flow})
+            plan = json.loads(plan_copy(self.tmp.name, lambda w: None).read_text(encoding='utf-8'))
+            plan['waves'] = plan['waves'][:1]
+            second = json.loads(json.dumps(plan['waves'][0])); second['wave'] = 2
+            change(second)
+            plan['waves'].append(second)
+            path = Path(self.tmp.name) / 'two.json'
+            path.write_text(json.dumps(plan), encoding='utf-8')
+            return path
+        with self.assertRaises(ValueError) as caught:
+            stage_plan.load(two_waves({'scene': 10922, 'casts': ['water']}))
+        self.assertIn('need flow.start', str(caught.exception))
+        loaded = stage_plan.load(two_waves({'scene': 10922, 'casts': ['water'], 'start': 'water'}))
+        self.assertIn('start flow water', stage_plan.handoff(loaded, loaded['waves'][1]))
+        with self.assertRaises(ValueError) as caught:   # a Fire flow is on: a Water member cannot cast first
+            stage_plan.load(two_waves({'scene': 10922, 'casts': ['water'], 'start': 'fire'}))
+        self.assertIn('cannot cast while the flow is fire', str(caught.exception))
+        with self.assertRaises(ValueError):   # start without casts
+            stage_plan.load(two_waves({'scene': 10922, 'start': 'water'}))
+        # the first wave starts white (a flow is added on entry when none exists)
+        self.assertEqual(stage_plan.load(plan_copy(self.tmp.name, lambda w: w.update(mode='agent', mechanics={'flow': {'scene': 10922, 'casts': ['water']}})))['waves'][0]['mode'], 'agent')
+
     def test_arena_plans_do_not_take_the_field(self):
         with self.assertRaises(ValueError) as caught:
             stage_plan.load(plan_copy(self.tmp.name, lambda w: w.update(mechanics={'replace': {'colour': 'd'}}), kind='arena'))
@@ -105,7 +131,7 @@ class Schema(unittest.TestCase):
             w.update(mode='agent', note='Cast first.', mechanics={'flow': {'scene': 10926, 'casts': ['water', 'fire']}})
         plan = stage_plan.load(plan_copy(self.tmp.name, agent))
         text = stage_plan.handoff(plan, plan['waves'][0])
-        self.assertIn('[mechanics: flow WS10926 脈流 - 五屬; casts water: white->fire, fire: fire->wood', text)
+        self.assertIn('[mechanics: flow WS10926 脈流 - 五屬; start flow white (read the field flow before the first cast); casts water: white->fire, fire: fire->wood', text)
 
 
 class FlowRules(unittest.TestCase):
@@ -448,6 +474,18 @@ class FrameModes(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, text + proc.stderr.decode())
         self.assertRegex(text, r'COLOUR_RUNES_RESULT=Water:\d+/4 ok')
         turn.parse_plan(0, text)
+
+    def test_merge_with_work_order_74_keeps_both_flag_families(self):
+        """Review 75 M2: the frame-mode whitelist takes the shield mark `d@` and --shield-rule of work order 74 AND the mechanic flags of 75."""
+        source = (turn.PHONE / 'autospin.js').read_text(encoding='utf-8')
+        self.assertIn('(?:#[1-3]?|@)?', source)
+        self.assertIn('--shield-rule=', source)
+        self.assertIn('l-groups|squares|colour-runes', source)
+        for flags in (['--mark-cells=0,0:d@', '--shield-rule=clear_all'], ['--l-groups=1', '--max-moves=30']):
+            proc = self.run_node('--turn-frame', '--dry', '--raw-board-log', *flags)
+            self.assertNotIn('Use --turn-frame only', (proc.stdout + proc.stderr).decode('utf-8', 'replace'), flags)
+        self.assertIn('--l-groups', turn.POLICY_PINS)
+        self.assertTrue(hasattr(turn, 'shield_marks'))   # work order 74 is in the tree
 
     def test_other_targets_are_refused_in_frame_mode(self):
         proc = self.run_node('--turn-frame', '--dry', '--raw-board-log', '--l-groups=1', '--first-combos=5+')

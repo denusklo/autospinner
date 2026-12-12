@@ -1,7 +1,7 @@
 """One STATUS line per move, read by code from the frame after the move (work order 56).
 
 STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
-       board=ordinary|special:<cells; a frozen rune is frozen@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
+       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a glass shield shield@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
        [defender=<kind>]
 
 defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
@@ -117,6 +117,16 @@ def _frozen_cells(frame):
         return set()
 
 
+def _shield_cells(frame):
+    """Work order 74: the cells that look like a glass shield (加護, state_kinds kind blessed); an unreadable frame gives none."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+    try:
+        import state_kinds
+        return {c for c, kinds in state_kinds.recognise(frame).cells.items() if any(s.state == 'blessed' and s.confident for s in kinds)}
+    except Exception:
+        return set()
+
+
 def read_board(frame):
     """(board text, marks text or None) from a native 540x1170 frame. '?' when a reader refuses."""
     import marks
@@ -137,12 +147,14 @@ def read_board(frame):
     cells -= set(enhanced)                       # confirmed enhanced runes play as their base colour
     frozen = _frozen_cells(frame)                # work order 73: ice mounds (state_kinds): `frozen@x,y`, answered or not
     cells -= frozen
+    shield = _shield_cells(frame)                # work order 74: glass shields (state_kinds): `shield@x,y`, answered or not
+    cells -= shield
     skulls = set(found.skulls)
     cells -= skulls & cells                      # a Pandora skull: known mark, reported separately
     other = (set(found.noentry) | set(found.locked) | {c for c in (found.go, found.end) if c}) | cells
-    if other or frozen:
+    if other or frozen or shield:
         order = lambda c: (c[1], c[0])   # noqa: E731
-        return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)]), None
+        return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)] + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)]), None
     return 'ordinary', ('skull:' + '+'.join(f'{x},{y}' for x, y in sorted(skulls, key=lambda c: (c[1], c[0])))) if skulls else None
 
 

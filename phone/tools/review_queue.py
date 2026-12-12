@@ -26,7 +26,19 @@ STATES=('normal','enhanced','frozen','fogged','shocked','locked','weathered','bu
 # (frozen, race_mark) until examples of each level or race exist. elf_mark is the old spelling of race_mark with race 妖精類.
 FROZEN_LEVELS=('level 1','level 2','level 3','not sure')
 RACES=('神族','魔族','人類','獸類','龍類','妖精類','機械族','not sure')
-LEGACY_STATES={'elf_mark':('race_mark',{'race':'妖精類'})}
+# Work order 74 (user, 2026-12-12, shown the two example pictures): "the 2 shield are the same". `shield` (the old state) and `blessed` (work order 62)
+# are ONE state, a glass shield (加護), stored under the name `blessed`. `shield` stays a valid stored state and is never rewritten; it reads as `blessed`.
+LEGACY_STATES={'elf_mark':('race_mark',{'race':'妖精類'}),'shield':('blessed',{})}
+MERGED_STATES={'shield':'blessed'}   # old name -> the name of the one state (rules and exemplars treat both names alike: known_states.py)
+
+
+def canonical_states(names):
+    """The state names with the merged old names read as the one state, in order, no repeats ('shield;briar' -> ['blessed', 'briar'])."""
+    out=[]
+    for name in names:
+        name=MERGED_STATES.get(name,name)
+        if name not in out: out.append(name)
+    return out
 
 
 def clean_extra(states,extra):

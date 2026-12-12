@@ -7,7 +7,7 @@ says what to read. Pure functions, no device imports (a Python first-batch simul
 
 Wave field (all keys optional, at least one):
   aura    {kind: cold|thunder|flame|yin|yang, layers: 5..30 step 5 (entry layers), mark: colour, survival: text (thunder only)}
-  flow    {scene: 10922..10927, required: water|fire|wood|light|dark|non-white, casts: [caster attribute, ...]}
+  flow    {scene: 10922..10927, required: water|fire|wood|light|dark|non-white, casts: [caster attribute, ...], start: white|attribute (the flow on entry; required for casts in wave 2 or later)}
   replace {colour: w|f|g|l|d|h|random}
   l-shield{groups: 1..3, colour: w|f|g|l|d|h (optional)}
   spirit  {size: 3|4, colour: w|f|g|l|d|h|any, drain: 1..10 layers per enemy attack}
@@ -40,6 +40,8 @@ AURA = {
                  quote='「無法對敵人造成傷害、消耗」「敵人回復相等於該傷害、消耗的血量」「敵人不會被附上狀態」',
                  rule='damage is nullified and heals the enemy: save damage skills for the next turn; clear the marked runes'),
 }
+# NOTE (review 75 L): only the 寒 mark text (冰炎印記 - 木, ES7857) is quoted; that ALL runes of the colour carry the mark is applied to the other four families by analogy,
+# and protected at run time by the check marked == board count of the colour (aura:marked_differs_from_board).
 # Marked runes: 「每回合所有<colour>符石 ⇒ 添加…印記」 = every rune of the paired colour carries the mark, so the marked count of a turn is the count of that colour.
 FLOW_TEXT = ('「進場時，添加白芒脈流；若場上已存有脈流時則不變」「與當前脈流不同屬性的成員 (不包括白芒脈流) ⇒ 不能發動主動技能」「召喚師死亡後 ⇒ 重置為白芒脈流」')
 FLOW_SCENES = {
@@ -77,7 +79,7 @@ def schema(obj, arr, num, string, text):
     """The JSON Schema object of the wave field (stage_plan.py supplies its own builders)."""
     return obj(dict(
         aura=obj(dict(kind=dict(type='string', enum=list(AURA)), layers=num(5, 30), mark=string(COLOUR_RE), survival=text), ['kind', 'layers', 'mark']),
-        flow=obj(dict(scene=num(10922, 10927), required=dict(type='string', enum=list(ATTRS) + ['non-white']), casts=arr(dict(type='string', enum=list(ATTRS)), 1)), []),
+        flow=obj(dict(scene=num(10922, 10927), required=dict(type='string', enum=list(ATTRS) + ['non-white']), casts=arr(dict(type='string', enum=list(ATTRS)), 1), start=dict(type='string', enum=['white'] + list(ATTRS))), []),
         replace=obj(dict(colour=string(r'(?:' + COLOUR_RE + r'|random)')), ['colour']),
         **{'l-shield': obj(dict(groups=num(1, 3), colour=string(COLOUR_RE)), ['groups'])},
         spirit=obj(dict(size=dict(type='integer', enum=[3, 4]), colour=string(r'(?:' + COLOUR_RE + r'|any)'), drain=num(1, 10)), ['size', 'colour', 'drain']),
@@ -133,7 +135,12 @@ def validate(wave, flags, index, kind='pve'):
                 raise ValueError(f'{where}: casts need the scene (WS10922 to 10927)')
             if wave['mode'] == 'ordinary':
                 raise ValueError(f'{where}: planned casts need mode agent (the fast loop casts no active skill)')
-            flow_plan(flow['scene'], flow['casts'])
+            # 「進場時，添加白芒脈流；若場上已存有脈流時則不變」: white on entry only when no flow exists, and a flow of an earlier wave can still be on
+            if index > 1 and 'start' not in flow:
+                raise ValueError(f'{where}: casts in wave {index} need flow.start (the flow of the earlier wave may still be on; the operator reads it before the first cast)')
+            flow_plan(flow['scene'], flow['casts'], flow.get('start', 'white'))
+        elif 'start' in flow:
+            raise ValueError(f'{where}: flow.start belongs to planned casts')
     if 'spirit' in mech and 'aura' in mech:
         raise ValueError(f'{where}: spirit and aura both need the reading `layers` (two different counters): one wave, one counter')
 
@@ -367,7 +374,8 @@ def note(wave):
     if flow and 'scene' in flow:
         parts.append(f'flow WS{flow["scene"]} {FLOW_SCENES[flow["scene"]][0]}')
         if 'casts' in flow:
-            parts.append('casts ' + ', '.join(f'{c}: {b}->{a or "?"}' for c, b, a, _ in flow_plan(flow['scene'], flow['casts'])))
+            parts.append(f'start flow {flow.get("start", "white")} (read the field flow before the first cast)')
+            parts.append('casts ' + ', '.join(f'{c}: {b}->{a or "?"}' for c, b, a, _ in flow_plan(flow['scene'], flow['casts'], flow.get('start', 'white'))))
     if flow and 'required' in flow:
         parts.append('required flow ' + flow['required'])
     for key in ('aura', 'l-shield', 'spirit', 'replace'):

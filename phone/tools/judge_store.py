@@ -212,6 +212,7 @@ def user_answered(row):
 
 
 # ---------------------------------------------------------------------------------------------------- THE identity rule (work order 79 round 4)
+_DIGESTS = {}
 _BOARDS = {}   # (frame path, mtime, size, other path, mtime, size) -> bool: the unchanged-board test of two frames
 
 
@@ -220,11 +221,22 @@ def _stat(path):
     return str(path), st.st_mtime_ns, st.st_size
 
 
+def _digest(path):
+    """sha256 of a frame file, kept per (path, mtime, size)."""
+    key = _stat(path)
+    if key not in _DIGESTS:
+        from rune_data import digest
+        _DIGESTS[key] = digest(Path(path))
+    return _DIGESTS[key]
+
+
 def same_board_frames(path_a, path_b, cell=(0, 0)):
-    """True when the frames A and B show the same board: the other 29 cells of A pass the tolerant unchanged-board test of work order 57 against the frame B
-    (`board_answers.same_board`, the function that rule b of turn.py uses; the pixel test is `turn.answer_pixels`). The cell in question itself is left
-    out: a special rune (a glow, a crystal) may look different on two captures, and that must not make the board another board. Raises OSError /
-    ValueError when a frame cannot be read or compared."""
+    """True when the frames A and B show the same board: the cells of A pass the tolerant unchanged-board test of work order 57 against the frame B
+    (`board_answers.same_board` with `turn.answer_pixels`, the function and the limits that rule b of turn.py uses, nothing added). What rule b does with
+    its `skip` (the cells that a known mark explains: they animate and are not compared), this function does too: SKIP is the cell in question (a
+    special rune may look different on two captures) and every cell that `state_kinds.recognise` names in either frame (a sticky glow pulses, a crystal,
+    a shield, a beam row; measured on the real frames relic-run 138, 139, w2ref-up: the two sticky runes). Raises OSError / ValueError when a frame
+    cannot be read or compared (both frames are decoded here, so that either error raises)."""
     key = _stat(path_a) + _stat(path_b) + tuple(cell)
     if key not in _BOARDS:
         import cv2
@@ -232,14 +244,24 @@ def same_board_frames(path_a, path_b, cell=(0, 0)):
         if str(scripts) not in sys.path:
             sys.path.insert(0, str(scripts))
         import board_answers
+        import state_kinds
         import turn
         from rune_data import cells, frame
+        images = []
+        for path in (path_a, path_b):
+            image = cv2.imread(str(path))
+            if image is None or image.shape not in ((1170, 540, 3), (2340, 1080, 3)):
+                raise ValueError(f'{Path(path).name} is not a board frame')
+            images.append(image)
         board = [cv2.resize(c, (90, 90), interpolation=cv2.INTER_AREA) for c in cells(frame(Path(path_a), True))]
         if len(board) != 30:
             raise ValueError('not a board')
-        first = (0, 0) if tuple(cell) != (0, 0) else (1, 0)   # same_board always compares its `first` cell: name a cell that is not the one in question
+        skip = {tuple(cell)}
+        for image in images:
+            skip.update(state_kinds.recognise(image).cells)
+        first = next((c for c in ((0, 0), (1, 0)) if c not in skip), (0, 0))   # same_board always compares its `first` cell: name one that is not skipped
         _BOARDS[key] = bool(board_answers.same_board(board, dict(files=dict(pre=str(path_b)), col=first[0], row=first[1]),
-                                                     lambda c, saved, bottom=False: turn.answer_pixels(c, saved, bottom), {}, skip={tuple(cell)}))
+                                                     lambda c, saved, bottom=False: turn.answer_pixels(c, saved, bottom), {}, skip=skip))
     return _BOARDS[key]
 
 
@@ -255,15 +277,36 @@ def same_rune(review, key, other, unreadable=False):
             return False
         if a.get('frame') and a.get('frame') == b.get('frame'):
             return True   # the very same frame
+        for meta in (a, b):   # the file must still be the frame of its question (a capture written over the same name is not)
+            if not meta.get('frame') or _digest(meta['files']['pre']) != meta['frame']:
+                raise ValueError('the frame of the question changed or is missing')
         return same_board_frames(a['files']['pre'], b['files']['pre'], (a['col'], a['row']))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError):
         return unreadable
 
 
+def _hash(review, key):
+    try:
+        return q.item(review, key).get('crop_hash') or None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def same_input(review, key, other):
+    """True when the crops of the two items have the same pixels. This is NOT an identity of the rune (equal pixels on another board are another rune, so
+    nothing is settled by it). It is the rule of the cache (review 76 round 2 M1, restored in work order 79 round 5, refusing side only): the judge cache is
+    keyed by the crop pixels, so an input that the user has decided about (answered with a rune answer, or rejected as wrong) must not be answered by the
+    judge again, on any board."""
+    mine = _hash(review, key)
+    return bool(mine and mine == _hash(review, other))
+
+
 def pixel_block(review, key, record=None):
     """Why the item KEY takes no provisional answer, or '' (the ask side of the one identity rule; no model call is made when it says why):
       - the user answered, in any way (a rune answer of any state or handling, on hold, free text), an item that is THE SAME RUNE (same_rune): the user decides;
-      - RECORD (when given) repeats the type and states of an answer that the user called WRONG for the same rune: a rejected answer does not come back.
+      - the user gave a rune answer for an item with the same crop pixels (same_input, any board): the cache rule;
+      - RECORD (when given) repeats the type and states of an answer that the user called WRONG for the same rune, or for the same crop pixels (same_input,
+        any board: the judge cache would hand the rejected answer back): a rejected answer does not come back.
     A frame that cannot be compared refuses."""
     try:
         q.item(review, key)
@@ -273,10 +316,12 @@ def pixel_block(review, key, record=None):
     for other, row in rows.items():
         if other != key and user_answered(row) and same_rune(review, key, other, unreadable=True):
             return f'the user answered the same rune on another capture of this board (item {other[:12]}): the user decides, the judge is not asked'
+        if other != key and row.get('label') and not row.get('answer') and same_input(review, key, other):
+            return f'the user answered the same pixels (item {other[:12]}): the answer covers them, the judge is not asked'
     if record is not None:
         for other, old in load(review).items():
-            if other != key and old['status'] == 'wrong' and (old['base'], old['states']) == (record['base'], record['states']) and same_rune(review, key, other, unreadable=True):
-                return f'the user called this answer ({label_of(old)}) wrong for the same rune (item {other[:12]}); a rejected answer does not come back'
+            if other != key and old['status'] == 'wrong' and (old['base'], old['states']) == (record['base'], record['states']) and (same_rune(review, key, other, unreadable=True) or same_input(review, key, other)):
+                return f'the user called this answer ({label_of(old)}) wrong for the same rune or the same pixels (item {other[:12]}); a rejected answer does not come back'
     return ''
 
 
@@ -483,7 +528,7 @@ def usable(review, policy, klass):
         if record['status'] != 'provisional':
             continue
         # a `wrong` verdict covers every judge answer for THE SAME RUNE with the same type and states (belt and braces for a record written without the sibling pass)
-        if any((r['base'], r['states']) == (record['base'], record['states']) and same_rune(review, k, key, unreadable=True) for k, r in wrong):
+        if any((r['base'], r['states']) == (record['base'], record['states']) and (same_rune(review, k, key, unreadable=True) or same_input(review, k, key)) for k, r in wrong):
             continue
         ok, _ = decide(review, record, policy, klass)
         if not ok:
@@ -512,6 +557,7 @@ def provisional_entries(review, entries, provisional, portable=()):
     rune, another board or another run is never touched; a card item never counts."""
     import labelled
     have = set(portable)
+    labelled_keys = set()   # the user's rune answers (not free text): their crop pixels are covered everywhere (same_input)
     answered = []   # the keys of the user's rows for rune items (any state, any handling, held or not, free text)
     for key, row in entries:
         if not user_answered(row):
@@ -523,6 +569,7 @@ def provisional_entries(review, entries, provisional, portable=()):
             answered.append(key)
             if row.get('source') == 'user' and row.get('label') and not row.get('answer'):
                 have.add(labelled.sample_key(meta))
+                labelled_keys.add(key)
         except (OSError, ValueError, KeyError, TypeError):
             continue
     out = []
@@ -533,7 +580,8 @@ def provisional_entries(review, entries, provisional, portable=()):
             continue
         if sample in have:
             continue
-        mine = next((k for k in answered if k != row['id'] and same_rune(review, row['id'], k, unreadable=True)), None)
+        mine = next((k for k in answered if k != row['id'] and (same_rune(review, row['id'], k, unreadable=True)
+                                                              or (k in labelled_keys and same_input(review, row['id'], k)))), None)
         if mine:
             print(f'PROVISIONAL judge answer {row["id"][:12]} ({label_of(record)}) dropped: the user answered the same rune on another capture of '
                   f'this board (item {mine[:12]}); the answer of the user decides', file=sys.stderr)

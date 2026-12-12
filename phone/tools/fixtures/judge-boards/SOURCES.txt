@@ -1,0 +1,5 @@
+Work order 79 round 5. Three real phone frames of ONE board (relic-run, 2026-12-10), halved to 540x1170, from phone/screenshots/relic-run (read only):
+  relic-138.png    138.png       relic-139.png   139.png       relic-w2ref-up.png   w2ref-up.png
+Two sticky runes (cells 1,4 and 2,3) pulse between the captures; the user answered those cells three times within 16 minutes. They are the proof that
+judge_store.same_rune must treat two real captures of one board as the same board (the cells that state_kinds names are left out, like the known marks in
+turn.py rule b). Used by test_judge_79_phone.RealCaptures.

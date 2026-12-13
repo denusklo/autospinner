@@ -41,7 +41,7 @@ All six cards of P2 and P3 are collab "X" members at Lv 99 (IV All Max). The col
 
 ### P3 夢魘 ‧ 時崎狂三 (leader skill 蝕時之城, Dark; stage 炙熱的依戀)
 - Leader: Dark, 種族 and X members ATK x100, HP and RCV x3; ignores ⑥ 固定連擊盾 and DEF; clearing 狂三 or race runes refills HP to 100 percent. Battle HP 3,303,261 (s3).
-- **At entry and at the end of EVERY turn all runes become race-enhanced runes** (「進場時或回合結束時：將所有符石轉化為[種族]強化符石」). Every board shows the eye badge on all 30 cells. `spin.sh` refuses every cell every turn: **every move is a hand move**. (s3, PRESET)
+- **At entry and at the end of EVERY turn all runes become race-enhanced runes** (「進場時或回合結束時：將所有符石轉化為[種族]強化符石」). Every board shows the eye badge on all 30 cells. Until work order 85 `spin.sh` refused every cell every turn (every move was a hand move); since then the tools read the badge as its base colour (kind `race_badge`, [rune-states.md](rune-states.md); replay-proven on the six boards of stage 3, not phone-proven). (s3, PRESET)
 - **No "first 10 touched runes become the start type" rule** in P3. Touched runes become 消炎印記 runes only against an enemy with 炎之氣 (none seen).
 - Move time +3 s. **+3 combos per cleared group of X-member attribute runes (max +39)**. Probably this bonus does not count against a ≥12 連擊盾: only real combos count (**unproven**: c5 had 7 real combos and did 1 damage, and the leader got 魂暈 at c5; c6 had 8 first-batch combos, 51 shown, and won after 聖潔約會; the real total of c6 was not counted). A third reading is open: the team lines 「…無視 … 連擊護盾」 (P3 with 刻印, and P2 for [種族] and [X] members, s2 and s3 TEAM-TEXT) may name the ≥12 連擊盾; not known.
 - First batch clearing all Dark: 刻印 +1 and damage reduction to 0.

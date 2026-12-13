@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "what": "Rune kinds that the tools know from a standing rule of the user, so that no per-pixel answer is needed. One entry per kind. phone/badge-runes.js (the solver and the cell reader) and special_cells.py, turn.py, status.py (the gates) read THIS file: the rule is decided here, with its source, and not in code (work order 85). A kind with user_answer_needed true goes back to the answer store.",
+  "kinds": {
+    "race_badge": {
+      "title": "enhanced race rune (eye badge)",
+      "plays_as": "base colour",
+      "handling": "normal (no special rule)",
+      "accept": true,
+      "user_answer_needed": false,
+      "status_word": "badge",
+      "source_short": "docs/game/rune-states.md, Enhanced and Eye-badge rune (user rule 2026-12-09; named a known state on 2026-12-13)",
+      "source": [
+        "docs/game/rune-states.md, 'Enhanced': plays as its base colour (user rule, 2026-12-09).",
+        "docs/game/rune-states.md, 'Eye-badge rune (race + enhanced)': the commander named it 'a known state, base colour' on 2026-12-13; race runes are known (race_mark, rune-states.md 'Race rune').",
+        "Work order 85 (user, 2026-12-13/14): the new team slot 1-28 turns all runes into enhanced fairy race runes at entry and at the end of every turn; the tools must play these boards."
+      ],
+      "picture": {
+        "template_file": "badge-template.json",
+        "max_distance": 36.0,
+        "max_emblem_distance": 30.0,
+        "note": "Any race emblem: the test compares the RING of the badge (the dark disc and the gold ring, the same for every race), mean absolute RGB difference against the template. The emblem in the middle (eye of the preset teams and the relic run, butterfly of the fairy race of team slot 1-28) is only named; an unknown emblem is named 'other' and passes. Capture size (540x1170, enlarged): badge cells at most 17.4 (eye) and 13.7 (butterfly); frame of the full screen at most 24.9; cells without badge at least 49.5. The first test (the whole disc against an eye template) read the butterfly at 44 to 46 and refused it."
+      },
+      "colour": {
+        "min_saturation": 70,
+        "min_value": 110,
+        "body_min_radius": 22,
+        "min_pixels": 1500,
+        "min_share": 0.7,
+        "max_second_share": 0.25,
+        "hue_bands": [[0, "fire"], [11.5, "light"], [40, "wood"], [82, "water"], [126, "dark"], [157, "heart"], [176.5, "fire"]],
+        "note": "hue of the saturated pixels outside the badge disc; every pixel votes for the nearest colour band; the cell is read only when the best colour has min_share of the votes, the second at most max_second_share, and min_pixels pixels vote. Measured on the fixtures (eye and butterfly): best share 0.79 to 0.99, second 0.00 to 0.18 (a Heart has a red rim that votes for Fire), 2657 to 4000 pixels. A half-and-half blend of two runes reads best 0.51 to 0.66 and is refused; a Heart is the weak case: few of its pixels are saturated, so a blend of Fire and Heart reads 0.66 / 0.24 and the limits are set above it."
+      },
+      "refused_with": [
+        "blessed (glass shield)", "frozen", "iced", "sticky", "shot", "position brackets", "Pandora skull", "GO / END mark",
+        "no-entry sign (no_solvable)", "lock glow", "thorn", "fog", "puzzle outline", "selection prompt (hand and grid lines)",
+        "a colour that is not read with confidence", "a change of the number or the places of the badge cells between two gate captures"
+      ]
+    }
+  }
+}

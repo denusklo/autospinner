@@ -1,7 +1,7 @@
 """One STATUS line per move, read by code from the frame after the move (work order 56).
 
 STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
-       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
+       board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r, enhanced race runes (eye badge) badge:N or badge@c,r, a badge with an unsure colour badge?@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
        [defender=<kind>] [judge_used=<n>]
 
 judge_used=<n> (work order 79, only when n > 0): the turn used n PROVISIONAL judge answers (not confirmed by the user). Each use is also a line in actions.log and in
@@ -149,6 +149,8 @@ def read_board(frame):
     import marks
     import special_cells
     import turn
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
+    import badge_kind
     try:
         flagged = special_cells.inspect(frame, detail=True)
         found = marks.analyse(frame)
@@ -163,6 +165,8 @@ def read_board(frame):
     except Exception:
         enhanced = {}
     cells -= set(enhanced)                       # confirmed enhanced runes play as their base colour
+    badges = special_cells.badges_of(frame)      # work order 85: the eye-badge runes (kind race_badge) from the SAME node run: `badge:30` or `badge@c,r`, `badge?@c,r` when the colour is not confident
+    cells -= set(badges.refused) | set(badges.accepted)
     frozen = _frozen_cells(frame)                # work order 73: ice mounds (state_kinds): `frozen@x,y`, answered or not
     cells -= frozen
     shield = _shield_cells(frame)                # work order 74: glass shields (state_kinds): `shield@x,y`, answered or not
@@ -184,10 +188,11 @@ def read_board(frame):
         ('skull:' + '+'.join(f'{x},{y}' for x, y in sorted(skulls, key=order))) if skulls else '',
         ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else '') if part) or None
     other = (set(found.noentry) | set(found.locked) | {c for c in (found.go, found.end) if c}) | cells
-    if other or frozen or shield or iced or unclear:
+    badge_words = badge_kind.status_words(badges)
+    if other or frozen or shield or iced or unclear or badge_words:
         return 'special:' + '+'.join([f'{x},{y}' for x, y in sorted(other, key=order)] + [f'frozen@{x},{y}' for x, y in sorted(frozen, key=order)]
                                      + [f'iced@{x},{y}' for x, y in sorted(iced, key=order)] + [f'ice?@{x},{y}' for x, y in sorted(unclear, key=order)]
-                                     + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)]), (
+                                     + [f'shield@{x},{y}' for x, y in sorted(shield, key=order)] + badge_words), (
             ('position:' + '+'.join(f'{x},{y}' for x, y in sorted(position, key=order))) if position else None)   # the skull is not named in a special board (as before work order 77)
     return 'ordinary', marks_text
 

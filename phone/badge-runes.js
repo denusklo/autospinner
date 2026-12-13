@@ -26,6 +26,7 @@ const TYPE_OF = { water: 0, fire: 1, wood: 2, light: 3, dark: 4, heart: 5 };
 const LETTER_OF = ['w', 'f', 'g', 'l', 'd', 'h'];
 const NAME_OF = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'];
 const CELL = 90;
+const WHITE_S = 90, WHITE_V = 170;   // a white stroke of an emblem: low saturation, high value
 
 let loaded = null;
 
@@ -46,7 +47,10 @@ function load() {
       const y = row0 + j, x = col0 + i, k = (j * cols + i) * 3;
       const r = Math.hypot(x - tplFile.centre[0], y - tplFile.centre[1]);
       if (r > tplFile.ring[0] && r <= tplFile.ring[1]) ringPixels.push([x, y, rgb[k], rgb[k + 1], rgb[k + 2]]);
-      if (r <= tplFile.emblem_radius) for (const name of Object.keys(emblemRgb)) emblemPixels[name].push([x, y, emblemRgb[name][k], emblemRgb[name][k + 1], emblemRgb[name][k + 2]]);
+      if (r <= tplFile.emblem_radius) for (const name of Object.keys(emblemRgb)) {
+        const [, sat, val] = hsv(emblemRgb[name][k], emblemRgb[name][k + 1], emblemRgb[name][k + 2]);
+        emblemPixels[name].push([x, y, sat <= WHITE_S && val >= WHITE_V]);   // the white strokes of the emblem
+      }
     }
   }
   loaded = { kind, ring: ringPixels, emblems: emblemPixels, centre: tplFile.centre, emblemRadius: tplFile.emblem_radius, bands: kind.colour.hue_bands.map(([from, name]) => [from, TYPE_OF[name]]) };
@@ -84,7 +88,7 @@ function bandOf(h, bands) {
  */
 function readCell(pixel, left, top) {
   const { kind, ring, emblems, bands, centre } = load();
-  const meanDiff = pixels => {
+  const distanceTo = pixels => {
     let sum = 0;
     for (const [x, y, tr, tg, tb] of pixels) {
       const [r, g, b] = pixel(left + 2 * x, top + 2 * y);
@@ -92,13 +96,25 @@ function readCell(pixel, left, top) {
     }
     return sum / pixels.length;
   };
-  const distance = meanDiff(ring);
+  const distance = distanceTo(ring);
   if (!(distance < kind.picture.max_distance)) return { present: false, distance };
-  let emblem = 'other', nearest = kind.picture.max_emblem_distance;
+  // The emblem decides which badge it is. Dice similarity of the white strokes against each known emblem (eye, butterfly ...). A badge of the same look with another
+  // emblem (the skull of the Pandora, of briar, the curse badge) is NOT a race badge: it is no kind of ours and the cell keeps the old reading and the old rules.
+  let emblem = null, dice = 0;
   for (const [name, pixels] of Object.entries(emblems)) {
-    const d = meanDiff(pixels);
-    if (d < nearest) { nearest = d; emblem = name; }
+    let both = 0, mine = 0, theirs = 0;
+    for (const [x, y, white] of pixels) {
+      const [r, g, b] = pixel(left + 2 * x, top + 2 * y);
+      const [, sat, val] = hsv(r, g, b);
+      const cellWhite = sat <= WHITE_S && val >= WHITE_V;
+      if (cellWhite) mine++;
+      if (white) theirs++;
+      if (cellWhite && white) both++;
+    }
+    const d = (mine + theirs) ? 2 * both / (mine + theirs) : 0;
+    if (d > dice) { dice = d; emblem = name; }
   }
+  if (dice < kind.picture.min_emblem_dice) return { present: false, distance, unknownEmblem: true, dice };
   const c = kind.colour;
   const votes = [0, 0, 0, 0, 0, 0];
   let n = 0;
@@ -115,8 +131,8 @@ function readCell(pixel, left, top) {
   }
   const ranked = votes.map((count, type) => ({ type, share: n ? count / n : 0 })).sort((a, b) => b.share - a.share);
   const best = ranked[0], second = ranked[1];
-  const out = { present: true, distance, emblem, type: best.type, letter: LETTER_OF[best.type], share: best.share, second: second.share, pixels: n,
-    candidates: [best.type, second.type], accepted: false, why: '' };
+  const out = { present: true, distance, emblem, dice, type: best.type, letter: LETTER_OF[best.type], share: best.share, second: second.share, pixels: n,
+    candidates: n < c.min_pixels ? [] : [best.type, second.type], accepted: false, why: '' };   // too few votes: no candidates to name
   if (n < c.min_pixels) out.why = `only ${n} coloured pixels under the badge (need ${c.min_pixels})`;
   else if (best.share < c.min_share) out.why = `best colour ${NAME_OF[best.type]} has ${best.share.toFixed(2)} of the votes (need ${c.min_share})`;
   else if (second.share > c.max_second_share) out.why = `second colour ${NAME_OF[second.type]} has ${second.share.toFixed(2)} of the votes (at most ${c.max_second_share})`;
@@ -146,7 +162,7 @@ if (require.main === module) {
     const base = k * size;
     const pixel = (x, y) => { const i = base + ((y >> 1) * CELL + (x >> 1)) * 3; return [buf[i], buf[i + 1], buf[i + 2]]; };
     const r = readCell(pixel, 0, 0);
-    console.log(JSON.stringify(r.present ? { present: true, emblem: r.emblem, accepted: r.accepted, letter: r.letter, share: r.share, second: r.second, pixels: r.pixels, distance: r.distance,
-      candidates: r.candidates.map(t => NAME_OF[t]), why: r.why } : { present: false, distance: r.distance }));
+    console.log(JSON.stringify(r.present ? { present: true, emblem: r.emblem, dice: r.dice, accepted: r.accepted, letter: r.letter, share: r.share, second: r.second, pixels: r.pixels, distance: r.distance,
+      candidates: r.candidates.map(t => NAME_OF[t]), why: r.why } : { present: false, distance: r.distance, unknownEmblem: !!r.unknownEmblem, dice: r.dice }));
   }
 }

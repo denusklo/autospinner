@@ -312,17 +312,24 @@ class Enhanced(Answers):
     """Case b (wave 3, w4ref.png row 4): enhanced Dark read as Water^."""
 
     def test_the_enhanced_dark_row_is_accepted_as_dark_without_an_answer(self):
+        # work order 85: this board (the relic run, butterfly team) carries the race badge on every rune. The three enhanced Dark runes of row 4 are badge cells now: the badge
+        # reader gives their colour (kind race_badge), rule c of the old signature reader is not needed for them. No answer is needed in either case.
         pre = self.accepted('w4')
-        self.assertEqual(len([n for n in pre.notes if n.startswith('enhanced rune at')]), 3)
-        self.assertTrue(all('plays as Dark' in n for n in pre.notes))
+        badge = [n for n in pre.notes if n.startswith('eye badge (race_badge)')]
+        self.assertEqual(len(badge), 1)
+        for cell in ('0,4', '1,4', '2,4'):
+            self.assertIn(cell, badge[0])
 
     def test_the_plan_must_play_it_as_dark(self):
         wrong = compose('w4', extra=''.join(f'[TOS] BOARD_ROW{y}=' + ','.join('Water' for _ in range(6)) + '\n' for y in range(5)))
         self.assertIn('plan has w', self.refused('w4', wrong))
 
     def test_a_cell_between_signatures_is_still_unknown(self):
+        # work order 85: the cells of this frame are race-badge runes, read by the badge reader, not by the signatures: with the signature reader switched off the board is still
+        # accepted and the three cells keep their colour (the old refusal for "a cell between signatures" applies to a rune WITHOUT a badge, see test_enhanced_runes.py)
         with patch.object(enhanced, 'colour_base', return_value=None):
-            self.assertIn('no unique user answer', self.refused('w4'))
+            pre = self.accepted('w4')
+        self.assertTrue(any(n.startswith('eye badge (race_badge)') and '0,4' in n for n in pre.notes))
 
     def test_the_answered_kind_covers_enhanced_water_and_wood_that_the_classifier_calls_normal(self):
         """arena-1209 t4 (Water) and v3 (Wood): the classifier knows no enhanced Water or Wood. Answered crops teach it."""
@@ -440,7 +447,9 @@ class Blessed(Answers):
                 self.assertIn('different handling', text); self.assertIn('No touch', text)
 
     def test_a_blessed_rune_plays_as_its_base_colour_the_plan_must_agree(self):
-        plan = rule_plan('w6', 'clear_all') + ''.join(f'[TOS] BOARD_ROW{y}=' + ','.join('Light' if (x, y) == (2, 0) else 'Dark' for x in range(6)) + '\n' for y in range(5))
+        import badge_kind
+        read = special_cells.badges_of(frame_of('w6')).accepted   # work order 85: the board of the plan is the board the badge reader sees (only the cell under test differs)
+        plan = rule_plan('w6', 'clear_all') + ''.join(f'[TOS] BOARD_ROW{y}=' + ','.join('Light' if (x, y) == (2, 0) else badge_kind.WORD.get(read.get((x, y)), 'Dark') for x in range(6)) + chr(10) for y in range(5))
         plan = plan.replace('[TOS] DRY_RUN=1 (no touch sent)\n', '') + '[TOS] DRY_RUN=1\n'
         self.assertIn('plan has l at (2, 0) but the rune under the shield is Dark', self.refused('w6', plan, BLESSED))
 

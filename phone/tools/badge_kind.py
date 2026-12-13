@@ -5,6 +5,7 @@ source in docs/game/rune-states.md). autospin.js applies both and prints the res
 
   [TOS] BADGE_CELLS=x,y:l ...      cells that carry the badge and whose base colour was read with confidence (the cell is a plain rune of that colour)
   [TOS] BADGE_REFUSED=x,y:A/B (why); ...   badges whose colour is not confident (named with the two candidate colours), or with another mark on the cell
+  [TOS] BADGE_UNSURE=x,y:A/B (why) ...   badge picture present, colour not sure, the old plain reading stays (a skull or a spill dirties the vote)
   [TOS] BADGE_READ=x,y:l:share:second:pixels:distance:emblem ...   every badge cell with the numbers of the reading and the emblem (eye, butterfly, other)
 
 This module parses these lines for the gates (special_cells.py, turn.py, status.py) and loads the policy. It reads no pixels itself, so a gate and the
@@ -21,8 +22,8 @@ WORD = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 LETTER = {v: k for k, v in WORD.items()}
 
 # accepted {(x, y): letter}; refused {(x, y): (candidates 'Water/Dark', why)}; detail {(x, y): (letter, share, second, pixels, distance, emblem)}
-Badges = namedtuple('Badges', 'accepted refused detail')
-NONE = Badges({}, {}, {})
+Badges = namedtuple('Badges', 'accepted refused detail unsure', defaults=({},))   # unsure {(x, y): (candidates, why)}: the badge picture is there, the colour is not sure, the old reading of the cell stays
+NONE = Badges({}, {}, {}, {})
 
 
 def policy(path=None):
@@ -41,15 +42,21 @@ def parse(text):
         accepted[(x, y)] = letter
     m = re.search(r'^\[TOS\] BADGE_REFUSED=(.*)$', text or '', re.M)
     for part in (m[1].split('; ') if m else []):
-        found = re.fullmatch(r'(\d),(\d):([A-Za-z/]+) \((.*)\)', part.strip())
+        found = re.fullmatch(r'(\d),(\d):([A-Za-z/?]+) \((.*)\)', part.strip())
         if found:
             refused[(int(found[1]), int(found[2]))] = (found[3], found[4])
+    unsure = {}
+    m = re.search(r'^\[TOS\] BADGE_UNSURE=(.*) \(the old reading', text or '', re.M)
+    for part in (m[1].split('; ') if m else []):
+        found = re.fullmatch(r'(\d),(\d):([A-Za-z/?]+) \((.*)\)', part.strip())
+        if found:
+            unsure[(int(found[1]), int(found[2]))] = (found[3], found[4])
     m = re.search(r'^\[TOS\] BADGE_READ=(.*?) \(x,y', text or '', re.M)
     for entry in (m[1].split() if m else []):
         cell, letter, share, second, pixels, distance, emblem = entry.split(':')
         x, y = map(int, cell.split(','))
         detail[(x, y)] = (letter, float(share), float(second), int(pixels), float(distance), emblem)
-    return Badges(accepted, refused, detail)
+    return Badges(accepted, refused, detail, unsure)
 
 
 def cells_text(cells):
@@ -66,7 +73,7 @@ def status_words(badges):
             out.append(f'{word}:{len(badges.accepted)}')
         else:
             out += [f'{word}@{x},{y}' for x, y in sorted(badges.accepted, key=order)]
-    out += [f'{word}?@{x},{y}' for x, y in sorted(badges.refused, key=order)]
+    out += [f'{word}?@{x},{y}' for x, y in sorted(set(badges.refused) | set(badges.unsure), key=order)]
     return out
 
 

@@ -398,9 +398,10 @@ class PreTouch:
         import badge_kind
         badges = self.badger(frame)
         accepted = set(badges.accepted)
+        unsure = dict(getattr(badges, 'unsure', None) or {})
         if self.badge_cells is None:
-            self.badge_cells = (accepted, set(badges.refused))
-        elif self.badge_cells != (accepted, set(badges.refused)):
+            self.badge_cells = (accepted, set(badges.refused) | set(unsure))
+        elif self.badge_cells != (accepted, set(badges.refused) | set(unsure)):
             was, now = self.badge_cells
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
                           + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(accepted) or 'none')
@@ -409,21 +410,36 @@ class PreTouch:
             where = '; '.join(f'{x},{y}: {names} ({why})' for (x, y), (names, why) in sorted(badges.refused.items(), key=lambda t: (t[0][1], t[0][0])))
             raise Refused(f'Eye badge (race_badge) without a confident base colour or with another mark: {where}. No touch. Ask the user what the rune is '
                           '(phone/tools/ask_user.py) and play the move by hand only under the exception rule; the tools do not guess a colour under a badge.')
+        for cell, (names, why) in sorted(unsure.items(), key=lambda t: (t[0][1], t[0][0])):
+            # the badge picture is there but its colour is not sure and the old reading of the cell stays: the badge rule does not cover it. A Pandora skull (or a spill) on the
+            # cell dirties the vote: the skull rule of known_marks covers it (the plan colour must be the colour under the skull); anything else is refused and named.
+            if cell in found.skulls:
+                self._colour_agrees(frame, cell, skull=True)
+                self._note(f'cell {cell[0]},{cell[1]}: eye badge with a Pandora skull, the colour vote is not sure ({names}: {why}); judged by the skull rule (plan colour = colour under the skull)')
+                continue
+            raise Refused(f'Eye badge (race_badge) at {cell[0]},{cell[1]} without a confident base colour: {names} ({why}). No touch. Ask the user what the rune is '
+                          '(phone/tools/ask_user.py) and play the move by hand only under the exception rule; the tools do not guess a colour under a badge.')
         if not accepted:
             return set()
         rule = badge_kind.policy()
         if not rule.get('accept'):
             raise Refused(f'Eye-badge runes at {badge_kind.cells_text(accepted)}: the policy phone/tools/known-kinds.json does not accept the kind race_badge. No touch.')
         order = lambda c: (c[1], c[0])   # noqa: E731
+        skulls = []
         for cell in sorted(accepted, key=order):
-            why = [s.state for s in seen.cells.get(cell, [])]
-            marks_here = [name for name, cells in (('Pandora skull', found.skulls), ('no-entry sign', found.noentry), ('lock glow', found.locked), ('position brackets', found.position),
-                                                    ('GO mark', {found.go} if found.go else set()), ('END mark', {found.end} if found.end else set())) if cell in cells]
+            # The badge rule covers the colour and nothing else. Another mark on the cell keeps ITS OWN rule: a state kind of state_kinds.py (glass shield, frozen, iced, sticky, shot)
+            # and the position brackets, the GO and END marks are judged on every cell by their own checks in known_marks (answer and plan proof; without them the board is
+            # refused, as before). The marks that known_marks judges only on a cell that the reader FLAGGED are not covered by the badge rule: the no-entry sign and the lock glow
+            # refuse here; the Pandora skull is checked here the way known_marks checks a flagged skull (the plan colour must be the colour under it).
+            marks_here = [name for name, cells in (('no-entry sign', found.noentry), ('lock glow', found.locked)) if cell in cells]
             labels = [label for x, y, label in self._flagged if (x, y) == cell]
-            other = why + marks_here + [f'the reader flags it as {label}' for label in labels]
+            other = marks_here + [f'the reader flags it as {label}' for label in labels]
             if other:
                 raise Refused(f'The eye-badge rune at {cell[0]},{cell[1]} carries another mark ({", ".join(other)}): the rule for the badge does not cover it. No touch. '
                               + ASK.format(cells=f'{cell[0]},{cell[1]}'))
+            if cell in found.skulls:
+                self._colour_agrees(frame, cell, skull=True)
+                skulls.append(cell)
             planned = self.letters.get(cell)
             if planned is not None and planned != badges.accepted[cell]:
                 raise Refused(f'The plan has {planned} at {cell} but the rune under the eye badge is {badge_kind.WORD[badges.accepted[cell]]}. No touch.')

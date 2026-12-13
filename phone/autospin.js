@@ -811,7 +811,7 @@ const distStr = c => c.edgeNoClear ? c.dist.toFixed(4) : c.briar ? c.dist.toFixe
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cellLabel = c => c.hurricane ? 'Hurricane'
-  : c.badgeRefused ? 'Badge?' + c.badgeRefused.map(t => TYPE_NAMES[t]).join('/')   // work order 85: an eye badge whose colour is not read with confidence: kind and the two candidates
+  : c.badgeRefused ? 'Badge?' + c.badgeRefused.map(t => TYPE_NAMES[t]).join('/')   // (no candidates: `Badge?`)   // work order 85: an eye badge whose colour is not read with confidence: kind and the two candidates
   : (c.unknownBase ? 'Shock?' : TYPE_NAMES[c.type] + (c.electric ? '^' : '') + (c.iced ? '~' : '') + (c.frozen ? '#' : '') + (c.noSolvable ? '%' : '') + (c.edgeNoClear ? '$' : '') + (c.shield ? '+' : '') + (c.curse ? '&' : '') + (c.briar ? '!' : '')) + (c.thorn ? '*' : '') + (c.go ? '@' : '');
 
 // Fixed-width terminal board renderer shared by recognition, settle errors,
@@ -1490,8 +1490,11 @@ function applyBadgeKind(img, cells, hurricaneColumns) {
       const read = badgeRunes.readCell(pixel, COLS[gx] - 90, ROWS[gy] - 90);
       if (!read.present) continue;
       const old = cells[gy][gx];
-      // Another mark on the same cell (the policy list refused_with): the readers of the old overlays decide (they look at the geometry of the mark, not
-      // at the colour of the cell): the no-entry slash, the flame of the edge hazard, the curse badge, the dark web of thorn (dark share above the old limit 0.2).
+      // The old mean-colour reading is kept as a cross-check and as the fallback: this kind only ADDS what the old reader could not read, it never takes away a reading that the
+      // old rules accepted. `oldPlain`: the old label was a plain colour name.
+      const oldPlain = !cellUnknown(old) && TYPE_NAMES.includes(cellLabel(old));
+      // Another mark on the same cell (the policy list refused_with): the readers of the old overlays decide (they look at the geometry of the mark, not at the colour of the cell):
+      // the no-entry slash, the flame of the edge hazard, the curse badge, the dark web of thorn (dark share above the old limit 0.2).
       if (read.accepted) {
         const other = [];
         if (hasNoSolvableOverlay(img, COLS[gx], ROWS[gy])) other.push('no-entry sign (no_solvable)');
@@ -1500,29 +1503,42 @@ function applyBadgeKind(img, cells, hurricaneColumns) {
         if (old.darkPct > 0.2) other.push('dark web (thorn)');
         if (other.length) { read.accepted = false; read.why = 'another mark on the cell: ' + other.join(', '); }
       }
+      if (read.accepted && oldPlain && old.type !== read.type) {
+        // the two readers of the colour disagree: the cell is refused and named with both colours (never a silent choice)
+        read.accepted = false;
+        read.candidates = [read.type, old.type];
+        read.why = `the colour under the badge is ${TYPE_NAMES[read.type]} by the badge reader and ${TYPE_NAMES[old.type]} by the mean-colour reader`;
+      }
       if (read.accepted) {
         cells[gy][gx] = { type: read.type, thorn: false, electric: false, iced: false, frozen: false, shield: false, enhanced: true, badge: read,
           dist: 0, rgb: old.rgb, darkPct: old.darkPct };
-      } else {
+      } else if (cellUnknown(old)) {
         cells[gy][gx] = { ...old, electric: false, badge: read, badgeRefused: read.candidates, dist: 999 };
+      } else if (oldPlain) {
+        // the old reading is a plain colour (a Pandora skull or a spill can dirty the vote): it stays, as before; the gates see `badgeUnsure` (BADGE_UNSURE) and judge the cell
+        // (the badge rule does not cover it; the skull rule does, with the colour agreement)
+        cells[gy][gx] = { ...old, badge: read, badgeUnsure: read.candidates };
       }
+      // else: the old reader flagged the cell (shield, skull, thorn ...) and the badge reading is not sure: the old reading and the old rules stay
     }
   }
 }
 
 /** The BADGE_* log lines (work order 85): which cells are enhanced race runes, with what colour, which badges were refused and why. */
 function badgeLines(cells) {
-  const ok = [], refused = [], detail = [];
+  const ok = [], refused = [], unsure = [], detail = [];
   cells.forEach((row, gy) => row.forEach((c, gx) => {
     if (!c.badge) return;
     const b = c.badge;
     detail.push(`${gx},${gy}:${b.accepted ? b.letter : '?'}:${b.share.toFixed(3)}:${b.second.toFixed(3)}:${b.pixels}:${b.distance.toFixed(1)}:${b.emblem}`);
     if (b.accepted) ok.push(`${gx},${gy}:${b.letter}`);
-    else refused.push(`${gx},${gy}:${b.candidates.map(t => TYPE_NAMES[t]).join('/')} (${b.why})`);
+    else if (c.badgeUnsure) unsure.push(`${gx},${gy}:${b.candidates.map(t => TYPE_NAMES[t]).join('/') || '?'} (${b.why})`);
+    else refused.push(`${gx},${gy}:${b.candidates.map(t => TYPE_NAMES[t]).join('/') || '?'} (${b.why})`);
   }));
   const lines = [];
   if (ok.length) lines.push('[TOS] BADGE_CELLS=' + ok.join(' ') + ` (kind race_badge: enhanced race rune, the eye badge; plays as its base colour; rule and source: phone/tools/known-kinds.json)`);
   if (refused.length) lines.push('[TOS] BADGE_REFUSED=' + refused.join('; '));
+  if (unsure.length) lines.push('[TOS] BADGE_UNSURE=' + unsure.join('; ') + ' (the old reading of the cell stays; the badge rule does not cover it)');
   if (detail.length) lines.push('[TOS] BADGE_READ=' + detail.join(' ') + ' (x,y:colour:share:second share:coloured pixels:picture distance:emblem)');
   return lines;
 }

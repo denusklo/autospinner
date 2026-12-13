@@ -17,9 +17,9 @@
       ],
       "picture": {
         "template_file": "badge-template.json",
-        "max_distance": 36.0,
-        "max_emblem_distance": 30.0,
-        "note": "Any race emblem: the test compares the RING of the badge (the dark disc and the gold ring, the same for every race), mean absolute RGB difference against the template. The emblem in the middle (eye of the preset teams and the relic run, butterfly of the fairy race of team slot 1-28) is only named; an unknown emblem is named 'other' and passes. Capture size (540x1170, enlarged): badge cells at most 17.4 (eye) and 13.7 (butterfly); frame of the full screen at most 24.9; cells without badge at least 49.5. The first test (the whole disc against an eye template) read the butterfly at 44 to 46 and refused it."
+        "max_distance": 42.0,
+        "min_emblem_dice": 0.6,
+        "note": "Two tests. (1) The RING of the badge (the dark disc and the gold ring, the same for every race) against the template, mean absolute RGB difference: badge cells at most 17.4 (eye) and 13.7 (butterfly) at the capture size, at most 24.9 on a full-screen frame, at most 35.6 under a glass shield; cells without badge at least 49.5. (2) The emblem inside, by the Dice similarity of its white strokes against each KNOWN emblem (eye: preset teams and relic run; butterfly: fairy race, team slot 1-28): the matching emblem 0.82 to 1.00, the other emblem at most 0.41. A badge of the same look with another emblem (the skull of the Pandora, of briar; the curse badge) is not a race badge: it is no kind of this rule and the cell keeps the old reading and the old rules. A race that is not registered yet (a new emblem in badge-template.json, made by phone/tools/build_badge_fixtures.py) stays refused as before. The first test alone (ring only) read the skull badges as race badges."
       },
       "colour": {
         "min_saturation": 70,

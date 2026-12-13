@@ -126,7 +126,7 @@ def main():
                 raw.append((f'{folder}/{name} {x},{y} (1080x2340 PNG, every 2nd pixel)', rows[y][x].lower(), 'builder, read by eye from the frame', None, cell_of(board, x, y)))
     # the templates. A first ring reference (the eye boards of stage 3) finds the badge cells; the emblem medians and the final ring reference come from them.
     eye0 = median_of([cell_of(raw_board(SHOTS / f / f'{n}.ref.raw'), x, y) for f, n in BOARDS[:6] for y in range(5) for x in range(6)])
-    badge_cells = [c for c in raw if distance(c[4], eye0, *RING) < 36]
+    badge_cells = [c for c in raw if distance(c[4], eye0, *RING) < 42]
     emblems = {}
     for name in ('eye', 'butterfly'):
         crops = [c[4] for c in badge_cells if emblem_of(c[0]) == name and ('/c' in c[0] or 'b1w1' in c[0] or 'arena-1214/b1c' in c[0])]
@@ -139,7 +139,7 @@ def main():
                 '(radius up to 12) is only NAMED. Each is rows 0-41, columns 51-89 of the 90x90 cell, stored as RGB, 42 x 39 x 3 bytes, row-major.',
         'box': {'row0': 0, 'col0': 51, 'rows': 42, 'cols': 39}, 'centre': list(CENTRE), 'ring': list(RING), 'emblem_radius': EMBLEM_RADIUS,
         'rgb_base64': b64(ring), 'emblems': {k: b64(v) for k, v in emblems.items()}}, indent=1), encoding='utf-8')
-    cells = [(distance(c[4], ring, *RING) < 36, c[1], c[0], c[2], c[3], c[4]) for c in raw]   # (badge, letter, source, label_by, mark, crop)
+    cells = [(distance(c[4], ring, *RING) < 42, c[1], c[0], c[2], c[3], c[4]) for c in raw]   # (badge, letter, source, label_by, mark, crop)
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob('*.png'):
         old.unlink()

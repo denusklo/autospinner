@@ -148,25 +148,45 @@ class Reader(unittest.TestCase):
         self.assertEqual(named, collections.Counter({('eye', 'eye'): sum(1 for e in LABELS if e['emblem'] == 'eye'),
                                                       ('butterfly', 'butterfly'): sum(1 for e in LABELS if e['emblem'] == 'butterfly')}))
 
-    def test_an_unknown_emblem_is_a_badge_too_and_is_named_other(self):
-        """A badge of another race: the ring and the dark disc are the same, the emblem is not one that is known. The picture test passes, the emblem is `other`."""
+    def test_a_badge_look_with_another_emblem_is_not_a_race_badge(self):
+        """The skull of the Pandora, of briar and the curse badge have the same dark disc and gold ring: only the emblem tells them from a race. A cell whose emblem is
+        none of the known emblems is NOT this kind (no reading, no refusal of its own: the old reader and the old rules decide)."""
         entry = next(e for e in LABELS if e['badge'] and e['emblem'] == 'eye')
-        cell = crop(entry).copy()
         yy, xx = np.mgrid[:90, :90]
         inner = np.hypot(xx - 73, yy - 20) <= 11
-        cell[inner] = (40, 200, 255)   # a yellow blob instead of the emblem
-        got, = read_crops([cell])
-        self.assertTrue(got['present'])
-        self.assertEqual(got['emblem'], 'other')
-        self.assertTrue(got['accepted'])
-        self.assertEqual(got['letter'], entry['letter'])
+        for name, paint in (('blob', (40, 200, 255)), ('white disc', (255, 255, 255))):
+            cell = crop(entry).copy()
+            cell[inner] = paint
+            with self.subTest(name):
+                got, = read_crops([cell])
+                self.assertFalse(got['present'])
+
+    def test_the_skull_badges_and_the_saved_look_alikes_are_not_race_badges(self):
+        """The Pandora skull (a cell of the phone, plain and frozen), the briar badge and the saved examples of other states are not race badges: no reading, the old rules decide."""
+        cells = [cv2.imread(str(HERE / 'fixtures/turn-pandora-light.png')), cv2.imread(str(HERE / 'fixtures/turn-frozen-skull.png'))]
+        pandora_other = cv2.imread(str(HERE / 'fixtures/turn-pandora-other.png'))
+        cells += [pandora_other[:, 90 * i:90 * i + 90] for i in range(5)]
+        for state in ('weathered', 'edge_no_clear', 'bubble', 'shocked', 'briar', 'thorn', 'hurricane'):
+            example = cv2.imread(str(ROOT / f'phone/tools/fixtures/review-states/{state}.png'))
+            if example is not None:
+                cells.append(cv2.resize(example, (90, 90), interpolation=cv2.INTER_AREA))
+        for got in read_crops(cells):
+            self.assertFalse(got['present'])
+
+    def test_the_saved_race_mark_example_is_a_race_badge_of_the_butterfly(self):
+        """The example picture of the state race_mark (the elf mark of 妖精類) is the butterfly badge: the user's rule for race runes and this kind are one rule."""
+        example = cv2.resize(cv2.imread(str(ROOT / 'phone/tools/fixtures/review-states/race_mark.png')), (90, 90), interpolation=cv2.INTER_AREA)
+        got, = read_crops([example])
+        self.assertTrue(got['present'] and got['accepted'])
+        self.assertEqual(got['emblem'], 'butterfly')
 
     def test_margins_to_the_limits(self):
         rule = badge_kind.policy()
         badge = [g for e, g in zip(LABELS, self.read) if e['badge']]
         plain = [g for e, g in zip(LABELS, self.read) if not e['badge']]
         self.assertLess(max(g['distance'] for g in badge), rule['picture']['max_distance'] * 0.75)    # the picture test: far from the limit on every badge, of both emblems
-        self.assertGreater(min(g['distance'] for g in plain), rule['picture']['max_distance'] * 1.3)   # and on every cell without
+        self.assertGreater(min(g['distance'] for g in plain), rule['picture']['max_distance'] * 1.15)   # and on every cell without
+        self.assertGreater(min(g['dice'] for g in badge), rule['picture']['min_emblem_dice'] + 0.2)   # the emblem: far from the limit on every badge
         self.assertGreater(min(g['share'] for g in badge), rule['colour']['min_share'] + 0.08)
         self.assertLess(max(g['second'] for g in badge), rule['colour']['max_second_share'] - 0.05)
         self.assertGreater(min(g['pixels'] for g in badge), rule['colour']['min_pixels'] + 500)
@@ -262,14 +282,26 @@ class Frames(unittest.TestCase):
 
     def test_a_badge_with_an_unsure_colour_stops_the_solver_check_with_the_kind_named(self):
         image, rows = board_fixture('s3-c1')
+        a = next(e for e in LABELS if e['badge'] and e['colour'] == 'wood')
+        b = next(e for e in LABELS if e['badge'] and e['colour'] == 'light')
+        mixed = crop(a).copy()
+        mixed[:, 45:] = crop(b)[:, 45:]
+        mixed[:30, 51:] = crop(a)[:30, 51:]
+        text = node_text(capture_of(image, {(2, 2): mixed}))
+        self.assertRegex(text, r'ABORT=unknown-or-special 2,2:Badge\?(Wood/Light|Light/Wood)')
+        self.assertRegex(text, r'BADGE_REFUSED=2,2:(Wood/Light|Light/Wood) \(')
+        self.assertEqual(len(badge_kind.parse(text).accepted), 29)
+
+    def test_a_cell_that_the_old_reader_flags_keeps_the_old_rules_when_the_badge_colour_is_not_sure(self):
+        """The kind only adds: a half-and-half cell that the mean-colour reader calls `Fire#` stays that, the board is refused as before and no badge is claimed for it."""
+        image, rows = board_fixture('s3-c1')
         a = next(e for e in LABELS if e['badge'] and e['colour'] == 'water')
         b = next(e for e in LABELS if e['badge'] and e['colour'] == 'dark')
         mixed = crop(a).copy()
         mixed[:, 45:] = crop(b)[:, 45:]
         mixed[:30, 51:] = crop(a)[:30, 51:]
         text = node_text(capture_of(image, {(2, 2): mixed}))
-        self.assertRegex(text, r'ABORT=unknown-or-special 2,2:Badge\?(Water/Dark|Dark/Water)')
-        self.assertRegex(text, r'BADGE_REFUSED=2,2:(Water/Dark|Dark/Water) \(')
+        self.assertIn('ABORT=unknown-or-special 2,2:Fire#', text)
         self.assertEqual(len(badge_kind.parse(text).accepted), 29)
 
     def preflight(self, frame, plan_text='', route=None, review=None):
@@ -303,8 +335,8 @@ class Frames(unittest.TestCase):
         mixed = crop(a).copy()
         mixed[:, 45:] = crop(b)[:, 45:]
         mixed[:30, 51:] = crop(a)[:30, 51:]
-        with self.assertRaisesRegex(special_cells.Refused, r'Eye badge \(race_badge\).*3,1: (Wood/Light|Light/Wood)'):
-            self.preflight(capture_of(image, {(3, 1): mixed}))
+        with self.assertRaisesRegex(special_cells.Refused, r'Eye badge \(race_badge\).*2,2: (Wood/Light|Light/Wood)'):
+            self.preflight(capture_of(image, {(2, 2): mixed}))
 
     def other_mark_cell(self, kind):
         """A badge cell with another mark painted on it from the saved examples of the kinds (the badge picture is kept)."""

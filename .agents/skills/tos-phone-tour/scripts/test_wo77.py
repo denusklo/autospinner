@@ -668,7 +668,7 @@ class Round2(F.Crops180, K.Answers):
                 self.stops(frame)
 
     def test_the_saved_examples_of_other_states_with_painted_brackets_stop(self):
-        examples = {state: cv2.imread(str(ROOT / f'phone/tools/fixtures/review-states/{state}.png')) for state in ('weathered', 'edge_no_clear', 'bubble', 'race_mark', 'shocked')}   # not 'enhanced': an enhanced rune plays as its base colour and rule c (the cell model) may accept it, with or without brackets
+        examples = {state: cv2.imread(str(ROOT / f'phone/tools/fixtures/review-states/{state}.png')) for state in ('weathered', 'edge_no_clear', 'bubble', 'shocked')}   # work order 85: not 'race_mark' either: its saved example is a race badge (kind race_badge), a known kind that plays as its base colour; not 'enhanced': an enhanced rune plays as its base colour and rule c (the cell model) may accept it, with or without brackets
         examples['pandora skull'] = cv2.imread(str(HERE / 'fixtures/turn-pandora-light.png'))   # the real skull of the phone
         for state, example in examples.items():
             frame = paste(F.plain_frame(), with_brackets(example), (2, 2))

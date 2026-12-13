@@ -14,6 +14,9 @@ Each tile also carries `exp_y`, the y of its Exp text (growth.py taps the tile a
 holds two private keys, `_crop` (target portrait) and `_texts` (every OCR text of the list band and the panel, for the
 warning scan of growth.py); callers drop them before they write JSON.
 
+A SELECTION changes the panel (work order 82, seen on the frame of the quantity selector): level_shown ("MAX" or a level), gain (the "+ N" Exp
+of the selection), cumulative_exp (累計經驗值) and exp_to_max null. growth_selector.py reads the selector itself (count, tile).
+
 Geometry: 2026.700, 1080x2340 frames (columns as the card grid). Positions are found from the text, not assumed.
 """
 import argparse
@@ -110,11 +113,13 @@ def show_all(image):
 
 
 def read_panel(reader, image):
-    """Detail panel at the bottom: bonus, fee, levels, Exp to max."""
+    """Detail panel at the bottom: bonus, fee, levels, Exp to max. With a SELECTION the panel looks different (work order 82, seen on
+    daji-level/08.png): the level row reads "Lv. MAX" (level_shown), the bar shows "+ N" (gain, Exp of the selection), the Exp line is
+    累計經驗值 (cumulative_exp) and exp_to_max stays None."""
     rows = screen.rows(reader, image[PANEL_TOP:], 0, PANEL_TOP)
     texts = [text for text, _, _, _ in rows]
     out = dict(bonus_percent=None, fee=None, level=None, max_level=None, skill_level=None, max_skill_level=None,
-               exp_to_max=None, skill_exp_to_max=None)
+               exp_to_max=None, skill_exp_to_max=None, level_shown=None, gain=None, cumulative_exp=None)
     exps, levels, labels = [], [], []
     for text, score, x, y in rows:
         compact = re.sub(r'\s+', '', text)
@@ -126,6 +131,12 @@ def read_panel(reader, image):
             out['fee'] = number(m[1]) if m else None
         elif score >= .8 and (m := re.fullmatch(r'(S?)Lv\.?(\d{1,3})/(\d{1,3})', compact, re.I)):
             levels.append((y, bool(m[1]), int(m[2]), int(m[3])))
+        elif score >= .8 and x > 250 and y < PANEL_TOP + 140 and re.fullmatch(r'Lv\.?MAX', compact, re.I):
+            out['level_shown'] = 'MAX'                      # work order 82: the panel of a selection shows "Lv. MAX" when the Exp reaches the cap (seen)
+        elif score >= .8 and x > 250 and y < PANEL_TOP + 140 and (m := re.fullmatch(r'Lv\.?(\d{1,3})', compact, re.I)):
+            out['level_shown'] = int(m[1])                  # a level below the cap without "/cap": DERIVED from the MAX line, NOT seen on a frame
+        elif score >= .8 and x > 500 and y < PANEL_TOP + 140 and (m := re.fullmatch(r'\+(\d[\d,]*)', compact)):
+            out['gain'] = number(m[1])                      # the "+ Exp" on the level bar of a selection (seen: +10,170,000)
         elif score >= .8 and (m := re.fullmatch(r'([\d,]+)Exp', compact, re.I)):
             exps.append((y, number(m[1])))
         labels.append(key)
@@ -133,7 +144,14 @@ def read_panel(reader, image):
     exps.sort()
     for _, skill, now, top in levels:
         out['skill_level' if skill else 'level'], out['max_skill_level' if skill else 'max_level'] = now, top
-    if len(exps) == 2:
+    if out['level_shown'] == 'MAX' or out['gain'] is not None:      # a bare "Lv.NN" alone is no sign of a selection (the OCR may split Lv.1 and /99)
+        # A SELECTION is shown: the first Exp line is 累計經驗值 (Exp after the selection), not 距離升級至最大 (it was 8,000,000 = the Exp to the cap
+        # by chance on the card of 2026-12-13); the second line is the skill Exp.
+        if exps:
+            out['cumulative_exp'] = exps[0][1]
+        if len(exps) >= 2:
+            out['skill_exp_to_max'] = exps[1][1]
+    elif len(exps) == 2:
         out['exp_to_max'], out['skill_exp_to_max'] = exps[0][1], exps[1][1]
     elif exps:
         out['exp_unclear'] = [e for _, e in exps]
@@ -239,7 +257,7 @@ def read_image(image, reader, name=''):
     tab = active_tab(image)
     panel = read_panel(reader, image)
     panel_texts = panel.pop('_texts')
-    if panel['exp_to_max'] is None and panel['level'] is None:
+    if panel['exp_to_max'] is None and panel['level'] is None and panel['level_shown'] is None and panel['gain'] is None:
         raise NotGrowth(f'{name}: the 強化詳情 panel (levels and Exp to max) is not readable: not the 強化合成 material screen')
     x1, y1, x2, y2 = TARGET_THUMB
     ok, png = cv2.imencode('.png', image[y1:y2, x1:x2])
@@ -259,7 +277,8 @@ def read_image(image, reader, name=''):
                             skill_level=panel['skill_level'], max_skill_level=panel['max_skill_level'],
                             portrait_sha256=hashlib.sha256(png.tobytes()).hexdigest(), name=None),
                 exp_to_max=panel['exp_to_max'], skill_exp_to_max=panel['skill_exp_to_max'],
-                bonus_percent=panel['bonus_percent'], fee=panel['fee'], materials=tiles, warnings=warnings,
+                bonus_percent=panel['bonus_percent'], fee=panel['fee'], level_shown=panel['level_shown'], gain=panel['gain'],
+                cumulative_exp=panel['cumulative_exp'], materials=tiles, warnings=warnings,
                 _crop=image[y1:y2, x1:x2], _texts=list_texts + panel_texts)
 
 

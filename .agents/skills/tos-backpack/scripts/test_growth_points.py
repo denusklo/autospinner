@@ -137,7 +137,7 @@ class OnePlace(unittest.TestCase):
 
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            g = gw.Growth(Dev(), gw.load_plan(tw.approved(tw.synthetic_read([('木', 1_000_000, 10)]), tw.gp.plan_window(
+            g = gw.Growth(Dev(), gw.load_plan(tw.approved(tw.synthetic_read([('木', 1_000_000, 10)]), tw.legacy_plan_window(
                 tw.synthetic_read([('木', 1_000_000, 10)]), 90))), Path(tmp))
             blank = np.zeros((2340, 1080, 3), np.uint8)       # classify() calls this 'other'
             with self.assertRaises(gw.Stop) as cm:
@@ -155,7 +155,7 @@ class FromTheRun(unittest.TestCase):
 
     def run_flow(self):
         read = tw.state_read(('level', True))
-        data = tw.approved(read, tw.gp.plan_window(read, 90))
+        data = tw.approved(read, tw.legacy_plan_window(read, 90))
         game = tw.LiveGame(preview=90)
         log = []
         game.stopped = lambda: False

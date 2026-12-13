@@ -7,10 +7,11 @@
     "grid": "召喚獸背包, ordinary mode (scan_backpack.is_grid)",
     "detail": "card detail page after a long-press (scan_backpack.is_detail)",
     "popup": "the card menu after a short tap (anchor popup_fusion: 強化合成, 異空轉生, 昇華)",
-    "growth": "強化合成 > 選擇素材 (anchors growth_header, growth_panel, growth_hint)"
+    "growth": "強化合成 > 選擇素材 (anchors growth_header, growth_panel, growth_hint)",
+    "selector": "the QUANTITY SELECTOR that one tap on a material tile opens over that tile (work order 82): CLEAR, -, a green count, +, MAX in one column, the list and the panel dimmed (growth_selector.find: templates selector_*.png). Seen on game 2026.701 for tile 0,0 only (daji-level/08.png)"
   },
   "route": [
-    "1 backpack_open (city) > 2 grid_to_top (grid) > 3 grid_scroll (grid, until the card row shows) > 4 cell longpress (grid: read the card number on the detail page) > 5 detail_back > 6 cell tap (card menu) > 7 popup_fusion > 8 tab_level > 9 show_all > 10 tile taps (one per unit) > STOP before 確定 (the user presses it)",
+    "1 backpack_open (city) > 2 grid_to_top (grid) > 3 grid_scroll (grid, until the card row shows) > 4 cell longpress (grid: read the card number on the detail page) > 5 detail_back > 6 cell tap (card menu) > 7 popup_fusion > 8 tab_level > 9 show_all > 10 tile tap: the FIRST tap opens the quantity selector over the tile with count 1 (work order 82; the game opens 強化合成 on the 技能強化 tab, so every tab and 顯示所有 change is waited for until the list has changed) > the tool reads count and 強化詳情 panel and STOPS (probe, exit 7): the way to close the selector and keep the selection was never observed, so nothing on the selector is tapped and no tile is tapped a second time > the USER presses 確定",
     "way out: only when the USER says so: growth_back_arrow (grid again) or popup_close from the card menu. After exit 5, 6 or 7 a selection is on the screen: only the USER presses 確定 and decides to leave; the operator touches nothing, takes a screenshot, reports and waits. A tile is never tapped a second time (what that does is not known)"
   ],
   "points": {
@@ -71,8 +72,38 @@
     },
     "tile": {
       "kind": "tap", "screen": "growth", "driver": "growth.py", "xy": null, "zone": [30, 520, 1050, 1665],
-      "check": "the tile (Exp value, attribute, owned count) is read and equals the plan BEFORE the tap; the panel Exp must change by the planned value after it; no other tile may change; the point is never inside a forbidden zone. A tile is tapped once unless --tap-rule add: what a second tap on a selected tile does is not known (add a unit or remove it)",
-      "seen": "never recorded on the phone (first live use = --max-taps 1 probe)"
+      "check": "the tile (Exp value, attribute, owned count) is read and equals the plan BEFORE the tap; the list must be settled (tab lit AND the list changed to that tab's list, two equal reads); after the tap the QUANTITY SELECTOR must show on that tile with count 1 and the 強化詳情 panel must show the planned Exp (+N within 1 percent, else the run stops and reports the measured factor), a fee within the ceiling and no 'Lv. MAX' for a window plan; no other tile may change; the point is never inside a forbidden zone. A tile is tapped once: what a second tap on a selected tile does is not known (add a unit or remove it)",
+      "seen": "daji-level/probe2 (2026-12-13 23:26, game 2026.701): tap 116,608 on tile 0,0 (Wood 6,000,000) opened the quantity selector with count 1 (daji-level/08.png); the tool did not know that screen"
+    },
+    "selector_plus": {
+      "kind": "tap", "screen": "selector", "driver": "operator", "xy": null,
+      "status": "NOT PROVEN: the + button is PRESENT on daji-level/08.png (centre = tile centre + regions.selector.offsets.plus) but was never tapped. Adds a unit by the look of it; unknown: the step, the maximum, and whether each tap is followed by a panel update. growth.py does NOT tap it. Needs a probe: one tap, then read the count (growth_selector.read) and the panel",
+      "check": "growth_selector.find shows all four controls of the column of the tapped tile; read the count after every tap (it must grow by exactly 1)",
+      "seen": "present on daji-level/08.png, not tapped"
+    },
+    "selector_minus": {
+      "kind": "tap", "screen": "selector", "driver": "operator", "xy": null,
+      "status": "NOT PROVEN: the - button is PRESENT on daji-level/08.png (centre = tile centre + regions.selector.offsets.minus) but was never tapped. Undo of one unit by the look of it. growth.py does NOT tap it",
+      "check": "growth_selector.find shows the four controls; read the count after the tap (it must fall by exactly 1)",
+      "seen": "present on daji-level/08.png, not tapped"
+    },
+    "selector_clear": {
+      "kind": "tap", "screen": "selector", "driver": "operator", "xy": null,
+      "status": "NOT PROVEN: the CLEAR button is PRESENT on daji-level/08.png (centre = tile centre + regions.selector.offsets.clear; it sits over the back arrow of the header: never tap the header point growth_back_arrow while the selector is open) but was never tapped. Undo of all units of the tile by the look of it (or of every selected tile: not known). growth.py does NOT tap it",
+      "check": "growth_selector.find shows the four controls; read count and panel after the tap",
+      "seen": "present on daji-level/08.png, not tapped"
+    },
+    "selector_max": {
+      "kind": "tap", "screen": "selector", "driver": "operator", "xy": null,
+      "status": "NEVER BY THE TOOL: MAX is PRESENT on daji-level/08.png but takes every owned unit (56 of a 300,000 item, 10 of the 6,000,000 item): a wrong tap spends the reserved items. Not tapped, not planned",
+      "check": "no tap",
+      "seen": "present on daji-level/08.png, not tapped"
+    },
+    "selector_close": {
+      "kind": "tap", "screen": "selector", "driver": "operator", "xy": null,
+      "status": "NOT OBSERVED: how the selector is closed with the selection kept (a tap beside it, on the same tile, BACK, or nothing) was never seen. The probe STOPS with the selector open (exit 7) and reports; no close tap is guessed. The user closes it",
+      "check": "the point must be recorded here with a frame of the screen after it before growth.py may tap a second tile",
+      "seen": "not seen"
     },
     "list_scroll": {
       "kind": "swipe", "screen": "growth", "driver": "operator (growth.py does not scroll)", "xy": null,
@@ -96,6 +127,15 @@
     "confirm_button": [700, 1700, 1080, 1880],
     "confirm_pad": 30,
     "tile": {"dy": -90, "box": [-80, -175, 80, -20]},
+    "selector": {
+      "seen": "daji-level/08.png of the main folder (2026-12-13 23:26, game 2026.701): the selector over tile 0,0 (column centre 116, Exp text y 698, so the tile centre is 116,608). PROVEN for tile 0,0 only; for every other tile the same offsets from the tile centre are DERIVED (the tool finds the controls by template and checks that the group sits where the tapped tile says; a selector elsewhere stops the run)",
+      "templates": {"clear": "selector_clear.png", "minus": "selector_minus.png", "plus": "selector_plus.png", "max": "selector_max.png"},
+      "template_half": 30,
+      "offsets": {"clear": [0, -285], "minus": [0, -158], "plus": [0, 41], "max": [0, 168]},
+      "count": {"offset": [0, -77], "half": [70, 20], "colour": "green digits on a black bar, read as a green mask by OCR"},
+      "search": {"top": 250, "bottom": 1900, "anchor_min_score": 0.8, "local_min_score": 0.8, "local_slack": 6, "column_slack": 6, "tile_slack": 12},
+      "panel": "the 強化詳情 panel under the dimmed selector shows: Lv. MAX (or the level), the + Exp of the selection on the bar, 累計經驗值 N Exp, 所需金幣 N; the format with a level below the cap was NOT seen (derived: Lv. NN)"
+    },
     "show_all_checkbox": [
       {"variant": "with refresh button (2026.701)", "detect": {"box": [950, 276, 1000, 310], "gray_above": 110, "pixels_at_least": 300}, "inner": [690, 286, 706, 306]},
       {"variant": "without refresh button (2026.700, run18 frames)", "inner": [790, 290, 808, 308]}

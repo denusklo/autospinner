@@ -1,9 +1,9 @@
 """Plan the 強化合成 selection with the least waste that never uses a reserved material. NO tapping tool exists: the
 user presses every final confirm himself (docs/game/backlog.md section F). This script only prints a plan.
 
-    growth_plan.py READ.json [--goal level|skill] [--reserve RESERVE.json] [--factor 1.0] [--json]
+    growth_plan.py READ.json [--goal level|skill] [--reserve RESERVE.json] [--factor F] [--factor-for 水=F] [--allow-other-attribute] [--json]
     growth_plan.py --need EXP --materials MATERIALS.json --attribute 火 [--goal ...]
-    growth_plan.py READ.json --target-level 90 [--level-min 85 --level-max 95] [--factor 1.0]     (a level WINDOW, work order 81)
+    growth_plan.py READ.json --target-level 90 [--level-min 85 --level-max 95] [--factor F]     (a level WINDOW, work order 81)
 
 READ.json is the output of `growth_read.py --json` of ONE frame (a list with one object; a list with several frames is
 refused because scroll positions can show the same rows twice). The goal is the tab of that frame: level = 距離升級至最大,
@@ -34,9 +34,15 @@ Reserve file (JSON, optional; defaults below):
  - skill: reserve_values are skill items that are never used (default: the 23,260 items).
  - tiles: more reservations; count null = all units, a number = that many units are reserved (the rest may be used).
 
---factor multiplies every tile value (default 1.0 = the number under the tile is the Exp it gives). Whether the same-attribute
-bonus or 強化經驗加成 changes the value under the tile is NOT verified: check the preview of the game before anything is
-confirmed.
+EXP MODEL (work order 82; the number under a tile is NOT the Exp the game gives): effective Exp of one unit = tile value x attribute
+factor x (1 + 強化經驗加成 / 100). The bonus is READ from the screen (the +13% line of the read), never a constant. Attribute factor:
+1.5 when the item has the colour of the card (PROVEN once: a Wood 6,000,000 item on a Wood card with +13% showed +10,170,000 on the
+panel, 2026-12-13 = 6,000,000 x 1.5 x 1.13); another colour is UNKNOWN: it is not assumed to be 1.0 and such an item is not planned
+(shown under "not used") unless --allow-other-attribute, and then the plan says UNPROVEN and growth.py runs it only as a one-unit
+probe that reads the panel first. The skill tab and the plain --need / --materials mode keep the old factor 1.0 (not measured).
+--factor F  = the MEASURED total factor of the card's colour (what the probe of growth.py reports when the panel differs by more than
+              1 percent), replaces 1.5 x (1 + bonus); --factor-for ATTR=F the same for another colour (repeatable). With --factor 1.0
+              the number under the tile is used as it is (the old behaviour; the game does NOT give that).
 """
 import argparse
 import json
@@ -55,8 +61,45 @@ MAX_KINDS = 50
 BIG_ITEM = 7_000_000      # a window plan never uses an item worth this much (value under the tile) or more
 
 
+ATTRIBUTE_FACTOR_SAME = 1.5   # item colour = card colour. PROVEN ONCE (2026-12-13, Wood on Wood, +13%): 6,000,000 -> +10,170,000 on the panel
+
+
 class PlanError(ValueError):
     pass
+
+
+def exp_model(card_attribute, bonus_percent, measured=None, allow_other=False):
+    """The Exp model of work order 82 as a function attribute -> (total factor, proven, why) or None (unknown: never planned).
+    total factor = attribute factor x (1 + bonus / 100); the bonus is the number read from the screen. `measured` = {attribute: total factor}
+    from a probe (growth.py reports it); it replaces the model for that colour and counts as proven."""
+    measured = dict(measured or {})
+    bonus = None if bonus_percent is None else 1 + bonus_percent / 100
+
+    def factor(attribute):
+        if attribute in measured:
+            return measured[attribute], True, f'measured by a probe (x{measured[attribute]:g})'
+        if bonus is None:
+            raise PlanError('the 強化經驗加成 line of the screen was not read, so the Exp model has no bonus: give the measured factor with --factor '
+                            '(and --factor-for ATTR=F), or read the frame again')
+        if attribute == card_attribute and attribute is not None:
+            return ATTRIBUTE_FACTOR_SAME * bonus, True, f'same colour x{ATTRIBUTE_FACTOR_SAME:g} (proven once, Wood on Wood) x {bonus:g} (+{bonus_percent}% read from the screen)'
+        if allow_other:
+            return bonus, False, f'UNPROVEN: the factor of another colour is unknown; the attribute part is ASSUMED 1.0 x {bonus:g} (+{bonus_percent}%): the first unit must show the real number'
+        return None
+    return factor
+
+
+def with_factors(tiles, card_attribute, bonus_percent, measured=None, allow_other=False):
+    """Copies of the tiles with `factor`, `proven` and `factor_why` (the Exp model); a tile whose factor is unknown gets `unknown_factor`."""
+    model = exp_model(card_attribute, bonus_percent, measured, allow_other)
+    out = []
+    for m in tiles:
+        got = model(m.get('attribute'))
+        if got is None:
+            out.append(dict(m, unknown_factor=True))
+        else:
+            out.append(dict(m, factor=got[0], proven=got[1], factor_why=got[2]))
+    return out
 
 
 def merged_reserve(extra=None):
@@ -79,7 +122,9 @@ def usable_units(materials, goal, card_attribute, reserve):
     for m in materials:
         owned = m.get('owned') or 0
         usable, why = owned, ''
-        if m.get('owned') is None:
+        if m.get('unknown_factor'):
+            usable, why = 0, f'{m.get("attribute") or "?"} item: the Exp factor of another colour is UNPROVEN (--allow-other-attribute, or --factor-for ATTR=F after a probe)'
+        elif m.get('owned') is None:
             usable, why = 0, 'count unreadable'
         elif goal == 'level' and m['value'] >= rules['level'].get('reserve_value_at_least', float('inf')):
             key = (m['value'], m.get('attribute'))
@@ -166,7 +211,7 @@ def plan(need, tiles, goal='level', card_attribute=None, reserve=None, factor=1.
         for m in rows:
             if m['value'] >= exclude_at_least and m['usable']:
                 m.update(usable=0, reserved=m['owned'], why=f'window plan: an item of {exclude_at_least:,} Exp or more is never used')
-    value = lambda m: int(round(m['value'] * factor))   # noqa: E731
+    value = lambda m: int(round(m['value'] * m.get('factor', factor)))   # noqa: E731  (a tile may carry its own factor: the Exp model)
     pool = {}
     for m in rows:
         if m['usable']:
@@ -181,7 +226,8 @@ def plan(need, tiles, goal='level', card_attribute=None, reserve=None, factor=1.
         for m in sorted(pool[v], key=lambda m: (m.get('attribute') != card_attribute, m.get('attribute') or '')):
             take = min(left, m['usable'])
             if take:
-                selection.append(dict(value=m['value'], exp_each=v, attribute=m.get('attribute'), count=take, owned=m['owned'], tile=m.get('tile')))
+                selection.append(dict(value=m['value'], exp_each=v, attribute=m.get('attribute'), count=take, owned=m['owned'], tile=m.get('tile'),
+                                      factor=m.get('factor', factor), proven=m.get('proven')))
                 total += v * take
                 left -= take
         if left:
@@ -198,6 +244,16 @@ def plan(need, tiles, goal='level', card_attribute=None, reserve=None, factor=1.
     if any(m.get('owned') is None for m in tiles):
         result['warnings'].append('tiles with an unreadable count were not used')
     return result
+
+
+def _unproven(result):
+    """Rows whose factor is not proven: listed in result['unproven'] and in a warning (the first unit must show the real Exp on the panel)."""
+    rows = [s for s in result['selection'] if s.get('proven') is False]
+    result['unproven'] = [dict(attribute=s['attribute'], value=s['value'], count=s['count']) for s in rows]
+    if rows:
+        result['warnings'].append('UNPROVEN Exp factor for ' + ', '.join(f'{s["count"]} x {s["attribute"]} {s["value"]:,}' for s in rows)
+                                  + ': the plan is a guess for these items; growth.py runs it as a ONE-unit probe that reads the panel first '
+                                  '(a difference above 1 percent stops and reports the measured factor: plan again with --factor-for)')
 
 
 class WindowError(PlanError):
@@ -268,8 +324,10 @@ def predicted_level(total, level_now, level_cap, exp_to_max, curve_total=None):
     return c.level_of(now + total)
 
 
-def plan_window(read, target_level, level_min=None, level_max=None, reserve=None, factor=1.0, margin=0, curve_total=None):
-    """Window plan from ONE growth_read result (dict). The result has the keys of plan() and `window`."""
+def plan_window(read, target_level, level_min=None, level_max=None, reserve=None, factor=None, margin=0, curve_total=None, factors_for=None, allow_other=False):
+    """Window plan from ONE growth_read result (dict). The result has the keys of plan() and `window`. The Exp per unit comes from the Exp model
+    (see exp_model): `factor` = a measured total factor for the card's colour, `factors_for` = {colour: measured factor}, `allow_other` = plan items of an
+    unknown colour as UNPROVEN."""
     level_min = target_level - 5 if level_min is None else level_min
     level_max = target_level + 5 if level_max is None else level_max
     if not all(isinstance(v, int) for v in (target_level, level_min, level_max)):
@@ -289,10 +347,14 @@ def plan_window(read, target_level, level_min=None, level_max=None, reserve=None
         raise WindowError(f'--margin must be a whole number of levels from 0 to {level_max - level_min}')
     lo = c.at(level_min + margin) - cum_now             # margin 0: the lower bound of the window itself
     hi = need if level_max >= cap else c.at(level_max + 1) - cum_now - 1
-    result = plan(lo, read['materials'], 'level', t['attribute'], reserve, factor, exclude_at_least=BIG_ITEM, one_per_tile=True)
+    measured = dict(factors_for or {})
+    if factor is not None:
+        measured[t['attribute']] = factor
+    tiles = with_factors(read['materials'], t['attribute'], read.get('bonus_percent'), measured, allow_other)
+    result = plan(lo, tiles, 'level', t['attribute'], reserve, 1.0, exclude_at_least=BIG_ITEM, one_per_tile=True)
     one_per_tile = result['reached'] and result['total'] <= hi
     if not one_per_tile:                   # the items do not allow one unit per tile: a plan with rows of several units (needs --tap-rule add)
-        result = plan(lo, read['materials'], 'level', t['attribute'], reserve, factor, exclude_at_least=BIG_ITEM)
+        result = plan(lo, tiles, 'level', t['attribute'], reserve, 1.0, exclude_at_least=BIG_ITEM)
     window = dict(target_level=target_level, level_min=level_min, level_max=level_max, exp_lo=lo, exp_hi=hi, margin=margin, level_now=now, level_cap=cap,
                   curve_total=c.total, curve_source=c.source, one_per_tile=one_per_tile,
                   model=f'wiki Exp curve of {c.total:,} ({c.source}, exp_curves.json): a first guess; the game preview decides')
@@ -311,31 +373,47 @@ def plan_window(read, target_level, level_min=None, level_max=None, reserve=None
         result.update(selection=[], total=0, items=0, kinds=0, waste=0)
     else:
         result['waste'] = result['total'] - lo           # Exp above the lower bound of the window
+    card = exp_model(t['attribute'], read.get('bonus_percent'), measured, allow_other)(t['attribute']) if t['attribute'] else None
+    result['factor'] = card[0] if card else 1.0
+    result['exp_model'] = dict(card_attribute=t['attribute'], bonus_percent=read.get('bonus_percent'), attribute_factor_same=ATTRIBUTE_FACTOR_SAME,
+                               card_factor=result['factor'], measured=measured, allow_other=allow_other)
+    if factor == 1.0:
+        result['warnings'].append('--factor 1.0 takes the number under the tile as the Exp: the game gives more (same colour x1.5, then the bonus); '
+                                  'only for a re-plan with a measured factor')
     if result['reached']:
         window['predicted_level'] = predicted_level(result['total'], now, cap, need, c.total)
         bonus = read.get('bonus_percent')
-        if factor == 1.0 and bonus:
-            raw = sum(s['value'] * s['count'] for s in result['selection'])
-            window['predicted_level_if_bonus'] = predicted_level(round(raw * (1 + bonus / 100)), now, cap, need, c.total)
+        if bonus is not None:
             window['bonus_percent'] = bonus
-            if not level_min <= window['predicted_level_if_bonus'] <= level_max:
-                result['warnings'].append(f'if the +{bonus}% bonus is added to the items the model level is {window["predicted_level_if_bonus"]}, outside the window; '
-                                          f'the first tap then shows other Exp than planned and growth.py stops (probe: exit 4): make the plan again with --factor {1 + bonus / 100:g}')
+        _unproven(result)
     return result
+
+
+def model_text(r):
+    """One line that says what Exp one unit gives in this plan (the Exp model of work order 82, or the plain factor)."""
+    m = r.get('exp_model')
+    if not m:
+        return f'tile values x {r["factor"]:g}'
+    bonus = m['bonus_percent']
+    note = f'card colour {m["card_attribute"]}: tile value x {r["factor"]:g}'
+    if m['card_attribute'] in m['measured']:
+        return note + ' (MEASURED by a probe)'
+    if bonus is None:
+        return note
+    return (f'{note} = x{m["attribute_factor_same"]:g} same colour (proven once, Wood on Wood) x {1 + bonus / 100:g} (強化經驗加成 +{bonus}% read from the screen); '
+            'another colour is UNPROVEN' + (' (planned as a guess: --allow-other-attribute)' if m['allow_other'] else ' (not planned)'))
 
 
 def text(r):
     w = r.get('window')
-    lines = [f'goal: {r["goal"]}, need {r["need"]:,} Exp (tile values x {r["factor"]})']
+    lines = [f'goal: {r["goal"]}, need {r["need"]:,} Exp ({model_text(r)})']
     if w:
         lines = [f'goal: level window Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]}), card Lv {w["level_now"]}/{w["level_cap"]}, '
-                 f'Exp to the cap {r["need"]:,}; window = {w["exp_lo"]:,}..{w["exp_hi"]:,} Exp (tile values x {r["factor"]})']
+                 f'Exp to the cap {r["need"]:,}; window = {w["exp_lo"]:,}..{w["exp_hi"]:,} Exp ({model_text(r)})']
         if r['reached']:
             lines.append('one unit per tile: no tile is tapped twice' if w.get('one_per_tile') else 'SEVERAL UNITS ON A TILE: needs --tap-rule add')
             lines.append(f'plan: {r["items"]} items in {r["kinds"]} kinds, Exp used {r["total"]:,} ({r["waste"]:,} above the lower bound); '
                          f'PREDICTED Lv {w["predicted_level"]} (first guess from the cached wiki Exp curve {w["curve_total"]:,}; the game preview decides)')
-            if 'predicted_level_if_bonus' in w:
-                lines.append(f'  if the +{w["bonus_percent"]}% bonus applies to the items: Lv {w["predicted_level_if_bonus"]}')
         else:
             lines.append('NO PLAN for this window')
     elif r['reached']:
@@ -343,7 +421,8 @@ def text(r):
     else:
         lines.append(f'NOT REACHABLE: usable materials give {r["usable_total"]:,} Exp, short by {r["shortfall"]:,}')
     for s in r['selection']:
-        lines.append(f'  {s["count"]} x {s["attribute"] or "?"} {s["value"]:,} (owned {s["owned"]})')
+        each = f', {s["exp_each"]:,} Exp each' if s.get('exp_each') and s['exp_each'] != s['value'] else ''
+        lines.append(f'  {s["count"]} x {s["attribute"] or "?"} {s["value"]:,} (owned {s["owned"]}{each}){"  UNPROVEN factor" if s.get("proven") is False else ""}')
     for s in r['reserved']:
         lines.append(f'  not used: {s["attribute"] or "?"} {s["value"]:,} owned {s["owned"]}: {s["why"]}')
     lines += [f'WARNING: {w}' for w in r['warnings']]
@@ -362,7 +441,9 @@ def main(argv=None):
     p.add_argument('--materials', type=Path, help='JSON list of {value, attribute, owned}')
     p.add_argument('--attribute', help='attribute of the target card (火 水 木 光 暗)')
     p.add_argument('--reserve', type=Path)
-    p.add_argument('--factor', type=float, default=1.0)
+    p.add_argument('--factor', type=float, help='MEASURED total Exp factor of the card colour (the probe of growth.py reports it); default = the Exp model: x1.5 same colour x (1 + bonus read from the screen)')
+    p.add_argument('--factor-for', action='append', default=[], metavar='ATTR=F', help='measured total factor of another colour (repeatable), e.g. 水=1.13')
+    p.add_argument('--allow-other-attribute', action='store_true', help='also plan items of another colour: UNPROVEN, growth.py runs such a plan as a one-unit probe first')
     p.add_argument('--target-level', type=int, help='level WINDOW: the level the user wants (needs READ.json of the level tab)')
     p.add_argument('--level-min', type=int, help='window: lowest accepted level (default target - 5)')
     p.add_argument('--level-max', type=int, help='window: highest accepted level (default target + 5)')
@@ -372,6 +453,12 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         reserve = json.loads(a.reserve.read_text(encoding='utf-8')) if a.reserve else None
+        factors_for = {}
+        for item in a.factor_for:
+            attr, sep, value = item.partition('=')
+            if not sep or not attr or not value.replace('.', '', 1).isdigit() or float(value) <= 0:
+                raise PlanError(f'--factor-for needs ATTR=NUMBER (for example 水=1.13), got {item!r}')
+            factors_for[attr] = float(value)
         if (a.level_min is not None or a.level_max is not None) and a.target_level is None:
             raise PlanError('--level-min / --level-max need --target-level')
         if a.target_level is not None:
@@ -382,7 +469,7 @@ def main(argv=None):
                 if len(data) != 1:
                     raise PlanError('give the read of ONE frame (several frames can show the same rows twice)')
                 data = data[0]
-            result = plan_window(data, a.target_level, a.level_min, a.level_max, reserve, a.factor, a.margin, a.curve_total)
+            result = plan_window(data, a.target_level, a.level_min, a.level_max, reserve, a.factor, a.margin, a.curve_total, factors_for, a.allow_other_attribute)
             result['warnings'] += [w for w in data.get('warnings', []) if '顯示所有' in w]
             print(json.dumps(result, ensure_ascii=False, indent=1) if a.json else text(result))
             return 0 if result['reached'] else 3
@@ -398,13 +485,28 @@ def main(argv=None):
             need = data['exp_to_max'] if goal == 'level' else data['skill_exp_to_max']
             tiles, attribute = data['materials'], data['target']['attribute']
             warn = [w for w in data.get('warnings', []) if '顯示所有' in w]
+            bonus = data.get('bonus_percent')
         else:
+            bonus = None
             if a.need is None or not a.materials:
                 p.error('give READ.json, or --need and --materials')
             need, tiles, attribute, goal, warn = a.need, json.loads(a.materials.read_text(encoding='utf-8')), a.attribute, a.goal or 'level', []
         if goal == 'level' and attribute is None:
             raise PlanError('the attribute of the target card is not known: the reserve exception for its colour needs it (--attribute)')
-        result = plan(need, tiles, goal, attribute, reserve, a.factor)
+        if a.read and goal == 'level':                   # the Exp model of work order 82 (a screen read has the bonus line)
+            measured = dict(factors_for)
+            if a.factor is not None:
+                measured[attribute] = a.factor
+            result = plan(need, with_factors(tiles, attribute, bonus, measured, a.allow_other_attribute), goal, attribute, reserve, 1.0)
+            card = exp_model(attribute, bonus, measured, a.allow_other_attribute)(attribute)
+            result['factor'] = card[0] if card else 1.0
+            result['exp_model'] = dict(card_attribute=attribute, bonus_percent=bonus, attribute_factor_same=ATTRIBUTE_FACTOR_SAME, card_factor=result['factor'],
+                                       measured=measured, allow_other=a.allow_other_attribute)
+            _unproven(result)
+        else:
+            result = plan(need, tiles, goal, attribute, reserve, 1.0 if a.factor is None else a.factor)
+            if a.read and goal == 'skill':
+                result['warnings'].append('skill tab: the Exp factor of skill items is NOT measured (the number under the tile is used as it is)')
         result['warnings'] += warn
     except (PlanError, OSError, KeyError, ValueError) as exc:
         print(f'STOPPED: {exc}', file=sys.stderr)

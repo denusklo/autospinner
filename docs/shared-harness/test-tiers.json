@@ -35,7 +35,8 @@
     ".agents/skills/tos-phone-tour/scripts/test_replay_session.py": 5,
     ".agents/skills/tos-phone-tour/scripts/test_wo80_rig.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_fake_session.py": 3,
-    ".agents/skills/tos-backpack/scripts/test_growth_tap.py": 3
+    ".agents/skills/tos-backpack/scripts/test_growth_tap.py": 3,
+    ".agents/skills/tos-backpack/scripts/test_growth_82.py": 2
   },
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"

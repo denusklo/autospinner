@@ -20,7 +20,7 @@ import layout  # noqa: E402
 
 KINDS = ('tap', 'longpress', 'swipe', 'key')
 DRIVERS = ('growth.py', 'operator')
-SCREENS = ('city', 'grid', 'detail', 'popup', 'growth')
+SCREENS = ('city', 'grid', 'detail', 'popup', 'growth', 'selector')
 
 
 class PointsError(ValueError):
@@ -56,6 +56,7 @@ class Points:
         for name, p in raw['points'].items():
             self.points[name] = self._resolve(name, dict(p))
         self.regions = raw['regions']
+        self._check_selector(self.regions.get('selector'))
         self.zones = {name: tuple(p['zone']) for name, p in self.points.items() if p.get('zone')}
         pad = self.regions['confirm_pad']
         cx1, cy1, cx2, cy2 = _box(self.regions['confirm_button'], 'regions.confirm_button')
@@ -64,6 +65,22 @@ class Points:
         for name, box in raw['forbidden'].items():
             if not name.startswith('_'):
                 self.forbidden[name] = tuple(_box(box, f'forbidden.{name}'))
+
+    def _check_selector(self, sel):
+        """regions.selector (work order 82): template files that exist, offsets of the four controls, the count box. Missing = the tool stops."""
+        if sel is None:
+            raise PointsError(f'{self.path}: regions.selector is missing (the quantity selector of a tile tap)')
+        names = ('clear', 'minus', 'plus', 'max')
+        if set(sel.get('templates', {})) != set(names) or set(sel.get('offsets', {})) != set(names):
+            raise PointsError('regions.selector needs templates and offsets for clear, minus, plus and max')
+        for name in names:
+            _xy(sel['offsets'][name], f'regions.selector.offsets.{name}')
+            if not (self.path.parent / sel['templates'][name]).is_file():
+                raise PointsError(f'regions.selector: template {sel["templates"][name]} is missing in {self.path.parent}')
+        _xy(sel['count']['offset'], 'regions.selector.count.offset')
+        _xy(sel['count']['half'], 'regions.selector.count.half')
+        if not isinstance(sel.get('template_half'), int) or not isinstance(sel.get('search'), dict):
+            raise PointsError('regions.selector needs template_half and search')
 
     def _resolve(self, name, p):
         for key in ('kind', 'screen', 'driver', 'check'):

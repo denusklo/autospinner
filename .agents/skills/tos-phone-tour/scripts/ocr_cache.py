@@ -29,6 +29,7 @@ SOURCES = [
     HERE.parents[1] / 'tos-team-glossary/scripts/test_glossary.py', HERE.parents[1] / 'tos-backpack/scripts/test_growth.py',
     HERE.parents[1] / 'tos-backpack/scripts/test_growth_tap.py', HERE.parents[1] / 'tos-backpack/scripts/test_growth_window.py',
     HERE.parents[1] / 'tos-backpack/scripts/test_growth_points.py',
+    HERE.parents[1] / 'tos-backpack/scripts/test_growth_82.py',
     HERE.parents[3] / 'phone/tools/test_feedback.py', HERE.parents[3] / 'phone/tools/test_shadow_portraits.py',
     HERE.parents[3] / 'phone/tools/test_known_states.py', HERE.parents[3] / 'phone/tools/test_labelled.py',
 ]

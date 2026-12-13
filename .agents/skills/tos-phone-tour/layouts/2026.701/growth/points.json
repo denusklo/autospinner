@@ -1,0 +1,104 @@
+{
+  "version": "2026.701",
+  "source": "Work order 81. Tap and swipe points of the whole 'level up a card' route (強化合成). Seen live on 2026-12-13 on game 2026.701 (phone/screenshots/sun-play/daji and sun-play/growth-read of the main folder: operator taps in actions.log, frames 01..06). growth.py reads this file for EVERY point it taps; the other points are the operator's. No point of this route may exist only in a report.",
+  "note": "kind: tap | longpress | swipe | key. xy = fixed point; zone = the box where a tap of this name is allowed (the tool refuses a tap outside it); xy null with a zone = the point is computed from the screen (portrait centre, tile art) and must lie in the zone. screen = what growth.py.classify() must return for the frame the input is based on, or the tool sends nothing. label = text the screen shows at that place (an OCR test on the saved frames pins it). ref = the point is stored in places.json or geometry.json of this layout (one place only).",
+  "screens": {
+    "city": "the city / main menu with the bottom bar",
+    "grid": "召喚獸背包, ordinary mode (scan_backpack.is_grid)",
+    "detail": "card detail page after a long-press (scan_backpack.is_detail)",
+    "popup": "the card menu after a short tap (anchor popup_fusion: 強化合成, 異空轉生, 昇華)",
+    "growth": "強化合成 > 選擇素材 (anchors growth_header, growth_panel, growth_hint)"
+  },
+  "route": [
+    "1 backpack_open (city) > 2 grid_to_top (grid) > 3 grid_scroll (grid, until the card row shows) > 4 cell longpress (grid: read the card number on the detail page) > 5 detail_back > 6 cell tap (card menu) > 7 popup_fusion > 8 tab_level > 9 show_all > 10 tile taps (one per unit) > STOP before 確定 (the user presses it)",
+    "way out without 確定: growth_back_arrow (grid again), or popup_close from the card menu; a selection is cleared by tapping the tiles again, or by leaving with growth_back_arrow"
+  ],
+  "points": {
+    "backpack_open": {
+      "kind": "tap", "screen": "city", "driver": "operator", "ref": {"places": "背包"},
+      "label": {"text": "背包", "region": [160, 2150, 400, 2330]},
+      "check": "city bottom bar with the 背包 icon (anchor menu_backpack_icon); read the label on a fresh screenshot",
+      "seen": "sun-play/growth-read/01-before.png (the operator tapped 271,2244, inside the same icon)"
+    },
+    "grid_to_top": {
+      "kind": "swipe", "screen": "grid", "driver": "operator, scan_backpack.py (to_top)", "ref": {"geometry": "backpack_scan", "swipe": "to_top"},
+      "check": "ordinary grid (grid title and left button anchors); repeat until the list stops moving",
+      "seen": "sun-play/growth-read/actions.log 'fling to top' (a fling, the coordinates were not logged); the swipe of scan_backpack.py is the recorded one"
+    },
+    "grid_scroll": {
+      "kind": "swipe", "screen": "grid", "driver": "operator, scan_backpack.py (scroll)", "ref": {"geometry": "backpack_scan", "swipe": "forward"},
+      "check": "ordinary grid; one swipe moves about 4 rows (row pitch 209.17 px)",
+      "seen": "scan_backpack.py live scans"
+    },
+    "cell": {
+      "kind": "tap", "also": ["longpress"], "screen": "grid", "driver": "growth.py", "xy": null, "zone": [58, 548, 1022, 1700],
+      "check": "the frame is the ordinary grid; the portrait is a usable cell of the detected grid; the long-press (900 ms) must open a detail page whose card number is the plan's number (else BACK is never sent); after BACK the same portrait crop must sit at the same cell before the short tap",
+      "seen": "sun-play/daji/g-probe2/001..004 (tapped 538,1389 / 540,1389)"
+    },
+    "detail_back": {
+      "kind": "key", "screen": "detail", "driver": "growth.py", "key": "BACK",
+      "check": "full detail page without the chat ticker banner and with the planned card number",
+      "seen": "sun-play/daji/g-probe2/002-before.png"
+    },
+    "popup_fusion": {
+      "kind": "tap", "screen": "popup", "driver": "growth.py", "xy": [257, 1404], "zone": [130, 1215, 385, 1590],
+      "label": {"text": "強化合成", "region": [130, 1215, 385, 1590]},
+      "check": "card menu (anchor popup_fusion matches); popup level equals the plan level; a different name only counts as a note when the number was read, a different attribute refuses",
+      "seen": "sun-play/growth-read/02-before.png .. 03-before.png (tap 257,1404 opened the 強化合成 screen)"
+    },
+    "popup_close": {
+      "kind": "tap", "screen": "popup", "driver": "operator", "xy": [540, 560],
+      "check": "card menu open; the point is outside the menu (blurred backpack)",
+      "seen": "sun-play/daji/actions.log 07-before (tap 540,560 closed the card popup)"
+    },
+    "tab_level": {
+      "kind": "tap", "screen": "growth", "driver": "growth.py", "xy": [345, 445], "zone": [70, 410, 540, 480],
+      "label": {"text": "等級強化", "region": [70, 410, 540, 480]},
+      "check": "growth screen anchors; the tab button that is lit is read (growth_read.active_tab); the tap is never repeated: after it the tab must read level",
+      "seen": "sun-play/growth-read/04-before.png (the operator tapped 300,444)"
+    },
+    "tab_skill": {
+      "kind": "tap", "screen": "growth", "driver": "growth.py", "xy": [785, 445], "zone": [550, 410, 1020, 480],
+      "label": {"text": "技能強化", "region": [550, 410, 1020, 480]},
+      "check": "as tab_level; NOT seen on the phone yet (mode skill is built, never driven live)",
+      "seen": "not seen live"
+    },
+    "show_all": {
+      "kind": "tap", "screen": "growth", "driver": "growth.py", "xy": [770, 296], "zone": [680, 270, 900, 325],
+      "label": {"text": "顯示所有", "region": [650, 262, 915, 330]},
+      "check": "growth screen anchors; the check box is read (regions.show_all_checkbox) and must have changed after the tap",
+      "seen": "sun-play/growth-read/05-before.png (tap 770,296 switched the box on). Game 2026.701 has a refresh button right of it: the button moved left, see regions.show_all_checkbox"
+    },
+    "tile": {
+      "kind": "tap", "screen": "growth", "driver": "growth.py", "xy": null, "zone": [30, 520, 1050, 1665],
+      "check": "the tile (Exp value, attribute, owned count) is read and equals the plan BEFORE the tap; the panel Exp must change by the planned value after it; no other tile may change; the point is never inside a forbidden zone",
+      "seen": "never recorded on the phone (first live use = --max-taps 1 probe)"
+    },
+    "list_scroll": {
+      "kind": "swipe", "screen": "growth", "driver": "operator (growth.py does not scroll)", "xy": null,
+      "status": "NOT RECORDED: the operator scrolled the material list on 2026-12-13 (frames sun-play/growth-read/06-scroll1..6) but its swipe coordinates were not logged. A plan uses the first screen of the list only. Record the swipe in this file before a tool uses it.",
+      "check": "growth screen; read the list again after every swipe",
+      "seen": "sun-play/growth-read/06-scroll1..6.png (result only)"
+    },
+    "growth_back_arrow": {
+      "kind": "tap", "screen": "growth", "driver": "operator", "xy": [108, 293],
+      "label": {"text": "選擇素材", "region": [150, 262, 500, 330]},
+      "check": "growth screen with nothing selected (panel at the start values) or after the selection was cleared",
+      "seen": "sun-play/daji/actions.log 06-before (back from 選擇素材 to the grid, nothing selected); places.md: back arrow 108,293"
+    }
+  },
+  "forbidden": {
+    "_note": "the 確定 button is regions.confirm_button padded by regions.confirm_pad (computed by growth_points.py)",
+    "填滿經驗值 button": [770, 2200, 1080, 2340],
+    "bottom bar (分解封印卡, 移至素材背包, panel)": [0, 1790, 1080, 2340]
+  },
+  "regions": {
+    "confirm_button": [700, 1700, 1080, 1880],
+    "confirm_pad": 30,
+    "tile": {"dy": -90, "box": [-80, -175, 80, -20]},
+    "show_all_checkbox": [
+      {"variant": "with refresh button (2026.701)", "detect": {"box": [950, 276, 1000, 310], "gray_above": 110, "pixels_at_least": 300}, "inner": [690, 286, 706, 306]},
+      {"variant": "without refresh button (2026.700, run18 frames)", "inner": [790, 290, 808, 308]}
+    ]
+  }
+}

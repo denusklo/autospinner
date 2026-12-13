@@ -325,15 +325,26 @@ class Refusals(unittest.TestCase):
         code, _, log, _, _ = run_game(game, dry=True)
         self.assertEqual((code, game.inputs), (3, []))
 
-    def test_wrong_popup_name(self):
+    def test_a_popup_name_that_differs_is_a_note_when_the_card_number_matches(self):
+        # Work order 81: the card NUMBER decides (read on the detail page of this run); the name is only noted.
         game = FakeGame()
         plan = make_plan()
         plan['target']['name'] = '村雨令音'
         code, _, log, _, _ = run_game(game, plan, clock=Clock())
-        self.assertEqual(code, 3, log)
-        self.assertEqual(game.inputs[-1][0], 'tap')
-        self.assertEqual(game.screen, 'popup')            # nothing after the popup: 強化合成 was not tapped
-        self.assertEqual(len(game.inputs), 3)
+        self.assertEqual(code, 0, log)
+        self.assertTrue(any('NOTE: the popup shows' in line and '11329' in line for line in log), log)
+
+    def test_a_popup_name_that_differs_refuses_when_the_number_was_not_read(self):
+        game = FakeGame()
+        game.screen = 'popup'                             # a dry run on the popup: the card number is not on it
+        plan = make_plan()
+        plan['target']['name'] = '村雨令音'
+        code, _, log, _, _ = run_game(game, plan, dry=True)
+        self.assertEqual((code, game.inputs), (3, []), log)
+        game = FakeGame()
+        code, _, log, _, _ = run_game(game, plan, clock=Clock(), number_fn=lambda img: '')
+        self.assertEqual(code, 3, log)                    # the number cannot be read: nothing after the long-press
+        self.assertEqual([i[0] for i in game.inputs], ['longpress'])
 
     def test_wrong_target_on_the_growth_screen(self):
         game = FakeGame()

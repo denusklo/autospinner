@@ -149,3 +149,5 @@ Plan field `mechanics` per wave (`stage_plan.py --help`, `turn.py --help` ENEMY 
 - **One-command read-only backpack scan, resume, chat-ticker handling, Wi-Fi gate:** work orders 46, 46b, 46c, 49.
 - **Wave identity robust to animated defender art, puzzle combo-floor ladder:** work order 56.
 - **Review 60 M1** (`board_answers.recent` frame check had no test): test added in work order 66.
+
+- **古神遺跡 (user rule 2026-12-13)**: "only the new from [古神遺跡] where complete will got stone. not new one should not be complete again." Play only relic stages that are not yet cleared (first clear gives a Magic Stone); never replay a cleared one.

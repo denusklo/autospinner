@@ -113,7 +113,7 @@ class Reader(unittest.TestCase):
         for part in enh.split():
             if part.endswith(':Wood'):
                 self.assertIn(part.split(':')[0], wood_cells, 'enhanced Wood only through the race badge')
-        self.assertIn('ABORT=first-wave-have-enhanced-impossible no enhanced Wood rune is marked', text)
+        self.assertNotIn('no enhanced Wood rune is marked', text)   # work order 85: through the race badge the reader marks enhanced Wood; before, this ABORT was the answer (typed --enhanced-cell below still works)
         code, text = solver(frame, *base, '--enhanced-cell=0,4+1,4+2,4+0,2+1,2+2,2', '--first-wave-have-enhanced=w,f,g,l,d')
         self.assertEqual(code, 0, text)
         self.assertRegex(text, r'FIRST_WAVE_HAVE_ENHANCED_RESULT=Water:\d,Fire:3,Wood:3,Light:3,Dark:3 ok')

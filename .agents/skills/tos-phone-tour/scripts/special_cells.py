@@ -64,6 +64,14 @@ Work order 77 (user, 2026-12-12, shown the emulator pictures fz01.png and p01.pn
   (user: "correct"). marks.py reads the brackets and the base colour of the rune inside; the cell is accepted when the user answered the state position (handling
   normal) and the plan's colour agrees. The wave rule that uses the positions (符石轉光: the kinds at the marked positions turn to Light at the end of the turn)
   is a plan note, never a solver constraint.
+
+Work order 85 (user rule of 2026-12-09: an enhanced rune plays as its base colour; the commander named the eye badge "a known state, base colour" on 2026-12-13):
+the kind race_badge (enhanced race rune, the eye badge at the top right of the cell). ONE reader decides (phone/badge-runes.js, run by autospin.js), ONE
+data file holds the rule and its source (phone/tools/known-kinds.json, phone/tools/badge_kind.py); the gate takes the reading from the BADGE_* lines of the
+same node run that inspect() makes, so a gate and the solver cannot disagree. A cell of this kind is accepted as its base colour with handling normal WITHOUT a
+per-pixel user answer (the rule is on record; the policy can ask for an answer again: user_answer_needed). PreTouch._badges still refuses: any other mark on
+the same cell (a state kind of state_kinds.py, a mark of marks.py, a reader flag), a badge whose colour is not read with confidence (named with its two candidate
+colours), a plan whose colour at the cell differs, and a change of the set of badge cells between two captures of the same gate (preflight and veto).
 """
 import re
 import sys
@@ -217,6 +225,7 @@ def inspect(frame, timeout=10, detail=False):
     except (OSError, sp.TimeoutExpired) as error:
         raise Refused(f'Cannot inspect the cells before touch ({type(error).__name__}). No touch.') from error
     text = proc.stdout.decode('utf-8', 'replace')
+    remember_badges(frame, text)
     if proc.returncode:
         raise Refused('The cell reader failed before touch. No touch. ' + text.strip()[:160])
     if detail and re.search(r'^\[TOS\] ABORT=puzzle_outline', text, re.M):
@@ -240,6 +249,38 @@ def inspect(frame, timeout=10, detail=False):
     return special
 
 
+_REAL_INSPECT = inspect   # the reader of this module (the default inspector of PreTouch); a test may patch the name `inspect`, never this one
+_BADGES = {}   # frame digest -> badge_kind.Badges of the node run that inspect() made for it (work order 85); a few entries
+
+
+def _frame_key(frame):
+    import hashlib
+    return hashlib.sha1(frame.tobytes()).hexdigest() + str(frame.shape)
+
+
+def remember_badges(frame, text):
+    """Keep the BADGE_* reading of the node run of inspect() for FRAME, so a gate reads the kind from the SAME run as the cell list."""
+    sys.path.insert(0, str(PHONE/'tools'))
+    import badge_kind
+    if len(_BADGES) >= 8:
+        _BADGES.pop(next(iter(_BADGES)))
+    _BADGES[_frame_key(frame)] = badge_kind.parse(text)
+
+
+def badges_of(frame):
+    """badge_kind.Badges of FRAME (cells with the eye badge, accepted with a colour or refused). Runs inspect() when this frame was not read yet.
+    A frame that the reader cannot read gives no badges (the caller's other checks refuse it)."""
+    sys.path.insert(0, str(PHONE/'tools'))
+    import badge_kind
+    key = _frame_key(frame)
+    if key not in _BADGES:
+        try:
+            inspect(frame)
+        except Refused:
+            return badge_kind.NONE
+    return _BADGES.get(key, badge_kind.NONE)
+
+
 def judge_store_context(run=None, turn=None):
     """Where a provisional judge answer was used (work order 76): the run folder and the turn (the reference frame) of this check."""
     sys.path.insert(0, str(PHONE/'tools'))
@@ -247,10 +288,16 @@ def judge_store_context(run=None, turn=None):
     return judge_store.context(run, turn)
 
 
+def _no_badges():
+    sys.path.insert(0, str(PHONE/'tools'))
+    import badge_kind
+    return badge_kind.NONE
+
+
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -264,6 +311,10 @@ class PreTouch:
         self.notes = []        # one line per enhanced rune that was accepted as its base colour (the caller logs them)
         self.enhanced_data = None   # directory of the cell classifier; None = the default one
         self.exemplars = None       # state_kinds.Exemplars, built on first use
+        # Work order 85: where the BADGE_* reading of a frame comes from. With the real reader it is the node run of inspect(); with an injected inspector (tests)
+        # the frames are not the reader's business and no badge is seen unless the test injects a badger.
+        self.badger = badger if badger is not None else (badges_of if inspector is _REAL_INSPECT else (lambda frame: _no_badges()))
+        self.badge_cells = None     # (accepted, refused) cells of the first capture of this gate: they must not change
 
     def _rules(self):
         if self.rules is None:
@@ -329,6 +380,7 @@ class PreTouch:
         for cell in (flagged & found.skulls) - frozen_now:
             self._colour_agrees(frame, cell, skull=True)
             known.add(cell)
+        known |= self._badges(frame, found, flagged, seen)   # work order 85: the eye badge (race_badge): the base colour, no per-pixel answer, nothing else on the cell
         known |= self._enhanced(frame, flagged)
         known |= self._frozen(seen, flagged)
         known |= self._iced(frame, seen, flagged, found)  # work order 77: partly iced runes (凍結) play as their base colour
@@ -337,6 +389,66 @@ class PreTouch:
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
         return [c for c in cells if (c[0], c[1]) not in known]
+
+    def _badges(self, frame, found, flagged, seen):
+        """Work order 85: the kind race_badge. The reading comes from the node run (phone/badge-runes.js; the rule is data in phone/tools/known-kinds.json).
+        Refused: a badge whose colour is not confident (named, with the two candidates), another mark on the same cell, a plan colour that differs, a change of
+        the badge cells between two captures of this gate. Accepted: the cell plays as its base colour; one note line says why. Returns the accepted cells."""
+        sys.path.insert(0, str(PHONE/'tools'))
+        import badge_kind
+        badges = self.badger(frame)
+        accepted = set(badges.accepted)
+        unsure = dict(getattr(badges, 'unsure', None) or {})
+        seen_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
+        if self.badge_cells is None:
+            self.badge_cells = seen_now
+        elif self.badge_cells != seen_now:
+            was, now = self.badge_cells
+            raise Refused('The eye-badge cells changed between the captures of this gate (first '
+                          + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(accepted) or 'none')
+                          + (' and refused ' + badge_kind.cells_text(set(badges.refused)) if badges.refused else '') + '). No touch.')
+        if badges.refused:
+            where = '; '.join(f'{x},{y}: {names} ({why})' for (x, y), (names, why) in sorted(badges.refused.items(), key=lambda t: (t[0][1], t[0][0])))
+            raise Refused(f'Eye badge (race_badge) without a confident base colour or with another mark: {where}. No touch. Ask the user what the rune is '
+                          '(phone/tools/ask_user.py) and play the move by hand only under the exception rule; the tools do not guess a colour under a badge.')
+        for cell, (names, why) in sorted(unsure.items(), key=lambda t: (t[0][1], t[0][0])):
+            # the badge picture is there but its colour is not sure and the old reading of the cell stays: the badge rule does not cover it. A Pandora skull (or a spill) on the
+            # cell dirties the vote: the skull rule of known_marks covers it (the plan colour must be the colour under the skull); anything else is refused and named.
+            if cell in found.skulls:
+                self._colour_agrees(frame, cell, skull=True)
+                self._note(f'cell {cell[0]},{cell[1]}: eye badge with a Pandora skull, the colour vote is not sure ({names}: {why}); judged by the skull rule (plan colour = colour under the skull)')
+                continue
+            raise Refused(f'Eye badge (race_badge) at {cell[0]},{cell[1]} without a confident base colour: {names} ({why}). No touch. Ask the user what the rune is '
+                          '(phone/tools/ask_user.py) and play the move by hand only under the exception rule; the tools do not guess a colour under a badge.')
+        if not accepted:
+            return set()
+        rule = badge_kind.policy()
+        if not rule.get('accept'):
+            raise Refused(f'Eye-badge runes at {badge_kind.cells_text(accepted)}: the policy phone/tools/known-kinds.json does not accept the kind race_badge. No touch.')
+        order = lambda c: (c[1], c[0])   # noqa: E731
+        skulls = []
+        for cell in sorted(accepted, key=order):
+            # The badge rule covers the colour and nothing else. Another mark on the cell keeps ITS OWN rule: a state kind of state_kinds.py (glass shield, frozen, iced, sticky, shot)
+            # and the position brackets, the GO and END marks are judged on every cell by their own checks in known_marks (answer and plan proof; without them the board is
+            # refused, as before). The marks that known_marks judges only on a cell that the reader FLAGGED are not covered by the badge rule: the no-entry sign and the lock glow
+            # refuse here; the Pandora skull is checked here the way known_marks checks a flagged skull (the plan colour must be the colour under it).
+            marks_here = [name for name, cells in (('no-entry sign', found.noentry), ('lock glow', found.locked)) if cell in cells]
+            labels = [label for x, y, label in self._flagged if (x, y) == cell]
+            other = marks_here + [f'the reader flags it as {label}' for label in labels]
+            if other:
+                raise Refused(f'The eye-badge rune at {cell[0]},{cell[1]} carries another mark ({", ".join(other)}): the rule for the badge does not cover it. No touch. '
+                              + ASK.format(cells=f'{cell[0]},{cell[1]}'))
+            if cell in found.skulls:
+                self._colour_agrees(frame, cell, skull=True)
+                skulls.append(cell)
+            planned = self.letters.get(cell)
+            if planned is not None and planned != badges.accepted[cell]:
+                raise Refused(f'The plan has {planned} at {cell} but the rune under the eye badge is {badge_kind.WORD[badges.accepted[cell]]}. No touch.')
+        if rule.get('user_answer_needed'):
+            self._kind_answer('race_badge', accepted, rule['handling'])
+        self._note(f'eye badge (race_badge) at {len(accepted)} cell(s) {badge_kind.cells_text(accepted)}: enhanced race rune, plays as its base colour ({rule["handling"]}); '
+                   f'no per-pixel user answer needed, the rule is on record ({rule["source_short"]}); the colours were read with confidence; no other mark on these cells')
+        return accepted
 
     def _enhanced(self, frame, flagged):
         """Work order 48: a cell that one frame reads as the electric candidate Water^ is an enhanced rune when the

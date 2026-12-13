@@ -12,7 +12,7 @@ TOS_CELLS_DATA win). Only a recording with an actions.log can be replayed.
 WHAT IT DOES (--tool spin, the default)
 For every turn of actions.log (a `guarded spin` line, or a drag.py run with a recorded plan) it runs TODAY's real pipeline against a fake
 phone (fake_device.py): spin_one.run (capture, enhanced marks, the node solver with the recorded options, turn.ordinary: the cell
-gate with rules a, b, c and the answer store, the route limit and schedule), special_cells.PreTouch, drag.send_once (the touch
+gate with rules a, b, c, d and the answer store, the route limit and schedule), special_cells.PreTouch, drag.send_once (the touch
 schedule, the capture-age and board checks, the post-drag observation), end_reason (the wave-end evidence of work order 63) and
 status.py (the STATUS line, read from the follow-up frame NAME.png). The fake phone serves, from the recording and never invented:
 NAME.ref.raw for the planning capture, drag-gate-ID.raw for the capture inside the drag, drag-gate-ID.post.raw after the release (the
@@ -69,7 +69,7 @@ VERDICTS
   better         (the live reason is printed: `was refused live [solver|guard|cell gate or route check: text]`; the table counts `played`,
                  `accepted` and `dry run` apart) refused live and accepted today (the commander had to send it by hand, or the solver found no route then), or a live
                  exit 3 that today ends as played (the last frame shows the end of the move). Read `rules`: rule b means a saved user
-                 answer, rule c the classifier's confident enhanced rune, rule a plain tolerant match.
+                 answer, rule c the classifier's confident enhanced rune, rule d an enhanced race rune with the eye badge (work order 85, `badge_replay.py` replays the hand moves of 2026-12-13 for it), rule a plain tolerant match.
   with-more-work a plan found only with the full solver budget (see the solver line above): not counted as better.
   WORSE          accepted live and refused today; or a constraint broken on today's plan: combo floor or exact count, `max` not below
                  the live first batch, the RESULT lines of a shield, CLEAR_ALL, AVOID_CLEAR, NO_SOLVABLE, --start / --end, --stop-cell /

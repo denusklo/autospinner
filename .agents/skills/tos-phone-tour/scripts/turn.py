@@ -987,6 +987,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     whole_board = len(inexact) >= CELL_GLOBAL_MIN - len(exempt)   # the render changed everywhere: edge lines cannot tell an outline
     flagged = None   # cells that autospin's reader flags; read once, only when a cell passes the pixel limits
     notes, covered, enhanced_cells = [], set(), None
+    skulls = None
+    badges = None    # work order 85: the eye-badge cells of the frame (the reading of the node run of special_cells.inspect), read once
     for i in inexact:
         col, row = i % 6, i // 6
         where, label = f'{col},{row}', labels[i]
@@ -1013,6 +1015,15 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule b ({said[0]})')
             continue
+        if badges is None:
+            badges = special_cells.badges_of(framed)
+        if skulls is None:
+            skulls = set(marks.analyse(framed).skulls) if badges.accepted else set()   # a skull on a badge cell: the fast loop never plays a board with a skull (mark_info)
+        rule_d = badge_rule(badges, (col, row), label, flagged, skulls)   # work order 85: the kind race_badge (the eye badge): the base colour, by the standing rule of the user
+        if rule_d:
+            covered.add((col, row))
+            notes.append(f'cell {where} {label}: accepted by rule d ({rule_d})')
+            continue
         if enhanced_cells is None:
             enhanced_cells = enhanced_letters(framed, [(i % 6, i // 6) for i in inexact])
         note = enhanced_cells.get((col, row))
@@ -1020,6 +1031,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
             covered.add((col, row))
             notes.append(f'cell {where} {label}: accepted by rule c ({enhanced_describe((col, row), note)})')
             continue
+        if (col, row) in badges.refused or (col, row) in badges.unsure:
+            names, why = badges.refused.get((col, row)) or badges.unsure[(col, row)]
+            raise Stop(f'unknown_or_special_cell:{where}: eye badge (race_badge), base colour not confident, candidates {names} ({why})')
         raise Stop(f'unknown_or_special_cell:{where}')
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
@@ -1031,6 +1045,22 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     if left:
         raise Stop(f'unknown_or_special_cell:{left[0][0]},{left[0][1]}')
     return notes
+
+
+def badge_rule(badges, cell, label, flagged=None, skulls=None):
+    """Work order 85, rule d of ordinary(): a cell of the kind race_badge (enhanced race rune, the eye badge) is its base colour by the user's standing rule
+    (phone/tools/known-kinds.json, with its source). Returns the text for the note line, or None when the rule does not cover the cell: no badge at the cell, a badge
+    whose colour the one reader (phone/badge-runes.js) did not read with confidence, a label (the solver's colour) that differs from the badge colour, a cell that
+    the reader also flags, a Pandora skull on it, or a policy that does not accept the kind or asks for an answer again."""
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import badge_kind
+    letter = badges.accepted.get(cell)
+    if letter is None or badge_kind.WORD[letter] != label or (flagged and cell in flagged) or (skulls and cell in skulls):
+        return None
+    rule = badge_kind.policy()
+    if not rule.get('accept') or rule.get('user_answer_needed'):
+        return None
+    return f'race_badge: enhanced race rune, the eye badge, plays as its base colour {label}; standing rule of the user, {rule["source_short"]}'
 
 
 def enhanced_marks(frame, answers=None, now=None, review=None):
@@ -1430,7 +1460,7 @@ def inspect_cells(frame, gallery, timeout, more=None):
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
     check_position_cells(text, frame)
-    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only)
+    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS|BADGE_CELLS|BADGE_READ)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only); work order 85: BADGE_* name the eye-badge cells (the log of the one reader of the kind race_badge)
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#+,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])

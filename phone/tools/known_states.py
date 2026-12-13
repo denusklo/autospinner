@@ -33,6 +33,19 @@ def is_held(line):
     return bool(entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'))
 
 
+KINDS_FILE = Path(__file__).resolve().with_name('known-kinds.json')   # work order 85: kinds that a standing rule of the user covers (data with its source)
+
+
+def known_kind(name):
+    """The rule of a kind that the user's standing rules cover without a per-pixel answer (phone/tools/known-kinds.json, work order 85), or None.
+    The first entry is race_badge (enhanced race rune, the eye badge): plays as its base colour, handling normal, source docs/game/rune-states.md. A rule that
+    sets user_answer_needed goes back to the answer store (kind_handling). phone/badge-runes.js (the one reader) and the gates read the same file."""
+    try:
+        return json.loads(KINDS_FILE.read_text(encoding='utf-8'))['kinds'].get(name)
+    except (OSError, ValueError, KeyError):
+        return None   # an unreadable policy opens nothing
+
+
 COLORS = dict(water='w', fire='f', wood='g', light='l', dark='d', heart='h')
 ORDINARY_STATES = {'normal', 'enhanced', 'elf_mark', 'race_mark', 'disaster_mark'}
 CONTACT_ONLY_STATES = ORDINARY_STATES | {'weathered'}

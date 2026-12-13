@@ -369,6 +369,7 @@ function manualTouch(fromFile = false) {
 }
 const fs = require('fs');
 const path = require('path');
+const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
 const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule } = require('../algorithm.js');
 const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
 
@@ -810,6 +811,7 @@ const distStr = c => c.edgeNoClear ? c.dist.toFixed(4) : c.briar ? c.dist.toFixe
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cellLabel = c => c.hurricane ? 'Hurricane'
+  : c.badgeRefused ? 'Badge?' + c.badgeRefused.map(t => TYPE_NAMES[t]).join('/')   // (no candidates: `Badge?`)   // work order 85: an eye badge whose colour is not read with confidence: kind and the two candidates
   : (c.unknownBase ? 'Shock?' : TYPE_NAMES[c.type] + (c.electric ? '^' : '') + (c.iced ? '~' : '') + (c.frozen ? '#' : '') + (c.noSolvable ? '%' : '') + (c.edgeNoClear ? '$' : '') + (c.shield ? '+' : '') + (c.curse ? '&' : '') + (c.briar ? '!' : '')) + (c.thorn ? '*' : '') + (c.go ? '@' : '');
 
 // Fixed-width terminal board renderer shared by recognition, settle errors,
@@ -1473,6 +1475,74 @@ function classifyBoardCell(img, gx, gy, noSolvableType, skipGlow = false, hurric
   return c;
 }
 
+/**
+ * Work order 85: the kind race_badge (enhanced race rune, the eye badge at the top right of the cell), applied to every cell of a board read.
+ * The rule is data (phone/tools/known-kinds.json, source rune-states.md) and badge-runes.js is its one reader: a cell with the badge picture and a
+ * confidently read base colour becomes a plain rune of that colour (c.badge = the reading); a badge whose colour is not confident becomes an unknown
+ * cell named `Badge?A/B` (c.badgeRefused). The old mean-colour read of such a cell is wrong or lucky (the badge is dark and the enhanced look is
+ * white-hot: enhanced Dark was read as Water^), so the badge reading replaces it, whatever the old label was. A hurricane column hides the cell.
+ */
+function applyBadgeKind(img, cells, hurricaneColumns) {
+  const pixel = (x, y) => { const i = img.off + (y * img.w + x) * 4; return [img.buf[i], img.buf[i + 1], img.buf[i + 2]]; };
+  for (let gy = 0; gy < 5; gy++) {
+    for (let gx = 0; gx < 6; gx++) {
+      if (hurricaneColumns && hurricaneColumns.has(gx)) continue;
+      const read = badgeRunes.readCell(pixel, COLS[gx] - 90, ROWS[gy] - 90);
+      if (!read.present) continue;
+      const old = cells[gy][gx];
+      // The old mean-colour reading is kept as a cross-check and as the fallback: this kind only ADDS what the old reader could not read, it never takes away a reading that the
+      // old rules accepted. `oldPlain`: the old label was a plain colour name.
+      const oldPlain = !cellUnknown(old) && TYPE_NAMES.includes(cellLabel(old));
+      // Another mark on the same cell (the policy list refused_with): the readers of the old overlays decide (they look at the geometry of the mark, not at the colour of the cell):
+      // the no-entry slash, the flame of the edge hazard, the curse badge, the dark web of thorn (dark share above the old limit 0.2).
+      if (read.accepted) {
+        const other = [];
+        if (hasNoSolvableOverlay(img, COLS[gx], ROWS[gy])) other.push('no-entry sign (no_solvable)');
+        if (hasEdgeNoClearOverlay(img, COLS[gx], ROWS[gy])) other.push('flame (edge hazard)');
+        if (hasCurseOverlay(img, COLS[gx], ROWS[gy])) other.push('curse badge');
+        if (old.darkPct > 0.2) other.push('dark web (thorn)');
+        if (other.length) { read.accepted = false; read.why = 'another mark on the cell: ' + other.join(', '); }
+      }
+      if (read.accepted && oldPlain && old.type !== read.type) {
+        // the two readers of the colour disagree: the cell is refused and named with both colours (never a silent choice)
+        read.accepted = false;
+        read.candidates = [read.type, old.type];
+        read.why = `the colour under the badge is ${TYPE_NAMES[read.type]} by the badge reader and ${TYPE_NAMES[old.type]} by the mean-colour reader`;
+      }
+      if (read.accepted) {
+        cells[gy][gx] = { type: read.type, thorn: false, electric: false, iced: false, frozen: false, shield: false, enhanced: true, badge: read,
+          dist: 0, rgb: old.rgb, darkPct: old.darkPct };
+      } else if (cellUnknown(old) || (oldPlain && read.overlay !== 'skull')) {
+        // ONE decision, in the solver and in the gates: a badge that is not accepted is refused and named, whatever the old plain reading was. The one exception is a Pandora
+        // skull (it dirties the colour vote): the old reading stays and the skull rule of the gates judges the cell (the plan colour must be the colour under the skull).
+        cells[gy][gx] = { ...old, electric: false, badge: read, badgeRefused: read.candidates, dist: 999 };
+      } else if (oldPlain) {
+        cells[gy][gx] = { ...old, badge: read, badgeUnsure: read.candidates };
+      }
+      // else: the old reader flagged the cell (shield, skull, thorn ...) and the badge reading is not sure: the old reading and the old rules stay
+    }
+  }
+}
+
+/** The BADGE_* log lines (work order 85): which cells are enhanced race runes, with what colour, which badges were refused and why. */
+function badgeLines(cells) {
+  const ok = [], refused = [], unsure = [], detail = [];
+  cells.forEach((row, gy) => row.forEach((c, gx) => {
+    if (!c.badge) return;
+    const b = c.badge;
+    detail.push(`${gx},${gy}:${b.accepted ? b.letter : '?'}:${b.share.toFixed(3)}:${b.second.toFixed(3)}:${b.pixels}:${b.distance.toFixed(1)}:${b.emblem}`);
+    if (b.accepted) ok.push(`${gx},${gy}:${b.letter}`);
+    else if (c.badgeUnsure) unsure.push(`${gx},${gy}:${b.candidates.map(t => TYPE_NAMES[t]).join('/') || '?'} (${b.why})`);
+    else refused.push(`${gx},${gy}:${b.candidates.map(t => TYPE_NAMES[t]).join('/') || '?'} (${b.why})`);
+  }));
+  const lines = [];
+  if (ok.length) lines.push('[TOS] BADGE_CELLS=' + ok.join(' ') + ` (kind race_badge: enhanced race rune, the eye badge; plays as its base colour; rule and source: phone/tools/known-kinds.json)`);
+  if (refused.length) lines.push('[TOS] BADGE_REFUSED=' + refused.join('; '));
+  if (unsure.length) lines.push('[TOS] BADGE_UNSURE=' + unsure.join('; ') + ' (the old reading of the cell stays; the badge rule does not cover it)');
+  if (detail.length) lines.push('[TOS] BADGE_READ=' + detail.join(' ') + ' (x,y:colour:share:second share:coloured pixels:picture distance:emblem)');
+  return lines;
+}
+
 // quick=true skips the 18-frame electric-burst confirmation below (
 // a full read normally costs one capture, but any electric-glow
 // candidate anywhere on the board balloons that to 18 captures (needed for
@@ -1560,6 +1630,7 @@ function readBoardFromScreen(quick = false, img = captureRaw()) {
       }
     }
   }
+  applyBadgeKind(img, cells, hurricaneColumns);
   if (process.argv.includes('--debug-briar')) {
     const debug = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => {
@@ -2330,6 +2401,7 @@ async function mainSolve() {
       return;
     }
     turnCells = readBoardFromScreen(true, {buf, w:1080, h:2340, off:0});
+    for (const line of badgeLines(turnCells)) console.log(line);   // work order 85: before every ABORT or answer of this mode, so a caller reads the kind
     // --mark-cells=x,y:c+x,y:c : turn.py found a known mark (marks.py) on these cells and read the rune colour under
     // it itself; the reader's own label there (Water^, Fire#, Wood+ ...) is a misreading of the mark.
     const markArg = args.find(s => s.startsWith('--mark-cells='));
@@ -2558,6 +2630,7 @@ async function mainSolve() {
       if (cellUnknown(c)) unknowns.push(`(${gx},${gy})d=${distStr(c)}rgb=(${c.rgb})dark=${Math.round(c.darkPct * 100)}%`);
     }));
     logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
+    if (!turnCells) for (const line of badgeLines(cells)) console.log(line);   // work order 85: --check and the live modes name the eye-badge cells too (the frame modes printed them above)
     // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
     if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard });
 

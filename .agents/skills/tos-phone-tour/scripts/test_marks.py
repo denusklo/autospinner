@@ -30,11 +30,13 @@ def frame(name):
 def plan_text(f):
     """A plan log board built from the colours the detector sees (what a solver log would carry)."""
     found = marks.analyse(f)
+    import badge_kind
+    badges = special_cells.badges_of(f).accepted   # work order 85: a race badge hides the rune from the crude colour reader of marks.py; the badge reader gives the colour (what the solver log carries)
     rows = []
     for y in range(5):
         row = []
         for x in range(6):
-            name = marks.base_colour(f, x, y, skull=(x, y) in found.skulls, tag=(x, y) == found.go)
+            name = badge_kind.WORD[badges[(x, y)]] if (x, y) in badges else marks.base_colour(f, x, y, skull=(x, y) in found.skulls, tag=(x, y) == found.go)
             row.append(name)
         rows.append(f'[TOS] BOARD_ROW{y}=' + ','.join(row))
     return '\n'.join(rows) + '\n[TOS] PATH=0,0 1,0\n[TOS] DRY_RUN=1\n'
@@ -90,6 +92,7 @@ class KnownMarks(unittest.TestCase):
         for name, want in (('w5', W5), ('w4t', W4)):
             route = [want['go'], (0, 3), want['end']]
             pre, f, _ = self.pretouch(name, route)
+            # work order 85 round 3: the reader keeps flagging the GO tag and the skull on a badge rune (the second layer of phone/badge-overlays.js), as before the kind
             self.assertEqual(special_cells.inspect(f), want['flagged'] if name == 'w5' else
                              [(x, y, label) for x, y, label in want['flagged']])
             pre.preflight(); pre.veto(f)       # no user answer exists: the marks need none

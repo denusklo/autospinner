@@ -1,0 +1,186 @@
+{
+  "schema": 1,
+  "what": "Rune kinds that the tools know from a standing rule of the user, so that no per-pixel answer is needed. One entry per kind. phone/badge-runes.js (the solver and the cell reader) and special_cells.py, turn.py, status.py (the gates) read THIS file: the rule is decided here, with its source, and not in code (work order 85). A kind with user_answer_needed true goes back to the answer store.",
+  "kinds": {
+    "race_badge": {
+      "title": "enhanced race rune (eye badge)",
+      "plays_as": "base colour",
+      "handling": "normal (no special rule)",
+      "accept": true,
+      "user_answer_needed": false,
+      "status_word": "badge",
+      "source_short": "docs/game/rune-states.md, Enhanced and Eye-badge rune (user rule 2026-12-09; named a known state on 2026-12-13)",
+      "source": [
+        "docs/game/rune-states.md, 'Enhanced': plays as its base colour (user rule, 2026-12-09).",
+        "docs/game/rune-states.md, 'Eye-badge rune (race + enhanced)': the commander named it 'a known state, base colour' on 2026-12-13; race runes are known (race_mark, rune-states.md 'Race rune').",
+        "Work order 85 (user, 2026-12-13/14): the new team slot 1-28 turns all runes into enhanced fairy race runes at entry and at the end of every turn; the tools must play these boards."
+      ],
+      "picture": {
+        "template_file": "badge-template.json",
+        "max_distance": 42.0,
+        "min_emblem_dice": 0.6,
+        "note": "Two tests. (1) The RING of the badge (the dark disc and the gold ring, the same for every race) against the template, mean absolute RGB difference: badge cells at most 17.4 (eye) and 13.7 (butterfly) at the capture size, at most 24.9 on a full-screen frame, at most 35.6 under a glass shield; cells without badge at least 49.5. (2) The emblem inside, by the Dice similarity of its white strokes against each KNOWN emblem (eye: preset teams and relic run; butterfly: fairy race, team slot 1-28): the matching emblem 0.82 to 1.00, the other emblem at most 0.41. A badge of the same look with another emblem (the skull of the Pandora, of briar; the curse badge) is not a race badge: it is no kind of this rule and the cell keeps the old reading and the old rules. A race that is not registered yet (a new emblem in badge-template.json, made by phone/tools/build_badge_fixtures.py) stays refused as before. The first test alone (ring only) read the skull badges as race badges."
+      },
+      "colour": {
+        "min_saturation": 70,
+        "min_value": 110,
+        "body_min_radius": 22,
+        "min_pixels": 1500,
+        "min_share": 0.7,
+        "max_second_share": 0.25,
+        "hue_bands": [
+          [
+            0,
+            "fire"
+          ],
+          [
+            11.5,
+            "light"
+          ],
+          [
+            40,
+            "wood"
+          ],
+          [
+            82,
+            "water"
+          ],
+          [
+            126,
+            "dark"
+          ],
+          [
+            157,
+            "heart"
+          ],
+          [
+            176.5,
+            "fire"
+          ]
+        ],
+        "note": "hue of the saturated pixels outside the badge disc; every pixel votes for the nearest colour band; the cell is read only when the best colour has min_share of the votes, the second at most max_second_share, and min_pixels pixels vote. Measured on the fixtures (eye and butterfly): best share 0.79 to 0.99, second 0.00 to 0.18 (a Heart has a red rim that votes for Fire), 2657 to 4000 pixels. A half-and-half blend of two runes reads best 0.51 to 0.66 and is refused; a Heart is the weak case: few of its pixels are saturated, so a blend of Fire and Heart reads 0.66 / 0.24 and the limits are set above it.",
+        "envelope": {
+          "what": "Range of the mean saturation (s), mean value (v) and mean Sobel gradient (g) of the central disc of radius 20 (state_kinds.haze) of the CLEAN badge runes of each colour (1246 cells of 42 recorded boards of 2026-12-13/14; cells that are hazy or under a GO, END, skull, no-entry or lock mark are left out), and the margin added on each side. A cell outside it carries a glow or an overlay and is not accepted as a plain badge rune. Written by phone/tools/measure_badge_envelope.py.",
+          "margin": {
+            "s": 10,
+            "v": 6,
+            "g": 15
+          },
+          "ranges": {
+            "d": {
+              "s": [
+                122.2,
+                219.8
+              ],
+              "v": [
+                191.7,
+                250.0
+              ],
+              "g": [
+                95.0,
+                148.6
+              ]
+            },
+            "f": {
+              "s": [
+                132.0,
+                239.4
+              ],
+              "v": [
+                182.9,
+                248.9
+              ],
+              "g": [
+                72.5,
+                183.4
+              ]
+            },
+            "g": {
+              "s": [
+                207.7,
+                220.7
+              ],
+              "v": [
+                164.8,
+                242.4
+              ],
+              "g": [
+                67.6,
+                77.5
+              ]
+            },
+            "h": {
+              "s": [
+                89.4,
+                195.9
+              ],
+              "v": [
+                211.5,
+                248.5
+              ],
+              "g": [
+                65.1,
+                116.0
+              ]
+            },
+            "l": {
+              "s": [
+                174.3,
+                252.8
+              ],
+              "v": [
+                188.7,
+                247.0
+              ],
+              "g": [
+                113.0,
+                178.6
+              ]
+            },
+            "w": {
+              "s": [
+                110.2,
+                182.2
+              ],
+              "v": [
+                186.8,
+                253.0
+              ],
+              "g": [
+                96.2,
+                123.2
+              ]
+            }
+          }
+        }
+      },
+      "refused_with": [
+        "blessed (glass shield)",
+        "frozen",
+        "iced",
+        "sticky",
+        "shot",
+        "position brackets",
+        "Pandora skull",
+        "GO / END mark",
+        "no-entry sign (no_solvable)",
+        "lock glow",
+        "thorn",
+        "fog",
+        "puzzle outline",
+        "selection prompt (hand and grid lines)",
+        "a colour that is not read with confidence",
+        "a change of the number or the places of the badge cells between two gate captures"
+      ],
+      "marks": {
+        "what": "Alarms of phone/badge-overlays.js, ports of marks.py (GO glyph correlation, END spikes, skull) that do not depend on marks.py finding GO first. The limit is the value of marks.py (GO 0.6, END 6 runs) or a value far above the clean cells (skull grey share); the clean maximum measured on the same cells is stored beside it.",
+        "go_min": 0.6,
+        "go_clean_max": 0.31,
+        "end_runs_min": 6,
+        "end_runs_clean_max": 5,
+        "skull_grey_min": 0.08,
+        "skull_grey_clean_max": 0.029
+      }
+    }
+  }
+}

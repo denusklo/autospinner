@@ -106,8 +106,14 @@ class Reader(unittest.TestCase):
         enh = re.search(r'ENHANCED_CELLS=(.*?) \(', text).group(1)
         for cell in ('0,1:Fire', '1,1:Fire', '2,1:Fire', '0,3:Light', '1,3:Light', '2,3:Light'):
             self.assertIn(cell, enh, 'the reader marks enhanced Fire and Light by signature: ' + enh)
-        self.assertNotIn(':Wood', enh, 'no signature for enhanced Wood: never seen by the reader')
-        self.assertIn('ABORT=first-wave-have-enhanced-impossible no enhanced Wood rune is marked', text)
+        # work order 85: this frame carries the race badge on every rune, and a badge rune is an enhanced race rune of its colour (kind race_badge): enhanced Wood is seen through the
+        # badge (0,2 1,2 2,2 here) and nowhere else; without the badge there is still no signature for enhanced Wood
+        badge_wood = re.search(r'BADGE_CELLS=(.*?) \(', text).group(1)
+        wood_cells = {c.split(':')[0] for c in badge_wood.split() if c.endswith(':g')}
+        for part in enh.split():
+            if part.endswith(':Wood'):
+                self.assertIn(part.split(':')[0], wood_cells, 'enhanced Wood only through the race badge')
+        self.assertNotIn('no enhanced Wood rune is marked', text)   # work order 85: through the race badge the reader marks enhanced Wood; before, this ABORT was the answer (typed --enhanced-cell below still works)
         code, text = solver(frame, *base, '--enhanced-cell=0,4+1,4+2,4+0,2+1,2+2,2', '--first-wave-have-enhanced=w,f,g,l,d')
         self.assertEqual(code, 0, text)
         self.assertRegex(text, r'FIRST_WAVE_HAVE_ENHANCED_RESULT=Water:\d,Fire:3,Wood:3,Light:3,Dark:3 ok')

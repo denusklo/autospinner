@@ -20,6 +20,20 @@ outside, or a preview that cannot be read, stops the run with exit 6: NOTHING is
 screen, final.png and the list of selected units are reported, 確定 is not pressed. A window plan never contains an item of
 7,000,000 Exp or more. Without a window the plan must fill the level to the cap as before.
 
+WORK ORDER 82 (first live use of 2026-12-13, game 2026.701):
+ - The game opens 強化合成 on the 技能強化 tab every time. After EVERY tab tap, 顯示所有 tap and the opening of the screen the tool captures
+   again (no input) until the wanted tab is lit AND the tile list has CHANGED to the list of it AND two reads in a row agree (wait_list; at most
+   LIST_POLLS captures / LIST_MAX seconds, then it stops, exit 3, nothing tapped). It never reads a list 4 s after a tap and trusts it.
+ - ONE TAP on a tile opens the QUANTITY SELECTOR over it (CLEAR, -, a green count, +, MAX; list and panel dimmed): a known screen (classify
+   'selector', growth_selector.py). The tool reads the count and the panel (+ Exp, 累計經驗值, 所需金幣, Lv. MAX or the level), compares them with
+   the plan and STOPS: how to close the selector with the selection kept was never observed (points.json selector_close), so nothing is tapped
+   on it (+, -, CLEAR, MAX stay NOT PROVEN) and no second tile is tapped. Exit 7 = the first unit matched; exit 5 = it did not.
+ - Exp per unit = tile value x row factor (plan.selection[].factor = attribute factor x (1 + bonus), see growth_plan.py; proven: false marks a guess).
+   The window plan taps its SMALLEST item first. The panel + Exp must equal the plan within 1 percent; else the run stops (exit 5) and prints
+   the MEASURED factor (re-plan with growth_plan.py --factor, or --factor-for ATTR=F). A plan with an UNPROVEN row runs only as the one-unit probe.
+ - The fee ceiling (expect.max_fee, --max-fee) is compared with 所需金幣 of the panel (100 for one 6,000,000 item on 2026-12-13).
+ - A window plan whose panel shows "Lv. MAX" (the level cap) while the window ends below the cap is refused: exit 6, the selector stays open.
+
 THE USER PRESSES EVERY FINAL CONFIRM HIMSELF (docs/game/backlog.md section F). This tool never taps 確定, never taps
 填滿經驗值 (a plan with fill_exp is refused: the game would pick materials by itself, reserved ones too), never opens or
 touches 分解 / 移至素材背包 / a sale. Every tap goes through one guard that allows only five kinds of tap (a portrait
@@ -38,7 +52,7 @@ after the user approved the exact target and materials):
   plan.window {target_level, level_min, level_max}   optional: a level window instead of the cap (see above)
   expect {max_fee, level_after?}    fee ceiling (required); level_after is compared when the panel shows it
   plan                              the growth_plan.py --json result: selection[{value, attribute, count, owned, tile
-                                    [col,row]}], need, factor, total, reserved. The first screen of the list only: the
+                                    [col,row], factor?, proven?}] (factor = Exp per unit / value, default plan.factor), need, factor, total, reserved. The first screen of the list only: the
                                     tool does not scroll.
 
 Safety: every tap follows a fresh capture and a gate that recognises the screen (pixel anchors from the saved frames,
@@ -63,7 +77,7 @@ Exit codes
   2  usage or plan file error (nothing sent)
   3  stopped, no material was tapped (a gate, identity, tile, count or screen check failed; --dry: a difference)
   4  stopped after a material tap; --tap-rule toggle only: every selected unit was undone and the panel is back at the start values
-  7  probe done (one tile, one tap, nothing undone): the unit is selected on the screen; growth.log and final.png say what the tap did
+  7  probe done (one tile, one tap, nothing undone): the quantity selector is OPEN with the unit; growth.log and final.png say what the tap did
   6  window plan: every unit is selected and the Exp is as planned, but the level that the game shows is outside the window or not
      readable: the selection is LEFT on the screen on purpose (nothing is deselected by guess); see final.png
   5  stopped and a selection may be LEFT on the screen (no undo without --tap-rule toggle, undo failed, a dialog opened)
@@ -90,6 +104,7 @@ for _p in (str(GLOSSARY), str(HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import growth_read as gr  # noqa: E402
+import growth_selector as gs  # noqa: E402
 import scan_backpack as sb  # noqa: E402  (Device, gates, grid detection; also puts phone/tools and the tour scripts on sys.path)
 import inventory as inv  # noqa: E402
 import layout  # noqa: E402
@@ -104,6 +119,8 @@ MAX_TAPS_DEFAULT = 60
 TAP_RULES = ('add', 'toggle')
 SETTLE_STEP, SETTLE_MAX = .6, 9.0  # seconds: capture-only wait for the panel to show the new numbers
 SCREEN_STEP, SCREEN_MAX = .5, 12.0
+LIST_STEP, LIST_MAX, LIST_POLLS = .6, 15.0, 24   # wait for the list of a tab / 顯示所有: seconds between captures, longest wait, most captures
+PROBE_TOLERANCE = .01                            # probe: the panel Exp of the first unit may differ from the plan by this share, else stop (work order 82)
 BANNER_STEP, BANNER_MAX = 1.0, 30.0
 
 # ---- tap zones. A tap is allowed only for a point of points.json (layouts/<version>/growth), inside its zone, and never inside a
@@ -180,7 +197,7 @@ def load_window(window, mode, selection, total, factor):
             if not isinstance(window[key], int):
                 raise PlanError(f'plan.window.{key} must be a whole number')
             out[key] = window[key]
-    got = round(total * factor)
+    got = round(sum(s['value'] * s['count'] * s.get('factor', factor) for s in selection))   # the Exp model of work order 82: a row may carry its own factor
     if 'exp_lo' in out and got < out['exp_lo']:
         raise PlanError(f'the selection gives {got:,} Exp, below the window ({out["exp_lo"]:,}..)')
     if 'exp_hi' in out and got > out['exp_hi']:
@@ -232,8 +249,14 @@ def load_plan(data):
             raise PlanError(f'selection {s["value"]}: count must be 1..owned')
         if not (0 <= c <= 4 and r >= 0):
             raise PlanError(f'selection tile {s["tile"]} is outside the list')
+        row_factor = s.get('factor', factor)
+        if not isinstance(row_factor, (int, float)) or isinstance(row_factor, bool) or row_factor <= 0:
+            raise PlanError(f'selection {s["value"]}: factor must be a positive number')
+        if s.get('proven') not in (None, True, False):
+            raise PlanError(f'selection {s["value"]}: proven must be true, false or absent')
         units += s['count']
-        clean.append(dict(value=int(s['value']), attribute=s['attribute'], count=s['count'], owned=s['owned'], tile=[c, r]))
+        clean.append(dict(value=int(s['value']), attribute=s['attribute'], count=s['count'], owned=s['owned'], tile=[c, r],
+                          factor=float(row_factor), proven=s.get('proven')))
     if len({tuple(s['tile']) for s in clean}) != len(clean):
         raise PlanError('two selection rows share one tile')
     if units > MAX_UNITS or len(clean) > 50:
@@ -244,10 +267,11 @@ def load_plan(data):
                 if (s['value'], s['attribute']) == (r['value'], r.get('attribute')) and s['count'] > r['owned'] - r['reserved']:
                     raise PlanError(f'selection {s["value"]} {s["attribute"]}: {r["reserved"]} of {r["owned"]} units are reserved ({r.get("why")})')
     total = sum(s['value'] * s['count'] for s in clean)
+    exp_total = sum(s['value'] * s['count'] * s['factor'] for s in clean)       # Exp the game should give: tile value x row factor (attribute x bonus)
     window = plan.get('window')
     if window is None:
-        if round(total * factor) < need:
-            raise PlanError(f'the selection gives {round(total * factor):,} Exp, less than the need {need:,}')
+        if round(exp_total) < need:
+            raise PlanError(f'the selection gives {round(exp_total):,} Exp, less than the need {need:,}')
     else:
         window = load_window(window, mode, clean, total, factor)
     expect = data.get('expect') or {}
@@ -257,7 +281,8 @@ def load_plan(data):
     if not isinstance(lst.get('show_all'), bool):
         raise PlanError('list.show_all (true/false, the state of the screen the plan was made from) is required')
     return dict(approved=approved, target=dict(target, cell=[col, row]), mode=mode, list=lst, expect=expect,
-                selection=clean, need=need, factor=float(factor), total=total, units=units, window=window)
+                selection=clean, need=need, factor=float(factor), total=total, exp_total=exp_total, units=units, window=window,
+                unproven=[s for s in clean if s['proven'] is False])
 
 
 GRID_COLS, GRID_VISIBLE_ROWS, SWIPE_ROWS = 5, 6, 4    # grid columns; rows visible after the swipe to the top; rows one scroll swipe moves
@@ -321,7 +346,8 @@ def anchor_same(frame, name, limit=6.0):
 
 
 def classify(frame):
-    """'popup' (card popup with 強化合成), 'grid' (ordinary backpack), 'detail', 'growth' (強化合成 screen) or 'other'."""
+    """'popup' (card popup with 強化合成), 'grid' (ordinary backpack), 'detail', 'growth' (強化合成 screen), 'selector' (the quantity selector over a
+    material tile, work order 82) or 'other'."""
     if anchor_same(frame, 'popup_fusion'):
         return 'popup'
     if sb.is_grid(frame):
@@ -330,6 +356,8 @@ def classify(frame):
         return 'detail'
     if all(anchor_same(frame, n) for n in ('growth_header', 'growth_panel', 'growth_hint')):
         return 'growth'
+    if gs.find(frame)['found']:
+        return 'selector'
     return 'other'
 
 
@@ -355,6 +383,11 @@ def tile_changed(before, after, col, exp_y):
         return 0.0
     diff = np.abs(before[y1:y2, x1:x2].astype(np.int16) - after[y1:y2, x1:x2].astype(np.int16)).max(2)
     return float((diff > TILE_PIXEL).mean())
+
+
+def list_signature(r):
+    """What the list shows: every tile as (tile, Exp value, colour, owned count). A list that has settled gives the same signature on two reads."""
+    return tuple((tuple(m['tile']), m['value'], m['attribute'], m['owned']) for m in r['materials'])
 
 
 # ---------------------------------------------------------------- guarded input
@@ -405,7 +438,7 @@ class Pad:
 
 class Growth:
     def __init__(self, dev, plan, run, reader=None, *, dry=False, max_taps=MAX_TAPS_DEFAULT, sleep=time.sleep, clock=time.monotonic,
-                 say=None, read_fn=None, number_fn=None, popup_fn=None, tap_rule=None, version_fn=None):
+                 say=None, read_fn=None, number_fn=None, popup_fn=None, tap_rule=None, version_fn=None, selector_fn=None):
         self.dev, self.plan, self.run, self.dry = dev, plan, Path(run), dry
         self.tap_rule = tap_rule
         self.version_fn = version_fn or (lambda: layout.detect_version(getattr(dev, 'serial', None)))
@@ -415,6 +448,7 @@ class Growth:
         self.read_fn = read_fn or (lambda image: gr.read_image(image, self.engine(), 'live'))
         self.number_fn = number_fn or (lambda image: inv.details(self.engine(), image, 'detail')['card_id'])
         self.popup_fn = popup_fn or (lambda image: inv.details(self.engine(), image, 'popup'))
+        self.selector_fn = selector_fn or (lambda image, tile: gs.read(self.engine(), image, tile, 'live'))
         self.say = say or self._say
         self.n = 0
         self.raw = {}
@@ -496,6 +530,50 @@ class Growth:
             if self.clock() - start > max_s:
                 raise Stop(f'{why}: expected the {kind} screen, saw {last} after {max_s:g} s; no further input')
             self.sleep(SCREEN_STEP)
+
+    def wait_any(self, kinds, why, max_s=SCREEN_MAX):
+        """Capture (no input) until the screen is one of `kinds`; the frame and its kind. Stop when it does not show within max_s."""
+        start = self.clock()
+        while True:
+            frame = self.frame()
+            seen = classify(frame)
+            if seen in kinds:
+                return frame, seen
+            if self.clock() - start > max_s:
+                raise Stop(f'{why}: expected the {" or the ".join(kinds)} screen, saw {seen} after {max_s:g} s; no further input')
+            self.sleep(SCREEN_STEP)
+
+    def wait_list(self, what, tab=None, show_all=None, before=None):
+        """Work order 82 (the tab race of 2026-12-13: 4 s after the tap on 等級強化 the tool still read the skill list and stopped). Capture and read
+        (NO input) until the screen shows the wanted tab (lit) and the wanted 顯示所有 state AND the tile list has CHANGED to the list of it
+        (it differs from `before`, the list before the tap) AND two reads in a row give the same list. Bounded by LIST_POLLS captures and LIST_MAX
+        seconds: then Stop, nothing is tapped after it. The same wait follows 顯示所有 and the opening of the screen (before None = settled only)."""
+        start, prev, polls = self.clock(), None, 0
+        while True:
+            frame = self.wait_for('growth', what)
+            r = self.read(frame, what)
+            self.last_read = r
+            polls += 1
+            sig = list_signature(r)
+            problem = None
+            if tab is not None and r['tab'] != tab:
+                problem = f'the {tab} tab is not lit (the screen shows the {r["tab"]} tab)'
+            elif show_all is not None and r['show_all'] != show_all:
+                problem = f'顯示所有 is {"on" if r["show_all"] else "off"}, wanted {"on" if show_all else "off"}'
+            elif before is not None and sig == before:
+                problem = f'the tile list is still the list from before the tap ({len(sig)} tiles)'
+            elif not sig:
+                problem = 'the tile list is empty'
+            if problem is None:
+                if sig == prev:
+                    return frame, r
+                problem = 'the tile list was still changing between two captures'
+                prev = sig
+            else:
+                prev = None
+            if polls >= LIST_POLLS or self.clock() - start > LIST_MAX:
+                raise Stop(f'{what}: after {polls} captures {problem}; no further input')
+            self.sleep(LIST_STEP)
 
     # --- target
     def target_cell(self, frame):
@@ -588,22 +666,21 @@ class Growth:
         if lst.get('bonus_percent') is not None and r['bonus_percent'] != lst['bonus_percent']:
             raise Stop(f'強化經驗加成: the screen shows {r["bonus_percent"]!r}, the plan was made at {lst["bonus_percent"]}')
 
-    def prepare_list(self, frame):
-        """Tab and 顯示所有 as the plan was made. Returns the frame and read of the settled screen."""
+    def prepare_list(self, frame, r):
+        """Tab and 顯示所有 as the plan was made. Every change is WAITED for until the list has changed to the list of it (work order 82); returns the
+        frame and read of the settled screen. The game opens 強化合成 on the 技能強化 tab every time."""
         mode, show = self.plan['mode'], self.plan['list']['show_all']
-        r = self.read(frame, 'the 強化合成 screen')
         for _ in range(3):
             if r['tab'] != mode:
+                before = list_signature(r)
                 self.send(frame, f'tab_{mode}', *TAB_POINTS[mode], f'tab {mode}')
-                done = lambda x: x['tab'] == mode  # noqa: E731
+                frame, r = self.wait_list('after the tab tap', tab=mode, before=before)
             elif r['show_all'] != show:
+                before = list_signature(r)
                 self.send(frame, 'show_all', *SHOW_ALL_POINT, f'顯示所有 {"on" if show else "off"}')
-                done = lambda x: x['show_all'] == show  # noqa: E731
+                frame, r = self.wait_list('after the 顯示所有 tap', tab=mode, show_all=show, before=before)
             else:
                 break
-            frame, r, ok = self.settle(done, 'tab or 顯示所有')
-            if not ok:
-                raise Stop('the tab or 顯示所有 did not change after the tap; no further input')
         if r['tab'] != mode or r['show_all'] != show:
             raise Stop(f'the tab or 顯示所有 is not as planned (tab {r["tab"]}, show_all {r["show_all"]}); no further input')
         return frame, r
@@ -641,8 +718,9 @@ class Growth:
                 raise Stop(f'{where}: the tile is under the 確定 button or the bottom bar; nothing selected')
         return live
 
-    def expected_exp(self, units_value):
-        return max(0, self.base[self.need_key()] - round(units_value * self.plan['factor']))
+    def expected_exp(self, exp_units):
+        """The Exp to the cap that the panel should show after units that give `exp_units` Exp (tile value x the factor of its row)."""
+        return max(0, self.base[self.need_key()] - round(exp_units))
 
     def after_tap_checks(self, before, after, r, tile, expected, strays):
         """Checks on a settled frame after one tap. Raises Stop(undo=True) on a difference."""
@@ -665,8 +743,10 @@ class Growth:
         warn = bad_texts(r.get('_texts', []))
         if warn:
             raise Stop(f'warning text on the screen before any selection: {warn}')
-        value_sum = 0
-        for s in self.plan['selection']:
+        exp_sum = 0.0
+        # Work order 82, probe order: a window plan taps its SMALLEST item first, so that the first unit teaches the real factor at the least cost
+        rows = sorted(self.plan['selection'], key=lambda row: row['value'] * row['factor']) if self.plan['window'] else self.plan['selection']
+        for s in rows:
             col, line = s['tile']
             for k in range(s['count']):
                 m = {tuple(x['tile']): x for x in r['materials']}.get((col, line))
@@ -679,14 +759,17 @@ class Growth:
                 if self.pad.tile_taps >= self.pad.max_taps:
                     self.probe_done(frame, r)
                 x, y = tile_point(col, m['exp_y'])
-                value_sum += s['value']
-                expected = self.expected_exp(value_sum)
+                exp_sum += s['value'] * s['factor']
+                expected = self.expected_exp(exp_sum)
                 self.send(frame, 'tile', x, y, f'select {s["attribute"]} {s["value"]:,} tile {col},{line} unit {k + 1}/{s["count"]}')
                 prev = r
                 try:
-                    frame2, r, _ = self.settle(lambda q: q[self.need_key()] == expected, 'after the tile tap')
+                    seen, frame2, r2 = self.settle_tile(expected)
                 except Stop as exc:     # a dialog or another screen after the tap: the tap may have selected something
                     raise Stop(str(exc), False) from exc
+                if seen == 'selector':  # game 2026.701: the tap opened the quantity selector (work order 82)
+                    self.selector_step(frame2, s, col, line, m, k, exp_sum, rows)
+                r = r2
                 moved = r[self.need_key()] != prev[self.need_key()]
                 strays = []
                 for q in r['materials']:
@@ -712,6 +795,98 @@ class Growth:
                          f'level on the panel {r["target"]["level"]}')
                 frame = frame2
         return frame, r
+
+    def settle_tile(self, expected):
+        """After a tile tap: capture (no input) until the quantity selector shows (-> 'selector', frame, None) or the growth screen shows the Exp to the
+        cap that the plan expects (-> 'growth', frame, read; the old rule: the tap marks the tile and the panel changes). After SETTLE_MAX seconds on the
+        growth screen the last read is returned for the old checks to judge; any other screen for SCREEN_MAX seconds is a Stop."""
+        start, last, kind = self.clock(), None, None
+        while True:
+            frame = self.frame()
+            kind = classify(frame)
+            if kind == 'selector':
+                return 'selector', frame, None
+            if kind == 'growth':
+                r = self.read(frame, 'after the tile tap')
+                self.last_read = last = r
+                if r[self.need_key()] == expected:
+                    return 'growth', frame, r
+            waited = self.clock() - start
+            if last is not None and waited > SETTLE_MAX:
+                return 'growth', frame, last
+            if waited > SCREEN_MAX and last is None:
+                raise Stop(f'after the tile tap: expected the growth screen or the quantity selector, saw {kind} after {SCREEN_MAX:g} s; no further input')
+            self.sleep(SETTLE_STEP)
+
+    def selector_step(self, frame, s, col, line, m, k, exp_sum, rows):
+        """One tap on a tile opened the QUANTITY SELECTOR (work order 82, seen live 2026-12-13: CLEAR, -, a green count, +, MAX over the tile; the panel
+        under it shows + Exp, 累計經驗值, 所需金幣). Read the count and the panel, check them against the plan, report, and STOP: how to close the
+        selector with the selection kept was never observed (points.json selector_close), so nothing is tapped on it and no second tile is tapped.
+        Always raises: ProbeDone (exit 7), Hold (exit 6: the level is outside the window, Lv. MAX included) or Stop (exit 5)."""
+        self.save(frame, 'final.png')
+        try:
+            sel = self.selector_fn(frame, (col, m['exp_y']))
+        except gs.NotSelector as exc:
+            raise Stop(f'after the tile tap: {exc}') from exc
+        units = k + 1
+        t, w = self.plan['target'], self.plan['window']
+        what = f'{s["attribute"]} {s["value"]:,} tile {col},{line}'
+        count, gain, fee, level = sel['count'], sel['gain'], sel['fee'], sel['level']
+        shown_level = 'not readable' if level is None else str(level)
+        shown_gain = 'not readable' if gain is None else f'{gain:,}'
+        self.say(f'SELECTOR on tile {col},{line} (centre {sel["tile_centre"][0]},{sel["tile_centre"][1]}): count {count}; panel: Lv. {shown_level}, + {shown_gain} Exp, '
+                 f'累計經驗值 {"not readable" if sel["cumulative_exp"] is None else format(sel["cumulative_exp"], ",")}, 所需金幣 {fee}, 強化經驗加成 {sel["bonus_percent"]}; '
+                 f'planned {exp_sum:,.0f} Exp for {units} unit(s) of {what}')
+        hard, soft = [], []              # hard: the level is outside the window (exit 6); soft: the plan or the screen differs (exit 5)
+        if count is None:
+            soft.append('the count of the selector is not readable')
+        elif count != units:
+            soft.append(f'the selector shows count {count}, the plan has {units} unit(s) on this tile')
+        measured = None
+        if gain is None:
+            soft.append('the "+ Exp" of the panel is not readable')
+        else:
+            measured = (gain - (exp_sum - s['value'] * s['factor'] * units)) / (s['value'] * units)
+            if abs(gain - exp_sum) > PROBE_TOLERANCE * exp_sum:
+                flag = f'--factor {measured:.4g}' if s['attribute'] == t.get('attribute') else f'--factor-for {s["attribute"]}={measured:.4g}'
+                soft.append(f'FACTOR MISMATCH: the panel shows + {gain:,} Exp, the plan expects {exp_sum:,.0f} ({gain / exp_sum - 1:+.1%}, more than {PROBE_TOLERANCE:.0%}); '
+                            f'MEASURED FACTOR {measured:.6g} for {s["attribute"]} {s["value"]:,} (the plan used {s["factor"]:g}). Plan again with {flag}; '
+                            'do NOT continue on this plan')
+        if fee is None:
+            soft.append('所需金幣 is not readable on the panel')
+        elif fee > self.plan['expect']['max_fee']:
+            soft.append(f'fee {fee} on the panel is above the plan ceiling --max-fee {self.plan["expect"]["max_fee"]}')
+        warn = bad_texts(sel.get('_texts', []))
+        if warn:
+            soft.append(f'warning text on the screen: {warn}')
+        last_unit = units == s['count'] and s is rows[-1]
+        if w:
+            cap = self.base['target']['max_level']
+            if level == 'MAX':
+                if cap is None or w['level_max'] < cap:
+                    hard.append(f'the panel shows Lv. MAX (the level cap{"" if cap is None else f" {cap}"}) with {units} unit(s) of {what}, outside the window '
+                                f'Lv {w["level_min"]}..{w["level_max"]} (the window ends below the cap)')
+            elif isinstance(level, int):
+                if level > w['level_max']:
+                    hard.append(f'the panel shows Lv {level}, above the window Lv {w["level_min"]}..{w["level_max"]}; more units only raise it')
+                elif last_unit and level < w['level_min']:
+                    hard.append(f'the game shows Lv {level} after the last unit, below the window Lv {w["level_min"]}..{w["level_max"]}')
+            elif last_unit:
+                hard.append('the level after the last unit cannot be read on the panel')
+        self.stack.append(dict(col=col, exp_y=m['exp_y'], value=s['value'], stray=False))
+        if soft or hard:
+            if hard:
+                raise Hold(f'{"; ".join(hard + soft)}. The selector is OPEN and NOTHING was tapped on it. Selected: {self.units_text_taken()}. final.png shows the screen. '
+                           f'The 確定 button was NOT pressed. {USER_ONLY}')
+            raise Stop('; '.join(soft))
+        if w and last_unit:
+            self.say(f'PREVIEW OK: the game shows Lv {shown_level}, inside the window Lv {w["level_min"]}..{w["level_max"]}')
+        rest = sum(r_['count'] for r_ in rows) - units
+        more = (f'{rest} more unit(s) of the plan are NOT selected: ' if rest else 'This was the last unit of the plan, but ') +             'the way to close the selector and keep the selection was never observed (points.json selector_close), so the tool taps nothing on it and no second tile'
+        cumulative = 'not readable' if sel['cumulative_exp'] is None else f'{sel["cumulative_exp"]:,}'
+        raise ProbeDone(f'PROBE DONE: one tap on {what} opened the quantity selector with count {count}; the panel shows + {gain:,} Exp (planned {exp_sum:,.0f}: '
+                        f'measured factor {measured:.6g}, inside {PROBE_TOLERANCE:.0%}), Lv. {shown_level}, 累計經驗值 {cumulative}, 所需金幣 {fee} (ceiling '
+                        f'{self.plan["expect"]["max_fee"]}). The selector is OPEN. {more}. NOT done: + - CLEAR MAX (never tapped). final.png shows the selector. {USER_ONLY}')
 
     def probe_done(self, frame, r):
         """--max-taps reached: save what the screen shows and stop. Nothing is undone: what a second tap does is not known."""
@@ -759,15 +934,15 @@ class Growth:
         if kind != 'grid':
             raise Stop(f'start on the ordinary backpack grid (normal mode); this is the {kind} screen; no input sent')
         frame = self.open_target(frame)
-        r = self.read(frame, 'the 強化合成 screen')
+        frame, r = self.wait_list('after opening the 強化合成 screen')       # settled: the list is the same on two reads
         self.check_target(r)
-        frame, r = self.prepare_list(frame)
+        frame, r = self.prepare_list(frame, r)
         self.check_target(r)
         frame, r = self.select(frame, r)
         self.finish(frame, r)
 
     def finish(self, frame, r):
-        exp = self.expected_exp(self.plan['total'])
+        exp = self.expected_exp(self.plan['exp_total'])
         if r[self.need_key()] != exp:
             raise Stop(f'final {self.need_key()} {r[self.need_key()]!r}, expected {exp:,}', True)
         want = self.plan['expect'].get('level_after')
@@ -778,7 +953,7 @@ class Growth:
             self.window_preview(r)
         t = self.plan['target']
         self.say(f'READY: card {t["card_number"]}, {self.plan["units"]} units in {len(self.plan["selection"])} kinds selected, '
-                 f'{self.need_key()} {self.base[self.need_key()]:,} -> {r[self.need_key()]:,} (plan total {self.plan["total"]:,} x {self.plan["factor"]:g}), '
+                 f'{self.need_key()} {self.base[self.need_key()]:,} -> {r[self.need_key()]:,} (plan Exp {round(self.plan["exp_total"]):,}, tile values {self.plan["total"]:,}), '
                  f'fee {r["fee"]} (ceiling {self.plan["expect"]["max_fee"]}), level on the panel {r["target"]["level"]}/{r["target"]["max_level"]}')
         self.say('STOP: the 確定 button was NOT pressed. Read final.png; the user presses 確定 himself.')
 
@@ -797,8 +972,12 @@ class Growth:
                  f'所需金幣 {fee}, 強化經驗加成 {shown_bonus} (at the start {self.base["bonus_percent"]}); '
                  f'window Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]})')
         base_level = self.base['target']['level']
+        base_cap = self.base['target']['max_level']
         problem = None
-        if level is None or cap is None or left is None or fee is None:
+        if r.get('level_shown') == 'MAX' and level is None and (base_cap is None or w['level_max'] < base_cap):
+            problem = (f'the panel shows Lv. MAX (the level cap {base_cap}), outside the window Lv {w["level_min"]}..{w["level_max"]} '
+                       '(the window ends below the cap: the selection is too large)')
+        elif level is None or cap is None or left is None or fee is None:
             problem = 'the preview cannot be read (level, Exp or coin cost missing)'
         elif cap != self.base['target']['max_level']:
             problem = f'the preview shows the level cap {cap}, the screen had {self.base["target"]["max_level"]}'
@@ -826,6 +1005,11 @@ class Growth:
             self.say(f'DRY: popup of {info.get("ocr_name")!r} Lv {info.get("level")}; the card number is not on the popup')
             if t.get('name') and normalize(info.get('ocr_name', '')) != normalize(t['name']):
                 raise Stop(f'DRY: the popup shows {info.get("ocr_name")!r}, the plan names {t["name"]!r}')
+        elif kind == 'selector':
+            sel = self.selector_fn(frame, None)
+            shown = 'not readable' if sel['level'] is None else str(sel['level'])
+            self.say(f'DRY: the quantity selector is open on the tile centred {sel["tile_centre"][0]},{sel["tile_centre"][1]}: count {sel["count"]}; panel Lv. {shown}, '
+                     f'+ {sel["gain"]} Exp, 累計經驗值 {sel["cumulative_exp"]}, 所需金幣 {sel["fee"]} (ceiling {self.plan["expect"]["max_fee"]}); live, the tool stops on this screen')
         elif kind == 'growth':
             r = self.read(frame, 'the 強化合成 screen')
             self.check_target(r)
@@ -838,7 +1022,7 @@ class Growth:
                     w = self.plan['window']
                     self.say(f'DRY: window plan Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]}): live, the level is read from the game preview after the last unit')
                 self.say(f'DRY: the screen matches the plan: {len(self.plan["selection"])} tiles, {self.plan["units"]} taps; '
-                         f'{self.need_key()} {r[self.need_key()]:,} would become {max(0, r[self.need_key()] - round(self.plan["total"] * self.plan["factor"])):,}')
+                         f'{self.need_key()} {r[self.need_key()]:,} would become {max(0, r[self.need_key()] - round(self.plan["exp_total"])):,}')
             else:
                 self.say(f'DRY: tab {r["tab"]} / 顯示所有 {r["show_all"]} differ from the plan ({self.plan["mode"]} / {self.plan["list"]["show_all"]}); '
                          'live: the tool switches them, then reads the tiles')
@@ -860,9 +1044,14 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
     if max_taps > 1 and multi and g.tap_rule != 'add':
         raise PlanError(f'tile {multi[0]["tile"]} needs {multi[0]["count"]} units: a second tap on a selected tile is needed, and what it does is not known '
                         '(it may remove the unit). Use a plan with one unit per tile, or --tap-rule add once someone has SEEN a second tap add a unit')
+    if plan['unproven'] and max_taps > 1:
+        raise PlanError('the plan has rows with an UNPROVEN Exp factor (' + ', '.join(f'{s["attribute"]} {s["value"]:,}' for s in plan['unproven'])
+                        + '): it runs as the one-unit probe first (the panel must show the Exp before any further unit); plan again with --factor-for ATTR=F after it')
     try:
         if plan_sha:
             g.say(f'plan file sha256 {plan_sha} (compare it with the file you approved)')
+        for s in plan['unproven']:
+            g.say(f'UNPROVEN: the Exp factor of {s["attribute"]} {s["value"]:,} is a guess ({s["factor"]:g}); the first unit must show it on the panel')
         if not dry:
             dev.start_checks()
         g.go()
@@ -964,9 +1153,12 @@ def main(argv=None):
                 w = plan['window']
                 print(f'window plan: Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]}); the preview of the game must show a level inside it')
             print(f'plan ok: card {plan["target"]["card_number"]} cell {plan["target"]["cell"]}, mode {plan["mode"]}, need {plan["need"]:,}, '
-                  f'{plan["units"]} taps in {len(plan["selection"])} kinds, total {plan["total"]:,} x {plan["factor"]:g}, max fee {plan["expect"]["max_fee"]}')
+                  f'{plan["units"]} taps in {len(plan["selection"])} kinds, tile values {plan["total"]:,}, Exp expected {round(plan["exp_total"]):,}, max fee {plan["expect"]["max_fee"]}')
             for s in plan['selection']:
-                print(f'  {s["count"]} x {s["attribute"]} {s["value"]:,} tile {s["tile"]} (owned {s["owned"]})')
+                mark = '  UNPROVEN factor' if s['proven'] is False else ('' if s['proven'] else '  (factor not marked proven)')
+                print(f'  {s["count"]} x {s["attribute"]} {s["value"]:,} tile {s["tile"]} (owned {s["owned"]}) x {s["factor"]:g} = {round(s["value"] * s["factor"]):,} Exp each{mark}')
+            if plan['unproven']:
+                print('UNPROVEN: the plan runs only as the one-unit probe; the panel must show the Exp before anything else')
             return 0
         if not (a.plan and a.run):
             p.error('give APPROVED.json and RUN (or --check-plan / --wrap)')

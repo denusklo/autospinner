@@ -13,6 +13,7 @@ solver can never decide differently.
 """
 from collections import namedtuple
 import json
+import os
 import re
 from pathlib import Path
 
@@ -28,7 +29,7 @@ NONE = Badges({}, {}, {}, {})
 
 def policy(path=None):
     """The rule of the kind race_badge (a dict of known-kinds.json): accept, user_answer_needed, handling, source, status_word ..."""
-    data = json.loads(Path(path or KINDS_FILE).read_text(encoding='utf-8'))
+    data = json.loads(Path(path or os.environ.get('TOS_KNOWN_KINDS') or KINDS_FILE).read_text(encoding='utf-8'))   # the same override as phone/badge-runes.js (tests of the policy)
     return data['kinds'][NAME]
 
 

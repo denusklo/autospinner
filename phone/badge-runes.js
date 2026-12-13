@@ -13,13 +13,16 @@
  *     race, any other race) is not part of the test; it is only NAMED when it is close to a known emblem (`emblem`), else `other`;
  *  2. the base colour under it: the saturated pixels of the cell outside the badge disc vote for the nearest hue band; the cell is read only
  *     when one colour has `min_share` of the votes, the second has at most `max_second_share`, and at least `min_pixels` pixels vote.
- * A badge whose colour is not read with confidence is REFUSED and named with the two candidate colours.
+ * A badge whose colour is not read with confidence is NOT accepted here (readCell says accepted: false and why). autospin.js then makes ONE decision for the cell: refused and
+ * named `Badge?A/B` (also for a cell that the old reader read as a plain colour), except that a Pandora skull keeps the old reading and the skull rule of the gates. Review round 2 added
+ * the positive evidence that nothing else is on the cell (badge-overlays.js: envelope of a clean badge rune per colour, GO glyph, END spikes, skull).
  *
  * Sampling: every second pixel of the 1080x2340 frame from the corner of the cell (90x90 samples). A capture of the phone is 540x1170 and is
  * enlarged by nearest neighbour, so these are exactly its pixels.
  */
 const fs = require('fs');
 const path = require('path');
+const overlays = require('./badge-overlays');
 
 const POLICY_FILE = process.env.TOS_KNOWN_KINDS || path.join(__dirname, 'tools', 'known-kinds.json');   // the env name is for the tests of the policy (a copy with another rule)
 const TYPE_OF = { water: 0, fire: 1, wood: 2, light: 3, dark: 4, heart: 5 };
@@ -133,10 +136,17 @@ function readCell(pixel, left, top) {
   const best = ranked[0], second = ranked[1];
   const out = { present: true, distance, emblem, dice, type: best.type, letter: LETTER_OF[best.type], share: best.share, second: second.share, pixels: n,
     candidates: n < c.min_pixels ? [] : [best.type, second.type], accepted: false, why: '' };   // too few votes: no candidates to name
-  if (n < c.min_pixels) out.why = `only ${n} coloured pixels under the badge (need ${c.min_pixels})`;
+  // Positive evidence that nothing else is on the cell (phone/badge-overlays.js): a clean badge rune of this colour (envelope), no GO tag, no END mark, no skull.
+  // It runs whether or not the colour is sure: a skull dirties the vote and the caller must know why.
+  const problem = overlays.overlayProblem(pixel, left, top, n >= c.min_pixels ? LETTER_OF[best.type] : null, kind);
+  out.core = problem.stats;
+  out.overlay = problem.kind;
+  if (problem.why) out.why = problem.why;
+  else if (n < c.min_pixels) out.why = `only ${n} coloured pixels under the badge (need ${c.min_pixels})`;
   else if (best.share < c.min_share) out.why = `best colour ${NAME_OF[best.type]} has ${best.share.toFixed(2)} of the votes (need ${c.min_share})`;
   else if (second.share > c.max_second_share) out.why = `second colour ${NAME_OF[second.type]} has ${second.share.toFixed(2)} of the votes (at most ${c.max_second_share})`;
   else if (!kind.accept) out.why = 'the policy phone/tools/known-kinds.json does not accept the kind';
+  else if (kind.user_answer_needed) out.why = 'the policy phone/tools/known-kinds.json asks for a user answer for the kind (user_answer_needed): the answer store decides, not this reader';
   else out.accepted = true;
   return out;
 }

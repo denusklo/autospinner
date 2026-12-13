@@ -399,9 +399,10 @@ class PreTouch:
         badges = self.badger(frame)
         accepted = set(badges.accepted)
         unsure = dict(getattr(badges, 'unsure', None) or {})
+        seen_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
         if self.badge_cells is None:
-            self.badge_cells = (accepted, set(badges.refused) | set(unsure))
-        elif self.badge_cells != (accepted, set(badges.refused) | set(unsure)):
+            self.badge_cells = seen_now
+        elif self.badge_cells != seen_now:
             was, now = self.badge_cells
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
                           + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(accepted) or 'none')

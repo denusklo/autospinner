@@ -213,7 +213,7 @@ class Reader(unittest.TestCase):
         got, = read_crops([grey])
         self.assertTrue(got['present'])
         self.assertFalse(got['accepted'])
-        self.assertIn('coloured pixels', got['why'])
+        self.assertTrue('coloured pixels' in got['why'] or 'grey skull look' in got['why'], got['why'])   # a grey cell also looks like the bone of a skull: either way it is not accepted
 
     def test_the_policy_can_switch_the_kind_off(self):
         rule = json.loads((ROOT / 'phone/tools/known-kinds.json').read_text(encoding='utf-8'))
@@ -355,15 +355,19 @@ class Frames(unittest.TestCase):
         return cell
 
     def test_gate_refuses_a_badge_cell_with_another_mark(self):
-        image, _ = board_fixture('s3-c1')
-        for kind in ('frozen', 'blessed'):
+        """A frozen or a shielded rune with the badge painted on (no real frame of a badge rune with these two marks exists): the cell is NOT accepted as a plain badge rune, it is not
+        in BADGE_CELLS, the reader keeps the other cells (29 of 30), and the gate refuses the board for that cell by the rule of the other mark (no answer in the empty store)."""
+        image, rows = board_fixture('s3-c1')
+        for kind, why in (('frozen', 'frozen'), ('blessed', 'blessed')):
             with self.subTest(kind):
                 frame = capture_of(image, {(4, 3): self.other_mark_cell(kind)})
                 badges = badge_kind.parse(node_text(frame))
-                self.assertIn((4, 3), set(badges.accepted) | set(badges.refused), 'the reader must see the badge at the painted cell')
+                self.assertNotIn((4, 3), badges.accepted)
+                self.assertEqual(len(badges.accepted), 29)
                 with self.assertRaises(special_cells.Refused) as caught:
                     self.preflight(frame)
-                self.assertRegex(str(caught.exception), r'4,3|another mark|answer')
+                text = str(caught.exception)
+                self.assertTrue('4,3' in text and (f'state {why}' in text or 'Eye badge' in text or 'Unknown or special rune' in text), text)
 
     def test_gate_refuses_when_the_number_of_badge_cells_changes_between_captures(self):
         image, rows = board_fixture('s3-c1')

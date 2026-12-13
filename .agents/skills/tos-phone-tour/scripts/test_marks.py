@@ -92,11 +92,9 @@ class KnownMarks(unittest.TestCase):
         for name, want in (('w5', W5), ('w4t', W4)):
             route = [want['go'], (0, 3), want['end']]
             pre, f, _ = self.pretouch(name, route)
-            # work order 85: a cell with the race badge whose colour is read with confidence is no longer flagged (the skull on it is judged by PreTouch._badges: the plan colour must
-            # be the colour under the skull); every other flagged cell stays flagged as before
-            badges = special_cells.badges_of(f)
-            expected = [c for c in want['flagged'] if (c[0], c[1]) not in badges.accepted]
-            self.assertEqual(special_cells.inspect(f) or [], expected)
+            # work order 85 round 3: the reader keeps flagging the GO tag and the skull on a badge rune (the second layer of phone/badge-overlays.js), as before the kind
+            self.assertEqual(special_cells.inspect(f), want['flagged'] if name == 'w5' else
+                             [(x, y, label) for x, y, label in want['flagged']])
             pre.preflight(); pre.veto(f)       # no user answer exists: the marks need none
 
     def test_wrong_start_or_end_is_refused(self):

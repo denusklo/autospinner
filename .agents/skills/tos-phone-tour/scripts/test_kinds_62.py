@@ -334,7 +334,7 @@ class Enhanced(Answers):
         wrong = compose('w4', extra=''.join(f'[TOS] BOARD_ROW{y}=' + ','.join('Water' for _ in range(6)) + '\n' for y in range(5)))
         self.assertIn('plan has w', self.refused('w4', wrong))
 
-    def test_a_cell_between_signatures_is_still_unknown(self):
+    def test_the_enhanced_dark_row_needs_no_signature_when_it_has_the_badge(self):
         # work order 85: the cells of this frame are race-badge runes, read by the badge reader, not by the signatures: with the signature reader switched off the board is still
         # accepted and the three cells keep their colour (the old refusal for "a cell between signatures" applies to a rune WITHOUT a badge, see test_enhanced_runes.py)
         with patch.object(enhanced, 'colour_base', return_value=None):

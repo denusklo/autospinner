@@ -1512,11 +1512,11 @@ function applyBadgeKind(img, cells, hurricaneColumns) {
       if (read.accepted) {
         cells[gy][gx] = { type: read.type, thorn: false, electric: false, iced: false, frozen: false, shield: false, enhanced: true, badge: read,
           dist: 0, rgb: old.rgb, darkPct: old.darkPct };
-      } else if (cellUnknown(old)) {
+      } else if (cellUnknown(old) || (oldPlain && read.overlay !== 'skull')) {
+        // ONE decision, in the solver and in the gates: a badge that is not accepted is refused and named, whatever the old plain reading was. The one exception is a Pandora
+        // skull (it dirties the colour vote): the old reading stays and the skull rule of the gates judges the cell (the plan colour must be the colour under the skull).
         cells[gy][gx] = { ...old, electric: false, badge: read, badgeRefused: read.candidates, dist: 999 };
       } else if (oldPlain) {
-        // the old reading is a plain colour (a Pandora skull or a spill can dirty the vote): it stays, as before; the gates see `badgeUnsure` (BADGE_UNSURE) and judge the cell
-        // (the badge rule does not cover it; the skull rule does, with the colour agreement)
         cells[gy][gx] = { ...old, badge: read, badgeUnsure: read.candidates };
       }
       // else: the old reader flagged the cell (shield, skull, thorn ...) and the badge reading is not sure: the old reading and the old rules stay

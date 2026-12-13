@@ -28,14 +28,159 @@
         "min_pixels": 1500,
         "min_share": 0.7,
         "max_second_share": 0.25,
-        "hue_bands": [[0, "fire"], [11.5, "light"], [40, "wood"], [82, "water"], [126, "dark"], [157, "heart"], [176.5, "fire"]],
-        "note": "hue of the saturated pixels outside the badge disc; every pixel votes for the nearest colour band; the cell is read only when the best colour has min_share of the votes, the second at most max_second_share, and min_pixels pixels vote. Measured on the fixtures (eye and butterfly): best share 0.79 to 0.99, second 0.00 to 0.18 (a Heart has a red rim that votes for Fire), 2657 to 4000 pixels. A half-and-half blend of two runes reads best 0.51 to 0.66 and is refused; a Heart is the weak case: few of its pixels are saturated, so a blend of Fire and Heart reads 0.66 / 0.24 and the limits are set above it."
+        "hue_bands": [
+          [
+            0,
+            "fire"
+          ],
+          [
+            11.5,
+            "light"
+          ],
+          [
+            40,
+            "wood"
+          ],
+          [
+            82,
+            "water"
+          ],
+          [
+            126,
+            "dark"
+          ],
+          [
+            157,
+            "heart"
+          ],
+          [
+            176.5,
+            "fire"
+          ]
+        ],
+        "note": "hue of the saturated pixels outside the badge disc; every pixel votes for the nearest colour band; the cell is read only when the best colour has min_share of the votes, the second at most max_second_share, and min_pixels pixels vote. Measured on the fixtures (eye and butterfly): best share 0.79 to 0.99, second 0.00 to 0.18 (a Heart has a red rim that votes for Fire), 2657 to 4000 pixels. A half-and-half blend of two runes reads best 0.51 to 0.66 and is refused; a Heart is the weak case: few of its pixels are saturated, so a blend of Fire and Heart reads 0.66 / 0.24 and the limits are set above it.",
+        "envelope": {
+          "what": "Range of the mean saturation (s), mean value (v) and mean Sobel gradient (g) of the central disc of radius 20 (state_kinds.haze) of the CLEAN badge runes of each colour (1246 cells of 42 recorded boards of 2026-12-13/14; cells that are hazy or under a GO, END, skull, no-entry or lock mark are left out), and the margin added on each side. A cell outside it carries a glow or an overlay and is not accepted as a plain badge rune. Written by phone/tools/measure_badge_envelope.py.",
+          "margin": {
+            "s": 10,
+            "v": 6,
+            "g": 15
+          },
+          "ranges": {
+            "d": {
+              "s": [
+                122.2,
+                219.8
+              ],
+              "v": [
+                191.7,
+                250.0
+              ],
+              "g": [
+                95.0,
+                148.6
+              ]
+            },
+            "f": {
+              "s": [
+                132.0,
+                239.4
+              ],
+              "v": [
+                182.9,
+                248.9
+              ],
+              "g": [
+                72.5,
+                183.4
+              ]
+            },
+            "g": {
+              "s": [
+                207.7,
+                220.7
+              ],
+              "v": [
+                164.8,
+                242.4
+              ],
+              "g": [
+                67.6,
+                77.5
+              ]
+            },
+            "h": {
+              "s": [
+                89.4,
+                195.9
+              ],
+              "v": [
+                211.5,
+                248.5
+              ],
+              "g": [
+                65.1,
+                116.0
+              ]
+            },
+            "l": {
+              "s": [
+                174.3,
+                252.8
+              ],
+              "v": [
+                188.7,
+                247.0
+              ],
+              "g": [
+                113.0,
+                178.6
+              ]
+            },
+            "w": {
+              "s": [
+                110.2,
+                182.2
+              ],
+              "v": [
+                186.8,
+                253.0
+              ],
+              "g": [
+                96.2,
+                123.2
+              ]
+            }
+          }
+        }
       },
       "refused_with": [
-        "blessed (glass shield)", "frozen", "iced", "sticky", "shot", "position brackets", "Pandora skull", "GO / END mark",
-        "no-entry sign (no_solvable)", "lock glow", "thorn", "fog", "puzzle outline", "selection prompt (hand and grid lines)",
-        "a colour that is not read with confidence", "a change of the number or the places of the badge cells between two gate captures"
-      ]
+        "blessed (glass shield)",
+        "frozen",
+        "iced",
+        "sticky",
+        "shot",
+        "position brackets",
+        "Pandora skull",
+        "GO / END mark",
+        "no-entry sign (no_solvable)",
+        "lock glow",
+        "thorn",
+        "fog",
+        "puzzle outline",
+        "selection prompt (hand and grid lines)",
+        "a colour that is not read with confidence",
+        "a change of the number or the places of the badge cells between two gate captures"
+      ],
+      "marks": {
+        "what": "Alarms of phone/badge-overlays.js, ports of marks.py (GO glyph correlation, END spikes, skull) that do not depend on marks.py finding GO first. The limit is the value of marks.py (GO 0.6, END 6 runs) or a value far above the clean cells (skull grey share); the clean maximum measured on the same cells is stored beside it.",
+        "go_min": 0.6,
+        "go_clean_max": 0.31,
+        "end_runs_min": 6,
+        "end_runs_clean_max": 5,
+        "skull_grey_min": 0.08,
+        "skull_grey_clean_max": 0.029
+      }
     }
   }
 }

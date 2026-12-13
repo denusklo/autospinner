@@ -64,6 +64,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'fixtures' / 'state-kinds'
 KINDS = ('sticky', 'blessed', 'shot', 'frozen')   # the kinds with exemplar crops; `iced` (work order 77) is read by numbers only, like `frozen`
+RECOGNISED_STATES = KINDS + ('iced',)   # work order 84: every state name that recognise() can report as a confident kind (the tests take the list from here)
 STOP_KINDS = ('sticky', 'shot')        # a touch stops the move: the route must not pass through the cell
 CELL = 90                              # a cell of the 540x1170 frame
 BOARD_TOP, BOARD_ROWS, BOARD_COLS = 620, 5, 6

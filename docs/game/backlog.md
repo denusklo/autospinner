@@ -138,7 +138,7 @@ All OPEN unless marked. One line each.
 - **no_solvable reaching the solver.** The answer for Water is stored; the reader label of the cell (`Fire#`) still aborts the plan (`ABORT=unknown-or-special`).
 - **Scan resume.** `scan_backpack.py --update` stopped on stale files of refused slots (s00132, s00134, s00136, s00138) and a resume failed on `File already exists`; slot 508 has no decision; slots 111 and 133 are still pending; the update is INCOMPLETE (SUN).
 - **淨化印記 mark.** No kind and no reader; the first live use needed hand moves.
-- **WO82 in work** (branch `wo/wo82`, built, review pending, not merged when this was written): level-up tool fixes from the first live use (tab race after 等級強化, the quantity selector, the 1.5 x 1.13 factor and the fee (100 for one 6,000,000 unit, 45,500 for 5 units: it depends on the items); [cards.md](cards.md)). Merge note: it also edits the recipe in the backpack skill and this file.
+- **WO82** (merged into master; the recipe is in the backpack skill): level-up tool fixes from the first live use (tab race after 等級強化, the quantity selector, the 1.5 x 1.13 factor and the fee (card Lv x 100 x number of materials; samples 100 and 45,500); [cards.md](cards.md)).
 
 ## E. Game state and tasks (2026-12-10; the user decides spending)
 
@@ -167,5 +167,6 @@ All OPEN unless marked. One line each.
 - **Review 60 M1** (`board_answers.recent` frame check had no test): test added in work order 66.
 
 - **Level up a card to a level window (work order 81, user 2026-12-13: "till 90, +- 5 level")**: `growth_plan.py --target-level 90` picks the items from the cached wiki Exp curve (`exp_curves.json`); `growth.py` accepts only a level that the game preview shows inside the window (exit 6 otherwise, nothing deselected); card number decides identity, a different popup name is only a note. All tap and swipe points of the route are in one table per game version, `.agents/skills/tos-phone-tour/layouts/2026.701/growth/points.json` (recipe 'Level up a card' in the backpack skill). The preview on a FILLED live fusion screen is not yet phone-proven; the material list scroll swipe is not recorded.
+- **Level-up tool after the first live use (work order 82, 2026-12-13)**: the game opens 強化合成 on the 技能強化 tab and the list follows the tab tap late (the tool now waits for the changed list); one tap on a tile opens a QUANTITY SELECTOR (CLEAR, -, count, +, MAX) with the 強化詳情 panel under it (Lv. MAX, + Exp, 累計經驗值, 所需金幣); Exp per unit = tile value x 1.5 (same colour, proven once) x (1 + 強化經驗加成 read from the screen), another colour is UNPROVEN; the fee was 100 for one 6,000,000 item (rule since read: card Lv x 100 x number of materials, wiki text, matches 100 and 45,500; [cards.md](cards.md)). Replay-proven on the recorded frames; NOT phone-proven: + - CLEAR MAX, closing the selector, a panel below the cap. See the REPORT of work order 82.
 
 - **古神遺跡 (user rule 2026-12-13)**: "only the new from [古神遺跡] where complete will got stone. not new one should not be complete again." Play only relic stages that are not yet cleared (first clear gives a Magic Stone); never replay a cleared one.

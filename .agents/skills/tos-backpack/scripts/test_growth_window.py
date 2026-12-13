@@ -26,6 +26,14 @@ import growth_read as gr  # noqa: E402
 import ocr_cache  # noqa: E402
 import test_growth_tap as tt  # noqa: E402
 
+
+def legacy_plan_window(read, *args, **kw):
+    """The window plan WITHOUT the Exp model: the number under the tile is the Exp (factor 1.0, the rule of work order 81). The tests of this file drive a
+    fake game of that rule (a tap adds one unit and marks the tile). Work order 82 found that the real game gives more (x1.5 same colour x bonus) and opens
+    a quantity selector: those mechanics are tested in test_growth_82.py; this helper keeps the older mechanics tests on their own rule."""
+    kw.setdefault('factor', 1.0)
+    return gp.plan_window(read, *args, **kw)
+
 SUN = next((p for p in (HERE.parents[3] / 'phone/screenshots/sun-play', Path(r'C:\Projects\autospinner\phone\screenshots\sun-play'))
             if (p / 'growth-read/05-after.png').is_file() and (p / 'daji/g-probe2/004-before.png').is_file()), None)
 need_frames = unittest.skipUnless(SUN, 'sun-play/growth-read and sun-play/daji frames not present')
@@ -72,7 +80,7 @@ def tile(read, value, attribute='木'):
 
 def window_plan(read=None, **kw):
     read = read or daji_read()
-    return gp.plan_window(read, 90, **kw)
+    return legacy_plan_window(read, 90, **kw)
 
 
 def approved(read, plan, name=NAME):
@@ -88,7 +96,7 @@ def synthetic_read(rows, level=1, cap=99, need=8_000_000, bonus=13):
 class Planner(unittest.TestCase):
     def test_window_bounds_and_the_pick_are_the_smallest_total_above_the_lower_bound(self):
         read = synthetic_read([('木', 1_000_000, 10), ('木', 400_000, 3), ('木', 150_000, 4), ('木', 40_000, 2)])
-        r = gp.plan_window(read, 90)
+        r = legacy_plan_window(read, 90)
         w = r['window']
         self.assertEqual((w['level_min'], w['level_max'], w['target_level']), (85, 95, 90))
         self.assertEqual(w['exp_lo'], 5_877_552)            # 8,000,000 x (84/98)^2, rounded up
@@ -110,28 +118,28 @@ class Planner(unittest.TestCase):
 
     def test_the_text_names_the_predicted_level_the_exp_used_and_the_items(self):
         read = synthetic_read([('木', 1_000_000, 10), ('木', 150_000, 4)])
-        out = gp.text(gp.plan_window(read, 90))
+        out = gp.text(legacy_plan_window(read, 90))
         for word in ('level window Lv 85..95', 'Exp used', 'PREDICTED Lv', 'x 木 1,000,000', 'cached wiki Exp curve'):
             self.assertIn(word, out)
 
     def test_default_window_is_plus_minus_five_and_explicit_bounds_are_used(self):
         read = synthetic_read([('木', 1_000_000, 20), ('木', 150_000, 4)])
-        self.assertEqual((gp.plan_window(read, 90)['window']['level_min'], gp.plan_window(read, 90)['window']['level_max']), (85, 95))
-        w = gp.plan_window(read, 90, 88, 92)['window']
+        self.assertEqual((legacy_plan_window(read, 90)['window']['level_min'], legacy_plan_window(read, 90)['window']['level_max']), (85, 95))
+        w = legacy_plan_window(read, 90, 88, 92)['window']
         self.assertEqual((w['level_min'], w['level_max']), (88, 92))
-        self.assertGreater(w['exp_lo'], gp.plan_window(read, 90)['window']['exp_lo'])
+        self.assertGreater(w['exp_lo'], legacy_plan_window(read, 90)['window']['exp_lo'])
 
     def test_an_item_of_seven_million_or_more_is_never_picked(self):
         for reserve in (None, {'level': {'reserve_value_at_least': 10 ** 12, 'allow': []}}):     # even when nothing is reserved
             read = synthetic_read([('木', 70_000_000, 6), ('木', 11_111_111, 2), ('木', 7_000_000, 3), ('木', 1_000_000, 8)])
-            r = gp.plan_window(read, 90, reserve=reserve)
+            r = legacy_plan_window(read, 90, reserve=reserve)
             self.assertTrue(r['reached'], reserve)
             self.assertTrue(all(s['value'] < gp.BIG_ITEM for s in r['selection']), r['selection'])
             self.assertEqual(r['total'], 6_000_000)
 
     def test_no_plan_when_only_a_big_item_reaches_the_window(self):
         read = synthetic_read([('木', 7_000_000, 3), ('木', 70_000_000, 2), ('木', 1_000_000, 4)])
-        r = gp.plan_window(read, 90)
+        r = legacy_plan_window(read, 90)
         self.assertFalse(r['reached'])
         self.assertEqual(r['selection'], [])
         self.assertIn('no plan', ' '.join(r['warnings']))
@@ -140,12 +148,12 @@ class Planner(unittest.TestCase):
 
     def test_no_plan_when_the_smallest_set_above_the_lower_bound_is_above_the_window(self):
         read = synthetic_read([('木', 4_900_000, 1), ('木', 1_500_000, 1)])
-        self.assertTrue(gp.plan_window(read, 90)['reached'])                 # 6,400,000 is inside Lv 85..95
-        r = gp.plan_window(read, 86, 85, 86)                                  # but not inside Lv 85..86 (about 5.9M to 6.2M)
+        self.assertTrue(legacy_plan_window(read, 90)['reached'])                 # 6,400,000 is inside Lv 85..95
+        r = legacy_plan_window(read, 86, 85, 86)                                  # but not inside Lv 85..86 (about 5.9M to 6.2M)
         self.assertFalse(r['reached'])
         self.assertEqual((r['selection'], r['total']), ([], 0))
         self.assertIn('already above Lv 86', ' '.join(r['warnings']))
-        r = gp.plan_window(synthetic_read([('木', 4_900_000, 2)]), 90)       # the only way to the window is 9,800,000
+        r = legacy_plan_window(synthetic_read([('木', 4_900_000, 2)]), 90)       # the only way to the window is 9,800,000
         self.assertFalse(r['reached'])
         self.assertIn('already above Lv 95', ' '.join(r['warnings']))
 
@@ -153,28 +161,29 @@ class Planner(unittest.TestCase):
         read = synthetic_read([('木', 1_000_000, 10)])
         for args, word in (((90, 91, 95), 'level_min <= target'), ((90, 85, 100), 'above the level cap')):
             with self.assertRaises(gp.PlanError) as cm:
-                gp.plan_window(read, *args)
+                legacy_plan_window(read, *args)
             self.assertIn(word, str(cm.exception))
         with self.assertRaises(gp.PlanError):
-            gp.plan_window(synthetic_read([('木', 1_000_000, 10)], level=90), 90, 85, 95)      # already inside / above the window
+            legacy_plan_window(synthetic_read([('木', 1_000_000, 10)], level=90), 90, 85, 95)      # already inside / above the window
         with self.assertRaises(gp.PlanError):
-            gp.plan_window(dict(read, tab='skill'), 90)
+            legacy_plan_window(dict(read, tab='skill'), 90)
         with self.assertRaises(gp.PlanError):
-            gp.plan_window(synthetic_read([('木', 1_000_000, 10)], level=None), 90)
+            legacy_plan_window(synthetic_read([('木', 1_000_000, 10)], level=None), 90)
         with self.assertRaises(gp.PlanError):
-            gp.plan_window(read, 90, margin=20)
+            legacy_plan_window(read, 90, margin=20)
 
     def test_margin_aims_above_the_lower_bound(self):
         read = synthetic_read([('木', 1_000_000, 10), ('木', 150_000, 4), ('木', 40_000, 9)])
-        a, b = gp.plan_window(read, 90), gp.plan_window(read, 90, margin=2)
+        a, b = legacy_plan_window(read, 90), legacy_plan_window(read, 90, margin=2)
         self.assertGreater(b['total'], a['total'])
         self.assertGreaterEqual(b['window']['predicted_level'], 87)
 
-    def test_bonus_scenario_is_reported_and_warned_when_it_leaves_the_window(self):
-        r = gp.plan_window(synthetic_read([('木', 6_000_000, 1), ('木', 1_000_000, 5)], bonus=13), 86, 85, 87)
+    def test_factor_one_is_the_old_rule_and_says_so(self):
+        # Work order 82: the bonus scenario of work order 81 is gone; the Exp model includes the bonus. An explicit --factor 1.0 is the old rule: warned.
+        r = legacy_plan_window(synthetic_read([('木', 6_000_000, 1), ('木', 1_000_000, 5)], bonus=13), 86, 85, 87)
         self.assertEqual(r['window']['bonus_percent'], 13)
-        self.assertIn('predicted_level_if_bonus', r['window'])
-        self.assertTrue(any('--factor 1.13' in w for w in r['warnings']), r['warnings'])
+        self.assertTrue(any('--factor 1.0 takes the number under the tile' in w for w in r['warnings']), r['warnings'])
+        self.assertNotIn('predicted_level_if_bonus', r['window'])
 
     def test_skill_goal_and_the_old_full_level_plan_are_unchanged(self):
         tiles = [dict(value=1_000_000, attribute='火', owned=10), dict(value=70_000_000, attribute='水', owned=2)]
@@ -214,7 +223,7 @@ class FromTheLiveFrames(unittest.TestCase):
 
     def test_window_plan_of_the_user_choice(self):
         r = daji_read()
-        plan = gp.plan_window(r, 90)
+        plan = legacy_plan_window(r, 90)
         self.assertTrue(plan['reached'])
         w = plan['window']
         self.assertEqual((w['level_min'], w['level_max'], w['exp_lo']), (85, 95, 5_877_552))
@@ -230,7 +239,7 @@ class FromTheLiveFrames(unittest.TestCase):
 
     def test_window_plan_from_the_show_all_list_uses_only_wood_first(self):
         r = state_read(('level', True))
-        plan = gp.plan_window(r, 90)
+        plan = legacy_plan_window(r, 90)
         self.assertTrue(plan['reached'])
         self.assertTrue(all(s['value'] < gp.BIG_ITEM for s in plan['selection']))
         self.assertEqual(plan['selection'][0]['attribute'], '木')
@@ -475,7 +484,7 @@ class WindowRun(unittest.TestCase):
 
     def test_a_row_of_several_units_is_refused_without_tap_rule_add_before_any_input(self):
         read = synthetic_read([('木', 1_000_000, 10), ('木', 150_000, 4)])
-        plan = gp.plan_window(read, 90)
+        plan = legacy_plan_window(read, 90)
         self.assertFalse(plan['window']['one_per_tile'])
         self.assertTrue(any('second tap on a selected tile' in w for w in plan['warnings']))
         data = gw.wrap(read, plan, 2770, [2, 4], 100_000, 'user, test')
@@ -494,7 +503,7 @@ class WindowRun(unittest.TestCase):
 
     def test_the_show_all_list_is_switched_on_and_the_plan_runs(self):
         read = state_read(('level', True))
-        plan = gp.plan_window(read, 90)
+        plan = legacy_plan_window(read, 90)
         data = approved(read, plan)
         self.assertTrue(data['list']['show_all'])
         game = LiveGame(preview=90)
@@ -665,7 +674,7 @@ class ReaderFindingsOfTheOperator(unittest.TestCase):
 
     def test_finding_3_with_the_box_off_a_plan_uses_the_six_million_tile_and_runs(self):
         read = daji_read()
-        plan = gp.plan_window(read, 90, margin=2)                  # aims at about Lv 87: the six million Wood item is the first pick
+        plan = legacy_plan_window(read, 90, margin=2)                  # aims at about Lv 87: the six million Wood item is the first pick
         self.assertEqual(plan['selection'][0]['value'], 6_000_000)
         self.assertEqual(plan['selection'][0]['tile'], [0, 0])
         data = approved(read, plan)
@@ -678,7 +687,7 @@ class ReaderFindingsOfTheOperator(unittest.TestCase):
 
     def test_finding_3_a_plan_from_the_box_on_first_screen_runs_when_the_box_is_switched_on(self):
         read = state_read(('level', True))
-        plan = gp.plan_window(read, 90)
+        plan = legacy_plan_window(read, 90)
         game = LiveGame(preview=90)
         code, _, log, _ = run_live(game, approved(read, plan), max_taps=60)
         self.assertEqual(code, 0, log)
@@ -725,7 +734,7 @@ class ExpCurve(unittest.TestCase):
 
     def test_the_window_of_the_card_in_exp(self):
         read = synthetic_read([('木', 1_000_000, 10), ('木', 150_000, 4), ('木', 40_000, 9), ('木', 8_000, 9)])
-        plan = gp.plan_window(read, 90)
+        plan = legacy_plan_window(read, 90)
         w = plan['window']
         self.assertEqual((w['exp_lo'], w['exp_hi'], w['curve_total'], w['curve_source']), (5_877_552, 7_517_700, 8_000_000, 'wiki table'))
         self.assertIn('wiki Exp curve', w['model'])
@@ -734,7 +743,7 @@ class ExpCurve(unittest.TestCase):
         c = gp.Curve(8_000_000)
         now = c.at(40) + 5000
         read = synthetic_read([('木', 1_000_000, 10), ('木', 150_000, 4), ('木', 40_000, 9), ('木', 8_000, 9)], level=40, need=8_000_000 - now)
-        p2 = gp.plan_window(read, 60, 58, 62)
+        p2 = legacy_plan_window(read, 60, 58, 62)
         self.assertEqual(p2['window']['exp_lo'], c.at(58) - now)
         self.assertEqual(p2['window']['exp_hi'], c.at(63) - now - 1)
         self.assertTrue(58 <= p2['window']['predicted_level'] <= 62)
@@ -774,7 +783,7 @@ class PreviewFieldsOnOlderFixtures(unittest.TestCase):
 class WindowPlanFile(unittest.TestCase):
     def good(self):
         read = synthetic_read([('木', 1_000_000, 10), ('木', 400_000, 3), ('木', 150_000, 4)])
-        plan = gp.plan_window(read, 90)
+        plan = legacy_plan_window(read, 90)
         self.assertTrue(plan['reached'])
         return gw.wrap(read, plan, 2770, [2, 4], 100_000, 'user, test', name=NAME)
 
@@ -814,7 +823,7 @@ class WindowPlanFile(unittest.TestCase):
             tmp = Path(tmp)
             read = synthetic_read([('木', 1_000_000, 10), ('木', 400_000, 3), ('木', 150_000, 4)])
             (tmp / 'read.json').write_text(json.dumps([read]), encoding='utf-8')
-            (tmp / 'plan.json').write_text(json.dumps(gp.plan_window(read, 90)), encoding='utf-8')
+            (tmp / 'plan.json').write_text(json.dumps(legacy_plan_window(read, 90)), encoding='utf-8')
             out = tmp / 'approved.json'
             self.assertEqual(gw.main(['--wrap', str(tmp / 'read.json'), str(tmp / 'plan.json'), '--target-number', '2770', '--cell', '2,4',
                                       '--approved-by', 'user 2026-12-13', '--max-fee', '100000', '--out', str(out)]), 0)

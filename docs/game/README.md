@@ -18,7 +18,7 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | Enemy skill glossary: exact text, what the move must do, flags that worked, tool status, proof status. Search: 迷霧, 霧化, fog, 指定連擊, ±2, 20%, 起結有序, GO, END, 指定形狀, 龍族強化符石, 中毒, 90%, 火幻變空間, 光符石加護, 光連擊零化, 暗連擊零化, 全消木盾, ≥12 連擊盾, 首消 ≥5, 首消 ≥6, 反首消, 20 次受擊護盾, 消水禁咒, 魂暈, 陰之氣, 淨化印記, 攻前盾 (work order 83) | [enemy-skills.md](enemy-skills.md) |
 | Preset and forced teams: reading rule (numbered), 新手適用, 莫里亞蒂, 華生 靈魂重生, 阿嘉莎, DATE A LIVE P2 十香, P3 狂三, P4 聖果使命, eye badge, 聖潔約會, 心動值 (work order 83) | [preset-teams.md](preset-teams.md) |
 | 古神遺跡 and 遺跡特許: NEW and CLEAR marks, CLEAR 39 / 275, coin fees 200,000 / 250,000 / 500,000, which first clear gave a Magic Stone, stamina, stages left (work order 83) | [relics.md](relics.md) |
-| 強化合成 quantity selector, Exp x 1.5 x 1.13, fee 100, 異空轉生 (妲己 2770, 魅果精靈, 異轉 stage 收斂利爪的妖狐, 天狐狂姿 2963, 異力轉換) (work order 83) | [cards.md](cards.md) |
+| 強化合成 quantity selector, Exp x 1.5 x 1.13, fee = Lv x 100 x materials, 異空轉生 (妲己 2770, 魅果精靈, 異轉 stage 收斂利爪的妖狐, 天狐狂姿 2963, 異力轉換) (work order 83) | [cards.md](cards.md) |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
 | What do the rune states mean (frozen 冰封, iced 凍結, yellow position brackets, race rune, hurricane, glass shield 加護 and what a wave does with it, fog cell, eye badge, slashed Water no_solvable, 淨化印記 ...)? | [rune-states.md](rune-states.md) |
 | What is built, proven live or open; unbuilt mechanics | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |

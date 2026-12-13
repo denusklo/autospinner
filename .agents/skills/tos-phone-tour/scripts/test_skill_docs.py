@@ -258,6 +258,26 @@ class Wo83Facts(unittest.TestCase):
             self.assertNotIn('100 for one unit', text, rel)
         self.assertIn('45,500', self.text('docs/game/cards.md'))
 
+    def test_fee_rule_is_level_times_100_times_materials(self):
+        """Review 83 round 3: one wording, with the source and both phone samples; no unmarked inference."""
+        cards = self.text('docs/game/cards.md')
+        self.assertIn('card Lv x 100 x number of materials', cards)
+        self.assertIn('FEED-PLAN-REPORT', cards)
+        self.assertIn('Lv 91 x 100 x 5 = 45,500', cards)
+        self.assertIn('Lv 1 x 100 x 1 = 100', cards)
+        self.assertIn('99 x 100 x 5 = 49,500', cards)
+        for rel in ('docs/game/cards.md', 'docs/game/backlog.md', '.agents/skills/tos-backpack/SKILL.md', 'docs/game/README.md'):
+            text = self.text(rel)
+            self.assertNotIn('depends on the items', text, rel)
+            self.assertNotIn('not on a flat price', text, rel)
+            self.assertNotIn('fee 100,', text, rel)
+        self.assertIn('Lv x 100 x number of materials', self.text('.agents/skills/tos-backpack/SKILL.md').replace('card Lv x 100', 'Lv x 100'))
+
+    def test_selection_prompt_wording_in_the_actives_list(self):
+        text = self.text('docs/game/preset-teams.md')
+        self.assertNotIn('a tap on a column opens a **selection prompt**', text)
+        self.assertIn('ONE column tap answers it', text)
+
 
 if __name__ == '__main__':
     unittest.main()

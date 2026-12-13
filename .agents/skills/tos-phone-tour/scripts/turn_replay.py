@@ -23,7 +23,7 @@ import time
 import replay_session as rs
 
 EXPECTED_STOPS = ('plan_handoff', 'stage_finished', 'battle_ended', 'max_turns')   # the only stops that a plan expects (review 65 H2)
-ARENA_SESSIONS = ('arena-1209', 'arena-t1')   # recorded arena battles; the other sessions are weapon / relic stages (a PvE plan with wave references)
+ARENA_SESSIONS = ('arena-1209', 'arena-t1', 'sat-1212')   # recorded arena battles (sat-1212: its folders b1 to b5 are one battle each); the other sessions are weapon / relic stages (a PvE plan with wave references)
 
 
 def split_battles(folder, turns):
@@ -352,14 +352,18 @@ def play_battle(session, folder, number, battle, ctx, live_options=False):
                 row.detail.append(note + (f' ({scene[0]} {scene[1]})' if scene else ' (after the last recorded move)'))
             import defender_eval
             asked_by_wave = defender_eval.asked_options(battle, moves, waves)
+            combos_by_wave = {w: defender_eval.live_combos(folder, [t for (t, _), ww in zip(moves, waves) if ww == w]) for w in set(waves)}
             for w, d in sorted(defender_readings(work).items()):   # work order 72: what turn.py read, against what the live operator did on that wave
                 import defender
                 import defender_eval
                 reading = defender.Reading(d['kind'], d['detail'], d['flags'], d['score'], d['rival'], d['template'],
                                            floor=int(d['detail']) if d['kind'] in ('combo_floor', 'combo_exact') else None)
                 live = asked_by_wave.get(w)
-                verdict_w, text_w = defender_eval.agree(reading, live or [], live is not None)
+                verdict_w, text_w = defender_eval.agree(reading, live or [], live is not None, combos_by_wave.get(w))
                 row.detail.append(f'defender W{w}: {reading.label} flags {" ".join(reading.flags) or "none"}; live {" ".join(live) if live else "by hand"}: {verdict_w} ({text_w})')
+                if verdict_w == 'LOOSER' and defender_eval.superseded(session, [t.name for (t, _), ww in zip(moves, waves) if ww == w]):
+                    verdict_w = 'superseded'      # the live play was overruled by a later answer of the user (the gold cross of arena-1209)
+                    row.detail[-1] += ' [superseded: ' + defender_eval.superseded(session, [t.name for (t, _), ww in zip(moves, waves) if ww == w]) + ']'
                 if verdict_w == 'LOOSER':
                     row.verdict = rs.WORSE
                     row.detail.append(f'DEFENDER LOOSER: turn.py would play W{w} with less than the live operator asked for')
@@ -386,12 +390,12 @@ def live_loops(session, folder, ctx):
         final = lines[-1]
         live_reason = final.get('reason') or ''
         record = lines[0]
-        plan = next((p for p in (folder / 'plan-b1.json', folder.parent / 'plan-b1.json') if p.is_file()), None)
+        plan = next((p for p in (folder / 'plan-b1.json', folder.parent / 'plan-b1.json', loop.parent / 'arena.json', loop.parent.parent / 'arena.json') if p.is_file()), None)
         name = loop.name[:18]
         ref_name = Path(str(record.get('wave_ref') or '').replace(chr(92), '/')).name
         if (loop / 'arena-start.png').is_file() and plan is not None:
             frames = [loop / 'arena-start.png', loop / 'turn-001.png']
-            args = ['--plan', str(plan), '--wave', '1', '--max-turns', '1']
+            args = ['--plan', str(plan), '--wave', str(record.get('wave') or 1), '--max-turns', '1']   # work order 80: the wave of the saved loop (sat-1212 loops of wave 2 to 5)
             import cv2
             import defender
             if defender.read(cv2.imread(str(loop / 'arena-start.png'))).kind == 'time_cut':
@@ -438,7 +442,7 @@ def run_turn(session, start=None, out=print, transport='usb', live_options=False
         for row in live_loops(session, folder, ctx):
             rows.append(row)
             out(row.line())
-        if session.replace(chr(92), '/').rstrip('/').split('/')[-1] not in ARENA_SESSIONS:
+        if not set(session.replace(chr(92), '/').rstrip('/').split('/')) & set(ARENA_SESSIONS):
             row = rs.Row(session, 'battles', 'turn', '-', '-', rs.CANNOT,
                          ['not an arena session: turn.py needs a PvE plan with verified wave references for this stage; battles not replayed'])
             rows.append(row)

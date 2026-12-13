@@ -37,12 +37,19 @@ class Kinds(unittest.TestCase):
             self.assertEqual(r.label, info['label'].replace(' ', '-'), (name, info['source'], r.line()))
 
     def test_flags_and_stops_of_each_kind(self):
-        want = {'hourglass': ((), True), 'combo5': (('--first-combos=5+',), False), 'puzzle': ((), True),
+        want = {'hourglass': ((), True), 'combo5': (('--total-combos=5+',), False), 'puzzle': ((), True),
                 'shield_dl': (('--first-wave-have=d,l',), False), 'shield3': (('--first-wave-have=w,f,g,l,d',), False),
                 'shield4': (('--first-wave-have=w,f,g,l,d',), False), 'flame': (('--clear-all=f',), False),
-                'swap_w': (('--clear-all=w',), False), 'crest_f': (('--first-wave-no=f',), False), 'crest_g': (('--first-wave-no=g',), False),
-                'whirl': ((), True), 'six': (('--first-combos=6',), False), 'lock': ((), False), 'orb': ((), False), 'backdrop': ((), False),
-                'star': ((), True)}
+                'swap_w': (('--clear-all=w', '--total-combos=6+'), False), 'crest_f': (('--first-wave-no=f',), False), 'crest_g': (('--first-wave-no=g',), False),
+                'whirl': ((), False), 'six': (('--first-combos=6',), False), 'lock': ((), False), 'orb': ((), False), 'backdrop': ((), False),
+                'star': (('--clear-all=w',), False),
+                # work order 80: the 25 waves of sat-1212
+                'sat_com6': (('--total-combos=6+',), False), 'sat_leaf': (('--clear-all=g',), False), 'sat_plate_dim': ((), True),
+                'sat_shield_fx': (('--first-wave-have=w,f,g,l,d',), False), 'sat_cross': (('--clear-all=l',), False), 'sat_star_l': (('--clear-all=l',), False),
+                'sat_arms': ((), False), 'sat_side_only': ((), True), 'sat_burst_side': (('--clear-all=f', '--total-combos=6+'), False),
+                'sat_flame_side': (('--clear-all=f', '--total-combos=6+'), False), 'sat_blank_fx': ((), True),
+                'sat_shield_white': (('--first-wave-have=w,f,g,l,d',), False), 'sat_arms_fx': ((), False), 'sat_ring5': (('--first-combos=5',), False),
+                'sat_burst_h': (('--clear-all=h',), False), 'sat_crest_d': (('--first-wave-no=d',), False), 'sat_whirl': ((), False), 'sat_whirl_side': (('--total-combos=6+',), False), 'hourglass_side': (('--total-combos=5+',), True), 'sat_number': ((), True)}
         for name, (flags, stop) in want.items():
             r = defender.read(frame(name))
             self.assertEqual((r.flags, r.stop), (flags, stop), (name, r.line()))
@@ -229,10 +236,198 @@ class NotSure(unittest.TestCase):
         self.assertIn('two CD', got.why)
         self.assertGreater(cd.max(), 0)
 
-    def test_a_star_with_a_number_is_a_known_icon_with_no_rule(self):
-        got = defender.read(frame('star'))
+    def test_a_star_with_a_number_is_an_accumulating_shield_of_its_colour(self):
+        """Work order 80: the blue star of arena-t1 (the live operator played --clear-all=w) and the gold star, the red burst and the pink burst of sat-1212
+        (the user: that many runes of the colour over all moves). The number goes down every turn, so the template is the burst alone."""
+        for name, flags in (('star', ('--clear-all=w',)), ('sat_star_l', ('--clear-all=l',)), ('sat_burst_h', ('--clear-all=h',))):
+            got = defender.read(frame(name))
+            self.assertEqual((got.kind, got.flags, got.stop), ('accumulate', flags, False), (name, got.line()))
+
+
+class WorkOrder80(unittest.TestCase):
+    """Work order 80 (what failed on the phone in the arena of 2026-12-12/13): none only on evidence, the digit reader, side marks, the second capture."""
+
+    def test_none_is_returned_only_for_a_known_no_shield_icon_or_a_proved_empty_slot(self):
+        data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
+        notes = {e['note'] for e in data['entries'] if e['kind'] == 'none'}
+        self.assertEqual(notes, {'backdrop', 'orange orb', 'arms up'}, notes)       # the user said so for each icon; the gold cross is NOT here any more
+        self.assertEqual(next(e for e in data['entries'] if e['id'] == 'cross')['kind'], 'clear_all')
+        for name in LABELS:
+            r = defender.read(frame(name))
+            if r.kind == 'none':
+                self.assertTrue(r.why.startswith(('known no-shield icon', 'empty slot')), (name, r.line()))
+            else:
+                self.assertNotEqual(r.kind, 'none', name)
+
+    def test_an_icon_that_no_template_has_is_unknown_never_none(self):
+        """A plate with a symbol nobody recorded, drawn on the quiet backdrop of a `none` frame: gold, green, red, purple, white; a ring, a bar, a triangle."""
+        for colour in ((0, 215, 255), (60, 200, 60), (40, 40, 220), (200, 60, 160), (245, 245, 245)):
+            for shape in ('ring', 'bar', 'triangle', 'dots'):
+                img = frame('backdrop')
+                x, l, t, r, b = slot_box(img)
+                cv2.rectangle(img, (l + 7, t + 9), (l + 30, t + 31), (40, 40, 40), -1)
+                if shape == 'ring':
+                    cv2.circle(img, (l + 19, t + 20), 7, colour, 2)
+                elif shape == 'bar':
+                    cv2.rectangle(img, (l + 11, t + 17), (l + 27, t + 23), colour, -1)
+                elif shape == 'triangle':
+                    cv2.fillPoly(img, [np.array([[l + 19, t + 12], [l + 12, t + 28], [l + 26, t + 28]])], colour)
+                else:
+                    for dx, dy in ((12, 14), (24, 14), (18, 26)):
+                        cv2.circle(img, (l + dx, t + dy), 3, colour, -1)
+                got = defender.read(img)
+                self.assertEqual((got.kind, got.stop), ('unknown', True), (colour, shape, got.line()))
+
+    def test_the_gold_cross_is_a_clear_all_light_shield(self):
+        for name in ('sat_cross',):
+            got = defender.read(frame(name))
+            self.assertEqual((got.kind, got.detail, got.flags), ('clear_all', 'l', ('--clear-all=l',)), got.line())
+
+    def test_an_empty_slot_needs_a_second_capture(self):
+        self.assertTrue(defender.read(frame('backdrop')).confirm)
+        self.assertFalse(defender.read(frame('orb')).confirm)          # a known icon that is no shield
+        self.assertFalse(defender.read(frame('sat_arms')).confirm)
+        import turn
+        later = defender.read(frame('sat_plate_dim'))
+        first = defender.read(frame('backdrop'))
+        with patch.object(turn.time, 'sleep') as sleep, patch.object(turn.drag, 'capture_raw', return_value=b'x'), patch.object(turn.drag, 'raw_frame', return_value=frame('sat_plate_dim')):
+            record = {}
+            got = turn.confirm_empty(['adb'], first, record)
+        sleep.assert_called_once_with(turn.CONFIRM_EMPTY_S)
+        self.assertEqual((got.kind, got.stop), ('puzzle', True), got.line())          # the plate that was still fading in
+        self.assertEqual(record['defender_first']['kind'], 'none')
+        with patch.object(turn.time, 'sleep'), patch.object(turn.drag, 'capture_raw', return_value=b'x'), patch.object(turn.drag, 'raw_frame', return_value=frame('backdrop')):
+            got = turn.confirm_empty(['adb'], first, {})
+        self.assertEqual(got.kind, 'none')
+        self.assertFalse(got.confirm)
+        self.assertIn('second capture', got.why)
+        self.assertEqual(later.kind, 'puzzle')
+
+    def test_a_ring_with_a_5_is_not_a_ring_with_a_6(self):
+        """The reading that was wrong on the phone (status.py: combo_exact:6 for the ring 5). The digit reader decides by the glyph pixels of the digit."""
+        self.assertEqual(defender.read(frame('sat_ring5')).label, 'combo_exact:5')
+        self.assertEqual(defender.read(frame('six')).label, 'combo_exact:6')
+        import defender_eval
+        with defender_eval.without({'ring5'}):      # only the ring of 6 is known: the 5 must not be read as 6
+            got = defender.read(frame('sat_ring5'))
+            self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
+            self.assertIn('number', got.why)
+        with defender_eval.without({'six'}):
+            got = defender.read(frame('six'))
+            self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
+
+    def test_a_combo_marker_is_read_with_its_own_number(self):
+        self.assertEqual(defender.read(frame('sat_com6')).flags, ('--total-combos=6+',))
+        self.assertEqual(defender.read(frame('combo5')).flags, ('--total-combos=5+',))
+        import defender_eval
+        with defender_eval.without({'combo6'}):      # without a template of 6: the 6 is not read as 5
+            got = defender.read(frame('sat_com6'))
+            self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
+        with defender_eval.without({'combo5', 'combo5_glow', 'combo5_purple'}):
+            got = defender.read(frame('combo5'))
+            self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
+
+    def test_a_side_mark_adds_its_combo_floor_and_an_unexplained_strip_stops(self):
+        got = defender.read(frame('sat_burst_side'))
+        self.assertEqual((got.kind, got.detail, got.marks, got.flags), ('accumulate', 'f', ('combo_floor:6@side',), ('--clear-all=f', '--total-combos=6+')))
+        self.assertEqual(got.label, 'accumulate:f+combo_floor:6@side')
+        self.assertEqual(defender.label_of(got.as_dict()), got.label)
+        quiet_strip = frame('sat_arms')
+        marks, issue = defender.read_side(quiet_strip)
+        self.assertEqual((marks, issue), ([], None))
+        img = frame('sat_arms')
+        cv2.circle(img, (30, 340), 9, (255, 255, 255), 3)         # a mark that no template has
+        got = defender.read(img)
         self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
-        self.assertEqual(got.why, 'star with a number')
+        self.assertIn('strip', got.why)
+        img = frame('sat_burst_side')
+        x0, y0, x1, y1 = 20, 321, 36, 345                        # the 6 of the side mark replaced by a 8
+        img[y0:y1, x0:x1] = np.median(img[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+        cv2.putText(img, '8', (x0, y1 - 1), cv2.FONT_HERSHEY_DUPLEX, 0.9, (0, 0, 0), 3)
+        cv2.putText(img, '8', (x0, y1 - 1), cv2.FONT_HERSHEY_DUPLEX, 0.9, (255, 255, 255), 1)
+        got = defender.read(img)
+        self.assertEqual((got.kind, got.stop), ('unknown', True), got.line())
+
+    def test_an_hourglass_at_the_left_edge_is_a_time_cut_and_keeps_the_other_flags(self):
+        """arena-1209 wave 2 of three battles: `>=5 COM` under the label and an hourglass with `1` turn left at the left edge. The kind is time_cut (a stop unless
+        the run types --time-cut-ms), and when it goes on the flags of the other skill are still asked for."""
+        got = defender.read(frame('hourglass_side'))
+        self.assertEqual((got.kind, got.stop, got.flags), ('time_cut', True, ('--total-combos=5+',)), got.line())
+        self.assertIn('combo_floor:5', got.marks)
+        self.assertEqual(defender.label_of(got.as_dict()), got.label)
+        import turn
+        a = type('A', (), {})()
+        a.wave, a.move_time, a.time_cut_ms, a.flags, a.stage = 1, 5000, 3000, [], dict(waves=[1] * 5)
+        record = {}
+        with patch.object(turn.defender, 'read', return_value=got):
+            flags = turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), record, {})
+        self.assertEqual((flags, a.wave_move_time), (['--total-combos=5+'], 3000))      # typed for this icon: it goes on, with the combo floor
+        a.time_cut_ms = None
+        with patch.object(turn.defender, 'read', return_value=got):
+            with self.assertRaises(turn.Stop) as stopped:
+                turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
+        self.assertTrue(str(stopped.exception).startswith('plan_handoff:defender_skill:time_cut'))
+
+    def test_a_side_mark_is_read_beside_an_hourglass_and_a_puzzle_plate(self):
+        """Review 80 round 1 (M1): the recorded hourglass and puzzle plate with the recorded side mark `>=6 COM` (sat-1212 battle 3 strip)."""
+        side = frame('sat_burst_side')
+        for name, kind in (('hourglass', 'time_cut'), ('puzzle', 'puzzle')):
+            img = frame(name)
+            self.assertEqual(defender.read(img).kind, kind)
+            img[270:430, 0:90] = side[270:430, 0:90]
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop, got.flags), (kind, True, ('--total-combos=6+',)), (name, got.line()))
+            self.assertIn('combo_floor:6@side', got.marks, name)
+            self.assertIn('combo_floor:6@side', got.label)
+            self.assertEqual(defender.label_of(got.as_dict()), got.label)
+        import turn
+        a = type('A', (), {})()
+        a.wave, a.move_time, a.time_cut_ms, a.flags, a.stage = 1, 5000, 3000, [], dict(waves=[1] * 5)
+        img = frame('hourglass')
+        img[270:430, 0:90] = side[270:430, 0:90]
+        with patch.object(turn.defender, 'read', return_value=defender.read(img)):
+            flags = turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
+        self.assertEqual(flags, ['--total-combos=6+'])       # typed --time-cut-ms: the wave goes on WITH the combo floor of the mark
+        # review 80 round 2 (N1): the hourglass as a SIDE mark must not hide the icon under the label: the recorded plate stays a stop, also with --time-cut-ms
+        hourglass_strip = frame('hourglass_side')
+        for plate in ('puzzle', 'sat_plate_dim'):
+            img = frame(plate)
+            img[270:430, 0:90] = hourglass_strip[270:430, 0:90]
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop), ('puzzle', True), (plate, got.line()))
+            self.assertIn('time_cut@side', got.label)
+            a.time_cut_ms = 3000
+            with patch.object(turn.defender, 'read', return_value=got):
+                with self.assertRaises(turn.Stop) as stopped:
+                    turn.defender_flags(a, np.zeros((1170, 540, 3), np.uint8), {}, {})
+            self.assertTrue(str(stopped.exception).startswith('plan_handoff:defender_skill:puzzle'), str(stopped.exception))
+        for icon in ('whirl', 'lock'):                       # start/end and lock are tested on the kind by turn.py: refused beside an hourglass mark
+            img = frame(icon)
+            img[270:430, 0:90] = hourglass_strip[270:430, 0:90]
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop), ('unknown', True), (icon, got.line()))
+        self.assertEqual(defender.read(hourglass_strip).label.count('time_cut'), 2)   # hourglass in both places: one icon label and the mark, not three
+        for name in ('hourglass', 'puzzle'):                 # an unexplained strip beside them: unknown (also with --time-cut-ms)
+            img = frame(name)
+            cv2.circle(img, (30, 340), 9, (255, 255, 255), 3)
+            got = defender.read(img)
+            self.assertEqual((got.kind, got.stop), ('unknown', True), (name, got.line()))
+
+    def test_an_empty_slot_with_a_side_mark_is_the_mark(self):
+        img = frame('backdrop')
+        side = frame('sat_burst_side')
+        img[270:430, 0:90] = side[270:430, 0:90]
+        got = defender.read(img)
+        self.assertEqual((got.kind, got.detail, got.flags, got.stop), ('combo_floor', '6', ('--total-combos=6+',), False), got.line())
+        self.assertEqual(defender.read(frame('sat_side_only')).kind, 'unknown')      # the slot is not proved empty (a horn is in it): stop, read the picture
+        self.assertEqual(defender.read(frame('backdrop')).kind, 'none')              # no mark and an empty slot: none
+
+    def test_a_mark_that_cannot_hold_with_the_icon_is_unknown(self):
+        img = frame('sat_burst_side')
+        with patch.object(defender, 'merge_flags', side_effect=defender.Conflict('x')):
+            got = defender.read(img)
+        self.assertEqual((got.kind, got.stop), ('unknown', True))
+        self.assertIn('cannot both hold', got.why)
 
 
 class MergeWithThePlan(unittest.TestCase):
@@ -246,18 +441,21 @@ class MergeWithThePlan(unittest.TestCase):
 
     def test_colours_are_united_and_the_higher_floor_wins(self):
         self.assertEqual(defender.merge_flags(['--first-wave-have=w'], self.reading('shield_dl')), ['--first-wave-have=d,l,w'])
-        self.assertEqual(defender.merge_flags(['--first-combos=7+'], self.reading('combo5')), ['--first-combos=7+'])
-        self.assertEqual(defender.merge_flags(['--first-combos=3+'], self.reading('combo5')), ['--first-combos=5+'])
+        self.assertEqual(defender.merge_flags(['--first-combos=7+'], self.reading('combo5')), ['--first-combos=7+'])   # a first batch with 7 combos has 5 in all batches
+        self.assertEqual(defender.merge_flags(['--first-combos=3+'], self.reading('combo5')), ['--first-combos=3+', '--total-combos=5+'])
+        self.assertEqual(defender.merge_flags(['--total-combos=8+'], self.reading('combo5')), ['--total-combos=8+'])
+        self.assertEqual(defender.merge_flags(['--total-combos=3+'], self.reading('sat_com6')), ['--total-combos=6+'])
         self.assertEqual(defender.merge_flags(['--first-combos=6'], self.reading('six')), ['--first-combos=6'])
 
     def test_two_targets_of_the_first_batch_are_a_conflict(self):
         for flag in ('--first-runes=12', '--first-attr-combos=3+'):
             with self.assertRaises(defender.Conflict, msg=flag):
-                defender.merge_flags([flag], self.reading('combo5'))
+                defender.merge_flags([flag], self.reading('six'))
+            self.assertEqual(defender.merge_flags([flag], self.reading('combo5')), [flag, '--total-combos=5+'])   # a total count is no target of the first batch
         self.assertEqual(defender.merge_flags(['--first-runes=12'], self.reading('shield_dl')), ['--first-runes=12', '--first-wave-have=d,l'])
 
     def test_what_cannot_both_hold_is_a_conflict(self):
-        for plan, name in ((['--first-combos=max'], 'combo5'), (['--first-combos=4'], 'combo5'), (['--first-combos=7'], 'six'),
+        for plan, name in ((['--first-combos=max'], 'combo5'), (['--total-combos=max'], 'combo5'), (['--first-combos=7'], 'six'),
                            (['--first-wave-no=d'], 'shield_dl'), (['--first-wave-no=f'], 'flame'), (['--clear-all=g', '--first-wave-no=f'], 'flame')):
             with self.assertRaises(defender.Conflict, msg=(plan, name)):
                 defender.merge_flags(plan, self.reading(name))
@@ -268,13 +466,24 @@ class Library(unittest.TestCase):
         data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
         kinds = {e['kind'] for e in data['entries']}
         self.assertTrue({'none', 'combo_floor', 'combo_exact', 'colour_shield', 'five_colour', 'clear_all', 'first_no', 'lock', 'puzzle', 'start_end', 'time_cut',
-                         'unknown'} <= kinds, kinds)
+                         'accumulate', 'unknown'} <= kinds, kinds)
         for e in data['entries']:
             self.assertTrue(e['source'] and e['why'], e['id'])
             self.assertTrue((defender.FIXTURES / e['file']).is_file(), e['id'])
         for e in data['entries']:
             if e['kind'] in ('combo_floor', 'combo_exact'):
                 self.assertEqual(len(e['digit_box']), 4, e['id'])
+                self.assertIn(e['family'], defender.DIGIT_STYLE, e['id'])
+                self.assertEqual(str(e['digit']), e['param'], e['id'])
+
+    def test_no_template_file_has_the_name_of_a_windows_device(self):
+        """Work order 80: `com6.png` could not be written or committed on Windows (COM1 to COM9, LPT1 to LPT9, CON, PRN, AUX, NUL are devices)."""
+        import re
+        data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
+        for e in data['entries']:
+            self.assertIsNone(re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?', e['file']), e['file'])
+        for path in defender.FIXTURES.rglob('*'):
+            self.assertIsNone(re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?', path.name), path)
 
     def test_each_template_is_read_as_itself(self):
         for ident, entry, _, _ in defender.library():
@@ -301,14 +510,27 @@ class Comparison(unittest.TestCase):
         self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f,g']), 'LOOSER')
         self.assertEqual(self.verdict('combo5', ['--first-combos=7+']), 'agree')
         self.assertEqual(self.verdict('combo5', ['--first-combos=3+']), 'LOOSER')
+        self.assertEqual(self.verdict('combo5', ['--total-combos=5+']), 'agree')
+        self.assertEqual(self.verdict('combo5', ['--total-combos=4+']), 'LOOSER')
+        self.assertEqual(self.verdict('combo5', ['--total-combos=max']), 'LOOSER')           # max says nothing about the floor ... (and no found count is known)
+        import defender_eval
+        self.assertEqual(defender_eval.agree(defender.read(frame('combo5')), ['--total-combos=max'], True, 8)[0], 'agree')   # ... unless the move found enough
+        self.assertEqual(defender_eval.agree(defender.read(frame('combo5')), ['--total-combos=max'], True, 4)[0], 'LOOSER')
+        self.assertEqual(self.verdict('sat_burst_side', ['--clear-all=f']), 'LOOSER')          # the side mark asks for combos too
+        self.assertEqual(self.verdict('sat_burst_side', ['--clear-all=f', '--total-combos=6+']), 'agree')
+        self.assertEqual(self.verdict('sat_cross', ['--first-combos=5+']), 'LOOSER')           # a gold cross is a clear-all Light shield, not "no shield"
         self.assertEqual(self.verdict('six', ['--first-combos=6']), 'agree')
         self.assertEqual(self.verdict('flame', ['--clear-all=f', '--first-combos=4+']), 'agree')
         self.assertEqual(self.verdict('flame', ['--first-wave-have=f']), 'LOOSER')
         self.assertEqual(self.verdict('crest_f', ['--first-wave-no=f']), 'agree')
         self.assertEqual(self.verdict('backdrop', ['--first-combos=7+']), 'agree')            # a floor is the user's wish on a plain wave
         self.assertEqual(self.verdict('backdrop', ['--first-wave-have=d,l']), 'LOOSER')        # a colour rule was played, the reading saw nothing
-        for name in ('hourglass', 'puzzle', 'whirl', 'star'):
+        self.assertEqual(self.verdict('whirl', ['--first-combos=5+']), 'LOOSER')              # a start/end wave played with no --start/--end
+        self.assertEqual(self.verdict('whirl', ['--start=5,4', '--end=3,2']), 'agree')
+        for name in ('hourglass', 'puzzle', 'sat_side_only'):
             self.assertEqual(self.verdict(name, ['--first-combos=5+']), 'stricter', name)
+        self.assertEqual(self.verdict('star', ['--first-combos=5+']), 'LOOSER')              # a counter shield played plain
+        self.assertEqual(self.verdict('star', ['--clear-all=w', '--first-combos=5+']), 'agree')
         self.assertEqual(self.verdict('puzzle', [], played=False), 'agree')                    # a puzzle wave played by hand
         self.assertEqual(self.verdict('shield_dl', [], played=False), 'n/a')
 

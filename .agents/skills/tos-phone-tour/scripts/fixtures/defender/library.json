@@ -28,7 +28,9 @@
     5,
     30,
     26
-   ]
+   ],
+   "family": "com",
+   "digit": 5
   },
   {
    "id": "combo5_glow",
@@ -42,7 +44,9 @@
     5,
     30,
     26
-   ]
+   ],
+   "family": "com",
+   "digit": 5
   },
   {
    "id": "combo5_purple",
@@ -56,7 +60,9 @@
     5,
     30,
     26
-   ]
+   ],
+   "family": "com",
+   "digit": 5
   },
   {
    "id": "puzzle",
@@ -69,11 +75,16 @@
   {
    "id": "cross",
    "file": "cross.png",
-   "kind": "none",
-   "param": "gold cross",
+   "kind": "clear_all",
+   "param": "l",
    "source": "arena-1209/t4.ref.raw",
-   "why": "report: wave 4 \"Kamen Rider Light icon\", user: no shield, 5+",
-   "note": "gold cross"
+   "why": "work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): \"clear all Light in the first batch\". The report of 2026-12-11 (wave 4 \"Kamen Rider Light icon\", user: no shield) was wrong or the wave was won by chance",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
   },
   {
    "id": "orb",
@@ -174,7 +185,9 @@
     8,
     25,
     29
-   ]
+   ],
+   "family": "ring",
+   "digit": 6
   },
   {
    "id": "swap_w",
@@ -231,34 +244,82 @@
   {
    "id": "star10",
    "file": "star10.png",
-   "kind": "unknown",
-   "param": "star with a number",
+   "kind": "accumulate",
+   "param": "w",
    "source": "arena-t1/q1.ref.raw",
-   "why": "star with a number (10, 7, 4, 3 on the same wave): the live operator mixed --clear-all=w and --first-combos=5+; meaning not established"
+   "why": "blue star with a counter (10, 7, 4, 3 on the same wave): the live operator played --clear-all=w; sat-1212 explains it: that many runes of the colour over all moves",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
   },
   {
    "id": "star4",
    "file": "star4.png",
-   "kind": "unknown",
-   "param": "star with a number",
+   "kind": "accumulate",
+   "param": "w",
    "source": "arena-t1/q2.ref.raw",
-   "why": "same wave, number 4"
+   "why": "same wave, number 4",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
   },
   {
    "id": "star7",
    "file": "star7.png",
-   "kind": "unknown",
-   "param": "star with a number",
+   "kind": "accumulate",
+   "param": "w",
    "source": "arena-t1/g5.ref.raw",
-   "why": "same wave, number 7"
+   "why": "same wave, number 7",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
   },
   {
    "id": "star3",
    "file": "star3.png",
-   "kind": "unknown",
-   "param": "star with a number",
+   "kind": "accumulate",
+   "param": "w",
    "source": "arena-t1/g6.ref.raw",
-   "why": "same wave, number 3"
+   "why": "same wave, number 3",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
   },
   {
    "id": "none_panda",
@@ -312,6 +373,413 @@
    "param": "head and sword",
    "source": "arena-dec07-0052/b2/drag-gate-1796582318765861500.raw",
    "why": "a plate with a head and a sword (高階 arena, dec 7): no label in any report"
+  },
+  {
+   "id": "combo6",
+   "file": "combo6.png",
+   "kind": "combo_floor",
+   "param": "6",
+   "source": "sat-1212/b1/w1m1.ref.raw",
+   "why": "sat-1212 b1 w1: \">=6 COM\" under the label; played --total-combos=max (8 combos, first batch 4: the first batch 6 was not reachable): the shield counts all combos",
+   "digit_box": [
+    14,
+    4,
+    28,
+    26
+   ],
+   "family": "com",
+   "digit": 6
+  },
+  {
+   "id": "leaf",
+   "file": "leaf.png",
+   "kind": "clear_all",
+   "param": "g",
+   "source": "sat-1212/065-cap.png",
+   "why": "sat-1212 b1 w2: three leaves in a plate; the user: all Wood runes of the first batch (--clear-all=g)",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    32
+   ]
+  },
+  {
+   "id": "plate_a",
+   "file": "plate_a.png",
+   "kind": "puzzle",
+   "param": "",
+   "source": "sat-1212/070-cap.png",
+   "why": "sat-1212 b1 w3: a plate with a shape = puzzle (the first batch must fill a shape); the outline on the board is silver"
+  },
+  {
+   "id": "plate_b",
+   "file": "plate_b.png",
+   "kind": "puzzle",
+   "param": "",
+   "source": "sat-1212/093-cap.png",
+   "why": "sat-1212 b2 w4: the puzzle plate under a purple effect"
+  },
+  {
+   "id": "plate_c",
+   "file": "plate_c.png",
+   "kind": "puzzle",
+   "param": "",
+   "source": "sat-1212/131-cap.png",
+   "why": "sat-1212 b4 w5: the puzzle plate"
+  },
+  {
+   "id": "shield5_a",
+   "file": "shield5_a.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "sat-1212/071-cap.png",
+   "why": "sat-1212 b1 w4: the five-colour shield; played --first-wave-have=w,f,g,l,d",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
+  },
+  {
+   "id": "shield5_fx",
+   "file": "shield5_fx.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "sat-1212/082-cap.png",
+   "why": "sat-1212 b2 w1: the five-colour shield under an ice effect; played --first-wave-have=w,f,g,l,d",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
+  },
+  {
+   "id": "shield5_white",
+   "file": "shield5_white.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "sat-1212/126-cap.png",
+   "why": "sat-1212 b4 w2: the five-colour shield on a white cloud",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
+  },
+  {
+   "id": "shield5_red",
+   "file": "shield5_red.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "sat-1212/144-cap.png",
+   "why": "sat-1212 b5 w2: the five-colour shield on a red backdrop",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ]
+  },
+  {
+   "id": "cross_b",
+   "file": "cross_b.png",
+   "kind": "clear_all",
+   "param": "l",
+   "source": "sat-1212/145-cap.png",
+   "why": "sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
+  },
+  {
+   "id": "star_l",
+   "file": "star_l.png",
+   "kind": "accumulate",
+   "param": "l",
+   "source": "sat-1212/089-cap.png",
+   "why": "sat-1212 b2 w3: gold star with 10 = accumulate Light: --clear-all=l cleared 9 (counter 10 to 1), then --first-wave-have=l",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "whirl_b",
+   "file": "whirl_b.png",
+   "kind": "start_end",
+   "param": "",
+   "source": "sat-1212/095-cap.png",
+   "why": "sat-1212 b2 w5: the whirl = start and end cell (GO and END marks)"
+  },
+  {
+   "id": "whirl_c",
+   "file": "whirl_c.png",
+   "kind": "start_end",
+   "param": "",
+   "source": "sat-1212/111-cap.png",
+   "why": "sat-1212 b3 w3: the whirl"
+  },
+  {
+   "id": "whirl_d",
+   "file": "whirl_d.png",
+   "kind": "start_end",
+   "param": "",
+   "source": "sat-1212/148-cap.png",
+   "why": "sat-1212 b5 w5: the whirl"
+  },
+  {
+   "id": "arms_a",
+   "file": "arms_a.png",
+   "kind": "none",
+   "param": "arms up",
+   "source": "sat-1212/109-cap.png",
+   "why": "sat-1212 b3 w1: a figure with raised arms (a buff of the enemy); the user: no shield; played plain",
+   "note": "arms up"
+  },
+  {
+   "id": "arms_b",
+   "file": "arms_b.png",
+   "kind": "none",
+   "param": "arms up",
+   "source": "sat-1212/128-cap.png",
+   "why": "sat-1212 b4 w3: the same figure under a pink effect (the report called it \"sword with red arrows\"); played plain, damage dealt",
+   "note": "arms up"
+  },
+  {
+   "id": "burst_f",
+   "file": "burst_f.png",
+   "kind": "accumulate",
+   "param": "f",
+   "source": "sat-1212/112-cap.png",
+   "why": "sat-1212 b3 w4: red burst with a counter 10 = accumulate Fire; --clear-all=f twice (counter 10 to 6, then dead)",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "burst_f6",
+   "file": "burst_f6.png",
+   "kind": "accumulate",
+   "param": "f",
+   "source": "sat-1212/113-cap.png",
+   "why": "sat-1212 b3 w4 after the first move: the same burst, counter 6",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "flame_sq",
+   "file": "flame_sq.png",
+   "kind": "clear_all",
+   "param": "f",
+   "source": "sat-1212/114-cap.png",
+   "why": "sat-1212 b3 w5: flame in a plate (like the leaf = clear all of the colour); --clear-all=f killed it",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
+  },
+  {
+   "id": "ring5",
+   "file": "ring5.png",
+   "kind": "combo_exact",
+   "param": "5",
+   "source": "sat-1212/130-cap.png",
+   "why": "sat-1212 b4 w4: a ring with the number 5; --first-combos=5 (exact) cleared it. status.py read it as 6 before work order 80",
+   "digit_box": [
+    12,
+    8,
+    25,
+    29
+   ],
+   "family": "ring",
+   "digit": 5
+  },
+  {
+   "id": "burst_h",
+   "file": "burst_h.png",
+   "kind": "accumulate",
+   "param": "h",
+   "source": "sat-1212/143-cap.png",
+   "why": "sat-1212 b5 w1: pink burst with a heart and a counter 6 = accumulate Heart; --clear-all=h cleared it",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "crest_d",
+   "file": "crest_d.png",
+   "kind": "first_no",
+   "param": "d",
+   "source": "sat-1212/146-cap.png",
+   "why": "sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)"
+  },
+  {
+   "id": "orb_b",
+   "file": "orb_b.png",
+   "kind": "none",
+   "param": "orange orb",
+   "source": "sat-1212/b1/turn-loop-38327ece7fd1462b9f992e2d1b7ee240/arena-start.png",
+   "why": "sat-1212 b1 w5: the orange orb; played plain (the user said so on 2026-12-11)",
+   "note": "orange orb"
+  },
+  {
+   "id": "side_com6",
+   "file": "side_com6.png",
+   "kind": "combo_floor",
+   "param": "6",
+   "source": "sat-1212/110-cap.png",
+   "why": "sat-1212 b3 w2: `>=6 COM` at the left edge with the turns left (5); the slot was empty; played --total-combos=max (8 combos): killed",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ],
+   "family": "com_side",
+   "digit": 6,
+   "digit_box": [
+    15,
+    3,
+    32,
+    26
+   ]
+  },
+  {
+   "id": "side_hourglass",
+   "file": "side_hourglass.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/t3.ref.raw",
+   "why": "arena-1209 battle 1 wave 2: an hourglass with a red arrow and the turns left (1) at the left edge: the move time is cut for the turns left; the icon under the label was `>=5 COM`",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ]
+  },
+  {
+   "id": "side_hourglass_b",
+   "file": "side_hourglass_b.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/u2.ref.raw",
+   "why": "arena-1209 battle 2 wave 2: the same mark",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ]
+  },
+  {
+   "id": "side_hourglass_c",
+   "file": "side_hourglass_c.png",
+   "kind": "time_cut",
+   "param": "",
+   "source": "arena-1209/v2.ref.raw",
+   "why": "arena-1209 battle 3 wave 2: the same mark",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ]
+  },
+  {
+   "id": "side_com6_b",
+   "file": "side_com6_b.png",
+   "kind": "combo_floor",
+   "param": "6",
+   "source": "sat-1212/112-cap.png",
+   "why": "sat-1212 b3 w4: the same mark (3 turns left) next to a Fire counter burst in the slot",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ],
+   "family": "com_side",
+   "digit": 6,
+   "digit_box": [
+    15,
+    3,
+    32,
+    26
+   ]
+  },
+  {
+   "id": "side_com6_c",
+   "file": "side_com6_c.png",
+   "kind": "combo_floor",
+   "param": "6",
+   "source": "sat-1212/113-cap.png",
+   "why": "sat-1212 b3 w4: the same mark (2 turns left)",
+   "where": "side",
+   "window": [
+    4,
+    318,
+    40,
+    358
+   ],
+   "family": "com_side",
+   "digit": 6,
+   "digit_box": [
+    15,
+    3,
+    32,
+    26
+   ]
   }
  ]
 }

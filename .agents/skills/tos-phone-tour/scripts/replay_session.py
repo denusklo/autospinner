@@ -25,7 +25,8 @@ import helptext
 
 LETTER = dict(Water='w', Fire='f', Wood='g', Light='l', Dark='d', Heart='h')
 SESSIONS = ['arena-1209', 'arena-task/run7', 'arena-task/run8', 'arena-task/run9', 'arena-task/run10', 'arena-task/run11',
-            'arena-task/run12', 'arena-task/run13', 'relic-run', 'arena-t1']
+            'arena-task/run12', 'arena-task/run13', 'relic-run', 'arena-t1',
+            'sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5']   # sat-1212: the five arena battles of 2026-12-12/13 (work order 80)
 BETTER, WORSE, SAME, CANNOT = 'better', 'WORSE', 'same', 'cannot-replay'
 LATER = 'with-more-work'   # found only with more solver work than the live tool's 8 s cap allows (review 65 round 2, H1)
 PASSES = 'passes-check'   # turn mode: a saved live loop that stopped at a check; today's turn.py passes it on those frames

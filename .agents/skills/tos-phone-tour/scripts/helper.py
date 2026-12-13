@@ -432,7 +432,7 @@ def read_dialog(boxes, frame, gallery):
     tc = gallery.card_for_name(title)
     return Dialog(title=title, level=num(0), skill_level=num(70), owner=owner, owner_level=owner_level, skill_line=skill_line, card=card,
                   card_name=gallery.names.get(card, '') if card else '', score=score, second=second, title_cards=tc,
-                  select_tap=(int(button[0]), int(button[1]) - 115) if button else None, uid=uid)
+                  select_tap=(int(button[0]), int(button[1])) if button else None, uid=uid)   # work order 80: the label of the button (the tile is tapped where the user tapped it: 2860 in 5 of 5 battles)
 
 
 def tab_state(frame):
@@ -684,10 +684,42 @@ def list_key(view):
     return {(n(r.owner), n(r.badge)) for r in view.rows if r.owner or r.badge}
 
 
+SAME_LIST_DIFF = 12.0     # work order 80: the portraits and chips of the list animate (two captures of a resting list differ by 5.1 and 5.2 on average; the old limit was 1.5)
+SAME_LIST_SHIFT = 1.0     # px: a list that moves by 3 px already shifts by 3.0 (phase correlation), and its mean difference rises to 24 or more
+SAME_LIST_PEAK = 0.3      # the correlation peak of two captures of one list is 0.79; of two different screens much lower
+
+
+def list_shift(a, b):
+    """(dx, dy, peak) of the list area of frame B against frame A by phase correlation: the shift in pixels and how sharp the match is."""
+    ga = cv2.cvtColor(a[LIST_TOP:LIST_BOTTOM], cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(b[LIST_TOP:LIST_BOTTOM], cv2.COLOR_BGR2GRAY).astype(np.float32)
+    (dx, dy), peak = cv2.phaseCorrelate(ga, gb, cv2.createHanningWindow((ga.shape[1], ga.shape[0]), cv2.CV_32F))
+    return float(dx), float(dy), float(peak)
+
+
 def same_list(a, b):
-    """The list area of two frames is the same picture (end of the list, nothing moved)."""
+    """The list area of two frames is the same picture: nothing moved (end of the list, no fling) although the portraits and chips animate. Work order 80:
+    the mean difference alone refused a resting list twice (5.2 against 1.5); now the shift of the rows is measured (it must be under a pixel) and the
+    difference may be that of an animation (under SAME_LIST_DIFF); a covered or dimmed list is also stopped by chrome_diff."""
     pa, pb = a[LIST_TOP:LIST_BOTTOM], b[LIST_TOP:LIST_BOTTOM]
-    return float(np.mean(cv2.absdiff(pa, pb))) < 1.5
+    if float(np.mean(cv2.absdiff(pa, pb))) >= SAME_LIST_DIFF:
+        return False
+    dx, dy, peak = list_shift(a, b)
+    return peak >= SAME_LIST_PEAK and abs(dx) < SAME_LIST_SHIFT and abs(dy) < SAME_LIST_SHIFT
+
+
+SAME_ROW_DIFF = 13.0      # review 80 round 1 (M2): the chosen row band (badge y - 25 to + 130) of two captures of a resting list differs by 10.2 at most (recorded 0.0 to 10.2); another helper in it by 16 or more
+
+
+def same_row(first, second, row, gallery):
+    """The chosen ROW is still the same helper on the second capture: the row band differs by an animation at most (SAME_ROW_DIFF) and the portrait at the same
+    place is the same card by the gallery (the first capture is the one that was read; the second capture is only compared by same_list, which an average over
+    the whole list cannot see a changed row in: 1 to 3 rows with another helper passed it)."""
+    y0, y1 = max(LIST_TOP, row.y - 25), min(LIST_BOTTOM, row.y + 130)
+    if float(np.mean(cv2.absdiff(first[y0:y1], second[y0:y1]))) >= SAME_ROW_DIFF:
+        return False
+    card, _, _ = gallery.identify(window_at(second, ART_X + FACE[1].start, row.y + ART_DY))
+    return card == row.card
 
 
 def need_list(view, path):
@@ -765,6 +797,8 @@ def select_body(a, gallery, state):
     again_path, again = phone.capture('list-again')
     if not same_list(frame, again) or chrome_diff(again) > CHROME_MAX_DIFF:
         raise Stop(REFUSED, f'The list moved or was covered (dimmed, popup) between the read and the tap. Nothing was tapped. Frames: {path} {again_path}')
+    if not same_row(frame, again, row, gallery):
+        raise Stop(REFUSED, f'The chosen row {row.index} shows another helper (or another picture) on the second capture. Nothing was tapped. Frames: {path} {again_path}')
     phone.tap(*row.tap, f'helper row {row.index}: {row.mark} {row.owner} = card {row.card} {row.card_name} (portrait {row.score:.2f})', before=again_path)
     dpath, dframe = phone.capture('dialog')
     phone.record(f'{dpath.name} | captured after tap')

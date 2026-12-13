@@ -29,7 +29,7 @@
  },
  "swap_w": {
   "source": "arena-t1/c.png",
-  "label": "clear_all:w"
+  "label": "clear_all:w+combo_floor:6@side"
  },
  "crest_f": {
   "source": "arena-t1/g8.png",
@@ -56,11 +56,91 @@
   "label": "none"
  },
  "backdrop": {
-  "source": "arena-run-20261203-193524/b3/t4.png",
+  "source": "arena-1209/c5a.ref.raw",
   "label": "none"
  },
  "star": {
   "source": "arena-t1/j2.png",
+  "label": "accumulate:w"
+ },
+ "sat_com6": {
+  "source": "sat-1212/b1/w1m1c.ref.raw",
+  "label": "combo_floor:6"
+ },
+ "sat_leaf": {
+  "source": "sat-1212/b1/w2m3d.ref.raw",
+  "label": "clear_all:g"
+ },
+ "sat_plate_dim": {
+  "source": "sat-1212/b2/w4-ref.raw",
+  "label": "puzzle"
+ },
+ "sat_shield_fx": {
+  "source": "sat-1212/b2/w1m2.ref.raw",
+  "label": "five_colour"
+ },
+ "sat_cross": {
+  "source": "sat-1212/b2/w2m3d.ref.raw",
+  "label": "clear_all:l"
+ },
+ "sat_star_l": {
+  "source": "sat-1212/b2/w3m2b.ref.raw",
+  "label": "accumulate:l"
+ },
+ "sat_arms": {
+  "source": "sat-1212/b3/w1m1.ref.raw",
+  "label": "none"
+ },
+ "sat_side_only": {
+  "source": "sat-1212/b3/w2m1.ref.raw",
+  "label": "unknown"
+ },
+ "sat_burst_side": {
+  "source": "sat-1212/b3/w4m2.ref.raw",
+  "label": "accumulate:f+combo_floor:6@side"
+ },
+ "sat_flame_side": {
+  "source": "sat-1212/b3/w5m1.ref.raw",
+  "label": "clear_all:f+combo_floor:6@side"
+ },
+ "sat_blank_fx": {
+  "source": "sat-1212/b4/w1m1.ref.raw",
+  "label": "unknown"
+ },
+ "sat_shield_white": {
+  "source": "sat-1212/b4/w2m1.ref.raw",
+  "label": "five_colour"
+ },
+ "sat_arms_fx": {
+  "source": "sat-1212/b4/w3m1.ref.raw",
+  "label": "none"
+ },
+ "sat_ring5": {
+  "source": "sat-1212/b4/w4m1.ref.raw",
+  "label": "combo_exact:5"
+ },
+ "sat_burst_h": {
+  "source": "sat-1212/b5/w1m1.ref.raw",
+  "label": "accumulate:h"
+ },
+ "sat_crest_d": {
+  "source": "sat-1212/b5/w4m2.ref.raw",
+  "label": "first_no:d"
+ },
+ "sat_whirl": {
+  "source": "sat-1212/cy1.ref.raw",
+  "label": "start_end"
+ },
+ "sat_whirl_side": {
+  "source": "sat-1212/drag-gate-1797095032523578900.raw",
+  "label": "start_end+combo_floor:6@side"
+ },
+ "hourglass_side": {
+  "source": "arena-1209/v2.ref.raw",
+  "label": "time_cut+combo_floor:5+time_cut@side"
+ },
+ "sat_number": {
+  "source": "sat-1212/b2/drag-gate-1797092465080848700.post.raw",
   "label": "unknown"
  }
 }

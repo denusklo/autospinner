@@ -108,6 +108,8 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
         }
       }
     }
+    const silver = silverOutline(pixel, owned);   // work order 80: no gold rail at all: the silver rail of the arena plates
+    if (silver) return silver;
     if (allowMissing) return null;
     throw new Error('Puzzle outline is missing');
   }
@@ -117,6 +119,136 @@ function detectOutline(pixel, { allowMissing = false, brackets = null } = {}) {
     if (plain.length === edges.length) throw e;
     return outlineOf(edges);   // the owned edges may complete the loop of a real outline next to a bracket cell; otherwise this throws too
   }
+}
+
+// Work order 80 (the arena of 2026-12-12/13): the outline of an ARENA puzzle plate is a SILVER rail (thin, with a dark core and purple gems at the joints), not the
+// gold of the relic stages. `--puzzle auto` said "Puzzle outline is missing" 4 of 4 times. The gold test looks at 8 pixels per edge at y-6 and y+10, which fall on
+// the dark outer edge of the silver rail and on the board behind it, so it never fires.
+//
+// Silver edge: on each of the 4 anchors along an edge, 4 to 10 of the 21 pixels across the nominal edge line (+-10 px) are silver (value 140 to 225, the three
+// channels within 45 of each other; recorded rail 5 to 7, the board frame at the bottom 9, a Light rune or a UI panel more). The true edges of 10 recorded silver plates
+// (3 of sat-1212, 3 of arena-1209, 4 of the 高階 arena; 22 frames) have at least 5 on each anchor, 2 to 3 under a skull; 673 other battle frames give at most 2 stray strong
+// edges (the position brackets of work order 77 and an editor screen give 5). An edge on the left or right border of the screen is cut by the screen: 2 to 10.
+//
+// The BOTTOM border of the board (the lower edge of row 4) is the metal frame of the board: it has silver pixels everywhere (9 on every anchor) whether a rail runs
+// there or not, so it is not read. A shape that touches the bottom is closed there: the loose ends of the rail on that line are joined in pairs from left to right
+// (the rail is one closed loop; the part along the board frame is the only part that cannot be seen).
+//
+// Evidence: fewer than SILVER_MIN_EDGES (6) edges that no bracket owns are no outline at all (stray UI edges); that many or more must close one loop, else the plate is
+// refused as partial or ambiguous (never read as a shorter shape, never as no shield).
+const SILVER_HALF = 10;
+const SILVER_MIN_EDGES = 6;
+const SILVER_MIN = 4;
+const SILVER_MIN_BORDER = 2;
+const SILVER_MAX = 10;
+
+function isRailSilver(rgb) {
+  if (!Array.isArray(rgb) || rgb.length < 3) {
+    throw new Error('Puzzle outline pixel must return an RGB array');
+  }
+  const [r, g, b] = rgb;
+  if (![r, g, b].every(Number.isInteger) || r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+    throw new Error('Puzzle outline pixel returned an invalid RGB value');
+  }
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return max >= 140 && max <= 225 && max - min <= 45;
+}
+
+function silverOutline(pixel, owned, debug = false) {
+  const cache = new Map();
+  function silverAt(x, y) {
+    if (x < 0 || x >= SCREEN_WIDTH || y < 0 || y >= 2340) return false;
+    const key = `${x},${y}`;
+    if (!cache.has(key)) cache.set(key, isRailSilver(pixel(x, y)));
+    return cache.get(key);
+  }
+  // 'strong': every anchor has SILVER_MIN to SILVER_MAX silver pixels across the edge line. 'weak': at most SILVER_MAX everywhere and two anchors with SILVER_MIN
+  // (a Pandora skull or a spark lies over the middle of the rail: the recorded corner cells of arena-1209 and sat-1212 give 6 2 2 6 and 4 2 0 0). A weak edge never
+  // starts or proves an outline; it only closes a gap between two loose ends of strong edges.
+  function railAt(anchors, minimum) {
+    const counts = anchors.map(([x0, y0, dx, dy]) => {
+      let count = 0;
+      for (let k = -SILVER_HALF; k <= SILVER_HALF; k++) if (silverAt(x0 + dx * k, y0 + dy * k)) count++;
+      return count;
+    });
+    if (counts.some(count => count > SILVER_MAX)) return null;
+    if (counts.every(count => count >= minimum)) return 'strong';
+    return counts.filter(count => count >= minimum).length >= 2 ? 'weak' : null;
+  }
+  const edges = [];
+  function addEdge(ax, ay, bx, by, isOwned, quality) {
+    edges.push({ a: `${ax},${ay}`, b: `${bx},${by}`, owned: !!isOwned, weak: quality === 'weak' });
+  }
+  for (let rowEdge = 0; rowEdge < BOARD_ROWS; rowEdge++) {   // the lower border (rowEdge = BOARD_ROWS) is the board frame: not read
+    const y = BOARD_TOP + rowEdge * CELL_SIZE;
+    for (let column = 0; column < BOARD_COLUMNS; column++) {
+      const x = column * CELL_SIZE;
+      const quality = railAt(EDGE_ANCHORS.map(anchor => [x + anchor, y, 0, 1]), SILVER_MIN);
+      if (quality) addEdge(column, rowEdge, column + 1, rowEdge, (rowEdge > 0 && owned(column, rowEdge - 1)) || owned(column, rowEdge), quality);
+    }
+  }
+  for (let row = 0; row < BOARD_ROWS; row++) {
+    const y = BOARD_TOP + row * CELL_SIZE;
+    for (let columnEdge = 0; columnEdge <= BOARD_COLUMNS; columnEdge++) {
+      const x = columnEdge * CELL_SIZE;
+      const border = columnEdge === 0 || columnEdge === BOARD_COLUMNS;
+      const quality = railAt(EDGE_ANCHORS.map(anchor => [x, y + anchor, 1, 0]), border ? SILVER_MIN_BORDER : SILVER_MIN);
+      if (quality) addEdge(columnEdge, row, columnEdge, row + 1, (columnEdge > 0 && owned(columnEdge - 1, row)) || (columnEdge < BOARD_COLUMNS && owned(columnEdge, row)), quality);
+    }
+  }
+  if (debug) return edges;
+  const strong = edges.filter(edge => !edge.weak);
+  const plain = strong.filter(edge => !edge.owned);
+  if (plain.length < SILVER_MIN_EDGES) return null;
+  const gaps = edges.filter(edge => edge.weak);
+  try {
+    return closeLoop(plain, gaps, 0);
+  } catch (e) {
+    if (plain.length === strong.length) throw e;
+    return closeLoop(strong, gaps, 0);   // a bracket-owned edge may complete the loop of a real outline next to a bracket cell; otherwise this throws too
+  }
+}
+
+// outlineOf after the bottom closure; when that fails with loose ends above the bottom border, one weak edge at a loose end is tried (at most SILVER_GAPS in all).
+const SILVER_GAPS = 3;
+function closeLoop(list, gaps, depth) {
+  try {
+    return outlineOf(closeAlongBottom(list));
+  } catch (e) {
+    if (depth >= SILVER_GAPS) throw e;
+    const degrees = new Map();
+    for (const edge of list) for (const vertex of [edge.a, edge.b]) degrees.set(vertex, (degrees.get(vertex) || 0) + 1);
+    const loose = [...degrees].filter(([vertex, degree]) => degree % 2 === 1 && Number(vertex.split(',')[1]) !== BOARD_ROWS).map(([vertex]) => vertex);
+    if (loose.length === 0) throw e;
+    for (const gap of gaps.filter(edge => (edge.a === loose[0] || edge.b === loose[0]) && !list.includes(edge))) {
+      try {
+        return closeLoop([...list, gap], gaps, depth + 1);
+      } catch (inner) {
+        // try the next weak edge at this loose end
+      }
+    }
+    throw e;
+  }
+}
+
+// Join the loose ends of the rail that lie on the lower border of the board in pairs from left to right. A loose end anywhere else, or an odd number of them, is a
+// partial rail: the edges are returned unchanged and outlineOf refuses them.
+function closeAlongBottom(edges) {
+  const degrees = new Map();
+  for (const edge of edges) {
+    for (const vertex of [edge.a, edge.b]) degrees.set(vertex, (degrees.get(vertex) || 0) + 1);
+  }
+  const loose = [...degrees].filter(([, degree]) => degree % 2 === 1).map(([vertex]) => vertex.split(',').map(Number));
+  if (loose.length === 0 || loose.length % 2 !== 0 || loose.some(([, row]) => row !== BOARD_ROWS)) return edges;
+  loose.sort((p, q) => p[0] - q[0]);
+  const closed = edges.slice();
+  for (let i = 0; i < loose.length; i += 2) {
+    for (let column = loose[i][0]; column < loose[i + 1][0]; column++) {
+      closed.push({ a: `${column},${BOARD_ROWS}`, b: `${column + 1},${BOARD_ROWS}`, owned: false });
+    }
+  }
+  return closed;
 }
 
 // The connected parts of a list of edges (each part is a list of edges).
@@ -288,4 +420,25 @@ function edgeKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-module.exports = { detectOutline, detectBrackets };
+// The pixels that the silver test reads (tests answer them with the dark board unless they paint a rail): [x, y] pairs in the order of silverOutline.
+function silverSamplePoints() {
+  const points = [];
+  for (let rowEdge = 0; rowEdge < BOARD_ROWS; rowEdge++) {
+    for (let column = 0; column < BOARD_COLUMNS; column++) {
+      for (const anchor of EDGE_ANCHORS) for (let k = -SILVER_HALF; k <= SILVER_HALF; k++) points.push([column * CELL_SIZE + anchor, BOARD_TOP + rowEdge * CELL_SIZE + k]);
+    }
+  }
+  for (let row = 0; row < BOARD_ROWS; row++) {
+    for (let columnEdge = 0; columnEdge <= BOARD_COLUMNS; columnEdge++) {
+      for (const anchor of EDGE_ANCHORS) {
+        for (let k = -SILVER_HALF; k <= SILVER_HALF; k++) {
+          const x = columnEdge * CELL_SIZE + k;
+          if (x >= 0 && x < SCREEN_WIDTH) points.push([x, BOARD_TOP + row * CELL_SIZE + anchor]);
+        }
+      }
+    }
+  }
+  return points;
+}
+
+module.exports = { detectOutline, detectBrackets, silverSamplePoints, silverEdges: (pixel, owned = () => false) => silverOutline(pixel, owned, true) };

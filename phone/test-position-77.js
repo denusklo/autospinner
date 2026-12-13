@@ -8,7 +8,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { detectOutline, detectBrackets } = require('./puzzle-outline.js');
+const { detectOutline, detectBrackets, silverSamplePoints } = require('./puzzle-outline.js');
 
 const BOARD_COLUMNS = 6;
 const BOARD_ROWS = 5;
@@ -64,11 +64,16 @@ function loadSamples(name) {
   return { fixture, samples };
 }
 
+const silverKeys = new Set(silverSamplePoints().map(([x, y]) => `${x},${y}`));   // work order 80: the silver rail is read at more pixels; the board behind it is dark here
+
 function makePixel(samples, overrides = new Map()) {
   return (x, y) => {
     const key = `${x},${y}`;
     if (overrides.has(key)) return overrides.get(key);
-    if (!samples.has(key)) throw new Error(`Unexpected pixel sample: ${key}`);
+    if (!samples.has(key)) {
+      if (silverKeys.has(key)) return [30, 20, 10];
+      throw new Error(`Unexpected pixel sample: ${key}`);
+    }
     return samples.get(key);
   };
 }

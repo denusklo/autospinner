@@ -3,7 +3,8 @@
   defender_eval.py build            cut the templates of LABELS from the recorded frames into fixtures/defender/ (needs the recordings)
   defender_eval.py table [--md F]   every recorded arena wave: the frame, the kind that defender.py reads, what the live operator played, agree or not
   defender_eval.py frames           cut the strips of the test pictures into fixtures/defender/frames/ (test_defender.py reads them)
-  defender_eval.py loo              leave-one-out: each template is taken out and its own frame is read again (how far the reading generalises)
+  defender_eval.py loo [--md F]     leave-one-out over every labelled recorded wave (work order 80: the 25 waves of sat-1212 and every template's frame)
+  defender_eval.py waves [--md F]   the 25 waves of sat-1212: every recorded frame read against what the user said or the play that worked
 
 The recordings are read from the main folder (read only; TOS_SHOTS wins), like replay_session.py does. The labels are what the live
 operator did on that wave (the spin options in actions.log, the reports ARENA-1209-REPORT.md and ARENA.md, the user's answers quoted in them).
@@ -31,7 +32,8 @@ LABELS = {
     'combo5_glow': ('arena-1209', 'q7', 'combo_floor', '5', 'battle 4 wave 3 ">=5 combo", fire glow behind the marker; live 6+/7+'),
     'combo5_purple': ('arena-t1', 't3', 'combo_floor', '5', 'tower 1 wave 2 ">=5 combo" on a purple effect; live --first-combos=5+'),
     'puzzle': ('arena-1209', 'b1w3', 'puzzle', '', 'report: wave 3 puzzle shape; played by hand with --puzzle'),
-    'cross': ('arena-1209', 't4', 'none', 'gold cross', 'report: wave 4 "Kamen Rider Light icon", user: no shield, 5+'),
+    'cross': ('arena-1209', 't4', 'clear_all', 'l', 'work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): "clear all Light in the first batch". '
+              'The report of 2026-12-11 (wave 4 "Kamen Rider Light icon", user: no shield) was wrong or the wave was won by chance'),
     'orb': ('arena-1209', 'z7', 'none', 'orange orb', 'report: battle 4 wave 2 "orange orb icon", user: no shield; live 7+'),
     'shield3': ('arena-1209', 't6', 'five_colour', '', 'report: wave 5 Himiko five-colour; live --first-wave-have=w,f,g,l,d'),
     'shield_dl': ('arena-1209', 'x7', 'colour_shield', 'd,l', 'report: battle 4 wave 1 Dark+Light shield; live --first-wave-have=d,l'),
@@ -46,10 +48,10 @@ LABELS = {
     'lock_g': ('arena-t1', 'v2', 'lock', 'g', 'skill text: locks Wood runes before each move, a locked rune cleared = team attack -20%'),
     'crest_g': ('arena-t1', 'w1', 'first_no', 'g', 'live --first-wave-no=g'),
     'crest_f': ('arena-t1', 'q3', 'first_no', 'f', 'live --first-wave-no=f'),
-    'star10': ('arena-t1', 'q1', 'unknown', 'star with a number', 'star with a number (10, 7, 4, 3 on the same wave): the live operator mixed --clear-all=w and --first-combos=5+; meaning not established'),
-    'star4': ('arena-t1', 'q2', 'unknown', 'star with a number', 'same wave, number 4'),
-    'star7': ('arena-t1', 'g5', 'unknown', 'star with a number', 'same wave, number 7'),
-    'star3': ('arena-t1', 'g6', 'unknown', 'star with a number', 'same wave, number 3'),
+    'star10': ('arena-t1', 'q1', 'accumulate', 'w', 'blue star with a counter (10, 7, 4, 3 on the same wave): the live operator played --clear-all=w; sat-1212 explains it: that many runes of the colour over all moves'),
+    'star4': ('arena-t1', 'q2', 'accumulate', 'w', 'same wave, number 4'),
+    'star7': ('arena-t1', 'g5', 'accumulate', 'w', 'same wave, number 7'),
+    'star3': ('arena-t1', 'g6', 'accumulate', 'w', 'same wave, number 3'),
     # ---- clean backdrops and enemy art, played plain -------------------------------------------------------------------------------
     'none_panda': ('arena-1209', 't7', 'none', 'backdrop', 'report: wave 5 "panda no icon"; live 7+'),
     'none_cloud': ('arena-t1', 't1', 'none', 'backdrop', 'live --dry, plain'),
@@ -58,12 +60,56 @@ LABELS = {
     'none_armour': ('arena-t1', 'p1', 'none', 'backdrop', 'live --first-combos=6+, plain'),
 }
 DIGIT_BOX = {'combo5': (16, 5, 30, 26), 'combo5_glow': (16, 5, 30, 26), 'combo5_purple': (16, 5, 30, 26), 'six': (12, 8, 25, 29)}   # x0, y0, x1, y1 in the slot
+DIGIT = {'combo5': ('com', 5), 'combo5_glow': ('com', 5), 'combo5_purple': ('com', 5), 'six': ('ring', 6)}   # the digit reader's family and digit of a template
+MATCH_BOX = {i: (0, 6, 26, 40) for i in ('star10', 'star4', 'star7', 'star3')}   # the burst of a counter shield without its number (the number changes every turn)
 GLYPH_BOX = {i: (8, 8, 32, 28) for i in ('shield3', 'shield_dl', 'shield_dl_b', 'shield4')}   # the dots of a shield
-GLYPH_BOX.update({i: (9, 10, 27, 30) for i in ('flame', 'swap_w', 'swap_w_b')})          # the symbol inside the plate
+GLYPH_BOX.update({i: (9, 10, 27, 30) for i in ('flame', 'swap_w', 'swap_w_b', 'cross')})          # the symbol inside the plate
 EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings, kind, param, why)
     'head_sword': ('arena-dec07-0052/b2/drag-gate-1796582318765861500.raw', 'unknown', 'head and sword',
                    'a plate with a head and a sword (高階 arena, dec 7): no label in any report'),
+    # ---- sat-1212 (work order 80): the 25 waves of the five arena battles of 2026-12-12/13 (game 2026.701). The meaning is the user's answer (SAT-REPORT.md)
+    # or the play that worked on that wave; the frames are the captures of the run folder `phone/screenshots/sat-1212`.
+    'combo6': ('sat-1212/b1/w1m1.ref.raw', 'combo_floor', '6', 'sat-1212 b1 w1: ">=6 COM" under the label; played --total-combos=max (8 combos, first batch 4: the first batch 6 was not reachable): the shield counts all combos'),
+    'leaf': ('sat-1212/065-cap.png', 'clear_all', 'g', 'sat-1212 b1 w2: three leaves in a plate; the user: all Wood runes of the first batch (--clear-all=g)'),
+    'plate_a': ('sat-1212/070-cap.png', 'puzzle', '', 'sat-1212 b1 w3: a plate with a shape = puzzle (the first batch must fill a shape); the outline on the board is silver'),
+    'plate_b': ('sat-1212/093-cap.png', 'puzzle', '', 'sat-1212 b2 w4: the puzzle plate under a purple effect'),
+    'plate_c': ('sat-1212/131-cap.png', 'puzzle', '', 'sat-1212 b4 w5: the puzzle plate'),
+    'shield5_a': ('sat-1212/071-cap.png', 'five_colour', '', 'sat-1212 b1 w4: the five-colour shield; played --first-wave-have=w,f,g,l,d'),
+    'shield5_fx': ('sat-1212/082-cap.png', 'five_colour', '', 'sat-1212 b2 w1: the five-colour shield under an ice effect; played --first-wave-have=w,f,g,l,d'),
+    'shield5_white': ('sat-1212/126-cap.png', 'five_colour', '', 'sat-1212 b4 w2: the five-colour shield on a white cloud'),
+    'shield5_red': ('sat-1212/144-cap.png', 'five_colour', '', 'sat-1212 b5 w2: the five-colour shield on a red backdrop'),
+    'cross_b': ('sat-1212/145-cap.png', 'clear_all', 'l', 'sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch'),
+    'star_l': ('sat-1212/089-cap.png', 'accumulate', 'l', 'sat-1212 b2 w3: gold star with 10 = accumulate Light: --clear-all=l cleared 9 (counter 10 to 1), then --first-wave-have=l'),
+    'whirl_b': ('sat-1212/095-cap.png', 'start_end', '', 'sat-1212 b2 w5: the whirl = start and end cell (GO and END marks)'),
+    'whirl_c': ('sat-1212/111-cap.png', 'start_end', '', 'sat-1212 b3 w3: the whirl'),
+    'whirl_d': ('sat-1212/148-cap.png', 'start_end', '', 'sat-1212 b5 w5: the whirl'),
+    'arms_a': ('sat-1212/109-cap.png', 'none', 'arms up', 'sat-1212 b3 w1: a figure with raised arms (a buff of the enemy); the user: no shield; played plain'),
+    'arms_b': ('sat-1212/128-cap.png', 'none', 'arms up', 'sat-1212 b4 w3: the same figure under a pink effect (the report called it "sword with red arrows"); played plain, damage dealt'),
+    'burst_f': ('sat-1212/112-cap.png', 'accumulate', 'f', 'sat-1212 b3 w4: red burst with a counter 10 = accumulate Fire; --clear-all=f twice (counter 10 to 6, then dead)'),
+    'burst_f6': ('sat-1212/113-cap.png', 'accumulate', 'f', 'sat-1212 b3 w4 after the first move: the same burst, counter 6'),
+    'flame_sq': ('sat-1212/114-cap.png', 'clear_all', 'f', 'sat-1212 b3 w5: flame in a plate (like the leaf = clear all of the colour); --clear-all=f killed it'),
+    'ring5': ('sat-1212/130-cap.png', 'combo_exact', '5', 'sat-1212 b4 w4: a ring with the number 5; --first-combos=5 (exact) cleared it. status.py read it as 6 before work order 80'),
+    'burst_h': ('sat-1212/143-cap.png', 'accumulate', 'h', 'sat-1212 b5 w1: pink burst with a heart and a counter 6 = accumulate Heart; --clear-all=h cleared it'),
+    'crest_d': ('sat-1212/146-cap.png', 'first_no', 'd', 'sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)'),
+    'orb_b': ('sat-1212/b1/turn-loop-38327ece7fd1462b9f992e2d1b7ee240/arena-start.png', 'none', 'orange orb', 'sat-1212 b1 w5: the orange orb; played plain (the user said so on 2026-12-11)'),
 }
+# side marks: id -> (frame under the recordings, kind, param, why, window x0, y0, x1, y1 in the 540x1170 frame, digit family, digit, digit box in the window)
+SIDE = {
+    'side_com6': ('sat-1212/110-cap.png', 'combo_floor', '6', 'sat-1212 b3 w2: `>=6 COM` at the left edge with the turns left (5); the slot was empty; played --total-combos=max (8 combos): killed',
+                  (4, 318, 40, 358), 'com_side', 6, (15, 3, 32, 26)),
+    'side_hourglass': ('arena-1209/t3.ref.raw', 'time_cut', '', 'arena-1209 battle 1 wave 2: an hourglass with a red arrow and the turns left (1) at the left edge: the move time is cut for the turns left; the icon under the label was `>=5 COM`', (4, 318, 40, 358), None, None, None),
+    'side_hourglass_b': ('arena-1209/u2.ref.raw', 'time_cut', '', 'arena-1209 battle 2 wave 2: the same mark', (4, 318, 40, 358), None, None, None),
+    'side_hourglass_c': ('arena-1209/v2.ref.raw', 'time_cut', '', 'arena-1209 battle 3 wave 2: the same mark', (4, 318, 40, 358), None, None, None),
+    'side_com6_b': ('sat-1212/112-cap.png', 'combo_floor', '6', 'sat-1212 b3 w4: the same mark (3 turns left) next to a Fire counter burst in the slot', (4, 318, 40, 358), 'com_side', 6, (15, 3, 32, 26)),
+    'side_com6_c': ('sat-1212/113-cap.png', 'combo_floor', '6', 'sat-1212 b3 w4: the same mark (2 turns left)', (4, 318, 40, 358), 'com_side', 6, (15, 3, 32, 26)),
+}
+DIGIT.update({'combo6': ('com', 6), 'ring5': ('ring', 5)})
+DIGIT_BOX.update({'combo6': (14, 4, 28, 26), 'ring5': (12, 8, 25, 29)})
+GLYPH_BOX.update({i: (8, 8, 32, 28) for i in ('shield5_a', 'shield5_fx', 'shield5_white', 'shield5_red')})
+GLYPH_BOX.update({i: (9, 10, 27, 30) for i in ('cross_b', 'flame_sq')})
+MATCH_BOX.update({i: (0, 6, 26, 40) for i in ('star_l', 'burst_f', 'burst_f6', 'burst_h')})
+GLYPH_BOX.update({i: (0, 8, 26, 40) for i in ('star10', 'star4', 'star7', 'star3', 'star_l', 'burst_f', 'burst_f6', 'burst_h')})   # the burst itself (vivid pixels)
+GLYPH_BOX['leaf'] = (9, 10, 27, 32)
 
 
 def shots():
@@ -88,6 +134,14 @@ def turn_frame(root, session, name):
         if t.name == name and (root / session / t.ref).is_file():
             return load(root / session / t.ref), root / session / t.ref
     raise KeyError(f'{session}/{name}')
+
+
+def side_window(frame, box):
+    """The side-mark template window BOX (x0, y0, x1, y1 of the 540x1170 frame) with defender.MARGIN pixels of context (replicated at the frame edge)."""
+    x0, y0, x1, y1 = box
+    m = defender.MARGIN
+    padded = cv2.copyMakeBorder(frame, m, m, m, m, cv2.BORDER_REPLICATE)
+    return padded[y0:y1 + 2 * m, x0:x1 + 2 * m]
 
 
 def build(out=defender.FIXTURES):
@@ -118,6 +172,16 @@ def build(out=defender.FIXTURES):
             entry['glyph_box'] = list(GLYPH_BOX[ident])
         if ident in DIGIT_BOX:
             entry['digit_box'] = list(DIGIT_BOX[ident])
+            entry['family'], entry['digit'] = DIGIT[ident]
+        if ident in MATCH_BOX:
+            entry['match_box'] = list(MATCH_BOX[ident])
+        entries.append(entry)
+    for ident, (rel, kind, param, why, box, family, digit, digit_box) in SIDE.items():
+        window = side_window(load(root / rel), box)
+        cv2.imwrite(str(out / f'{ident}.png'), window)
+        entry = dict(id=ident, file=f'{ident}.png', kind=kind, param=param, source=rel, why=why, where='side', window=list(box))
+        if digit_box:
+            entry.update(family=family, digit=digit, digit_box=list(digit_box))
         entries.append(entry)
     (out / 'library.json').write_text(json.dumps(dict(version=1, slot=[defender.SLOT_TOP, defender.SLOT_H, defender.SLOT_LEFT, defender.SLOT_W],
                                                       margin=defender.MARGIN, entries=entries), indent=1, ensure_ascii=False), encoding='utf-8')
@@ -135,27 +199,50 @@ TEST_FRAMES = {
     'shield3': ('arena-1209/t5after.png', 'five_colour'),
     'shield4': ('arena-t1/f0.png', 'five_colour'),
     'flame': ('arena-dec07-0052/b1/inspect-fire-after.png', 'clear_all:f'),
-    'swap_w': ('arena-t1/c.png', 'clear_all:w'),
+    'swap_w': ('arena-t1/c.png', 'clear_all:w+combo_floor:6@side'),
     'crest_f': ('arena-t1/g8.png', 'first_no:f'),
     'crest_g': ('arena-t1/c5.png', 'first_no:g'),
     'whirl': ('arena-t1/b-now.png', 'start_end'),
     'six': ('arena-t1/b2w1.png', 'combo_exact:6'),
     'lock': ('arena-t1/v2-now.png', 'lock:g'),
     'orb': ('arena-1209/c2w2.png', 'none'),
-    'backdrop': ('arena-run-20261203-193524/b3/t4.png', 'none'),
-    'star': ('arena-t1/j2.png', 'unknown'),
+    'backdrop': ('arena-1209/c5a.ref.raw', 'none'),   # an empty slot (work order 80: the earlier strip of this name, arena-run-20261203-193524/b3/t4.png, was the orange orb)
+    'star': ('arena-t1/j2.png', 'accumulate:w'),
+    # work order 80: the 25 waves of sat-1212 (another moment than the template of the same wave, and the other backdrops)
+    'sat_com6': ('sat-1212/b1/w1m1c.ref.raw', 'combo_floor:6'),
+    'sat_leaf': ('sat-1212/b1/w2m3d.ref.raw', 'clear_all:g'),
+    'sat_plate_dim': ('sat-1212/b2/w4-ref.raw', 'puzzle'),
+    'sat_shield_fx': ('sat-1212/b2/w1m2.ref.raw', 'five_colour'),
+    'sat_cross': ('sat-1212/b2/w2m3d.ref.raw', 'clear_all:l'),
+    'sat_star_l': ('sat-1212/b2/w3m2b.ref.raw', 'accumulate:l'),
+    'sat_arms': ('sat-1212/b3/w1m1.ref.raw', 'none'),
+    'sat_side_only': ('sat-1212/b3/w2m1.ref.raw', 'unknown'),
+    'sat_burst_side': ('sat-1212/b3/w4m2.ref.raw', 'accumulate:f+combo_floor:6@side'),
+    'sat_flame_side': ('sat-1212/b3/w5m1.ref.raw', 'clear_all:f+combo_floor:6@side'),
+    'sat_blank_fx': ('sat-1212/b4/w1m1.ref.raw', 'unknown'),
+    'sat_shield_white': ('sat-1212/b4/w2m1.ref.raw', 'five_colour'),
+    'sat_arms_fx': ('sat-1212/b4/w3m1.ref.raw', 'none'),
+    'sat_ring5': ('sat-1212/b4/w4m1.ref.raw', 'combo_exact:5'),
+    'sat_burst_h': ('sat-1212/b5/w1m1.ref.raw', 'accumulate:h'),
+    'sat_crest_d': ('sat-1212/b5/w4m2.ref.raw', 'first_no:d'),
+    'sat_whirl': ('sat-1212/cy1.ref.raw', 'start_end'),
+    'sat_whirl_side': ('sat-1212/drag-gate-1797095032523578900.raw', 'start_end+combo_floor:6@side'),
+    'hourglass_side': ('arena-1209/v2.ref.raw', 'time_cut+combo_floor:5+time_cut@side'),   # the hourglass as a timed mark at the left edge, `>=5 COM` under the label
+    'sat_number': ('sat-1212/b2/drag-gate-1797092465080848700.post.raw', 'unknown'),
 }
 FRAME_DIR = defender.FIXTURES / 'frames'
 
 
 def make_test_frames():
-    """Cut the strip of each TEST_FRAMES picture (rows 220 to 310, columns 60 to 250 of the 540x1170 reduction; the rest black) into fixtures/defender/frames/."""
+    """Cut the strip of each TEST_FRAMES picture into fixtures/defender/frames/ (the rest black): rows 220 to 310 and columns 60 to 250 of the 540x1170
+    reduction (the label and the icon slot), and rows 270 to 430 and columns 0 to 90 (the side marks, work order 80)."""
     root = shots()
     FRAME_DIR.mkdir(parents=True, exist_ok=True)
     for name, (rel, label) in TEST_FRAMES.items():
         frame = load(root / rel)
         out = np.zeros_like(frame)
         out[220:310, 60:250] = frame[220:310, 60:250]
+        out[270:430, 0:90] = frame[270:430, 0:90]
         got = defender.read(out).label
         if got != label:
             raise SystemExit(f'{name}: {rel} reads {got}, expected {label}')
@@ -167,7 +254,7 @@ def make_test_frames():
 # ---- the table ----------------------------------------------------------------------------------------------------------------------
 def live_constraints(options):
     """The shield rules in the live options: dict of colour sets and counts. A combo floor is the user's wish on a plain wave as well."""
-    out = dict(have=set(), no=set(), clear=set(), start=False, floor=None, exact=None)
+    out = dict(have=set(), no=set(), clear=set(), start=False, floor=None, exact=None, total=None)
     for o in options:
         key, _, value = o[2:].partition('=')
         if key == 'first-wave-have':
@@ -183,15 +270,50 @@ def live_constraints(options):
                 out['floor'] = max(out['floor'] or 0, int(value[:-1]))
             elif value.isdigit():
                 out['exact'] = int(value)
+        elif key == 'total-combos':
+            if value == 'max':
+                out['total'] = 'max'
+            elif value.endswith('+') and out['total'] != 'max':
+                out['total'] = max(out['total'] or 0, int(value[:-1]))
     return out
 
 
-def agree(reading, options, played):
+def live_text(live):
+    return [f'{k}={live[k]}' for k in ('floor', 'exact', 'total') if live[k]]
+
+
+def flag_agrees(flag, live, combos=None):
+    """(ok, text) of one solver flag of a reading against what the live operator asked for. COMBOS: the combos of the live move (its plan log), which
+    decide a `--total-combos` floor that no typed option states (a `max`, or a plan found by the combo policy: the floor holds when the found count does)."""
+    name, _, value = flag.partition('=')
+    letters = set(value.split(','))
+    if name == '--first-wave-have':
+        return letters <= live['have'], f'live have {",".join(sorted(live["have"])) or "none"}'
+    if name == '--first-wave-no':
+        return letters <= live['no'], f'live first-wave-no {",".join(sorted(live["no"])) or "none"}'
+    if name == '--clear-all':
+        return letters <= live['clear'], f'live clear-all {",".join(sorted(live["clear"])) or "none"}'
+    if name == '--first-combos':
+        if value.endswith('+'):
+            floor = int(value[:-1])
+            return (live['floor'] or 0) >= floor or (live['exact'] or 0) >= floor, f'live floor {live["floor"] or live["exact"]}'
+        return live['exact'] == int(value), f'live exact {live["exact"]}'
+    if name == '--total-combos':
+        floor = int(value[:-1])
+        have = max(live['floor'] or 0, live['exact'] or 0, live['total'] if isinstance(live['total'], int) else 0)
+        if have >= floor:
+            return True, f'live floor {have}'
+        if combos is not None and combos >= floor:
+            return True, f'the live move found {combos} combos ({" ".join(live_text(live)) or "no combo option"})'
+        return False, f'live total {live["total"]}, first floor {live["floor"] or live["exact"]}, found {combos}'
+    return False, f'flag {flag} is not compared'
+
+
+def agree(reading, options, played, combos=None):
     """(verdict, text): `agree` the reading asks for what the live operator did; `stricter` it stops where the operator played; `LOOSER`
     the reading would let the wave be played with less than the live operator asked for (a finding); `n/a` no live ordinary move."""
     live = live_constraints(options)
     kind = reading.kind
-    have_all = set('wfgld')
     if not played:
         return ('agree' if kind == 'puzzle' else 'n/a'), 'played by hand (no spin move): ' + ('puzzle' if kind == 'puzzle' else 'no option to compare')
     if kind in KINDS_STOP:
@@ -199,28 +321,31 @@ def agree(reading, options, played):
     if kind == 'none':
         extra = live['have'] | live['no'] | live['clear'] | ({'start'} if live['start'] else set())
         return ('agree' if not extra else 'LOOSER'), ('no colour rule played live' if not extra else f'live also played {" ".join(options)}')
-    if kind == 'combo_floor':
-        ok = (live['floor'] or 0) >= reading.floor or (live['exact'] or 0) >= reading.floor
-        return ('agree' if ok else 'LOOSER'), f'live floor {live["floor"] or live["exact"]}'
-    if kind == 'combo_exact':
-        return ('agree' if live['exact'] == reading.floor else 'LOOSER'), f'live exact {live["exact"]}'
-    if kind in ('colour_shield', 'five_colour'):
-        want = set(reading.flags[0].partition('=')[2].split(','))
-        return ('agree' if want <= live['have'] else 'LOOSER'), f'live have {",".join(sorted(live["have"])) or "none"}'
-    if kind == 'clear_all':
-        want = set(reading.flags[0].partition('=')[2].split(','))
-        return ('agree' if want <= live['clear'] else 'LOOSER'), f'live clear-all {",".join(sorted(live["clear"])) or "none"}'
-    if kind == 'first_no':
-        want = set(reading.flags[0].partition('=')[2].split(','))
-        return ('agree' if want <= live['no'] else 'LOOSER'), f'live first-wave-no {",".join(sorted(live["no"])) or "none"}'
     if kind == 'lock':
         return ('agree' if not (live['have'] or live['no'] or live['clear']) else 'LOOSER'), 'no colour rule played live (lock handled by the board marks)'
-    return 'n/a', ''
+    if kind == 'start_end':
+        return ('agree' if live['start'] else 'LOOSER'), 'live --start/--end' if live['start'] else 'played with no --start/--end (the GO and END marks decide)'
+    if kind == 'accumulate' and not reading.flags:
+        return 'n/a', ''
+    checks = [flag_agrees(f, live, combos) for f in reading.flags]
+    if not checks:
+        return 'n/a', ''
+    bad = [text for ok, text in checks if not ok]
+    return ('agree' if not bad else 'LOOSER'), '; '.join(bad or [text for _, text in checks])
 
 
 KINDS_STOP = defender.KINDS_STOP
 
 
+SUPERSEDED_NOTE = ('the gold cross: played plain with 5+ on 2026-12-11 on the word "no shield" (the icon was "not readable"); the user answered on 2026-12-13 '
+                   '(sat-1212 battle 2 wave 2): clear all Light in the first batch, and plain moves did no damage there')
+SUPERSEDED = {'arena-1209': {'t5': SUPERSEDED_NOTE, 'u3': SUPERSEDED_NOTE, 'v3b': SUPERSEDED_NOTE}}   # first move of the wave of the gold cross in arena-1209 battles 1 to 3
+
+
+def superseded(session, names):
+    """The note when the live play of this wave (the turn NAMES of the session) is overruled by a later answer of the user, else None."""
+    notes = SUPERSEDED.get(session.replace(chr(92), '/').rstrip('/').split('/')[-1], {})
+    return next((notes[n] for n in names if n in notes), None)
 BOARD_MARKS = {('arena-t1', 2, 2): 'no icon: the skill (Water cannot be cleared) shows as grey no-entry signs on the Water runes; turn.py reads them (marks.py, --no-solvable=w), '
                                    'the live --first-wave-no=w asked for the same'}
 
@@ -243,8 +368,20 @@ def asked_options(battle, moves, waves):
     return asked
 
 
+def live_combos(folder, turns):
+    """The combos (total) of the last sent move of a wave from its plan log (`[TOS] SOLVE ... combos=N`), or None."""
+    import replay_session as rs
+    for t in reversed(turns):
+        log = folder / t.plan if t.plan else None
+        if log is not None and log.is_file():
+            value = rs.plan_facts(log.read_text(encoding='utf-8-sig', errors='replace'))['solve'].get('combos')
+            if value and value.isdigit():
+                return int(value)
+    return None
+
+
 def recorded_waves(session):
-    """[(battle, wave, turn names, planning frame path, options of the last spin of the wave or None)] of a recorded arena session."""
+    """[(battle, wave, turn names, planning frame path, options of the last spin of the wave or None, combos of its last move)] of a recorded arena session."""
     import replay_session as rs
     import turn_replay as tr
     root = shots()
@@ -261,19 +398,21 @@ def recorded_waves(session):
             by_wave.setdefault(w, []).append(t)
         asked = asked_options(battle, moves, waves)
         for w, ts in sorted(by_wave.items()):
-            out.append((number, w, [t.name for t in ts], folder / ts[0].ref, asked[w]))
+            out.append((number, w, [t.name for t in ts], folder / ts[0].ref, asked[w], live_combos(folder, ts)))
     return out
 
 
 def table(sessions=('arena-1209', 'arena-t1'), md=None, crops=None):
     rows = []
     for session in sessions:
-        for battle, wave, names, path, options in recorded_waves(session):
+        for battle, wave, names, path, options, combos in recorded_waves(session):
             frame = load(path)
             reading = defender.read(frame)
-            verdict, text = agree(reading, options or [], options is not None)
+            verdict, text = agree(reading, options or [], options is not None, combos)
             if verdict == 'LOOSER' and (session, battle, wave) in BOARD_MARKS:
                 verdict, text = 'agree', BOARD_MARKS[(session, battle, wave)]
+            elif verdict == 'LOOSER' and superseded(session, names):
+                verdict, text = 'superseded', superseded(session, names)
             crop_file = ''
             if crops:   # the icon slot, with the label above it, enlarged 4 times
                 x, _ = defender.locate_cd(frame)
@@ -296,32 +435,153 @@ def table(sessions=('arena-1209', 'arena-t1'), md=None, crops=None):
     return rows
 
 
-def loo():
-    """Each template out of the library, its own frame read again: kind read (is it the label? unknown is the safe answer)."""
+import contextlib
+SAT_WAVES = HERE / 'fixtures' / 'defender' / 'sat1212-waves.json'
+
+
+def sat_waves():
+    return json.loads(SAT_WAVES.read_text(encoding='utf-8'))['waves']
+
+
+@contextlib.contextmanager
+def without(ids):
+    """The library without the templates IDS (slot templates and side marks)."""
+    full, side = defender.library(), defender.side_library()
+    defender._LIBRARY = [t for t in full if t[0] not in ids]
+    defender._SIDE = [t for t in side if t[0] not in ids]
+    try:
+        yield
+    finally:
+        defender._LIBRARY, defender._SIDE = full, side
+
+
+def entry_truth(entry):
+    """The label that a template stands for (without marks), e.g. `clear_all:l`, `five_colour`, `none`."""
+    kind, param = entry['kind'], entry.get('param', '')
+    if kind in ('combo_floor', 'combo_exact', 'accumulate', 'clear_all', 'first_no', 'colour_shield', 'lock'):
+        return f'{kind}:{param}'.replace(' ', '-')
+    return kind
+
+
+def primary(label):
+    return label.split('+')[0]
+
+
+def verdict_of(reading, truth, with_marks):
+    got = reading.label if with_marks else primary(reading.label)
+    want = truth if with_marks else primary(truth)
+    if got == want:
+        return 'same'
+    if reading.kind == 'none' and reading.confirm:
+        return 'unknown (safe)'   # an empty slot is only trusted after a second capture (turn.confirm_empty): an icon that is still fading in shows up there
+    return 'unknown (safe)' if reading.kind == 'unknown' else 'WRONG'
+
+
+def loo_items(root):
+    """[(name, frame path, truth label, with marks, ids of the templates cut from the same wave or frame)] for the leave-one-out: every template's own
+    frame, and every recorded frame of the 25 waves of sat-1212 (the templates of the same wave are taken out)."""
+    waves = sat_waves()
+    data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
+    wave_of = {}
+    for wid, w in waves.items():
+        for rel in w['frames']:
+            wave_of['sat-1212/' + rel] = wid
+    same_source = {}
+    for e in data['entries']:
+        same_source.setdefault(wave_of.get(e['source'], e['source']), set()).add(e['id'])
+    items = []
+    for e in data['entries']:
+        items.append((f'template {e["id"]}', root / e['source'], entry_truth(e), False, same_source[wave_of.get(e['source'], e['source'])]))
+    for wid, w in waves.items():
+        for rel in w['frames']:
+            items.append((f'{wid} {rel}', root / 'sat-1212' / rel, w['truth'], True, same_source.get(wid, set())))
+    return items
+
+
+def loo(md=None):
+    """Work order 80: the leave-one-out over every recorded arena wave with a label. (a) each template's own frame and each recorded frame of the 25
+    waves of sat-1212 is read with the templates cut from that wave taken out of the library (a new frame of an icon that is in the library from
+    ANOTHER wave still finds its siblings): `same` the label is right, `unknown (safe)` the loop would stop, `WRONG` a known label that is not the
+    wave's (the number that matters: it must be 0). (b) leave the whole icon out: every template of one kind and parameter is removed and the frames of
+    that kind are read: the answer must be `unknown`."""
     root = shots()
-    full = defender.library()
-    result = []
-    for ident, entry, _, _ in list(full):
-        defender._LIBRARY = [t for t in full if t[0] != ident]
-        if entry['file'] and ident in LABELS:
-            session, name = LABELS[ident][:2]
-            frame, _ = turn_frame(root, session, name)
+    counts, wrong, lines, per_wave = {}, [], [], {}
+    for name, path, truth, marks, ids in loo_items(root):
+        with without(ids):
+            r = defender.read(load(path))
+        v = verdict_of(r, truth, marks)
+        counts[v] = counts.get(v, 0) + 1
+        if name.startswith('template'):
+            lines.append(f'| {name[9:]} | {truth} | {r.label} | {v} |')
         else:
-            frame = load(root / EXTRA[ident][0])
-        r = defender.read(frame)
-        label = (entry['kind'], entry.get('param', ''))
-        same = (r.kind == label[0] and (not r.detail or r.detail == label[1]))
-        verdict = 'same kind' if same else ('unknown (safe)' if r.kind == 'unknown' else ('WRONG' if not (label[0] == 'none' and r.kind == 'none') else 'same kind'))
-        result.append((ident, entry['kind'], r.label, round(r.score, 2), verdict))
-    defender._LIBRARY = full
-    for row in result:
-        print(' | '.join(map(str, row)))
-    return result
+            c = per_wave.setdefault(name.split()[0], {})
+            c[v] = c.get(v, 0) + 1
+        if v == 'WRONG':
+            wrong.append(f'{name}: truth {truth}, read {r.label} ({r.why[:80]})')
+    out = ['## (a) leave one wave out (the templates cut from that wave are removed)', '',
+           f'frames read: {sum(counts.values())}: ' + ', '.join(f'{k} {v}' for k, v in sorted(counts.items())), '',
+           '| template (its own frame) | truth | read without it | verdict |', '|---|---|---|---|'] + lines
+    out += ['', '| sat-1212 wave | truth | frames: same / unknown (safe) / WRONG |', '|---|---|---|']
+    truth_of = {w: v['truth'] for w, v in sat_waves().items()}
+    for wid, c in per_wave.items():
+        out.append(f'| {wid} | {truth_of[wid]} | {c.get("same", 0)} / {c.get("unknown (safe)", 0)} / {c.get("WRONG", 0)} |')
+    if wrong:
+        out += ['', 'WRONG readings:'] + [f'- {w}' for w in wrong]
+    data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
+    groups = {}
+    for e in data['entries']:
+        if e['kind'] not in ('none', 'unknown'):
+            groups.setdefault(entry_truth(e), []).append(e)
+    out += ['', '## (b) leave the whole icon out (every template of the label is removed; the answer must be unknown)', '',
+            '| label | templates removed | frames read | unknown | read as another label (WRONG) |', '|---|---|---|---|---|']
+    waves_ = sat_waves()
+    total_wrong = 0
+    for label, entries in sorted(groups.items()):
+        ids = {e['id'] for e in entries}
+        frames = [root / e['source'] for e in entries]
+        frames += [root / 'sat-1212' / rel for w in waves_.values() if primary(w['truth']) == label for rel in w['frames']]
+        with without(ids):
+            reads = [defender.read(load(f)) for f in frames]
+        later = [r for r in reads if r.kind == 'none' and r.confirm]
+        wrong_ = [r for r in reads if r.kind != 'unknown' and not (r.kind == 'none' and r.confirm)]
+        total_wrong += len(wrong_)
+        out.append(f'| {label} | {len(ids)} | {len(reads)} | {sum(r.kind == "unknown" for r in reads)} + {len(later)} empty slot (second capture decides) | {len(wrong_)}'
+                   + (f' ({sorted({r.label for r in wrong_})})' if wrong_ else '') + ' |')
+    out.append(f'\nreads of a removed icon that are not unknown: {total_wrong}')
+    text = '\n'.join(out) + '\n'
+    if md:
+        Path(md).write_text(text, encoding='utf-8')
+    print(text)
+    return counts, total_wrong
+
+
+def waves(md=None):
+    """Every recorded frame of the 25 waves of sat-1212 read with the real library: label counts per wave against the truth (what the user said or the
+    play that worked)."""
+    root = shots()
+    lines = ['| wave | icon | truth | reads (frames) | unknown / right / WRONG |', '|---|---|---|---|---|']
+    total = {}
+    for wid, w in sat_waves().items():
+        seen = {}
+        for rel in w['frames']:
+            r = defender.read(load(root / 'sat-1212' / rel))
+            seen[r.label] = seen.get(r.label, 0) + 1
+            v = verdict_of(r, w['truth'], True)
+            total[v] = total.get(v, 0) + 1
+        right = seen.get(w['truth'], 0)
+        unk = sum(n for k, n in seen.items() if k.startswith('unknown'))
+        lines.append(f'| {wid} | {w["icon"]} | {w["truth"]} | ' + ', '.join(f'{k} x{n}' for k, n in sorted(seen.items(), key=lambda kv: -kv[1]))
+                     + f' | {unk} / {right} / {sum(seen.values()) - right - unk} |')
+    text = '\n'.join(lines) + '\n\n' + ', '.join(f'{k}: {v}' for k, v in sorted(total.items())) + '\n'
+    if md:
+        Path(md).write_text(text, encoding='utf-8')
+    print(text)
+    return total
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('cmd', choices=('build', 'table', 'loo', 'frames'))
+    p.add_argument('cmd', choices=('build', 'table', 'loo', 'frames', 'waves'))
     p.add_argument('--md', help='write the table to this file')
     p.add_argument('--crops', help='write the icon crop of every row into this folder')
     p.add_argument('--sessions', default='arena-1209,arena-t1')
@@ -332,8 +592,10 @@ def main(argv=None):
         make_test_frames()
     elif a.cmd == 'table':
         table(tuple(a.sessions.split(',')), a.md, a.crops)
+    elif a.cmd == 'waves':
+        waves(a.md)
     else:
-        loo()
+        loo(a.md)
     return 0
 
 

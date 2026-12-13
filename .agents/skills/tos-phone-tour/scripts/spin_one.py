@@ -30,6 +30,29 @@ def route_flags(options, profile, sleep_ms=None):
     return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % route_limit.max_moves(move_time_of(options), profile, sleep_ms)]
 
 
+def start_end_marks(frame, options, adb):
+    """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾); the gate before the touch then refuses it (review 80 round 1: the boards of two captures are never identical). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
+    a mark seen in any capture counts, GO and END each at least once, never in two places) and the flags --start and --end (and the cells under the marks)
+    come from them. A typed --start / --end is allowed only when it names the same cells. Returns dict(options, exempt, marked): MARKED is the mark_info
+    result (or None when there is no GO tag), EXEMPT the cells under the GO and END tags with the colour that was read under them."""
+    import marks
+    if marks.find_go(frame) is None:
+        if any(o.startswith(('--start=', '--end=')) for o in options):
+            return dict(options=options, exempt={}, marked=None)   # typed marks on a board that shows none: the solver decides (as before)
+        return dict(options=options, exempt={}, marked=None)
+    typed = {o.partition('=')[0]: o.partition('=')[2] for o in options if o.startswith(('--start=', '--end='))}
+    rest = [o for o in options if o not in [f'{k}={v}' for k, v in typed.items()]]
+    marked = turn.mark_info(frame, rest, more=lambda: turn.more_frames(adb))
+    if marked['route'] is None:
+        raise turn.Stop('go_mark_without_end_mark')
+    (gx, gy), (ex, ey) = marked['route']
+    for key, want in (('--start', f'{gx},{gy}'), ('--end', f'{ex},{ey}')):
+        if key in typed and typed[key] != want:
+            raise turn.Stop(f'typed_{key[2:]}_differs_from_the_mark:{typed[key]} typed, {want} on the screen')
+    flags = [f for f in marked['flags'] if not f.startswith('--mark-cells=')]
+    return dict(options=rest + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
+
+
 def run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
@@ -53,12 +76,14 @@ def run(folder, name, flags):
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
         turn.require_shield_decision(shielded, options)   # work order 74: shields on the board and no --shield-rule: stop before the solver (plan_handoff:shield_decision)
+        route_marked = start_end_marks(frame, options, adb)   # work order 80: the GO and END marks (over three captures), flags and exempt cells
+        options = route_marked['options']
         info, info_lines, info_kinds = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
             for line in enhanced_lines + frozen_lines + shield_lines + ['NOTE ' + n for n in info_lines]:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
         cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log',
-               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), info)]
+               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**route_marked['exempt'], **info})]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
@@ -69,11 +94,14 @@ def run(folder, name, flags):
         route_limit.check_schedule(path, profile, move_time_of(flags), sleep_ms)   # strict: a route that does not fit the move time is never sent
     except ValueError as e:
         raise turn.Stop(str(e)) from e
+    if route_marked['marked']:
+        turn.check_marked_plan(route_marked['marked'], path, labels, plan.read_text(encoding='utf-8-sig'), {})   # work order 80: the route runs from GO to END, the colours under the marks are the plan's
     for cell, colour in info.items():   # work order 77: the plan must play the cell as the colour that was read (the loop variable is not `name`: that is the move name)
         if labels[cell[1] * 6 + cell[0]] != colour:
             raise turn.Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
     before = drag.board(frame)
-    accepted = turn.ordinary(before, labels, turn.atlas(), {**{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds)   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
+    accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
+                             spill=turn.spill_of(route_marked['marked']))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)

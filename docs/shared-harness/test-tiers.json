@@ -16,6 +16,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_ocr_real.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo63.py",
     ".agents/skills/tos-phone-tour/scripts/test_replay_session.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo80_rig.py",
     "phone/test-combo-policy.js"
   ],
   "skip": [
@@ -32,6 +33,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_kinds_62.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_wo77.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_replay_session.py": 5,
+    ".agents/skills/tos-phone-tour/scripts/test_wo80_rig.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_fake_session.py": 3,
     ".agents/skills/tos-backpack/scripts/test_growth_tap.py": 3
   },

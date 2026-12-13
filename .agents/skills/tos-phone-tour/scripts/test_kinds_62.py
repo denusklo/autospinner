@@ -106,17 +106,23 @@ class Kinds(unittest.TestCase):
                     self.assertEqual(state_kinds.recognise(board).cells, {}, name)
 
     def test_no_other_saved_state_is_taken_for_a_kind(self):
-        """The labelled crops (shocked, iced, frozen, locked, weathered, go, end, ...) are not sticky, blessed or shot (the iced ones are the kind iced, work order 77), in any
-        cell of a plain board. The real shock is hazy like a sticky glow but looks nothing like a sticky example (distance
-        1.3 to 1.5, limit 0.70)."""
+        """A labelled crop is recognised as exactly the kind that its label names, or as no kind. The kinds are the states that the
+        recogniser reports (state_kinds.RECOGNISED_STATES: sticky, blessed, shot, frozen, iced): a crop labelled with one of them
+        (work order 77: iced; work order 84: the user labelled a glass shield `blessed`) is that kind and no other. Every other
+        labelled state (shocked, locked, weathered, go, end, no_solvable, a free-text answer, ...) is no kind, in any cell of a plain
+        board. The real shock is hazy like a sticky glow but looks nothing like a sticky example (distance 1.3 to 1.5, limit 0.70).
+        `enhanced` and `normal` are not kinds of this module (enhanced.py reads enhanced), so they are left out here; free-text
+        answers that start with `sticky` are left out too (the saved sticky look is read as sticky, see below)."""
         import labelled
         root = ROOT/'phone/datasets/labelled'
         rows = [r for r in labelled.catalogue(root).values()
-                if r['type'] != 'portrait' and r['state'] not in ('normal', 'enhanced') and not r['state'].startswith(('sticky', 'same as sticky'))]
+                if r['type'] != 'portrait' and r['state'] not in ('normal', 'enhanced')
+                and (r['state'] == 'sticky' or not r['state'].startswith(('sticky', 'same as sticky')))]
         self.assertGreater(len(rows), 8)
         plain = cv2.imread(str(HERE/'fixtures/turn-plain.png'))
         exemplars = state_kinds.Exemplars()
         shocked = 0
+        of_kind = {}
         for row in rows:
             crop = cv2.imdecode(np.frombuffer(labelled.image(root, row), np.uint8), cv2.IMREAD_COLOR)
             board = plain.copy()
@@ -124,9 +130,13 @@ class Kinds(unittest.TestCase):
             seen = state_kinds.recognise(board, exemplars).cells
             with self.subTest(row['type'], state=row['state']):
                 confident = {s.state for v in seen.values() for s in v if s.confident}
-                self.assertEqual(confident, {'iced'} if row['state'] == 'iced' else set(), seen)   # work order 77: the labelled iced crops ARE the kind iced (partly iced, 凍結)
+                self.assertEqual(confident, {row['state']} if row['state'] in state_kinds.RECOGNISED_STATES else set(), seen)
+            if row['state'] in state_kinds.RECOGNISED_STATES:
+                of_kind[row['state']] = of_kind.get(row['state'], 0) + 1
             shocked += row['state'] == 'shocked' and state_kinds.hazy(cv2.resize(crop, (90, 90), interpolation=cv2.INTER_AREA))
         self.assertEqual(shocked, 2)   # both real shocks are hazy, so the look distance is what keeps them out
+        for kind in ('iced', 'blessed', 'sticky'):   # the kind branch is really exercised: these labelled crops exist
+            self.assertGreater(of_kind.get(kind, 0), 0, kind)
 
     def test_a_beam_needs_the_full_width_and_the_glow(self):
         board = cv2.imread(str(FIX/'w9-board.png'))   # no beam on this board

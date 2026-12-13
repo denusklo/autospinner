@@ -222,5 +222,62 @@ class IndexCommands(unittest.TestCase):
             self.assertTrue(index_commands(name), name)
 
 
+class Wo83Facts(unittest.TestCase):
+    """Regression for review 83 round 2: facts that two docs must state the same way."""
+
+    @staticmethod
+    def text(rel):
+        return (ROOT/rel).read_text(encoding='utf-8')
+
+    def test_selection_prompt_tap_count_depends_on_the_skill(self):
+        for rel in ('.agents/skills/tos-phone-tour/LESSONS.md', 'docs/game/backlog.md'):
+            text = self.text(rel)
+            self.assertIn('ONE column tap', text, rel)
+            self.assertIn('FIVE column taps', text, rel)
+            self.assertNotIn('waits for ONE column tap', text, rel)
+            self.assertNotIn('waits for one column tap', text, rel)
+        self.assertIn('FIVE column taps', self.text('docs/game/preset-teams.md'))
+
+    def test_touch_rule_names_the_existing_convert_flag(self):
+        self.assertIn('--convert', (ROOT/'phone/autospin.js').read_text(encoding='utf-8'))
+        for rel in ('docs/game/preset-teams.md', 'docs/game/backlog.md'):
+            text = self.text(rel)
+            self.assertIn('--convert', text, rel)
+            self.assertIn('Not tried live', text.replace('not tried live', 'Not tried live'), rel)
+        self.assertNotIn('Built so far: nothing', self.text('docs/game/preset-teams.md'))
+
+    def test_cards_defines_its_report_key(self):
+        text = self.text('docs/game/cards.md')
+        self.assertIn('DYR =', text)
+        self.assertNotIn('was not written when this page was made', text)
+
+    def test_fee_is_not_a_flat_price_per_unit(self):
+        for rel in ('docs/game/backlog.md', '.agents/skills/tos-backpack/SKILL.md', 'docs/game/cards.md'):
+            text = self.text(rel)
+            self.assertNotIn('fee of 100 per unit', text, rel)
+            self.assertNotIn('100 for one unit', text, rel)
+        self.assertIn('45,500', self.text('docs/game/cards.md'))
+
+    def test_fee_rule_is_level_times_100_times_materials(self):
+        """Review 83 round 3: one wording, with the source and both phone samples; no unmarked inference."""
+        cards = self.text('docs/game/cards.md')
+        self.assertIn('card Lv x 100 x number of materials', cards)
+        self.assertIn('FEED-PLAN-REPORT', cards)
+        self.assertIn('Lv 91 x 100 x 5 = 45,500', cards)
+        self.assertIn('Lv 1 x 100 x 1 = 100', cards)
+        self.assertIn('99 x 100 x 5 = 49,500', cards)
+        for rel in ('docs/game/cards.md', 'docs/game/backlog.md', '.agents/skills/tos-backpack/SKILL.md', 'docs/game/README.md'):
+            text = self.text(rel)
+            self.assertNotIn('depends on the items', text, rel)
+            self.assertNotIn('not on a flat price', text, rel)
+            self.assertNotIn('fee 100,', text, rel)
+        self.assertIn('Lv x 100 x number of materials', self.text('.agents/skills/tos-backpack/SKILL.md').replace('card Lv x 100', 'Lv x 100'))
+
+    def test_selection_prompt_wording_in_the_actives_list(self):
+        text = self.text('docs/game/preset-teams.md')
+        self.assertNotIn('a tap on a column opens a **selection prompt**', text)
+        self.assertIn('ONE column tap answers it', text)
+
+
 if __name__ == '__main__':
     unittest.main()

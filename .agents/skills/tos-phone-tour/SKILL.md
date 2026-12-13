@@ -18,7 +18,7 @@ Procedures live in the tools: run a command with `--help` before you use it (pat
 7. **One agent on the phone.** One controller per run folder and per device. Pin every ADB command to the verified `TOS_SERIAL`. Never unlock the lock screen; ask the user.
 8. **Before every 確定/OK/confirmation** scan a fresh full screenshot with `screen.py IMAGE --json` and inspect the image; OCR never authorizes a tap.
 
-Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
+Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`. **Before a battle read [LESSONS.md](LESSONS.md)** (team text, selection prompt, survival loop, video, questions, hand-off line).
 
 ## Index: task -> command -> read `--help`
 
@@ -29,7 +29,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`.
 | Helper list: read the helpers, select the approved one by card number (2860 Pandora) and confirm it; never presses 確定 | `$S/helper.py` |
 | Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |
 | Research a stage, write and validate a stage plan | `$S/stage_plan.py`, `$S/wave_id.py` |
-| Play a verified wave of a plan (the stage-plan workflow) | `$S/turn.py --plan PLAN` |
+| Play a verified wave of a plan (the stage-plan workflow; lessons of the live runs: [LESSONS.md](LESSONS.md)) | `$S/turn.py --plan PLAN` |
 | One approved ordinary turn, shield settings; prints one `STATUS` line: read a picture only when it shows special, dialog, other, `?` in a field you need, or HP below the plan's stop level | `$S/spin.sh`, `$S/status.py` |
 | Maximum combo of a recorded turn from its video, combo counter of a frame (offline) | `$S/combo_video.py`, `$S/combo.py` |
 | Guarded drag, plan from a full PNG, calibration | `$S/drag.py` |

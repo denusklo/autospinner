@@ -124,6 +124,22 @@ Plan field `mechanics` per wave (`stage_plan.py --help`, `turn.py --help` ENEMY 
 - e: L 字限盾 (ES7279-7296). BUILT: solver target `--l-groups=N[,c]` (`phone/mech-search.js`: a first-batch group that is exactly two arms of 3 runes sharing the elbow, 4 rotations; replayed twice, in Node and in Python). Reader: not needed (the board reader is enough). Not proven live. First live test (石碇岩 W2): the damage of the first move (1 = the shield was not met: is the L only 3+3 arms?).
 - f: 靈罩. BUILT: counter rule in STATUS `plan_rule=spirit(...forecast=N)` (`min(99, layers + earned) - attacks x drain`, stops at 0 or less) and solver target `--squares=K,c` (an exact first-batch KxK square). Reader: no (`--mech-read layers=,attacks=`). Not proven live. First live test (a 靈罩塔 stage when one is open): the counter before the move, after the gain and after each attack.
 
+### D2. Open builder items of 2026-12-13 (work order 83; facts in [enemy-skills.md](enemy-skills.md), [preset-teams.md](preset-teams.md), [rune-states.md](rune-states.md), [cards.md](cards.md))
+
+All OPEN unless marked. One line each.
+
+- **Selection-prompt state.** After 華生 靈魂重生, 柯南道爾 惡意感知 or 士道 聖潔約會 the game waits for one column tap (pointing hand, grid lines, STATUS `board=special:puzzle`). `turn.py` and `spin.sh` should detect it, stop, and not plan a move.
+- **Fog state.** Reader kind `fog@c,r`, a user answer for a hidden cell, no `special` spill over neighbours, `autospin.js --check` must not wait for a board that never settles. Frames: `phone/screenshots/emulator/fog/state-library/`.
+- **Two-bar boss HP.** `status.py` reads `enemy_hp` from the wrong bar (100 percent while one bar was at 12 percent; `wave` stays `?`). The relic bosses 恩莉兒, 撒達 and 崇宮真那 have two bars.
+- **Wi-Fi drag exit 3.** Over Wi-Fi every drag gave exit 3 although the move went out, and capture age 3.2 to 5 s refused drags before touch; USB had neither (SAT, SUN). Relates to A3 and A6.
+- **Shape plus start/end.** `--puzzle` refuses a board with GO/END, so a shape wave with 起結有序 (撒達 bar 2 without 莫里亞蒂) cannot be planned.
+- **Touch-conversion rule in the solver.** P2 十香: touched runes become enhanced race runes, the first 10 become the start type; also ≥10 runes cleared = ATK x10 and +10 combos, move time +10 s. `autospin.js` plans the board after the touch wrong.
+- **Eye-badge kind at the gate.** Name the kind (enhanced + race), pass it as its base colour, refuse nothing for the badge alone (P3 makes all 30 cells badges every turn).
+- **no_solvable reaching the solver.** The answer for Water is stored; the reader label of the cell (`Fire#`) still aborts the plan (`ABORT=unknown-or-special`).
+- **Scan resume.** `scan_backpack.py --update` stopped on stale files of refused slots (s00132, s00134, s00136, s00138) and a resume failed on `File already exists`; slot 508 has no decision; slots 111 and 133 are still pending; the update is INCOMPLETE (SUN).
+- **淨化印記 mark.** No kind and no reader; the first live use needed hand moves.
+- **WO82 in work** (branch `wo/wo82`, built, review pending, not merged when this was written): level-up tool fixes from the first live use (tab race after 等級強化, the quantity selector, the 1.5 x 1.13 factor and the fee of 100 per unit; [cards.md](cards.md)). Merge note: it also edits the recipe in the backpack skill and this file.
+
 ## E. Game state and tasks (2026-12-10; the user decides spending)
 
 - **回鍋任務.** 多重分裂 地獄級 cleared (高階 task row done) with team 1-26. Open in 高階: 淪喪於光芒 地獄級 (team 1-27 is saved; the stage plan and run sheet are in work order 67), the stamina bar, summons (the user does them by hand; agents never summon; the two "complete all tasks" rows cannot clear without them). Arena: rank Platinum, 5 free battles per day.

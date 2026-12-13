@@ -128,17 +128,17 @@ Plan field `mechanics` per wave (`stage_plan.py --help`, `turn.py --help` ENEMY 
 
 All OPEN unless marked. One line each.
 
-- **Selection-prompt state.** After 華生 靈魂重生, 柯南道爾 惡意感知 or 士道 聖潔約會 the game waits for one column tap (pointing hand, grid lines, STATUS `board=special:puzzle`). `turn.py` and `spin.sh` should detect it, stop, and not plan a move.
+- **Selection-prompt state.** After 華生 靈魂重生, 柯南道爾 惡意感知 or 士道 聖潔約會 the game waits for column taps (pointing hand, grid lines, STATUS `board=special:puzzle`). The number of taps depends on the skill: 華生 靈魂重生 and 柯南道爾 惡意感知 need ONE column tap; 士道 聖潔約會 needs FIVE column taps (a repeat of a column was accepted). The prompt is over only when the hand and the grid lines are gone. `turn.py` and `spin.sh` should detect it, stop, and not plan a move.
 - **Fog state.** Reader kind `fog@c,r`, a user answer for a hidden cell, no `special` spill over neighbours, `autospin.js --check` must not wait for a board that never settles. Frames: `phone/screenshots/emulator/fog/state-library/`.
 - **Two-bar boss HP.** `status.py` reads `enemy_hp` from the wrong bar (100 percent while one bar was at 12 percent; `wave` stays `?`). The relic bosses 恩莉兒, 撒達 and 崇宮真那 have two bars.
 - **Wi-Fi drag exit 3.** Over Wi-Fi every drag gave exit 3 although the move went out, and capture age 3.2 to 5 s refused drags before touch; USB had neither (SAT, SUN). Relates to A3 and A6.
 - **Shape plus start/end.** `--puzzle` refuses a board with GO/END, so a shape wave with 起結有序 (撒達 bar 2 without 莫里亞蒂) cannot be planned.
-- **Touch-conversion rule in the solver.** P2 十香: touched runes become enhanced race runes, the first 10 become the start type; also ≥10 runes cleared = ATK x10 and +10 combos, move time +10 s. `autospin.js` plans the board after the touch wrong.
+- **Touch-conversion rule in the solver (partly there).** What exists: `autospin.js --convert TYPE:N` (the first N runes the finger TOUCHES turn into TYPE; the picked-up rune keeps its type; `--convert TYPE:max` converts the whole path), documented in the header of `phone/autospin.js` and used for hand runs with `--rearrange --convert wood:N` ([relic-dark-plan.md](relic-dark-plan.md)). Not tried live for P2. For 十香 `--convert dark:10` with a Dark start models the core. Still missing: the start type taken from the start rune (the flag needs a fixed TYPE), touched runes become enhanced race runes, the bonus (≥10 runes cleared = ATK x10 and +10 combos) and the +10 s move time, and the gate for eye-badge runes (next item).
 - **Eye-badge kind at the gate.** Name the kind (enhanced + race), pass it as its base colour, refuse nothing for the badge alone (P3 makes all 30 cells badges every turn).
 - **no_solvable reaching the solver.** The answer for Water is stored; the reader label of the cell (`Fire#`) still aborts the plan (`ABORT=unknown-or-special`).
 - **Scan resume.** `scan_backpack.py --update` stopped on stale files of refused slots (s00132, s00134, s00136, s00138) and a resume failed on `File already exists`; slot 508 has no decision; slots 111 and 133 are still pending; the update is INCOMPLETE (SUN).
 - **淨化印記 mark.** No kind and no reader; the first live use needed hand moves.
-- **WO82 in work** (branch `wo/wo82`, built, review pending, not merged when this was written): level-up tool fixes from the first live use (tab race after 等級強化, the quantity selector, the 1.5 x 1.13 factor and the fee of 100 per unit; [cards.md](cards.md)). Merge note: it also edits the recipe in the backpack skill and this file.
+- **WO82 in work** (branch `wo/wo82`, built, review pending, not merged when this was written): level-up tool fixes from the first live use (tab race after 等級強化, the quantity selector, the 1.5 x 1.13 factor and the fee (100 for one 6,000,000 unit, 45,500 for 5 units: it depends on the items); [cards.md](cards.md)). Merge note: it also edits the recipe in the backpack skill and this file.
 
 ## E. Game state and tasks (2026-12-10; the user decides spending)
 

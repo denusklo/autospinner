@@ -50,7 +50,7 @@ Play only stages that are NEW. Never play a CLEAR stage again. The user's words 
 | 為歌姬獻上喝采 地獄級, 絕望孕育的結晶 地獄級 | 50 / 7 | 新手適用 or 1-1 | unlikely |
 | 諸神的決裂 夢魘級 | 50 / 9, 回合上限 30, 2 days left on 12-13 | | unlikely |
 - 遠古遺跡: 40 NEW stages of 50. Rows with CLEAR: row 1 (2 of 5), 2 (2), 4 (3: 皇蜂刺針 and 樸蝶燈球 left), 5 (1), 10 (2); rows 3, 6, 7, 8, 9 have none. Sample 引領英靈戰魂: wave 4 黃昏號角洛基 1,433,620 HP, skill 【隱匿之途 - 6 格】: **likely** with team 1-1 or the preset.
-- 地獄遺跡: 124 sections, 37 cleared, 87 NEW (rows 6 to 25 of the grid). Sample 降伏人類 地獄級: boss 黝光萬丈 ‧ 神皇宙斯 5,832,240 HP with a first-batch rule "Dark first batch = team ATK 0": **likely with the 新手適用 preset** (Light leader). Names in RLIST come from OCR and miss characters: check on the screen. 夢魘級 rows (神界的霸主, 冥界的帝王, 平靜下的波瀾) allow only 獸類 and 神族 members and 10 turns.
+- 地獄遺跡: 124 sections, 37 cleared, 87 NEW (rows 6 to 25 of the grid). Sample 降伏人類 地獄級: boss 黝光萬丈 ‧ 神皇宙斯 5,832,240 HP with two rules in phase 1: the first turn electrifies ALL Dark runes (touching one stops the move; an electrified rune that is not cleared = no damage that turn), and a Dark first batch = team ATK 0 (RLIST). Both together are hard: **uncertain, read before 確定**; the 新手適用 preset has a Light leader. Names in RLIST come from OCR and miss characters: check on the screen. 夢魘級 rows (神界的霸主, 冥界的帝王, 平靜下的波瀾) allow only 獸類 and 神族 members and 10 turns.
 - 雙週遺跡: 123 sections NEW, 4 levels each. Sample 誰對誰錯 超級: boss 溫琪女巫 2,386,440 HP, 「needs 15 attacks before it takes damage」, 【燃燒之軌】 on wave 3: likely.
 - 活動遺跡: 戰慄級 sample 以速度作武器: boss 疾速機械劍齒虎 5,891,630 HP: likely. Order of value: old 地獄 sections, 雙週, 遠古, 活動 (RLIST "Sorted").
 - Not enough evidence: only wave 1 and the boss of each sample were read; the middle waves were not.

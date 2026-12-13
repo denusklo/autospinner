@@ -37,7 +37,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Flags: `--start x,y --end x,y`. Built: [backlog.md](backlog.md) A1. Gap: `--puzzle` refuses a board with GO/END, so shape plus start/end is not plannable (SAT).
 
 ### 指定形狀 with 龍族強化符石
-- Text, 撒達 bar 2: 「以指定形狀消除龍族強化符石 (不可連同形狀旁的符石) 才會對敵人造成攻擊傷害。」 (SAT)
+- Text, 撒達 bar 2: 「以指定形狀消除龍族強化符石 (不可連同形狀旁的符石) 會對敵人造成攻擊傷害。」 (SAT, OCR of the phone text; the wiki text of 3720 says 「才會」)
 - **Phone-proven (one case)**: with 莫里亞蒂 as leader the team skill ignores 指定形狀盾. The move did not follow the shape (first batch 2 combos) and the boss died. (SAT)
 - Without that team skill the shape binds: no phone case. Flag: `--puzzle auto` reads the outline (gold in relics, silver in the arena). See [puzzle-shield.md](puzzle-shield.md).
 
@@ -52,9 +52,9 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - **Phone-proven answer**: cast 柯南道爾 惡意感知 first (team ignores poison; the effect icon counted 3 turns). After the cast HP stayed full (611,497 of 611,497). Cast before the first move of that bar.
 
 ### 陰之氣 - 拘束 with 淨化印記
-- Text, boss 天狐狂姿 ‧ 妲己 in the 異轉 stage (DY frame `26-before.png`): 【陰之氣 - 拘束】「進場時，敵人會擁有 5 層陰之氣。陰之氣為 0 時 ⇒ 回合結束時，陰之氣消失。陰之氣 ≥0 ⇒ 拘束所有成員：不能發動龍刻脈動、主動技能及龍刻技能」. 【淨化印記 - 光】「每回合所有光符石 ⇒ 添加淨化印記」.
+- Text, boss 天狐狂姿 ‧ 妲己 in the 異轉 stage (DY frame `26-before.png`): 【陰之氣 - 拘束】「進場時，敵人會擁有 5 層陰之氣」 「陰之氣為 0 時 ⇒ 回合結束時，陰之氣消失」 「陰之氣 ≥0 ⇒ 拘束所有成員：不能發動龍刻脈動、主動技能及龍刻技能」 (one quote per bullet of the frame; the report DYR writes 龍脈, the frame says 龍刻脈動). 【淨化印記 - 光】「每回合所有光符石 ⇒ 添加淨化印記」.
 - Wiki, unverified: IDs 7407 to 7418; each cleared marked rune removes one layer ([mechanics-plan.md](mechanics-plan.md) section a).
-- **Phone**: the layer icon was gone on the frame after one move that cleared all 6 Light runes in the first batch (`--clear-all` Light:6, plan `c1.txt`, frame `c1-after.png`). The same boss has 【≥6 連擊盾】 (the side mark ≥6 COM); c2 won with 6 first-batch combos, 7 in total (DYR). The numeral was not read before the move, and "gone at the move" against "gone at turn end" was not separated. Tool: `--mech-read` stays manual; no reader.
+- **Phone**: the layer icon was gone on the frame after one move that cleared all 6 Light runes in the first batch (`--clear-all` Light:6, plan `c1.txt`, frame `c1-after.png`). The same boss has 【≥6 連擊盾】 (the side mark ≥6 COM); c2 won with 6 first-batch combos, 7 in total (DYR). Before the move frame `26-before.png` shows the numeral 5 beside the icon; after c1 the icon is gone. "Gone at the move" against "gone at turn end" was not separated. Tool: `--mech-read` stays manual; no reader.
 - The aura binds **our actives** until it is gone: do not plan an active in that bar.
 
 ## First-batch shields
@@ -67,10 +67,10 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Text (≥6): 「首批消除 ≥6 組屬性符石 才能對敵人造成傷害。」 (DY frame `18-before.png`). The ≥5 text is the same with 5 (PRESET, s3).
 - The tool counts groups of the five colours; **Hearts do not count** (`--first-attr-combos N+`, see `phone/autospin.js` comment). Whether the game counts Hearts: not tested.
 - **Phone-proven** (≥5): `--first-attr-combos 5+` gave about 5 to 15 percent per move. (PRESET stage 4 phase 2)
-- Ignored by: nothing in P2, P3 or 新手適用 (they ignore 二屬 to 五屬盾, not 首消組數). The active 逐蠱清心訣 of the 異轉 result 天狐狂姿 ‧ 妲己 says 「無視 全消盾及首消組數屬性符石盾」 (frame `c2-after.png`, text only, never cast).
+- Ignored by: nothing in P2, P3 or 新手適用 (P2 and P3 ignore 二屬 to 五屬盾 and 指定形狀盾, 新手適用 ignores 指定形狀盾, 攻前盾 and 固定連擊盾; none names 首消組數). The active 逐蠱清心訣 of the 異轉 result 天狐狂姿 ‧ 妲己 says 「無視 全消盾及首消組數屬性符石盾」 (frame `c2-after.png`, text only, never cast).
 
 ### ≥12 連擊盾
-- Text: 「≥12 連擊盾」 with 「…否則敵人承受傷害變為 1」. (PRESET stages 3 and 4; the full line was not saved)
+- Text: 「≥12 連擊盾」 with 「…否則敵人承受傷害變為 1」. (PRESET stages 3 and 4; the full line was not saved). A third reading: team lines 「…無視 … 連擊護盾」 (P3, P2) may name this shield: [preset-teams.md](preset-teams.md).
 - **Phone**: c5 had 7 real combos (the team skill added +3 per member-colour group): the bar did not move (damage 1). c6 had "1st Batch: 8 Combo", 51 combos shown, and won after the 士道 active. Whether the bonus combos count: **unproven** (guess: they do not). The real combo count of c6 including cascades was not counted.
 
 ### 反首消水符石盾 - 反擊 / 反首消火符石盾 - 反擊
@@ -80,7 +80,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 
 ### 光連擊零化 / 暗連擊零化
 - Text 光: 「首批消除光符石：① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊」 (PRESET stage 4 wave 3, 鳶一折紙). Dark version: label read from the OCR (RLIST: 體鳴清脆 ‧ 鐵片琴; the boss of 降伏人類 "first batch of Dark: team ATK 0"); the text was not read.
-- Move: `--first-wave-no l` (or `d`). **Phone-proven** for Light. The actives 刻刻帝 and 灼爛殲鬼 ignore a skill named 符石連擊零化 (preset-teams.md); that it is the same skill: **not known**.
+- Move: `--first-wave-no l` (or `d`). **Phone-proven** for Light. The actives 刻刻帝 and 灼爛殲鬼 ignore a skill named 符石連擊零化 (s2 and s3 TEAM-TEXT); that it is the same skill: **not known**.
 
 ### 光符石加護 (glass shield on Light)
 - Text: 【光符石加護】「每回合將光符石添加為加護符石 ⇒ 加護符石不能引爆 ⇒ 場上沒有加護符石 ⇒ 無法對敵人造成傷害」. (PRESET stage 4 wave 3)
@@ -108,4 +108,4 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Move: do not spend a strong move before the first enemy attack; use an active that ignores it: 妲己 ACT I 穿透人心的惑力 was cast for it at the start of wave 1 (DYR: then one move `--clear-all g` killed both enemies); the 莫里亞蒂 team skill ignores it (text); 惑世迷心咒 of 2962 ignores it (wiki, unverified).
 
 ### First turn: all active CDs become 0 (首回合 … CD 變 0)
-- Text (second 六目蜈蚣 of the 異轉 stage wave 1): 「首回合敵人會將召喚師所有主動技能 CD 變 0」 (DYR). The enemy sets OUR active CDs to 0, so every active is ready in the first turn. Also seen in the 關卡資訊 of 鬼魅千年靈魂石, wave 1 of 讓精靈嬌羞吧！ (RLIST, paraphrase, Chinese not read). Not tested by a cast. The P2 and P3 team skills also set member CDs to 0 at entry: do not mix the two sources.
+- Text (second 六目蜈蚣 of the 異轉 stage wave 1): 「首回合敵人會將召喚師所有主動技能 CD 變 0」 (DYR). The enemy sets OUR active CDs to 0, so every active is ready in the first turn. Also seen in the 關卡資訊 of 鬼魅千年靈魂石, wave 1 of 讓精靈嬌羞吧！ (RLIST, paraphrase, Chinese not read). 妲己 ACT I (0/9) was ready on the first turn and was cast; this fits the skill but was not separated from other causes. The P2 and P3 team skills also set member CDs to 0 at entry: do not mix the two sources.

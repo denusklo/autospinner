@@ -16,6 +16,16 @@ Procedures (audit duplicates, label portraits, verify each selected copy) are in
 5. Before **every confirmation** scan the fresh full dialog with `screen.py IMAGE --json` and inspect the image (count, portraits, yields, button); an empty warning list is not proof of safety. OCR never authorizes a tap. After an approved action read the receipt and the new inventory count.
 6. A full backpack can block battle entry: cancel. Do not buy space, transfer or dismantle to continue without separate approval.
 
+## Level up a card (強化合成, 等級強化; `B=.agents/skills/tos-backpack/scripts`)
+Every tap and swipe point of the route (name, screen, check) is in `layouts/<version>/growth/points.json`; `$B/growth_points.py` prints it. `growth.py` sends only those points, never 確定, and writes point, coordinates and both frames of each input to `RUN/actions.log`. Get the user's approval of the exact card, the items and the level (full or window) first.
+1. Find the card by number: `$B/growth.py --where phone/datasets/cards/inventory.csv --card-number N` (slot, column, row, scroll swipes; a dated snapshot, the tool checks the number). By hand: `backpack_open`, `grid_to_top`, `grid_scroll`, tap the card (`cell`), `popup_fusion`; read only, tap no tile; save a frame.
+2. Read it: `$B/growth_read.py FRAME --json > READ.json` (tab 等級強化, 顯示所有 OFF: the card colour only, the 6,000,000 items on the first screen; with it ON the list is longer than the screen and only its top is read).
+3. Plan: `$B/growth_plan.py READ.json --json > PLAN.json` fills the level. A window ("about Lv 90, 85 to 95"): add `--target-level 90 --level-min 85 --level-max 95`: never an item of 7,000,000 Exp or more, never a skill item, no duplicate card as material; the item choice uses the cached wiki Exp curve (`exp_curves.json`), the game preview decides. `--factor 1.13` when the game adds the bonus.
+4. Wrap and show the user the plan and its sha256: `$B/growth.py --wrap READ.json PLAN.json --target-number N --cell COL,ROW --max-fee F --approved-by "user DATE" --out APPROVED.json`; then `$B/growth.py --check-plan APPROVED.json`.
+5. `$B/growth.py APPROVED.json RUN --dry`, then live in a new RUN (it first compares the installed game version with the points table; run `phone/tools/layout.py status --serial S` too). First run = the probe: ONE tile, ONE tap, it reads Exp, level, mark, stops (exit 7, nothing undone). Then `--proven`. A plan with one unit per tile needs no more; rows of several units need `--tap-rule add`, and `--tap-rule toggle` is for undo: use them only after someone SAW what a second tap on a selected tile does (not known today).
+6. Exit 0 = selected and verified (window: PREVIEW OK), 確定 not pressed. Exit 5, 6 (the game shows a level outside the window or none) and 7 leave a selection on the screen. Only the USER presses 確定 and decides to leave: the operator touches nothing, takes a screenshot, reports to the user and waits (`RUN/final.png`, growth.log); `growth_back_arrow` only when the user says. Never tap tiles by hand.
+7. After: read the card popup (Lv) and the receipt. 技能強化: the `--goal skill` plan and mode skill are built, but `tab_skill` was never driven live: not ready for use.
+
 ## Index: task -> command -> read `--help`
 
 | Task | Command |
@@ -25,6 +35,6 @@ Procedures (audit duplicates, label portraits, verify each selected copy) are in
 | Candidate name for a portrait (never identity) | `phone/tools/match_portrait.py` |
 | Ask the user about a card | `phone/tools/ask_user.py` |
 | Read a 強化合成 material screen from a saved frame (no taps) | `.agents/skills/tos-backpack/scripts/growth_read.py FRAME [--json]` |
-| Plan the least-waste material selection without reserved materials (the user presses the final 確定) | `.agents/skills/tos-backpack/scripts/growth_plan.py READ.json` |
-| Drive 強化合成 from an approved plan file up to the 確定 button and stop (the user presses it); `--dry` only reads; `--wrap` makes the plan file | `.agents/skills/tos-backpack/scripts/growth.py APPROVED.json RUN [--dry]` |
+| Plan the least-waste material selection without reserved materials, or a level window (the user presses the final 確定) | `.agents/skills/tos-backpack/scripts/growth_plan.py READ.json [--target-level 90]` |
+| Drive 強化合成 from an approved plan file up to the 確定 button and stop (the user presses it); `--dry` only reads; `--wrap` makes the plan file; `--where` finds the card | `.agents/skills/tos-backpack/scripts/growth.py APPROVED.json RUN [--dry]` |
 | Information list: low-rarity cards of a scan that look safe / keep / unknown (wiki, team tags; no phone, no approval) | `.agents/skills/tos-backpack/scripts/dismantle_candidates.py --cache DIR --out MD` |

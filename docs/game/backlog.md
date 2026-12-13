@@ -150,4 +150,6 @@ Plan field `mechanics` per wave (`stage_plan.py --help`, `turn.py --help` ENEMY 
 - **Wave identity robust to animated defender art, puzzle combo-floor ladder:** work order 56.
 - **Review 60 M1** (`board_answers.recent` frame check had no test): test added in work order 66.
 
+- **Level up a card to a level window (work order 81, user 2026-12-13: "till 90, +- 5 level")**: `growth_plan.py --target-level 90` picks the items from the cached wiki Exp curve (`exp_curves.json`); `growth.py` accepts only a level that the game preview shows inside the window (exit 6 otherwise, nothing deselected); card number decides identity, a different popup name is only a note. All tap and swipe points of the route are in one table per game version, `.agents/skills/tos-phone-tour/layouts/2026.701/growth/points.json` (recipe 'Level up a card' in the backpack skill). The preview on a FILLED live fusion screen is not yet phone-proven; the material list scroll swipe is not recorded.
+
 - **古神遺跡 (user rule 2026-12-13)**: "only the new from [古神遺跡] where complete will got stone. not new one should not be complete again." Play only relic stages that are not yet cleared (first clear gives a Magic Stone); never replay a cleared one.

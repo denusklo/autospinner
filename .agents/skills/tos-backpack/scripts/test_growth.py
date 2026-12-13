@@ -64,7 +64,8 @@ class Reader(unittest.TestCase):
         self.assertEqual(rows[2], [('水', 120_000, 180), ('火', 120_000, 146), ('木', 120_000, 108), ('光', 120_000, 139), ('暗', 120_000, 284)])
         self.assertEqual([c for _, _, c in rows[4]], [29, 37, 17, 8, 22])
         self.assertEqual(len(r['materials']), 28)    # the row under the 確定 button has no readable Exp text
-        self.assertEqual(r['warnings'], [])
+        self.assertEqual(len(r['warnings']), 1)               # 顯示所有 on: the list is longer than the screen
+        self.assertIn('顯示所有 is on', r['warnings'][0])
 
     def test_without_show_all_only_the_target_attribute_is_listed(self):
         r = read('e4')

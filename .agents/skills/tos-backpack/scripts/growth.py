@@ -3,7 +3,22 @@
     growth.py APPROVED.json RUN              live: grid -> target -> 強化合成 -> tab -> materials -> STOP before 確定
     growth.py APPROVED.json RUN --dry        read only: captures and reads, sends NO input
     growth.py --check-plan APPROVED.json     validate the plan file, no phone
+    growth.py --where INVENTORY.csv --card-number N      where a card number sits in the backpack (slot, column, row, swipes); no phone
     growth.py --wrap READ.json PLAN.json --target-number N --cell COL,ROW --max-fee F --approved-by TEXT --out APPROVED.json
+
+THE POINTS: every tap, swipe and forbidden zone of the route (backpack > card > card menu > 強化合成 > tab > 顯示所有 > tiles > STOP
+before 確定, and the way out) is in ONE tracked table, layouts/<game version>/growth/points.json (growth_points.py prints it). This tool
+takes its zones, fixed points and tile geometry from it, checks that the frame shows the screen of a point before it sends it, and
+writes to RUN/actions.log one line per input (frame before | tap or longpress x,y | point NAME | why) and one line with the frame after
+it. A game version without that file stops the tool. growth.py --where INVENTORY.csv --card-number N says where a card sits.
+
+A plan may name a LEVEL WINDOW instead of the level cap (work order 81; growth_plan.py --target-level 90 makes it): plan.window
+{target_level, level_min, level_max, exp_lo?, exp_hi?}. The Exp of the plan then stays below the Exp to the cap, and the
+level is judged by the GAME: after the last unit is selected the tool reads the preview of the 強化詳情 panel (Lv.N/cap, Exp to
+the cap, 所需金幣, the 強化經驗加成 line) and accepts only when the level the game shows is inside level_min..level_max. A level
+outside, or a preview that cannot be read, stops the run with exit 6: NOTHING is deselected by guess, the selection stays on the
+screen, final.png and the list of selected units are reported, 確定 is not pressed. A window plan never contains an item of
+7,000,000 Exp or more. Without a window the plan must fill the level to the cap as before.
 
 THE USER PRESSES EVERY FINAL CONFIRM HIMSELF (docs/game/backlog.md section F). This tool never taps 確定, never taps
 填滿經驗值 (a plan with fill_exp is refused: the game would pick materials by itself, reserved ones too), never opens or
@@ -20,6 +35,7 @@ after the user approved the exact target and materials):
                                     that are visible (0 = top row). attribute/level/name are cross-checked.
   mode level | skill                tab of the screen (等級強化 / 技能強化)
   list {show_all, exp_to_max, skill_exp_to_max, bonus_percent}   state of the screen the plan was made from
+  plan.window {target_level, level_min, level_max}   optional: a level window instead of the cap (see above)
   expect {max_fee, level_after?}    fee ceiling (required); level_after is compared when the panel shows it
   plan                              the growth_plan.py --json result: selection[{value, attribute, count, owned, tile
                                     [col,row]}], need, factor, total, reserved. The first screen of the list only: the
@@ -31,9 +47,13 @@ portrait on the grid before the tap and by attribute, level and Exp on the 強�
 (Exp value, attribute, owned count) and must equal the plan BEFORE it is tapped; after each tap the 強化詳情 panel must
 show exactly the expected Exp (plan total x factor), the fee must stay within max_fee, no warning text may show, the
 first tap on a tile must change that tile and no other tile may change. Any difference, a dialog over the screen, a warning, a reserved
-or unplanned tile selected: the selection is undone tile by tile (verified on the panel) and the tool stops. The
-unselect is by tapping the same tile again; that is NOT yet seen on the phone: without --proven the run is a probe (--max-taps 1: one verified
-tap, then the undo, exit 4). The sha256 of the plan file is printed at the start and by --wrap.
+or unplanned tile selected: the tool stops. WHAT A SECOND TAP ON A SELECTED TILE DOES IS NOT KNOWN (it may add a unit or remove the
+unit): the tool never assumes both. Without --tap-rule a run taps each tile at most once and NEVER taps a tile again (no undo: a
+stop after a tap leaves the selection, exit 5). --tap-rule add (a second tap adds a unit; counts above 1 allowed, no undo) and
+--tap-rule toggle (a second tap removes the unit; counts must be 1, a stop undoes by tapping again, exit 4) are for an operator who has
+SEEN it. Without --proven the run is a probe: ONE tile, ONE tap, then it reads what the tap did and stops (exit 7), nothing undone.
+Before any input the installed game version (adb, read only) must equal the version of the points table, else exit 3.
+The sha256 of the plan file is printed at the start and by --wrap.
 It never repeats an input whose result it cannot see and sends nothing after a gate fails.
 
 Run folder RUN (new or empty): the frame before every input (NNN-before.png), final.png, actions.log, growth.log.
@@ -42,12 +62,16 @@ Exit codes
   0  done: the plan is selected and verified, the 確定 button is NOT pressed (or --dry: everything read agrees)
   2  usage or plan file error (nothing sent)
   3  stopped, no material was tapped (a gate, identity, tile, count or screen check failed; --dry: a difference)
-  4  stopped after a material tap; every selected unit was undone and the panel is back at the start values
-  5  stopped and a selection may be LEFT on the screen (undo failed or impossible, a dialog opened): look, clear it by
-     hand, do NOT press 確定
+  4  stopped after a material tap; --tap-rule toggle only: every selected unit was undone and the panel is back at the start values
+  7  probe done (one tile, one tap, nothing undone): the unit is selected on the screen; growth.log and final.png say what the tap did
+  6  window plan: every unit is selected and the Exp is as planned, but the level that the game shows is outside the window or not
+     readable: the selection is LEFT on the screen on purpose (nothing is deselected by guess); see final.png
+  5  stopped and a selection may be LEFT on the screen (no undo without --tap-rule toggle, undo failed, a dialog opened)
+Exits 5, 6 and 7 leave a selection on the screen. Only the USER presses 確定; the operator touches nothing and reports (USER_ONLY below).
 USB only unless --allow-wifi (pinned IPv4:port in TOS_SERIAL), the rules of scan_backpack.py.
 """
 import argparse
+import csv
 import hashlib
 from datetime import datetime
 import json
@@ -74,32 +98,24 @@ from ocr import normalize  # noqa: E402
 
 GROWTH_ANCHORS = layout.load().dir / 'growth'
 CENTERS = gr.CENTERS
+BIG_ITEM = 7_000_000              # a window plan never selects an item worth this much or more
 MAX_UNITS = 60                    # most single taps one plan may need
 MAX_TAPS_DEFAULT = 60
+TAP_RULES = ('add', 'toggle')
 SETTLE_STEP, SETTLE_MAX = .6, 9.0  # seconds: capture-only wait for the panel to show the new numbers
 SCREEN_STEP, SCREEN_MAX = .5, 12.0
 BANNER_STEP, BANNER_MAX = 1.0, 30.0
 
-# ---- tap zones. A tap is allowed only for one of these kinds, and never inside a forbidden zone.
-TAP_ZONES = {
-    'cell': (58, 548, 1022, 1700),        # a portrait of the ordinary grid (safe press band of scan_backpack)
-    'popup_fusion': (130, 1215, 385, 1590),  # the 強化合成 card of the card popup
-    'tab_level': (70, 410, 540, 480),
-    'tab_skill': (550, 410, 1020, 480),
-    'show_all': (770, 270, 1050, 330),
-    'tile': (30, 520, 1050, 1665),         # material tile art (above the 確定 button and the bottom bar)
-}
-CONFIRM_PAD = 30
-FORBIDDEN = {
-    '確定 button': (gr.CONFIRM[0] - CONFIRM_PAD, gr.CONFIRM[1] - CONFIRM_PAD, gr.CONFIRM[2], gr.CONFIRM[3] + CONFIRM_PAD),
-    '填滿經驗值 button': (770, 2200, 1080, 2340),
-    'bottom bar (分解封印卡, 移至素材背包, panel)': (0, 1790, 1080, 2340),
-}
-TAB_POINTS = {'level': (345, 445), 'skill': (785, 445)}
-SHOW_ALL_POINT = (900, 295)
-FUSION_POINT = (258, 1538)
-TILE_DY = -90                      # tile art centre above the Exp text
-TILE_BOX = (-80, -175, 80, -20)    # tile (art and count bar) relative to (column centre, Exp text y)
+# ---- tap zones. A tap is allowed only for a point of points.json (layouts/<version>/growth), inside its zone, and never inside a
+# forbidden zone. Nothing below is a coordinate of this file: every zone, fixed point and the tile geometry come from that table.
+POINTS = gr.POINTS
+TAP_ZONES = POINTS.zones                       # point name -> zone (cell, popup_fusion, tab_level, tab_skill, show_all, tile)
+FORBIDDEN = POINTS.forbidden                   # 確定 button (padded), 填滿經驗值 button, bottom bar
+TAB_POINTS = {'level': POINTS.xy('tab_level'), 'skill': POINTS.xy('tab_skill')}
+SHOW_ALL_POINT = POINTS.xy('show_all')
+FUSION_POINT = POINTS.xy('popup_fusion')
+TILE_DY = POINTS.regions['tile']['dy']         # tile art centre above the Exp text
+TILE_BOX = tuple(POINTS.regions['tile']['box'])  # tile (art and count bar) relative to (column centre, Exp text y)
 TILE_PIXEL = 40                    # a pixel counts as changed above this channel difference
 TILE_CHANGED_MIN = .004            # the tapped tile must change by at least this share of its pixels
 TILE_OTHER_MAX = .002              # any other tile may change by at most this share
@@ -118,12 +134,60 @@ class Stop(Exception):
         self.undo = undo
 
 
+USER_ONLY = ('Only the USER presses 確定 (and decides to leave this screen). The operator touches nothing (no tile, no 確定, no back arrow), '
+             'takes a screenshot, reports to the user and waits. do NOT press 確定')
+
+
+class ProbeDone(Stop):
+    """The probe (one tile, one tap) is done. Nothing is undone: what a second tap does is not known."""
+
+    def __init__(self, text):
+        super().__init__(text, False)
+
+
+class Hold(Stop):
+    """Window plan: the selection is complete and as planned, but the game's preview level is not accepted. Nothing is undone."""
+
+    def __init__(self, text):
+        super().__init__(text, False)
+
+
 # ---------------------------------------------------------------- plan file
 
 def _box(value, name):
     if not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) for v in value)):
         raise PlanError(f'{name} must be [col, row] of integers')
     return value
+
+
+def load_window(window, mode, selection, total, factor):
+    """The level window of a plan (work order 81): whole numbers, level tab only, no item of BIG_ITEM Exp or more."""
+    if not isinstance(window, dict):
+        raise PlanError('plan.window must be an object {target_level, level_min, level_max}')
+    if mode != 'level':
+        raise PlanError('a level window belongs to the level tab (mode level)')
+    vals = {k: window.get(k) for k in ('target_level', 'level_min', 'level_max')}
+    if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 2 for v in vals.values()):
+        raise PlanError('plan.window needs whole numbers target_level, level_min and level_max (2 or more)')
+    if not vals['level_min'] <= vals['target_level'] <= vals['level_max']:
+        raise PlanError('plan.window must satisfy level_min <= target_level <= level_max')
+    big = [s['value'] for s in selection if s['value'] >= BIG_ITEM]
+    if big:
+        raise PlanError(f'a window plan never uses an item of {BIG_ITEM:,} Exp or more (the selection has {big[0]:,})')
+    out = dict(vals)
+    for key in ('exp_lo', 'exp_hi'):                     # written by growth_plan.py: the plan file must agree with itself
+        if window.get(key) is not None:
+            if not isinstance(window[key], int):
+                raise PlanError(f'plan.window.{key} must be a whole number')
+            out[key] = window[key]
+    got = round(total * factor)
+    if 'exp_lo' in out and got < out['exp_lo']:
+        raise PlanError(f'the selection gives {got:,} Exp, below the window ({out["exp_lo"]:,}..)')
+    if 'exp_hi' in out and got > out['exp_hi']:
+        raise PlanError(f'the selection gives {got:,} Exp, above the window (..{out["exp_hi"]:,})')
+    if got <= 0:
+        raise PlanError('the selection gives no Exp')
+    return out
 
 
 def load_plan(data):
@@ -180,8 +244,12 @@ def load_plan(data):
                 if (s['value'], s['attribute']) == (r['value'], r.get('attribute')) and s['count'] > r['owned'] - r['reserved']:
                     raise PlanError(f'selection {s["value"]} {s["attribute"]}: {r["reserved"]} of {r["owned"]} units are reserved ({r.get("why")})')
     total = sum(s['value'] * s['count'] for s in clean)
-    if round(total * factor) < need:
-        raise PlanError(f'the selection gives {round(total * factor):,} Exp, less than the need {need:,}')
+    window = plan.get('window')
+    if window is None:
+        if round(total * factor) < need:
+            raise PlanError(f'the selection gives {round(total * factor):,} Exp, less than the need {need:,}')
+    else:
+        window = load_window(window, mode, clean, total, factor)
     expect = data.get('expect') or {}
     if not isinstance(expect.get('max_fee'), int) or expect['max_fee'] < 0:
         raise PlanError('expect.max_fee (integer coins) is required')
@@ -189,7 +257,24 @@ def load_plan(data):
     if not isinstance(lst.get('show_all'), bool):
         raise PlanError('list.show_all (true/false, the state of the screen the plan was made from) is required')
     return dict(approved=approved, target=dict(target, cell=[col, row]), mode=mode, list=lst, expect=expect,
-                selection=clean, need=need, factor=float(factor), total=total, units=units)
+                selection=clean, need=need, factor=float(factor), total=total, units=units, window=window)
+
+
+GRID_COLS, GRID_VISIBLE_ROWS, SWIPE_ROWS = 5, 6, 4    # grid columns; rows visible after the swipe to the top; rows one scroll swipe moves
+
+
+def where(csv_path, number):
+    """Places of card `number` in a scan's inventory.csv (columns slot, card_id): [(slot, col, absolute row, swipes, visible row)].
+    The place moves when cards are added or removed: the csv is a dated snapshot and growth.py verifies the number on the detail page."""
+    out = []
+    with open(csv_path, encoding='utf-8', newline='') as f:
+        for row in csv.DictReader(f):
+            if re.sub(r'\D', '', row.get('card_id') or '') == str(number):
+                slot = int(row['slot'])
+                col, line = (slot - 1) % GRID_COLS, (slot - 1) // GRID_COLS
+                swipes = max(0, -(-(line - (GRID_VISIBLE_ROWS - 1)) // SWIPE_ROWS))
+                out.append((slot, col, line, swipes, line - swipes * SWIPE_ROWS))
+    return out
 
 
 def wrap(read, plan, target_number, cell, max_fee, approved_by, name=None, at=None):
@@ -306,13 +391,13 @@ class Pad:
     def longpress(self, kind, x, y, why, ms=900):
         x, y = int(x), int(y)
         self.check(kind, x, y)
-        self.sent.append(('longpress', x, y, why))
+        self.sent.append((kind, x, y, why))
         self.dev.longpress(x, y, ms)
 
-    def back(self, why):
+    def back(self, why, kind='detail_back'):
         if self.dry:
             raise AssertionError('--dry must not send input')
-        self.sent.append(('back', 0, 0, why))
+        self.sent.append((kind, 0, 0, why))
         self.dev.back()
 
 
@@ -320,8 +405,10 @@ class Pad:
 
 class Growth:
     def __init__(self, dev, plan, run, reader=None, *, dry=False, max_taps=MAX_TAPS_DEFAULT, sleep=time.sleep, clock=time.monotonic,
-                 say=None, read_fn=None, number_fn=None, popup_fn=None):
+                 say=None, read_fn=None, number_fn=None, popup_fn=None, tap_rule=None, version_fn=None):
         self.dev, self.plan, self.run, self.dry = dev, plan, Path(run), dry
+        self.tap_rule = tap_rule
+        self.version_fn = version_fn or (lambda: layout.detect_version(getattr(dev, 'serial', None)))
         self.reader = reader
         self.pad = Pad(dev, dry, max_taps)
         self.sleep, self.clock = sleep, clock
@@ -334,6 +421,8 @@ class Growth:
         self.stack = []        # selected single units: dict(col, exp_y, value, stray)
         self.base = None       # the read at the start of the selection
         self.last_read = None  # the newest settled read
+        self.number_seen = None  # card number read on the detail page of this run (digits)
+        self.pending_after = None  # frame name of the last input, until the next frame is saved (its 'after' frame)
 
     # --- plumbing
     def engine(self):
@@ -352,12 +441,21 @@ class Growth:
             f.write(f'{datetime.now().astimezone().isoformat(timespec="seconds")} | {frame_name} | {what}\n')
 
     def save(self, frame, name):
-        """Write the frame; the bytes the phone sent when this frame came from a capture (no second encoding)."""
+        """Write the frame; the bytes the phone sent when this frame came from a capture (no second encoding). A frame saved after an
+        input is the 'after' frame of that input: actions.log names it."""
         path = self.run / name
         raw = self.raw.get(id(frame))
         with path.open('xb') as f:
             f.write(raw[1] if raw and raw[0] is frame else cv2.imencode('.png', frame, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes())
+        if self.pending_after:
+            self.log_action(self.pending_after, f'after: {name}')
+            self.pending_after = None
         return name
+
+    def close_log(self):
+        if self.pending_after:
+            self.log_action(self.pending_after, 'after: none (the run ended here; see growth.log)')
+            self.pending_after = None
 
     def frame(self):
         data = self.dev.screencap()
@@ -366,18 +464,26 @@ class Growth:
         return image
 
     def send(self, frame, kind, x, y, why, how='tap', undo=False):
-        """Save the frame the input is based on, send the input through the guard, log it."""
+        """Save the frame the input is based on, send the input through the guard, log it. `kind` is the NAME of a growth.py point of
+        points.json; the frame must show the screen that point belongs to (the check made before the tap)."""
+        point = POINTS.points.get(kind)
+        if point is None or not point['driver'].startswith('growth.py'):
+            raise Stop(f'refused: {kind!r} is not a growth.py point of points.json (layout {POINTS.version})')
+        seen = classify(frame)
+        if seen != point['screen']:
+            raise Stop(f'refused: point {kind} belongs to the {point["screen"]} screen, the frame shows {seen}; no input sent')
         if how != 'back':
             self.pad.check(kind, int(x), int(y), undo)     # refuse before anything is logged or sent
         self.n += 1
         name = self.save(frame, f'{self.n:03}-before.png')
-        self.log_action(name, f'{how} {x},{y} | {why}' if how != 'back' else f'back | {why}')
+        self.log_action(name, f'{how} {x},{y} | point {kind} | {why}' if how != 'back' else f'back | point {kind} | {why}')
+        self.pending_after = name
         if how == 'tap':
             self.pad.tap(kind, x, y, why, undo)
         elif how == 'longpress':
             self.pad.longpress(kind, x, y, why)
         else:
-            self.pad.back(why)
+            self.pad.back(why, kind)
 
     def wait_for(self, kind, why, max_s=SCREEN_MAX):
         """Capture (no input) until the screen is `kind`; Stop when it does not show within max_s."""
@@ -408,6 +514,7 @@ class Growth:
         got = re.sub(r'\D', '', str(got or ''))
         if got != want:
             raise Stop(f'the detail page shows card number {got or "unreadable"}, the plan needs {want}; no further input')
+        self.number_seen = got
         return got
 
     def open_target(self, grid):
@@ -424,7 +531,7 @@ class Growth:
             self.sleep(BANNER_STEP)
         got = self.verify_number(frame)
         self.say(f'detail page verified: card number {got}')
-        self.send(frame, 'cell', 0, 0, 'BACK from the verified detail page', 'back')
+        self.send(frame, 'detail_back', 0, 0, 'BACK from the verified detail page', 'back')
         grid2 = self.wait_for('grid', 'after BACK')
         if sb.chat_room(grid2) is not None:
             raise Stop('BACK opened the chat room; no further input')
@@ -436,13 +543,26 @@ class Growth:
         popup = self.wait_for('popup', 'after the tap on the target')
         info = self.popup_fn(popup)
         t = self.plan['target']
-        if t.get('name') and normalize(info.get('ocr_name', '')) != normalize(t['name']):
-            raise Stop(f'the popup shows {info.get("ocr_name")!r}, the plan names {t["name"]!r}; no further input')
+        self.check_popup_identity(info, t)
         if t.get('level') is not None and str(info.get('level', '')) != str(t['level']):
             raise Stop(f'the popup shows Lv {info.get("level")!r}, the plan says Lv {t["level"]}; no further input')
         self.say(f'popup of the target: {info.get("ocr_name")!r} Lv {info.get("level")}')
         self.send(popup, 'popup_fusion', *FUSION_POINT, 'tap 強化合成')
         return self.wait_for('growth', 'after 強化合成')
+
+    def check_popup_identity(self, info, t):
+        """The card NUMBER (detail page of this run) and the attribute decide, as in the scan tools (work order 81). A popup name that
+        differs from the plan name (the OCR reads 染香狐·妲己 for 染香綺狐 ‧ 妲己) is only a note when the number was read and matches;
+        it refuses when the number was not read in this run."""
+        name = info.get('ocr_name', '')
+        if t.get('name') and normalize(name) != normalize(t['name']):
+            if self.number_seen != str(t['card_number']):
+                raise Stop(f'the popup shows {name!r}, the plan names {t["name"]!r}, and the card number was not read in this run; no further input')
+            self.say(f'NOTE: the popup shows {name!r}, the plan names {t["name"]!r}; the card number {self.number_seen} read on the detail page '
+                     f'matches the plan: the number decides, the name is only noted')
+        shown = info.get('attribute')
+        if shown and t.get('attribute') and shown != t['attribute']:
+            raise Stop(f'the popup shows attribute {shown!r}, the plan has {t["attribute"]!r}; no further input')
 
     # --- the 強化合成 screen
     def read(self, frame, what):
@@ -557,7 +677,7 @@ class Growth:
                 if k == 0 and m['owned'] != s['owned']:
                     raise Stop(f'tile {s["tile"]}: owned count changed to {m["owned"]}', bool(self.stack))
                 if self.pad.tile_taps >= self.pad.max_taps:
-                    raise Stop(f'--max-taps {self.pad.max_taps} reached after {self.pad.tile_taps} verified taps (a probe run): the selection is undone', True)
+                    self.probe_done(frame, r)
                 x, y = tile_point(col, m['exp_y'])
                 value_sum += s['value']
                 expected = self.expected_exp(value_sum)
@@ -588,9 +708,22 @@ class Growth:
                 self.after_tap_checks(frame, frame2, r, (col, line), expected, strays)
                 if k == 0 and own < TILE_CHANGED_MIN:      # later units of a tile may show only a changed number: the panel decides
                     raise Stop(f'the tapped tile {col},{line} did not change on the screen (share {own:.4f}); the selection cannot be seen', True)
-                self.say(f'selected {s["attribute"]} {s["value"]:,} tile {col},{line} unit {k + 1}/{s["count"]}: {self.need_key()} {r[self.need_key()]:,}, fee {r["fee"]}')
+                self.say(f'selected {s["attribute"]} {s["value"]:,} tile {col},{line} unit {k + 1}/{s["count"]}: {self.need_key()} {r[self.need_key()]:,}, fee {r["fee"]}, '
+                         f'level on the panel {r["target"]["level"]}')
                 frame = frame2
         return frame, r
+
+    def probe_done(self, frame, r):
+        """--max-taps reached: save what the screen shows and stop. Nothing is undone: what a second tap does is not known."""
+        self.save(frame, 'final.png')
+        t = r['target']
+        raise ProbeDone(f'PROBE DONE after {self.pad.tile_taps} tap(s) (--max-taps {self.pad.max_taps}): {self.units_text_taken()} selected; the panel shows '
+                        f'{self.need_key()} {r[self.need_key()]:,} (start {self.base[self.need_key()]:,}), fee {r["fee"]}, level {t["level"]}/{t["max_level"]}, '
+                        f'強化經驗加成 {r["bonus_percent"]}; final.png shows the tile mark. NOT learned: what a second tap on the same tile does, '
+                        f'and whether a tap can be undone. Nothing was undone. {USER_ONLY}')
+
+    def units_text_taken(self):
+        return ', '.join(f'{u["value"]:,} (col {u["col"]})' for u in self.stack) or 'no unit'
 
     def unselect_all(self):
         """Tap the selected tiles again, last first, and check each step on the panel. True when the panel is back at the start."""
@@ -608,7 +741,17 @@ class Growth:
         return r[self.need_key()] == self.base[self.need_key()] and r['fee'] == self.base['fee']
 
     # --- modes
+    def check_version(self):
+        """The installed game (adb dumpsys, read only) must be the version of the points table: a new game version can move buttons that
+        the pixel anchors do not see (顯示所有 moved in 2026.701 while the anchors still matched)."""
+        got = self.version_fn()
+        if got != POINTS.version:
+            raise Stop(f'the installed game is {got!r}, the points table is for {POINTS.version}: no input sent. Run layout.py status --serial SERIAL '
+                       'and tour the route again (growth/points.json)')
+        self.say(f'game version {got} = points table {POINTS.version}')
+
     def go(self):
+        self.check_version()
         frame = self.frame()
         kind = classify(frame)
         if self.dry:
@@ -631,11 +774,42 @@ class Growth:
         if want is not None and r['target']['level'] is not None and r['target']['level'] != want:
             raise Stop(f'level on the panel {r["target"]["level"]}, the plan expects {want}', True)
         self.save(frame, 'final.png')
+        if self.plan['window']:
+            self.window_preview(r)
         t = self.plan['target']
         self.say(f'READY: card {t["card_number"]}, {self.plan["units"]} units in {len(self.plan["selection"])} kinds selected, '
                  f'{self.need_key()} {self.base[self.need_key()]:,} -> {r[self.need_key()]:,} (plan total {self.plan["total"]:,} x {self.plan["factor"]:g}), '
                  f'fee {r["fee"]} (ceiling {self.plan["expect"]["max_fee"]}), level on the panel {r["target"]["level"]}/{r["target"]["max_level"]}')
         self.say('STOP: the 確定 button was NOT pressed. Read final.png; the user presses 確定 himself.')
+
+    def units_text(self):
+        rows = '; '.join(f'{s["count"]} x {s["attribute"]} {s["value"]:,} (tile {s["tile"][0]},{s["tile"][1]})' for s in self.plan['selection'])
+        return f'{self.plan["units"]} units: {rows}'
+
+    def window_preview(self, r):
+        """Window plan (work order 81): the level comes from the GAME. Read the preview of the 強化詳情 panel after the last unit and
+        accept only a level inside the window. Anything else raises Hold: nothing is deselected, the selection stays on the screen."""
+        w, t = self.plan['window'], r['target']
+        level, cap, left, fee, bonus = t['level'], t['max_level'], r[self.need_key()], r['fee'], r['bonus_percent']
+        shown_bonus = f'+{bonus}%' if bonus is not None else 'not shown'
+        shown_left = f'{left:,}' if left is not None else 'unreadable'
+        self.say(f'PREVIEW: level after fusion {level}/{cap}, 距離升級至最大 {shown_left} Exp (start {self.base[self.need_key()]:,}), '
+                 f'所需金幣 {fee}, 強化經驗加成 {shown_bonus} (at the start {self.base["bonus_percent"]}); '
+                 f'window Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]})')
+        base_level = self.base['target']['level']
+        problem = None
+        if level is None or cap is None or left is None or fee is None:
+            problem = 'the preview cannot be read (level, Exp or coin cost missing)'
+        elif cap != self.base['target']['max_level']:
+            problem = f'the preview shows the level cap {cap}, the screen had {self.base["target"]["max_level"]}'
+        elif not w['level_min'] <= level <= w['level_max']:
+            problem = f'the game shows Lv {level} after fusion, outside the window Lv {w["level_min"]}..{w["level_max"]}'
+            if level == base_level:
+                problem += f' (the panel still shows the start level {base_level}: it may not show the level after fusion at all)'
+        if problem:
+            raise Hold(f'{problem}. NOTHING was deselected. Selected: {self.units_text()}. final.png shows the screen. '
+                       f'The 確定 button was NOT pressed. {USER_ONLY}')
+        self.say(f'PREVIEW OK: the game shows Lv {level}, inside the window Lv {w["level_min"]}..{w["level_max"]}')
 
     def dry_run(self, frame, kind):
         t = self.plan['target']
@@ -660,6 +834,9 @@ class Growth:
                 warn = bad_texts(r.get('_texts', []))
                 if warn:
                     raise Stop(f'DRY: warning text on the screen: {warn}')
+                if self.plan['window']:
+                    w = self.plan['window']
+                    self.say(f'DRY: window plan Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]}): live, the level is read from the game preview after the last unit')
                 self.say(f'DRY: the screen matches the plan: {len(self.plan["selection"])} tiles, {self.plan["units"]} taps; '
                          f'{self.need_key()} {r[self.need_key()]:,} would become {max(0, r[self.need_key()] - round(self.plan["total"] * self.plan["factor"])):,}')
             else:
@@ -677,6 +854,12 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
     if any(run_dir.iterdir()):
         raise PlanError(f'{run_dir} is not empty: use a new run folder')
     g = Growth(dev, plan, run_dir, reader, dry=dry, max_taps=max_taps, **kw)
+    if g.tap_rule not in (None,) + TAP_RULES:
+        raise PlanError(f'--tap-rule must be one of {TAP_RULES}')
+    multi = [s for s in plan['selection'] if s['count'] > 1]
+    if max_taps > 1 and multi and g.tap_rule != 'add':
+        raise PlanError(f'tile {multi[0]["tile"]} needs {multi[0]["count"]} units: a second tap on a selected tile is needed, and what it does is not known '
+                        '(it may remove the unit). Use a plan with one unit per tile, or --tap-rule add once someone has SEEN a second tap add a unit')
     try:
         if plan_sha:
             g.say(f'plan file sha256 {plan_sha} (compare it with the file you approved)')
@@ -684,6 +867,12 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
             dev.start_checks()
         g.go()
         return 0, g
+    except Hold as exc:      # window plan, the game's preview level is not accepted: the selection stays as it is
+        g.say(f'HOLD: {exc}')
+        return 6, g
+    except ProbeDone as exc:
+        g.say(str(exc))
+        return 7, g
     except (Stop, sb.ScanStop) as exc:
         g.say(f'STOPPED: {exc}')
         if g.pad.tile_taps == 0:
@@ -696,24 +885,30 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
                     g.say('the last tap showed no selection and the panel shows the start values: nothing is selected')
                     return 4, g
                 g.say('the panel does not show the start values after a tile tap')
-                g.say(f'SELECTION MAY BE LEFT ON THE SCREEN: look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+                g.say(f'SELECTION MAY BE LEFT ON THE SCREEN. {USER_ONLY}')
                 return 5, g
-            try:
-                if g.unselect_all():
-                    g.say('UNDONE: every selected unit was tapped again; the panel is back at the start values; nothing is selected')
-                    return 4, g
-                g.say('UNDO INCOMPLETE: the panel does not show the start values')
-            except (Exception, KeyboardInterrupt) as exc2:
-                g.say(f'UNDO FAILED: {type(exc2).__name__}: {exc2}')
-        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known): look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+            if g.tap_rule != 'toggle':
+                g.say('NO UNDO: what a second tap on a selected tile does is not known (it may add a unit), so the tool never taps a tile again '
+                      '(--tap-rule toggle is for an operator who has seen a second tap remove the unit)')
+            else:
+                try:
+                    if g.unselect_all():
+                        g.say('UNDONE: every selected unit was tapped again; the panel is back at the start values; nothing is selected')
+                        return 4, g
+                    g.say('UNDO INCOMPLETE: the panel does not show the start values')
+                except (Exception, KeyboardInterrupt) as exc2:
+                    g.say(f'UNDO FAILED: {type(exc2).__name__}: {exc2}')
+        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known). {USER_ONLY}')
         return 5, g
     except (Exception, KeyboardInterrupt) as exc:     # any other error after the first input: never exit 2 ("nothing sent"), never a bare traceback
         g.say(f'ERROR {type(exc).__name__}: {exc}')
         if g.pad.tile_taps == 0:
             g.say('no material was tapped: nothing is selected')
             return 3, g
-        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known, maybe more): look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known, maybe more). {USER_ONLY}')
         return 5, g
+    finally:
+        g.close_log()
 
 
 def main(argv=None):
@@ -723,15 +918,18 @@ def main(argv=None):
     p.add_argument('run', type=Path, nargs='?', help='new run folder (frames, actions.log)')
     p.add_argument('--dry', action='store_true', help='read only: capture and read, send no input')
     p.add_argument('--check-plan', type=Path, metavar='APPROVED.json', help='validate a plan file and print its taps; no phone')
+    p.add_argument('--where', type=Path, metavar='INVENTORY.csv', help='with --card-number: where the card sits in the backpack of that scan (no phone)')
     p.add_argument('--wrap', nargs=2, type=Path, metavar=('READ.json', 'PLAN.json'), help='make the approved plan file from a read and a plan')
-    p.add_argument('--target-number', type=int)
+    p.add_argument('--target-number', '--card-number', dest='target_number', type=int, help='card number (wrap, where)')
     p.add_argument('--cell', help='COL,ROW of the target portrait on the grid on screen')
     p.add_argument('--max-fee', type=int, default=0, help='fee ceiling in coins (default 0)')
     p.add_argument('--approved-by', help='who approved the exact cards and operation, with the date')
     p.add_argument('--name', help='card name to cross-check on the popup')
     p.add_argument('--out', type=Path)
-    p.add_argument('--max-taps', type=int, help='most material taps; default 1 (a probe: one verified tap, then the undo)')
-    p.add_argument('--proven', action='store_true', help=f'allow the full plan (up to {MAX_TAPS_DEFAULT} taps) once a probe run has shown the tap, the mark and the undo on the phone')
+    p.add_argument('--max-taps', type=int, help='most material taps; default 1 (the probe: ONE tile, ONE tap, read, stop, exit 7, nothing undone)')
+    p.add_argument('--proven', action='store_true', help=f'allow the full plan (up to {MAX_TAPS_DEFAULT} taps) once a probe run has shown what ONE tap does (mark, Exp, level)')
+    p.add_argument('--tap-rule', choices=TAP_RULES, help='what a SECOND tap on a selected tile does, only when someone has SEEN it: add (adds a unit: counts above 1 allowed, '
+                   'no undo) or toggle (removes the unit: counts must be 1, a stop undoes by tapping again). Not given = unknown: one tap per tile, never a tap again')
     p.add_argument('--allow-wifi', action='store_true')
     p.add_argument('--wifi-capture-limit', type=float, default=sb.WIFI_CAPTURE_LIMIT)
     a = p.parse_args(argv)
@@ -746,8 +944,25 @@ def main(argv=None):
                 json.dump(data, f, ensure_ascii=False, indent=1)
             print(f'wrote {a.out}; sha256 {hashlib.sha256(a.out.read_bytes()).hexdigest()} (the user compares this with what he approved)')
             return 0
+        if a.where:
+            if not a.target_number:
+                p.error('--where needs --card-number')
+            hits = where(a.where, a.target_number)
+            if not hits:
+                print(f'card {a.target_number} is not in {a.where} (a dated snapshot): scan the backpack again or ask the user', file=sys.stderr)
+                return 3
+            for slot, col, line, swipes, visible in hits:
+                print(f'card {a.target_number}: slot {slot}, column {col}, absolute row {line}: swipe to the top, then {swipes} scroll swipe(s) '
+                      f'(grid_scroll); then target.cell = [{col}, {visible}] (visible row {visible}, 0 = the top row on screen)')
+            if len(hits) > 1:
+                print(f'{len(hits)} copies: use the copy the user approved; the tool checks only the number')
+            print('this place is from a dated snapshot: growth.py verifies the number on the detail page and stops on another card')
+            return 0
         if a.check_plan:
             plan = load_plan(json.loads(a.check_plan.read_text(encoding='utf-8')))
+            if plan['window']:
+                w = plan['window']
+                print(f'window plan: Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]}); the preview of the game must show a level inside it')
             print(f'plan ok: card {plan["target"]["card_number"]} cell {plan["target"]["cell"]}, mode {plan["mode"]}, need {plan["need"]:,}, '
                   f'{plan["units"]} taps in {len(plan["selection"])} kinds, total {plan["total"]:,} x {plan["factor"]:g}, max fee {plan["expect"]["max_fee"]}')
             for s in plan['selection']:
@@ -758,7 +973,7 @@ def main(argv=None):
         plan = load_plan(json.loads(a.plan.read_text(encoding='utf-8')))
         dev = sb.Device(allow_wifi=a.allow_wifi, capture_limit=a.wifi_capture_limit)
         taps = a.max_taps if a.max_taps is not None else (MAX_TAPS_DEFAULT if a.proven else 1)
-        code, _ = run(plan, a.run, dev, dry=a.dry, max_taps=taps, plan_sha=hashlib.sha256(a.plan.read_bytes()).hexdigest())
+        code, _ = run(plan, a.run, dev, dry=a.dry, max_taps=taps, plan_sha=hashlib.sha256(a.plan.read_bytes()).hexdigest(), tap_rule=a.tap_rule)
         return code
     except (PlanError, OSError, ValueError, KeyError) as exc:
         print(f'STOPPED: {exc}', file=sys.stderr)

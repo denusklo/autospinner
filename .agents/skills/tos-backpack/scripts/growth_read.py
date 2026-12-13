@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / '.agents/skills/tos-phone-tour/scripts'))
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import growth_digits  # noqa: E402
+import growth_points  # noqa: E402
 import screen  # noqa: E402
 from ocr import normalize  # noqa: E402
 
@@ -39,8 +40,8 @@ CENTERS = (116, 327, 538, 749, 960)
 SIZE = (2340, 1080)
 LIST_TOP, LIST_BOTTOM = 480, 1890      # material list band; the detail panel starts below
 PANEL_TOP = 1900
-TABS = {'level': (70, 410, 540, 480), 'skill': (550, 410, 1020, 480)}
-SHOW_ALL_INNER = (790, 290, 808, 308)  # x1, y1, x2, y2 inside the check box of 顯示所有
+POINTS = growth_points.load()          # the places of the screen come from layouts/<version>/growth/points.json (work order 81)
+TABS = {'level': POINTS.zones['tab_level'], 'skill': POINTS.zones['tab_skill']}
 TARGET_THUMB = (35, 1990, 190, 2150)   # x1, y1, x2, y2 of the target card in the detail panel
 TARGET_ICON = (38, 1995, 85, 2040)
 ATTRIBUTES = {'火': 7, '光': 23, '木': 48, '水': 105, '暗': 143}   # OpenCV hue of the attribute corner icon
@@ -48,7 +49,7 @@ HUE_TOLERANCE = 12
 TILE_ICON = (-82, -165, -35, -122)     # corner icon of a tile, relative to (column centre, Exp text y)
 COUNT_BOX = (20, -52, 100, -20)        # owned count, relative to (column centre, Exp text y)
 MIN_SCORE = .85
-CONFIRM = (700, 1700, 1080, 1880)       # the 確定 button covers tiles at the bottom right
+CONFIRM = POINTS.confirm                # the 確定 button covers tiles at the bottom right
 EXP = re.compile(r'\d{3,3}|\d{1,3}(?:,\d{3})+')
 
 
@@ -88,8 +89,22 @@ def active_tab(image):
     return max(light, key=light.get)
 
 
+def show_all_box(image):
+    """Inner box of the 顯示所有 check box. Game 2026.701 put a refresh button right of it and moved the button left; the frames of
+    2026.700 (run18) have the old place. The variants are in points.json; a variant with `detect` must match its marker first."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    for v in POINTS.regions['show_all_checkbox']:
+        d = v.get('detect')
+        if d is None:
+            return v['inner']
+        x1, y1, x2, y2 = d['box']
+        if int((gray[y1:y2, x1:x2] > d['gray_above']).sum()) >= d['pixels_at_least']:
+            return v['inner']
+    raise NotGrowth('no known place of the 顯示所有 check box')
+
+
 def show_all(image):
-    x1, y1, x2, y2 = SHOW_ALL_INNER
+    x1, y1, x2, y2 = show_all_box(image)
     gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
     return int((gray > 140).sum()) > 30
 
@@ -167,6 +182,22 @@ def read_count(image, cx, ey):
     return None if got is None else growth_digits.read_number(got[0])
 
 
+def read_missing_exp(reader, image, col, y):
+    """Exp text of a tile on a known list line that the OCR of the whole band did not return (long numbers are cut into pieces there).
+    Only when the tile art is there (an empty place at the end of the list is flat); the crop around the text is read alone. None when
+    nothing readable is there: the tile is then not listed, never guessed."""
+    cx = CENTERS[col]
+    if y - 175 < LIST_TOP or y + 30 > LIST_BOTTOM:
+        return None
+    if float(image[y - 175:y - 20, cx - 80:cx + 80].std()) < 25:
+        return None
+    for text, score, _, _ in screen.rows(reader, image[y - 30:y + 30, cx - 90:cx + 90]):
+        compact = text.replace(' ', '')
+        if score >= MIN_SCORE and EXP.fullmatch(compact):
+            return number(compact)
+    return None
+
+
 def read_materials(reader, image):
     """[{tile: [col, row], attribute, value, owned, owned_read}], row 0 = the first row visible."""
     band = image[LIST_TOP:LIST_BOTTOM]
@@ -184,6 +215,14 @@ def read_materials(reader, image):
         if merged and y - merged[-1] <= 8:
             continue
         merged.append(y)
+    have = {(next(i for i, m in enumerate(merged) if abs(m - y) <= 8), col) for y, col, _ in exps}
+    for line, y in enumerate(merged):          # a tile whose Exp text the full-band OCR lost (11,111,111 of 2026-12-13): read its own crop
+        for col in range(5):
+            if (line, col) in have:
+                continue
+            value = read_missing_exp(reader, image, col, y)
+            if value is not None:
+                exps.append((y, col, value))
     tiles = []
     for y, col, value in sorted(exps):
         line = next(i for i, m in enumerate(merged) if abs(m - y) <= 8)
@@ -212,6 +251,9 @@ def read_image(image, reader, name=''):
         warnings.append(f'{sum(t["attribute"] is None for t in tiles)} tile attributes unreadable (null)')
     if not show_all(image):
         warnings.append('顯示所有 is off: the list holds only the owned materials the game shows for this card (a subset)')
+    else:
+        warnings.append('顯示所有 is on: the list is longer than one screen and this frame shows only part of it (the 6,000,000 items of the card colour sit further down, '
+                        'and only the first screen can be tapped by growth.py); plan from the list with 顯示所有 off, or scroll and read every frame')
     return dict(frame=name, tab=tab, show_all=show_all(image),
                 target=dict(attribute=corner_attribute(image, TARGET_ICON), level=panel['level'], max_level=panel['max_level'],
                             skill_level=panel['skill_level'], max_skill_level=panel['max_skill_level'],

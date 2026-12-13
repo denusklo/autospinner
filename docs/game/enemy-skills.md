@@ -2,7 +2,7 @@
 
 One entry per skill. Search for the Chinese name. Status words: **phone-proven** (seen on the real phone), **emulator-proven**, **wiki, unverified**, **text only** (read, never played), **guess**. "Move" = what the move must do. Evidence is local and not in Git (`phone/screenshots/`); the report names the file. Stage and team facts: [preset-teams.md](preset-teams.md), [relics.md](relics.md). Rune looks: [rune-states.md](rune-states.md). Rule side of the five wiki mechanics: [mechanics-plan.md](mechanics-plan.md). Arena defender icons: [defender-icons.md](defender-icons.md).
 
-Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/screenshots/arena-task/EMU-FOG-REPORT.md`; PRESET = `phone/screenshots/arena-task/PRESET-RUN-REPORT.md`; RLIST = `phone/screenshots/arena-task/RELIC-LIST-REPORT.md`; s2, s3, s4 = `phone/screenshots/preset-run/s2` to `s4`; DY = frames in `phone/screenshots/daji-yizhuan/` (report not written when this page was made).
+Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/screenshots/arena-task/EMU-FOG-REPORT.md`; PRESET = `phone/screenshots/arena-task/PRESET-RUN-REPORT.md`; RLIST = `phone/screenshots/arena-task/RELIC-LIST-REPORT.md`; s2, s3, s4 = `phone/screenshots/preset-run/s2` to `s4`; DY = frames in `phone/screenshots/daji-yizhuan/`; DYR = `phone/screenshots/arena-task/DAJI-YIZHUAN-REPORT.md`.
 
 ## Position and view
 
@@ -54,7 +54,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 ### 陰之氣 - 拘束 with 淨化印記
 - Text, boss 天狐狂姿 ‧ 妲己 in the 異轉 stage (DY frame `26-before.png`): 【陰之氣 - 拘束】「進場時，敵人會擁有 5 層陰之氣。陰之氣為 0 時 ⇒ 回合結束時，陰之氣消失。陰之氣 ≥0 ⇒ 拘束所有成員：不能發動龍刻脈動、主動技能及龍刻技能」. 【淨化印記 - 光】「每回合所有光符石 ⇒ 添加淨化印記」.
 - Wiki, unverified: IDs 7407 to 7418; each cleared marked rune removes one layer ([mechanics-plan.md](mechanics-plan.md) section a).
-- **Phone**: the layer icon was gone on the frame after one move that cleared all 6 Light runes in the first batch (`--clear-all` Light:6, plan `c1.txt`, frame `c1-after.png`). The numeral was not read before the move, and "gone at the move" against "gone at turn end" was not separated. Tool: `--mech-read` stays manual; no reader.
+- **Phone**: the layer icon was gone on the frame after one move that cleared all 6 Light runes in the first batch (`--clear-all` Light:6, plan `c1.txt`, frame `c1-after.png`). The same boss has 【≥6 連擊盾】 (the side mark ≥6 COM); c2 won with 6 first-batch combos, 7 in total (DYR). The numeral was not read before the move, and "gone at the move" against "gone at turn end" was not separated. Tool: `--mech-read` stays manual; no reader.
 - The aura binds **our actives** until it is gone: do not plan an active in that bar.
 
 ## First-batch shields
@@ -75,7 +75,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 
 ### 反首消水符石盾 - 反擊 / 反首消火符石盾 - 反擊
 - Text (water, 崇宮真那 phase 1): 「首批消除水符石及擊中敵人：① 敵人承受傷害變為 1 ② 敵人反擊 ⇒ 自身 100% 攻擊傷害」. Fire version on 星火鱗跡 ‧ 奇行飛蛾 (DY frame `18-before.png`) has the same text with 火. Light-first and Dark-first variants exist: 光連擊零化, 暗連擊零化 (below).
-- **Phone-proven** (water): `--first-wave-no w` gave about 7 to 15 percent per move. Fire version (異轉 stage wave 2): STATUS showed `enemy_hp=1%` on 13 moves in a row (u11 to u23s) and HP between 65 and 100 percent; the cause is not in the evidence (no report yet).
+- **Phone-proven** (water): `--first-wave-no w` gave about 7 to 15 percent per move. Fire version (異轉 stage wave 2): 6 groups were often not possible, so no-Fire stall moves followed (`--first-attr-combos 6+ --first-wave-no f` when possible); STATUS showed `enemy_hp=1%` on 13 moves in a row; HP swung between 65 and 100 percent (one hit of 1,813 every second turn, healed by Hearts) (DYR). The active 泯滅原則的絕色 (「1 回合內 I. 符石首批 1 粒 ⇒ 即可發動消除 II. 全隊無視「反首消符石盾」」) cut the wave from 100 to 55 percent in one move and killed it at the end (phone-proven, DYR).
 - Ignored by (text only): the P3 team skill (「…無視 …反首消符石盾」), 炎魔 ‧ 五河琴里 ACT I (P2), 莫里亞蒂 元素魔咒 (SAT). Not tested.
 
 ### 光連擊零化 / 暗連擊零化
@@ -104,8 +104,8 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Text, phase 2: 【連擊】「敵人會在 1 回合內連續攻擊 2 次」. Count 2 hits when you judge HP. (PRESET)
 
 ### 攻前盾 (pre-attack shield)
-- Text: 【攻前盾】「敵人無視任何傷害，直至敵人第 1 次攻擊。」 (DY frame `14-before.png`)
-- Move: do not spend a strong move before the first enemy attack; use an active that ignores it: 妲己 ACT I 穿透人心的惑力 was cast for it at the start of wave 1 (DY log, effect not checked); the 莫里亞蒂 team skill ignores it (text); 惑世迷心咒 of 2962 ignores it (wiki, unverified).
+- Text: 【攻前盾】「敵人無視任何傷害，直至敵人第 1 次攻擊。」 (DY frame `14-before.png`). 妲己 ACT I 穿透人心的惑力 (CD 0/9): 「敵方互相或自我進行 1 次攻擊，持續 1 回合；1 回合內全隊無視攻前盾」 (DYR).
+- Move: do not spend a strong move before the first enemy attack; use an active that ignores it: 妲己 ACT I 穿透人心的惑力 was cast for it at the start of wave 1 (DYR: then one move `--clear-all g` killed both enemies); the 莫里亞蒂 team skill ignores it (text); 惑世迷心咒 of 2962 ignores it (wiki, unverified).
 
-### First turn: all active CDs become 0
-- Seen in the 關卡資訊 of wave 1, 鬼魅千年靈魂石, stage 讓精靈嬌羞吧！ (RLIST): "first turn: all your active skill CDs become 0". Chinese label **not read**, effect **not observed**. The P2 and P3 team skills set the member CDs to 0 at entry too: do not mix the two sources.
+### First turn: all active CDs become 0 (首回合 … CD 變 0)
+- Text (second 六目蜈蚣 of the 異轉 stage wave 1): 「首回合敵人會將召喚師所有主動技能 CD 變 0」 (DYR). The enemy sets OUR active CDs to 0, so every active is ready in the first turn. Also seen in the 關卡資訊 of 鬼魅千年靈魂石, wave 1 of 讓精靈嬌羞吧！ (RLIST, paraphrase, Chinese not read). Not tested by a cast. The P2 and P3 team skills also set member CDs to 0 at entry: do not mix the two sources.

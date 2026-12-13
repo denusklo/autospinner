@@ -22,3 +22,6 @@ __pycache__/
 !/phone/datasets/cards/crops/
 /phone/datasets/cards/crops/*
 !/phone/datasets/cards/crops/*.png
+
+# Local portfolio material (not part of the project)
+portfolio-assets/

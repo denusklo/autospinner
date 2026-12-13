@@ -163,7 +163,8 @@ class FromTheRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             engine = tw.gr.screen.engine()
             code, g = gw.run(gw.load_plan(data), Path(tmp) / 'run', game, say=log.append, read_fn=game.read_fn, sleep=lambda s: None, clock=tw.tt.Clock(),
-                             max_taps=60, number_fn=lambda img: gw.inv.details(engine, img, 'detail')['card_id'],
+                             max_taps=60, tap_rule='add', version_fn=lambda: gw.POINTS.version,
+                             number_fn=lambda img: gw.inv.details(engine, img, 'detail')['card_id'],
                              popup_fn=lambda img: gw.inv.details(engine, img, 'popup'))
             files = sorted(p.name for p in (Path(tmp) / 'run').iterdir())
             actions = (Path(tmp) / 'run/actions.log').read_text(encoding='utf-8')
@@ -248,6 +249,26 @@ class Labels(unittest.TestCase):
             self.assertTrue(inside(p['xy'], p['label']['region']), name)
 
 
+class OneWording(unittest.TestCase):
+    """Review 81 M3: one wording everywhere: only the USER presses 確定 and decides to leave; the operator touches nothing and reports."""
+
+    def test_the_four_places_say_the_same_and_no_text_lets_the_operator_clear_a_selection(self):
+        self.assertIn('Only the USER presses 確定', gw.USER_ONLY)
+        self.assertIn('touches nothing', gw.USER_ONLY)
+        skill = SKILL.read_text(encoding='utf-8')
+        points = POINTS.path.read_text(encoding='utf-8')
+        for name, text in (('SKILL.md', skill), ('points.json', points), ('growth.py docstring', gw.__doc__)):
+            self.assertIn('USER', text, name)
+            for bad in ('clear it by hand', 'clear the selection by hand', 'unless you accept', 'leave with the back arrow'):
+                self.assertNotIn(bad, text, (name, bad))
+        self.assertIn('touches nothing', skill)
+        self.assertIn('the operator touches nothing', points)
+        source = (HERE / 'growth.py').read_text(encoding='utf-8')
+        for bad in ('clear it by hand', 'clear the selection by hand', 'unless you accept'):
+            self.assertNotIn(bad, source, bad)
+        self.assertIn('the USER decides', POINTS.points['growth_back_arrow']['check'])
+
+
 class Recipe(unittest.TestCase):
     """The recipe 'Level up a card' of the backpack skill: its commands run `--help` and its options exist."""
 
@@ -261,7 +282,7 @@ class Recipe(unittest.TestCase):
         section = self.recipe()
         steps = [l for l in section.splitlines() if re.match(r'^\d+\.', l)]
         self.assertTrue(5 <= len(steps) <= 10, len(steps))
-        for word in ('確定', 'duplicate', '7,000,000', 'window', '--target-level', '--where', '--wrap', '--dry', '--max-taps', 'points.json', 'growth_back_arrow', '技能強化'):
+        for word in ('確定', 'duplicate', '7,000,000', 'window', '--target-level', '--where', '--wrap', '--dry', '--proven', '--tap-rule', 'layout.py status', 'USER', 'points.json', 'growth_back_arrow', '技能強化'):
             self.assertIn(word, section)
 
     def test_every_command_of_the_recipe_runs_help_and_knows_its_options(self):

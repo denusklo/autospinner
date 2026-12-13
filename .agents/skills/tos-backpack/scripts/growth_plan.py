@@ -154,11 +154,14 @@ def solve(need, kinds):
     return best[2] if best else None
 
 
-def plan(need, tiles, goal='level', card_attribute=None, reserve=None, factor=1.0, exclude_at_least=None):
+def plan(need, tiles, goal='level', card_attribute=None, reserve=None, factor=1.0, exclude_at_least=None, one_per_tile=False):
     """tiles: [{value, attribute, owned}] -> plan dict. exclude_at_least: tiles worth this much or more are never used."""
     if need is None or need < 0:
         raise PlanError('the Exp needed is not known')
     rows = usable_units(tiles, goal, card_attribute, reserve)
+    if one_per_tile:                       # a tile is tapped at most once: no second tap on a selected tile (what it does is not known)
+        for m in rows:
+            m['usable'] = min(m['usable'], 1)
     if exclude_at_least is not None:
         for m in rows:
             if m['value'] >= exclude_at_least and m['usable']:
@@ -286,12 +289,18 @@ def plan_window(read, target_level, level_min=None, level_max=None, reserve=None
         raise WindowError(f'--margin must be a whole number of levels from 0 to {level_max - level_min}')
     lo = c.at(level_min + margin) - cum_now             # margin 0: the lower bound of the window itself
     hi = need if level_max >= cap else c.at(level_max + 1) - cum_now - 1
-    result = plan(lo, read['materials'], 'level', t['attribute'], reserve, factor, exclude_at_least=BIG_ITEM)
+    result = plan(lo, read['materials'], 'level', t['attribute'], reserve, factor, exclude_at_least=BIG_ITEM, one_per_tile=True)
+    one_per_tile = result['reached'] and result['total'] <= hi
+    if not one_per_tile:                   # the items do not allow one unit per tile: a plan with rows of several units (needs --tap-rule add)
+        result = plan(lo, read['materials'], 'level', t['attribute'], reserve, factor, exclude_at_least=BIG_ITEM)
     window = dict(target_level=target_level, level_min=level_min, level_max=level_max, exp_lo=lo, exp_hi=hi, margin=margin, level_now=now, level_cap=cap,
-                  curve_total=c.total, curve_source=c.source,
+                  curve_total=c.total, curve_source=c.source, one_per_tile=one_per_tile,
                   model=f'wiki Exp curve of {c.total:,} ({c.source}, exp_curves.json): a first guess; the game preview decides')
     result.update(window=window, need=need)
     result['warnings'] = [w for w in result['warnings'] if 'cannot reach the goal' not in w and 'goal is not reached' not in w]
+    if result['reached'] and not one_per_tile and result['total'] <= hi:
+        result['warnings'].append('the items do not allow one unit per tile: a row has several units, so a second tap on a selected tile is needed, and what it does '
+                                  'is not known (growth.py runs it only with --tap-rule add, after someone has seen a second tap add a unit)')
     if result['reached'] and result['total'] > hi:
         result['warnings'].append(f'no plan: the smallest set that reaches Lv {level_min} ({result["total"]:,} Exp, {result["items"]} items, '
                                   f'model level {predicted_level(result["total"], now, cap, need, c.total)}) is already above Lv {level_max}')
@@ -322,6 +331,7 @@ def text(r):
         lines = [f'goal: level window Lv {w["level_min"]}..{w["level_max"]} (target {w["target_level"]}), card Lv {w["level_now"]}/{w["level_cap"]}, '
                  f'Exp to the cap {r["need"]:,}; window = {w["exp_lo"]:,}..{w["exp_hi"]:,} Exp (tile values x {r["factor"]})']
         if r['reached']:
+            lines.append('one unit per tile: no tile is tapped twice' if w.get('one_per_tile') else 'SEVERAL UNITS ON A TILE: needs --tap-rule add')
             lines.append(f'plan: {r["items"]} items in {r["kinds"]} kinds, Exp used {r["total"]:,} ({r["waste"]:,} above the lower bound); '
                          f'PREDICTED Lv {w["predicted_level"]} (first guess from the cached wiki Exp curve {w["curve_total"]:,}; the game preview decides)')
             if 'predicted_level_if_bonus' in w:

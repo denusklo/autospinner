@@ -217,6 +217,9 @@ def make_plan(**over):
 
 
 def run_game(game, plan=None, dry=False, **kw):
+    # Work order 81 round 3: the second-tap rule is explicit (this fake game adds a unit per tap: rule add) and the game version is checked.
+    kw.setdefault('tap_rule', 'add')
+    kw.setdefault('version_fn', lambda: gw.POINTS.version)
     log = []
     game.stopped = lambda: any(line.startswith('STOPPED') for line in log)
     plan = gw.load_plan(plan or make_plan())
@@ -414,52 +417,46 @@ class Refusals(unittest.TestCase):
 
 @need_frames
 class Mismatch(unittest.TestCase):
-    def test_different_exp_unselects_and_stops(self):
+    # Work order 81 round 3 (review M2): this fake game follows the rule "a tap adds a unit", so a run NEVER taps a tile again (no undo):
+    # a stop after a tap leaves the selection (exit 5) and says so. The undo by a second tap belongs to --tap-rule toggle (test_growth_window).
+    def test_different_exp_stops_without_a_second_tap(self):
         game = FakeGame(factor=1.13)        # the game gives 113 percent: the plan expects 100 percent
         code, _, log, _, _ = run_game(game, clock=Clock())
-        self.assertEqual(code, 4, log)
-        self.assertEqual(game.units, {})
-        self.assertEqual(game.tile_taps, 2)                # one unit, then one undo tap
-        self.assertTrue(any('UNDONE' in line for line in log))
+        self.assertEqual(code, 5, log)
+        self.assertEqual(game.units, {(0, 0): 1})
+        self.assertEqual(game.tile_taps, 1)                # one unit, and NO undo tap
+        self.assertTrue(any('NO UNDO' in line for line in log))
+        self.assertTrue(any('SELECTION MAY BE LEFT' in line and gw.USER_ONLY in line for line in log))
         never_forbidden(self, game)
 
     def test_fee_above_the_ceiling(self):
         game = FakeGame(fee_after_units=2)
         code, _, log, _, _ = run_game(game, clock=Clock())
-        self.assertEqual(code, 4, log)
-        self.assertEqual(game.units, {})
-        self.assertEqual(game.tile_taps, 4)                # two units, two undo taps
+        self.assertEqual(code, 5, log)
+        self.assertEqual(game.tile_taps, 2)                # two units, no undo tap
         self.assertTrue(any('fee' in line and 'ceiling' in line for line in log))
 
     def test_warning_text(self):
         game = FakeGame(warn_after_units=1)
         code, _, log, _, _ = run_game(game, clock=Clock())
-        self.assertEqual(code, 4, log)
-        self.assertEqual(game.units, {})
+        self.assertEqual(code, 5, log)
+        self.assertEqual(game.tile_taps, 1)
         self.assertTrue(any('warning text' in line for line in log))
 
     def test_reserved_material_selected_by_a_misfire(self):
         game = FakeGame(misfire={2: (4, 0)})               # the second tap lands on the 暗 1,000,000 tile instead
         code, _, log, _, _ = run_game(game, clock=Clock())
-        self.assertEqual(code, 4, log)
-        self.assertEqual(game.units, {})
+        self.assertEqual(code, 5, log)
+        self.assertEqual(game.tile_taps, 2)
         self.assertTrue(any('another tile changed' in line or 'expected' in line for line in log), log)
         never_forbidden(self, game)
 
     def test_tap_without_effect(self):
         game = FakeGame(drop_taps={1})
         code, _, log, _, _ = run_game(game, clock=Clock())
-        self.assertEqual(code, 4, log)
+        self.assertEqual(code, 4, log)                     # nothing was selected: no tap is needed to undo anything
         self.assertTrue(any('no visible effect' in line for line in log))
         self.assertEqual(game.tile_taps, 1)
-
-    def test_undo_that_does_not_work_leaves_the_selection(self):
-        game = FakeGame(factor=1.13, undo_works=False)
-        code, _, log, _, _ = run_game(game, clock=Clock())
-        self.assertEqual(code, 5, log)
-        self.assertTrue(any('UNDO FAILED' in line for line in log), log)
-        self.assertTrue(any('do NOT press' in line for line in log))
-        never_forbidden(self, game)
 
     def test_other_errors_after_a_tap_never_exit_2(self):
         import subprocess
@@ -495,21 +492,68 @@ class Mismatch(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 plan = Path(tmp) / 'p.json'
                 plan.write_text(json.dumps(make_plan_nocache()), encoding='utf-8')
-                for extra, want in (([], 1), (['--proven'], gw.MAX_TAPS_DEFAULT), (['--max-taps', '3'], 3)):
+                for extra, want, rule in (([], 1, None), (['--proven'], gw.MAX_TAPS_DEFAULT, None), (['--max-taps', '3'], 3, None),
+                                          (['--proven', '--tap-rule', 'add'], gw.MAX_TAPS_DEFAULT, 'add'), (['--tap-rule', 'toggle'], 1, 'toggle')):
                     self.assertEqual(gw.main([str(plan), str(Path(tmp) / 'run')] + extra), 0)
                     self.assertEqual(seen[-1]['max_taps'], want)
+                    self.assertEqual(seen[-1]['tap_rule'], rule)
                     self.assertEqual(seen[-1]['plan_sha'], hashlib.sha256(plan.read_bytes()).hexdigest())
         finally:
             gw.run, gw.sb.Device = real_run, real_dev
 
     def test_max_taps(self):
+        # the probe: ONE tile, ONE tap, read, stop (exit 7); nothing is undone because what a second tap does is not known
+        for rule in (None, 'add', 'toggle'):
+            game = FakeGame()
+            code, _, log, files, _ = run_game(game, clock=Clock(), max_taps=1, tap_rule=rule)
+            self.assertEqual(code, 7, (rule, log))
+            self.assertEqual(game.tile_taps, 1, rule)
+            self.assertEqual(game.units, {(0, 0): 1}, rule)
+            text = '\n'.join(log)
+            self.assertIn('PROBE DONE after 1 tap(s)', text)
+            self.assertIn('NOT learned: what a second tap on the same tile does', text)
+            self.assertIn(gw.USER_ONLY, text)
+            self.assertNotIn('UNDONE', text)
+            self.assertIn('final.png', files)
+            never_forbidden(self, game)
+
+    def test_the_game_version_must_be_the_version_of_the_points_table(self):
+        for version in ('2026.702', None, ''):
+            game = FakeGame()
+            code, _, log, _, _ = run_game(game, clock=Clock(), version_fn=lambda v=version: v)
+            self.assertEqual(code, 3, (version, log))
+            self.assertEqual(game.inputs, [], 'no input before the version is known')
+            self.assertTrue(any('points table is for 2026.701' in line and 'layout.py status' in line for line in log), log)
         game = FakeGame()
-        code, _, log, _, _ = run_game(game, clock=Clock(), max_taps=1)
-        self.assertEqual(code, 4, log)                     # a probe run: one verified tap, then the undo
-        self.assertEqual(game.tile_taps, 2)                # one unit and one undo tap
-        self.assertEqual(game.units, {})
-        self.assertTrue(any('probe run' in line for line in log))
-        never_forbidden(self, game)
+        game.screen = 'growth'
+        code, _, log, _, _ = run_game(game, dry=True, version_fn=lambda: '2026.702')       # a dry run reads too: same gate
+        self.assertEqual((code, game.inputs), (3, []))
+
+    def test_the_default_version_check_asks_the_phone_by_the_serial(self):
+        asked = []
+        real = gw.layout.detect_version
+        gw.layout.detect_version = lambda serial, runner=None: (asked.append(serial), '2026.701')[1]
+        try:
+            game = FakeGame()
+            game.serial = 'SER123'
+            code, _, log, _, _ = run_game(game, clock=Clock(), version_fn=None, max_taps=1)
+            self.assertEqual((code, asked), (7, ['SER123']), log)
+            gw.layout.detect_version = lambda serial, runner=None: None          # unreadable: stop, nothing sent
+            game = FakeGame()
+            code, _, log, _, _ = run_game(game, clock=Clock(), version_fn=None)
+            self.assertEqual((code, game.inputs), (3, []))
+        finally:
+            gw.layout.detect_version = real
+
+    def test_a_row_of_several_units_needs_a_known_tap_rule(self):
+        for rule in (None, 'toggle'):
+            game = FakeGame()
+            with self.assertRaises(gw.PlanError) as cm:
+                run_game(game, clock=Clock(), max_taps=60, tap_rule=rule)
+            self.assertIn('what it does is not known', str(cm.exception))
+            self.assertEqual(game.inputs, [])
+        with self.assertRaises(gw.PlanError):
+            run_game(FakeGame(), clock=Clock(), tap_rule='sideways')
 
 
 class Guard(unittest.TestCase):

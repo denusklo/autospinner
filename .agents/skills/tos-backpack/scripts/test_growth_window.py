@@ -248,9 +248,9 @@ class LiveGame:
     screen (skill tab, level tab, level tab with 顯示所有). Taps are checked against the places of the live run. `preview` is what the
     game shows as the level after the selection: a function of the Exp given so far, a number, or None (cannot be read)."""
 
-    def __init__(self, preview, factor=1.0, undo_works=True, detail='daji/g-probe2/002-before.png'):
+    def __init__(self, preview, factor=1.0, rule='add', detail='daji/g-probe2/002-before.png'):
         self.screen, self.inputs, self.serial = 'grid', [], 'fake'
-        self.preview, self.factor, self.undo_works = preview, factor, undo_works
+        self.preview, self.factor, self.rule = preview, factor, rule      # rule: what a second tap on a selected tile does: add a unit / toggle (remove it)
         self.units, self.tile_taps, self.reads = {}, 0, {}
         self.detail, self.state = detail, ('skill', False)
         self.base = {st: (frame(rel), state_read(st)) for st, rel in STATES.items()}
@@ -330,10 +330,8 @@ class LiveGame:
                 t = self.tile_at(x, y)
                 assert t is not None, f'tap {x},{y} is on no tile'
                 self.tile_taps += 1
-                if self.stopped() and self.undo_works and self.units.get(t):
-                    self.units[t] -= 1
-                    if not self.units[t]:
-                        del self.units[t]
+                if self.rule == 'toggle' and self.units.get(t):
+                    del self.units[t]
                 else:
                     self.units[t] = self.units.get(t, 0) + 1
         else:
@@ -341,6 +339,8 @@ class LiveGame:
 
 
 def run_live(game, plan, dry=False, **kw):
+    kw.setdefault('tap_rule', 'add')                        # this fake game adds a unit per tap unless rule='toggle'
+    kw.setdefault('version_fn', lambda: gw.POINTS.version)
     log = []
     game.stopped = lambda: any(line.startswith(('STOPPED', 'HOLD')) for line in log)
     plan = gw.load_plan(plan)
@@ -405,6 +405,9 @@ class WindowRun(unittest.TestCase):
             self.assertIn('NOTHING was deselected', text)
             self.assertIn('x 木', text)                                    # what is selected is reported
             self.assertIn('do NOT press', text)
+            self.assertIn(gw.USER_ONLY, text)
+            self.assertNotIn('unless you accept', text)
+            self.assertNotIn('clear the selection by hand', text)
             self.assertNotIn('READY', text)
             tt.never_forbidden(self, game)
 
@@ -424,19 +427,63 @@ class WindowRun(unittest.TestCase):
         self.assertTrue(any('still shows the start level 1' in line for line in log), log)
         self.assertEqual(game.tile_taps, self.units)
 
-    def test_a_different_exp_than_planned_unselects_as_before(self):
-        game = LiveGame(preview=90, factor=1.13)       # the game adds the +13% bonus, the plan says 1.0
-        code, _, log, _ = run_live(game, self.data, max_taps=60)
-        self.assertEqual(code, 4, log)
-        self.assertEqual(game.units, {})
-        self.assertTrue(any('UNDONE' in line for line in log))
+    def test_a_different_exp_than_planned_never_taps_a_tile_again_without_the_toggle_rule(self):
+        for rule in (None, 'add'):
+            game = LiveGame(preview=90, factor=1.13)   # the game adds the +13% bonus, the plan says 1.0
+            code, _, log, _ = run_live(game, self.data, max_taps=60, tap_rule=rule)
+            self.assertEqual(code, 5, (rule, log))
+            self.assertEqual(game.tile_taps, 1, 'no undo tap')
+            self.assertTrue(any('NO UNDO' in line for line in log))
+            self.assertTrue(any('SELECTION MAY BE LEFT' in line and gw.USER_ONLY in line for line in log))
 
-    def test_the_default_probe_still_selects_one_unit_and_undoes_it(self):
-        game = LiveGame(preview=90)
-        code, _, log, _ = run_live(game, self.data, max_taps=1)       # the default of the command line
+    def test_with_the_toggle_rule_a_different_exp_is_undone_by_one_more_tap(self):
+        game = LiveGame(preview=90, factor=1.13, rule='toggle')
+        code, _, log, _ = run_live(game, self.data, max_taps=60, tap_rule='toggle')
         self.assertEqual(code, 4, log)
         self.assertEqual((game.tile_taps, game.units), (2, {}))
-        self.assertTrue(any('level on the panel' in line for line in log))     # the probe shows what the panel says
+        self.assertTrue(any('UNDONE' in line for line in log))
+
+    def test_the_default_probe_is_one_tile_one_tap_and_stops_without_undo(self):
+        data = approved(self.read, window_plan(self.read, margin=2))          # 4 tiles: the probe taps the first one only
+        game = LiveGame(preview=90)
+        code, _, log, files = run_live(game, data, max_taps=1, tap_rule=None)       # the default of the command line
+        self.assertEqual(code, 7, log)
+        self.assertEqual((game.tile_taps, sum(game.units.values())), (1, 1))
+        self.assertIn('final.png', files)
+        text = '\n'.join(log)
+        self.assertIn('level 90/99', text)                                       # the probe shows what the panel says
+        self.assertIn('NOT learned: what a second tap on the same tile does', text)
+        self.assertNotIn('UNDONE', text)
+        self.assertEqual(game.sent[-1][0], 'tile')                               # the last input was the tap, nothing after it
+
+    def test_a_plan_of_one_unit_is_finished_by_the_probe_tap_and_still_judged_by_the_preview(self):
+        self.assertEqual(self.units, 1)
+        code, _, log, _ = run_live(LiveGame(preview=90), self.data, max_taps=1, tap_rule=None)
+        self.assertEqual(code, 0, log)
+        code, _, log, _ = run_live(LiveGame(preview=96), self.data, max_taps=1, tap_rule=None)
+        self.assertEqual(code, 6, log)
+
+    def test_the_default_window_plan_has_one_unit_per_tile_and_needs_no_tap_rule(self):
+        self.assertTrue(self.plan['window']['one_per_tile'])
+        self.assertTrue(all(s['count'] == 1 for s in self.plan['selection']))
+        game = LiveGame(preview=90, rule='toggle')          # even a game where a second tap removes a unit: no tile is tapped twice
+        code, _, log, _ = run_live(game, self.data, max_taps=60, tap_rule=None)
+        self.assertEqual(code, 0, log)
+        self.assertEqual(game.tile_taps, self.units)
+        self.assertEqual(len(game.units), self.units)
+        self.assertEqual(len({(s[1], s[2]) for s in game.sent if s[0] == 'tile'}), self.units)
+
+    def test_a_row_of_several_units_is_refused_without_tap_rule_add_before_any_input(self):
+        read = synthetic_read([('木', 1_000_000, 10), ('木', 150_000, 4)])
+        plan = gp.plan_window(read, 90)
+        self.assertFalse(plan['window']['one_per_tile'])
+        self.assertTrue(any('second tap on a selected tile' in w for w in plan['warnings']))
+        data = gw.wrap(read, plan, 2770, [2, 4], 100_000, 'user, test')
+        for rule in (None, 'toggle'):
+            game = LiveGame(preview=90)
+            with self.assertRaises(gw.PlanError):
+                run_live(game, data, max_taps=60, tap_rule=rule)
+            self.assertEqual(game.inputs, [])
 
     def test_factor_plan_with_the_bonus_is_accepted_when_the_game_adds_the_bonus(self):
         plan = window_plan(self.read, factor=1.13)

@@ -47,9 +47,13 @@ portrait on the grid before the tap and by attribute, level and Exp on the 強�
 (Exp value, attribute, owned count) and must equal the plan BEFORE it is tapped; after each tap the 強化詳情 panel must
 show exactly the expected Exp (plan total x factor), the fee must stay within max_fee, no warning text may show, the
 first tap on a tile must change that tile and no other tile may change. Any difference, a dialog over the screen, a warning, a reserved
-or unplanned tile selected: the selection is undone tile by tile (verified on the panel) and the tool stops. The
-unselect is by tapping the same tile again; that is NOT yet seen on the phone: without --proven the run is a probe (--max-taps 1: one verified
-tap, then the undo, exit 4). The sha256 of the plan file is printed at the start and by --wrap.
+or unplanned tile selected: the tool stops. WHAT A SECOND TAP ON A SELECTED TILE DOES IS NOT KNOWN (it may add a unit or remove the
+unit): the tool never assumes both. Without --tap-rule a run taps each tile at most once and NEVER taps a tile again (no undo: a
+stop after a tap leaves the selection, exit 5). --tap-rule add (a second tap adds a unit; counts above 1 allowed, no undo) and
+--tap-rule toggle (a second tap removes the unit; counts must be 1, a stop undoes by tapping again, exit 4) are for an operator who has
+SEEN it. Without --proven the run is a probe: ONE tile, ONE tap, then it reads what the tap did and stops (exit 7), nothing undone.
+Before any input the installed game version (adb, read only) must equal the version of the points table, else exit 3.
+The sha256 of the plan file is printed at the start and by --wrap.
 It never repeats an input whose result it cannot see and sends nothing after a gate fails.
 
 Run folder RUN (new or empty): the frame before every input (NNN-before.png), final.png, actions.log, growth.log.
@@ -58,11 +62,12 @@ Exit codes
   0  done: the plan is selected and verified, the 確定 button is NOT pressed (or --dry: everything read agrees)
   2  usage or plan file error (nothing sent)
   3  stopped, no material was tapped (a gate, identity, tile, count or screen check failed; --dry: a difference)
-  4  stopped after a material tap; every selected unit was undone and the panel is back at the start values
+  4  stopped after a material tap; --tap-rule toggle only: every selected unit was undone and the panel is back at the start values
+  7  probe done (one tile, one tap, nothing undone): the unit is selected on the screen; growth.log and final.png say what the tap did
   6  window plan: every unit is selected and the Exp is as planned, but the level that the game shows is outside the window or not
-     readable: the selection is LEFT on the screen on purpose (nothing is deselected by guess); look at final.png, do NOT press 確定
-  5  stopped and a selection may be LEFT on the screen (undo failed or impossible, a dialog opened): look, clear it by
-     hand, do NOT press 確定
+     readable: the selection is LEFT on the screen on purpose (nothing is deselected by guess); see final.png
+  5  stopped and a selection may be LEFT on the screen (no undo without --tap-rule toggle, undo failed, a dialog opened)
+Exits 5, 6 and 7 leave a selection on the screen. Only the USER presses 確定; the operator touches nothing and reports (USER_ONLY below).
 USB only unless --allow-wifi (pinned IPv4:port in TOS_SERIAL), the rules of scan_backpack.py.
 """
 import argparse
@@ -96,6 +101,7 @@ CENTERS = gr.CENTERS
 BIG_ITEM = 7_000_000              # a window plan never selects an item worth this much or more
 MAX_UNITS = 60                    # most single taps one plan may need
 MAX_TAPS_DEFAULT = 60
+TAP_RULES = ('add', 'toggle')
 SETTLE_STEP, SETTLE_MAX = .6, 9.0  # seconds: capture-only wait for the panel to show the new numbers
 SCREEN_STEP, SCREEN_MAX = .5, 12.0
 BANNER_STEP, BANNER_MAX = 1.0, 30.0
@@ -126,6 +132,17 @@ class Stop(Exception):
     def __init__(self, text, undo=False):
         super().__init__(text)
         self.undo = undo
+
+
+USER_ONLY = ('Only the USER presses 確定 (and decides to leave this screen). The operator touches nothing (no tile, no 確定, no back arrow), '
+             'takes a screenshot, reports to the user and waits. do NOT press 確定')
+
+
+class ProbeDone(Stop):
+    """The probe (one tile, one tap) is done. Nothing is undone: what a second tap does is not known."""
+
+    def __init__(self, text):
+        super().__init__(text, False)
 
 
 class Hold(Stop):
@@ -388,8 +405,10 @@ class Pad:
 
 class Growth:
     def __init__(self, dev, plan, run, reader=None, *, dry=False, max_taps=MAX_TAPS_DEFAULT, sleep=time.sleep, clock=time.monotonic,
-                 say=None, read_fn=None, number_fn=None, popup_fn=None):
+                 say=None, read_fn=None, number_fn=None, popup_fn=None, tap_rule=None, version_fn=None):
         self.dev, self.plan, self.run, self.dry = dev, plan, Path(run), dry
+        self.tap_rule = tap_rule
+        self.version_fn = version_fn or (lambda: layout.detect_version(getattr(dev, 'serial', None)))
         self.reader = reader
         self.pad = Pad(dev, dry, max_taps)
         self.sleep, self.clock = sleep, clock
@@ -658,7 +677,7 @@ class Growth:
                 if k == 0 and m['owned'] != s['owned']:
                     raise Stop(f'tile {s["tile"]}: owned count changed to {m["owned"]}', bool(self.stack))
                 if self.pad.tile_taps >= self.pad.max_taps:
-                    raise Stop(f'--max-taps {self.pad.max_taps} reached after {self.pad.tile_taps} verified taps (a probe run): the selection is undone', True)
+                    self.probe_done(frame, r)
                 x, y = tile_point(col, m['exp_y'])
                 value_sum += s['value']
                 expected = self.expected_exp(value_sum)
@@ -694,6 +713,18 @@ class Growth:
                 frame = frame2
         return frame, r
 
+    def probe_done(self, frame, r):
+        """--max-taps reached: save what the screen shows and stop. Nothing is undone: what a second tap does is not known."""
+        self.save(frame, 'final.png')
+        t = r['target']
+        raise ProbeDone(f'PROBE DONE after {self.pad.tile_taps} tap(s) (--max-taps {self.pad.max_taps}): {self.units_text_taken()} selected; the panel shows '
+                        f'{self.need_key()} {r[self.need_key()]:,} (start {self.base[self.need_key()]:,}), fee {r["fee"]}, level {t["level"]}/{t["max_level"]}, '
+                        f'強化經驗加成 {r["bonus_percent"]}; final.png shows the tile mark. NOT learned: what a second tap on the same tile does, '
+                        f'and whether a tap can be undone. Nothing was undone. {USER_ONLY}')
+
+    def units_text_taken(self):
+        return ', '.join(f'{u["value"]:,} (col {u["col"]})' for u in self.stack) or 'no unit'
+
     def unselect_all(self):
         """Tap the selected tiles again, last first, and check each step on the panel. True when the panel is back at the start."""
         frame = self.wait_for('growth', 'before the undo', max_s=SCREEN_MAX)
@@ -710,7 +741,17 @@ class Growth:
         return r[self.need_key()] == self.base[self.need_key()] and r['fee'] == self.base['fee']
 
     # --- modes
+    def check_version(self):
+        """The installed game (adb dumpsys, read only) must be the version of the points table: a new game version can move buttons that
+        the pixel anchors do not see (顯示所有 moved in 2026.701 while the anchors still matched)."""
+        got = self.version_fn()
+        if got != POINTS.version:
+            raise Stop(f'the installed game is {got!r}, the points table is for {POINTS.version}: no input sent. Run layout.py status --serial SERIAL '
+                       'and tour the route again (growth/points.json)')
+        self.say(f'game version {got} = points table {POINTS.version}')
+
     def go(self):
+        self.check_version()
         frame = self.frame()
         kind = classify(frame)
         if self.dry:
@@ -767,7 +808,7 @@ class Growth:
                 problem += f' (the panel still shows the start level {base_level}: it may not show the level after fusion at all)'
         if problem:
             raise Hold(f'{problem}. NOTHING was deselected. Selected: {self.units_text()}. final.png shows the screen. '
-                       'The 確定 button was NOT pressed: look at the screen, clear the selection by hand or leave with the back arrow; do NOT press 確定 unless you accept this level')
+                       f'The 確定 button was NOT pressed. {USER_ONLY}')
         self.say(f'PREVIEW OK: the game shows Lv {level}, inside the window Lv {w["level_min"]}..{w["level_max"]}')
 
     def dry_run(self, frame, kind):
@@ -813,6 +854,12 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
     if any(run_dir.iterdir()):
         raise PlanError(f'{run_dir} is not empty: use a new run folder')
     g = Growth(dev, plan, run_dir, reader, dry=dry, max_taps=max_taps, **kw)
+    if g.tap_rule not in (None,) + TAP_RULES:
+        raise PlanError(f'--tap-rule must be one of {TAP_RULES}')
+    multi = [s for s in plan['selection'] if s['count'] > 1]
+    if max_taps > 1 and multi and g.tap_rule != 'add':
+        raise PlanError(f'tile {multi[0]["tile"]} needs {multi[0]["count"]} units: a second tap on a selected tile is needed, and what it does is not known '
+                        '(it may remove the unit). Use a plan with one unit per tile, or --tap-rule add once someone has SEEN a second tap add a unit')
     try:
         if plan_sha:
             g.say(f'plan file sha256 {plan_sha} (compare it with the file you approved)')
@@ -823,6 +870,9 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
     except Hold as exc:      # window plan, the game's preview level is not accepted: the selection stays as it is
         g.say(f'HOLD: {exc}')
         return 6, g
+    except ProbeDone as exc:
+        g.say(str(exc))
+        return 7, g
     except (Stop, sb.ScanStop) as exc:
         g.say(f'STOPPED: {exc}')
         if g.pad.tile_taps == 0:
@@ -835,23 +885,27 @@ def run(plan, run_dir, dev, *, dry=False, max_taps=MAX_TAPS_DEFAULT, reader=None
                     g.say('the last tap showed no selection and the panel shows the start values: nothing is selected')
                     return 4, g
                 g.say('the panel does not show the start values after a tile tap')
-                g.say(f'SELECTION MAY BE LEFT ON THE SCREEN: look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+                g.say(f'SELECTION MAY BE LEFT ON THE SCREEN. {USER_ONLY}')
                 return 5, g
-            try:
-                if g.unselect_all():
-                    g.say('UNDONE: every selected unit was tapped again; the panel is back at the start values; nothing is selected')
-                    return 4, g
-                g.say('UNDO INCOMPLETE: the panel does not show the start values')
-            except (Exception, KeyboardInterrupt) as exc2:
-                g.say(f'UNDO FAILED: {type(exc2).__name__}: {exc2}')
-        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known): look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+            if g.tap_rule != 'toggle':
+                g.say('NO UNDO: what a second tap on a selected tile does is not known (it may add a unit), so the tool never taps a tile again '
+                      '(--tap-rule toggle is for an operator who has seen a second tap remove the unit)')
+            else:
+                try:
+                    if g.unselect_all():
+                        g.say('UNDONE: every selected unit was tapped again; the panel is back at the start values; nothing is selected')
+                        return 4, g
+                    g.say('UNDO INCOMPLETE: the panel does not show the start values')
+                except (Exception, KeyboardInterrupt) as exc2:
+                    g.say(f'UNDO FAILED: {type(exc2).__name__}: {exc2}')
+        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known). {USER_ONLY}')
         return 5, g
     except (Exception, KeyboardInterrupt) as exc:     # any other error after the first input: never exit 2 ("nothing sent"), never a bare traceback
         g.say(f'ERROR {type(exc).__name__}: {exc}')
         if g.pad.tile_taps == 0:
             g.say('no material was tapped: nothing is selected')
             return 3, g
-        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known, maybe more): look at the screen, clear it by hand or leave with the back arrow; do NOT press 確定')
+        g.say(f'SELECTION MAY BE LEFT ON THE SCREEN ({len(g.stack)} units known, maybe more). {USER_ONLY}')
         return 5, g
     finally:
         g.close_log()
@@ -872,8 +926,10 @@ def main(argv=None):
     p.add_argument('--approved-by', help='who approved the exact cards and operation, with the date')
     p.add_argument('--name', help='card name to cross-check on the popup')
     p.add_argument('--out', type=Path)
-    p.add_argument('--max-taps', type=int, help='most material taps; default 1 (a probe: one verified tap, then the undo)')
-    p.add_argument('--proven', action='store_true', help=f'allow the full plan (up to {MAX_TAPS_DEFAULT} taps) once a probe run has shown the tap, the mark and the undo on the phone')
+    p.add_argument('--max-taps', type=int, help='most material taps; default 1 (the probe: ONE tile, ONE tap, read, stop, exit 7, nothing undone)')
+    p.add_argument('--proven', action='store_true', help=f'allow the full plan (up to {MAX_TAPS_DEFAULT} taps) once a probe run has shown what ONE tap does (mark, Exp, level)')
+    p.add_argument('--tap-rule', choices=TAP_RULES, help='what a SECOND tap on a selected tile does, only when someone has SEEN it: add (adds a unit: counts above 1 allowed, '
+                   'no undo) or toggle (removes the unit: counts must be 1, a stop undoes by tapping again). Not given = unknown: one tap per tile, never a tap again')
     p.add_argument('--allow-wifi', action='store_true')
     p.add_argument('--wifi-capture-limit', type=float, default=sb.WIFI_CAPTURE_LIMIT)
     a = p.parse_args(argv)
@@ -917,7 +973,7 @@ def main(argv=None):
         plan = load_plan(json.loads(a.plan.read_text(encoding='utf-8')))
         dev = sb.Device(allow_wifi=a.allow_wifi, capture_limit=a.wifi_capture_limit)
         taps = a.max_taps if a.max_taps is not None else (MAX_TAPS_DEFAULT if a.proven else 1)
-        code, _ = run(plan, a.run, dev, dry=a.dry, max_taps=taps, plan_sha=hashlib.sha256(a.plan.read_bytes()).hexdigest())
+        code, _ = run(plan, a.run, dev, dry=a.dry, max_taps=taps, plan_sha=hashlib.sha256(a.plan.read_bytes()).hexdigest(), tap_rule=a.tap_rule)
         return code
     except (PlanError, OSError, ValueError, KeyError) as exc:
         print(f'STOPPED: {exc}', file=sys.stderr)

@@ -11,7 +11,7 @@
   },
   "route": [
     "1 backpack_open (city) > 2 grid_to_top (grid) > 3 grid_scroll (grid, until the card row shows) > 4 cell longpress (grid: read the card number on the detail page) > 5 detail_back > 6 cell tap (card menu) > 7 popup_fusion > 8 tab_level > 9 show_all > 10 tile taps (one per unit) > STOP before 確定 (the user presses it)",
-    "way out without 確定: growth_back_arrow (grid again), or popup_close from the card menu; a selection is cleared by tapping the tiles again, or by leaving with growth_back_arrow"
+    "way out: only when the USER says so: growth_back_arrow (grid again) or popup_close from the card menu. After exit 5, 6 or 7 a selection is on the screen: only the USER presses 確定 and decides to leave; the operator touches nothing, takes a screenshot, reports and waits. A tile is never tapped a second time (what that does is not known)"
   ],
   "points": {
     "backpack_open": {
@@ -71,7 +71,7 @@
     },
     "tile": {
       "kind": "tap", "screen": "growth", "driver": "growth.py", "xy": null, "zone": [30, 520, 1050, 1665],
-      "check": "the tile (Exp value, attribute, owned count) is read and equals the plan BEFORE the tap; the panel Exp must change by the planned value after it; no other tile may change; the point is never inside a forbidden zone",
+      "check": "the tile (Exp value, attribute, owned count) is read and equals the plan BEFORE the tap; the panel Exp must change by the planned value after it; no other tile may change; the point is never inside a forbidden zone. A tile is tapped once unless --tap-rule add: what a second tap on a selected tile does is not known (add a unit or remove it)",
       "seen": "never recorded on the phone (first live use = --max-taps 1 probe)"
     },
     "list_scroll": {
@@ -83,7 +83,7 @@
     "growth_back_arrow": {
       "kind": "tap", "screen": "growth", "driver": "operator", "xy": [108, 293],
       "label": {"text": "選擇素材", "region": [150, 262, 500, 330]},
-      "check": "growth screen with nothing selected (panel at the start values) or after the selection was cleared",
+      "check": "growth screen with NOTHING selected (panel at the start values): seen live only so. With a selection on the screen (exit 5, 6, 7) NOT seen: the operator does not tap it, the USER decides",
       "seen": "sun-play/daji/actions.log 06-before (back from 選擇素材 to the grid, nothing selected); places.md: back arrow 108,293"
     }
   },

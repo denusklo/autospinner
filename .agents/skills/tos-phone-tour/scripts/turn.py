@@ -25,6 +25,7 @@ import route_limit
 import screen
 import stage_plan
 import status
+import team_profile
 import wave_id
 
 HERE = Path(__file__).resolve().parent
@@ -68,6 +69,9 @@ def options(args):
     p.add_argument('--time-cut-ms', type=int, help='Arena only (work order 72): the move time of a defender with the hourglass icon (a time cut), in ms, from 1000 to 4999, read from its skill text. The only way past that icon: a plan field or --move-time-ms is not enough. Used as the move time of that wave (the shorter of it and the move time of the run).')
     p.add_argument('--mech-read', help='Work order 75: what the operator read for ONE move of a wave with a `mechanics` field (layers=7,marked=8, flow=water, attacks=1, survives=yes). Needs --plan and --max-turns 1; without it such a wave stops with plan_handoff:<mechanic>:read.')
     p.add_argument('--dissolve-later', help='Work order 86: the shocked rune(s) of this move, cells COL,ROW or COL,ROW+COL,ROW (the enemy skill: a shocked rune that is not dissolved = no damage, and no first-batch group of its colour). The rune must dissolve in batch 2 or later; use with --first-wave-no X. The cell changes every turn, so it holds for ONE move: needs --max-turns 1 (autospin.js --dissolve-later; no stage-plan field).')
+    p.add_argument('--team', dest='team_id', help='Work order 87: the team profile (teams/ID.json, `team_profile.py --help`): sets the route limit, the default solver flags and the move time default of the team, prints ONE TEAM line to the log. A stub, an incomplete profile (without --team-incomplete-ok) and a team with a touch rule that the solver cannot plan (hand_route) are refused. A plan may name its profile (team_profile).')
+    p.add_argument('--use-team-ignores', action='store_true', help='Work order 87: relax a defender demand ONLY for the PROVEN ignores of the team profile (today: the greyed shape shield). Default: the strict demand. Needs --team or a plan with team_profile.')
+    p.add_argument('--team-incomplete-ok', action='store_true', help='Work order 87: accept a team profile whose text_complete is false (unread rules may apply).')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
     # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
@@ -112,9 +116,24 @@ def options(args):
                 raise ValueError('Invalid or repeated --' + name)
             a.flags.append(f'--{name}={values[0]}')
     a.move_limit = int(a.max_path[0]) if a.max_path else None
+    # Work order 87: the team profile (--team, or the plan field team_profile). A stub, an incomplete profile and a hand-route team stop here, before any capture.
+    team_id = a.team_id
+    if a.stage and a.stage.get('team_profile'):
+        if team_id and team_id != a.stage['team_profile']: raise ValueError(f"--team {team_id} differs from the team_profile {a.stage['team_profile']} of the plan")
+        team_id = a.stage['team_profile']
+    a.use_team_ignores = bool(a.use_team_ignores or (a.stage and a.stage.get('use_team_ignores')))
+    a.team, a.team_route_limit = None, None
+    if team_id:
+        try: a.team = team_profile.for_tools(team_id, a.team_incomplete_ok)
+        except team_profile.TeamError as e: raise Stop(str(e) if str(e).startswith('hand_route') else f'team_profile:{e}') from e
+        a.team_route_limit = team_profile.route_limit(a.team)
+        typed = {f.partition('=')[0][2:] for f in a.flags}
+        a.flags = [f'--{k}={v}' for k, v in team_profile.merge_flags(a.team, dict.fromkeys(typed)).items()] + a.flags   # typed flags win (and a typed target removes the profile's target); the profile is the lowest priority
+        if a.team['defaults']['combo_policy'] == 'off' and not any(f.startswith('--combo-policy=') for f in a.flags): a.flags.append('--combo-policy=off')
+    elif a.use_team_ignores: raise ValueError('--use-team-ignores needs a team profile (--team ID or a plan with team_profile).')
     # Work order 59: the route limit in cells comes from the move time and the profile of the drag (route_limit.py); the profile is
     # known in run_turns, so the limit is computed there. Here only the move time is read and checked.
-    a.move_time = a.move_time_ms if a.move_time_ms is not None else (a.stage or {}).get('move_time_ms')
+    a.move_time = a.move_time_ms if a.move_time_ms is not None else ((a.stage or {}).get('move_time_ms') or (team_profile.move_time_ms(a.team) if a.team else None))
     if a.time_cut_ms is not None:
         if not 1000 <= a.time_cut_ms < route_limit.DEFAULT_MOVE_TIME_MS:
             raise ValueError('--time-cut-ms must be from 1000 to 4999 (the hourglass shortens the move time).')
@@ -142,8 +161,10 @@ def apply_wave(a,n):
     w=a.stage['waves'][n-1]
     a.wave=n  # Record the identified wave even when it requires a handoff.
     if w['mode']!='ordinary': raise Stop(stage_plan.handoff(a.stage,w))
-    flags=a.stage['defaults'] | w['solver']
+    plan_flags=a.stage['defaults'] | w['solver']
+    flags=(team_profile.merge_flags(a.team,plan_flags) if getattr(a,'team',None) else {}) | plan_flags   # work order 87: the team profile is the lowest priority (and adds no second target)
     a.flags=[f'--{k}={v}' for k,v in flags.items()]
+    if getattr(a,'team',None) and a.team['defaults']['combo_policy']=='off': a.flags.append('--combo-policy=off')
     a.move_limit=int(flags['max-path']) if 'max-path' in flags else None
     # Work order 59: beam and max-path of a plan are the FIRST search only. The ladder widens it by itself (--ladder); max-path stays
     # a cap of the route (passed as --max-moves), so a plan that asks for short routes never gets a longer one.
@@ -2107,6 +2128,11 @@ def defender_flags(a, frame, record, seen, adb=None):
         stop = False
     else:
         stop = reading.stop
+        relaxed = team_profile.relax(getattr(a, 'team', None), reading, getattr(a, 'use_team_ignores', False)) if stop else None
+        if relaxed:   # work order 87: the ONLY relaxation of a defender demand by a team profile (proven ignore + greyed icon + the flag)
+            stop = False
+            record['team_relax'] = relaxed.key
+            if first: drag.emit(sys.stderr, relaxed.line())
     if first:
         drag.emit(sys.stderr, reading.line().replace('DEFENDER ', f'DEFENDER wave {a.wave}/{len(a.stage["waves"])}: ', 1))
     if stop:
@@ -2160,7 +2186,7 @@ def run_turns(a, adb, output, profile, session):
         stem = f'turn-{sent+1:03}'
         image = output / (stem + '.png')
         plan = output / (stem + '.log')
-        record = dict(turn=sent+1, sent=sent, seconds={}, flags=a.flags, image=image.name,
+        record = dict(turn=sent+1, sent=sent, seconds={}, flags=a.flags, image=image.name, team=a.team['id'] if getattr(a, 'team', None) else None,
                       wave_ref=str(a.wave_ref), touch_profile=profile.name, touch_profile_why=profile.why, down_attempted=False)
         if book: record.update(stage=a.stage['id'],wave=a.wave)
         attempt = drag.Attempt()
@@ -2280,6 +2306,7 @@ def run_turns(a, adb, output, profile, session):
                     sleep_ms = route_limit.device_sleep_ms(adb, profile)
                     room = route_limit.max_moves(a.wave_move_time, profile, sleep_ms)   # what the move time and the profile allow
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
+                    if getattr(a, 'team_route_limit', None): limit = min(limit, a.team_route_limit)   # work order 87: the route limit of the team profile is a cap, never a larger room
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
                     path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen, **shielded}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen or shielded else []), *([shielded] if shielded else []))   # the cells only when there are marks (a test double of dry() takes none)   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
@@ -2458,6 +2485,10 @@ def main(args):
         adb = drag.adb_command()
         output = a.run_dir / ('turn-loop-' + uuid4().hex)
         output.mkdir()
+        if a.team:   # work order 87: ONE TEAM line in the log: id, what is applied, the rules in force, the ignores
+            line = team_profile.team_line(a.team, a.use_team_ignores)
+            drag.emit(sys.stderr, line)
+            with (output/'actions.log').open('a', encoding='utf-8') as f: print(line, file=f)
         os.environ['TOS_JUDGE_RUN'], os.environ['TOS_JUDGE_TURN'] = str(a.run_dir), output.name   # work order 76: where a provisional judge answer was used (judge_store.context)
         result = run(a, adb, output)
     except Stop as e:

@@ -1,0 +1,374 @@
+{
+ "version": 1,
+ "id": "1-1",
+ "name": "Team slot 1-1: 希望吞蝕 ‧ 潘朵拉 (Pandora team)",
+ "kind": "slot",
+ "slot": "1-1",
+ "stub": false,
+ "leader": {
+  "name": "希望吞蝕 ‧ 潘朵拉",
+  "card": 2860,
+  "skill": "萬惡之源 ‧ 災厄"
+ },
+ "members": [
+  {
+   "slot": 2,
+   "name": "奏響世界之音 ‧ 莎娜",
+   "card": 1869
+  },
+  {
+   "slot": 3,
+   "name": "妖舞焰花 ‧ 芙拉",
+   "card": 2323
+  },
+  {
+   "slot": 4,
+   "name": "情深狐思 ‧ 蘇妲己",
+   "card": 2185
+  },
+  {
+   "slot": 5,
+   "name": "藍海魅槍兵 ‧ 丹尼絲",
+   "card": 2036
+  }
+ ],
+ "helper": {
+  "mode": "choose",
+  "card": 2860,
+  "name": "希望吞蝕 ‧ 潘朵拉",
+  "accept": [
+   2860
+  ],
+  "rule": "The helper dialog name decides, never the portrait (work order 86).",
+  "note": "Official or guild 希望吞蝕 ‧ 潘朵拉 (Lv 99, Dual Max) in the arena battles of 2026-12-12 and the 10-stamina stages of 2026-12-13; its dialog was read before 選擇 each time."
+ },
+ "battle_hp": [
+  {
+   "value": 12926,
+   "where": "戰鬥準備 team HP (生命力) of team 1-1",
+   "source": "phone/screenshots/sat-1212/218-after.png"
+  },
+  {
+   "value": 205643,
+   "where": "battle HP in 一秒分離術 地獄級 (2026-12-04, with the official Pandora helper)",
+   "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+  }
+ ],
+ "read": {
+  "date": "2026-12-12",
+  "frames": [
+   "phone/screenshots/sat-1212/218-after.png (戰鬥準備 with the 1-1 strip and the leader panel)",
+   "phone/screenshots/team-skills-20261204-000157/ (s1..s6-after-text.png, base.jpg, six-cancels.jpg)"
+  ],
+  "text_complete": false,
+  "gaps": [
+   "The 戰友技能 and 隊伍技能 tabs of 戰鬥準備 and the battle-menu TEAM/CRAFT pages of team 1-1 were never recorded (reading rule not applied): the team skill of 潘朵拉 or a section about touched runes may exist.",
+   "The member actives are English paraphrases of the dialogs of 2026-12-04 (with wiki text in part); the Chinese text and the cards 1869, 2323, 2185, 2036 are from that report. CDs at entry were never read for the arena or a PvE stage.",
+   "The attack number of the first leader line is hidden by an icon in the frame."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "萬惡之源 ‧ 災厄 (leader skill; the first screen is all of it)",
+    "text": "隊伍成員 [icon]攻擊力，生命力及回復力 3.5 倍",
+    "source": "phone/screenshots/sat-1212/218-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "萬惡之源 ‧ 災厄 (leader skill; the first screen is all of it)",
+    "text": "移動符石時間 必延 2 秒",
+    "source": "phone/screenshots/sat-1212/218-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "萬惡之源 ‧ 災厄 (leader skill; the first screen is all of it)",
+    "text": "所有符石 兼具 300% 所有符石效果",
+    "source": "phone/screenshots/sat-1212/218-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "萬惡之源 ‧ 災厄 (leader skill; the first screen is all of it)",
+    "text": "連擊 (Combo) 數 ≥ 5：隊伍成員 攻擊力 5 倍",
+    "source": "phone/screenshots/sat-1212/218-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "萬惡之源 ‧ 災厄 (leader skill; the first screen is all of it)",
+    "text": "連擊 (Combo) 數 ≥ 5：[icon]成員 攻擊力 3 倍",
+    "source": "phone/screenshots/sat-1212/218-after.png",
+    "reading": "frame"
+   }
+  ],
+  "ally": [],
+  "team_skill": [],
+  "actives": [
+   {
+    "member": "希望吞蝕 ‧ 潘朵拉 (leader, slot 1)",
+    "name": "絕望的詛咒 ‧ 吞噬",
+    "text": "English paraphrase of the dialog (not the Chinese text): restores HP equal to 50,000x base team RCV and removes 亡命爆擊; replaces all runes with enhanced Elf runes of the team attributes and Heart; each bomb, weathered, electrified, frozen, petrified or weakened rune removed adds 1x to her attack (max 6x); for one turn the selected rune type gains 加護; all members make one extra attack of that attribute, Elves four more at 50 percent; selecting Heart makes the extra attacks non-attribute. CD 5/6 at that time.",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (phone/screenshots/team-skills-20261204-000157/s1-after-text.png, s1more-after-text.png)",
+    "reading": "summary"
+   },
+   {
+    "member": "奏響世界之音 ‧ 莎娜 (slot 2)",
+    "name": "元素的音韻",
+    "text": "English paraphrase: allows 12 seconds of free rune movement without a match resolving; for one turn the runes touched during the first move become enhanced Wood Elf runes; Wood and Elf members gain 2x attack and ignore 三屬盾 and 五屬盾. CD 6/7 at that time.",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (s2-after-text.png)",
+    "reading": "summary"
+   },
+   {
+    "member": "妖舞焰花 ‧ 芙拉 (slot 3)",
+    "name": "婀娜舞姿",
+    "text": "English paraphrase: for one turn Elves gain 1.6x attack and recovery and touched runes become Elf runes; if all members have equal base recovery at activation, touched runes become enhanced Elf runes and the effects last three turns. CD 5/6 at that time.",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (s3-after-text.png)",
+    "reading": "summary"
+   },
+   {
+    "member": "情深狐思 ‧ 蘇妲己 (slot 4)",
+    "name": "傾國傾城 · 魅術 / 醉迷眾生",
+    "text": "The live panel showed both names, the cooldowns (4/5 and 4/5) and the opening lines: the first allows 20 seconds of free movement without a match resolving. The rest of the report text is from the wiki and is NOT recorded here as a phone fact.",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (s4-after-text.png)",
+    "reading": "summary"
+   },
+   {
+    "member": "藍海魅槍兵 ‧ 丹尼絲 (slot 5)",
+    "name": "妖族紋章",
+    "text": "English paraphrase: select one rune type on the element circle; the skill explodes that type and replaces it with other types; for one turn the first falling runes are Elf runes and the move time extends to 12 seconds. CD 4/5 at that time.",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (s5-after-text.png)",
+    "reading": "summary"
+   },
+   {
+    "member": "希望吞蝕 ‧ 潘朵拉 (official helper, slot 6)",
+    "name": "絕望的詛咒 ‧ 吞噬",
+    "text": "Same skill and effects as slot 1 (dialog opened on its own). The helper carries 龍刻 【001】虛之狂暴龍紋; the red gauge with butterflies above the helper was not tapped.",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (s6-after-text.png)",
+    "reading": "summary"
+   }
+  ]
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "text only",
+   "source": "phone/screenshots/sat-1212/218-after.png (leader skill 「移動符石時間 必延 2 秒」)",
+   "value": 2
+  },
+  "touch_conversion": {
+   "status": "unread",
+   "source": "team skill tab not read",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "The leader text has no touch rule; the team skill tab was not read: unknown."
+  },
+  "turn_end_conversion": {
+   "status": "unread",
+   "source": "team skill tab not read",
+   "mode": "none",
+   "when": "never",
+   "result": "not read"
+  },
+  "badge": {
+   "status": "unread",
+   "source": "team skill tab not read; the arena boards of 2026-12-12 were played with the tools before work order 85 (no badge refusal noted)",
+   "expected": false,
+   "emblem": "none",
+   "count": 0,
+   "note": "unknown"
+  },
+  "runes_carry_all_effects": {
+   "status": "text only",
+   "source": "phone/screenshots/sat-1212/218-after.png (所有符石 兼具 300% 所有符石效果)",
+   "percent": 300,
+   "scope": "所有符石 300% of all rune effects"
+  },
+  "combo_bonuses": [
+   {
+    "what": "連擊 (Combo) 數 ≥ 5：隊伍成員攻擊力 5 倍 (a damage multiplier at 5 total combos)",
+    "counts_against_combo_shield": "not_applicable",
+    "status": "text only",
+    "source": "phone/screenshots/sat-1212/218-after.png",
+    "note": "the multiplier counts total combos, cascades included (spin.txt); first-batch shields count the first batch only"
+   },
+   {
+    "what": "龍脈儀 / 潘朵拉盒子: +6 combos per combo for 3 turns, outer columns sealed",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (a team ability of the official Pandora rules, not a card active; the gauge was never tapped)",
+    "note": "not tested against a shield"
+   }
+  ]
+ },
+ "ignores": {
+  "proven": [],
+  "greyed_only": [],
+  "proven_not": [],
+  "note": "The arena battles of 2026-12-12 had no greyed-icon reading (the library came later) and no ignore was tested. 莎娜 text: Wood and Elf members ignore 三屬盾 and 五屬盾 (while her active runs, never cast live)."
+ },
+ "prep": {
+  "label": "1-1",
+  "markers": [],
+  "leader_skill": "萬惡之源 ‧ 災厄",
+  "leader_cards": [
+   2860
+  ],
+  "helper_cards": [
+   2860
+  ]
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": null,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "Pandora needs at least 5 total combos for the large multiplier (spin.txt): the combo policy and --total-combos N+ count all batches. The move time +2 s is text only and is not added to the move time of the tools."
+ },
+ "actives": [
+  {
+   "member": "希望吞蝕 ‧ 潘朵拉 (leader)",
+   "name": "絕望的詛咒 ‧ 吞噬",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "5/6 not ready in 一秒分離術 boss bar 2 (2026-12-04)",
+     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+    },
+    {
+     "place": "arena",
+     "cd": "not read",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "element-circle",
+    "taps": 1,
+    "note": "tap 1 rune on the element circle"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "The leader and the helper are two separate skills with separate CDs."
+  },
+  {
+   "member": "奏響世界之音 ‧ 莎娜",
+   "name": "元素的音韻",
+   "cd_full": 7,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "6/7 not ready (2026-12-04)",
+     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": "12 s free move"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "妖舞焰花 ‧ 芙拉",
+   "name": "婀娜舞姿",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "5/6 not ready (2026-12-04)",
+     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "情深狐思 ‧ 蘇妲己",
+   "name": "傾國傾城 · 魅術 / 醉迷眾生",
+   "cd_full": 5,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "4/5 and 4/5 not ready (2026-12-04)",
+     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": "20 s free move"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "藍海魅槍兵 ‧ 丹尼絲",
+   "name": "妖族紋章",
+   "cd_full": 5,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "4/5 not ready (2026-12-04)",
+     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+    }
+   ],
+   "needs": {
+    "prompt": "element-circle",
+    "taps": 1,
+    "note": "select one rune type on the element circle"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "希望吞蝕 ‧ 潘朵拉 (helper)",
+   "name": "絕望的詛咒 ‧ 吞噬",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "5/6 not ready (2026-12-04)",
+     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md"
+    }
+   ],
+   "needs": {
+    "prompt": "element-circle",
+    "taps": 1,
+    "note": "tap 1 rune on the element circle"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  }
+ ],
+ "never": [
+  {
+   "rule": "Do not read a team change as done because the strip says 隊伍 1-1: switch with the strip icon and check label, leader panel and HP (team_profile.py check).",
+   "why": "on 2026-12-12 the screen showed 1-28 and the «« icon at the right end of the strip (1030,835) jumped to 1-1; a tap on the label opens the rename dialog.",
+   "source": "phone/screenshots/arena-task/SAT-REPORT.md (Step 2)"
+  }
+ ],
+ "results": [
+  {
+   "where": "Arena 2026-12-12 (towers 莫莉, homo erectus, 巧克力披薩, 独宠猪仔, 烏龜飛上天)",
+   "outcome": "won",
+   "note": "5 battles, 5 wins, scores 3202, 2972, 3162, 3227, 3152; rank 白金級 to 鑽石級; HP never below 92 percent; most waves by spin.sh and hand routes; the commander sent 3 GO/END waves (B2 W5, B3 W3, B5 W5) and the puzzle plates needed hand masks.",
+   "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+  },
+  {
+   "where": "3 ten-stamina stages (道具補充站, 海峽追蹤 初級, 激水狂飆 初級) with the Pandora helper",
+   "outcome": "cleared",
+   "note": "spin.sh only; one 魔法石 from 道具補充站.",
+   "source": "phone/screenshots/arena-task/SUN-PLAY-REPORT.md"
+  }
+ ]
+}

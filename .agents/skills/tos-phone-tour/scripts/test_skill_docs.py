@@ -111,7 +111,8 @@ KEY_OPTIONS = {
     'snap.sh': ['RUN_DIR'], 'step.sh': ['--scan-warnings'], 'prep.sh': ['RUN_DIR'], 'enter.sh': ['spends stamina'],
     'screen.py': ['--json', '--live'], 'ocr.py': ['--expect', '--region'],
     'stage_plan.py': ['--schema', 'WAVE FIELDS'], 'wave_id.py': ['record', 'identify'],
-    'turn.py': ['--plan', '--wave', '--max-turns', 'Exit codes'], 'spin.sh': ['--first-combos', '--dry'],
+    'turn.py': ['--plan', '--wave', '--max-turns', 'Exit codes', '--team', '--use-team-ignores'], 'spin.sh': ['--first-combos', '--dry', '--team'],
+    'team_profile.py': ['--schema', 'PRE-ENTRY CHECK', 'check', 'hand_route'],   # work order 87
     'drag.py': ['--capture-ref', '--plan-test', 'Exit codes'], 'freeze_live.py': ['--demo', '--fresh-limit', 'PvE'],
     'ask_user.py': ['--wait', '--card', 'RUNE STATES'], 'known_states.py': ['--crop', '--disguise-ruled-out'],
     'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'], 'layout.py': ['status', 'RE-TOUR', 'crop'], 'learn.py': ['answer', 'Which reader learns'],
@@ -236,11 +237,11 @@ class Wo83Facts(unittest.TestCase):
             self.assertIn('FIVE column taps', text, rel)
             self.assertNotIn('waits for ONE column tap', text, rel)
             self.assertNotIn('waits for one column tap', text, rel)
-        self.assertIn('FIVE column taps', self.text('docs/game/preset-teams.md'))
+        self.assertIn('FIVE column taps', self.text('.agents/skills/tos-phone-tour/teams/preset-tohka.json'))   # work order 87: the facts moved into the team profiles
 
     def test_touch_rule_names_the_existing_convert_flag(self):
         self.assertIn('--convert', (ROOT/'phone/autospin.js').read_text(encoding='utf-8'))
-        for rel in ('docs/game/preset-teams.md', 'docs/game/backlog.md'):
+        for rel in ('.agents/skills/tos-phone-tour/teams/preset-tohka.json', 'docs/game/backlog.md'):
             text = self.text(rel)
             self.assertIn('--convert', text, rel)
             self.assertIn('Not tried live', text.replace('not tried live', 'Not tried live'), rel)
@@ -274,9 +275,9 @@ class Wo83Facts(unittest.TestCase):
         self.assertIn('Lv x 100 x number of materials', self.text('.agents/skills/tos-backpack/SKILL.md').replace('card Lv x 100', 'Lv x 100'))
 
     def test_selection_prompt_wording_in_the_actives_list(self):
-        text = self.text('docs/game/preset-teams.md')
+        text = self.text('docs/game/preset-teams.md') + self.text('.agents/skills/tos-phone-tour/teams/preset-newbie.json')
         self.assertNotIn('a tap on a column opens a **selection prompt**', text)
-        self.assertIn('ONE column tap answers it', text)
+        self.assertIn('ONE column tap (selection prompt)', text)
 
 
 if __name__ == '__main__':

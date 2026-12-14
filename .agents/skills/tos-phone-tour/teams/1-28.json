@@ -1,0 +1,568 @@
+{
+ "version": 1,
+ "id": "1-28",
+ "name": "Team slot 1-28: 染香仙韻 ‧ 妲己 (fairy race, 3 races)",
+ "kind": "slot",
+ "slot": "1-28",
+ "stub": false,
+ "leader": {
+  "name": "染香仙韻 ‧ 妲己",
+  "card": 2962,
+  "skill": "傾國媚姿"
+ },
+ "members": [
+  {
+   "slot": 2,
+   "name": "情深狐思 ‧ 蘇妲己",
+   "card": 2185
+  },
+  {
+   "slot": 3,
+   "name": "希望吞蝕 ‧ 潘朵拉",
+   "card": 2860
+  },
+  {
+   "slot": 4,
+   "name": "罪愆篡改 ‧ 洛基",
+   "card": 2005
+  },
+  {
+   "slot": 5,
+   "name": "編號 8299 ‧ 南納",
+   "card": 2381
+  }
+ ],
+ "helper": {
+  "mode": "choose",
+  "card": 2860,
+  "name": "希望吞蝕 ‧ 潘朵拉",
+  "accept": [
+   2860,
+   2962
+  ],
+  "rule": "The helper dialog name decides, never the portrait (work order 86: helper.py reads the guild 染香仙韻 ‧ 妲己 No. 2962 as 2770, portrait score 0.86).",
+  "note": "Planned helper: 希望吞蝕 ‧ 潘朵拉 2860 (TEAM-1-28.md). In every battle of 2026-12-14 the list had no 潘朵拉 and the guild 染香仙韻 ‧ 妲己 (Lv 99, SKILL 10) was taken (arena: always; 海峽追蹤 高級), the official 染香仙韻 ‧ 妲己 in 激水狂飆 高級 (the guild one is gone after one use). The helper is required in the arena (「請先選擇戰友」)."
+ },
+ "battle_hp": [
+  {
+   "value": 14760,
+   "where": "戰鬥準備 arena, no helper chosen yet (生命力 on the screen)",
+   "source": "phone/screenshots/arena-1214/18.png"
+  },
+  {
+   "value": 17760,
+   "where": "戰鬥準備 arena with the guild helper 染香仙韻 ‧ 妲己",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (battle 1 to 5)"
+  },
+  {
+   "value": 15452,
+   "where": "戰鬥準備 of a PvE stage (海峽追蹤 高級) before the helper, and the 隊伍 screen",
+   "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md (stage 1); phone/screenshots/arena-task/TEAM-1-28.md"
+  },
+  {
+   "value": 1312681,
+   "where": "battle HP in the arena with the guild helper",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (battle 1, 2)"
+  },
+  {
+   "value": 1585833,
+   "where": "battle HP 海峽追蹤 高級 with the guild helper",
+   "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md (stage 1)"
+  },
+  {
+   "value": 1434406,
+   "where": "battle HP 激水狂飆 高級 with the official helper",
+   "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md (stage 2)"
+  }
+ ],
+ "read": {
+  "date": "2026-12-14",
+  "frames": [
+   "phone/screenshots/team-1-28/ (cN-page card pages, cN-act1/act2, lead, team-K panels, L2*, CT1-CT3.jpg, A1.jpg, A2.jpg)",
+   "phone/screenshots/arena-1214/18.png (戰鬥準備 with the team strip and the leader panel)"
+  ],
+  "text_complete": true,
+  "gaps": [
+   "The leader 隊伍技能 panel has 4 section headers (all transcribed). The texts of members 2 to 5 are OCR of the card pages and partly condensed in TEAM-1-28.md (reading ocr, brackets mark what the report cut): re-read them from the frames before you rely on a condition inside a bracket.",
+   "In battle 隊伍資訊 the section 「以 ≥2 個[妲己系]作成員」 is not shown (ARENA-1214-REPORT battle 1): whether its ignore of 連擊護盾 is active in battle is unseen."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "傾國媚姿 (leader skill)",
+    "text": "隊伍成員 ① 攻擊力 100 倍 ② 生命力及回復力 3.5 倍 ③ 無視連擊相等盾",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (picture A2.jpg); also the 戰鬥準備 panel phone/screenshots/arena-1214/18.png",
+    "reading": "frame"
+   },
+   {
+    "title": "傾國媚姿 (leader skill)",
+    "text": "移動符石時間必延 5 秒",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (picture A2.jpg); also the 戰鬥準備 panel phone/screenshots/arena-1214/18.png",
+    "reading": "frame"
+   },
+   {
+    "title": "傾國媚姿 (leader skill)",
+    "text": "連擊 (Combo) 時攻擊力提升 300%",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (picture A2.jpg); also the 戰鬥準備 panel phone/screenshots/arena-1214/18.png",
+    "reading": "frame"
+   },
+   {
+    "title": "傾國媚姿 (leader skill)",
+    "text": "根據隊伍成員種族數量：隊伍成員攻擊力，生命力及回復力增加 0.4 倍 (上限至 2.2 倍)",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (picture A2.jpg); also the 戰鬥準備 panel phone/screenshots/arena-1214/18.png",
+    "reading": "frame"
+   }
+  ],
+  "ally": [
+   {
+    "title": "戰友技能",
+    "text": "The ally adds no section in 隊伍資訊 (battle). With the guild helper 染香仙韻 ‧ 妲己 the team skill sections 以[染香綺狐]或[染香仙韻]作成員 count it as a member.",
+    "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (battle 1: 隊伍資訊 in battle)",
+    "reading": "summary"
+   }
+  ],
+  "team_skill": [
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "隊伍成員 ① 無視 指定形狀盾、固定連擊盾、指定減傷抗性敵技、符石禁咒及起結有序 ② 無視 燃燒、黏腐及瘴氣地型 ③ 對敵人的傷害 5 倍 ④ 不會進入 疲憊、休眠、風壓、麻痺、沉默及技能封鎖狀態",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "觸碰電擊仍可移動符石；灼熱地型傷害轉化為生命力；解除 碎裂、暴風、連環光牢及結界地型",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "所有符石兼具 300% 所有符石效果；所有種族符石兼具 100% 所有種族符石效果",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "受到致命傷害：召喚師不會死亡",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "每消除 1 粒符石：隊伍成員攻擊力增加 0.2 倍 (上限至 5 倍)",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "隊伍成員種族的數量 ≥ 3：獲得以下效果：進場及首回合結束時：隊伍成員 ① 技能 CD - 8 ② 技能 EP 回滿；反之：進場及首回合結束時：[妖精]成員 ① 技能 CD - 8 ② 技能 EP 回滿",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作隊長",
+    "text": "進場時或回合結束時：將所有符石轉化為強化符石；將所有符石添加為[妖精]符石",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作成員",
+    "text": "隊伍成員無視火焰地型及反饋；[妲己]儲存回血溢出值 (上限 1 億點)；[妲己]於本回合發動主動技能：我方發動攻擊前：隊長對敵人造成累計回復生命力的數值 × 1 萬倍無屬性的傷害 1 次 (重置累計回復生命力數值；此傷害無視強化突破及防禦力)；回合結束時：[妲己]技能 CD - 2",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[染香綺狐]或[染香仙韻]作成員",
+    "text": "[妲己]獲得狐仙惑夢模式；累計消除[妖精]符石數量 ≥ 20：轉換為狐仙惑夢模式；召喚師死亡後：重置累計消除[妖精]符石數量，轉換為初始模式",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以 ≥ 2 個[妲己系 7 cards]作成員",
+    "text": "① 三圍基值 1.5 倍 ② 無視連擊護盾；進場時：技能 CD - 8",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (frames phone/screenshots/team-1-28/CT1-CT3.jpg, CT*/A*.jpg)",
+    "reading": "frame"
+   }
+  ],
+  "actives": [
+   {
+    "member": "2962 染香仙韻 ‧ 妲己",
+    "name": "惑世迷心咒 (ACT I, CD 7, SLv 9)",
+    "text": "點選元素法陣上的符石 2 次 ▍1 回合內 隊伍成員無視攻前盾及首消粒數盾；發動技能時或回合結束時：移除所有符石，掉落固定版面符石 (點選的符石種類[妖精]強化符石)；(隊中只有[妖精]成員 / 隊伍成員種族的數量 ≥ 3)：效果的持續時間更改為 3 回合 ◆ 使敵人進入魅惑狀態，持續 1 回合：使敵方互相攻擊或自我攻擊 1 次；(same condition) 3 回合",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (picture A1.jpg)",
+    "reading": "frame"
+   },
+   {
+    "member": "2962 染香仙韻 ‧ 妲己",
+    "name": "絕色幻陣 (ACT II, CD 6)",
+    "text": "1 回合內 隊伍成員無視反首消符石盾、指定連擊法印及符石連擊零化；首批符石：所有符石 1 粒即可發動消除；(same condition) 隊伍成員無視首消相同種類盾及首消不同種類盾；移動符石時：將觸碰的符石添加為[妖精]符石；(same condition) 效果的持續時間更改為 2 回合",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (picture L2.jpg)",
+    "reading": "frame"
+   },
+   {
+    "member": "2185 情深狐思 ‧ 蘇妲己",
+    "name": "傾國城 ‧ 魅術 (ACT I, CD 5)",
+    "text": "20 秒內，可任意移動符石而不會發動消除；1 回合內：每消除 1 粒符石 (上限至 30 粒)：隊伍成員攻擊力增加 0.3 倍 (上限至 10 倍)；移動符石時：將觸碰的符石轉化為強化符石",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR)",
+    "reading": "ocr"
+   },
+   {
+    "member": "2185 情深狐思 ‧ 蘇妲己",
+    "name": "醉迷生… (ACT II, CD 5)",
+    "text": "1 回合內 所有符石兼具 100% 所有符石效果；(隊中只有[…]成員 / 隊伍有 ≥ 4 個種族的成員)：100% 迴避每個敵人的所有攻擊；反之：100% 迴避敵人的首次攻擊",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR; the skill name is cut in the report)",
+    "reading": "ocr"
+   },
+   {
+    "member": "2860 希望吞蝕 ‧ 潘朵拉",
+    "name": "希望的咒 ‧ 吞噬 (CD 6)",
+    "text": "I. 回復隊伍回復力基值 50,000 倍的生命力 II. 解除「亡命爆擊」 III. 移除所有符石 → 掉落「隊伍成員屬性及心」妖族強化符石 IV. 若有移除爆破炸彈、風化、電擊、凍結、石化或弱化符石 → 每移除 1 粒 自身攻擊力提升 1 倍 (5 粒最大 6 倍) ▍1 回合內 點選元素法陣上的符石 1 次：將該種符石添加為「加護符石」；所有成員追打該屬性攻擊 1 次；妖精類成員以 50% 攻擊力追打該屬性攻擊 4 次 (若點選的為心符石：追打無屬性)",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR)",
+    "reading": "ocr"
+   },
+   {
+    "member": "2005 罪愆篡改 ‧ 洛基",
+    "name": "終焉啟示 ‧ 神諭 (ACT I, CD 6)",
+    "text": "點選場上的符石 3 次 ▍1 回合內 隊伍成員攻擊力及回復力 2 倍；無視二屬盾、三屬盾、四屬盾及五屬盾；增加 8 連擊 (Ex. Combo、Combo)；(隊長為[…]成員：隊伍成員無視全消盾)；(…)：移除點選的種類符石，掉落自身屬性強化符石；反之：將點選的種類符石轉化為自身屬性強化符石",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR; the conditions in brackets are cut in the report)",
+    "reading": "ocr"
+   },
+   {
+    "member": "2005 罪愆篡改 ‧ 洛基",
+    "name": "不死神授 ‧ 攻 (ACT II, CD 6)",
+    "text": "1 回合內 攻擊力及回復力 2 倍；無視固定連擊盾；掉落的符石以強化符石代替；消除符石：獲得強減傷至 0",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR)",
+    "reading": "ocr"
+   },
+   {
+    "member": "2381 編號 8299 ‧ 南納",
+    "name": "水淹木林 (CD 7)",
+    "text": "I. 將所有符石轉化為強化符石 ▍1 回合內 II. 連擊 (Combo) 數目增加 6 III. 水屬性傷害可克制木屬性目標 IV. 若隊長及戰友均為「代偶條」成員 → 連擊數目增加 15",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR)",
+    "reading": "ocr"
+   }
+  ]
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "text only",
+   "source": "phone/screenshots/arena-task/TEAM-1-28.md (leader skill 「移動符石時間必延 5 秒」, also on phone/screenshots/arena-1214/18.png)",
+   "value": 5
+  },
+  "touch_conversion": {
+   "status": "text only",
+   "source": "phone/screenshots/arena-task/TEAM-1-28.md (what changes the BOARD: \"No first N touched runes become the start type\")",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "The passive team skill converts no touched rune. While 2962 ACT II (touched -> fairy) or 蘇妲己 ACT I (touched -> enhanced) is running, touched runes convert; no active was ever cast live."
+  },
+  "turn_end_conversion": {
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (every board all 30 cells badge, battle 1 to 5); phone/screenshots/arena-task/HIGH-STAGES-REPORT.md (16 tool turns, BADGE_READ 30 butterfly)",
+   "mode": "all_enhanced_race",
+   "when": "entry_and_every_turn",
+   "result": "進場時或回合結束時：將所有符石轉化為強化符石；將所有符石添加為[妖精]符石"
+  },
+  "badge": {
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md (badge gate, both stages: tool board = commander reading on every turn; lowest share 0.785)",
+   "expected": true,
+   "emblem": "butterfly",
+   "count": 30,
+   "note": "Every cell is an enhanced fairy rune with the butterfly badge, also at the start of the wave. The older reports call it \"eye-badge\": the emblem of the fairy race is the butterfly (rune-states.md)."
+  },
+  "runes_carry_all_effects": {
+   "status": "text only",
+   "source": "phone/screenshots/arena-task/TEAM-1-28.md (team skill: 所有符石兼具 300% 所有符石效果)",
+   "percent": 300,
+   "scope": "所有符石 300% of all rune effects; 所有種族符石 100% of all race rune effects. Effect on N屬盾: see ignores (五屬盾 proven not)."
+  },
+  "combo_bonuses": [
+   {
+    "what": "leader skill 連擊 (Combo) 時攻擊力提升 300% (damage multiplier, not extra combos)",
+    "counts_against_combo_shield": "not_applicable",
+    "status": "text only",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md",
+    "note": "a multiplier of the damage; it adds no combo to a combo shield"
+   },
+   {
+    "what": "洛基 ACT I 增加 8 連擊 and 南納 水淹木林 連擊數目增加 6 (active only)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/arena-task/TEAM-1-28.md",
+    "note": "never cast live; whether an added combo counts against 固定連擊盾 or a floor is not known (WO87 rule: assume real combos only)"
+   }
+  ]
+ },
+ "ignores": {
+  "proven": [
+   {
+    "key": "shape-shield",
+    "item": "指定形狀盾 (also the strict variant 不可連同形狀外旁邊的符石)",
+    "evidence": [
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 1 wave 1 (林黛玉): commander move, shape not followed, enemy dead",
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 4 wave 1 and battle 5 wave 1 (洛基, shape greyed): plain move, dead",
+     "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md 激水狂飆 高級 wave 6 (美狄亞, strict shape, title and icon greyed): plain 6+ combos, dead in one move",
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md afternoon battle 1 wave 5 (弦力熊 ‧ 雲陽, strict same-colour shape): plain 7-combo move killed it"
+    ],
+    "note": "The icon and the title are greyed in the defender dialog. The tools still stop on a shape plate or outline (puzzle_outline_uncertain): turn.py --use-team-ignores lifts only the defender stop; the board reader may still refuse an outline board."
+   },
+   {
+    "key": "n-colour-shield-4",
+    "item": "四屬盾",
+    "evidence": [
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 2 wave 4 (羅莎莉雅): only 2 Light on the board, plain 7-combo move killed it",
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 4 wave 3 (祝融): only 2 Light on the board, plain move killed it"
+    ],
+    "note": "UNRELIABLE: two cases only, both with a board that could not form the fourth colour. The sibling 五屬盾 failed once (see proven_not). The tools do NOT relax this one: play the colours."
+   }
+  ],
+  "greyed_only": [
+   {
+    "key": "fixed-combo-shield",
+    "item": "固定 6 連擊盾 (greyed title)",
+    "evidence": [
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 3 wave 5, battle 4 wave 4, battle 5 wave 4: every move had a first batch of 6",
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md afternoon battle 3 wave 5 and battle 4 wave 1 played --first-combos 6"
+    ],
+    "note": "A sign only: the ignore was never tested (every move met the condition)."
+   },
+   {
+    "key": "start-end",
+    "item": "起結有序 (greyed title and icon)",
+    "evidence": [
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 2 wave 5, battle 4 wave 2, battle 5 wave 2: every move started on GO and ended on END"
+    ],
+    "note": "A sign only. The GO and END marks are read by the tools as before."
+   },
+   {
+    "key": "sticky",
+    "item": "黏腐 / 夸父 sticky cells (greyed splash)",
+    "evidence": [
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md night battle 4 wave 5, battle 5 wave 5: two cells stuck, the routes avoided them"
+    ],
+    "note": "A sign only. Still a stop in the tools."
+   },
+   {
+    "key": "shatter",
+    "item": "碎裂 (greyed title)",
+    "evidence": [
+     "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md 激水狂飆 高級 wave 8 (奎內塞): the title greyed, no shattered cell on the board"
+    ],
+    "note": "A sign only; the text 「解除 碎裂」 matches."
+   }
+  ],
+  "proven_not": [
+   {
+    "key": "n-colour-shield-5",
+    "item": "五屬盾 (same-time five colours)",
+    "evidence": [
+     "phone/screenshots/arena-task/ARENA-1214-REPORT.md afternoon battle 2 wave 4 (喀耳刻): a plain 7-combo move with 1 Wood on the board did NO damage; --first-wave-have w,f,g,l,d killed it"
+    ],
+    "note": "The night battle 3 wave 4 (only 2 Light, plain move killed it) pointed the other way: it was true four times and false once. Assume NOT ignored: play all five colours."
+   }
+  ],
+  "note": "The title of a skill is greyed in the dialog when the team text names it. That is a sign, not proof (greyed_only). N屬盾 titles are NOT greyed."
+ },
+ "prep": {
+  "label": "1-28",
+  "markers": [],
+  "leader_skill": "傾國媚姿",
+  "leader_cards": [
+   2962,
+   2770
+  ],
+  "helper_cards": [
+   2860,
+   2962,
+   2770
+  ]
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": 32,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "route_limit 32: the cap the live operator used for every tool turn of this team (spin.sh --move-time-ms 1500 gave MAX_MOVES=32 on USB fast-hold; HIGH-STAGES-REPORT: the policy chose a 72-move route for 9 combos where 28 moves gave 8). The move time +5 s is text only and is NOT added to the move time of the tools."
+ },
+ "actives": [
+  {
+   "member": "2962 染香仙韻 ‧ 妲己",
+   "name": "惑世迷心咒 (ACT I)",
+   "cd_full": 7,
+   "cd_at_entry": [
+    {
+     "place": "arena",
+     "cd": "7/7 not ready at battle 1 wave 3 although the team text says 進場 CD - 8 with 3 races: the entry effect was not seen",
+     "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "element-circle",
+    "taps": 2,
+    "note": "tap 2 runes on the element circle"
+   },
+   "answers": [
+    "攻前盾 and 首消粒數盾 (ignored for 1 turn, text only)"
+   ],
+   "never_cast_live": true,
+   "note": "In the arena a cast is paid (the 確定 button of the dialog); never cast it live there."
+  },
+  {
+   "member": "2962 染香仙韻 ‧ 妲己",
+   "name": "絕色幻陣 (ACT II)",
+   "cd_full": 6,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [
+    "反首消符石盾, 指定連擊法印, 符石連擊零化, 首消相同種類盾, 首消不同種類盾 (text only)"
+   ],
+   "never_cast_live": true,
+   "note": "first batch: one rune dissolves; touched runes become fairy runes."
+  },
+  {
+   "member": "2185 情深狐思 ‧ 蘇妲己",
+   "name": "傾國城 ‧ 魅術 (ACT I)",
+   "cd_full": 5,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": "20 s free move, then the drag dissolves normally"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "Free move for 20 s: plan a hand route (rearrange); no tool does this live."
+  },
+  {
+   "member": "2185 情深狐思 ‧ 蘇妲己",
+   "name": "醉迷生… (ACT II)",
+   "cd_full": 5,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "2860 希望吞蝕 ‧ 潘朵拉",
+   "name": "希望的咒 ‧ 吞噬",
+   "cd_full": 6,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "element-circle",
+    "taps": 1,
+    "note": "tap 1 rune on the element circle"
+   },
+   "answers": [
+    "血浴 / 回復 (heal 50,000 x RCV base)"
+   ],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "2005 罪愆篡改 ‧ 洛基",
+   "name": "終焉啟示 ‧ 神諭 (ACT I)",
+   "cd_full": 6,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "rune",
+    "taps": 3,
+    "note": "tap 3 runes on the board"
+   },
+   "answers": [
+    "二屬盾, 三屬盾, 四屬盾, 五屬盾 (text only; the phone showed 五屬盾 binds without it)",
+    "全消盾 (only with a [..] leader)"
+   ],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "2005 罪愆篡改 ‧ 洛基",
+   "name": "不死神授 ‧ 攻 (ACT II)",
+   "cd_full": 6,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [
+    "固定連擊盾 (text only)"
+   ],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "2381 編號 8299 ‧ 南納",
+   "name": "水淹木林",
+   "cd_full": 7,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  }
+ ],
+ "never": [
+  {
+   "rule": "Do not tap the team label, the copy icon or the X icon on 戰鬥準備, and not the ‹ before 29/30.",
+   "why": "The label opens the rename dialog; the others copy or delete the team. Switch teams with the strip icon left of the highlighted one (435,817 in the arena version).",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (hand-over 4)"
+  },
+  {
+   "rule": "Never assume 五屬盾 is ignored: play the five colours.",
+   "why": "proven not on afternoon battle 2 wave 4 (喀耳刻).",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md"
+  },
+  {
+   "rule": "Do not take 戰鬥準備 as this team because the label says 隊伍 1-xx: check label, leader skill 傾國媚姿 and the leader Lv 91 (team_profile.py check).",
+   "why": "The arena opened on team 1-29 (Lv 1 collab team, HP 300) at battle 1.",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (hand-over 4)"
+  },
+  {
+   "rule": "Never cast an active in the arena by pressing a lit 確定 on the portrait dialog.",
+   "why": "A cast in the arena is paid.",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (battle 1 wave 3)"
+  }
+ ],
+ "results": [
+  {
+   "where": "Arena night 2026-12-14 (towers 蛋包超人, Nini, 彡戰〆不敗〆永恆, 陳之漢中三槍 x2)",
+   "outcome": "won",
+   "note": "5 battles, 5 wins, HP never under 99 percent, no active cast; scores 2880, 3070, 2980, 3230, 3180.",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md"
+  },
+  {
+   "where": "Arena afternoon 2026-12-14 (season 鑽石級 III)",
+   "outcome": "won",
+   "note": "5 battles, 5 wins (B1 Ω Hero to B5 為童年買單的阿隆); B4 all waves by the tools; one plain 五屬盾 move did no damage (B2 W4).",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md"
+  },
+  {
+   "where": "海峽追蹤 高級 (8 waves)",
+   "outcome": "cleared",
+   "note": "9 moves, tool turns t4 to t9 with the badge gate, HP never under 96 percent.",
+   "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md"
+  },
+  {
+   "where": "激水狂飆 高級 (8 waves)",
+   "outcome": "cleared",
+   "note": "9 moves, 7 tool turns, one hand move (shape wave), HP 100 percent.",
+   "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md"
+  }
+ ]
+}

@@ -18,7 +18,8 @@ while (( $# )); do
   arg=$1; shift
   key=${arg%%=*}
   case $key in
-    --no-final|--dry) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;
+    --no-final|--dry|--team-incomplete-ok) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;
+    --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;
     --first-attr-combos|--first-runes) pattern="^${target}$" ;;
     --total-combos) pattern="^(0?[1-9]|[1-9][0-9])[+]$|^max$" ;;   # work order 70: combos of ALL waves of the drag, not the first batch
@@ -59,7 +60,7 @@ fi
 mech=0; for k in --l-groups --squares --colour-runes; do [[ ${seen[$k]+x} ]] && mech=$((mech+1)); done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team; do
     [[ ! ${seen[$k]+x} ]] || die "A mechanic target is solved alone: remove $k."
   done
 fi

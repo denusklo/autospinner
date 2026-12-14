@@ -61,12 +61,13 @@ function parseColMap(raw, flag, valueRe, what) {
 // parseTouchArgs(args): the touch flags of one command line. Returns null when no touch flag is there.
 function parseTouchArgs(args) {
   const route = args.includes('--touch-route');
+  const two = args.includes('--touch-two-phase');
   const probeRaw = valueOf(args, '--touch-probe');
-  if (!route && probeRaw === null) {
-    if (args.some(a => a.startsWith('--touch-'))) throw Error('The --touch-* flags need --touch-route or --touch-probe=N');
+  if (!route && !two && probeRaw === null) {
+    if (args.some(a => a.startsWith('--touch-'))) throw Error('The --touch-* flags need --touch-route, --touch-two-phase or --touch-probe=N');
     return null;
   }
-  if (route && probeRaw !== null) throw Error('Use --touch-route or --touch-probe, not both');
+  if ([route, two, probeRaw !== null].filter(Boolean).length > 1) throw Error('Use one of --touch-route, --touch-two-phase and --touch-probe');
   const rule = valueOf(args, '--touch-rule') ?? 'enter';
   if (!['enter', 'distinct'].includes(rule)) throw Error('--touch-rule is enter or distinct');
   const gainRaw = valueOf(args, '--touch-gain');
@@ -114,15 +115,40 @@ function parseTouchArgs(args) {
   const minGroupsRaw = valueOf(args, '--touch-min-groups');
   const minGroups = minGroupsRaw === null ? 1 : Number(minGroupsRaw);
   if (!Number.isInteger(minGroups) || minGroups < 1 || minGroups > 9) throw Error('--touch-min-groups is a whole number 1 to 9 (at least 1: a move that dissolves nothing cannot launch 攻略)');
-  const t = { mode: route ? 'route' : 'probe', rule, gain, order, priority, need, given, members, animated, budget: null, budgetSource: null, probe: null, caps, have, attackers, wantedPoints, defaultTarget, minGroups };
-  if (route) {
-    if (!given.length) throw Error('--touch-route needs a target: --touch-cols (for example 0:34,1:34,5:34) or --touch-points (for example 0:100,1:100,5:100)');
+  const t = { mode: route ? 'route' : two ? 'two-phase' : 'probe', rule, gain, order, priority, need, given, members, animated, budget: null, budgetSource: null, probe: null, caps, have, attackers, wantedPoints, defaultTarget, minGroups };
+  const parseBudget = () => {
     const b = valueOf(args, '--touch-budget'), st = valueOf(args, '--touch-steps');
     if (b !== null && st !== null) throw Error('Use --touch-steps (steps that the operator measured) or --touch-budget, not both');
     const raw = st ?? b;
     if (raw === null || !/^[1-9][0-9]{0,2}$/.test(raw)) throw Error('--touch-route needs --touch-steps=N (the steps that the move allows: measure it on the phone) or --touch-budget=CELLS (the route limit of drag.py: run touch_budget.py, do not invent it)');
     t.budget = +raw;
     t.budgetSource = st !== null ? 'the operator, --touch-steps (steps measured on the phone)' : (valueOf(args, '--touch-budget-source') || 'not named (the caller gave --touch-budget only)');
+  };
+  if (two) {
+    // Two-phase route (work order 88, item 7): phase 1 farms ONLY the attacker columns that are under the target, phase 2 is the solver with all the remaining steps.
+    if (colsRaw !== null || pointsRaw !== null) throw Error('--touch-two-phase takes --touch-hearts (the hearts now) and --touch-target, not --touch-cols or --touch-points');
+    if (args.includes('--touch-count-first-batch')) throw Error('--touch-count-first-batch is not built: the first-batch gain depends on the route of phase 2, which is found after phase 1. Use a lower --touch-target');
+    const heartsRaw = valueOf(args, '--touch-hearts');
+    if (heartsRaw === null) throw Error('--touch-two-phase needs --touch-hearts COLUMN:NOW,... (the 心動值 that each [攻] column has now, for example 0:200,1:200,5:100)');
+    const hearts = parseColMap(heartsRaw, '--touch-hearts', /^[0-9]{1,4}$/, 'HEARTS NOW');
+    const targetRaw = valueOf(args, '--touch-target');
+    const target = targetRaw === null ? 200 : Number(targetRaw);
+    if (!Number.isInteger(target) || target < 1 || target > 1000) throw Error('--touch-target is a whole number of points, 1 to 1000 (default 200)');
+    t.hearts = Array(COLS).fill(0); t.target = target; t.need = Array(COLS).fill(0); t.given = [];
+    for (const [col, v] of Object.entries(hearts)) {
+      const k = +col;
+      if (!attackers.includes(k)) throw Error(`column ${k} is not an [攻] column (${attackers.join(',')}): that member gains no 心動值. Change --touch-attackers if your team differs`);
+      if (target > caps[k]) throw Error(`column ${k}: the target ${target} is above the cap ${caps[k]} (--touch-cap ${k}:N changes the cap)`);
+      t.hearts[k] = +v; t.given.push(k);
+      t.need[k] = Math.max(0, Math.ceil((target - +v) / gain));   // steps into the column: 0 when the column is at or over the target
+    }
+    t.have = t.hearts; t.wantedPoints = t.given.reduce((a, k) => { a[k] = target; return a; }, Array(COLS).fill(0));
+    parseBudget();
+    return t;
+  }
+  if (route) {
+    if (!given.length) throw Error('--touch-route needs a target: --touch-cols (for example 0:34,1:34,5:34) or --touch-points (for example 0:100,1:100,5:100)');
+    parseBudget();
   } else {
     if (!/^[1-9][0-9]?$/.test(probeRaw)) throw Error('--touch-probe=N needs a whole number of touches, 1 to 99');
     t.probe = +probeRaw;
@@ -365,6 +391,32 @@ function verifyRoute({ board, net, route, insertAt, padLen, canEnter }) {
   return problems;
 }
 
+// ---------------------------------------------------------------------------------------------------------------- phase 1 of the two-phase route
+// farmRoute(needs): a zig-zag inside the listed columns, the columns in ascending order. NEEDS is {column: steps into that column}. The route starts at the top cell of the
+// first column and runs down and up its column until it has made the steps (a step into the column while crossing counts too); to go on to the next column it goes up to row 0
+// and along row 0. This is the hand route that was proven on the phone (phone-heart/cmd/tp1.txt: 34 steps in column 5). Returns { path, touches, pos } ({x, y} cells).
+function farmRoute(needs) {
+  const cols = Object.keys(needs).map(Number).filter(c => needs[c] > 0).sort((a, b) => a - b);
+  const path = [], touches = Array(COLS).fill(0);
+  if (!cols.length) return { path, touches, pos: null };
+  let pos = null;
+  const go = (x, y) => { path.push({ x, y }); pos = { x, y }; };
+  for (const col of cols) {
+    if (pos === null) go(col, 0);
+    else {
+      while (pos.y !== 0) { go(pos.x, pos.y - 1); touches[pos.x]++; }                      // up inside the current column
+      while (pos.x !== col) { go(pos.x + (col > pos.x ? 1 : -1), 0); touches[pos.x]++; }   // along row 0
+    }
+    let dir = 1;
+    while (touches[col] < needs[col]) {
+      const ny = pos.y + dir;
+      if (ny < 0 || ny >= ROWS) { dir = -dir; continue; }
+      go(col, ny); touches[col]++;
+    }
+  }
+  return { path, touches, pos };
+}
+
 // ---------------------------------------------------------------------------------------------------------------- the probe
 // planProbe: a route that touches ONE column exactly N times (rule enter) and no other column at all. The release board is chosen so that
 // as little as possible dissolves in the first batch (the first batch adds +8 per rune of the member's colour or Heart and would hide the touch gain).
@@ -422,5 +474,5 @@ function firstBatchPoints(after, firstCells, members) {
 
 module.exports = {
   CAP_DEFAULT, ATTACKERS_DEFAULT, DEFAULT_POINTS, COLS, ROWS, NAMES, LETTERS, GAIN_DEFAULT, FIRST_BATCH_GAIN, parseTouchArgs, countTouches, countVariants, colText, Tally,
-  applyRoute, boardsAlong, checkSteps, buildPad, planPad, verifyRoute, planProbe, memberText, assumptionLines, firstBatchPoints, parseCellList, valueOf,
+  farmRoute, applyRoute, boardsAlong, checkSteps, buildPad, planPad, verifyRoute, planProbe, memberText, assumptionLines, firstBatchPoints, parseCellList, valueOf,
 };

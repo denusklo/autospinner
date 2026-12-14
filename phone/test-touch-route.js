@@ -408,6 +408,107 @@ test('autospin: the touch flags refuse the live modes, a stray touch flag and an
   assert.doesNotMatch(plain.out, /TOUCH_/);
 });
 
+// ---------------------------------------------------------------------------------------------------------------- item 7: the two-phase route
+// phase 1 of the hand route that was proven on the phone (phone-heart/cmd/tp1.txt, 34 steps in column 5, then 41 solver steps from 5,2)
+const TP1_PHASE1 = '5,0 5,1 5,2 5,3 5,4 5,3 5,2 5,1 5,0 5,1 5,2 5,3 5,4 5,3 5,2 5,1 5,0 5,1 5,2 5,3 5,4 5,3 5,2 5,1 5,0 5,1 5,2 5,3 5,4 5,3 5,2 5,1 5,0 5,1 5,2';
+const TP1_FILE = path.join(process.env.TOS_SHOTS || 'C:\\Projects\\autospinner\\phone\\screenshots', 'phone-heart/cmd/tp1.txt');
+const cellText = route => route.map(p => `${p.x},${p.y}`).join(' ');
+
+test('farmRoute reproduces phase 1 of the phone-proven two-phase plan tp1 (34 steps in column 5, ends at 5,2 where the solver starts)', () => {
+  const f = T.farmRoute({ 5: 34 });
+  assert.strictEqual(cellText(f.path), TP1_PHASE1);
+  assert.deepStrictEqual(f.pos, { x: 5, y: 2 });
+  assert.strictEqual(f.path.length - 1, 34);
+  assert.strictEqual(f.touches[5], 34);
+  if (fs.existsSync(TP1_FILE)) {   // the recorded plan itself (local data): phase 1 is its first 35 cells and phase 2 starts at the cell where phase 1 ends
+    const tp1 = /^path=(.*)$/m.exec(fs.readFileSync(TP1_FILE, 'utf8'))[1].split(' ');
+    assert.strictEqual(tp1.slice(0, 35).join(' '), TP1_PHASE1);
+    assert.strictEqual(tp1[34], '5,2');
+    assert.strictEqual(tp1.length - 1, 34 + 41);
+  }
+});
+
+test('farmRoute: columns in ascending order, the crossing counts, a column at the target gets no step, the route is a legal walk', () => {
+  const f = T.farmRoute({ 5: 3, 0: 3, 1: 0 });
+  assert.strictEqual(T.checkSteps(f.path), null);
+  assert.strictEqual(f.path[0].x, 0); assert.strictEqual(f.path[0].y, 0);   // starts in the first column (0), at the top
+  assert.ok(f.touches[0] >= 3 && f.touches[5] >= 3);
+  assert.strictEqual(f.touches[1], 1, 'column 1 is only crossed (no farming step for a column that needs none)');
+  assert.deepStrictEqual(T.farmRoute({}).path, []);
+  assert.deepStrictEqual(T.farmRoute({ 3: 0 }).pos, null);
+  // the touch counts of the walk agree with the counting function
+  assert.deepStrictEqual(T.countTouches(f.path, 'enter'), f.touches);
+});
+
+test('two-phase arguments: steps = ceil((target - now) / gain), none for a column at or over the target; refusals', () => {
+  const a = T.parseTouchArgs(['--touch-two-phase', '--touch-hearts', '0:200,1:200,5:100', '--touch-steps', '120']);
+  assert.strictEqual(a.mode, 'two-phase'); assert.strictEqual(a.target, 200);
+  assert.deepStrictEqual(a.need, [0, 0, 0, 0, 0, 34]); assert.deepStrictEqual(a.given, [0, 1, 5]); assert.strictEqual(a.budget, 120);
+  const b = T.parseTouchArgs(['--touch-two-phase', '--touch-hearts=0:0,1:199,5:250', '--touch-target=250', '--touch-steps=120']);
+  assert.deepStrictEqual(b.need, [84, 17, 0, 0, 0, 0]);   // 250/3 = 83.3 -> 84; 51/3 = 17; 十香 at 250 is at the target
+  assert.deepStrictEqual(T.parseTouchArgs(['--touch-two-phase', '--touch-hearts=0:300', '--touch-steps=90']).need, [0, 0, 0, 0, 0, 0]);   // over the target: no step
+  for (const bad of [['--touch-two-phase', '--touch-steps=90'], ['--touch-two-phase', '--touch-hearts=3:100', '--touch-steps=90'],          // no hearts; a column that gains nothing
+    ['--touch-two-phase', '--touch-hearts=0:100', '--touch-target=301', '--touch-steps=90'],                                                // above the cap 300
+    ['--touch-two-phase', '--touch-hearts=0:100'],                                                                                           // no budget
+    ['--touch-two-phase', '--touch-hearts=0:100', '--touch-steps=90', '--touch-cols=0:5'], ['--touch-two-phase', '--touch-route', '--touch-hearts=0:1', '--touch-steps=9'],
+    ['--touch-two-phase', '--touch-hearts=0:100', '--touch-steps=90', '--touch-count-first-batch']]) {
+    assert.throws(() => T.parseTouchArgs(bad), Error, bad.join(' '));
+  }
+  assert.strictEqual(T.parseTouchArgs(['--touch-two-phase', '--touch-hearts=5:100', '--touch-target=1000', '--touch-steps=90']).need[5], 300);   // 十香: cap 1000
+});
+
+test('autospin --touch-two-phase: phase 1 farms only the column under the target, phase 2 is the solver from the held rune with all the other steps', () => {
+  const r = cli(BOARD, '--touch-two-phase', '--touch-hearts', '0:200,1:200,5:100', '--touch-steps', '120', '--first-combos=3+');
+  assert.strictEqual(r.code, 0, r.out);
+  const log = parseLog(r.out);
+  assert.deepStrictEqual(log.board, BOARD, 'BOARD_ROW is the ORIGINAL board');
+  assert.strictEqual(cellText(log.path.slice(0, 35)), TP1_PHASE1);   // the same phase 1 as the phone-proven plan
+  assert.ok(log.path.length - 1 <= 120 && log.path.length - 1 > 34 + 6);
+  assert.strictEqual(T.checkSteps(log.path), null);
+  assert.deepStrictEqual(stepByStep(log.board, log.path), log.after, 'the release board of the whole route is the solver board of phase 2');
+  assert.match(r.out, /TOUCH_PHASE1=34 steps, farming 5:34 \(the route ends at 5,2\)/);
+  assert.match(r.out, /TOUCH_PHASE2=\d+ steps from 5,2 \(the solver gets all the remaining 86 steps\)/);
+  assert.match(r.out, /MAX_MOVES=86/);   // all the remaining steps go to the solver
+  assert.match(r.out, /SOLVE .* start=5,2 /);
+  assert.match(r.out, /columns at or over the target \(0,1\) get no farming step/);
+  const counts = T.countTouches(log.path, 'enter');
+  assert.ok(counts[5] >= 34);
+  assert.match(r.out, /TOUCH_POINTS=0:\d+,1:\d+,5:\d+ /);
+  assert.match(r.out, /TOUCH_RESULT=.* ok$/m);
+  assert.doesNotMatch(r.out, /MISS|ABORT/);
+  assert.strictEqual((r.out.match(/\bpath=/gi) || []).length, 1, 'drag.py wants exactly one path= in the plan');
+  assert.ok(r.out.trim().endsWith('[TOS] DRY_RUN=1 (no touch sent)'));
+});
+
+test('two-phase: every column at or over the target means no phase 1 (the plain solver with the whole budget); the demand flags pass through', () => {
+  const r = cli(BOARD, '--touch-two-phase', '--touch-hearts', '0:250,1:200,5:300', '--touch-steps', '60', '--first-wave-no=d', '--first-combos=2+');
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /TOUCH_PHASE1=0 steps, farming nothing/);
+  assert.match(r.out, /MAX_MOVES=60/);
+  assert.match(r.out, /FIRST_WAVE_NO_RESULT=.* ok$/m);   // the demand of the command line holds in phase 2
+  const log = parseLog(r.out);
+  assert.deepStrictEqual(stepByStep(log.board, log.path), log.after);
+  assert.match(r.out, /TOUCH_RESULT=.* ok$/m);
+});
+
+test('two-phase: a farmed column that the target does not need stays out; the budget must leave 6 steps; stop cells on the farm route are refused', () => {
+  const small = cli(BOARD, '--touch-two-phase', '--touch-hearts', '5:100', '--touch-steps', '38', '--first-combos=2+');
+  assert.match(small.out, /ABORT=touch-two-phase phase 1 needs 34 of the 38 steps: 4 are left/);
+  const blocked = cli(BOARD, '--touch-two-phase', '--touch-hearts', '5:100', '--touch-steps', '120', '--stop-cell=5,2');
+  assert.match(blocked.out, /ABORT=touch-two-phase phase 1 would enter the stop or animated cell 5,2/);
+  const anim = cli(BOARD, '--touch-two-phase', '--touch-hearts', '5:100', '--touch-steps', '120', '--animated=5,3');
+  assert.match(anim.out, /ABORT=touch-two-phase phase 1 would enter the stop or animated cell 5,3/);
+});
+
+test('two-phase: refusals of the command line (plain board, raw log, no start)', () => {
+  const noRaw = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', (() => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'touch88-')), 'b.txt'); fs.writeFileSync(f, BOARD.map(r => r.map(t => LETTERS[t]).join(' ')).join('\n') + '\n'); return f; })(), '--dry', '--touch-two-phase', '--touch-hearts=5:100', '--touch-steps=100'], { encoding: 'utf8' });
+  assert.notStrictEqual(noRaw.status, 0); assert.match(noRaw.stdout + noRaw.stderr, /needs --raw-board-log/);
+  const withStart = cli(BOARD, '--touch-two-phase', '--touch-hearts=5:100', '--touch-steps=100', '--start=1,1');
+  assert.notStrictEqual(withStart.code, 0); assert.match(withStart.out, /no --start or --end/);
+  const special = cli(BOARD.map(r => r.slice()), '--touch-two-phase', '--touch-hearts=5:100', '--touch-steps=100', '--first-combos=2+');   // plain: fine
+  assert.strictEqual(special.code, 0, special.out);
+});
+
 let failed = 0;
 for (const { name, fn } of tests) {
   try { fn(); console.log('ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }

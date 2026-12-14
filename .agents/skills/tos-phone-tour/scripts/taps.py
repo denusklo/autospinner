@@ -35,7 +35,8 @@ from dataclasses import dataclass
 import json
 import re
 
-import touch_profile  # noqa: F401  (puts phone/tools on sys.path for layout)
+import route_limit
+import touch_profile
 import layout
 
 MAX_TAPS = 6
@@ -271,24 +272,54 @@ def portrait_check(frame, points):
 
 STUCK = re.compile(r'touchingPointers\s*=\s*\[([^\]]*)\]')
 POINTER_IDS = re.compile(r'pointerIds\s*=\s*0x([0-9a-fA-F]+)')
-INPUT_STATE = re.compile(r'input\s+(?:dispatcher|manager)\s+state', re.I)
+EMPTY_TOUCH_STATES = re.compile(r'^\s*TouchStates:\s*<no displays touched>\s*$', re.M)   # the line of the phone's dump at rest (Input Dispatcher State)
+LAST_TOUCH = re.compile(r'Last (Raw|Cooked) Touch:\s*pointerCount=(\d+)')                   # the touch mapper lines of the phone's dump (Input Manager State)
+DOWN_STATE = re.compile(r'^(?=.*\bdown=true\b)(?=.*\bdeviceId=).*$', re.M)                      # a TouchState that lists a display that is touched
 
 
 def pointer_state(dumpsys_text):
-    """What `dumpsys input` says about touching pointers: (state, pointers). 'stuck': `touchingPointers=[Pointer(id=2)]` is not empty (the emulator format of the incident) or a
-    TouchState has `pointerIds=0x<not zero>` (older Android). 'ok': the text is an input dump (it has an Input Dispatcher / Manager State section) and lists no touching pointer:
-    on the healthy emulator the field is not printed at all (`grep -c touchingPointers` gave 0 in 46 trials) or is `[]`. 'unknown': the text is empty or no input dump.
-    The phone's own format has NOT been seen: save a dump at rest and one with a finger held before the first live use."""
+    """What `dumpsys input` says about touching pointers: (state, pointers).
+    'stuck': a known pattern says a pointer is down: `touchingPointers=[Pointer(id=2)]` (the emulator incident), `pointerIds=0x<not zero>`, a TouchState line with
+    `down=true`, or `Last Raw/Cooked Touch: pointerCount=<not zero>` (the touch mapper of the phone after the last event).
+    'ok': ONLY when the text POSITIVELY shows an empty touch state, in a format that has been seen: the line `TouchStates: <no displays touched>` (the dump of the phone
+    d6c36aba at rest, fixtures/dumpsys-input-rest-d6c36aba.txt) or an explicit `touchingPointers=[]`. No stuck pattern may be present.
+    'unknown': everything else (an empty text, an error text, a header only, a format that has not been seen). It is REPORTED, not taken as healthy: the operator
+    then does one plain read-only tap test: touch the enemy picture (no button) with a finger; with Show Touches on a dot follows the finger and the game reacts."""
     text = dumpsys_text or ''
     pointers = []
     for chunk in STUCK.findall(text):
         pointers += [item.strip() for item in re.findall(r'Pointer\([^)]*\)|\d+', chunk) if item.strip()]
     pointers += [f'pointerIds=0x{h}' for h in POINTER_IDS.findall(text) if int(h, 16) != 0]
+    pointers += [f'Last {kind} Touch pointerCount={n}' for kind, n in LAST_TOUCH.findall(text) if int(n) != 0]
+    pointers += [line.strip()[:80] for line in DOWN_STATE.findall(text)]
     if pointers:
         return 'stuck', pointers
-    if STUCK.search(text) or INPUT_STATE.search(text):
+    if EMPTY_TOUCH_STATES.search(text) or STUCK.search(text):
         return 'ok', []
     return 'unknown', None
+
+
+# ---- the move time of a touch route (review round 3, M1)
+HOST_MS_PER_PACKET = 0.85   # host cost of one packet on top of the planned schedule. PHONE data (USB, fast-hold, host schedule, PHONE-HEART-REPORT / phone-heart/b/actions.log):
+#   real minus planned: +317 ms at 515 packets (r120), +239 (r120 column 5), +227 (c015), +219 (c016), +139 (r60), +108 (r30): 0.44 to 0.81 ms per packet. 0.85 is the stricter end.
+MOVE_TIME_GUARD_MS = route_limit.MARGIN_MS   # the real drag must end this long before the move time, or the game may have ended the move itself: the taps are dropped
+
+
+def touch_margin_ms(packets):
+    """The margin that a touch route needs under the move time: the fixed margin of route_limit (150 ms) plus HOST_MS_PER_PACKET for every packet."""
+    return route_limit.MARGIN_MS + HOST_MS_PER_PACKET * packets
+
+
+def touch_schedule(path, profile, move_time_ms=route_limit.DEFAULT_MOVE_TIME_MS):
+    """(planned ms, packets, margin ms, limit ms) of a touch route on the host schedule. Raises ValueError `route_too_slow` when planned + margin is above the move time."""
+    packets = len(list(touch_profile.points(path, profile))) - 1
+    planned = packets * profile.pause_ms + getattr(profile, 'end_rest_ms', 0)   # = route_limit.scheduled_ms(path, profile) without a second pass over the points
+    margin = touch_margin_ms(packets)
+    limit = move_time_ms - margin
+    if planned > limit:
+        raise ValueError(f'route_too_slow:{planned} ms planned for {len(path) - 1} moves with {profile.name} and {packets} packets; the host adds about {HOST_MS_PER_PACKET} ms per packet '
+                         f'(phone data), so {move_time_ms} ms minus {margin:.0f} ms = {limit:.0f} ms is the limit')
+    return planned, packets, margin, limit
 
 
 def describe(spec, plan_text=None, up_ms=None):

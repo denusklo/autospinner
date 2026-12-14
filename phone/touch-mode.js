@@ -8,6 +8,9 @@
 // Lines of the log: PATH, BOARD_ROW, BOARD_AFTER_ROW, FIRST_WAVE_CLEARED, DRY_RUN are the usual ones (drag.py --plan-test takes them), plus
 //   TOUCH_ROUTE, TOUCH_COUNT, TOUCH_POINTS, TOUCH_RESULT (ends in ok or MISS; a MISS log is refused by drag.py), TOUCH_UNPROVEN.
 // Words in the TOUCH_* lines avoid ABORT and MISS where the result is ok, and the text "path=" (drag.py counts it).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const util = require('util');
 const T = require('./touch-route');
 const { BoardSimulator } = require('../algorithm.js');
@@ -32,6 +35,7 @@ async function runTouch(args, dispatch) {
   const spec = T.parseTouchArgs(args);
   refuse(args);
   if (spec.mode === 'probe') return dispatch(args);
+  if (spec.mode === 'two-phase') return runTwoPhase(args, spec, dispatch);
   const needTotal = spec.need.reduce((a, b) => a + b, 0);
   const userMax = T.valueOf(args, '--max-moves');
   const withMax = n => args.filter(a => !a.startsWith('--max-moves=')).concat(`--max-moves=${n}`);
@@ -70,6 +74,132 @@ async function runTouch(args, dispatch) {
   console.log(notes.join('\n'));
   if (r.text) console.log(r.text);
   if (r.error) throw r.error;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------- the two-phase route (item 7)
+const FLAG_BOOLEANS = new Set(['--touch-route', '--touch-two-phase', '--touch-count-first-batch', '--dry', '--raw-board-log']);
+// the arguments for the solver of phase 2: every --touch-* flag, --board, --max-moves, --start and --animated removed (with the value of a flag given as two words)
+function solverArgs(args) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i], name = a.split('=')[0];
+    const strip = name.startsWith('--touch-') || ['--board', '--max-moves', '--start', '--animated'].includes(name);
+    if (!strip) { out.push(a); continue; }
+    if (!a.includes('=') && !FLAG_BOOLEANS.has(name) && i + 1 < args.length) i++;
+  }
+  return out;
+}
+
+function stopCellsOf(args) {
+  const cells = [];
+  const take = (flag) => { const v = T.valueOf(args, flag); if (v !== null) cells.push(...T.parseCellList(v, flag)); };
+  take('--stop-cell'); take('--animated');
+  const rows = T.valueOf(args, '--stop-rows');
+  if (rows !== null) for (const r of String(rows).split(',')) for (let x = 0; x < 6; x++) cells.push({ x, y: +r });
+  return cells;
+}
+
+function readPlainBoard(file) {
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  if (lines.length !== 5) throw Error(`board file needs 5 rows, got ${lines.length}`);
+  return lines.map((line, y) => {
+    const tokens = line.split(/[\s,]+/).filter(Boolean);
+    if (tokens.length !== 6) throw Error(`row ${y} needs 6 cells, got ${tokens.length}`);
+    return tokens.map((tok, x) => {
+      const i = T.LETTERS.indexOf(tok.toLowerCase());
+      if (tok.length !== 1 || i < 0) throw Error(`--touch-two-phase works on a board of plain runes: cell ${x},${y} is "${tok}"`);
+      return i;
+    });
+  });
+}
+
+async function captureRun(dispatch, argv) {
+  const out = [], realLog = console.log, realArgv = process.argv;
+  console.log = (...a) => { out.push(util.format(...a)); };
+  process.argv = [realArgv[0], realArgv[1], ...argv];
+  let error = null;
+  try { await dispatch(argv); } catch (e) { error = e; }
+  console.log = realLog; process.argv = realArgv;
+  const text = out.join('\n');
+  return { text, error, met: /\[TOS\] DRY_RUN=1/.test(text) && !/\[TOS\] ABORT=/.test(text) && !error };
+}
+
+async function runTwoPhase(args, spec, dispatch) {
+  if (!args.includes('--raw-board-log')) throw Error('--touch-two-phase needs --raw-board-log (the plan log with BOARD_ROW lines that drag.py reads)');
+  if (T.valueOf(args, '--start') !== null || T.valueOf(args, '--end') !== null) throw Error('--touch-two-phase starts phase 2 at the held rune: no --start or --end');
+  const file = T.valueOf(args, '--board');
+  const rows = readPlainBoard(file);
+  const notes = [];
+  const out = line => notes.push('[TOS] ' + line);
+  // phase 1: only the columns under the target, the fewest steps
+  const needs = {};
+  for (const k of spec.given) if (spec.need[k] > 0) needs[k] = spec.need[k];
+  const farm = T.farmRoute(needs);
+  const n1 = farm.path.length ? farm.path.length - 1 : 0;
+  const stops = stopCellsOf(args);
+  const hit = farm.path.find(p => stops.some(q => q.x === p.x && q.y === p.y));
+  if (hit) { console.log(`[TOS] ABORT=touch-two-phase phase 1 would enter the stop or animated cell ${hit.x},${hit.y} (a farmed column or the row across is blocked): plan by hand (no touch sent)`); return; }
+  const rest = spec.budget - n1;
+  const skipped = spec.given.filter(k => !needs[k]);
+  out(`TOUCH_BUDGET=${spec.budget} steps (source: ${spec.budgetSource})`);
+  out(`TOUCH_TWO_PHASE=target ${spec.target} points, hearts now ${spec.given.map(k => `${k}:${spec.hearts[k]}`).join(',')}, gain ${spec.gain} per step; the first-batch gain is NOT counted; columns at or over the target (${skipped.join(',') || 'none'}) get no farming step`);
+  out(`TOUCH_PHASE1=${n1} steps, farming ${Object.keys(needs).map(k => `${k}:${needs[k]}`).join(',') || 'nothing'}${farm.pos ? ` (the route ends at ${farm.pos.x},${farm.pos.y})` : ''}; steps into each column ${T.colText(farm.touches)}; predicted hearts after phase 1 ${spec.given.map(k => `${k}:${Math.min(spec.hearts[k] + spec.gain * farm.touches[k], spec.caps[k])}`).join(',')}`);
+  if (rest < 6) { console.log(notes.join('\n')); console.log(`[TOS] ABORT=touch-two-phase phase 1 needs ${n1} of the ${spec.budget} steps: ${rest} are left for the solver, at least 6 are needed (no touch sent)`); return; }
+  // phase 2: the solver from the board after phase 1, from the held rune, with ALL the remaining steps
+  const rows1 = T.applyRoute(rows, farm.path);
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'twophase88-')), 'board.txt');
+  fs.writeFileSync(tmp, rows1.map(r => r.map(t => T.LETTERS[t]).join(' ')).join('\n') + '\n');
+  const argv = solverArgs(args).concat(['--dry', '--raw-board-log', '--board', tmp, `--max-moves=${rest}`]);
+  if (farm.pos) argv.push(`--start=${farm.pos.x},${farm.pos.y}`);
+  const stopList = T.valueOf(args, '--animated');
+  if (stopList !== null) argv.push(`--stop-cell=${stopList}`);
+  if (!argv.some(a => /^--(?:total-combos|first-combos|combo-policy|first-attr-combos|first-runes|first-min-combos)/.test(a))) argv.push('--total-combos=max');   // the solver's own ladder: total combos first
+  const r = await captureRun(dispatch, argv);
+  if (!r.met) {
+    console.log(notes.join('\n'));
+    out(`TOUCH_PHASE2=the solver found no plan with ${rest} steps from ${farm.pos ? `${farm.pos.x},${farm.pos.y}` : 'a free start'} on the board after phase 1`);
+    console.log(notes[notes.length - 1]);
+    console.log(r.text);
+    if (r.error) throw r.error;
+    return;
+  }
+  const lines = r.text.split('\n');
+  const pathIdx = lines.findIndex(l => /^\[TOS\] PATH=/.test(l));
+  const p2 = lines[pathIdx].slice('[TOS] PATH='.length).split(' ').map(q => ({ x: +q.split(',')[0], y: +q.split(',')[1] }));
+  if (farm.pos && (p2[0].x !== farm.pos.x || p2[0].y !== farm.pos.y)) { console.log(`[TOS] ABORT=touch-two-phase the solver did not start at the held rune ${farm.pos.x},${farm.pos.y} (no touch sent)`); return; }
+  const full = farm.path.length ? farm.path.concat(p2.slice(1)) : p2;
+  // checks: orthogonal steps, inside the budget, and the release board of the whole route is the board that the solver printed for phase 2
+  const afterRows = [0, 1, 2, 3, 4].map(y => { const l = lines.find(q => q.startsWith(`[TOS] BOARD_AFTER_ROW${y}=`)); return l.split('=')[1].split(',').map(n => T.NAMES.indexOf(n)); });
+  const problem = T.checkSteps(full) || (full.length - 1 > spec.budget ? 'the route is longer than the budget' : null)
+    || (JSON.stringify(T.applyRoute(rows, full)) !== JSON.stringify(afterRows) ? 'the release board of the whole route is not the board of phase 2' : null);
+  if (problem) { console.log(`[TOS] ABORT=touch-two-phase-verify ${problem} (no touch sent)`); return; }
+  const counts = T.countTouches(full, 'enter');
+  const solve = lines.find(l => /^\[TOS\] SOLVE /.test(l));
+  const first = Number((/ first=(\d+)/.exec(solve || '') || [])[1] || 0);
+  out(`TOUCH_PHASE2=${p2.length - 1} steps from ${farm.pos ? `${farm.pos.x},${farm.pos.y}` : p2[0].x + ',' + p2[0].y} (the solver gets all the remaining ${rest} steps): ${(solve || '').replace('[TOS] ', '')}`);
+  out(`TOUCH_ROUTE=${full.length - 1} steps in all of ${spec.budget} allowed (phase 1 ${n1}, phase 2 ${p2.length - 1})`);
+  out('TOUCH_COUNT=' + T.colText(counts) + ' (rule enter; the pick-up cell is not counted; phase 1 and phase 2 together)');
+  const points = spec.given.map(k => `${k}:${Math.min(spec.hearts[k] + spec.gain * counts[k], spec.caps[k])}`);
+  out('TOUCH_POINTS=' + points.join(',') + ` (predicted 心動值 after the route: hearts now + ${spec.gain} per step, capped; no first-batch gain counted)`);
+  out(`TOUCH_GROUPS=${first} group(s) dissolve in the first batch: the window for the portrait taps (3 or more groups for 3 taps)`);
+  for (const l of T.assumptionLines(spec)) out(l);
+  const short = spec.given.filter(k => Math.min(spec.hearts[k] + spec.gain * counts[k], spec.caps[k]) < spec.target);
+  const reasons = [];
+  if (short.length) reasons.push(`columns ${short.join(',')} stay under the target ${spec.target} after the route`);
+  if (first < 1) reasons.push('no group dissolves after the drag: a move that dissolves nothing cannot launch 攻略 (hard condition)');
+  else if (first < spec.minGroups) reasons.push(`only ${first} group(s) dissolve, --touch-min-groups wants ${spec.minGroups}`);
+  out(`TOUCH_RESULT=target ${spec.target} for column(s) ${spec.given.join(',')}, ${full.length - 1} of ${spec.budget} steps, first batch ${first} group(s)${reasons.length ? '; ' + reasons.join('; ') + ' MISS' : ' ok'}`);
+  // the log: the solver's text, with the ORIGINAL board in the BOARD_ROW lines and the whole route in PATH
+  const outLines = lines.map((l, i) => {
+    const m = /^\[TOS\] BOARD_ROW(\d)=/.exec(l);
+    if (m) return `[TOS] BOARD_ROW${m[1]}=` + rows[+m[1]].map(t => T.NAMES[t]).join(',');
+    if (i === pathIdx) return '[TOS] PATH=' + full.map(q => `${q.x},${q.y}`).join(' ');
+    return l;
+  });
+  const dry = outLines.map((l, i) => /^\[TOS\] DRY_RUN=1/.test(l) ? i : -1).filter(i => i >= 0).pop();
+  outLines.splice(dry, 0, ...notes.map(l => l));
+  console.log(outLines.join('\n'));
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the probe

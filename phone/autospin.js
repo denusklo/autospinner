@@ -135,6 +135,8 @@
  *                                                # points instead of touches; --touch-rule enter|distinct (enter is proven on the emulator, not on the phone); --touch-priority touches|demands;
  *                                                # --touch-members 0:w,1:w (colour letters: a first-batch score only); --animated c,r+c,r (never entered). The budget is the
  *                                                # steps the move allows (--touch-steps, measured by the operator) or the route limit of drag.py (--touch-budget from touch_budget.py). No group after the drag = MISS. Dry only, plain runes only, --board only.
+ *   node phone/autospin.js --board B --dry --raw-board-log --touch-two-phase --touch-hearts 0:200,1:200,5:100 --touch-target 200 --touch-steps 120   # work order 88, item 7: phase 1 farms
+ *                                                # only the attacker columns under the target (fewest steps), phase 2 is the solver from the held rune with ALL the remaining steps
  *   node phone/autospin.js --board B --dry --touch-probe=10 --touch-probe-col 3   # the probe: ONE column touched exactly N times, nothing else; says what to read
  *   node phone/autospin.js --first-wave-have=w,g # first wave must dissolve AT LEAST
  *                                                # ONE Water AND at least one Wood rune
@@ -2366,7 +2368,7 @@ async function runComboPolicy(args) {
 async function main() {
   const args = process.argv.slice(2);
   // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
-  if (args.some(a => a === '--touch-route' || a === '--touch-probe' || a.startsWith('--touch-probe='))) return require('./touch-mode').runTouch(args, solveDispatch);
+  if (args.some(a => a === '--touch-route' || a === '--touch-two-phase' || a === '--touch-probe' || a.startsWith('--touch-probe='))) return require('./touch-mode').runTouch(args, solveDispatch);
   return solveDispatch(args);
 }
 

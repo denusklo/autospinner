@@ -22,6 +22,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import route_limit
+import taps
 import touch_profile
 
 
@@ -37,18 +38,18 @@ def column_run(n):
 
 
 def column_capacity(profile, move_time_ms):
-    """The most moves of a column run that check_schedule accepts (exact schedule, host schedule). The time grows with the number of moves, so a binary search."""
+    """The most moves of a column run that drag.py accepts for a touch route: the exact schedule plus the margin of taps.touch_schedule (150 ms + 0.85 ms per packet,
+    phone data). The time grows with the number of moves, so a binary search."""
     def fits(n):
         try:
-            route_limit.check_schedule(column_run(n), profile, move_time_ms)
+            taps.touch_schedule(column_run(n), profile, move_time_ms)
             return True
         except ValueError:
             return False
-    # the worst case always fits; a move cannot be faster than steps x pause_ms, so the answer is below limit / that + 1
-    lo = route_limit.max_moves(move_time_ms, profile)
-    hi = min(1000, int(route_limit.limit_ms(move_time_ms) // (profile.steps * profile.pause_ms)) + 2)
+    lo = route_limit.max_moves(move_time_ms, profile)   # the worst case of route_limit is a good start: it fits (checked below)
     if not fits(lo):
         lo = 0
+    hi = min(1000, int(route_limit.limit_ms(move_time_ms) // (profile.steps * profile.pause_ms)) + 2)
     while fits(hi):
         hi *= 2
     while hi - lo > 1:
@@ -90,6 +91,14 @@ def main(argv):
         chosen = touch_profile.choose(a.serial)
     else:
         chosen = touch_profile.replace(touch_profile.named(a.profile), why=f'--profile {a.profile} (explicit)')
+    if a.steps is not None:
+        try:
+            need, packets, margin, top = taps.touch_schedule(column_run(a.steps), chosen, a.move_time_ms)
+            fits = True
+        except ValueError as error:
+            fits, need, packets, margin, top = False, route_limit.scheduled_ms(column_run(a.steps), chosen), None, None, str(error)
+        print(json.dumps(dict(steps=a.steps, column_run_planned_ms=need, packets=packets, margin_ms=margin, limit=top, fits=fits, profile=chosen.name, rule='planned + 150 ms + 0.85 ms per packet (phone data)')))
+        return 0 if fits else 2
     rows = table(a.move_time_ms, chosen)
     for r in rows:
         print(json.dumps(r))
@@ -100,17 +109,15 @@ def main(argv):
     print('TOUCH_BUDGET_FLAGS=' + f'--touch-budget={sel["max_moves_worst_case"]} --touch-budget-source={shlex.quote(source)}')
     print(f"NOTE the exact schedule of a column run allows {sel['max_moves_column_run']} cells; to use more than the worst case give a larger --touch-budget. "
           f"drag.py refuses (exit 1, no touch) a touch plan (TOUCH_ lines) or a plan with taps whose exact schedule is above the move time, so a --touch-steps larger than that is not sent")
-    if a.steps is not None:
-        need = route_limit.scheduled_ms(column_run(a.steps), chosen)
-        top = route_limit.limit_ms(a.move_time_ms)
-        print(json.dumps(dict(steps=a.steps, column_run_scheduled_ms=need, limit_ms=top, fits=need <= top, profile=chosen.name)))
-        return 0 if need <= top else 2
     if a.plan:
         path = plan_path(Path(a.plan).read_text(encoding='utf-8-sig'))
-        need = route_limit.scheduled_ms(path, chosen)
-        top = route_limit.limit_ms(a.move_time_ms)
-        print(json.dumps(dict(plan=a.plan, cell_moves=len(path) - 1, scheduled_ms=need, limit_ms=top, fits=need <= top, profile=chosen.name)))
-        return 0 if need <= top else 2
+        try:
+            need, packets, margin, top = taps.touch_schedule(path, chosen, a.move_time_ms)
+            fits = True
+        except ValueError as error:
+            fits, need, packets, margin, top = False, route_limit.scheduled_ms(path, chosen), None, None, str(error)
+        print(json.dumps(dict(plan=a.plan, cell_moves=len(path) - 1, scheduled_ms=need, packets=packets, margin_ms=margin, limit=top, fits=fits, profile=chosen.name)))
+        return 0 if fits else 2
     return 0
 
 

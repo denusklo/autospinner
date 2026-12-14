@@ -23,6 +23,7 @@ import drag
 import layout
 import special_cells
 import taps as tp_taps
+import route_limit
 import touch_budget
 import touch_profile as tp
 import turn
@@ -197,17 +198,49 @@ class OneContact(unittest.TestCase):
             tp_taps.validate_timing(bad)
 
     def test_pointer_state_reader(self):
-        """Review M1: a healthy dump has NO touchingPointers text (46 emulator trials: grep -c gave 0); a dump without any input state is UNKNOWN."""
+        """Review round 3, M2: 'ok' only when the text POSITIVELY shows an empty touch state; the known stuck patterns stay 'stuck'; everything else is 'unknown'."""
         healthy = 'Input Dispatcher State at time 123:\n  TouchStates: <no displays touched>\n'
         self.assertEqual(tp_taps.pointer_state(healthy), ('ok', []))
         self.assertEqual(tp_taps.pointer_state('  gesture monitor\n    touchingPointers=[]\n'), ('ok', []))
         self.assertEqual(tp_taps.pointer_state('x touchingPointers=[]\n y touchingPointers=[Pointer(id=2)]'), ('stuck', ['Pointer(id=2)']))
         self.assertEqual(tp_taps.pointer_state('INPUT MANAGER State\n  TouchStatesByDisplay:\n    0: pointerIds=0x4 source=0x1002'), ('stuck', ['pointerIds=0x4']))
-        self.assertEqual(tp_taps.pointer_state('Input Dispatcher State:\n  pointerIds=0x0\n'), ('ok', []))
-        self.assertEqual(tp_taps.pointer_state('nothing about input here'), ('unknown', None))
-        self.assertEqual(tp_taps.pointer_state(''), ('unknown', None))
-        self.assertEqual(tp_taps.pointer_state(None), ('unknown', None))
+        self.assertEqual(tp_taps.pointer_state(healthy + '  Last Raw Touch: pointerCount=2\n')[0], 'stuck')
+        self.assertEqual(tp_taps.pointer_state('  TouchStatesByDisplay:\n    0: down=true, split=true, deviceId=2, source=0x1002\n')[0], 'stuck')
+        # a header, an error, a third format: NOT healthy (the review's texts)
+        for text in ('Input Dispatcher State:\n  pointerIds=0x0\n', 'Input Dispatcher State at time 1:\n', 'Error dumping service info: (input dispatcher state not available)',
+                     '  TouchStates:\n    0: deviceId=-1 split=true\n', 'pointerIds=00000000000000000000000000000100', 'touchingPointerIds=00000100',
+                     'nothing about input here', '', None):
+            self.assertEqual(tp_taps.pointer_state(text), ('unknown', None), text)
 
+    def test_the_real_dump_of_the_phone_at_rest_is_healthy_and_its_variants_are_not(self):
+        """Fixture: the first 400 lines of `adb shell dumpsys input` of the phone d6c36aba at rest (USB, game in the foreground, no finger down)."""
+        dump = (Path(__file__).parent / 'fixtures/dumpsys-input-rest-d6c36aba.txt').read_text(encoding='utf-8')
+        self.assertIn('Input Dispatcher State:', dump); self.assertIn('TouchStates: <no displays touched>', dump); self.assertIn('Last Raw Touch: pointerCount=0', dump)
+        self.assertEqual(tp_taps.pointer_state(dump), ('ok', []))
+        down = dump.replace('Last Raw Touch: pointerCount=0', 'Last Raw Touch: pointerCount=1').replace('Last Cooked Touch: pointerCount=0', 'Last Cooked Touch: pointerCount=1')
+        self.assertEqual(tp_taps.pointer_state(down)[0], 'stuck')
+        touched = dump.replace('  TouchStates: <no displays touched>\n', '  TouchStatesByDisplay:\n    0: down=true, split=false, deviceId=4, source=0x00001002\n      Windows:\n        0: pointerIds=0x4\n')
+        self.assertEqual(tp_taps.pointer_state(touched)[0], 'stuck')
+        without = dump.replace('  TouchStates: <no displays touched>\n', '')
+        self.assertEqual(tp_taps.pointer_state(without), ('unknown', None))   # the positive line is gone: not healthy
+        self.assertEqual(tp_taps.pointer_state(dump.split('Input Dispatcher State:')[0]), ('unknown', None))   # only the manager part
+
+    def test_the_move_time_margin_covers_the_six_phone_samples(self):
+        """Review round 3, M1. Real minus planned (USB, fast-hold, host schedule) on the phone: +317 ms at r120 (515 packets), +239, +227, +219, +139, +108."""
+        samples = ((120, 317), (120, 239), (116, 227), (116, 219), (60, 139), (30, 108))
+        for cells, extra in samples:
+            packets = len(list(tp.points(touch_budget.column_run(cells), tp.FAST_HOLD))) - 1
+            self.assertGreater(tp_taps.touch_margin_ms(packets), extra, (cells, extra))   # the margin is larger than what the phone added
+        self.assertEqual(tp_taps.HOST_MS_PER_PACKET, 0.85)
+        # the phone-proven drags are accepted: 120 cells took 4,437 ms really (r120), 116 cells 4.4 s
+        for cells in (30, 60, 116, 120):
+            planned, packets, margin, limit = tp_taps.touch_schedule(touch_budget.column_run(cells), tp.FAST_HOLD)
+            self.assertLessEqual(planned + margin, 5000)
+        # long routes are refused although the planned schedule alone would fit: 141 cells = 4,840 ms planned
+        self.assertLess(route_limit.scheduled_ms(touch_budget.column_run(141), tp.FAST_HOLD), 4850)
+        for cells in (128, 135, 141):
+            with self.assertRaisesRegex(ValueError, 'route_too_slow'):
+                tp_taps.touch_schedule(touch_budget.column_run(cells), tp.FAST_HOLD)
 
 class PortraitCheck(unittest.TestCase):
     def test_art_passes_dark_and_dim_screens_do_not(self):
@@ -271,7 +304,7 @@ class TapSend(unittest.TestCase):
         self.stack.enter_context(patch.object(special_cells, 'PreTouch', lambda path, **kw: real(path, **kw, inspector=lambda frame, timeout=10: None)))
         _, self.spec = tp_taps.take_options(['--launch-slots', '1,2,6'])
 
-    def drag(self, adb, spec, path=PATH, profile=None, fail_at=None, frame=None, reference=None, after=None, stall_after=None, stall_s=1.0):
+    def drag(self, adb, spec, path=PATH, profile=None, fail_at=None, frame=None, reference=None, after=None, stall_after=None, stall_s=1.0, write_cost=0.0):
         """AFTER: the frame that the screen check after the taps sees (default: the same). STALL_AFTER: a packet after whose write the host is stalled for STALL_S."""
         frame = self.frame if frame is None else frame
         raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
@@ -283,6 +316,7 @@ class TapSend(unittest.TestCase):
             writes.append((clock.now, bytes(data)))
             if fail_at is not None and len(writes) == fail_at: raise BrokenPipeError('lost stream')
             if stall_after is not None and bytes(data) == stall_after: clock.sleep(stall_s)
+            if write_cost: clock.sleep(write_cost)
             return len(data)
         stream.stdin.write.side_effect = write
         @contextmanager
@@ -393,6 +427,28 @@ class TapSend(unittest.TestCase):
         for (t, _), due in zip(tail[1:], (60, 90, 310, 340, 560, 590)):
             self.assertAlmostEqual((t - up_t) * 1000, due, delta=51)   # absolute times: the 50 ms stall is not carried on
         self.assertAlmostEqual((tail[-1][0] - up_t) * 1000, 590, delta=1)
+
+    # ------------------------------------------------------------------------------------ review round 3, M1: the real time of the drag
+    def test_taps_are_dropped_when_the_real_drag_took_the_whole_move_time(self):
+        run120 = touch_budget.column_run(120)
+        a, writes, logs, clock, error = self.drag(USB, self.spec, path=run120)   # on time (the planned 4.1 s): the taps go out
+        self.assertIsNone(error); self.assertEqual((a.exit_code(), a.taps_done, a.overrun_ms), (0, 3, None))
+        self.pointers.reset_mock()
+        a, writes, logs, clock, error = self.drag(USB, self.spec, path=run120, write_cost=0.01)   # every packet 10 ms late: the drag takes about 9 s
+        self.assertIsNone(error)
+        packets = [d for _, d in writes]
+        for tap in (D1, U1, D2, D3):
+            self.assertNotIn(tap, packets)   # no tap was sent
+        self.assertEqual(packets.count(UP), 1)
+        self.assertEqual((a.taps_dropped, a.taps_done), (3, 0)); self.assertGreater(a.overrun_ms, 4850)
+        self.assertEqual(a.exit_code(), 5)
+        self.assertIn('MOVE TOO LONG', self.stderr.getvalue()); self.assertTrue(any('TAPS DROPPED' in l and 'may have ended the move itself' in l for l in logs))
+        self.assertIn('taps_dropped=3', next(l for l in logs if 'profile=' in l))
+        self.pointers.assert_called_once()   # the rest of the flow (pointer check, observation) still runs
+
+    def test_the_guard_is_the_move_time_minus_150_ms(self):
+        a, writes, logs, clock, error = self.drag(USB, self.spec, path=touch_budget.column_run(120), write_cost=0.0007)   # about +0.4 s over the plan: 4.5 s real, still inside 4,850 ms
+        self.assertIsNone(error); self.assertEqual((a.taps_done, a.overrun_ms, a.exit_code()), (3, None, 0))
 
     # ------------------------------------------------------------------------------------ the pointer check
     def test_no_touching_pointer_after_the_taps_is_a_plain_success(self):
@@ -555,7 +611,7 @@ class MoveTime(unittest.TestCase):
     def test_a_short_touch_plan_and_an_ordinary_long_plan_are_not_refused_by_this_check(self):
         short = '[TOS] TOUCH_RESULT=1 column(s) ok\n[TOS] PATH=' + ' '.join(f'{x},{y}' for x, y in touch_budget.column_run(100)) + '\n[TOS] DRY_RUN=1\n'
         code, sent, log = self.run_plan(short)
-        sent.assert_called_once()   # 100 cells fit fast-hold (141 for a column run)
+        sent.assert_called_once()   # 100 cells fit fast-hold (the limit of a column run is about 127 cells with the packet margin)
         code, sent, log = self.run_plan(self.LONG_ROUTE)   # no TOUCH_ line, no taps: the old behaviour (turn.py and spin.sh check their own plans)
         sent.assert_called_once()
 
@@ -576,7 +632,7 @@ class MoveTime(unittest.TestCase):
     def test_touch_budget_checks_a_step_count(self):
         import io as _io
         from contextlib import redirect_stdout as rs
-        for steps, code in ((100, 0), (141, 0), (200, 2)):
+        for steps, code in ((100, 0), (120, 0), (127, 0), (128, 2), (141, 2), (200, 2)):   # 141 'fit' before the packet margin (review round 3, M1)
             with rs(_io.StringIO()) as out:
                 self.assertEqual(touch_budget.main(['--profile', 'fast-hold', '--steps', str(steps)]), code, steps)
         note = Path(touch_budget.__file__).read_text(encoding='utf-8')

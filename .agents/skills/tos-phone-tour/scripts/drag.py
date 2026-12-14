@@ -331,7 +331,7 @@ USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one gua
        drag.py --pacer-test [PAUSE_MS [COUNT]]                 time the phone's sleep loop with dummy lines (no touch, no MaaTouch)
 
 Exit codes of the live drag: 0 a changed board stayed stable (not proof that every move reached the game);
-1 stopped before touch-down (a guard refused; read the message, do not bypass it); 4 STUCK POINTER after taps (dumpsys input lists a touching pointer: all input may be blocked, STOP, reboot the phone, send nothing more); 3 touch-down was attempted but
+1 stopped before touch-down (a guard refused; read the message, do not bypass it); 5 MOVE TOO LONG with taps (the real drag was above the move time minus the guard: taps dropped, the game may have ended the move early; look at the phone); 4 STUCK POINTER after taps (dumpsys input lists a touching pointer: all input may be blocked, STOP, reboot the phone, send nothing more); 3 touch-down was attempted but
 dispatch, release or observation was inconclusive: inspect the phone and actions.log, never resend the drag or the
 release. The observation after the release lasts 8 s and grows by up to 6 s after each board movement (at most 30 s), so
 a long combo animation is waited for, and a Wi-Fi capture that started inside the window may finish after it; a board that
@@ -685,6 +685,7 @@ class Attempt:
     pointer_checked: bool = False   # dumpsys input was read after the taps
     pointer_unknown: str = None   # why the pointer state could not be judged (said on stderr and in the final message)
     taps_dropped: int = 0   # taps that were not sent because they were late (never sent late)
+    overrun_ms: float = None   # the real time from DOWN to UP when it was above the move time minus the guard: the game may have ended the move itself
     dialog: bool = False   # no portrait row after the taps: a skill dialog may be open
     stuck: list = None   # the touching pointers that dumpsys input still showed after the taps (exit code 4)
     end_reason: str = None   # work order 63: why the release counts as played although the board never settled (end_reason())
@@ -692,6 +693,8 @@ class Attempt:
     def exit_code(self):
         if self.stuck:
             return 4
+        if self.overrun_ms is not None and self.down:
+            return 5
         if not self.down:
             return 1
         return 0 if self.confirmed else 3
@@ -957,7 +960,7 @@ def check_pointers(adb, attempt, limit, log, gate):
         state, pointers = 'unknown', None
         why = f'dumpsys input could not be read ({type(error).__name__}: {error})'
     else:
-        why = 'dumpsys input has no recognisable input state (neither touchingPointers nor pointerIds nor an Input Dispatcher State section)'
+        why = 'dumpsys input does not positively show an empty touch state (no `TouchStates: <no displays touched>` line, no `touchingPointers=[]`) and shows no pointer'
     if state == 'stuck':
         attempt.stuck = pointers
         record(log, f'{gate.name} | STUCK POINTER: dumpsys input lists touching pointers {pointers} after the taps')
@@ -966,7 +969,8 @@ def check_pointers(adb, attempt, limit, log, gate):
     if state == 'unknown':
         attempt.pointer_unknown = why
         record(log, f'{gate.name} | pointer check: {why}; the pointer state is UNKNOWN: look at the phone before any further input')
-        emit(sys.stderr, f'POINTER STATE UNKNOWN after the taps: {why}. Look at the phone (one touch by a finger must react) before any further input.')
+        emit(sys.stderr, f'POINTER STATE UNKNOWN after the taps: {why}. Do ONE plain read-only tap test before any further input: touch the enemy picture (no button) with a finger; '
+                          'with Show Touches on a dot follows the finger and the game reacts. If not, REBOOT.')
     else:
         record(log, f'{gate.name} | pointer check: no touching pointer after the taps')
     return state
@@ -1104,8 +1108,18 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         write_packet(proc.stdin, b'u 0\nc\n')
                         attempt.release_scheduled = True
                         attempt.up_at = time.monotonic()
+                        real_ms = (attempt.up_at - down_at) * 1000
+                        if real_ms > route_limit.DEFAULT_MOVE_TIME_MS - tap_tools.MOVE_TIME_GUARD_MS:
+                            # M1 of review round 3: the drag took (almost) the whole move time, so the game may have ended the move itself at a cell that is not in the plan:
+                            # the release board is not the planned one, the group count of the plan means nothing, and the taps would come after the real release.
+                            attempt.overrun_ms = round(real_ms, 1)
+                            attempt.taps_dropped = len(taps.points)
+                            record(log, f'{gate.name} | TAPS DROPPED: the drag took {real_ms:.0f} ms from DOWN to UP, more than the move time {route_limit.DEFAULT_MOVE_TIME_MS} ms '
+                                        f'minus {tap_tools.MOVE_TIME_GUARD_MS} ms: the game may have ended the move itself; no tap was sent')
+                            emit(sys.stderr, f'MOVE TOO LONG: the drag took {real_ms:.0f} ms; the game may have ended the move early. TAPS DROPPED (none sent). '
+                                             'Look at the phone and compare the board with BOARD_AFTER_ROW; plan again with fewer steps.')
                         sent = 0
-                        for t_ms, data, kind, contact in tap_tools.packets(taps):
+                        for t_ms, data, kind, contact in (() if attempt.overrun_ms is not None else tap_tools.packets(taps)):
                             due = attempt.up_at + t_ms / 1000   # absolute: sleeps do not add up
                             wait = due - time.monotonic()
                             if wait > 0:
@@ -1279,7 +1293,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
     planned one and every demand of the plan is open, and the taps would come after the window."""
     profile = profile or touch_profile.choose(adb[-1])
     try:
-        return route_limit.check_schedule(path, profile, route_limit.DEFAULT_MOVE_TIME_MS)
+        return tap_tools.touch_schedule(path, profile)[0]   # planned ms + 0.85 ms per packet (phone data) + the fixed margin (review round 3, M1)
     except ValueError as error:
         raise GuardRefusal(f'{error}. A touch route or a plan with taps must fit the move time ({route_limit.DEFAULT_MOVE_TIME_MS} ms, no bonus assumed) with the exact '
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
@@ -1343,7 +1357,8 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
     code = attempt.exit_code()
     state = {0: 'Changed board remained stable; screen check passed.', 1: 'Refused before touch.',
              3: 'Touch-down attempted; drag outcome uncertain.',
-             4: f'STUCK POINTER after the taps: all input may be blocked. STOP and report; {REBOOT}.'}[code]
+             4: f'STUCK POINTER after the taps: all input may be blocked. STOP and report; {REBOOT}.',
+             5: 'MOVE TOO LONG: the drag took (almost) the whole move time, the game may have ended the move early and the taps were dropped. Look at the phone and compare the board with BOARD_AFTER_ROW.'}[code]
     if ended:
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
     message = f'{state}{detail} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'

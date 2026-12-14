@@ -81,6 +81,39 @@ class TouchPlanGate(unittest.TestCase):
         self.assertIsNotNone(drag.release_rows(text, path))
 
 
+@unittest.skipUnless(NODE, 'node is needed')
+class TwoPhaseGate(unittest.TestCase):
+    """Item 7: the two-phase plan (phase 1 farms the column under the target, phase 2 is the solver) is a normal plan log for drag.py."""
+    @classmethod
+    def setUpClass(cls):
+        cls.text = autospin('--touch-two-phase', '--touch-hearts', '0:200,1:200,5:100', '--touch-steps', '120', '--first-combos=3+')
+
+    def test_the_plan_log_is_accepted_by_plan_test_and_the_release_rows_agree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp) / 'plan.txt'
+            plan.write_text(self.text, encoding='utf-8')
+            done = subprocess.run([sys.executable, str(HERE / 'drag.py'), '--plan-test', str(plan)], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, 'accept'), done.stdout + done.stderr)
+        path = drag.route(self.text)
+        rows = drag.release_rows(self.text, path)
+        self.assertIsNotNone(rows)
+        after = [row.split('=', 1)[1] for row in self.text.splitlines() if row.startswith('[TOS] BOARD_AFTER_ROW')]
+        letters = {v: k for k, v in NAMES.items()}
+        self.assertEqual(rows, [''.join(letters[c] for c in row.split(',')) for row in after])   # the original board, the whole route: the solver's board of phase 2
+
+    def test_phase_1_is_the_phone_proven_farm_route_and_the_route_fits_the_move_time(self):
+        import taps
+        path = drag.route(self.text)
+        self.assertEqual(path[:3], [(5, 0), (5, 1), (5, 2)])
+        counts = [0] * 6
+        for x, _ in path[1:35]:
+            counts[x] += 1
+        self.assertEqual(counts[5], 34)   # 34 steps of phase 1 are all in column 5 (the others are already at the target)
+        self.assertLessEqual(len(path) - 1, 120)
+        taps.touch_schedule(path, touch_profile.FAST_HOLD)   # raises ValueError when above the move time with the packet margin
+        self.assertRegex(self.text, r'TOUCH_RESULT=.* ok')
+
+
 class Budget(unittest.TestCase):
     def test_numbers_come_from_route_limit(self):
         rows = touch_budget.table(5000, touch_profile.FAST_HOLD)
@@ -93,11 +126,13 @@ class Budget(unittest.TestCase):
         self.assertLess(wifi['max_moves_worst_case'], 102, '3 x 34 touches cannot be played with wifi-hold in 5 s')
 
     def test_column_capacity_is_exact(self):
+        import taps
         profile = touch_profile.FAST_HOLD
         n = touch_budget.column_capacity(profile, 5000)
-        route_limit.check_schedule(touch_budget.column_run(n), profile, 5000)
+        taps.touch_schedule(touch_budget.column_run(n), profile, 5000)   # the rule of drag.py: planned + 150 ms + 0.85 ms per packet (review round 3, M1)
         with self.assertRaises(ValueError):
-            route_limit.check_schedule(touch_budget.column_run(n + 1), profile, 5000)
+            taps.touch_schedule(touch_budget.column_run(n + 1), profile, 5000)
+        self.assertGreater(n, 120)   # the phone-proven 120 cells fit
 
     def test_flags_line_and_plan_check(self):
         import io

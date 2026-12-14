@@ -76,7 +76,7 @@ for (const c of CASES) {
   });
 
   test(`${c.name}: the flag finds its own route that passes the simulation and the independent check`, async () => {
-    const r = await run(['--board', file, '--dissolve-later', c.mark.join(','), '--first-wave-no', c.letter]);
+    const r = await run(['--board', file, '--dissolve-later', c.mark.join(','), '--first-wave-no', c.letter, '--max-moves', '10']);   // the winning routes had 9 and 10 moves
     assert.strictEqual(r.code, 0, r.out);
     assert.match(r.out, new RegExp(`DISSOLVE_LATER_CELLS=${c.mark.join(',')} `));
     assert.match(r.out, new RegExp(`DISSOLVE_LATER_RESULT=${c.mark.join(',')}:batch[2-9] of \\d+ batches, batch 1 colours [A-Za-z+]+ \\(no skyfall assumed\\) ok`));
@@ -88,6 +88,9 @@ for (const c of CASES) {
     const ind = independent(grid, pts, c.mark, [c.banned]);
     assert.deepStrictEqual([ind.dissolves, ind.notInFirst, ind.bannedFirst], [true, true, false], 'independent simulation');
     assert.strictEqual(ind.combos, Number(field(r.out, /SOLVE [^\n]* combos=(\d+)/)));
+    // the search is not worse than the hand route that won (total combos of the same simulation): the extra rungs exist for this
+    const won = independent(grid, route, c.mark, [c.banned]).combos;
+    assert.ok(ind.combos >= won, `found ${ind.combos} combos, the winning route had ${won}`);
     assert.ok(Number(field(r.out, /DISSOLVE_LATER_WORK states=(\d+)/)) <= 4000000, 'inside the default work budget');
   });
 }

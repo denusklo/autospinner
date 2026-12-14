@@ -3748,7 +3748,8 @@ async function mainSolve() {
     // ---- Work order 86: --dissolve-later (phone/dissolve-later.js) ----
     // A depth-first search over the routes (rungs of 6 to 14 moves, cut to --max-moves), inside the same work budget (--search-states, --search-ms).
     // Each rung returns its best plans (total combos, then fewer moves); a plan counts when planMissed says null (every other demand and floor).
-    // The first rung with such a plan is followed by ONE more rung (a longer route may have more combos); the best plan of both is played.
+    // The first rung with such a plan is followed by TWO more rungs (a longer route may have more combos: on the arena board b2w2 the rung of 6 moves gives 3 combos, the rung of
+    // 10 moves 5); the best plan of all of them is played. The work budget and the time cap end the search first.
     if (dissolveLaterCells.length > 0) {
       const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
       const dlOptions = {
@@ -3762,7 +3763,7 @@ async function mainSolve() {
       let used = 0, stopped = null, best = null, bestDepth = 0, firstMetAt = -1, shortest = null;
       console.log(`[TOS] DISSOLVE_LATER_SEARCH rungs=${depths.join('/')} moves, work budget ${searchStates} states${searchMs > 0 ? ` and ${searchMs} ms` : ''}, route limit ${Number.isFinite(maxMoves) ? maxMoves + ' moves' : 'none'}`);
       for (let i = 0; i < depths.length; i++) {
-        if (firstMetAt >= 0 && i > firstMetAt + 1) break;
+        if (firstMetAt >= 0 && i > firstMetAt + 2) break;
         if (used >= searchStates) { stopped = 'states'; break; }
         if (Date.now() > deadline) { stopped = 'time'; break; }
         const dls = new DissolveLaterSearch(board, {...dlOptions, maxStates: searchStates - used, deadline});

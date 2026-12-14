@@ -24,7 +24,7 @@ def is_held(line):
     those packages a plain answer lookup must still work. When learn is already loaded it answers (patches of learn.load_hold apply)."""
     learn = sys.modules.get('learn')
     if learn is not None:
-        return learn.is_held(line)
+        return learn.is_held(line) or _state_held(line)
     try:
         hold = json.loads(HOLD_FILE.read_text(encoding='utf-8')).get('items', {}) if HOLD_FILE.is_file() else {}
     except (OSError, ValueError):
@@ -32,7 +32,11 @@ def is_held(line):
     entry = hold.get(line.get('id'))
     if entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'):
         return True
-    # work order 86: the rule of the state names (the same as learn.state_hold_reason)
+    return _state_held(line)
+
+
+def _state_held(line):
+    """Work order 86: the rule of the state names (the same as learn.state_hold_reason): a free-text new state opens no rule of the gate."""
     return bool(line.get('who') == 'user' and not line.get('answer') and line.get('state') and state_hold(line.get('state'), line.get('handling')))
 
 

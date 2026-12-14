@@ -76,9 +76,10 @@ def state_hold_reason(line):
 
 
 def is_held(line, hold=None):
-    """True while this saved answer (id and time) is on hold: by learn-hold.json (the commander) or by the rule of its state names (state_hold_reason)."""
+    """True while this saved answer (id and time) is on hold in learn-hold.json (the commander's hold: not imported, not trained). The hold of the rule of the state
+    names (state_hold_reason) is NOT this: such an answer is stored and imported as before and only skipped by training, examples and the gate."""
     entry = (load_hold() if hold is None else hold).get(line.get('id'))
-    return bool(entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time')) or state_hold_reason(line) is not None
+    return bool(entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'))
 
 
 def held_items(review, hold=None):
@@ -283,9 +284,8 @@ def import_answers(review, labelled_root, keys=None):
     ids, report, held = set_exclusions(review)
     held_samples = {labelled.sample_key(q.item(review, k)) for k in held}
     withdrawn = withdraw_rows(labelled_root, held_samples)
-    by_state = state_holds(review)   # work order 86: listed with the others, never withdrawn
-    held = {**by_state, **held}
-    out = dict(imported=[], unchanged=0, refused={}, conflicts=report, kinds=set(), held=held, withdrawn=withdrawn)
+    by_state = state_holds(review)   # work order 86: listed with the others; imported as before (stored), never withdrawn, skipped by training, examples and the gate
+    out = dict(imported=[], unchanged=0, refused={}, conflicts=report, kinds=set(), held={**by_state, **held}, withdrawn=withdrawn)
     sheet = q.sheet(review)
     known = labelled.catalogue(labelled_root, include_withdrawn=True)
     for key, row, meta in user_answers(review):

@@ -72,12 +72,14 @@ class Stored(Base):
         self.assertEqual(a['status'], 'held')
         self.assertIn('held: needs a state name', a['reason'])
         self.assertIn('stored, never trained', a['reason'])
-        self.assertEqual(result['imported'], [])
+        self.assertEqual(result['imported'], [key], 'stored: imported into the portable catalogue as before')
         self.assertIn(key, result['held'])
         text = learn.summary(result)
         self.assertIn('HELD ' + key[:12], text)
         self.assertIn('needs a state name', text)
-        self.assertEqual(labelled.catalogue(self.public), {}, 'not imported into the portable catalogue')
+        [stored] = labelled.catalogue(self.public).values()
+        self.assertEqual(stored['state'], 'can you check yourself?', 'the user words stay in the portable catalogue')
+        self.assertEqual(list(labelled.training(self.public, 'cells')), [], 'but the fit never gets the row')
 
     def test_a_valid_identifier_with_a_known_handling_still_trains(self):
         key, _ = self.free_text(name='purify_mark', handling='clear only if useful')
@@ -136,9 +138,8 @@ class Stored(Base):
 
     def test_a_row_that_is_already_in_the_catalogue_is_not_trained_and_not_removed(self):
         """The three free-text rows of the committed dataset stay (no row is changed or deleted); training skips them."""
-        with patch.object(q, 'state_hold', return_value=None), patch.object(learn.q, 'state_hold', return_value=None), patch.object(labelled, 'state_hold', return_value=None):
-            key, _ = self.free_text(2, 'same as sticky')
-            labelled.persist(self.review, sheet(self.review)[key], self.public)
+        key, _ = self.free_text(2, 'same as sticky')
+        self.assertTrue(labelled.persist(self.review, sheet(self.review)[key], self.public))   # a stored row, as the three free-text rows of the committed dataset
         csv_before = (self.public / 'labels.csv').read_bytes()
         rows = list(labelled.catalogue(self.public).values())
         self.assertEqual([r['state'] for r in rows], ['same as sticky'])

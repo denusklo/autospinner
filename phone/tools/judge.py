@@ -396,7 +396,7 @@ def benchmark_items(review, skip_report=None):
         if meta['kind'] != 'cells' or not questions.recognition(key, meta):
             continue
         if known_states.is_held(row):
-            skip(key, 'held (learn-hold.json)'); continue
+            skip(key, 'held (learn-hold.json, or a new state name that cannot train)'); continue
         base, state, handling = (row.get(k) or '' for k in ('base', 'state', 'handling'))
         if base not in q.BASES or handling not in q.HANDLING or not state:
             skip(key, 'not a complete rune answer'); continue

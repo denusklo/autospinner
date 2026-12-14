@@ -336,12 +336,13 @@ def exercise(root):
     public=ui.catalogue(root/'labelled'); [saved]=public.values()
     assert (saved['source'],saved['type'],saved['state'],saved['handling'])==(retrain.labelled.RUNE_PAGE,'light',compound,'do not touch')
     assert form['remarks'] not in (root/'labelled/labels.csv').read_text(encoding='utf-8')
-    assert ui.page(review,key,'token').count('/example/verified/'+saved['sample'])==3
-    [(_,trained,_)]=retrain.labelled.training(root/'labelled','cells'); assert trained['label']=='light:'+compound
+    # Work order 86: the new state name 'test-only halo' is no plain identifier, so the answer is HELD: stored (the row above), but never an example, never a training row.
+    assert ui.page(review,key,'token').count('/example/verified/'+saved['sample'])==0
+    assert list(retrain.labelled.training(root/'labelled','cells'))==[]
     assert ui.example_bytes(review,'verified',saved['sample'])==(root/'labelled'/saved['crop']).read_bytes()
     assert (root/'labelled'/saved['crop']).is_file() and 'portable dataset: 1.' in ui.page(review,key,'token')
     row=q.sheet(review)[key]; assert row['who']=='user' and row['time'] and row['state']==compound and row['label']=='light:'+compound and row['remarks']==form['remarks']
-    assert retrain.admission(review,row)[1]['label']=='light:'+compound and '&lt;sample&gt;' in ui.page(review,key,'token')
+    assert retrain.admission(review,row) is None and '&lt;sample&gt;' in ui.page(review,key,'token')   # work order 86: a held answer is not admitted to the fit
     try: q.human_label(review,key,dict(base='light',state='normal',handling='unknown'),'user-chat')
     except ValueError: pass
     else: raise AssertionError('Chat must not write a user answer.')

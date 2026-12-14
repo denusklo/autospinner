@@ -83,7 +83,7 @@
   ],
   "text_complete": true,
   "gaps": [
-   "The leader 隊伍技能 panel has 4 section headers (all transcribed). The texts of members 2 to 5 are OCR of the card pages and partly condensed in TEAM-1-28.md (reading ocr, brackets mark what the report cut): re-read them from the frames before you rely on a condition inside a bracket.",
+   "The leader 隊伍技能 panel has 4 section headers; the profile has 3 titles (the header 以[2962]作成員 is not a title of its own: the source merged it) and all lines are transcribed. The texts of members 2 to 5 are OCR of the card pages and partly condensed in TEAM-1-28.md (reading ocr, brackets mark what the report cut): re-read them from the frames before you rely on a condition inside a bracket.",
    "In battle 隊伍資訊 the section 「以 ≥2 個[妲己系]作成員」 is not shown (ARENA-1214-REPORT battle 1): whether its ignore of 連擊護盾 is active in battle is unseen."
   ]
  },
@@ -215,7 +215,7 @@
    },
    {
     "member": "2860 希望吞蝕 ‧ 潘朵拉",
-    "name": "希望的咒 ‧ 吞噬 (CD 6)",
+    "name": "絕望的詛咒 ‧ 吞噬 (CD 6; TEAM-1-28.md OCR wrote 希望的咒, the dialog of 1-1 reads 絕望的詛咒)",
     "text": "I. 回復隊伍回復力基值 50,000 倍的生命力 II. 解除「亡命爆擊」 III. 移除所有符石 → 掉落「隊伍成員屬性及心」妖族強化符石 IV. 若有移除爆破炸彈、風化、電擊、凍結、石化或弱化符石 → 每移除 1 粒 自身攻擊力提升 1 倍 (5 粒最大 6 倍) ▍1 回合內 點選元素法陣上的符石 1 次：將該種符石添加為「加護符石」；所有成員追打該屬性攻擊 1 次；妖精類成員以 50% 攻擊力追打該屬性攻擊 4 次 (若點選的為心符石：追打無屬性)",
     "source": "phone/screenshots/arena-task/TEAM-1-28.md (member card pages, OCR)",
     "reading": "ocr"
@@ -407,7 +407,7 @@
     "攻前盾 and 首消粒數盾 (ignored for 1 turn, text only)"
    ],
    "never_cast_live": true,
-   "note": "In the arena a cast is paid (the 確定 button of the dialog); never cast it live there."
+   "note": "No cast was ever made. The report remarks that a lit 確定 on the portrait dialog at CD 7/7 would be a paid arena cast (not verified): never cast it live there."
   },
   {
    "member": "2962 染香仙韻 ‧ 妲己",
@@ -455,7 +455,7 @@
   },
   {
    "member": "2860 希望吞蝕 ‧ 潘朵拉",
-   "name": "希望的咒 ‧ 吞噬",
+   "name": "絕望的詛咒 ‧ 吞噬",
    "cd_full": 6,
    "cd_at_entry": [],
    "needs": {
@@ -463,9 +463,7 @@
     "taps": 1,
     "note": "tap 1 rune on the element circle"
    },
-   "answers": [
-    "血浴 / 回復 (heal 50,000 x RCV base)"
-   ],
+   "answers": [],
    "never_cast_live": true,
    "note": ""
   },
@@ -535,7 +533,7 @@
   },
   {
    "rule": "Never cast an active in the arena by pressing a lit 確定 on the portrait dialog.",
-   "why": "A cast in the arena is paid.",
+   "why": "The report remarks that a cast in the arena may be paid (a lit 確定 at CD 7/7; not verified): the stricter reading.",
    "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (battle 1 wave 3)"
   }
  ],

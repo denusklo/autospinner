@@ -122,6 +122,7 @@ def options(args):
         if team_id and team_id != a.stage['team_profile']: raise ValueError(f"--team {team_id} differs from the team_profile {a.stage['team_profile']} of the plan")
         team_id = a.stage['team_profile']
     a.use_team_ignores = bool(a.use_team_ignores or (a.stage and a.stage.get('use_team_ignores')))
+    if a.use_team_ignores and not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--use-team-ignores (and the plan field) works on an ARENA plan only: it relaxes a defender icon stop, and only the arena reads defender icons.')   # review 87 round 2: no silent no-op
     a.team, a.team_route_limit = None, None
     if team_id:
         try: a.team = team_profile.for_tools(team_id, a.team_incomplete_ok)

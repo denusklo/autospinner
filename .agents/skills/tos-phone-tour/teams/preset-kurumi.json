@@ -285,7 +285,7 @@
   "proven": [],
   "greyed_only": [],
   "proven_not": [],
-  "note": "The text ignores 指定形狀盾, 二屬到五屬盾, 反首消符石盾 (for 暗, race and X members) and 起結有序; the boss shields 首消 ≥5 組屬性符石盾 and ≥12 連擊盾 are NOT in the list. Nothing observed on a wave: c5 shows the ≥12 shield bound (see combo_bonuses)."
+  "note": "The text ignores 指定形狀盾, 二屬到五屬盾, 反首消符石盾 (for 暗, race and X members) and 起結有序; the boss shields 首消 ≥5 組屬性符石盾 and ≥12 連擊盾 are not named in the lines that were read (whether 「無視 … 連擊護盾」 names the ≥12 shield is not known). Nothing observed on a wave: c5 shows the ≥12 shield bound (see combo_bonuses)."
  },
  "prep": {
   "label": null,

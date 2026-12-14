@@ -68,13 +68,14 @@ SCHEMA = obj(dict(
     board_rules=BOARD,
     ignores=obj(dict(proven=arr(IGNORE), greyed_only=arr(IGNORE), proven_not=arr(IGNORE), note=NOTE)),
     prep=obj(dict(label=OPT_TEXT, markers=arr(TEXT), leader_skill=OPT_TEXT, leader_cards=arr(num(1, 99999)), helper_cards=arr(num(1, 99999)))),
-    defaults=obj(dict(move_time_ms={'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 60000},
+    defaults=obj(dict(move_time_ms={'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 5000}   # never above the tool default 5000: a longer move time opens longer routes and needs phone evidence (review 87 round 2)
+                      ,
                       route_limit={'type': ['integer', 'null'], 'minimum': 1, 'maximum': 120},
                       combo_policy=dict(type='string', enum=['auto', 'off']), solver=SOLVER, note=NOTE)),
     actives=arr(ACTIVE), never=arr(NEVER), results=arr(RESULT)))
 
 # What the tools may relax, and nothing else (a profile entry alone never relaxes): defender kind -> ignore key. See `relax`.
-RELAXABLE = {'puzzle': 'shape-shield'}
+RELAXABLE = {'puzzle': 'shape-shield'}   # the keys of ignores.proven that a tool can relax; every other proven key is information only
 GREY_PROVEN = {'puzzle': 'puzzle:proven'}   # the greyed icon that defender.py reads with the library mark `proven`
 
 
@@ -155,7 +156,7 @@ def resolve(team_id, allow_incomplete=False):
     if profile['stub']:
         raise TeamError(f'team profile {team_id!r} is a stub (the team text was never read): read it in full (reading rule in docs/game/preset-teams.md) and fill the profile first')
     if not profile['read']['text_complete'] and not allow_incomplete:
-        raise TeamError(f'team profile {team_id!r} is incomplete ({"; ".join(profile["read"]["gaps"])[:300]}): read the rest in full first, or pass --team-incomplete-ok and accept that unread rules may apply')
+        raise TeamError(f'team profile {team_id!r} is incomplete ({"; ".join(profile["read"]["gaps"])[:300]}): read the rest in full first. Only the commander may decide to pass --team-incomplete-ok (unread rules may apply; the TEAM line then names every unread rule)')
     return profile
 
 
@@ -166,7 +167,7 @@ def for_tools(team_id, allow_incomplete=False):
     if reason:
         raise TeamError(reason)
     if not profile['read']['text_complete'] and not allow_incomplete:
-        raise TeamError(f'team profile {team_id!r} is incomplete ({"; ".join(profile["read"]["gaps"])[:300]}): read the rest in full first, or pass --team-incomplete-ok and accept that unread rules may apply')
+        raise TeamError(f'team profile {team_id!r} is incomplete ({"; ".join(profile["read"]["gaps"])[:300]}): read the rest in full first. Only the commander may decide to pass --team-incomplete-ok (unread rules may apply; the TEAM line then names every unread rule)')
     return profile
 
 
@@ -228,10 +229,20 @@ def rules_in_force(profile):
                     f'badge runes ({bd["emblem"]}) on some cells ({bd["status"]}): a badge cell is read as its base colour, look for glow or marks'))
     r = b['runes_carry_all_effects']
     if r['percent']:
-        out.append(f'runes carry {r["percent"]}% of all effects ({r["status"]})')
+        out.append(f'runes carry {r["percent"]}% of: {r["scope"]} ({r["status"]})')
+    for name in ('move_time_bonus_s', 'touch_conversion', 'turn_end_conversion', 'badge', 'runes_carry_all_effects'):
+        if b[name]['status'] == 'unread':
+            out.append(f'{name} UNREAD (never read: do not assume none)')
     for c in b['combo_bonuses']:
         out.append(f'combo bonus [{c["what"]}] against a combo shield: {c["counts_against_combo_shield"]}')
     return out
+
+
+def proven_split(profile):
+    """(keys the tools can relax with the flag, keys that are information only: play the colours) of ignores.proven."""
+    keys = [e['key'] for e in profile['ignores']['proven']]
+    can = set(RELAXABLE.values())
+    return [k for k in keys if k in can], [k for k in keys if k not in can]
 
 
 def team_line(profile, use_ignores=False, relaxed=()):
@@ -248,8 +259,9 @@ def team_line(profile, use_ignores=False, relaxed=()):
              'flags=' + (' '.join(f'--{k}={v}' for k, v in d['solver'].items()) or 'none'),
              f'combo_policy={d["combo_policy"]}',
              'rules: ' + ('; '.join(rules_in_force(profile)) or 'none'),
-             f'ignores: proven=[{names(ig["proven"])}] greyed_only=[{names(ig["greyed_only"])}] proven_not=[{names(ig["proven_not"])}]',
-             ('relax=ON for proven ' + (', '.join(relaxed) or 'none seen yet')) if use_ignores else 'relax=OFF (strict demand; --use-team-ignores asks for the proven ones)']
+             'ignores: proven(the tools relax it with the flag, a lone greyed icon only)=[' + (', '.join(proven_split(profile)[0]) or '-') + '] proven(INFORMATION ONLY, never relaxed: play the colours)=['
+             + (', '.join(proven_split(profile)[1]) or '-') + f'] greyed_only(a sign)=[{names(ig["greyed_only"])}] proven_not=[{names(ig["proven_not"])}]',
+             ('relax=ON for proven ' + (', '.join(relaxed) or 'none seen yet')) if use_ignores else 'relax=OFF (strict demand; --use-team-ignores relaxes only the proven key named above)']
     if not profile['read']['text_complete']:
         parts.append('TEXT INCOMPLETE (--team-incomplete-ok): ' + '; '.join(profile['read']['gaps']))
     return ' | '.join(parts)
@@ -270,7 +282,9 @@ def relax(profile, reading, use_ignores):
     if not (use_ignores and profile):
         return None
     key = RELAXABLE.get(reading.kind)
-    if key is None or GREY_PROVEN[reading.kind] not in tuple(reading.ignored):
+    # Review 87 round 2: ONLY the lone greyed plate. A mark (an hourglass or a combo side mark `@side`, a second icon `@slot2`) or a second ignored icon makes the
+    # reading compound: the stop then also covers the time cut, the combo floor, the shock and the sticky cells, and no phone evidence covers that. Strict.
+    if key is None or reading.marks or tuple(reading.ignored) != (GREY_PROVEN[reading.kind],):
         return None
     for entry in profile['ignores']['proven']:
         if entry['key'] == key:
@@ -408,7 +422,7 @@ def index_block():
             unproven.insert(0, 'STUB: never read')
         read = 'stub' if p['stub'] else ('complete' if p['read']['text_complete'] else 'INCOMPLETE')
         rows.append(f'| [`{team_id}`](../../.agents/skills/tos-phone-tour/teams/{team_id}.json) | {p["name"]} | {p["leader"]["name"] or "?"} | {read} {p["read"]["date"]} | {rules} | '
-                    f'{", ".join(e["key"] for e in ig["proven"]) or "-"} / {", ".join(e["key"] for e in ig["greyed_only"]) or "-"} / {", ".join(e["key"] for e in ig["proven_not"]) or "-"} | {"; ".join(unproven) or "-"} |')
+                    f'{", ".join(proven_split(p)[0]) or "-"} + info only: {", ".join(proven_split(p)[1]) or "-"} / {", ".join(e["key"] for e in ig["greyed_only"]) or "-"} / {", ".join(e["key"] for e in ig["proven_not"]) or "-"} | {"; ".join(unproven) or "-"} |')
     return '\n'.join([INDEX_BEGIN, *rows, INDEX_END])
 
 
@@ -460,6 +474,8 @@ def cmd_validate(a):
 def cmd_show(a):
     p = resolve(a.id, allow_incomplete=True) if not a.stub_ok else load(path_of(a.id))
     say(team_line(p))
+    for key in proven_split(p)[1]:
+        say(f'  ignore {key} [proven, INFORMATION ONLY]: ' + next(e['note'] for e in p['ignores']['proven'] if e['key'] == key))
     say('NOT PROVEN ON THE PHONE:')
     for n, r in (('move time bonus', p['board_rules']['move_time_bonus_s']), ('touch conversion', p['board_rules']['touch_conversion']),
                  ('turn end conversion', p['board_rules']['turn_end_conversion']), ('badge', p['board_rules']['badge']), ('runes carry all effects', p['board_rules']['runes_carry_all_effects'])):

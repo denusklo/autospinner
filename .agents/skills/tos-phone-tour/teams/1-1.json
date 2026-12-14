@@ -193,7 +193,7 @@
    {
     "what": "龍脈儀 / 潘朵拉盒子: +6 combos per combo for 3 turns, outer columns sealed",
     "counts_against_combo_shield": "unproven",
-    "status": "text only",
+    "status": "guess",
     "source": "phone/screenshots/arena-task/TEAM-SKILLS.md (a team ability of the official Pandora rules, not a card active; the gauge was never tapped)",
     "note": "not tested against a shield"
    }

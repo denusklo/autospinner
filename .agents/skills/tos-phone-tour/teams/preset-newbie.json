@@ -60,8 +60,9 @@
    "phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png",
    "phone/screenshots/sat-1212/219-after.png (戰鬥準備 with the 預設隊伍 tab)"
   ],
-  "text_complete": true,
+  "text_complete": false,
   "gaps": [
+   "5 of 8 active entries are cut OCR lines or English summaries (reading ocr / summary), e.g. 阿嘉莎 \"not read further\" in s4; the leader and team skill text is complete, the actives are not.",
    "Actives of 華生 ACT I, 柯南道爾 and 阿嘉莎 are cut OCR lines (reading ocr / summary); the full dialog text was not transcribed. 莫里亞蒂 ACT I and ACT II conditions beyond the quoted lines are in the frames only.",
    "The tab 以[莫里亞蒂]作隊長 line 1 names its members by icons, not text: the condition 「[M]，[種族]及[人類]成員」 is read from icons."
   ]
@@ -279,8 +280,8 @@
    "note": "No touch rule in this team. 華生 靈魂重生 converts all runes to enhanced once, it does not touch-convert."
   },
   "turn_end_conversion": {
-   "status": "phone-proven",
-   "source": "phone/screenshots/arena-task/SAT-REPORT.md (after the 靈魂重生 cast all runes were enhanced: eye badge); phone/screenshots/arena-task/PRESET-RUN-REPORT.md (boards of stage AST stayed plain)",
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (team skill 發動角色符石：回合結束時 ...); phone: only \"it does not fire on every turn\" (phone/screenshots/arena-task/PRESET-RUN-REPORT.md: boards of stage AST stayed plain). The enhanced runes after the 靈魂重生 cast (phone/screenshots/arena-task/SAT-REPORT.md) are the effect of that active, NOT proof of the fixed board.",
    "mode": "fixed_board",
    "when": "after_character_runes",
    "result": "發動角色符石：回合結束時：將所有符石轉化為固定版面符石 (五屬[人類]強化符石). Fires only after 角色符石; the plain boards of stage AST show it does not fire every turn."
@@ -355,7 +356,7 @@
    "cd_at_entry": [
     {
      "place": "relic",
-     "cd": "0/5 ready (portrait dialog before the relic)",
+     "cd": "0/5 ready, read at wave 4 after the game auto-played waves 1 to 3: NOT an entry value",
      "source": "phone/screenshots/arena-task/SAT-REPORT.md"
     }
    ],
@@ -377,7 +378,7 @@
    "cd_at_entry": [
     {
      "place": "relic",
-     "cd": "0/4 ready",
+     "cd": "0/4 ready, read at wave 4 (not an entry value)",
      "source": "phone/screenshots/arena-task/SAT-REPORT.md"
     }
    ],
@@ -399,7 +400,7 @@
    "cd_at_entry": [
     {
      "place": "relic",
-     "cd": "0/6 ready",
+     "cd": "0/6 ready, read at wave 4 (not an entry value)",
      "source": "phone/screenshots/arena-task/SAT-REPORT.md"
     }
    ],
@@ -421,7 +422,7 @@
    "cd_at_entry": [
     {
      "place": "relic",
-     "cd": "0/6 ready; cast live on the relic",
+     "cd": "0/6 ready at wave 4 (not an entry value); cast live on the relic",
      "source": "phone/screenshots/arena-task/SAT-REPORT.md"
     },
     {
@@ -448,7 +449,7 @@
    "cd_at_entry": [
     {
      "place": "relic",
-     "cd": "0/6 ready",
+     "cd": "0/6 ready, read at wave 4 (not an entry value)",
      "source": "phone/screenshots/arena-task/SAT-REPORT.md"
     }
    ],
@@ -468,7 +469,7 @@
    "cd_at_entry": [
     {
      "place": "relic",
-     "cd": "cast live (CD 5/6 afterwards)",
+     "cd": "cast live (CD 5/6 afterwards; the value before the cast was read at wave 4)",
      "source": "phone/screenshots/arena-task/SAT-REPORT.md"
     }
    ],

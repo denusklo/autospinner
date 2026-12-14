@@ -829,7 +829,7 @@
             "null"
           ],
           "minimum": 1000,
-          "maximum": 60000
+          "maximum": 5000
         },
         "route_limit": {
           "type": [

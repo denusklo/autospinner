@@ -29,15 +29,16 @@ COMMANDS
 
 TOOLS: --team ID (turn.py and spin.sh) and the plan field team_profile
   One line `TEAM id=... | move_time=... | route_limit=... | rules: ... | ignores: ...` is printed (stderr / spin output) and written to actions.log, so the rules in force are in the log.
+  - move_time_ms of a profile: at most 5000 (the validator refuses more: a longer move time opens longer routes and needs phone evidence).
   - route_limit: a CAP on the route in cells (min with what the move time allows). move_time_ms: the move time of the tools when neither --move-time-ms nor the plan names one.
     The in-game move time bonus (+5 s ...) is NOT added: it is text only, never measured, and a longer move time would allow longer routes.
   - defaults.solver: default solver flags, the lowest priority (below the plan defaults, the wave solver block and typed flags). combo_policy off = --combo-policy=off.
-  - a stub is refused. A profile with text_complete false is refused unless --team-incomplete-ok (read the rest of the team text in full first: reading rule in docs/game/preset-teams.md).
+  - a stub is refused. A profile with text_complete false is refused unless --team-incomplete-ok. Only the commander decides that (unread rules may apply; the TEAM line names every UNREAD rule): the operator reads the rest of the team text in full first (reading rule in docs/game/preset-teams.md).
   - touch conversion `first N touched runes -> start type` (preset-tohka): the solver cannot model it (autospin.js --convert TYPE:N takes one fixed type, not the start rune). The tool stops
     with `hand_route: ...` and says so. Nothing is planned for that team.
   - --use-team-ignores (or `use_team_ignores: true` in the plan; turn.py only): relax a defender demand ONLY for an entry of ignores.proven, and only where the tools know the mapping. Today
-    that is the shape shield: an arena defender whose icon is read GREYED with the library mark `proven` (kind puzzle, `ignored: puzzle:proven`) no longer stops with
-    plan_handoff:defender_skill:puzzle. The board reader may still refuse an outline board (puzzle_outline_uncertain). Every other demand stays: 四屬盾 is proven twice but its sibling 五屬盾
+    that is the shape shield: an arena defender whose icon is read GREYED with the library mark `proven` (kind puzzle, `ignored: puzzle:proven`) and NOTHING else (no hourglass or
+    combo side mark, no second icon: such a compound reading keeps its stop) no longer stops with plan_handoff:defender_skill:puzzle. An arena plan only (else refused). The board reader may still refuse an outline board (puzzle_outline_uncertain). Every other demand stays: 四屬盾 is proven twice but its sibling 五屬盾
     failed once, so it is information only. greyed_only and proven_not entries never relax anything. A line `TEAM RELAX ...` names the evidence. Without the flag: the strict demand.
 
 PRE-ENTRY CHECK (team_profile.py check)

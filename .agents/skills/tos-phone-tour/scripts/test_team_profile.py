@@ -44,7 +44,7 @@ def synthetic(**over):
     p['id'] = p['slot'] = 'test-team'
     p['kind'] = 'preset'
     p['slot'] = None
-    p['defaults'] = {'move_time_ms': 8000, 'route_limit': 20, 'combo_policy': 'auto', 'solver': {'first-combos': '5+'}, 'note': 'test'}
+    p['defaults'] = {'move_time_ms': 4000, 'route_limit': 20, 'combo_policy': 'auto', 'solver': {'first-combos': '5+'}, 'note': 'test'}
     p.update(over)
     return p
 
@@ -76,7 +76,7 @@ class Schema(unittest.TestCase):
         self.assertFalse(p['1-29']['stub'])   # gods/TEAM-1-29.md existed when the profile was written (OCR of the 編輯隊伍 screen)
         self.assertFalse(p['1-29']['read']['text_complete'])
         self.assertEqual((p['1-29']['leader']['card'], p['1-29']['leader']['skill']), (11328, '輕柔化厄'))
-        self.assertTrue(all(r['status'] == 'unread' for r in (p['1-29']['board_rules'][k] for k in ('move_time_bonus_s', 'touch_conversion', 'turn_end_conversion', 'badge'))))
+        self.assertEqual(p['1-29']['board_rules']['badge']['status'], 'unread')   # never played
         for t in ('preset-tohka', 'preset-kurumi', 'preset-holyfruit', '1-1', '1-29'):
             self.assertTrue(p[t]['read']['gaps'], t)
         self.assertEqual(p['1-28']['leader']['card'], 2962)
@@ -90,6 +90,20 @@ class Schema(unittest.TestCase):
         self.assertEqual(p['preset-kurumi']['board_rules']['badge']['emblem'], 'eye')
         self.assertEqual(p['preset-tohka']['board_rules']['touch_conversion']['first_touched_to_start_type'], 10)
         self.assertEqual(p['preset-newbie']['board_rules']['turn_end_conversion']['mode'], 'fixed_board')
+        # review 87 round 2: the fixed board of 新手適用 was never seen (boards stayed plain): text only; the profile is not complete (5 of 8 actives cut or paraphrased)
+        self.assertEqual(p['preset-newbie']['board_rules']['turn_end_conversion']['status'], 'text only')
+        self.assertFalse(p['preset-newbie']['read']['text_complete'])
+        # 1-29 follows the SECOND read of gods/TEAM-1-29.md: 戰艦火網 (not 艦火網), a fixed board after that active only, two tags, the team skill read to its end
+        names = [a['name'] for a in p['1-29']['text']['actives']]
+        self.assertTrue(any(n.startswith('戰艦火網') for n in names), names)
+        self.assertFalse(any(n.startswith('艦火網') for n in names))
+        self.assertEqual(p['1-29']['board_rules']['turn_end_conversion']['mode'], 'fixed_board')
+        self.assertIn('ONLY while 琴里 戰艦火網', p['1-29']['board_rules']['turn_end_conversion']['result'])
+        self.assertTrue(any('[攻]' in e['title'] for e in p['1-29']['text']['team_skill']))
+        self.assertTrue(any('closing line' in e['title'] for e in p['1-29']['text']['team_skill']))
+        self.assertEqual(p['1-1']['board_rules']['combo_bonuses'][1]['status'], 'guess')   # the 潘朵拉盒子 bonus is from a web page, not read on the screen
+        names28 = [a['name'] for a in p['1-28']['text']['actives']]
+        self.assertTrue(any(n.startswith('絕望的詛咒') for n in names28))
 
     def test_the_five_column_taps_and_the_leader_swap_are_in_the_profiles(self):
         # moved here from docs/game/preset-teams.md (the page is an index now)
@@ -133,6 +147,7 @@ class Schema(unittest.TestCase):
             bad('no leader skill for the check', lambda d: d['prep'].update(leader_skill=None))
             bad('no source in a text entry', lambda d: d['text']['leader'][0].update(source=' '))
             bad('complete without team skill', lambda d: d['text'].update(team_skill=[]))
+            bad('move time above the tool default 5000 (a longer route needs phone evidence)', lambda d: d['defaults'].update(move_time_ms=5001))
             bad('bool in a number field', lambda d: d['defaults'].update(route_limit=True))
 
 
@@ -188,9 +203,19 @@ class Loader(unittest.TestCase):
         p = synthetic()
         line = tp.team_line(p)
         self.assertEqual(line.count('\n'), 0)
-        for part in ('TEAM id=test-team', 'move_time=8000 ms (team default)', 'route_limit=20', 'flags=--first-combos=5+', 'badge board butterfly x30',
-                     'proven=[shape-shield, n-colour-shield-4]', 'proven_not=[n-colour-shield-5]', 'relax=OFF (strict demand'):
+        for part in ('TEAM id=test-team', 'move_time=4000 ms (team default)', 'route_limit=20', 'flags=--first-combos=5+', 'badge board butterfly x30',
+                     'proven(the tools relax it with the flag, a lone greyed icon only)=[shape-shield]',
+                     'proven(INFORMATION ONLY, never relaxed: play the colours)=[n-colour-shield-4]', 'proven_not=[n-colour-shield-5]', 'relax=OFF (strict demand'):
             self.assertIn(part, line)
+        self.assertEqual(tp.proven_split(p), (['shape-shield'], ['n-colour-shield-4']))   # review 87 round 2: the line never shows 四屬盾 as a plain `proven`
+        self.assertNotIn('proven=[', line)
+        # an unread rule is named in the line (a team with a touch rule that was never read is not a team with none)
+        unread = copy.deepcopy(p)
+        unread['board_rules']['touch_conversion']['status'] = 'unread'
+        self.assertIn('touch_conversion UNREAD', tp.team_line(unread))
+        real = tp.team_line(tp.load(REAL / '1-29.json'))
+        self.assertIn('badge UNREAD', real)
+        self.assertIn('INFORMATION ONLY', tp.team_line(tp.load(REAL / '1-28.json')))
         self.assertIn('relax=ON for proven none seen yet', tp.team_line(p, True))
         incomplete = copy.deepcopy(p)
         incomplete['read'].update(text_complete=False, gaps=['page 3 not read'])
@@ -222,7 +247,7 @@ class Tools(unittest.TestCase):
     def test_turn_takes_move_time_route_limit_and_flags_from_the_profile(self):
         a = self.opts('--team', 'test-team')
         self.assertEqual(a.team['id'], 'test-team')
-        self.assertEqual(a.move_time, 8000)
+        self.assertEqual(a.move_time, 4000)
         self.assertEqual(a.team_route_limit, 20)
         self.assertEqual(a.flags, ['--first-combos=5+'])
         self.assertFalse(a.use_team_ignores)
@@ -287,6 +312,17 @@ class Tools(unittest.TestCase):
         path.write_text(json.dumps(plan), encoding='utf-8')
         self.assertTrue(turn.options([str(self.run_dir), '--plan', str(path), '--wave', '1']).use_team_ignores)
 
+    def test_use_team_ignores_needs_an_arena_plan(self):
+        with self.assertRaises(ValueError) as e:
+            self.opts('--team', 'test-team', '--use-team-ignores')   # a wave-ref run is not an arena plan: no silent no-op
+        self.assertIn('ARENA plan', str(e.exception))
+        plan = json.loads((stage_plan.PLANS / 'penance.json').read_text(encoding='utf-8'))   # a PvE plan
+        plan['team_profile'], plan['use_team_ignores'] = 'test-team', True
+        path = self.dir / 'pve.json'
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            turn.options([str(self.run_dir), '--plan', str(path)])
+
     def test_stage_plan_validates_the_profile_name(self):
         plan = json.loads((stage_plan.PLANS / 'arena.json').read_text(encoding='utf-8'))
         path = self.dir / 'p.json'
@@ -310,14 +346,14 @@ class Tools(unittest.TestCase):
 
     def test_spin_one_applies_the_profile_before_device_access(self):
         flags, profile, cap, line = spin_one.apply_team(['--team=test-team', '--first-wave-no=d', '--dry'])
-        self.assertEqual(flags, ['--first-wave-no=d', '--dry', '--first-combos=5+', '--move-time-ms=8000'])
+        self.assertEqual(flags, ['--first-wave-no=d', '--dry', '--first-combos=5+', '--move-time-ms=4000'])
         self.assertEqual((profile['id'], cap), ('test-team', 20))
         self.assertTrue(line.startswith('TEAM id=test-team'))
         # typed wins
         flags, *_ = spin_one.apply_team(['--team=test-team', '--first-runes=12', '--first-combos=6', '--move-time-ms=2000'])
         self.assertEqual(sorted(flags), sorted(['--first-runes=12', '--first-combos=6', '--move-time-ms=2000']))
         flags, *_ = spin_one.apply_team(['--team=test-team', '--total-combos=8+'])   # a typed target of any kind removes the profile's target
-        self.assertEqual(flags, ['--total-combos=8+', '--move-time-ms=8000'])
+        self.assertEqual(flags, ['--total-combos=8+', '--move-time-ms=4000'])
         # no team: untouched
         self.assertEqual(spin_one.apply_team(['--dry']), (['--dry'], None, None, None))
         with self.assertRaises(ValueError):
@@ -385,6 +421,24 @@ class Relax(unittest.TestCase):
                 path = Path(tmp) / '1-28.json'
                 path.write_text(json.dumps(r2, ensure_ascii=False), encoding='utf-8')
                 tp.load(path)
+
+    def test_a_compound_reading_is_never_relaxed(self):
+        """Review 87 round 2 (Medium): a greyed plate WITH a mark (hourglass, combo side mark, second icon) or with a second ignored icon keeps the full stop."""
+        p = tp.load(tp.path_of('1-28'))
+        for label, marks, ignored in (('hourglass side mark', ('time_cut@side',), ('puzzle:proven',)),
+                                      ('combo floor side mark', ('combo_floor:6@side',), ('puzzle:proven',)),
+                                      ('second icon sticky', ('sticky@slot2',), ('puzzle:proven', 'sticky:sign')),
+                                      ('second icon shock', ('shock@slot2',), ('puzzle:proven',)),
+                                      ('second icon, a greyed plate too', (), ('puzzle:proven', 'puzzle:proven')),
+                                      ('plain second ignored sign', (), ('puzzle:proven', 'combo_exact:6:sign'))):
+            with self.subTest(label):
+                r = defender.Reading('puzzle', '', (), 0.95, 0.1, 'tpl', marks=marks, ignored=ignored)
+                self.assertIsNone(tp.relax(p, r, True))
+                with patch.object(defender, 'read', return_value=r), redirect_stderr(io.StringIO()):
+                    with self.assertRaises(turn.Stop):
+                        turn.defender_flags(self.args(True), None, {}, {})
+        lone = defender.Reading('puzzle', '', (), 0.95, 0.1, 'tpl', ignored=('puzzle:proven',))
+        self.assertIsNotNone(tp.relax(p, lone, True))   # the lone plate still relaxes
 
     def args(self, use):
         return types.SimpleNamespace(wave=1, move_time=None, time_cut_ms=None, stage={'waves': [{}]}, flags=['--beam=800'],
@@ -499,7 +553,7 @@ class PrepCheck(unittest.TestCase):
                  ('relic-list/125-after.png', 'preset-holyfruit', True), ('relic-list/125-after.png', 'preset-kurumi', False)]
         for frame, team, want in cases:
             if not (MAIN / frame).is_file():
-                continue
+                self.fail(f'recorded frame missing: {frame}')   # review 87 round 2: never skip a case silently
             with self.subTest(frame=frame, team=team):
                 r = check(frame, team)
                 self.assertEqual(r['ok'], want, chr(10).join(r['lines']))

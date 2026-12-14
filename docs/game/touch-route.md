@@ -77,3 +77,7 @@ A profile in `.agents/skills/tos-phone-tour/teams/*.json` can carry the facts of
 | `touch_cap` | 300 each, column 5: 1000 | `--touch-cap` |
 | `touch_rule` | `enter` | `--touch-rule` |
 | `touch_steps` | measured on the phone (the emulator: 95 to 100) | `--touch-steps` |
+
+## Taps after the release (work order 88, items 5 and 6)
+
+`drag.py RUN_DIR REF PLAN --launch-slots 1,2,6` sends the drag and then a tap on each named portrait in the same MaaTouch stream, after the UP (`--tap-delay-ms 150`, `--tap-gap-ms 150`, `--tap-hold-ms 60`, `--launch-min-groups 2`). Guards, dry mode (`drag.py --tap-test PLAN --launch-slots 1,2,6`) and the operator recipe are in `drag.py --help` (section TAPS AFTER THE RELEASE). Portrait geometry: `layouts/CURRENT/geometry.json` "portraits" (slot k = column k-1; slot 6 = the ally). Not phone-proven: first live use on a free custom stage or the emulator, never on the real stage.

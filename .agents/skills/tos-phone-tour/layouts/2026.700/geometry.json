@@ -3,6 +3,8 @@
  "screen": {"width": 1080, "height": 2340},
  "note": "Numbers carried over unchanged from the scripts (first measured on 2026.611). Cell centre = left + cell*col + cell/2, top + cell*row + cell/2.",
  "board": {"cols": 6, "rows": 5, "cell": 180, "left": 0, "top": 1240},
+ "portraits": {"slots": 6, "centers_x": [90, 270, 450, 630, 810, 990], "tap_y": 1099, "top": 1020, "bottom": 1178, "half_width": 80,
+  "note": "Work order 88. The six team portraits sit in a row above the board (team slot k = board column k-1; slot 6 = the ally). x = the board column centres; y 1020-1178 (centre 1099) from autospin.js CARD_TOUCH_Y (live-measured 2026-07-10) and checked on the emulator frame phone/screenshots/emulator/heart/a0.png (2026-12-14: portrait art at y 1006-1172, x 10-1070). A tap here during the dissolve launches 攻略 of a member with 100 or more (emulator, EMU-HEART-REPORT.md). Never on the board (top 1240) or a button."},
  "inventory_grid": {"centers_x": [116, 327, 538, 749, 960], "first_row_y": 552, "row_step": 209, "half": 58, "visible_y": [465, 1950]},
   "backpack_scan": {
    "note": "Ordinary backpack grid (tos-team-glossary/scripts/scan_backpack.py). Cell top edge 466 -> art centre 552 (+86), row pitch 209.17 measured over 55 scroll frames; frame left edge template x -> centre x (+88). Safe press band: centre y 552..1700 (right buttons start at y 1815).",

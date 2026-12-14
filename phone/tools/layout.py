@@ -65,6 +65,22 @@ class Layout:
         b = self.board()
         return b['left'] + b['cell'] * col + b['cell'] // 2, b['top'] + b['cell'] * row + b['cell'] // 2
 
+    def portraits(self):
+        """The row of team portraits above the board (work order 88): slots, centres_x, tap_y, top, bottom, half_width."""
+        return self.geometry["portraits"]
+
+    def portrait_center(self, slot):
+        """Screen point of the portrait of team SLOT (1 to 6; slot k is board column k-1, slot 6 is the ally)."""
+        p = self.portraits()
+        if type(slot) is not int or not 1 <= slot <= p["slots"]:
+            raise LayoutError(f"Team slot {slot!r} is not 1 to {p['slots']}.")
+        return p["centers_x"][slot - 1], p["tap_y"]
+
+    def is_portrait_point(self, x, y):
+        """True when (x, y) is inside the box of one of the portraits (never the board, never a button)."""
+        p = self.portraits()
+        return p["top"] <= y <= p["bottom"] and any(abs(x - c) <= p["half_width"] for c in p["centers_x"])
+
     def board_rows(self):
         """(top, bottom) pixel rows of the board in a full frame."""
         b = self.board()

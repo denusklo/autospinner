@@ -5,19 +5,26 @@ The 心動值 teams launch a 攻略 hit by a tap on the glowing portrait of a me
 drag.py sends the taps in the SAME MaaTouch session as the move, after the UP packet (device schedule: the phone's own sleep lines
 make the delay and the gaps; host schedule: the host sleeps between the writes, as it does for the move). No second adb call.
 
+THE MEASURED RULE (emulator, "Window test with in-stream taps", 3 of 3 fired with 1 group and with 3 groups; 6 of 6 at 120 ms with 2 groups):
+  the drag's `u 0` and its commit; wait 60 ms; then ONE tap per charged portrait, 100 to 120 ms apart from start to start
+  (`d <n> x y 50`, commit, 30 ms, `u <n>`, commit; a tap of its own contact number 1, 2, ...), all inside about 600 ms after the release;
+  wait about 300 ms after the last UP, then close the stream.
+  Not working: a tap in the release commit (D = 0); taps 40 ms apart (1 or 2 of 3); simultaneous contacts (only the first fires).
+HARD RULE: NEVER more than one contact down at the same time. Simultaneous contacts left a pointer stuck in the Android InputDispatcher
+("Invalid DOWN event - pointers already down"): ALL input was blocked until a reboot. There is no mode for simultaneous taps; `check_single_contact`
+refuses any stream with two contacts down, and drag.py checks the stream before the first touch and `dumpsys input` for a stuck pointer after the move.
+
 Options of the live drag (all optional; without taps nothing changes):
   --launch-slots 1,2,6          team slots whose portrait is tapped (the tool takes the points from the layout: geometry.json "portraits")
   --after-release-taps "x,y ..."  screen points instead of slots (at most 6; every point must be inside a portrait box)
-  --tap-delay-ms N              from the UP to the first tap's DOWN (default 100: the launch window is very short)
-  --tap-gap-ms N                from a tap's UP to the next DOWN (default 40; sequence mode)
-  --tap-mode sequence|together  sequence: one contact, taps one after the other; together: one contact per portrait, all DOWN in one commit, all UP in one commit
-  --tap-hold-ms N               DOWN to UP of one tap (default 60)
-  --launch-min-groups N         the plan's first batch must have at least N groups (default 2: a longer dissolve window); with fewer
-                                groups the drag is refused before any touch
-Guards (all before the first touch): at most 6 taps; every point inside a portrait box (never the board, never a button); the plan must
-state its first-batch groups (the `first=N` of its SOLVE line) and reach --launch-min-groups; the gate capture must show portrait art at
-every point (portrait_check: a dialog, a dark screen or another scene refuses). The taps are never before the release packet (they are
-written after it) and are never sent when the drag was refused (nothing is sent then).
+  --tap-delay-ms N              from the UP to the first tap's DOWN (default 60)
+  --tap-gap-ms N                from the DOWN of a tap to the DOWN of the next (default 110; 80 to 500: below about 100 only 1 or 2 of 3 fired)
+  --tap-hold-ms N               DOWN to UP of one tap (default 30)
+  --launch-min-groups N         the plan's first batch must have at least N groups (default 2); with fewer groups the drag is refused before any touch
+Guards (all before the first touch): at most 6 taps; every point inside a portrait box (never the board, never a button); the plan must state its
+first-batch groups (the `first=N` of its SOLVE line) and reach --launch-min-groups; the taps must fit the window (taps x gap <= 600 ms: at most 5
+taps at 110 ms; more only when the plan has 2 or more groups); the gate capture must show portrait art at every point (portrait_check); the
+stream must never have two contacts down. The taps are written after the UP and never when the drag was refused.
 """
 from dataclasses import dataclass
 import json
@@ -27,11 +34,14 @@ import touch_profile  # noqa: F401  (puts phone/tools on sys.path for layout)
 import layout
 
 MAX_TAPS = 6
-# The launch window is very short (emulator, commander 2026-12-14: with 1 combo a tap 0.1 to 0.2 s after the release fired, 0.3 s and later did not; with 3 combos
-# taps at 0.2 / 0.35 / 0.5 s fired all three once and only the first another time): early defaults, a small gap, and a mode with all contacts down together.
-DELAY_MS, GAP_MS, HOLD_MS = 100, 40, 60
-DELAY_RANGE, GAP_RANGE, HOLD_RANGE = (0, 3000), (10, 2000), (30, 200)
-MODES = ('sequence', 'together')
+DEFAULT_MAX_TAPS = 5       # 5 x 110 ms fits the window; a sixth tap only with a plan of 2 or more groups
+WINDOW_MS = 600            # all taps inside about 600 ms after the release
+LONG_PLAN_GROUPS = 2       # groups that allow more taps than DEFAULT_MAX_TAPS (6 of 6 fired at 120 ms after a 2-group move)
+END_LIMIT_MS = 900         # no tap UP later than this after the release, whatever the plan
+CLOSE_WAIT_S = 0.3         # wait after the last UP before the stream is closed (the emulator trial)
+TAP_PRESSURE = 50          # the pressure of the measured stream lines (`d 1 90 1090 50`)
+DELAY_MS, GAP_MS, HOLD_MS = 60, 110, 30
+DELAY_RANGE, GAP_RANGE, HOLD_RANGE = (30, 300), (80, 500), (20, 100)
 MIN_GROUPS_DEFAULT = 2
 # portrait_check: the patch around a tap point must show art (the std of the colours) and not be dark (a dialog dims the row, a result screen is black).
 PATCH_HALF = 20            # in the 540x1170 gate frame (40x40 pixels = 80x80 screen pixels)
@@ -50,7 +60,6 @@ class TapSpec:
     gap_ms: int = GAP_MS
     hold_ms: int = HOLD_MS
     min_groups: int = MIN_GROUPS_DEFAULT
-    mode: str = 'sequence'  # sequence: one contact, one tap after the other; together: one contact per tap, all down in one commit, all up in one commit
 
 
 def _int(value, name, low, high):
@@ -70,12 +79,22 @@ def validate_points(points):
     return tuple(points)
 
 
+def validate_timing(spec):
+    """The taps of one spec never overlap (each tap is up before the next goes down) and end inside END_LIMIT_MS."""
+    if spec.gap_ms < spec.hold_ms + 20:
+        raise TapError(f'--tap-gap-ms {spec.gap_ms} is too short for a hold of {spec.hold_ms} ms: every tap must be up before the next one goes down.')
+    if end_ms(spec) > END_LIMIT_MS:
+        raise TapError(f'The last tap would end {end_ms(spec)} ms after the release; the window is about {WINDOW_MS} ms and {END_LIMIT_MS} ms is the limit. Taps refused.')
+
+
 def take_options(args):
     """(remaining args, TapSpec or None). Raises TapError for a bad value."""
-    names = ('--launch-slots', '--after-release-taps', '--tap-delay-ms', '--tap-gap-ms', '--tap-hold-ms', '--launch-min-groups', '--tap-mode')
+    names = ('--launch-slots', '--after-release-taps', '--tap-delay-ms', '--tap-gap-ms', '--tap-hold-ms', '--launch-min-groups')
     rest, found, i = [], {}, 0
     while i < len(args):
         a = args[i]
+        if isinstance(a, str) and a == '--tap-mode' or isinstance(a, str) and a.startswith('--tap-mode='):
+            raise TapError('There is no --tap-mode: taps are always one after the other. Simultaneous contacts are forbidden (a pointer stuck in the InputDispatcher blocked all input).')
         if isinstance(a, str) and '=' in a and a.split('=', 1)[0] in names:   # --name=value (drag.main also gets Path objects from the tests)
             a, value = a.split('=', 1)
             if a in found:
@@ -111,49 +130,35 @@ def take_options(args):
     else:
         raise TapError('Tap timing options need --launch-slots or --after-release-taps.')
     validate_points(points)
-    mode = found.get('--tap-mode', 'sequence')
-    if mode not in MODES:
-        raise TapError('--tap-mode is sequence or together.')
     spec = TapSpec(points, slots,
                    _int(found.get('--tap-delay-ms', DELAY_MS), '--tap-delay-ms', *DELAY_RANGE),
                    _int(found.get('--tap-gap-ms', GAP_MS), '--tap-gap-ms', *GAP_RANGE),
                    _int(found.get('--tap-hold-ms', HOLD_MS), '--tap-hold-ms', *HOLD_RANGE),
-                   _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9),
-                   mode)
+                   _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9))
+    validate_timing(spec)
     return rest, spec
 
 
 def events(spec):
-    """The tap events as (ms after the drag's UP, kind, points): sequence: DOWN of tap 1 at delay_ms, its UP hold_ms later, the next DOWN gap_ms
-    after that UP; together: ONE DOWN of all points at delay_ms and ONE UP hold_ms later."""
-    if spec.mode == 'together':
-        return [(spec.delay_ms, 'd', tuple(spec.points)), (spec.delay_ms + spec.hold_ms, 'u', tuple(spec.points))]
-    out, t = [], spec.delay_ms
-    for point in spec.points:
-        out.append((t, 'd', (point,)))
-        t += spec.hold_ms
-        out.append((t, 'u', (point,)))
-        t += spec.gap_ms
+    """The tap events as (ms after the drag's UP, kind, point, contact): tap n goes DOWN at delay_ms + n x gap_ms and UP hold_ms later;
+    contact numbers 1, 2, ... (the drag has contact 0); one tap is up before the next goes down."""
+    out = []
+    for n, point in enumerate(spec.points):
+        t = spec.delay_ms + n * spec.gap_ms
+        out.append((t, 'd', point, n + 1))
+        out.append((t + spec.hold_ms, 'u', point, n + 1))
     return out
 
 
 def packets(spec):
-    """The same as MaaTouch text: [(ms after the UP, bytes, kind, number of contacts)]. A packet ends with the commit line `c`.
-    sequence: contact 0 each time. together: contacts 0 to n-1, every `d` line, then one `c`; later every `u` line, then one `c`."""
-    out = []
-    for t, kind, pts in events(spec):
-        if spec.mode == 'together':
-            body = ''.join((f'd {i} {x} {y} 100\n' if kind == 'd' else f'u {i}\n') for i, (x, y) in enumerate(pts))
-        else:
-            body = f'd 0 {pts[0][0]} {pts[0][1]} 100\n' if kind == 'd' else 'u 0\n'
-        out.append((t, (body + 'c\n').encode(), kind, len(pts)))
-    return out
+    """The same as MaaTouch text: [(ms after the UP, bytes, kind, contact)], each packet with its commit line `c`:
+    `d <n> x y 50` + commit, then `u <n>` + commit (the lines of the measured stream)."""
+    return [(t, (f'd {c} {p[0]} {p[1]} {TAP_PRESSURE}\nc\n' if kind == 'd' else f'u {c}\nc\n').encode(), kind, c) for t, kind, p, c in events(spec)]
 
 
-def release_packet(spec):
-    """What releases every contact of the taps (after a fault with a finger down)."""
-    n = len(spec.points) if spec.mode == 'together' else 1
-    return (''.join(f'u {i}\n' for i in range(n)) + 'c\n').encode()
+def release_packet(contact):
+    """What releases the contact of a tap whose finger may be down (after a fault)."""
+    return f'u {contact}\nc\n'.encode()
 
 
 def end_ms(spec):
@@ -161,10 +166,42 @@ def end_ms(spec):
     return events(spec)[-1][0]
 
 
+def check_single_contact(stream):
+    """THE HARD RULE: never more than one contact down at the same time. STREAM: MaaTouch text (bytes or str; `s<seconds>` sleep lines
+    are skipped). Raises TapError at the first `d` while a contact is down, and at an unmatched `u`. Returns the number of DOWN lines."""
+    text = stream.decode('ascii', 'replace') if isinstance(stream, (bytes, bytearray)) else stream
+    down, downs = set(), 0
+    for number, line in enumerate(text.splitlines(), 1):
+        parts = line.split()
+        if not parts or parts[0] in ('c', 'w') or parts[0].startswith('s'):
+            continue
+        if parts[0] == 'd' and len(parts) >= 2:
+            if down:
+                raise TapError(f'More than one contact would be down at the same time (line {number}: {line!r}, contact(s) {sorted(down)} still down). '
+                               'Forbidden: a pointer stuck in the Android InputDispatcher blocked all input until a reboot. No touch.')
+            down.add(parts[1]); downs += 1
+        elif parts[0] == 'u' and len(parts) >= 2:
+            if parts[1] not in down:
+                raise TapError(f'Release of contact {parts[1]} that is not down (line {number}). No touch.')
+            down.discard(parts[1])
+    if down:
+        raise TapError(f'The stream ends with contact(s) {sorted(down)} still down. No touch.')
+    return downs
+
+
 def plan_groups(plan_text):
     """First-batch groups that the plan states: the `first=N` of the SOLVE line, else None."""
     found = re.findall(r'^\[TOS\] SOLVE .*?\bfirst=(\d+)\b', plan_text, re.M)
     return int(found[-1]) if len(found) == 1 else None
+
+
+def check_window(spec, groups):
+    """The taps must fit the window: taps x gap <= 600 ms, so at most 5 taps at the default gap; more (6 of 6 fired at 120 ms after a 2-group move) only
+    when the plan has LONG_PLAN_GROUPS or more groups."""
+    n = len(spec.points)
+    if n * spec.gap_ms > WINDOW_MS and groups < LONG_PLAN_GROUPS:
+        raise TapError(f'{n} taps x {spec.gap_ms} ms = {n * spec.gap_ms} ms do not fit the window of about {WINDOW_MS} ms (at most {WINDOW_MS // spec.gap_ms} taps); '
+                       f'more are allowed only when the plan has {LONG_PLAN_GROUPS} or more groups (this one has {groups}). Taps refused. No touch.')
 
 
 def check_plan(plan_text, spec):
@@ -174,12 +211,12 @@ def check_plan(plan_text, spec):
     if groups < spec.min_groups:
         raise TapError(f'The release board has {groups} group(s) in the first batch, --launch-min-groups wants {spec.min_groups} '
                        f'(the dissolve is the window for the taps; none dissolving means a tap does nothing). Taps refused. No touch.')
+    check_window(spec, groups)
     return groups
 
 
 def portrait_check(frame, points):
     """Gate frame (540x1170 BGR): every tap point must show portrait art. Raises TapError. Returns the measures."""
-    import numpy as np
     out = []
     for x, y in points:
         cx, cy = x // 2, y // 2
@@ -194,6 +231,18 @@ def portrait_check(frame, points):
     return out
 
 
+STUCK = re.compile(r'touchingPointers\s*=\s*\[([^\]]*)\]')
+
+
+def stuck_pointers(dumpsys_text):
+    """The pointers that `dumpsys input` lists as touching: [] when none, None when the text has no touchingPointers field at all (cannot be judged).
+    After a move and its taps no pointer may be touching; one that is stuck blocks all input (the emulator needed a reboot)."""
+    found = STUCK.findall(dumpsys_text or '')
+    if not found:
+        return None
+    return [item.strip() for chunk in found for item in re.findall(r'Pointer\([^)]*\)|\d+', chunk) if item.strip()]
+
+
 def describe(spec, plan_text=None, up_ms=None):
     """A JSON-able description for the dry mode. up_ms: the scheduled ms of the drag's UP after DOWN (None when not known)."""
     verdict, groups = 'allowed', None
@@ -203,10 +252,13 @@ def describe(spec, plan_text=None, up_ms=None):
         except TapError as error:
             verdict = f'refused: {error}'
     ev = events(spec)
+    stream = ''.join(f's{(t - p) / 1000:.3f}\n' + d.decode() for (t, d, _, _), p in zip(packets(spec), [0] + [t for t, *_ in packets(spec)][:-1]))
     return dict(slots=list(spec.slots), points=[list(p) for p in spec.points], delay_ms=spec.delay_ms, gap_ms=spec.gap_ms, hold_ms=spec.hold_ms,
-                min_groups=spec.min_groups, mode=spec.mode, plan_first_batch_groups=groups, verdict=verdict,
-                events_after_up_ms=[[t, k, [list(p) for p in pts]] for t, k, pts in ev],
-                events_after_down_ms=None if up_ms is None else [[round(up_ms + t, 1), k, [list(p) for p in pts]] for t, k, pts in ev])
+                min_groups=spec.min_groups, window_ms=WINDOW_MS, taps_x_gap_ms=len(spec.points) * spec.gap_ms, plan_first_batch_groups=groups, verdict=verdict,
+                close_wait_ms=int(CLOSE_WAIT_S * 1000), one_contact_at_a_time=check_single_contact('d 0 0 0 100\nc\nu 0\nc\n' + stream) == 1 + len(spec.points),
+                events_after_up_ms=[[t, k, list(p), c] for t, k, p, c in ev],
+                events_after_down_ms=None if up_ms is None else [[round(up_ms + t, 1), k, list(p), c] for t, k, p, c in ev],
+                stream_after_up=stream.splitlines())
 
 
 def dumps(value):

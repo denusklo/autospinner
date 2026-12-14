@@ -325,12 +325,12 @@ USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one gua
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
        drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
-       drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-mode sequence|together] [--tap-delay-ms 100] [--tap-gap-ms 40] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
+       drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-delay-ms 60] [--tap-gap-ms 110] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
        drag.py --tap-test PLAN --launch-slots 1,2,6 [...]      print the planned taps and the guard verdict (no input)
        drag.py --pacer-test [PAUSE_MS [COUNT]]                 time the phone's sleep loop with dummy lines (no touch, no MaaTouch)
 
 Exit codes of the live drag: 0 a changed board stayed stable (not proof that every move reached the game);
-1 stopped before touch-down (a guard refused; read the message, do not bypass it); 3 touch-down was attempted but
+1 stopped before touch-down (a guard refused; read the message, do not bypass it); 4 STUCK POINTER after taps (dumpsys input lists a touching pointer: all input may be blocked, STOP, restart the app or emulator, send nothing more); 3 touch-down was attempted but
 dispatch, release or observation was inconclusive: inspect the phone and actions.log, never resend the drag or the
 release. The observation after the release lasts 8 s and grows by up to 6 s after each board movement (at most 30 s), so
 a long combo animation is waited for, and a Wi-Fi capture that started inside the window may finish after it; a board that
@@ -638,7 +638,7 @@ def device_plan(coords, profile, taps=None):
     events = [(t, touch_profile.packet(kind, x, y), kind == 'u') for t, kind, x, y in touch_profile.timeline(coords, profile)]
     up_ms = events[-1][0]
     if taps is not None:
-        events += [(up_ms + t, data, False) for t, data, _, _ in tap_tools.packets(taps)]
+        events += [(up_ms + t, data, False) for t, data, _, _ in tap_tools.packets(taps)]   # one contact at a time, each tap up before the next goes down
     up_chunk = up_sleeps = None
     for t, data, is_up in events:
         line = b''
@@ -683,9 +683,14 @@ class Attempt:
     up_at: float = None   # work order 88 (taps): when the drag's own UP was written (device schedule: planned); None without taps
     tap_down: bool = False   # a tap's DOWN was written and its UP not yet
     taps_done: int = 0   # taps whose UP was written (host) or scheduled (device)
+    tap_contact: int = None   # the contact of the tap that is down (host schedule)
+    pointer_checked: bool = False   # dumpsys input was read after the taps
+    stuck: list = None   # the touching pointers that dumpsys input still showed after the taps (exit code 4)
     end_reason: str = None   # work order 63: why the release counts as played although the board never settled (end_reason())
 
     def exit_code(self):
+        if self.stuck:
+            return 4
         if not self.down:
             return 1
         return 0 if self.confirmed else 3
@@ -924,6 +929,36 @@ def record(log, message):
         audit_warning(log, f'actions.log: {error} | {message}')
 
 
+class StuckPointer(RuntimeError):
+    """`dumpsys input` lists a touching pointer after the taps: Android may block ALL input (the emulator needed a reboot). Exit code 4."""
+
+
+def read_touching_pointers(adb, deadline=None):
+    """The touching pointers of `adb shell dumpsys input`: a list ([] = none), or None when the output has no such field (cannot be judged)."""
+    out = sp.check_output(adb + ['shell', 'dumpsys', 'input'], timeout=timeout_for(15, deadline), stderr=sp.STDOUT)
+    return tap_tools.stuck_pointers(out.decode('utf-8', 'replace'))
+
+
+def check_pointers(adb, attempt, limit, log, gate):
+    """After the stream is closed: no pointer may be touching. A stuck pointer sets attempt.stuck and raises StuckPointer."""
+    attempt.pointer_checked = True
+    try:
+        pointers = read_touching_pointers(adb, limit)
+    except (OSError, ValueError, sp.SubprocessError) as error:
+        record(log, f'{gate.name} | pointer check: dumpsys input could not be read ({type(error).__name__}: {error}); the pointer state is UNKNOWN: look at the phone before any further input')
+        return None
+    if pointers is None:
+        record(log, f'{gate.name} | pointer check: dumpsys input has no touchingPointers field; the pointer state is UNKNOWN: look at the phone before any further input')
+    elif pointers:
+        attempt.stuck = pointers
+        record(log, f'{gate.name} | STUCK POINTER: dumpsys input lists touching pointers {pointers} after the taps')
+        raise StuckPointer(f'STUCK POINTER: dumpsys input lists touching pointers {pointers} after the taps. Android may block ALL input now. STOP: send nothing more, '
+                           'restart the app or the emulator, and report this.')
+    else:
+        record(log, f'{gate.name} | pointer check: no touching pointer after the taps')
+    return pointers
+
+
 def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, post_sample=None,
               *, session=None, profile=None, expires=None, taps=None):
     limit = expires if expires is not None else time.monotonic() + ATTEMPT_SECONDS
@@ -949,6 +984,12 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
             raise GuardRefusal('Taps must be a taps.TapSpec. No touch.')
         if taps is not None:
             tap_tools.validate_points(taps.points)   # portrait boxes only, 1 to 6 taps (again here: a caller can build a TapSpec by hand)
+            tap_tools.validate_timing(taps)
+            try:   # THE HARD RULE: never more than one contact down at the same time (the whole stream: the drag, then the taps)
+                tap_tools.check_single_contact(b''.join(touch_profile.packet(kind, x, y) for _, kind, x, y in touch_profile.timeline(all_points, profile))
+                                               + b''.join(d for _, d, _, _ in tap_tools.packets(taps)))
+            except tap_tools.TapError as error:
+                raise GuardRefusal(str(error)) from error
         if attempt.schedule == 'device':
             dplan = device_plan(all_points, profile, taps)
             device_plan_ = (dplan.chunks, dplan.end_ms, dplan.sleeps)
@@ -1052,21 +1093,21 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         attempt.release_scheduled = True
                         attempt.up_at = time.monotonic()
                         previous_ms = 0
-                        for t_ms, data, kind, contacts in tap_tools.packets(taps):
+                        for t_ms, data, kind, contact in tap_tools.packets(taps):
                             time.sleep((t_ms - previous_ms) / 1000)   # the delay from the UP, the hold, the gap
                             previous_ms = t_ms
                             check_status()   # Never send another tap after a protocol warning.
                             if kind == 'd':
-                                attempt.tap_down = True   # before the write: a write that fails half way can still have put a finger down
+                                attempt.tap_down, attempt.tap_contact = True, contact   # before the write: a write that fails half way can still have put a finger down
                             write_packet(proc.stdin, data)
                             if kind == 'u':
                                 attempt.tap_down = False
-                                attempt.taps_done += contacts
+                                attempt.taps_done += 1
             finally:
                 if not attempt.release_scheduled:
                     write_packet(proc.stdin, b'u 0\nc\n')  # One nonblocking release attempt even after a fault.
                 elif attempt.tap_down:
-                    write_packet(proc.stdin, tap_tools.release_packet(taps))  # a tap's finger (or all fingers of the together mode) is still down
+                    write_packet(proc.stdin, tap_tools.release_packet(attempt.tap_contact))  # the finger of a tap is still down
                 released_at = time.monotonic()
                 deadline = min(limit, released_at + OBSERVE_SECONDS)
                 attempt.hard_deadline = min(limit, released_at + OBSERVE_MAX_SECONDS)
@@ -1074,6 +1115,8 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 time.sleep(0.3)  # Let the receiver process the release before EOF. This is not confirmation.
             if (attempt.up_at or released_at) >= packet_limit and attempt.schedule != 'device':  # Includes the last move and UP.
                 raise TimeoutError('Release missed the movement deadline. Do not resend.')
+        if taps is not None:
+            check_pointers(adb, attempt, limit, log, gate)   # a stuck pointer stops everything: exit 4, no observation, no next input
         if session: session.check()
         observe_board(adb, before, animated, attempt, deadline, post_sample, **observation)
         if session:
@@ -1084,6 +1127,11 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                 raise
     finally:
         adb_seam.mark('drag-end')   # fake phone only: the drag and its observation are over
+        if taps is not None and attempt.down and not attempt.pointer_checked:
+            try:   # a fault during the taps: still look for a stuck pointer
+                check_pointers(adb, attempt, limit, log, gate)
+            except StuckPointer:
+                pass   # attempt.stuck is set: exit code 4
         if attempt.stream_wait_timeout:
             record(log, f'{gate.name} | stream_wait_timeout=True | First wait exceeded 3 seconds.')
         if age is not None:
@@ -1096,7 +1144,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         f'| profile={profile.name} | profile_why={why} | schedule={attempt.schedule}{up_note} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
                         f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f} | down_to_up_ms={attempt.down_to_up_ms}'
                         + ('' if taps is None else f' | taps={attempt.taps_done}/{len(taps.points)} slots={list(taps.slots)} points={[list(p) for p in taps.points]} '
-                           f'mode={taps.mode} delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} (after the UP, same stream)'))
+                           f'delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} one_contact_at_a_time pointer_checked={attempt.pointer_checked} stuck={attempt.stuck} (after the UP, same stream)'))
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:
                 try:
@@ -1243,7 +1291,8 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             attempt.end_reason = ended
     code = attempt.exit_code()
     state = {0: 'Changed board remained stable; screen check passed.', 1: 'Refused before touch.',
-             3: 'Touch-down attempted; drag outcome uncertain.'}[code]
+             3: 'Touch-down attempted; drag outcome uncertain.',
+             4: 'STUCK POINTER after the taps: all input may be blocked. STOP and report; restart the app or the emulator.'}[code]
     if ended:
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
     message = f'{state}{detail} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'

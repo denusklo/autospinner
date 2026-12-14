@@ -1,7 +1,9 @@
 """Work order 88: after-release taps on the team portraits, in the same touch stream as the drag. Offline, fake clock, no ADB, no touch.
 
 The fake phone here is the recording stream of test_drag_transport.py (every write with the fake clock). The taps must stand in the
-stream AFTER the drag's UP, with the delay, hold and gaps that were asked for, and never when the drag was refused or faulted.
+stream AFTER the drag's UP, with the delay, hold and gap of the measured rule (emulator, EMU-HEART-REPORT.md "Window test with in-stream
+taps": UP, 60 ms, one tap per portrait 110 ms apart, `d <n> x y 50` + commit, 30 ms, `u <n>` + commit, 300 ms before the stream is closed),
+NEVER with two contacts down at the same time (a stuck pointer blocked all input of the emulator), and never when the drag was refused or faulted.
 NOT phone-proven: the first live use is on a free custom stage or the emulator.
 """
 from contextlib import ExitStack, contextmanager, redirect_stdout
@@ -27,6 +29,10 @@ from test_guards import Clock
 
 SOLVE = '[TOS] SOLVE ms=1 engine=T start=0,0 moves=2 first=%d firstAttr=0 firstRunes=3 combos=3 chains=0 weight=1\n'
 PLAN = '[TOS] PATH=0,0 1,0 1,1\n[TOS] DRY_RUN=1\n'
+UP = b'u 0\nc\n'
+D1, U1 = b'd 1 90 1090 50\nc\n', b'u 1\nc\n'
+D2, U2 = b'd 2 270 1090 50\nc\n', b'u 2\nc\n'
+D3, U3 = b'd 3 990 1090 50\nc\n', b'u 3\nc\n'
 
 
 def portrait_row(frame, seed=5):
@@ -43,42 +49,55 @@ class Options(unittest.TestCase):
         lay = layout.load()
         self.assertEqual(spec.points, (lay.portrait_center(1), lay.portrait_center(2), lay.portrait_center(6)))
         self.assertEqual(spec.points, ((90, 1090), (270, 1090), (990, 1090)))
-        self.assertEqual((spec.delay_ms, spec.gap_ms, spec.hold_ms, spec.min_groups, spec.mode), (100, 40, 60, 2, 'sequence'))
+        self.assertEqual((spec.delay_ms, spec.gap_ms, spec.hold_ms, spec.min_groups), (60, 110, 30, 2))
         self.assertEqual(spec.slots, (1, 2, 6))
         self.assertEqual(tp_taps.take_options(['RUN'])[1], None)
 
-    def test_path_arguments_pass_through(self):   # drag.main gets Path objects from the tests (a TypeError of the first version)
+    def test_path_arguments_pass_through(self):   # drag.main gets Path objects from the tests (a TypeError of an early version)
         rest, spec = tp_taps.take_options([Path('run'), Path('ref.png'), Path('plan.txt')])
         self.assertEqual((rest, spec), ([Path('run'), Path('ref.png'), Path('plan.txt')], None))
 
     def test_explicit_points_and_timing(self):
-        rest, spec = tp_taps.take_options(['--after-release-taps', '90,1099 270,1050', '--tap-delay-ms=200', '--tap-gap-ms', '120', '--launch-min-groups', '3'])
-        self.assertEqual((spec.points, spec.delay_ms, spec.gap_ms, spec.min_groups), (((90, 1099), (270, 1050)), 200, 120, 3))
+        rest, spec = tp_taps.take_options(['--after-release-taps', '90,1090 270,1050', '--tap-delay-ms=200', '--tap-gap-ms', '120', '--launch-min-groups', '3'])
+        self.assertEqual((spec.points, spec.delay_ms, spec.gap_ms, spec.min_groups), (((90, 1090), (270, 1050)), 200, 120, 3))
         self.assertEqual(rest, [])
 
     def test_points_outside_a_portrait_are_refused(self):
-        for bad in ('90,1300', '540,2000', '90,900', '180,1099', '1075,1099', '90,1239', '0,0'):
+        for bad in ('90,1300', '540,2000', '90,900', '180,1090', '1075,1090', '90,1239', '0,0'):
             with self.assertRaisesRegex(tp_taps.TapError, 'not inside a portrait box'):
                 tp_taps.take_options(['--after-release-taps', bad])
         with self.assertRaisesRegex(tp_taps.TapError, 'Use 1 to 6 taps'):
-            tp_taps.take_options(['--after-release-taps', ' '.join(['90,1099'] * 7)])
-        tp_taps.take_options(['--after-release-taps', ' '.join(['90,1099'] * 6)])   # six is the most
+            tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 7)])
+        tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 6)])   # six is the most
 
     def test_bad_values_are_refused(self):
-        for args in (['--launch-slots', '7'], ['--launch-slots', '1,1'], ['--launch-slots', '0'], ['--launch-slots', '1,2', '--after-release-taps', '90,1099'],
-                     ['--launch-slots', '1', '--tap-delay-ms', '-5'], ['--launch-slots', '1', '--tap-gap-ms', '5'], ['--launch-slots', '1', '--tap-hold-ms', '5'],
-                     ['--tap-delay-ms', '100'], ['--launch-slots'], ['--launch-slots', '1', '--launch-slots', '2'], ['--launch-slots', '1', '--launch-min-groups', '0']):
+        for args in (['--launch-slots', '7'], ['--launch-slots', '1,1'], ['--launch-slots', '0'], ['--launch-slots', '1,2', '--after-release-taps', '90,1090'],
+                     ['--launch-slots', '1', '--tap-delay-ms', '-5'], ['--launch-slots', '1', '--tap-delay-ms', '0'],   # D = 0 (in the release commit) does not launch
+                     ['--launch-slots', '1', '--tap-gap-ms', '40'], ['--launch-slots', '1', '--tap-gap-ms', '5'],   # 40 ms apart: only 1 or 2 of 3 fired
+                     ['--launch-slots', '1', '--tap-hold-ms', '5'], ['--launch-slots', '1', '--tap-hold-ms', '100', '--tap-gap-ms', '100'],   # a tap must be up before the next
+                     ['--tap-delay-ms', '100'], ['--launch-slots'], ['--launch-slots', '1', '--launch-slots', '2'], ['--launch-slots', '1', '--launch-min-groups', '0'],
+                     ['--launch-slots', '1', '--tap-delay-ms', '400']):
             with self.assertRaises(tp_taps.TapError, msg=args):
                 tp_taps.take_options(args)
 
-    def test_events_have_the_asked_delay_hold_and_gap(self):
-        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])   # the defaults: 100 ms after the UP, hold 60, gap 40
+    def test_there_is_no_simultaneous_mode(self):
+        for args in (['--launch-slots', '1,2', '--tap-mode', 'together'], ['--launch-slots', '1,2', '--tap-mode=together'], ['--launch-slots', '1', '--tap-mode', 'sequence']):
+            with self.assertRaisesRegex(tp_taps.TapError, 'no --tap-mode.*Simultaneous contacts are forbidden'):
+                tp_taps.take_options(args)
+        self.assertFalse(hasattr(tp_taps.TapSpec((( 90, 1090),)), 'mode'))
+
+    def test_events_and_packets_are_the_measured_stream(self):
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])   # the defaults: 60 ms after the UP, hold 30, 110 ms from start to start
         ev = tp_taps.events(spec)
-        self.assertEqual([(t, k) for t, k, _ in ev], [(100, 'd'), (160, 'u'), (200, 'd'), (260, 'u'), (300, 'd'), (360, 'u')])
-        self.assertEqual([pts[0] for _, k, pts in ev if k == 'd'], [(90, 1090), (270, 1090), (990, 1090)])
-        self.assertEqual(tp_taps.end_ms(spec), 360)
-        _, slow = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-delay-ms', '150', '--tap-gap-ms', '150'])
-        self.assertEqual([(t, k) for t, k, _ in tp_taps.events(slow)], [(150, 'd'), (210, 'u'), (360, 'd'), (420, 'u'), (570, 'd'), (630, 'u')])
+        self.assertEqual([(t, k, c) for t, k, _, c in ev], [(60, 'd', 1), (90, 'u', 1), (170, 'd', 2), (200, 'u', 2), (280, 'd', 3), (310, 'u', 3)])
+        self.assertEqual([p for _, k, p, _ in ev if k == 'd'], [(90, 1090), (270, 1090), (990, 1090)])
+        self.assertEqual([d for _, d, _, _ in tp_taps.packets(spec)], [D1, U1, D2, U2, D3, U3])   # the lines of the emulator trial (pressure 50)
+        self.assertEqual(tp_taps.end_ms(spec), 310)
+        self.assertEqual(tp_taps.release_packet(2), U2)
+        # every tap is up before the next goes down
+        for (t1, k1, _, _), (t2, k2, _, _) in zip(ev, ev[1:]):
+            self.assertLess(t1, t2)
+        self.assertEqual([k for _, k, _, _ in ev], ['d', 'u'] * 3)
 
     def test_the_plan_must_state_enough_groups(self):
         _, spec = tp_taps.take_options(['--launch-slots', '1'])
@@ -92,10 +111,63 @@ class Options(unittest.TestCase):
         _, one = tp_taps.take_options(['--launch-slots', '1', '--launch-min-groups', '1'])
         self.assertEqual(tp_taps.check_plan(SOLVE % 1 + PLAN, one), 1)
 
+    def test_taps_x_gap_must_fit_the_window(self):
+        five = ['--launch-slots', '1,2,3,4,5', '--launch-min-groups', '1']
+        six = ['--launch-slots', '1,2,3,4,5,6', '--launch-min-groups', '1']
+        _, s5 = tp_taps.take_options(five)
+        self.assertEqual(tp_taps.check_plan(SOLVE % 1 + PLAN, s5), 1)   # 5 x 110 = 550 ms: fits with a plan of one group
+        _, s6 = tp_taps.take_options(six)
+        with self.assertRaisesRegex(tp_taps.TapError, r'6 taps x 110 ms = 660 ms do not fit.*at most 5 taps'):
+            tp_taps.check_plan(SOLVE % 1 + PLAN, s6)   # a sixth tap only with 2 or more groups
+        self.assertEqual(tp_taps.check_plan(SOLVE % 2 + PLAN, s6), 2)
+        _, s6_120 = tp_taps.take_options(six + ['--tap-gap-ms', '120'])   # 6 of 6 fired at 120 ms after a 2-group move
+        self.assertEqual(tp_taps.check_plan(SOLVE % 2 + PLAN, s6_120), 2)
+        with self.assertRaises(tp_taps.TapError):   # the end limit holds for every plan
+            tp_taps.take_options(six + ['--tap-gap-ms', '500'])
+        _, wide = tp_taps.take_options(['--launch-slots', '1,2', '--tap-gap-ms', '400', '--launch-min-groups', '1'])
+        with self.assertRaisesRegex(tp_taps.TapError, 'do not fit'):
+            tp_taps.check_plan(SOLVE % 1 + PLAN, wide)   # 2 x 400 = 800 ms
+
+
+class OneContact(unittest.TestCase):
+    """THE HARD RULE: never more than one contact down at the same time."""
+    def test_sequential_streams_pass(self):
+        self.assertEqual(tp_taps.check_single_contact(b'd 0 1 1 100\nc\nm 0 1 2 100\nc\nu 0\nc\n' + D1 + U1 + D2 + U2), 3)
+        self.assertEqual(tp_taps.check_single_contact('s0.060\n' + D1.decode() + 's0.030\n' + U1.decode()), 1)
+
+    def test_simultaneous_contacts_are_refused(self):
+        for bad in (b'd 1 90 1090 50\nd 2 270 1090 50\nd 3 450 1090 50\nc\nu 1\nu 2\nu 3\nc\n',   # the three simultaneous contacts that blocked the emulator
+                    D1 + D2 + U1 + U2,                                                         # the second DOWN before the first UP
+                    b'd 0 1 1 100\nc\n' + D1 + b'u 1\nc\nu 0\nc\n',                              # a tap while the drag finger is still down
+                    b'd 1 90 1090 50\nc\nd 1 90 1090 50\nc\nu 1\nc\n'):                          # the same contact twice
+            with self.assertRaisesRegex(tp_taps.TapError, 'More than one contact'):
+                tp_taps.check_single_contact(bad)
+        with self.assertRaisesRegex(tp_taps.TapError, 'not down'):
+            tp_taps.check_single_contact(U1)
+        with self.assertRaisesRegex(tp_taps.TapError, 'still down'):
+            tp_taps.check_single_contact(D1)
+
+    def test_every_stream_that_the_code_builds_is_one_contact_at_a_time(self):
+        for slots in ('1', '1,2', '1,2,3,4,5', '1,2,3,4,5,6'):
+            _, spec = tp_taps.take_options(['--launch-slots', slots, '--tap-gap-ms', '110'])
+            for profile in (tp.FAST_HOLD, tp.WIFI_HOLD, tp.CONSERVATIVE):
+                plan = drag.device_plan(list(tp.points(LONG, profile)), profile, spec)
+                self.assertEqual(tp_taps.check_single_contact(b''.join(d for _, d in plan.chunks)), 1 + len(spec.points))
+        # a hand-made spec with overlapping taps is refused before any touch (validate_timing and the stream check)
+        bad = tp_taps.TapSpec(((90, 1090), (270, 1090)), (), 60, 20, 30, 1)
+        with self.assertRaisesRegex(tp_taps.TapError, 'up before the next'):
+            tp_taps.validate_timing(bad)
+
+    def test_dumpsys_reader(self):
+        self.assertEqual(tp_taps.stuck_pointers('  gesture monitor\n    touchingPointers=[]\n'), [])
+        self.assertEqual(tp_taps.stuck_pointers('x touchingPointers=[]\n y touchingPointers=[Pointer(id=2)]'), ['Pointer(id=2)'])
+        self.assertIsNone(tp_taps.stuck_pointers('nothing about pointers here'))
+        self.assertIsNone(tp_taps.stuck_pointers(''))
+
 
 class PortraitCheck(unittest.TestCase):
     def test_art_passes_dark_and_dim_screens_do_not(self):
-        points = ((90, 1099), (990, 1099))
+        points = ((90, 1090), (990, 1090))
         art = portrait_row(np.zeros((1170, 540, 3), np.uint8))
         self.assertEqual(len(tp_taps.portrait_check(art, points)), 2)
         with self.assertRaisesRegex(tp_taps.TapError, 'no portrait'):
@@ -118,6 +190,13 @@ class PortraitCheck(unittest.TestCase):
         with self.assertRaises(tp_taps.TapError):
             tp_taps.portrait_check(small(a1), slots)                        # a dark frame of the same run
 
+    def test_layout_portrait_row_is_the_commanders_row_in_both_layouts(self):
+        lay = layout.load()
+        self.assertEqual([lay.portrait_center(s) for s in range(1, 7)], [(x, 1090) for x in (90, 270, 450, 630, 810, 990)])
+        for version in ('2026.700', '2026.701'):
+            self.assertEqual(layout.Layout(version).portraits(), lay.portraits())
+        self.assertTrue(lay.is_portrait_point(90, 1090) and not lay.is_portrait_point(90, 1240))
+
 
 class Schedule(unittest.TestCase):
     def test_taps_follow_the_up_on_the_phones_clock(self):
@@ -130,12 +209,11 @@ class Schedule(unittest.TestCase):
                          'the drag part is the schedule without taps, byte for byte')
         lines = parse(plan.chunks)
         ups = [t for t, l in lines if l == 'u 0']
-        self.assertEqual(len(ups), 4)   # the drag's UP and three tap UPs
-        self.assertEqual(ups[0], plan.up_ms)
+        self.assertEqual(ups, [plan.up_ms])   # the drag's UP once; the taps have their own contact numbers
         tail = lines[[i for i, (_, l) in enumerate(lines) if l == 'u 0'][0] + 1:]
         self.assertEqual([(round(t - plan.up_ms), l) for t, l in tail],
-                         [(100, 'd 0 90 1090 100'), (160, 'u 0'), (200, 'd 0 270 1090 100'), (260, 'u 0'), (300, 'd 0 990 1090 100'), (360, 'u 0')])
-        self.assertEqual(plan.end_ms, plan.up_ms + 360)
+                         [(60, 'd 1 90 1090 50'), (90, 'u 1'), (170, 'd 2 270 1090 50'), (200, 'u 2'), (280, 'd 3 990 1090 50'), (310, 'u 3')])
+        self.assertEqual(plan.end_ms, plan.up_ms + 310)
         self.assertEqual(sum(1 for _, l in lines if l.startswith('d ')), 1 + 3)
 
     def test_without_taps_nothing_changes(self):
@@ -153,6 +231,7 @@ class TapSend(unittest.TestCase):
         self.stack.enter_context(no_profile_env())
         drag.CHECKED.clear(); self.addCleanup(drag.CHECKED.clear)
         self.stack.enter_context(patch.object(drag, 'pacer_test', return_value=OK_STATS))
+        self.pointers = self.stack.enter_context(patch.object(drag, 'read_touching_pointers', return_value=[]))   # dumpsys input: nothing touching
         self.frame = np.zeros((1170, 540, 3), np.uint8)
         drag.board(self.frame)[:] = cv2.imread(str(turn.HERE / 'fixtures/turn-plain.png'))
         portrait_row(self.frame)
@@ -173,11 +252,12 @@ class TapSend(unittest.TestCase):
         @contextmanager
         def touch(*args): yield stream
         a = drag.Attempt()
+        self.observed = Mock()
         with ExitStack() as st:
             m = lambda obj, name, *new, **kw: st.enter_context(patch.object(obj, name, *new, **kw))
             m(drag, 'time', clock); m(drag, 'device_ready'); m(drag, 'capture_ready')
             m(drag, 'capture_raw', return_value=raw); m(drag, 'maatouch_stream', touch)
-            m(drag, 'observe_board', side_effect=lambda a_, b, c, attempt, *_, **kw: setattr(attempt, 'confirmed', True))
+            m(drag, 'observe_board', side_effect=lambda a_, b, c, attempt, *_, **kw: (self.observed(), setattr(attempt, 'confirmed', True))[1])
             m(drag, 'capture_png', side_effect=lambda *_: (clock.sleep(1.0), cv2.resize(frame, (1080, 2340)))[1])
             m(drag, 'native_board_digest', return_value=b'0' * 64)
             logs = []
@@ -195,42 +275,41 @@ class TapSend(unittest.TestCase):
         data = b''.join(w[1] for w in writes)
         pts = list(tp.points(LONG, tp.WIFI_HOLD)); plan = drag.device_plan(pts, tp.WIFI_HOLD, self.spec)
         self.assertEqual(data, b''.join(d for _, d in plan.chunks))   # the stream is exactly the planned schedule: one session, taps after the UP
-        self.assertEqual(data.count(b'd 0 '), 4); self.assertEqual(data.count(b'u 0\nc\n'), 4)
-        first_tap = data.index(b'd 0 90 1090 100')
-        self.assertLess(data.index(b'u 0\nc\n'), first_tap, 'never before the release packet')
-        up_index = data.index(b'u 0\nc\n')
-        self.assertNotIn(b'd 0', data[up_index:data.index(b'd 0 90 1090')])
-        # the phone's own clock: the gaps and the hold of the plan
+        self.assertEqual(data.count(b'd '), 4); self.assertEqual(data.count(b'u '), 4)
+        self.assertLess(data.index(UP), data.index(D1), 'never before the release packet')
+        self.assertEqual(data.count(UP), 1, 'the drag has one UP; the taps release their own contacts')
+        self.assertEqual(tp_taps.check_single_contact(data), 4)   # the hard rule on what was really written
         ran = phone_run([(at, d) for at, d in writes])
-        times = [(t, l) for t, l in ran]
-        up_t = next(t for t, l in times if l == 'u 0')
-        rel = [(round((t - up_t) * 1000), l) for t, l in times if t > up_t]
-        self.assertEqual(rel, [(100, 'd 0 90 1090 100'), (160, 'u 0'), (200, 'd 0 270 1090 100'), (260, 'u 0'), (300, 'd 0 990 1090 100'), (360, 'u 0')])
+        up_t = next(t for t, l in ran if l == 'u 0')
+        rel = [(round((t - up_t) * 1000), l) for t, l in ran if t > up_t]
+        self.assertEqual(rel, [(60, 'd 1 90 1090 50'), (90, 'u 1'), (170, 'd 2 270 1090 50'), (200, 'u 2'), (280, 'd 3 990 1090 50'), (310, 'u 3')])
         audit = next(l for l in logs if 'profile=' in l)
-        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('mode=sequence delay_ms=100 gap_ms=40 hold_ms=60', audit)
-        self.assertIn('(after the UP, same stream)', audit)
+        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('delay_ms=60 gap_ms=110 hold_ms=30', audit)
+        self.assertIn('one_contact_at_a_time pointer_checked=True stuck=None', audit)
         self.assertIsNotNone(a.up_at)
-        self.assertGreaterEqual(clock.now - writes[0][0], plan.end_ms / 1000)   # the stream stays open until the phone ran the last tap
+        # the stream stays open until the phone ran the last tap and then 300 ms more
+        self.assertGreaterEqual(clock.now - writes[0][0], plan.end_ms / 1000 + tp_taps.CLOSE_WAIT_S - 1e-6)
 
-    def test_host_schedule_taps_after_the_up_with_the_asked_gaps(self):
+    def test_host_schedule_taps_after_the_up_with_the_measured_gaps(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
         self.assertIsNone(error); self.assertEqual((a.schedule, a.exit_code(), a.release_scheduled), ('host', 0, True))
         packets = [d for _, d in writes]
-        UP = b'u 0\nc\n'
-        self.assertEqual(packets.count(UP), 4)   # the drag's UP once, and one UP per tap: no second drag UP
+        self.assertEqual(packets.count(UP), 1)   # the drag's UP once
         up_i = packets.index(UP)
         self.assertTrue(all(p.startswith(b'm 0') or p.startswith(b'd 0') for p in packets[:up_i]), 'only the move before the UP')
         tail = writes[up_i:]
-        self.assertEqual([d for _, d in tail], [UP, b'd 0 90 1090 100\nc\n', UP, b'd 0 270 1090 100\nc\n', UP, b'd 0 990 1090 100\nc\n', UP])
-        gaps = [round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(len(tail) - 1)]
-        self.assertEqual(gaps, [100, 60, 40, 60, 40, 60])
+        self.assertEqual([d for _, d in tail], [UP, D1, U1, D2, U2, D3, U3])
+        self.assertEqual([round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(len(tail) - 1)], [60, 30, 80, 30, 80, 30])   # D 60, hold 30, start to start 110
+        self.assertEqual(tp_taps.check_single_contact(b''.join(packets)), 4)
         self.assertIn('taps=3/3', next(l for l in logs if 'profile=' in l))
         self.assertLess(a.down_to_up_ms, (tail[-1][0] - writes[0][0]) * 1000)   # the move time of the drag does not include the taps
+        self.assertGreaterEqual(clock.now - tail[-1][0], tp_taps.CLOSE_WAIT_S - 1e-6)   # 300 ms after the last UP, then the stream is closed
 
-    def test_without_taps_the_stream_is_the_old_one(self):
+    def test_without_taps_the_stream_is_the_old_one_and_dumpsys_is_not_read(self):
         a, writes, logs, clock, error = self.drag(USB, None)
-        self.assertIsNone(error); self.assertEqual(writes[-1][1], b'u 0\nc\n'); self.assertEqual([d for _, d in writes].count(b'u 0\nc\n'), 1)
+        self.assertIsNone(error); self.assertEqual(writes[-1][1], UP); self.assertEqual([d for _, d in writes].count(UP), 1)
         self.assertNotIn('taps=', next(l for l in logs if 'profile=' in l))
+        self.pointers.assert_not_called()
 
     def test_a_refused_drag_sends_no_tap_and_no_touch(self):
         other = np.full_like(drag.board(self.frame), 90)   # the gate board differs from the reference
@@ -244,104 +323,74 @@ class TapSend(unittest.TestCase):
             a, writes, logs, clock, error = self.drag(adb, self.spec, frame=frame)
             self.assertIsInstance(error, drag.GuardRefusal); self.assertRegex(str(error), 'no portrait'); self.assertEqual(writes, []); self.assertFalse(a.down)
 
+    def test_a_spec_with_overlapping_taps_never_reaches_the_phone(self):
+        bad = tp_taps.TapSpec(((90, 1090), (270, 1090)), (), 60, 20, 30, 1)
+        for adb in (USB, WIFI):
+            a, writes, logs, clock, error = self.drag(adb, bad)
+            self.assertIsInstance(error, (drag.GuardRefusal, tp_taps.TapError)); self.assertEqual(writes, []); self.assertFalse(a.down)
+
     def test_a_fault_before_the_up_releases_once_and_sends_no_tap(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec, path=LONG, fail_at=5)
         self.assertIsNotNone(error)
         data = b''.join(w[1] for w in writes)
-        self.assertNotIn(b'1090', data); self.assertEqual(data.count(b'u 0\nc\n'), 1)   # one release, no tap at all
+        self.assertNotIn(b'1090', data); self.assertEqual(data.count(UP), 1)   # one release, no tap at all
         a, writes, logs, clock, error = self.drag(WIFI, self.spec, path=LONG, fail_at=1)
         self.assertNotIn(b'1090', b''.join(w[1] for w in writes))
 
-    def test_a_fault_in_a_tap_releases_the_tap_once(self):
+    def test_a_fault_in_a_tap_releases_that_tap_once_and_the_pointers_are_checked(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
-        n_up = [d for _, d in writes].index(b'u 0\nc\n') + 1   # 1-based position of the drag's UP
+        n_up = [d for _, d in writes].index(UP) + 1   # 1-based position of the drag's UP
+        self.pointers.reset_mock()
         a, writes, logs, clock, error = self.drag(USB, self.spec, fail_at=n_up + 3)   # the DOWN of the second tap fails
         self.assertIsNotNone(error)
         packets = [d for _, d in writes]
-        self.assertEqual(packets.count(b'u 0\nc\n'), 3)   # the drag's UP, the first tap's UP, one release for the DOWN that failed
-        self.assertEqual(packets[-1], b'u 0\nc\n')
-        self.assertNotIn(b'd 0 990 1090 100\nc\n', packets)
+        self.assertEqual(packets[-3:], [D2, U2][:0] + [U1, D2, U2])   # tap 1 complete, the DOWN of tap 2 failed, tap 2 released once (contact 2)
+        self.assertNotIn(D3, packets)
+        self.pointers.assert_called_once()   # the check runs after a fault too
 
     def test_the_device_drag_limit_counts_the_drag_not_the_taps(self):
-        _, long_taps = tp_taps.take_options(['--launch-slots', '1,2,3,4,5,6', '--tap-delay-ms', '3000', '--tap-gap-ms', '2000'])
+        _, long_taps = tp_taps.take_options(['--launch-slots', '1,2,3,4,5,6', '--tap-delay-ms', '250', '--tap-gap-ms', '120', '--launch-min-groups', '1'])
         a, writes, logs, clock, error = self.drag(WIFI, long_taps)
-        self.assertIsNone(error)   # 3 s + 6 taps: the taps take longer than 5 s in all, the move itself is short
+        self.assertIsNone(error)   # the taps run past the 5 s move time in all; the move itself is short
 
-
-class Together(unittest.TestCase):
-    """--tap-mode together: one contact per portrait, every DOWN in one commit, every UP in one commit; and the layout facts."""
-    def test_options_and_events(self):
-        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-mode', 'together'])
-        self.assertEqual(spec.mode, 'together')
-        self.assertEqual([(t, k, len(p)) for t, k, p in tp_taps.events(spec)], [(100, 'd', 3), (160, 'u', 3)])
-        pk = tp_taps.packets(spec)
-        self.assertEqual(pk[0][1], b'd 0 90 1090 100\nd 1 270 1090 100\nd 2 990 1090 100\nc\n')
-        self.assertEqual(pk[1][1], b'u 0\nu 1\nu 2\nc\n')
-        self.assertEqual(tp_taps.release_packet(spec), b'u 0\nu 1\nu 2\nc\n')
-        self.assertEqual(tp_taps.end_ms(spec), 160)
-        _, seq = tp_taps.take_options(['--launch-slots', '1,2'])
-        self.assertEqual(tp_taps.release_packet(seq), b'u 0\nc\n')
-        with self.assertRaises(tp_taps.TapError):
-            tp_taps.take_options(['--launch-slots', '1', '--tap-mode', 'both'])
-
-    def test_device_schedule_has_one_commit_for_all_downs_and_one_for_all_ups(self):
-        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-mode', 'together'])
-        plan = drag.device_plan(list(tp.points(LONG, tp.WIFI_HOLD)), tp.WIFI_HOLD, spec)
-        data = b''.join(d for _, d in plan.chunks)
-        self.assertTrue(data.endswith(b's0.100\nd 0 90 1090 100\nd 1 270 1090 100\nd 2 990 1090 100\nc\ns0.060\nu 0\nu 1\nu 2\nc\n'))
-        self.assertEqual(data.count(b'c\n'), data.count(b'\nc\n') + (1 if data.startswith(b'c\n') else 0))
-        self.assertEqual(plan.end_ms, plan.up_ms + 160)
-
-    def test_layout_portrait_row_is_the_commanders_row_in_both_layouts(self):
-        lay = layout.load()
-        self.assertEqual([lay.portrait_center(s) for s in range(1, 7)], [(x, 1090) for x in (90, 270, 450, 630, 810, 990)])
-        for version in ('2026.700', '2026.701'):
-            self.assertEqual(layout.Layout(version).portraits(), lay.portraits())
-        self.assertTrue(lay.is_portrait_point(90, 1090) and not lay.is_portrait_point(90, 1240))
-
-
-class TogetherSend(TapSend):
-    """The send rig of TapSend with the together mode (the inherited tests are skipped: they test the sequence mode)."""
-    def setUp(self):
-        super().setUp()
-        _, self.spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-mode', 'together'])
-
-    def test_device_stream_is_the_planned_schedule(self):
-        a, writes, logs, clock, error = self.drag(WIFI, self.spec, path=LONG)
-        self.assertIsNone(error)
-        plan = drag.device_plan(list(tp.points(LONG, tp.WIFI_HOLD)), tp.WIFI_HOLD, self.spec)
-        self.assertEqual(b''.join(w[1] for w in writes), b''.join(d for _, d in plan.chunks))
-        ran = phone_run(list(writes))
-        up_t = next(t for t, l in ran if l == 'u 0')
-        rel = [(round((t - up_t) * 1000), l) for t, l in ran if t > up_t]
-        self.assertEqual(rel, [(100, 'd 0 90 1090 100'), (100, 'd 1 270 1090 100'), (100, 'd 2 990 1090 100'), (160, 'u 0'), (160, 'u 1'), (160, 'u 2')])
-        self.assertIn('mode=together', next(l for l in logs if 'profile=' in l))
-
-    def test_host_stream_one_write_for_all_downs_one_for_all_ups(self):
+    # ------------------------------------------------------------------------------------ the stuck pointer check
+    def test_no_touching_pointer_after_the_taps_is_a_plain_success(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
-        self.assertIsNone(error)
-        tail = writes[[d for _, d in writes].index(b'u 0\nc\n'):]
-        self.assertEqual([d for _, d in tail], [b'u 0\nc\n', b'd 0 90 1090 100\nd 1 270 1090 100\nd 2 990 1090 100\nc\n', b'u 0\nu 1\nu 2\nc\n'])
-        self.assertEqual([round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(2)], [100, 60])
-        self.assertEqual(a.taps_done, 3)
+        self.assertIsNone(error); self.assertEqual(a.exit_code(), 0); self.pointers.assert_called_once()
+        self.assertTrue(any('no touching pointer after the taps' in l for l in logs))
+        self.observed.assert_called_once()
 
-    def test_a_fault_on_the_commit_of_all_downs_releases_every_contact(self):
+    def test_a_stuck_pointer_is_an_error_that_stops_the_operator(self):
+        self.pointers.return_value = ['Pointer(id=2)']
+        for adb in (USB, WIFI):
+            a, writes, logs, clock, error = self.drag(adb, self.spec)
+            self.assertIsInstance(error, drag.StuckPointer); self.assertRegex(str(error), 'STUCK POINTER.*STOP')
+            self.assertEqual(a.stuck, ['Pointer(id=2)']); self.assertEqual(a.exit_code(), 4)
+            self.assertTrue(any('STUCK POINTER' in l for l in logs))
+            self.observed.assert_not_called()   # no observation, nothing more is sent
+
+    def test_an_unreadable_pointer_state_is_said_not_ignored(self):
+        self.pointers.return_value = None
         a, writes, logs, clock, error = self.drag(USB, self.spec)
-        n_up = [d for _, d in writes].index(b'u 0\nc\n') + 1
-        a, writes, logs, clock, error = self.drag(USB, self.spec, fail_at=n_up + 1)   # the write of the three DOWN lines fails
-        self.assertIsNotNone(error)
-        self.assertEqual(writes[-1][1], b'u 0\nu 1\nu 2\nc\n')
+        self.assertIsNone(error); self.assertEqual(a.exit_code(), 0)
+        self.assertTrue(any('UNKNOWN' in l and 'touchingPointers' in l for l in logs))
+        self.pointers.side_effect = OSError('adb gone')
+        a, writes, logs, clock, error = self.drag(USB, self.spec)
+        self.assertIsNone(error); self.assertTrue(any('could not be read' in l and 'UNKNOWN' in l for l in logs))
 
-    def test_a_refused_drag_sends_nothing(self):
-        other = np.full_like(drag.board(self.frame), 90)
-        a, writes, logs, clock, error = self.drag(USB, self.spec, reference=other)
-        self.assertIsInstance(error, drag.GuardRefusal); self.assertEqual(writes, [])
-
-
-for _name in [n for n in dir(TapSend) if n.startswith('test_')]:
-    if not hasattr(TogetherSend, _name) or getattr(TogetherSend, _name) is getattr(TapSend, _name):
-        if _name not in TogetherSend.__dict__:
-            setattr(TogetherSend, _name, None)   # unittest skips an attribute that is not callable
+    def test_execute_plan_exits_4_with_a_clear_line_on_a_stuck_pointer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp); plan = run / 'plan.txt'; plan.write_text(SOLVE % 3 + PLAN, encoding='utf-8')
+            def stuck(adb, path, reference, gate, attempt, *a, **kw):
+                attempt.down = True; attempt.stuck = ['Pointer(id=2)']
+                raise drag.StuckPointer('STUCK POINTER: dumpsys input lists touching pointers [\'Pointer(id=2)\'] after the taps. STOP')
+            err = io.StringIO()
+            with patch.object(drag, 'send_once', side_effect=stuck), patch.object(special_cells, 'PreTouch', return_value=Mock(notes=[])), \
+                    redirect_stdout(io.StringIO()), patch('sys.stderr', err):
+                code = drag.execute_plan(USB, run, run / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=self.spec)
+            self.assertEqual(code, 4)
+            self.assertIn('STUCK POINTER', err.getvalue()); self.assertIn('STOP', err.getvalue())
+            self.assertIn('exit=4', (run / 'actions.log').read_text(encoding='utf-8'))
 
 
 class Dry(unittest.TestCase):
@@ -358,15 +407,23 @@ class Dry(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(info['verdict'], 'allowed'); self.assertEqual(info['points'], [[90, 1090], [270, 1090], [990, 1090]])
         self.assertEqual(info['plan_first_batch_groups'], 3)
+        self.assertEqual((info['window_ms'], info['taps_x_gap_ms'], info['close_wait_ms'], info['one_contact_at_a_time']), (600, 330, 300, True))
         up = info['drag_up_ms_after_down']
-        self.assertEqual(info['events_after_down_ms'][0], [up + 100, 'd', [[90, 1090]]])
-        self.assertEqual(info['events_after_down_ms'][-1], [up + 360, 'u', [[990, 1090]]])
+        self.assertEqual(info['events_after_down_ms'][0], [up + 60, 'd', [90, 1090], 1])
+        self.assertEqual(info['events_after_down_ms'][-1], [up + 310, 'u', [990, 1090], 3])
+        self.assertEqual(info['stream_after_up'][:3], ['s0.060', 'd 1 90 1090 50', 'c'])
         code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1')
         self.assertEqual(code, 1); self.assertIn('refused', info['verdict'])
         code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1', '--launch-min-groups', '1')
         self.assertEqual(code, 0)
+        code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1,2,3,4,5,6', '--launch-min-groups', '1')
+        self.assertEqual(code, 1); self.assertIn('do not fit', info['verdict'])   # six taps need a plan of 2 or more groups
+        code, info = self.run_main(SOLVE % 2 + PLAN, '--launch-slots', '1,2,3,4,5,6')
+        self.assertEqual(code, 0)
         with self.assertRaises(ValueError):
             self.run_main(SOLVE % 3 + PLAN, '--after-release-taps', '540,2000')
+        with self.assertRaisesRegex(ValueError, 'no --tap-mode'):
+            self.run_main(SOLVE % 3 + PLAN, '--launch-slots', '1,2', '--tap-mode', 'together')
 
     def test_execute_plan_refuses_a_plan_with_too_few_groups_before_any_touch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -376,6 +433,15 @@ class Dry(unittest.TestCase):
                 code = drag.execute_plan(USB, run, run / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=spec)
             self.assertEqual(code, 1); sent.assert_not_called()
             self.assertIn('first batch', (run / 'actions.log').read_text(encoding='utf-8'))
+
+    def test_execute_plan_refuses_six_taps_on_a_one_group_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp); plan = run / 'plan.txt'; plan.write_text(SOLVE % 1 + PLAN, encoding='utf-8')
+            _, spec = tp_taps.take_options(['--launch-slots', '1,2,3,4,5,6', '--launch-min-groups', '1'])
+            with patch.object(drag, 'send_once') as sent, redirect_stdout(io.StringIO()), patch('sys.stderr', io.StringIO()):
+                code = drag.execute_plan(USB, run, run / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=spec)
+            self.assertEqual(code, 1); sent.assert_not_called()
+            self.assertIn('do not fit', (run / 'actions.log').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

@@ -42,8 +42,8 @@ class Options(unittest.TestCase):
         self.assertEqual(rest, ['RUN', 'REF', 'PLAN'])
         lay = layout.load()
         self.assertEqual(spec.points, (lay.portrait_center(1), lay.portrait_center(2), lay.portrait_center(6)))
-        self.assertEqual(spec.points, ((90, 1099), (270, 1099), (990, 1099)))
-        self.assertEqual((spec.delay_ms, spec.gap_ms, spec.hold_ms, spec.min_groups), (150, 150, 60, 2))
+        self.assertEqual(spec.points, ((90, 1090), (270, 1090), (990, 1090)))
+        self.assertEqual((spec.delay_ms, spec.gap_ms, spec.hold_ms, spec.min_groups, spec.mode), (100, 40, 60, 2, 'sequence'))
         self.assertEqual(spec.slots, (1, 2, 6))
         self.assertEqual(tp_taps.take_options(['RUN'])[1], None)
 
@@ -62,17 +62,19 @@ class Options(unittest.TestCase):
 
     def test_bad_values_are_refused(self):
         for args in (['--launch-slots', '7'], ['--launch-slots', '1,1'], ['--launch-slots', '0'], ['--launch-slots', '1,2', '--after-release-taps', '90,1099'],
-                     ['--launch-slots', '1', '--tap-delay-ms', '-5'], ['--launch-slots', '1', '--tap-gap-ms', '10'], ['--launch-slots', '1', '--tap-hold-ms', '5'],
+                     ['--launch-slots', '1', '--tap-delay-ms', '-5'], ['--launch-slots', '1', '--tap-gap-ms', '5'], ['--launch-slots', '1', '--tap-hold-ms', '5'],
                      ['--tap-delay-ms', '100'], ['--launch-slots'], ['--launch-slots', '1', '--launch-slots', '2'], ['--launch-slots', '1', '--launch-min-groups', '0']):
             with self.assertRaises(tp_taps.TapError, msg=args):
                 tp_taps.take_options(args)
 
     def test_events_have_the_asked_delay_hold_and_gap(self):
-        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-delay-ms', '150', '--tap-gap-ms', '150'])
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])   # the defaults: 100 ms after the UP, hold 60, gap 40
         ev = tp_taps.events(spec)
-        self.assertEqual([(t, k) for t, k, _, _ in ev], [(150, 'd'), (210, 'u'), (360, 'd'), (420, 'u'), (570, 'd'), (630, 'u')])
-        self.assertEqual([(x, y) for _, k, x, y in ev if k == 'd'], [(90, 1099), (270, 1099), (990, 1099)])
-        self.assertEqual(tp_taps.end_ms(spec), 630)
+        self.assertEqual([(t, k) for t, k, _ in ev], [(100, 'd'), (160, 'u'), (200, 'd'), (260, 'u'), (300, 'd'), (360, 'u')])
+        self.assertEqual([pts[0] for _, k, pts in ev if k == 'd'], [(90, 1090), (270, 1090), (990, 1090)])
+        self.assertEqual(tp_taps.end_ms(spec), 360)
+        _, slow = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-delay-ms', '150', '--tap-gap-ms', '150'])
+        self.assertEqual([(t, k) for t, k, _ in tp_taps.events(slow)], [(150, 'd'), (210, 'u'), (360, 'd'), (420, 'u'), (570, 'd'), (630, 'u')])
 
     def test_the_plan_must_state_enough_groups(self):
         _, spec = tp_taps.take_options(['--launch-slots', '1'])
@@ -128,8 +130,8 @@ class Schedule(unittest.TestCase):
         self.assertEqual(ups[0], plan.up_ms)
         tail = lines[[i for i, (_, l) in enumerate(lines) if l == 'u 0'][0] + 1:]
         self.assertEqual([(round(t - plan.up_ms), l) for t, l in tail],
-                         [(150, 'd 0 90 1099 100'), (210, 'u 0'), (360, 'd 0 270 1099 100'), (420, 'u 0'), (570, 'd 0 990 1099 100'), (630, 'u 0')])
-        self.assertEqual(plan.end_ms, plan.up_ms + 630)
+                         [(100, 'd 0 90 1090 100'), (160, 'u 0'), (200, 'd 0 270 1090 100'), (260, 'u 0'), (300, 'd 0 990 1090 100'), (360, 'u 0')])
+        self.assertEqual(plan.end_ms, plan.up_ms + 360)
         self.assertEqual(sum(1 for _, l in lines if l.startswith('d ')), 1 + 3)
 
     def test_without_taps_nothing_changes(self):
@@ -190,18 +192,18 @@ class TapSend(unittest.TestCase):
         pts = list(tp.points(LONG, tp.WIFI_HOLD)); plan = drag.device_plan(pts, tp.WIFI_HOLD, self.spec)
         self.assertEqual(data, b''.join(d for _, d in plan.chunks))   # the stream is exactly the planned schedule: one session, taps after the UP
         self.assertEqual(data.count(b'd 0 '), 4); self.assertEqual(data.count(b'u 0\nc\n'), 4)
-        first_tap = data.index(b'd 0 90 1099 100')
+        first_tap = data.index(b'd 0 90 1090 100')
         self.assertLess(data.index(b'u 0\nc\n'), first_tap, 'never before the release packet')
         up_index = data.index(b'u 0\nc\n')
-        self.assertNotIn(b'd 0', data[up_index:data.index(b'd 0 90 1099')])
+        self.assertNotIn(b'd 0', data[up_index:data.index(b'd 0 90 1090')])
         # the phone's own clock: the gaps and the hold of the plan
         ran = phone_run([(at, d) for at, d in writes])
         times = [(t, l) for t, l in ran]
         up_t = next(t for t, l in times if l == 'u 0')
         rel = [(round((t - up_t) * 1000), l) for t, l in times if t > up_t]
-        self.assertEqual(rel, [(150, 'd 0 90 1099 100'), (210, 'u 0'), (360, 'd 0 270 1099 100'), (420, 'u 0'), (570, 'd 0 990 1099 100'), (630, 'u 0')])
+        self.assertEqual(rel, [(100, 'd 0 90 1090 100'), (160, 'u 0'), (200, 'd 0 270 1090 100'), (260, 'u 0'), (300, 'd 0 990 1090 100'), (360, 'u 0')])
         audit = next(l for l in logs if 'profile=' in l)
-        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('delay_ms=150 gap_ms=150 hold_ms=60', audit)
+        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('mode=sequence delay_ms=100 gap_ms=40 hold_ms=60', audit)
         self.assertIn('(after the UP, same stream)', audit)
         self.assertIsNotNone(a.up_at)
         self.assertGreaterEqual(clock.now - writes[0][0], plan.end_ms / 1000)   # the stream stays open until the phone ran the last tap
@@ -215,9 +217,9 @@ class TapSend(unittest.TestCase):
         up_i = packets.index(UP)
         self.assertTrue(all(p.startswith(b'm 0') or p.startswith(b'd 0') for p in packets[:up_i]), 'only the move before the UP')
         tail = writes[up_i:]
-        self.assertEqual([d for _, d in tail], [UP, b'd 0 90 1099 100\nc\n', UP, b'd 0 270 1099 100\nc\n', UP, b'd 0 990 1099 100\nc\n', UP])
+        self.assertEqual([d for _, d in tail], [UP, b'd 0 90 1090 100\nc\n', UP, b'd 0 270 1090 100\nc\n', UP, b'd 0 990 1090 100\nc\n', UP])
         gaps = [round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(len(tail) - 1)]
-        self.assertEqual(gaps, [150, 60, 150, 60, 150, 60])
+        self.assertEqual(gaps, [100, 60, 40, 60, 40, 60])
         self.assertIn('taps=3/3', next(l for l in logs if 'profile=' in l))
         self.assertLess(a.down_to_up_ms, (tail[-1][0] - writes[0][0]) * 1000)   # the move time of the drag does not include the taps
 
@@ -242,9 +244,9 @@ class TapSend(unittest.TestCase):
         a, writes, logs, clock, error = self.drag(USB, self.spec, path=LONG, fail_at=5)
         self.assertIsNotNone(error)
         data = b''.join(w[1] for w in writes)
-        self.assertNotIn(b'1099', data); self.assertEqual(data.count(b'u 0\nc\n'), 1)   # one release, no tap at all
+        self.assertNotIn(b'1090', data); self.assertEqual(data.count(b'u 0\nc\n'), 1)   # one release, no tap at all
         a, writes, logs, clock, error = self.drag(WIFI, self.spec, path=LONG, fail_at=1)
-        self.assertNotIn(b'1099', b''.join(w[1] for w in writes))
+        self.assertNotIn(b'1090', b''.join(w[1] for w in writes))
 
     def test_a_fault_in_a_tap_releases_the_tap_once(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
@@ -254,12 +256,88 @@ class TapSend(unittest.TestCase):
         packets = [d for _, d in writes]
         self.assertEqual(packets.count(b'u 0\nc\n'), 3)   # the drag's UP, the first tap's UP, one release for the DOWN that failed
         self.assertEqual(packets[-1], b'u 0\nc\n')
-        self.assertNotIn(b'd 0 990 1099 100\nc\n', packets)
+        self.assertNotIn(b'd 0 990 1090 100\nc\n', packets)
 
     def test_the_device_drag_limit_counts_the_drag_not_the_taps(self):
         _, long_taps = tp_taps.take_options(['--launch-slots', '1,2,3,4,5,6', '--tap-delay-ms', '3000', '--tap-gap-ms', '2000'])
         a, writes, logs, clock, error = self.drag(WIFI, long_taps)
         self.assertIsNone(error)   # 3 s + 6 taps: the taps take longer than 5 s in all, the move itself is short
+
+
+class Together(unittest.TestCase):
+    """--tap-mode together: one contact per portrait, every DOWN in one commit, every UP in one commit; and the layout facts."""
+    def test_options_and_events(self):
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-mode', 'together'])
+        self.assertEqual(spec.mode, 'together')
+        self.assertEqual([(t, k, len(p)) for t, k, p in tp_taps.events(spec)], [(100, 'd', 3), (160, 'u', 3)])
+        pk = tp_taps.packets(spec)
+        self.assertEqual(pk[0][1], b'd 0 90 1090 100\nd 1 270 1090 100\nd 2 990 1090 100\nc\n')
+        self.assertEqual(pk[1][1], b'u 0\nu 1\nu 2\nc\n')
+        self.assertEqual(tp_taps.release_packet(spec), b'u 0\nu 1\nu 2\nc\n')
+        self.assertEqual(tp_taps.end_ms(spec), 160)
+        _, seq = tp_taps.take_options(['--launch-slots', '1,2'])
+        self.assertEqual(tp_taps.release_packet(seq), b'u 0\nc\n')
+        with self.assertRaises(tp_taps.TapError):
+            tp_taps.take_options(['--launch-slots', '1', '--tap-mode', 'both'])
+
+    def test_device_schedule_has_one_commit_for_all_downs_and_one_for_all_ups(self):
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-mode', 'together'])
+        plan = drag.device_plan(list(tp.points(LONG, tp.WIFI_HOLD)), tp.WIFI_HOLD, spec)
+        data = b''.join(d for _, d in plan.chunks)
+        self.assertTrue(data.endswith(b's0.100\nd 0 90 1090 100\nd 1 270 1090 100\nd 2 990 1090 100\nc\ns0.060\nu 0\nu 1\nu 2\nc\n'))
+        self.assertEqual(data.count(b'c\n'), data.count(b'\nc\n') + (1 if data.startswith(b'c\n') else 0))
+        self.assertEqual(plan.end_ms, plan.up_ms + 160)
+
+    def test_layout_portrait_row_is_the_commanders_row_in_both_layouts(self):
+        lay = layout.load()
+        self.assertEqual([lay.portrait_center(s) for s in range(1, 7)], [(x, 1090) for x in (90, 270, 450, 630, 810, 990)])
+        for version in ('2026.700', '2026.701'):
+            self.assertEqual(layout.Layout(version).portraits(), lay.portraits())
+        self.assertTrue(lay.is_portrait_point(90, 1090) and not lay.is_portrait_point(90, 1240))
+
+
+class TogetherSend(TapSend):
+    """The send rig of TapSend with the together mode (the inherited tests are skipped: they test the sequence mode)."""
+    def setUp(self):
+        super().setUp()
+        _, self.spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-mode', 'together'])
+
+    def test_device_stream_is_the_planned_schedule(self):
+        a, writes, logs, clock, error = self.drag(WIFI, self.spec, path=LONG)
+        self.assertIsNone(error)
+        plan = drag.device_plan(list(tp.points(LONG, tp.WIFI_HOLD)), tp.WIFI_HOLD, self.spec)
+        self.assertEqual(b''.join(w[1] for w in writes), b''.join(d for _, d in plan.chunks))
+        ran = phone_run(list(writes))
+        up_t = next(t for t, l in ran if l == 'u 0')
+        rel = [(round((t - up_t) * 1000), l) for t, l in ran if t > up_t]
+        self.assertEqual(rel, [(100, 'd 0 90 1090 100'), (100, 'd 1 270 1090 100'), (100, 'd 2 990 1090 100'), (160, 'u 0'), (160, 'u 1'), (160, 'u 2')])
+        self.assertIn('mode=together', next(l for l in logs if 'profile=' in l))
+
+    def test_host_stream_one_write_for_all_downs_one_for_all_ups(self):
+        a, writes, logs, clock, error = self.drag(USB, self.spec)
+        self.assertIsNone(error)
+        tail = writes[[d for _, d in writes].index(b'u 0\nc\n'):]
+        self.assertEqual([d for _, d in tail], [b'u 0\nc\n', b'd 0 90 1090 100\nd 1 270 1090 100\nd 2 990 1090 100\nc\n', b'u 0\nu 1\nu 2\nc\n'])
+        self.assertEqual([round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(2)], [100, 60])
+        self.assertEqual(a.taps_done, 3)
+
+    def test_a_fault_on_the_commit_of_all_downs_releases_every_contact(self):
+        a, writes, logs, clock, error = self.drag(USB, self.spec)
+        n_up = [d for _, d in writes].index(b'u 0\nc\n') + 1
+        a, writes, logs, clock, error = self.drag(USB, self.spec, fail_at=n_up + 1)   # the write of the three DOWN lines fails
+        self.assertIsNotNone(error)
+        self.assertEqual(writes[-1][1], b'u 0\nu 1\nu 2\nc\n')
+
+    def test_a_refused_drag_sends_nothing(self):
+        other = np.full_like(drag.board(self.frame), 90)
+        a, writes, logs, clock, error = self.drag(USB, self.spec, reference=other)
+        self.assertIsInstance(error, drag.GuardRefusal); self.assertEqual(writes, [])
+
+
+for _name in [n for n in dir(TapSend) if n.startswith('test_')]:
+    if not hasattr(TogetherSend, _name) or getattr(TogetherSend, _name) is getattr(TapSend, _name):
+        if _name not in TogetherSend.__dict__:
+            setattr(TogetherSend, _name, None)   # unittest skips an attribute that is not callable
 
 
 class Dry(unittest.TestCase):
@@ -274,11 +352,11 @@ class Dry(unittest.TestCase):
     def test_dry_mode_prints_the_planned_taps(self):
         code, info = self.run_main(SOLVE % 3 + PLAN, '--launch-slots', '1,2,6')
         self.assertEqual(code, 0)
-        self.assertEqual(info['verdict'], 'allowed'); self.assertEqual(info['points'], [[90, 1099], [270, 1099], [990, 1099]])
+        self.assertEqual(info['verdict'], 'allowed'); self.assertEqual(info['points'], [[90, 1090], [270, 1090], [990, 1090]])
         self.assertEqual(info['plan_first_batch_groups'], 3)
         up = info['drag_up_ms_after_down']
-        self.assertEqual(info['events_after_down_ms'][0], [up + 150, 'd', 90, 1099])
-        self.assertEqual(info['events_after_down_ms'][-1], [up + 630, 'u'])
+        self.assertEqual(info['events_after_down_ms'][0], [up + 100, 'd', [[90, 1090]]])
+        self.assertEqual(info['events_after_down_ms'][-1], [up + 360, 'u', [[990, 1090]]])
         code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1')
         self.assertEqual(code, 1); self.assertIn('refused', info['verdict'])
         code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1', '--launch-min-groups', '1')

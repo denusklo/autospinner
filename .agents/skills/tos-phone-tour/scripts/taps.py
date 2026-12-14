@@ -8,8 +8,9 @@ make the delay and the gaps; host schedule: the host sleeps between the writes, 
 Options of the live drag (all optional; without taps nothing changes):
   --launch-slots 1,2,6          team slots whose portrait is tapped (the tool takes the points from the layout: geometry.json "portraits")
   --after-release-taps "x,y ..."  screen points instead of slots (at most 6; every point must be inside a portrait box)
-  --tap-delay-ms N              from the UP to the first tap's DOWN (default 150)
-  --tap-gap-ms N                from a tap's UP to the next DOWN (default 150)
+  --tap-delay-ms N              from the UP to the first tap's DOWN (default 100: the launch window is very short)
+  --tap-gap-ms N                from a tap's UP to the next DOWN (default 40; sequence mode)
+  --tap-mode sequence|together  sequence: one contact, taps one after the other; together: one contact per portrait, all DOWN in one commit, all UP in one commit
   --tap-hold-ms N               DOWN to UP of one tap (default 60)
   --launch-min-groups N         the plan's first batch must have at least N groups (default 2: a longer dissolve window); with fewer
                                 groups the drag is refused before any touch
@@ -26,8 +27,11 @@ import touch_profile  # noqa: F401  (puts phone/tools on sys.path for layout)
 import layout
 
 MAX_TAPS = 6
-DELAY_MS, GAP_MS, HOLD_MS = 150, 150, 60
-DELAY_RANGE, GAP_RANGE, HOLD_RANGE = (0, 3000), (50, 2000), (30, 200)
+# The launch window is very short (emulator, commander 2026-12-14: with 1 combo a tap 0.1 to 0.2 s after the release fired, 0.3 s and later did not; with 3 combos
+# taps at 0.2 / 0.35 / 0.5 s fired all three once and only the first another time): early defaults, a small gap, and a mode with all contacts down together.
+DELAY_MS, GAP_MS, HOLD_MS = 100, 40, 60
+DELAY_RANGE, GAP_RANGE, HOLD_RANGE = (0, 3000), (10, 2000), (30, 200)
+MODES = ('sequence', 'together')
 MIN_GROUPS_DEFAULT = 2
 # portrait_check: the patch around a tap point must show art (the std of the colours) and not be dark (a dialog dims the row, a result screen is black).
 PATCH_HALF = 20            # in the 540x1170 gate frame (40x40 pixels = 80x80 screen pixels)
@@ -46,6 +50,7 @@ class TapSpec:
     gap_ms: int = GAP_MS
     hold_ms: int = HOLD_MS
     min_groups: int = MIN_GROUPS_DEFAULT
+    mode: str = 'sequence'  # sequence: one contact, one tap after the other; together: one contact per tap, all down in one commit, all up in one commit
 
 
 def _int(value, name, low, high):
@@ -67,7 +72,7 @@ def validate_points(points):
 
 def take_options(args):
     """(remaining args, TapSpec or None). Raises TapError for a bad value."""
-    names = ('--launch-slots', '--after-release-taps', '--tap-delay-ms', '--tap-gap-ms', '--tap-hold-ms', '--launch-min-groups')
+    names = ('--launch-slots', '--after-release-taps', '--tap-delay-ms', '--tap-gap-ms', '--tap-hold-ms', '--launch-min-groups', '--tap-mode')
     rest, found, i = [], {}, 0
     while i < len(args):
         a = args[i]
@@ -106,23 +111,49 @@ def take_options(args):
     else:
         raise TapError('Tap timing options need --launch-slots or --after-release-taps.')
     validate_points(points)
+    mode = found.get('--tap-mode', 'sequence')
+    if mode not in MODES:
+        raise TapError('--tap-mode is sequence or together.')
     spec = TapSpec(points, slots,
                    _int(found.get('--tap-delay-ms', DELAY_MS), '--tap-delay-ms', *DELAY_RANGE),
                    _int(found.get('--tap-gap-ms', GAP_MS), '--tap-gap-ms', *GAP_RANGE),
                    _int(found.get('--tap-hold-ms', HOLD_MS), '--tap-hold-ms', *HOLD_RANGE),
-                   _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9))
+                   _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9),
+                   mode)
     return rest, spec
 
 
 def events(spec):
-    """The tap events as (ms after the drag's UP, kind, x, y): DOWN of tap 1 at delay_ms, its UP hold_ms later, the next DOWN gap_ms after that UP."""
+    """The tap events as (ms after the drag's UP, kind, points): sequence: DOWN of tap 1 at delay_ms, its UP hold_ms later, the next DOWN gap_ms
+    after that UP; together: ONE DOWN of all points at delay_ms and ONE UP hold_ms later."""
+    if spec.mode == 'together':
+        return [(spec.delay_ms, 'd', tuple(spec.points)), (spec.delay_ms + spec.hold_ms, 'u', tuple(spec.points))]
     out, t = [], spec.delay_ms
-    for x, y in spec.points:
-        out.append((t, 'd', x, y))
+    for point in spec.points:
+        out.append((t, 'd', (point,)))
         t += spec.hold_ms
-        out.append((t, 'u', None, None))
+        out.append((t, 'u', (point,)))
         t += spec.gap_ms
     return out
+
+
+def packets(spec):
+    """The same as MaaTouch text: [(ms after the UP, bytes, kind, number of contacts)]. A packet ends with the commit line `c`.
+    sequence: contact 0 each time. together: contacts 0 to n-1, every `d` line, then one `c`; later every `u` line, then one `c`."""
+    out = []
+    for t, kind, pts in events(spec):
+        if spec.mode == 'together':
+            body = ''.join((f'd {i} {x} {y} 100\n' if kind == 'd' else f'u {i}\n') for i, (x, y) in enumerate(pts))
+        else:
+            body = f'd 0 {pts[0][0]} {pts[0][1]} 100\n' if kind == 'd' else 'u 0\n'
+        out.append((t, (body + 'c\n').encode(), kind, len(pts)))
+    return out
+
+
+def release_packet(spec):
+    """What releases every contact of the taps (after a fault with a finger down)."""
+    n = len(spec.points) if spec.mode == 'together' else 1
+    return (''.join(f'u {i}\n' for i in range(n)) + 'c\n').encode()
 
 
 def end_ms(spec):
@@ -173,9 +204,9 @@ def describe(spec, plan_text=None, up_ms=None):
             verdict = f'refused: {error}'
     ev = events(spec)
     return dict(slots=list(spec.slots), points=[list(p) for p in spec.points], delay_ms=spec.delay_ms, gap_ms=spec.gap_ms, hold_ms=spec.hold_ms,
-                min_groups=spec.min_groups, plan_first_batch_groups=groups, verdict=verdict,
-                events_after_up_ms=[[t, k] + ([x, y] if x is not None else []) for t, k, x, y in ev],
-                events_after_down_ms=None if up_ms is None else [[round(up_ms + t, 1), k] + ([x, y] if x is not None else []) for t, k, x, y in ev])
+                min_groups=spec.min_groups, mode=spec.mode, plan_first_batch_groups=groups, verdict=verdict,
+                events_after_up_ms=[[t, k, [list(p) for p in pts]] for t, k, pts in ev],
+                events_after_down_ms=None if up_ms is None else [[round(up_ms + t, 1), k, [list(p) for p in pts]] for t, k, pts in ev])
 
 
 def dumps(value):

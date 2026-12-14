@@ -325,7 +325,7 @@ USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one gua
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
        drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
-       drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-delay-ms 150] [--tap-gap-ms 150] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
+       drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-mode sequence|together] [--tap-delay-ms 100] [--tap-gap-ms 40] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
        drag.py --tap-test PLAN --launch-slots 1,2,6 [...]      print the planned taps and the guard verdict (no input)
        drag.py --pacer-test [PAUSE_MS [COUNT]]                 time the phone's sleep loop with dummy lines (no touch, no MaaTouch)
 
@@ -635,21 +635,21 @@ def device_plan(coords, profile, taps=None):
     """The device schedule of the drag and, with TAPS (a taps.TapSpec), of the taps after its UP: a DevicePlan. The tap events
     follow the UP on the phone's own clock (sleep lines), in the same stream: the delay and the gaps are made by the phone."""
     chunks, previous, sleeps = [], 0, 0
-    events = list(touch_profile.timeline(coords, profile))
+    events = [(t, touch_profile.packet(kind, x, y), kind == 'u') for t, kind, x, y in touch_profile.timeline(coords, profile)]
     up_ms = events[-1][0]
     if taps is not None:
-        events += [(up_ms + t, k, x, y) for t, k, x, y in tap_tools.events(taps)]
+        events += [(up_ms + t, data, False) for t, data, _, _ in tap_tools.packets(taps)]
     up_chunk = up_sleeps = None
-    for t, kind, x, y in events:
+    for t, data, is_up in events:
         line = b''
         if t > previous:
             line = f's{(t - previous) / 1000:.3f}\n'.encode()
             sleeps += 1
         if not chunks or previous - chunks[-1][0] >= CHUNK_MS:
             chunks.append([previous, b''])
-        chunks[-1][1] += line + touch_profile.packet(kind, x, y)
+        chunks[-1][1] += line + data
         previous = t
-        if up_chunk is None and kind == 'u':
+        if up_chunk is None and is_up:
             up_chunk, up_sleeps = len(chunks) - 1, sleeps
     return DevicePlan([(due, data) for due, data in chunks], previous, sleeps, up_ms, up_chunk, up_sleeps)
 
@@ -1051,20 +1051,22 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         write_packet(proc.stdin, b'u 0\nc\n')
                         attempt.release_scheduled = True
                         attempt.up_at = time.monotonic()
-                        time.sleep(taps.delay_ms / 1000)
-                        for n, (tx, ty) in enumerate(taps.points):
+                        previous_ms = 0
+                        for t_ms, data, kind, contacts in tap_tools.packets(taps):
+                            time.sleep((t_ms - previous_ms) / 1000)   # the delay from the UP, the hold, the gap
+                            previous_ms = t_ms
                             check_status()   # Never send another tap after a protocol warning.
-                            attempt.tap_down = True   # before the write: a write that fails half way can still have put a finger down
-                            write_packet(proc.stdin, touch_profile.packet('d', tx, ty))
-                            time.sleep(taps.hold_ms / 1000)
-                            write_packet(proc.stdin, touch_profile.packet('u'))
-                            attempt.tap_down = False
-                            attempt.taps_done = n + 1
-                            if n + 1 < len(taps.points):
-                                time.sleep(taps.gap_ms / 1000)
+                            if kind == 'd':
+                                attempt.tap_down = True   # before the write: a write that fails half way can still have put a finger down
+                            write_packet(proc.stdin, data)
+                            if kind == 'u':
+                                attempt.tap_down = False
+                                attempt.taps_done += contacts
             finally:
-                if not attempt.release_scheduled or attempt.tap_down:
+                if not attempt.release_scheduled:
                     write_packet(proc.stdin, b'u 0\nc\n')  # One nonblocking release attempt even after a fault.
+                elif attempt.tap_down:
+                    write_packet(proc.stdin, tap_tools.release_packet(taps))  # a tap's finger (or all fingers of the together mode) is still down
                 released_at = time.monotonic()
                 deadline = min(limit, released_at + OBSERVE_SECONDS)
                 attempt.hard_deadline = min(limit, released_at + OBSERVE_MAX_SECONDS)
@@ -1094,7 +1096,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         f'| profile={profile.name} | profile_why={why} | schedule={attempt.schedule}{up_note} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
                         f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f} | down_to_up_ms={attempt.down_to_up_ms}'
                         + ('' if taps is None else f' | taps={attempt.taps_done}/{len(taps.points)} slots={list(taps.slots)} points={[list(p) for p in taps.points]} '
-                           f'delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} (after the UP, same stream)'))
+                           f'mode={taps.mode} delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} (after the UP, same stream)'))
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:
                 try:

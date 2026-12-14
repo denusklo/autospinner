@@ -1698,7 +1698,8 @@ class TurnTests(unittest.TestCase):
                 self.assertIn('flags: ' + ' '.join(flags), lines[0])
                 rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
                 self.assertEqual(rows[0]['defender']['flags'], flags)
-                self.assertTrue(rows[0]['status_line'].endswith('defender=' + defender.label_of(rows[0]['defender'])), rows[0]['status_line'])   # review 72 r2 L1
+                note = defender.note_of(rows[0]['defender'])   # work order 86 round 3: the dots of a shield and a greyed sign follow as `defender_info=`
+                self.assertTrue(rows[0]['status_line'].endswith('defender=' + defender.label_of(rows[0]['defender']) + (' defender_info=' + note if note else '')), rows[0]['status_line'])   # review 72 r2 L1
                 for flag in flags:
                     self.assertIn(flag, rows[0]['flags'])
                 self.fresh_run()

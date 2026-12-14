@@ -45,10 +45,10 @@ class SatBattles(unittest.TestCase):
         self.assertIn('clear_all:f+combo_floor:6@side', text)
         self.assertFalse([r for r in rows if r.verdict == rs.WORSE], [r.line() for r in rows])
 
-    def test_battle_5_reads_the_heart_the_five_colour_shield_the_cross_and_the_crest(self):
+    def test_battle_5_reads_the_heart_the_four_dot_shield_the_cross_and_the_crest(self):
         rows = self.rows('sat-1212/b5')
         text = '\n'.join(' '.join(r.detail) for r in rows)
-        for label in ('five_colour', 'clear_all:l', 'first_no:d'):
+        for label in ('colour_shield:w,f,g,l', 'clear_all:l', 'first_no:d'):   # work order 86: the shield of b5 w2 has FOUR dots (it was called five_colour)
             self.assertIn(label, text)
         self.assertNotIn('DEFENDER LOOSER', text)
         self.assertFalse([r for r in rows if r.verdict == rs.WORSE], [r.line() for r in rows])

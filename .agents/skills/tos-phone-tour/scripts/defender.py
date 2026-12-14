@@ -10,16 +10,31 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   combo_exact N   a ring with the number N: exactly N combos in the first batch    -> --first-combos=N
   accumulate X    a burst or star with a counter and the symbol of one colour: that many runes of the colour in all moves
                   (work order 80; the counter goes down)                            -> --clear-all=X every move
-  colour_shield   a shield with the dots of two colours (purple + orange = Dark + Light) -> --first-wave-have=d,l
-  five_colour     a shield with three or four dots (the live operator played all five colours) -> --first-wave-have=w,f,g,l,d
+  colour_shield   a shield whose dots ARE the demand (work order 86): purple + orange = Dark + Light -> --first-wave-have=d,l; three dots (Water, Fire, Wood)
+                  -> w,f,g; four dots (Fire, Wood, Light, Water = 四屬盾) -> --first-wave-have=w,f,g,l
+  five_colour     a shield with five dots (五屬盾) -> --first-wave-have=w,f,g,l,d
   clear_all       a plate with a flame, a water swirl, a leaf or a gold cross: clear every rune of that colour in the first batch -> --clear-all=f / w / g / l
-  first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d
+  first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d / w; the yellow crossed swords
+                  (a Light combo in the first batch heals the enemy and is countered, work order 86)  -> --first-wave-no=l
+  convert         an orb with a returning arrow: the enemy converts runes at the first turn (work order 86) -> no flag (informational)
+  sticky          a green splash: runes stick at random places, a touch on one ends the move (work order 86) -> stop (the cells are not read here: --stop-cell)
+  shock           a grey stone with a lightning bolt: runes are shocked each turn (work order 86) -> stop (--dissolve-later C,R with --first-wave-no)
   lock            a sword and a leaf: runes are locked (turn.py reads the lock glow on the board itself) -> no flag
   puzzle          a plate with a shape (the first batch must fill a shape)          -> stop
   start_end       a whirl: start and end cell; the GO and END marks on the board (marks.py, over three captures) give --start / --end   -> no flag here;
                   turn.py stops with plan_handoff:defender_skill:start_end_marks_not_seen when the board shows no GO and END (work order 80)
   time_cut        an hourglass with a red arrow: a shorter move time                -> stop (only turn.py --time-cut-ms N goes on)
   unknown         anything else, an icon that is covered by an effect or a number, a look-alike, no CD label -> stop
+
+GREYED ICONS (work order 86). A skill that the team ignores is drawn greyed (dim, no colour; the title in the skill dialog too). A greyed icon is read by a
+template of its own (cut from a recorded frame, `greyed: true` in library.json) and gives the SAME kind and flags as the bright icon: the rule is never dropped.
+The reading carries `ignored` (a tuple, empty for a bright icon) as a SEPARATE field: `kind:sign` = the icon is greyed (a sign only), `kind:proven` = greyed AND a
+plain move did damage on the phone (only the shape shield, 指定形狀盾). A greyed template needs a dim icon in the frame (the brightness of its icon box): a bright icon
+of the same shape is NOT read as greyed. A greyed icon that no template has stays `unknown` (or reads as an empty slot: see defender-icons.md).
+
+TWO ICONS (work order 86). A defender with two skills shows two icons one under the other (SLOT2_DY px apart). The slot under the label is read as before; the second
+window is read with the same templates and ADDS its flags and a mark (`first_no:w@slot2`) when it reads as a known icon with the usual checks. An unknown second icon is
+not read (said in defender-icons.md). A second icon of a stop kind (shock, sticky, puzzle, time_cut) makes the reading that stop kind.
 
 The reading is TEMPLATE based. The templates are cut from recorded frames (fixtures/defender/, built by defender_eval.py) and every
 kind is labelled with what the live operator did on that wave. A frame is compared with each template after a high pass filter
@@ -64,17 +79,22 @@ WASHED = 0.05                # share of near white pixels (gray over 215) in the
 WARM_MIN = 0.90              # `none`: this share of the slot is the warm brown / gold of the arena backdrop or grey (a pink or blue flash, a number in colour is not); recorded none 0.95 to 1.0
 COLOUR_MIN = 0.45            # a look-alike with other colours: this share of the template's saturated pixels must have the same hue (+-12 of 180); recorded: the same icon on another backdrop 0.60 to 1.0, hue rotated by 20 or more 0.0
 GLYPH_MIN = 0.80            # shields and clear-all plates: this share of the glyph pixels of EVERY part of the template's glyph (each dot, the flame, each part of the swirl) must have the same vivid hue in the frame (review 72 H1, H2); recorded: the same icon on another backdrop 0.9 to 1.0, one dot or the symbol changed 0.0 to 0.6
-DIGIT_IOU = {'com': 0.65, 'com_side': 0.65, 'ring': 0.85}   # the digit reader (work order 80): overlap of the glyph pixels of the frame's digit with the known digit's mask (recorded: the white digit of `>=N COM` on other backdrops 0.71 to 1.0, 5 against 6 0.29 to 0.33; the gold digit in the ring 1.0 on every backdrop, 5 against 6 0.68)
+DIGIT_IOU = {'com': 0.65, 'com_side': 0.65, 'ring': 0.85, 'ring_grey': 0.75}   # the digit reader (work order 80): overlap of the glyph pixels of the frame's digit with the known digit's mask (recorded: the white digit of `>=N COM` on other backdrops 0.71 to 1.0, 5 against 6 0.29 to 0.33; the gold digit in the ring 1.0 on every backdrop, 5 against 6 0.68)
 DIGIT_MARGIN = 0.15          # ... and it must lead the mask of every other digit of the same marker by this much
 DIGIT_AREA = 0.75            # ... and the glyph must have about the same size (5 against 6 of `>=N COM`: 45 against 75 pixels)
 DEMOTED = 0.25               # a template whose digit is not the frame's digit scores no more than this (it is no match and no rival)
-DIGIT_STYLE = {'com': 'white', 'com_side': 'white', 'ring': 'gold'}   # the colour of the digit pixels of a marker family
+DIGIT_STYLE = {'com': 'white', 'com_side': 'white', 'ring': 'gold', 'ring_grey': 'grey_gold'}   # the colour of the digit pixels of a marker family
 SIDE_AREA = (0, 270, 90, 430)          # x0, y0, x1, y1 (540x1170 frame) where a side mark can sit (the recorded `>=6 COM` is at x 7-37, y 321-354, its counter at x 41-52)
 SIDE_QUIET = (0, 280, 70, 420)         # the strip that must be quiet outside a mark
 SIDE_QUIET_MEAN, SIDE_QUIET_SHARE = 4.0, 0.03   # recorded on 25 waves: quiet 1.3-2.6 / 0.002-0.017, a side mark 8.2-8.7 / 0.086-0.094
 SIDE_PAD = (4, 26, 4)                  # around a found mark that is left out of the quiet test: left, right (the counter), top and bottom
 
-KINDS_STOP = ('puzzle', 'time_cut', 'unknown')   # work order 80: start_end is no stop any more (the marks of the board decide)
+SLOT2_DY = 27                # work order 86: the second icon of a defender with two skills sits this many px (540x1170 frame) below the first (recorded: arena-1214 b2 w2, b3 w3)
+GREY_BOX = (8, 10, 34, 38)   # work order 86: the icon box of a slot picture (x0, y0, x1, y1) in which a greyed icon must be dim
+GREY_V = 30                  # ... the 90th percentile of the brightness in that box may be at most this much above the greyed template's (recorded: greyed 115-150, bright icons 220-250)
+GREY_ACCEPT = 0.75           # a greyed template is faint (its icon has little contrast), so it needs a better shape score than ACCEPT (recorded: other frames 0.18-0.42, the same icon on another backdrop 0.9+)
+GREY_VIVID = 0.06            # ... and the share of vivid pixels (saturation over 150, brightness over 120) at most this much above the template's
+KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock')   # work order 80: start_end is no stop any more (the marks of the board decide)
 COLOURS = 'wfgldh'
 ALL_COLOURS = 'w,f,g,l,d'
 
@@ -115,17 +135,17 @@ def locate_cd(frame):
     return int(loc[0]), float(best)
 
 
-def crop(frame, x, pad):
-    """The slot window of a 540x1170 frame with PAD pixels of context on every side (replicated at the frame edge)."""
-    top, left = SLOT_TOP - pad, x + SLOT_LEFT - pad
+def crop(frame, x, pad, dy=0):
+    """The slot window of a 540x1170 frame with PAD pixels of context on every side (replicated at the frame edge). DY moves it down (the second icon)."""
+    top, left = SLOT_TOP + dy - pad, x + SLOT_LEFT - pad
     h, w = SLOT_H + 2 * pad, SLOT_W + 2 * pad
     padded = cv2.copyMakeBorder(frame, 0, 0, 40, 40, cv2.BORDER_REPLICATE)
     return padded[top:top + h, left + 40:left + 40 + w]
 
 
-def window(frame, x):
-    """The hit window of a template: MARGIN context for the filter, cut to the slot afterwards."""
-    return crop(small(frame), x, MARGIN)
+def window(frame, x, dy=0):
+    """The hit window of a template: MARGIN context for the filter, cut to the slot afterwards. DY: the second icon."""
+    return crop(small(frame), x, MARGIN, dy)
 
 
 # ---- the library -------------------------------------------------------------------------------------------------------------------
@@ -150,6 +170,8 @@ def _load_entry(entry):
         for key in ('glyph_box', 'digit_box'):
             if entry.get(key):
                 entry[key] = _shift_box(entry[key], x0, y0)
+    if entry.get('greyed'):
+        entry['grey_stats'] = grey_stats(plain)
     if entry.get('glyph_box'):
         entry['glyph_mask'] = glyph_mask(plain, entry['glyph_box'])
     if entry.get('digit_box'):
@@ -175,9 +197,33 @@ def side_library():
     return _SIDE
 
 
+def grey_stats(plain):
+    """(90th percentile of the brightness, share of vivid pixels) in the icon box of a slot picture: a greyed icon is dim, a bright icon is not."""
+    x0, y0, x1, y1 = GREY_BOX
+    box = plain[y0:y1, x0:x1]
+    if box.size == 0:
+        return 255.0, 1.0
+    hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
+    return float(np.percentile(hsv[..., 2], 90)), float(((hsv[..., 1] > 150) & (hsv[..., 2] > 120)).mean())
+
+
+def grey_ok(found, entry):
+    """A frame shows the greyed icon of a template only when its icon box is as dim as the template's (a bright icon of the same shape is not it)."""
+    v, vivid = grey_stats(found)
+    tv, tvivid = entry['grey_stats']
+    if entry.get('tint_hue'):   # a faint coloured icon (the olive splash): the frame must show its tint, an empty backdrop has none
+        hsv = cv2.cvtColor(found, cv2.COLOR_BGR2HSV)
+        lo, hi = entry['tint_hue']
+        if float(((hsv[..., 0] >= lo) & (hsv[..., 0] <= hi) & (hsv[..., 1] >= 60) & (hsv[..., 2] >= 60)).mean()) < entry.get('tint_min', 0.05):
+            return False
+    return v <= tv + GREY_V and vivid <= tvivid + GREY_VIVID
+
+
 def digit_mask(family, piece):
     """The pixels of a digit in PIECE (a BGR crop): white with a dark outline (`>=N COM`) or gold on the dark ring."""
     hsv = cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)
+    if DIGIT_STYLE[family] == 'grey_gold':   # work order 86: the digit of a GREYED ring is dim gold (hue 8-30, saturation over 110, brightness 90 to 200)
+        return ((hsv[..., 0] >= 8) & (hsv[..., 0] <= 30) & (hsv[..., 1] > 110) & (hsv[..., 2] > 90) & (hsv[..., 2] < 200)).astype(np.uint8)
     if DIGIT_STYLE[family] == 'gold':
         return ((hsv[..., 0] >= 8) & (hsv[..., 0] <= 30) & (hsv[..., 1] > 150) & (hsv[..., 2] > 170)).astype(np.uint8)
     return ((hsv[..., 1] < 70) & (hsv[..., 2] > 200)).astype(np.uint8)
@@ -255,6 +301,8 @@ def match_entry(hp, plain, entry, tpl_hp, tpl):
     found = plain[loc[1]:loc[1] + h, loc[0]:loc[0] + w]
     whole = found.shape == tpl.shape
     colour = hue_match(found, tpl) if whole else -1.0
+    if whole and entry.get('greyed'):
+        colour = 1.0 if grey_ok(found, entry) else 0.0   # the colour of a greyed template means nothing: the brightness decides (a bright icon of this shape is not this template)
     glyph = glyph_match(found, tpl, entry['glyph_mask'], entry['glyph_box']) if 'glyph_mask' in entry and whole else 1.0
     return float(best), colour, glyph, (digit_of(found, entry) if whole else 0.0) if entry.get('digit_box') else None
 
@@ -280,12 +328,12 @@ def settle_digits(rows):
     return rows
 
 
-def scores(frame, x):
+def scores(frame, x, dy=0):
     """[(score, colour score, id, entry, digit overlap, glyph score, shape score)] of every template at the slot (best over a shift of +-SHIFT px), best first.
     The colour score (hue_match) is the share of the template's saturated pixels that have the same hue at the place of the best match. The digit overlap is
     the digit reader's (settle_digits): None for a template without a digit; a template whose digit is not the frame's digit has its SCORE lowered to DEMOTED
     (the shape score stays in the last field). The glyph score is 1.0 when the template has no glyph box."""
-    wide = crop(small(frame), x, MARGIN + SHIFT)
+    wide = crop(small(frame), x, MARGIN + SHIFT, dy)
     hp = high_pass(wide)[MARGIN:-MARGIN, MARGIN:-MARGIN]      # SHIFT px of slack around the slot
     plain = wide[MARGIN:-MARGIN, MARGIN:-MARGIN]
     rows = []
@@ -293,6 +341,9 @@ def scores(frame, x):
         shape, colour, glyph, digit = match_entry(hp, plain, entry, tpl_hp, tpl)
         rows.append([shape, colour, ident, entry, digit, glyph, shape])
     settle_digits(rows)
+    for r in rows:
+        if r[3].get('greyed') and r[6] < GREY_ACCEPT:
+            r[0] = min(r[0], DEMOTED)   # a faint template needs a clear shape match
     rows.sort(key=lambda t: -t[0])
     return [tuple(r) for r in rows]
 
@@ -319,10 +370,11 @@ class Reading:
     STOP true when turn.py must stop (`plan_handoff:defender_skill:KIND`); SCORE/RIVAL/TEMPLATE for the log. MARKS (work order 80): the other
     skills that were read besides KIND (a side mark `combo_floor:6@side`); their flags are in FLAGS. CONFIRM: see the attribute below."""
 
-    def __init__(self, kind, detail='', flags=(), score=0.0, rival=0.0, template=None, floor=None, why='', marks=(), confirm=False):
+    def __init__(self, kind, detail='', flags=(), score=0.0, rival=0.0, template=None, floor=None, why='', marks=(), confirm=False, ignored=()):
         self.kind, self.detail, self.flags, self.score, self.rival, self.template, self.floor, self.why = (
             kind, detail, tuple(flags), score, rival, template, floor, why)
         self.marks = tuple(marks)
+        self.ignored = tuple(ignored)   # work order 86: `kind:sign` / `kind:proven` of the greyed icons that were read: a SEPARATE field, the flags of the rule stay
         self.confirm = confirm    # `none` from an EMPTY slot (a backdrop look-alike or the positive test): turn.py reads a second capture before it trusts it (an icon can still be fading in)
 
     @property
@@ -336,14 +388,22 @@ class Reading:
 
     def line(self):
         extra = f' flags: {" ".join(self.flags)}' if self.flags else ' flags: none'
-        return f'DEFENDER {self.label} (score {self.score:.2f}, next kind {self.rival:.2f}{", template " + self.template if self.template else ""}){extra}' + (f' [{self.why}]' if self.why else '')
+        grey = f' ignored?: {", ".join(self.ignored)} (greyed icon: the rule is still reported and its flags kept)' if self.ignored else ''
+        return f'DEFENDER {self.label} (score {self.score:.2f}, next kind {self.rival:.2f}{", template " + self.template if self.template else ""}){extra}{grey}' + (f' [{self.why}]' if self.why else '')
 
     def as_dict(self):
         return dict(kind=self.kind, detail=self.detail, flags=list(self.flags), stop=self.stop, score=round(self.score, 3),
-                    rival=round(self.rival, 3), template=self.template, why=self.why, marks=list(self.marks), confirm=self.confirm)
+                    rival=round(self.rival, 3), template=self.template, why=self.why, marks=list(self.marks), confirm=self.confirm, ignored=list(self.ignored))
 
 
 def _from_entry(entry, score, rival, ident):
+    r = _plain_reading(entry, score, rival, ident)
+    if entry.get('greyed'):
+        r.ignored = (f'{r.kind}{":" + r.detail if r.detail else ""}:{entry.get("ignored", "sign")}',)
+    return r
+
+
+def _plain_reading(entry, score, rival, ident):
     kind = entry['kind']
     param = entry.get('param', '')
     if kind == 'combo_floor':
@@ -362,6 +422,12 @@ def _from_entry(entry, score, rival, ident):
         return Reading(kind, param, (), score, rival, ident, why='runes are locked: the lock glow on the board is read by turn.py (mark_info)')
     if kind == 'start_end':
         return Reading(kind, '', (), score, rival, ident, why='the GO and END marks of the board give --start and --end (turn.mark_info)')
+    if kind == 'sticky':
+        return Reading(kind, '', (), score, rival, ident, why='runes stick at random places and a touch on one ends the move: the cells are not read here, give --stop-cell C,R+C,R')
+    if kind == 'shock':
+        return Reading(kind, '', (), score, rival, ident, why='runes are shocked each turn: read the shocked cell and play --dissolve-later C,R with --first-wave-no X (turn.py --dissolve-later)')
+    if kind == 'convert':
+        return Reading(kind, param, (), score, rival, ident, why='the enemy converts runes at the first turn: no rule for the move')
     return Reading(kind, '', (), score, rival, ident, why=entry.get('param', ''))
 
 
@@ -380,7 +446,9 @@ def read_slot(frame):
         return Reading('unknown', '', (), cd, 0.0, why='no single CD label' if cd < CD_MIN else 'two CD labels')
     ranked = scores(frame, x)
     best = ranked[0]
-    rival = next((t for t in ranked if (t[3]['kind'], t[3].get('param')) != (best[3]['kind'], best[3].get('param'))), None)
+    # work order 86: a rival is a template of ANOTHER kind that could be the icon too: its colours and its glyph (the dots) must hold. A look-alike whose dots
+    # are not the frame's dots (a four-dot shield beside the five-dot one) is no rival.
+    rival = next((t for t in ranked if (t[3]['kind'], t[3].get('param')) != (best[3]['kind'], best[3].get('param')) and t[1] >= COLOUR_MIN and t[5] >= GLYPH_MIN), None)
     rival_score = rival[0] if rival else 0.0
     if best[0] >= ACCEPT:
         if best[0] - rival_score < RIVAL:
@@ -398,6 +466,48 @@ def read_slot(frame):
         return Reading('none', '', (), best[0], rival_score, why='empty slot: positive test (clean backdrop, no icon, no flash)', confirm=True)
     why = f'best {best[2]} {best[0]:.2f} (below {ACCEPT}), structure {structure:.1f}' + (', washed out' if washed >= WASHED else '') + (f', not backdrop colours ({warm:.2f})' if warm < WARM_MIN else '')
     return Reading('unknown', '', (), best[0], rival_score, best[2], why=why)
+
+
+def read_second(frame):
+    """Work order 86: the reading of the SECOND icon (a defender with two skills shows them one under the other, SLOT2_DY px apart), or None when the window shows
+    no known icon: the same templates and checks as the first slot, but only a clear reading counts (an unknown or look-alike second icon is not read: said in
+    defender-icons.md) and a backdrop sample is no reading."""
+    x, _ = locate_cd(frame)
+    if x is None:
+        return None
+    ranked = [t for t in scores(frame, x, SLOT2_DY) if t[3]['kind'] != 'none']
+    if not ranked:
+        return None
+    best = ranked[0]
+    if best[0] < ACCEPT or best[1] < COLOUR_MIN or best[5] < GLYPH_MIN:
+        return None
+    rival = next((t for t in ranked if (t[3]['kind'], t[3].get('param')) != (best[3]['kind'], best[3].get('param')) and t[1] >= COLOUR_MIN and t[5] >= GLYPH_MIN), None)
+    rival_score = rival[0] if rival else 0.0
+    if best[0] - rival_score < RIVAL:
+        return None
+    return _from_entry(best[3], best[0], rival_score, best[2])
+
+
+def add_second_icon(frame, slot):
+    """SLOT (the reading of the icon under the label) with the second icon added: its flags (merged), a mark `kind@slot2`, its greyed signs. A second icon of a
+    stop kind (shock, sticky, puzzle, time_cut) makes the reading that kind (the first icon stays as a mark). An unknown first icon stays unknown."""
+    if slot.kind == 'unknown':
+        return slot
+    second = read_second(frame)
+    if second is None:
+        return slot
+    label = f'{second.kind}{":" + second.detail if second.detail else ""}@slot2'
+    try:
+        flags = merge_flags(list(slot.flags), Reading('slot2', '', second.flags))
+    except Conflict as error:
+        return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'{slot.label} and the second icon {label} cannot both hold: {error}')
+    ignored = slot.ignored + second.ignored
+    if slot.kind == 'none' or (second.kind in KINDS_STOP and slot.kind not in KINDS_STOP):
+        marks = ([] if slot.kind == 'none' else [slot.label]) + list(slot.marks)
+        return Reading(second.kind, second.detail, flags, second.score, second.rival, second.template, floor=second.floor,
+                       why=(second.why + '; ' if second.why else '') + f'second icon (first: {slot.label})', marks=marks, ignored=ignored)
+    return Reading(slot.kind, slot.detail, flags, slot.score, slot.rival, slot.template, floor=slot.floor, why=slot.why, marks=slot.marks + (label,),
+                   confirm=slot.confirm, ignored=ignored)
 
 
 def read_side(frame):
@@ -456,6 +566,7 @@ def read(frame):
     slot = read_slot(frame)
     if locate_cd(frame)[0] is None:
         return slot
+    slot = add_second_icon(frame, slot)   # work order 86: the second icon of a defender with two skills
     # Review 80 round 1 (M1): a puzzle plate and an hourglass are stops of their own, but a side mark beside them is still read: `time_cut` goes on with
     # --time-cut-ms and must then keep the combo floor of the mark; an unexplained strip makes it `unknown` (a stop also with --time-cut-ms).
     marks, issue = read_side(frame)
@@ -487,7 +598,7 @@ def read(frame):
         except Conflict as error:
             return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'{slot.label} and the side marks cannot both hold: {error}')
         labels = ([] if slot.kind in ('none', 'time_cut') else [slot.label]) + [label for m in marks for label in m.marks]
-        return Reading('time_cut', '', flags, timed[0].score, timed[0].rival, timed[0].template, why=f'hourglass side mark {timed[0].marks[0]}: the move time is cut for the turns left', marks=labels)
+        return Reading('time_cut', '', flags, timed[0].score, timed[0].rival, timed[0].template, why=f'hourglass side mark {timed[0].marks[0]}: the move time is cut for the turns left', marks=labels, ignored=slot.ignored)
     try:
         flags = merge_flags(list(slot.flags), Reading('side', '', [f for m in marks for f in m.flags]))
     except Conflict as error:
@@ -495,8 +606,8 @@ def read(frame):
     labels = tuple(label for m in marks for label in m.marks)
     if slot.kind == 'none':
         first = marks[0]    # an empty slot with a timed mark: the mark is the skill
-        return Reading(first.kind, first.detail, flags, first.score, first.rival, first.template, floor=first.floor, why=f'side mark {labels[0]}; slot: {slot.why}')
-    return Reading(slot.kind, slot.detail, flags, slot.score, slot.rival, slot.template, floor=slot.floor, why=slot.why, marks=labels)
+        return Reading(first.kind, first.detail, flags, first.score, first.rival, first.template, floor=first.floor, why=f'side mark {labels[0]}; slot: {slot.why}', ignored=first.ignored)
+    return Reading(slot.kind, slot.detail, flags, slot.score, slot.rival, slot.template, floor=slot.floor, why=slot.why, marks=slot.marks + labels, ignored=slot.ignored)
 
 
 # ---- merging with the flags of a plan -----------------------------------------------------------------------------------------------

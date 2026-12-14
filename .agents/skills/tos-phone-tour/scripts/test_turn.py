@@ -1683,7 +1683,7 @@ class TurnTests(unittest.TestCase):
         return r, err.getvalue(), calls, touches
 
     def test_a_shield_icon_adds_its_flags_to_the_solver_call_and_one_line_says_so(self):
-        for strip, flags in (('shield3', ['--first-wave-have=w,f,g,l,d']), ('shield_dl', ['--first-wave-have=d,l']), ('flame', ['--clear-all=f']),
+        for strip, flags in (('shield3', ['--first-wave-have=w,f,g']), ('shield_dl', ['--first-wave-have=d,l']), ('flame', ['--clear-all=f']),
                              ('crest_g', ['--first-wave-no=g']), ('combo5', ['--total-combos=5+']), ('six', ['--first-combos=6']),
                              ('sat_leaf', ['--clear-all=g']), ('sat_burst_side', ['--clear-all=f', '--total-combos=6+']), ('sat_ring5', ['--first-combos=5'])):
             with self.subTest(strip):

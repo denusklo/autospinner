@@ -38,17 +38,17 @@ class Kinds(unittest.TestCase):
 
     def test_flags_and_stops_of_each_kind(self):
         want = {'hourglass': ((), True), 'combo5': (('--total-combos=5+',), False), 'puzzle': ((), True),
-                'shield_dl': (('--first-wave-have=d,l',), False), 'shield3': (('--first-wave-have=w,f,g,l,d',), False),
-                'shield4': (('--first-wave-have=w,f,g,l,d',), False), 'flame': (('--clear-all=f',), False),
+                'shield_dl': (('--first-wave-have=d,l',), False), 'shield3': (('--first-wave-have=w,f,g',), False),      # work order 86: the dots are the demand (three dots)
+                'shield4': (('--first-wave-have=w,f,g,l',), False), 'flame': (('--clear-all=f',), False),
                 'swap_w': (('--clear-all=w', '--total-combos=6+'), False), 'crest_f': (('--first-wave-no=f',), False), 'crest_g': (('--first-wave-no=g',), False),
                 'whirl': ((), False), 'six': (('--first-combos=6',), False), 'lock': ((), False), 'orb': ((), False), 'backdrop': ((), False),
                 'star': (('--clear-all=w',), False),
                 # work order 80: the 25 waves of sat-1212
                 'sat_com6': (('--total-combos=6+',), False), 'sat_leaf': (('--clear-all=g',), False), 'sat_plate_dim': ((), True),
-                'sat_shield_fx': (('--first-wave-have=w,f,g,l,d',), False), 'sat_cross': (('--clear-all=l',), False), 'sat_star_l': (('--clear-all=l',), False),
+                'sat_shield_fx': (('--first-wave-have=w,f,g,l',), False), 'sat_cross': (('--clear-all=l',), False), 'sat_star_l': (('--clear-all=l',), False),
                 'sat_arms': ((), False), 'sat_side_only': ((), True), 'sat_burst_side': (('--clear-all=f', '--total-combos=6+'), False),
                 'sat_flame_side': (('--clear-all=f', '--total-combos=6+'), False), 'sat_blank_fx': ((), True),
-                'sat_shield_white': (('--first-wave-have=w,f,g,l,d',), False), 'sat_arms_fx': ((), False), 'sat_ring5': (('--first-combos=5',), False),
+                'sat_shield_white': (('--first-wave-have=w,f,g,l',), False), 'sat_arms_fx': ((), False), 'sat_ring5': (('--first-combos=5',), False),
                 'sat_burst_h': (('--clear-all=h',), False), 'sat_crest_d': (('--first-wave-no=d',), False), 'sat_whirl': ((), False), 'sat_whirl_side': (('--total-combos=6+',), False), 'hourglass_side': (('--total-combos=5+',), True), 'sat_number': ((), True)}
         for name, (flags, stop) in want.items():
             r = defender.read(frame(name))
@@ -435,7 +435,7 @@ class MergeWithThePlan(unittest.TestCase):
         return defender.read(frame(name))
 
     def test_a_plan_without_flags_gets_the_flags_of_the_icon(self):
-        self.assertEqual(defender.merge_flags([], self.reading('shield3')), ['--first-wave-have=w,f,g,l,d'])
+        self.assertEqual(defender.merge_flags([], self.reading('shield3')), ['--first-wave-have=w,f,g'])
         self.assertEqual(defender.merge_flags(['--beam=800'], self.reading('flame')), ['--beam=800', '--clear-all=f'])
         self.assertEqual(defender.merge_flags(['--beam=800'], self.reading('backdrop')), ['--beam=800'])
 
@@ -506,8 +506,8 @@ class Comparison(unittest.TestCase):
     def test_agree_looser_and_stricter(self):
         self.assertEqual(self.verdict('shield_dl', ['--first-wave-have=d,l', '--first-combos=5+']), 'agree')
         self.assertEqual(self.verdict('shield_dl', ['--first-combos=5+']), 'LOOSER')          # the reading would let it be played plain
-        self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f,g,l,d']), 'agree')
-        self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f,g']), 'LOOSER')
+        self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f,g,l,d']), 'agree')   # the live play was a superset of the three dots
+        self.assertEqual(self.verdict('shield3', ['--first-wave-have=w,f']), 'LOOSER')
         self.assertEqual(self.verdict('combo5', ['--first-combos=7+']), 'agree')
         self.assertEqual(self.verdict('combo5', ['--first-combos=3+']), 'LOOSER')
         self.assertEqual(self.verdict('combo5', ['--total-combos=5+']), 'agree')

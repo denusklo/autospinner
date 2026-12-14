@@ -42,7 +42,13 @@ TAP_X = 540                    # a row is tapped on its name line, between the n
 ART_X = 63                     # left edge of the 116 px interior crop in a list row
 FACE = (slice(0, 62), slice(10, 106))   # the part of a scan crop that is matched (the overlay 使用中 sits below it)
 MARGIN = 8                     # search margin of the portrait window
-MATCH_MIN, MATCH_GAP = 0.80, 0.10   # confident: best score >= 0.80 and 0.10 above the best OTHER card (known cards 0.93, others <= 0.58)
+MATCH_MIN, MATCH_GAP = 0.80, 0.10   # a portrait is a candidate from 0.80 on; it is NAMED only as an exact copy (EXACT_MIN) with a lead of 0.10 over the best OTHER card (known cards 0.93 to 0.99, others <= 0.58)
+# Work order 86 (C): another FORM of the same character looks almost like the scan crop (arena 12-14: the guild helper 染香仙韻 ‧ 妲己 No. 2962 scored 0.86 in the list and
+# 0.88 in its dialog against the scan crop of 染香綺狐 ‧ 妲己 No. 2770, which was the only 妲己 of the gallery). A score between MATCH_MIN and EXACT_MIN is NEVER a name: the row is
+# `near` (candidates are reported, no card is named) and only the dialog name decides. The same holds when another card of the same CHARACTER (the text after the dot of the
+# name) scores within FAMILY_CLOSE of the best.
+EXACT_MIN = 0.90
+FAMILY_CLOSE = 0.25
 DIALOG_ART_X, DIALOG_ART_DY = 174, 6   # helper dialog: face template at (174, y of the LV line + 6)
 HELPER_SLOT = (889, 450, 1075, 606)    # the art sits at y 504 with the tab bar (relic stages) and at y 470 without it (arena)    # 戰鬥準備: the helper slot is the right-most slot of the team strip
 # the leader slot and the helper slot show the art at native scale; the four middle slots are smaller (scale unverified): not read
@@ -77,6 +83,29 @@ def default_gallery_dir():
         if found:
             return found[-1].parent
     raise Stop(REFUSED, 'No card gallery: set TOS_CARDS_EXPORT or --gallery DIR (a folder with inventory.csv and crops/, e.g. phone/datasets/cards-export-20261209).')
+
+
+def character_of(name):
+    """The character of a card name: the text after the last dot (染香綺狐 ‧ 妲己 -> 妲己; 情深狐思 ‧ 蘇妲己 is another character), normalized. '' when the name has no dot."""
+    parts = re.split(r'[‧·・•]', name or '')
+    return normalize(parts[-1]) if len(parts) > 1 else ''
+
+
+@dataclass
+class Identity:
+    """What the portrait window says. kind: exact (a card is named) | near (candidates, no name) | none. CARD only for exact. NEAR: [(card id, name, score)] of the
+    candidates (score from MATCH_MIN, or a close family member) for kind near. SCORE/SECOND: the best score and the best of another card."""
+    kind: str
+    card: str
+    score: float
+    second: float
+    near: list = field(default_factory=list)
+
+    def ids(self):
+        return {self.card} if self.card else {c for c, _, _ in self.near}
+
+    def key(self):
+        return ('exact', self.card) if self.card else ('near', tuple(sorted(c for c, _, _ in self.near)))
 
 
 class Gallery:
@@ -121,15 +150,30 @@ class Gallery:
                 best[cid] = score
         return best
 
-    def identify(self, window):
-        """(card id or None, best score, best score of another card). Confident only above MATCH_MIN and MATCH_GAP over the next card."""
+    def identify_ext(self, window, exact_min=None):
+        """Identity of the portrait window (work order 86). A card is NAMED only when the portrait is an exact copy of its scan crop: score from EXACT_MIN, MATCH_GAP over
+        the best other card, and no other card of the same character within FAMILY_CLOSE. A score from MATCH_MIN that is not that is `near`: the candidates are listed and
+        nothing is named (another form of the character may be showing)."""
         ranked = sorted(self.scores(window).items(), key=lambda item: -item[1])
         if not ranked:
-            return None, 0.0, 0.0
+            return Identity('none', None, 0.0, 0.0)
         top = ranked[0]
         second = ranked[1][1] if len(ranked) > 1 else 0.0
-        confident = top[1] >= MATCH_MIN and top[1] - second >= MATCH_GAP
-        return (top[0] if confident else None), round(top[1], 3), round(second, 3)
+        score, second = round(top[1], 3), round(second, 3)
+        if top[1] < MATCH_MIN:
+            return Identity('none', None, score, second)
+        character = character_of(self.names.get(top[0], ''))
+        family = bool(character) and any(character_of(self.names.get(cid, '')) == character and sc >= top[1] - FAMILY_CLOSE for cid, sc in ranked[1:])
+        if top[1] >= (EXACT_MIN if exact_min is None else exact_min) and top[1] - second >= MATCH_GAP and not family:
+            return Identity('exact', top[0], score, second)
+        near = [(cid, self.names.get(cid, ''), round(sc, 3)) for cid, sc in ranked[:4]
+                if sc >= MATCH_MIN or (sc >= top[1] - FAMILY_CLOSE and character_of(self.names.get(cid, '')) == character and character)]
+        return Identity('near', None, score, second, near)
+
+    def identify(self, window):
+        """(card id or None, best score, best score of another card). The card only for an exact copy (identify_ext); a near portrait names nothing."""
+        ident = self.identify_ext(window)
+        return ident.card, ident.score, ident.second
 
     def card_for_name(self, text, *, strict=True):
         """Card ids whose name equals the OCR text (edit distance of at most a fifth of the name)."""
@@ -166,6 +210,13 @@ def title_reads(title, name):
     return all(ch in it for ch in t)
 
 
+def title_exact(title, name):
+    """Work order 86: the dialog title IS the card name (normalized text equal). Another form of the same character differs by a few characters, which no edit-distance
+    tolerance can tell from OCR noise: for a card that the portrait only suggested (near) the name must read exactly."""
+    t, target = normalize(title), normalize(name)
+    return bool(t) and t == target
+
+
 def window_at(frame, x, y, width=96, height=62, margin=MARGIN):
     """The frame part that holds a template of width x height whose top left corner is expected at (x, y)."""
     x, y = int(round(x)), int(round(y))
@@ -191,12 +242,13 @@ class Row:
     max_mark: str = ''
     skill: str = ''
     chip: str = ''
-    card: str = None           # card id when the portrait is confident
+    card: str = None           # card id when the portrait is an exact copy
     card_name: str = ''
-    via: str = 'unknown'       # portrait | portrait+name | name | conflict | unknown
+    via: str = 'unknown'       # portrait | portrait+name | portrait~ (near: candidates only) | name | conflict | unknown
     score: float = 0.0
     second: float = 0.0
     name_cards: list = field(default_factory=list)
+    near: list = field(default_factory=list)   # work order 86: [(card id, name, score)] when the portrait is close to a card but not an exact copy
     note: str = ''
 
     @property
@@ -206,16 +258,24 @@ class Row:
     def eligible(self, card):
         return self.card == card and self.complete and self.via in ('portrait', 'portrait+name')
 
+    def near_to(self, card):
+        """The portrait is close to CARD but not an exact copy (another form of the character may be showing): the dialog name must decide."""
+        return self.complete and self.via == 'portrait~' and any(c == card for c, _, _ in self.near)
+
     def as_dict(self):
         d = dict(row=self.index, y=self.y, complete=self.complete, owner=self.owner, mark=self.mark, mark_source=self.mark_source, owner_level=self.owner_level,
                  cd=self.cd, max=self.max_mark, skill=self.skill, chip=self.chip, card=self.card, card_name=self.card_name, via=self.via,
                  score=self.score, second=self.second, tap=list(self.tap))
+        if self.near:
+            d['near'] = [dict(card=c, name=n_, score=sc) for c, n_, sc in self.near]
         if self.note:
             d['note'] = self.note
         return d
 
     def line(self):
         card = f'card={self.card} {self.card_name}' if self.card else 'card=unknown'
+        if self.near:
+            card += ' NOT NAMED by portrait alone, near [' + '; '.join(f'{c} {n_} {sc:.2f}' for c, n_, sc in self.near) + ']: the dialog name decides'
         lvl = f' lv={self.owner_level}' if self.owner_level is not None else ''
         extra = ''.join(f' {k}={v}' for k, v in (('cd', self.cd), ('max', self.max_mark), ('skill', self.skill), ('chip', self.chip)) if v)
         note = f' [{self.note}]' if self.note else ''
@@ -239,6 +299,7 @@ class Dialog:
     title_cards: list
     select_tap: tuple
     uid: str = ''
+    near: list = field(default_factory=list)   # work order 86: [(card id, name, score)] when the portrait is near a card but not an exact copy (card is then None)
 
     @property
     def mark(self):
@@ -247,7 +308,8 @@ class Dialog:
     def as_dict(self):
         return dict(title=self.title, level=self.level, skill_level=self.skill_level, owner=self.owner, owner_level=self.owner_level,
                     skill_line=self.skill_line, card=self.card, card_name=self.card_name, score=self.score, second=self.second,
-                    select_tap=list(self.select_tap) if self.select_tap else None, uid=self.uid)
+                    select_tap=list(self.select_tap) if self.select_tap else None, uid=self.uid,
+                    near=[dict(card=c, name=n_, score=sc) for c, n_, sc in self.near], title_cards=list(self.title_cards))
 
 
 @dataclass
@@ -399,11 +461,14 @@ def read_list(boxes, frame, gallery):
         row = Row(index=i, y=int(round(b)), complete=complete, owner=name.strip(), mark=mark, mark_source=source, badge=badge, owner_level=level,
                   cd=re.sub(r'\s+', '', cd), max_mark=mx.strip(), skill=left.strip(), chip=right.strip())
         window = window_at(frame, ART_X + FACE[1].start, int(round(b)) + ART_DY)
-        card, score, second = gallery.identify(window)
-        row.score, row.second = score, second
+        ident = gallery.identify_ext(window)
+        card, row.score, row.second = ident.card, ident.score, ident.second
         if mark == 'official' and name:
             row.name_cards = gallery.card_for_name(name)
-        if card and row.name_cards and card not in row.name_cards:
+        if ident.kind == 'near':
+            row.near, row.via = ident.near, 'portrait~'
+            row.note = 'near: the portrait is not an exact copy of a scan crop, so no card is named (another form of the character may be showing); the dialog name decides'
+        elif card and row.name_cards and card not in row.name_cards:
             row.via, row.note = 'conflict', f'the name reads {row.name_cards} but the portrait is {card}'
         elif card:
             row.card, row.card_name = card, gallery.names.get(card, '')
@@ -428,10 +493,17 @@ def read_dialog(boxes, frame, gallery):
     uid = next((t for t, s, x, y in boxes if n(t).startswith('uid')), '')
     button = next(((x, y) for t, s, x, y in boxes if n(t) in (n('選擇'), n('選')) and 560 <= x <= 800 and y > ly + 400), None)
     window = window_at(frame, DIALOG_ART_X, ly + DIALOG_ART_DY)
-    card, score, second = gallery.identify(window)
+    # the dialog art is at another scale (a known card scores 0.91, another form of the character 0.88): the NAME decides here. The portrait names a card only when the
+    # title reads that card's name; else the card is not named and the portrait's candidates are listed
+    ident = gallery.identify_ext(window, exact_min=MATCH_MIN)
+    card, score, second = ident.card, ident.score, ident.second
     tc = gallery.card_for_name(title)
+    candidates = ident.near if ident.kind == 'near' else []
+    if card and not title_reads(title, gallery.names.get(card, '')):
+        candidates = [(card, gallery.names.get(card, ''), score)] + [x for x in ident.near if x[0] != card]
+        card = None
     return Dialog(title=title, level=num(0), skill_level=num(70), owner=owner, owner_level=owner_level, skill_line=skill_line, card=card,
-                  card_name=gallery.names.get(card, '') if card else '', score=score, second=second, title_cards=tc,
+                  card_name=gallery.names.get(card, '') if card else '', score=score, second=second, title_cards=tc, near=candidates,
                   select_tap=(int(button[0]), int(button[1])) if button else None, uid=uid)   # work order 80: the label of the button (the tile is tapped where the user tapped it: 2860 in 5 of 5 battles)
 
 
@@ -452,8 +524,11 @@ def read_prep(boxes, frame, gallery):
     lit = tab_state(frame) if bar else {}
     slots = []
     for i, (x1, y1, x2, y2) in STRIP_SLOTS.items():
-        card, score, second = gallery.identify(frame[y1:y2, x1:x2])
-        slots.append(dict(slot=i, card=card, name=gallery.names.get(card, '') if card else '', score=score, second=second))
+        # Review 86 round 2 (Medium): the strip scale is another one (a known card scores 0.90 to 0.91, another form of the character 0.89): no score separates them, so a slot
+        # NEVER names a card by portrait. It lists the candidate(s) (`near`); the name comes from the dialog of the same run (select checks the candidates against it).
+        ident = gallery.identify_ext(frame[y1:y2, x1:x2], exact_min=MATCH_MIN)
+        cands = ident.near if ident.kind == 'near' else ([(ident.card, gallery.names.get(ident.card, ''), ident.score)] if ident.card else [])
+        slots.append(dict(slot=i, card=None, name='', score=ident.score, second=ident.second, near=[dict(card=c, name=n_, score=sc) for c, n_, sc in cands]))
     helper = slots[-1]   # slot 5
     return Prep(title_seen=True, team_label=label.strip(), tabs=dict(bar=bar, blue=lit), slots=slots, helper=helper)
 
@@ -591,6 +666,10 @@ def describe(view, gallery):
         d = view.dialog
         say(f'DIALOG title={d.title!r} lv={d.level} skill={d.skill_level} owner={d.owner!r} owner_lv={d.owner_level} {d.mark} '
             f'card={d.card or "unknown"} {d.card_name} score={d.score:.2f}/{d.second:.2f} title_cards={d.title_cards} select_tap={d.select_tap}')
+        if d.near:
+            say('DIALOG_NEAR=' + '; '.join(f'{c} {n_} {sc:.2f}' for c, n_, sc in d.near)
+                + f': the portrait is close to these cards but not an exact copy, so no card is named. The title {d.title!r} decides: '
+                + ('it reads ' + ', '.join(d.title_cards) if d.title_cards else 'it reads no card of the gallery (another form of the character?)'))
     elif view.kind == 'prep' and view.prep:
         say(f'PREP team={view.prep.team_label!r} helper={view.prep.helper}')
 
@@ -654,7 +733,7 @@ def cmd_preset(a, gallery):
             say('PRESET=cannot tell which tab is lit (a tab state that was never recorded). Nothing is reported about the content.')
     say('SLOTS 1 to 4: not read (their portraits are smaller than the native scale of the match; unverified)')
     for slot in p.slots:
-        who = f'{slot["card"]} {slot["name"]}' if slot['card'] else 'unknown or empty'
+        who = ('NOT NAMED by portrait alone, near [' + '; '.join(f'{x["card"]} {x["name"]}' for x in slot['near']) + ']: the dialog decides') if slot['near'] else 'unknown or empty'
         say(f'SLOT {slot["slot"]}{" (helper)" if slot["slot"] == 5 else ""}: {who} score={slot["score"]:.2f}/{slot["second"]:.2f}')
     return OK
 
@@ -718,8 +797,12 @@ def same_row(first, second, row, gallery):
     y0, y1 = max(LIST_TOP, row.y - 25), min(LIST_BOTTOM, row.y + 130)
     if float(np.mean(cv2.absdiff(first[y0:y1], second[y0:y1]))) >= SAME_ROW_DIFF:
         return False
-    card, _, _ = gallery.identify(window_at(second, ART_X + FACE[1].start, row.y + ART_DY))
-    return card == row.card
+    window = window_at(second, ART_X + FACE[1].start, row.y + ART_DY)
+    if row.card is not None:
+        card, _, _ = gallery.identify(window)
+        return card == row.card
+    ident = gallery.identify_ext(window)   # a row that was only NEAR a card: the same candidates on the second capture
+    return ident.card is None and {c for c, _, _ in ident.near} == {c for c, _, _ in row.near}
 
 
 def need_list(view, path):
@@ -765,13 +848,19 @@ def select_body(a, gallery, state):
         for row in view.rows:
             say('  ' + row.line())
         pool = [r for r in view.rows if r.eligible(a.card) and owner_matches(r.owner, r.mark, a.owner)]
+        near_rows = [r for r in view.rows if r.near_to(a.card) and owner_matches(r.owner, r.mark, a.owner)]
+        for r in near_rows:
+            say(f'  row {r.index} is NEAR card {a.card} {want_name} (score {r.score:.2f}) but not an exact copy: another form of the character may be showing; '
+                + ('--allow-near: its dialog will be opened and the name must read exactly' if a.allow_near else 'not tapped (add --allow-near to open its dialog: the name there must then read exactly)'))
+        if not pool and near_rows and a.allow_near:
+            pool = near_rows
         partial = [r for r in view.rows if r.card == a.card and not r.complete]
         if pool:
             break
         if partial:
             say(f'  row {partial[0].index} shows {want_name} but is cut off by the screen edge: scrolling on to see it whole')
         if scrolls >= a.max_scrolls:
-            raise Stop(NOT_FOUND, f'NOT FOUND: card {a.card} {want_name}' + (f' of owner {a.owner!r}' if a.owner else '') +
+            raise Stop(NOT_FOUND, f'NOT FOUND: card {a.card} {want_name}' + (f' of owner {a.owner!r}' if a.owner else '') + ('' if not near_rows else ' (a NEAR row was seen: not named by portrait alone, see --allow-near)') +
                        f' is not on the {scrolls + 1} list page(s) read. Nothing was tapped except the list scroll ({len(phone.swipes)} swipes). Last frame: {path}')
         # scroll one page, verify, read again
         before_view, before_frame, before_path = view, frame, path
@@ -791,7 +880,8 @@ def select_body(a, gallery, state):
         scrolls += 1
 
     row = sorted(pool, key=lambda r: rank(r, prefer))[0]
-    say(f'CHOSEN row {row.index} {row.mark} owner={row.owner!r} card={row.card} {row.card_name} score={row.score:.2f} tap={row.tap}')
+    near_row = row.via == 'portrait~'
+    say(f'CHOSEN row {row.index} {row.mark} owner={row.owner!r} card={row.card if not near_row else "(near " + a.card + ")"} {row.card_name} score={row.score:.2f} tap={row.tap}')
 
     # the list must be the same picture right before the tap (a fling may still run), else the position is stale
     again_path, again = phone.capture('list-again')
@@ -799,7 +889,7 @@ def select_body(a, gallery, state):
         raise Stop(REFUSED, f'The list moved or was covered (dimmed, popup) between the read and the tap. Nothing was tapped. Frames: {path} {again_path}')
     if not same_row(frame, again, row, gallery):
         raise Stop(REFUSED, f'The chosen row {row.index} shows another helper (or another picture) on the second capture. Nothing was tapped. Frames: {path} {again_path}')
-    phone.tap(*row.tap, f'helper row {row.index}: {row.mark} {row.owner} = card {row.card} {row.card_name} (portrait {row.score:.2f})', before=again_path)
+    phone.tap(*row.tap, f'helper row {row.index}: {row.mark} {row.owner} = card {row.card or "(near " + a.card + ")"} {row.card_name or want_name} (portrait {row.score:.2f}{", NEAR: the dialog name decides" if near_row else ""})', before=again_path)
     dpath, dframe = phone.capture('dialog')
     phone.record(f'{dpath.name} | captured after tap')
     dview = read_view(dframe, reader, with_warnings=True)
@@ -810,10 +900,19 @@ def select_body(a, gallery, state):
     problems = []
     if dview.warnings is None or dview.warnings:
         problems.append(f'warnings {dview.warnings}')
-    if d.card != a.card:
-        problems.append(f'the portrait is {d.card or "unknown"} (score {d.score:.2f}/{d.second:.2f}), not {a.card}')
-    if not title_reads(d.title, want_name):
-        problems.append(f'the title {d.title!r} does not read {want_name!r}')
+    if near_row:
+        # work order 86: the row was only NEAR the card; the dialog name must read the card name EXACTLY (another form differs by a few characters)
+        if d.card not in (None, a.card):
+            problems.append(f'the portrait is {d.card} (score {d.score:.2f}/{d.second:.2f}), not {a.card}')
+        elif d.card is None and not any(c == a.card for c, _, _ in d.near):
+            problems.append(f'the portrait is not even near {a.card} (score {d.score:.2f}/{d.second:.2f})')
+        if not title_exact(d.title, want_name):
+            problems.append(f'the title {d.title!r} does not read {want_name!r} exactly (portrait near {[f"{c} {n_} {sc:.2f}" for c, n_, sc in d.near]}: this may be another form of the character)')
+    else:
+        if d.card != a.card:
+            problems.append(f'the portrait is {d.card or "unknown"} (score {d.score:.2f}/{d.second:.2f}), not {a.card}')
+        if not title_reads(d.title, want_name):
+            problems.append(f'the title {d.title!r} does not read {want_name!r}')
 
     if a.owner and not owner_matches(d.owner, d.mark, a.owner):
         problems.append(f'the owner {d.owner or "official"!r} is not {a.owner!r}')
@@ -834,8 +933,9 @@ def select_body(a, gallery, state):
     problems = []
     if pview.warnings is None or pview.warnings:
         problems.append(f'warnings {pview.warnings}')
-    if helper['card'] != a.card:
-        problems.append(f'the helper slot shows {helper["card"] or "an unknown or empty slot"} (score {helper["score"]:.2f}/{helper["second"]:.2f}), not {a.card}')
+    # the strip names nothing; the dialog of this run has confirmed the name, the slot must only be near the same card
+    if not any(x['card'] == a.card for x in helper['near']):
+        problems.append(f'the helper slot is not near card {a.card} ({[x["card"] for x in helper["near"]] or "an unknown or empty slot"}, score {helper["score"]:.2f}/{helper["second"]:.2f})')
     if problems:
         raise Stop(UNCERTAIN, 'TAPPED 選擇; the preparation screen does not confirm the helper: ' + '; '.join(problems) + f'. Inspect {ppath}')
     say(f'HELPER_SELECTED card={a.card} name={want_name} owner={d.owner or "official"} mark={d.mark} row={row.index} dialog_score={d.score:.2f} slot_score={helper["score"]:.2f} '
@@ -865,6 +965,7 @@ def main(argv=None):
     s.add_argument('--owner', help='owner name of the helper (text match), or "official"')
     s.add_argument('--prefer', default='official,friend,guild', help='order of the marks (default official,friend,guild)')
     s.add_argument('--max-scrolls', type=int, default=3, help=f'list pages to scroll at most (0 to {MAX_SCROLLS}, default 3)')
+    s.add_argument('--allow-near', action='store_true', help='work order 86: also open a row whose portrait is only NEAR the card (not an exact copy: another form of the character may be showing); the dialog name must then read the card name exactly')
     t = sub.add_parser('preset', help='read-only report of the 戰鬥準備 tab bar and team strip')
     t.add_argument('frame')
     for q in (r, s, t):

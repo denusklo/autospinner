@@ -101,13 +101,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "arena-1209/t6.ref.raw",
-   "why": "report: wave 5 Himiko five-colour; live --first-wave-have=w,f,g,l,d",
+   "why": "report: wave 5 Himiko \"five-colour\"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)",
    "glyph_box": [
     8,
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g"
   },
   {
    "id": "shield_dl",
@@ -157,13 +158,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "arena-t1/q4.ref.raw",
-   "why": "live --first-wave-have=w,f,g,l,d",
+   "why": "live --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots (red, green, orange, blue = Fire, Wood, Light, Water), the icon of 四屬盾 (arena-1214 b2 w4)",
    "glyph_box": [
     8,
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "whirl",
@@ -434,13 +436,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "sat-1212/071-cap.png",
-   "why": "sat-1212 b1 w4: the five-colour shield; played --first-wave-have=w,f,g,l,d",
+   "why": "sat-1212 b1 w4: the \"five-colour\" shield; played --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots = 四屬盾",
    "glyph_box": [
     8,
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "shield5_fx",
@@ -448,13 +451,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "sat-1212/082-cap.png",
-   "why": "sat-1212 b2 w1: the five-colour shield under an ice effect; played --first-wave-have=w,f,g,l,d",
+   "why": "sat-1212 b2 w1: the same four-dot shield under an ice effect; played --first-wave-have=w,f,g,l,d",
    "glyph_box": [
     8,
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "shield5_white",
@@ -462,13 +466,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "sat-1212/126-cap.png",
-   "why": "sat-1212 b4 w2: the five-colour shield on a white cloud",
+   "why": "sat-1212 b4 w2: the same four-dot shield on a white cloud",
    "glyph_box": [
     8,
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "shield5_red",
@@ -476,13 +481,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "sat-1212/144-cap.png",
-   "why": "sat-1212 b5 w2: the five-colour shield on a red backdrop",
+   "why": "sat-1212 b5 w2: the same four-dot shield on a red backdrop",
    "glyph_box": [
     8,
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "cross_b",
@@ -780,6 +786,227 @@
     32,
     26
    ]
+  },
+  {
+   "id": "swords_l",
+   "file": "swords_l.png",
+   "kind": "first_no",
+   "param": "l",
+   "source": "arena-1214b/b3/w1a.png",
+   "why": "arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead"
+  },
+  {
+   "id": "burst_g",
+   "file": "burst_g.png",
+   "kind": "accumulate",
+   "param": "g",
+   "source": "arena-1214b/b2/w1a.png",
+   "why": "arena-1214 b2 w1 (達貢): green burst with a counter 10 = 【木符石護盾 10 粒】; --clear-all=g twice (counter 10 to 2, then dead)",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "star_l_b",
+   "file": "star_l_b.png",
+   "kind": "accumulate",
+   "param": "l",
+   "source": "arena-1214b/b3/w2a.png",
+   "why": "arena-1214 b3 w2 (愛蜜莉雅與帕克): gold star with a counter 10 = 【光符石護盾 10 粒】; --clear-all=l twice (7 to 2, then dead); a plain stall when fewer than 3 Light",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "shield5_dots",
+   "file": "shield5_dots.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "arena-1214b/b3/w4a.png",
+   "why": "arena-1214 b3 w4 (銀髮天使 ‧ 愛蜜莉雅): FIVE dots (Fire, Wood, Water, Light, Dark) = 【五屬盾】 「同時消除五屬符石」; the icon is NOT greyed; one plain move killed it (2 Light on the board)",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ],
+   "dots": "w,f,g,l,d"
+  },
+  {
+   "id": "shield4_dots",
+   "file": "shield4_dots.png",
+   "kind": "five_colour",
+   "param": "",
+   "source": "arena-1214b/b2/w4a.png",
+   "why": "arena-1214 b2 w4 (羅莎莉雅): FOUR dots (Fire, Wood, Light, Water) = 【四屬盾】 「同時消除指定 4 種屬性符石」; the icon is NOT greyed; a plain move killed it (2 Light on the board)",
+   "glyph_box": [
+    8,
+    8,
+    32,
+    28
+   ],
+   "dots": "w,f,g,l"
+  },
+  {
+   "id": "convert_w",
+   "file": "convert_w.png",
+   "kind": "convert",
+   "param": "w",
+   "source": "arena-1214b/b3/w3a.png",
+   "why": "arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move"
+  },
+  {
+   "id": "crest_w",
+   "file": "crest_w.png",
+   "kind": "first_no",
+   "param": "w",
+   "source": "arena-1214b/b3/w3a.png",
+   "why": "arena-1214 b3 w3 (亞絲娜), SECOND icon: a round blue crest = 「首批消除水符石 ① 該回合全隊攻擊力變 0 ②…」; --first-wave-no=w: dead. The tower preview showed a water swirl: this crest, NOT the clear-all plate",
+   "slot": 1
+  },
+  {
+   "id": "shock_d",
+   "file": "shock_d.png",
+   "kind": "shock",
+   "param": "",
+   "source": "arena-1214b/b2/w2a.png",
+   "why": "arena-1214 b2 w2 (琳叩斯), SECOND icon: a grey stone with a lightning bolt = 「每回合移動符石前，敵人會電擊 1 粒暗符石…」; the first icon is the purple crest (first_no d)",
+   "slot": 1
+  },
+  {
+   "id": "ring6_grey",
+   "file": "ring6_grey.png",
+   "kind": "combo_exact",
+   "param": "6",
+   "source": "arena-1214b/b3/w5a.png",
+   "why": "arena-1214 b3 w5 (安妮亞): the ring 6 GREYED (the title 【固定 6 連擊盾】 too) = the team skill may ignore 固定連擊盾; the played move had a first batch of 6, so the ignore was NOT tested: a sign only",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "digit_box": [
+    12,
+    8,
+    25,
+    29
+   ],
+   "family": "ring_grey",
+   "digit": 6,
+   "greyed": true,
+   "ignored": "sign"
+  },
+  {
+   "id": "ring6_grey_b",
+   "file": "ring6_grey_b.png",
+   "kind": "combo_exact",
+   "param": "6",
+   "source": "arena-1214b/b4/w4a.png",
+   "why": "arena-1214 b4 w4 (綠谷出久) and b5 w4: the ring 6 GREYED on a white-mist backdrop (the same picture in both battles); the first batch was 6, the ignore was not tested",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "digit_box": [
+    12,
+    8,
+    25,
+    29
+   ],
+   "family": "ring_grey",
+   "digit": 6,
+   "greyed": true,
+   "ignored": "sign"
+  },
+  {
+   "id": "shape_grey",
+   "file": "shape_grey.png",
+   "kind": "puzzle",
+   "param": "",
+   "source": "arena-1214b/b4/w1a.png",
+   "why": "arena-1214 b4 w1 (洛基): the shape plate GREYED = 指定形狀盾; plain moves did damage on b1 w1, b4 w1 and b5 w1 (the shape was not followed): ignored by the team, proven on the phone",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "greyed": true,
+   "ignored": "proven"
+  },
+  {
+   "id": "whirl_grey",
+   "file": "whirl_grey.png",
+   "kind": "start_end",
+   "param": "",
+   "source": "arena-1214b/b4/w2a.png",
+   "why": "arena-1214 b4 w2 (銀時): the whirl GREYED = 起結有序; every move started on GO and ended on END, so the ignore was NOT tested: a sign only",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "greyed": true,
+   "ignored": "sign"
+  },
+  {
+   "id": "whirl_grey_b",
+   "file": "whirl_grey_b.png",
+   "kind": "start_end",
+   "param": "",
+   "source": "arena-1214b/b2/w5a.png",
+   "why": "arena-1214 b2 w5 (依蓮尼亞): the whirl GREYED on an orange backdrop; the same sign",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "greyed": true,
+   "ignored": "sign"
+  },
+  {
+   "id": "splash_grey",
+   "file": "splash_grey.png",
+   "kind": "sticky",
+   "param": "",
+   "source": "arena-1214b/b4/w5a.png",
+   "why": "arena-1214 b4 w5 (夸父): the green splash GREYED = 黏附 (sticky cells); two cells stuck on the board and the routes avoided them: the ignore was NOT tested: a sign only",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "greyed": true,
+   "ignored": "sign",
+   "tint_hue": [
+    28,
+    55
+   ],
+   "tint_min": 0.05
   }
  ]
 }

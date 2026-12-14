@@ -229,9 +229,11 @@ class ReadFrames(unittest.TestCase):
             self.assertEqual((official.card, official.owner, official.mark, official.select_tap), ('2860', '', 'official', (676, 1512)))
         prep = self.view('prep_pandora')
         self.assertEqual(prep.kind, 'prep')
-        self.assertEqual(prep.prep.helper['card'], '2860')
+        self.assertIsNone(prep.prep.helper['card'])                               # work order 86 round 3: a slot never names a card by portrait
+        self.assertEqual([x['card'] for x in prep.prep.helper['near']], ['2860'])
         empty = self.view('prep_empty')
-        self.assertIsNone(empty.prep.helper['card'])                              # an empty slot is not a card
+        self.assertIsNone(empty.prep.helper['card'])
+        self.assertEqual(empty.prep.helper['near'], [])                           # an empty slot is not a candidate
 
     def test_recorded_list_frames_match_the_chrome_reference_and_a_dim_does_not(self):
         names = [n for n in ('first', 'p0', 'p1', 'p2', 'friends', 'arena_list') if have(n)]
@@ -594,13 +596,13 @@ class Preset(unittest.TestCase):
         self.assertIn('lit=my', out)
         self.assertIn('NOT visible', out)
         self.assertIn('unrecorded', out)
-        self.assertIn('SLOT 5 (helper): 2860', out)
+        self.assertIn('SLOT 5 (helper): NOT NAMED by portrait alone, near [2860 ', out)
 
     def test_arena_prep_has_no_tab_bar(self):
         code, out, err = self.run_preset('prep_mimi')
         self.assertEqual(code, helper.OK, err)
         self.assertIn('TABS=none', out)
-        self.assertIn('SLOT 5 (helper): mimi', out)
+        self.assertIn('SLOT 5 (helper): NOT NAMED by portrait alone, near [mimi ', out)
 
     def test_a_list_is_not_a_prep_screen(self):
         code, out, err = self.run_preset('first')

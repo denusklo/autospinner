@@ -1,0 +1,7 @@
+# arena 2026-12-14 battle 2 wave 2 (defender 琳叩斯, Dark): rows read from arena-1214b/b2/w2a.png. Shocked Dark at 3,4.
+# Skill: first batch with Dark = attack 0; a shocked rune that is not dissolved = no damage. Winning route (hand, cascade.py): path in b2w2.route
+g h f h d w
+d h g l w d
+h g g w w f
+l w d h l l
+l f f d l h

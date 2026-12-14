@@ -352,6 +352,56 @@ function suite(name, lib) {
     assert.match(after, /ticked: new \[mine\]/);
   });
 
+  // ---- work order 86: the form says what will happen to a new state name BEFORE it is stored ----------------------------------------------
+  const typeNewState = (r, name, handlingDowns = 0) => {
+    r.send('down', 'enter', 'down', 'down', 'space');         // type fire, then tick 'new' on the states list
+    for (const ch of name) r.send(ch);
+    r.send('enter');
+    r.send('tab');                                            // to the handling list
+    for (let i = 0; i < handlingDowns; i++) r.send('down');
+    r.send('enter', 'tab');                                   // choose it, pass the remark, land on the confirm step
+  };
+
+  test('work order 86: a free-text new state is announced HELD when the name is kept and again on the confirm step, and is still stored', () => {
+    const r = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'] }, undefined);
+    r.send('down', 'enter', 'down', 'down', 'space');
+    for (const ch of 'can you check') r.send(ch);
+    r.send('enter');
+    const states = r.comp.render(100).join('\n');
+    assert.match(states, /held: needs a state name/);
+    assert.match(states, /STORED but HELD/);
+    r.send('tab', 'enter', 'tab');
+    const confirm = r.comp.render(260).join('\n');   // wide: the fake terminal cuts lines at the width, not at words
+    assert.match(confirm, /HELD: needs a state name/);
+    assert.match(confirm, /STORED with your words, but HELD/);
+    assert.match(confirm, /not trained, not shown as a state example and opens no rule of the gate/);
+    r.send('enter');                                          // Enter still stores: the user's words are kept
+    assert.equal(r.value.error, undefined);
+    assert.deepEqual([r.value.states, r.value.new_state], [['new'], 'can you check']);
+  });
+
+  test('work order 86: a new identifier with a known handling says nothing; with the handling unknown it says HELD', () => {
+    const good = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'] }, undefined);
+    typeNewState(good, 'purify_mark', 1);                     // handling 'must clear'
+    const ok = good.comp.render(100).join('\n');
+    assert.match(ok, /Everything is filled in/);
+    assert.doesNotMatch(ok, /HELD/);
+    assert.doesNotMatch(ok, /held:/);
+    const bad = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'] }, undefined);
+    typeNewState(bad, 'purify_mark', 2);                      // handling 'unknown'
+    const held = bad.comp.render(100).join('\n');
+    assert.match(held, /HELD: the new state 'purify_mark' needs a known handling \(not unknown\)/);
+  });
+
+  test('work order 86: a state of the list with the handling unknown is not held', () => {
+    const r = make({ ...PREPARED, crop, states: ['normal', 'locked', 'new'] }, undefined);
+    r.send('down', 'enter', 'down', 'space');                 // type, then tick `locked`
+    r.send('tab', 'down', 'down', 'enter', 'tab');            // handling `unknown`, remark, confirm
+    const text = r.comp.render(100).join('\n');
+    assert.match(text, /Everything is filled in/);
+    assert.doesNotMatch(text, /HELD/);
+  });
+
   test('remarks and free-text answers also switch to a typing hint', () => {
     const q = make({ ...PREPARED, question: 'q', crop }, undefined);
     q.send('enter');

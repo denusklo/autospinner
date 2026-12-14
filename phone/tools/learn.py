@@ -67,8 +67,17 @@ def load_hold(path=None):
     return json.loads(path.read_text(encoding='utf-8')).get('items', {}) if path.is_file() else {}
 
 
+def state_hold_reason(line):
+    """Work order 86: why this saved user answer is held by the rule of its state names and handling (review_queue.state_hold), or None. A held answer stays in the
+    review sheet (the user's words are kept); it is not trained, not a state example and no rule of the gate; it is still imported into the portable catalogue like every answer (nothing is deleted)."""
+    if line.get('who') != 'user' or line.get('answer') or not line.get('state'):
+        return None
+    return q.state_hold(line.get('state'), line.get('handling'))
+
+
 def is_held(line, hold=None):
-    """True while this saved answer (id and time) is on hold."""
+    """True while this saved answer (id and time) is on hold in learn-hold.json (the commander's hold: not imported, not trained). The hold of the rule of the state
+    names (state_hold_reason) is NOT this: such an answer is stored and imported as before and only skipped by training, examples and the gate."""
     entry = (load_hold() if hold is None else hold).get(line.get('id'))
     return bool(entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'))
 
@@ -83,6 +92,27 @@ def held_items(review, hold=None):
         if row and row.get('who') == 'user' and row.get('time') == entry.get('answer_time'):
             out[key] = entry.get('reason', 'held')
     return out
+
+
+def state_holds(review):
+    """{review id: reason} of the user answers that the rule of the state names holds NOW (work order 86). Computed from the saved answers, so it needs no file;
+    nothing is withdrawn from the portable catalogue for these (existing rows stay)."""
+    out = {}
+    for key, row in q.sheet(review).items():
+        reason = state_hold_reason(row)
+        if reason:
+            out[key] = reason
+    return out
+
+
+def hold_report(review):
+    """One line per held answer (the commander's list): the hold file and the state-name rule, each with its reason."""
+    rows = q.sheet(review)
+    lines = []
+    for key, why in sorted({**state_holds(review), **held_items(review)}.items()):
+        label = (rows.get(key) or {}).get('label', '?')
+        lines.append(f'HELD {key[:12]} {label!r}: {why}')
+    return lines
 
 
 def withdraw_rows(root, samples):
@@ -154,7 +184,9 @@ def set_exclusions(review):
     """Tell retrain which answers never train: conflicts and held answers (also in the background fit process)."""
     ids, pixels, report = find_conflicts(review)
     held = held_items(review)
-    retrain.EXCLUDE.clear(); retrain.EXCLUDE.update(ids | set(held))
+    by_state = state_holds(review)   # work order 86: never trained (the answer stays stored; nothing is withdrawn)
+    retrain.EXCLUDE.clear(); retrain.EXCLUDE.update(ids | set(held) | set(by_state))
+    retrain.HOLD_REASON.clear(); retrain.HOLD_REASON.update(by_state)
     retrain.EXCLUDE_PIXELS.clear(); retrain.EXCLUDE_PIXELS.update(pixels)
     return ids, report, held
 
@@ -235,7 +267,9 @@ def answer_outcomes(kind, review):
             continue
         o = retrain.OUTCOMES.get(labelled.sample_key(meta))
         if o is None:
-            if key in retrain.EXCLUDE:
+            if key in retrain.HOLD_REASON:
+                o = dict(status='held', reason=retrain.HOLD_REASON[key] + ' (stored, never trained)')
+            elif key in retrain.EXCLUDE:
                 o = dict(status='held', reason='on hold or in conflict, so it is not trained on')
             elif key in retrain.REFUSED:
                 o = dict(status='refused', reason=retrain.REFUSED[key])
@@ -250,7 +284,8 @@ def import_answers(review, labelled_root, keys=None):
     ids, report, held = set_exclusions(review)
     held_samples = {labelled.sample_key(q.item(review, k)) for k in held}
     withdrawn = withdraw_rows(labelled_root, held_samples)
-    out = dict(imported=[], unchanged=0, refused={}, conflicts=report, kinds=set(), held=held, withdrawn=withdrawn)
+    by_state = state_holds(review)   # work order 86: listed with the others; imported as before (stored), never withdrawn, skipped by training, examples and the gate
+    out = dict(imported=[], unchanged=0, refused={}, conflicts=report, kinds=set(), held={**by_state, **held}, withdrawn=withdrawn)
     sheet = q.sheet(review)
     known = labelled.catalogue(labelled_root, include_withdrawn=True)
     for key, row, meta in user_answers(review):
@@ -392,6 +427,10 @@ def main(argv=None):
         for kind in KINDS:
             path = status_path(a.review).with_name(f'learn-{kind}.json')
             print(kind, path.read_text(encoding='utf-8') if path.exists() else 'no background fit recorded')
+        held = hold_report(a.review)   # work order 86: the answers that are stored but held (hold file and state-name rule), with the reason
+        print(f'HELD answers: {len(held)}' + (' (stored, not trained, no state example, no rule of the gate)' if held else ''))
+        for line in held:
+            print(line)
         return 0
     if a.action == 'answer' and not a.target:
         parser.error('answer needs an item ID')

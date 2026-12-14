@@ -38,6 +38,7 @@ The main folder `C:\Projectsutospinner` belongs to the live phone operator. It 
 - `node docs/shared-harness/worktree.js create|check|merge|remove ORDER` does these steps (see its header): check fails on any junction or symlink, merge refuses a dirty main folder, merges with `--no-ff` and runs `harness-check.js --full`, remove runs check first and never forces.
 - The builder commits on its branch. After an accepted review the commander merges the branch into `master` in the main folder, runs `node docs/shared-harness/harness-check.js --full`, and removes the worktree with `git worktree remove` (without `--force`).
 - The phone operator never edits tracked files and reports any tool message it does not know.
+- The pane watchdog (`docs/shared-harness/watchdog/`, README: install) tells the commander when a worker pane stopped working, sits idle with a changed screen (a question or a result), or has been inside one command for 20 minutes.
 
 ## Verification and independent review
 

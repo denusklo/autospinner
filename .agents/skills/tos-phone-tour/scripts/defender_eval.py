@@ -1,6 +1,8 @@
 """Offline tool of work order 72: build the icon library of defender.py from recorded frames, and judge the reader on every recorded arena wave.
 
   defender_eval.py build            cut the templates of LABELS from the recorded frames into fixtures/defender/ (needs the recordings)
+  defender_eval.py build86          work order 86: cut ONLY the templates of NEW_1214 (arena-1214b) and relabel the shield templates by their dots; the other
+                                    entries of library.json stay as they are (needs the recordings)
   defender_eval.py table [--md F]   every recorded arena wave: the frame, the kind that defender.py reads, what the live operator played, agree or not
   defender_eval.py frames           cut the strips of the test pictures into fixtures/defender/frames/ (test_defender.py reads them)
   defender_eval.py loo [--md F]     leave-one-out over every labelled recorded wave (work order 80: the 25 waves of sat-1212 and every template's frame)
@@ -35,12 +37,12 @@ LABELS = {
     'cross': ('arena-1209', 't4', 'clear_all', 'l', 'work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): "clear all Light in the first batch". '
               'The report of 2026-12-11 (wave 4 "Kamen Rider Light icon", user: no shield) was wrong or the wave was won by chance'),
     'orb': ('arena-1209', 'z7', 'none', 'orange orb', 'report: battle 4 wave 2 "orange orb icon", user: no shield; live 7+'),
-    'shield3': ('arena-1209', 't6', 'five_colour', '', 'report: wave 5 Himiko five-colour; live --first-wave-have=w,f,g,l,d'),
+    'shield3': ('arena-1209', 't6', 'five_colour', '', 'report: wave 5 Himiko "five-colour"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)'),
     'shield_dl': ('arena-1209', 'x7', 'colour_shield', 'd,l', 'report: battle 4 wave 1 Dark+Light shield; live --first-wave-have=d,l'),
     'flame': ('arena-1209', 'p7', 'clear_all', 'f', 'report: battle 4 wave 4 red flame icon: user first-clear-all Fire; live --clear-all=f'),
     # ---- arena-t1 (battles 1 to 5, five towers) -------------------------------------------------------------------------------------
     'shield_dl_b': ('arena-t1', 't5', 'colour_shield', 'd,l', 'live --first-wave-have=d,l (Dark+Light shield)'),
-    'shield4': ('arena-t1', 'q4', 'five_colour', '', 'live --first-wave-have=w,f,g,l,d'),
+    'shield4': ('arena-t1', 'q4', 'five_colour', '', 'live --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots (red, green, orange, blue = Fire, Wood, Light, Water), the icon of 四屬盾 (arena-1214 b2 w4)'),
     'whirl': ('arena-t1', 't9', 'start_end', '', 'live --start=5,4 --end=3,2 (GO and END tags)'),
     'six': ('arena-t1', 'u1', 'combo_exact', '6', 'live --first-combos=6 (exact)'),
     'swap_w': ('arena-t1', 'v1', 'clear_all', 'w', 'live --clear-all=w'),
@@ -74,10 +76,10 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
     'plate_a': ('sat-1212/070-cap.png', 'puzzle', '', 'sat-1212 b1 w3: a plate with a shape = puzzle (the first batch must fill a shape); the outline on the board is silver'),
     'plate_b': ('sat-1212/093-cap.png', 'puzzle', '', 'sat-1212 b2 w4: the puzzle plate under a purple effect'),
     'plate_c': ('sat-1212/131-cap.png', 'puzzle', '', 'sat-1212 b4 w5: the puzzle plate'),
-    'shield5_a': ('sat-1212/071-cap.png', 'five_colour', '', 'sat-1212 b1 w4: the five-colour shield; played --first-wave-have=w,f,g,l,d'),
-    'shield5_fx': ('sat-1212/082-cap.png', 'five_colour', '', 'sat-1212 b2 w1: the five-colour shield under an ice effect; played --first-wave-have=w,f,g,l,d'),
-    'shield5_white': ('sat-1212/126-cap.png', 'five_colour', '', 'sat-1212 b4 w2: the five-colour shield on a white cloud'),
-    'shield5_red': ('sat-1212/144-cap.png', 'five_colour', '', 'sat-1212 b5 w2: the five-colour shield on a red backdrop'),
+    'shield5_a': ('sat-1212/071-cap.png', 'five_colour', '', 'sat-1212 b1 w4: the "five-colour" shield; played --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots = 四屬盾'),
+    'shield5_fx': ('sat-1212/082-cap.png', 'five_colour', '', 'sat-1212 b2 w1: the same four-dot shield under an ice effect; played --first-wave-have=w,f,g,l,d'),
+    'shield5_white': ('sat-1212/126-cap.png', 'five_colour', '', 'sat-1212 b4 w2: the same four-dot shield on a white cloud'),
+    'shield5_red': ('sat-1212/144-cap.png', 'five_colour', '', 'sat-1212 b5 w2: the same four-dot shield on a red backdrop'),
     'cross_b': ('sat-1212/145-cap.png', 'clear_all', 'l', 'sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch'),
     'star_l': ('sat-1212/089-cap.png', 'accumulate', 'l', 'sat-1212 b2 w3: gold star with 10 = accumulate Light: --clear-all=l cleared 9 (counter 10 to 1), then --first-wave-have=l'),
     'whirl_b': ('sat-1212/095-cap.png', 'start_end', '', 'sat-1212 b2 w5: the whirl = start and end cell (GO and END marks)'),
@@ -92,6 +94,42 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
     'burst_h': ('sat-1212/143-cap.png', 'accumulate', 'h', 'sat-1212 b5 w1: pink burst with a heart and a counter 6 = accumulate Heart; --clear-all=h cleared it'),
     'crest_d': ('sat-1212/146-cap.png', 'first_no', 'd', 'sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)'),
     'orb_b': ('sat-1212/b1/turn-loop-38327ece7fd1462b9f992e2d1b7ee240/arena-start.png', 'none', 'orange orb', 'sat-1212 b1 w5: the orange orb; played plain (the user said so on 2026-12-11)'),
+}
+# Work order 86: the icons of the arena battles of 2026-12-14 (team 1-28, `phone/screenshots/arena-1214b`, 1080x2340 captures `wNa.png` = wave N before its first move).
+# id -> dict(rel frame, kind, param, why, slot 0 or 1 (the second icon), greyed + ignored (`sign` or `proven`), glyph_box, match_box, digit_box, family, digit)
+GREY_MATCH = (3, 6, 38, 42)   # a greyed template is cut to the icon (x0, y0, x1, y1 of the slot): the backdrop around it is not part of what is matched
+# Work order 86 round 3: the dots of a shield icon are INFORMATION (read from the picture, not proven as the demand); the demand of every three-, four- and
+# five-dot shield is the superset that the live operator played (five_colour).
+SHIELD_DOTS = {'shield3': 'w,f,g', 'shield4': 'w,f,g,l', 'shield5_a': 'w,f,g,l', 'shield5_fx': 'w,f,g,l', 'shield5_white': 'w,f,g,l', 'shield5_red': 'w,f,g,l'}
+NEW_1214 = {
+    'swords_l': dict(rel='arena-1214b/b3/w1a.png', kind='first_no', param='l',
+                     why='arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead'),
+    'burst_g': dict(rel='arena-1214b/b2/w1a.png', kind='accumulate', param='g', glyph_box=(0, 8, 26, 40), match_box=(0, 6, 26, 40),
+                    why='arena-1214 b2 w1 (達貢): green burst with a counter 10 = 【木符石護盾 10 粒】; --clear-all=g twice (counter 10 to 2, then dead)'),
+    'star_l_b': dict(rel='arena-1214b/b3/w2a.png', kind='accumulate', param='l', glyph_box=(0, 8, 26, 40), match_box=(0, 6, 26, 40),
+                     why='arena-1214 b3 w2 (愛蜜莉雅與帕克): gold star with a counter 10 = 【光符石護盾 10 粒】; --clear-all=l twice (7 to 2, then dead); a plain stall when fewer than 3 Light'),
+    'shield5_dots': dict(rel='arena-1214b/b3/w4a.png', kind='five_colour', param='', dots='w,f,g,l,d', glyph_box=(8, 8, 32, 28),
+                         why='arena-1214 b3 w4 (銀髮天使 ‧ 愛蜜莉雅): FIVE dots (Fire, Wood, Water, Light, Dark) = 【五屬盾】 「同時消除五屬符石」; the icon is NOT greyed; one plain move killed it (2 Light on the board)'),
+    'shield4_dots': dict(rel='arena-1214b/b2/w4a.png', kind='five_colour', param='', dots='w,f,g,l', glyph_box=(8, 8, 32, 28),
+                         why='arena-1214 b2 w4 (羅莎莉雅): FOUR dots (Fire, Wood, Light, Water) = 【四屬盾】 「同時消除指定 4 種屬性符石」; the icon is NOT greyed; a plain move killed it (2 Light on the board)'),
+    'convert_w': dict(rel='arena-1214b/b3/w3a.png', kind='convert', param='w',
+                      why='arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move'),
+    'crest_w': dict(rel='arena-1214b/b3/w3a.png', slot=1, kind='first_no', param='w',
+                    why='arena-1214 b3 w3 (亞絲娜), SECOND icon: a round blue crest = 「首批消除水符石 ① 該回合全隊攻擊力變 0 ②…」; --first-wave-no=w: dead. The tower preview showed a water swirl: this crest, NOT the clear-all plate'),
+    'shock_d': dict(rel='arena-1214b/b2/w2a.png', slot=1, kind='shock', param='',
+                    why='arena-1214 b2 w2 (琳叩斯), SECOND icon: a grey stone with a lightning bolt = 「每回合移動符石前，敵人會電擊 1 粒暗符石…」; the first icon is the purple crest (first_no d)'),
+    'ring6_grey': dict(rel='arena-1214b/b3/w5a.png', kind='combo_exact', param='6', greyed=True, ignored='sign', family='ring_grey', digit=6, digit_box=(12, 8, 25, 29), match_box=GREY_MATCH,
+                       why='arena-1214 b3 w5 (安妮亞): the ring 6 GREYED (the title 【固定 6 連擊盾】 too) = the team skill may ignore 固定連擊盾; the played move had a first batch of 6, so the ignore was NOT tested: a sign only'),
+    'ring6_grey_b': dict(rel='arena-1214b/b4/w4a.png', kind='combo_exact', param='6', greyed=True, ignored='sign', family='ring_grey', digit=6, digit_box=(12, 8, 25, 29), match_box=GREY_MATCH,
+                         why='arena-1214 b4 w4 (綠谷出久) and b5 w4: the ring 6 GREYED on a white-mist backdrop (the same picture in both battles); the first batch was 6, the ignore was not tested'),
+    'shape_grey': dict(rel='arena-1214b/b4/w1a.png', kind='puzzle', param='', greyed=True, ignored='proven', match_box=GREY_MATCH,
+                       why='arena-1214 b4 w1 (洛基): the shape plate GREYED = 指定形狀盾; plain moves did damage on b1 w1, b4 w1 and b5 w1 (the shape was not followed): ignored by the team, proven on the phone'),
+    'whirl_grey': dict(rel='arena-1214b/b4/w2a.png', kind='start_end', param='', greyed=True, ignored='sign', match_box=GREY_MATCH,
+                       why='arena-1214 b4 w2 (銀時): the whirl GREYED = 起結有序; every move started on GO and ended on END, so the ignore was NOT tested: a sign only'),
+    'whirl_grey_b': dict(rel='arena-1214b/b2/w5a.png', kind='start_end', param='', greyed=True, ignored='sign', match_box=GREY_MATCH,
+                         why='arena-1214 b2 w5 (依蓮尼亞): the whirl GREYED on an orange backdrop; the same sign'),
+    'splash_grey': dict(rel='arena-1214b/b4/w5a.png', kind='sticky', param='', greyed=True, ignored='sign', match_box=GREY_MATCH, tint_hue=(28, 55), tint_min=0.05,
+                        why='arena-1214 b4 w5 (夸父): the green splash GREYED = 黏附 (sticky cells); two cells stuck on the board and the routes avoided them: the ignore was NOT tested: a sign only'),
 }
 # side marks: id -> (frame under the recordings, kind, param, why, window x0, y0, x1, y1 in the 540x1170 frame, digit family, digit, digit box in the window)
 SIDE = {
@@ -175,6 +213,8 @@ def build(out=defender.FIXTURES):
             entry['family'], entry['digit'] = DIGIT[ident]
         if ident in MATCH_BOX:
             entry['match_box'] = list(MATCH_BOX[ident])
+        if ident in SHIELD_DOTS:
+            entry['dots'] = SHIELD_DOTS[ident]
         entries.append(entry)
     for ident, (rel, kind, param, why, box, family, digit, digit_box) in SIDE.items():
         window = side_window(load(root / rel), box)
@@ -183,9 +223,59 @@ def build(out=defender.FIXTURES):
         if digit_box:
             entry.update(family=family, digit=digit, digit_box=list(digit_box))
         entries.append(entry)
+    entries += new_1214_entries(root, out)
     (out / 'library.json').write_text(json.dumps(dict(version=1, slot=[defender.SLOT_TOP, defender.SLOT_H, defender.SLOT_LEFT, defender.SLOT_W],
                                                       margin=defender.MARGIN, entries=entries), indent=1, ensure_ascii=False), encoding='utf-8')
     print(f'{len(entries)} templates in {out}')
+
+
+def new_1214_entries(root, out):
+    """Cut the templates of NEW_1214 (work order 86) into OUT and return their library entries."""
+    entries = []
+    for ident, spec in NEW_1214.items():
+        frame = load(root / spec['rel'])
+        x, score = defender.locate_cd(frame)
+        if x is None:
+            raise SystemExit(f'{ident}: no CD label in {spec["rel"]} (score {score:.2f})')
+        cv2.imwrite(str(out / f'{ident}.png'), defender.window(frame, x, defender.SLOT2_DY if spec.get('slot') else 0))
+        entry = dict(id=ident, file=f'{ident}.png', kind=spec['kind'], param=spec['param'], source=spec['rel'], why=spec['why'])
+        for key in ('glyph_box', 'match_box', 'digit_box'):
+            if spec.get(key):
+                entry[key] = list(spec[key])
+        if spec.get('dots'):
+            entry['dots'] = spec['dots']
+        if spec.get('family'):
+            entry['family'], entry['digit'] = spec['family'], spec['digit']
+        if spec.get('slot'):
+            entry['slot'] = spec['slot']
+        if spec.get('greyed'):
+            entry['greyed'], entry['ignored'] = True, spec['ignored']
+        if spec.get('tint_hue'):
+            entry['tint_hue'], entry['tint_min'] = list(spec['tint_hue']), spec['tint_min']
+        entries.append(entry)
+    return entries
+
+
+def build86(out=defender.FIXTURES):
+    """Work order 86: cut ONLY the new templates; the other entries stay as they are. The shield templates that were labelled five_colour are relabelled by
+    their dots (kind, param and why of LABELS / EXTRA); their pictures are not cut again."""
+    root = shots()
+    path = out / 'library.json'
+    data = json.loads(path.read_text(encoding='utf-8'))
+    relabel = {i: v for i, v in {**{k: (v[2], v[3], v[4]) for k, v in LABELS.items()}, **{k: (v[1], v[2], v[3]) for k, v in EXTRA.items()}}.items()
+               if i in ('shield3', 'shield4', 'shield5_a', 'shield5_fx', 'shield5_white', 'shield5_red')}
+    kept = []
+    for e in data['entries']:
+        if e['id'] in NEW_1214:
+            continue
+        if e['id'] in relabel:
+            e['kind'], e['param'], e['why'] = relabel[e['id']]
+            e['dots'] = SHIELD_DOTS[e['id']]
+        kept.append(e)
+    kept += new_1214_entries(root, out)
+    data['entries'] = kept
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding='utf-8')
+    print(f'{len(kept)} templates in {out}')
 
 
 # ---- test frames --------------------------------------------------------------------------------------------------------------------
@@ -196,7 +286,7 @@ TEST_FRAMES = {
     'combo5': ('arena-run-20261203-193524/b3/w1.png', 'combo_floor:5'),
     'puzzle': ('arena-dec07-0052/b2/t4-puzzle.png', 'puzzle'),
     'shield_dl': ('arena-1209/b4w1.png', 'colour_shield:d,l'),
-    'shield3': ('arena-1209/t5after.png', 'five_colour'),
+    'shield3': ('arena-1209/t5after.png', 'five_colour'),   # work order 86 round 3: every three-, four- and five-dot shield asks for the proven superset; the dots are information
     'shield4': ('arena-t1/f0.png', 'five_colour'),
     'flame': ('arena-dec07-0052/b1/inspect-fire-after.png', 'clear_all:f'),
     'swap_w': ('arena-t1/c.png', 'clear_all:w+combo_floor:6@side'),
@@ -230,6 +320,22 @@ TEST_FRAMES = {
     'hourglass_side': ('arena-1209/v2.ref.raw', 'time_cut+combo_floor:5+time_cut@side'),   # the hourglass as a timed mark at the left edge, `>=5 COM` under the label
     'sat_number': ('sat-1212/b2/drag-gate-1797092465080848700.post.raw', 'unknown'),
 }
+# Work order 86: the battles of arena-1214 (another capture of the same wave than the template where there is one). name -> (frame, label, ignored)
+TEST_FRAMES_86 = {
+    'w86_swords_l': ('arena-1214b/b3/w1.png', 'first_no:l', ()),
+    'w86_burst_g': ('arena-1214b/b2/w1b.png', 'accumulate:g', ()),
+    'w86_star_l': ('arena-1214b/b3/w2c.png', 'accumulate:l', ()),
+    'w86_shield5': ('arena-1214b/b3/w3b.png', 'five_colour', ()),
+    'w86_shield4': ('arena-1214b/b4/w2b.png', 'five_colour', ()),
+    'w86_convert_crest': ('arena-1214b/b3/w2d.png', 'convert:w+first_no:w@slot2', ()),
+    'w86_shock_crest': ('arena-1214b/b2/w1c.png', 'shock+first_no:d', ()),
+    'w86_ring6_grey': ('arena-1214b/b3/w4b.png', 'combo_exact:6', ('combo_exact:6:sign',)),
+    'w86_ring6_grey_b': ('arena-1214b/b5/w3b.png', 'combo_exact:6', ('combo_exact:6:sign',)),
+    'w86_shape_grey': ('arena-1214b/b4/w1.png', 'puzzle', ('puzzle:proven',)),
+    'w86_whirl_grey': ('arena-1214b/b4/w1b.png', 'start_end', ('start_end:sign',)),
+    'w86_whirl_grey_b': ('arena-1214b/b2/w5x.png', 'start_end', ('start_end:sign',)),
+    'w86_splash_grey': ('arena-1214b/b4/w4b.png', 'sticky', ('sticky:sign',)),
+}
 FRAME_DIR = defender.FIXTURES / 'frames'
 
 
@@ -238,17 +344,18 @@ def make_test_frames():
     reduction (the label and the icon slot), and rows 270 to 430 and columns 0 to 90 (the side marks, work order 80)."""
     root = shots()
     FRAME_DIR.mkdir(parents=True, exist_ok=True)
-    for name, (rel, label) in TEST_FRAMES.items():
+    every = {**{n: (r, l, ()) for n, (r, l) in TEST_FRAMES.items()}, **TEST_FRAMES_86}
+    for name, (rel, label, ignored) in every.items():
         frame = load(root / rel)
         out = np.zeros_like(frame)
         out[220:310, 60:250] = frame[220:310, 60:250]
         out[270:430, 0:90] = frame[270:430, 0:90]
-        got = defender.read(out).label
-        if got != label:
-            raise SystemExit(f'{name}: {rel} reads {got}, expected {label}')
+        got = defender.read(out)
+        if got.label != label or got.ignored != tuple(ignored):
+            raise SystemExit(f'{name}: {rel} reads {got.label} ignored {got.ignored}, expected {label} ignored {tuple(ignored)}')
         cv2.imwrite(str(FRAME_DIR / f'{name}.png'), out)
-    (FRAME_DIR / 'labels.json').write_text(json.dumps({n: dict(source=r, label=l) for n, (r, l) in TEST_FRAMES.items()}, indent=1), encoding='utf-8')
-    print(f'{len(TEST_FRAMES)} test frames in {FRAME_DIR}')
+    (FRAME_DIR / 'labels.json').write_text(json.dumps({n: dict(source=r, label=l, **(dict(ignored=list(i)) if i else {})) for n, (r, l, i) in every.items()}, indent=1), encoding='utf-8')
+    print(f'{len(every)} test frames in {FRAME_DIR}')
 
 
 # ---- the table ----------------------------------------------------------------------------------------------------------------------
@@ -581,13 +688,15 @@ def waves(md=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('cmd', choices=('build', 'table', 'loo', 'frames', 'waves'))
+    p.add_argument('cmd', choices=('build', 'build86', 'table', 'loo', 'frames', 'waves'))
     p.add_argument('--md', help='write the table to this file')
     p.add_argument('--crops', help='write the icon crop of every row into this folder')
     p.add_argument('--sessions', default='arena-1209,arena-t1')
     a = p.parse_args(argv)
     if a.cmd == 'build':
         build()
+    elif a.cmd == 'build86':
+        build86()
     elif a.cmd == 'frames':
         make_test_frames()
     elif a.cmd == 'table':

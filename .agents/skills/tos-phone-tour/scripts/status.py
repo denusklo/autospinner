@@ -8,8 +8,8 @@ judge_used=<n> (work order 79, only when n > 0): the turn used n PROVISIONAL jud
 review/provisional-use.jsonl; `python phone/tools/judge.py pending` lists the answers for the user to confirm, `judge.py flagged` the moves to look at after a `wrong`.
 
 defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
-colour_shield:d,l, five_colour, clear_all:f, first_no:g, lock:g, puzzle, start_end, time_cut, unknown. `unknown` is never `none`: it is an icon
-that is covered by an effect or a number, not known, or a look-alike. Read the picture when it says puzzle, start_end, time_cut or unknown.
+colour_shield:d,l, five_colour, clear_all:f, first_no:g, convert:w, sticky, shock, lock:g, puzzle, start_end, time_cut, unknown. `unknown` is never `none`: it is an icon
+that is covered by an effect or a number, not known, or a look-alike. Read the picture when it says puzzle, start_end, time_cut, sticky, shock or unknown.
 
 Every field comes from an existing reader (turn.scan: HUD, HP, CD, wave counter, result, dialog; special_cells and marks:
 the board; enemy.py: the enemy HP bars and the enemy picture). A field that no reader gives is `?`; nothing is guessed.
@@ -244,8 +244,18 @@ def defender_text(frame):
         return '?'
 
 
+def defender_info(frame):
+    """`defender_info=` value (work order 86 round 3): what the label does not say: the dots of a shield (information, not proven as the demand) and the greyed signs
+    (`ignored:puzzle:proven`), joined by `|`; '' when there is none or the frame cannot be read."""
+    try:
+        import defender
+        return defender.note_of(defender.read(frame).as_dict())
+    except Exception:
+        return ''
+
+
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None, defender=None, judge=None):
+         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None):
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
@@ -268,6 +278,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(named)
     if defender is not None and battle:
         parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
+        if defender_note:
+            parts.append(f'defender_info={defender_note}')   # work order 86 round 3: shield dots (information) and greyed signs; only when there are some
     if judge:
         parts.append(f'judge_used={judge}')   # work order 79: this turn played on a judge answer that the user has not confirmed (judge.py pending lists them)
     return ' '.join(parts)
@@ -297,7 +309,7 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
     return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
                 enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
-                defender=defender_text(small) if battle else None)
+                defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None)
 
 
 def parse_wave_arg(text):

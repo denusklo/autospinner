@@ -3,7 +3,7 @@ Helper selection on 戰鬥準備 (helper.py)
 
 Usage: helper.py read FRAME [--json] [--warnings] [--gallery DIR]       list the helpers of a saved frame (no phone, no input)
        helper.py read RUN_DIR --live                                    capture the screen first (adb screencap only), then read it
-       helper.py select RUN_DIR --card N [--owner NAME] [--prefer official,friend,guild] [--max-scrolls 3]
+       helper.py select RUN_DIR --card N [--owner NAME] [--prefer official,friend,guild] [--max-scrolls 3] [--allow-near]
        helper.py preset FRAME                                           read-only: tab bar and team strip of 戰鬥準備
 
 Run it with the repository .venv Python from the repository root (OCR model, OpenCV). `select` needs TOS_SERIAL and an existing run folder.
@@ -21,8 +21,12 @@ THE SCREENS (layout 2026.700, 1080x2340)
 READ
   Prints SCREEN=list | helper-dialog | dialog | prep | unknown and one ROW line per helper: row, y, mark (official / friend / guild; "(points)" when
   the mark was inferred from +10 / +5 友情點數), owner level (the Lv. of the badge is the OWNER's level; the card level is in the dialog), owner,
-  card (portrait match against the scan crops: confident only at a score of 0.80 or more and 0.10 above every other card), via
-  (portrait | portrait+name | name | conflict | unknown), score best/second, CD, max mark, skill chip. PARTIAL: the row is cut by the screen edge.
+  card (portrait match against the scan crops: NAMED only for an exact copy: a score of 0.90 or more (known cards 0.93 to 0.99), 0.10 above every other card, and no
+  other card of the same character within 0.25), via (portrait | portrait+name | portrait~ | name | conflict | unknown), score best/second, CD, max mark, skill chip.
+  A score from 0.80 to 0.90 is NEAR (via portrait~): no card is named, the line says `NOT NAMED by portrait alone, near [2770 ... 0.86]`, because another FORM of the same
+  character looks almost like the scan crop (work order 86, arena 12-14: the guild helper 染香仙韻 ‧ 妲己 No. 2962 scored 0.86 in the list and 0.88 in its dialog against
+  the scan crop of 染香綺狐 ‧ 妲己 No. 2770, and was read as 2770). The dialog names a card by portrait only when its TITLE reads that card's name; else `card=unknown` and a
+  `DIALOG_NEAR=` line with the candidates and what the title reads. The strip of 戰鬥準備 (read, preset) NEVER names a card by portrait (review 86 round 2: its scale gives 0.89 for another form and 0.90 for a known card, and the leader slot, a real 2770, scores like the 2962 helper): it prints `NOT NAMED by portrait alone, near [2770 ...]: the dialog decides`; `select` checks that the slot is near the card whose dialog name it confirmed, the name comes from the dialog. PARTIAL: the row is cut by the screen edge.
   Unknown stays unknown: a card that is not in the scan has no name here. A row whose name (official helpers) says one card and whose
   portrait says another is a conflict and has no card. The dialog line gives card, level, skill level, owner and the 選擇 tap position.
 
@@ -34,6 +38,8 @@ SELECT (one helper, never the entry)
      been skipped: exit 3). The same picture twice means the end of the list. Not found: exit 2, only swipes were sent.
   3. take the best row by --prefer (default official, friend, guild; then the top-most), capture again and refuse when the list moved (a fling), tap the
      name line of the row ONCE (device awake and the game in front, as step.sh checks), wait 1.5 s, capture, run the warning scan of step.sh.
+  2b. a NEAR row is never tapped, unless --allow-near is given and no exact row exists: then its dialog is opened, and the title must read the card name EXACTLY
+     (normalized text equal; no edit-distance tolerance, since another form differs by two characters). Otherwise exit 3 after that one tap, nothing else tapped.
   4. the helper dialog must show CARD (portrait, and the title: the card name or the card name with dropped characters, at least half of the name), the owner when given and no
      warning. Otherwise exit 3: ONE tap was sent, the dialog may still be open, nothing else is tapped.
   5. tap 選擇 ONCE (position from the OCR of the dialog), capture, scan: the helper slot of 戰鬥準備 must show CARD. Otherwise exit 3.

@@ -38,7 +38,7 @@ class Kinds(unittest.TestCase):
 
     def test_flags_and_stops_of_each_kind(self):
         want = {'hourglass': ((), True), 'combo5': (('--total-combos=5+',), False), 'puzzle': ((), True),
-                'shield_dl': (('--first-wave-have=d,l',), False), 'shield3': (('--first-wave-have=w,f,g,l,d',), False),
+                'shield_dl': (('--first-wave-have=d,l',), False), 'shield3': (('--first-wave-have=w,f,g,l,d',), False),   # work order 86 round 3: the superset again (the dots are information only)
                 'shield4': (('--first-wave-have=w,f,g,l,d',), False), 'flame': (('--clear-all=f',), False),
                 'swap_w': (('--clear-all=w', '--total-combos=6+'), False), 'crest_f': (('--first-wave-no=f',), False), 'crest_g': (('--first-wave-no=g',), False),
                 'whirl': ((), False), 'six': (('--first-combos=6',), False), 'lock': ((), False), 'orb': ((), False), 'backdrop': ((), False),

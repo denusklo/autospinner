@@ -162,6 +162,37 @@ test('contact sheet command line calls only state_examples.py', () => {
   assert.deepEqual(logic.sheetArgs('C:/t/sheet.png', 'C:/r'), ['phone/tools/state_examples.py', '--sheet', 'C:/t/sheet.png', '--review', 'C:/r']);
 });
 
+// ---- work order 86: a free-text state name is held, and the user is told before it is stored -----------------------------------------
+test('holdNote: a new state name that is no plain identifier, or a new name with the handling unknown, is HELD; known states and good names are not', () => {
+  const p = { states: ['normal', 'locked', 'new'], handling: ['normal (no special rule)', 'must clear', 'unknown'] };
+  const note = (states, name, handling) => logic.holdNote(p, { states, new_state: name, handling });
+  assert.equal(note(['locked'], '', 'unknown'), '', 'a state of the list is known whatever the handling');
+  assert.equal(note(['new'], 'purify_mark', 'must clear'), '');
+  assert.equal(note(['new'], 'Mark_2', 'normal (no special rule)'), '');
+  assert.match(note(['new'], 'can you check yourself?', 'must clear'), /^held: needs a state name \(letters, digits and underscore only/);
+  assert.match(note(['new'], 'sticky.', 'must clear'), /^held: needs a state name/);
+  assert.match(note(['new'], 'same as sticky', 'normal (no special rule)'), /^held: needs a state name/);
+  assert.match(note(['new'], '\u5983\u5df1', 'must clear'), /^held: needs a state name/);
+  assert.equal(note(['new'], 'purify_mark', 'unknown'), "held: the new state 'purify_mark' needs a known handling (not unknown)");
+  assert.match(note(['locked', 'new'], 'purify_mark', undefined), /needs a known handling/);
+  assert.equal(note(['new'], '', 'must clear'), '', 'no name: buildPayload refuses it with its own words');
+  assert.equal(note(['new'], 'a;b', 'must clear'), '', 'a semicolon: buildPayload refuses it');
+  assert.equal(note(['new'], 'locked', 'unknown'), '', 'a name that is in the list is refused by buildPayload, not held');
+  assert.equal(logic.holdNote(p, { states: ['normal'], handling: 'unknown' }), '');
+  assert.equal(logic.holdNote(p, undefined), '');
+});
+
+test('the receipt and the text for the agent say HELD, not trained, when the save says so', () => {
+  const saved = { status: 'stored', hold: "held: needs a state name (letters, digits and underscore only, not 'sticky.')",
+    answer: { id: 'a'.repeat(64), kind: 'cells', base: 'light', states: ['sticky.'], handling: 'normal (no special rule)', remarks: '', question: null, answer: '' },
+    learn: { summary: 'imported 0 answer(s)', imported: 0, refused: {}, conflicts: [], fits: [] } };
+  assert.match(logic.receiptText(saved), /HELD, not trained \(needs a state name/);
+  assert.match(logic.resultText(saved), /HELD, not trained: held: needs a state name[\s\S]*no training class, no state example and no rule of the gate/);
+  const plain = { ...saved, hold: undefined };
+  assert.doesNotMatch(logic.receiptText(plain), /HELD/);
+  assert.doesNotMatch(logic.resultText(plain), /HELD/);
+});
+
 test('the shared version number is the same in logic.js and form.js, and index.ts names it', () => {
   const form = require('./form.js');
   assert.equal(typeof logic.VERSION, 'number');

@@ -12,7 +12,7 @@ import tempfile
 import warnings
 import unicodedata
 
-from review_queue import BASES, HANDLING, REVIEW, QuestionIndex, item, rune_label, sheet, state_names
+from review_queue import BASES, HANDLING, REVIEW, QuestionIndex, item, rune_label, sheet, state_hold, state_names
 
 FIELDS=('crop','type','state','handling','card_name','source','verified_by','time','remarks',
         'sample','run_hash','frame','detail_hash','slot','pixel_hash','png_hash')
@@ -281,6 +281,7 @@ def training(root,kind,skip=()):
         if r['pixel_hash'] in skip: continue  # conflicting answers for these pixels (learn.py): not a training label
         card=r['type']=='portrait'
         if card!=(kind=='portraits'): continue
+        if not card and state_hold(r['state'],r['handling']): continue  # work order 86: a new state name that is no identifier, or has no known handling: held, the row stays in the catalogue
         raw=image(root,r); crop=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
         if crop is None or sha(crop.tobytes())!=r['pixel_hash']: raise ValueError('Invalid labelled pixels.')
         label=r['card_name'] if card else rune_label(r['type'],r['state'])

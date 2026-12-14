@@ -13,7 +13,7 @@ import numpy as np
 
 from labelled import RUNE_PAGE, catalogue, image, require_item_evidence, sample_key, sha
 from review_queue import (BASES, HANDLING, ORDINARY, REVIEW, QuestionIndex, canonical_states, item,
-                          rune_label, sheet, state_names)
+                          rune_label, sheet, state_hold, state_names)
 from rune_data import cells, frame
 
 HOLD_FILE = Path(__file__).resolve().with_name('learn-hold.json')   # the same file as learn.HOLD_FILE
@@ -24,13 +24,20 @@ def is_held(line):
     those packages a plain answer lookup must still work. When learn is already loaded it answers (patches of learn.load_hold apply)."""
     learn = sys.modules.get('learn')
     if learn is not None:
-        return learn.is_held(line)
+        return learn.is_held(line) or _state_held(line)
     try:
         hold = json.loads(HOLD_FILE.read_text(encoding='utf-8')).get('items', {}) if HOLD_FILE.is_file() else {}
     except (OSError, ValueError):
         return True   # an unreadable hold file fails closed: nothing opens a rule
     entry = hold.get(line.get('id'))
-    return bool(entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'))
+    if entry and line.get('who') == 'user' and line.get('time') == entry.get('answer_time'):
+        return True
+    return _state_held(line)
+
+
+def _state_held(line):
+    """Work order 86: the rule of the state names (the same as learn.state_hold_reason): a free-text new state opens no rule of the gate."""
+    return bool(line.get('who') == 'user' and not line.get('answer') and line.get('state') and state_hold(line.get('state'), line.get('handling')))
 
 
 KINDS_FILE = Path(__file__).resolve().with_name('known-kinds.json')   # work order 85: kinds that a standing rule of the user covers (data with its source)
@@ -140,6 +147,8 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
     for sample, r in portable.items():
         # Legacy 'user-verified' does not distinguish a page answer from chat.
         if sample in blocked or r['source'] != RUNE_PAGE:
+            continue
+        if state_hold(r['state'], r['handling']):   # work order 86: a held state name opens no rule, no kind and no exemplar of the gate
             continue
         raw = image(public, r)
         pixels = crop_hash(raw)

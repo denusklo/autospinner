@@ -134,6 +134,9 @@ def save(payload, review=q.REVIEW, datasets=DATASETS, run_learn=True):
         if before and q.answered(before, prompt):
             out['replaced'] = dict(label=before.get('label', ''), answer=before.get('answer', ''), time=before.get('time', ''))
         out['hold_lifted'] = held and not learn.is_held(answer)  # a newer answer lifts a learn hold by itself
+        reason = learn.state_hold_reason(answer)   # work order 86: stored, but held by the rule of the state names
+        if reason:
+            out['hold'] = reason
     except Exception as e:
         out['after_error'] = f'{type(e).__name__}: {e}'
     if run_learn:

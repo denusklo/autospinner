@@ -96,6 +96,7 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
         typing = false;
         editor.setText('');
         if (editing === 'new_state' && !form.new_state) untickNew();
+        else if (editing === 'new_state') message = holdMessage() || message;   // work order 86: say at once what will happen to a name that cannot train
         if (editing === 'remarks' || editing === 'answer') advance();
       } catch (e) { failure = e; }
       refresh();
@@ -104,6 +105,11 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     failure = e;
   }
 
+  // Work order 86: what the answer will do before it is stored (logic.holdNote: the same rule as review_queue.state_hold).
+  const holdMessage = () => {
+    const why = logic.holdNote({ states, handling }, form);
+    return why ? `${why}. The answer will be STORED but HELD: not trained, no state example, no rule of the gate.` : '';
+  };
   function untickNew() {
     form.states = form.states.filter((x) => x !== 'new');
     message = 'No name given: "new" was unticked. Tick it again to type a name.';
@@ -267,7 +273,8 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
     if (name === 'handling') return form.handling ?? t('warning', '(missing)');
     if (name === 'remarks') return form.remarks || t('dim', '(none, optional)');
     const m = missing();
-    return m.length ? t('warning', `not ready, ${m.length} missing`) : 'ready to store';
+    const hold = m.length ? '' : logic.holdNote({ states, handling }, form);
+    return m.length ? t('warning', `not ready, ${m.length} missing`) : hold ? t('warning', `ready to store, but ${hold.replace(/^held: /, 'HELD: ')}`) : 'ready to store';
   }
 
   // State rules: a question-mark rune (hidden) hides its type, so the type is unknown.
@@ -578,6 +585,13 @@ function makeForm(lib, tui, theme, done, p, options, open, sheet) {
         add(t('warning', 'Still missing:'));
         missed.forEach((m) => add(`- ${m}`, ' '));
       } else add('Everything is filled in.');
+      if (!free && !missed.length) {   // work order 86: tell the user what will happen to the answer before it is stored
+        const hold = logic.holdNote({ states, handling }, form);
+        if (hold) {
+          add(t('warning', bold(hold.replace(/^held: /, 'HELD: '))));
+          add(t('warning', 'The answer will be STORED with your words, but HELD: it is not trained, not shown as a state example and opens no rule of the gate. Tab back to the states to rename it (plain letters, digits, underscore) and pick a known handling.'));
+        }
+      }
       if (!free) add(`remarks: ${form.remarks || '-'}`);
       if (message) add(t('error', message));
       cancelLine();

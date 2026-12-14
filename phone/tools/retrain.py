@@ -10,7 +10,7 @@ import tempfile
 import cv2
 import numpy as np
 import labelled
-from review_queue import QuestionIndex, guard_data, item, sheet
+from review_queue import QuestionIndex, guard_data, item, sheet, state_hold
 from match_portrait import nearest
 from model_store import DATASETS, active, check, sha
 from rune_data import digest, explicit, extended, records
@@ -166,6 +166,7 @@ def admission(review,line):
             ('detail' in item['files'] and digest(Path(item['files']['detail']))!=item['detail_hash'])):
         raise ValueError('The portrait grid or detail evidence changed.')
     kind=item['kind']; size=180 if kind=='cells' else 116
+    if kind=='cells' and src=='user' and state_hold(line.get('state'),line.get('handling')): return None  # work order 86: stored, never a training class
     if kind=='cells':
         try: extended(label)  # A class the benchmark lacks is yielded: fit trains it for a user answer and refuses it otherwise.
         except ValueError:
@@ -182,6 +183,7 @@ def admission(review,line):
 
 
 EXCLUDE=set()        # review IDs learn.py found in conflict: never imported, never trained on
+HOLD_REASON={}       # review ID -> reason of the answers that the rule of the state names holds (work order 86; also in EXCLUDE)
 EXCLUDE_PIXELS=set() # pixel hashes with conflicting answers: skipped in the portable catalogue too
 OUTCOMES={}          # sample (or review ID) -> what fit did with that answer; learn.py reports it per answer
 USER_SOURCES={'user'}|{k for k,v in labelled.SOURCES.items() if v=='user' and k!=labelled.WITHDRAWN}

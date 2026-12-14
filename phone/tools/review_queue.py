@@ -80,6 +80,33 @@ MOVABLE='may be moved, does not dissolve'
 HANDLING=(ORDINARY,'clear only if useful','must clear','must not clear','do not touch','unknown',MOVABLE)
 
 
+# Work order 86 (review 84, Medium): which answers may become a TRAINING CLASS, a state example or a rule of the gate. A state that is in STATES is known. A NEW state name
+# (the user typed it under `new`) is trainable only when it is a plain identifier (letters, digits, underscore) AND its handling is one of the known handlings (not
+# `unknown`). Every other new name ("can you check yourself?", "sticky. when drag touched...", a name with a known state's handling unknown) is HELD: the answer is stored
+# (the user's words stay in the review sheet), but it is not trained, not offered as a state example and opens no rule of the gate. learn.py lists it with the reason.
+TRAINABLE_HANDLING = tuple(h for h in HANDLING if h != 'unknown')
+STATE_NAME = re.compile(r'[A-Za-z0-9_]+', re.ASCII)
+
+
+def state_hold(state, handling):
+    """None when an answer with these rune states and this handling may train / be shown as a state example / open a rule; else the reason text, which starts with
+    `held:` (the pane form shows the same text before it stores)."""
+    if not state:
+        return None
+    try:
+        names = state_names(state)
+    except ValueError:
+        return None   # a malformed state list (empty or repeated name, blanks, over 80 characters) is REFUSED by the old checks (labelled.validate, persist), not held
+    for name in names:
+        if name in STATES or name == 'fog_unknown':
+            continue
+        if not STATE_NAME.fullmatch(name):
+            return f'held: needs a state name (letters, digits and underscore only, not {name[:60]!r})'
+        if handling not in TRAINABLE_HANDLING:
+            return f"held: the new state '{name}' needs a known handling (not unknown)"
+    return None
+
+
 def state_names(value):
     """Read one legacy state or a semicolon-separated list from either CSV."""
     names=value.split(';')

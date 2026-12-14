@@ -8,7 +8,7 @@ const path = require('node:path');
 
 // Shared by index.ts, logic.js and form.js: after /reload, pi may keep an older logic.js or form.js in its module cache.
 // index.ts loads both fresh and compares this number with its own; a difference means "restart pi".
-const VERSION = 7;
+const VERSION = 8;
 
 const FROZEN_LEVELS = ['level 1', 'level 2', 'level 3', 'not sure'];
 const RACES = ['神族', '魔族', '人類', '獸類', '龍類', '妖精類', '機械族', 'not sure'];
@@ -110,6 +110,25 @@ function buildPayload(prepared, form) {
   return payload;
 }
 
+/**
+ * Work order 86 (review 84, Medium): what will happen to the answer BEFORE it is stored. The same rule as phone/tools/review_queue.py state_hold: a state of the list is known; a NEW
+ * state name (typed under `new`) trains only when it is a plain identifier (letters, digits, underscore) AND the handling is a known one (not `unknown`). Otherwise the answer is
+ * stored but HELD: not trained, not shown as a state example, opens no rule of the gate. Returns '' when nothing is held, else the reason (starts with `held:`).
+ * @param {{states?: string[], handling?: string[]}} prepared  the lists of the question
+ * @param {{states?: string[], new_state?: string, handling?: string}} form  what the user entered
+ */
+function holdNote(prepared, form) {
+  const ticked = Array.isArray(form && form.states) ? form.states : [];
+  if (!ticked.includes('new')) return '';
+  const name = String((form && form.new_state) || '').trim();
+  if (!name || name.includes(';')) return '';                  // buildPayload refuses these with its own words
+  const known = Array.isArray(prepared && prepared.states) ? prepared.states : [];
+  if (known.includes(name)) return '';
+  if (!/^[A-Za-z0-9_]+$/.test(name)) return `held: needs a state name (letters, digits and underscore only, not ${JSON.stringify(name.slice(0, 60))})`;
+  if (!form.handling || form.handling === 'unknown') return `held: the new state '${name}' needs a known handling (not unknown)`;
+  return '';
+}
+
 /** Text the agent receives after a stored answer. */
 function resultText(saved) {
   const a = saved.answer;
@@ -120,6 +139,7 @@ function resultText(saved) {
   if (a.remarks) lines.push(`Remarks: ${a.remarks}`);
   for (const note of Array.isArray(saved.notes) ? saved.notes : []) lines.push(`Note: ${note}.`);
   lines.push(`Stored as a user answer (review item ${a.id.slice(0, 12)}).`);
+  if (saved.hold) lines.push(`HELD, not trained: ${saved.hold}. The answer is stored with the user's words; it is no training class, no state example and no rule of the gate until a valid answer replaces it.`);
   if (saved.learn_error) lines.push(`Answer stored; learning failed: ${saved.learn_error}`);
   if (saved.after_error) lines.push(`Answer stored; a later step failed: ${saved.after_error}`);
   if (saved.learn) lines.push(`Learning: ${saved.learn.summary.split('\n').join(' | ')}`);
@@ -135,6 +155,7 @@ function receiptText(saved) {
   const parts = [`Stored ${what} (item ${String(a.id || '').slice(0, 12)})`];
   if (saved && saved.replaced) parts.push('replaced the earlier answer');
   if (saved && saved.hold_lifted) parts.push('learn hold lifted');
+  if (saved && saved.hold) parts.push(`HELD, not trained (${String(saved.hold).replace(/^held: /, '')})`);
   const learn = saved && saved.learn;
   if (!learn) parts.push(saved && saved.learn_error ? `classifier: learn step failed (${String(saved.learn_error).slice(0, 80)})` : 'classifier: learn step did not run');
   else if (a.question) parts.push('classifier: a decision is not training data');
@@ -361,4 +382,4 @@ function openCommand(file, platform = process.platform) {
   return ['xdg-open', [file]];
 }
 
-module.exports = { idleTimer, watchKeys, judgeMode, modeArgs, modeFromInfo, footerLine, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };
+module.exports = { holdNote, idleTimer, watchKeys, judgeMode, modeArgs, modeFromInfo, footerLine, judgeable, judgeArgs, pendingArgs, confirmArgs, judgeText, askFlow, confirmSummary, FROZEN_LEVELS, RACES, VERSION, SCRIPT, SHEET_SCRIPT, sheetArgs, storeAnswer, MAX_OPTIONS, MAX_TEXT, validateParams, prepareArgs, saveArgs, buildPayload, resultText, receiptText, fallbackText, pythonPath, openCommand };

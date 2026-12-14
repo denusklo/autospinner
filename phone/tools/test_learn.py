@@ -687,9 +687,10 @@ class NewClasses(Base):
         human_label(self.review, key, dict(base='wood', state=['new'], new_state='a:b', handling=ORDINARY))
         result = self.learn(key)
         [a] = result['fits'][0]['answers']
-        self.assertEqual(a['status'], 'not trainable')
+        self.assertEqual(a['status'], 'held')   # work order 86: `a:b` is no plain identifier: held (stored, never trained), with the reason
+        self.assertIn('held: needs a state name', a['reason'])
         text = learn.summary(result)
-        self.assertIn('not trainable', text)
+        self.assertIn('HELD', text)
         self.assertNotIn('no new training data', text)
         self.assertEqual(self.version(), 'v1')
 

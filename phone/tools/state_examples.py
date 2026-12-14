@@ -15,7 +15,7 @@ import sys
 from PIL import Image
 
 from labelled import catalogue, image as verified_image, require_item_evidence, sample_key, text
-from review_queue import BASES, STATES, HANDLING, REVIEW, rune_label, sheet, state_names, item, ordered, QuestionIndex
+from review_queue import BASES, STATES, HANDLING, REVIEW, rune_label, sheet, state_hold, state_names, item, ordered, QuestionIndex
 
 ARCHIVED_EXAMPLES=Path(__file__).with_name('fixtures')/'review-states'
 # No example until a real question-mark crop is verified by the user (work order 50): hidden.png was a grey rune
@@ -88,7 +88,7 @@ def example_candidates(review,verified,queue,saved,issues):
         if stamp.utcoffset() is None: raise ValueError('Missing verification time offset.')
         versions.setdefault(sample,{}).setdefault((user,stamp),[]).append((key,base,state,handling))
     for sample,r in verified.items():
-        if r['type']!='portrait':
+        if r['type']!='portrait' and not state_hold(r['state'],r['handling']):   # work order 86: a held state is never offered as an example
             add(sample,r['verified_by']=='user',r['time'],'',r['type'],r['state'],r['handling'])
     for key,meta in queue:
         r=saved[key]
@@ -100,6 +100,7 @@ def example_candidates(review,verified,queue,saved,issues):
                     or handling not in HANDLING or r.get('label')!=rune_label(base,state)):
                 raise ValueError('Incomplete or inconsistent user answer.')
             for name in state_names(state): text(name,80)
+            if state_hold(state,handling): continue   # work order 86: stored, but never an example
             add(sample_key(meta),True,r.get('time') or '',key,base,state,handling)
         except ValueError: issues.add(key)
 

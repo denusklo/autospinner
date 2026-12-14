@@ -58,7 +58,7 @@ def exercise(data):
     refuses(lambda:import_saved(dict(middle,time=last['time']),history))
     [latest]=lab.catalogue(history).values(); assert (latest['time'],latest['type'])==(last['time'],'water')
     # Each state has its own name limit. A compound label must not become a single model label.
-    name='x'*80; combo=human_label(review,key,dict(base='unknown',state=['new','shocked','fogged'],new_state=name,handling='unknown'))
+    name='x'*80; combo=human_label(review,key,dict(base='unknown',state=['new','shocked','fogged'],new_state=name,handling='must clear'))   # work order 86: a new name with the handling unknown is held, so this boundary test uses a known handling
     assert (combo['state'],combo['label'])==('fogged;shocked;'+name,'unknown:fog_unknown;shocked;'+name)
     multi=data/'multi'
     assert lab.persist(review,combo,multi) and not lab.persist(review,combo,multi)

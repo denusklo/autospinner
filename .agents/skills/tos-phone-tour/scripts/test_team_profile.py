@@ -417,6 +417,26 @@ class Relax(unittest.TestCase):
         with patch.object(defender, 'read', return_value=five), redirect_stderr(io.StringIO()):
             self.assertIn('--first-wave-have=w,f,g,l,d', turn.defender_flags(self.args(True), frame, {}, {}))
 
+    def test_real_strips_of_the_defender_library(self):
+        """The recorded icon strips (arena-1214, fixtures/defender/frames): only the greyed shape plate relaxes; every other icon keeps its demand with the flag on."""
+        import cv2
+        strip = lambda name: cv2.imread(str(defender.FIXTURES / 'frames' / f'{name}.png'))
+        p = tp.load(tp.path_of('1-28'))
+        r = defender.read(strip('w86_shape_grey'))
+        self.assertEqual((r.kind, r.ignored, r.stop), ('puzzle', ('puzzle:proven',), True))
+        self.assertIsNone(tp.relax(p, r, False))
+        self.assertEqual(tp.relax(p, r, True).key, 'shape-shield')
+        for name in ('w86_ring6_grey', 'w86_whirl_grey', 'w86_splash_grey', 'w86_shield4', 'w86_shield5', 'w86_shock_crest', 'w86_swords_l', 'w86_burst_g'):
+            with self.subTest(name):
+                self.assertIsNone(tp.relax(p, defender.read(strip(name)), True))
+        # the whole decision on a real strip: stop without the flag, a plain move with it
+        args = types.SimpleNamespace(wave=1, move_time=None, time_cut_ms=None, stage={'waves': [{}]}, flags=[], team=p, use_team_ignores=False)
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(turn.Stop):
+                turn.defender_flags(args, strip('w86_shape_grey'), {}, {})
+            args.use_team_ignores = True
+            self.assertEqual(turn.defender_flags(args, strip('w86_shape_grey'), {}, {}), [])
+
 
 class PrepCheck(unittest.TestCase):
     """compare_prep on synthetic readings, then the recorded 戰鬥準備 frames (skipped without the local data)."""

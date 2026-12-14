@@ -22,8 +22,11 @@ const { Board, BoardSimulator } = require('../algorithm.js');
 const COLS = 6, ROWS = 5;
 const NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'];
 const LETTERS = ['w', 'f', 'g', 'l', 'd', 'h'];
-const GAIN_DEFAULT = 3;          // the team skill text: +3 per touch of the member's column (not measured on the phone)
-const FIRST_BATCH_GAIN = 8;      // the team skill text: +8 per first-batch rune of the member's colour or Heart
+const GAIN_DEFAULT = 3;          // +3 per step into a cell of the member's column (team text; proven on the emulator, EMU-HEART-REPORT.md, not yet on the phone)
+const CAP_DEFAULT = [300, 300, 300, 300, 300, 1000];   // 心動值 cap per member: 300; the ally in column 5 is 十香 in the user's team: 1000 (emulator report)
+const ATTACKERS_DEFAULT = [0, 1, 5];                   // only the [攻] members gain 心動值: 四糸乃 x2 (columns 0, 1) and the ally 十香 (column 5); 琴里, 令音, 士道 gain nothing
+const DEFAULT_POINTS = '0:100,1:100,5:100';            // the default target: the three attackers to 100 each (one 攻略 hit each)
+const FIRST_BATCH_GAIN = 8;      // +8 per first-batch rune of the member's colour or Heart, and +8 more per rune of the member's race (emulator report); race is not visible on the board
 const PERMUTE_MAX = 6;           // all orders of up to 6 target columns are tried (720); more cannot happen on a board of 6 columns
 const BUILD_LIMIT = 400000;      // most padding walks that one planning builds (bounded search; 31 insertion points x 5 spine rows x 720 orders = 111600)
 
@@ -75,25 +78,51 @@ function parseTouchArgs(args) {
   if (!['touches', 'demands'].includes(priority)) throw Error('--touch-priority is touches or demands');
   const colsRaw = valueOf(args, '--touch-cols'), pointsRaw = valueOf(args, '--touch-points');
   if (colsRaw !== null && pointsRaw !== null) throw Error('Use --touch-cols or --touch-points, not both');
-  const need = Array(COLS).fill(0), given = [];
+  const capRaw = valueOf(args, '--touch-cap'), haveRaw = valueOf(args, '--touch-have'), attRaw = valueOf(args, '--touch-attackers');
+  const caps = CAP_DEFAULT.slice();
+  if (capRaw !== null) for (const [c, v] of Object.entries(parseColMap(capRaw, '--touch-cap', /^[1-9][0-9]{1,3}$/, 'CAP'))) caps[+c] = +v;
+  const have = Array(COLS).fill(0);
+  if (haveRaw !== null) for (const [c, v] of Object.entries(parseColMap(haveRaw, '--touch-have', /^[0-9]{1,4}$/, 'POINTS NOW'))) have[+c] = +v;
+  let attackers = ATTACKERS_DEFAULT.slice();
+  if (attRaw !== null) {
+    attackers = attRaw.split(',').map(Number);
+    if (!attackers.length || !attackers.every(c => Number.isInteger(c) && c >= 0 && c <= 5)) throw Error('--touch-attackers: column numbers 0 to 5 joined by commas (the [攻] members)');
+  }
+  const need = Array(COLS).fill(0), given = [], wantedPoints = Array(COLS).fill(0);
+  let defaultTarget = false;
   if (colsRaw !== null) {
     const m = parseColMap(colsRaw, '--touch-cols', /^[1-9][0-9]{0,2}$/, 'TOUCHES');
-    for (const [c, v] of Object.entries(m)) { need[+c] = +v; given.push(+c); }
-  } else if (pointsRaw !== null) {
-    const m = parseColMap(pointsRaw, '--touch-points', /^[1-9][0-9]{0,3}$/, 'POINTS');
-    for (const [c, v] of Object.entries(m)) { need[+c] = Math.ceil(+v / gain); given.push(+c); }
+    for (const [c, v] of Object.entries(m)) { need[+c] = +v; given.push(+c); wantedPoints[+c] = have[+c] + +v * gain; }
+  } else {
+    // points (default for --touch-route: the attackers to 100 each); a member that has `have` points already needs fewer touches
+    defaultTarget = pointsRaw === null && route;
+    if (pointsRaw !== null || route) {
+      const m = parseColMap(pointsRaw ?? DEFAULT_POINTS, '--touch-points', /^[1-9][0-9]{0,3}$/, 'POINTS');
+      for (const [c, v] of Object.entries(m)) { need[+c] = Math.max(0, Math.ceil((+v - have[+c]) / gain)); given.push(+c); wantedPoints[+c] = +v; }
+    }
+  }
+  if (route) {
+    for (const c of given) {
+      if (!attackers.includes(c)) throw Error(`column ${c} is not an [攻] column (${attackers.join(',')}): that member gains no 心動值 (emulator report). Change --touch-attackers if your team differs`);
+      if (wantedPoints[c] > caps[c]) throw Error(`column ${c}: ${wantedPoints[c]} points are above the cap ${caps[c]} (--touch-cap ${c}:N changes the cap)`);
+    }
   }
   const membersRaw = valueOf(args, '--touch-members');
   const members = membersRaw === null ? null : parseColMap(membersRaw, '--touch-members', /^[wfgldh]$/, 'COLOUR-LETTER (w f g l d h)');
   const animatedRaw = valueOf(args, '--animated');
   const animated = animatedRaw === null ? [] : parseCellList(animatedRaw, '--animated');
-  const t = { mode: route ? 'route' : 'probe', rule, gain, order, priority, need, given, members, animated, budget: null, budgetSource: null, probe: null };
+  const minGroupsRaw = valueOf(args, '--touch-min-groups');
+  const minGroups = minGroupsRaw === null ? 1 : Number(minGroupsRaw);
+  if (!Number.isInteger(minGroups) || minGroups < 1 || minGroups > 9) throw Error('--touch-min-groups is a whole number 1 to 9 (at least 1: a move that dissolves nothing cannot launch 攻略)');
+  const t = { mode: route ? 'route' : 'probe', rule, gain, order, priority, need, given, members, animated, budget: null, budgetSource: null, probe: null, caps, have, attackers, wantedPoints, defaultTarget, minGroups };
   if (route) {
-    if (!given.length) throw Error('--touch-route needs --touch-cols (for example 0:34,1:34,4:34) or --touch-points (for example 0:100,1:100,4:100)');
-    const b = valueOf(args, '--touch-budget');
-    if (b === null || !/^[1-9][0-9]{0,2}$/.test(b)) throw Error('--touch-route needs --touch-budget=CELLS (the route limit of drag.py: run touch_budget.py, do not invent it)');
-    t.budget = +b;
-    t.budgetSource = valueOf(args, '--touch-budget-source') || 'not named (the caller gave --touch-budget only)';
+    if (!given.length) throw Error('--touch-route needs a target: --touch-cols (for example 0:34,1:34,5:34) or --touch-points (for example 0:100,1:100,5:100)');
+    const b = valueOf(args, '--touch-budget'), st = valueOf(args, '--touch-steps');
+    if (b !== null && st !== null) throw Error('Use --touch-steps (steps that the operator measured) or --touch-budget, not both');
+    const raw = st ?? b;
+    if (raw === null || !/^[1-9][0-9]{0,2}$/.test(raw)) throw Error('--touch-route needs --touch-steps=N (the steps that the move allows: measure it on the phone) or --touch-budget=CELLS (the route limit of drag.py: run touch_budget.py, do not invent it)');
+    t.budget = +raw;
+    t.budgetSource = st !== null ? 'the operator, --touch-steps (steps measured on the phone)' : (valueOf(args, '--touch-budget-source') || 'not named (the caller gave --touch-budget only)');
   } else {
     if (!/^[1-9][0-9]?$/.test(probeRaw)) throw Error('--touch-probe=N needs a whole number of touches, 1 to 99');
     t.probe = +probeRaw;
@@ -377,8 +406,8 @@ const WARN = 'UNPROVEN';   // a word that the gate does not refuse
 
 function assumptionLines(t) {
   return [
-    `TOUCH_${WARN}=what counts as a touch is not proven (rule ${t.rule}); column k = team slot k+1 is not proven; the gain per touch (${t.gain}) is the team text; the pick-up cell is not counted. Run the probe first: --touch-probe`,
-    `TOUCH_${WARN}=a move that clears at least one group is assumed to be needed for the attack and the 攻略 hit (not proven)`,
+    `TOUCH_${WARN}=on the real phone: what counts as a touch (rule ${t.rule}), the gain per touch (${t.gain}) and column k = team slot k+1. The emulator proved rule enter, +3 per step into a cell of the column, the pick-up cell not counted, a cell entered again counted (EMU-HEART-REPORT.md); not yet the phone. Probe: --touch-probe`,
+    'TOUCH_LAUNCH=after the release tap the glowing portrait of each member with 100 or more (proven on the emulator: during the dissolve; a tap before the move opens the skill dialog); one tap = one hit, the member goes back to 0, the others keep theirs',
   ];
 }
 
@@ -392,6 +421,6 @@ function firstBatchPoints(after, firstCells, members) {
 }
 
 module.exports = {
-  COLS, ROWS, NAMES, LETTERS, GAIN_DEFAULT, FIRST_BATCH_GAIN, parseTouchArgs, countTouches, countVariants, colText, Tally,
+  CAP_DEFAULT, ATTACKERS_DEFAULT, DEFAULT_POINTS, COLS, ROWS, NAMES, LETTERS, GAIN_DEFAULT, FIRST_BATCH_GAIN, parseTouchArgs, countTouches, countVariants, colText, Tally,
   applyRoute, boardsAlong, checkSteps, buildPad, planPad, verifyRoute, planProbe, memberText, assumptionLines, firstBatchPoints, parseCellList, valueOf,
 };

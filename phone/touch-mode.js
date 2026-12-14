@@ -51,8 +51,8 @@ async function runTouch(args, dispatch) {
   let limit = mnet;
   let r = await attempt(withMax(limit));
   notes.push(`[TOS] TOUCH_NET_LIMIT=${mnet} cells for the solver (${userMax !== null ? 'from --max-moves' : `budget ${spec.budget} minus ${needTotal} touches wanted`})`);
-  // The walk between the columns and back costs cells that are no touch of a target: when the padding is short, cut the net route by the cells that are missing (at most 3 more solves).
-  for (let tries = 0; tries < 3 && userMax === null && r.met; tries++) {
+  // The walk between the columns and back costs cells that are no touch of a target: when the padding is short, cut the net route by the cells that are missing (at most 5 more solves).
+  for (let tries = 0; tries < 5 && userMax === null && r.met; tries++) {
     const need = /\[TOS\] TOUCH_NEEDS_CELLS=(\d+)/.exec(r.text);
     const over = need ? Number(need[1]) - spec.budget : 0;
     if (over <= 0 || limit - over < 1) break;
@@ -65,7 +65,7 @@ async function runTouch(args, dispatch) {
     r = await attempt(withMax(spec.budget));
   }
   if (!r.met && !r.error && spec.priority === 'touches') {
-    notes.push(`[TOS] TOUCH_GIVEN_UP=demands: the solver found no plan that meets them inside ${mnet} cells, so that ${needTotal} touches fit in the budget of ${spec.budget}; raise the budget, lower the touches, or use --touch-priority=demands (then the touches may fall short)`);
+    notes.push(`[TOS] TOUCH_GIVEN_UP=demands: the solver found no plan that meets them inside ${mnet} cells, so that ${needTotal} touches fit in the budget of ${spec.budget}; raise the step budget, lower the touches, or use --touch-priority=demands (then the touches may fall short)`);
   }
   console.log(notes.join('\n'));
   if (r.text) console.log(r.text);
@@ -140,20 +140,32 @@ function report(plan, ctx) {
   const target = c => spec.need[c] > 0;
   const shortCols = [];
   for (let c = 0; c < 6; c++) if (target(c) && counts[c] < spec.need[c]) shortCols.push(`${c}:${counts[c]}/${spec.need[c]}`);
-  const wasted = route.slice(1).filter(p => !target(p.x)).length;
-  out(`TOUCH_MODE=route rule=${spec.rule} gain=${spec.gain} order=${spec.order} priority=${spec.priority}; column k = team slot k+1 (unproven)`);
-  out(`TOUCH_ROUTE=${net.length - 1} net cells of the solver, ${res.padLen} cells of padding${res.insertAt === null ? '' : ` after net cell ${res.insertAt} (spine row ${res.spineRow}, columns in the order ${res.order.join(' ')})`}, ${cellsMoved} cells in all of ${spec.budget} allowed; ${wasted} cells enter a column that is not a target; the padding walks out and back over the same cells, so the release board is the solver's board`);
+  const crossing = Array(6).fill(0);
+  for (const p of route.slice(1)) if (!target(p.x)) crossing[p.x]++;
+  const wasted = crossing.reduce((a, b) => a + b, 0);
+  out(`TOUCH_MODE=route rule=${spec.rule} gain=${spec.gain} order=${spec.order} priority=${spec.priority}; column k = team slot k+1; attackers (columns that gain 心動值): ${spec.attackers.join(',')}${spec.defaultTarget ? '; default target: the attackers to 100 points each' : ''}`);
+  out(`TOUCH_ROUTE=${net.length - 1} net cells of the solver, ${res.padLen} cells of padding${res.insertAt === null ? '' : ` after net cell ${res.insertAt} (spine row ${res.spineRow}, columns in the order ${res.order.join(' ')})`}, ${cellsMoved} cells in all of ${spec.budget} allowed; the padding walks out and back over the same cells, so the release board is the solver's board`);
+  out(`TOUCH_STEPS=budget ${spec.budget} (source: ${spec.budgetSource}), used ${cellsMoved}; steps per column ${T.colText(counts)}; crossing: ${wasted} step(s) enter a column that is no target (${T.colText(crossing)}), the padding crosses the board twice to come back (the price of an unchanged release board)`);
   out('TOUCH_COUNT=' + T.colText(counts) + ` (rule ${spec.rule}; the pick-up cell is not counted)`);
   out('TOUCH_COUNT_OTHER_RULE=' + T.colText(alt) + ` (the same route under rule ${spec.rule === 'enter' ? 'distinct' : 'enter'}: this is what is left if the game counts the other way)`);
-  out('TOUCH_POINTS=' + counts.map((n, c) => n ? `${c}:${n * spec.gain}` : null).filter(Boolean).join(',') + ` (predicted 心動值 from touches, gain ${spec.gain} per touch, not proven)`);
+  // predicted 心動值 of the attackers: what the member has now, plus the touches, never above the cap; the others gain nothing
+  const points = [];
+  for (let c = 0; c < 6; c++) {
+    if (!spec.attackers.includes(c) || (counts[c] === 0 && !spec.given.includes(c))) continue;
+    const raw = spec.have[c] + counts[c] * spec.gain;
+    points.push(`${c}:${Math.min(raw, spec.caps[c])}`);
+  }
+  out('TOUCH_POINTS=' + (points.join(',') || 'none') + ` (predicted 心動值 from touches: start value + ${spec.gain} per step, at most the cap ${spec.caps.map((v, c) => c + ':' + v).join(',')}; members that are no attacker gain nothing)`);
   const first = afterSim.groups.slice(0, afterSim.firstCombos).flatMap(g => g.cells);
-  if (spec.members) out('TOUCH_FIRST_BATCH_POINTS=' + Object.entries(T.firstBatchPoints(sol.board.grid, first, spec.members)).map(([c, p]) => `${c}:${p}`).join(',') + ` (+${T.FIRST_BATCH_GAIN} per first-batch rune of the member's colour or Heart; a score only, the solver is not steered by it)`);
+  if (spec.members) out('TOUCH_FIRST_BATCH_POINTS=' + Object.entries(T.firstBatchPoints(sol.board.grid, first, spec.members)).map(([c, p]) => `${c}:${p}`).join(',') + ` (+${T.FIRST_BATCH_GAIN} per first-batch rune of the member's colour or Heart; +${T.FIRST_BATCH_GAIN} more per rune of the member's race is NOT counted: the race is not on the board; a score only, the solver is not steered by it)`);
+  out(`TOUCH_GROUPS=${afterSim.firstCombos} group(s) dissolve in the first batch: the dissolve phase is the window for the portrait taps (up to three: prefer several groups; --touch-min-groups N demands N, or add --first-combos=3+)`);
   for (const l of T.assumptionLines(spec)) out(l);
   const reasons = [];
   if (!res.ok) out('TOUCH_GIVEN_UP=touches: the route meets the demands of the command line (the net route is the one of the solver), the padding could not reach the wanted touches inside the budget');
   if (!res.ok && res.requiredCells) out(`TOUCH_NEEDS_CELLS=${res.requiredCells} (the full touches with this net route; the budget is ${spec.budget})`);
-  if (!res.ok) reasons.push(`short of the wanted touches inside ${spec.budget} cells: ${shortCols.join(' ')} (the best padding found for ${Math.round(res.scale * 100)}% of the wanted touches is in PATH; raise the budget, lower the touches or the net route)`);
-  if (afterSim.firstCombos < 1) reasons.push('no group dissolves after the drag (the attack and the 攻略 hit need a move that clears something: assumed)');
+  if (!res.ok) reasons.push(`short of the wanted touches inside ${spec.budget} cells: ${shortCols.join(' ')} (the best padding found for ${Math.round(res.scale * 100)}% of the wanted touches is in PATH; raise the step budget, lower the touches or the net route)`);
+  if (afterSim.firstCombos < 1) reasons.push('no group dissolves after the drag: a move that dissolves nothing cannot launch 攻略 (proven twice on the emulator), a hard condition');
+  else if (afterSim.firstCombos < spec.minGroups) reasons.push(`only ${afterSim.firstCombos} group(s) dissolve, --touch-min-groups wants ${spec.minGroups}`);
   const wanted = spec.given.map(c => `${c}:${Math.min(counts[c], 9999)}/${spec.need[c]}`).join(' ');
   out(`TOUCH_RESULT=${spec.given.length} column(s) ${wanted}, ${cellsMoved} of ${spec.budget} cells, first batch ${afterSim.firstCombos} combo(s)${reasons.length ? '; ' + reasons.join('; ') + ' MISS' : ' ok'}`);
   return reasons.length === 0;

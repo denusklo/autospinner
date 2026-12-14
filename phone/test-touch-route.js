@@ -221,22 +221,60 @@ test('the probe release board has the least first-batch gain that ANY walk of N 
 
 // ---------------------------------------------------------------------------------------------------------------- arguments
 test('arguments: touch counts, points with a gain, the rule, the budget; wrong values are refused', () => {
-  const ok = T.parseTouchArgs(['--touch-route', '--touch-cols', '0:34,1:34,4:34', '--touch-budget=120', '--touch-budget-source=drag.py x']);
-  assert.deepStrictEqual(ok.need, [34, 34, 0, 0, 34, 0]);
+  const ok = T.parseTouchArgs(['--touch-route', '--touch-cols', '0:34,1:34,5:34', '--touch-budget=120', '--touch-budget-source=drag.py x']);
+  assert.deepStrictEqual(ok.need, [34, 34, 0, 0, 0, 34]);
   assert.strictEqual(ok.rule, 'enter'); assert.strictEqual(ok.gain, 3); assert.strictEqual(ok.budget, 120);
-  const pts = T.parseTouchArgs(['--touch-route', '--touch-points=0:100,4:100', '--touch-budget=120']);
-  assert.deepStrictEqual(pts.need, [34, 0, 0, 0, 34, 0], '100 points at +3 per touch = 34 touches');
+  const pts = T.parseTouchArgs(['--touch-route', '--touch-points=0:100,5:100', '--touch-budget=120']);
+  assert.deepStrictEqual(pts.need, [34, 0, 0, 0, 0, 34], '100 points at +3 per touch = 34 touches');
   const g5 = T.parseTouchArgs(['--touch-route', '--touch-points=0:100', '--touch-gain=5', '--touch-budget=120', '--touch-rule=distinct']);
   assert.deepStrictEqual(g5.need, [20, 0, 0, 0, 0, 0]); assert.strictEqual(g5.rule, 'distinct');
   assert.strictEqual(T.parseTouchArgs(['--dry']), null);
   assert.throws(() => T.parseTouchArgs(['--touch-cols=0:3']), /need --touch-route/);
-  for (const bad of [['--touch-route', '--touch-cols=6:3', '--touch-budget=9'], ['--touch-route', '--touch-cols=0:3'], ['--touch-route', '--touch-budget=9'],
-    ['--touch-route', '--touch-cols=0:3', '--touch-budget=9', '--touch-rule=x'], ['--touch-route', '--touch-cols=0:3', '--touch-points=0:9', '--touch-budget=9'],
+  for (const bad of [['--touch-route', '--touch-cols=6:3', '--touch-budget=9'], ['--touch-route', '--touch-cols=0:3'],     ['--touch-route', '--touch-cols=0:3', '--touch-budget=9', '--touch-rule=x'], ['--touch-route', '--touch-cols=0:3', '--touch-points=0:9', '--touch-budget=9'],
     ['--touch-route', '--touch-cols=0:3,0:4', '--touch-budget=9'], ['--touch-probe=10'], ['--touch-probe=0', '--touch-probe-col=1'], ['--touch-probe=5', '--touch-cols=1:5,2:5']]) {
     assert.throws(() => T.parseTouchArgs(bad), Error, bad.join(' '));
   }
   const pr = T.parseTouchArgs(['--touch-probe=10', '--touch-probe-col=3']);
   assert.strictEqual(pr.mode, 'probe'); assert.strictEqual(pr.probe, 10); assert.strictEqual(pr.probeCol, 3);
+});
+
+test('emulator facts: default target is the attackers 0, 1, 5 to 100 points (34 touches), rule enter, caps 300 and 1000, only attackers may be targets', () => {
+  const d = T.parseTouchArgs(['--touch-route', '--touch-steps=98']);
+  assert.deepStrictEqual(d.need, [34, 34, 0, 0, 0, 34]);
+  assert.strictEqual(d.rule, 'enter'); assert.strictEqual(d.budget, 98); assert.strictEqual(d.defaultTarget, true);
+  assert.match(d.budgetSource, /--touch-steps/);
+  assert.deepStrictEqual(d.caps, [300, 300, 300, 300, 300, 1000]);
+  assert.deepStrictEqual(d.attackers, [0, 1, 5]);
+  assert.throws(() => T.parseTouchArgs(['--touch-route', '--touch-cols=3:10', '--touch-steps=98']), /not an \[攻\] column/);
+  assert.throws(() => T.parseTouchArgs(['--touch-route', '--touch-points=0:301', '--touch-steps=98']), /above the cap 300/);
+  assert.deepStrictEqual(T.parseTouchArgs(['--touch-route', '--touch-points=5:900', '--touch-steps=98']).need[5], 300, '十香 may go above 300');
+  assert.throws(() => T.parseTouchArgs(['--touch-route', '--touch-points=5:900', '--touch-cap=5:300', '--touch-steps=98']), /above the cap/);
+  assert.throws(() => T.parseTouchArgs(['--touch-route', '--touch-steps=98', '--touch-budget=120']), /not both/);
+  assert.throws(() => T.parseTouchArgs(['--touch-route']), /--touch-steps/);
+  // a member that has points already needs fewer touches
+  const have = T.parseTouchArgs(['--touch-route', '--touch-have=0:30,1:100', '--touch-steps=98']);
+  assert.deepStrictEqual(have.need, [24, 0, 0, 0, 0, 34]);
+  assert.strictEqual(T.parseTouchArgs(['--touch-route', '--touch-attackers=0,1,2', '--touch-cols=2:10', '--touch-steps=50']).need[2], 10);
+});
+
+test('a plan with no dissolving group is a MISS (hard condition), fewer groups than --touch-min-groups too', () => {
+  const M = require('./touch-mode.js');
+  const spec = T.parseTouchArgs(['--touch-route', '--touch-cols=0:2', '--touch-steps=50']);
+  const net = P([0, 0], [0, 1]);
+  const rows = randomRows(1);
+  const res = T.planPad({ net, board: rows, need: spec.need, rule: 'enter', budget: 50, canEnter: anywhere });
+  const run = (groups, extra = {}) => {
+    const lines = [], real = console.log;
+    console.log = l => lines.push(l);
+    try { M.report({ spec: { ...spec, ...extra }, res, net, rows }, { afterSim: { groups, firstCombos: groups.length }, sol: { board: { grid: rows } } }); } finally { console.log = real; }
+    return lines.join(String.fromCharCode(10));
+  };
+  assert.match(run([]), /TOUCH_RESULT=.*no group dissolves.* MISS$/m);
+  const one = [{ cells: [[0, 0], [1, 0], [2, 0]] }];
+  assert.match(run(one), /TOUCH_RESULT=.* ok$/m);
+  assert.match(run(one, { minGroups: 3 }), /only 1 group\(s\) dissolve.* MISS$/m);
+  assert.match(run(one), /TOUCH_GROUPS=1 group/);
+  assert.match(run(one), /TOUCH_STEPS=budget 50/);
 });
 
 // ---------------------------------------------------------------------------------------------------------------- the command line
@@ -255,7 +293,7 @@ function parseLog(out) {
 const BOARD = [[2, 3, 1, 4, 5, 3], [5, 1, 5, 4, 2, 2], [4, 2, 0, 5, 4, 5], [5, 3, 4, 3, 5, 3], [0, 0, 1, 3, 0, 4]];
 
 test('autospin --touch-route: the log is a normal plan log, the counts agree with the route, the release board is the step-by-step simulation', () => {
-  const r = cli(BOARD, '--touch-route', '--touch-cols', '0:34,1:34,4:34', '--touch-budget', '120', '--touch-budget-source', 'test');
+  const r = cli(BOARD, '--touch-route', '--touch-cols', '0:34,1:34,5:34', '--touch-budget', '120', '--touch-budget-source', 'test');
   assert.strictEqual(r.code, 0, r.out);
   const log = parseLog(r.out);
   assert.ok(log.path && log.path.length - 1 <= 120, `${log.path && log.path.length - 1} cells`);
@@ -264,8 +302,8 @@ test('autospin --touch-route: the log is a normal plan log, the counts agree wit
   const counts = T.countTouches(log.path, 'enter');
   const line = /TOUCH_COUNT=(\S+)/.exec(r.out)[1];
   assert.strictEqual(line, T.colText(counts));
-  for (const c of [0, 1, 4]) assert.ok(counts[c] >= 34);
-  assert.match(r.out, /TOUCH_POINTS=0:\d+,1:\d+/);
+  for (const c of [0, 1, 5]) assert.ok(counts[c] >= 34);
+  assert.match(r.out, /TOUCH_POINTS=0:\d+,1:\d+,5:\d+/);
   assert.match(r.out, /TOUCH_RESULT=.* ok$/m);
   assert.match(r.out, /TOUCH_COUNT_OTHER_RULE=/);
   assert.match(r.out, /TOUCH_BUDGET=120 cells \(source: test\)/);
@@ -274,8 +312,26 @@ test('autospin --touch-route: the log is a normal plan log, the counts agree wit
   assert.doesNotMatch(r.out, /MISS|ABORT/);
 });
 
+test('autospin --touch-route with only --touch-steps: the default target, steps and points per column, capped points', () => {
+  const r = cli(BOARD, '--touch-route', '--touch-steps=125');
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /TOUCH_BUDGET=125 cells \(source: the operator, --touch-steps/);
+  assert.match(r.out, /TOUCH_STEPS=budget 125 .*used \d+; steps per column 0:3\d,1:3\d,.*5:3\d/);
+  assert.match(r.out, /TOUCH_POINTS=0:10\d,1:10\d,5:10\d /);
+  assert.match(r.out, /TOUCH_RESULT=.* ok$/m);
+  const log = parseLog(r.out);
+  const counts = T.countTouches(log.path, 'enter');
+  for (const c of [0, 1, 5]) assert.ok(counts[c] >= 34);
+  const small = cli(BOARD, '--touch-route', '--touch-steps=98');
+  assert.match(small.out, /TOUCH_RESULT=.* MISS$/m, 'about 100 steps do not carry 3 x 34 touches and the way across the board');
+  assert.match(small.out, /TOUCH_POINTS=0:\d+,1:\d+,5:\d+/);
+  const refused = cli(BOARD, '--touch-route', '--touch-cols=3:10', '--touch-steps=98');
+  assert.notStrictEqual(refused.code, 0);
+  assert.match(refused.out, /not an \[攻\] column/);
+});
+
 test('autospin --touch-route keeps the demands: --first-wave-no and a stop cell hold, the stop cell is never entered', () => {
-  const r = cli(BOARD, '--touch-route', '--touch-points=0:100,1:100,4:100', '--touch-budget=130', '--first-wave-no=d', '--stop-cell=1,2', '--animated=4,3');
+  const r = cli(BOARD, '--touch-route', '--touch-points=0:100,1:100,5:100', '--touch-budget=130', '--first-wave-no=d', '--stop-cell=1,2', '--animated=4,3');
   assert.strictEqual(r.code, 0, r.out);
   const log = parseLog(r.out);
   for (const p of log.path) { assert.ok(!(p.x === 1 && p.y === 2), 'stop cell entered'); assert.ok(!(p.x === 4 && p.y === 3), 'animated cell entered'); }
@@ -289,7 +345,7 @@ test('autospin --touch-route keeps the demands: --first-wave-no and a stop cell 
 const BOARD2 = [[2, 2, 1, 4, 5, 3], [5, 1, 5, 4, 2, 2], [4, 2, 0, 5, 4, 5], [5, 3, 4, 3, 5, 3], [0, 0, 1, 3, 0, 4]];
 test('autospin --touch-route keeps --clear-all and --first-wave-have (the solver checks them, the padding does not change the release board)', () => {
   for (const flag of ['--clear-all=w', '--first-wave-have=w,g']) {
-    const r = cli(BOARD2, '--touch-route', '--touch-cols=0:34,1:34,4:34', '--touch-budget=120', flag);
+    const r = cli(BOARD2, '--touch-route', '--touch-cols=0:34,1:34,5:34', '--touch-budget=130', flag);
     assert.strictEqual(r.code, 0, flag + r.out);
     assert.doesNotMatch(r.out, /ABORT|MISS/, flag);
     assert.match(r.out, /TOUCH_RESULT=.* ok$/m, flag);
@@ -299,10 +355,10 @@ test('autospin --touch-route keeps --clear-all and --first-wave-have (the solver
 });
 
 test('priority: touches ends the plan when the demand needs more cells than the touches leave; demands solves again and gives up touches (both said)', () => {
-  const t = cli(BOARD2, '--touch-route', '--touch-cols=0:34,1:34,4:34', '--touch-budget=105', '--clear-all=w', '--touch-priority=touches');
+  const t = cli(BOARD2, '--touch-route', '--touch-cols=0:34,1:34,5:34', '--touch-budget=105', '--clear-all=w', '--touch-priority=touches');
   assert.match(t.out, /TOUCH_GIVEN_UP=demands/);
   assert.match(t.out, /ABORT=clear-all/);
-  const d = cli(BOARD2, '--touch-route', '--touch-cols=0:34,1:34,4:34', '--touch-budget=105', '--clear-all=w', '--touch-priority=demands');
+  const d = cli(BOARD2, '--touch-route', '--touch-cols=0:34,1:34,5:34', '--touch-budget=105', '--clear-all=w', '--touch-priority=demands');
   assert.match(d.out, /TOUCH_PRIORITY_STEP=/);
   assert.doesNotMatch(d.out, /ABORT/);
   assert.match(d.out, /TOUCH_GIVEN_UP=touches/);
@@ -312,7 +368,7 @@ test('priority: touches ends the plan when the demand needs more cells than the 
 });
 
 test('autospin --touch-route: too many touches for the budget is an honest MISS (the gate refuses a MISS log)', () => {
-  const r = cli(BOARD, '--touch-route', '--touch-cols=0:34,1:34,2:34,3:34,4:34', '--touch-budget=120');
+  const r = cli(BOARD, '--touch-route', '--touch-cols=0:34,1:34,2:34,3:34,4:34', '--touch-attackers=0,1,2,3,4,5', '--touch-budget=120');
   assert.match(r.out, /TOUCH_RESULT=.* MISS$/m);
   assert.match(r.out, /TOUCH_NEEDS_CELLS=\d+/);
 });

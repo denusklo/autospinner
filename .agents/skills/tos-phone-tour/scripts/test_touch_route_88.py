@@ -38,7 +38,7 @@ def autospin(*args):
 class TouchPlanGate(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = autospin('--touch-route', '--touch-cols', '0:34,1:34,4:34', '--touch-budget', '120', '--touch-budget-source', 'test_touch_route_88')
+        cls.text = autospin('--touch-route', '--touch-cols', '0:34,1:34,5:34', '--touch-budget', '120', '--touch-budget-source', 'test_touch_route_88')
 
     def test_plan_log_is_accepted_by_plan_test(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -61,14 +61,14 @@ class TouchPlanGate(unittest.TestCase):
         counts = [0] * 6
         for x, _ in path[1:]:
             counts[x] += 1
-        for col in (0, 1, 4):
+        for col in (0, 1, 5):
             self.assertGreaterEqual(counts[col], 34)
         profile = touch_profile.FAST_HOLD
         ms = route_limit.check_schedule(path, profile, route_limit.DEFAULT_MOVE_TIME_MS)   # raises ValueError when too slow
         self.assertLessEqual(ms, route_limit.limit_ms(route_limit.DEFAULT_MOVE_TIME_MS))
 
     def test_a_miss_plan_is_refused_by_the_gate(self):
-        text = autospin('--touch-route', '--touch-cols=0:34,1:34,2:34,3:34,4:34', '--touch-budget=120')
+        text = autospin('--touch-route', '--touch-cols=0:34,1:34,2:34,3:34,4:34', '--touch-attackers=0,1,2,3,4,5', '--touch-budget=120')
         self.assertRegex(text, r'TOUCH_RESULT=.* MISS')
         with self.assertRaisesRegex(ValueError, 'MISS'):
             drag.route(text)

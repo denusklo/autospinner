@@ -1,6 +1,12 @@
 # Touch route for the 心動值 teams (work order 88)
 
-**Status:** built and replay-tested. **Nothing here is proven on the phone.** What the game counts as a touch, the gain per touch and the column-to-slot map are assumptions until the probe has run (see "First live use").
+**Status:** built and replay-tested. **Proven on the emulator, not on the phone** (`phone/screenshots/arena-task/EMU-HEART-REPORT.md`, custom stage, lent All Max cards):
+- The touch rule is `enter`: +3 for every step INTO a cell of the member's column. The pick-up cell does not count; a cell entered again counts. The ally column (5) counts for the ally.
+- First batch: +8 per rune of the member's colour or Heart, and +8 more per rune of the member's race. Cap 300 per member (十香: 1000). 心動值 carries over turns.
+- Only the [攻] members gain: in the user team columns 0 and 1 (四糸乃 x2) and 5 (the ally 十香). 琴里, 令音 and 士道 gain nothing.
+- 攻略 is launched by a tap on the glowing portrait (100 or more) AFTER the release, during the dissolve; it resets that member to 0. With NO group dissolving the tap does nothing (proven twice): the route must end with at least one group, and several groups give a longer window for up to three taps.
+- The move timer is 5 s; the emulator drag made about 95 to 100 steps in 5 s (a zig-zag in columns 0 and 1 gave about +145 to each).
+The real phone has not run any of it: the probe (below) is still the first live step. Rule `distinct` stays an option (`--touch-rule distinct`).
 
 ## Why
 
@@ -11,7 +17,7 @@ The team skill of the DATE A LIVE collab (team 1-29, `phone/screenshots/gods/TEA
 `phone/touch-route.js` (planner) and `phone/touch-mode.js` (command line side) are called by `phone/autospin.js` when a `--touch-route` or `--touch-probe` flag is there. They are a module beside the solver because the solver stays the one place that knows every demand.
 
 1. The solver finds its normal route (the **net route**) with every demand of the command line (`--first-wave-no`, `--clear-all`, `--stop-cell`, shields, the combo policy). The net route may use at most `budget - touches wanted` cells (`TOUCH_NET_LIMIT`). With `--touch-priority=demands`, a second solve may use the whole budget when the first found no plan.
-2. A **padding walk** is inserted at the net cell where it is cheapest. The walk goes out and back over the same cells on a tree of cells (a vertical line in each chosen column, joined by one row, the spine). A swap is its own inverse, so every swap of the walk is undone, and the release board is exactly the board of the net route. So `BOARD_AFTER_ROW`, `FIRST_WAVE_CLEARED` and every `*_RESULT` line are the solver's own, and no demand can be broken by the padding. A walk round a cycle of cells would turn the runes round: the planner never makes one, and `verifyRoute` checks the swaps one by one.
+2. A **padding walk** is inserted at the net cell where it is cheapest. The walk goes out and back over the same cells on a tree of cells (a vertical line in each chosen column, joined by one row, the spine). A swap is its own inverse, so every swap of the walk is undone, and the release board is exactly the board of the net route. So `BOARD_AFTER_ROW`, `FIRST_WAVE_CLEARED` and every `*_RESULT` line are the solver's own, and no demand can be broken by the padding. The price: the walk crosses the board twice to come back (3 steps each way from column 1 to column 5, about 11 steps in all that enter columns 2 to 4 and the target columns on the way). A route that crosses once would end far from the net route and scramble the board: it is not built. A walk round a cycle of cells would turn the runes round: the planner never makes one, and `verifyRoute` checks the swaps one by one.
 3. Cells that the padding may enter: plain colours with no overlay, no flag, no special rune on them, not in `--stop-cell` or `--animated`, not in a sealed column. The held rune must be plain too. A column whose line is cut by a blocked cell is served by a shorter line (or, when no cell above or below is free, by a run between the cell and its neighbour on the spine row).
 4. Search bound: at most 400,000 padding walks per planning (31 insertion points x 5 spine rows x 720 column orders = 111,600 at most). The log prints no wall-clock value.
 
@@ -22,17 +28,22 @@ Not done (said): the solver is not steered to Hearts or member colours in the fi
 | Flag | Meaning |
 |---|---|
 | `--touch-route` | the mode |
-| `--touch-cols 0:34,1:34,4:34` or `--touch-points 0:100,...` | touches per column; points / gain, rounded up |
-| `--touch-gain 3` | points per touch (team text) |
-| `--touch-rule enter` or `distinct` | `enter`: every cell that the held rune enters in column k is one touch, also when the same cell is entered again. `distinct`: every cell counts once (5 per column at most). The pick-up cell counts under neither. |
-| `--touch-budget N`, `--touch-budget-source TEXT` | route limit in cells. Take it from `touch_budget.py` (it uses `route_limit.py`); do not invent it |
+| `--touch-cols 0:34,1:34,5:34` or `--touch-points 0:100,...` | touches per column; points / gain, rounded up. **Default (neither given): `--touch-points 0:100,1:100,5:100`**, the three attackers to 100 each (34 touches each) |
+| `--touch-gain 3` | points per touch |
+| `--touch-have 0:30,...` | the 心動值 that a member has now (carry-over); with `--touch-points` fewer touches are planned |
+| `--touch-cap 5:1000` | cap per member; default 300, column 5 (十香 as ally) 1000. A target above the cap is refused |
+| `--touch-attackers 0,1,5` | the [攻] columns; a target column outside this list is refused (that member gains nothing) |
+| `--touch-rule enter` (default) or `distinct` | `enter`: every cell that the held rune enters in column k is one touch, also when the same cell is entered again (proven on the emulator). `distinct`: every cell counts once (5 per column at most). The pick-up cell counts under neither |
+| `--touch-steps N` | the steps that the move allows: the operator measures N on the phone (emulator: about 95 to 100). It is the budget |
+| `--touch-budget N`, `--touch-budget-source TEXT` | the same as a number from `touch_budget.py` (it uses `route_limit.py`); give `--touch-steps` or `--touch-budget`, not both |
+| `--touch-min-groups N` | at least N groups must dissolve (default 1: with no group the plan is a MISS) |
 | `--touch-priority touches` or `demands` | which one is given up when both cannot be met (see the log: `TOUCH_GIVEN_UP`, or `TOUCH_RESULT ... MISS`) |
 | `--touch-order auto` or `given` | try all orders of the target columns, or keep the given one |
-| `--touch-members 0:w,1:w` | colour letters per column, for the first-batch score |
+| `--touch-members 0:w,1:w` | colour letters per column, for the first-batch score (race runes are not on the board and are not counted) |
 | `--animated c,r+c,r` | cells that the route never enters (the solver treats them as `--stop-cell` and must not end on them) |
 | `--touch-probe=N --touch-probe-col K` | the probe (below) |
 
-Log lines: the usual `PATH`, `BOARD_ROW`, `BOARD_AFTER_ROW`, `FIRST_WAVE_CLEARED`, `DRY_RUN`, plus `TOUCH_ROUTE`, `TOUCH_COUNT`, `TOUCH_COUNT_OTHER_RULE` (the same route under the other rule), `TOUCH_POINTS`, `TOUCH_UNPROVEN`, `TOUCH_RESULT` (ends in `ok` or `MISS`; `drag.py` refuses `MISS`), and `TOUCH_NEEDS_CELLS` when the budget is too small.
+Log lines: the usual `PATH`, `BOARD_ROW`, `BOARD_AFTER_ROW`, `FIRST_WAVE_CLEARED`, `DRY_RUN`, plus `TOUCH_ROUTE`, `TOUCH_STEPS` (budget, steps used, steps per column, the steps that cross columns that are no target), `TOUCH_COUNT`, `TOUCH_COUNT_OTHER_RULE` (the same route under the other rule), `TOUCH_POINTS` (start value + 3 per step, capped, attackers only), `TOUCH_GROUPS`, `TOUCH_LAUNCH`, `TOUCH_UNPROVEN`, `TOUCH_RESULT` (ends in `ok` or `MISS`; `drag.py` refuses `MISS`), and `TOUCH_NEEDS_CELLS` when the budget is too small.
 
 ## Budget and timing (`touch_budget.py`, no device)
 
@@ -44,15 +55,25 @@ Log lines: the usual `PATH`, `BOARD_ROW`, `BOARD_AFTER_ROW`, `FIRST_WAVE_CLEARED
 | wifi-hold | 48 cells | 59 cells |
 | conservative | 23 cells | 29 cells |
 
-3 columns x 34 touches (102 touches) fit USB fast-hold only. Over Wi-Fi a touch route cannot reach 100 points for one member.
+3 columns x 34 touches (102 touches) plus the way across the board need about 114 steps: USB fast-hold fits (120). The emulator's 95 to 100 steps give about 87 to 90 points for each of the three (MISS for 100 each: the log says so); the first batch adds 8 per own-colour or Heart rune, so ask `--touch-points 0:80,...` only when the first batch is known to give the rest. Over Wi-Fi a touch route cannot reach 100 points for one member.
 
 ## First live use (needs approval of the stage and the stamina)
 
-1. USB, `TOS_DRAG_PROFILE=fast-hold`. Run `touch_budget.py` and keep its `TOUCH_BUDGET_FLAGS` line.
-2. **Probe first.** Capture the reference (`drag.py --capture-ref`), read the board, write the board file. Photograph the six 心動值 numbers. Run `--touch-probe=10 --touch-probe-col K --touch-members K:LETTER`, then `drag.py --plan-test`, then the guarded drag. Read the six numbers again. The member whose number changed shows which slot owns column K. Its change = touch gain + first-batch gain (the log says how much the first batch adds). Compare with `TOUCH_PROBE_EXPECT`: it names the four readings (enter, enter+start, distinct, distinct+start). If no reading fits, run a second probe with N=20 and read the difference.
-3. Set `--touch-rule` and `--touch-gain` from the result. Plan the real route with `--touch-points` and the budget flags. Never send a log with `MISS`.
-4. After the move, read the six numbers. Whether a tap launches the 攻略 hit, and whether a move that clears nothing still allows it, is **not known**.
+1. USB, `TOS_DRAG_PROFILE=fast-hold`. Measure N, the steps that one move allows (the emulator made 95 to 100): run `touch_budget.py` for the number of the profile, or count the steps of a probe drag. Pass it as `--touch-steps N`.
+2. **Probe first** (the emulator proved the rule; the phone has not run it). Capture the reference (`drag.py --capture-ref`), read the board, write the board file. Photograph the six 心動值 numbers while a rune is held (they show only then). Run `--touch-probe=10 --touch-probe-col K --touch-members K:LETTER`, then `drag.py --plan-test`, then the guarded drag. Read the numbers again. Expected: +30 for the member of column K (rule enter, gain 3, start cell not counted). If not, the log names the other readings.
+3. Plan the real route: `--touch-route --touch-steps N` (default target: columns 0, 1, 5 to 100 each; add `--touch-have` with the numbers you read). Never send a log with `MISS`. The route ends with at least one dissolving group (hard condition); prefer several (`--first-combos=3+`).
+4. After the release tap the glowing portrait of each member with 100 or more, during the dissolve (up to three taps, one hit each; the member goes back to 0). A tap before the move opens the skill dialog.
 
 ## Team profile hook (work order 87, not edited here)
 
-A profile in `.agents/skills/tos-phone-tour/teams/*.json` could carry `touch_gain` (3 from the text, measured value after the probe), `points_needed` (100 for the 攻略 hit, 200 and 300 for the later steps), `column_of_slot` (default: column k = slot k+1), the touch rule, and the `touch_budget` flags. The stage plan would then turn them into `--touch-points`.
+A profile in `.agents/skills/tos-phone-tour/teams/*.json` can carry the facts of the engine, and the stage plan turns them into flags:
+
+| Field | Value for team 1-29 + 十香 | Flag |
+|---|---|---|
+| `touch_gain` | 3 | `--touch-gain` |
+| `points_needed` | 100 for each attacker (one 攻略 hit; 200 and 300 are later steps) | `--touch-points 0:100,1:100,5:100` (the default) |
+| `column_of_slot` | slot k is column k-1 (slot 6 = the ally, column 5) | the column numbers |
+| `attackers` | [0, 1, 5] | `--touch-attackers` |
+| `touch_cap` | 300 each, column 5: 1000 | `--touch-cap` |
+| `touch_rule` | `enter` | `--touch-rule` |
+| `touch_steps` | measured on the phone (the emulator: 95 to 100) | `--touch-steps` |

@@ -126,15 +126,15 @@
  *     For first-wave constraints: DoraSolver tries first, TargetPlanner constructs the
  *     arrangement if the beam misses, abort only if impossible/unroutable
  *     (no touch sent on abort). --first-min-combos N = legacy alias for N+.
- *   node phone/autospin.js --board B --dry --raw-board-log --touch-route --touch-cols 0:34,1:34,4:34 --touch-budget 120 --touch-budget-source "..."
+ *   node phone/autospin.js --board B --dry --raw-board-log --touch-route --touch-steps 120   # default target: columns 0, 1, 5 to 100 points each
  *                                                # work order 88 (phone/touch-route.js, phone/touch-mode.js, docs/game/touch-route.md): a route for the 心動值 teams that
  *                                                # touches the chosen board columns many times in ONE move. The solver finds the NET route (all demands: --first-wave-no,
  *                                                # --clear-all, --stop-cell ... as usual), then a walk out and back over the same cells inside the chosen columns is inserted;
  *                                                # the swaps of that walk undo themselves, so the release board and every result line are the solver's. Lines: TOUCH_ROUTE,
- *                                                # TOUCH_COUNT, TOUCH_POINTS, TOUCH_RESULT (ok or MISS: drag.py refuses MISS). --touch-points 0:100,... --touch-gain 3 give the
- *                                                # points instead of touches; --touch-rule enter|distinct (what counts as a touch is NOT proven); --touch-priority touches|demands;
+ *                                                # TOUCH_COUNT, TOUCH_POINTS, TOUCH_RESULT (ok or MISS: drag.py refuses MISS). --touch-points 0:100,... --touch-gain 3 --touch-have --touch-cap --touch-attackers give the
+ *                                                # points instead of touches; --touch-rule enter|distinct (enter is proven on the emulator, not on the phone); --touch-priority touches|demands;
  *                                                # --touch-members 0:w,1:w (colour letters: a first-batch score only); --animated c,r+c,r (never entered). The budget is the
- *                                                # route limit of drag.py: run touch_budget.py, do not invent it. Dry only, plain runes only, --board only.
+ *                                                # steps the move allows (--touch-steps, measured by the operator) or the route limit of drag.py (--touch-budget from touch_budget.py). No group after the drag = MISS. Dry only, plain runes only, --board only.
  *   node phone/autospin.js --board B --dry --touch-probe=10 --touch-probe-col 3   # the probe: ONE column touched exactly N times, nothing else; says what to read
  *   node phone/autospin.js --first-wave-have=w,g # first wave must dissolve AT LEAST
  *                                                # ONE Water AND at least one Wood rune

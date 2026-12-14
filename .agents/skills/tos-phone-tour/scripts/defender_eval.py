@@ -37,12 +37,12 @@ LABELS = {
     'cross': ('arena-1209', 't4', 'clear_all', 'l', 'work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): "clear all Light in the first batch". '
               'The report of 2026-12-11 (wave 4 "Kamen Rider Light icon", user: no shield) was wrong or the wave was won by chance'),
     'orb': ('arena-1209', 'z7', 'none', 'orange orb', 'report: battle 4 wave 2 "orange orb icon", user: no shield; live 7+'),
-    'shield3': ('arena-1209', 't6', 'colour_shield', 'w,f,g', 'report: wave 5 Himiko "five-colour"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)'),
+    'shield3': ('arena-1209', 't6', 'five_colour', '', 'report: wave 5 Himiko "five-colour"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)'),
     'shield_dl': ('arena-1209', 'x7', 'colour_shield', 'd,l', 'report: battle 4 wave 1 Dark+Light shield; live --first-wave-have=d,l'),
     'flame': ('arena-1209', 'p7', 'clear_all', 'f', 'report: battle 4 wave 4 red flame icon: user first-clear-all Fire; live --clear-all=f'),
     # ---- arena-t1 (battles 1 to 5, five towers) -------------------------------------------------------------------------------------
     'shield_dl_b': ('arena-t1', 't5', 'colour_shield', 'd,l', 'live --first-wave-have=d,l (Dark+Light shield)'),
-    'shield4': ('arena-t1', 'q4', 'colour_shield', 'w,f,g,l', 'live --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots (red, green, orange, blue = Fire, Wood, Light, Water), the icon of 四屬盾 (arena-1214 b2 w4)'),
+    'shield4': ('arena-t1', 'q4', 'five_colour', '', 'live --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots (red, green, orange, blue = Fire, Wood, Light, Water), the icon of 四屬盾 (arena-1214 b2 w4)'),
     'whirl': ('arena-t1', 't9', 'start_end', '', 'live --start=5,4 --end=3,2 (GO and END tags)'),
     'six': ('arena-t1', 'u1', 'combo_exact', '6', 'live --first-combos=6 (exact)'),
     'swap_w': ('arena-t1', 'v1', 'clear_all', 'w', 'live --clear-all=w'),
@@ -76,10 +76,10 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
     'plate_a': ('sat-1212/070-cap.png', 'puzzle', '', 'sat-1212 b1 w3: a plate with a shape = puzzle (the first batch must fill a shape); the outline on the board is silver'),
     'plate_b': ('sat-1212/093-cap.png', 'puzzle', '', 'sat-1212 b2 w4: the puzzle plate under a purple effect'),
     'plate_c': ('sat-1212/131-cap.png', 'puzzle', '', 'sat-1212 b4 w5: the puzzle plate'),
-    'shield5_a': ('sat-1212/071-cap.png', 'colour_shield', 'w,f,g,l', 'sat-1212 b1 w4: the "five-colour" shield; played --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots = 四屬盾'),
-    'shield5_fx': ('sat-1212/082-cap.png', 'colour_shield', 'w,f,g,l', 'sat-1212 b2 w1: the same four-dot shield under an ice effect; played --first-wave-have=w,f,g,l,d'),
-    'shield5_white': ('sat-1212/126-cap.png', 'colour_shield', 'w,f,g,l', 'sat-1212 b4 w2: the same four-dot shield on a white cloud'),
-    'shield5_red': ('sat-1212/144-cap.png', 'colour_shield', 'w,f,g,l', 'sat-1212 b5 w2: the same four-dot shield on a red backdrop'),
+    'shield5_a': ('sat-1212/071-cap.png', 'five_colour', '', 'sat-1212 b1 w4: the "five-colour" shield; played --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots = 四屬盾'),
+    'shield5_fx': ('sat-1212/082-cap.png', 'five_colour', '', 'sat-1212 b2 w1: the same four-dot shield under an ice effect; played --first-wave-have=w,f,g,l,d'),
+    'shield5_white': ('sat-1212/126-cap.png', 'five_colour', '', 'sat-1212 b4 w2: the same four-dot shield on a white cloud'),
+    'shield5_red': ('sat-1212/144-cap.png', 'five_colour', '', 'sat-1212 b5 w2: the same four-dot shield on a red backdrop'),
     'cross_b': ('sat-1212/145-cap.png', 'clear_all', 'l', 'sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch'),
     'star_l': ('sat-1212/089-cap.png', 'accumulate', 'l', 'sat-1212 b2 w3: gold star with 10 = accumulate Light: --clear-all=l cleared 9 (counter 10 to 1), then --first-wave-have=l'),
     'whirl_b': ('sat-1212/095-cap.png', 'start_end', '', 'sat-1212 b2 w5: the whirl = start and end cell (GO and END marks)'),
@@ -98,6 +98,9 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
 # Work order 86: the icons of the arena battles of 2026-12-14 (team 1-28, `phone/screenshots/arena-1214b`, 1080x2340 captures `wNa.png` = wave N before its first move).
 # id -> dict(rel frame, kind, param, why, slot 0 or 1 (the second icon), greyed + ignored (`sign` or `proven`), glyph_box, match_box, digit_box, family, digit)
 GREY_MATCH = (3, 6, 38, 42)   # a greyed template is cut to the icon (x0, y0, x1, y1 of the slot): the backdrop around it is not part of what is matched
+# Work order 86 round 3: the dots of a shield icon are INFORMATION (read from the picture, not proven as the demand); the demand of every three-, four- and
+# five-dot shield is the superset that the live operator played (five_colour).
+SHIELD_DOTS = {'shield3': 'w,f,g', 'shield4': 'w,f,g,l', 'shield5_a': 'w,f,g,l', 'shield5_fx': 'w,f,g,l', 'shield5_white': 'w,f,g,l', 'shield5_red': 'w,f,g,l'}
 NEW_1214 = {
     'swords_l': dict(rel='arena-1214b/b3/w1a.png', kind='first_no', param='l',
                      why='arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead'),
@@ -105,9 +108,9 @@ NEW_1214 = {
                     why='arena-1214 b2 w1 (達貢): green burst with a counter 10 = 【木符石護盾 10 粒】; --clear-all=g twice (counter 10 to 2, then dead)'),
     'star_l_b': dict(rel='arena-1214b/b3/w2a.png', kind='accumulate', param='l', glyph_box=(0, 8, 26, 40), match_box=(0, 6, 26, 40),
                      why='arena-1214 b3 w2 (愛蜜莉雅與帕克): gold star with a counter 10 = 【光符石護盾 10 粒】; --clear-all=l twice (7 to 2, then dead); a plain stall when fewer than 3 Light'),
-    'shield5_dots': dict(rel='arena-1214b/b3/w4a.png', kind='five_colour', param='', glyph_box=(8, 8, 32, 28),
+    'shield5_dots': dict(rel='arena-1214b/b3/w4a.png', kind='five_colour', param='', dots='w,f,g,l,d', glyph_box=(8, 8, 32, 28),
                          why='arena-1214 b3 w4 (銀髮天使 ‧ 愛蜜莉雅): FIVE dots (Fire, Wood, Water, Light, Dark) = 【五屬盾】 「同時消除五屬符石」; the icon is NOT greyed; one plain move killed it (2 Light on the board)'),
-    'shield4_dots': dict(rel='arena-1214b/b2/w4a.png', kind='colour_shield', param='w,f,g,l', glyph_box=(8, 8, 32, 28),
+    'shield4_dots': dict(rel='arena-1214b/b2/w4a.png', kind='five_colour', param='', dots='w,f,g,l', glyph_box=(8, 8, 32, 28),
                          why='arena-1214 b2 w4 (羅莎莉雅): FOUR dots (Fire, Wood, Light, Water) = 【四屬盾】 「同時消除指定 4 種屬性符石」; the icon is NOT greyed; a plain move killed it (2 Light on the board)'),
     'convert_w': dict(rel='arena-1214b/b3/w3a.png', kind='convert', param='w',
                       why='arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move'),
@@ -210,6 +213,8 @@ def build(out=defender.FIXTURES):
             entry['family'], entry['digit'] = DIGIT[ident]
         if ident in MATCH_BOX:
             entry['match_box'] = list(MATCH_BOX[ident])
+        if ident in SHIELD_DOTS:
+            entry['dots'] = SHIELD_DOTS[ident]
         entries.append(entry)
     for ident, (rel, kind, param, why, box, family, digit, digit_box) in SIDE.items():
         window = side_window(load(root / rel), box)
@@ -237,6 +242,8 @@ def new_1214_entries(root, out):
         for key in ('glyph_box', 'match_box', 'digit_box'):
             if spec.get(key):
                 entry[key] = list(spec[key])
+        if spec.get('dots'):
+            entry['dots'] = spec['dots']
         if spec.get('family'):
             entry['family'], entry['digit'] = spec['family'], spec['digit']
         if spec.get('slot'):
@@ -263,6 +270,7 @@ def build86(out=defender.FIXTURES):
             continue
         if e['id'] in relabel:
             e['kind'], e['param'], e['why'] = relabel[e['id']]
+            e['dots'] = SHIELD_DOTS[e['id']]
         kept.append(e)
     kept += new_1214_entries(root, out)
     data['entries'] = kept
@@ -278,8 +286,8 @@ TEST_FRAMES = {
     'combo5': ('arena-run-20261203-193524/b3/w1.png', 'combo_floor:5'),
     'puzzle': ('arena-dec07-0052/b2/t4-puzzle.png', 'puzzle'),
     'shield_dl': ('arena-1209/b4w1.png', 'colour_shield:d,l'),
-    'shield3': ('arena-1209/t5after.png', 'colour_shield:w,f,g'),   # work order 86: the dots are the demand (three dots)
-    'shield4': ('arena-t1/f0.png', 'colour_shield:w,f,g,l'),        # four dots
+    'shield3': ('arena-1209/t5after.png', 'five_colour'),   # work order 86 round 3: every three-, four- and five-dot shield asks for the proven superset; the dots are information
+    'shield4': ('arena-t1/f0.png', 'five_colour'),
     'flame': ('arena-dec07-0052/b1/inspect-fire-after.png', 'clear_all:f'),
     'swap_w': ('arena-t1/c.png', 'clear_all:w+combo_floor:6@side'),
     'crest_f': ('arena-t1/g8.png', 'first_no:f'),
@@ -294,7 +302,7 @@ TEST_FRAMES = {
     'sat_com6': ('sat-1212/b1/w1m1c.ref.raw', 'combo_floor:6'),
     'sat_leaf': ('sat-1212/b1/w2m3d.ref.raw', 'clear_all:g'),
     'sat_plate_dim': ('sat-1212/b2/w4-ref.raw', 'puzzle'),
-    'sat_shield_fx': ('sat-1212/b2/w1m2.ref.raw', 'colour_shield:w,f,g,l'),
+    'sat_shield_fx': ('sat-1212/b2/w1m2.ref.raw', 'five_colour'),
     'sat_cross': ('sat-1212/b2/w2m3d.ref.raw', 'clear_all:l'),
     'sat_star_l': ('sat-1212/b2/w3m2b.ref.raw', 'accumulate:l'),
     'sat_arms': ('sat-1212/b3/w1m1.ref.raw', 'none'),
@@ -302,7 +310,7 @@ TEST_FRAMES = {
     'sat_burst_side': ('sat-1212/b3/w4m2.ref.raw', 'accumulate:f+combo_floor:6@side'),
     'sat_flame_side': ('sat-1212/b3/w5m1.ref.raw', 'clear_all:f+combo_floor:6@side'),
     'sat_blank_fx': ('sat-1212/b4/w1m1.ref.raw', 'unknown'),
-    'sat_shield_white': ('sat-1212/b4/w2m1.ref.raw', 'colour_shield:w,f,g,l'),
+    'sat_shield_white': ('sat-1212/b4/w2m1.ref.raw', 'five_colour'),
     'sat_arms_fx': ('sat-1212/b4/w3m1.ref.raw', 'none'),
     'sat_ring5': ('sat-1212/b4/w4m1.ref.raw', 'combo_exact:5'),
     'sat_burst_h': ('sat-1212/b5/w1m1.ref.raw', 'accumulate:h'),
@@ -318,7 +326,7 @@ TEST_FRAMES_86 = {
     'w86_burst_g': ('arena-1214b/b2/w1b.png', 'accumulate:g', ()),
     'w86_star_l': ('arena-1214b/b3/w2c.png', 'accumulate:l', ()),
     'w86_shield5': ('arena-1214b/b3/w3b.png', 'five_colour', ()),
-    'w86_shield4': ('arena-1214b/b4/w2b.png', 'colour_shield:w,f,g,l', ()),
+    'w86_shield4': ('arena-1214b/b4/w2b.png', 'five_colour', ()),
     'w86_convert_crest': ('arena-1214b/b3/w2d.png', 'convert:w+first_no:w@slot2', ()),
     'w86_shock_crest': ('arena-1214b/b2/w1c.png', 'shock+first_no:d', ()),
     'w86_ring6_grey': ('arena-1214b/b3/w4b.png', 'combo_exact:6', ('combo_exact:6:sign',)),

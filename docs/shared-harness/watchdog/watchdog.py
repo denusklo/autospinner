@@ -42,8 +42,8 @@ class Herdr:
         try:
             done = subprocess.run([self.binary, *args], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
         except (OSError, subprocess.SubprocessError):
-            return ''
-        return done.stdout if done.returncode == 0 else ''
+            return None
+        return done.stdout if done.returncode == 0 else None   # None = the command failed (an empty answer of a command that worked is '')
 
     def panes(self, prefix):
         """Ids of the pi agents of the workspace (pane id starts with PREFIX)."""
@@ -60,10 +60,11 @@ class Herdr:
             return ''
 
     def read(self, pane, lines):
-        return self.run(['pane', 'read', pane, '--source', 'visible', '--lines', str(lines)])
+        return self.run(['pane', 'read', pane, '--source', 'visible', '--lines', str(lines)]) or ''
 
     def prompt(self, pane, text):
-        self.run(['agent', 'prompt', pane, text])
+        """True when herdr took the prompt (review 86 round 2: a failed prompt must not use up the report)."""
+        return self.run(['agent', 'prompt', pane, text]) is not None
 
 
 def clean(text):
@@ -111,6 +112,7 @@ class Watchdog:
     def poll(self):
         """Look at every worker pane once; returns the list of messages (also sent to the commander and logged)."""
         msgs = []
+        before = json.loads(json.dumps(self.state))   # a failed prompt gives the state back: the same report comes at the next poll
         for pane in self.herdr.panes(self.prefix):
             if pane == self.me:
                 continue
@@ -119,7 +121,10 @@ class Watchdog:
             text = ' '.join(msgs)
             with (self.dir / 'log.txt').open('a', encoding='utf-8') as out:
                 out.write(f"{datetime.fromtimestamp(self.clock()).strftime('%F %T')} {text}\n")
-            self.herdr.prompt(self.me, f'WATCHDOG: {text} check these panes now (read their last lines and reports), act, and tell the user only what matters.')
+            sent = self.herdr.prompt(self.me, f'WATCHDOG: {text} check these panes now (read their last lines and reports), act, and tell the user only what matters.')
+            if sent is False:
+                self.state = before
+                self.debug('prompt to the commander failed: the report is kept for the next poll')
         self.save()
         return msgs
 
@@ -136,7 +141,11 @@ class Watchdog:
             self.debug(f'{short} {prev or "new"} -> {now}')
         out = []
         if now == 'idle':
-            digest = tail_hash(self.herdr.read(pane, self.lines), self.lines)
+            screen = self.herdr.read(pane, self.lines)
+            if not screen.strip():
+                self.debug(f'{short} unreadable (empty answer of herdr): not judged this poll')
+                return []                              # a failed read is no blank screen: it must not set a hash or report a change
+            digest = tail_hash(screen, self.lines)
             if prev == 'working':
                 out.append(f'{short} stopped working at {self.stamp()};')
                 entry['hash'] = digest                  # this text is reported: the text rule must not report it again
@@ -148,7 +157,8 @@ class Watchdog:
                 if self.busy(pane):
                     now = 'working'                      # it went on: the edge rule reports it when it stops
                 else:
-                    again = tail_hash(self.herdr.read(pane, self.lines), self.lines)
+                    again_screen = self.herdr.read(pane, self.lines)
+                    again = tail_hash(again_screen, self.lines) if again_screen.strip() else None
                     if again == digest:
                         out.append(f'{short} is idle and its screen changed since the last report ({self.stamp()}): a question or a result may wait;')
                         entry['hash'] = digest

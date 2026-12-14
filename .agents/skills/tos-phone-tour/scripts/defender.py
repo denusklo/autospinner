@@ -10,9 +10,10 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   combo_exact N   a ring with the number N: exactly N combos in the first batch    -> --first-combos=N
   accumulate X    a burst or star with a counter and the symbol of one colour: that many runes of the colour in all moves
                   (work order 80; the counter goes down)                            -> --clear-all=X every move
-  colour_shield   a shield whose dots ARE the demand (work order 86): purple + orange = Dark + Light -> --first-wave-have=d,l; three dots (Water, Fire, Wood)
-                  -> w,f,g; four dots (Fire, Wood, Light, Water = 四屬盾) -> --first-wave-have=w,f,g,l
-  five_colour     a shield with five dots (五屬盾) -> --first-wave-have=w,f,g,l,d
+  colour_shield   a shield with the dots of two colours (purple + orange = Dark + Light) -> --first-wave-have=d,l (played with exactly these colours: proven)
+  five_colour     a shield with three, four or five dots -> --first-wave-have=w,f,g,l,d (the superset that the live operator played; work order 86 round 3). The colours
+                  of its dots (Water, Fire, Wood / Fire, Wood, Light, Water = 四屬盾 / all five = 五屬盾) are read as INFORMATION (`Reading.dots`): not proven as the demand,
+                  the tools never play a shield with fewer colours than the superset.
   clear_all       a plate with a flame, a water swirl, a leaf or a gold cross: clear every rune of that colour in the first batch -> --clear-all=f / w / g / l
   first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d / w; the yellow crossed swords
                   (a Light combo in the first batch heals the enemy and is countered, work order 86)  -> --first-wave-no=l
@@ -370,10 +371,11 @@ class Reading:
     STOP true when turn.py must stop (`plan_handoff:defender_skill:KIND`); SCORE/RIVAL/TEMPLATE for the log. MARKS (work order 80): the other
     skills that were read besides KIND (a side mark `combo_floor:6@side`); their flags are in FLAGS. CONFIRM: see the attribute below."""
 
-    def __init__(self, kind, detail='', flags=(), score=0.0, rival=0.0, template=None, floor=None, why='', marks=(), confirm=False, ignored=()):
+    def __init__(self, kind, detail='', flags=(), score=0.0, rival=0.0, template=None, floor=None, why='', marks=(), confirm=False, ignored=(), dots=''):
         self.kind, self.detail, self.flags, self.score, self.rival, self.template, self.floor, self.why = (
             kind, detail, tuple(flags), score, rival, template, floor, why)
         self.marks = tuple(marks)
+        self.dots = dots                # work order 86 round 3: the colours of the dots of a shield icon, `w,f,g,l`: information, NOT the demand
         self.ignored = tuple(ignored)   # work order 86: `kind:sign` / `kind:proven` of the greyed icons that were read: a SEPARATE field, the flags of the rule stay
         self.confirm = confirm    # `none` from an EMPTY slot (a backdrop look-alike or the positive test): turn.py reads a second capture before it trusts it (an icon can still be fading in)
 
@@ -389,11 +391,12 @@ class Reading:
     def line(self):
         extra = f' flags: {" ".join(self.flags)}' if self.flags else ' flags: none'
         grey = f' ignored?: {", ".join(self.ignored)} (greyed icon: the rule is still reported and its flags kept)' if self.ignored else ''
+        grey += f' dots: {self.dots} (read from the icon: information, NOT proven as the demand; the flags are the proven superset)' if self.dots else ''
         return f'DEFENDER {self.label} (score {self.score:.2f}, next kind {self.rival:.2f}{", template " + self.template if self.template else ""}){extra}{grey}' + (f' [{self.why}]' if self.why else '')
 
     def as_dict(self):
         return dict(kind=self.kind, detail=self.detail, flags=list(self.flags), stop=self.stop, score=round(self.score, 3),
-                    rival=round(self.rival, 3), template=self.template, why=self.why, marks=list(self.marks), confirm=self.confirm, ignored=list(self.ignored))
+                    rival=round(self.rival, 3), template=self.template, why=self.why, marks=list(self.marks), confirm=self.confirm, ignored=list(self.ignored), dots=self.dots)
 
 
 def _from_entry(entry, score, rival, ident):
@@ -414,7 +417,7 @@ def _plain_reading(entry, score, rival, ident):
         flag = dict(colour_shield='--first-wave-have', first_no='--first-wave-no', clear_all='--clear-all', accumulate='--clear-all')[kind]
         return Reading(kind, param, [f'{flag}={param}'], score, rival, ident)
     if kind == 'five_colour':
-        return Reading(kind, '', [f'--first-wave-have={ALL_COLOURS}'], score, rival, ident)
+        return Reading(kind, '', [f'--first-wave-have={ALL_COLOURS}'], score, rival, ident, dots=entry.get('dots', ''))
     if kind == 'none':
         empty = entry.get('note') == 'backdrop'   # a clean-backdrop sample: an empty slot; an orb or a figure is an icon that is known to be no shield
         return Reading('none', '', (), score, rival, ident, why=('empty slot like the backdrop sample ' if empty else 'known no-shield icon: ') + entry.get('note', ident), confirm=empty)
@@ -429,6 +432,15 @@ def _plain_reading(entry, score, rival, ident):
     if kind == 'convert':
         return Reading(kind, param, (), score, rival, ident, why='the enemy converts runes at the first turn: no rule for the move')
     return Reading(kind, '', (), score, rival, ident, why=entry.get('param', ''))
+
+
+def note_of(record):
+    """Work order 86 round 3: the extra facts of a reading that the label does not carry, for the STATUS line (`defender_info=`): `dots:w,f,g,l` and `ignored:puzzle:proven`,
+    joined by `|`; '' when there are none. RECORD is what `as_dict` made."""
+    if not record:
+        return ''
+    parts = ([f"dots:{record['dots']}"] if record.get('dots') else []) + [f'ignored:{x}' for x in record.get('ignored') or ()]
+    return '|'.join(parts).replace(' ', '-')
 
 
 def label_of(record):
@@ -505,9 +517,9 @@ def add_second_icon(frame, slot):
     if slot.kind == 'none' or (second.kind in KINDS_STOP and slot.kind not in KINDS_STOP):
         marks = ([] if slot.kind == 'none' else [slot.label]) + list(slot.marks)
         return Reading(second.kind, second.detail, flags, second.score, second.rival, second.template, floor=second.floor,
-                       why=(second.why + '; ' if second.why else '') + f'second icon (first: {slot.label})', marks=marks, ignored=ignored)
+                       why=(second.why + '; ' if second.why else '') + f'second icon (first: {slot.label})', marks=marks, ignored=ignored, dots=second.dots or slot.dots)
     return Reading(slot.kind, slot.detail, flags, slot.score, slot.rival, slot.template, floor=slot.floor, why=slot.why, marks=slot.marks + (label,),
-                   confirm=slot.confirm, ignored=ignored)
+                   confirm=slot.confirm, ignored=ignored, dots=slot.dots or second.dots)
 
 
 def read_side(frame):
@@ -598,7 +610,7 @@ def read(frame):
         except Conflict as error:
             return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'{slot.label} and the side marks cannot both hold: {error}')
         labels = ([] if slot.kind in ('none', 'time_cut') else [slot.label]) + [label for m in marks for label in m.marks]
-        return Reading('time_cut', '', flags, timed[0].score, timed[0].rival, timed[0].template, why=f'hourglass side mark {timed[0].marks[0]}: the move time is cut for the turns left', marks=labels, ignored=slot.ignored)
+        return Reading('time_cut', '', flags, timed[0].score, timed[0].rival, timed[0].template, why=f'hourglass side mark {timed[0].marks[0]}: the move time is cut for the turns left', marks=labels, ignored=slot.ignored, dots=slot.dots)
     try:
         flags = merge_flags(list(slot.flags), Reading('side', '', [f for m in marks for f in m.flags]))
     except Conflict as error:
@@ -606,8 +618,8 @@ def read(frame):
     labels = tuple(label for m in marks for label in m.marks)
     if slot.kind == 'none':
         first = marks[0]    # an empty slot with a timed mark: the mark is the skill
-        return Reading(first.kind, first.detail, flags, first.score, first.rival, first.template, floor=first.floor, why=f'side mark {labels[0]}; slot: {slot.why}', ignored=first.ignored)
-    return Reading(slot.kind, slot.detail, flags, slot.score, slot.rival, slot.template, floor=slot.floor, why=slot.why, marks=slot.marks + labels, ignored=slot.ignored)
+        return Reading(first.kind, first.detail, flags, first.score, first.rival, first.template, floor=first.floor, why=f'side mark {labels[0]}; slot: {slot.why}', ignored=first.ignored, dots=first.dots)
+    return Reading(slot.kind, slot.detail, flags, slot.score, slot.rival, slot.template, floor=slot.floor, why=slot.why, marks=slot.marks + labels, ignored=slot.ignored, dots=slot.dots)
 
 
 # ---- merging with the flags of a plan -----------------------------------------------------------------------------------------------

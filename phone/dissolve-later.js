@@ -168,7 +168,8 @@ class DissolveLaterSearch {
       });
       if (cands.size > this.keep * 8) trim();
     };
-    const better = (a, b) => (b.comboCount - a.comboCount) || (a.moves.length - b.moves.length) || (b.score - a.score);
+    const lastBatch = c => Math.max(...c.markBatches);
+    const better = (a, b) => (b.comboCount - a.comboCount) || (lastBatch(a) - lastBatch(b)) || (a.moves.length - b.moves.length) || (b.score - a.score);
     const trim = () => {
       const all = [...cands.entries()].sort((a, b) => better(a[1], b[1])).slice(0, this.keep);
       cands.clear();

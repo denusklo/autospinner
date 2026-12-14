@@ -69,7 +69,7 @@ def load_hold(path=None):
 
 def state_hold_reason(line):
     """Work order 86: why this saved user answer is held by the rule of its state names and handling (review_queue.state_hold), or None. A held answer stays in the
-    review sheet (the user's words are kept); it is not trained, not a state example, no rule of the gate and not imported into the portable catalogue."""
+    review sheet (the user's words are kept); it is not trained, not a state example and no rule of the gate; it is still imported into the portable catalogue like every answer (nothing is deleted)."""
     if line.get('who') != 'user' or line.get('answer') or not line.get('state'):
         return None
     return q.state_hold(line.get('state'), line.get('handling'))

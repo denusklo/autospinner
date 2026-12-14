@@ -1656,14 +1656,16 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
             'no' if after is not None and before_layout is not None else '?')
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
-                           combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn())
+                           combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn(),
+                           defender_note=defender.note_of(record.get('defender')) if ARENA else None)
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
             pre = dict(pre, hp=None, enemy_cd=None, cd_complete=False, wave_counters=[])
         return status.line(pre, board='not-a-board' if shown in ('dialog', 'result', 'other') else '?',
                            changed='no' if not attempt.down else '?', wave=wave, total=total, state=shown,
-                           defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn())
+                           defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn(),
+                           defender_note=defender.note_of(record.get('defender')) if ARENA else None)
     return status.line(status.UNKNOWN, changed='no' if not attempt.down else '?', wave=wave, total=total, state='?')
 
 

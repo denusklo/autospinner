@@ -17,11 +17,11 @@
  },
  "shield3": {
   "source": "arena-1209/t5after.png",
-  "label": "colour_shield:w,f,g"
+  "label": "five_colour"
  },
  "shield4": {
   "source": "arena-t1/f0.png",
-  "label": "colour_shield:w,f,g,l"
+  "label": "five_colour"
  },
  "flame": {
   "source": "arena-dec07-0052/b1/inspect-fire-after.png",
@@ -77,7 +77,7 @@
  },
  "sat_shield_fx": {
   "source": "sat-1212/b2/w1m2.ref.raw",
-  "label": "colour_shield:w,f,g,l"
+  "label": "five_colour"
  },
  "sat_cross": {
   "source": "sat-1212/b2/w2m3d.ref.raw",
@@ -109,7 +109,7 @@
  },
  "sat_shield_white": {
   "source": "sat-1212/b4/w2m1.ref.raw",
-  "label": "colour_shield:w,f,g,l"
+  "label": "five_colour"
  },
  "sat_arms_fx": {
   "source": "sat-1212/b4/w3m1.ref.raw",
@@ -161,7 +161,7 @@
  },
  "w86_shield4": {
   "source": "arena-1214b/b4/w2b.png",
-  "label": "colour_shield:w,f,g,l"
+  "label": "five_colour"
  },
  "w86_convert_crest": {
   "source": "arena-1214b/b3/w2d.png",

@@ -148,6 +148,39 @@ class BlindSpot(Base):
         self.assertEqual(make(self.tmp, self.fake).poll(), [], 'a third instance knows that B was reported')
 
 
+class Failures(Base):
+    def test_a_failed_read_is_no_change_and_no_report(self):
+        """Review 86 round 2 (Low): one failed `herdr pane read` gave two false reports (blank screen, then the text again)."""
+        self.fake.add('w1:pB', 'A question waits here')
+        dog = make(self.tmp, self.fake)
+        dog.poll()
+        shown = self.fake.panes['w1:pB']['text']
+        self.fake.panes['w1:pB']['text'] = ''
+        self.assertEqual(dog.poll(), [], 'an unreadable pane is not judged')
+        self.fake.panes['w1:pB']['text'] = shown
+        self.assertEqual(dog.poll(), [], 'the same text again is no change')
+        self.assertEqual(self.fake.prompts, [])
+
+    def test_a_failed_prompt_keeps_the_report_for_the_next_poll(self):
+        self.fake.add('w1:pB', 'A')
+        dog = make(self.tmp, self.fake)
+        dog.poll()
+        self.fake.panes['w1:pB']['text'] = 'B'
+        sent = []
+        dog.herdr.prompt = lambda pane, text: sent.append(text) or len(sent) > 1   # the first prompt fails (False), the second is taken
+        self.assertEqual(len(dog.poll()), 1)
+        self.assertEqual(len(dog.poll()), 1, 'reported again: the first prompt did not arrive')
+        self.assertEqual(dog.poll(), [], 'and not a third time')
+        self.assertEqual(len(sent), 2)
+
+    def test_the_real_wrapper_tells_a_failed_command_from_an_empty_answer(self):
+        h = w.Herdr(run=lambda args: None)
+        self.assertFalse(h.prompt('w1:pS', 'x'))
+        self.assertEqual(h.read('w1:pB', 8), '')
+        self.assertEqual((h.panes('w1:'), h.status('w1:pB')), ([], ''))
+        self.assertTrue(w.Herdr(run=lambda args: '').prompt('w1:pS', 'x'))
+
+
 class OldRules(Base):
     def test_working_to_idle_is_reported_once_and_the_same_screen_is_not_reported_twice(self):
         self.fake.add('w1:pB', 'busy', status='working')

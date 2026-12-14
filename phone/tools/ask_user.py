@@ -159,10 +159,14 @@ def answer_record(key, meta, row, prompt):
         states = state_names(row['state']) if row.get('state') else []
     except ValueError as e:
         raise WaitError(f'Invalid saved state for {key}: {e}')
-    return dict(id=key, col=meta.get('col'), row=meta.get('row'), kind=meta.get('kind'), question=prompt or None,
-                label=row.get('label', ''), base=row.get('base', ''), states=states, handling=row.get('handling', ''),
-                remarks=row.get('remarks', ''), answer=row.get('answer', ''), who=row['who'], time=row['time'],
-                extra=q.read_extra(row.get('extra', '')))
+    record = dict(id=key, col=meta.get('col'), row=meta.get('row'), kind=meta.get('kind'), question=prompt or None,
+                  label=row.get('label', ''), base=row.get('base', ''), states=states, handling=row.get('handling', ''),
+                  remarks=row.get('remarks', ''), answer=row.get('answer', ''), who=row['who'], time=row['time'],
+                  extra=q.read_extra(row.get('extra', '')))
+    reason = q.state_hold(row.get('state'), row.get('handling')) if row.get('who') == 'user' and not row.get('answer') else None
+    if reason:   # work order 86 (review round 2): an answer from the review page says HELD to the agent too (stored, not trained, no gate rule)
+        record['hold'] = reason
+    return record
 
 
 def wait_for_answers(review, keys, timeout=DEFAULT_TIMEOUT, poll=DEFAULT_POLL, sleep=time.sleep, clock=time.monotonic):

@@ -3562,7 +3562,15 @@ async function mainSolve() {
           console.log(`[TOS] DISSOLVE_LATER_STALL=${p.x},${p.y} ${name}:${info.count}/${info.need} (${reason}: the marked rune cannot dissolve this turn)`);
         }
         console.log('[TOS] DISSOLVE_LATER_RESULT=' + stalls.map(({ p }) => `${p.x},${p.y}:stall`).join(' ') + ' MISS');
-        console.log('[TOS] ABORT=dissolve-later-stall no damage is possible this turn: play a STALL move instead (run again without --dissolve-later, keep --first-wave-no; no damage this turn) (no touch sent)');
+        console.log('[TOS] ABORT=dissolve-later-stall no damage is possible this turn: play a STALL move instead (run again without --dissolve-later, keep --first-wave-no, add --stop-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ' so that the route does not cross the shocked rune; no damage this turn) (no touch sent)');
+        return;
+      }
+      // Review 86 round 2 (Medium): the colour of the shocked rune is the colour of the defender's skill (a first-batch group of it sets the team attack to 0). The ban must be
+      // named: without --first-wave-no of that colour the plan could dissolve it in batch 1 and still say ok. A strict refusal, no flag to allow it.
+      const unbanned = dissolveLaterCells.filter(p => !firstWaveNoTypes.includes(baseType(board.get(p.x, p.y))));
+      if (unbanned.length) {
+        console.log('[TOS] ABORT=dissolve-later-colour ' + unbanned.map(p => `the marked rune at ${p.x},${p.y} is ${TYPE_NAMES[baseType(board.get(p.x, p.y))]}`).join('; ')
+          + ` and its colour is not in --first-wave-no: a first-batch group of it sets the team attack to 0. Add --first-wave-no=${[...new Set(unbanned.map(p => TYPE_LETTERS[baseType(board.get(p.x, p.y))]))].join(',')} (no touch sent)`);
         return;
       }
       sol = {startX: 0, startY: 0, path: [{x: 0, y: 0}], moves: [], score: 0, comboCount: 0, firstCombos: 0, firstAttrCombos: 0, firstRunes: 0, firstClearedByType: Array(6).fill(0), chains: 0, board: board.clone()};
@@ -3759,7 +3767,9 @@ async function mainSolve() {
         marks: dissolveLaterCells,
       };
       const depths = [...new Set([6, 8, 10, 12, 14].map(capPath))];
-      const byCombosThenMoves = (a, b) => (b.comboCount - a.comboCount) || (a.moves.length - b.moves.length);
+      // total combos, then the EARLIER batch of the marked rune (skyfall lands between batches: a later batch has more ways to go wrong), then fewer moves
+      const lastBatch = c => Math.max(...(c.markBatches || [0]));
+      const byCombosThenMoves = (a, b) => (b.comboCount - a.comboCount) || (lastBatch(a) - lastBatch(b)) || (a.moves.length - b.moves.length);
       let used = 0, stopped = null, best = null, bestDepth = 0, firstMetAt = -1, shortest = null;
       console.log(`[TOS] DISSOLVE_LATER_SEARCH rungs=${depths.join('/')} moves, work budget ${searchStates} states${searchMs > 0 ? ` and ${searchMs} ms` : ''}, route limit ${Number.isFinite(maxMoves) ? maxMoves + ' moves' : 'none'}`);
       for (let i = 0; i < depths.length; i++) {
@@ -3785,11 +3795,11 @@ async function mainSolve() {
       else if (shortest) {
         // Plans exist that dissolve the marked rune later and meet the colour demands, but not a floor of the call (planMissed says which): played as it is.
         sol = shortest; engine = 'DissolveLaterSearch(floor short)';
-        console.log(`[TOS] NOT_FOUND a plan that also meets: ${planMissed(shortest)} (a plan that dissolves the marked rune later is used; ${stopped ? 'the ' + stopped + ' limit of the search was reached' : 'every rung ran'})`);
+        console.log(`[TOS] NOT_FOUND a plan that also meets: ${planMissed(shortest)} (the best plan that dissolves the marked rune later is kept for the checks below, which judge the floor; ${stopped ? 'the ' + stopped + ' limit of the search was reached' : 'every rung ran'})`);
       } else {
         console.log(`[TOS] NOT_FOUND no route of at most ${depths[depths.length - 1]} moves dissolves ${dissolveLaterCells.map(p => `${p.x},${p.y}`).join(' ')} in batch 2 or later with no ${firstWaveNoTypes.length ? firstWaveNoTypes.map(t => TYPE_NAMES[t]).join('/') : 'banned colour'} in batch 1 (${stopped ? 'the ' + stopped + ' limit of the search was reached: not a proof' : 'every rung ran: none exists inside this route length'})`);
         console.log('[TOS] DISSOLVE_LATER_RESULT=' + dissolveLaterCells.map(p => `${p.x},${p.y}:none`).join(' ') + ' MISS');
-        console.log('[TOS] ABORT=dissolve-later no route found (no touch sent; play a STALL move without --dissolve-later, or raise --max-moves / --search-states)');
+        console.log('[TOS] ABORT=dissolve-later no route found (no touch sent; play a STALL move without --dissolve-later but with --stop-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ', or raise --max-moves / --search-states)');
         return;
       }
     }

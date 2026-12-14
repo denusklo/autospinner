@@ -74,10 +74,12 @@ class Reader(unittest.TestCase):
 
     def test_the_turn_frame_reader_takes_the_flag_and_refuses_a_bad_cell(self):
         frame = self.plain_frame()
-        code, text = solver(frame, '--dissolve-later=0,0', '--max-moves=12', '--search-states=300000')
+        code, text = solver(frame, '--dissolve-later=0,0', '--first-wave-no=w,f,g,l,d,h', '--max-moves=12', '--search-states=300000')
         self.assertIn('DISSOLVE_LATER_CELLS=0,0 ', text)
         self.assertNotIn('--turn-frame only with', text)
         self.assertRegex(text, r'DISSOLVE_LATER_(RESULT|RUNG|STALL)')
+        code, text = solver(frame, '--dissolve-later=0,0', '--max-moves=12')   # review 86 round 2: no ban of the colour of the marked rune
+        self.assertIn('ABORT=dissolve-later-colour', text)
         code, text = solver(frame, '--dissolve-later=6,0')
         self.assertNotEqual(code, 0)
         self.assertIn('--turn-frame only with', text)

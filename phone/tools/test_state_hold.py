@@ -156,6 +156,15 @@ class Stored(Base):
         self.learn(key, fit=False)
         self.assertIsNone(learn.state_hold_reason(sheet(self.review)[key]))
 
+    def test_the_answer_record_for_the_agent_says_held_also_for_an_answer_of_the_review_page(self):
+        import ask_user
+        key, _ = self.free_text(2, 'sticky.')
+        row = sheet(self.review)[key]
+        record = ask_user.answer_record(key, q.item(self.review, key), row, None)
+        self.assertIn('held: needs a state name', record['hold'])
+        ok_key, _ = self.ask(3, 'water', 'locked')
+        self.assertNotIn('hold', ask_user.answer_record(ok_key, q.item(self.review, ok_key), sheet(self.review)[ok_key], None))
+
     def test_pane_answer_save_says_held_before_the_pane_shows_the_receipt(self):
         info = dict(kind='cells', col=2, row=0, run='test', frame=self.frame, files={'pre': str(self.pre)}, flags=[])
         from feedback import record

@@ -98,8 +98,8 @@
   {
    "id": "shield3",
    "file": "shield3.png",
-   "kind": "colour_shield",
-   "param": "w,f,g",
+   "kind": "five_colour",
+   "param": "",
    "source": "arena-1209/t6.ref.raw",
    "why": "report: wave 5 Himiko \"five-colour\"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)",
    "glyph_box": [
@@ -107,7 +107,8 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g"
   },
   {
    "id": "shield_dl",
@@ -154,8 +155,8 @@
   {
    "id": "shield4",
    "file": "shield4.png",
-   "kind": "colour_shield",
-   "param": "w,f,g,l",
+   "kind": "five_colour",
+   "param": "",
    "source": "arena-t1/q4.ref.raw",
    "why": "live --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots (red, green, orange, blue = Fire, Wood, Light, Water), the icon of 四屬盾 (arena-1214 b2 w4)",
    "glyph_box": [
@@ -163,7 +164,8 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "whirl",
@@ -431,8 +433,8 @@
   {
    "id": "shield5_a",
    "file": "shield5_a.png",
-   "kind": "colour_shield",
-   "param": "w,f,g,l",
+   "kind": "five_colour",
+   "param": "",
    "source": "sat-1212/071-cap.png",
    "why": "sat-1212 b1 w4: the \"five-colour\" shield; played --first-wave-have=w,f,g,l,d (a superset). WO86: FOUR dots = 四屬盾",
    "glyph_box": [
@@ -440,13 +442,14 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "shield5_fx",
    "file": "shield5_fx.png",
-   "kind": "colour_shield",
-   "param": "w,f,g,l",
+   "kind": "five_colour",
+   "param": "",
    "source": "sat-1212/082-cap.png",
    "why": "sat-1212 b2 w1: the same four-dot shield under an ice effect; played --first-wave-have=w,f,g,l,d",
    "glyph_box": [
@@ -454,13 +457,14 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "shield5_white",
    "file": "shield5_white.png",
-   "kind": "colour_shield",
-   "param": "w,f,g,l",
+   "kind": "five_colour",
+   "param": "",
    "source": "sat-1212/126-cap.png",
    "why": "sat-1212 b4 w2: the same four-dot shield on a white cloud",
    "glyph_box": [
@@ -468,13 +472,14 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "shield5_red",
    "file": "shield5_red.png",
-   "kind": "colour_shield",
-   "param": "w,f,g,l",
+   "kind": "five_colour",
+   "param": "",
    "source": "sat-1212/144-cap.png",
    "why": "sat-1212 b5 w2: the same four-dot shield on a red backdrop",
    "glyph_box": [
@@ -482,7 +487,8 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "cross_b",
@@ -841,13 +847,14 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l,d"
   },
   {
    "id": "shield4_dots",
    "file": "shield4_dots.png",
-   "kind": "colour_shield",
-   "param": "w,f,g,l",
+   "kind": "five_colour",
+   "param": "",
    "source": "arena-1214b/b2/w4a.png",
    "why": "arena-1214 b2 w4 (羅莎莉雅): FOUR dots (Fire, Wood, Light, Water) = 【四屬盾】 「同時消除指定 4 種屬性符石」; the icon is NOT greyed; a plain move killed it (2 Light on the board)",
    "glyph_box": [
@@ -855,7 +862,8 @@
     8,
     32,
     28
-   ]
+   ],
+   "dots": "w,f,g,l"
   },
   {
    "id": "convert_w",

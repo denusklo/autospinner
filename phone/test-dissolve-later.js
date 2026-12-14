@@ -181,6 +181,34 @@ test('conflicts and bad input: unsupported modes abort, a bad cell is an error, 
   } finally { fs.rmSync(tmp, { force: true }); }
 });
 
+test('review 86 round 2 (Medium): the colour of the marked rune must be in --first-wave-no, else ABORT (a plan could dissolve it in batch 1 and still say ok)', async () => {
+  // the board of the review: a plan without the ban puts Light in batch 1
+  const tmp = path.join(require('os').tmpdir(), 'wo86-ban-' + process.pid + '.board');
+  fs.writeFileSync(tmp, ['l l l w f l', 'h d f g g g', 'w f h d w l', 'f w d h f l', 'd h w f h d'].join('\n') + '\n');
+  try {
+    const bad = await run(['--board', tmp, '--dissolve-later', '5,0', '--max-moves', '6']);
+    assert.match(bad.out, /ABORT=dissolve-later-colour the marked rune at 5,0 is Light and its colour is not in --first-wave-no/);
+    assert.match(bad.out, /Add --first-wave-no=l/);
+    assert.ok(!/DRY_RUN=1|PATH=|DISSOLVE_LATER_RESULT/.test(bad.out), bad.out);
+    const wrong = await run(['--board', tmp, '--dissolve-later', '5,0', '--first-wave-no', 'd', '--max-moves', '6']);   // another colour banned: still refused
+    assert.match(wrong.out, /ABORT=dissolve-later-colour/);
+    const ok = await run(['--board', tmp, '--dissolve-later', '5,0', '--first-wave-no', 'l', '--max-moves', '6']);
+    assert.ok(!/ABORT=dissolve-later-colour/.test(ok.out), ok.out);
+    if (/DRY_RUN=1/.test(ok.out)) assert.match(ok.out, /FIRST_WAVE_NO_RESULT=Light:0 ok/);
+  } finally { fs.rmSync(tmp, { force: true }); }
+});
+
+test('the stall and no-route lines name --stop-cell, and a tie in combos takes the EARLIER batch of the marked rune', async () => {
+  const stall = await run(['--board', path.join(FIX, 'b1w4-stall.board'), '--dissolve-later', '5,0', '--first-wave-no', 'l']);
+  assert.match(stall.out, /add --stop-cell 5,0 so that the route does not cross the shocked rune/);
+  const none = await run(['--board', path.join(FIX, 'b1w4c.board'), '--dissolve-later', '5,0', '--first-wave-no', 'l', '--max-moves', '3']);
+  assert.match(none.out, /with --stop-cell 5,0/);
+  // b1w4c: 5 combos are possible with the marked rune in batch 2 (the hand route) and in batch 3: the plan takes batch 2
+  const r = await run(['--board', path.join(FIX, 'b1w4c.board'), '--dissolve-later', '5,0', '--first-wave-no', 'l', '--max-moves', '10']);
+  assert.match(r.out, /SOLVE [^\n]* combos=5 /);
+  assert.match(r.out, /DISSOLVE_LATER_RESULT=5,0:batch2 of 2 batches/);
+});
+
 test('stallInfo: counts the colour of the marked cell; frozen and blocked colours cannot dissolve', () => {
   const grid = readGrid(path.join(FIX, 'b1w4-stall.board'));
   const b = new Board(6, 5); b.fromArray(grid);

@@ -60,9 +60,9 @@
 ]
 },
 "b1w4": {
-"truth": "colour_shield:w,f,g,l",
-"icon": "four-dot shield (Fire, Wood, Light, Water; WO86: called five-colour before)",
-"play": "played --first-wave-have=w,f,g,l,d (a superset of the four dots)",
+"truth": "five_colour",
+"icon": "five-colour shield",
+"play": "played --first-wave-have=w,f,g,l,d",
 "frames": [
 "071-cap.png",
 "b1/drag-gate-1797091934654155100.post.raw",
@@ -85,9 +85,9 @@
 ]
 },
 "b2w1": {
-"truth": "colour_shield:w,f,g,l",
-"icon": "four-dot shield (Fire, Wood, Light, Water; WO86: called five-colour before) under an ice effect",
-"play": "played --first-wave-have=w,f,g,l,d (a superset of the four dots)",
+"truth": "five_colour",
+"icon": "five-colour shield under an ice effect",
+"play": "played --first-wave-have=w,f,g,l,d",
 "frames": [
 "082-cap.png",
 "083-cap.png",
@@ -277,9 +277,9 @@
 ]
 },
 "b4w2": {
-"truth": "colour_shield:w,f,g,l",
-"icon": "four-dot shield (Fire, Wood, Light, Water; WO86: called five-colour before) on a white cloud",
-"play": "played --first-wave-have=w,f,g,l,d (a superset of the four dots)",
+"truth": "five_colour",
+"icon": "five-colour shield on a white cloud",
+"play": "played --first-wave-have=w,f,g,l,d",
 "frames": [
 "126-cap.png",
 "127-cap.png",
@@ -344,9 +344,9 @@
 ]
 },
 "b5w2": {
-"truth": "colour_shield:w,f,g,l",
-"icon": "four-dot shield (Fire, Wood, Light, Water; WO86: called five-colour before) on red",
-"play": "played --first-wave-have=w,f,g,l,d (a superset of the four dots)",
+"truth": "five_colour",
+"icon": "five-colour shield on red",
+"play": "played --first-wave-have=w,f,g,l,d",
 "frames": [
 "144-cap.png",
 "b5/drag-gate-1797096175868354400.raw",

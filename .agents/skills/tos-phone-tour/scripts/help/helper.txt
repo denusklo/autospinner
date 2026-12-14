@@ -26,8 +26,7 @@ READ
   A score from 0.80 to 0.90 is NEAR (via portrait~): no card is named, the line says `NOT NAMED by portrait alone, near [2770 ... 0.86]`, because another FORM of the same
   character looks almost like the scan crop (work order 86, arena 12-14: the guild helper 染香仙韻 ‧ 妲己 No. 2962 scored 0.86 in the list and 0.88 in its dialog against
   the scan crop of 染香綺狐 ‧ 妲己 No. 2770, and was read as 2770). The dialog names a card by portrait only when its TITLE reads that card's name; else `card=unknown` and a
-  `DIALOG_NEAR=` line with the candidates and what the title reads. The strip of 戰鬥準備 keeps the old rule (its scale gives 0.89 for another form and 0.90 for a known card:
-  no score can separate them there): the name of a helper comes from the dialog, not from the strip. PARTIAL: the row is cut by the screen edge.
+  `DIALOG_NEAR=` line with the candidates and what the title reads. The strip of 戰鬥準備 (read, preset) NEVER names a card by portrait (review 86 round 2: its scale gives 0.89 for another form and 0.90 for a known card, and the leader slot, a real 2770, scores like the 2962 helper): it prints `NOT NAMED by portrait alone, near [2770 ...]: the dialog decides`; `select` checks that the slot is near the card whose dialog name it confirmed, the name comes from the dialog. PARTIAL: the row is cut by the screen edge.
   Unknown stays unknown: a card that is not in the scan has no name here. A row whose name (official helpers) says one card and whose
   portrait says another is a conflict and has no card. The dialog line gives card, level, skill level, owner and the 選擇 tap position.
 

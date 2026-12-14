@@ -524,10 +524,11 @@ def read_prep(boxes, frame, gallery):
     lit = tab_state(frame) if bar else {}
     slots = []
     for i, (x1, y1, x2, y2) in STRIP_SLOTS.items():
-        ident = gallery.identify_ext(frame[y1:y2, x1:x2], exact_min=MATCH_MIN)   # the strip scale is another one (a known card scores 0.90 to 0.91, another form 0.89): the name comes from the dialog
-        card, score, second = ident.card, ident.score, ident.second
-        slots.append(dict(slot=i, card=card, name=gallery.names.get(card, '') if card else '', score=score, second=second,
-                          near=[dict(card=c, name=n_, score=sc) for c, n_, sc in ident.near] if ident.kind == 'near' else []))
+        # Review 86 round 2 (Medium): the strip scale is another one (a known card scores 0.90 to 0.91, another form of the character 0.89): no score separates them, so a slot
+        # NEVER names a card by portrait. It lists the candidate(s) (`near`); the name comes from the dialog of the same run (select checks the candidates against it).
+        ident = gallery.identify_ext(frame[y1:y2, x1:x2], exact_min=MATCH_MIN)
+        cands = ident.near if ident.kind == 'near' else ([(ident.card, gallery.names.get(ident.card, ''), ident.score)] if ident.card else [])
+        slots.append(dict(slot=i, card=None, name='', score=ident.score, second=ident.second, near=[dict(card=c, name=n_, score=sc) for c, n_, sc in cands]))
     helper = slots[-1]   # slot 5
     return Prep(title_seen=True, team_label=label.strip(), tabs=dict(bar=bar, blue=lit), slots=slots, helper=helper)
 
@@ -732,7 +733,7 @@ def cmd_preset(a, gallery):
             say('PRESET=cannot tell which tab is lit (a tab state that was never recorded). Nothing is reported about the content.')
     say('SLOTS 1 to 4: not read (their portraits are smaller than the native scale of the match; unverified)')
     for slot in p.slots:
-        who = f'{slot["card"]} {slot["name"]}' if slot['card'] else 'unknown or empty'
+        who = ('NOT NAMED by portrait alone, near [' + '; '.join(f'{x["card"]} {x["name"]}' for x in slot['near']) + ']: the dialog decides') if slot['near'] else 'unknown or empty'
         say(f'SLOT {slot["slot"]}{" (helper)" if slot["slot"] == 5 else ""}: {who} score={slot["score"]:.2f}/{slot["second"]:.2f}')
     return OK
 
@@ -932,9 +933,9 @@ def select_body(a, gallery, state):
     problems = []
     if pview.warnings is None or pview.warnings:
         problems.append(f'warnings {pview.warnings}')
-    slot_near = not helper['card'] and any(x['card'] == a.card for x in helper.get('near', []))
-    if helper['card'] != a.card and not (near_row and slot_near):
-        problems.append(f'the helper slot shows {helper["card"] or "an unknown or empty slot"} (score {helper["score"]:.2f}/{helper["second"]:.2f}), not {a.card}')
+    # the strip names nothing; the dialog of this run has confirmed the name, the slot must only be near the same card
+    if not any(x['card'] == a.card for x in helper['near']):
+        problems.append(f'the helper slot is not near card {a.card} ({[x["card"] for x in helper["near"]] or "an unknown or empty slot"}, score {helper["score"]:.2f}/{helper["second"]:.2f})')
     if problems:
         raise Stop(UNCERTAIN, 'TAPPED 選擇; the preparation screen does not confirm the helper: ' + '; '.join(problems) + f'. Inspect {ppath}')
     say(f'HELPER_SELECTED card={a.card} name={want_name} owner={d.owner or "official"} mark={d.mark} row={row.index} dialog_score={d.score:.2f} slot_score={helper["score"]:.2f} '

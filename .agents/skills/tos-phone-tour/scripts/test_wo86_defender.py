@@ -41,7 +41,7 @@ class Readings(unittest.TestCase):
             'w86_burst_g': (('--clear-all=g',), False),                      # 木符石護盾 10 粒: a counter rule, every move clears the colour
             'w86_star_l': (('--clear-all=l',), False),                       # 光符石護盾 10 粒
             'w86_shield5': (('--first-wave-have=w,f,g,l,d',), False),        # 五屬盾: five dots
-            'w86_shield4': (('--first-wave-have=w,f,g,l',), False),          # 四屬盾: four dots, its colours
+            'w86_shield4': (('--first-wave-have=w,f,g,l,d',), False),        # 四屬盾: four dots, but the demand is the proven superset (round 3)
             'w86_convert_crest': (('--first-wave-no=w',), False),            # the first icon converts runes (no flag), the SECOND icon is the blue crest: no Water in the first batch
             'w86_shock_crest': (('--first-wave-no=d',), True),               # the second icon is a shock: stop (the cell is read by the operator: --dissolve-later)
             'w86_ring6_grey': (('--first-combos=6',), False),                # greyed 固定 6 連擊盾: the rule is kept
@@ -62,13 +62,34 @@ class Readings(unittest.TestCase):
         plate = defender.read(frame('swap_w'))
         self.assertEqual(plate.flags[0], '--clear-all=w')
 
-    def test_the_dots_are_the_demand_and_the_shields_are_told_apart(self):
+    def test_the_dots_are_information_and_the_demand_is_the_proven_superset(self):
+        """Review 86 round 2 (High): a three-, four- or five-dot shield asks for ALL five colours (the play that is proven); the dots are read as information."""
         three, four, five = (defender.read(frame(n)) for n in ('shield3', 'w86_shield4', 'w86_shield5'))
-        self.assertEqual([r.flags[0] for r in (three, four, five)],
-                         ['--first-wave-have=w,f,g', '--first-wave-have=w,f,g,l', '--first-wave-have=w,f,g,l,d'])
-        self.assertEqual([r.kind for r in (three, four, five)], ['colour_shield', 'colour_shield', 'five_colour'])
+        self.assertEqual([r.flags for r in (three, four, five)], [('--first-wave-have=w,f,g,l,d',)] * 3)
+        self.assertEqual([r.dots for r in (three, four, five)], ['w,f,g', 'w,f,g,l', 'w,f,g,l,d'])
+        self.assertEqual([r.kind for r in (three, four, five)], ['five_colour'] * 3)
         for r in (three, four, five):
             self.assertEqual(r.ignored, (), 'the icon of a shield with dots is NOT greyed in these frames')
+            self.assertIn('NOT proven as the demand', r.line())
+            self.assertIn('dots', r.as_dict())
+        self.assertEqual(defender.note_of(four.as_dict()), 'dots:w,f,g,l')
+        self.assertEqual(defender.note_of(defender.read(frame('w86_shape_grey')).as_dict()), 'ignored:puzzle:proven')
+        self.assertEqual(defender.note_of(None), '')
+        # no shield of the library asks for fewer colours than the superset, except the two-dot shield that was played with exactly its dots
+        entries = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))['entries']
+        self.assertEqual({(e['kind'], e['param']) for e in entries if e['kind'] in ('colour_shield', 'five_colour')}, {('colour_shield', 'd,l'), ('five_colour', '')})
+
+    def test_the_status_line_carries_the_dots_and_the_greyed_sign(self):
+        """Review 86 round 2 (Low): `defender=` is the kind alone; `defender_info=` says what the label does not."""
+        import status
+        self.assertEqual(status.defender_info(frame('w86_shield4')), 'dots:w,f,g,l')
+        self.assertEqual(status.defender_info(frame('w86_shape_grey')), 'ignored:puzzle:proven')
+        self.assertEqual(status.defender_info(frame('flame')), '')
+        self.assertEqual(status.defender_info(np.zeros((3, 3, 3), np.uint8)), '')
+        data = dict(status.UNKNOWN, screen='battle') if hasattr(status, 'UNKNOWN') else {}
+        text = status.line(data, state='battle', defender='five_colour', defender_note='dots:w,f,g,l')
+        self.assertIn('defender=five_colour defender_info=dots:w,f,g,l', text)
+        self.assertNotIn('defender_info', status.line(data, state='battle', defender='five_colour'))
 
     def test_a_second_icon_that_is_a_stop_makes_the_reading_that_stop(self):
         r = defender.read(frame('w86_shock_crest'))
@@ -156,10 +177,10 @@ class WholeFrames(unittest.TestCase):
     """The 20 waves of the five battles read on the whole native captures (the first capture of each wave, `wNa.png`)."""
 
     WANT = {
-        'b2/w1a': 'accumulate:g', 'b2/w2a': 'shock+first_no:d', 'b2/w3a': 'clear_all:g', 'b2/w4a': 'colour_shield:w,f,g,l', 'b2/w5a': 'start_end',
+        'b2/w1a': 'accumulate:g', 'b2/w2a': 'shock+first_no:d', 'b2/w3a': 'clear_all:g', 'b2/w4a': 'five_colour', 'b2/w5a': 'start_end',
         'b3/w1a': 'first_no:l', 'b3/w2a': 'accumulate:l', 'b3/w3a': 'convert:w+first_no:w@slot2', 'b3/w4a': 'five_colour', 'b3/w5a': 'combo_exact:6',
-        'b4/w1a': 'puzzle', 'b4/w2a': 'start_end', 'b4/w3a': 'colour_shield:w,f,g,l', 'b4/w4a': 'combo_exact:6', 'b4/w5a': 'sticky',
-        'b5/w1a': 'puzzle', 'b5/w2a': 'start_end', 'b5/w3a': 'colour_shield:w,f,g,l', 'b5/w4a': 'combo_exact:6', 'b5/w5a': 'sticky',
+        'b4/w1a': 'puzzle', 'b4/w2a': 'start_end', 'b4/w3a': 'five_colour', 'b4/w4a': 'combo_exact:6', 'b4/w5a': 'sticky',
+        'b5/w1a': 'puzzle', 'b5/w2a': 'start_end', 'b5/w3a': 'five_colour', 'b5/w4a': 'combo_exact:6', 'b5/w5a': 'sticky',
     }
 
     def test_twenty_waves(self):

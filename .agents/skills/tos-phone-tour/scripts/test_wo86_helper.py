@@ -161,6 +161,21 @@ class RealFrames(unittest.TestCase):
         view = helper.read_view(helper.load_png(frame), helper.Reader(gallery))
         self.assertEqual([(r.card, r.via) for r in view.rows[:3]], [('2860', 'portrait'), ('2860', 'portrait+name'), ('2860', 'portrait+name')])
 
+    def test_the_strip_of_the_preparation_screen_names_no_card(self):
+        """Review 86 round 2 (Medium): after the 2962 helper was chosen the strip printed 2770 (0.89 for both slots, the leader slot is a real 2770). Now: candidates only."""
+        prep = PREP
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = helper.main(['preset', str(prep), '--gallery', GALLERY])
+        self.assertEqual(code, helper.OK)
+        text = out.getvalue()
+        self.assertIn('SLOT 5 (helper): NOT NAMED by portrait alone, near [2770 染香綺狐 ‧ 妲己]: the dialog decides', text)
+        self.assertIn('SLOT 0: NOT NAMED by portrait alone', text)
+        self.assertNotRegex(text, r'SLOT \d[^\n]*: 2770')
+        view = helper.read_view(helper.load_png(prep), self.reader)
+        self.assertEqual([s['card'] for s in view.prep.slots], [None, None])
+        self.assertEqual([x['card'] for x in view.prep.helper['near']], ['2770'])
+
     def test_select_never_taps_a_near_row_without_the_flag(self):
         phone = arena_phone()
         code, out, err = run_select(phone, '--card', '2770', '--max-scrolls', '0')

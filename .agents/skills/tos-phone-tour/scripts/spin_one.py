@@ -10,6 +10,7 @@ import numpy as np
 
 import drag
 import route_limit
+import team_profile
 import turn
 
 
@@ -23,11 +24,34 @@ def move_time_of(options):
     return int(times[0].partition('=')[2]) if times else None
 
 
-def route_flags(options, profile, sleep_ms=None):
+def route_flags(options, profile, sleep_ms=None, cap=None):
     """Work order 59: OPTIONS without --move-time-ms, plus --max-moves N, the route limit in cells from the move time
     (--move-time-ms, default 5000) and the profile of the drag (route_limit.profile_for). The solver never returns a longer
-    route; it escalates beam and max-path by itself inside that limit."""
-    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % route_limit.max_moves(move_time_of(options), profile, sleep_ms)]
+    route; it escalates beam and max-path by itself inside that limit. CAP (work order 87: the route limit of a team profile)
+    can only make it smaller."""
+    room = route_limit.max_moves(move_time_of(options), profile, sleep_ms)
+    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % (min(room, cap) if cap else room)]
+
+
+def apply_team(flags):
+    """Work order 87: FLAGS with `--team=ID` / `--team-incomplete-ok` taken out and the team profile applied: default solver flags and the move time of
+    the team (both only where the operator typed nothing), `--combo-policy=off` when the profile says so. Returns (flags, profile or None, cap, line).
+    A stub, an incomplete profile (without --team-incomplete-ok) and a hand-route team raise team_profile.TeamError (a ValueError) BEFORE any device access."""
+    ids = [s.partition('=')[2] for s in flags if s.startswith('--team=')]
+    ok = '--team-incomplete-ok' in flags
+    rest = [s for s in flags if not s.startswith('--team=') and s != '--team-incomplete-ok']
+    if len(ids) > 1: raise ValueError('Use --team once.')
+    if not ids:
+        if ok: raise ValueError('--team-incomplete-ok needs --team ID.')
+        return rest, None, None, None
+    profile = team_profile.for_tools(ids[0], ok)
+    typed = {s.partition('=')[0] for s in rest}
+    add = [f'--{k}={v}' for k, v in team_profile.merge_flags(profile, dict.fromkeys(t[2:] for t in typed)).items()]
+    if team_profile.move_time_ms(profile) and '--move-time-ms' not in typed: add.append(f'--move-time-ms={team_profile.move_time_ms(profile)}')
+    if profile['defaults']['combo_policy'] == 'off':
+        rest = [s for s in rest if not s.startswith('--combo-policy=')]
+        add.append('--combo-policy=off')
+    return rest + add, profile, team_profile.route_limit(profile), team_profile.team_line(profile)
 
 
 def start_end_marks(frame, options, adb):
@@ -56,6 +80,7 @@ def start_end_marks(frame, options, adb):
 def run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
+    flags, team, team_cap, team_line = apply_team(flags)   # work order 87: before any device access
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()
     drag.schedule_mode(adb)  # Refuse an invalid TOS_DRAG_SCHEDULE before device access.
@@ -64,7 +89,11 @@ def run(folder, name, flags):
     options = [s for s in flags if s != '--dry']
     profile = route_limit.profile_for(adb[-1])   # the profile that the drag will use for this device
     sleep_ms = route_limit.device_sleep_ms(adb, profile)   # device schedule (Wi-Fi): every sleep line costs overhead (review 59, M1)
-    options = route_flags(options, profile, sleep_ms)
+    options = route_flags(options, profile, sleep_ms, team_cap)
+    if team_line:   # work order 87: ONE TEAM line in the output and in actions.log
+        print(team_line, flush=True)
+        with (folder/'actions.log').open('a', encoding='utf-8') as note:
+            print(datetime.now().astimezone().isoformat(), '|', name, '|', team_line, file=note)
     expires = time.monotonic() + drag.ATTEMPT_SECONDS
     with plan.open('xb') as out:
         drag.capture_reference(adb, ref, expires)

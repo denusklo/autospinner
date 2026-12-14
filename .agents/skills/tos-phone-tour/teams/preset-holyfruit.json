@@ -1,0 +1,166 @@
+{
+ "version": 1,
+ "id": "preset-holyfruit",
+ "name": "Forced team P4 聖果使命 (stage 進獻魔女的禮物 II): NOT fully read",
+ "kind": "forced",
+ "slot": null,
+ "stub": false,
+ "leader": {
+  "name": null,
+  "card": null,
+  "skill": "聖果使命"
+ },
+ "members": [],
+ "helper": {
+  "mode": "forced",
+  "card": null,
+  "name": null,
+  "accept": [],
+  "rule": "The game forces the ally. No 我的隊伍 tab.",
+  "note": "No member dialog was opened: names, card numbers and actives are unread. The leader is a Light card (frame 125-after.png)."
+ },
+ "battle_hp": [
+  {
+   "value": 38633,
+   "where": "戰鬥準備 team HP (生命力)",
+   "source": "phone/screenshots/relic-list/125-after.png; phone/screenshots/arena-task/RELIC-LIST-REPORT.md"
+  },
+  {
+   "value": 5795400,
+   "where": "battle HP in stage 進獻魔女的禮物 II (STATUS of stage 1)",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md (s1 STATUS)"
+  }
+ ],
+ "read": {
+  "date": "2026-12-13",
+  "frames": [
+   "phone/screenshots/relic-list/125-after.png (戰鬥準備 leader page, first screen only)"
+  ],
+  "text_complete": false,
+  "gaps": [
+   "NOT READ by the rule: no TEAM page, no 戰友技能 tab, no 隊伍技能 tab, no member dialogs, no section count. The leader text was read on its first screen only; the panel continues below 「增加 10 連擊」.",
+   "Card names, card numbers, actives and CDs of all members: unread.",
+   "Do not assume this team changes nothing on the board: read it in full before the next stage with P4."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "聖果使命 (first screen of the leader panel; [..] = icons that are not text)",
+    "text": "隊伍成員 ① 攻擊力 150 倍 ② 生命力及回復力 5 倍",
+    "source": "phone/screenshots/relic-list/125-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "聖果使命 (first screen of the leader panel; [..] = icons that are not text)",
+    "text": "[icon]成員 ① 回復力 4 倍 ② 無視 [icon]反首消符石盾",
+    "source": "phone/screenshots/relic-list/125-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "聖果使命 (first screen of the leader panel; [..] = icons that are not text)",
+    "text": "[icon]，[icon]及[icon]成員攻擊力及回復力 6 倍",
+    "source": "phone/screenshots/relic-list/125-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "聖果使命 (first screen of the leader panel; [..] = icons that are not text)",
+    "text": "所有符石 [icon] 兼具 100% [icon]成員屬性符石效果",
+    "source": "phone/screenshots/relic-list/125-after.png",
+    "reading": "frame"
+   },
+   {
+    "title": "聖果使命 (first screen of the leader panel; [..] = icons that are not text)",
+    "text": "每消除 1 組隊伍成員屬性或心符石 (上限至 3 組) … 增加 10 連擊 (Ex. Combo、Combo) (上限 … ; the panel is cut here)",
+    "source": "phone/screenshots/relic-list/125-after.png",
+    "reading": "frame"
+   }
+  ],
+  "ally": [],
+  "team_skill": [],
+  "actives": []
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "unread",
+   "source": "not read",
+   "value": 0
+  },
+  "touch_conversion": {
+   "status": "unread",
+   "source": "not read",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "not read: the team pages were never opened"
+  },
+  "turn_end_conversion": {
+   "status": "unread",
+   "source": "not read",
+   "mode": "none",
+   "when": "never",
+   "result": "not read"
+  },
+  "badge": {
+   "status": "unread",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md (stage 1: plain moves were enough; the boards were not described as badge boards)",
+   "expected": false,
+   "emblem": "none",
+   "count": 0,
+   "note": "unknown"
+  },
+  "runes_carry_all_effects": {
+   "status": "text only",
+   "source": "phone/screenshots/relic-list/125-after.png (leader panel: 所有符石 兼具 100% 成員屬性符石效果, the icons are not text)",
+   "percent": 100,
+   "scope": "所有符石 100% of the effects of the member attribute shown by an icon"
+  },
+  "combo_bonuses": [
+   {
+    "what": "每消除 1 組隊伍成員屬性或心符石 (上限至 3 組)：增加 10 連擊 (the line is cut)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/relic-list/125-after.png",
+    "note": "the rest of the line is not read"
+   }
+  ]
+ },
+ "ignores": {
+  "proven": [],
+  "greyed_only": [],
+  "proven_not": [],
+  "note": "The leader text says members of one type ignore 反首消符石盾; the rest of the text is unread. Nothing observed."
+ },
+ "prep": {
+  "label": null,
+  "markers": [
+   "DEFAULT TEAM"
+  ],
+  "leader_skill": "聖果使命",
+  "leader_cards": [],
+  "helper_cards": []
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": null,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "Plain moves were enough in stage 進獻魔女的禮物 II (enemies 掃帚精靈 HP 100, ATK 100). Not a proof that the team changes nothing."
+ },
+ "actives": [],
+ "never": [
+  {
+   "rule": "Do not play a stage with this team before its text is read in full (reading rule).",
+   "why": "text_complete is false; the tools refuse the profile unless --team-incomplete-ok.",
+   "source": "phone/screenshots/arena-task/RELIC-LIST-REPORT.md"
+  }
+ ],
+ "results": [
+  {
+   "where": "Stage 進獻魔女的禮物 II (30 stamina, 1 per week)",
+   "outcome": "cleared",
+   "note": "6 moves (spin.sh and 1 hand move); +1 Magic Stone (8 to 9).",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md"
+  }
+ ]
+}

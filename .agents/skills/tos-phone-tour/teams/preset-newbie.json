@@ -1,0 +1,541 @@
+{
+ "version": 1,
+ "id": "preset-newbie",
+ "name": "預設隊伍 新手適用 (leader 變量釋義 ‧ 莫里亞蒂, skill 魔女的詛咒)",
+ "kind": "preset",
+ "slot": null,
+ "stub": false,
+ "leader": {
+  "name": "變量釋義 ‧ 莫里亞蒂",
+  "card": null,
+  "skill": "魔女的詛咒"
+ },
+ "members": [
+  {
+   "slot": 2,
+   "name": "卓識斷症 ‧ 華生",
+   "card": null
+  },
+  {
+   "slot": 3,
+   "name": "心理觀測 ‧ 克拉克",
+   "card": null
+  },
+  {
+   "slot": 4,
+   "name": "萌鴨緝凶 ‧ 柯南道爾",
+   "card": null
+  },
+  {
+   "slot": 5,
+   "name": "午茶前推理 ‧ 阿嘉莎",
+   "card": null
+  }
+ ],
+ "helper": {
+  "mode": "forced",
+  "card": null,
+  "name": "變量釋義 ‧ 莫里亞蒂",
+  "accept": [],
+  "rule": "The preset forces its ally (a second copy of the leader). Nothing to choose; the dialog name decides if a list is shown.",
+  "note": "Card numbers are not shown on the preset pages (SAT-REPORT: page id 10774 / 10773). The spelling 變量釋義 is from the SAT table; the s4 transcript wrote 變量義, 卓識症, 萌緝凶 (OCR dropped characters)."
+ },
+ "battle_hp": [
+  {
+   "value": 23785,
+   "where": "戰鬥準備 team HP of the preset (ATK Water 1,822, Fire 2,009, Wood 2,053, Light 4,362, Dark 2,110)",
+   "source": "phone/screenshots/arena-task/SAT-REPORT.md (B. Preparation)"
+  },
+  {
+   "value": 611497,
+   "where": "battle HP in stage AST的最強王牌 and in 淪喪於光芒 地獄級",
+   "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md; phone/screenshots/arena-task/SAT-REPORT.md"
+  }
+ ],
+ "read": {
+  "date": "2026-12-13",
+  "frames": [
+   "phone/screenshots/preset-run/s4/ (lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg, team2/)",
+   "phone/screenshots/sat-1212/preset/ (c1..c6 member dialogs, team-skill-a..c.png)",
+   "phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png",
+   "phone/screenshots/sat-1212/219-after.png (戰鬥準備 with the 預設隊伍 tab)"
+  ],
+  "text_complete": false,
+  "gaps": [
+   "5 of 8 active entries are cut OCR lines or English summaries (reading ocr / summary), e.g. 阿嘉莎 \"not read further\" in s4; the leader and team skill text is complete, the actives are not.",
+   "Actives of 華生 ACT I, 柯南道爾 and 阿嘉莎 are cut OCR lines (reading ocr / summary); the full dialog text was not transcribed. 莫里亞蒂 ACT I and ACT II conditions beyond the quoted lines are in the frames only.",
+   "The tab 以[莫里亞蒂]作隊長 line 1 names its members by icons, not text: the condition 「[M]，[種族]及[人類]成員」 is read from icons."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "魔女的詛咒 (leader and ally the same)",
+    "text": "[M]及[人類]成員：① 攻擊力、生命力及回復力 1.3 倍 ② 無視敵人防禦力",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "魔女的詛咒 (leader and ally the same)",
+    "text": "[M]，[種族]及[人類]成員：① 攻擊力 15 倍 ② 生命力及回復力 3.9 倍 ③ 對敵人的傷害 4.28 倍",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "魔女的詛咒 (leader and ally the same)",
+    "text": "每消除 1 組符石：隊伍成員攻擊力增加 0.3 倍 (上限至 2.5 倍)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg)",
+    "reading": "frame"
+   }
+  ],
+  "ally": [
+   {
+    "title": "戰友技能 (second 莫里亞蒂)",
+    "text": "the same card as the leader: the 戰友技能 tab shows 魔女的詛咒 again",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg)",
+    "reading": "summary"
+   }
+  ],
+  "team_skill": [
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "[M]，[種族]及[人類]成員無視 指定形狀盾、攻前盾及固定連擊盾",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "隊伍成員 ① 無視 燃燒及黏腐 ② 對敵人的傷害 4.28 倍",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "移動符石時間 必延 5 秒",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "所有符石兼具 100% [M]成員屬性符石效果；所有種族符石兼具 100% 所有種族符石效果；一步一傷傷害減至 0",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "發動角色符石：回合結束時：將所有符石轉化為固定版面符石 (五屬[人類]強化符石)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "消除[+]：完全回復生命力",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "每消除 20 粒符石 (上限至 40 粒)：回合結束時：[M]成員技能 CD - 1 (上限 - 2)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "進場及首回合結束時：[M]成員技能 CD - 5",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "回合開始時或我方發動攻擊前：隊長對敵人造成 2500 萬點木屬性的傷害 1 次 (此傷害無視強化突破及防禦力)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長",
+    "text": "消除符石後：增加 9 連擊 (Ex. Combo、Combo)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作成員",
+    "text": "隊中有[華生]：達成[莫里亞蒂]隊伍技能擊斃五屬敵人條件",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長，並以[M]角色作戰友",
+    "text": "戰鬥中擊斃木屬性敵人：回合結束時：[M]成員進入 2 回合亢奮狀態",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長，並以[M]角色作戰友",
+    "text": "戰鬥中擊斃光屬性敵人：獲得 111,111 點護盾 ‧ 抵禦",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長，並以[M]角色作戰友",
+    "text": "戰鬥中擊斃水屬性敵人：我方所受敵人的傷害減少 39%；每首批消除 1 粒符石 (上限至 30 粒)：增加 1 連擊 (Combo) (上限增加 30)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長，並以[M]角色作戰友",
+    "text": "戰鬥中擊斃火屬性敵人：隊伍成員攻擊力 1.5 倍；消除符石後：隊長以隊伍成員的總攻擊力的 1.5 倍對敵人後追打無屬性攻擊 1 次",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[莫里亞蒂]作隊長，並以[M]角色作戰友",
+    "text": "戰鬥中擊斃暗屬性敵人：隊伍成員對置身冥控狀態的敵人的傷害 2 倍；每進入下一層數 (Wave) 時：使敵人進入冥控狀態，持續 2 回合 (使敵人無法行動)",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以 ≥ 3 個[M]角色作成員，並以[莫里亞蒂]作成員",
+    "text": "進場時，儲滿龍脈儀",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[龍刻]角色作成員",
+    "text": "(裝備了龍刻武裝) 成員為[龍刻]成員；回合結束時 (需要消除符石)：[…][龍刻]成員技能 CD - 1；進場時：(裝備了龍刻武裝) 成員技能 CD 變為 0",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (frames phone/screenshots/preset-run/s4/lead-*, ally-*, tm-0..19, L1.jpg, L2.jpg, T2-T6.jpg); phone/screenshots/arena-task/SAT-REPORT.md (relic: battle menu 隊伍資訊 TEAM page, frames phone/screenshots/sat-1212/relic/team-p2a.png, team-p2b.png)",
+    "reading": "frame"
+   }
+  ],
+  "actives": [
+   {
+    "member": "莫里亞蒂",
+    "name": "元素魔咒 (ACT I, CD 5)",
+    "text": "…灼熱地型傷害轉化為生命力…",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (OCR, cut)",
+    "reading": "ocr"
+   },
+   {
+    "member": "莫里亞蒂",
+    "name": "元素魔咒 (ACT I) key lines",
+    "text": "team members ignore 連擊相等盾, 反首消符石盾 and 符石連擊零化; damage to the enemy x2.5; then choose ONE of 5 attributes (水 火 木 光 暗)",
+    "source": "phone/screenshots/arena-task/SAT-REPORT.md (preparation table, English paraphrase of the dialog)",
+    "reading": "summary"
+   },
+   {
+    "member": "莫里亞蒂",
+    "name": "烏鴉的低語 (ACT II, CD 4)",
+    "text": "點選場上的符石 2 次 (需達成隊伍技能擊斃五屬敵人條件): 移除第 1 次點選的種類符石，掉落第 2 次點選的種類[人類]符石；移動符石時 …；此技能 CD - 3 …",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (OCR)",
+    "reading": "ocr"
+   },
+   {
+    "member": "華生",
+    "name": "生命之觸 (ACT I, CD 6)",
+    "text": "2 回合內 隊伍成員攻擊力 3 倍；掉落的 …",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (OCR, cut); phone/screenshots/arena-task/SAT-REPORT.md (members ignore 起結有序, dropped Wood and Heart runes become 加護)",
+    "reading": "ocr"
+   },
+   {
+    "member": "華生",
+    "name": "靈魂重生 (ACT II, CD 6)",
+    "text": "將場上的符石變回原始模樣；將所有符石轉化為強化符石；點選隊長以外成員直行 1 次：隊長與點選的直行成員交換位置",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (OCR; the swap line also seen on the relic run, phone/screenshots/arena-task/SAT-REPORT.md lesson 2)",
+    "reading": "ocr"
+   },
+   {
+    "member": "克拉克",
+    "name": "心靈導引 (CD 6)",
+    "text": "[暗]暗屬性，[M]及[人類]成員進入 2 回合亢奮狀態；引爆隊長及戰友直行符石，掉落該直行成員屬性種族強化符石",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (OCR)",
+    "reading": "ocr"
+   },
+   {
+    "member": "柯南道爾",
+    "name": "惡意感知 (CD 6)",
+    "text": "可發動技能角色數目 ≥ 2 方可發動此技能；點選成員直行符石 1 次 …；點選的直行成員 … 轉化為 … 生命力",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (OCR, cut); phone/screenshots/arena-task/SAT-REPORT.md (poison immunity and follow-ups)",
+    "reading": "ocr"
+   },
+   {
+    "member": "阿嘉莎",
+    "name": "甜點的啟示 (CD 6)",
+    "text": "1 回合內 自身攻擊力 6 倍，所受傷害 - 66%；(leader) 移動符石後 +6 連擊；(leader) 效果 2 回合",
+    "source": "phone/screenshots/arena-task/SAT-REPORT.md (preparation table, paraphrase)",
+    "reading": "summary"
+   }
+  ]
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (「移動符石時間 必延 5 秒」)",
+   "value": 5
+  },
+  "touch_conversion": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (what changes the BOARD: 1. no touch rule)",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "No touch rule in this team. 華生 靈魂重生 converts all runes to enhanced once, it does not touch-convert."
+  },
+  "turn_end_conversion": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (team skill 發動角色符石：回合結束時 ...); phone: only \"it does not fire on every turn\" (phone/screenshots/arena-task/PRESET-RUN-REPORT.md: boards of stage AST stayed plain). The enhanced runes after the 靈魂重生 cast (phone/screenshots/arena-task/SAT-REPORT.md) are the effect of that active, NOT proof of the fixed board.",
+   "mode": "fixed_board",
+   "when": "after_character_runes",
+   "result": "發動角色符石：回合結束時：將所有符石轉化為固定版面符石 (五屬[人類]強化符石). Fires only after 角色符石; the plain boards of stage AST show it does not fire every turn."
+  },
+  "badge": {
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md (stage AST: boards stayed plain); phone/screenshots/arena-task/SAT-REPORT.md (relic: enhanced runes after the cast)",
+   "expected": false,
+   "emblem": "eye",
+   "count": 0,
+   "note": "Plain boards by default. Enhanced eye-badge runes only after an active that makes enhanced runes (華生 靈魂重生, 克拉克 心靈導引 for the member columns)."
+  },
+  "runes_carry_all_effects": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md (所有符石兼具 100% [M]成員屬性符石效果)",
+   "percent": 100,
+   "scope": "所有符石 100% of the effects of the [M] member attribute; 所有種族符石 100% of all race rune effects"
+  },
+  "combo_bonuses": [
+   {
+    "what": "消除符石後：增加 9 連擊",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md",
+    "note": "W2 of stage AST had 全消木盾 and a ≥12 連擊盾: 4 plain moves did nothing, --clear-all g then did 4 to 8 percent per move; which of the two shields blocked was not isolated, so the +9 was never tested against a combo shield."
+   },
+   {
+    "what": "戰鬥中擊斃水屬性敵人：每首批消除 1 粒符石增加 1 連擊 (上限增加 30)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md",
+    "note": "not observed"
+   }
+  ]
+ },
+ "ignores": {
+  "proven": [
+   {
+    "key": "shape-shield",
+    "item": "指定形狀盾 (leader 莫里亞蒂)",
+    "evidence": [
+     "phone/screenshots/arena-task/SAT-REPORT.md relic wave 6 bar 2 (撒達, exact shape of dragon runes + GO/END): one 16-move route, first batch 2 combos, shape not followed, boss dead (the swap back to 莫里亞蒂 as leader had been cast)"
+    ],
+    "note": "One case on a relic boss. The tools do not read this team as greyed icons (no arena run); no relax is wired for this profile beyond the key."
+   }
+  ],
+  "greyed_only": [],
+  "proven_not": [],
+  "note": "Texts name 指定形狀盾, 攻前盾, 固定連擊盾, 燃燒, 黏腐 (members of the three listed types); only the shape case was seen working. 攻前盾 and 固定連擊盾 were never met in a recorded wave of this team."
+ },
+ "prep": {
+  "label": null,
+  "markers": [
+   "DEFAULT TEAM"
+  ],
+  "leader_skill": "魔女的詛咒",
+  "leader_cards": [],
+  "helper_cards": []
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": null,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "Plain combo moves with many groups (each group +0.3x ATK up to 2.5x). The move time +5 s is text only and is not added to the move time of the tools. The stage waves needed --clear-all g, --first-wave-no l/w, --first-attr-combos 5+: those come from the stage plan, not from the team."
+ },
+ "actives": [
+  {
+   "member": "莫里亞蒂",
+   "name": "元素魔咒 (ACT I)",
+   "cd_full": 5,
+   "cd_at_entry": [
+    {
+     "place": "relic",
+     "cd": "0/5 ready, read at wave 4 after the game auto-played waves 1 to 3: NOT an entry value",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": "then choose ONE of 5 attributes"
+   },
+   "answers": [
+    "連擊相等盾, 反首消符石盾, 符石連擊零化 (text)"
+   ],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "莫里亞蒂",
+   "name": "烏鴉的低語 (ACT II)",
+   "cd_full": 4,
+   "cd_at_entry": [
+    {
+     "place": "relic",
+     "cd": "0/4 ready, read at wave 4 (not an entry value)",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "rune",
+    "taps": 2,
+    "note": "tap 2 runes on the board; needs 達成隊伍技能擊斃五屬敵人條件"
+   },
+   "answers": [
+    "states 電擊, 風化, 凍結, 石化, 凝結, 弱化, 化血, 爆破炸彈 removed from touched runes (text)"
+   ],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "華生",
+   "name": "生命之觸 (ACT I)",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "relic",
+     "cd": "0/6 ready, read at wave 4 (not an entry value)",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [
+    "起結有序 for the members for 2 turns (text)"
+   ],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "華生",
+   "name": "靈魂重生 (ACT II)",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "relic",
+     "cd": "0/6 ready at wave 4 (not an entry value); cast live on the relic",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    },
+    {
+     "place": "stage",
+     "cd": "CD 0/6 ready in stage AST (not cast)",
+     "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "column",
+    "taps": 1,
+    "note": "ONE column tap swaps the leader with that column member (selection prompt: hand pointing, grid lines)"
+   },
+   "answers": [
+    "all enhanced (relic W2 and 恩莉兒 bar 2: 同時消除 水火木 強化符石)"
+   ],
+   "never_cast_live": false,
+   "note": "SWAPS THE LEADER: the first swap made 克拉克 the leader and switched the team skill off (SAT lesson 2). Cast it only if the plan swaps 莫里亞蒂 back before the kill (a second cast)."
+  },
+  {
+   "member": "克拉克",
+   "name": "心靈導引",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "relic",
+     "cd": "0/6 ready, read at wave 4 (not an entry value)",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "柯南道爾",
+   "name": "惡意感知",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "relic",
+     "cd": "cast live (CD 5/6 afterwards; the value before the cast was read at wave 4)",
+     "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "column",
+    "taps": 1,
+    "note": "ONE column tap (selection prompt)"
+   },
+   "answers": [
+    "poison 90% (relic 撒達 bar 2: immunity 3 turns)"
+   ],
+   "never_cast_live": false,
+   "note": "needs 2 members able to act"
+  },
+  {
+   "member": "阿嘉莎",
+   "name": "甜點的啟示",
+   "cd_full": 6,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "0/6 ready in stage AST",
+     "source": "phone/screenshots/preset-run/s4/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [
+    "damage per move (self ATK x6, -66 percent damage taken, +6 combos)"
+   ],
+   "never_cast_live": false,
+   "note": "Cast 4 times in stage AST: it about doubled the damage per move (an estimate). No board change, no prompt."
+  }
+ ],
+ "never": [
+  {
+   "rule": "Never swap the leader: keep 莫里亞蒂 as the leader (no 華生 靈魂重生 without the swap back before the kill).",
+   "why": "her team skill (ignores, +5 s, +9 combos, 25 million Wood per turn) is the damage of the team.",
+   "source": "phone/screenshots/arena-task/SAT-REPORT.md (lesson 2)"
+  },
+  {
+   "rule": "Do not swap the leader with a hand tap on the selection prompt by accident: after a cast capture and look for the pointing hand and the grid lines.",
+   "why": "a tap on the hand cell was the swap tap (relic W4 bar 2).",
+   "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+  },
+  {
+   "rule": "Do not expect a fixed board on every turn.",
+   "why": "it fires only after 角色符石; the plain boards of stage AST stayed plain.",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md"
+  }
+ ],
+ "results": [
+  {
+   "where": "Stage AST的最強王牌 (40 stamina, 4 battles)",
+   "outcome": "cleared",
+   "note": "about 75 moves (spin.sh and commander moves), 阿嘉莎 cast 4 times, HP never under 72 percent, +1 Magic Stone.",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md"
+  },
+  {
+   "where": "淪喪於光芒 地獄級 (relic, 6 waves)",
+   "outcome": "cleared",
+   "note": "with 華生 靈魂重生 twice (swap and swap back) and 柯南道爾 惡意感知.",
+   "source": "phone/screenshots/arena-task/SAT-REPORT.md"
+  }
+ ]
+}

@@ -40,3 +40,6 @@ RESEARCH A STAGE
 
 STAGE-PLAN WORKFLOW
 Before entry find or write a stage plan for the exact stage and difficulty, validate it with stage_plan.py, and compare cost, team, helper and wave rules with the live preview and the user's approval. A plan never authorizes a skill or a new entry. Play a verified wave with turn.py --plan (see turn.py --help).
+
+TEAM PROFILE FIELD (work order 87)
+Optional plan fields `team_profile` (the id of `teams/ID.json`; stage_plan.py checks that the file exists) and `use_team_ignores` (true = relax the PROVEN ignores of that team, default strict; needs team_profile). `turn.py --plan` takes the profile from the plan (an unequal `--team` is refused). `team` stays the free-text expected team of the stage. See `team_profile.py --help`.

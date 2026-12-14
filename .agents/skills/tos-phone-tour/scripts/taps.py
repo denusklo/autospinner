@@ -76,7 +76,7 @@ def take_options(args):
     rest, found, i = [], {}, 0
     while i < len(args):
         a = args[i]
-        if '=' in a and a.split('=', 1)[0] in names:   # --name=value
+        if isinstance(a, str) and '=' in a and a.split('=', 1)[0] in names:   # --name=value (drag.main also gets Path objects from the tests)
             a, value = a.split('=', 1)
             if a in found:
                 raise TapError(f'{a} needs one value, once.')

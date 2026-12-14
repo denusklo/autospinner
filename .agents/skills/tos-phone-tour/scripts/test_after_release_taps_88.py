@@ -47,6 +47,10 @@ class Options(unittest.TestCase):
         self.assertEqual(spec.slots, (1, 2, 6))
         self.assertEqual(tp_taps.take_options(['RUN'])[1], None)
 
+    def test_path_arguments_pass_through(self):   # drag.main gets Path objects from the tests (a TypeError of the first version)
+        rest, spec = tp_taps.take_options([Path('run'), Path('ref.png'), Path('plan.txt')])
+        self.assertEqual((rest, spec), ([Path('run'), Path('ref.png'), Path('plan.txt')], None))
+
     def test_explicit_points_and_timing(self):
         rest, spec = tp_taps.take_options(['--after-release-taps', '90,1099 270,1050', '--tap-delay-ms=200', '--tap-gap-ms', '120', '--launch-min-groups', '3'])
         self.assertEqual((spec.points, spec.delay_ms, spec.gap_ms, spec.min_groups), (((90, 1099), (270, 1050)), 200, 120, 3))

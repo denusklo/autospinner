@@ -1,0 +1,7 @@
+# arena 2026-12-14 battle 1 wave 4 (defender 波羅斯, Light): rows read twice by the commander from arena-1214/b1c/s8.png. Shocked Light at 5,0.
+# Skill: first batch with Light = attack 0; a shocked rune that is not dissolved = no damage. Winning route (hand, cascade.py): path in b1w4c.route
+h f l h h l
+w l l h w d
+h h d w d w
+g d f g g l
+f d d g d g

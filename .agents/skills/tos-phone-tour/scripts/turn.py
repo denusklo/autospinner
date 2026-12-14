@@ -67,6 +67,7 @@ def options(args):
     p.add_argument('--move-time-ms', type=int, help='Move time of the wave in ms (default: the plan field move_time_ms, else 5000). With the touch profile it sets the route limit in cells.')
     p.add_argument('--time-cut-ms', type=int, help='Arena only (work order 72): the move time of a defender with the hourglass icon (a time cut), in ms, from 1000 to 4999, read from its skill text. The only way past that icon: a plan field or --move-time-ms is not enough. Used as the move time of that wave (the shorter of it and the move time of the run).')
     p.add_argument('--mech-read', help='Work order 75: what the operator read for ONE move of a wave with a `mechanics` field (layers=7,marked=8, flow=water, attacks=1, survives=yes). Needs --plan and --max-turns 1; without it such a wave stops with plan_handoff:<mechanic>:read.')
+    p.add_argument('--dissolve-later', help='Work order 86: the shocked rune(s) of this move, cells COL,ROW or COL,ROW+COL,ROW (the enemy skill: a shocked rune that is not dissolved = no damage, and no first-batch group of its colour). The rune must dissolve in batch 2 or later; use with --first-wave-no X. The cell changes every turn, so it holds for ONE move: needs --max-turns 1 (autospin.js --dissolve-later; no stage-plan field).')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
     # argparse normally keeps the last occurrence of a scalar option, even a weaker stop limit.
@@ -126,6 +127,9 @@ def options(args):
     a.min_total_combos = None
     a.mech = None   # work order 75: the `mechanics` field of the wave that is played (apply_wave), inert when the plan has none
     a.mech_read = mechanics.parse_read(a.mech_read)
+    if a.dissolve_later is not None:   # work order 86: a per-move reading of the operator, like --mech-read: never a field of a plan (the cell changes every turn)
+        if not re.fullmatch(r'[0-5],[0-4](?:\+[0-5],[0-4]){0,5}', a.dissolve_later, re.ASCII): raise ValueError('--dissolve-later takes cells COL,ROW or COL,ROW+COL,ROW (column 0 to 5, row 0 to 4).')
+        if a.max_turns != 1: raise ValueError('--dissolve-later holds for one move (the shocked cell changes every turn): use --max-turns 1.')
     if a.mech_read and (a.stage is None or a.max_turns != 1): raise ValueError('--mech-read holds for one move of a plan wave: use --plan and --max-turns 1.')
     if a.stage and a.wave is not None: apply_wave(a,a.wave)
     return a
@@ -2221,6 +2225,9 @@ def run_turns(a, adb, output, profile, session):
                 if ARENA:
                     with timed(record, 'defender'):
                         wave_flags = defender_flags(a, frame, record, read_waves, adb)   # a stop here is before any touch
+                    record['flags'] = wave_flags
+                if a.dissolve_later:   # work order 86: the shocked rune(s) of this move (the operator's reading); the solver plans their dissolve in batch 2 or later
+                    wave_flags = [f for f in wave_flags if not f.startswith('--dissolve-later=')] + ['--dissolve-later=' + a.dissolve_later]
                     record['flags'] = wave_flags
                 with timed(record, 'shadow'):
                     shadow(shot)

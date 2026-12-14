@@ -27,6 +27,7 @@ while (( $# )); do
     --shield-rule) pattern='^(clear_all|keep_one|keep:[1-9]|clear_none)$' ;;   # work order 74: the decision of the wave for the glass-shield (加護) runes
     --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
     --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
+    --dissolve-later) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,5}$' ;;   # work order 86: the shocked rune(s) of this move must dissolve in batch 2 or later (use with --first-wave-no X)
     --start|--end) pattern='^[0-5],[0-4]$' ;;
     --beam) pattern='^[0-9]{2,4}$' ;;
     --move-time-ms) pattern='^[1-9][0-9]{3,4}$' ;;
@@ -58,7 +59,7 @@ fi
 mech=0; for k in --l-groups --squares --colour-runes; do [[ ${seen[$k]+x} ]] && mech=$((mech+1)); done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --start --end --beam --max-path --shock-bases; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases; do
     [[ ! ${seen[$k]+x} ]] || die "A mechanic target is solved alone: remove $k."
   done
 fi

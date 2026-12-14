@@ -115,6 +115,14 @@
  *   node phone/autospin.js --first-wave-no=f,g   # first wave must NOT dissolve
  *                                                # Fire or Wood; those types may
  *                                                # still dissolve after gravity
+ *   node phone/autospin.js --dissolve-later 5,0  # work order 86: the rune of this cell (a SHOCKED rune of an arena defender) must
+ *                                                # dissolve in batch 2 or later, never in the first batch (repeatable, or x,y+x,y). Use it with
+ *                                                # --first-wave-no X (the colour of the defender): batch 1 then holds no group of X. The route never
+ *                                                # enters the cell (a touch on it ends the move). Predicted WITHOUT skyfall by the same simulation as
+ *                                                # every other result (phone/dissolve-later.js: a bounded depth-first search over the routes, rungs of
+ *                                                # 6 to 14 moves inside --search-states / --search-ms / --max-moves). Result line
+ *                                                # DISSOLVE_LATER_RESULT=5,0:batch2 ok or MISS (MISS = ABORT, no touch sent). Fewer than 3 runes of the
+ *                                                # colour on the board: DISSOLVE_LATER_STALL (cannot dissolve this turn: play a stall move without this flag).
  *     For first-wave constraints: DoraSolver tries first, TargetPlanner constructs the
  *     arrangement if the beam misses, abort only if impossible/unroutable
  *     (no touch sent on abort). --first-min-combos N = legacy alias for N+.
@@ -370,6 +378,7 @@ function manualTouch(fromFile = false) {
 const fs = require('fs');
 const path = require('path');
 const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
+const { DissolveLaterSearch, trackMarks, stallInfo } = require('./dissolve-later.js');
 const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule } = require('../algorithm.js');
 const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
 
@@ -2223,12 +2232,15 @@ const COMBO_POLICY = {
   'colour-shield': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'clear-all': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
   'start-end': {start: 'base', baseShare: 0.4, climbFrom: 5, climbShare: 0.9, climb: true, total: true},
+  // work order 86 (--dissolve-later): ONE step with the whole budget; the search of phone/dissolve-later.js keeps the best plan by total combos itself
+  'dissolve-later': {start: 'base', baseShare: 1, climb: false, total: false},
 };
 // The highest first-batch floor the climb tries for a route limit in cells (benchmark: with 23 cells 7+ in 6 of 24 boards at 1.7 million states for each miss and 8+ never;
 // with 120 cells 8+ in 15 of 28 plain boards).
 const policyCeiling = limit => limit === null || limit >= 60 ? 9 : limit >= 40 ? 8 : 6;
 function policyKind(args) {
   const has = name => args.some(a => a === name || a.startsWith(name + '='));
+  if (has('--dissolve-later')) return 'dissolve-later';   // work order 86: its own search ranks the plans (combos, then moves); no floor climb
   if (has('--clear-all')) return 'clear-all';
   if (has('--start') || has('--end')) return 'start-end';
   if (has('--first-wave-have') || has('--first-wave-no') || has('--first-wave-have-enhanced') || has('--shield-rule')) return 'colour-shield';
@@ -2376,7 +2388,7 @@ async function mainSolve() {
       /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
-      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || s === '--ladder')) {
+      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2620,6 +2632,15 @@ async function mainSolve() {
       return v == null ? [] : String(v).split('+').map(s => parseCellStr(flag, s));
     });
     for (const p of cellListArg('--stop-cell')) cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
+    // Work order 86: --dissolve-later x,y: the rune of this cell must dissolve in batch 2 or later. The route never enters it (a touch on a
+    // shocked rune ends the move), so the cell is neither picked up nor swapped; the rune dissolves normally.
+    const dissolveLaterCells = [];
+    for (const p of cellListArg('--dissolve-later')) {
+      if (dissolveLaterCells.some(q => q.x === p.x && q.y === p.y)) continue;
+      dissolveLaterCells.push(p);
+      cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.NO_PICKUP | CELL_FLAGS.NO_SWAP;
+    }
+    if (dissolveLaterCells.length) console.log('[TOS] DISSOLVE_LATER_CELLS=' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join(' ') + ' (the rune of each cell must dissolve in batch 2 or later; the route never enters it)');
     for (const p of cellListArg('--enhanced-cell')) cells[p.y][p.x].enhanced = true;
     const touchEndsCells = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (((c.flags ?? 0) & CELL_FLAGS.TOUCH_ENDS) !== 0) touchEndsCells.push(`${gx},${gy}`); }));
@@ -3390,6 +3411,16 @@ async function mainSolve() {
         ...extra,
     });
 
+    // Work order 86: --dissolve-later has its own search (phone/dissolve-later.js); these modes build the plan another way and are refused.
+    if (dissolveLaterCells.length > 0) {
+      const unsupported = [['--rearrange', rearrangeMode], ['--convert', convertType !== null], ['--fire-route', fireRoute > 0], ['--first-combos max', maxMode],
+        ['--first-runes', minFirstRunes > 0], ['--want-group', wantGroupType !== null], ['--first-wave-have-enhanced', enhancedOn]].filter(([, on]) => on).map(([n]) => n);
+      if (unsupported.length) {
+        console.log(`[TOS] ABORT=dissolve-later-unsupported ${unsupported.join(', ')} cannot be combined with --dissolve-later (no touch sent)`);
+        return;
+      }
+    }
+
     if (rearrangeMode) {
       // No path/moves/startX/startY (there is no single drag) — sol carries
       // only the fields the SHARED post-solve gates below actually read
@@ -3512,6 +3543,30 @@ async function mainSolve() {
         };
         engine = plannerEngine ?? `RearrangeSolver(drags=${rearrangeDrags.length},movable=${result.movableCells.length})`;
       }
+    } else if (dissolveLaterCells.length > 0) {
+      // Work order 86: the plan comes from the search of phone/dissolve-later.js (below, after planMissed). The first search is empty here: no route yet.
+      for (const p of dissolveLaterCells) {
+        const at = priorityCells.findIndex(q => q.x === p.x && q.y === p.y);
+        if (at >= 0) { priorityCells.splice(at, 1); console.log(`[TOS] DISSOLVE_LATER_PRIORITY=${p.x},${p.y} had a first-batch priority (electric or iced mark): dropped, this rune must dissolve LATER`); }
+      }
+      const stalls = [];
+      for (const p of dissolveLaterCells) {
+        const info = stallInfo(board, p, { twoMatch, noSolvableTypes, FROZEN, baseType });
+        if (info.why) stalls.push({ p, info });
+      }
+      if (stalls.length) {
+        for (const { p, info } of stalls) {
+          const name = info.type >= 0 ? TYPE_NAMES[info.type] : '?';
+          const reason = info.why === 'few' ? `the board has ${info.count} ${name} runes and a group needs ${info.need}`
+            : info.why === 'frozen' ? 'the rune is frozen (a frozen rune never dissolves in one drag)' : `${name} is a blocked colour this turn (--no-solvable)`;
+          console.log(`[TOS] DISSOLVE_LATER_STALL=${p.x},${p.y} ${name}:${info.count}/${info.need} (${reason}: the marked rune cannot dissolve this turn)`);
+        }
+        console.log('[TOS] DISSOLVE_LATER_RESULT=' + stalls.map(({ p }) => `${p.x},${p.y}:stall`).join(' ') + ' MISS');
+        console.log('[TOS] ABORT=dissolve-later-stall no damage is possible this turn: play a STALL move instead (run again without --dissolve-later, keep --first-wave-no; no damage this turn) (no touch sent)');
+        return;
+      }
+      sol = {startX: 0, startY: 0, path: [{x: 0, y: 0}], moves: [], score: 0, comboCount: 0, firstCombos: 0, firstAttrCombos: 0, firstRunes: 0, firstClearedByType: Array(6).fill(0), chains: 0, board: board.clone()};
+      engine = 'DissolveLaterSearch';
     } else if (minFirstRunes > 0) {
       sol = await solveDoraParallel(board, {
         beamWidth: Number(argValue('--beam') ?? 200),
@@ -3606,6 +3661,10 @@ async function mainSolve() {
       return firstWaveHaveTypes.some(t => sim.firstClearedByType[t] === 0) || sim.reserveViolated;
     };
 
+    // Work order 86: every --dissolve-later rune must dissolve in batch 2 or later (the plan's own drag board, no skyfall).
+    const dissolveLaterSimOptions = { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes };
+    const dissolveLaterMissed = (s = sol) => dissolveLaterCells.length > 0 && !trackMarks(s.board, dissolveLaterCells, dissolveLaterSimOptions).batchOf.every(b => b >= 2);
+
     const shieldRuleMissed = (s = sol) => {
       if (shieldRule === null) return false;
       return !shieldRuleOk(BoardSimulator.resolve(s.board, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null }));
@@ -3625,7 +3684,7 @@ async function mainSolve() {
     // result stands as-is (same "no dedicated planner yet" scope decision
     // documented on wantGroupType).
     // Work order 61: the planner builds target boards from plain colours and knows no enhanced identity: it never runs with the enhanced demand.
-    if (!rearrangeMode && !maxMode && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
+    if (!rearrangeMode && !maxMode && dissolveLaterCells.length === 0 && minFirstRunes === 0 && firstWaveHaveEnhancedTypes.length === 0 && ((minFirstArg > 0 && missesTarget()) || attrMissesTarget() || clearAllMissed() || firstWaveNoMissed() || firstWaveHaveMissed())) {
       // plannerBeam is a CEILING: solveClearAllParallel escalates internally
       // (300 -> 2000 -> 8000 -> ... up to this value), so it stays fast on
       // easy/no-pin cases (routes at 300) while still succeeding on a
@@ -3674,6 +3733,7 @@ async function mainSolve() {
       if (minFirstRunes > 0 && (exactRunesMode ? s.firstRunes !== minFirstRunes : s.firstRunes < minFirstRunes)) why.push('first-runes');
       if (clearAllMissed(s)) why.push('clear-all');
       if (firstWaveNoMissed(s)) why.push('first-wave-no');
+      if (dissolveLaterMissed(s)) why.push('dissolve-later');
       if (firstWaveHaveMissed(s)) why.push('first-wave-have');
       if (firstWaveHaveEnhancedMissed(s)) why.push('first-wave-have-enhanced');
       if (shieldRuleMissed(s)) why.push('shield-rule');
@@ -3685,8 +3745,55 @@ async function mainSolve() {
       }
       return why.length ? why.join(',') : null;
     };
+    // ---- Work order 86: --dissolve-later (phone/dissolve-later.js) ----
+    // A depth-first search over the routes (rungs of 6 to 14 moves, cut to --max-moves), inside the same work budget (--search-states, --search-ms).
+    // Each rung returns its best plans (total combos, then fewer moves); a plan counts when planMissed says null (every other demand and floor).
+    // The first rung with such a plan is followed by ONE more rung (a longer route may have more combos); the best plan of both is played.
+    if (dissolveLaterCells.length > 0) {
+      const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
+      const dlOptions = {
+        sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
+        minFirstCombos: minFirstArg, exactFirstCombos: exactMode, minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
+        startCells, endCells, avoidEndCells, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
+        marks: dissolveLaterCells,
+      };
+      const depths = [...new Set([6, 8, 10, 12, 14].map(capPath))];
+      const byCombosThenMoves = (a, b) => (b.comboCount - a.comboCount) || (a.moves.length - b.moves.length);
+      let used = 0, stopped = null, best = null, bestDepth = 0, firstMetAt = -1, shortest = null;
+      console.log(`[TOS] DISSOLVE_LATER_SEARCH rungs=${depths.join('/')} moves, work budget ${searchStates} states${searchMs > 0 ? ` and ${searchMs} ms` : ''}, route limit ${Number.isFinite(maxMoves) ? maxMoves + ' moves' : 'none'}`);
+      for (let i = 0; i < depths.length; i++) {
+        if (firstMetAt >= 0 && i > firstMetAt + 1) break;
+        if (used >= searchStates) { stopped = 'states'; break; }
+        if (Date.now() > deadline) { stopped = 'time'; break; }
+        const dls = new DissolveLaterSearch(board, {...dlOptions, maxStates: searchStates - used, deadline});
+        const cands = dls.run(depths[i]);
+        used += dls.stats.states;
+        const good = cands.filter(c => planMissed(c) === null).sort(byCombosThenMoves)[0] ?? null;
+        if (!shortest) shortest = cands.slice().sort(byCombosThenMoves)[0] ?? null;
+        console.log(`[TOS] DISSOLVE_LATER_RUNG moves<=${depths[i]} result=${good ? 'met' : cands.length ? 'short' : 'none'} candidates=${cands.length}${good ? ` combos=${good.comboCount} first=${good.firstCombos} moves=${good.moves.length}` : ''} states=${dls.stats.states}${dls.stats.stopped ? ' stopped_by=' + dls.stats.stopped : ''}`);
+        if (dls.stats.stopped) stopped = dls.stats.stopped;
+        if (good) {
+          if (firstMetAt < 0) firstMetAt = i;
+          if (best === null || byCombosThenMoves(good, best) < 0) { best = good; bestDepth = depths[i]; }
+        }
+        if (dls.stats.stopped) break;
+      }
+      step0Work += used;
+      console.log(`[TOS] DISSOLVE_LATER_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''}${best ? ' result=found' : ' result=not-found'}`);
+      if (best) { sol = best; engine = `DissolveLaterSearch(moves<=${bestDepth})`; }
+      else if (shortest) {
+        // Plans exist that dissolve the marked rune later and meet the colour demands, but not a floor of the call (planMissed says which): played as it is.
+        sol = shortest; engine = 'DissolveLaterSearch(floor short)';
+        console.log(`[TOS] NOT_FOUND a plan that also meets: ${planMissed(shortest)} (a plan that dissolves the marked rune later is used; ${stopped ? 'the ' + stopped + ' limit of the search was reached' : 'every rung ran'})`);
+      } else {
+        console.log(`[TOS] NOT_FOUND no route of at most ${depths[depths.length - 1]} moves dissolves ${dissolveLaterCells.map(p => `${p.x},${p.y}`).join(' ')} in batch 2 or later with no ${firstWaveNoTypes.length ? firstWaveNoTypes.map(t => TYPE_NAMES[t]).join('/') : 'banned colour'} in batch 1 (${stopped ? 'the ' + stopped + ' limit of the search was reached: not a proof' : 'every rung ran: none exists inside this route length'})`);
+        console.log('[TOS] DISSOLVE_LATER_RESULT=' + dissolveLaterCells.map(p => `${p.x},${p.y}:none`).join(' ') + ' MISS');
+        console.log('[TOS] ABORT=dissolve-later no route found (no touch sent; play a STALL move without --dissolve-later, or raise --max-moves / --search-states)');
+        return;
+      }
+    }
     let workUsed = step0Work;   // states of the first search and of the ladder (the --total-combos max rungs start from here)
-    if (!rearrangeMode && !maxMode) {
+    if (!rearrangeMode && !maxMode && dissolveLaterCells.length === 0) {
       const miss0 = planMissed(sol);
       if (miss0 !== null) {
         const planNote = s => `first=${s.firstCombos} combos=${s.comboCount} moves=${s.moves.length}`;
@@ -3803,7 +3910,7 @@ async function mainSolve() {
     // goes to wider rungs that rank TOTAL combos first (then fewer moves, then weight). A rung's plan replaces the plan only when it
     // meets every other demand (planMissed) and has more total combos, or as many with fewer moves. The beam steers as before; the
     // only change is the order among finished states, so a plan that exists is never lost.
-    if (maxTotalMode && !rearrangeMode && !maxMode) {
+    if (maxTotalMode && !rearrangeMode && !maxMode && dissolveLaterCells.length === 0) {
       const deadline = searchMs > 0 ? t0 + searchMs : Infinity;
       let used = workUsed, stopped = null, rungsRun = 0;
       const startCombos = sol.comboCount;
@@ -4052,6 +4159,19 @@ async function mainSolve() {
       if (hit.length > 0) {
         console.log('[TOS] ABORT=first-wave-no ' + hit.map(o => `${TYPE_NAMES[o.t]}=${o.n}`).join(',')
           + ` dissolved in wave 1 (no touch sent; ${retryHint})`);
+        return;
+      }
+    }
+
+    if (dissolveLaterCells.length > 0) {
+      // Work order 86: the plan's own drag board, followed through every batch (no skyfall). ok = every marked rune dissolves in batch 2 or later.
+      const tracked = trackMarks(sol.board, dissolveLaterCells, dissolveLaterSimOptions);
+      const first = tracked.firstTypes.map(t => TYPE_NAMES[t]).join('+') || 'none';
+      const detail = dissolveLaterCells.map((p, i) => `${p.x},${p.y}:${tracked.batchOf[i] === 0 ? 'never' : 'batch' + tracked.batchOf[i]}`);
+      const dlOk = tracked.batchOf.every(b => b >= 2);
+      console.log(`[TOS] DISSOLVE_LATER_RESULT=${detail.join(' ')} of ${tracked.batches} batches, batch 1 colours ${first} (no skyfall assumed) ${dlOk ? 'ok' : 'MISS'}`);
+      if (!dlOk) {
+        console.log(`[TOS] ABORT=dissolve-later the marked rune does not dissolve in batch 2 or later: ${detail.join(' ')} (no touch sent; ${retryHint})`);
         return;
       }
     }

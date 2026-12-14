@@ -82,6 +82,11 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Text 光: 「首批消除光符石：① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊」 (PRESET stage 4 wave 3, 鳶一折紙). Dark version: label read from the OCR (RLIST: 體鳴清脆 ‧ 鐵片琴; the boss of 降伏人類 "first batch of Dark: team ATK 0"); the text was not read.
 - Move: `--first-wave-no l` (or `d`). **Phone-proven** for Light. The actives 刻刻帝 and 灼爛殲鬼 ignore a skill named 符石連擊零化 (s2 and s3 TEAM-TEXT); that it is the same skill: **not known**.
 
+### 電擊 + 首消X零化 (shocked rune; arena defenders 波羅斯 Light, 琳叩斯 Dark; work order 86)
+- Text: 「首批消除光符石 ① 該回合全隊攻擊力變 0 ② …額外追打」 together with 「每回合移動符石前，敵人會電擊 1 粒光符石；如有符石被電擊而未被消除時，該回合無法對敵人造成攻擊傷害。被電擊的符石一經觸碰，即時停止移動符石」 (the Dark twin says 暗). The shock names no batch: the shocked rune must dissolve in a LATER batch while batch 1 holds no group of the colour.
+- Move: `autospin.js --dissolve-later C,R --first-wave-no X` (spin.sh and `turn.py --dissolve-later C,R --max-turns 1` pass it). The route never enters the cell (the touch would end the move); the plan must make the rune dissolve in batch 2 or later WITHOUT counting on skyfall (`phone/dissolve-later.js`, a bounded depth-first search over routes of 6 to 14 moves inside `--max-moves`, `--search-states` and `--search-ms`; the first rung with a plan and one more rung, best plan by total combos). Line: `DISSOLVE_LATER_RESULT=5,0:batch3 of 3 batches, batch 1 colours Heart+Dark (no skyfall assumed) ok`; MISS or no route = ABORT, no touch. Fewer than 3 runes of the colour on the board (a group needs 3): `DISSOLVE_LATER_STALL=5,0 Light:2/3 ...` + `ABORT=dissolve-later-stall`: play a stall move (the same board without the flag, with `--first-wave-no X`; no damage this turn), as the commander did on battle 1 wave 4.
+- Won on the phone with a hand route of the same kind (arena 2026-12-14: 波羅斯 b1w4, 琳叩斯 b2w2, both replayed in `phone/test-dissolve-later.js`). The flag itself: replay-proven only, NOT phone-proven. The shocked rune looks animated: the gate still needs the user's answer for it (hand flow with `drag.py --animated`).
+
 ### 光符石加護 (glass shield on Light)
 - Text: 【光符石加護】「每回合將光符石添加為加護符石 ⇒ 加護符石不能引爆 ⇒ 場上沒有加護符石 ⇒ 無法對敵人造成傷害」. (PRESET stage 4 wave 3)
 - User answer, 2026-12-13: state `blessed`, handling "normal (no special rule)" (`phone/datasets/labelled/labels.csv`, row of 2026-12-13 14:19 UTC).

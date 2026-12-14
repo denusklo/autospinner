@@ -5,7 +5,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--total-combos N+|max] [--combo-policy auto|off]
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
-       [--shield-rule clear_all|keep_one|keep:N|clear_none]
+       [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
 move. Inspect NAME.log and actions.log. Unknown or special runes need the user's answer (ask_user.py --help).
@@ -24,6 +24,7 @@ MATCH THE SKILL TO THE SOLVER SETTING
 | Enemy skill | Setting or action |
 |---|---|
 | 反首消X符石盾 / 連擊零化【X】 | `--first-wave-no X` prevents a first-batch match of X. |
+| 電擊 + 首消X零化 (shocked rune, arena defenders 波羅斯 Light, 琳叩斯 Dark) | `--dissolve-later=C,R --first-wave-no=X`: the shocked rune must dissolve in batch 2 or later, batch 1 has no X; the route never enters the cell; no skyfall assumed. Result line `DISSOLVE_LATER_RESULT=5,0:batch2 ... ok` (MISS = ABORT). Fewer than 3 runes of the colour: `DISSOLVE_LATER_STALL` + ABORT, then play a stall move without the flag. See docs/game/enemy-skills.md. |
 | 三屬盾 / 五屬盾 | `--first-wave-have=w,f,g` or `=w,f,g,l,d`: match those colors in the same first batch. |
 | Enemy shot row, sticky runes: a touch ends the move there | `--stop-rows=0,4` (every cell of these rows) or `--stop-cell=2,3+1,4`: the route may END on such a cell (the swap counts) and never passes through or starts on one. Do not mark them as untouchable: with the last step the solver reaches more (relic wave 6 bar 2: 22 runes at most inside rows 1 to 3, exactly 23 with a last step into a shot cell). |
 | Glass shield 加護 on runes (enemy skill says what to do with them) | `--shield-rule=clear_all` (all shielded runes in the first batch), `keep_one` / `keep:N` (keep at least N), `clear_none` (none). Never a default: see GLASS SHIELD below. |

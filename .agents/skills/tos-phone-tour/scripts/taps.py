@@ -2,8 +2,9 @@
 
 The 心動值 teams launch a 攻略 hit by a tap on the glowing portrait of a member with 100 or more, AFTER the release, during the dissolve
 (emulator, EMU-HEART-REPORT.md: a tap before the move opens the skill dialog; a tap after a move that dissolves nothing does nothing).
-drag.py sends the taps in the SAME MaaTouch session as the move, after the UP packet (device schedule: the phone's own sleep lines
-make the delay and the gaps; host schedule: the host sleeps between the writes, as it does for the move). No second adb call.
+drag.py sends the taps in the SAME MaaTouch session as the move, after the UP packet, on the HOST schedule over USB only (the host sleeps between the writes, as it does for
+the move). No second adb call. Taps are REFUSED over Wi-Fi and on the device schedule (review H1: a tap's DOWN and UP would be in different host writes and no layer releases
+the tap contact after a fault). A tap that is more than 100 ms late is DROPPED, never sent (review M3). After the taps the portrait row must still be visible, else exit 3 (M5).
 
 THE MEASURED RULE (emulator numbers, "Window test with in-stream taps" and a second take; NOT measured on the phone):
   the drag's `u 0` and its commit; wait 60 ms; then ONE tap per charged portrait, 250 ms apart from start to start
@@ -43,7 +44,13 @@ MAX_TAPS = 6
 WINDOW_MS = 600            # the last tap must START within this many ms after the release (plans with fewer than CASCADE_GROUPS groups)
 SHORT_MAX_TAPS = 2         # most taps for such a plan
 CASCADE_GROUPS = 3         # groups from which the window is the longer one and up to MAX_TAPS taps are allowed
-CASCADE_WINDOW_MS = 1000   # the last tap start for a plan with CASCADE_GROUPS or more groups; also the absolute limit of any spec
+CASCADE_WINDOW_MS = 1000   # the last tap start for a plan with CASCADE_GROUPS or more groups
+# ABSOLUTE caps (review M4): no option can open the window past them (emulator numbers, kept stricter than the parameters' defaults allow to grow)
+ABS_LAST_START_MS = 1000   # no tap DOWN later than this after the release, whatever the flags
+ABS_SHORT_WINDOW_MS = 600  # --tap-window-ms may only lower the window of a plan with fewer groups
+ABS_SHORT_MAX_TAPS = 3     # --tap-short-max may raise the taps of such a plan to 3 at most
+ABS_MIN_CASCADE_GROUPS = 2 # --tap-cascade-groups may not go below 2
+LATE_S = 0.1              # a tap DOWN that goes out more than this after its time is dropped, never sent (after the window it opens the skill dialog)
 CLOSE_WAIT_S = 0.3         # wait after the last UP before the stream is closed (the emulator trial)
 TAP_PRESSURE = 50          # the pressure of the measured stream lines (`d 1 90 1090 50`)
 DELAY_MS, GAP_MS, HOLD_MS = 60, 250, 30
@@ -98,8 +105,10 @@ def validate_timing(spec):
     """The taps of one spec never overlap (each tap is up before the next goes down) and the last one starts inside the longest window (any plan)."""
     if spec.gap_ms < spec.hold_ms + 20:
         raise TapError(f'--tap-gap-ms {spec.gap_ms} is too short for a hold of {spec.hold_ms} ms: every tap must be up before the next one goes down.')
-    if last_start_ms(spec) > spec.cascade_window_ms:
-        raise TapError(f'The last tap would start {last_start_ms(spec)} ms after the release; the longest window is {spec.cascade_window_ms} ms (emulator number, --tap-window-cascade-ms). Taps refused.')
+    if last_start_ms(spec) > ABS_LAST_START_MS:
+        raise TapError(f'The last tap would start {last_start_ms(spec)} ms after the release; no flag opens the window past {ABS_LAST_START_MS} ms (emulator number). Taps refused.')
+    if spec.window_ms > ABS_SHORT_WINDOW_MS or spec.cascade_window_ms > ABS_LAST_START_MS or spec.short_max_taps > ABS_SHORT_MAX_TAPS or spec.cascade_groups < ABS_MIN_CASCADE_GROUPS:
+        raise TapError('A window limit is above its absolute cap (window <= 600 ms, cascade window <= 1000 ms, short max <= 3 taps, cascade groups >= 2). Taps refused.')
 
 
 def take_options(args):
@@ -146,15 +155,17 @@ def take_options(args):
     else:
         raise TapError('Tap timing options need --launch-slots or --after-release-taps.')
     validate_points(points)
+    if len(set(points)) != len(points):
+        raise TapError('The same portrait point is given twice: one launch tap per member.')
     spec = TapSpec(points, slots,
                    _int(found.get('--tap-delay-ms', DELAY_MS), '--tap-delay-ms', *DELAY_RANGE),
                    _int(found.get('--tap-gap-ms', GAP_MS), '--tap-gap-ms', *GAP_RANGE),
                    _int(found.get('--tap-hold-ms', HOLD_MS), '--tap-hold-ms', *HOLD_RANGE),
                    _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9),
-                   _int(found.get('--tap-window-ms', WINDOW_MS), '--tap-window-ms', 100, 3000),
-                   _int(found.get('--tap-short-max', SHORT_MAX_TAPS), '--tap-short-max', 1, MAX_TAPS),
-                   _int(found.get('--tap-cascade-groups', CASCADE_GROUPS), '--tap-cascade-groups', 1, 9),
-                   _int(found.get('--tap-window-cascade-ms', CASCADE_WINDOW_MS), '--tap-window-cascade-ms', 100, 3000))
+                   _int(found.get('--tap-window-ms', WINDOW_MS), '--tap-window-ms', 100, ABS_SHORT_WINDOW_MS),
+                   _int(found.get('--tap-short-max', SHORT_MAX_TAPS), '--tap-short-max', 1, ABS_SHORT_MAX_TAPS),
+                   _int(found.get('--tap-cascade-groups', CASCADE_GROUPS), '--tap-cascade-groups', ABS_MIN_CASCADE_GROUPS, 9),
+                   _int(found.get('--tap-window-cascade-ms', CASCADE_WINDOW_MS), '--tap-window-cascade-ms', 100, ABS_LAST_START_MS))
     validate_timing(spec)
     return rest, spec
 
@@ -259,15 +270,25 @@ def portrait_check(frame, points):
 
 
 STUCK = re.compile(r'touchingPointers\s*=\s*\[([^\]]*)\]')
+POINTER_IDS = re.compile(r'pointerIds\s*=\s*0x([0-9a-fA-F]+)')
+INPUT_STATE = re.compile(r'input\s+(?:dispatcher|manager)\s+state', re.I)
 
 
-def stuck_pointers(dumpsys_text):
-    """The pointers that `dumpsys input` lists as touching: [] when none, None when the text has no touchingPointers field at all (cannot be judged).
-    After a move and its taps no pointer may be touching; one that is stuck blocks all input (the emulator needed a reboot)."""
-    found = STUCK.findall(dumpsys_text or '')
-    if not found:
-        return None
-    return [item.strip() for chunk in found for item in re.findall(r'Pointer\([^)]*\)|\d+', chunk) if item.strip()]
+def pointer_state(dumpsys_text):
+    """What `dumpsys input` says about touching pointers: (state, pointers). 'stuck': `touchingPointers=[Pointer(id=2)]` is not empty (the emulator format of the incident) or a
+    TouchState has `pointerIds=0x<not zero>` (older Android). 'ok': the text is an input dump (it has an Input Dispatcher / Manager State section) and lists no touching pointer:
+    on the healthy emulator the field is not printed at all (`grep -c touchingPointers` gave 0 in 46 trials) or is `[]`. 'unknown': the text is empty or no input dump.
+    The phone's own format has NOT been seen: save a dump at rest and one with a finger held before the first live use."""
+    text = dumpsys_text or ''
+    pointers = []
+    for chunk in STUCK.findall(text):
+        pointers += [item.strip() for item in re.findall(r'Pointer\([^)]*\)|\d+', chunk) if item.strip()]
+    pointers += [f'pointerIds=0x{h}' for h in POINTER_IDS.findall(text) if int(h, 16) != 0]
+    if pointers:
+        return 'stuck', pointers
+    if STUCK.search(text) or INPUT_STATE.search(text):
+        return 'ok', []
+    return 'unknown', None
 
 
 def describe(spec, plan_text=None, up_ms=None):

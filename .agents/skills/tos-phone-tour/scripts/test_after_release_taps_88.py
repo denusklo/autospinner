@@ -23,11 +23,13 @@ import drag
 import layout
 import special_cells
 import taps as tp_taps
+import touch_budget
 import touch_profile as tp
 import turn
 from test_drag_transport import OK_STATS, PATH, LONG, USB, WIFI, no_profile_env, parse, phone_run
 from test_guards import Clock
 
+REAL_READ = drag.read_touching_pointers
 SOLVE = '[TOS] SOLVE ms=1 engine=T start=0,0 moves=2 first=%d firstAttr=0 firstRunes=3 combos=3 chains=0 weight=1\n'
 PLAN = '[TOS] PATH=0,0 1,0 1,1\n[TOS] DRY_RUN=1\n'
 UP = b'u 0\nc\n'
@@ -70,7 +72,9 @@ class Options(unittest.TestCase):
                 tp_taps.take_options(['--after-release-taps', bad])
         with self.assertRaisesRegex(tp_taps.TapError, 'Use 1 to 6 taps'):
             tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 7)])
-        tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 6), '--tap-gap-ms', '150'])   # six is the most (the default gap of 250 ms would start the sixth after 1310 ms)
+        tp_taps.take_options(['--after-release-taps', '90,1090 270,1090 450,1090 630,1090 810,1090 990,1090', '--tap-gap-ms', '150'])   # six is the most (the default gap of 250 ms would start the sixth after 1310 ms)
+        with self.assertRaisesRegex(tp_taps.TapError, 'twice'):   # L5: one launch tap per member
+            tp_taps.take_options(['--after-release-taps', '90,1090 90,1090'])
 
     def test_bad_values_are_refused(self):
         for args in (['--launch-slots', '7'], ['--launch-slots', '1,1'], ['--launch-slots', '0'], ['--launch-slots', '1,2', '--after-release-taps', '90,1090'],
@@ -81,6 +85,22 @@ class Options(unittest.TestCase):
                      ['--launch-slots', '1', '--tap-delay-ms', '400']):
             with self.assertRaises(tp_taps.TapError, msg=args):
                 tp_taps.take_options(args)
+
+    def test_no_flag_opens_the_window_past_the_absolute_caps(self):
+        """Review M4: the limits are parameters, but every one has a constant cap (window <= 600 ms, cascade window <= 1000 ms, short max <= 3 taps, cascade groups >= 2, last start <= 1000 ms)."""
+        six = ['--launch-slots', '1,2,3,4,5,6', '--tap-delay-ms', '300', '--tap-gap-ms', '350', '--launch-min-groups', '1']
+        for extra in (['--tap-cascade-groups', '1', '--tap-window-cascade-ms', '3000'],        # the reviewer's first command: the plan with first=1 got 2050 ms
+                      ['--tap-window-cascade-ms', '3000'], ['--tap-window-ms', '3000'], ['--tap-short-max', '6'], ['--tap-cascade-groups', '1'], ['--tap-window-ms', '601'],
+                      ['--tap-short-max', '4'], ['--tap-window-cascade-ms', '1001']):
+            with self.assertRaises(tp_taps.TapError, msg=extra):
+                tp_taps.take_options(['--launch-slots', '1,2,6', '--launch-min-groups', '1'] + extra)
+        with self.assertRaises(tp_taps.TapError):   # the last tap would start at 2050 ms: refused by the absolute last start, whatever the other flags
+            tp_taps.take_options(six)
+        # a hand-built spec with big limits is refused by validate_timing too (the check does not trust the options)
+        big = tp_taps.TapSpec(((90, 1090), (270, 1090)), (), 60, 250, 30, 1, 3000, 6, 1, 3000)
+        with self.assertRaisesRegex(tp_taps.TapError, 'absolute cap'):
+            tp_taps.validate_timing(big)
+        tp_taps.take_options(['--launch-slots', '1,2,6', '--tap-short-max', '3', '--tap-window-ms', '600', '--tap-cascade-groups', '2', '--tap-window-cascade-ms', '1000'])   # the caps themselves pass
 
     def test_there_is_no_simultaneous_mode(self):
         for args in (['--launch-slots', '1,2', '--tap-mode', 'together'], ['--launch-slots', '1,2', '--tap-mode=together'], ['--launch-slots', '1', '--tap-mode', 'sequence']):
@@ -167,20 +187,26 @@ class OneContact(unittest.TestCase):
 
     def test_every_stream_that_the_code_builds_is_one_contact_at_a_time(self):
         for slots in ('1', '1,2', '1,2,3,4,5', '1,2,3,4,5,6'):
-            _, spec = tp_taps.take_options(['--launch-slots', slots, '--tap-gap-ms', '150'])   # 6 taps at 250 ms would start the last one after 1310 ms
+            _, spec = tp_taps.take_options(['--launch-slots', slots, '--tap-gap-ms', '150'])
             for profile in (tp.FAST_HOLD, tp.WIFI_HOLD, tp.CONSERVATIVE):
-                plan = drag.device_plan(list(tp.points(LONG, profile)), profile, spec)
-                self.assertEqual(tp_taps.check_single_contact(b''.join(d for _, d in plan.chunks)), 1 + len(spec.points))
+                drag_part = b''.join(tp.packet(k, x, y) for _, k, x, y in tp.timeline(list(tp.points(LONG, profile)), profile))
+                self.assertEqual(tp_taps.check_single_contact(drag_part + b''.join(d for _, d, _, _ in tp_taps.packets(spec))), 1 + len(spec.points))
         # a hand-made spec with overlapping taps is refused before any touch (validate_timing and the stream check)
         bad = tp_taps.TapSpec(((90, 1090), (270, 1090)), (), 60, 20, 30, 1)
         with self.assertRaisesRegex(tp_taps.TapError, 'up before the next'):
             tp_taps.validate_timing(bad)
 
-    def test_dumpsys_reader(self):
-        self.assertEqual(tp_taps.stuck_pointers('  gesture monitor\n    touchingPointers=[]\n'), [])
-        self.assertEqual(tp_taps.stuck_pointers('x touchingPointers=[]\n y touchingPointers=[Pointer(id=2)]'), ['Pointer(id=2)'])
-        self.assertIsNone(tp_taps.stuck_pointers('nothing about pointers here'))
-        self.assertIsNone(tp_taps.stuck_pointers(''))
+    def test_pointer_state_reader(self):
+        """Review M1: a healthy dump has NO touchingPointers text (46 emulator trials: grep -c gave 0); a dump without any input state is UNKNOWN."""
+        healthy = 'Input Dispatcher State at time 123:\n  TouchStates: <no displays touched>\n'
+        self.assertEqual(tp_taps.pointer_state(healthy), ('ok', []))
+        self.assertEqual(tp_taps.pointer_state('  gesture monitor\n    touchingPointers=[]\n'), ('ok', []))
+        self.assertEqual(tp_taps.pointer_state('x touchingPointers=[]\n y touchingPointers=[Pointer(id=2)]'), ('stuck', ['Pointer(id=2)']))
+        self.assertEqual(tp_taps.pointer_state('INPUT MANAGER State\n  TouchStatesByDisplay:\n    0: pointerIds=0x4 source=0x1002'), ('stuck', ['pointerIds=0x4']))
+        self.assertEqual(tp_taps.pointer_state('Input Dispatcher State:\n  pointerIds=0x0\n'), ('ok', []))
+        self.assertEqual(tp_taps.pointer_state('nothing about input here'), ('unknown', None))
+        self.assertEqual(tp_taps.pointer_state(''), ('unknown', None))
+        self.assertEqual(tp_taps.pointer_state(None), ('unknown', None))
 
 
 class PortraitCheck(unittest.TestCase):
@@ -217,22 +243,9 @@ class PortraitCheck(unittest.TestCase):
 
 
 class Schedule(unittest.TestCase):
-    def test_taps_follow_the_up_on_the_phones_clock(self):
-        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])
-        pts = list(tp.points(LONG, tp.WIFI_HOLD))
-        plain = drag.device_plan(pts, tp.WIFI_HOLD)
-        plan = drag.device_plan(pts, tp.WIFI_HOLD, spec)
-        self.assertEqual((plain.end_ms, plain.up_ms), (plan.up_ms, plan.up_ms))
-        self.assertEqual(b''.join(d for _, d in plan.chunks)[:len(b''.join(d for _, d in plain.chunks))], b''.join(d for _, d in plain.chunks),
-                         'the drag part is the schedule without taps, byte for byte')
-        lines = parse(plan.chunks)
-        ups = [t for t, l in lines if l == 'u 0']
-        self.assertEqual(ups, [plan.up_ms])   # the drag's UP once; the taps have their own contact numbers
-        tail = lines[[i for i, (_, l) in enumerate(lines) if l == 'u 0'][0] + 1:]
-        self.assertEqual([(round(t - plan.up_ms), l) for t, l in tail],
-                         [(60, 'd 1 90 1090 50'), (90, 'u 1'), (310, 'd 2 270 1090 50'), (340, 'u 2'), (560, 'd 3 990 1090 50'), (590, 'u 3')])
-        self.assertEqual(plan.end_ms, plan.up_ms + 590)
-        self.assertEqual(sum(1 for _, l in lines if l.startswith('d ')), 1 + 3)
+    def test_the_device_plan_has_no_taps(self):
+        with self.assertRaises(TypeError):
+            drag.device_plan(list(tp.points(LONG, tp.WIFI_HOLD)), tp.WIFI_HOLD, object())   # taps are refused on the device schedule (review H1)
 
     def test_without_taps_nothing_changes(self):
         pts = list(tp.points(LONG, tp.WIFI_HOLD))
@@ -242,14 +255,15 @@ class Schedule(unittest.TestCase):
 
 
 class TapSend(unittest.TestCase):
-    """send_once with a fake clock and a recording stream (the rig of test_drag_transport.DeviceSend), a portrait row in the gate frame."""
+    """send_once with a fake clock and a recording stream (the rig of test_drag_transport.DeviceSend), a portrait row in the gate frame. USB, host schedule:
+    taps are refused over Wi-Fi and on the device schedule (review H1)."""
     def setUp(self):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.run = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.stack.enter_context(no_profile_env())
         drag.CHECKED.clear(); self.addCleanup(drag.CHECKED.clear)
         self.stack.enter_context(patch.object(drag, 'pacer_test', return_value=OK_STATS))
-        self.pointers = self.stack.enter_context(patch.object(drag, 'read_touching_pointers', return_value=[]))   # dumpsys input: nothing touching
+        self.pointers = self.stack.enter_context(patch.object(drag, 'read_touching_pointers', return_value=('ok', [])))   # dumpsys input: nothing touching
         self.frame = np.zeros((1170, 540, 3), np.uint8)
         drag.board(self.frame)[:] = cv2.imread(str(turn.HERE / 'fixtures/turn-plain.png'))
         portrait_row(self.frame)
@@ -257,14 +271,18 @@ class TapSend(unittest.TestCase):
         self.stack.enter_context(patch.object(special_cells, 'PreTouch', lambda path, **kw: real(path, **kw, inspector=lambda frame, timeout=10: None)))
         _, self.spec = tp_taps.take_options(['--launch-slots', '1,2,6'])
 
-    def drag(self, adb, spec, path=PATH, profile=None, fail_at=None, frame=None, reference=None):
+    def drag(self, adb, spec, path=PATH, profile=None, fail_at=None, frame=None, reference=None, after=None, stall_after=None, stall_s=1.0):
+        """AFTER: the frame that the screen check after the taps sees (default: the same). STALL_AFTER: a packet after whose write the host is stalled for STALL_S."""
         frame = self.frame if frame is None else frame
         raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+        raw_after = raw if after is None else cv2.cvtColor(after, cv2.COLOR_BGR2RGB).tobytes()
+        raws = [raw, raw_after]
         clock = Clock(); writes = []
         stream = Mock(returncode=0)
         def write(data):
             writes.append((clock.now, bytes(data)))
             if fail_at is not None and len(writes) == fail_at: raise BrokenPipeError('lost stream')
+            if stall_after is not None and bytes(data) == stall_after: clock.sleep(stall_s)
             return len(data)
         stream.stdin.write.side_effect = write
         @contextmanager
@@ -274,39 +292,31 @@ class TapSend(unittest.TestCase):
         with ExitStack() as st:
             m = lambda obj, name, *new, **kw: st.enter_context(patch.object(obj, name, *new, **kw))
             m(drag, 'time', clock); m(drag, 'device_ready'); m(drag, 'capture_ready')
-            m(drag, 'capture_raw', return_value=raw); m(drag, 'maatouch_stream', touch)
-            m(drag, 'observe_board', side_effect=lambda a_, b, c, attempt, *_, **kw: (self.observed(), setattr(attempt, 'confirmed', True))[1])
+            m(drag, 'capture_raw', side_effect=lambda *_: raws.pop(0) if len(raws) > 1 else raws[0]); m(drag, 'maatouch_stream', touch)
+            m(drag, 'observe_board', side_effect=lambda a_, b, c, attempt, deadline_, *_, **kw: (self.observed(deadline_), setattr(attempt, 'confirmed', True))[1])
             m(drag, 'capture_png', side_effect=lambda *_: (clock.sleep(1.0), cv2.resize(frame, (1080, 2340)))[1])
             m(drag, 'native_board_digest', return_value=b'0' * 64)
             logs = []
+            self.stderr = io.StringIO()
             try:
                 gate = self.run / f'gate{len(list(self.run.iterdir()))}.raw'
-                drag.send_once(adb, path, drag.board(self.frame) if reference is None else reference, gate, a, log=logs.append, profile=profile, taps=spec)
+                with patch('sys.stderr', self.stderr):
+                    drag.send_once(adb, path, drag.board(self.frame) if reference is None else reference, gate, a, log=logs.append, profile=profile, taps=spec)
                 error = None
             except Exception as e:
                 error = e
         return a, writes, logs, clock, error
 
-    def test_device_schedule_one_stream_taps_after_the_up(self):
-        a, writes, logs, clock, error = self.drag(WIFI, self.spec, path=LONG)
-        self.assertIsNone(error); self.assertEqual((a.schedule, a.exit_code(), a.release_scheduled), ('device', 0, True))
-        data = b''.join(w[1] for w in writes)
-        pts = list(tp.points(LONG, tp.WIFI_HOLD)); plan = drag.device_plan(pts, tp.WIFI_HOLD, self.spec)
-        self.assertEqual(data, b''.join(d for _, d in plan.chunks))   # the stream is exactly the planned schedule: one session, taps after the UP
-        self.assertEqual(data.count(b'd '), 4); self.assertEqual(data.count(b'u '), 4)
-        self.assertLess(data.index(UP), data.index(D1), 'never before the release packet')
-        self.assertEqual(data.count(UP), 1, 'the drag has one UP; the taps release their own contacts')
-        self.assertEqual(tp_taps.check_single_contact(data), 4)   # the hard rule on what was really written
-        ran = phone_run([(at, d) for at, d in writes])
-        up_t = next(t for t, l in ran if l == 'u 0')
-        rel = [(round((t - up_t) * 1000), l) for t, l in ran if t > up_t]
-        self.assertEqual(rel, [(60, 'd 1 90 1090 50'), (90, 'u 1'), (310, 'd 2 270 1090 50'), (340, 'u 2'), (560, 'd 3 990 1090 50'), (590, 'u 3')])
-        audit = next(l for l in logs if 'profile=' in l)
-        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('delay_ms=60 gap_ms=250 hold_ms=30', audit)
-        self.assertIn('one_contact_at_a_time pointer_checked=True stuck=None', audit)
-        self.assertIsNotNone(a.up_at)
-        # the stream stays open until the phone ran the last tap and then 300 ms more
-        self.assertGreaterEqual(clock.now - writes[0][0], plan.end_ms / 1000 + tp_taps.CLOSE_WAIT_S - 1e-6)
+    # ------------------------------------------------------------------------------------ H1: no taps on Wi-Fi or on the device schedule
+    def test_taps_are_refused_over_wifi_and_on_the_device_schedule_before_any_touch(self):
+        for adb, env in ((WIFI, {}), (WIFI, {'TOS_DRAG_SCHEDULE': 'host'}), (USB, {'TOS_DRAG_SCHEDULE': 'device'}), (WIFI, {'TOS_DRAG_SCHEDULE': 'device'})):
+            with patch.dict(os.environ, env):
+                a, writes, logs, clock, error = self.drag(adb, self.spec, path=LONG)
+            self.assertIsInstance(error, drag.GuardRefusal, (adb, env)); self.assertRegex(str(error), 'Taps are refused over Wi-Fi and on the device schedule')
+            self.assertEqual(writes, [], (adb, env)); self.assertFalse(a.down); self.assertEqual(a.exit_code(), 1)
+        # the same drag without taps is still allowed on the device schedule (unchanged behaviour)
+        a, writes, logs, clock, error = self.drag(WIFI, None, path=LONG)
+        self.assertIsNone(error); self.assertEqual(a.schedule, 'device')
 
     def test_host_schedule_taps_after_the_up_with_the_measured_gaps(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
@@ -319,7 +329,9 @@ class TapSend(unittest.TestCase):
         self.assertEqual([d for _, d in tail], [UP, D1, U1, D2, U2, D3, U3])
         self.assertEqual([round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(len(tail) - 1)], [60, 30, 220, 30, 220, 30])   # D 60, hold 30, start to start 250
         self.assertEqual(tp_taps.check_single_contact(b''.join(packets)), 4)
-        self.assertIn('taps=3/3', next(l for l in logs if 'profile=' in l))
+        audit = next(l for l in logs if 'profile=' in l)
+        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('delay_ms=60 gap_ms=250 hold_ms=30', audit)
+        self.assertIn('one_contact_at_a_time pointer_checked=True pointer_unknown=None stuck=None taps_dropped=0 dialog=False', audit)
         self.assertLess(a.down_to_up_ms, (tail[-1][0] - writes[0][0]) * 1000)   # the move time of the drag does not include the taps
         self.assertGreaterEqual(clock.now - tail[-1][0], tp_taps.CLOSE_WAIT_S - 1e-6)   # 300 ms after the last UP, then the stream is closed
 
@@ -331,29 +343,24 @@ class TapSend(unittest.TestCase):
 
     def test_a_refused_drag_sends_no_tap_and_no_touch(self):
         other = np.full_like(drag.board(self.frame), 90)   # the gate board differs from the reference
-        for adb in (USB, WIFI):
-            a, writes, logs, clock, error = self.drag(adb, self.spec, reference=other)
-            self.assertIsInstance(error, drag.GuardRefusal); self.assertEqual(writes, []); self.assertFalse(a.down)
+        a, writes, logs, clock, error = self.drag(USB, self.spec, reference=other)
+        self.assertIsInstance(error, drag.GuardRefusal); self.assertEqual(writes, []); self.assertFalse(a.down)
 
     def test_no_portrait_under_a_tap_point_refuses_before_touch(self):
         frame = self.frame.copy(); frame[490:600, :] = 0
-        for adb in (USB, WIFI):
-            a, writes, logs, clock, error = self.drag(adb, self.spec, frame=frame)
-            self.assertIsInstance(error, drag.GuardRefusal); self.assertRegex(str(error), 'no portrait'); self.assertEqual(writes, []); self.assertFalse(a.down)
+        a, writes, logs, clock, error = self.drag(USB, self.spec, frame=frame)
+        self.assertIsInstance(error, drag.GuardRefusal); self.assertRegex(str(error), 'no portrait'); self.assertEqual(writes, []); self.assertFalse(a.down)
 
     def test_a_spec_with_overlapping_taps_never_reaches_the_phone(self):
         bad = tp_taps.TapSpec(((90, 1090), (270, 1090)), (), 60, 20, 30, 1)
-        for adb in (USB, WIFI):
-            a, writes, logs, clock, error = self.drag(adb, bad)
-            self.assertIsInstance(error, (drag.GuardRefusal, tp_taps.TapError)); self.assertEqual(writes, []); self.assertFalse(a.down)
+        a, writes, logs, clock, error = self.drag(USB, bad)
+        self.assertIsInstance(error, (drag.GuardRefusal, tp_taps.TapError)); self.assertEqual(writes, []); self.assertFalse(a.down)
 
     def test_a_fault_before_the_up_releases_once_and_sends_no_tap(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec, path=LONG, fail_at=5)
         self.assertIsNotNone(error)
         data = b''.join(w[1] for w in writes)
         self.assertNotIn(b'1090', data); self.assertEqual(data.count(UP), 1)   # one release, no tap at all
-        a, writes, logs, clock, error = self.drag(WIFI, self.spec, path=LONG, fail_at=1)
-        self.assertNotIn(b'1090', b''.join(w[1] for w in writes))
 
     def test_a_fault_in_a_tap_releases_that_tap_once_and_the_pointers_are_checked(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
@@ -362,39 +369,95 @@ class TapSend(unittest.TestCase):
         a, writes, logs, clock, error = self.drag(USB, self.spec, fail_at=n_up + 3)   # the DOWN of the second tap fails
         self.assertIsNotNone(error)
         packets = [d for _, d in writes]
-        self.assertEqual(packets[-3:], [D2, U2][:0] + [U1, D2, U2])   # tap 1 complete, the DOWN of tap 2 failed, tap 2 released once (contact 2)
+        self.assertEqual(packets[-3:], [U1, D2, U2])   # tap 1 complete, the DOWN of tap 2 failed, tap 2 released once (contact 2)
         self.assertNotIn(D3, packets)
         self.pointers.assert_called_once()   # the check runs after a fault too
 
-    def test_the_device_drag_limit_counts_the_drag_not_the_taps(self):
-        _, long_taps = tp_taps.take_options(['--launch-slots', '1,2,3,4,5,6', '--tap-delay-ms', '250', '--tap-gap-ms', '120', '--launch-min-groups', '1'])
-        a, writes, logs, clock, error = self.drag(WIFI, long_taps)
-        self.assertIsNone(error)   # the taps run past the 5 s move time in all; the move itself is short
+    # ------------------------------------------------------------------------------------ M3: a late tap is dropped, never sent
+    def test_a_late_tap_is_dropped_and_the_later_ones_with_it(self):
+        a, writes, logs, clock, error = self.drag(USB, self.spec, stall_after=U1, stall_s=1.0)   # the host stalls for 1 s after tap 1
+        self.assertIsNone(error)
+        packets = [d for _, d in writes]
+        self.assertIn(D1, packets); self.assertIn(U1, packets)   # tap 1 was on time and is complete
+        self.assertNotIn(D2, packets); self.assertNotIn(D3, packets)   # the late DOWN of tap 2 is never sent, and not the next one
+        self.assertEqual(tp_taps.check_single_contact(b''.join(packets)), 2)
+        self.assertEqual((a.taps_dropped, a.taps_done, a.tap_down), (2, 1, False))
+        self.assertTrue(any('TAPS DROPPED' in l for l in logs)); self.assertIn('TAPS DROPPED: 2 of 3', self.stderr.getvalue())
+        self.assertIn('taps=1/3', next(l for l in logs if 'profile=' in l)); self.assertIn('taps_dropped=2', next(l for l in logs if 'profile=' in l))
 
-    # ------------------------------------------------------------------------------------ the stuck pointer check
+    def test_a_small_delay_is_still_sent_and_the_times_do_not_add_up(self):
+        a, writes, logs, clock, error = self.drag(USB, self.spec, stall_after=U1, stall_s=0.05)   # 50 ms late: inside the 100 ms limit
+        self.assertIsNone(error); self.assertEqual((a.taps_dropped, a.taps_done), (0, 3))
+        tail = writes[[d for _, d in writes].index(UP):]
+        up_t = tail[0][0]
+        for (t, _), due in zip(tail[1:], (60, 90, 310, 340, 560, 590)):
+            self.assertAlmostEqual((t - up_t) * 1000, due, delta=51)   # absolute times: the 50 ms stall is not carried on
+        self.assertAlmostEqual((tail[-1][0] - up_t) * 1000, 590, delta=1)
+
+    # ------------------------------------------------------------------------------------ the pointer check
     def test_no_touching_pointer_after_the_taps_is_a_plain_success(self):
         a, writes, logs, clock, error = self.drag(USB, self.spec)
         self.assertIsNone(error); self.assertEqual(a.exit_code(), 0); self.pointers.assert_called_once()
         self.assertTrue(any('no touching pointer after the taps' in l for l in logs))
-        self.observed.assert_called_once()
+        self.observed.assert_called_once(); self.assertEqual(self.stderr.getvalue(), '')
 
     def test_a_stuck_pointer_is_an_error_that_stops_the_operator(self):
-        self.pointers.return_value = ['Pointer(id=2)']
-        for adb in (USB, WIFI):
-            a, writes, logs, clock, error = self.drag(adb, self.spec)
-            self.assertIsInstance(error, drag.StuckPointer); self.assertRegex(str(error), 'STUCK POINTER.*STOP')
-            self.assertEqual(a.stuck, ['Pointer(id=2)']); self.assertEqual(a.exit_code(), 4)
-            self.assertTrue(any('STUCK POINTER' in l for l in logs))
-            self.observed.assert_not_called()   # no observation, nothing more is sent
+        self.pointers.return_value = ('stuck', ['Pointer(id=2)'])
+        a, writes, logs, clock, error = self.drag(USB, self.spec)
+        self.assertIsInstance(error, drag.StuckPointer); self.assertRegex(str(error), 'STUCK POINTER.*STOP.*REBOOT')
+        self.assertEqual(a.stuck, ['Pointer(id=2)']); self.assertEqual(a.exit_code(), 4)
+        self.assertTrue(any('STUCK POINTER' in l for l in logs))
+        self.observed.assert_not_called()   # no observation, nothing more is sent
 
-    def test_an_unreadable_pointer_state_is_said_not_ignored(self):
-        self.pointers.return_value = None
+    def test_a_state_that_cannot_be_judged_is_said_on_stderr_not_ignored(self):
+        self.pointers.return_value = ('unknown', None)
         a, writes, logs, clock, error = self.drag(USB, self.spec)
         self.assertIsNone(error); self.assertEqual(a.exit_code(), 0)
-        self.assertTrue(any('UNKNOWN' in l and 'touchingPointers' in l for l in logs))
+        self.assertTrue(a.pointer_unknown); self.assertIn('POINTER STATE UNKNOWN', self.stderr.getvalue())
+        self.assertTrue(any('UNKNOWN' in l for l in logs))
         self.pointers.side_effect = OSError('adb gone')
         a, writes, logs, clock, error = self.drag(USB, self.spec)
-        self.assertIsNone(error); self.assertTrue(any('could not be read' in l and 'UNKNOWN' in l for l in logs))
+        self.assertIsNone(error); self.assertIn('could not be read', a.pointer_unknown); self.assertIn('POINTER STATE UNKNOWN', self.stderr.getvalue())
+
+    def test_the_real_reader_on_a_healthy_emulator_dump_and_on_a_hit(self):
+        self.pointers.side_effect = REAL_READ   # the real reader, with dumpsys faked
+        if True:
+            healthy = b'Input Dispatcher State at time 1:\n  FocusedApplications: <none>\n  TouchStates: <no displays touched>\n'
+            with patch.object(drag.sp, 'check_output', return_value=healthy):
+                a, writes, logs, clock, error = self.drag(USB, self.spec)
+            self.assertIsNone(error); self.assertIsNone(a.pointer_unknown)   # no touchingPointers text at all is the healthy emulator state
+            stuck = b'Input Dispatcher State at time 1:\n  GestureMonitor\n    touchingPointers=[Pointer(id=2)]\n'
+            with patch.object(drag.sp, 'check_output', return_value=stuck):
+                a, writes, logs, clock, error = self.drag(USB, self.spec)
+            self.assertIsInstance(error, drag.StuckPointer); self.assertEqual(a.exit_code(), 4)
+            old = b'Input Dispatcher State:\n  TouchStatesByDisplay:\n    0: down=true, deviceId=2, source=0x1002 pointerIds=0x4\n'
+            with patch.object(drag.sp, 'check_output', return_value=old):
+                a, writes, logs, clock, error = self.drag(USB, self.spec)
+            self.assertIsInstance(error, drag.StuckPointer)   # an older Android: pointerIds=0x4
+            with patch.object(drag.sp, 'check_output', return_value=b'permission denied'):
+                a, writes, logs, clock, error = self.drag(USB, self.spec)
+            self.assertIsNone(error); self.assertTrue(a.pointer_unknown); self.assertIn('POINTER STATE UNKNOWN', self.stderr.getvalue())
+
+    def test_the_dumpsys_read_does_not_eat_the_observation_window(self):
+        seen = []
+        real = drag.check_pointers
+        def slow(adb, attempt, limit, log, gate):
+            clock_now = drag.time.monotonic(); drag.time.sleep(12.0)   # a slow dumpsys
+            r = real(adb, attempt, limit, log, gate); seen.append(clock_now); return r
+        with patch.object(drag, 'check_pointers', slow):
+            a, writes, logs, clock, error = self.drag(USB, self.spec)
+        self.assertIsNone(error); self.assertEqual(a.exit_code(), 0)
+        self.assertGreater(self.observed.call_args[0][0], clock.now, 'the observation deadline is renewed after the slow read')
+
+    # ------------------------------------------------------------------------------------ M5: a dialog after the taps
+    def test_a_dialog_after_the_taps_is_not_a_success(self):
+        dark = self.frame.copy(); dark[490:600, :] = (dark[490:600, :] * 0.1).astype(np.uint8)   # the dialog dims the portrait row
+        a, writes, logs, clock, error = self.drag(USB, self.spec, after=dark)
+        self.assertIsInstance(error, drag.TapDialog); self.assertRegex(str(error), 'skill dialog may be open.*取消')
+        self.assertEqual((a.confirmed, a.dialog, a.exit_code()), (False, True, 3))
+        self.assertTrue(any('no portrait row is visible' in l for l in logs))
+        a, writes, logs, clock, error = self.drag(USB, self.spec)   # the portrait row is still there: a plain success
+        self.assertIsNone(error); self.assertEqual((a.confirmed, a.dialog, a.exit_code()), (True, False, 0))
 
     def test_execute_plan_exits_4_with_a_clear_line_on_a_stuck_pointer(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -407,7 +470,8 @@ class TapSend(unittest.TestCase):
                     redirect_stdout(io.StringIO()), patch('sys.stderr', err):
                 code = drag.execute_plan(USB, run, run / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=self.spec)
             self.assertEqual(code, 4)
-            self.assertIn('STUCK POINTER', err.getvalue()); self.assertIn('STOP', err.getvalue())
+            self.assertIn('STUCK POINTER', err.getvalue()); self.assertIn('STOP', err.getvalue()); self.assertIn('REBOOT', err.getvalue())
+            self.assertNotIn('restart the app', err.getvalue())   # L1: the game restart did not clear the emulator pointer, a reboot did
             self.assertIn('exit=4', (run / 'actions.log').read_text(encoding='utf-8'))
 
 
@@ -462,6 +526,62 @@ class Dry(unittest.TestCase):
                 code = drag.execute_plan(USB, run, run / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=spec)
             self.assertEqual(code, 1); sent.assert_not_called()
             self.assertIn('3 taps need a plan of 3 or more groups', (run / 'actions.log').read_text(encoding='utf-8'))
+
+
+class MoveTime(unittest.TestCase):
+    """Review H2: a plan with taps or TOUCH_ lines that is longer than the move time on the exact schedule is refused before any touch."""
+    LONG_ROUTE = '[TOS] PATH=' + ' '.join(f'{x},{y}' for x, y in touch_budget.column_run(170)) + '\n[TOS] DRY_RUN=1\n'
+
+    def run_plan(self, text, taps=None, env=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp); plan = run / 'plan.txt'; plan.write_text(text, encoding='utf-8')
+            path = drag.route(text)
+            err = io.StringIO()
+            with patch.dict(os.environ, env or {'TOS_DRAG_PROFILE': 'fast-hold'}), patch.object(drag, 'send_once') as sent, patch.object(special_cells, 'PreTouch', return_value=Mock(notes=[])), \
+                    redirect_stdout(io.StringIO()), patch('sys.stderr', err):
+                code = drag.execute_plan(USB, run, run / 'ref.png', plan, path, np.zeros((450, 540, 3), np.uint8), taps=taps)
+            return code, sent, (run / 'actions.log').read_text(encoding='utf-8')
+
+    def test_a_touch_plan_longer_than_the_move_time_is_refused(self):
+        code, sent, log = self.run_plan('[TOS] TOUCH_RESULT=3 column(s) ok\n' + self.LONG_ROUTE)
+        self.assertEqual(code, 1); sent.assert_not_called(); self.assertIn('route_too_slow', log)
+        self.assertIn('fits the move time'.replace('fits', 'must fit'), log)
+
+    def test_a_plan_with_taps_longer_than_the_move_time_is_refused(self):
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])
+        code, sent, log = self.run_plan(SOLVE % 3 + self.LONG_ROUTE, taps=spec)
+        self.assertEqual(code, 1); sent.assert_not_called(); self.assertIn('route_too_slow', log)
+
+    def test_a_short_touch_plan_and_an_ordinary_long_plan_are_not_refused_by_this_check(self):
+        short = '[TOS] TOUCH_RESULT=1 column(s) ok\n[TOS] PATH=' + ' '.join(f'{x},{y}' for x, y in touch_budget.column_run(100)) + '\n[TOS] DRY_RUN=1\n'
+        code, sent, log = self.run_plan(short)
+        sent.assert_called_once()   # 100 cells fit fast-hold (141 for a column run)
+        code, sent, log = self.run_plan(self.LONG_ROUTE)   # no TOUCH_ line, no taps: the old behaviour (turn.py and spin.sh check their own plans)
+        sent.assert_called_once()
+
+    def test_the_profile_of_the_transport_decides(self):
+        # the same 100 cells on the conservative profile (no serial known) are far too long
+        short = '[TOS] TOUCH_RESULT=1 column(s) ok\n[TOS] PATH=' + ' '.join(f'{x},{y}' for x, y in touch_budget.column_run(100)) + '\n[TOS] DRY_RUN=1\n'
+        code, sent, log = self.run_plan(short, env={'TOS_DRAG_PROFILE': 'conservative'})
+        self.assertEqual(code, 1); sent.assert_not_called()
+
+    def test_dry_mode_says_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = Path(tmp) / 'plan.txt'; plan.write_text(SOLVE % 3 + self.LONG_ROUTE, encoding='utf-8')
+            out = io.StringIO()
+            with no_profile_env(), patch.dict(os.environ, TOS_DRAG_PROFILE='fast-hold'), redirect_stdout(out):
+                code = drag.main(['--tap-test', str(plan), '--launch-slots', '1,2,6'])
+        self.assertEqual(code, 1); self.assertIn('route_too_slow', json.loads(out.getvalue())['verdict'])
+
+    def test_touch_budget_checks_a_step_count(self):
+        import io as _io
+        from contextlib import redirect_stdout as rs
+        for steps, code in ((100, 0), (141, 0), (200, 2)):
+            with rs(_io.StringIO()) as out:
+                self.assertEqual(touch_budget.main(['--profile', 'fast-hold', '--steps', str(steps)]), code, steps)
+        note = Path(touch_budget.__file__).read_text(encoding='utf-8')
+        self.assertNotIn('turn.py refuses a route whose exact schedule', note)   # the old, untrue sentence
+        self.assertIn('drag.py refuses', note)
 
 
 if __name__ == '__main__':

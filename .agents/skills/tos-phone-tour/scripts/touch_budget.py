@@ -84,6 +84,7 @@ def main(argv):
     ap.add_argument('--profile', default='auto', help='a profile name, or auto (TOS_DRAG_PROFILE, else the transport of --serial / TOS_SERIAL)')
     ap.add_argument('--serial', default=os.environ.get('TOS_SERIAL'))
     ap.add_argument('--plan')
+    ap.add_argument('--steps', type=int, help='check a --touch-steps number: exit 2 when a column run of that many cells is above the move time')
     a = ap.parse_args(argv)
     if a.profile == 'auto':
         chosen = touch_profile.choose(a.serial)
@@ -97,8 +98,13 @@ def main(argv):
               f"(a turn on every cell; margin {route_limit.MARGIN_MS} ms); profile {chosen.why}; move time {a.move_time_ms} ms is the base time "
               f"(no bonus is written in the team text)")
     print('TOUCH_BUDGET_FLAGS=' + f'--touch-budget={sel["max_moves_worst_case"]} --touch-budget-source={shlex.quote(source)}')
-    print(f"NOTE the exact schedule of a column run allows {sel['max_moves_column_run']} cells; to use more than the worst case give a larger --touch-budget "
-          f"and read the check below (turn.py refuses a route whose exact schedule is above the limit)")
+    print(f"NOTE the exact schedule of a column run allows {sel['max_moves_column_run']} cells; to use more than the worst case give a larger --touch-budget. "
+          f"drag.py refuses (exit 1, no touch) a touch plan (TOUCH_ lines) or a plan with taps whose exact schedule is above the move time, so a --touch-steps larger than that is not sent")
+    if a.steps is not None:
+        need = route_limit.scheduled_ms(column_run(a.steps), chosen)
+        top = route_limit.limit_ms(a.move_time_ms)
+        print(json.dumps(dict(steps=a.steps, column_run_scheduled_ms=need, limit_ms=top, fits=need <= top, profile=chosen.name)))
+        return 0 if need <= top else 2
     if a.plan:
         path = plan_path(Path(a.plan).read_text(encoding='utf-8-sig'))
         need = route_limit.scheduled_ms(path, chosen)

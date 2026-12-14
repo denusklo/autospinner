@@ -325,7 +325,7 @@ USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one gua
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
        drag.py --route-timing PLAN [--observed-board ROWS.txt] scheduled delays and release layout (no input)
-       drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-delay-ms 60] [--tap-gap-ms 110] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
+       drag.py RUN_DIR FAST_REF PLAN --launch-slots 1,2,6 [--tap-delay-ms 60] [--tap-gap-ms 250] [--launch-min-groups 2]   the same drag, then portrait taps in the same stream
        drag.py --tap-test PLAN --launch-slots 1,2,6 [...]      print the planned taps and the guard verdict (no input)
        drag.py --pacer-test [PAUSE_MS [COUNT]]                 time the phone's sleep loop with dummy lines (no touch, no MaaTouch)
 

@@ -2,7 +2,8 @@
 
 The fake phone here is the recording stream of test_drag_transport.py (every write with the fake clock). The taps must stand in the
 stream AFTER the drag's UP, with the delay, hold and gap of the measured rule (emulator, EMU-HEART-REPORT.md "Window test with in-stream
-taps": UP, 60 ms, one tap per portrait 110 ms apart, `d <n> x y 50` + commit, 30 ms, `u <n>` + commit, 300 ms before the stream is closed),
+taps" and a second take: UP, 60 ms, one tap per portrait 250 ms apart, `d <n> x y 50` + commit, 30 ms, `u <n>` + commit, 300 ms before the stream is closed;
+the window limits are EMULATOR numbers),
 NEVER with two contacts down at the same time (a stuck pointer blocked all input of the emulator), and never when the drag was refused or faulted.
 NOT phone-proven: the first live use is on a free custom stage or the emulator.
 """
@@ -49,7 +50,8 @@ class Options(unittest.TestCase):
         lay = layout.load()
         self.assertEqual(spec.points, (lay.portrait_center(1), lay.portrait_center(2), lay.portrait_center(6)))
         self.assertEqual(spec.points, ((90, 1090), (270, 1090), (990, 1090)))
-        self.assertEqual((spec.delay_ms, spec.gap_ms, spec.hold_ms, spec.min_groups), (60, 110, 30, 2))
+        self.assertEqual((spec.delay_ms, spec.gap_ms, spec.hold_ms, spec.min_groups), (60, 250, 30, 2))
+        self.assertEqual((spec.window_ms, spec.short_max_taps, spec.cascade_groups, spec.cascade_window_ms), (600, 2, 3, 1000))
         self.assertEqual(spec.slots, (1, 2, 6))
         self.assertEqual(tp_taps.take_options(['RUN'])[1], None)
 
@@ -68,13 +70,13 @@ class Options(unittest.TestCase):
                 tp_taps.take_options(['--after-release-taps', bad])
         with self.assertRaisesRegex(tp_taps.TapError, 'Use 1 to 6 taps'):
             tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 7)])
-        tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 6)])   # six is the most
+        tp_taps.take_options(['--after-release-taps', ' '.join(['90,1090'] * 6), '--tap-gap-ms', '150'])   # six is the most (the default gap of 250 ms would start the sixth after 1310 ms)
 
     def test_bad_values_are_refused(self):
         for args in (['--launch-slots', '7'], ['--launch-slots', '1,1'], ['--launch-slots', '0'], ['--launch-slots', '1,2', '--after-release-taps', '90,1090'],
                      ['--launch-slots', '1', '--tap-delay-ms', '-5'], ['--launch-slots', '1', '--tap-delay-ms', '0'],   # D = 0 (in the release commit) does not launch
-                     ['--launch-slots', '1', '--tap-gap-ms', '40'], ['--launch-slots', '1', '--tap-gap-ms', '5'],   # 40 ms apart: only 1 or 2 of 3 fired
-                     ['--launch-slots', '1', '--tap-hold-ms', '5'], ['--launch-slots', '1', '--tap-hold-ms', '100', '--tap-gap-ms', '100'],   # a tap must be up before the next
+                     ['--launch-slots', '1', '--tap-gap-ms', '40'], ['--launch-slots', '1', '--tap-gap-ms', '99'], ['--launch-slots', '1', '--tap-gap-ms', '351'],   # 40 ms apart did not fire
+                     ['--launch-slots', '1', '--tap-hold-ms', '5'], ['--launch-slots', '1', '--tap-hold-ms', '100', '--tap-gap-ms', '100'], ['--launch-slots', '1', '--tap-window-ms', '50'],   # a tap must be up before the next
                      ['--tap-delay-ms', '100'], ['--launch-slots'], ['--launch-slots', '1', '--launch-slots', '2'], ['--launch-slots', '1', '--launch-min-groups', '0'],
                      ['--launch-slots', '1', '--tap-delay-ms', '400']):
             with self.assertRaises(tp_taps.TapError, msg=args):
@@ -87,12 +89,12 @@ class Options(unittest.TestCase):
         self.assertFalse(hasattr(tp_taps.TapSpec((( 90, 1090),)), 'mode'))
 
     def test_events_and_packets_are_the_measured_stream(self):
-        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])   # the defaults: 60 ms after the UP, hold 30, 110 ms from start to start
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])   # the defaults: 60 ms after the UP, hold 30, 250 ms from start to start
         ev = tp_taps.events(spec)
-        self.assertEqual([(t, k, c) for t, k, _, c in ev], [(60, 'd', 1), (90, 'u', 1), (170, 'd', 2), (200, 'u', 2), (280, 'd', 3), (310, 'u', 3)])
+        self.assertEqual([(t, k, c) for t, k, _, c in ev], [(60, 'd', 1), (90, 'u', 1), (310, 'd', 2), (340, 'u', 2), (560, 'd', 3), (590, 'u', 3)])
         self.assertEqual([p for _, k, p, _ in ev if k == 'd'], [(90, 1090), (270, 1090), (990, 1090)])
         self.assertEqual([d for _, d, _, _ in tp_taps.packets(spec)], [D1, U1, D2, U2, D3, U3])   # the lines of the emulator trial (pressure 50)
-        self.assertEqual(tp_taps.end_ms(spec), 310)
+        self.assertEqual(tp_taps.end_ms(spec), 590)
         self.assertEqual(tp_taps.release_packet(2), U2)
         # every tap is up before the next goes down
         for (t1, k1, _, _), (t2, k2, _, _) in zip(ev, ev[1:]):
@@ -111,22 +113,38 @@ class Options(unittest.TestCase):
         _, one = tp_taps.take_options(['--launch-slots', '1', '--launch-min-groups', '1'])
         self.assertEqual(tp_taps.check_plan(SOLVE % 1 + PLAN, one), 1)
 
-    def test_taps_x_gap_must_fit_the_window(self):
-        five = ['--launch-slots', '1,2,3,4,5', '--launch-min-groups', '1']
-        six = ['--launch-slots', '1,2,3,4,5,6', '--launch-min-groups', '1']
-        _, s5 = tp_taps.take_options(five)
-        self.assertEqual(tp_taps.check_plan(SOLVE % 1 + PLAN, s5), 1)   # 5 x 110 = 550 ms: fits with a plan of one group
-        _, s6 = tp_taps.take_options(six)
-        with self.assertRaisesRegex(tp_taps.TapError, r'6 taps x 110 ms = 660 ms do not fit.*at most 5 taps'):
-            tp_taps.check_plan(SOLVE % 1 + PLAN, s6)   # a sixth tap only with 2 or more groups
-        self.assertEqual(tp_taps.check_plan(SOLVE % 2 + PLAN, s6), 2)
-        _, s6_120 = tp_taps.take_options(six + ['--tap-gap-ms', '120'])   # 6 of 6 fired at 120 ms after a 2-group move
-        self.assertEqual(tp_taps.check_plan(SOLVE % 2 + PLAN, s6_120), 2)
-        with self.assertRaises(tp_taps.TapError):   # the end limit holds for every plan
-            tp_taps.take_options(six + ['--tap-gap-ms', '500'])
-        _, wide = tp_taps.take_options(['--launch-slots', '1,2', '--tap-gap-ms', '400', '--launch-min-groups', '1'])
-        with self.assertRaisesRegex(tp_taps.TapError, 'do not fit'):
-            tp_taps.check_plan(SOLVE % 1 + PLAN, wide)   # 2 x 400 = 800 ms
+    def test_the_window_depends_on_the_groups_of_the_plan(self):
+        """EMULATOR numbers: a 1 or 2 group plan gets 2 taps and the last must start within 600 ms; 3 taps need 3 or more groups (cascades: 1000 ms)."""
+        two = ['--launch-slots', '1,2', '--launch-min-groups', '1']
+        three = ['--launch-slots', '1,2,6', '--launch-min-groups', '1']
+        _, s2 = tp_taps.take_options(two)
+        self.assertEqual(tp_taps.check_plan(SOLVE % 1 + PLAN, s2), 1)   # 2 taps, the last starts at 310 ms: fine with 1 group
+        _, s3 = tp_taps.take_options(three)
+        for groups in (1, 2):
+            with self.assertRaisesRegex(tp_taps.TapError, r'3 taps need a plan of 3 or more groups \(this one has %d: at most 2 taps' % groups):
+                tp_taps.check_plan(SOLVE % groups + PLAN, s3)
+        self.assertEqual(tp_taps.check_plan(SOLVE % 3 + PLAN, s3), 3)   # 3 taps, the last starts at 560 ms
+        _, s4 = tp_taps.take_options(['--launch-slots', '1,2,3,4', '--launch-min-groups', '1'])   # last start 810 ms: only inside the cascade window
+        self.assertEqual(tp_taps.check_plan(SOLVE % 4 + PLAN, s4), 4)
+        _, s5 = tp_taps.take_options(['--launch-slots', '1,2,3,4,5', '--launch-min-groups', '1', '--tap-gap-ms', '200'])
+        self.assertEqual(tp_taps.check_plan(SOLVE % 3 + PLAN, s5), 3)   # last start 860 ms
+        with self.assertRaises(tp_taps.TapError):   # no plan reaches past the longest window: 5 taps at 250 ms would start the last one at 1060 ms
+            tp_taps.take_options(['--launch-slots', '1,2,3,4,5', '--launch-min-groups', '1'])
+        _, slow = tp_taps.take_options(['--launch-slots', '1,2', '--tap-gap-ms', '350', '--tap-delay-ms', '300', '--launch-min-groups', '1'])
+        with self.assertRaisesRegex(tp_taps.TapError, 'would start 650 ms after the release; the window for a plan of 1 group'):
+            tp_taps.check_plan(SOLVE % 1 + PLAN, slow)   # 300 + 350 = 650 ms is past the 600 ms window of a 1-group plan
+        self.assertEqual(tp_taps.check_plan(SOLVE % 3 + PLAN, slow), 3)   # the same taps fit the longer window of a cascade plan
+
+    def test_the_window_limits_are_parameters(self):
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--launch-min-groups', '1', '--tap-short-max', '3', '--tap-window-ms', '600'])
+        self.assertEqual(tp_taps.check_plan(SOLVE % 1 + PLAN, spec), 1)   # the operator raised the short limit to 3 taps
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2,6', '--launch-min-groups', '1', '--tap-cascade-groups', '2'])
+        self.assertEqual(tp_taps.check_plan(SOLVE % 2 + PLAN, spec), 2)   # 3 taps already from 2 groups
+        _, spec = tp_taps.take_options(['--launch-slots', '1,2', '--launch-min-groups', '1', '--tap-window-ms', '200'])
+        with self.assertRaisesRegex(tp_taps.TapError, 'window for a plan of 1 group'):
+            tp_taps.check_plan(SOLVE % 1 + PLAN, spec)   # a shorter window: the second tap would start at 310 ms
+        with self.assertRaises(tp_taps.TapError):   # the longest window is a limit of the spec itself
+            tp_taps.take_options(['--launch-slots', '1,2,3,4,5', '--tap-window-cascade-ms', '900', '--tap-gap-ms', '250'])
 
 
 class OneContact(unittest.TestCase):
@@ -149,7 +167,7 @@ class OneContact(unittest.TestCase):
 
     def test_every_stream_that_the_code_builds_is_one_contact_at_a_time(self):
         for slots in ('1', '1,2', '1,2,3,4,5', '1,2,3,4,5,6'):
-            _, spec = tp_taps.take_options(['--launch-slots', slots, '--tap-gap-ms', '110'])
+            _, spec = tp_taps.take_options(['--launch-slots', slots, '--tap-gap-ms', '150'])   # 6 taps at 250 ms would start the last one after 1310 ms
             for profile in (tp.FAST_HOLD, tp.WIFI_HOLD, tp.CONSERVATIVE):
                 plan = drag.device_plan(list(tp.points(LONG, profile)), profile, spec)
                 self.assertEqual(tp_taps.check_single_contact(b''.join(d for _, d in plan.chunks)), 1 + len(spec.points))
@@ -212,8 +230,8 @@ class Schedule(unittest.TestCase):
         self.assertEqual(ups, [plan.up_ms])   # the drag's UP once; the taps have their own contact numbers
         tail = lines[[i for i, (_, l) in enumerate(lines) if l == 'u 0'][0] + 1:]
         self.assertEqual([(round(t - plan.up_ms), l) for t, l in tail],
-                         [(60, 'd 1 90 1090 50'), (90, 'u 1'), (170, 'd 2 270 1090 50'), (200, 'u 2'), (280, 'd 3 990 1090 50'), (310, 'u 3')])
-        self.assertEqual(plan.end_ms, plan.up_ms + 310)
+                         [(60, 'd 1 90 1090 50'), (90, 'u 1'), (310, 'd 2 270 1090 50'), (340, 'u 2'), (560, 'd 3 990 1090 50'), (590, 'u 3')])
+        self.assertEqual(plan.end_ms, plan.up_ms + 590)
         self.assertEqual(sum(1 for _, l in lines if l.startswith('d ')), 1 + 3)
 
     def test_without_taps_nothing_changes(self):
@@ -282,9 +300,9 @@ class TapSend(unittest.TestCase):
         ran = phone_run([(at, d) for at, d in writes])
         up_t = next(t for t, l in ran if l == 'u 0')
         rel = [(round((t - up_t) * 1000), l) for t, l in ran if t > up_t]
-        self.assertEqual(rel, [(60, 'd 1 90 1090 50'), (90, 'u 1'), (170, 'd 2 270 1090 50'), (200, 'u 2'), (280, 'd 3 990 1090 50'), (310, 'u 3')])
+        self.assertEqual(rel, [(60, 'd 1 90 1090 50'), (90, 'u 1'), (310, 'd 2 270 1090 50'), (340, 'u 2'), (560, 'd 3 990 1090 50'), (590, 'u 3')])
         audit = next(l for l in logs if 'profile=' in l)
-        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('delay_ms=60 gap_ms=110 hold_ms=30', audit)
+        self.assertIn('taps=3/3 slots=[1, 2, 6]', audit); self.assertIn('delay_ms=60 gap_ms=250 hold_ms=30', audit)
         self.assertIn('one_contact_at_a_time pointer_checked=True stuck=None', audit)
         self.assertIsNotNone(a.up_at)
         # the stream stays open until the phone ran the last tap and then 300 ms more
@@ -299,7 +317,7 @@ class TapSend(unittest.TestCase):
         self.assertTrue(all(p.startswith(b'm 0') or p.startswith(b'd 0') for p in packets[:up_i]), 'only the move before the UP')
         tail = writes[up_i:]
         self.assertEqual([d for _, d in tail], [UP, D1, U1, D2, U2, D3, U3])
-        self.assertEqual([round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(len(tail) - 1)], [60, 30, 80, 30, 80, 30])   # D 60, hold 30, start to start 110
+        self.assertEqual([round((tail[i + 1][0] - tail[i][0]) * 1000) for i in range(len(tail) - 1)], [60, 30, 220, 30, 220, 30])   # D 60, hold 30, start to start 250
         self.assertEqual(tp_taps.check_single_contact(b''.join(packets)), 4)
         self.assertIn('taps=3/3', next(l for l in logs if 'profile=' in l))
         self.assertLess(a.down_to_up_ms, (tail[-1][0] - writes[0][0]) * 1000)   # the move time of the drag does not include the taps
@@ -407,18 +425,20 @@ class Dry(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(info['verdict'], 'allowed'); self.assertEqual(info['points'], [[90, 1090], [270, 1090], [990, 1090]])
         self.assertEqual(info['plan_first_batch_groups'], 3)
-        self.assertEqual((info['window_ms'], info['taps_x_gap_ms'], info['close_wait_ms'], info['one_contact_at_a_time']), (600, 330, 300, True))
+        self.assertEqual((info['window_ms'], info['last_tap_start_ms'], info['close_wait_ms'], info['one_contact_at_a_time'], info['limits_are']), (600, 560, 300, True, 'emulator numbers'))
         up = info['drag_up_ms_after_down']
         self.assertEqual(info['events_after_down_ms'][0], [up + 60, 'd', [90, 1090], 1])
-        self.assertEqual(info['events_after_down_ms'][-1], [up + 310, 'u', [990, 1090], 3])
+        self.assertEqual(info['events_after_down_ms'][-1], [up + 590, 'u', [990, 1090], 3])
         self.assertEqual(info['stream_after_up'][:3], ['s0.060', 'd 1 90 1090 50', 'c'])
         code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1')
         self.assertEqual(code, 1); self.assertIn('refused', info['verdict'])
         code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1', '--launch-min-groups', '1')
         self.assertEqual(code, 0)
-        code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1,2,3,4,5,6', '--launch-min-groups', '1')
-        self.assertEqual(code, 1); self.assertIn('do not fit', info['verdict'])   # six taps need a plan of 2 or more groups
-        code, info = self.run_main(SOLVE % 2 + PLAN, '--launch-slots', '1,2,3,4,5,6')
+        code, info = self.run_main(SOLVE % 2 + PLAN, '--launch-slots', '1,2,6')
+        self.assertEqual(code, 1); self.assertIn('3 taps need a plan of 3 or more groups', info['verdict'])   # a 2 group plan gets 2 taps
+        code, info = self.run_main(SOLVE % 1 + PLAN, '--launch-slots', '1,2', '--launch-min-groups', '1')
+        self.assertEqual(code, 0)
+        code, info = self.run_main(SOLVE % 3 + PLAN, '--launch-slots', '1,2,3,4,5,6', '--tap-gap-ms', '150')
         self.assertEqual(code, 0)
         with self.assertRaises(ValueError):
             self.run_main(SOLVE % 3 + PLAN, '--after-release-taps', '540,2000')
@@ -434,14 +454,14 @@ class Dry(unittest.TestCase):
             self.assertEqual(code, 1); sent.assert_not_called()
             self.assertIn('first batch', (run / 'actions.log').read_text(encoding='utf-8'))
 
-    def test_execute_plan_refuses_six_taps_on_a_one_group_plan(self):
+    def test_execute_plan_refuses_three_taps_on_a_two_group_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run = Path(tmp); plan = run / 'plan.txt'; plan.write_text(SOLVE % 1 + PLAN, encoding='utf-8')
-            _, spec = tp_taps.take_options(['--launch-slots', '1,2,3,4,5,6', '--launch-min-groups', '1'])
+            run = Path(tmp); plan = run / 'plan.txt'; plan.write_text(SOLVE % 2 + PLAN, encoding='utf-8')
+            _, spec = tp_taps.take_options(['--launch-slots', '1,2,6'])
             with patch.object(drag, 'send_once') as sent, redirect_stdout(io.StringIO()), patch('sys.stderr', io.StringIO()):
                 code = drag.execute_plan(USB, run, run / 'ref.png', plan, [(0, 0), (1, 0), (1, 1)], np.zeros((450, 540, 3), np.uint8), taps=spec)
             self.assertEqual(code, 1); sent.assert_not_called()
-            self.assertIn('do not fit', (run / 'actions.log').read_text(encoding='utf-8'))
+            self.assertIn('3 taps need a plan of 3 or more groups', (run / 'actions.log').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

@@ -5,11 +5,12 @@ The 心動值 teams launch a 攻略 hit by a tap on the glowing portrait of a me
 drag.py sends the taps in the SAME MaaTouch session as the move, after the UP packet (device schedule: the phone's own sleep lines
 make the delay and the gaps; host schedule: the host sleeps between the writes, as it does for the move). No second adb call.
 
-THE MEASURED RULE (emulator, "Window test with in-stream taps", 3 of 3 fired with 1 group and with 3 groups; 6 of 6 at 120 ms with 2 groups):
-  the drag's `u 0` and its commit; wait 60 ms; then ONE tap per charged portrait, 100 to 120 ms apart from start to start
-  (`d <n> x y 50`, commit, 30 ms, `u <n>`, commit; a tap of its own contact number 1, 2, ...), all inside about 600 ms after the release;
-  wait about 300 ms after the last UP, then close the stream.
-  Not working: a tap in the release commit (D = 0); taps 40 ms apart (1 or 2 of 3); simultaneous contacts (only the first fires).
+THE MEASURED RULE (emulator numbers, "Window test with in-stream taps" and a second take; NOT measured on the phone):
+  the drag's `u 0` and its commit; wait 60 ms; then ONE tap per charged portrait, 250 ms apart from start to start
+  (`d <n> x y 50`, commit, 30 ms, `u <n>`, commit; a tap of its own contact number 1, 2, ...); wait about 300 ms after the last UP, then close the stream.
+  Gaps: 100, 200, 250 and 350 ms fired 3 of 3; 110 ms fired only 1 of 3 in the second take; 40 ms did not fire. Not working: a tap in the release
+  commit (D = 0); simultaneous contacts (only the first fires). The window: with a 1-group move the last tap must START within about 600 ms (2 taps
+  at 250 ms); 3 taps need a plan of 3 or more groups (the window is longer with cascades: about 1000 ms). Those limits are PARAMETERS (see below).
 HARD RULE: NEVER more than one contact down at the same time. Simultaneous contacts left a pointer stuck in the Android InputDispatcher
 ("Invalid DOWN event - pointers already down"): ALL input was blocked until a reboot. There is no mode for simultaneous taps; `check_single_contact`
 refuses any stream with two contacts down, and drag.py checks the stream before the first touch and `dumpsys input` for a stuck pointer after the move.
@@ -18,12 +19,15 @@ Options of the live drag (all optional; without taps nothing changes):
   --launch-slots 1,2,6          team slots whose portrait is tapped (the tool takes the points from the layout: geometry.json "portraits")
   --after-release-taps "x,y ..."  screen points instead of slots (at most 6; every point must be inside a portrait box)
   --tap-delay-ms N              from the UP to the first tap's DOWN (default 60)
-  --tap-gap-ms N                from the DOWN of a tap to the DOWN of the next (default 110; 80 to 500: below about 100 only 1 or 2 of 3 fired)
+  --tap-gap-ms N                from the DOWN of a tap to the DOWN of the next (default 250; 100 to 350: 40 ms did not fire, 110 ms fired 1 of 3 once)
   --tap-hold-ms N               DOWN to UP of one tap (default 30)
   --launch-min-groups N         the plan's first batch must have at least N groups (default 2); with fewer groups the drag is refused before any touch
+  window limits (emulator numbers, parameters): --tap-window-ms N (default 600: the last tap must start within N ms after the release for a plan with fewer
+                                than --tap-cascade-groups groups), --tap-short-max N (default 2: most taps for such a plan), --tap-cascade-groups N (default 3),
+                                --tap-window-cascade-ms N (default 1000: the last tap start for a plan with that many groups or more)
 Guards (all before the first touch): at most 6 taps; every point inside a portrait box (never the board, never a button); the plan must state its
-first-batch groups (the `first=N` of its SOLVE line) and reach --launch-min-groups; the taps must fit the window (taps x gap <= 600 ms: at most 5
-taps at 110 ms; more only when the plan has 2 or more groups); the gate capture must show portrait art at every point (portrait_check); the
+first-batch groups (the `first=N` of its SOLVE line) and reach --launch-min-groups; the taps must fit the window (last tap start <= 600 ms and at most 2
+taps for a plan of 1 or 2 groups; <= 1000 ms and up to 6 taps for 3 or more groups); the gate capture must show portrait art at every point (portrait_check); the
 stream must never have two contacts down. The taps are written after the UP and never when the drag was refused.
 """
 from dataclasses import dataclass
@@ -34,14 +38,16 @@ import touch_profile  # noqa: F401  (puts phone/tools on sys.path for layout)
 import layout
 
 MAX_TAPS = 6
-DEFAULT_MAX_TAPS = 5       # 5 x 110 ms fits the window; a sixth tap only with a plan of 2 or more groups
-WINDOW_MS = 600            # all taps inside about 600 ms after the release
-LONG_PLAN_GROUPS = 2       # groups that allow more taps than DEFAULT_MAX_TAPS (6 of 6 fired at 120 ms after a 2-group move)
-END_LIMIT_MS = 900         # no tap UP later than this after the release, whatever the plan
+# The window limits are EMULATOR numbers (commander, 2026-12-14): with a 1-group move the last tap had to start within about 600 ms (2 taps); 3 taps needed a plan
+# of 3 or more groups (the window is longer with cascades). They are parameters of the live drag (--tap-window-ms ...), not facts about the phone.
+WINDOW_MS = 600            # the last tap must START within this many ms after the release (plans with fewer than CASCADE_GROUPS groups)
+SHORT_MAX_TAPS = 2         # most taps for such a plan
+CASCADE_GROUPS = 3         # groups from which the window is the longer one and up to MAX_TAPS taps are allowed
+CASCADE_WINDOW_MS = 1000   # the last tap start for a plan with CASCADE_GROUPS or more groups; also the absolute limit of any spec
 CLOSE_WAIT_S = 0.3         # wait after the last UP before the stream is closed (the emulator trial)
 TAP_PRESSURE = 50          # the pressure of the measured stream lines (`d 1 90 1090 50`)
-DELAY_MS, GAP_MS, HOLD_MS = 60, 110, 30
-DELAY_RANGE, GAP_RANGE, HOLD_RANGE = (30, 300), (80, 500), (20, 100)
+DELAY_MS, GAP_MS, HOLD_MS = 60, 250, 30
+DELAY_RANGE, GAP_RANGE, HOLD_RANGE = (30, 300), (100, 350), (20, 100)
 MIN_GROUPS_DEFAULT = 2
 # portrait_check: the patch around a tap point must show art (the std of the colours) and not be dark (a dialog dims the row, a result screen is black).
 PATCH_HALF = 20            # in the 540x1170 gate frame (40x40 pixels = 80x80 screen pixels)
@@ -60,6 +66,10 @@ class TapSpec:
     gap_ms: int = GAP_MS
     hold_ms: int = HOLD_MS
     min_groups: int = MIN_GROUPS_DEFAULT
+    window_ms: int = WINDOW_MS
+    short_max_taps: int = SHORT_MAX_TAPS
+    cascade_groups: int = CASCADE_GROUPS
+    cascade_window_ms: int = CASCADE_WINDOW_MS
 
 
 def _int(value, name, low, high):
@@ -79,17 +89,23 @@ def validate_points(points):
     return tuple(points)
 
 
+def last_start_ms(spec):
+    """ms after the release at which the DOWN of the last tap goes out."""
+    return spec.delay_ms + (len(spec.points) - 1) * spec.gap_ms
+
+
 def validate_timing(spec):
-    """The taps of one spec never overlap (each tap is up before the next goes down) and end inside END_LIMIT_MS."""
+    """The taps of one spec never overlap (each tap is up before the next goes down) and the last one starts inside the longest window (any plan)."""
     if spec.gap_ms < spec.hold_ms + 20:
         raise TapError(f'--tap-gap-ms {spec.gap_ms} is too short for a hold of {spec.hold_ms} ms: every tap must be up before the next one goes down.')
-    if end_ms(spec) > END_LIMIT_MS:
-        raise TapError(f'The last tap would end {end_ms(spec)} ms after the release; the window is about {WINDOW_MS} ms and {END_LIMIT_MS} ms is the limit. Taps refused.')
+    if last_start_ms(spec) > spec.cascade_window_ms:
+        raise TapError(f'The last tap would start {last_start_ms(spec)} ms after the release; the longest window is {spec.cascade_window_ms} ms (emulator number, --tap-window-cascade-ms). Taps refused.')
 
 
 def take_options(args):
     """(remaining args, TapSpec or None). Raises TapError for a bad value."""
-    names = ('--launch-slots', '--after-release-taps', '--tap-delay-ms', '--tap-gap-ms', '--tap-hold-ms', '--launch-min-groups')
+    names = ('--launch-slots', '--after-release-taps', '--tap-delay-ms', '--tap-gap-ms', '--tap-hold-ms', '--launch-min-groups',
+             '--tap-window-ms', '--tap-short-max', '--tap-cascade-groups', '--tap-window-cascade-ms')
     rest, found, i = [], {}, 0
     while i < len(args):
         a = args[i]
@@ -134,7 +150,11 @@ def take_options(args):
                    _int(found.get('--tap-delay-ms', DELAY_MS), '--tap-delay-ms', *DELAY_RANGE),
                    _int(found.get('--tap-gap-ms', GAP_MS), '--tap-gap-ms', *GAP_RANGE),
                    _int(found.get('--tap-hold-ms', HOLD_MS), '--tap-hold-ms', *HOLD_RANGE),
-                   _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9))
+                   _int(found.get('--launch-min-groups', MIN_GROUPS_DEFAULT), '--launch-min-groups', 1, 9),
+                   _int(found.get('--tap-window-ms', WINDOW_MS), '--tap-window-ms', 100, 3000),
+                   _int(found.get('--tap-short-max', SHORT_MAX_TAPS), '--tap-short-max', 1, MAX_TAPS),
+                   _int(found.get('--tap-cascade-groups', CASCADE_GROUPS), '--tap-cascade-groups', 1, 9),
+                   _int(found.get('--tap-window-cascade-ms', CASCADE_WINDOW_MS), '--tap-window-cascade-ms', 100, 3000))
     validate_timing(spec)
     return rest, spec
 
@@ -196,12 +216,19 @@ def plan_groups(plan_text):
 
 
 def check_window(spec, groups):
-    """The taps must fit the window: taps x gap <= 600 ms, so at most 5 taps at the default gap; more (6 of 6 fired at 120 ms after a 2-group move) only
-    when the plan has LONG_PLAN_GROUPS or more groups."""
+    """The taps must fit the window of the plan (EMULATOR numbers, parameters of the spec): a plan with fewer than cascade_groups groups gets at most
+    short_max_taps taps (2) and the last tap must start within window_ms (600); a plan with cascade_groups or more groups (3) gets up to 6 taps and the
+    last tap must start within cascade_window_ms (1000: cascades make the window longer)."""
     n = len(spec.points)
-    if n * spec.gap_ms > WINDOW_MS and groups < LONG_PLAN_GROUPS:
-        raise TapError(f'{n} taps x {spec.gap_ms} ms = {n * spec.gap_ms} ms do not fit the window of about {WINDOW_MS} ms (at most {WINDOW_MS // spec.gap_ms} taps); '
-                       f'more are allowed only when the plan has {LONG_PLAN_GROUPS} or more groups (this one has {groups}). Taps refused. No touch.')
+    if groups >= spec.cascade_groups:
+        limit, most = spec.cascade_window_ms, MAX_TAPS
+    else:
+        limit, most = spec.window_ms, spec.short_max_taps
+    if n > most:
+        raise TapError(f'{n} taps need a plan of {spec.cascade_groups} or more groups (this one has {groups}: at most {most} taps; emulator numbers). Taps refused. No touch.')
+    if last_start_ms(spec) > limit:
+        raise TapError(f'The last of {n} taps would start {last_start_ms(spec)} ms after the release; the window for a plan of {groups} group(s) is about {limit} ms '
+                       f'(emulator number). Lower --tap-gap-ms or the number of taps. Taps refused. No touch.')
 
 
 def check_plan(plan_text, spec):
@@ -254,7 +281,8 @@ def describe(spec, plan_text=None, up_ms=None):
     ev = events(spec)
     stream = ''.join(f's{(t - p) / 1000:.3f}\n' + d.decode() for (t, d, _, _), p in zip(packets(spec), [0] + [t for t, *_ in packets(spec)][:-1]))
     return dict(slots=list(spec.slots), points=[list(p) for p in spec.points], delay_ms=spec.delay_ms, gap_ms=spec.gap_ms, hold_ms=spec.hold_ms,
-                min_groups=spec.min_groups, window_ms=WINDOW_MS, taps_x_gap_ms=len(spec.points) * spec.gap_ms, plan_first_batch_groups=groups, verdict=verdict,
+                min_groups=spec.min_groups, window_ms=spec.window_ms, short_max_taps=spec.short_max_taps, cascade_groups=spec.cascade_groups, cascade_window_ms=spec.cascade_window_ms,
+                last_tap_start_ms=last_start_ms(spec), limits_are='emulator numbers', plan_first_batch_groups=groups, verdict=verdict,
                 close_wait_ms=int(CLOSE_WAIT_S * 1000), one_contact_at_a_time=check_single_contact('d 0 0 0 100\nc\nu 0\nc\n' + stream) == 1 + len(spec.points),
                 events_after_up_ms=[[t, k, list(p), c] for t, k, p, c in ev],
                 events_after_down_ms=None if up_ms is None else [[round(up_ms + t, 1), k, list(p), c] for t, k, p, c in ev],

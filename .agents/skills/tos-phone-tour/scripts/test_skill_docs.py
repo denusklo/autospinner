@@ -126,6 +126,7 @@ KEY_OPTIONS = {
     'defender_eval.py': ['table', 'loo', 'leave-one-out'],
     'fake_session.py': ['--battle', '--state', 'CANNOT SHOW ANOTHER OUTCOME', 'AGAINST A WAVE CONSTRAINT'],
     'helper.py': ['--card', 'HELPER_SELECTED', 'Exit codes', 'preset'],
+    'touch_budget.py': ['--move-time-ms', '--profile', '--plan'],
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 

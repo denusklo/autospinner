@@ -19,6 +19,7 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | Team profiles (one JSON file per team: 1-28, 1-1, 1-29, 新手適用, P2 十香, P3 狂三, P4 聖果使命): index, reading rule (numbered), what each team does to the board, ignores proven / greyed / proven not, actives, `--team ID`, pre-entry check (work orders 83 and 87) | [preset-teams.md](preset-teams.md), files `.agents/skills/tos-phone-tour/teams/`, `team_profile.py --help` |
 | 古神遺跡 and 遺跡特許: NEW and CLEAR marks, CLEAR 39 / 275, coin fees 200,000 / 250,000 / 500,000, which first clear gave a Magic Stone, stamina, stages left (work order 83) | [relics.md](relics.md) |
 | 強化合成 quantity selector, Exp x 1.5 x 1.13, fee = Lv x 100 x materials, 異空轉生 (妲己 2770, 魅果精靈, 異轉 stage 收斂利爪的妖狐, 天狐狂姿 2963, 異力轉換) (work order 83) | [cards.md](cards.md) |
+| Touch route for the 心動值 teams: many touches of chosen columns in one move, the touch rule that is NOT proven, the probe, the route budget (work order 88) | [touch-route.md](touch-route.md), `touch_budget.py`, `autospin.js --touch-route` |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
 | What do the rune states mean (frozen 冰封, iced 凍結, yellow position brackets, race rune, hurricane, glass shield 加護 and what a wave does with it, fog cell, eye badge, slashed Water no_solvable, 淨化印記 ...)? | [rune-states.md](rune-states.md) |
 | What is built, proven live or open; unbuilt mechanics | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |

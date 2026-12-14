@@ -126,6 +126,18 @@
  *     For first-wave constraints: DoraSolver tries first, TargetPlanner constructs the
  *     arrangement if the beam misses, abort only if impossible/unroutable
  *     (no touch sent on abort). --first-min-combos N = legacy alias for N+.
+ *   node phone/autospin.js --board B --dry --raw-board-log --touch-route --touch-steps 120   # default target: columns 0, 1, 5 to 100 points each
+ *                                                # work order 88 (phone/touch-route.js, phone/touch-mode.js, docs/game/touch-route.md): a route for the 心動值 teams that
+ *                                                # touches the chosen board columns many times in ONE move. The solver finds the NET route (all demands: --first-wave-no,
+ *                                                # --clear-all, --stop-cell ... as usual), then a walk out and back over the same cells inside the chosen columns is inserted;
+ *                                                # the swaps of that walk undo themselves, so the release board and every result line are the solver's. Lines: TOUCH_ROUTE,
+ *                                                # TOUCH_COUNT, TOUCH_POINTS, TOUCH_RESULT (ok or MISS: drag.py refuses MISS). --touch-points 0:100,... --touch-gain 3 --touch-have --touch-cap --touch-attackers give the
+ *                                                # points instead of touches; --touch-rule enter|distinct (enter is proven on the emulator, not on the phone); --touch-priority touches|demands;
+ *                                                # --touch-members 0:w,1:w (colour letters: a first-batch score only); --animated c,r+c,r (never entered). The budget is the
+ *                                                # steps the move allows (--touch-steps, measured by the operator) or the route limit of drag.py (--touch-budget from touch_budget.py). No group after the drag = MISS. Dry only, plain runes only, --board only.
+ *   node phone/autospin.js --board B --dry --raw-board-log --touch-two-phase --touch-hearts 0:200,1:200,5:100 --touch-target 200 --touch-steps 120   # work order 88, item 7: phase 1 farms
+ *                                                # only the attacker columns under the target (fewest steps), phase 2 is the solver from the held rune with ALL the remaining steps
+ *   node phone/autospin.js --board B --dry --touch-probe=10 --touch-probe-col 3   # the probe: ONE column touched exactly N times, nothing else; says what to read
  *   node phone/autospin.js --first-wave-have=w,g # first wave must dissolve AT LEAST
  *                                                # ONE Water AND at least one Wood rune
  *                                                # (does NOT need to clear ALL of a
@@ -2355,6 +2367,12 @@ async function runComboPolicy(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  // Work order 88: a touch route or probe (phone/touch-mode.js) runs the ordinary solve (solveDispatch) with its own route limit and adds the padding walk inside it.
+  if (args.some(a => a === '--touch-route' || a === '--touch-two-phase' || a === '--touch-probe' || a.startsWith('--touch-probe='))) return require('./touch-mode').runTouch(args, solveDispatch);
+  return solveDispatch(args);
+}
+
+async function solveDispatch(args) {
   if (args.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a)) && args.some(a => a.startsWith('--combo-policy'))) throw Error('A mechanic target (--l-groups, --squares, --colour-runes) has no combo policy (work order 75)');
   if (!args.some(a => a.startsWith('--puzzle')) && args.some(a => a.startsWith('--combo-policy'))) return runComboPolicy(args);   // a puzzle search has its own --combo-policy (puzzle-mode.js)
   return mainSolve();
@@ -2632,6 +2650,10 @@ async function mainSolve() {
       return v == null ? [] : String(v).split('+').map(s => parseCellStr(flag, s));
     });
     for (const p of cellListArg('--stop-cell')) cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
+    // Work order 88: --touch-route / --touch-probe (phone/touch-route.js, phone/touch-mode.js). --animated c,r+c,r: an animated cell that the route must never enter
+    // (the same as --stop-cell for the solver, and the route may not even end on it, see avoidEndCells below).
+    const touchSpec = process.argv.some(a => a.startsWith('--touch-')) ? require('./touch-route').parseTouchArgs(process.argv.slice(2)) : null;
+    if (touchSpec) for (const p of touchSpec.animated) cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
     // Work order 86: --dissolve-later x,y: the rune of this cell must dissolve in batch 2 or later. The route never enters it (a touch on a
     // shocked rune ends the move), so the cell is neither picked up nor swapped; the rune dissolves normally.
     const dissolveLaterCells = [];
@@ -2654,6 +2676,8 @@ async function mainSolve() {
     if (!turnCells) for (const line of badgeLines(cells)) console.log(line);   // work order 85: --check and the live modes name the eye-badge cells too (the frame modes printed them above)
     // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
     if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard });
+    // Work order 88: the probe of the touch gain (one column, exactly N touches); the route planner itself works after the solve (see touchPlan below).
+    if (touchSpec && touchSpec.mode === 'probe') return require('./touch-mode').probe(touchSpec, cells, { cellLabel, logBoard, CELL_FLAGS });
 
     if (afterSpinKill) {
       // Deliberately ignores every other flag/solver: this is just a probe
@@ -2945,7 +2969,8 @@ async function mainSolve() {
     // specifically ask to end on a cell, forcing it takes priority even when
     // that cell happens to be briar-marked — avoidEndCells only applies when
     // the User hasn't pinned an explicit end themselves.
-    const avoidEndCells = endCells ? [] : avoidEndCellsDetected;
+    // Work order 88: with --touch-route a cell where a touch ends the move (--stop-cell, --animated) is never entered, also not as the last cell.
+    const avoidEndCells = endCells ? [] : avoidEndCellsDetected.concat(touchSpec ? touchEndsCells.map(s => { const [x, y] = s.split(',').map(Number); return { x, y }; }) : []);
     if (endCells && avoidEndCellsDetected.length > 0) {
       console.log('[TOS] BRIAR_END_OVERRIDE=--end given, so briar avoid-end is not enforced this solve (User\'s explicit --end wins)');
     }
@@ -3951,6 +3976,13 @@ async function mainSolve() {
       console.log(`[TOS] TOTAL_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''} combos=${sol.comboCount} start_combos=${startCombos}`);
     }
 
+    // Work order 88: the padding walk of --touch-route. The solver's route is the NET route; the padded route returns every swap of the padding,
+    // so sol.board (the release board) and every result line below stay the solver's own. Dry only (runTouch refuses the live modes).
+    let touchPlan = null;
+    if (touchSpec && touchSpec.mode === 'route' && !rearrangeMode) {
+      touchPlan = require('./touch-mode').pad({ spec: touchSpec, sol, board, cells, flagGrid, labelOf: cellLabel });
+      if (touchPlan.abort) { console.log('[TOS] ABORT=' + touchPlan.abort + ' (no touch sent)'); return; }
+    }
     if (rearrangeMode) {
       console.log(`[TOS] SOLVE ms=${Date.now() - t0} engine=${engine} drags=${rearrangeDrags.length} first=${sol.firstCombos} firstAttr=${sol.firstAttrCombos} firstRunes=${sol.firstRunes} combos=${sol.comboCount} chains=${sol.chains} weight=${sol.score}`);
       // One [TOS] line per planned drag (R3: single-line KEY=value markers)
@@ -4005,6 +4037,7 @@ async function mainSolve() {
     }
     const firstWaveCells = afterSim.groups.slice(0, afterSim.firstCombos).flatMap(g => g.cells);
     console.log('[TOS] FIRST_WAVE_CLEARED=' + firstWaveCells.map(([x, y]) => `${x},${y}`).join(' '));
+    if (touchPlan) require('./touch-mode').report(touchPlan, { afterSim, sol });   // work order 88: TOUCH_COUNT, TOUCH_POINTS, TOUCH_RESULT ...
     if (frozenList.length) {
       // Work order 73: every frozen rune of the board must still be there after ALL batches of the simulated drag (none in any group).
       // The line ends in ok or MISS (drag.py refuses a *_RESULT line that does not end in ok; special_cells.py wants this line).

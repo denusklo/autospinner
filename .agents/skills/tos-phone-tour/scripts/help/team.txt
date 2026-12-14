@@ -1,0 +1,51 @@
+Team profiles (team_profile.py, work order 87)
+==============================================
+
+One tracked JSON file per team under `.agents/skills/tos-phone-tour/teams/ID.json` (next to `plans/`: a stage plan names a profile with `team_profile`). Schema: `plans/schema/team-profile.json`.
+A profile holds what was READ on the phone and what happened there, each fact with its source and a status: phone-proven, text only (read, effect not seen), guess, unread. It is information
+first: the tools take a few fields from it (below) and the default stays the STRICT demand. Profiles: 1-28, 1-1, 1-29 (read by OCR, incomplete), preset-newbie, preset-tohka, preset-kurumi, preset-holyfruit
+(index and human notes: docs/game/preset-teams.md).
+
+FIELDS (all required; unknown fields are refused)
+  id, name, kind (slot | preset | forced), slot, stub (true = never read: the tools refuse it)
+  leader {name, card, skill}, members [{slot, name, card}], helper {mode, card, name, accept, rule, note}   (the helper dialog name decides, never the portrait: work order 86)
+  battle_hp [{value, where, source}], read {date, frames, text_complete, gaps}   (text_complete false needs gaps)
+  text {leader, ally, team_skill, actives}: exact Chinese per entry with `source` and `reading` (frame = checked by eye, ocr = OCR only, summary = a report's paraphrase)
+  board_rules: move_time_bonus_s, touch_conversion (first N touched -> start type; touched -> enhanced / race), turn_end_conversion, badge (emblem eye | butterfly, count), runes_carry_all_effects,
+               combo_bonuses [{what, counts_against_combo_shield: proven | unproven | proven_not | not_applicable}]  each with status and source
+  ignores {proven, greyed_only, proven_not, note}: proven = the enemy took damage although the condition was not met (battle, wave, frame in `evidence`); greyed_only = a greyed title or
+               icon, a sign only; proven_not = the condition bound although the text says ignore (五屬盾 on 喀耳刻)
+  prep {label, markers, leader_skill, leader_cards, helper_cards}: what the pre-entry check compares
+  defaults {move_time_ms, route_limit, combo_policy, solver, note}
+  actives [{member, name, cd_full, cd_at_entry [{place: arena | stage | relic, cd, source}], needs {prompt, taps}, answers, never_cast_live (true = never cast on the phone), note}]
+  never [{rule, why, source}], results [{where, outcome, note, source}]
+
+COMMANDS
+  team_profile.py [FILE ...]            validate (no path = every file of teams/); --schema prints the JSON Schema
+  team_profile.py show ID               the TEAM line, what is not proven on the phone, what was not read
+  team_profile.py check FRAME --team ID the pre-entry check on a saved 戰鬥準備 frame (see below); exit 0 OK, 1 refused
+  team_profile.py index [--write DOC]   the table of docs/game/preset-teams.md (generated; the markers in the file stay)
+  team_profile.py new ID --kind slot|preset|forced   write a stub (stub: true) after you read the team text in full: then fill it in
+
+TOOLS: --team ID (turn.py and spin.sh) and the plan field team_profile
+  One line `TEAM id=... | move_time=... | route_limit=... | rules: ... | ignores: ...` is printed (stderr / spin output) and written to actions.log, so the rules in force are in the log.
+  - move_time_ms of a profile: at most 5000 (the validator refuses more: a longer move time opens longer routes and needs phone evidence).
+  - route_limit: a CAP on the route in cells (min with what the move time allows). move_time_ms: the move time of the tools when neither --move-time-ms nor the plan names one.
+    The in-game move time bonus (+5 s ...) is NOT added: it is text only, never measured, and a longer move time would allow longer routes.
+  - defaults.solver: default solver flags, the lowest priority (below the plan defaults, the wave solver block and typed flags). combo_policy off = --combo-policy=off.
+  - a stub is refused. A profile with text_complete false is refused unless --team-incomplete-ok. Only the commander decides that (unread rules may apply; the TEAM line names every UNREAD rule): the operator reads the rest of the team text in full first (reading rule in docs/game/preset-teams.md).
+  - touch conversion `first N touched runes -> start type` (preset-tohka): the solver cannot model it (autospin.js --convert TYPE:N takes one fixed type, not the start rune). The tool stops
+    with `hand_route: ...` and says so. Nothing is planned for that team.
+  - --use-team-ignores (or `use_team_ignores: true` in the plan; turn.py only): relax a defender demand ONLY for an entry of ignores.proven, and only where the tools know the mapping. Today
+    that is the shape shield: an arena defender whose icon is read GREYED with the library mark `proven` (kind puzzle, `ignored: puzzle:proven`) and NOTHING else (no hourglass or
+    combo side mark, no second icon: such a compound reading keeps its stop) no longer stops with plan_handoff:defender_skill:puzzle. An arena plan only (else refused). The board reader may still refuse an outline board (puzzle_outline_uncertain). Every other demand stays: 四屬盾 is proven twice but its sibling 五屬盾
+    failed once, so it is information only. greyed_only and proven_not entries never relax anything. A line `TEAM RELAX ...` names the evidence. Without the flag: the strict demand.
+
+PRE-ENTRY CHECK (team_profile.py check)
+  Reads the 戰鬥準備 frame with the reader of helper.py (OCR, portrait gallery) and compares: the screen, the team label (1-28, by digits), the strip band markers (DEFAULT TEAM), the leader skill
+  name next to the LEADER label (OCR), the leader portrait candidates (helper.py names a card only as `near`; a candidate must be in prep.leader_cards), and prints the helper portrait as
+  information (the helper dialog name decides). Members 2 to 5 are not read (the reader cannot match their small portraits). A mismatch or an unread label or leader skill REFUSES (exit 1).
+  Open the 隊長技能 tab before you capture. It never taps and never authorizes an entry.
+
+ADD A PROFILE: read the team text in full (reading rule), `team_profile.py new ID --kind K`, fill every field from the frames (source for each fact, status honest: no wiki text as phone fact),
+set stub false, text_complete true only when the rule was followed (else list the gaps), validate, run `team_profile.py check` on the 戰鬥準備 frame, `team_profile.py index --write docs/game/preset-teams.md`.

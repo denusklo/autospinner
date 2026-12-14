@@ -1,0 +1,1126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "slot",
+        "preset",
+        "forced"
+      ]
+    },
+    "slot": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+    },
+    "stub": {
+      "type": "boolean"
+    },
+    "leader": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "card": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 99999
+        },
+        "skill": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "card",
+        "skill"
+      ]
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "card": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 99999
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "slot",
+          "name",
+          "card"
+        ]
+      },
+      "minItems": 0
+    },
+    "helper": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "choose",
+            "forced",
+            "none"
+          ]
+        },
+        "card": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 99999
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "accept": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "minItems": 0
+        },
+        "rule": {
+          "type": "string",
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "note": {
+          "type": "string",
+          "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "card",
+        "name",
+        "accept",
+        "rule",
+        "note"
+      ]
+    },
+    "battle_hp": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999999
+          },
+          "where": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "where",
+          "source"
+        ]
+      },
+      "minItems": 0
+    },
+    "read": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-[01][0-9]-[0-3][0-9]$"
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 1
+        },
+        "text_complete": {
+          "type": "boolean"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "frames",
+        "text_complete",
+        "gaps"
+      ]
+    },
+    "text": {
+      "type": "object",
+      "properties": {
+        "leader": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "reading": {
+                "type": "string",
+                "enum": [
+                  "frame",
+                  "ocr",
+                  "summary"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "text",
+              "source",
+              "reading"
+            ]
+          },
+          "minItems": 0
+        },
+        "ally": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "reading": {
+                "type": "string",
+                "enum": [
+                  "frame",
+                  "ocr",
+                  "summary"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "text",
+              "source",
+              "reading"
+            ]
+          },
+          "minItems": 0
+        },
+        "team_skill": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "reading": {
+                "type": "string",
+                "enum": [
+                  "frame",
+                  "ocr",
+                  "summary"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "text",
+              "source",
+              "reading"
+            ]
+          },
+          "minItems": 0
+        },
+        "actives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "member": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "reading": {
+                "type": "string",
+                "enum": [
+                  "frame",
+                  "ocr",
+                  "summary"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "member",
+              "name",
+              "text",
+              "source",
+              "reading"
+            ]
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "leader",
+        "ally",
+        "team_skill",
+        "actives"
+      ]
+    },
+    "board_rules": {
+      "type": "object",
+      "properties": {
+        "move_time_bonus_s": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "value"
+          ]
+        },
+        "touch_conversion": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "first_touched_to_start_type": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30
+            },
+            "touched_to_enhanced": {
+              "type": "boolean"
+            },
+            "touched_to_race": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "note": {
+              "type": "string",
+              "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "first_touched_to_start_type",
+            "touched_to_enhanced",
+            "touched_to_race",
+            "note"
+          ]
+        },
+        "turn_end_conversion": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "none",
+                "all_enhanced_race",
+                "fixed_board"
+              ]
+            },
+            "when": {
+              "type": "string",
+              "enum": [
+                "never",
+                "entry_and_every_turn",
+                "after_character_runes"
+              ]
+            },
+            "result": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "mode",
+            "when",
+            "result"
+          ]
+        },
+        "badge": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "expected": {
+              "type": "boolean"
+            },
+            "emblem": {
+              "type": "string",
+              "enum": [
+                "none",
+                "eye",
+                "butterfly"
+              ]
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30
+            },
+            "note": {
+              "type": "string",
+              "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "expected",
+            "emblem",
+            "count",
+            "note"
+          ]
+        },
+        "runes_carry_all_effects": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "percent": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "scope": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "percent",
+            "scope"
+          ]
+        },
+        "combo_bonuses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "what": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "counts_against_combo_shield": {
+                "type": "string",
+                "enum": [
+                  "proven",
+                  "unproven",
+                  "proven_not",
+                  "not_applicable"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "phone-proven",
+                  "text only",
+                  "guess",
+                  "unread"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "note": {
+                "type": "string",
+                "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "what",
+              "counts_against_combo_shield",
+              "status",
+              "source",
+              "note"
+            ]
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "move_time_bonus_s",
+        "touch_conversion",
+        "turn_end_conversion",
+        "badge",
+        "runes_carry_all_effects",
+        "combo_bonuses"
+      ]
+    },
+    "ignores": {
+      "type": "object",
+      "properties": {
+        "proven": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+              },
+              "item": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 1
+              },
+              "note": {
+                "type": "string",
+                "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "item",
+              "evidence",
+              "note"
+            ]
+          },
+          "minItems": 0
+        },
+        "greyed_only": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+              },
+              "item": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 1
+              },
+              "note": {
+                "type": "string",
+                "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "item",
+              "evidence",
+              "note"
+            ]
+          },
+          "minItems": 0
+        },
+        "proven_not": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+              },
+              "item": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 1
+              },
+              "note": {
+                "type": "string",
+                "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "item",
+              "evidence",
+              "note"
+            ]
+          },
+          "minItems": 0
+        },
+        "note": {
+          "type": "string",
+          "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "proven",
+        "greyed_only",
+        "proven_not",
+        "note"
+      ]
+    },
+    "prep": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 0
+        },
+        "leader_skill": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "leader_cards": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "minItems": 0
+        },
+        "helper_cards": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "markers",
+        "leader_skill",
+        "leader_cards",
+        "helper_cards"
+      ]
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "move_time_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1000,
+          "maximum": 5000
+        },
+        "route_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 120
+        },
+        "combo_policy": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "off"
+          ]
+        },
+        "solver": {
+          "type": "object",
+          "properties": {
+            "first-combos": {
+              "type": "string",
+              "pattern": "^(?:max|(?:0?[1-9]|[1-9][0-9])\\+?)$"
+            },
+            "first-attr-combos": {
+              "type": "string",
+              "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+            },
+            "first-runes": {
+              "type": "string",
+              "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+            },
+            "first-wave-no": {
+              "type": "string",
+              "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+            },
+            "first-wave-have": {
+              "type": "string",
+              "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+            },
+            "clear-all": {
+              "type": "string",
+              "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+            },
+            "first-wave-have-enhanced": {
+              "type": "string",
+              "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+            },
+            "stop-rows": {
+              "type": "string",
+              "pattern": "^[0-4](?:,[0-4]){0,4}$"
+            },
+            "beam": {
+              "type": "string",
+              "pattern": "^[0-9]{2,4}$"
+            },
+            "max-path": {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}$"
+            },
+            "no-solvable": {
+              "type": "string",
+              "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+            },
+            "avoid-clear": {
+              "type": "string",
+              "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+            },
+            "avoid-clear-penalty": {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}$"
+            },
+            "shield-rule": {
+              "type": "string",
+              "pattern": "^(?:clear_all|keep_one|keep:[1-9]|clear_none)$"
+            }
+          },
+          "additionalProperties": false,
+          "required": []
+        },
+        "note": {
+          "type": "string",
+          "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "move_time_ms",
+        "route_limit",
+        "combo_policy",
+        "solver",
+        "note"
+      ]
+    },
+    "actives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "member": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "cd_full": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 99
+          },
+          "cd_at_entry": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "arena",
+                    "stage",
+                    "relic"
+                  ]
+                },
+                "cd": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "source": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "place",
+                "cd",
+                "source"
+              ]
+            },
+            "minItems": 0
+          },
+          "needs": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "column",
+                  "rune",
+                  "element-circle",
+                  "unknown"
+                ]
+              },
+              "taps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9
+              },
+              "note": {
+                "type": "string",
+                "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "prompt",
+              "taps",
+              "note"
+            ]
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "minItems": 0
+          },
+          "never_cast_live": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "member",
+          "name",
+          "cd_full",
+          "cd_at_entry",
+          "needs",
+          "answers",
+          "never_cast_live",
+          "note"
+        ]
+      },
+      "minItems": 0
+    },
+    "never": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "why": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "why",
+          "source"
+        ]
+      },
+      "minItems": 0
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "where": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "won",
+              "cleared",
+              "stopped",
+              "partial",
+              "unplayed"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "where",
+          "outcome",
+          "note",
+          "source"
+        ]
+      },
+      "minItems": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "id",
+    "name",
+    "kind",
+    "slot",
+    "stub",
+    "leader",
+    "members",
+    "helper",
+    "battle_hp",
+    "read",
+    "text",
+    "board_rules",
+    "ignores",
+    "prep",
+    "defaults",
+    "actives",
+    "never",
+    "results"
+  ]
+}

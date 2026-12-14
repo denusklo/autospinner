@@ -72,13 +72,15 @@ SCHEMA = obj(dict(version=dict(type='integer',enum=[1]), id=string(r'[a-z][a-z0-
                   kind=dict(type='string',enum=['pve','arena']), name=TEXT, path=arr(TEXT,1),
                   cost=obj({k:num(0,999999999) for k in ('stamina','coins','tickets')}), team=TEXT, helper=TEXT,
                   sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1), skill_rules=arr(SKILL_RULE),
-                  move_time_ms=num(1000,60000)),
+                  move_time_ms=num(1000,60000),
+                  # Work order 87: the team profile of the stage (teams/ID.json; stage_plan.load checks that it exists) and the plan's own request to relax the PROVEN ignores of that team (default: the strict demand).
+                  team_profile=string(r'[a-z0-9][a-z0-9-]{0,47}'), use_team_ignores=dict(type='boolean')),
              ['version','id','kind','name','path','cost','team','helper','sources','preview','defaults','waves'])
 
 
 def check(value, schema, path):
     """Check the closed subset of JSON Schema keywords used above."""
-    kind={str:'string', dict:'object', list:'array', int:'integer', type(None):'null'}.get(type(value))
+    kind={str:'string', dict:'object', list:'array', int:'integer', bool:'boolean', type(None):'null'}.get(type(value))
     types=schema['type']; types=types if isinstance(types,list) else [types]
     if kind not in types or ('enum' in schema and value not in schema['enum']): raise ValueError(f'{path}: invalid type or value')
     if kind=='string' and 'pattern' in schema and not re.fullmatch(schema['pattern'],value,re.ASCII): raise ValueError(f'{path}: invalid text')
@@ -102,6 +104,10 @@ def unique(pairs):
 def load(path):
     plan=json.loads(path.read_text(encoding='utf-8-sig'),object_pairs_hook=unique)
     check(plan,SCHEMA,'plan')
+    if 'team_profile' in plan:
+        import team_profile   # lazy: team_profile imports this module
+        if not team_profile.exists(plan['team_profile']): raise ValueError(f"team_profile {plan['team_profile']!r}: no such file in teams/ (team_profile.py new ID --kind slot writes a stub)")
+    if plan.get('use_team_ignores') and 'team_profile' not in plan: raise ValueError('use_team_ignores needs team_profile')
     for r in plan.get('skill_rules',[]):
         try: re.compile(r['pattern'])
         except re.error as exc: raise ValueError('skill_rules: invalid pattern: '+str(exc)) from exc
@@ -146,6 +152,7 @@ def fields_summary():
     out = ['STAGE FIELDS (all required; unknown fields are refused)']
     out += [line(k, v) for k, v in SCHEMA['properties'].items()]
     out += ['  (move_time_ms is optional: the move time of the stage in ms, default 5000; with the touch profile it gives the route limit in cells, see touch_profile.max_moves)']
+    out += ['  (team_profile is optional: the id of teams/ID.json, see team_profile.py; use_team_ignores is optional: true = relax the PROVEN ignores of that team, default strict)']
     out += ['  (skill_rules is optional: [{pattern, rule: locked|no_solvable|start_end, action}] maps enemy skill text to the rule of its mark; see rule_for)']
     out += ['WAVE FIELDS (min_total_combos and mechanics are optional; mechanics: aura, flow, replace, l-shield, spirit, see mechanics.py and docs/game/mechanics-plan.md)']
     out += [line(k, v) for k, v in WAVE['properties'].items()]

@@ -1,0 +1,430 @@
+{
+ "version": 1,
+ "id": "preset-kurumi",
+ "name": "Forced team P3 夢魘 ‧ 時崎狂三 (DATE A LIVE; stage 炙熱的依戀)",
+ "kind": "forced",
+ "slot": null,
+ "stub": false,
+ "leader": {
+  "name": "夢魘 ‧ 時崎狂三",
+  "card": null,
+  "skill": "蝕時之城"
+ },
+ "members": [
+  {
+   "slot": 2,
+   "name": "五河士道",
+   "card": null
+  },
+  {
+   "slot": 3,
+   "name": "危魅約 ‧ 時崎狂三",
+   "card": null
+  },
+  {
+   "slot": 4,
+   "name": "溯時悲 ‧ 時崎狂三 (Fire)",
+   "card": null
+  },
+  {
+   "slot": 5,
+   "name": "公主 ‧ 夜刀神十香",
+   "card": null
+  }
+ ],
+ "helper": {
+  "mode": "forced",
+  "card": null,
+  "name": "夢魘 ‧ 時崎狂三",
+  "accept": [],
+  "rule": "The game forces the ally (the same card as the leader). No 我的隊伍 tab.",
+  "note": "All six cards are collab X members at Lv 99 (IV All Max). Card numbers are not shown on the pages."
+ },
+ "battle_hp": [
+  {
+   "value": 3303261,
+   "where": "battle HP in stage 炙熱的依戀",
+   "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+  }
+ ],
+ "read": {
+  "date": "2026-12-13",
+  "frames": [
+   "phone/screenshots/preset-run/s3/ (lead-*, ally-*, team-0..19, tA/tB/tC.jpg, team2/ member dialogs)",
+   "phone/screenshots/preset-run/s3/b/s0.png (the first board: 30 of 30 badge cells)"
+  ],
+  "text_complete": false,
+  "gaps": [
+   "Actives of 危魅約 ‧ 時崎狂三 and 溯時悲 ‧ 時崎狂三 are OCR lines \"not checked further\"; 溯時悲 says 「只能消除首批符石；將所有符石轉化為強化符石」 (it changes the board when cast).",
+   "Sections 2 to 4 of the TEAM page are said to equal those of stage 2 and were not transcribed again; the 流光技能 page is empty; the first reading of this panel followed the rule (9 headers counted, 3 pages)."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "蝕時之城 (leader and ally the same card)",
+    "text": "[暗]暗屬性，[種族]及[X]成員：攻擊力 100 倍，生命力及回復力 3 倍；無視[⑥]固定連擊盾；無視敵人防禦力",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "蝕時之城 (leader and ally the same card)",
+    "text": "攻擊力、生命力及回復力 3 倍",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "蝕時之城 (leader and ally the same card)",
+    "text": "消除[狂三]或[…]或種族符石：攻擊力 3 倍",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "蝕時之城 (leader and ally the same card)",
+    "text": "每消除[…]或種族符石時：當前生命力變為 100%",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   }
+  ],
+  "ally": [
+   {
+    "title": "戰友技能",
+    "text": "the same card as the leader",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "summary"
+   }
+  ],
+  "team_skill": [
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "[暗]暗屬性，[種族]及[X]成員：① 無視 指定形狀盾、二屬盾、三屬盾、四屬盾、五屬盾及反首消符石盾 ② 對敵人的傷害 13 倍",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "隊伍成員：① 無視 起結有序 ② 無視 燃燒、黏腐及瘴氣地型；解除 碎裂、暴風及結界地型",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "移動符石時間 必延 3 秒",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "所有符石兼具 100% [暗]及[X]成員屬性符石效果",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "隊中只有[種族]或[X]成員：隊伍成員無視 聖劍裁決",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "每消除 1 組[X]成員屬性符石 (上限至 13 組)：增加 3 連擊 (上限增加 39)",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "首批消除所有[暗]：[狂三]的刻印 + 1；獲得 強減傷至 0",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "[狂三]持有刻印：[狂三系 ×3] ① 攻擊力 3 倍 ② 無視 十字限盾、T字限盾、L字限盾及連擊護盾；回合結束時 (需要消除符石)：[狂三] 技能 EP + 3",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作隊長，並以[X]角色作戰友",
+    "text": "進場時或回合結束時：將所有符石轉化為[種族]強化符石；[暗]暗屬性，[種族]及[X]成員進入 3 回合 亢奮 狀態",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作成員",
+    "text": "進場時：可以持有刻印 (上限 12)；刻印 + 12",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作成員",
+    "text": "場上有擁有 炎之氣 或 消炎印記 的敵人：移動符石時：將觸碰的符石添加為 消炎印記符石",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作成員",
+    "text": "發動[狂三]角色符石：敵人 炎之氣 生效時：隊伍成員攻擊力變為 0",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[狂三]作成員",
+    "text": "[X]成員每次發動主動技能時 ([狂三]除外)：[狂三]的刻印 + 1；(士道 or X leader:) 不會進入 殞命輪迴 (已殞命) 及 殞命輪迴倒數 狀態",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[X]角色作隊長；以[士道]作成員；並以[心動]角色作成員",
+    "text": "[士道]可發動 命魂填充：進入[心動]成員：入魂成員 ① 攻擊力 3 倍 ② 技能 CD - 2 ③ 技能 EP + 2；[心動]成員進入 2 回合 亢奮",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[士道]作成員",
+    "text": "隊中只有[X]成員：受到致命傷害：召喚師不會死亡；回合結束時：完全回復生命力；召喚師死亡後：[X]成員 ① 技能 CD 變為 0 ② 技能 EP 回滿",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以[十香]作成員",
+    "text": "解除 碎裂及移形換影；一步一傷傷害減至 0；隊中只有[X]成員：[十香]的心動值持有上限變為 1,000；(X leader or 士道:) 隊伍成員無視 能力點代價；回合結束時 (需要消除符石)：[十香] 技能 EP + 10",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "龍刻 (page 2)",
+    "text": "I 1 回合內，隊伍攻擊力及回復力提升 30%；II 全隊進入 2 回合亢奮狀態；III 無視「連擊相等盾」",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg)",
+    "reading": "frame"
+   }
+  ],
+  "actives": [
+   {
+    "member": "夢魘 ‧ 時崎狂三 (L, ally)",
+    "name": "刻刻帝 (ACT I, EP 18/3)",
+    "text": "自身刻印數量 ≥ 6 方可發動此技能；1 回合內：隊伍成員 ① 攻擊力及回復力 3 倍 ② 無視符石禁咒；無視全版消除盾、指定連擊法印及符石連擊零化 (as in stage 2)",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (OCR of the member dialog)",
+    "reading": "ocr"
+   },
+   {
+    "member": "五河士道",
+    "name": "聖潔約會 (ACT I, CD 0/5)",
+    "text": "點選自身以外成員直行符石 5 次：轉化所有符石：將點選的直行轉化為該直行成員屬性種族強化符石；將其他符石轉化為[心]；發動角色符石：可任意移動符石而不會發動消除；每點選 1 次直行：該成員心動值 + 100",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (OCR; the same skill is checked by eye in stage 2)",
+    "reading": "ocr"
+   },
+   {
+    "member": "危魅約 ‧ 時崎狂三",
+    "name": "ACT I (CD 0/3)",
+    "text": "掉落固定版面符石 (點選的符石種類強化符石) [OCR; not checked further]",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md",
+    "reading": "ocr"
+   },
+   {
+    "member": "溯時悲 ‧ 時崎狂三",
+    "name": "ACT I (CD 0/3)",
+    "text": "只能消除首批符石；將所有符石轉化為強化符石；成員角色符石 … [OCR; not checked further]",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md",
+    "reading": "ocr"
+   },
+   {
+    "member": "公主 ‧ 夜刀神十香",
+    "name": "鏖殺公 (EP 100/10)",
+    "text": "as in stage 2: tap one rune, the board becomes that enhanced type",
+    "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (see preset-tohka)",
+    "reading": "summary"
+   }
+  ]
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg) (「移動符石時間 必延 3 秒」)",
+   "value": 3
+  },
+  "touch_conversion": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg) (no start-type rule; touched runes become 消炎印記 only against 炎之氣)",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "No touched-rune rule unless an enemy has 炎之氣 or 消炎印記 (none seen)."
+  },
+  "turn_end_conversion": {
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md (stage 3: every board 30 of 30 badge cells); first board phone/screenshots/preset-run/s3/b/s0.png",
+   "mode": "all_enhanced_race",
+   "when": "entry_and_every_turn",
+   "result": "進場時或回合結束時：將所有符石轉化為[種族]強化符石"
+  },
+  "badge": {
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md (stage 3: all boards eye badge); the tools read the badge since work order 85 (replay-proven on the six boards of stage 3, not phone-proven)",
+   "expected": true,
+   "emblem": "eye",
+   "count": 30,
+   "note": "Every cell is a race-enhanced rune with the eye badge, from the first board. Compare the first three turns cell by cell (LESSONS 7)."
+  },
+  "runes_carry_all_effects": {
+   "status": "text only",
+   "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md (frames phone/screenshots/preset-run/s3/lead-*.png, ally-*.png, team-0..19.png, tA/tB/tC.jpg) (所有符石兼具 100% [暗]及[X]成員屬性符石效果)",
+   "percent": 100,
+   "scope": "所有符石 100% of the effects of 暗 and X member attributes"
+  },
+  "combo_bonuses": [
+   {
+    "what": "每消除 1 組[X]成員屬性符石 (上限至 13 組)：增加 3 連擊 (上限增加 39)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md (stage 3, why c5 failed and c6 won)",
+    "note": "c5: 7 real combos and 6 first-batch groups planned (bonus +18) did 1 damage against the ≥12 連擊盾, so the bonus probably does NOT count (one case, not isolated). c6 won after 聖潔約會 changed the board (8 first-batch combos, 51 shown); its real total was not counted. Plan REAL combos against a combo shield."
+   }
+  ]
+ },
+ "ignores": {
+  "proven": [],
+  "greyed_only": [],
+  "proven_not": [],
+  "note": "The text ignores 指定形狀盾, 二屬到五屬盾, 反首消符石盾 (for 暗, race and X members) and 起結有序; the boss shields 首消 ≥5 組屬性符石盾 and ≥12 連擊盾 are not named in the lines that were read (whether 「無視 … 連擊護盾」 names the ≥12 shield is not known). Nothing observed on a wave: c5 shows the ≥12 shield bound (see combo_bonuses)."
+ },
+ "prep": {
+  "label": null,
+  "markers": [
+   "DEFAULT TEAM"
+  ],
+  "leader_skill": "蝕時之城",
+  "leader_cards": [],
+  "helper_cards": []
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": null,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "Every board is 30 of 30 badge cells: the tools read them as their base colour (work order 85, replay-proven only). Compare the first three turns cell by cell. The first live turns of this team were all hand moves."
+ },
+ "actives": [
+  {
+   "member": "五河士道",
+   "name": "聖潔約會",
+   "cd_full": 5,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "CD 0/5 ready",
+     "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "column",
+    "taps": 5,
+    "note": "FIVE column taps (2, 3, 4, 5 and 4 again: repeats accepted)"
+   },
+   "answers": [
+    "≥12 連擊盾 of the boss 夢魘 ‧ 時崎狂三 (魂暈): the board became member-colour columns and Hearts, then c6 won"
+   ],
+   "never_cast_live": false,
+   "note": "Phone-proven (stage 3). A selection prompt: capture after the cast, plan no move until the hand and the grid lines are gone. No damage at once, no 攻略 button."
+  },
+  {
+   "member": "夢魘 ‧ 時崎狂三",
+   "name": "刻刻帝",
+   "cd_full": null,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "EP 18/3: needs 刻印 >= 6",
+     "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "危魅約 ‧ 時崎狂三",
+   "name": "ACT I",
+   "cd_full": 3,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "CD 0/3",
+     "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "unknown",
+    "taps": 0,
+    "note": "not read"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "unread: it drops a fixed board of the tapped type"
+  },
+  {
+   "member": "溯時悲 ‧ 時崎狂三",
+   "name": "ACT I",
+   "cd_full": 3,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "CD 0/3",
+     "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "unknown",
+    "taps": 0,
+    "note": "not read"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "unread: 只能消除首批符石 (a board rule while it runs)"
+  },
+  {
+   "member": "公主 ‧ 夜刀神十香",
+   "name": "鏖殺公",
+   "cd_full": null,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "EP 100/10",
+     "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "rune",
+    "taps": 1,
+    "note": "tap 1 rune"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  }
+ ],
+ "never": [
+  {
+   "rule": "Do not count the +3 combo bonus against a combo shield: plan real combos (12 for the ≥12 連擊盾) or answer it with 聖潔約會.",
+   "why": "c5 did 1 damage with 7 real combos.",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md"
+  },
+  {
+   "rule": "Do not cast 危魅約 or 溯時悲 before their text is read in full.",
+   "why": "they rewrite the board (fixed board, 只能消除首批符石) and the text is unread.",
+   "source": "phone/screenshots/preset-run/s3/TEAM-TEXT.md"
+  }
+ ],
+ "results": [
+  {
+   "where": "Stage 炙熱的依戀 (30 stamina, 5 battles)",
+   "outcome": "cleared",
+   "note": "c1-c5 commander hand moves (every board badge), c5 failed on the boss (damage 1), 聖潔約會 with 5 column taps, c6 won; +1 Magic Stone.",
+   "source": "phone/screenshots/arena-task/PRESET-RUN-REPORT.md"
+  }
+ ]
+}

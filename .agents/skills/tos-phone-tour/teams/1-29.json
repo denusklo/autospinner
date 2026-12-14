@@ -1,0 +1,284 @@
+{
+ "version": 1,
+ "id": "1-29",
+ "name": "Team slot 1-29: 隱居者 ‧ 四糸乃 leader, DATE A LIVE collab, [X] and [攻] members (second read 2026-12-14, card pages)",
+ "kind": "slot",
+ "slot": "1-29",
+ "stub": false,
+ "leader": {
+  "name": "隱居者 ‧ 四糸乃",
+  "card": 11328,
+  "skill": "輕柔化厄"
+ },
+ "members": [
+  {
+   "slot": 2,
+   "name": "隱居者 ‧ 四糸乃 (second copy)",
+   "card": 11328
+  },
+  {
+   "slot": 3,
+   "name": "五河琴里",
+   "card": 11329
+  },
+  {
+   "slot": 4,
+   "name": "村雨令音",
+   "card": 11323
+  },
+  {
+   "slot": 5,
+   "name": "五河士道",
+   "card": 11325
+  }
+ ],
+ "helper": {
+  "mode": "choose",
+  "card": null,
+  "name": null,
+  "accept": [],
+  "rule": "The helper dialog name decides, never the portrait (work order 86).",
+  "note": "No helper on the 編輯隊伍 screen. A helper that is not an [X] member switches the section 「隊中只有[X]角色作成員」 (攻略) off (the usual rule, not tested). The helper list for this team offered no 四糸乃. Card numbers of 琴里, 令音, 士道 are from the inventory scan of SUN-PLAY-REPORT (11329, 11323, 11325); the second read shows none."
+ },
+ "battle_hp": [
+  {
+   "value": 17699,
+   "where": "編輯隊伍 screen, team HP (RCV 2,172; ATK Water 5,095, Fire 1,778, Wood 1,534; space 100/195)",
+   "source": "phone/screenshots/gods/TEAM-1-29.md"
+  },
+  {
+   "value": 300,
+   "where": "戰鬥準備 arena strip of 2026-12-14 earlier that day: \"a Lv 1 collab team, HP 300\" (frames arena-1214/14.png, 16.png)",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (hand-over 4)"
+  }
+ ],
+ "read": {
+  "date": "2026-12-14",
+  "frames": [
+   "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)"
+  ],
+  "text_complete": false,
+  "gaps": [
+   "Read from the 編輯隊伍 screen and the card pages (second read, picture-checked), NOT from 戰鬥準備: the 戰友技能 and 隊伍技能 tabs of 戰鬥準備 and the battle-menu 隊伍資訊 TEAM and CRAFT pages were never opened. The team skill was read to its end (3 section headers and one closing line).",
+   "How 攻略 is launched is not in the text; whether 心動值 resets after 攻略 is not in the text.",
+   "The arena report of the same day saw this slot as a Lv 1 team with HP 300; the card pages show Lv 99 and HP 17,699. Which state is live must be checked on 戰鬥準備 (team_profile.py check)."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "輕柔化厄 (leader skill, team screen)",
+    "text": "[X]成員 ① 攻擊力 100 倍 ② 生命力及回復力 4.5 倍 ▍消除隊長屬性符石或[心] ◆ 隊伍成員攻擊力 2 倍",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   }
+  ],
+  "ally": [],
+  "team_skill": [
+   {
+    "title": "以[X]角色作成員 (tags: [X] = the white DATE A LIVE tag, [攻] = the blue card tag of 攻略 characters)",
+    "text": "根據[X]成員數目，獲得以下效果：≥1 [X]成員無視黑洞 ▍≥2 [X]成員三圍基值 2 倍；進場及首回合結束時 [X]成員 ① 技能 CD 變為 0 ② 技能 EP 回滿 ▍≥3 [X]成員不會進入拘束狀態",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "以 ≥3 個[攻]角色作成員",
+    "text": "進場時 [攻]成員可以持有心動值 (上限 300) ▍隊中每有 1 個[攻]成員：每首批消除 1 粒該[攻]成員屬性符石或[心]：該[攻]成員的心動值 +8；每首批消除 1 粒該[攻]成員種族符石：+8；每觸碰[攻]成員直行時：+3 ▍根據每 1 個[攻]成員的心動值，獲得以下效果：≥0 增加 3 連擊 (Combo)；該成員的心動值每持有 1：該成員攻擊力增加 1% ▍≥100 回合結束時 該成員 ① 技能 CD -1 ② 技能 EP +1 ▍≥200 符石消除階段後 該成員進入 2 回合暴怒狀態",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "隊中只有[X]角色作成員",
+    "text": "[攻]成員擁有攻略 ◆ 發動攻略時 根據自身心動值數量，獲得以下效果：≥100 我方發動攻擊前 該成員對敵人造成 100 兆點無屬性的傷害 1 次 (此傷害無視加乘及敵人技能) ▍≥200 該成員攻擊轉化為無屬性 ▍≥300 增加 30 連擊 (Combo)",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   },
+   {
+    "title": "(closing line after a divider, no header)",
+    "text": "[攻]成員無視 EP 代價、技能 CD 增加敵技及技能 EP 減少敵技",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   }
+  ],
+  "actives": [
+   {
+    "member": "隱居者 ‧ 四糸乃",
+    "name": "冰結傀儡 (ACT I, EP 4, SLv max)",
+    "text": "使敵人進入凍結狀態，持續 1 回合 ◆ 使敵人無法行動 ◆ 敵人轉換為水屬性 ▍達成以下其中 1 項條件：隊長為[X]成員 (發動技能時) / 隊中有[四糸乃]或[四糸乃] (發動技能時) ◆ 觸發以下效果：效果的持續時間更改為 2 回合 ▍1 回合內 ◆ [神族]及[X]成員 ① 回復力 4 倍 ② 無視首消粒數盾 ▍達成以下其中 1 項條件 (same two) ◆ 效果的持續時間更改為 2 回合",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   },
+   {
+    "member": "五河琴里",
+    "name": "戰艦火網 (ACT I, EP 11, SLv 1)",
+    "text": "解除碎裂 ◆ 移除[光] 掉落[水] ◆ 移除[暗] 掉落[火] ◆ 移除[心] 掉落[木] ▍1 回合內 自身攻擊力 5 倍 ▍消除 ≥3 種符石：隊伍成員無視攻前盾、連擊護盾及角色符石地型盾 ▍消除 ≥1 組 ≥5 粒符石：增加 15 連擊 (Combo)；我方發動攻擊前 對敵人造成 50 億點五屬的傷害各 1 次 ▍根據最後放手的種類，獲得以下效果：為水屬性 / 火屬性 / 木屬性：回合結束時 將所有符石轉化為固定版面符石 (水屬性、火屬性及木屬性[人類]強化符石)",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   },
+   {
+    "member": "村雨令音",
+    "name": "數據解析 (ACT I, CD 17, SLv 1)",
+    "text": "[X]成員增加 1 回合亢奮狀態 ◆ 使敵人進入睡眠狀態，持續 1 回合 ◆ 使敵人無法行動 ▍2 回合內 ◆ [人類]及[X]成員攻擊力 3 倍 ◆ 隊伍成員回復力變為 0 ◆ 一步一傷傷害減至 0 ▍隊長為[人類]或[X]成員 (發動技能時)：獲得強減傷至 0",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   },
+   {
+    "member": "五河士道",
+    "name": "聖潔約會 (ACT I, CD 5, SLv max)",
+    "text": "點選自身以外成員直行符石 5 次 ◆ 轉化所有符石：將點選的直行轉化為該直行成員屬性種族強化符石；將其他符石轉化為[心] ▍1 回合內 身旁[攻]成員攻擊力 5 倍；獲得強減傷至 0 ▍隊長為[人類]或[X]成員 (發動技能時)：隊伍成員無視刺血符石；[X]成員無視全消盾及十字限盾 ▍發動角色符石：可任意移動符石而不會發動消除 ▍每點選 1 次直行：相應[攻]成員的心動值 +100",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "reading": "frame"
+   }
+  ]
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "text only",
+   "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg) (no move time line in the leader skill or the team skill read to its end)",
+   "value": 0
+  },
+  "touch_conversion": {
+   "status": "text only",
+   "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg) (what changes the board: no per-turn rewrite, no touch rule in the team skill)",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "Text of the card pages only; the 戰鬥準備 tabs were not opened."
+  },
+  "turn_end_conversion": {
+   "status": "text only",
+   "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg) (琴里 戰艦火網: 根據最後放手的種類 ... 回合結束時 將所有符石轉化為固定版面符石)",
+   "mode": "fixed_board",
+   "when": "after_character_runes",
+   "result": "ONLY while 琴里 戰艦火網 runs (an active, never cast): Light -> Water, Dark -> Fire, Heart -> Wood on the cast, and at turn end all runes become a fixed board of 人類 enhanced runes of the type of the last released rune (Water, Fire or Wood). Not a passive rule."
+  },
+  "badge": {
+   "status": "unread",
+   "source": "never played in battle",
+   "expected": false,
+   "emblem": "none",
+   "count": 0,
+   "note": "unknown; a fixed board of enhanced 人類 runes would show the badge after the 戰艦火網 cast"
+  },
+  "runes_carry_all_effects": {
+   "status": "text only",
+   "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg) (no 「所有符石兼具」 line in the leader skill or the team skill)",
+   "percent": null,
+   "scope": "no such line was read"
+  },
+  "combo_bonuses": [
+   {
+    "what": "≥0 心動值: +3 combos for each [攻] member (team skill)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "note": "never played; the same line is marked \"reading unsure\" in preset-tohka"
+   },
+   {
+    "what": "琴里 戰艦火網: +15 combos with a group of 5 or more runes (active)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "note": "never cast"
+   },
+   {
+    "what": "≥300 心動值: +30 combos (攻略)",
+    "counts_against_combo_shield": "unproven",
+    "status": "text only",
+    "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg)",
+    "note": "how 攻略 is launched is not in the text"
+   }
+  ]
+ },
+ "ignores": {
+  "proven": [],
+  "greyed_only": [],
+  "proven_not": [],
+  "note": "Never played in battle: nothing observed. Text only: 琴里 戰艦火網 names 攻前盾, 連擊護盾 and 角色符石地型盾 (with 3 kinds cleared); 士道 聖潔約會 names 刺血符石, 全消盾 and 十字限盾; 四糸乃 冰結傀儡 names 首消粒數盾."
+ },
+ "prep": {
+  "label": "1-29",
+  "markers": [],
+  "leader_skill": "輕柔化厄",
+  "leader_cards": [],
+  "helper_cards": []
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": null,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "Nothing known from play. Read the team text on 戰鬥準備 and in the battle menu before the first move."
+ },
+ "actives": [
+  {
+   "member": "隱居者 ‧ 四糸乃",
+   "name": "冰結傀儡",
+   "cd_full": null,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "EP 4"
+  },
+  {
+   "member": "五河琴里",
+   "name": "戰艦火網",
+   "cd_full": null,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "EP 11; changes Light, Dark and Heart runes on the cast and sets a fixed board at turn end (see board_rules)"
+  },
+  {
+   "member": "村雨令音",
+   "name": "數據解析",
+   "cd_full": 17,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "none",
+    "taps": 0,
+    "note": ""
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": ""
+  },
+  {
+   "member": "五河士道",
+   "name": "聖潔約會",
+   "cd_full": 5,
+   "cd_at_entry": [],
+   "needs": {
+    "prompt": "column",
+    "taps": 5,
+    "note": "FIVE column taps (phone-proven with the P3 team: 2, 3, 4, 5 and 4 again); +100 心動值 to the [攻] member of each tapped column"
+   },
+   "answers": [],
+   "never_cast_live": true,
+   "note": "Not cast with this team. 3 taps on one member = 300 心動值 (the 攻略 line)."
+  }
+ ],
+ "never": [
+  {
+   "rule": "Do not page through the team strip of 編輯隊伍 to look at other slots.",
+   "why": "changing the displayed team could change the active team.",
+   "source": "phone/screenshots/gods/TEAM-1-29.md (Other team slots, first read)"
+  },
+  {
+   "rule": "Do not trust the arena state of this slot without reading 戰鬥準備: the arena strip once showed a Lv 1 team with HP 300 for 1-29.",
+   "why": "two readings of the same day disagree (HP 300 and HP 17,699).",
+   "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (hand-over 4); phone/screenshots/gods/TEAM-1-29.md"
+  }
+ ],
+ "results": []
+}

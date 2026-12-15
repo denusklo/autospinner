@@ -253,6 +253,7 @@ def inspect(frame, timeout=10, detail=False):
 
 
 _REAL_INSPECT = inspect   # the reader of this module (the default inspector of PreTouch); a test may patch the name `inspect`, never this one
+_ABORTS = {}   # frame digest -> 'puzzle_outline' / 'puzzle_outline_uncertain' when the node reader stopped on it (work order 89), else None
 _BADGES = {}   # frame digest -> badge_kind.Badges of the node run that inspect() made for it (work order 85); a few entries
 
 
@@ -268,6 +269,8 @@ def remember_badges(frame, text):
     if len(_BADGES) >= 8:
         _BADGES.pop(next(iter(_BADGES)))
     _BADGES[_frame_key(frame)] = badge_kind.parse(text)
+    stop = re.search(r'^\[TOS\] ABORT=(puzzle_outline\w*)', text, re.M)   # work order 89: why a capture gave no cells at all
+    _ABORTS[_frame_key(frame)] = stop[1] if stop else None
 
 
 def badges_of(frame):
@@ -430,6 +433,10 @@ class PreTouch:
         self.badge_now = dict(badges.accepted)   # the confident badge colours of THIS capture (work order 89: _position reads them)
         seen_now = ({c: v for c, v in raw_now[0].items() if outside(c)}, {c for c in raw_now[1] if outside(c)})
         first = ({c: v for c, v in self.badge_cells[0].items() if outside(c)}, {c for c in self.badge_cells[1] if outside(c)})
+        stopped = _ABORTS.get(_frame_key(frame))
+        if first != seen_now and stopped and not badges.accepted and not badges.refused:
+            raise Refused(f'The cell reader stopped on this capture (ABORT={stopped}: a puzzle outline on the board, or the dim end of a pulsing bracket or glow that looks like one); '
+                          'no cell was read, the badge cells of the first capture cannot be compared. No touch. Capture again; if it stops again the state is a puzzle outline on a badge board: HAND.')
         if first != seen_now:
             was = set(first[0])
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
@@ -928,14 +935,25 @@ class PreTouch:
         if planned is not None and planned != marks.LETTERS[seen]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {seen}. No touch.')
 
+    def _board_state(self, frame):
+        """Work order 89 (item 7): a board state that the gate NAMES and refuses (the hand-off is one line). Nothing here opens a move."""
+        import marks
+        if marks.find_bloodbath(frame):
+            shares = marks.bloodbath_shares(frame)
+            raise Refused(f'Board state 血浴地型 (bloodbath overlay): a dim red tint on {sum(s >= marks.BLOODBATH_CELL for s in shares)} of 30 cells hides the rune colours and the reader '
+                          'gives wrong ones under it (諸神 W7 m41: Wood and Water! on an all-Water board). No touch. HAND: the commander checks the frame, names the colours and sends the move '
+                          'with the exception rule; the enemy skill sets the team attack to 0 only when the move ENDS on an overlay cell, a launch (攻略) ignores enemy skills.')
+
     def preflight(self):
         self.reference = self._read_reference()
+        self._board_state(self.reference)
         cells = self.known_marks(self.reference, self.inspector(self.reference) or [])   # always: sticky and shot cells matter on a frame that the reader accepts too
         if cells:
             self._require(upscale(self.reference), cells)
 
     def veto(self, live):
         """Inside the capture-age window: one reader run; a heavy answer lookup only if the live frame differs."""
+        self._board_state(live)
         cells = self.known_marks(live, self.inspector(live) or [])
         if not cells:
             return

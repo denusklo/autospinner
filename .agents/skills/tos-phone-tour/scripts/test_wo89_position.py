@@ -197,8 +197,7 @@ class GateReplay(unittest.TestCase):
         """NOT opened: at the dimmest phase the node reader stops (ABORT=puzzle_outline_uncertain), no cell is read. The gate refuses (the operator captures again)."""
         first, lives, pre = self.gate('m90.plan', 'cd90b.ref.raw', ['drag-gate-1797320399235565500.raw'])
         self.assertEqual(first, 'ok')
-        self.assertIn('The eye-badge cells changed between the captures', lives[0])
-        self.assertIn('now none', lives[0])
+        self.assertIn('The cell reader stopped on this capture (ABORT=puzzle_outline_uncertain', lives[0])   # work order 89 item 7 names the reason (before: 'badge cells changed ... now none')
 
     def test_gods_w9_m44_position_cells_with_a_confident_badge(self):
         first, lives, pre = self.gate('m44.plan', 'c44.ref.raw', ['drag-gate-1797283579024756200.raw', 'drag-gate-1797283619253754400.raw'])

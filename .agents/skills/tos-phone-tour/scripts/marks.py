@@ -291,6 +291,27 @@ def find_shocked(frame):
     return {cell for cell, (white, blue) in shock_scores(frame).items() if white >= SHOCK_WHITE and blue >= SHOCK_BLUE}
 
 
+# Work order 89 (item 7): the 血浴地型 overlay (諸神 W7: 30 cells; the enemy skill: ending the move on one sets our attack to 0). A dim red tint lies over EVERY cell and the reader
+# gets the colours wrong under it (m41: Wood and Water! on a board that was all Water). Measured per 90x90 cell: RED = share of pixels with R > 1.5 G + 8, R > 1.5 B + 8, 35 < R < 150
+# (the tint is dim; a Fire rune is bright). gods-night/b/c41.ref.raw: every cell 0.30 to 0.60; over the 1,719 saved frames the third smallest cell of any other frame is 0.05 at most.
+# The state is NAMED so that the hand-off is one line; the runes under it are NOT read (the reader is not confident on the fixture frames), the gate keeps refusing.
+BLOODBATH_CELL = 0.20
+BLOODBATH_CELLS = 28
+
+
+def bloodbath_shares(frame):
+    """The RED share of each of the 30 cells (row by row)."""
+    b = board(frame).astype(float)
+    r, g, bl = b[..., 2], b[..., 1], b[..., 0]
+    red = (r > 1.5 * g + 8) & (r > 1.5 * bl + 8) & (r > 35) & (r < 150)
+    return [float(red[90*y:90*y + 90, 90*x:90*x + 90].mean()) for y in range(5) for x in range(6)]
+
+
+def find_bloodbath(frame):
+    """True when at least BLOODBATH_CELLS of the 30 cells carry the dim red overlay of 血浴地型 (the whole board)."""
+    return sum(share >= BLOODBATH_CELL for share in bloodbath_shares(frame)) >= BLOODBATH_CELLS
+
+
 def find_locked(frame):
     """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
     wood, glowing = [], []

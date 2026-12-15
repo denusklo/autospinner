@@ -52,7 +52,8 @@
    "launched=n below the planned launches (still_charged lists the slots): read the banner, tell the commander; the tool never retries a tap."
   ],
   "hand": [
-   "Position frames (yellow corners) on a badge board and GO/END with a badge: the gate decides; a refusal names the state and the cells (hand-off: frame, rows, framed and badged cells, plan file, launch flags)."
+   "Position frames (yellow corners) on a badge board and GO/END with a badge: the gate decides; a refusal names the state and the cells (hand-off: frame, rows, framed and badged cells, plan file, launch flags).",
+   "OPEN TOOL GAP (run 3, BOSS bar 2 and W6 boards after cascades): glass-shield (加護) Heart/Dark runes need a shield decision, and the two-phase planner cannot write one (verify abort). Run 3 played m144d with an ordinary plan (--shield-rule=clear_none --no-solvable l), which passed the gate. Not built; the operator hands this over."
   ],
   "never": [
    "The 龍刻 dial.",
@@ -583,7 +584,7 @@
        "min_groups": 1,
        "tap_short_max": 3
       },
-      "note": "Run 1 order 2,1,6. The missed tap was the SECOND tap both times (m98 order 1,2,6: slot 2; m138 order 2,1,6: slot 1); the cause is not known, so the order does not prevent it. W6 did not attack after m98 (no sleep icon seen; the reason is unknown): do not count on it."
+      "note": "Run 3 (player helper レゼ 十香): launch misses m138 (1), m139 (2), m141 (1), m143 (2) and one on a three-group board; run 1 m98. Which tap missed differs; the cause is unknown. A miss costs a move (W6: 3 moves in run 3). No attack of W6 after m98: reason unknown, do not count on it."
      }
     ],
     "hand": [],
@@ -641,7 +642,9 @@
        "≥29 連擊盾"
       ],
       "danger": [
-       "its first attack ends the run: freeze it before the first move"
+       "its first attack ends the run: freeze it before the first move",
+       "a freeze icon without a number still counts as frozen: a second 冰結傀儡 does nothing (run 3: it took 3 moves after the freeze, ~182兆 left when it ended)",
+       "the board can carry glass-shield (加護) Heart and Dark runes: OPEN TOOL GAP, see engine.hand"
       ]
      }
     ],

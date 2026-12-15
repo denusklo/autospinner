@@ -191,11 +191,29 @@ class Pure(unittest.TestCase):
         self.assertIn('50% of max HP', text)
         self.assertIn('DANGER: the kill cost is NOT always 0', text)
         self.assertIn('move note:', text)
-        self.assertIn('the SECOND tap both times', text)
+        self.assertIn('m141 (1), m143 (2)', text)
+        self.assertNotIn('SECOND tap', text)
+        self.assertNotIn('sure', text.split('move note:')[1].split('STOP')[0].replace('no tap is proven to be sure', ''))
         self.assertNotIn('kill costs 0', text.replace('the kill cost is NOT always 0', ''))
         self.assertIn('STOP: No kill attempt below 60% HP', text)
         self.assertEqual(self.plan['waves'][5]['min_hp_percent'], 60)
         self.assertIn('Hearts-only first batch', hr.instruction(self.plan, 2, 2))
+
+    def test_run_3_facts_are_in_the_plan_and_the_profile(self):
+        """Commander note N2: what the logs show (misses of run 3, helper not official), the freeze icon without a number, and the open shield-decision gap of the two-phase planner."""
+        import team_profile
+        profile = team_profile.load(team_profile.path_of('1-29'))
+        launch = profile['engine']['launch']
+        self.assertIn('m138 (1), m139 (2), m141 (1), m143 (2)', launch['source'])
+        self.assertIn('not the official one', launch['source'])
+        self.assertIn('cause unknown', launch['source'])
+        self.assertNotIn('first tap landed every time', launch['order'])
+        self.assertNotIn('SECOND tap', launch['order'])
+        ice = next(a for a in profile['engine']['proven_actives'] if a['name'] == '冰結傀儡')
+        self.assertTrue(any('WITHOUT a number' in x for x in ice['fails_under']))
+        sheet = hr.instruction(self.plan, 7, 3)
+        self.assertIn('freeze icon without a number', sheet)
+        self.assertTrue(any('OPEN TOOL GAP' in h and 'shield' in h for h in self.plan['engine']['hand']))
 
     def test_the_w6_expect_line_and_the_stop_rule_agree(self):
         move = self.plan['waves'][5]['heart']['moves'][0]

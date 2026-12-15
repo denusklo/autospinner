@@ -407,8 +407,8 @@
    "resets_member": true,
    "hits_per_launch": "100兆 each; banner 300兆 for three",
    "window": "taps at 60, 310 and 560 ms after the UP; the window is longer with 3 or more groups in the first batch; on a 1-group board use --launch-min-groups 1 --tap-short-max 3",
-   "order": "a launch tap can miss and the order does not explain it: m98 (地獄級 W6, order 1,2,6, banner 200兆) lost the SECOND tap (slot 2), m138 (order 2,1,6) lost the SECOND tap (slot 1); the first tap landed every time. The tool logged taps=3/3 both times. Order of the plan: the 四糸乃 first, 十香 last (run 1); runs 2 and 3 launched banked members first on some bars",
-   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (33 taps in 13 moves, 28 of 28 in PART A); phone/screenshots/arena-task/DIVA-HELL-REPORT.md (m98)",
+   "order": "No order is proven to prevent a miss and no tap is proven to be sure. Plan order: the 四糸乃 first, 十香 last (run 1); runs 2 and 3 launched banked members first on some bars. Read launched=n/m and the banner after every tap move.",
+   "source": "GODS-NIGHT-REPORT.md (33 taps in 13 moves); DIVA-HELL-REPORT.md m98; RUNSHEET Run 3 (player helper レゼ 十香, not the official one): misses m138 (1), m139 (2), m141 (1), m143 (2), one on a three-group board; m98 slot 2 of 1,2,6, m138 slot 1 of 2,1,6; cause unknown; the tool logged taps=n/n.",
    "a_tap_may_miss": true
   },
   "survive": {
@@ -453,7 +453,8 @@
      "greys 首消粒數盾"
     ],
     "fails_under": [
-     "a re-freeze during the freeze does nothing"
+     "a re-freeze during the freeze does nothing",
+     "a freeze icon WITHOUT a number still counts as frozen: a second 冰結傀儡 then does nothing (run 3, BOSS bar 2: the icon stayed, the bar stayed yellow, only the +2 RCV buff); cast it only when no freeze icon shows"
     ],
     "does_not_remove": [
      "反擊 of a 無法控制 enemy"

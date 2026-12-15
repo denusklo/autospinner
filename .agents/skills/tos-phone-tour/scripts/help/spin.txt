@@ -106,3 +106,10 @@ a shocked rune or a badge of unsure colour stops the move as before (the outline
 partial case in the profile (strict yes, loose no). The log names the decision: `OUTLINE_IGNORED by profile 1-28, evidence ...` (also in actions.log). Other side rules still bind: pass the flag of the
 side mark (`--total-combos 6+`). Without the profile, the flag or the evidence the board is refused as before. Replay-proven on six recorded sends, NOT phone-proven for the new code: first live use
 below in the work order 90 report.
+
+WAVE CHANGE (work order 90; `wave_change.py`)
+After every move spin.sh adds `wave_changed=yes|no|unsure` and `wave_seen=N` to the STATUS line (the frame after the move against the reference frame of the move; the state is kept in the run folder,
+`wave-state.json`). `yes` = another enemy line-up or picture with full bars; `no` = the same bars and the same picture (the enemy may be damaged; `bar_changed=yes` = a second bar of the same enemy);
+`unsure` = a bar that cannot be read, a picture change between the limits, fewer bars with every survivor full, a counter step or a banner. After yes or unsure it prints WAVE_CHANGED and READ_DEFENDER above
+the STATUS line. In an arena run (`--arena` or `--defender`) the NEXT spin is refused before the capture (`read_defender: ...`) until you read the text of the enemy (long-press at (540,620)) and say
+`--defender NAME` (or `--defender unlisted`). A result screen is `wave_changed=no`. No clock is used.

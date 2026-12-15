@@ -14,6 +14,7 @@ import outline_play
 import special_cells
 import team_profile
 import turn
+import wave_change
 
 
 SETTLE_SECONDS = 0.800
@@ -119,6 +120,20 @@ def outline_decision(team, arena, frame):
     return decision
 
 
+def read_pending(folder, arena):
+    """Work order 90 (item 2): in an arena run (--arena or --defender) a move after a wave change (wave_changed=yes or unsure in the STATUS line of the move before) needs the
+    operator's reading of the defender: `--defender NAME` (or unlisted). Without it the tool refuses BEFORE any device access and prints READ_DEFENDER. With it the state of the
+    run folder is cleared. The state is only checked in arena mode: the same folder may hold other runs."""
+    if not arena['arena']:
+        return
+    state = wave_change.pending(folder)
+    if state and not arena['defender']:
+        raise turn.Stop('read_defender: ' + ' '.join(wave_change.read_lines(wave_change.Verdict('unsure', state.get('last', '')), state)[1:])
+                        + f' (the move before ended with: {state.get("last", "")})')
+    if state:
+        wave_change.acknowledge(folder, arena['defender'])
+
+
 def run(folder, name, flags):
     """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move."""
     try:
@@ -132,6 +147,7 @@ def _run(folder, name, flags):
         raise ValueError('Expected a run directory and a simple spin name.')
     flags, arena = take_arena(flags)   # work order 90: before any device access
     entry = named_defender(arena['defender']) if arena['defender'] else None
+    read_pending(folder, arena)
     flags, team, team_cap, team_line = apply_team(flags)   # work order 87: before any device access
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()

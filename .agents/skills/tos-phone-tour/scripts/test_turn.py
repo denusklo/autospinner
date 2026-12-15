@@ -1600,7 +1600,7 @@ class TurnTests(unittest.TestCase):
         nxt[445:454] = self.frame[445:454]   # no bar of the first defender
         return self.with_bar(nxt, 150, 400)
 
-    def run_arena_two_defenders(self, modes, solvers=None, extra=()):
+    def run_arena_two_defenders(self, modes, solvers=None, extra=(), waves_read=True):
         plan = self.arena_waves_plan(modes, solvers)
         base = self.with_bar(self.frame, 100, 440)
         self.ref.unlink(); turn.save_png(self.ref, base)
@@ -1623,7 +1623,7 @@ class TurnTests(unittest.TestCase):
         self.args = [str(self.dir)]
         err = StringIO()
         with redirect_stderr(err):
-            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2', *extra)
+            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2', *(['--waves-read'] if waves_read else []), *extra)   # work order 90: the old tests are about what the plan vouches for: --waves-read
         return r, err.getvalue()
 
     def test_arena_plan_goes_on_with_the_next_defender_when_the_plan_says_ordinary(self):
@@ -1900,6 +1900,23 @@ class TurnTests(unittest.TestCase):
         self.assertRegex(err, r'wave 2: READ_DEFENDER: the icon of this defender is none')
         rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
         self.assertIn('--clear-all=l', rows[0]['flags'])   # the name added no flag and removed none: the icon reader decides
+
+    def test_a_wave_change_stops_the_loop_with_read_defender_unless_the_waves_are_declared_read(self):
+        """Work order 90 (item 2): after the move that kills wave 1 the next frame shows another defender: the loop stops BEFORE any move on it, prints WAVE_CHANGED and READ_DEFENDER, and
+        names the way on (--wave 2 --defender NAME). --waves-read (the plan lists every defender as read in the preview) is the old behaviour."""
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], waves_read=False)
+        self.assertEqual((r['exit'], r['sent']), (2, 1), r)
+        self.assertTrue(r['reason'].startswith('read_defender: wave 2 may carry another defender'), r['reason'])
+        self.assertIn('WAVE_CHANGED wave_changed=yes wave_seen=2', err)
+        self.assertIn('READ_DEFENDER: another defender may be on the screen', err)
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)   # only the move on wave 1
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])   # --waves-read: goes on
+        self.assertEqual((r['sent'], r['reason']), (2, 'max_turns'), r)
+        self.assertNotIn('READ_DEFENDER', err)
+
+    def test_waves_read_needs_an_arena_plan(self):
+        with self.assertRaisesRegex(ValueError, 'ARENA plan only'):
+            turn.options([str(self.dir), '--wave-ref', str(self.ref), '--waves-read'])
 
     def test_defender_name_with_the_route_stop_stops_before_the_first_move(self):
         self.defender.return_value = defender.Reading('unknown', '', (), 0.3, 0.1, why='stub')

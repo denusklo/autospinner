@@ -98,11 +98,11 @@ fi
 # frame, and `new` when the enemy changed (a new wave). Without it wave= is `same`, `new` or `?` (no counter on a settled screen).
 wave_args=()
 [[ ${TOS_WAVE:-} =~ ^[0-9]{1,2}(/[0-9]{1,2})?$ ]] && wave_args=(--wave "$TOS_WAVE")
-# Work order 90: --arena (or --defender) adds the entry of the defender list,
+# Work order 90: --run adds wave_changed= and wave_seen= (wave_change.py; the state is kept in the run folder); --arena (or --defender) adds the entry of the defender list,
 # or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
 arena_args=()
 [[ ${seen[--arena]+x} || ${seen[--defender]+x} ]] && arena_args=(--arena)
-status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
+status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" --run "$d" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
 status=$(printf '%s\n' "$status_out" | grep '^STATUS' | tail -n 1) || true
 printf '%s\n' "$status_out" | grep -v '^STATUS' || true
 [[ $status == STATUS* ]] || status='STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'

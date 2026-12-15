@@ -20,6 +20,11 @@ appended when the plan log of the move is known. `marks=skull:5,0` is appended w
 is the only special thing on the board. `marks=position:0,4+5,4` (work order 77) lists the cells inside yellow position brackets
 (符石轉光, information only: the rune inside plays as its colour; the line says nothing about a plan); several marks are joined with `;`.
 
+wave_changed=yes|no|unsure wave_seen=N [bar_changed=yes] (work order 90, only with --run DIR; spin.sh passes it): the frame against the state before the move (--ref, else the state of the run folder:
+wave-state.json), from the enemy bars, the enemy picture, a bar back at full, the counter and a banner (wave_change.py, which has the rules). `unsure` is the answer whenever a signal cannot decide:
+a missed change is the dangerous error. After yes or unsure the lines WAVE_CHANGED and READ_DEFENDER come above the STATUS line, and the next arena move (spin.sh --arena or --defender) is refused until
+the operator names the defender with --defender NAME (or unlisted); `status.py --run DIR --defender NAME` does the same for the screen in front of you. wave_seen counts the changes seen (starts at 1).
+
 wave (work order 63): the settled battle screen has no wave counter (the counter is a banner at the start of a wave), so
   n/total  the counter is on the frame; or the caller identified the wave on this frame (turn.py: wave book); or the wave was
            given (--wave N[/TOTAL]) and the enemy bars and picture are the same as in --ref
@@ -255,7 +260,7 @@ def defender_info(frame):
 
 
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None):   # CHARGED only for a team with 心動值 (status.py --charged): another team has red hair and red frames
+         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None, wave_info=None):   # CHARGED only for a team with 心動值 (status.py --charged): another team has red hair and red frames
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
@@ -280,6 +285,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
         if defender_note:
             parts.append(f'defender_info={defender_note}')   # work order 86 round 3: shield dots (information) and greyed signs; only when there are some
+    if wave_info:
+        parts.append(wave_info)   # work order 90: wave_changed=yes|no|unsure [bar_changed=yes] wave_seen=N (wave_change.py; only with --run DIR)
     if charged and battle:
         parts.append('charged=' + ','.join(map(str, charged)))   # work order 89: the attacker slots (1, 2, 6) whose portrait glows (心動值 100 or more): still_charged after a launch, banked otherwise
     if judge:
@@ -301,7 +308,29 @@ def charged_slots(small):
         return []
 
 
-def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=(), charged_on=False):
+def wave_signal(run_dir, small, before, data, state, read=None):
+    """Work order 90: (the `wave_changed=... wave_seen=N` text, the lines to print before the STATUS line) for a frame of the run folder RUN_DIR; (None, []) when the screen
+    is no battle screen that can be judged. A result screen is `wave_changed=no` (the battle is over: there is no next wave); a banner or loading screen is `unsure`;
+    a dialog or another screen is not judged and does not touch the state."""
+    import wave_change
+    if state == 'battle':
+        verdict, saved = wave_change.update(run_dir, small, before=before, banner=bool(data.get('transition')))
+    elif state == 'result':
+        return 'wave_changed=no wave_seen=' + str((wave_change.load_state(run_dir) or {}).get('wave_seen', 1)), []
+    elif data.get('transition'):
+        verdict, saved = wave_change.Verdict('unsure', 'the banner or the loading screen of the next defender is on the screen'), wave_change.load_state(run_dir) or dict(wave_seen=1)
+        if wave_change.load_state(run_dir):
+            saved['pending_read'] = True
+            wave_change.save_state(run_dir, saved)
+    else:
+        return None, []
+    if read:   # the operator read the defender of THIS screen (--defender NAME): no READ_DEFENDER now, the next move may go on
+        wave_change.acknowledge(run_dir, read)
+        return f'{verdict.text()} wave_seen={saved["wave_seen"]}', []
+    return f'{verdict.text()} wave_seen={saved["wave_seen"]}', wave_change.read_lines(verdict, saved)
+
+
+def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=(), charged_on=False, run_dir=None, notes=None, read=None):
     """The whole STATUS line for one frame (offline or a fresh capture). ALSO: more frames of the post-drag sequence (for combos_seen)."""
     import combo
     import enemy
@@ -317,11 +346,16 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
     changed = board_changed(before, small) if before is not None else '?'
     battle = state == 'battle'
     change = enemy.changed(before, small) if battle and before is not None else None
+    wave_info = None
+    if run_dir is not None:
+        wave_info, extra = wave_signal(run_dir, small, small_frame(before) if before is not None else None, data, state, read)
+        if notes is not None:
+            notes.extend(extra)
     return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
                 enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
                 defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None,
-                charged=charged_slots(small) if battle and charged_on else None)
+                charged=charged_slots(small) if battle and charged_on else None, wave_info=wave_info)
 
 
 def parse_wave_arg(text):
@@ -349,6 +383,7 @@ def main(argv=None):
     p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave= above).')
     p.add_argument('--plan-log', type=Path, help='Solver log of the move (for combos_planned=).')
     p.add_argument('--also', type=Path, nargs='*', default=[], help='More frames of the post-drag sequence (for combos_seen=).')
+    p.add_argument('--run', type=Path, metavar='DIR', help='Work order 90: the run folder. Adds wave_changed=yes|no|unsure and wave_seen=N to the line (wave_change.py: the frame against --ref, else the state of the folder, wave-state.json) and prints WAVE_CHANGED and READ_DEFENDER above it after a change.')
     p.add_argument('--arena', action='store_true', help='Work order 90: an arena battle: print the entry of the defender list (defender_list.py) that the icon points to, or READ_DEFENDER, above the STATUS line.')
     p.add_argument('--defender', metavar='NAME', help='Work order 90: the defender the operator read (a name or key of defender_list.py list, or unlisted): its entry is printed above the STATUS line.')
     a = p.parse_args(argv)
@@ -369,7 +404,7 @@ def main(argv=None):
             print(error, file=sys.stderr)
             return 2
     status_line = build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text,
-                        also=[small_frame(load(path)) for path in a.also], charged_on=a.charged)
+                        also=[small_frame(load(path)) for path in a.also], charged_on=a.charged, run_dir=a.run, notes=notes, read=a.defender)
     if a.arena or a.defender:   # work order 90: the defender list prints the next instruction; READ_DEFENDER when it cannot name the defender
         import defender_list
         label = re.search(r' defender=(\S+)', status_line)

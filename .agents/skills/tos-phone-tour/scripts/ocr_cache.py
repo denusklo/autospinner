@@ -25,7 +25,7 @@ WRITE = os.environ.get('OCR_CACHE_WRITE') == '1'
 # Test files whose OCR calls fill the cache (run with OCR_CACHE_WRITE=1 by --regenerate).
 SOURCES = [
     HERE / 'test_ocr.py', HERE / 'test_screen.py', HERE / 'test_wifi_observer.py', HERE / 'test_wave_id.py',
-    HERE / 'test_turn.py', HERE / 'test_wo68.py', HERE / 'test_wo89_heart_run.py', HERE / 'test_status.py', HERE / 'test_wo90_defenders.py', HERE / 'test_helper.py', HERE / 'test_wo86_helper.py', HERE.parents[1] / 'tos-team-glossary/scripts/test_card_numbers.py',
+    HERE / 'test_turn.py', HERE / 'test_wo68.py', HERE / 'test_wo89_heart_run.py', HERE / 'test_status.py', HERE / 'test_wo90_defenders.py', HERE / 'test_wo90_wave.py', HERE / 'test_helper.py', HERE / 'test_wo86_helper.py', HERE.parents[1] / 'tos-team-glossary/scripts/test_card_numbers.py',
     HERE.parents[1] / 'tos-team-glossary/scripts/test_glossary.py', HERE.parents[1] / 'tos-backpack/scripts/test_growth.py',
     HERE.parents[1] / 'tos-backpack/scripts/test_growth_tap.py', HERE.parents[1] / 'tos-backpack/scripts/test_growth_window.py',
     HERE.parents[1] / 'tos-backpack/scripts/test_growth_points.py',

@@ -104,3 +104,9 @@ icon (alone or with a combo side mark: its flag, for example --total-combos=6+, 
 (`outline_play` in teams/1-28.json). The reader reads the cells under the border (`--outline-ignored`); every cell must pass its own check (unknown cell, shocked rune, badge of unsure colour: stop as
 before); a partial border passes only for a variant with a partial case. The log line `OUTLINE_IGNORED by profile 1-28, evidence ...` goes to stderr, actions.log and turns.jsonl (`outline_ignored`). Any
 other stop kind of the icon (sticky, shock, time cut) stays a stop. `OUTLINE not ignored: REASON` says why a shape wave was not covered.
+
+WAVE CHANGE (work order 90; `wave_change.py`)
+An arena plan loop STOPS at a wave change: when the frame after a move shows the next defender (arena_next_wave) it prints `WAVE_CHANGED wave_changed=yes wave_seen=N` and `READ_DEFENDER` and ends with
+exit 2, reason `read_defender: wave N may carry another defender ...` BEFORE any move on it; a change that is not a clean next wave (`arena_defender_changed`, `hp_hud_changed`) prints `wave_changed=unsure`
+and stops as before. Read the text of the enemy, then run again with `--wave N --defender NAME`. `--waves-read` (arena plan only) says that the operator read EVERY defender of the tower in the preview and the plan
+lists them as ordinary: the loop goes on across a wave change, as before work order 90. The STATUS line of a turn carries `wave_changed=yes|no|unsure` (the frame after the move against the frame before it).

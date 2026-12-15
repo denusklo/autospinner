@@ -29,6 +29,7 @@ import defender_list
 import outline_play
 import special_cells
 import team_profile
+import wave_change
 import wave_id
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +77,7 @@ def options(args):
     p.add_argument('--team', dest='team_id', help='Work order 87: the team profile (teams/ID.json, `team_profile.py --help`): sets the route limit, the default solver flags and the move time default of the team, prints ONE TEAM line to the log. A stub, an incomplete profile (without --team-incomplete-ok) and a team with a touch rule that the solver cannot plan (hand_route) are refused. A plan may name its profile (team_profile).')
     p.add_argument('--use-team-ignores', action='store_true', help='Work order 87: relax a defender demand ONLY for the PROVEN ignores of the team profile (today: the greyed shape shield). Default: the strict demand. Needs --team or a plan with team_profile.')
     p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop or hand (黑嘉嘉, sticky cells) stops the run before the first move. A defender that the list cannot name prints READ_DEFENDER.')
+    p.add_argument('--waves-read', action='store_true', help='Work order 90 (arena plan only): the operator read the skill text of EVERY defender of this tower in the preview (the plan lists them as ordinary): go on across a wave change. Default: the loop stops at every wave change (wave_changed=yes or unsure) with READ_DEFENDER, and the next run needs --defender NAME for the new wave.')
     p.add_argument('--team-incomplete-ok', action='store_true', help='Work order 87: accept a team profile whose text_complete is false (unread rules may apply).')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
@@ -128,6 +130,7 @@ def options(args):
         team_id = a.stage['team_profile']
     a.use_team_ignores = bool(a.use_team_ignores or (a.stage and a.stage.get('use_team_ignores')))
     if a.use_team_ignores and not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--use-team-ignores (and the plan field) works on an ARENA plan only: it relaxes a defender icon stop, and only the arena reads defender icons.')   # review 87 round 2: no silent no-op
+    if a.waves_read and not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--waves-read works on an ARENA plan only.')
     a.defender_entry, a.defender_pending = None, a.defender   # work order 90: the entry of --defender (printed at the first planning step of the first wave) and whether it is still to be printed
     if a.defender:
         if not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--defender works on an ARENA plan only (the defender list is the list of arena defenders).')
@@ -1692,7 +1695,8 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
                            combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn(),
-                           defender_note=defender.note_of(record.get('defender')) if ARENA else None)
+                           defender_note=defender.note_of(record.get('defender')) if ARENA else None,
+                           wave_info=wave_change.judge_frames(before_frame, frame).text() if ARENA and frame is not None and before_frame is not None else None)   # work order 90: wave_changed=yes|no|unsure
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
@@ -2289,9 +2293,17 @@ def _run_turns(a, adb, output, profile, session):
                             # Work order 63 (A4): in an arena plan the next defender goes on when the plan says ordinary and the
                             # identity check passes (arena_next_wave); apply_wave stops with plan_handoff for agent, puzzle, freeze.
                             n = arena_next_wave(a, ref, frame, data, ref_hp, after_banner) if ARENA and str(e) in ARENA_NEW_WAVE_STOPS else None
-                            if n is None: raise
+                            if n is None:
+                                if ARENA and str(e) in ARENA_NEW_WAVE_STOPS:   # work order 90: the screen changed and the change is not a clean next wave: unsure, the operator reads the defender
+                                    drag.emit(sys.stderr, 'WAVE_CHANGED wave_changed=unsure: the enemy panel or the HUD changed and this is not a clean new wave')
+                                    drag.emit(sys.stderr, wave_change.read_lines(wave_change.Verdict('unsure', str(e)), dict(wave_seen=a.wave))[1])
+                                raise
                             said.add(a.wave)
                             drag.emit(sys.stderr, f"WAVE {a.wave}/{len(a.stage['waves'])} cleared moves={wave_moves.get(a.wave, 0)}")
+                            if not a.waves_read:   # work order 90: a new defender is on the screen: no move before the operator read it (--defender NAME on the next run, or --waves-read)
+                                drag.emit(sys.stderr, f'WAVE_CHANGED wave_changed=yes wave_seen={n}: the enemy line-up of wave {n} is not the one that was read')
+                                drag.emit(sys.stderr, wave_change.read_lines(wave_change.Verdict('yes', ''), dict(wave_seen=n))[1])
+                                raise Stop(f'read_defender: wave {n} may carry another defender than wave {a.wave}; long-press the enemy, read its text, run again with --wave {n} --defender NAME (or --waves-read when the plan lists every defender as read in the preview)')
                             apply_wave(a, n); require_hp_floor(data['hp'], a.min_hp_percent)
                             ref, ref_hp, ref_cd, previous_layout = frame, None, None, None
                             record.update(wave=n, flags=a.flags, wave_ref='arena: first settled frame of the wave')   # work order 68: the audit shows the flags of the wave that is played

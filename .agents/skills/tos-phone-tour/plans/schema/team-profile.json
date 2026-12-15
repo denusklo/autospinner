@@ -1099,6 +1099,281 @@
         ]
       },
       "minItems": 0
+    },
+    "engine": {
+      "type": "object",
+      "properties": {
+        "attackers": {
+          "type": "object",
+          "properties": {
+            "slots": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "minItems": 0
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5
+              },
+              "minItems": 0
+            },
+            "ally_slot": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "note": {
+              "type": "string",
+              "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "slots",
+            "columns",
+            "ally_slot",
+            "note"
+          ]
+        },
+        "touch": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "rule": {
+              "type": "string",
+              "enum": [
+                "enter",
+                "distinct"
+              ]
+            },
+            "gain_per_step": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
+            },
+            "first_batch_gain": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99
+            },
+            "steps_per_move": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999
+            },
+            "move_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60000
+            },
+            "cap": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "note": {
+              "type": "string",
+              "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "rule",
+            "gain_per_step",
+            "first_batch_gain",
+            "steps_per_move",
+            "move_ms",
+            "cap",
+            "source",
+            "note"
+          ]
+        },
+        "launch": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "rule": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "resets_member": {
+              "type": "boolean"
+            },
+            "hits_per_launch": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "window": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "order": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "third_tap_may_miss": {
+              "type": "boolean"
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "rule",
+            "resets_member",
+            "hits_per_launch",
+            "window",
+            "order",
+            "third_tap_may_miss",
+            "source"
+          ]
+        },
+        "survive": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "line": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "ignored_by": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "minItems": 0
+            },
+            "never": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "line",
+            "ignored_by",
+            "never",
+            "source"
+          ]
+        },
+        "proven_actives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "member": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "cost": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "works": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
+              },
+              "fails_under": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
+              },
+              "does_not_remove": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
+              },
+              "note": {
+                "type": "string",
+                "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "member",
+              "name",
+              "cost",
+              "works",
+              "fails_under",
+              "does_not_remove",
+              "note",
+              "source"
+            ]
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attackers",
+        "touch",
+        "launch",
+        "survive",
+        "proven_actives"
+      ]
     }
   },
   "additionalProperties": false,

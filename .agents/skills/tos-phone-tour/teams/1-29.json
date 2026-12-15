@@ -1,7 +1,7 @@
 {
  "version": 1,
  "id": "1-29",
- "name": "Team slot 1-29: 隱居者 ‧ 四糸乃 leader, DATE A LIVE collab, [X] and [攻] members (second read 2026-12-14, card pages)",
+ "name": "Team slot 1-29: 隱居者 ‧ 四糸乃 leader, DATE A LIVE collab, [X] and [攻] members (second read 2026-12-14, card pages; PLAYED on the phone 2026-12-15: 諸神的決裂 夢魘級 and 為歌姬獻上喝采 地獄級, both cleared)",
  "kind": "slot",
  "slot": "1-29",
  "stub": false,
@@ -13,32 +13,34 @@
  "members": [
   {
    "slot": 2,
-   "name": "隱居者 ‧ 四糸乃 (second copy)",
+   "name": "隱居者 ‧ 四糸乃 (second copy; [攻] member, column 1)",
    "card": 11328
   },
   {
    "slot": 3,
-   "name": "五河琴里",
+   "name": "五河琴里 (戰艦火網 EP 11, never cast; gains no 心動值)",
    "card": 11329
   },
   {
    "slot": 4,
-   "name": "村雨令音",
+   "name": "村雨令音 (數據解析 CD 17, CD 0 at entry until cast; gains no 心動值)",
    "card": 11323
   },
   {
    "slot": 5,
-   "name": "五河士道",
+   "name": "五河士道 (聖潔約會 CD 5; gains no 心動值)",
    "card": 11325
   }
  ],
  "helper": {
   "mode": "choose",
-  "card": null,
-  "name": null,
-  "accept": [],
+  "card": 11327,
+  "name": "公主 ‧ 夜刀神十香",
+  "accept": [
+   11327
+  ],
   "rule": "The helper dialog name decides, never the portrait (work order 86).",
-  "note": "No helper on the 編輯隊伍 screen. A helper that is not an [X] member switches the section 「隊中只有[X]角色作成員」 (攻略) off (the usual rule, not tested). The helper list for this team offered no 四糸乃. Card numbers of 琴里, 令音, 士道 are from the inventory scan of SUN-PLAY-REPORT (11329, 11323, 11325); the second read shows none."
+  "note": "Phone-proven 2026-12-15: the OFFICIAL 公主 ‧ 夜刀神十香 (card 11327, Lv 99, 鏖殺公 EP 10 shown as 100/100, 最後之劍) through the 系列 約會大作戰 filter, helper 龍刻 X (none); she is the third [攻] member (ally slot 6, column 5, cap 1000). The list for this team offered no 四糸乃 (so 3 stars 「隊長與戰友相同」 is out). A helper that is not an [X] member switches 「隊中只有[X]角色作成員」 (攻略) off (the usual rule, not tested). The dialog name decides, never the portrait."
  },
  "battle_hp": [
   {
@@ -50,6 +52,21 @@
    "value": 300,
    "where": "戰鬥準備 arena strip of 2026-12-14 earlier that day: \"a Lv 1 collab team, HP 300\" (frames arena-1214/14.png, 16.png)",
    "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (hand-over 4)"
+  },
+  {
+   "value": 24121,
+   "where": "戰鬥準備 with the lent 十香 (free stage 自設關卡 slot 01, no cost); 士道 team",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+  },
+  {
+   "value": 2171205,
+   "where": "battle HP in the free stage preview with the lent 十香 (team 1-29 with 士道)",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+  },
+  {
+   "value": 2305170,
+   "where": "battle HP at the entry of the real 為歌姬獻上喝采 地獄級 with the official 十香 (2026-12-15)",
+   "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
   }
  ],
  "read": {
@@ -59,9 +76,9 @@
   ],
   "text_complete": false,
   "gaps": [
-   "Read from the 編輯隊伍 screen and the card pages (second read, picture-checked), NOT from 戰鬥準備: the 戰友技能 and 隊伍技能 tabs of 戰鬥準備 and the battle-menu 隊伍資訊 TEAM and CRAFT pages were never opened. The team skill was read to its end (3 section headers and one closing line).",
-   "How 攻略 is launched is not in the text; whether 心動值 resets after 攻略 is not in the text.",
-   "The arena report of the same day saw this slot as a Lv 1 team with HP 300; the card pages show Lv 99 and HP 17,699. Which state is live must be checked on 戰鬥準備 (team_profile.py check)."
+   "Read from the 編輯隊伍 screen and the card pages (second read), NOT from 戰鬥準備: the 戰友技能 and 隊伍技能 tabs of 戰鬥準備 were never opened. The battle-menu 隊伍資訊 TEAM page was read to its end on 2026-12-14/15 (PHONE-HEART-REPORT, GODS-NIGHT-REPORT PART B2): sections 以[X]角色作成員, 以 ≥3 個[攻], 隊中只有[X] (攻略), the 十香 section; the CRAFT page shows one weapon only (the leader's 【5883】四糸奈龍符).",
+   "The 十香 ally section (解除碎裂及移形換影, 一步一傷傷害減至 0, 心動值上限 1,000, 回合結束時 技能 EP +10) is only summarised, not transcribed here.",
+   "HP: the arena once showed this slot as Lv 1 HP 300; the card pages and every battle since show HP 17,699 / 24,121 (with 十香). Check 戰鬥準備 with team_profile.py check before every entry."
   ]
  },
  "text": {
@@ -138,12 +155,12 @@
    "value": 0
   },
   "touch_conversion": {
-   "status": "text only",
-   "source": "phone/screenshots/gods/TEAM-1-29.md (second read; frames phone/screenshots/gods/t2/: m1..m5 card pages, acts.jpg, tails.jpg, team14.jpg) (what changes the board: no per-turn rewrite, no touch rule in the team skill)",
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/PHONE-HEART-REPORT.md (STEP 2 b, c)",
    "first_touched_to_start_type": 0,
    "touched_to_enhanced": false,
    "touched_to_race": null,
-   "note": "Text of the card pages only; the 戰鬥準備 tabs were not opened."
+   "note": "Phone-proven: no conversion by touching on this team; only the 心動值 counts (see engine). 士道 聖潔約會 and 十香 鏖殺公 rewrite the whole board on the cast."
   },
   "turn_end_conversion": {
    "status": "text only",
@@ -153,12 +170,12 @@
    "result": "ONLY while 琴里 戰艦火網 runs (an active, never cast): Light -> Water, Dark -> Fire, Heart -> Wood on the cast, and at turn end all runes become a fixed board of 人類 enhanced runes of the type of the last released rune (Water, Fire or Wood). Not a passive rule."
   },
   "badge": {
-   "status": "unread",
-   "source": "never played in battle",
-   "expected": false,
-   "emblem": "none",
+   "status": "phone-proven",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (m6 .. m45: eye badge on enhanced race runes after 士道: columns 0, 1 and 5)",
+   "expected": true,
+   "emblem": "eye",
    "count": 0,
-   "note": "unknown; a fixed board of enhanced 人類 runes would show the badge after the 戰艦火網 cast"
+   "note": "Phone: after 士道 the columns of the 攻 members show the eye badge (enhanced race runes, play as their base colour); 鏖殺公 gives a 30-rune board of the tapped type. The gate accepted these boards (docs/game/rune-states.md)."
   },
   "runes_carry_all_effects": {
    "status": "text only",
@@ -194,42 +211,58 @@
   "proven": [],
   "greyed_only": [],
   "proven_not": [],
-  "note": "Never played in battle: nothing observed. Text only: 琴里 戰艦火網 names 攻前盾, 連擊護盾 and 角色符石地型盾 (with 3 kinds cleared); 士道 聖潔約會 names 刺血符石, 全消盾 and 十字限盾; 四糸乃 冰結傀儡 names 首消粒數盾."
+  "note": "Phone-played 2026-12-15 (GODS-NIGHT-REPORT PART C, DIVA-HELL-REPORT PART RUN). No team ignore was isolated: the 攻略 hit (100兆, 「無視加乘及敵人技能」) does not care for shields, see docs/game/enemy-skills.md section 攻略. Text only: 琴里 戰艦火網 names 攻前盾, 連擊護盾 and 角色符石地型盾; 士道 聖潔約會 names 刺血符石, 全消盾 and 十字限盾; 四糸乃 冰結傀儡 names 首消粒數盾 (the shield greys: phone-proven, but 無法控制 enemies still counter)."
  },
  "prep": {
   "label": "1-29",
   "markers": [],
   "leader_skill": "輕柔化厄",
   "leader_cards": [],
-  "helper_cards": []
+  "helper_cards": [
+   11327
+  ]
  },
  "defaults": {
   "move_time_ms": null,
   "route_limit": null,
   "combo_policy": "auto",
   "solver": {},
-  "note": "Nothing known from play. Read the team text on 戰鬥準備 and in the battle menu before the first move."
+  "note": "Phone-proven engine: two-phase touch route, 120 steps in 4.4 s on USB fast-hold, then the launch taps. Flags: --touch-two-phase --touch-hearts 0:a,1:b,5:c --touch-target 100 --touch-steps 120 (engine block of this profile; docs/game/touch-route.md). Read the team text rule on 戰鬥準備 first."
  },
  "actives": [
   {
    "member": "隱居者 ‧ 四糸乃",
    "name": "冰結傀儡",
    "cd_full": null,
-   "cd_at_entry": [],
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "EP 4 of 12 at entry (四糸乃 A and B each)",
+     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+    }
+   ],
    "needs": {
     "prompt": "none",
     "taps": 0,
-    "note": ""
+    "note": "one confirm in the skill dialog"
    },
-   "answers": [],
-   "never_cast_live": true,
-   "note": "EP 4"
+   "answers": [
+    "cast before the first move of a 100% line bar (W2 bar 2, BOSS bar 2): 2 safe moves"
+   ],
+   "never_cast_live": false,
+   "note": "Phone-proven twice (m93, m102): the enemy skips 2 turns with an [X] leader; a re-freeze during the freeze does nothing; it greys 首消粒數盾 but a 無法控制 enemy still counters. EP 4."
   },
   {
    "member": "五河琴里",
    "name": "戰艦火網",
    "cd_full": null,
-   "cd_at_entry": [],
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "EP 11, never cast in the two stages",
+     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+    }
+   ],
    "needs": {
     "prompt": "none",
     "taps": 0,
@@ -237,35 +270,73 @@
    },
    "answers": [],
    "never_cast_live": true,
-   "note": "EP 11; changes Light, Dark and Heart runes on the cast and sets a fixed board at turn end (see board_rules)"
+   "note": "EP 11; never cast on the phone (not needed). Changes Light, Dark and Heart runes on the cast and sets a fixed board at turn end (see board_rules)."
   },
   {
    "member": "村雨令音",
    "name": "數據解析",
    "cd_full": 17,
-   "cd_at_entry": [],
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "CD 0 at entry (team skill: 進場及首回合結束時 CD 變 0) and it stays 0 until cast",
+     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+    }
+   ],
    "needs": {
     "prompt": "none",
     "taps": 0,
-    "note": ""
+    "note": "one confirm"
    },
-   "answers": [],
-   "never_cast_live": true,
-   "note": ""
+   "answers": [
+    "W6 of 地獄級: ATK x3 and a sleep turn; first and only use"
+   ],
+   "never_cast_live": false,
+   "note": "Phone-proven m98 (地獄級 W6). After the cast SLv 2: CD 16."
   },
   {
    "member": "五河士道",
    "name": "聖潔約會",
    "cd_full": 5,
-   "cd_at_entry": [],
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "CD 0/5 at entry (ready); after a cast 3/5, then 1/5, then 0/5: ready again 3 turns after the cast",
+     "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+    }
+   ],
    "needs": {
     "prompt": "column",
     "taps": 5,
-    "note": "FIVE column taps (phone-proven with the P3 team: 2, 3, 4, 5 and 4 again); +100 心動值 to the [攻] member of each tapped column"
+    "note": "FIVE column taps at y=1692, x=90+180*col: taps 0,0,1,1,5 give hearts 200/200/100 and 強減傷 for the turn (phone-proven)"
    },
-   "answers": [],
-   "never_cast_live": true,
-   "note": "Not cast with this team. 3 taps on one member = 300 心動值 (the 攻略 line)."
+   "answers": [
+    "column taps 0,0,1,1,5"
+   ],
+   "never_cast_live": false,
+   "note": "Phone-proven 15 casts. The board it makes: tapped columns become member-colour enhanced race runes (eye badge), the others Hearts. Fails under 轉化符石技能無效 (W5 諸神: hearts and 強減傷 held, the rewrite did not happen)."
+  },
+  {
+   "member": "公主 ‧ 夜刀神十香 (helper, slot 6)",
+   "name": "鏖殺公 (EP 10 of 100, 最後之劍 untouched)",
+   "cd_full": null,
+   "cd_at_entry": [
+    {
+     "place": "stage",
+     "cd": "EP 100/100 shown at every cast: it never cost EP in practice",
+     "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+    }
+   ],
+   "needs": {
+    "prompt": "rune",
+    "taps": 1,
+    "note": "tap ONE rune of the wanted type: the whole board becomes 30 runes of that type (enhanced)"
+   },
+   "answers": [
+    "Water for plain boards (no Hearts: 回復顛倒; no Light: 反擊), Light on 地獄級 W6, a non-Dark rune on W3"
+   ],
+   "never_cast_live": false,
+   "note": "Phone-proven in 25+ casts (see engine.proven_actives)."
   }
  ],
  "never": [
@@ -278,7 +349,150 @@
    "rule": "Do not trust the arena state of this slot without reading 戰鬥準備: the arena strip once showed a Lv 1 team with HP 300 for 1-29.",
    "why": "two readings of the same day disagree (HP 300 and HP 17,699).",
    "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (hand-over 4); phone/screenshots/gods/TEAM-1-29.md"
+  },
+  {
+   "rule": "Never tap the 龍刻 dial (the round dial at the right of the enemy area).",
+   "why": "it starts a 龍刻脈動; no effect was ever needed and none was tested.",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+  },
+  {
+   "rule": "Never resend a launch move or a tap after a timeout; read the banner first.",
+   "why": "taps=3/3 in the log is not proof that three launches fired (地獄級 m98).",
+   "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
   }
  ],
- "results": []
+ "results": [
+  {
+   "where": "諸神的決裂 夢魘級 (2026-12-15, 13 moves)",
+   "outcome": "cleared",
+   "note": "零石通關, every wave on its first damaging turn; 2 hand moves (GO/END, 血浴) and one position hand move.",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+  },
+  {
+   "where": "為歌姬獻上喝采 地獄級 (2026-12-15, 14 moves)",
+   "outcome": "cleared",
+   "note": "零石通關, HP full throughout; one hand move (position frames).",
+   "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+  }
+ ],
+ "engine": {
+  "attackers": {
+   "slots": [
+    1,
+    2,
+    6
+   ],
+   "columns": [
+    0,
+    1,
+    5
+   ],
+   "ally_slot": 6,
+   "note": "[攻] members: slot 1 (leader 四糸乃), slot 2 (四糸乃) and the ally 十香 (column 5). 琴里, 令音, 士道 gain nothing. Five 龍刻 equipped; the CRAFT page shows only the leader's 【5883】四糸奈龍符; never tap the 龍刻 dial."
+  },
+  "touch": {
+   "status": "phone-proven",
+   "rule": "enter",
+   "gain_per_step": 3,
+   "first_batch_gain": 8,
+   "steps_per_move": 120,
+   "move_ms": 4400,
+   "cap": 300,
+   "source": "phone/screenshots/arena-task/PHONE-HEART-REPORT.md (STEP 2 b: 120 steps counted in 4.4 s, +3 per step; c: +111 to each of three columns in one drag); phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (first batch +8)",
+   "note": "十香 cap 1000. The first batch gives +8 per rune of the colour or Heart, plus +8 for the race, for the batch of that turn only. 士道 gives +100 per column tap."
+  },
+  "launch": {
+   "status": "phone-proven",
+   "rule": "After the release, during the dissolve, tap the glowing portrait (hearts >= 100) of slot 1, 2 or 6 (y 1090). One 攻略 hit = 100兆 on EVERY enemy, ignoring enemy skills. A launch resets that member to 0 (the first-batch gain of that turn does not stay).",
+   "resets_member": true,
+   "hits_per_launch": "100兆 each; banner 300兆 for three",
+   "window": "taps at 60, 310 and 560 ms after the UP; the window is longer with 3 or more groups in the first batch; on a 1-group board use --launch-min-groups 1 --tap-short-max 3",
+   "order": "surest member first: the 四糸乃 first, 十香 last; the third tap (560 ms) missed once (地獄級 m98: banner 200兆, slot 2 still glowing) and the tool logged taps=3/3",
+   "third_tap_may_miss": true,
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (33 taps in 13 moves, 28 of 28 in PART A); phone/screenshots/arena-task/DIVA-HELL-REPORT.md (m98)"
+  },
+  "survive": {
+   "status": "phone-proven",
+   "line": "士道: 受到致命傷害 召喚師不會死亡 ... 回合結束時 完全回復生命力 (the team page, 以[士道]作成員)",
+   "ignored_by": [
+    "the 100 percent lines (每回合敵人發動攻擊時會扣除召喚師 100% 生命力: 無視所有減傷效果和意志技能)",
+    "防禦崩壞",
+    "深淵滅 (the gauge cost on a KILL)"
+   ],
+   "never": "Never plan on it against those lines; it has nothing to do with the 龍刻 dial. Phone: the 士道 line held on the 諸神 W4 亡命爆擊 (HP 571,205 left).",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (PART C W4); phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+  },
+  "proven_actives": [
+   {
+    "member": "公主 ‧ 夜刀神十香",
+    "name": "鏖殺公",
+    "cost": "EP showed 100/100 at every cast (EP 10 of 100)",
+    "works": [
+     "through 技能封鎖 (錮縛)",
+     "through 轉化符石技能無效",
+     "through 拘束 (陰之氣 - 拘束)",
+     "a board of 30 runes of the tapped type (at least 23: the 首消 23 粒數盾 gets no counter)",
+     "removes 暴風, shocked, shielded and marked runes"
+    ],
+    "fails_under": [],
+    "does_not_remove": [
+     "GO/END marks",
+     "連環光牢",
+     "血浴地型 overlay",
+     "the 角色符石地型 position frames"
+    ],
+    "note": "Cast on the rune type the wave wants: Water on plain boards, Light on 地獄級 W6 (gauge to -300%), a non-Dark rune on W3. Not on a shield-shaped Heart/Dark rune.",
+    "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (PART C); phone/screenshots/arena-task/DIVA-HELL-RUNSHEET.md"
+   },
+   {
+    "member": "隱居者 ‧ 四糸乃",
+    "name": "冰結傀儡",
+    "cost": "EP 4 (of 12)",
+    "works": [
+     "2 turns of freeze with an [X] leader (the enemy skips 2 attacks)",
+     "greys 首消粒數盾"
+    ],
+    "fails_under": [
+     "a re-freeze during the freeze does nothing"
+    ],
+    "does_not_remove": [
+     "反擊 of a 無法控制 enemy"
+    ],
+    "note": "Cast before the first move of a bar with a 100% line.",
+    "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md (m93, m102)"
+   },
+   {
+    "member": "五河士道",
+    "name": "聖潔約會",
+    "cost": "CD 5: ready again 3 turns after a cast",
+    "works": [
+     "+100 to the 攻 member of each tapped column (5 taps)",
+     "強減傷 for the turn",
+     "a board of member-colour columns and Hearts"
+    ],
+    "fails_under": [
+     "轉化符石技能無效 (the board rewrite does not happen; hearts and 強減傷 held)"
+    ],
+    "does_not_remove": [
+     "position frames",
+     "GO/END"
+    ],
+    "note": "Taps 0,0,1,1,5 = hearts 200/200/100.",
+    "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md"
+   },
+   {
+    "member": "村雨令音",
+    "name": "數據解析",
+    "cost": "CD 17 but CD 0 at entry (team skill) until cast",
+    "works": [
+     "ATK x3 for 2 turns (人類 and [X] members)",
+     "a sleep turn for the enemy"
+    ],
+    "fails_under": [],
+    "does_not_remove": [],
+    "note": "Used once, 地獄級 W6 (m98).",
+    "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+   }
+  ]
+ }
 }

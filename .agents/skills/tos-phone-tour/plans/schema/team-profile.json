@@ -1374,6 +1374,104 @@
         "survive",
         "proven_actives"
       ]
+    },
+    "outline_play": {
+      "type": "object",
+      "properties": {
+        "ignore_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "loose",
+                  "strict"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+              },
+              "defenders": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "pattern": "^20[0-9]{2}-[01][0-9]-[0-3][0-9]$"
+                    },
+                    "where": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    },
+                    "frames": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 1
+                    },
+                    "move": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    },
+                    "outline": {
+                      "type": "string",
+                      "enum": [
+                        "complete",
+                        "partial"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "date",
+                    "where",
+                    "frames",
+                    "move",
+                    "outline"
+                  ]
+                },
+                "minItems": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "text",
+              "defenders",
+              "evidence"
+            ]
+          },
+          "minItems": 1
+        },
+        "note": {
+          "type": "string",
+          "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ignore_key",
+        "variants",
+        "note"
+      ]
     }
   },
   "additionalProperties": false,

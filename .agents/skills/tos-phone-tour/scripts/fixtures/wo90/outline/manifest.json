@@ -32,7 +32,13 @@
  "b9w1": {
   "defender": "木法沙",
   "variant": "strict",
-  "note": "12-15 battle 9 wave 1, Wood shape (the sixth send; the work order counts five)",
+  "note": "12-15 battle 9 wave 1, Wood shape; the outline reads as ambiguous",
   "source": "phone/screenshots/arena-1215/cmd/b9w1.ref.raw (+ .board, .txt)"
+ },
+ "b10w1": {
+  "defender": "木法沙",
+  "variant": "strict",
+  "note": "12-15 battle 10 wave 1 (the seventh send): the outline reads as ambiguous AND the cell 3,2 is a badge of unsure colour (Badge?Heart/Light): the tool REFUSES this board, the commander typed the cell by eye",
+  "source": "phone/screenshots/arena-1215/cmd/b10w1.ref.raw (+ .board, .txt)"
  }
 }

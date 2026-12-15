@@ -226,6 +226,42 @@ class RecordedFrames(unittest.TestCase):
         self.assertIn('no entry of that name', err.getvalue())
 
 
+class MaoIcon(unittest.TestCase):
+    """Commander, 2026-12-16: 毛倡妓 (a move-time cut) is printed as defender=clear_all:l. Recorded frames of battles 6 and 10 wave 2."""
+
+    def panel(self, name):
+        import numpy as np
+        out = np.full((1170, 540, 3), 45, np.uint8)
+        out[100:470] = cv2.imread(str(HERE / 'fixtures' / 'wo90' / 'defender' / f'{name}.png'))
+        return out
+
+    def test_the_icon_reader_still_reads_the_move_time_defender_as_a_clear_all_shield(self):
+        """The known misreading, pinned: the icon is the gold Light cross and the library knows that cross as 全消光盾 (the user's words of 12-13). It is NOT fixed: no picture feature
+        separates the two rules (see the report of work order 90). The defender list is what corrects it."""
+        for name in ('mao-b6w2', 'mao-b10w2'):
+            r = defender.read(self.panel(name))
+            self.assertEqual((r.label, r.template), ('clear_all:l', 'cross'), name)
+            self.assertEqual(r.flags, ('--clear-all=l',), name)
+
+    def test_the_list_gives_the_right_rule_for_the_name_and_warns_on_the_icon_alone(self):
+        label = defender.read(self.panel('mao-b6w2')).label
+        lines, entry, ask = dl.next_lines(label, '毛倡妓')
+        self.assertEqual((entry['key'], entry['move']['flags'], ask), ('move-time-light', ['--first-wave-no=l'], False))
+        self.assertTrue(any('NOT a clear-all shield' in l for l in lines))
+        self.assertTrue(any('the icon points to clear-all-shield' in l for l in lines))
+        alone, _, _ = dl.next_lines(label)   # the icon alone points to the clear-all rule: its text says to read the wave first
+        self.assertTrue(any('毛倡妓 shows the same gold cross and is NOT a clear-all shield' in l for l in alone))
+
+    def test_a_real_clear_all_light_wave_of_the_same_towers_does_not_read_as_clear_all(self):
+        """The same cross on 莎塔如帕 (全消光盾, battle 2 wave 2) is `unknown` here (the icon sits a few pixels off the template): the safe answer."""
+        self.assertEqual(defender.read(self.panel('lightshield-b2w2')).kind, 'unknown')
+
+    def test_the_move_time_entry_names_battles_6_to_10(self):
+        e = dl.lookup('毛倡妓')
+        self.assertIn('10', ' '.join(e['move']['evidence']))
+        self.assertIn('move-time', e['key'])
+
+
 class Spin(unittest.TestCase):
     def test_spin_one_takes_the_arena_options_out_of_the_solver_flags(self):
         import spin_one

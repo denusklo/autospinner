@@ -97,3 +97,10 @@ ARENA DEFENDER LIST (work order 90; `defender_list.py --help`)
 the list (`plans/arena/defenders.json`): rule text, flags the move must do, the ignores of team 1-28 with their evidence, hand-off cases and lessons. For every other wave it prints the rule entries that the
 icon points to, or `READ_DEFENDER` when the icon is unknown or the list has none. The list adds no flag: only the icon reader (defender.py) and the plan decide the flags. An entry with the route `stop` or
 `hand` (黑嘉嘉, sticky cells) stops the run with `plan_handoff:defender_list:KEY` before the first move.
+
+OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
+With `--team 1-28 --use-team-ignores` (arena plan) the loop plays a board that carries the outline of a 指定形狀盾 as an ordinary board when the defender is the shape rule: the greyed shape plate of the
+icon (alone or with a combo side mark: its flag, for example --total-combos=6+, is kept), or the name of `--defender NAME` (木法沙: the icon reads unknown) for a variant that the profile has evidence for
+(`outline_play` in teams/1-28.json). The reader reads the cells under the border (`--outline-ignored`); every cell must pass its own check (unknown cell, shocked rune, badge of unsure colour: stop as
+before); a partial border passes only for a variant with a partial case. The log line `OUTLINE_IGNORED by profile 1-28, evidence ...` goes to stderr, actions.log and turns.jsonl (`outline_ignored`). Any
+other stop kind of the icon (sticky, shock, time cut) stays a stop. `OUTLINE not ignored: REASON` says why a shape wave was not covered.

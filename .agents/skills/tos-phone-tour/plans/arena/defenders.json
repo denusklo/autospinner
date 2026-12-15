@@ -55,12 +55,12 @@
     "status": "phone-proven",
     "instruction": "Plain move, as shape-loose. The greyed icon of this variant (木法沙) reads unknown in defender.py (no template, score 0.46): name the defender with --defender 木法沙 so the tools know it is the shape rule. Playing the outline board needs its own evidence in the profile (outline_play variant strict).",
     "evidence": [
-     "phone/screenshots/arena-1215/cmd/b6w1.txt, b7w1.txt, b8w1.txt, b9w1.txt: battles 6 to 9 wave 1 (木法沙, Wood shape): plain move sent by hand, dead each time",
+     "phone/screenshots/arena-1215/cmd/b6w1.txt, b7w1.txt, b8w1.txt, b9w1.txt, b10w1.txt: battles 6 to 10 wave 1 (木法沙, Wood shape): plain move sent by hand, dead each time",
      "phone/screenshots/arena-task/ARENA-1214-REPORT.md afternoon battle 1 wave 5 (弦力熊 ‧ 雲陽) and battle 5 wave 5 (姬臣, Light): plain 7-combo move, dead"
     ]
    },
    "ignores": [
-    {"item": "指定形狀盾 (strict variant)", "profile_key": "shape-shield", "status": "proven", "evidence": ["battles 6, 7, 8, 9 wave 1 (12-15); afternoon battle 1 wave 5 and battle 5 wave 5 (12-14)"]}
+    {"item": "指定形狀盾 (strict variant)", "profile_key": "shape-shield", "status": "proven", "evidence": ["battles 6, 7, 8, 9, 10 wave 1 (12-15); afternoon battle 1 wave 5 and battle 5 wave 5 (12-14)"]}
    ],
    "hand_off": [
     {"case": "The outline border is partial (puzzle_outline_uncertain) and a cell reads unsure", "why": "the border may hide a rune: the tools refuse until the reading under it is confident"}
@@ -247,12 +247,12 @@
     "status": "phone-proven",
     "instruction": "NOT a clear-all shield, although the icon (gold cross) reads clear_all:l. There is no demand on this move; every Light rune dissolved shortens the NEXT move time. The live operator played --first-wave-no l (fewer Light dissolved, a longer next move).",
     "evidence": [
-     "phone/screenshots/arena-1215/actions.log: 12-15 battles 6, 7, 8, 9 wave 2: --first-wave-no l, dead"
+     "phone/screenshots/arena-1215/actions.log: 12-15 battles 6, 7, 8, 9, 10 wave 2: --first-wave-no l, dead (the commander's section 2026-12-15 evening of ARENA.md says the same)"
     ]
    },
    "ignores": [],
    "hand_off": [],
-   "lessons": ["12-15 battle 6: the tool guessed clear-all l from the icon and the text says otherwise. Name the defender (--defender 毛倡妓) so this entry is printed."]
+   "lessons": ["12-15 evening battles 6 to 10: status.py and defender.py read this icon as defender=clear_all:l (template `cross`, score 0.74) although the rule is a move-time cut, not a clear-all shield. The icon is the gold Light cross in a dark plate and looks the same as the one of a real 全消光盾; the two cannot be told apart by the picture (see the report of work order 90). Name the defender (--defender 毛倡妓) so this entry is printed, and read the text of every gold-cross wave before you send --clear-all l."]
   },
   {
    "key": "start-end",

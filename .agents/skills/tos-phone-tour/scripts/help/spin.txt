@@ -96,3 +96,13 @@ ARENA DEFENDER LIST (work order 90)
 ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. An entry with the route `stop` or `hand` (黑嘉嘉: the look of the runes is false;
 sticky cells) stops spin.sh before the capture. A name that no entry has is refused (exit 1). `--arena` alone prints, above the STATUS line, the rule entries that the icon of the frame after the
 move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
+
+OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
+---------------------------------------------------------------
+`spin.sh RUN NAME --team 1-28 --use-team-ignores [--defender NAME]` plays a board with the silver outline of a 指定形狀盾 as an ordinary board (the shape is not followed) when ALL hold: the team profile has
+`outline_play` with phone evidence for the variant of the rule text (`team_profile.py show 1-28`), and the defender is the shape rule: the greyed shape plate of the icon (洛基), or the name the operator typed
+(`--defender 木法沙`: its greyed icon reads unknown). The node reader then reads the cells under the border (`--outline-ignored`) and EVERY cell must pass its own check as on any board: an unknown cell,
+a shocked rune or a badge of unsure colour stops the move as before (the outline must not hide a rune). A partial or ambiguous border (`puzzle_outline_uncertain`) passes only for a variant that has a
+partial case in the profile (strict yes, loose no). The log names the decision: `OUTLINE_IGNORED by profile 1-28, evidence ...` (also in actions.log). Other side rules still bind: pass the flag of the
+side mark (`--total-combos 6+`). Without the profile, the flag or the evidence the board is refused as before. Replay-proven on six recorded sends, NOT phone-proven for the new code: first live use
+below in the work order 90 report.

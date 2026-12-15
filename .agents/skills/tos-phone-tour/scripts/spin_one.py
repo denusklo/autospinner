@@ -10,6 +10,8 @@ import numpy as np
 
 import drag
 import route_limit
+import outline_play
+import special_cells
 import team_profile
 import turn
 
@@ -103,7 +105,29 @@ def start_end_marks(frame, options, adb):
     return dict(options=rest + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
 
 
+def outline_decision(team, arena, frame):
+    """Work order 90 (item 1): (Decision or None). The outline of a shape shield is played as an ordinary board only with --team and --use-team-ignores and a defender that is the
+    shape rule (the operator's --defender NAME, or the greyed plate of the icon): outline_play.decide. `--use-team-ignores` without a team is a ValueError (before the capture)."""
+    if arena['use_ignores'] and team is None:
+        raise ValueError('--use-team-ignores needs a team profile (--team ID).')
+    if not arena['use_ignores']:
+        return None
+    import defender
+    decision, why = outline_play.decide(team, True, defender.read(frame), arena['defender'])
+    if decision is None:
+        print('OUTLINE not ignored: ' + why, flush=True)
+    return decision
+
+
 def run(folder, name, flags):
+    """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move."""
+    try:
+        return _run(folder, name, flags)
+    finally:
+        special_cells.OUTLINE_IGNORED = None
+
+
+def _run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
     flags, arena = take_arena(flags)   # work order 90: before any device access
@@ -127,6 +151,8 @@ def run(folder, name, flags):
         drag.capture_reference(adb, ref, expires)
         settled_at = time.monotonic() + SETTLE_SECONDS
         frame = drag.raw_frame(ref.read_bytes())
+        outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
+        special_cells.OUTLINE_IGNORED = outline
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
@@ -139,12 +165,20 @@ def run(folder, name, flags):
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
             for line in enhanced_lines + frozen_lines + shield_lines + ['NOTE ' + n for n in info_lines]:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
-        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log',
+        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *([outline_play.NODE_FLAG] if outline else []),
                *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**route_marked['exempt'], **info})]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
+    if outline:   # work order 90: the log line names the decision; a border that the evidence does not cover stops here (before any touch)
+        seen = outline_play.outline_seen(plan.read_text(encoding='utf-8-sig'))
+        outline.check(seen)
+        if seen:
+            line = outline.line(seen)
+            print(line, flush=True)
+            with (folder/'actions.log').open('a', encoding='utf-8') as note:
+                print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
     try:

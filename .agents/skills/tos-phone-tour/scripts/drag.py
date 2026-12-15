@@ -708,6 +708,7 @@ class Attempt:
     taps_dropped: int = 0   # taps that were not sent because they were late (never sent late)
     overrun_ms: float = None   # the real time from DOWN to UP when it was above the move time minus the guard: the game may have ended the move itself
     dialog: bool = False   # no portrait row after the taps: a skill dialog may be open
+    launch: dict = None   # work order 89: what the portraits say after the move (taps.launch_result): launched, still_charged, charged_now; never a reason to retry
     stuck: list = None   # the touching pointers that dumpsys input still showed after the taps (exit code 4)
     end_reason: str = None   # work order 63: why the release counts as played although the board never settled (end_reason())
 
@@ -1187,7 +1188,9 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
         if taps is not None and attempt.confirmed:
             # M5 of the review: the board observation cannot see a skill dialog (it covers board rows 0 to 2 and the board stays stable). The portrait row can:
             try:
-                tap_tools.portrait_check(raw_frame(capture_raw(adb, limit)), taps.points)
+                after = raw_frame(capture_raw(adb, limit))
+                tap_tools.portrait_check(after, taps.points)
+                attempt.launch = tap_tools.launch_result(taps.slots, after)   # work order 89: the picture says which portraits still glow
             except (tap_tools.TapError, OSError, ValueError, sp.SubprocessError) as error:
                 attempt.confirmed, attempt.dialog = False, True
                 record(log, f'{gate.name} | after the taps no portrait row is visible ({error}): a skill dialog may be open')
@@ -1212,7 +1215,8 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         f'| profile={profile.name} | profile_why={why} | schedule={attempt.schedule}{up_note} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
                         f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f} | down_to_up_ms={attempt.down_to_up_ms}'
                         + ('' if taps is None else f' | taps={attempt.taps_done}/{len(taps.points)} slots={list(taps.slots)} points={[list(p) for p in taps.points]} '
-                           f'delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} one_contact_at_a_time pointer_checked={attempt.pointer_checked} pointer_unknown={attempt.pointer_unknown} stuck={attempt.stuck} taps_dropped={attempt.taps_dropped} dialog={attempt.dialog} (after the UP, same stream)'))
+                           f'delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} one_contact_at_a_time pointer_checked={attempt.pointer_checked} pointer_unknown={attempt.pointer_unknown} stuck={attempt.stuck} taps_dropped={attempt.taps_dropped} dialog={attempt.dialog} (after the UP, same stream)')
+                        + tap_tools.launch_text(attempt.launch))
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:
                 try:
@@ -1386,7 +1390,9 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
              5: 'MOVE TOO LONG: the drag took (almost) the whole move time, the game may have ended the move early and the taps were dropped. Look at the phone and compare the board with BOARD_AFTER_ROW.'}[code]
     if ended:
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
-    message = f'{state}{detail} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
+    launched = tap_tools.launch_text(attempt.launch)
+    note = f' LAUNCH{launched} (portrait glow picture test, not the tap stream; no retry by the tool)' if launched else ''
+    message = f'{state}{detail}{note} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
     record(log, f'{gate.name} | exit={code} | {message}')
     issue = emit(sys.stderr if code else sys.stdout, message)
     if issue is not None:

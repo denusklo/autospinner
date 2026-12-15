@@ -255,7 +255,7 @@ def defender_info(frame):
 
 
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None):
+         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None):
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
@@ -280,6 +280,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
         if defender_note:
             parts.append(f'defender_info={defender_note}')   # work order 86 round 3: shield dots (information) and greyed signs; only when there are some
+    if charged and battle:
+        parts.append('charged=' + ','.join(map(str, charged)))   # work order 89: the attacker slots (1, 2, 6) whose portrait glows (心動值 100 or more): still_charged after a launch, banked otherwise
     if judge:
         parts.append(f'judge_used={judge}')   # work order 79: this turn played on a judge answer that the user has not confirmed (judge.py pending lists them)
     return ' '.join(parts)
@@ -288,6 +290,15 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
 def planned_combos(text):
     counts = [t[7:] for s in text.splitlines() if s.startswith('[TOS] SOLVE ') for t in s.split() if t.startswith('combos=')]
     return counts[0] if len(counts) == 1 and re.fullmatch('[0-9]{1,2}', counts[0]) else None
+
+
+def charged_slots(small):
+    """The attacker slots whose portrait glows on this frame (taps.glowing_slots), [] when the frame has no portrait row to read."""
+    try:
+        import taps
+        return taps.glowing_slots(small)
+    except (ImportError, ValueError, IndexError):
+        return []
 
 
 def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=()):
@@ -309,7 +320,8 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
     return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
                 enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
-                defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None)
+                defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None,
+                charged=charged_slots(small) if battle else None)
 
 
 def parse_wave_arg(text):

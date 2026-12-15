@@ -443,6 +443,315 @@
             },
             "additionalProperties": false,
             "required": []
+          },
+          "heart": {
+            "type": "object",
+            "properties": {
+              "variants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    },
+                    "enemies": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 0
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 0
+                    },
+                    "must_die_in_move": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "note": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "enemies",
+                    "rules"
+                  ]
+                },
+                "minItems": 0
+              },
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bar": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
+                    },
+                    "hp_trillions": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 99999
+                    },
+                    "enemies": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "hits": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9
+                    },
+                    "skills": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 0
+                    },
+                    "danger": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 0
+                    },
+                    "note": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "bar",
+                    "hp_trillions",
+                    "enemies",
+                    "hits",
+                    "skills"
+                  ]
+                },
+                "minItems": 1
+              },
+              "moves": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bar": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
+                    },
+                    "casts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "active": {
+                            "type": "string",
+                            "enum": [
+                              "\u8056\u6f54\u7d04\u6703",
+                              "\u93d6\u6bba\u516c",
+                              "\u51b0\u7d50\u5080\u5121",
+                              "\u6578\u64da\u89e3\u6790"
+                            ]
+                          },
+                          "target": {
+                            "type": "string",
+                            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                          },
+                          "note": {
+                            "type": "string",
+                            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "required": [
+                          "active",
+                          "target"
+                        ]
+                      },
+                      "minItems": 0
+                    },
+                    "hearts": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,4}/[0-9]{1,4}/[0-9]{1,4}$"
+                    },
+                    "target": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 1000
+                    },
+                    "launch": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 6
+                      },
+                      "minItems": 0
+                    },
+                    "launch_flags": {
+                      "type": "object",
+                      "properties": {
+                        "min_groups": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9
+                        },
+                        "tap_short_max": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": []
+                    },
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "two-phase",
+                        "touch-route",
+                        "hand"
+                      ]
+                    },
+                    "solver": {
+                      "type": "object",
+                      "properties": {
+                        "first-combos": {
+                          "type": "string",
+                          "pattern": "^(?:max|(?:0?[1-9]|[1-9][0-9])\\+?)$"
+                        },
+                        "first-attr-combos": {
+                          "type": "string",
+                          "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+                        },
+                        "first-runes": {
+                          "type": "string",
+                          "pattern": "^(?:0?[1-9]|[1-9][0-9])\\+?$"
+                        },
+                        "first-wave-no": {
+                          "type": "string",
+                          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+                        },
+                        "first-wave-have": {
+                          "type": "string",
+                          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+                        },
+                        "clear-all": {
+                          "type": "string",
+                          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+                        },
+                        "first-wave-have-enhanced": {
+                          "type": "string",
+                          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+                        },
+                        "stop-rows": {
+                          "type": "string",
+                          "pattern": "^[0-4](?:,[0-4]){0,4}$"
+                        },
+                        "beam": {
+                          "type": "string",
+                          "pattern": "^[0-9]{2,4}$"
+                        },
+                        "max-path": {
+                          "type": "string",
+                          "pattern": "^[0-9]{1,2}$"
+                        },
+                        "no-solvable": {
+                          "type": "string",
+                          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+                        },
+                        "avoid-clear": {
+                          "type": "string",
+                          "pattern": "^(?:[wfgldh](?:,[wfgldh])*|(?:water|fire|wood|light|dark|heart)(?:,(?:water|fire|wood|light|dark|heart))*)$"
+                        },
+                        "avoid-clear-penalty": {
+                          "type": "string",
+                          "pattern": "^[0-9]{1,2}$"
+                        },
+                        "shield-rule": {
+                          "type": "string",
+                          "pattern": "^(?:clear_all|keep_one|keep:[1-9]|clear_none)$"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": []
+                    },
+                    "kills": {
+                      "type": "boolean"
+                    },
+                    "expect": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    },
+                    "hand": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 0
+                    },
+                    "note": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "bar",
+                    "casts",
+                    "hearts",
+                    "target",
+                    "launch",
+                    "route",
+                    "solver",
+                    "kills",
+                    "expect"
+                  ]
+                },
+                "minItems": 1
+              },
+              "hand": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
+              },
+              "stop": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "bars",
+              "moves"
+            ]
           }
         },
         "additionalProperties": false,
@@ -503,6 +812,80 @@
     },
     "use_team_ignores": {
       "type": "boolean"
+    },
+    "engine": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 1
+        },
+        "base_flags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?$"
+          },
+          "minItems": 1
+        },
+        "tap_flags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?$"
+          },
+          "minItems": 0
+        },
+        "gauge_min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
+        },
+        "stop": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 1
+        },
+        "hand": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 0
+        },
+        "never": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 0
+        },
+        "after_clear": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "entry",
+        "base_flags",
+        "gauge_min",
+        "stop",
+        "never"
+      ]
     }
   },
   "additionalProperties": false,

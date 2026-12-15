@@ -93,6 +93,8 @@ def recent(review=None, now=None, minutes=WINDOW_MINUTES, board=None, similar=No
                 continue
             sample = labelled.sample_key(meta)
             if not questions.recognition(key, meta):
+                if questions.open_question(key, meta, r):
+                    continue   # work order 89: an unanswered free-text question blocks nothing
                 blocked.add(sample)
                 continue
             if r.get('answer') or (not prov and (r.get('source') != 'user' or r.get('who') != 'user')):

@@ -254,6 +254,66 @@ def check_plan(plan_text, spec):
     return groups
 
 
+# Work order 89 (item 8): which portraits still glow after the move. A member with 心動值 100 or more shows a red glow: a red frame and a red aura ABOVE the portrait
+# (and a sword icon). Measured on the 540x1170 frame as the share of "red" pixels (R >= 70, R >= 1.6 G, R >= 1.4 B) in the band y 488-512 above the portrait of the slot:
+# the three attackers (slots 1, 2, 6) read 0.23 to 0.59 when they glow on the dark background of 地獄級 and 諸神, and 0.10 to 0.24 on the BRIGHT background of the free custom
+# stage (gods-night/m51..m75 after frames); a dark portrait reads 0.00 to 0.01 on both (review 89 round 2, H2: the first limit 0.12 sat inside the bright-background glow values).
+# Over the 549 readings of slots 1, 2, 6 on the saved frames of gods-night no value lies between 0.02 and 0.10. So: at GLOW_MIN or more = glowing, at DARK_MAX or less = dark,
+# in between = UNSURE and the launch result is None (look at the phone). Slot 3 (琴里, red hair) reads 0.14 to 0.15 all the time: it is no attacker and is never looked at.
+# The test reads the PICTURE: the tap stream cannot tell whether a launch fired (地獄級 W6 m98: taps=3/3 logged, banner 200兆, slot 2 still glowing).
+GLOW_BAND = (488, 512)
+GLOW_MIN = 0.06
+DARK_MAX = 0.02
+ATTACKER_SLOTS = (1, 2, 6)
+
+
+def glow_shares(frame):
+    """{slot: share of red pixels above the portrait} for the six slots of a 540x1170 BGR frame."""
+    if getattr(frame, 'shape', None) != (1170, 540, 3):
+        raise ValueError('The glow test reads a 540x1170 BGR battle frame.')
+    band = frame[GLOW_BAND[0]:GLOW_BAND[1]].astype(int)
+    b, g, r = band[..., 0], band[..., 1], band[..., 2]
+    red = (r >= 70) & (r >= 1.6 * g) & (r >= 1.4 * b)
+    out = {}
+    for slot in range(1, 7):
+        centre = 45 + 90 * (slot - 1)
+        out[slot] = round(float(red[:, max(centre - 45, 0):min(centre + 45, 540)].mean()), 3)
+    return out
+
+
+def glowing_slots(frame, slots=ATTACKER_SLOTS):
+    """The attacker slots whose portrait glows (sorted)."""
+    shares = glow_shares(frame)
+    return [slot for slot in sorted(slots) if shares[slot] >= GLOW_MIN]
+
+
+def unsure_slots(frame, slots=ATTACKER_SLOTS):
+    """The attacker slots whose share lies between the dark and the glow limit (the picture does not decide)."""
+    shares = glow_shares(frame)
+    return [slot for slot in sorted(slots) if DARK_MAX < shares[slot] < GLOW_MIN]
+
+
+def launch_result(planned, frame):
+    """What the picture says after the move: {'launched': n, 'planned': m, 'still_charged': [slots], 'charged_now': [slots]}.
+    still_charged = the PLANNED slots that still glow (the launch did not fire or did not reset the member); charged_now = every attacker slot that glows.
+    launched = planned minus still_charged. Never raises: a frame that cannot be read gives None. The tool never retries a tap on this result."""
+    try:
+        if unsure_slots(frame):
+            return None   # review 89 round 2 (H2): a share between the limits is no answer; a wrong 'launched' is worse than none
+        now = glowing_slots(frame)
+        still = [slot for slot in sorted(planned) if slot in now]
+        return {'launched': len(planned) - len(still), 'planned': len(planned), 'still_charged': still, 'charged_now': now}
+    except (ValueError, IndexError, TypeError):
+        return None
+
+
+def launch_text(result):
+    """One log fragment, or '' when there is no result."""
+    if not result:
+        return ''
+    return f" launched={result['launched']}/{result['planned']} still_charged={result['still_charged']} charged_now={result['charged_now']}"
+
+
 def portrait_check(frame, points):
     """Gate frame (540x1170 BGR): every tap point must show portrait art. Raises TapError. Returns the measures."""
     out = []

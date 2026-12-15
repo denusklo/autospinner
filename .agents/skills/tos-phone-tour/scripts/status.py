@@ -255,7 +255,7 @@ def defender_info(frame):
 
 
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None):
+         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None):   # CHARGED only for a team with 心動值 (status.py --charged): another team has red hair and red frames
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
@@ -280,6 +280,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
         if defender_note:
             parts.append(f'defender_info={defender_note}')   # work order 86 round 3: shield dots (information) and greyed signs; only when there are some
+    if charged and battle:
+        parts.append('charged=' + ','.join(map(str, charged)))   # work order 89: the attacker slots (1, 2, 6) whose portrait glows (心動值 100 or more): still_charged after a launch, banked otherwise
     if judge:
         parts.append(f'judge_used={judge}')   # work order 79: this turn played on a judge answer that the user has not confirmed (judge.py pending lists them)
     return ' '.join(parts)
@@ -290,7 +292,16 @@ def planned_combos(text):
     return counts[0] if len(counts) == 1 and re.fullmatch('[0-9]{1,2}', counts[0]) else None
 
 
-def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=()):
+def charged_slots(small):
+    """The attacker slots whose portrait glows on this frame (taps.glowing_slots), [] when the frame has no portrait row to read."""
+    try:
+        import taps
+        return [] if taps.unsure_slots(small) else taps.glowing_slots(small)
+    except (ImportError, ValueError, IndexError):
+        return []
+
+
+def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=(), charged_on=False):
     """The whole STATUS line for one frame (offline or a fresh capture). ALSO: more frames of the post-drag sequence (for combos_seen)."""
     import combo
     import enemy
@@ -309,7 +320,8 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
     return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
                 enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
-                defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None)
+                defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None,
+                charged=charged_slots(small) if battle and charged_on else None)
 
 
 def parse_wave_arg(text):
@@ -331,6 +343,7 @@ def load(path):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     p.add_argument('frame', nargs='?', type=Path)
+    p.add_argument('--charged', action='store_true', help='Work order 89: add charged=SLOTS (the attacker portraits that glow). Only for a 心動值 team (1-29): another team gives false readings.')
     p.add_argument('--capture', action='store_true', help='Capture a native frame (read only, like drag.py) instead of reading FRAME.')
     p.add_argument('--ref', type=Path, help='Frame before the move (for changed=).')
     p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave= above).')
@@ -346,7 +359,7 @@ def main(argv=None):
     text = a.plan_log.read_text(encoding='utf-8-sig', errors='replace') if a.plan_log and a.plan_log.is_file() else None
     wave, total = a.wave or (None, None)
     print(build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text,
-                also=[small_frame(load(path)) for path in a.also]))
+                also=[small_frame(load(path)) for path in a.also], charged_on=a.charged))
     return 0
 
 

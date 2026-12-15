@@ -112,6 +112,8 @@ def user_answers(review, public, portable, skipped=None, crops=None, provisional
                 continue
             sample = sample_key(meta)
             if not questions.recognition(key, meta):
+                if questions.open_question(key, meta, r):
+                    continue   # work order 89: an unanswered free-text question blocks nothing (the position answer of 2026-12-12 never reached the gate)
                 # A portable row has no local question ID. Do not let it bypass a block.
                 blocked.add(sample)
                 continue

@@ -58,6 +58,11 @@ LOCK_WHITE_MAX = 0.02
 LOCK_MIN_RUNES = 3
 POSITION_SHARE = 0.6
 POSITION_CORNERS = 3
+# Work order 89: the brackets PULSE. At the dim end of the pulse the two bottom corners fade (0.14 to 0.48 of the patch, phone frames of 2026-12-15, 為歌姬獻上喝采 W1
+# m90) while the two top corners stay (0.82 to 0.92). That is a bracket too: both top patches at POSITION_DIM_TOP or more and the two bottom patches together at
+# POSITION_DIM_BOTTOM or more. Over the 1,696 saved 540x1170 frames of the main folder this fires on the two dim frames of m90 and on no other frame.
+POSITION_DIM_TOP = 0.75
+POSITION_DIM_BOTTOM = 0.4
 POSITION_PATCH = 12
 POSITION_INSET = 2
 LETTERS = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
@@ -238,12 +243,15 @@ def position_cells(frame):
     found = set()
     for y in range(5):
         for x in range(6):
-            corners = 0
+            corners, share = 0, {}
             for oy in (POSITION_INSET, last):
                 for ox in (POSITION_INSET, last):
                     patch = yellow[90*y + oy:90*y + oy + POSITION_PATCH, 90*x + ox:90*x + ox + POSITION_PATCH]
-                    corners += float(patch.mean()) >= POSITION_SHARE
-            if corners >= POSITION_CORNERS:
+                    share[oy, ox] = float(patch.mean())
+                    corners += share[oy, ox] >= POSITION_SHARE
+            top = min(share[POSITION_INSET, POSITION_INSET], share[POSITION_INSET, last])
+            bottom = share[last, POSITION_INSET] + share[last, last]
+            if corners >= POSITION_CORNERS or (top >= POSITION_DIM_TOP and bottom >= POSITION_DIM_BOTTOM):
                 found.add((x, y))
     return found
 
@@ -251,6 +259,60 @@ def position_cells(frame):
 def find_position(frame):
     """{(x, y): base colour name or None} of the runes inside yellow position brackets (information only: they play as that colour)."""
     return {cell: base_colour(frame, *cell) for cell in sorted(position_cells(frame), key=lambda c: (c[1], c[0]))}
+
+
+# Work order 89: a SHOCKED rune (電擊, 諸神 W2: 8 Light runes; arena defenders 波羅斯 and 琳叩斯): a rune turned white with blue lightning round it. Measured per 90x90 cell of
+# the 540x1170 frame: WHITE = share of pixels with S < 50 and V > 215, BLUE = share with H 100-130, S >= 80, V >= 190. The 8 shocked cells of gods-night/b/m32.ref.png and
+# the single shocked cells of arena-1214/b1c/s6.png (5,0), arena-1214b/b2/w2a.png (3,4) and arena-1214c/b3/w4-x.png (0,4) measure WHITE 0.28-0.47, BLUE 0.11-0.28;
+# no other cell of these four frames has WHITE >= 0.26 together with BLUE >= 0.10 (the nearest: WHITE 0.26 with BLUE 0.001, a plain enhanced Light rune; WHITE 0.17 with BLUE 0.26,
+# a glass shield). The lightning flickers: the same cell measured 0.28 in one gate capture and 0.43 in the next, so the limits sit below the lowest positive.
+# Review 89 round 2 (M3): a Water rune under a white 連環光牢 beam (gods-night/b/m39: white 0.26-0.27, blue 0.080-0.082) and one inside a white puzzle outline (gods-night/pc/t1c, w9g:
+# white 0.22-0.25, blue 0.34) read as shocked with the first limits (0.22 and 0.08); with 0.26 and 0.10 none of the beam, outline and static frames of the phone folders listed in the
+# tests does, and the 11 shocked cells above keep their margin (lowest positive: white 0.279, blue 0.113).
+SHOCK_WHITE = 0.26
+SHOCK_BLUE = 0.10
+
+
+def shock_scores(frame):
+    """{(x, y): (white share, blue share)} of every cell of the board."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    white = (s < 50) & (v > 215)
+    blue = (h >= 100) & (h <= 130) & (s >= 80) & (v >= 190)
+    out = {}
+    for y in range(5):
+        for x in range(6):
+            sl = (slice(90*y, 90*y + 90), slice(90*x, 90*x + 90))
+            out[(x, y)] = (float(white[sl].mean()), float(blue[sl].mean()))
+    return out
+
+
+def find_shocked(frame):
+    """The set of (x, y) cells that look shocked (white with blue lightning). A frame in the middle of a dissolve or a flash can read like it: the caller names the cells and
+    judges the rest (special_cells.PreTouch.shocked); this reading alone opens nothing."""
+    return {cell for cell, (white, blue) in shock_scores(frame).items() if white >= SHOCK_WHITE and blue >= SHOCK_BLUE}
+
+
+# Work order 89 (item 7): the 血浴地型 overlay (諸神 W7: 30 cells; the enemy skill: ending the move on one sets our attack to 0). A dim red tint lies over EVERY cell and the reader
+# gets the colours wrong under it (m41: Wood and Water! on a board that was all Water). Measured per 90x90 cell: RED = share of pixels with R > 1.5 G + 8, R > 1.5 B + 8, 35 < R < 150
+# (the tint is dim; a Fire rune is bright). gods-night/b/c41.ref.raw: every cell 0.30 to 0.60; over the 1,719 saved frames the third smallest cell of any other frame is 0.05 at most.
+# The state is NAMED so that the hand-off is one line; the runes under it are NOT read (the reader is not confident on the fixture frames), the gate keeps refusing.
+BLOODBATH_CELL = 0.20
+BLOODBATH_CELLS = 28
+
+
+def bloodbath_shares(frame):
+    """The RED share of each of the 30 cells (row by row)."""
+    b = board(frame).astype(float)
+    r, g, bl = b[..., 2], b[..., 1], b[..., 0]
+    red = (r > 1.5 * g + 8) & (r > 1.5 * bl + 8) & (r > 35) & (r < 150)
+    return [float(red[90*y:90*y + 90, 90*x:90*x + 90].mean()) for y in range(5) for x in range(6)]
+
+
+def find_bloodbath(frame):
+    """True when at least BLOODBATH_CELLS of the 30 cells carry the dim red overlay of 血浴地型 (the whole board)."""
+    return sum(share >= BLOODBATH_CELL for share in bloodbath_shares(frame)) >= BLOODBATH_CELLS
 
 
 def find_locked(frame):

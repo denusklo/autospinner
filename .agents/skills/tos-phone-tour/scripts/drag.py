@@ -321,7 +321,7 @@ def capture_reference(adb, out, deadline=None):
         dest.write(raw)
 
 
-USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one guarded drag, sent at most once
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
@@ -357,6 +357,27 @@ def take_animated_option(args):
         raise ValueError('Duplicate animated cell.')
     cells = tuple(tuple(map(int, token.split(','))) for token in tokens)
     return args[:i] + args[i + 2:], cells
+
+
+SHOCKED_MAX = 12   # work order 89: the most shocked cells a plan may name (8 were seen: 諸神 W2). Unknown animation (--animated) stays at 6.
+
+
+def take_shocked_option(args):
+    """--shocked "c,r ..." (work order 89): 1 to SHOCKED_MAX cells that the enemy skill (電擊) shocks. Each must look shocked on the frame (special_cells.PreTouch.shocked),
+    the route may enter none, and the board comparison leaves them out (they flicker). Returns (args without the option, cells)."""
+    if '--shocked' not in args:
+        return args, ()
+    i = args.index('--shocked')
+    if args.count('--shocked') != 1 or i + 1 == len(args):
+        raise ValueError('Use --shocked once with one quoted list of cells.')
+    tokens = str(args[i + 1]).split()
+    if not 1 <= len(tokens) <= SHOCKED_MAX:
+        raise ValueError(f'List 1 to {SHOCKED_MAX} shocked cells.')
+    if not all(re.fullmatch(r'[0-5],[0-4]', token) for token in tokens):
+        raise ValueError('Invalid shocked cell. Use column,row, from 0,0 to 5,4.')
+    if len(set(tokens)) != len(tokens):
+        raise ValueError('Duplicate shocked cell.')
+    return args[:i] + args[i + 2:], tuple(tuple(map(int, token.split(','))) for token in tokens)
 
 
 def check_steps(path):
@@ -687,6 +708,7 @@ class Attempt:
     taps_dropped: int = 0   # taps that were not sent because they were late (never sent late)
     overrun_ms: float = None   # the real time from DOWN to UP when it was above the move time minus the guard: the game may have ended the move itself
     dialog: bool = False   # no portrait row after the taps: a skill dialog may be open
+    launch: dict = None   # work order 89: what the portraits say after the move (taps.launch_result): launched, still_charged, charged_now; never a reason to retry
     stuck: list = None   # the touching pointers that dumpsys input still showed after the taps (exit code 4)
     end_reason: str = None   # work order 63: why the release counts as played although the board never settled (end_reason())
 
@@ -1166,7 +1188,9 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
         if taps is not None and attempt.confirmed:
             # M5 of the review: the board observation cannot see a skill dialog (it covers board rows 0 to 2 and the board stays stable). The portrait row can:
             try:
-                tap_tools.portrait_check(raw_frame(capture_raw(adb, limit)), taps.points)
+                after = raw_frame(capture_raw(adb, limit))
+                tap_tools.portrait_check(after, taps.points)
+                attempt.launch = tap_tools.launch_result(taps.slots, after)   # work order 89: the picture says which portraits still glow
             except (tap_tools.TapError, OSError, ValueError, sp.SubprocessError) as error:
                 attempt.confirmed, attempt.dialog = False, True
                 record(log, f'{gate.name} | after the taps no portrait row is visible ({error}): a skill dialog may be open')
@@ -1191,7 +1215,8 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                         f'| profile={profile.name} | profile_why={why} | schedule={attempt.schedule}{up_note} | stream_exit={proc.returncode} | observer={attempt.observer} | samples={attempt.samples} '
                         f'changed={attempt.saw_change} stable_s={attempt.stable_s:.6f} | down_to_up_ms={attempt.down_to_up_ms}'
                         + ('' if taps is None else f' | taps={attempt.taps_done}/{len(taps.points)} slots={list(taps.slots)} points={[list(p) for p in taps.points]} '
-                           f'delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} one_contact_at_a_time pointer_checked={attempt.pointer_checked} pointer_unknown={attempt.pointer_unknown} stuck={attempt.stuck} taps_dropped={attempt.taps_dropped} dialog={attempt.dialog} (after the UP, same stream)'))
+                           f'delay_ms={taps.delay_ms} gap_ms={taps.gap_ms} hold_ms={taps.hold_ms} min_groups={taps.min_groups} one_contact_at_a_time pointer_checked={attempt.pointer_checked} pointer_unknown={attempt.pointer_unknown} stuck={attempt.stuck} taps_dropped={attempt.taps_dropped} dialog={attempt.dialog} (after the UP, same stream)')
+                        + tap_tools.launch_text(attempt.launch))
         for dest, data in ((gate, raw), (gate.with_suffix('.post.raw'), attempt.last_raw)):
             if data:
                 try:
@@ -1212,6 +1237,12 @@ def main(args):
         capture_reference(adb_command(), Path(args[1]))
         return 0
     args, animated = take_animated_option(args)
+    args, shocked = take_shocked_option(args)
+    if animated and shocked:
+        raise ValueError('Use --animated (unknown animation) or --shocked (the picture proves it), not both: up to 18 cells would be out of the board comparison.')
+    if set(animated) & set(shocked):
+        raise ValueError('A cell is either --animated or --shocked.')
+    animated = animated + shocked   # the route avoids them and the board comparison leaves them out; --shocked is also proven by the picture
     if args[:1] == ['--tap-test']:
         rest, spec = tap_tools.take_options(args[1:])
         if spec is None or len(rest) != 1:
@@ -1284,7 +1315,7 @@ def main(args):
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps)
+    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked)
 
 
 def touch_route_fits_move_time(adb, path, profile=None):
@@ -1299,7 +1330,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
 
 
-def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None):
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=()):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -1322,7 +1353,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
                 raise GuardRefusal(str(error)) from error
         if taps is not None or re.search(r'^\[TOS\] TOUCH_', plan_text, re.M):
             touch_route_fits_move_time(adb, path)   # H2 of the review: a longer route would be cut by the game at an unplanned cell
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text)
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:
@@ -1361,7 +1392,9 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
              5: 'MOVE TOO LONG: the drag took (almost) the whole move time, the game may have ended the move early and the taps were dropped. Look at the phone and compare the board with BOARD_AFTER_ROW.'}[code]
     if ended:
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
-    message = f'{state}{detail} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
+    launched = tap_tools.launch_text(attempt.launch)
+    note = f' LAUNCH{launched} (portrait glow picture test, not the tap stream; no retry by the tool)' if launched else ''
+    message = f'{state}{detail}{note} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
     record(log, f'{gate.name} | exit={code} | {message}')
     issue = emit(sys.stderr if code else sys.stdout, message)
     if issue is not None:

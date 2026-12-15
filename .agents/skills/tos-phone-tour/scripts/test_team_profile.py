@@ -76,7 +76,7 @@ class Schema(unittest.TestCase):
         self.assertFalse(p['1-29']['stub'])   # gods/TEAM-1-29.md existed when the profile was written (OCR of the 編輯隊伍 screen)
         self.assertFalse(p['1-29']['read']['text_complete'])
         self.assertEqual((p['1-29']['leader']['card'], p['1-29']['leader']['skill']), (11328, '輕柔化厄'))
-        self.assertEqual(p['1-29']['board_rules']['badge']['status'], 'unread')   # never played
+        self.assertEqual(p['1-29']['board_rules']['badge']['status'], 'phone-proven')   # played 2026-12-15 (work order 89): the eye badge after 士道
         for t in ('preset-tohka', 'preset-kurumi', 'preset-holyfruit', '1-1', '1-29'):
             self.assertTrue(p[t]['read']['gaps'], t)
         self.assertEqual(p['1-28']['leader']['card'], 2962)
@@ -214,7 +214,7 @@ class Loader(unittest.TestCase):
         unread['board_rules']['touch_conversion']['status'] = 'unread'
         self.assertIn('touch_conversion UNREAD', tp.team_line(unread))
         real = tp.team_line(tp.load(REAL / '1-29.json'))
-        self.assertIn('badge UNREAD', real)
+        self.assertIn('badge runes (eye) on some cells (phone-proven)', real)   # work order 89: played, the badge is read
         self.assertIn('INFORMATION ONLY', tp.team_line(tp.load(REAL / '1-28.json')))
         self.assertIn('relax=ON for proven none seen yet', tp.team_line(p, True))
         incomplete = copy.deepcopy(p)
@@ -601,3 +601,31 @@ class Index(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Engine89(unittest.TestCase):
+    """Work order 89: the engine block of 1-29 holds the phone facts (replay: the numbers are those of PHONE-HEART-REPORT, GODS-NIGHT-REPORT, DIVA-HELL-REPORT)."""
+    def test_engine_of_1_29(self):
+        p = tp.load(tp.path_of('1-29'))
+        e = p['engine']
+        self.assertEqual(e['attackers']['columns'], [0, 1, 5])
+        self.assertEqual((e['touch']['gain_per_step'], e['touch']['first_batch_gain'], e['touch']['steps_per_move'], e['touch']['status']), (3, 8, 120, 'phone-proven'))
+        self.assertTrue(e['launch']['a_tap_may_miss'] and e['launch']['resets_member'])
+        self.assertEqual([a['name'] for a in e['proven_actives']], ['鏖殺公', '冰結傀儡', '聖潔約會', '數據解析'])
+        self.assertIn('GO/END marks', e['proven_actives'][0]['does_not_remove'])
+        self.assertEqual([m['card'] for m in p['members']], [11328, 11329, 11323, 11325])
+        self.assertEqual(p['helper']['accept'], [11327])
+        self.assertEqual([r['outcome'] for r in p['results']], ['cleared', 'cleared'])
+        self.assertIn(2305170, [h['value'] for h in p['battle_hp']])
+        self.assertFalse(any(a['never_cast_live'] for a in p['actives'] if a['member'] != '五河琴里'))
+
+    def test_older_profiles_need_no_engine(self):
+        self.assertNotIn('engine', tp.load(tp.path_of('1-28')))
+
+    def test_engine_is_checked(self):
+        d = raw('1-29')
+        d['engine']['touch']['gain_per_step'] = 0
+        path = Path(tempfile.mkdtemp()) / '1-29.json'
+        path.write_text(json.dumps(d), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            tp.load(path)

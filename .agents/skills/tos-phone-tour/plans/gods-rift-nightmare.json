@@ -1,0 +1,714 @@
+{
+ "version": 1,
+ "id": "gods-rift-nightmare",
+ "kind": "pve",
+ "name": "諸神的決裂 夢魘級 (team 1-29 + official 十香, 9 waves, CLOSED: cleared 2026-12-15 in 13 moves; a record)",
+ "path": [
+  "心動之約",
+  "古神遺跡",
+  "諸神的決裂",
+  "夢魘級"
+ ],
+ "cost": {
+  "stamina": 50,
+  "coins": 0,
+  "tickets": 0
+ },
+ "team": "1-29 四糸乃, 四糸乃, 琴里, 令音, 士道",
+ "helper": "Official 公主 ‧ 夜刀神十香 (dialog name read; 系列 filter on)",
+ "sources": [
+  "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md",
+  "phone/screenshots/arena-task/GODS-PLAN.md",
+  "phone/screenshots/gods/STAGE-INFO.md",
+  "phone/screenshots/gods-night/b/ (plans m31..m45, refs, actions.log)",
+  "docs/game/touch-route.md"
+ ],
+ "preview": [
+  "The stage ended on 2026-12-15 (row ULTIMATE, 尚餘 21 小時 at 02:47). The plan is a record of the clear and the shape of a plan for a later run."
+ ],
+ "defaults": {},
+ "team_profile": "1-29",
+ "engine": {
+  "entry": [
+   "Row NEW, 體力 50, no 所需金幣 (else stop).",
+   "戰鬥準備: team 1-29, helper the official 十香 through the filter (dialog name read).",
+   "Recorder on; never tap the 龍刻 dial."
+  ],
+  "base_flags": [
+   "--touch-two-phase",
+   "--touch-hearts 0:a,1:b,5:c",
+   "--touch-target 100",
+   "--touch-steps 120"
+  ],
+  "gauge_min": 0,
+  "stop": [
+   "Exit 3, 4 or 5 of a tap move: reaction check (gear, 取消); exit 4 or no reaction: stop everything.",
+   "A skill dialog after a move: 取消, one tap fewer, tell the commander.",
+   "HP at 1 or under 30% with an enemy alive that hits this turn: tell the commander before the move.",
+   "A wave that did not die on its planned hits (banner shows the hits, bar stays): stop and report banner and bar.",
+   "Turn counter (RD) at 8 or less with a wave still to come: tell the commander."
+  ],
+  "hand": [
+   "GO/END with the badge board (W4), the 血浴 overlay (W7) and the position frames (W9 bar 2) were commander moves."
+  ],
+  "never": [
+   "The 龍刻 dial.",
+   "Stones or a revive.",
+   "離開戰鬥.",
+   "BACK on result screens."
+  ]
+ },
+ "waves": [
+  {
+   "wave": 1,
+   "enemies": [
+    "2 enemies, 130兆 each"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "能力繼承: 2 hits in the SAME turn."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W1 2 x 130兆, turn 1 (RD 30).",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 130,
+      "enemies": 2,
+      "hits": 2,
+      "skills": [
+       "能力繼承"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "column taps 0,0,1,1,5"
+       }
+      ],
+      "hearts": "200/200/100",
+      "target": 200,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {
+       "first-wave-no": "d,l"
+      },
+      "kills": true,
+      "expect": "both dead, HP full (m31, 3/3 taps)"
+     }
+    ],
+    "hand": [],
+    "stop": []
+   }
+  },
+  {
+   "wave": 2,
+   "enemies": [
+    "W2 enemy 165兆"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "電擊: shocked Light runes at entry (the tool refused m32), 加護."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W2 165兆, turn 2 (RD 29). 8 shocked cells at entry.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 165,
+      "enemies": 1,
+      "hits": 2,
+      "skills": [
+       "電擊 shocked Light",
+       "加護"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "rune 0,2: all enhanced Water (EP 100/100)"
+       }
+      ],
+      "hearts": "0/0/100",
+      "target": 100,
+      "launch": [
+       1,
+       2
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "banner 210兆; W3 appears (m33; 2/2, one group)",
+      "note": "Without the cast the tool refused the shocked cells (m32): work order 89 item 5."
+     }
+    ],
+    "hand": [
+     "Shocked cells: item 5 of work order 89."
+    ],
+    "stop": []
+   }
+  },
+  {
+   "wave": 3,
+   "enemies": [
+    "W3 enemy (two bars)"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "Bar 1: 暴風 on columns 0 and 5. Bar 2: 錮縛 (士道 locked; 鏖殺公 works through it)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W3 two bars: 231兆 (3 hits) and 195兆 (2 hits).",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 231,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "暴風 columns 0, 5"
+      ]
+     },
+     {
+      "bar": 2,
+      "hp_trillions": 195,
+      "enemies": 1,
+      "hits": 2,
+      "skills": [
+       "錮縛",
+       "技能封鎖"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "rune 1,0 (暴風 gone)"
+       }
+      ],
+      "hearts": "0/0/240",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "bar 1 dead (m34, 3/3)",
+      "launch_flags": {
+       "tap_short_max": 3
+      }
+     },
+     {
+      "bar": 2,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "castable through the lock; it also frees the members"
+       }
+      ],
+      "hearts": "0/0/100",
+      "target": 100,
+      "launch": [
+       1,
+       2
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "W4 (m36, 2/2); m35 was a stale reference (refused before touch)"
+     }
+    ],
+    "hand": [],
+    "stop": []
+   }
+  },
+  {
+   "wave": 4,
+   "enemies": [
+    "W4 左 95兆",
+    "W4 middle 122兆",
+    "W4 right 95兆"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "亡命爆擊 800,000 on death (two enemies), 消心禁咒, 起結有序 GO 4,3 / END 4,0."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W4 95 + 122 + 95兆, 2 hits. HP above 1.7M before the kill turn.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 122,
+      "enemies": 3,
+      "hits": 2,
+      "skills": [
+       "亡命爆擊 800,000",
+       "消心禁咒 98 回合",
+       "起結有序"
+      ],
+      "danger": [
+       "2 x 800,000 on the kill: HP 571,205 left of 2.17M"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "rune 0,3 (GO and END stay)"
+       }
+      ],
+      "hearts": "0/0/100",
+      "target": 100,
+      "launch": [
+       1,
+       6
+      ],
+      "route": "hand",
+      "solver": {},
+      "kills": true,
+      "expect": "all three dead (m37)",
+      "hand": [
+       "touch-route GO 4,3 to END 4,0 with a badge: the commander sent m37."
+      ]
+     }
+    ],
+    "hand": [
+     "GO/END on a badge board: item 6 of work order 89."
+    ],
+    "stop": []
+   }
+  },
+  {
+   "wave": 5,
+   "enemies": [
+    "W5 enemy 163兆"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "虛之印記 - 暗, 轉化無效 (士道 rewrite cancelled, hearts and 強減傷 held; 鏖殺公 worked)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W5 163兆, 2 hits. HP stayed 571,205.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 163,
+      "enemies": 1,
+      "hits": 2,
+      "skills": [
+       "虛之印記 - 暗",
+       "轉化符石技能無效"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "taps as always; the rewrite is cancelled"
+       },
+       {
+        "active": "鏖殺公",
+        "target": "removes and drops"
+       }
+      ],
+      "hearts": "0/0/100",
+      "target": 100,
+      "launch": [
+       1,
+       2
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "W6 appears (m38, 2/2)"
+     }
+    ],
+    "hand": [],
+    "stop": []
+   }
+  },
+  {
+   "wave": 6,
+   "enemies": [
+    "W6 enemy"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "Bar 1: 連環光牢 (edges stay after 鏖殺公). Bar 2 plain."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W6 two bars: 198兆 (2 hits), 245兆 (3 hits).",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 198,
+      "enemies": 1,
+      "hits": 2,
+      "skills": [
+       "連環光牢"
+      ]
+     },
+     {
+      "bar": 2,
+      "hp_trillions": 245,
+      "enemies": 1,
+      "hits": 3,
+      "skills": []
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a plain rune"
+       }
+      ],
+      "hearts": "0/0/100",
+      "target": 100,
+      "launch": [
+       2,
+       6
+      ],
+      "route": "touch-route",
+      "solver": {},
+      "kills": true,
+      "expect": "bar 1 dead (m39: farm column 1 inside the beams 1,1-1,3)"
+     },
+     {
+      "bar": 2,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a plain rune"
+       }
+      ],
+      "hearts": "100/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "W7 (m40, 3/3; farm columns 1, 5)"
+     }
+    ],
+    "hand": [],
+    "stop": []
+   }
+  },
+  {
+   "wave": 7,
+   "enemies": [
+    "骸骨巫妖 125兆",
+    "W7 right 139兆"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "血浴地型 30 cells (end the move on one: ATK 0), 能力繼承, 防禦崩壞."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W7 125 + 139兆, 2 hits in the same turn (AoE). The overlay: item 7 of work order 89.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 139,
+      "enemies": 2,
+      "hits": 2,
+      "skills": [
+       "血浴地型",
+       "能力繼承",
+       "防禦崩壞"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "column taps 0,0,1,1,5"
+       },
+       {
+        "active": "鏖殺公",
+        "target": "a plain rune"
+       }
+      ],
+      "hearts": "200/200/100",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "hand",
+      "solver": {},
+      "kills": true,
+      "expect": "both dead (banner 200兆 per enemy); HP healed to FULL during the dissolve (m41)",
+      "hand": [
+       "the 血浴 overlay: the commander sent m41 with 3 taps."
+      ]
+     }
+    ],
+    "hand": [
+     "血浴地型: item 7 of work order 89 (named state, refused)."
+    ],
+    "stop": []
+   }
+  },
+  {
+   "wave": 8,
+   "enemies": [
+    "W8 enemy 170兆"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "兩相消耗 (not triggered by damage)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W8 170兆, 2 hits; 十香 banked.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 170,
+      "enemies": 1,
+      "hits": 2,
+      "skills": [
+       "兩相消耗"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a plain rune"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "W9 (m42: farm 0, 1, 5; 2/2)"
+     }
+    ],
+    "hand": [],
+    "stop": []
+   }
+  },
+  {
+   "wave": 9,
+   "enemies": [
+    "W9 enemy (three bars)"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "Bar 1: 轉化無效. Bar 2: 角色符石地型盾 (position frames 5,0 5,3). Bar 3: 陰之氣 - 拘束 (our team immune)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "W9 three bars: 236, 253, 272兆, 3 hits each.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 236,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "轉化符石技能無效"
+      ]
+     },
+     {
+      "bar": 2,
+      "hp_trillions": 253,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "角色符石地型盾"
+      ]
+     },
+     {
+      "bar": 3,
+      "hp_trillions": 272,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "陰之氣 - 拘束"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "plain rune"
+       }
+      ],
+      "hearts": "0/0/100",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "bar 1 dead (m43)"
+     },
+     {
+      "bar": 2,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "column taps 0,0,1,1,5"
+       },
+       {
+        "active": "鏖殺公",
+        "target": "plain rune"
+       }
+      ],
+      "hearts": "200/200/100",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "hand",
+      "solver": {},
+      "kills": true,
+      "expect": "bar 2 dead (m44)",
+      "hand": [
+       "position frames: the commander sent m44 (work order 89 item 4)."
+      ]
+     },
+     {
+      "bar": 3,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "plain rune"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "VICTORY (m45: 109 cells, 4,016 ms)"
+     }
+    ],
+    "hand": [
+     "position frames: item 4 of work order 89."
+    ],
+    "stop": []
+   }
+  }
+ ]
+}

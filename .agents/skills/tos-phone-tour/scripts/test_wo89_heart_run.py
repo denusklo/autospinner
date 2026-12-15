@@ -1,0 +1,271 @@
+"""Work order 89, item 10: heart_run.py, the operator loop for a repeat run of the 心動值 stages.
+
+Replay-proven on the recorded run of 2026-12-15 (main folder phone/screenshots/gods-night/b: plans mN.plan, taptest mN.taptest, reference frames; read only; the replay
+tests are skipped when they are not there). NOT phone-proven: the live loop (--play) was never run on a phone or on a fake phone with a real stage; its pure parts are tested here.
+"""
+import io
+import os
+from contextlib import redirect_stderr
+from pathlib import Path
+import subprocess as sp
+import sys
+import unittest
+
+import cv2
+
+import ocr_cache
+
+ocr_cache.install()   # the OCR model output of the gauge frames is replayed from fixtures/ocr-cache.json
+
+import heart_run as hr
+import stage_plan
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+
+
+def main_shots():
+    found = [Path(os.environ['TOS_SHOTS'])] if os.environ.get('TOS_SHOTS') else [ROOT / 'phone/screenshots']
+    done = sp.run(['git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True)
+    if done.returncode == 0:
+        found.append(Path(done.stdout.strip()).parent / 'phone' / 'screenshots')
+    return next((c for c in found if (c / 'gods-night' / 'b').is_dir()), None)
+
+
+SHOTS = main_shots()
+B = SHOTS / 'gods-night' / 'b' if SHOTS else None
+DIVA = '1.1=90,2.1=91,2.2=92,2.3=93,2.4=94,3.1=95,4.1=96,5.1=97,6.1=99,7.1=100,7.2=101,7.3=102,7.4=103'
+GODS = '1.1=31,2.1=33,3.1=34,3.2=36,5.1=38,6.1=39,6.2=40,8.1=42,9.1=43,9.3=45'
+
+
+def pairs(text):
+    return [(int(a), int(b), int(n)) for a, b, n in (item.replace('=', '.').split('.') for item in text.split(','))]
+
+
+class Pure(unittest.TestCase):
+    def setUp(self):
+        self.plan = hr.load_plan('diva-hell')
+
+    def test_the_plan_is_found_by_id_and_by_path(self):
+        self.assertEqual(self.plan['id'], 'diva-hell')
+        self.assertEqual(hr.load_plan(stage_plan.PLANS / 'diva-hell.json')['id'], 'diva-hell')
+        self.assertEqual(len(hr.all_moves(self.plan)), 13)
+
+    def test_planner_flags_carry_the_bank_and_the_target_of_the_move(self):
+        wave = self.plan['waves'][1]
+        move = wave['heart']['moves'][2]   # W2 bar 2: 冰結傀儡 first, the bank 0/100/100
+        flags = hr.planner_flags(self.plan, wave, move)
+        self.assertIn('--touch-two-phase', flags)
+        self.assertIn('--touch-hearts=0:0,1:100,5:100', flags)
+        self.assertIn('--touch-target=100', flags)
+        self.assertIn('--touch-steps=120', flags)
+        self.assertIn('--first-combos=3+', flags)
+        passed = hr.planner_flags(self.plan, wave, move, (0, 120, 105))   # the operator passes the hearts he sees
+        self.assertIn('--touch-hearts=0:0,1:120,5:105', passed)
+
+    def test_a_touch_route_move_swaps_the_mode_and_keeps_no_two_phase_flag(self):
+        wave = self.plan['waves'][4]
+        flags = hr.planner_flags(self.plan, wave, wave['heart']['moves'][0])
+        self.assertIn('--touch-route', flags)
+        self.assertNotIn('--touch-two-phase', flags)
+        self.assertTrue(any(f.startswith('--touch-have=') for f in flags))
+
+    def test_drag_flags_name_the_launch_order_and_the_tap_window(self):
+        wave = self.plan['waves'][5]   # W6: the surest first (2,1,6) and the one-group window
+        self.assertEqual(hr.drag_flags(wave['heart']['moves'][0]), ['--launch-slots', '2,1,6', '--launch-min-groups', '1', '--tap-short-max', '3'])
+        self.assertEqual(hr.drag_flags(self.plan['waves'][3]['heart']['moves'][0]), ['--launch-slots', '1,2'])
+
+    def test_the_instruction_says_the_casts_in_order_the_hearts_and_the_hand_reasons(self):
+        text = hr.instruction(self.plan, 6, 1)
+        self.assertLess(text.index('數據解析'), text.index('鏖殺公'))
+        self.assertIn('plain LIGHT rune', text)
+        self.assertIn('launch slots in order: 2,1,6', text)
+        self.assertIn('[KILLS]', text)
+        self.assertIn('wait: a fresh capture must show the board that the cast makes', text)
+        self.assertIn('HAND:', hr.instruction(self.plan, 1, 1))   # W1: the position frames
+        self.assertIn('no cast', hr.instruction(self.plan, 4, 1))
+
+    def test_variants_of_the_random_wave_and_of_w3_are_in_the_sheet(self):
+        self.assertIn('連鎖龍紋', hr.instruction(self.plan, 1, 1))
+        self.assertIn('時崎狂三', hr.instruction(self.plan, 3, 1))
+        self.assertIn('華霜婷', hr.instruction(self.plan, 3, 1))
+
+    def test_the_gauge_floor_stops_a_cast_and_not_a_plain_move(self):
+        cast_move = self.plan['waves'][5]['heart']['moves'][0]
+        plain_move = self.plan['waves'][3]['heart']['moves'][0]
+        hr.check_gauge(self.plan, 50, cast_move)
+        hr.check_gauge(self.plan, 55, cast_move)
+        with self.assertRaisesRegex(hr.Stop, 'below 50'):
+            hr.check_gauge(self.plan, 45, cast_move)
+        with self.assertRaisesRegex(hr.Stop, 'unreadable'):
+            hr.check_gauge(self.plan, None, cast_move)
+        hr.check_gauge(self.plan, 10, plain_move)   # no cast: the floor does not matter
+        hr.check_gauge(self.plan, None, plain_move)
+
+    def test_the_gods_plan_has_no_floor(self):
+        gods = hr.load_plan('gods-rift-nightmare')
+        hr.check_gauge(gods, None, gods['waves'][0]['heart']['moves'][0])
+
+    def test_the_bank_after_a_move(self):
+        self.assertEqual(hr.hearts_after((200, 200, 100), {1, 2, 6}), (0, 0, 0))
+        self.assertEqual(hr.hearts_after((0, 0, 0), {1}, {0: 108, 1: 105, 5: 105}), (0, 105, 105))   # W2 m92: 四糸乃 A launched, B and 十香 banked
+        self.assertEqual(hr.hearts_after((0, 100, 100), {1, 2, 6}, {0: 102, 1: 100, 5: 100}), (0, 0, 0))
+
+    def test_the_launch_result_decides_the_stop(self):
+        move = self.plan['waves'][5]['heart']['moves'][0]
+        self.assertEqual(hr.check_launch({'launched': 3, 'planned': 3, 'still_charged': [], 'charged_now': []}, move), 'launched=3/3')
+        with self.assertRaisesRegex(hr.Stop, r'launched=2/3 still_charged=\[2\]'):
+            hr.check_launch({'launched': 2, 'planned': 3, 'still_charged': [2], 'charged_now': [2]}, move)   # 地獄級 m98
+        self.assertIn('unreadable', hr.check_launch(None, move))
+
+    def test_the_board_check_names_unread_cells_and_wrong_colours(self):
+        move = self.plan['waves'][2]['heart']['moves'][0]   # 鏖殺公 on a non-Dark rune
+        board = {(x, y): 'w' for x in range(6) for y in range(5)}
+        self.assertTrue(hr.check_board(board, move)[0])
+        board[(2, 3)] = None
+        ok, why = hr.check_board(board, move)
+        self.assertFalse(ok)
+        self.assertEqual(why, 'HAND: cells not read with confidence: 2,3')
+        board[(2, 3)] = 'd'   # Dark after a cast that must not leave Dark
+        ok, why = hr.check_board(board, move)
+        self.assertFalse(ok)
+        self.assertIn('2,3=d', why)
+        w6 = self.plan['waves'][5]['heart']['moves'][0]   # a plain LIGHT rune: 30 Light
+        self.assertTrue(hr.check_board({(x, y): 'l' for x in range(6) for y in range(5)}, w6)[0])
+        self.assertFalse(hr.check_board({(x, y): 'w' for x in range(6) for y in range(5)}, w6)[0])
+        w1 = self.plan['waves'][0]['heart']['moves'][0]   # 士道 with taps 0,0,1,1,5: Water, Water, Hearts, Hearts, Hearts, Dark
+        sd = {(x, y): ('w' if x < 2 else 'd' if x == 5 else 'h') for x in range(6) for y in range(5)}
+        self.assertTrue(hr.check_board(sd, w1)[0])
+        sd[(3, 1)] = 'w'
+        self.assertFalse(hr.check_board(sd, w1)[0])
+
+    def test_show_prints_every_move_and_the_stop_rules(self):
+        out = io.StringIO()
+        old = sys.stdout
+        sys.stdout = out
+        try:
+            self.assertEqual(hr.main(['diva-hell', '--show']), 0)
+        finally:
+            sys.stdout = old
+        text = out.getvalue()
+        self.assertEqual(text.count('CAST 1:') >= 8, True)
+        self.assertIn('ENGINE STOP RULES', text)
+        self.assertIn('悸動 under 50 before a cast: stop.', text)
+
+    def test_play_refuses_without_a_pinned_phone(self):
+        old = os.environ.pop('TOS_SERIAL', None)
+        try:
+            with self.assertRaisesRegex(hr.Stop, 'TOS_SERIAL'):
+                hr.play(self.plan, '.', 'prep.png')
+        finally:
+            if old is not None:
+                os.environ['TOS_SERIAL'] = old
+
+    def test_send_is_refused_even_with_a_pinned_phone(self):
+        """Review 89 round 2 (M2): the send path never ran and does not exist any more."""
+        os.environ['TOS_SERIAL'] = 'test-serial'
+        try:
+            with self.assertRaisesRegex(hr.Stop, '--send is refused'):
+                hr.play(self.plan, '.', 'prep.png', send=True)
+            self.assertFalse(hasattr(hr, 'send_move'))
+            with self.assertRaises(SystemExit):
+                with redirect_stderr(io.StringIO()):
+                    hr.main(['diva-hell', '--play', '.', '--prep-frame', 'x.png', '--bogus'])
+            self.assertEqual(hr.main(['diva-hell', '--play', '.', '--prep-frame', 'x.png', '--send']), 2)
+        finally:
+            del os.environ['TOS_SERIAL']
+
+    def test_an_incomplete_profile_refuses_the_loop(self):
+        """The profile 1-29 has text_complete false: the loop refuses like turn.py --team, unless the commander passes --team-incomplete-ok."""
+        os.environ['TOS_SERIAL'] = 'test-serial'
+        try:
+            with self.assertRaisesRegex(hr.Stop, 'incomplete'):
+                hr.play(self.plan, '.', 'prep.png')
+        finally:
+            del os.environ['TOS_SERIAL']
+
+    def test_the_sheet_prints_the_notes_the_dangers_and_the_hp_floor(self):
+        """Review 89 round 2 (M5, L9): W6 says that the kill costs gauge percent of max HP (50% in run 2), the move note and the stop lines are on the sheet."""
+        text = hr.instruction(self.plan, 6, 1)
+        self.assertIn('HP floor of the wave 60%', text)
+        self.assertIn('50% of max HP', text)
+        self.assertIn('DANGER: the kill cost is NOT always 0', text)
+        self.assertIn('move note:', text)
+        self.assertIn('m141 (1), m143 (2)', text)
+        self.assertNotIn('SECOND tap', text)
+        self.assertNotIn('sure', text.split('move note:')[1].split('STOP')[0].replace('no tap is proven to be sure', ''))
+        self.assertNotIn('kill costs 0', text.replace('the kill cost is NOT always 0', ''))
+        self.assertIn('STOP: No kill attempt below 60% HP', text)
+        self.assertEqual(self.plan['waves'][5]['min_hp_percent'], 60)
+        self.assertIn('Hearts-only first batch', hr.instruction(self.plan, 2, 2))
+
+    def test_run_3_facts_are_in_the_plan_and_the_profile(self):
+        """Commander note N2: what the logs show (misses of run 3, helper not official), the freeze icon without a number, and the open shield-decision gap of the two-phase planner."""
+        import team_profile
+        profile = team_profile.load(team_profile.path_of('1-29'))
+        launch = profile['engine']['launch']
+        self.assertIn('m138 (1), m139 (2), m141 (1), m143 (2)', launch['source'])
+        self.assertIn('not the official one', launch['source'])
+        self.assertIn('cause unknown', launch['source'])
+        self.assertNotIn('first tap landed every time', launch['order'])
+        self.assertNotIn('SECOND tap', launch['order'])
+        ice = next(a for a in profile['engine']['proven_actives'] if a['name'] == '冰結傀儡')
+        self.assertTrue(any('WITHOUT a number' in x for x in ice['fails_under']))
+        sheet = hr.instruction(self.plan, 7, 3)
+        self.assertIn('freeze icon without a number', sheet)
+        self.assertTrue(any('OPEN TOOL GAP' in h and 'shield' in h for h in self.plan['engine']['hand']))
+
+    def test_the_w6_expect_line_and_the_stop_rule_agree(self):
+        move = self.plan['waves'][5]['heart']['moves'][0]
+        self.assertIn('STOP, do not cast or move again', move['expect'])
+        self.assertNotIn('cast 鏖殺公 on a plain Light rune again', move['expect'])
+
+
+@unittest.skipIf(B is None or not (B / 'm90.plan').is_file(), 'the recorded run (gods-night/b) is not on this machine')
+class Replay(unittest.TestCase):
+    """The dry mode: the plan must reproduce what was sent (planner kind, hearts, target, steps, barred colours, launch slots and order, tap flags, the floor)."""
+    def test_diva_hell_reproduces_its_13_recorded_moves(self):
+        diffs = hr.replay(hr.load_plan('diva-hell'), B, pairs(DIVA))
+        self.assertEqual(diffs, [])
+
+    def test_gods_reproduces_its_plain_moves(self):
+        diffs = hr.replay(hr.load_plan('gods-rift-nightmare'), B, pairs(GODS))
+        self.assertEqual(diffs, [])
+
+    def test_a_wrong_plan_is_reported_move_by_move(self):
+        plan = hr.load_plan('diva-hell')
+        plan['waves'][1]['heart']['moves'][2]['hearts'] = '0/0/100'
+        plan['waves'][5]['heart']['moves'][0]['launch'] = [1, 2, 6]
+        plan['waves'][3]['heart']['moves'][0]['solver'] = {'first-wave-no': 'd,l,w'}
+        diffs = hr.replay(plan, B, pairs(DIVA))
+        self.assertEqual(sorted(d.split(':')[0] for d in diffs), ['m93', 'm96', 'm99'])
+
+    def test_the_cli_replay_exit_codes(self):
+        base = ['diva-hell', '--replay', str(B), '--moves']
+        self.assertEqual(hr.main([*base, DIVA]), 0)
+        self.assertEqual(hr.main([*base, '1.1=91']), 1)   # the wrong recorded move: m91 starts from 200/200/100 too, but not with Dark barred only
+
+
+@unittest.skipIf(B is None or not (B / 'm91.ref.png').is_file(), 'the recorded frames (gods-night/b) are not on this machine')
+class Gauge(unittest.TestCase):
+    """The 悸動 number under the enemy on the frames of the real run: 50 at the start, 55 after the Heart first batch of m91 (the run table of DIVA-HELL-REPORT.md)."""
+    @classmethod
+    def setUpClass(cls):
+        import screen
+        cls.reader = screen.engine()
+
+    def test_the_numbers_of_the_run(self):
+        expected = {90: 50, 91: 50, 92: 55, 93: 55, 95: 55, 99: 55, 100: 55, 103: 55}
+        for n, value in expected.items():
+            with self.subTest(move=n):
+                self.assertEqual(hr.read_gauge(cv2.imread(str(B / f'm{n}.ref.png')), self.reader), value)
+
+    def test_a_frame_without_the_ring_gives_no_number(self):
+        """The gods frames have a turn counter (RD 29) where the box is: never a gauge (readings that are no multiple of 5 are dropped)."""
+        for n in (33, 45):
+            with self.subTest(move=n):
+                self.assertIsNone(hr.read_gauge(cv2.imread(str(B / f'm{n}.ref.png')), self.reader))
+
+
+if __name__ == '__main__':
+    unittest.main()

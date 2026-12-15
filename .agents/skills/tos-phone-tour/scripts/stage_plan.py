@@ -46,6 +46,25 @@ WAVE = obj(dict(wave=num(1,99), enemies=arr(TEXT), skills=arr(SKILL),
 WAVE['properties']['min_total_combos']=num(1,99)
 # Work order 75: optional enemy mechanics of the wave (aura, flow, replace, l-shield, spirit): rules in mechanics.py, all inert without the field.
 WAVE['properties']['mechanics']=mechanics.schema(obj, arr, num, string, TEXT)
+# Work order 89: the 心動值 engine of a stage plan (team 1-29: stages 諸神的決裂 夢魘級, 為歌姬獻上喝采 地獄級). Everything here is optional and inert for the older plans.
+# Plan field `engine`: the entry checks, the base touch flags and the stop rules. Wave field `heart`: variants (random first wave, W3 enemy), bars (hits needed),
+# moves (casts in order, hearts, launch slots and order, planner flags) and HAND conditions. turn.py does not send a cast: the casts are INSTRUCTIONS for the operator
+# (a portrait tap and a selection prompt stay with the operator); `heart_run.py` prints them and plans the two-phase route. See docs/game/touch-route.md.
+CAST_ACTIVES = ['聖潔約會', '鏖殺公', '冰結傀儡', '數據解析']
+CAST = obj(dict(active=dict(type='string', enum=CAST_ACTIVES), target=TEXT, note=TEXT), ['active', 'target'])
+HEARTS = string(r'[0-9]{1,4}/[0-9]{1,4}/[0-9]{1,4}')   # hearts of the columns 0, 1 and 5 (slot 1, slot 2 and the ally 十香) that the planner starts from, AFTER the casts
+LAUNCH_FLAGS = obj(dict(min_groups=num(1, 9), tap_short_max=num(0, 3)), [])
+VARIANT = obj(dict(label=TEXT, enemies=arr(TEXT), rules=arr(TEXT), must_die_in_move=num(1, 20), note=TEXT), ['label', 'enemies', 'rules'])
+BAR = obj(dict(bar=num(1, 3), hp_trillions=num(1, 99999), enemies=num(1, 5), hits=num(1, 9), skills=arr(TEXT), danger=arr(TEXT), note=TEXT), ['bar', 'hp_trillions', 'enemies', 'hits', 'skills'])
+MOVE = obj(dict(bar=num(1, 3), casts=arr(CAST), hearts=HEARTS, target=num(100, 1000), launch=arr(num(1, 6)), launch_flags=LAUNCH_FLAGS,
+                route=dict(type='string', enum=['two-phase', 'touch-route', 'hand']), solver=SOLVER, kills=dict(type='boolean'), expect=TEXT, hand=arr(TEXT), note=TEXT),
+           ['bar', 'casts', 'hearts', 'target', 'launch', 'route', 'solver', 'kills', 'expect'])
+HEART = obj(dict(variants=arr(VARIANT), bars=arr(BAR, 1), moves=arr(MOVE, 1), hand=arr(TEXT), stop=arr(TEXT)), ['bars', 'moves'])
+WAVE['properties']['heart'] = HEART
+ENGINE = obj(dict(entry=arr(TEXT, 1), base_flags=arr(string(r'--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?'), 1), tap_flags=arr(string(r'--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?')),
+                  gauge_min=num(0, 300), stop=arr(TEXT, 1), hand=arr(TEXT), never=arr(TEXT), after_clear=arr(TEXT)),
+                 ['entry', 'base_flags', 'gauge_min', 'stop', 'never'])
+
 # Work order 44: enemy skill text -> the rule of the mark it causes, so the agent does not improvise. Optional
 # field `skill_rules` of a plan (the arena template carries DEFAULT_RULES). `rule_for(text)` returns the matches.
 RULES = ['locked', 'no_solvable', 'start_end', 'shield']
@@ -74,8 +93,9 @@ SCHEMA = obj(dict(version=dict(type='integer',enum=[1]), id=string(r'[a-z][a-z0-
                   sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1), skill_rules=arr(SKILL_RULE),
                   move_time_ms=num(1000,60000),
                   # Work order 87: the team profile of the stage (teams/ID.json; stage_plan.load checks that it exists) and the plan's own request to relax the PROVEN ignores of that team (default: the strict demand).
-                  team_profile=string(r'[a-z0-9][a-z0-9-]{0,47}'), use_team_ignores=dict(type='boolean')),
+                  team_profile=string(r'[a-z0-9][a-z0-9-]{0,47}'), use_team_ignores=dict(type='boolean'), engine=ENGINE),
              ['version','id','kind','name','path','cost','team','helper','sources','preview','defaults','waves'])
+
 
 
 def check(value, schema, path):
@@ -133,8 +153,46 @@ def load(path):
                         raise ValueError('The three-color shield requires first-batch Water, Fire, and Wood.')
             if 3248 in ids and w.get('min_total_combos',0)<6: raise ValueError('Skill 3248 requires at least six total combos.')
         mechanics.validate(w, flags, i, plan["kind"])
+        check_heart(plan, w, i)
         if plan['kind']=='arena' and w['mode'].startswith('freeze-'): raise ValueError('Never use a freeze probe in the arena.')
     return plan
+
+
+def check_heart(plan, w, i):
+    """Work order 89: consistency of the engine fields (wave field `heart`, plan field `engine`) with each other and with the team profile. Raises ValueError."""
+    h = w.get('heart')
+    if h is None: return
+    if 'engine' not in plan: raise ValueError(f'Wave {i}: a heart block needs the plan field engine.')
+    if 'team_profile' not in plan: raise ValueError(f'Wave {i}: a heart block needs team_profile (the attackers, the cap and the casts come from its engine block).')
+    if w['mode'] != 'agent': raise ValueError(f'Wave {i}: a heart wave is played with the operator: mode agent.')
+    import team_profile   # lazy, as in load
+    eng = team_profile.load(team_profile.path_of(plan['team_profile'])).get('engine')
+    if eng is None: raise ValueError(f"team_profile {plan['team_profile']!r} has no engine block.")
+    slots = set(eng['attackers']['slots']); cap = eng['touch']['cap']; ally_cap = 1000 if eng['attackers']['ally_slot'] in slots else cap
+    bars = {b['bar'] for b in h['bars']}
+    if sorted(bars) != list(range(1, len(bars) + 1)): raise ValueError(f'Wave {i}: bars are numbered 1, 2, ... once each.')
+    seen = set(); last = {}
+    for j, m in enumerate(h['moves'], 1):
+        where = f'Wave {i} move {j}'
+        if m['bar'] not in bars: raise ValueError(f'{where}: bar {m["bar"]} is not listed in bars.')
+        if m['bar'] < max(seen, default=1): raise ValueError(f'{where}: moves are listed in bar order.')
+        seen.add(m['bar']); last[m['bar']] = j
+        if not set(m['launch']) <= slots or len(set(m['launch'])) != len(m['launch']): raise ValueError(f'{where}: launch slots must be distinct attacker slots {sorted(slots)}.')
+        if m['target'] > ally_cap or (m['target'] > cap and not m['launch']): raise ValueError(f'{where}: target above the cap.')
+        a, b, c = (int(x) for x in m['hearts'].split('/'))
+        if max(a, b) > cap or c > ally_cap: raise ValueError(f'{where}: hearts above the cap.')
+        for k in m['casts']:
+            if k['active'] not in {x['name'] for x in eng['proven_actives']}: raise ValueError(f'{where}: cast {k["active"]} is not a proven active of the team.')
+        flags = plan['defaults'] | w['solver'] | m['solver']
+        if 'first-runes' in flags and flags.keys() & {'first-combos', 'first-attr-combos'}: raise ValueError(f'{where}: conflicting rune and combo targets.')
+        if m['route'] == 'hand' and not m['hand']: raise ValueError(f'{where}: a hand move names its reason (hand).')
+    if set(last) != bars: raise ValueError(f'Wave {i}: every bar needs at least one move.')
+    for b in h['bars']:
+        if not h['moves'][last[b['bar']] - 1]['kills']: raise ValueError(f'Wave {i} bar {b["bar"]}: its last move must be the one that kills.')
+        launched = sum(len(m['launch']) for m in h['moves'] if m['bar'] == b['bar'])
+        if launched < b['hits']: raise ValueError(f'Wave {i} bar {b["bar"]}: {launched} launches planned, {b["hits"]} hits needed.')
+    for v in h.get('variants', []):
+        if 'must_die_in_move' in v and v['must_die_in_move'] > len(h['moves']): raise ValueError(f'Wave {i}: variant {v["label"]!r}: must_die_in_move is beyond the moves.')
 
 
 def handoff(plan,w):

@@ -55,6 +55,15 @@ BOARD = obj(dict(
     badge=RULE(expected=BOOL, emblem=dict(type='string', enum=['none', 'eye', 'butterfly']), count=num(0, 30), note=NOTE),
     runes_carry_all_effects=RULE(percent={'type': ['integer', 'null'], 'minimum': 0, 'maximum': 1000}, scope=TEXT),
     combo_bonuses=arr(obj(dict(what=TEXT, counts_against_combo_shield=SHIELD, status=STATUS, source=TEXT, note=NOTE)))))
+# Work order 89: the engine of a 心動值 team as PROVEN on the phone (touch rule, launch rule, the actives, the survive line). Optional: the older profiles have none.
+PROVEN_ACTIVE = obj(dict(member=TEXT, name=TEXT, cost=TEXT, works=arr(TEXT), fails_under=arr(TEXT), does_not_remove=arr(TEXT), note=NOTE, source=TEXT))
+ENGINE = obj(dict(
+    attackers=obj(dict(slots=arr(num(1, 6)), columns=arr(num(0, 5)), ally_slot=num(1, 6), note=NOTE)),
+    touch=obj(dict(status=STATUS, rule=dict(type='string', enum=['enter', 'distinct']), gain_per_step=num(1, 99), first_batch_gain=num(0, 99),
+                   steps_per_move=num(1, 999), move_ms=num(1, 60000), cap=num(1, 9999), source=TEXT, note=NOTE)),
+    launch=obj(dict(status=STATUS, rule=TEXT, resets_member=BOOL, hits_per_launch=TEXT, window=TEXT, order=TEXT, a_tap_may_miss=BOOL, source=TEXT)),
+    survive=obj(dict(status=STATUS, line=TEXT, ignored_by=arr(TEXT), never=TEXT, source=TEXT)),
+    proven_actives=arr(PROVEN_ACTIVE)), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
 SCHEMA = obj(dict(
     version=dict(type='integer', enum=[1]), id=ID, name=TEXT,
     kind=dict(type='string', enum=['slot', 'preset', 'forced']), slot=OPT_TEXT,
@@ -72,7 +81,8 @@ SCHEMA = obj(dict(
                       ,
                       route_limit={'type': ['integer', 'null'], 'minimum': 1, 'maximum': 120},
                       combo_policy=dict(type='string', enum=['auto', 'off']), solver=SOLVER, note=NOTE)),
-    actives=arr(ACTIVE), never=arr(NEVER), results=arr(RESULT)))
+    actives=arr(ACTIVE), never=arr(NEVER), results=arr(RESULT), engine=ENGINE),
+    [k for k in ('version', 'id', 'name', 'kind', 'slot', 'stub', 'leader', 'members', 'helper', 'battle_hp', 'read', 'text', 'board_rules', 'ignores', 'prep', 'defaults', 'actives', 'never', 'results')])
 
 # What the tools may relax, and nothing else (a profile entry alone never relaxes): defender kind -> ignore key. See `relax`.
 RELAXABLE = {'puzzle': 'shape-shield'}   # the keys of ignores.proven that a tool can relax; every other proven key is information only

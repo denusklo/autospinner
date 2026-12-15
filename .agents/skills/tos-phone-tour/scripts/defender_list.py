@@ -224,6 +224,18 @@ def next_lines(label, name=None, data=None):
     return out, found[0], False
 
 
+TARGET_FLAGS = ('--clear-all', '--first-wave-no', '--first-wave-have', '--first-combos', '--total-combos', '--first-runes', '--first-attr-combos')
+
+
+def contradicts(e, icon_flags):
+    """The flags of an icon reading that a NAMED entry does not have: the entry says what the move must do, and an icon flag of another kind of demand (毛倡妓: the icon
+    adds --clear-all=l, the entry says --first-wave-no=l) would plan the opposite. [] when the entry has no flags (it says nothing about the target) or they agree. Review 90 round 1 (M)."""
+    names = {f.partition('=')[0] for f in e['move']['flags']}
+    if not names:
+        return []
+    return [f for f in icon_flags if f.partition('=')[0] in TARGET_FLAGS and f.partition('=')[0] not in names]
+
+
 def stops(e):
     """True when the entry of a NAMED defender stops a tool before the move (the route stop or hand)."""
     return bool(e and e['move']['route'] in ('stop', 'hand'))

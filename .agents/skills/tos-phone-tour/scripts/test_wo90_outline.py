@@ -56,7 +56,8 @@ def node(name_or_frame, *flags):
 
 
 def decision(name, defender_name=None, profile=PROFILE):
-    d, why = op.decide(profile, True, defender.read(frame(name)), defender_name)
+    image = frame(name)
+    d, why = op.decide(profile, True, defender.read(image), defender_name, image)
     return d, why
 
 
@@ -125,7 +126,7 @@ class Decision(unittest.TestCase):
     def test_a_variant_without_evidence_is_not_played(self):
         thin = copy.deepcopy(PROFILE)
         thin['outline_play']['variants'] = [v for v in thin['outline_play']['variants'] if v['id'] == 'loose']
-        d, why = op.decide(thin, True, defender.read(frame('b6w1')), '木法沙')
+        d, why = op.decide(thin, True, defender.read(frame('b6w1')), '木法沙', frame('b6w1'))
         self.assertIsNone(d)
         self.assertIn('no phone evidence for the variant strict', why)
         self.assertIsNotNone(op.decide(thin, True, defender.read(frame('b3w2')), '洛基')[0])
@@ -139,8 +140,8 @@ class Decision(unittest.TestCase):
 
     def test_a_name_that_is_no_shape_rule_or_has_no_entry_is_not_played(self):
         reading = defender.read(frame('b6w1'))
-        self.assertIn('not a shape rule', op.decide(PROFILE, True, reading, '黑嘉嘉')[1])
-        self.assertIn('not a shape rule', op.decide(PROFILE, True, reading, '米基利')[1])
+        self.assertIn('not a shape rule', op.decide(PROFILE, True, reading, '黑嘉嘉', frame('b6w1'))[1])
+        self.assertIn('not a shape rule', op.decide(PROFILE, True, reading, '米基利', frame('b6w1'))[1])
         self.assertIn('names no entry', op.decide(PROFILE, True, reading, '潔琪')[1])
         self.assertIsNone(op.decide(PROFILE, True, reading, 'unlisted')[0])   # `unlisted` says nothing about a shape
 
@@ -158,7 +159,7 @@ class Decision(unittest.TestCase):
 
     def test_a_partial_border_passes_only_for_a_variant_with_a_partial_case(self):
         loose, _ = op.decide(PROFILE, True, defender.read(frame('b3w2')), '洛基')
-        strict, _ = op.decide(PROFILE, True, defender.read(frame('b6w1')), '木法沙')
+        strict, _ = op.decide(PROFILE, True, defender.read(frame('b6w1')), '木法沙', frame('b6w1'))
         loose.check('complete')
         strict.check('complete')
         strict.check('uncertain')

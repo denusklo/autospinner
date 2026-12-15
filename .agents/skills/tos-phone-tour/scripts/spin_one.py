@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 import re
 import subprocess
+from types import SimpleNamespace
 import sys
 import time
 
@@ -114,10 +115,28 @@ def outline_decision(team, arena, frame):
     if not arena['use_ignores']:
         return None
     import defender
-    decision, why = outline_play.decide(team, True, defender.read(frame), arena['defender'])
+    reading = defender.read(frame)
+    decision, why = outline_play.decide(team, True, reading, arena['defender'], frame)
     if decision is None:
         print('OUTLINE not ignored: ' + why, flush=True)
     return decision
+
+
+def outline_options(options, outline):
+    """Review 90 round 1: the options of a move on an outline board. `--dissolve-later` (a shocked rune) is refused: an outline and a shocked rune are two opened refusals and no
+    evidence exists for the pair (the outline must be the ONLY special thing). The flags of the icon reading (the side mark of at least N combos gives --total-combos=N+) are merged
+    into the options: the plan must meet them (the solver aborts below the floor). Without a decision the options stay as they are."""
+    if not outline:
+        return options
+    if any(o.startswith('--dissolve-later=') for o in options):
+        raise turn.Stop('outline_with_shocked_rune: --dissolve-later on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+    if outline.flags:
+        import defender
+        try:
+            return defender.merge_flags(options, SimpleNamespace(flags=outline.flags))
+        except defender.Conflict as error:
+            raise turn.Stop(f'plan_handoff:defender_skill_conflict:outline: {error}') from error
+    return options
 
 
 def shocked_marks(options, frame):
@@ -152,11 +171,9 @@ def read_pending(folder, arena):
     if not arena['arena']:
         return
     state = wave_change.pending(folder)
-    if state and not arena['defender']:
+    if state:   # review 90 round 1 (M): a --defender on the move itself never clears it (a fixed command line would pass every wave); the read is a step of its own
         raise turn.Stop('read_defender: ' + ' '.join(wave_change.read_lines(wave_change.Verdict('unsure', state.get('last', '')), state)[1:])
                         + f' (the move before ended with: {state.get("last", "")})')
-    if state:
-        wave_change.acknowledge(folder, arena['defender'])
 
 
 def run(folder, name, flags):
@@ -194,6 +211,7 @@ def _run(folder, name, flags):
         frame = drag.raw_frame(ref.read_bytes())
         outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
         special_cells.OUTLINE_IGNORED = outline
+        options = outline_options(options, outline)
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
@@ -259,7 +277,12 @@ def _run(folder, name, flags):
         time.sleep(remaining)
     if not settled_at <= time.monotonic() < expires:
         raise drag.GuardRefusal('Final capture is outside the allowed interval. No touch.')
-    return drag.execute_plan(adb, folder, ref, plan, path, before, animated=tuple(shocked), frame_veto=veto, expires=expires, shocked=tuple(shocked))
+    if arena['arena']:   # review 90 round 1 (High): from here on the wave may change; only a frame after the move that is judged `no` (status.py) clears it
+        wave_change.mark_touch(folder)
+    code = drag.execute_plan(adb, folder, ref, plan, path, before, animated=tuple(shocked), frame_veto=veto, expires=expires, shocked=tuple(shocked))
+    if arena['arena'] and code == 1:   # refused before the touch: nothing happened
+        wave_change.clear_touch(folder)
+    return code
 
 
 if __name__ == '__main__':

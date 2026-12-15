@@ -2124,6 +2124,12 @@ def confirm_empty(adb, reading, record):
     return later
 
 
+def outline_with_shocked(a):
+    """Review 90 round 1 (Medium): `--dissolve-later` (a shocked rune) on a board whose outline is played as an ordinary board is refused: no evidence exists for the pair."""
+    if getattr(a, 'dissolve_later', None) and special_cells.OUTLINE_IGNORED is not None:
+        raise Stop('outline_with_shocked_rune: --dissolve-later on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+
+
 def wave_outline(a):
     """Work order 90: {wave: outline_play.Decision or None}, the decision of each wave of this run (kept on the options object)."""
     if not hasattr(a, 'wave_outline'):
@@ -2138,7 +2144,7 @@ def defender_listing(a, reading):
     lines, entry, ask = defender_list.next_lines(reading.label, name)
     for text in lines:
         drag.emit(sys.stderr, f'wave {a.wave}: ' + text if text.startswith(('DEFENDER_LIST', defender_list.READ)) else text)
-    return entry
+    return entry if name else None   # only the entry of a NAME (an icon entry is information)
 
 
 def defender_flags(a, frame, record, seen, adb=None):
@@ -2171,7 +2177,7 @@ def defender_flags(a, frame, record, seen, adb=None):
             if first: drag.emit(sys.stderr, relaxed.line())
     outlines = wave_outline(a)
     if first:   # work order 90 (item 1): the outline of a shape shield that the team ignores is played as an ordinary board (outline_play.decide: --use-team-ignores, the profile evidence, the shape defender)
-        decision, why = outline_play.decide(getattr(a, 'team', None), getattr(a, 'use_team_ignores', False), reading, name)
+        decision, why = outline_play.decide(getattr(a, 'team', None), getattr(a, 'use_team_ignores', False), reading, name, frame)
         outlines[a.wave] = decision
         if decision is None and getattr(a, 'use_team_ignores', False) and reading.kind in ('puzzle', 'unknown'):
             drag.emit(sys.stderr, 'OUTLINE not ignored: ' + why)
@@ -2181,6 +2187,10 @@ def defender_flags(a, frame, record, seen, adb=None):
     if first:
         drag.emit(sys.stderr, reading.line().replace('DEFENDER ', f'DEFENDER wave {a.wave}/{len(a.stage["waves"])}: ', 1))
         listed = defender_listing(a, reading)   # work order 90: the entry of the defender list as the next instruction (or READ_DEFENDER)
+        clash = defender_list.contradicts(listed, reading.flags) if listed is not None else []
+        if clash:   # review 90 round 1 (M): the name and the icon ask for different demands (毛倡妓: clear-all by the icon, first-wave-no by the text)
+            raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says {" ".join(listed["move"]["flags"])} and the icon reading adds {" ".join(clash)}; '
+                       'the icon is not the rule: play this wave with spin.sh and the flags of the entry')
         if listed is not None and defender_list.stops(listed):
             raise Stop(f'plan_handoff:defender_list:{listed["key"]}: the route of this defender is `{listed["move"]["route"]}`: ' + '; '.join(h['why'] for h in listed['hand_off']))
     if stop:
@@ -2227,7 +2237,7 @@ def _run_turns(a, adb, output, profile, session):
         data=scan(initial,reader)
         if hud_state(dict(data,transition=False),a,defer_floor=False)!='battle': raise Stop('not_a_settled_start')
         if getattr(a, 'use_team_ignores', False) and getattr(a, 'team', None):   # work order 90: the first wave may carry the outline of a shape shield that the team ignores (the name of --defender, or the greyed plate)
-            first_outline, _ = outline_play.decide(a.team, True, defender.read(initial), getattr(a, 'defender', None))
+            first_outline, _ = outline_play.decide(a.team, True, defender.read(initial), getattr(a, 'defender', None), initial)
             wave_outline(a)[a.wave] = first_outline
             special_cells.OUTLINE_IGNORED = first_outline
         inspect_cells(initial,gallery,a.solver_seconds,more=more)  # an unsafe tile at the start stops before any plan
@@ -2324,6 +2334,7 @@ def _run_turns(a, adb, output, profile, session):
                         wave_flags = defender_flags(a, frame, record, read_waves, adb)   # a stop here is before any touch
                     record['flags'] = wave_flags
                     special_cells.OUTLINE_IGNORED = wave_outline(a).get(a.wave)
+                    outline_with_shocked(a)   # review 90 round 1 (M): two opened refusals never stack
                 if a.dissolve_later:   # work order 86: the shocked rune(s) of this move (the operator's reading); the solver plans their dissolve in batch 2 or later
                     wave_flags = [f for f in wave_flags if not f.startswith('--dissolve-later=')] + ['--dissolve-later=' + a.dissolve_later]
                     record['flags'] = wave_flags

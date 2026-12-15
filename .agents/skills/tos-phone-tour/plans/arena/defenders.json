@@ -95,7 +95,7 @@
    ],
    "lessons": [
     "The first batch must have no X group, so the shocked X can only dissolve in a cascade.",
-    "The team skill 「觸碰電擊仍可移動符石」 lets a touch on the shocked rune go on, but the route still avoids it (mechanism proven 12-14 night battle 1 wave 4)."
+    "The team skill 「觸碰電擊仍可移動符石」 lets a touch on the shocked rune go on, but the route still avoids it (12-14 night battle 1 wave 4: the route avoided the shocked cell and the wave died; that a touch on it is harmless is NOT proven, the ignore of this entry is unknown)."
    ]
   },
   {
@@ -132,7 +132,7 @@
     "route": "tool",
     "flags": ["--clear-all=X"],
     "status": "phone-proven",
-    "instruction": "--clear-all X: every X rune in the first batch. If the colour has fewer than 3 runes or the tool says clear-all-infeasible, a plain move is the fallback (one stall, then check). Read the text first: 毛倡妓 shows the same gold cross and is NOT a clear-all shield.",
+    "instruction": "--clear-all X: every X rune in the first batch. If the colour has fewer than 3 runes or the tool says clear-all-infeasible, a plain move is the fallback (one stall, then check). Read the text first: 毛倡妓 shows the same gold cross and is NOT a clear-all shield; a 全消暗盾 with the text 「敵人會令召喚師無法看透符石的本質」 is 黑嘉嘉 (the look of the runes is false: STOP, name her with --defender 黑嘉嘉).",
     "evidence": [
      "12-15 battle 6 wave 4 and battle 7 wave 4 (肯, 全消木盾: cl.sh g, dead); battle 2 wave 2 (全消光盾)",
      "12-14 night battle 2 wave 3 (可露): --clear-all g, dead in one move"
@@ -215,9 +215,9 @@
   {
    "key": "first-no-colour",
    "kind": "rule",
-   "names": ["首批消除X符石 ① 該回合全隊攻擊力變 0", "反首消X符石盾", "魯迪烏斯", "月讀"],
+   "names": ["首批消除X符石 ① 該回合全隊攻擊力變 0", "反首消X符石盾", "魯迪烏斯"],
    "rule_text": [
-    {"text": "首批消除光符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊", "source": "phone/screenshots/arena-1215/actions.log battle 6 wave 3 (魯迪烏斯, Light); battle 5 wave 5 (月讀, Dark)", "reading": "summary"}
+    {"text": "首批消除光符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊", "source": "phone/screenshots/arena-1215/actions.log battle 6 wave 3 (魯迪烏斯, Light)", "reading": "summary"}
    ],
    "icons": ["first_no:*"],
    "move": {
@@ -226,13 +226,32 @@
     "status": "phone-proven",
     "instruction": "No X in the first batch: --first-wave-no X. A group of X in the first batch also adds counter hits (14,250 each) and the team attack is 0.",
     "evidence": [
-     "12-15 battles 6, 7, 8, 9 wave 3 (魯迪烏斯): --first-wave-no l; battle 5 wave 5 (月讀): a short move killed it",
+     "12-15 battles 6, 7, 8, 9 wave 3 (魯迪烏斯): --first-wave-no l",
      "12-14 afternoon battle 2 wave 1 and wave 2, battle 4 wave 3 and wave 4"
     ]
    },
    "ignores": [],
    "hand_off": [],
-   "lessons": ["月讀 (12-15 battle 5 wave 5) follows 黑嘉嘉: the 絕色幻陣 buff makes every rune dissolve alone, so a Dark group in the first batch is sure; the buff had one turn left and a short move killed it anyway."]
+   "lessons": ["The attack of the team is 0 for a first batch with an X group: a stall move is safe (counter hits 14,250 each)."]
+  },
+  {
+   "key": "tsukuyomi",
+   "kind": "defender",
+   "names": ["月讀"],
+   "rule_text": [
+    {"text": "首批消除暗符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消暗符石組數 ⇒ 額外追打相應次數攻擊 (Dark: attack 0 and counter hits per Dark group)", "source": "phone/screenshots/arena-1215/actions.log battle 5, frame b5/w5n-e (the defender after 黑嘉嘉, wave 4 of 5)", "reading": "summary"}
+   ],
+   "icons": ["first_no:*"],
+   "move": {
+    "route": "tool",
+    "flags": ["--first-wave-no=d"],
+    "status": "text only",
+    "instruction": "No Dark in the first batch: --first-wave-no d. TEXT ONLY: this defender was never played with that flag. It followed 黑嘉嘉 while the 絕色幻陣 buff was on (every rune dissolves alone, so a Dark group in the first batch was sure); the buff had one turn left and a short move killed it anyway (harmless counters, 14,250 per hit).",
+    "evidence": ["phone/screenshots/arena-1215/actions.log battle 5, frame b5/w5n-e: a short move killed it during the buff (the flag was not used)"]
+   },
+   "ignores": [],
+   "hand_off": [],
+   "lessons": ["Follows 黑嘉嘉 in battle 5: the buff of 絕色幻陣 makes a Dark group in the first batch sure."]
   },
   {
    "key": "move-time-light",
@@ -311,14 +330,14 @@
    "rule_text": [
     {"text": "敵人會令召喚師無法看透符石的本質。 / 首批消除場上所有暗符石 ⇒ 才能對敵人造成攻擊傷害 ⇒ 否則敵人承受傷害變為 1 (需消除暗符石)", "source": "phone/screenshots/arena-1215/b5/w5-e.png", "reading": "frame"}
    ],
-   "icons": ["clear_all:d", "unknown"],
+   "icons": ["unknown"],
    "move": {
     "route": "stop",
     "flags": [],
     "status": "phone-proven",
     "instruction": "STOP and tell the commander. The LOOK of the runes is false (the true colour stays; the shield counts the TRUE Dark runes): no plan on colours can work (two --clear-all d moves did no damage). The only fix known is the leader's 絕色幻陣 (ACT II, CD 5 or 6): 「首批符石：所有符石 1 粒即可發動消除」, then a short plain move kills it. Cost 50 戰力點 (1450 to 1400) in the arena: the commander decides; a tool never casts.",
     "evidence": [
-     "phone/screenshots/arena-1215/b5/ (12-15 battle 5 wave 5): two --clear-all d moves (5 combos, column 5 Dark 3 of 3 dissolved) did no damage; after the cast (frames k0 to k2) a 12-step plain move killed it"
+     "phone/screenshots/arena-1215/b5/ (12-15 battle 5, frame b5/w5-e, wave 3 of 5): two --clear-all d moves (5 combos, column 5 Dark 3 of 3 dissolved) did no damage; after the cast (frames k0 to k2) a 12-step plain move killed it"
     ]
    },
    "ignores": [],
@@ -327,7 +346,7 @@
    ],
    "lessons": [
     "The idle board does not change and shows no mark; at the end of each turn one board-wide sparkle re-skins all cells.",
-    "The buff lasts 2 turns; the next wave (月讀) sets the attack to 0 when Dark dissolves in the first batch."
+    "The buff lasts 2 turns; the next defender (月讀) sets the attack to 0 when Dark dissolves in the first batch."
    ]
   },
   {
@@ -335,7 +354,7 @@
    "kind": "defender",
    "names": ["巴風特", "≥8連擊盾·追擊"],
    "rule_text": [
-    {"text": "A shield of at least 8 combos with counter hits (the defender hits once for each combo, 14,250 each)", "source": "phone/screenshots/arena-1215/actions.log battle 5 wave 6 (巴風特)", "reading": "summary"}
+    {"text": "A shield of at least 8 combos with counter hits (the defender hits once for each combo, 14,250 each)", "source": "phone/screenshots/arena-1215/actions.log battle 5, frame b5/w6-e (巴風特, wave 5 of 5)", "reading": "summary"}
    ],
    "icons": ["combo_floor:*"],
    "move": {
@@ -343,7 +362,7 @@
     "flags": ["--total-combos=8+"],
     "status": "phone-proven",
     "instruction": "At least 8 combos: the tool found only 6 or 7 on three boards (route limit 32). Plain stall moves are safe (the counters are harmless: 14,250 per combo); three stalls, then 8 combos in 32 steps won. Read HP after each stall.",
-    "evidence": ["phone/screenshots/arena-1215/actions.log: 12-15 battle 5 wave 6: 8+ not found (7), three plain stalls, then 8 combos, dead"]
+    "evidence": ["phone/screenshots/arena-1215/actions.log: 12-15 battle 5, frame b5/w6-e (wave 5 of 5): 8+ not found (7), three plain stalls, then 8 combos, dead"]
    },
    "ignores": [],
    "hand_off": [],

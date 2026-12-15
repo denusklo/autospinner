@@ -31,8 +31,9 @@ class Refusal(ValueError):
 
 
 class Decision:
-    def __init__(self, team_id, variants, via, defender=None, name=None):
+    def __init__(self, team_id, variants, via, defender=None, name=None, flags=()):
         self.team_id, self.variants, self.via, self.defender, self.name = team_id, variants, via, defender, name
+        self.flags = tuple(flags)   # the flags of the icon reading (a side mark of at least N combos): spin_one merges them, the plan must meet them (review 90 round 1, M)
 
     @property
     def partial_ok(self):
@@ -53,7 +54,26 @@ class Decision:
                 'the outline plays as an ordinary board, every cell passed its own check')
 
 
-def decide(profile, use_ignores, reading=None, name=None):
+def plain_unknown(frame):
+    """(True, '') when a reading that is `unknown` can only be the greyed plate that has no template (木法沙): the slot did not match any template (not a side strip that no
+    template explains, not two CD labels, not a conflict of marks), ONE CD label, a quiet strip at the left edge with no side mark, and no second icon behind the first
+    (defender.add_second_icon does not read a second icon behind an unknown first one). Review 90 round 1 (High): c1w5 (a strict shape with the side mark of 7 combos) read
+    `unknown` with no marks and no flags and the name path granted the decision. Without the frame: refused."""
+    if frame is None:
+        return False, 'an unknown icon needs the frame for the side strip and the second icon'
+    import defender
+    x, _ = defender.locate_cd(frame)
+    if x is None:
+        return False, 'no single CD label on the frame'
+    marks, issue = defender.read_side(frame)
+    if issue or marks:
+        return False, 'the strip at the left edge is not quiet or holds a side mark (' + (issue or marks[0].marks[0]) + ')'
+    if defender.read_second(frame) is not None:
+        return False, 'a second icon is under the first one'
+    return True, ''
+
+
+def decide(profile, use_ignores, reading=None, name=None, frame=None):
     """(Decision, '') when the outline of this wave may be played as an ordinary board, else (None, the reason). See the module text. NAME is the --defender of the operator."""
     if not (use_ignores and profile):
         return None, 'the strict demand stands (needs --team and --use-team-ignores)'
@@ -78,14 +98,20 @@ def decide(profile, use_ignores, reading=None, name=None):
             return None, f'the name says shape rule but the icon reads {reading.kind}'
         if reading is not None and not all(ALLOWED_MARKS.fullmatch(m) for m in reading.marks):
             return None, 'the icon shows other marks than a combo side mark'
-        return Decision(profile['id'], [variants[variant]], 'name', entry, name), ''
+        if reading is not None and reading.kind == 'puzzle' and tuple(reading.ignored) != (team_profile.GREY_PROVEN['puzzle'],):
+            return None, 'the plate is not greyed with the mark proven: the game does not say that the team ignores it (a bright plate or a weaker sign)'   # review 90 r1 (M)
+        if reading is not None and reading.kind == 'unknown':
+            ok, why = plain_unknown(frame)
+            if not ok or not str(reading.why).startswith('best '):
+                return None, 'the icon is unknown and ' + (why or f'not a plate without a template ({str(reading.why)[:80]})')
+        return Decision(profile['id'], [variants[variant]], 'name', entry, name, reading.flags if reading is not None else ()), ''
     if reading is None:
         return None, 'no icon reading and no --defender'
     if reading.kind != 'puzzle' or tuple(reading.ignored) != (team_profile.GREY_PROVEN['puzzle'],):
         return None, f'the icon is {reading.label}, not the greyed shape plate (name the defender with --defender NAME if it is a shape rule)'
     if not all(ALLOWED_MARKS.fullmatch(m) for m in reading.marks):
         return None, 'the plate shows other marks than a combo side mark'
-    return Decision(profile['id'], list(variants.values()), 'icon'), ''
+    return Decision(profile['id'], list(variants.values()), 'icon', flags=reading.flags), ''
 
 
 def outline_seen(plan_text):

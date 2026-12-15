@@ -135,9 +135,27 @@ def save_state(run_dir, state):
 
 
 def pending(run_dir):
-    """The state when the operator still has to read the defender of this run (READ_DEFENDER), else None."""
+    """The state when the operator still has to read the defender of this run (READ_DEFENDER), else None. A touch that was sent and whose frame was not judged yet
+    (`touch_pending`: an exit 3, a status that failed) counts as pending too (review 90 round 1, High)."""
     state = load_state(run_dir)
-    return state if state and state.get('pending_read') else None
+    return state if state and (state.get('pending_read') or state.get('touch_pending')) else None
+
+
+def mark_touch(run_dir):
+    """A move is about to touch the phone (arena run). Until a frame after it is judged `no`, the next arena move is refused: after exit 3 (the outcome is uncertain, there is no
+    STATUS line) the wave may have changed. A folder without a state gets one."""
+    state = load_state(run_dir) or dict(wave_seen=1, pending_read=False, defender=None, fp=None, last='')
+    state['touch_pending'] = True
+    state['last'] = 'a move was sent and no frame after it was judged'
+    save_state(run_dir, state)
+
+
+def clear_touch(run_dir):
+    """The move did not touch the phone (refused before the touch): nothing to judge."""
+    state = load_state(run_dir)
+    if state and state.get('touch_pending'):
+        state['touch_pending'] = False
+        save_state(run_dir, state)
 
 
 def acknowledge(run_dir, name):
@@ -145,7 +163,7 @@ def acknowledge(run_dir, name):
     state = load_state(run_dir)
     if state is None:
         return
-    state['pending_read'], state['defender'] = False, name
+    state['pending_read'], state['touch_pending'], state['defender'] = False, False, name
     save_state(run_dir, state)
 
 
@@ -164,6 +182,7 @@ def update(run_dir, frame, before=None, banner=False):
         state['wave_seen'] += 1
     if verdict.changed in ('yes', 'unsure'):
         state['pending_read'] = True
+    state['touch_pending'] = False   # the frame after the move is judged now; only `no` leaves nothing pending
     state['fp'], state['last'] = now, verdict.text() + ' ' + verdict.reason
     save_state(run_dir, state)
     return verdict, state
@@ -174,8 +193,9 @@ def read_lines(verdict, state):
     if verdict.changed == 'no':
         return []
     return [f'WAVE_CHANGED {verdict.text()} wave_seen={state["wave_seen"]}: {verdict.reason}',
-            'READ_DEFENDER: another defender may be on the screen. Long-press the enemy (540,620), read its text, then continue with --defender NAME '
-            '(defender_list.py list) or --defender unlisted. No further move before that (spin.sh and turn.py refuse).']
+            'READ_DEFENDER: another defender may be on the screen. Long-press the enemy (540,620), read its text, then say what it is in a step of its own: '
+            '`status.py --capture --run RUN_DIR --defender NAME` (a name of defender_list.py list, or unlisted); turn.py: run again with --wave N --defender NAME. '
+            'spin.sh refuses the next arena move until that step was made (a --defender on the move itself does not clear it).']
 
 
 if __name__ == '__main__':

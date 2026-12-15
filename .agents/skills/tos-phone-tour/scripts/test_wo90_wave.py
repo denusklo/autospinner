@@ -206,8 +206,11 @@ class SpinGate(unittest.TestCase):
             with self.assertRaisesRegex(turn.Stop, 'read_defender: .*READ_DEFENDER'):
                 spin_one.read_pending(Path(tmp), arena)
             self.assertIsNotNone(wc.pending(tmp))
-            spin_one.read_pending(Path(tmp), dict(arena, defender='unlisted'))   # the operator read it
-            self.assertIsNone(wc.pending(tmp))
+            with self.assertRaisesRegex(turn.Stop, 'read_defender'):
+                spin_one.read_pending(Path(tmp), dict(arena, defender='unlisted'))   # review 90 round 1: a --defender on the move never clears it
+            self.assertIsNotNone(wc.pending(tmp))
+            wc.acknowledge(tmp, 'unlisted')   # the separate read step (status.py --run DIR --defender NAME)
+            spin_one.read_pending(Path(tmp), arena)
 
     def test_a_run_that_is_no_arena_run_is_not_stopped(self):
         with tempfile.TemporaryDirectory() as tmp:

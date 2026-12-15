@@ -39,7 +39,7 @@ class ListFile(unittest.TestCase):
     def test_the_entries_the_order_names_are_in_it(self):
         data = dl.load()
         for name, key in [('琳叩斯', 'shock-first-no'), ('米基利', 'shock-first-no'), ('洛基', 'shape-loose'), ('木法沙', 'shape-strict'), ('黑嘉嘉', 'disguise-runes'),
-                          ('月讀', 'first-no-colour'), ('鐵拐李', 'combo-side-mark'), ('毛倡妓', 'move-time-light'), ('巴風特', 'combo-shield-8')]:
+                          ('月讀', 'tsukuyomi'), ('鐵拐李', 'combo-side-mark'), ('毛倡妓', 'move-time-light'), ('巴風特', 'combo-shield-8')]:
             self.assertEqual(dl.lookup(name, data)['key'], key, name)
         self.assertEqual(dl.entry(data, 'n-rune-shield')['move']['flags'], ['--clear-all=X'])
         self.assertEqual(dl.entry(data, 'shock-first-no')['move']['flags'], ['--dissolve-later=C,R', '--first-wave-no=X'])

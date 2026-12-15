@@ -23,7 +23,7 @@ is the only special thing on the board. `marks=position:0,4+5,4` (work order 77)
 wave_changed=yes|no|unsure wave_seen=N [bar_changed=yes] (work order 90, only with --run DIR; spin.sh passes it): the frame against the state before the move (--ref, else the state of the run folder:
 wave-state.json), from the enemy bars, the enemy picture, a bar back at full, the counter and a banner (wave_change.py, which has the rules). `unsure` is the answer whenever a signal cannot decide:
 a missed change is the dangerous error. After yes or unsure the lines WAVE_CHANGED and READ_DEFENDER come above the STATUS line, and the next arena move (spin.sh --arena or --defender) is refused until
-the operator names the defender with --defender NAME (or unlisted); `status.py --run DIR --defender NAME` does the same for the screen in front of you. wave_seen counts the changes seen (starts at 1).
+the operator names the defender in a step of its own: `status.py --capture --run DIR --defender NAME` (or unlisted) for the screen in front of you. wave_seen counts the changes seen (starts at 1).
 
 wave (work order 63): the settled battle screen has no wave counter (the counter is a banner at the start of a wave), so
   n/total  the counter is on the frame; or the caller identified the wave on this frame (turn.py: wave book); or the wave was
@@ -316,12 +316,13 @@ def wave_signal(run_dir, small, before, data, state, read=None):
     if state == 'battle':
         verdict, saved = wave_change.update(run_dir, small, before=before, banner=bool(data.get('transition')))
     elif state == 'result':
+        wave_change.clear_touch(run_dir)   # the battle is over: no next wave to read
         return 'wave_changed=no wave_seen=' + str((wave_change.load_state(run_dir) or {}).get('wave_seen', 1)), []
     elif data.get('transition'):
-        verdict, saved = wave_change.Verdict('unsure', 'the banner or the loading screen of the next defender is on the screen'), wave_change.load_state(run_dir) or dict(wave_seen=1)
-        if wave_change.load_state(run_dir):
-            saved['pending_read'] = True
-            wave_change.save_state(run_dir, saved)
+        verdict, saved = wave_change.Verdict('unsure', 'the banner or the loading screen of the next defender is on the screen'), wave_change.load_state(run_dir) or dict(wave_seen=1, defender=None, fp=None, last='')
+        saved['pending_read'] = True   # also for a folder without a state (review 90 round 1, Low)
+        saved['touch_pending'] = False
+        wave_change.save_state(run_dir, saved)
     else:
         return None, []
     if read:   # the operator read the defender of THIS screen (--defender NAME): no READ_DEFENDER now, the next move may go on

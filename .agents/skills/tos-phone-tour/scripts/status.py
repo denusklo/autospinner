@@ -278,6 +278,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(f'combos_planned={planned}')
     if marks:
         parts.append(f'marks={marks}')
+    if wave_info:
+        parts.append(wave_info)   # work order 90: wave_changed=yes|no|unsure [bar_changed=yes] wave_seen=N (wave_change.py; only with --run DIR)
     named = screen_names(data, state)
     if named:
         parts.append(named)
@@ -285,8 +287,6 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
         parts.append(f'defender={defender}')   # the kind of the defender's skill icon (work order 72); only on a battle screen
         if defender_note:
             parts.append(f'defender_info={defender_note}')   # work order 86 round 3: shield dots (information) and greyed signs; only when there are some
-    if wave_info:
-        parts.append(wave_info)   # work order 90: wave_changed=yes|no|unsure [bar_changed=yes] wave_seen=N (wave_change.py; only with --run DIR)
     if charged and battle:
         parts.append('charged=' + ','.join(map(str, charged)))   # work order 89: the attacker slots (1, 2, 6) whose portrait glows (心動值 100 or more): still_charged after a launch, banked otherwise
     if judge:

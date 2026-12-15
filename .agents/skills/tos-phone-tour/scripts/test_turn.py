@@ -1910,9 +1910,12 @@ class TurnTests(unittest.TestCase):
         self.assertIn('WAVE_CHANGED wave_changed=yes wave_seen=2', err)
         self.assertIn('READ_DEFENDER: another defender may be on the screen', err)
         self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)   # only the move on wave 1
-        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])   # --waves-read: goes on
+
+    def test_waves_read_goes_on_across_a_wave_change_without_read_defender(self):
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])   # --waves-read is the default of this helper
         self.assertEqual((r['sent'], r['reason']), (2, 'max_turns'), r)
-        self.assertNotIn('READ_DEFENDER', err)
+        self.assertNotIn('WAVE_CHANGED', err)   # (the defender list may still print READ_DEFENDER for an icon that it cannot name: information, not a stop)
+        self.assertNotIn('read_defender', r['reason'])
 
     def test_waves_read_needs_an_arena_plan(self):
         with self.assertRaisesRegex(ValueError, 'ARENA plan only'):

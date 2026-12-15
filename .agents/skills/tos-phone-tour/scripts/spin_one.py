@@ -259,7 +259,7 @@ def _run(folder, name, flags):
         time.sleep(remaining)
     if not settled_at <= time.monotonic() < expires:
         raise drag.GuardRefusal('Final capture is outside the allowed interval. No touch.')
-    return drag.execute_plan(adb, folder, ref, plan, path, before, tuple(shocked), frame_veto=veto, expires=expires, shocked=tuple(shocked))
+    return drag.execute_plan(adb, folder, ref, plan, path, before, animated=tuple(shocked), frame_veto=veto, expires=expires, shocked=tuple(shocked))
 
 
 if __name__ == '__main__':

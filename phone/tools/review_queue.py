@@ -280,6 +280,14 @@ class QuestionIndex:
         try: return not self.prompt(key,meta)
         except ValueError: return False
 
+    def open_question(self,key,meta,row):
+        """Work order 89: True when KEY is a free-text question that nobody answered (its sheet row is empty). Such an item has no answer to protect, so it must not
+        block the sample: a user's rune answer for the same cell (stored as its own item, e.g. by record_answers_20261212.py) was blocked for good by the open question
+        of the same pixels, and the state `position` never reached the gate (2026-12-15). An ANSWERED free-text item, a damaged summary and a blocked ID still block."""
+        try: text=self.prompt(key,meta)
+        except ValueError: return False
+        return bool(text) and not any((row or {}).get(name) for name in ('label','answer','who','time','source','base','state','handling','evidence'))
+
 
 def normalize_lines(text): return text.replace('\r\n','\n').replace('\r','\n')
 

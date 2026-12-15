@@ -58,6 +58,11 @@ LOCK_WHITE_MAX = 0.02
 LOCK_MIN_RUNES = 3
 POSITION_SHARE = 0.6
 POSITION_CORNERS = 3
+# Work order 89: the brackets PULSE. At the dim end of the pulse the two bottom corners fade (0.14 to 0.48 of the patch, phone frames of 2026-12-15, 為歌姬獻上喝采 W1
+# m90) while the two top corners stay (0.82 to 0.92). That is a bracket too: both top patches at POSITION_DIM_TOP or more and the two bottom patches together at
+# POSITION_DIM_BOTTOM or more. Over the 1,696 saved 540x1170 frames of the main folder this fires on the two dim frames of m90 and on no other frame.
+POSITION_DIM_TOP = 0.75
+POSITION_DIM_BOTTOM = 0.4
 POSITION_PATCH = 12
 POSITION_INSET = 2
 LETTERS = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
@@ -238,12 +243,15 @@ def position_cells(frame):
     found = set()
     for y in range(5):
         for x in range(6):
-            corners = 0
+            corners, share = 0, {}
             for oy in (POSITION_INSET, last):
                 for ox in (POSITION_INSET, last):
                     patch = yellow[90*y + oy:90*y + oy + POSITION_PATCH, 90*x + ox:90*x + ox + POSITION_PATCH]
-                    corners += float(patch.mean()) >= POSITION_SHARE
-            if corners >= POSITION_CORNERS:
+                    share[oy, ox] = float(patch.mean())
+                    corners += share[oy, ox] >= POSITION_SHARE
+            top = min(share[POSITION_INSET, POSITION_INSET], share[POSITION_INSET, last])
+            bottom = share[last, POSITION_INSET] + share[last, last]
+            if corners >= POSITION_CORNERS or (top >= POSITION_DIM_TOP and bottom >= POSITION_DIM_BOTTOM):
                 found.add((x, y))
     return found
 

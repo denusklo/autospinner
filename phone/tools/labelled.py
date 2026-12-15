@@ -214,7 +214,9 @@ def current_rune_page(review, line, meta, questions):
         if key == line['id']: continue
         peer = item(review,key)
         if peer['kind'] != 'cells' or sample_key(peer) != sample: continue
-        if not questions.recognition(key,peer): return False
+        if not questions.recognition(key,peer):
+            if questions.open_question(key,peer,other): continue   # work order 89: an unanswered free-text question is no newer answer
+            return False
         if other.get('source') != 'user' or other.get('who') != 'user' or other.get('answer'): continue
         other_time = stamp(other)
         if other_time > when: return False

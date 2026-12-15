@@ -91,6 +91,7 @@ MOVABLE_HANDLING = 'may be moved, does not dissolve'   # review_queue.MOVABLE: t
 ICED_HANDLINGS = ('must clear', 'clear only if useful', ORDINARY_HANDLING)   # work order 77: every handling that says "an iced rune can be dissolved" (the old answers fire:iced, heart:iced say must clear)
 ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally; when it is not dissolved this turn it becomes frozen (冰封) at the end of the turn '
              'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
+BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye badge whose colour vote is not sure (phone/badge-runes.js)
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
                  'is a plan note, not a solver constraint')
@@ -315,6 +316,9 @@ class PreTouch:
         # the frames are not the reader's business and no badge is seen unless the test injects a badger.
         self.badger = badger if badger is not None else (badges_of if inspector is _REAL_INSPECT else (lambda frame: _no_badges()))
         self.badge_cells = None     # (accepted, refused) cells of the first capture of this gate: they must not change
+        self.badge_last = None
+        self.badge_now = {}
+        self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
 
     def _rules(self):
         if self.rules is None:
@@ -399,14 +403,26 @@ class PreTouch:
         badges = self.badger(frame)
         accepted = set(badges.accepted)
         unsure = dict(getattr(badges, 'unsure', None) or {})
-        seen_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
+        # Work order 89: a cell inside yellow position brackets is a known mark (state position, judged by _position with the plan colour). The brackets pulse and take
+        # the badge reading with them (accepted in one capture, a colour vote of 0.63 in the next: 為歌姬獻上喝采 W1 m90, 諸神 W9 m44), so such a cell is no part of the
+        # comparison between the captures and a refusal of its badge reading is not raised here. A position cell seen in ANY capture of this gate stays out of both.
+        self.position_cells |= set(found.position)
+        outside = lambda cell: cell not in self.position_cells   # noqa: E731
+        raw_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
         if self.badge_cells is None:
-            self.badge_cells = seen_now
-        elif self.badge_cells != seen_now:
-            was, now = self.badge_cells
+            self.badge_cells = raw_now
+        self.badge_last = raw_now
+        self.badge_now = dict(badges.accepted)   # the confident badge colours of THIS capture (work order 89: _position reads them)
+        seen_now = ({c: v for c, v in raw_now[0].items() if outside(c)}, {c for c in raw_now[1] if outside(c)})
+        first = ({c: v for c, v in self.badge_cells[0].items() if outside(c)}, {c for c in self.badge_cells[1] if outside(c)})
+        if first != seen_now:
+            was = set(first[0])
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
-                          + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(accepted) or 'none')
+                          + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(set(seen_now[0])) or 'none')
                           + (' and refused ' + badge_kind.cells_text(set(badges.refused)) if badges.refused else '') + '). No touch.')
+        if self.position_cells & (set(badges.refused) | set(unsure)):
+            badges = badges._replace(refused={c: v for c, v in badges.refused.items() if outside(c)}, unsure={c: v for c, v in unsure.items() if outside(c)})
+            unsure = dict(badges.unsure)
         if badges.refused:
             where = '; '.join(f'{x},{y}: {names} ({why})' for (x, y), (names, why) in sorted(badges.refused.items(), key=lambda t: (t[0][1], t[0][0])))
             raise Refused(f'Eye badge (race_badge) without a confident base colour or with another mark: {where}. No touch. Ask the user what the rune is '
@@ -607,6 +623,18 @@ class PreTouch:
         real phone only a plain `normal` answer with the right colour can count (judge_store.decide). The name is kept for the callers and the tests."""
         return self._rules().kind_handling(state)
 
+    def _badge_in_bracket(self, cell):
+        """True when the reader flags the rune inside a position bracket as an unsure badge (`Badge?Water/Dark`) AND the plan's letter at the cell is one of the
+        candidates (work order 89). Without a plan letter, or with another letter, it stays another mark (refused). The colour itself is then judged by `_colour_agrees`."""
+        sys.path.insert(0, str(PHONE/'tools'))
+        import badge_kind
+        planned = self.letters.get(cell)
+        for x, y, label in self._flagged:
+            if (x, y) == cell and re.fullmatch(BADGE_FLAG, label):
+                names = label.split('?', 1)[1].split('/')
+                return planned is not None and planned in {badge_kind.LETTER.get(n) for n in names}
+        return False
+
     def _other_mark(self, cell, found, allowed='', frame=None):
         """Why the rune at CELL carries another mark than the one that is judged (work order 77 round 2, M2), or None: a Pandora skull, or a reader flag
         (thorn, curse, weathered, fiery position ...) that is not ALLOWED (a regular expression for the whole label, e.g. the `+` that the reader reads from ice)."""
@@ -662,10 +690,21 @@ class PreTouch:
             raise Refused(f'Rune state position at {where}: the user answered the handling "{handling}", this check only knows "{ORDINARY_HANDLING}". No touch.')
         for cell in sorted(cells, key=lambda c: (c[1], c[0])):
             iced = cell in iced_seen(seen)   # an iced rune inside brackets: the reader's `+` is its ice, its colour is read from the visible top
-            other = self._other_mark(cell, found, r'[A-Za-z]+\+' if iced else '', frame)
+            allowed = r'[A-Za-z]+\+' if iced else ''
+            if self._badge_in_bracket(cell):
+                allowed = BADGE_FLAG   # work order 89: the pulse of the bracket makes the badge colour vote unsure (Badge?Water/Dark): the plan colour must be one of the candidates
+            other = self._other_mark(cell, found, allowed, frame)
             if other:
                 raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} carries another mark ({other}): the answer for position does not cover it. No touch. '
                               + ASK.format(cells=f'{cell[0]},{cell[1]}'))
+            sure = self.badge_now.get(cell)
+            if sure is not None and not iced:
+                # Work order 89: a badge whose colour the badge reader read with confidence is the colour of the rune. The bracket's glow makes the hue reading of marks.py wrong
+                # on such a cell (諸神 W9 m44: Water read as Light at 5,0), so the plan letter is compared with the badge colour, not with the hue.
+                planned = self.letters.get(cell)
+                if planned is not None and planned != sure:
+                    raise Refused(f'The plan has {planned} at {cell} but the rune under the eye badge in the position brackets is {badge_kind_word(sure)}. No touch.')
+                continue
             self._colour_agrees(frame, cell, iced=iced)
         self._note(f'position brackets at {where}: the user answered position (normal); {POSITION_NOTE}')
         return cells
@@ -859,6 +898,12 @@ def iced_answered(review=None, serial=None):
     if handling is None:
         return False, reason
     return (True, '') if handling in ICED_HANDLINGS else (False, f'the user answered the handling "{handling}" for iced, an iced rune can be dissolved: this check knows {" / ".join(ICED_HANDLINGS)}')
+
+
+def badge_kind_word(letter):
+    sys.path.insert(0, str(PHONE/'tools'))
+    import badge_kind
+    return badge_kind.WORD.get(letter, letter)
 
 
 def position_answered(review=None, serial=None):

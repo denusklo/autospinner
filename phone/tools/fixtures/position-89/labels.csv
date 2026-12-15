@@ -1,0 +1,3 @@
+id,label,source,evidence,who,time,base,state,handling,remarks,answer,extra
+fed37789ce34fe6ceba997c6321b9b1bbfe198adde507d30dbe73e8284c2b4c7,,,,,,,,,,,
+05cc12911ed6c5ed1827f39efcecf40ced26814e011e5bde097dd0c102cad859,dark:position,user,C:\Projects\autospinner\phone\screenshots\emulator\tour2\p01.png,user,2026-12-12T14:58:43.185738+00:00,dark,position,normal (no special rule),"User, 2026-12-12, shown the emulator picture p01.png (skill 符石轉光): ""two bottom-corner runes sit inside yellow corner brackets; the skill 符石轉光 says: at the end of the turn every rune of the same kind as the runes at the specified positions becomes Light. I believe the brackets mark those specified positions and are only information; the runes inside play normally."" User: ""correct"".",,

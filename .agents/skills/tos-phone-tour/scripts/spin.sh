@@ -33,6 +33,7 @@ while (( $# )); do
     --beam) pattern='^[0-9]{2,4}$' ;;
     --move-time-ms) pattern='^[1-9][0-9]{3,4}$' ;;
     --max-path) pattern='^[0-9]{1,2}$' ;;
+    --max-moves) pattern='^([1-9]|[1-9][0-9]|1[0-2][0-9])$' ;;   # work order 89: a cap of the route in cells (never above the room of the move time); it pins no search
     --shock-bases) pattern="^${letters}$" ;;
     --l-groups) pattern='^[1-3](,[wfgldh])?$' ;;           # work order 75: first-batch L groups (phone/mech-search.js); alone, see docs/game/mechanics-plan.md
     --squares) pattern='^[34],[wfgldha]$' ;;

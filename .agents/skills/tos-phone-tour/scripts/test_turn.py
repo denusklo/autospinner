@@ -1775,6 +1775,23 @@ class TurnTests(unittest.TestCase):
         self.assertEqual((r['exit'], r['sent']), (2, 0), r)
         self.assertIn('plan_handoff:defender_skill:unknown', r['reason'])
 
+    def test_max_moves_caps_the_route_and_never_raises_the_room(self):
+        """Work order 89: --max-moves N is the operator's cap of the route in cells (the trick before: a shorter --move-time-ms for the whole stage)."""
+        def limit_of(calls):
+            return int(next(f for f in calls[0] if f.startswith('--max-moves=')).split('=')[1])
+        r0, err0, calls0, _ = self.run_arena_one('backdrop')
+        room = limit_of(calls0)
+        self.assertGreater(room, 10)   # the profile of the test rig (no device) is the conservative one: 23 cells
+        self.fresh_run()
+        r1, err1, calls1, _ = self.run_arena_one('backdrop', None, '--max-moves', '10')
+        self.assertEqual(limit_of(calls1), 10, (r1, err1))
+        self.fresh_run()
+        r2, err2, calls2, _ = self.run_arena_one('backdrop', None, '--max-moves', '127')
+        self.assertEqual(limit_of(calls2), room, (r2, err2))   # a larger cap never raises the room
+        for bad in ('0', '128', '-3'):
+            with self.assertRaises(ValueError):
+                turn.options([str(self.dir), '--wave-ref', str(self.ref), '--max-moves', bad])
+
     def test_a_time_cut_goes_on_only_with_the_option_typed_for_it(self):
         r, err, calls, touches = self.run_arena_one('hourglass', None, '--time-cut-ms', '3000')
         self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))

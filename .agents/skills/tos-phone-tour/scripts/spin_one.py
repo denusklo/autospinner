@@ -30,7 +30,12 @@ def route_flags(options, profile, sleep_ms=None, cap=None):
     route; it escalates beam and max-path by itself inside that limit. CAP (work order 87: the route limit of a team profile)
     can only make it smaller."""
     room = route_limit.max_moves(move_time_of(options), profile, sleep_ms)
-    return [s for s in options if not s.startswith('--move-time-ms=')] + ['--max-moves=%d' % (min(room, cap) if cap else room)]
+    typed = [int(s.partition('=')[2]) for s in options if s.startswith('--max-moves=')]   # work order 89: the operator's own cap of the route in cells; it never raises the room and pins no search
+    if len(typed) > 1:
+        raise ValueError('Use --max-moves once.')
+    caps = [c for c in [cap, *typed] if c]
+    rest = [s for s in options if not s.startswith(('--move-time-ms=', '--max-moves='))]
+    return rest + ['--max-moves=%d' % (min(room, *caps) if caps else room)]
 
 
 def apply_team(flags):

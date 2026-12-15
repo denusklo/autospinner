@@ -65,6 +65,7 @@ def options(args):
     p.add_argument('--stop-cd', type=int, help='Stop at this CD or lower. Refuse an incomplete CD reading.')
     p.add_argument('--enemy-count', type=int, help='Verified number of enemies for --stop-cd.')
     p.add_argument('--solver-seconds', type=int, default=20)
+    p.add_argument('--max-moves', type=int, help='Work order 89: a cap of the route in cells (1 to 127), never above the room that the move time, the profile and the team allow. It pins no search (unlike --max-path). Replaces the trick of a shorter --move-time-ms.')
     p.add_argument('--move-time-ms', type=int, help='Move time of the wave in ms (default: the plan field move_time_ms, else 5000). With the touch profile it sets the route limit in cells.')
     p.add_argument('--time-cut-ms', type=int, help='Arena only (work order 72): the move time of a defender with the hourglass icon (a time cut), in ms, from 1000 to 4999, read from its skill text. The only way past that icon: a plan field or --move-time-ms is not enough. Used as the move time of that wave (the shorter of it and the move time of the run).')
     p.add_argument('--mech-read', help='Work order 75: what the operator read for ONE move of a wave with a `mechanics` field (layers=7,marked=8, flow=water, attacks=1, survives=yes). Needs --plan and --max-turns 1; without it such a wave stops with plan_handoff:<mechanic>:read.')
@@ -140,6 +141,8 @@ def options(args):
             raise ValueError('--time-cut-ms must be from 1000 to 4999 (the hourglass shortens the move time).')
         if not (a.stage and a.stage['kind'] == 'arena'):
             raise ValueError('--time-cut-ms is for an arena plan.')
+    if a.max_moves is not None and not 1 <= a.max_moves <= 127:
+        raise ValueError('--max-moves must be from 1 to 127 cells.')
     a.wave_move_time = a.move_time   # the move time of the wave that is played (a time cut shortens it, see defender_flags)
     route_limit.max_moves(a.move_time, drag.touch_profile.CONSERVATIVE)   # refuses an invalid move time
     a.ladder = False   # solver flags typed on the command line pin the search (no ladder)
@@ -2308,6 +2311,8 @@ def run_turns(a, adb, output, profile, session):
                     room = route_limit.max_moves(a.wave_move_time, profile, sleep_ms)   # what the move time and the profile allow
                     limit = min(room, a.move_limit or 999) if a.ladder else room   # a plan's max-path caps its route; a typed --max-path only pins the first search
                     if getattr(a, 'team_route_limit', None): limit = min(limit, a.team_route_limit)   # work order 87: the route limit of the team profile is a cap, never a larger room
+                    if a.max_moves is not None:
+                        limit = min(limit, a.max_moves)   # work order 89: the operator's cap, never a larger room
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
                     path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen, **shielded}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen or shielded else []), *([shielded] if shielded else []))   # the cells only when there are marks (a test double of dry() takes none)   # the cells only when there are frozen marks (older callers and test doubles keep the old call)

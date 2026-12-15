@@ -79,7 +79,7 @@
     "route": "tool+hand",
     "flags": ["--dissolve-later=C,R", "--first-wave-no=X"],
     "status": "phone-proven",
-    "instruction": "No X in the first batch (the attack would be 0), and the shocked X rune must dissolve in batch 2 or later: --dissolve-later C,R --first-wave-no X (C,R the shocked cell, X its colour). The route never enters the shocked cell (a touch ends the move); the shocked rune dissolves in a cascade. If the solver finds no route: the commander's cascade search (phone/screenshots/arena-task/scratch/cascade.py) is the fallback planner. Fewer than 3 runes of X: a stall move (--first-wave-no X --stop-cell C,R, no damage).",
+    "instruction": "No X in the first batch (the attack would be 0), and the shocked X rune must dissolve in batch 2 or later: --dissolve-later C,R --first-wave-no X (C,R the shocked cell, X its colour). The route never enters the shocked cell (a touch ends the move); the shocked rune dissolves in a cascade. spin.sh plans it on the real frame (work order 90 item 4: --dissolve-later C,R --first-wave-no X, ONE colour; the cell must look shocked on the capture, else capture again). If the solver finds no route: the commander's cascade search (phone/screenshots/arena-task/scratch/cascade.py) is the fallback planner. Fewer than 3 runes of X: a stall move (--first-wave-no X --stop-cell C,R, no damage).",
     "evidence": [
      "phone/screenshots/arena-1214/cmd/a15b1w3.txt: 12-15 battle 1 wave 3 (米基利, shocked Dark 4,4): hand route landed, dead",
      "phone/screenshots/arena-1214/cmd/a15b2w3.txt: 12-15 battle 2 wave 3 (shocked Dark 4,2): landed, dead",
@@ -90,7 +90,8 @@
     {"item": "電擊 (a touch on a shocked rune still ends the move)", "profile_key": null, "status": "unknown", "evidence": []}
    ],
    "hand_off": [
-    {"case": "The planner refuses the shocked cell (ABORT=unknown-or-special C,R:X^) or finds no route", "why": "a real frame with a shocked rune could not be planned by spin.sh or turn.py before work order 90 item 4; see the report for the state of the fix"}
+    {"case": "spin.sh says shocked_not_seen (the sparks of this capture are too dim: white below 0.26)", "why": "capture again: run the same command again, no move was sent; after a few dim captures in a row the commander plays the move by hand"},
+    {"case": "turn.py (the fast loop) meets a shocked rune, or the solver finds no route (DISSOLVE_LATER_STALL)", "why": "only spin.sh plans and sends a shocked-rune move (work order 90 item 4); turn.py still refuses the cell; for a stall play --first-wave-no X --stop-cell C,R, or the commander's cascade search"}
    ],
    "lessons": [
     "The first batch must have no X group, so the shocked X can only dissolve in a cascade.",

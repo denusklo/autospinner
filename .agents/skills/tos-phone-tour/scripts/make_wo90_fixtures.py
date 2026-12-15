@@ -98,6 +98,12 @@ def main():
         frames[label] = frame
     for label in CROPS:
         cv2.imwrite(str(OUT / 'wave' / f'{label}.png'), frames[label][100:470])
+    (OUT / 'shocked').mkdir(exist_ok=True)   # item 4: the two hand sends of 12-15 with a shocked Dark rune (battle 1 wave 3 at 4,4; battle 2 wave 3 at 4,2) and the commander's routes
+    gates = {'a15b1w3': 'drag-gate-1797335160243909400.raw', 'a15b2w3': 'drag-gate-1797336275213687000.raw'}   # the gate captures of the two sends: the shock look is bright enough there (0.31, 0.26), on the reference frames it is not (0.22, 0.25)
+    for label in ('a15b1w3', 'a15b2w3'):
+        cv2.imwrite(str(OUT / 'shocked' / f'{label}-gate.png'), drag.raw_frame((a.shots / 'arena-1214' / 'cmd' / gates[label]).read_bytes()))
+        cv2.imwrite(str(OUT / 'shocked' / f'{label}.png'), drag.raw_frame((a.shots / 'arena-1214' / 'cmd' / f'{label}.ref.raw').read_bytes()))
+        (OUT / 'shocked' / f'{label}.route.txt').write_text((a.shots / 'arena-1214' / 'cmd' / f'{label}.txt').read_text(encoding='utf-8'), encoding='utf-8')
     (OUT / 'defender').mkdir(exist_ok=True)
     for label, rel in ICONS:
         cv2.imwrite(str(OUT / 'defender' / f'{label}.png'), load(a.shots, rel)[100:470])

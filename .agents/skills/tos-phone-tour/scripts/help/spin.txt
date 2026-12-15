@@ -113,3 +113,10 @@ After every move spin.sh adds `wave_changed=yes|no|unsure` and `wave_seen=N` to 
 `unsure` = a bar that cannot be read, a picture change between the limits, fewer bars with every survivor full, a counter step or a banner. After yes or unsure it prints WAVE_CHANGED and READ_DEFENDER above
 the STATUS line. In an arena run (`--arena` or `--defender`) the NEXT spin is refused before the capture (`read_defender: ...`) until you read the text of the enemy (long-press at (540,620)) and say
 `--defender NAME` (or `--defender unlisted`). A result screen is `wave_changed=no`. No clock is used.
+
+SHOCKED RUNE ON A REAL FRAME (work order 90, item 4)
+`spin.sh RUN NAME --dissolve-later C,R --first-wave-no X [--defender NAME]` (電擊 + 首批消除X: 米基利, 琳叩斯, 波羅斯) plans the frame itself: the shocked rune plays as the colour X (give EXACTLY one colour in
+`--first-wave-no`), the search keeps the route out of the cell and makes the rune dissolve in batch 2 or later, the gate checks that the cell LOOKS shocked on the capture (white 0.26 or more with blue 0.10 or
+more) and leaves it out of the board comparison. `shocked_not_seen` = a dim phase of the sparks (the same send measured 0.22 on the reference frame and 0.31 on the gate capture): run the same command again, nothing
+was sent. Several shocked runes: `--dissolve-later C,R+C,R`, every shocked rune must be named (`shocked_unnamed`). Replay-proven on the sends of 12-15 (arena-1214/cmd a15b1w3 and a15b2w3), not phone-proven;
+`turn.py` does not do this yet.

@@ -92,6 +92,7 @@ ICED_HANDLINGS = ('must clear', 'clear only if useful', ORDINARY_HANDLING)   # w
 ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally; when it is not dissolved this turn it becomes frozen (冰封) at the end of the turn '
              'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
 BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye badge whose colour vote is not sure (phone/badge-runes.js)
+BADGE_BOARD_MIN = 20   # work order 89: a board with this many accepted eye-badge cells is a badge board (the ones seen had 28 of 30)
 SHOCKED_MAX = 12   # work order 89: 8 shocked cells were seen (諸神 W2); the limit has headroom
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
@@ -318,6 +319,7 @@ class PreTouch:
         self.badger = badger if badger is not None else (badges_of if inspector is _REAL_INSPECT else (lambda frame: _no_badges()))
         self.badge_cells = None     # (accepted, refused) cells of the first capture of this gate: they must not change
         self.badge_last = None
+        self.go_end_cells = set()   # work order 89: the GO cell and the cells around the END mark seen in any capture of this gate (kept out of the badge comparison)
         self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
         self.badge_now = {}
         self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
@@ -379,8 +381,11 @@ class PreTouch:
             if self.route[0] != found.go or self.route[-1] != found.end:
                 raise Refused(f'The plan runs {self.route[0]} to {self.route[-1]}; the GO mark is at {found.go} and the '
                               f'END mark at {found.end}. No touch.')
+            trust = self._badge_board(frame)   # work order 89: on a badge board the tag and the sparks hide the colour; the plan's colour then stands (see _colour_agrees)
             for cell, tag in ((found.go, True), (found.end, False)):
-                self._colour_agrees(frame, cell, tag=tag)
+                if trust and not tag and self._badge_says(frame, cell):
+                    continue   # the END sparks make the hue reading of marks.py unreliable (Water read as Light); the badge reading of the cell agrees with the plan colour
+                self._colour_agrees(frame, cell, tag=tag, plan_trust=trust)
             known |= {found.go, found.end}
         frozen_now = self._frozen_seen(seen)   # a frozen rune plays as nothing (never dissolves): its base colour is not needed under a skull
         for cell in (flagged & found.skulls) - frozen_now:
@@ -410,7 +415,14 @@ class PreTouch:
         # the badge reading with them (accepted in one capture, a colour vote of 0.63 in the next: 為歌姬獻上喝采 W1 m90, 諸神 W9 m44), so such a cell is no part of the
         # comparison between the captures and a refusal of its badge reading is not raised here. A position cell seen in ANY capture of this gate stays out of both.
         self.position_cells |= set(found.position)
-        outside = lambda cell: cell not in self.position_cells   # noqa: E731
+        # Work order 89 (item 6): GO and END on a badge board. The tag hides the colour under it and the END sparks spill on the neighbour cells, so those readings flicker and the
+        # badge reader refuses the END cell with its candidates ('Badge?Water/Fire', reason: END mark). When marks.py found GO and END (the route was checked against both before
+        # this point) the cells GO, END and the eight neighbours of END are no part of the comparison between the captures, and a refused or unsure reading in them is accepted
+        # as the plan's colour when the plan's letter is one of the candidates. Every other cell keeps the ordinary rule.
+        if found.go and found.end:
+            ex, ey = found.end
+            self.go_end_cells |= {tuple(found.go)} | {(ex + dx, ey + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if 0 <= ex + dx < 6 and 0 <= ey + dy < 5}
+        outside = lambda cell: cell not in self.position_cells and cell not in self.go_end_cells   # noqa: E731
         raw_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
         if self.badge_cells is None:
             self.badge_cells = raw_now
@@ -423,9 +435,21 @@ class PreTouch:
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
                           + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(set(seen_now[0])) or 'none')
                           + (' and refused ' + badge_kind.cells_text(set(badges.refused)) if badges.refused else '') + '). No touch.')
-        if self.position_cells & (set(badges.refused) | set(unsure)):
+        spots = {}   # GO/END cells whose refused or unsure badge reading the plan colour covers
+        for cell, (names, why) in sorted({**unsure, **badges.refused}.items(), key=lambda t: (t[0][1], t[0][0])):
+            if cell in self.go_end_cells and cell not in self.position_cells:
+                planned = self.letters.get(cell)
+                candidates = {badge_kind.LETTER.get(n) for n in names.split('/')}
+                if planned is None or planned not in candidates:
+                    raise Refused(f'The cell {cell[0]},{cell[1]} next to the GO or END mark has a badge reading {names} ({why}) and the plan colour '
+                                  f'{planned or "(none)"} is not one of the candidates. No touch.')
+                spots[cell] = planned
+        if (self.position_cells | self.go_end_cells) & (set(badges.refused) | set(unsure)):
             badges = badges._replace(refused={c: v for c, v in badges.refused.items() if outside(c)}, unsure={c: v for c, v in unsure.items() if outside(c)})
             unsure = dict(badges.unsure)
+        if spots:
+            self._note('GO/END on a badge board: ' + ' '.join(f'{x},{y}' for x, y in sorted(spots, key=lambda c: (c[1], c[0])))
+                       + ' (the END sparks or the GO tag hide the badge colour): the plan colour is one of the candidates and stands; GO, END and the route are checked')
         if badges.refused:
             where = '; '.join(f'{x},{y}: {names} ({why})' for (x, y), (names, why) in sorted(badges.refused.items(), key=lambda t: (t[0][1], t[0][0])))
             raise Refused(f'Eye badge (race_badge) without a confident base colour or with another mark: {where}. No touch. Ask the user what the rune is '
@@ -440,7 +464,7 @@ class PreTouch:
             raise Refused(f'Eye badge (race_badge) at {cell[0]},{cell[1]} without a confident base colour: {names} ({why}). No touch. Ask the user what the rune is '
                           '(phone/tools/ask_user.py) and play the move by hand only under the exception rule; the tools do not guess a colour under a badge.')
         if not accepted:
-            return set()
+            return set(spots)
         rule = badge_kind.policy()
         if not rule.get('accept'):
             raise Refused(f'Eye-badge runes at {badge_kind.cells_text(accepted)}: the policy phone/tools/known-kinds.json does not accept the kind race_badge. No touch.')
@@ -467,7 +491,7 @@ class PreTouch:
             self._kind_answer('race_badge', accepted, rule['handling'])
         self._note(f'eye badge (race_badge) at {len(accepted)} cell(s) {badge_kind.cells_text(accepted)}: enhanced race rune, plays as its base colour ({rule["handling"]}); '
                    f'no per-pixel user answer needed, the rule is on record ({rule["source_short"]}); the colours were read with confidence; no other mark on these cells')
-        return accepted
+        return accepted | set(spots)
 
     def _enhanced(self, frame, flagged):
         """Work order 48: a cell that one frame reads as the electric candidate Water^ is an enhanced rune when the
@@ -855,9 +879,39 @@ class PreTouch:
         batch = first_batch(self.plan_text)
         return self.route is not None and batch is not None and cell not in self.route and cell not in batch
 
-    def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False, iced=False):
+    def _badge_says(self, frame, cell):
+        """Work order 89: True when the badge reader's reading of CELL agrees with the plan's letter: an accepted badge colour equal to it, or a refused or unsure reading
+        whose candidates include it. Refused (Refused) when an accepted badge colour differs. False when the reader says nothing about the cell or the plan has no letter."""
+        sys.path.insert(0, str(PHONE/'tools'))
+        import badge_kind
+        planned = self.letters.get(cell)
+        if planned is None:
+            return False
+        badges = self.badger(frame)
+        if cell in badges.accepted:
+            if badges.accepted[cell] != planned:
+                raise Refused(f'The plan has {planned} at {cell} but the rune under the eye badge is {badge_kind.WORD[badges.accepted[cell]]}. No touch.')
+            return True
+        reading = {**(getattr(badges, 'unsure', None) or {}), **badges.refused}.get(cell)
+        if reading is None:
+            return False
+        return planned in {badge_kind.LETTER.get(n) for n in reading[0].split('/')}
+
+    def _badge_board(self, frame):
+        """True when the frame is a badge board: the badge reader accepted at least BADGE_BOARD_MIN cells (work order 89)."""
+        return len(self.badger(frame).accepted) >= BADGE_BOARD_MIN
+
+    def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False, iced=False, plan_trust=False):
         import marks
         seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow, iced=iced)
+        if seen is None and plan_trust and self.letters.get(cell) is not None:
+            # Work order 89 (item 6): the GO tag (or the END sparks) hides the colour of a badge rune, and the reader cannot give it. On a badge board whose other cells the reader
+            # accepted, and with GO, END and the route checked above, the plan's colour for this cell stands. The commander's rows (b/m37.ref.png: all Water, GO 4,3, END 4,0)
+            # were typed after the same look at the picture. Said in one note line.
+            line = f'cell {cell[0]},{cell[1]}: the colour under the {"GO tag" if tag else "END sparks"} is not readable on this badge board; the plan colour {self.letters[cell]} stands (GO, END and the route are checked)'
+            if line not in self.notes:
+                self.notes.append(line)
+            return
         if seen is None:
             # Work order 62: a skull under a thorn hides its colour. That matters only if the cell is played: on the route or
             # cleared by the first batch. A GO or END tag is always on the route.

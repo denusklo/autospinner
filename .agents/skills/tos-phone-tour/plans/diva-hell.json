@@ -1,0 +1,747 @@
+{
+ "version": 1,
+ "id": "diva-hell",
+ "kind": "pve",
+ "name": "為歌姬獻上喝采 地獄級 (team 1-29 + official 十香, 7 waves, cleared 2026-12-15 in 14 moves)",
+ "path": [
+  "心動之約",
+  "古神遺跡",
+  "為歌姬獻上喝采",
+  "地獄級"
+ ],
+ "cost": {
+  "stamina": 50,
+  "coins": 0,
+  "tickets": 0
+ },
+ "team": "1-29 四糸乃, 四糸乃, 琴里, 令音, 士道 (unchanged)",
+ "helper": "Official 公主 ‧ 夜刀神十香 (dialog name read; 系列 約會大作戰 filter)",
+ "sources": [
+  "phone/screenshots/arena-task/DIVA-HELL-RUNSHEET.md",
+  "phone/screenshots/arena-task/DIVA-HELL-REPORT.md",
+  "phone/screenshots/arena-task/DIVA-PLAN.md",
+  "phone/screenshots/diva/STAGE-INFO.md",
+  "phone/screenshots/gods-night/b/ (plans m90..m103, refs, actions.log)",
+  "docs/game/touch-route.md",
+  "docs/game/enemy-skills.md"
+ ],
+ "preview": [
+  "The user enters the stage (50 stamina) and presses 確定; the operator plays. Before any input: team and helper against the profile, the 悸動 number (50 or more), 關卡資訊 (gear, 關卡資訊, open the waves, close with 取消, never 離開戰鬥): the W1 label (random) and the W3 enemy (夢魘 ‧ 時崎狂三 or 華霜婷)."
+ ],
+ "defaults": {},
+ "team_profile": "1-29",
+ "engine": {
+  "entry": [
+   "Team: five portraits of the profile 1-29 plus 十香; her dialog shows 鏖殺公 EP 10, 最後之劍 and EP 100/100; close with 取消.",
+   "Read the 悸動 number under the enemy: 50 or more (it was 50, then 55).",
+   "關卡資訊 > open the waves: note the W1 label and the W3 variant; close with 取消 (785,2159)."
+  ],
+  "base_flags": [
+   "--touch-two-phase",
+   "--touch-hearts 0:a,1:b,5:c",
+   "--touch-target 100",
+   "--touch-steps 120"
+  ],
+  "gauge_min": 50,
+  "stop": [
+   "悸動 under 50 before a cast: stop.",
+   "Exit 3, 4 or 5 of a drag, or no reaction: stop, inspect, never resend.",
+   "A skill dialog is open after a move: press 取消.",
+   "Fewer hits than planned on a wave that must die in this move (W3, W6, a frozen bar): stop and report, do not move again.",
+   "W6 alive after an enemy 90% attack: no kill attempt at low HP; heal first (Hearts, 冰結傀儡 RCV x4) and kill only at gauge 0 or less.",
+   "launched=n below the planned launches (still_charged lists the slots): read the banner, tell the commander; the tool never retries a tap."
+  ],
+  "hand": [
+   "Position frames (yellow corners) on a badge board and GO/END with a badge: the gate decides; a refusal names the state and the cells (hand-off: frame, rows, framed and badged cells, plan file, launch flags)."
+  ],
+  "never": [
+   "The 龍刻 dial.",
+   "離開戰鬥.",
+   "Stones or a revive.",
+   "BACK on a result screen.",
+   "A resend after a timeout."
+  ],
+  "after_clear": [
+   "Game buttons only, read every screen: new-card page tap (540,300); SKILL LV UP, 刷新個人紀錄, 成就達成 tap (540,1800) each; 戰鬥結算 read, then 返回選單 (90,2160); the stage list; back arrow (105,290) x2; 獲得任務獎賞 dialog: 確定; a mission page: close with X (980,95), claim nothing; never BACK first."
+  ]
+ },
+ "waves": [
+  {
+   "wave": 1,
+   "enemies": [
+    "體鳴清脆 ‧ 鐵片琴"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "【攻前盾】 no damage until its first attack: 攻略 lands on turn 1 (phone-proven)."
+    },
+    {
+     "id": null,
+     "rule": "【暗連擊零化】 a Dark first batch = team ATK 0 and extra hits: no Dark in the first batch."
+    },
+    {
+     "id": null,
+     "rule": "【符石轉暗】 every turn end: runes of the marked position type become Dark."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "RANDOM first wave (4 portraits, same stats, only the label differs). 276兆, 3 hits. Run 2026-12-15 m90.",
+   "heart": {
+    "variants": [
+     {
+      "label": "連鎖龍紋 (2026-12-15)",
+      "enemies": [
+       "體鳴清脆 ‧ 鐵片琴"
+      ],
+      "rules": [
+       "276兆, 攻前盾, 暗連擊零化, 符石轉暗, 無法控制"
+      ]
+     },
+     {
+      "label": "鏡像龍力 / 落影龍璃 / others (seen in the pool row)",
+      "enemies": [
+       "體鳴清脆 ‧ 鐵片琴"
+      ],
+      "rules": [
+       "same stats and rows: read the label, the plan is the same"
+      ]
+     }
+    ],
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 276,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "攻前盾",
+       "暗連擊零化",
+       "符石轉暗",
+       "無法控制"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "column taps 0,0,1,1,5 at y=1692, x=90+180*col"
+       }
+      ],
+      "hearts": "200/200/100",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {
+       "first-wave-no": "d"
+      },
+      "kills": true,
+      "expect": "W1 dead in 1 move (board w w h h h d x5, hearts 200/200/100 -> banner 300兆)",
+      "hand": [
+       "position frames at 0,4 and 5,4 made the gate refuse (GuardRefusal 5,4:Dark+): the commander sent m90 with position allowances (work order 89 item 4 opens it for the answered state)."
+      ]
+     }
+    ],
+    "hand": [
+     "The gate refuses a board with position frames until item 4 of work order 89 is proven on the phone."
+    ],
+    "stop": []
+   }
+  },
+  {
+   "wave": 2,
+   "enemies": [
+    "萌龍響樂 ‧ 卑彌呼"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "Bar 1: 20 次受擊護盾 - 暗, 減傷抗性, 反擊 100%, 防禦崩壞 (counter 821k per move and attack 821k per turn, both ignore 意志)."
+    },
+    {
+     "id": null,
+     "rule": "Bar 2: 全版消除盾, 符石轉換, 首消 >=10 組盾 and the 100 percent line: its first attack ends the run."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "Two bars: 327兆 (4 hits) and 363兆 (4 hits). Bar 2 appears without attacking; 冰結傀儡 gives 2 safe moves.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 327,
+      "enemies": 1,
+      "hits": 4,
+      "skills": [
+       "反擊 100%",
+       "防禦崩壞"
+      ],
+      "danger": [
+       "counter 821k per move + attack 821k per turn: HP must stay above; Hearts in the first batch heal"
+      ]
+     },
+     {
+      "bar": 2,
+      "hp_trillions": 363,
+      "enemies": 1,
+      "hits": 4,
+      "skills": [
+       "100 percent line",
+       "全版消除盾",
+       "首消 >=10 組盾"
+      ],
+      "danger": [
+       "its first attack ends the run: freeze it before the first move"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "column taps 0,0,1,1,5"
+       }
+      ],
+      "hearts": "200/200/100",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {
+       "first-wave-no": "d,w",
+       "first-combos": "3+"
+      },
+      "kills": false,
+      "expect": "~27兆 left on bar 1; 悸動 50 -> 55; HP stayed full",
+      "note": "Hearts first in the first batch: the heal comes before the counter."
+     },
+     {
+      "bar": 1,
+      "casts": [],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1
+      ],
+      "route": "two-phase",
+      "solver": {
+       "first-wave-no": "d,w,f,g,l"
+      },
+      "kills": true,
+      "expect": "bar 1 dead; bar 2 appears, no attack in that turn",
+      "launch_flags": {
+       "min_groups": 1
+      },
+      "note": "Hearts-only first batch."
+     },
+     {
+      "bar": 2,
+      "casts": [
+       {
+        "active": "冰結傀儡",
+        "target": "四糸乃 A (EP 4 of 12, icon 2)",
+        "note": "before the first move of bar 2"
+       }
+      ],
+      "hearts": "0/100/100",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {
+       "first-combos": "3+"
+      },
+      "kills": false,
+      "expect": "~63兆 left, freeze 1 of 2 moves",
+      "note": "Bank: slots 2 and 6 were kept charged by m92."
+     },
+     {
+      "bar": 2,
+      "casts": [],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line)",
+      "launch_flags": {
+       "min_groups": 1
+      }
+     }
+    ],
+    "hand": [],
+    "stop": [
+     "Bar 2 alive after the 2 frozen moves: stop and tell the commander."
+    ]
+   }
+  },
+  {
+   "wave": 3,
+   "enemies": [
+    "夢魘 ‧ 時崎狂三 or 孤寂心 ‧ 華霜婷 (variant)"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "Both variants: 首消 23 粒數盾 - 反擊 (a first batch under 23 runes counters once per missing rune), 消暗禁咒, 無法控制."
+    },
+    {
+     "id": null,
+     "rule": "夢魘 ‧ 時崎狂三: 魂暈 after its first attack. 華霜婷: 隱身 (does not stop 攻略)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "282兆, 3 hits, MUST die in its first move (魂暈 / 11+ counters). 鏖殺公 makes a 30-rune board: no counter, no attack.",
+   "heart": {
+    "variants": [
+     {
+      "label": "夢魘 ‧ 時崎狂三 (2026-12-15)",
+      "enemies": [
+       "夢魘 ‧ 時崎狂三"
+      ],
+      "rules": [
+       "282兆, 魂暈 after its first attack, 首消23粒數盾-反擊, 消暗禁咒, 無法控制"
+      ],
+      "must_die_in_move": 1
+     },
+     {
+      "label": "孤寂心 ‧ 華霜婷",
+      "enemies": [
+       "孤寂心 ‧ 華霜婷"
+      ],
+      "rules": [
+       "282兆, 隱身 (not stopping 攻略), 首消23粒數盾-反擊, 消暗禁咒, 無法控制"
+      ],
+      "must_die_in_move": 1
+     }
+    ],
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 282,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "首消 23 粒數盾 - 反擊",
+       "消暗禁咒",
+       "無法控制"
+      ],
+      "danger": [
+       "11+ counters x 727k = death if the first batch has under 23 runes"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a NON-Dark rune (Water used)"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "dead in its first move: no counter, no attack, no 魂暈 (m95: 30 Water, banner 300兆)",
+      "launch_flags": {
+       "min_groups": 1,
+       "tap_short_max": 3
+      },
+      "note": "If only 2 can launch: do not move, tell the commander."
+     }
+    ],
+    "hand": [],
+    "stop": [
+     "Fewer than 3 hits landed: stop and report."
+    ]
+   }
+  },
+  {
+   "wave": 4,
+   "enemies": [
+    "邦德思基",
+    "邦德思基"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "能力繼承: one 攻略 hit lands on every enemy, both die together."
+    },
+    {
+     "id": null,
+     "rule": "全消光盾 / 全消暗盾, 反首消暗 / 光符石盾 - 反擊, 防禦崩壞 (mirror on the right one)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "196兆 each, 2 hits (AoE). No Light or Dark in the first batch.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 196,
+      "enemies": 2,
+      "hits": 2,
+      "skills": [
+       "能力繼承",
+       "全消光盾",
+       "反首消暗符石盾 - 反擊",
+       "防禦崩壞"
+      ],
+      "note": "hp is the HP of each enemy"
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2
+      ],
+      "route": "two-phase",
+      "solver": {
+       "first-wave-no": "d,l",
+       "first-combos": "2+"
+      },
+      "kills": true,
+      "expect": "both dead together (m96)"
+     }
+    ],
+    "hand": [],
+    "stop": []
+   }
+  },
+  {
+   "wave": 5,
+   "enemies": [
+    "空靈音色 ‧ 言洛語"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "起結有序 - 光: start on GO (green swirl), end on END (red swirl) or ATK 0."
+    },
+    {
+     "id": null,
+     "rule": "轉化符石技能無效, 首消不同種類盾 - 5 組, 愈攻愈強 (25% attack, ignores 意志)."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "295兆, 3 hits. GO 0,0 / END 0,1 today (read them). --touch-two-phase refuses pins: use --touch-route with --start/--end.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 295,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "起結有序 - 光",
+       "轉化符石技能無效",
+       "愈攻愈強"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "touch-route",
+      "solver": {
+       "first-combos": "3+"
+      },
+      "kills": true,
+      "expect": "dead in 1 move (m97: 117 of 120 cells, first batch 4 combos)",
+      "note": "--touch-route --touch-hearts 0:0,1:0,5:c --touch-target 100 --touch-steps 120 --first-combos=3+ --start GO --end END"
+     }
+    ],
+    "hand": [
+     "GO and END cells: item 6 of work order 89 (badge board) opens the gate only on the proof named in the report."
+    ],
+    "stop": []
+   }
+  },
+  {
+   "wave": 6,
+   "enemies": [
+    "魅魔奏音 ‧ 艾莉亞"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "深淵滅 300%: every Light rune cleared -10%, every Dark +10%; on a KILL it costs our HP by the gauge. 暗之佑律: removed runes become Dark."
+    },
+    {
+     "id": null,
+     "rule": "嗜血屠刀 90%: its attack takes 90% HP (ignores 意志). 無法控制."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "304兆 = 3 launches + ~29兆 normal damage (令音 ATK x3). Must die in ONE move at full HP with an all-Light first batch.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 304,
+      "enemies": 1,
+      "hits": 3,
+      "skills": [
+       "深淵滅 300%",
+       "暗之佑律",
+       "嗜血屠刀 90%"
+      ],
+      "danger": [
+       "a kill at gauge over the HP percent = GAME OVER",
+       "a Dark rune in the first batch raises the gauge"
+      ],
+      "note": "hits is the number of launches; the 4th 100兆 is the normal damage of 令音 ATK x3"
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "數據解析",
+        "target": "first and only use (CD 0 at entry)"
+       },
+       {
+        "active": "鏖殺公",
+        "target": "a plain LIGHT rune; check 30 Light, no shield-shaped or Dark cell"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       2,
+       1,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "banner 3 x 100兆 + normal; gauge -300% after the 30-Light batch; kill costs 0 (m99). m98 landed 2 of 3 launches (banner 200兆): then cast 鏖殺公 on a plain Light rune again and move once more",
+      "launch_flags": {
+       "min_groups": 1,
+       "tap_short_max": 3
+      },
+      "note": "Surest members first: 2,1,6."
+     }
+    ],
+    "hand": [],
+    "stop": [
+     "Hits fewer than planned: stop and report (m98).",
+     "No kill attempt at low HP after the 90% attack: heal first."
+    ]
+   }
+  },
+  {
+   "wave": 7,
+   "enemies": [
+    "歌姬 ‧ 誘宵美九"
+   ],
+   "skills": [
+    {
+     "id": null,
+     "rule": "Bar 1: 力的印記 - 暗, 反首消光符石盾 - 反擊, 回復顛倒 (Hearts hurt), 無法控制."
+    },
+    {
+     "id": null,
+     "rule": "Bar 2: 首攻 CD1, 首消相同種類盾 - 5 組, 消光禁咒, >=29 連擊盾 and the 100 percent line."
+    }
+   ],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "BOSS: bar 1 338兆 (4 hits, 2 moves, one 837k attack), bar 2 385兆 (4 hits, 冰結傀儡 B, 2 safe moves). 鏖殺公 on Water every move: no Hearts, no Light.",
+   "heart": {
+    "bars": [
+     {
+      "bar": 1,
+      "hp_trillions": 338,
+      "enemies": 1,
+      "hits": 4,
+      "skills": [
+       "力的印記 - 暗",
+       "反首消光符石盾 - 反擊",
+       "回復顛倒"
+      ],
+      "danger": [
+       "one 837k attack between the two moves"
+      ]
+     },
+     {
+      "bar": 2,
+      "hp_trillions": 385,
+      "enemies": 1,
+      "hits": 4,
+      "skills": [
+       "100 percent line",
+       "首攻 CD1",
+       "≥29 連擊盾"
+      ],
+      "danger": [
+       "its first attack ends the run: freeze it before the first move"
+      ]
+     }
+    ],
+    "moves": [
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "聖潔約會",
+        "target": "column taps 0,0,1,1,5"
+       },
+       {
+        "active": "鏖殺公",
+        "target": "a WATER rune"
+       }
+      ],
+      "hearts": "200/200/100",
+      "target": 100,
+      "launch": [
+       2,
+       1,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": false,
+      "expect": "~38兆 left (m100)"
+     },
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a WATER rune"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       2,
+       1
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "bar 1 dead; bar 2 appears, no attack (m101)",
+      "note": "Keep 十香 charged: she was banked at ~105 (the plan counted 0)."
+     },
+     {
+      "bar": 2,
+      "casts": [
+       {
+        "active": "冰結傀儡",
+        "target": "四糸乃 B",
+        "note": "before the first move of bar 2"
+       },
+       {
+        "active": "鏖殺公",
+        "target": "a WATER rune"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       6,
+       1,
+       2
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": false,
+      "expect": "~85兆 left, freeze 1 (m102)"
+     },
+     {
+      "bar": 2,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a WATER rune"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2,
+       6
+      ],
+      "route": "two-phase",
+      "solver": {},
+      "kills": true,
+      "expect": "BOSS dead: stage cleared (m103)"
+     }
+    ],
+    "hand": [],
+    "stop": [
+     "Bar 2 alive after the 2 frozen moves: stop."
+    ]
+   }
+  }
+ ]
+}

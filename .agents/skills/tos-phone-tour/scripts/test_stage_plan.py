@@ -22,7 +22,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(schema,sp.SCHEMA)
         plans={p.stem:sp.load(p) for p in sp.PLANS.glob('*.json')}
         self.assertEqual({k:(p['id'],len(p['waves'])) for k,p in plans.items()},
-                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6)]})
+                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6),('diva-hell',7),('gods-rift-nightmare',9)]})
         self.assertEqual(plans['penance']['cost'],dict(stamina=50,tickets=0,coins=250000))
         self.assertEqual(self.data['waves'][3]['solver']['first-wave-have'],'w,f,g')
         self.assertEqual(self.data['waves'][6]['skills'][0]['id'],204)
@@ -101,6 +101,69 @@ class PlanTests(unittest.TestCase):
         raw=json.dumps(self.data).replace('"version": 1','"version": 2, "version": 1')
         self.path.write_text(raw,encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'Duplicate JSON key'): sp.load(self.path)
+
+
+class HeartPlans89(unittest.TestCase):
+    """Work order 89: the 心動值 stage plans (engine, heart) from the two proven clears. Replay-proven (the numbers are those of the reports); not a phone test."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/'edited.json'
+        self.diva=sp.load(sp.PLANS/'diva-hell.json'); self.gods=sp.load(sp.PLANS/'gods-rift-nightmare.json')
+
+    def invalid(self,pattern=None):
+        self.path.write_text(json.dumps(self.diva),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,pattern or '.'): sp.load(self.path)
+
+    def test_diva_hell_numbers(self):
+        d=self.diva
+        self.assertEqual((d['team_profile'],d['cost']['stamina'],d['engine']['gauge_min']),('1-29',50,50))
+        bars=[(w['wave'],b['bar'],b['hp_trillions'],b['hits']) for w in d['waves'] for b in w['heart']['bars']]
+        self.assertEqual(bars,[(1,1,276,3),(2,1,327,4),(2,2,363,4),(3,1,282,3),(4,1,196,2),(5,1,295,3),(6,1,304,3),(7,1,338,4),(7,2,385,4)])
+        self.assertEqual(sum(len(w['heart']['moves']) for w in d['waves']),13)   # the clear had 14 moves (m90..m103); the plan holds the way without the failed first try of W6 (m98)
+        self.assertEqual([len(v['label']) > 0 for v in d['waves'][2]['heart']['variants']],[True,True])   # W3: 夢魘 ‧ 時崎狂三 or 華霜婷
+        self.assertEqual(len(d['waves'][0]['heart']['variants']),2)   # the random first wave
+        w6=d['waves'][5]['heart']['moves'][0]
+        self.assertEqual([c['active'] for c in w6['casts']],['數據解析','鏖殺公']); self.assertEqual(w6['launch'],[2,1,6])
+        self.assertEqual(d['waves'][6]['heart']['moves'][2]['casts'][0]['active'],'冰結傀儡')
+        self.assertTrue(any('--touch-steps 120' in f for f in d['engine']['base_flags']))
+
+    def test_gods_is_a_record_of_13_moves(self):
+        g=self.gods
+        self.assertEqual(sum(len(w['heart']['moves']) for w in g['waves']),13)   # the 13 moves of the clear
+        self.assertEqual([len(w['heart']['bars']) for w in g['waves']],[1,1,2,1,1,2,1,1,3])
+        self.assertIn('CLOSED',g['name'])
+
+    def test_heart_block_needs_engine_profile_and_agent_mode(self):
+        for field in ('engine','team_profile'):
+            self.diva.pop(field); self.invalid(); self.diva=sp.load(sp.PLANS/'diva-hell.json')
+        self.diva['waves'][0]['mode']='ordinary'; self.invalid()
+
+    def test_launch_slots_cap_and_casts_follow_the_profile(self):
+        m=self.diva['waves'][0]['heart']['moves'][0]
+        m['launch']=[1,3]; self.invalid('launch slots')
+        m['launch']=[1,1]; self.invalid('launch slots')
+        m['launch']=[1,2,6]; m['hearts']='400/0/0'; self.invalid('hearts above the cap')
+        m['hearts']='200/200/100'; m['target']=1001; self.invalid()
+        m['target']=100; m['casts'][0]['active']='戰艦火網'; self.invalid()   # not in the closed set of casts
+        m['casts'][0]['active']='聖潔約會'; self.path.write_text(json.dumps(self.diva)); sp.load(self.path)
+
+    def test_hits_and_bars_are_consistent(self):
+        w=self.diva['waves'][1]['heart']
+        w['moves'][1]['launch']=[]; self.invalid('launches planned')
+        w['moves'][1]['launch']=[1]; w['moves'][1]['kills']=False; self.invalid('must be the one that kills')
+        w['moves'][1]['kills']=True; w['moves'][0]['bar']=3; self.invalid()
+        w['moves'][0]['bar']=1; w['bars'][1]['bar']=3; self.invalid('numbered')
+
+    def test_old_plans_have_no_heart_fields(self):
+        for p in ('penance','pursuit','momoyama','arena','relic-dark'):
+            plan=sp.load(sp.PLANS/f'{p}.json'); self.assertNotIn('engine',plan); self.assertTrue(all('heart' not in w for w in plan['waves']))
+
+    def test_hand_move_names_its_reason(self):
+        m=self.diva['waves'][0]['heart']['moves'][0]; m['route']='hand'; m['hand']=[]; self.invalid('hand move')
+
+    def test_flags_values_are_closed(self):
+        self.diva['engine']['base_flags'].append('--touch-steps 120; rm -rf /'); self.invalid()
+        self.diva['engine']['base_flags'].pop(); self.diva['waves'][0]['heart']['moves'][0]['solver']={'start':'0,0'}; self.invalid()
 
 
 if __name__=='__main__': unittest.main()

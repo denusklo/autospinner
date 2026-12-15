@@ -223,7 +223,7 @@ def inspect(frame, timeout=10, detail=False):
     image = cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST) if frame.shape == (1170, 540, 3) else frame
     rgba = cv2.cvtColor(image, cv2.COLOR_BGR2RGBA).tobytes()
     try:
-        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', '--cell-rgb'],
+        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', '--cell-rgb', *(['--outline-ignored'] if OUTLINE_IGNORED is not None else [])],
                       input=rgba, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except (OSError, sp.TimeoutExpired) as error:
         raise Refused(f'Cannot inspect the cells before touch ({type(error).__name__}). No touch.') from error
@@ -252,6 +252,28 @@ def inspect(frame, timeout=10, detail=False):
     return special
 
 
+OUTLINE_IGNORED = None   # work order 90: a Decision of outline_play.py while a tool plays the outline board of a shape shield that the team ignores (see outline_scope)
+
+
+class outline_scope:
+    """`with special_cells.outline_scope(decision):` the node reader of inspect() is asked to READ the cells of a frame that carries a puzzle outline (--outline-ignored) instead of
+    stopping on it, for every reading inside the block (the cell inspection, the badge reading, the gate before the touch). The decision comes from outline_play.decide; every cell
+    must still pass its own check (the reader aborts on an unknown or special cell as on any board). None = no change."""
+
+    def __init__(self, decision):
+        self.decision = decision
+
+    def __enter__(self):
+        global OUTLINE_IGNORED
+        self.before, OUTLINE_IGNORED = OUTLINE_IGNORED, self.decision if self.decision is not None else OUTLINE_IGNORED
+        return self
+
+    def __exit__(self, *exc):
+        global OUTLINE_IGNORED
+        OUTLINE_IGNORED = self.before
+        return False
+
+
 _REAL_INSPECT = inspect   # the reader of this module (the default inspector of PreTouch); a test may patch the name `inspect`, never this one
 _ABORTS = {}   # frame digest -> 'puzzle_outline' / 'puzzle_outline_uncertain' when the node reader stopped on it (work order 89), else None
 _BADGES = {}   # frame digest -> badge_kind.Badges of the node run that inspect() made for it (work order 85); a few entries
@@ -259,7 +281,7 @@ _BADGES = {}   # frame digest -> badge_kind.Badges of the node run that inspect(
 
 def _frame_key(frame):
     import hashlib
-    return hashlib.sha1(frame.tobytes()).hexdigest() + str(frame.shape)
+    return hashlib.sha1(frame.tobytes()).hexdigest() + str(frame.shape) + ('|outline-ignored' if OUTLINE_IGNORED is not None else '')   # work order 90: the same frame read with and without the flag is two readings
 
 
 def remember_badges(frame, text):

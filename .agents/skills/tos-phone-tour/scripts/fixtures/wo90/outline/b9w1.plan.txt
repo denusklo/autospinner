@@ -1,0 +1,27 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD — DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Dark       | Dark       | Wood       | Dark       | Dark       | Fire       |
+[TOS] r1    | Heart      | Light      | Water      | Fire       | Wood       | Heart      |
+[TOS] r2    | Light      | Fire       | Dark       | Heart      | Light      | Water      |
+[TOS] r3    | Dark       | Wood       | Fire       | Light      | Light      | Heart      |
+[TOS] r4    | Fire       | Fire       | Heart      | Dark       | Wood       | Fire       |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] WORKERS=15 (beam sharded ~14/worker; --workers 1 for exact sequential)
+[TOS] MAX_MOVES=32 (route limit in cells from the caller; the solver never returns a longer route)
+[TOS] SOLVE ms=409 engine=DoraSolver start=2,4 moves=27 first=2 firstAttr=2 firstRunes=7 combos=6 chains=5 weight=39
+[TOS] PATH=2,4 2,3 1,3 1,4 2,4 2,3 2,2 3,2 3,3 3,4 4,4 4,3 4,2 3,2 3,1 2,1 2,2 2,3 1,3 0,3 0,2 1,2 1,1 2,1 2,0 3,0 4,0 5,0
+[TOS] BOARD — AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Dark       | Dark       | Dark       | Dark       | Fire       | Heart      |
+[TOS] r1    | Heart      | Heart      | Wood       | Water      | Wood       | Heart      |
+[TOS] r2    | Fire       | Light      | Dark       | Fire       | Light      | Water      |
+[TOS] r3    | Light      | Dark       | Fire       | Dark       | Light      | Heart      |
+[TOS] r4    | Fire       | Fire       | Wood       | Wood       | Light      | Fire       |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=0,0 1,0 2,0 3,0 4,2 4,3 4,4
+[TOS] DRY_RUN=1 (no touch sent)

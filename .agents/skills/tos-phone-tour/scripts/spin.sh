@@ -18,7 +18,8 @@ while (( $# )); do
   arg=$1; shift
   key=${arg%%=*}
   case $key in
-    --no-final|--dry|--team-incomplete-ok) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;
+    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
+    --defender) pattern='^[^=]{1,240}$' ;;   # review 90 round 1: [[:cntrl:]] matches the bytes of a Chinese name under LC_ALL=C   # work order 90: the defender the operator read: a name or key of defender_list.py list, or unlisted
     --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;
     --first-attr-combos|--first-runes) pattern="^${target}$" ;;
@@ -97,7 +98,13 @@ fi
 # frame, and `new` when the enemy changed (a new wave). Without it wave= is `same`, `new` or `?` (no counter on a settled screen).
 wave_args=()
 [[ ${TOS_WAVE:-} =~ ^[0-9]{1,2}(/[0-9]{1,2})?$ ]] && wave_args=(--wave "$TOS_WAVE")
-status=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null | tail -n 1) || true
+# Work order 90: --run adds wave_changed= and wave_seen= (wave_change.py; the state is kept in the run folder); --arena (or --defender) adds the entry of the defender list,
+# or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
+arena_args=()
+[[ ${seen[--arena]+x} || ${seen[--defender]+x} ]] && arena_args=(--arena)
+status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" --run "$d" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
+status=$(printf '%s\n' "$status_out" | grep '^STATUS' | tail -n 1) || true
+printf '%s\n' "$status_out" | grep -v '^STATUS' || true
 [[ $status == STATUS* ]] || status='STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'
 printf '%s\n' "$status"
 record "$d" "$name | $status" || true

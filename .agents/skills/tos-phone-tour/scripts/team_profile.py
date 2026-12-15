@@ -64,6 +64,12 @@ ENGINE = obj(dict(
     launch=obj(dict(status=STATUS, rule=TEXT, resets_member=BOOL, hits_per_launch=TEXT, window=TEXT, order=TEXT, a_tap_may_miss=BOOL, source=TEXT)),
     survive=obj(dict(status=STATUS, line=TEXT, ignored_by=arr(TEXT), never=TEXT, source=TEXT)),
     proven_actives=arr(PROVEN_ACTIVE)), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
+# Work order 90: PLAYING a board that carries the outline of a shape shield (指定形狀盾) as an ordinary board needs phone evidence PER VARIANT of the rule text: a move that was
+# sent on such a board without following the shape and did damage. `outline` says what the board showed: complete (the outline reader found a closed outline), partial (it stopped with
+# puzzle_outline_uncertain: a partial or ambiguous border). A partial outline may pass only for a variant that has a partial case. Optional: the older profiles have none.
+OUTLINE_CASE = obj(dict(date=DATE, where=TEXT, frames=arr(TEXT, 1), move=TEXT, outline=dict(type='string', enum=['complete', 'partial'])))
+OUTLINE_VARIANT = obj(dict(id=dict(type='string', enum=['loose', 'strict']), text=TEXT, defenders=arr(TEXT), evidence=arr(OUTLINE_CASE, 1)))
+OUTLINE_PLAY = obj(dict(ignore_key=KEY, variants=arr(OUTLINE_VARIANT, 1), note=NOTE))
 SCHEMA = obj(dict(
     version=dict(type='integer', enum=[1]), id=ID, name=TEXT,
     kind=dict(type='string', enum=['slot', 'preset', 'forced']), slot=OPT_TEXT,
@@ -81,7 +87,7 @@ SCHEMA = obj(dict(
                       ,
                       route_limit={'type': ['integer', 'null'], 'minimum': 1, 'maximum': 120},
                       combo_policy=dict(type='string', enum=['auto', 'off']), solver=SOLVER, note=NOTE)),
-    actives=arr(ACTIVE), never=arr(NEVER), results=arr(RESULT), engine=ENGINE),
+    actives=arr(ACTIVE), never=arr(NEVER), results=arr(RESULT), engine=ENGINE, outline_play=OUTLINE_PLAY),
     [k for k in ('version', 'id', 'name', 'kind', 'slot', 'stub', 'leader', 'members', 'helper', 'battle_hp', 'read', 'text', 'board_rules', 'ignores', 'prep', 'defaults', 'actives', 'never', 'results')])
 
 # What the tools may relax, and nothing else (a profile entry alone never relaxes): defender kind -> ignore key. See `relax`.
@@ -151,6 +157,17 @@ def load(path):
     bad = [e['key'] for e in profile['ignores']['proven'] if not any(re.search(r'\bw?[0-9]|battle|wave|frame|W[0-9]', s) for s in e['evidence'])]
     if bad:
         raise TeamError(f'team: ignores.proven {bad}: evidence must name the battle, the wave or the frame')
+    play = profile.get('outline_play')
+    if play:   # work order 90: the shape ignore must be a PROVEN one, every variant needs evidence that names the battle and the frames, a variant once
+        if play['ignore_key'] not in [e['key'] for e in profile['ignores']['proven']]:
+            raise TeamError(f'team: outline_play.ignore_key {play["ignore_key"]!r} is not in ignores.proven (an outline is played only for a PROVEN ignore)')
+        ids = [v['id'] for v in play['variants']]
+        if len(ids) != len(set(ids)):
+            raise TeamError('team: outline_play: a variant twice')
+        for v in play['variants']:
+            for case in v['evidence']:
+                if not re.search(r'battle|wave|W[0-9]|b[0-9]+w[0-9]', case['where']):
+                    raise TeamError(f'team: outline_play {v["id"]}: evidence must name the battle and the wave')
     prep = profile['prep']
     if not profile['stub'] and not prep['leader_skill']:
         raise TeamError('team: prep.leader_skill is needed for the pre-entry check (the leader skill name shown on 戰鬥準備)')
@@ -253,6 +270,11 @@ def proven_split(profile):
     keys = [e['key'] for e in profile['ignores']['proven']]
     can = set(RELAXABLE.values())
     return [k for k in keys if k in can], [k for k in keys if k not in can]
+
+
+def outline_variants(profile):
+    """{variant id: the outline_play entry} of a profile (empty when it has none)."""
+    return {v['id']: v for v in ((profile or {}).get('outline_play') or {}).get('variants', [])}
 
 
 def team_line(profile, use_ignores=False, relaxed=()):
@@ -486,6 +508,8 @@ def cmd_show(a):
     say(team_line(p))
     for key in proven_split(p)[1]:
         say(f'  ignore {key} [proven, INFORMATION ONLY]: ' + next(e['note'] for e in p['ignores']['proven'] if e['key'] == key))
+    for v in (p.get('outline_play') or {}).get('variants', []):
+        say(f'  outline play [{v["id"]}] {v["text"]}: ' + '; '.join(f'{c["date"]} {c["where"]} ({c["outline"]} outline)' for c in v['evidence']))
     say('NOT PROVEN ON THE PHONE:')
     for n, r in (('move time bonus', p['board_rules']['move_time_bonus_s']), ('touch conversion', p['board_rules']['touch_conversion']),
                  ('turn end conversion', p['board_rules']['turn_end_conversion']), ('badge', p['board_rules']['badge']), ('runes carry all effects', p['board_rules']['runes_carry_all_effects'])):

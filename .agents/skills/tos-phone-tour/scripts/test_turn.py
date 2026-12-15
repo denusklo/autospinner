@@ -1600,7 +1600,7 @@ class TurnTests(unittest.TestCase):
         nxt[445:454] = self.frame[445:454]   # no bar of the first defender
         return self.with_bar(nxt, 150, 400)
 
-    def run_arena_two_defenders(self, modes, solvers=None):
+    def run_arena_two_defenders(self, modes, solvers=None, extra=(), waves_read=True):
         plan = self.arena_waves_plan(modes, solvers)
         base = self.with_bar(self.frame, 100, 440)
         self.ref.unlink(); turn.save_png(self.ref, base)
@@ -1623,7 +1623,7 @@ class TurnTests(unittest.TestCase):
         self.args = [str(self.dir)]
         err = StringIO()
         with redirect_stderr(err):
-            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2')
+            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2', *(['--waves-read'] if waves_read else []), *extra)   # work order 90: the old tests are about what the plan vouches for: --waves-read
         return r, err.getvalue()
 
     def test_arena_plan_goes_on_with_the_next_defender_when_the_plan_says_ordinary(self):
@@ -1890,6 +1890,60 @@ class TurnTests(unittest.TestCase):
         rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
         self.assertEqual([x['wave'] for x in rows], [1, 2, 2])
         self.assertTrue(all('--first-combos=5+' in x['flags'] for x in rows[:2]), [x['flags'] for x in rows])   # the two planning steps (the last row is the stop)
+
+    def test_defender_name_prints_its_entry_for_the_first_wave_and_the_icon_entries_or_read_defender_for_the_others(self):
+        """Work order 90: --defender NAME prints the entry of the defender list for the first wave; the next wave prints what its icon points to, or READ_DEFENDER. Printing only."""
+        self.defender.side_effect = [defender.Reading('first_no', 'l', ['--first-wave-no=l'], 1.0, 0.1, 'crest'), defender.Reading('none', '', (), 1.0, 0.0, why='stub')] + [defender.Reading('none', '', (), 1.0, 0.0, why='stub')] * 6
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], extra=('--defender', '魯迪烏斯'))
+        self.assertIn('wave 1: DEFENDER_LIST first-no-colour', err)
+        self.assertRegex(err, r'wave 2: READ_DEFENDER: the icon of this defender is none')
+        rows = [json.loads(t) for t in Path(r['log']).read_text().splitlines()]
+        self.assertIn('--first-wave-no=l', rows[0]['flags'])   # the name added no flag and removed none: the icon reader decides
+
+    def test_a_name_whose_entry_contradicts_the_icon_flags_is_a_hand_off(self):
+        """Review 90 round 1 (Medium): 毛倡妓 reads clear_all:l by the icon; the entry says --first-wave-no=l. The tool must not plan the opposite of the entry."""
+        self.defender.return_value = defender.Reading('clear_all', 'l', ['--clear-all=l'], 1.0, 0.1, 'cross')
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], extra=('--defender', '毛倡妓'))
+        self.assertEqual((r['exit'], r['sent']), (2, 0), r)
+        self.assertIn('plan_handoff:defender_list_conflict:move-time-light', r['reason'])
+        self.assertIn('--clear-all=l', r['reason'])
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 0)
+
+    def test_a_wave_change_stops_the_loop_with_read_defender_unless_the_waves_are_declared_read(self):
+        """Work order 90 (item 2): after the move that kills wave 1 the next frame shows another defender: the loop stops BEFORE any move on it, prints WAVE_CHANGED and READ_DEFENDER, and
+        names the way on (--wave 2 --defender NAME). --waves-read (the plan lists every defender as read in the preview) is the old behaviour."""
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], waves_read=False)
+        self.assertEqual((r['exit'], r['sent']), (2, 1), r)
+        self.assertTrue(r['reason'].startswith('read_defender: wave 2 may carry another defender'), r['reason'])
+        self.assertIn('WAVE_CHANGED wave_changed=yes wave_seen=2', err)
+        self.assertIn('READ_DEFENDER: another defender may be on the screen', err)
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)   # only the move on wave 1
+
+    def test_waves_read_goes_on_across_a_wave_change_without_read_defender(self):
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])   # --waves-read is the default of this helper
+        self.assertEqual((r['sent'], r['reason']), (2, 'max_turns'), r)
+        self.assertNotIn('WAVE_CHANGED', err)   # (the defender list may still print READ_DEFENDER for an icon that it cannot name: information, not a stop)
+        self.assertNotIn('read_defender', r['reason'])
+
+    def test_waves_read_needs_an_arena_plan(self):
+        with self.assertRaisesRegex(ValueError, 'ARENA plan only'):
+            turn.options([str(self.dir), '--wave-ref', str(self.ref), '--waves-read'])
+
+    def test_defender_name_with_the_route_stop_stops_before_the_first_move(self):
+        self.defender.return_value = defender.Reading('unknown', '', (), 0.3, 0.1, why='stub')
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], extra=('--defender', '黑嘉嘉'))
+        self.assertEqual((r['exit'], r['sent']), (2, 0), r)
+        self.assertIn('plan_handoff:defender_list:disguise-runes', r['reason'])
+        self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 0)
+
+    def test_defender_needs_an_arena_plan_and_a_name_of_the_list(self):
+        plan = self.arena_plan()
+        with self.assertRaisesRegex(ValueError, 'no entry of that name'):
+            turn.options([str(self.dir), '--plan', str(plan), '--wave', '1', '--defender', '潔琪'])
+        a = turn.options([str(self.dir), '--plan', str(plan), '--wave', '1', '--defender', 'unlisted'])
+        self.assertEqual(a.defender, 'unlisted')
+        with self.assertRaisesRegex(ValueError, 'ARENA plan only'):
+            turn.options([str(self.dir), '--wave-ref', str(self.ref), '--defender', '洛基'])
 
     def test_a_plan_without_an_arena_does_not_read_a_defender_for_the_flags(self):
         self.solver()

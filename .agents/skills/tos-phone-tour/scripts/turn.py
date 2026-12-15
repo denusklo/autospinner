@@ -25,7 +25,11 @@ import route_limit
 import screen
 import stage_plan
 import status
+import defender_list
+import outline_play
+import special_cells
 import team_profile
+import wave_change
 import wave_id
 
 HERE = Path(__file__).resolve().parent
@@ -72,6 +76,8 @@ def options(args):
     p.add_argument('--dissolve-later', help='Work order 86: the shocked rune(s) of this move, cells COL,ROW or COL,ROW+COL,ROW (the enemy skill: a shocked rune that is not dissolved = no damage, and no first-batch group of its colour). The rune must dissolve in batch 2 or later; use with --first-wave-no X. The cell changes every turn, so it holds for ONE move: needs --max-turns 1 (autospin.js --dissolve-later; no stage-plan field).')
     p.add_argument('--team', dest='team_id', help='Work order 87: the team profile (teams/ID.json, `team_profile.py --help`): sets the route limit, the default solver flags and the move time default of the team, prints ONE TEAM line to the log. A stub, an incomplete profile (without --team-incomplete-ok) and a team with a touch rule that the solver cannot plan (hand_route) are refused. A plan may name its profile (team_profile).')
     p.add_argument('--use-team-ignores', action='store_true', help='Work order 87: relax a defender demand ONLY for the PROVEN ignores of the team profile (today: the greyed shape shield). Default: the strict demand. Needs --team or a plan with team_profile.')
+    p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop or hand (黑嘉嘉, sticky cells) stops the run before the first move. A defender that the list cannot name prints READ_DEFENDER.')
+    p.add_argument('--waves-read', action='store_true', help='Work order 90 (arena plan only): the operator read the skill text of EVERY defender of this tower in the preview (the plan lists them as ordinary): go on across a wave change. Default: the loop stops at every wave change (wave_changed=yes or unsure) with READ_DEFENDER, and the next run needs --defender NAME for the new wave.')
     p.add_argument('--team-incomplete-ok', action='store_true', help='Work order 87: accept a team profile whose text_complete is false (unread rules may apply).')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
@@ -124,6 +130,13 @@ def options(args):
         team_id = a.stage['team_profile']
     a.use_team_ignores = bool(a.use_team_ignores or (a.stage and a.stage.get('use_team_ignores')))
     if a.use_team_ignores and not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--use-team-ignores (and the plan field) works on an ARENA plan only: it relaxes a defender icon stop, and only the arena reads defender icons.')   # review 87 round 2: no silent no-op
+    if a.waves_read and not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--waves-read works on an ARENA plan only.')
+    a.defender_entry, a.defender_pending = None, a.defender   # work order 90: the entry of --defender (printed at the first planning step of the first wave) and whether it is still to be printed
+    if a.defender:
+        if not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--defender works on an ARENA plan only (the defender list is the list of arena defenders).')
+        import defender_list
+        try: defender_list.next_lines(None, a.defender)   # a name that no entry has stops here
+        except defender_list.ListError as e: raise ValueError(str(e)) from e
     a.team, a.team_route_limit = None, None
     if team_id:
         try: a.team = team_profile.for_tools(team_id, a.team_incomplete_ok)
@@ -1482,14 +1495,14 @@ def inspect_cells(frame, gallery, timeout, more=None):
     frozen, _ = frozen_marks(frame)       # work order 73: frozen runes (look + the user's answer) are passed as frozen marks
     shielded, _ = shield_marks(frame)     # work order 74: glass-shield runes (look + the user's answer); the decision of the wave is checked when the wave is planned
     try:
-        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells',
+        proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', *([outline_play.NODE_FLAG] if special_cells.OUTLINE_IGNORED is not None else []),   # work order 90
                        *[f for f in merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}) if f.startswith('--mark-cells=')]],
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
     check_position_cells(text, frame)
-    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS|BADGE_CELLS|BADGE_READ)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only); work order 85: BADGE_* name the eye-badge cells (the log of the one reader of the kind race_badge)
+    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS|BADGE_CELLS|BADGE_READ|OUTLINE_SEEN)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only); work order 85: BADGE_* name the eye-badge cells (the log of the one reader of the kind race_badge)
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#+,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])
@@ -1505,7 +1518,7 @@ def dry(frame, flags, timeout, log, min_total_combos=None, frozen=(), shielded=(
     # Node reads this exact image from stdin. It cannot capture another board in this mode.
     with log.open('xb') as f:
         try:
-            proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--raw-board-log', *flags],
+            proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--raw-board-log', *([outline_play.NODE_FLAG] if special_cells.OUTLINE_IGNORED is not None else []), *flags],   # work order 90: the outline of a shape shield that the team ignores
                           input=frame_input(frame), stdout=f, stderr=sp.STDOUT,
                           timeout=timeout, check=False)
         except sp.TimeoutExpired as e:
@@ -1682,7 +1695,8 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
         return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
                            combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn(),
-                           defender_note=defender.note_of(record.get('defender')) if ARENA else None)
+                           defender_note=defender.note_of(record.get('defender')) if ARENA else None,
+                           wave_info=wave_change.judge_frames(before_frame, frame).text() if ARENA and frame is not None and before_frame is not None else None)   # work order 90: wave_changed=yes|no|unsure
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
@@ -2110,6 +2124,29 @@ def confirm_empty(adb, reading, record):
     return later
 
 
+def outline_with_shocked(a):
+    """Review 90 round 1 (Medium): `--dissolve-later` (a shocked rune) on a board whose outline is played as an ordinary board is refused: no evidence exists for the pair."""
+    if getattr(a, 'dissolve_later', None) and special_cells.OUTLINE_IGNORED is not None:
+        raise Stop('outline_with_shocked_rune: --dissolve-later on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+
+
+def wave_outline(a):
+    """Work order 90: {wave: outline_play.Decision or None}, the decision of each wave of this run (kept on the options object)."""
+    if not hasattr(a, 'wave_outline'):
+        a.wave_outline = {}
+    return a.wave_outline
+
+
+def defender_listing(a, reading):
+    """Work order 90: print the entry of the defender list that the wave points to: the NAME of --defender for the first wave of the run, else the rule entries that the
+    icon label points to; READ_DEFENDER when neither names the defender. Printing only: nothing is added to the flags. Returns the entry of a NAME (else None)."""
+    name, a.defender_pending = getattr(a, 'defender_pending', None), None
+    lines, entry, ask = defender_list.next_lines(reading.label, name)
+    for text in lines:
+        drag.emit(sys.stderr, f'wave {a.wave}: ' + text if text.startswith(('DEFENDER_LIST', defender_list.READ)) else text)
+    return entry if name else None   # only the entry of a NAME (an icon entry is information)
+
+
 def defender_flags(a, frame, record, seen, adb=None):
     """Work order 72: the solver flags of the arena wave that FRAME shows. The defender's skill icon is read once per wave (defender.py, at the
     first planning step of the wave; the icon does not change inside a defender) and then decides: `none` or a kind with solver flags goes on
@@ -2118,6 +2155,7 @@ def defender_flags(a, frame, record, seen, adb=None):
     BEFORE any touch. One line per wave names the kind and the flags that were added."""
     reading = seen.get(a.wave)
     first = reading is None
+    name = getattr(a, 'defender_pending', None) if first else None   # work order 90: the defender the operator named (this wave only); defender_listing takes it
     if first:
         reading = defender.read(frame)
         if reading.confirm and adb is not None:
@@ -2137,8 +2175,24 @@ def defender_flags(a, frame, record, seen, adb=None):
             stop = False
             record['team_relax'] = relaxed.key
             if first: drag.emit(sys.stderr, relaxed.line())
+    outlines = wave_outline(a)
+    if first:   # work order 90 (item 1): the outline of a shape shield that the team ignores is played as an ordinary board (outline_play.decide: --use-team-ignores, the profile evidence, the shape defender)
+        decision, why = outline_play.decide(getattr(a, 'team', None), getattr(a, 'use_team_ignores', False), reading, name, frame)
+        outlines[a.wave] = decision
+        if decision is None and getattr(a, 'use_team_ignores', False) and reading.kind in ('puzzle', 'unknown'):
+            drag.emit(sys.stderr, 'OUTLINE not ignored: ' + why)
+    if stop and outlines.get(a.wave) is not None and reading.kind in ('puzzle', 'unknown'):
+        stop = False   # the shape defender is covered by the decision; every other stop kind stays
+        record['outline_play'] = outlines[a.wave].via
     if first:
         drag.emit(sys.stderr, reading.line().replace('DEFENDER ', f'DEFENDER wave {a.wave}/{len(a.stage["waves"])}: ', 1))
+        listed = defender_listing(a, reading)   # work order 90: the entry of the defender list as the next instruction (or READ_DEFENDER)
+        clash = defender_list.contradicts(listed, reading.flags) if listed is not None else []
+        if clash:   # review 90 round 1 (M): the name and the icon ask for different demands (毛倡妓: clear-all by the icon, first-wave-no by the text)
+            raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says {" ".join(listed["move"]["flags"])} and the icon reading adds {" ".join(clash)}; '
+                       'the icon is not the rule: play this wave with spin.sh and the flags of the entry, and KEEP every --total-combos=N+ of a side mark in the command (it is an added demand)')
+        if listed is not None and defender_list.stops(listed):
+            raise Stop(f'plan_handoff:defender_list:{listed["key"]}: the route of this defender is `{listed["move"]["route"]}`: ' + '; '.join(h['why'] for h in listed['hand_off']))
     if stop:
         raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else ''))
     try:
@@ -2150,6 +2204,14 @@ def defender_flags(a, frame, record, seen, adb=None):
 
 
 def run_turns(a, adb, output, profile, session):
+    """The loop of the fast turns (see _run_turns). Work order 90: the outline scope of special_cells ends with the run."""
+    try:
+        return _run_turns(a, adb, output, profile, session)
+    finally:
+        special_cells.OUTLINE_IGNORED = None
+
+
+def _run_turns(a, adb, output, profile, session):
     reader, gallery = screen.engine(), atlas(); library=None
     more = lambda: more_frames(adb)   # work order 80: further captures for the GO / END marks (mark_info)
     if a.stage and a.wave is None:
@@ -2174,6 +2236,10 @@ def run_turns(a, adb, output, profile, session):
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'arena-start.png',initial)
         data=scan(initial,reader)
         if hud_state(dict(data,transition=False),a,defer_floor=False)!='battle': raise Stop('not_a_settled_start')
+        if getattr(a, 'use_team_ignores', False) and getattr(a, 'team', None):   # work order 90: the first wave may carry the outline of a shape shield that the team ignores (the name of --defender, or the greyed plate)
+            first_outline, _ = outline_play.decide(a.team, True, defender.read(initial), getattr(a, 'defender', None), initial)
+            wave_outline(a)[a.wave] = first_outline
+            special_cells.OUTLINE_IGNORED = first_outline
         inspect_cells(initial,gallery,a.solver_seconds,more=more)  # an unsafe tile at the start stops before any plan
         ref=initial; book=None
     else:
@@ -2199,6 +2265,7 @@ def run_turns(a, adb, output, profile, session):
         audit_issue = None
         expired = False
         wave_at_start = wave_of_move = a.wave
+        special_cells.OUTLINE_IGNORED = wave_outline(a).get(a.wave)   # work order 90: the decision of the wave that is played (None = the outline stops as always)
         start = time.monotonic()
         try:
             with timed(record, 'ready'):
@@ -2236,9 +2303,17 @@ def run_turns(a, adb, output, profile, session):
                             # Work order 63 (A4): in an arena plan the next defender goes on when the plan says ordinary and the
                             # identity check passes (arena_next_wave); apply_wave stops with plan_handoff for agent, puzzle, freeze.
                             n = arena_next_wave(a, ref, frame, data, ref_hp, after_banner) if ARENA and str(e) in ARENA_NEW_WAVE_STOPS else None
-                            if n is None: raise
+                            if n is None:
+                                if ARENA and str(e) in ARENA_NEW_WAVE_STOPS:   # work order 90: the screen changed and the change is not a clean next wave: unsure, the operator reads the defender
+                                    drag.emit(sys.stderr, 'WAVE_CHANGED wave_changed=unsure: the enemy panel or the HUD changed and this is not a clean new wave')
+                                    drag.emit(sys.stderr, wave_change.read_lines(wave_change.Verdict('unsure', str(e)), dict(wave_seen=a.wave))[1])
+                                raise
                             said.add(a.wave)
                             drag.emit(sys.stderr, f"WAVE {a.wave}/{len(a.stage['waves'])} cleared moves={wave_moves.get(a.wave, 0)}")
+                            if not a.waves_read:   # work order 90: a new defender is on the screen: no move before the operator read it (--defender NAME on the next run, or --waves-read)
+                                drag.emit(sys.stderr, f'WAVE_CHANGED wave_changed=yes wave_seen={n}: the enemy line-up of wave {n} is not the one that was read')
+                                drag.emit(sys.stderr, wave_change.read_lines(wave_change.Verdict('yes', ''), dict(wave_seen=n))[1])
+                                raise Stop(f'read_defender: wave {n} may carry another defender than wave {a.wave}; long-press the enemy, read its text, run again with --wave {n} --defender NAME (or --waves-read when the plan lists every defender as read in the preview)')
                             apply_wave(a, n); require_hp_floor(data['hp'], a.min_hp_percent)
                             ref, ref_hp, ref_cd, previous_layout = frame, None, None, None
                             record.update(wave=n, flags=a.flags, wave_ref='arena: first settled frame of the wave')   # work order 68: the audit shows the flags of the wave that is played
@@ -2258,6 +2333,8 @@ def run_turns(a, adb, output, profile, session):
                     with timed(record, 'defender'):
                         wave_flags = defender_flags(a, frame, record, read_waves, adb)   # a stop here is before any touch
                     record['flags'] = wave_flags
+                    special_cells.OUTLINE_IGNORED = wave_outline(a).get(a.wave)
+                    outline_with_shocked(a)   # review 90 round 1 (M): two opened refusals never stack
                 if a.dissolve_later:   # work order 86: the shocked rune(s) of this move (the operator's reading); the solver plans their dissolve in batch 2 or later
                     wave_flags = [f for f in wave_flags if not f.startswith('--dissolve-later=')] + ['--dissolve-later=' + a.dissolve_later]
                     record['flags'] = wave_flags
@@ -2316,6 +2393,14 @@ def run_turns(a, adb, output, profile, session):
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
                     path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen, **shielded}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen or shielded else []), *([shielded] if shielded else []))   # the cells only when there are marks (a test double of dry() takes none)   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
+                    seen_outline = outline_play.outline_seen(plan.read_text(encoding='utf-8-sig')) if special_cells.OUTLINE_IGNORED is not None and plan.is_file() else None
+                    if seen_outline:   # work order 90: a border that the evidence does not cover stops before any touch; the log line names the decision
+                        try: special_cells.OUTLINE_IGNORED.check(seen_outline)
+                        except outline_play.Refusal as e: raise Stop(str(e)) from e
+                        record['outline_ignored'] = special_cells.OUTLINE_IGNORED.line(seen_outline)
+                        drag.emit(sys.stderr, record['outline_ignored'])
+                        with (output/'actions.log').open('a', encoding='utf-8') as f:
+                            print(stem, record['outline_ignored'], file=f)
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt'] or marked.get('plain'): check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
@@ -2333,14 +2418,12 @@ def run_turns(a, adb, output, profile, session):
                         raise Stop(str(e)) from e
                 with timed(record, 'plain_cells'):
                     if frozen:   # work order 73: the plan must prove that no frozen rune dissolves (special_cells.frozen_gate); the pixels of a frozen cell are no gallery match
-                        import special_cells
                         try:
                             frozen_notes = special_cells.frozen_gate(frame, path, plan.read_text(encoding='utf-8-sig'))
                         except special_cells.Refused as e:
                             raise Stop('frozen_refused:' + str(e)[:200]) from e
                         record['frozen_gate'] = frozen_notes
                     if shielded:   # work order 74: the plan must name the decision of the wave and prove it (special_cells.shield_gate)
-                        import special_cells
                         try:
                             shield_notes = special_cells.shield_gate(frame, path, plan.read_text(encoding='utf-8-sig'))
                         except special_cells.Refused as e:

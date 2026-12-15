@@ -6,6 +6,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
        [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R]
+       [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
 move. Inspect NAME.log and actions.log. Unknown or special runes need the user's answer (ask_user.py --help).
@@ -87,3 +88,37 @@ In a stage plan (`turn.py --plan`) `beam` and `max-path` are the FIRST search on
 
 TEAM PROFILE (work order 87; `team_profile.py --help`)
 `--team ID` takes the team profile `teams/ID.json`: its route limit is a CAP on the route in cells (never above what the move time allows), its default solver flags and move time apply where you typed nothing, `--combo-policy=off` when the profile says so. ONE `TEAM id=... | rules: ... | ignores: ...` line is printed and written to actions.log. A stub, a profile with text_complete false (unless `--team-incomplete-ok`) and a team whose touch rule the solver cannot plan (preset-tohka: the first 10 touched runes become the START type) stop with a message (`hand_route: ...`) before the phone is touched. The in-game move time bonus is not added to the move time of the tools. Not with a mechanic target (--l-groups, --squares, --colour-runes).
+
+ARENA DEFENDER LIST (work order 90)
+-----------------------------------
+`--defender NAME` (a name or key of `defender_list.py list`, or `unlisted`) says which defender the operator READ for this move (long-press the enemy). The entry of the arena defender list
+(`plans/arena/defenders.json`, validated by `defender_list.py`) is printed as the next instruction: the rule text as read, the icon, what the move must do with team 1-28 (flags), what the team
+ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. An entry with the route `stop` or `hand` (黑嘉嘉: the look of the runes is false;
+sticky cells) stops spin.sh before the capture. A name that no entry has is refused (exit 1). `--arena` alone prints, above the STATUS line, the rule entries that the icon of the frame after the
+move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
+
+OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
+---------------------------------------------------------------
+`spin.sh RUN NAME --team 1-28 --use-team-ignores [--defender NAME]` (names with Chinese letters work since review 90 round 1) plays a board with the silver outline of a 指定形狀盾 as an ordinary board (the shape is not followed) when ALL hold: the team profile has
+`outline_play` with phone evidence for the variant of the rule text (`team_profile.py show 1-28`), and the defender is the shape rule: the greyed shape plate of the icon (洛基), or the name the operator typed
+(`--defender 木法沙`: its greyed icon reads unknown). The node reader then reads the cells under the border (`--outline-ignored`) and EVERY cell must pass its own check as on any board: an unknown cell,
+a shocked rune or a badge of unsure colour stops the move as before (the outline must not hide a rune). A partial or ambiguous border (`puzzle_outline_uncertain`) passes only for a variant that has a
+partial case in the profile (strict yes, loose no). The log names the decision: `OUTLINE_IGNORED by profile 1-28, evidence ...` (also in actions.log). Other side rules still bind: pass the flag of the
+side mark (`--total-combos 6+`). Without the profile, the flag or the evidence the board is refused as before. Replay-proven on six recorded sends, NOT phone-proven for the new code: first live use
+below in the work order 90 report.
+
+WAVE CHANGE (work order 90; `wave_change.py`)
+After every move spin.sh adds `wave_changed=yes|no|unsure` and `wave_seen=N` to the STATUS line (the frame after the move against the reference frame of the move; the state is kept in the run folder,
+`wave-state.json`). `yes` = another enemy line-up or picture with full bars; `no` = the same bars and the same picture (the enemy may be damaged; `bar_changed=yes` = a second bar of the same enemy);
+`unsure` = a bar that cannot be read, a picture change between the limits, fewer bars with every survivor full, a counter step or a banner. After yes or unsure it prints WAVE_CHANGED and READ_DEFENDER above
+the STATUS line. In an arena run (`--arena` or `--defender`) the NEXT spin is refused before the capture (`read_defender: ...`) until you read the text of the enemy (long-press at (540,620)) and say
+what it is in a STEP OF ITS OWN: `status.py --capture --run RUN_DIR --defender NAME` (or `unlisted`). A `--defender` on the move itself never clears it (review 90: a fixed command line would pass every
+wave). A move that touched the phone leaves the same pending read until a frame after it is judged `no` (exit 3 has no STATUS line: the next spin is refused too). A result screen is `wave_changed=no`.
+No clock is used. LIMIT: two defenders in a row with the same picture and a full bar before and after (a move that killed the first) read `no`, the same as a move that did no damage; no recorded tower repeats a defender.
+
+SHOCKED RUNE ON A REAL FRAME (work order 90, item 4)
+`spin.sh RUN NAME --dissolve-later C,R --first-wave-no X [--defender NAME]` (電擊 + 首批消除X: 米基利, 琳叩斯, 波羅斯) plans the frame itself: the shocked rune plays as the colour X (give EXACTLY one colour in
+`--first-wave-no`), the search keeps the route out of the cell and makes the rune dissolve in batch 2 or later, the gate checks that the cell LOOKS shocked on the capture (white 0.26 or more with blue 0.10 or
+more) and leaves it out of the board comparison. `shocked_not_seen` = a dim phase of the sparks (the same send measured 0.22 on the reference frame and 0.31 on the gate capture): run the same command again, nothing
+was sent. Several shocked runes: `--dissolve-later C,R+C,R`, every shocked rune must be named (`shocked_unnamed`). Replay-proven on the sends of 12-15 (arena-1214/cmd a15b1w3 and a15b2w3), not phone-proven;
+`turn.py` does not do this yet.

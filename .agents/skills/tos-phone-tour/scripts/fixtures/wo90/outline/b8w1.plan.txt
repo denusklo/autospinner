@@ -1,0 +1,27 @@
+[TOS] SEALED_COLS=[] (inferred from thorn overlay)
+[TOS] BOARD — DETECTED
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Fire       | Water      | Light      | Heart      | Heart      | Dark       |
+[TOS] r1    | Light      | Light      | Dark       | Water      | Heart      | Light      |
+[TOS] r2    | Fire       | Wood       | Light      | Fire       | Water      | Fire       |
+[TOS] r3    | Wood       | Wood       | Fire       | Fire       | Dark       | Light      |
+[TOS] r4    | Light      | Dark       | Dark       | Water      | Dark       | Water      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] WORKERS=15 (beam sharded ~14/worker; --workers 1 for exact sequential)
+[TOS] MAX_MOVES=32 (route limit in cells from the caller; the solver never returns a longer route)
+[TOS] SOLVE ms=436 engine=DoraSolver start=2,2 moves=28 first=7 firstAttr=6 firstRunes=22 combos=8 chains=2 weight=43
+[TOS] PATH=2,2 2,3 1,3 1,2 2,2 3,2 3,3 3,4 4,4 4,3 4,2 5,2 5,1 5,0 4,0 4,1 3,1 2,1 2,0 1,0 1,1 0,1 0,2 1,2 1,1 2,1 3,1 4,1 5,1
+[TOS] BOARD — AFTER DRAG, BEFORE DISSOLVE
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS]       | c0         | c1         | c2         | c3         | c4         | c5         |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] r0    | Fire       | Light      | Water      | Heart      | Heart      | Heart      |
+[TOS] r1    | Fire       | Light      | Dark       | Water      | Dark       | Light      |
+[TOS] r2    | Fire       | Light      | Fire       | Fire       | Fire       | Light      |
+[TOS] r3    | Wood       | Wood       | Wood       | Water      | Water      | Light      |
+[TOS] r4    | Light      | Dark       | Dark       | Dark       | Dark       | Water      |
+[TOS]       +------------+------------+------------+------------+------------+------------+
+[TOS] FIRST_WAVE_CLEARED=0,0 0,1 0,2 1,0 1,1 1,2 3,0 4,0 5,0 5,1 5,2 5,3 2,2 3,2 4,2 0,3 1,3 2,3 1,4 2,4 3,4 4,4
+[TOS] DRY_RUN=1 (no touch sent)

@@ -314,7 +314,7 @@ def play_battle(session, folder, number, battle, ctx, live_options=False):
             work = Path(tempfile.mkdtemp(prefix='replay-turn-', dir=ctx['work']))
             profile = None if ctx.get('transport') == 'wifi' else (moves[index][1].get('profile') or None)
             dev = fake_device.FakeDevice(scenes[index:], serial=ctx['serial'], advance_on_drag=True)
-            args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12', '--solver-seconds', '120']   # no solver_timeout from a loaded machine
+            args = [str(work), '--plan', str(plan), '--wave', str(wave), '--max-turns', '12', '--solver-seconds', '120', '--waves-read']   # work order 90: the plan lists the defenders as read in the preview   # no solver_timeout from a loaded machine
             try:
                 result, text, ended = run_turns_main(args, dev, ctx, profile)
             except Exception as error:
@@ -395,7 +395,7 @@ def live_loops(session, folder, ctx):
         ref_name = Path(str(record.get('wave_ref') or '').replace(chr(92), '/')).name
         if (loop / 'arena-start.png').is_file() and plan is not None:
             frames = [loop / 'arena-start.png', loop / 'turn-001.png']
-            args = ['--plan', str(plan), '--wave', str(record.get('wave') or 1), '--max-turns', '1']   # work order 80: the wave of the saved loop (sat-1212 loops of wave 2 to 5)
+            args = ['--plan', str(plan), '--wave', str(record.get('wave') or 1), '--max-turns', '1', '--waves-read']   # work order 80: the wave of the saved loop (sat-1212 loops of wave 2 to 5)
             import cv2
             import defender
             if defender.read(cv2.imread(str(loop / 'arena-start.png'))).kind == 'time_cut':

@@ -2394,8 +2394,8 @@ async function mainSolve() {
   if (args.some(s => s.startsWith('--turn-frame') || s.startsWith('--spin-frame'))) {
     // This mode has no capture fallback, manual overrides, prompts or live options.
     if (!args.includes('--dry') || !args.includes(spinFrame ? '--spin-frame' : '--turn-frame') || !args.every(s =>
-      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log'] :
-        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb', '--work-log']).includes(s) ||
+      (spinFrame ? ['--dry', '--spin-frame', '--raw-board-log', '--no-final', '--work-log', '--outline-ignored'] :
+        ['--dry', '--turn-frame', '--raw-board-log', '--inspect-cells', '--cell-rgb', '--work-log', '--outline-ignored']).includes(s) ||
       (spinFrame && /^--(?:(?:start|end)=[0-5],[0-4]|shock-bases=[wfgldh](?:,[wfgldh])*)$/.test(s)) ||
       // Work order 44 (turn.py, from marks.py): pinned start/end of a GO/END shield, plain-colour override of the cells
       // under a known mark (GO, END, skull, no-entry sign, lock glow), blocked colour, soft-avoided colour.
@@ -2413,6 +2413,7 @@ async function mainSolve() {
     if (buf.length !== 1080 * 2340 * 4) throw Error('Incomplete turn frame');
     // Only a frame with no detected puzzle edges is eligible for ordinary play.
     const { detectOutline, detectBrackets } = require('./puzzle-outline');
+    const outlineIgnored = args.includes('--outline-ignored');
     try {
       const pixelAt = (x, y) => {
         const i = (1080 * y + x) * 4;
@@ -2423,12 +2424,20 @@ async function mainSolve() {
       if (brackets.size) console.log('[TOS] POSITION_CELLS=' + [...brackets].sort((a, b) => a - b).map(i => `${i % 6},${Math.floor(i / 6)}`).join(' ') + ' (yellow position brackets: information only, the runes inside play as their colour; the wave rule is a plan note)');
       const outline = detectOutline(pixelAt, { allowMissing: true, brackets });
       if (outline !== null) {
-        console.log(`[TOS] ABORT=puzzle_outline cells=${outline.join(',')}`);
-        return;
+        // Work order 90: --outline-ignored (turn.py / special_cells.py, only when the team profile has phone evidence that the team ignores
+        // the shape rule of this wave) does not stop: the cells are read below by the same reader and every cell must pass its own check.
+        if (!outlineIgnored) {
+          console.log(`[TOS] ABORT=puzzle_outline cells=${outline.join(',')}`);
+          return;
+        }
+        console.log(`[TOS] OUTLINE_SEEN=complete cells=${outline.join(',')}`);
       }
     } catch (e) {
-      console.log(`[TOS] ABORT=puzzle_outline_uncertain: ${e.message}`);
-      return;
+      if (!outlineIgnored) {
+        console.log(`[TOS] ABORT=puzzle_outline_uncertain: ${e.message}`);
+        return;
+      }
+      console.log(`[TOS] OUTLINE_SEEN=uncertain: ${e.message}`);
     }
     turnCells = readBoardFromScreen(true, {buf, w:1080, h:2340, off:0});
     for (const line of badgeLines(turnCells)) console.log(line);   // work order 85: before every ABORT or answer of this mode, so a caller reads the kind

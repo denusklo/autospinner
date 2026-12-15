@@ -435,6 +435,13 @@ class Relax(unittest.TestCase):
                 r = defender.Reading('puzzle', '', (), 0.95, 0.1, 'tpl', marks=marks, ignored=ignored)
                 self.assertIsNone(tp.relax(p, r, True))
                 with patch.object(defender, 'read', return_value=r), redirect_stderr(io.StringIO()):
+                    if label == 'combo floor side mark':
+                        # work order 90: the greyed plate WITH a combo side mark is the 洛基 wave of battles 3 and 4 (2026-12-15): the profile's outline_play has the phone evidence
+                        # (a plain move with 6 combos, the wave died), so the OUTLINE decision covers exactly this compound; relax() above still refuses it, and without the flag it stops
+                        turn.defender_flags(self.args(True), None, {}, {})
+                        with self.assertRaises(turn.Stop):
+                            turn.defender_flags(self.args(False), None, {}, {})
+                        continue
                     with self.assertRaises(turn.Stop):
                         turn.defender_flags(self.args(True), None, {}, {})
         lone = defender.Reading('puzzle', '', (), 0.95, 0.1, 'tpl', ignored=('puzzle:proven',))

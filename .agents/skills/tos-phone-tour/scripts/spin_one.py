@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 import re
 import subprocess
+from types import SimpleNamespace
 import sys
 import time
 
@@ -10,8 +11,11 @@ import numpy as np
 
 import drag
 import route_limit
+import outline_play
+import special_cells
 import team_profile
 import turn
+import wave_change
 
 
 SETTLE_SECONDS = 0.800
@@ -59,6 +63,27 @@ def apply_team(flags):
     return rest + add, profile, team_profile.route_limit(profile), team_profile.team_line(profile)
 
 
+def take_arena(flags):
+    """Work order 90: the arena options of spin.sh taken out of FLAGS (they are no solver flags): `--defender=NAME` (the defender the operator read; a name or key of
+    defender_list.py list, or `unlisted`), `--arena`, `--use-team-ignores`. Returns (rest, dict(defender, arena, use_ignores))."""
+    names = [s.partition('=')[2] for s in flags if s.startswith('--defender=')]
+    if len(names) > 1: raise ValueError('Use --defender once.')
+    rest = [s for s in flags if not s.startswith('--defender=') and s not in ('--arena', '--use-team-ignores')]
+    return rest, dict(defender=names[0] if names else None, arena='--arena' in flags or bool(names), use_ignores='--use-team-ignores' in flags)
+
+
+def named_defender(name):
+    """Work order 90: the entry of the defender list for the NAME the operator typed (printed as the next instruction). A name that no entry has is a ValueError
+    (before any device access); an entry with the route `stop` or `hand` stops the tool (turn.Stop) with its reason. Returns the entry, or None for `unlisted`."""
+    import defender_list
+    lines, entry, _ = defender_list.next_lines(None, name)
+    for text in lines:
+        print(text, flush=True)
+    if defender_list.stops(entry):
+        raise turn.Stop(f'plan_handoff:defender_list:{entry["key"]}: the route of this defender is `{entry["move"]["route"]}`: ' + '; '.join(h['why'] for h in entry['hand_off']))
+    return entry
+
+
 def start_end_marks(frame, options, adb):
     """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾); the gate before the touch then refuses it (review 80 round 1: the boards of two captures are never identical). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
     a mark seen in any capture counts, GO and END each at least once, never in two places) and the flags --start and --end (and the cells under the marks)
@@ -82,9 +107,89 @@ def start_end_marks(frame, options, adb):
     return dict(options=rest + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
 
 
+def outline_decision(team, arena, frame):
+    """Work order 90 (item 1): (Decision or None). The outline of a shape shield is played as an ordinary board only with --team and --use-team-ignores and a defender that is the
+    shape rule (the operator's --defender NAME, or the greyed plate of the icon): outline_play.decide. `--use-team-ignores` without a team is a ValueError (before the capture)."""
+    if arena['use_ignores'] and team is None:
+        raise ValueError('--use-team-ignores needs a team profile (--team ID).')
+    if not arena['use_ignores']:
+        return None
+    import defender
+    reading = defender.read(frame)
+    decision, why = outline_play.decide(team, True, reading, arena['defender'], frame)
+    if decision is None:
+        print('OUTLINE not ignored: ' + why, flush=True)
+    return decision
+
+
+def outline_options(options, outline):
+    """Review 90 round 1: the options of a move on an outline board. `--dissolve-later` (a shocked rune) is refused: an outline and a shocked rune are two opened refusals and no
+    evidence exists for the pair (the outline must be the ONLY special thing). The flags of the icon reading (the side mark of at least N combos gives --total-combos=N+) are merged
+    into the options: the plan must meet them (the solver aborts below the floor). Without a decision the options stay as they are."""
+    if not outline:
+        return options
+    if any(o.startswith('--dissolve-later=') for o in options):
+        raise turn.Stop('outline_with_shocked_rune: --dissolve-later on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+    if outline.flags:
+        import defender
+        try:
+            return defender.merge_flags(options, SimpleNamespace(flags=outline.flags))
+        except defender.Conflict as error:
+            raise turn.Stop(f'plan_handoff:defender_skill_conflict:outline: {error}') from error
+    return options
+
+
+def shocked_marks(options, frame):
+    """Work order 90 (item 4): the shocked runes of a --dissolve-later move (電擊 + 首批消除X: 米基利, 琳叩斯, 波羅斯). The operator names the cell(s) with --dissolve-later C,R and the colour X with
+    --first-wave-no X (exactly ONE colour). Each named cell must LOOK shocked on the frame (marks.find_shocked: white with blue lightning, the picture proves it), else the move is refused.
+    Returns ({cell: colour name}, [cells]); ({}, []) without --dissolve-later. The cell plays as that colour (the reader calls a shocked rune `Water^` and stops on it); the route never
+    enters it (the search of --dissolve-later keeps it out) and the gate (PreTouch.shocked) checks that again. Replay-proven on arena-1214/cmd/a15b1w3 and a15b2w3, not phone-proven."""
+    import marks
+    cells = [tuple(map(int, c.split(','))) for o in options if o.startswith('--dissolve-later=') for c in o.partition('=')[2].split('+')]
+    if not cells:
+        return {}, []
+    colours = [c for o in options if o.startswith('--first-wave-no=') for c in o.partition('=')[2].split(',')]
+    if len(colours) != 1:
+        raise turn.Stop('shocked_colour: a shocked rune is read as ONE colour: give --first-wave-no with exactly one colour letter (the colour that the enemy shocks), for example --first-wave-no=d')
+    seen = marks.find_shocked(frame)
+    lacking = [c for c in cells if c not in seen]
+    if lacking:
+        scores = marks.shock_scores(frame)
+        raise turn.Stop('shocked_not_seen: ' + ' '.join(f'{x},{y}' for x, y in lacking) + ' does not look shocked on this capture ('
+                        + '; '.join(f'white {scores[c][0]:.2f}, blue {scores[c][1]:.2f}' for c in lacking) + f'; the limits are white {marks.SHOCK_WHITE}, blue {marks.SHOCK_BLUE}). The sparks have phases: '
+                        'capture again (run the same command again, no move was sent); name only a rune that the picture shows shocked, else HAND')
+    unnamed = sorted(seen - set(cells), key=lambda c: (c[1], c[0]))
+    if unnamed:
+        raise turn.Stop('shocked_unnamed: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + ' also looks shocked: name every shocked rune with --dissolve-later C,R+C,R')
+    return {c: turn.NAMES[colours[0]] for c in cells}, cells
+
+
+def read_pending(folder, arena):
+    """Work order 90 (item 2): in an arena run (--arena or --defender) a move after a wave change (wave_changed=yes or unsure in the STATUS line of the move before) needs the
+    operator's reading of the defender: `--defender NAME` (or unlisted). Without it the tool refuses BEFORE any device access and prints READ_DEFENDER. With it the state of the
+    run folder is cleared. The state is only checked in arena mode: the same folder may hold other runs."""
+    if not arena['arena']:
+        return
+    state = wave_change.pending(folder)
+    if state:   # review 90 round 1 (M): a --defender on the move itself never clears it (a fixed command line would pass every wave); the read is a step of its own
+        raise turn.Stop('read_defender: ' + ' '.join(wave_change.read_lines(wave_change.Verdict('unsure', state.get('last', '')), state)[1:])
+                        + f' (the move before ended with: {state.get("last", "")})')
+
+
 def run(folder, name, flags):
+    """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move."""
+    try:
+        return _run(folder, name, flags)
+    finally:
+        special_cells.OUTLINE_IGNORED = None
+
+
+def _run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
+    flags, arena = take_arena(flags)   # work order 90: before any device access
+    entry = named_defender(arena['defender']) if arena['defender'] else None
+    read_pending(folder, arena)
     flags, team, team_cap, team_line = apply_team(flags)   # work order 87: before any device access
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()
@@ -104,6 +209,9 @@ def run(folder, name, flags):
         drag.capture_reference(adb, ref, expires)
         settled_at = time.monotonic() + SETTLE_SECONDS
         frame = drag.raw_frame(ref.read_bytes())
+        outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
+        special_cells.OUTLINE_IGNORED = outline
+        options = outline_options(options, outline)
         # Work order 52: an enhanced rune that the one-frame reader calls X^ (confirmed by turn.enhanced_marks) is passed as
         # its base colour; a real shock or any other special cell is not, and the solver stops as before.
         enhanced, enhanced_lines = turn.enhanced_marks(frame)
@@ -112,16 +220,25 @@ def run(folder, name, flags):
         turn.require_shield_decision(shielded, options)   # work order 74: shields on the board and no --shield-rule: stop before the solver (plan_handoff:shield_decision)
         route_marked = start_end_marks(frame, options, adb)   # work order 80: the GO and END marks (over three captures), flags and exempt cells
         options = route_marked['options']
+        shocked_colours, shocked = shocked_marks(options, frame)   # work order 90 (item 4): before the reader runs; a shocked rune of a --dissolve-later move plays as its colour
         info, info_lines, info_kinds = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
             for line in enhanced_lines + frozen_lines + shield_lines + ['NOTE ' + n for n in info_lines]:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
-        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log',
-               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**route_marked['exempt'], **info})]
+        cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *([outline_play.NODE_FLAG] if outline else []),
+               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**route_marked['exempt'], **info, **shocked_colours})]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
         return 1  # No touch. Exit 3 is reserved for an uncertain Python drag.
+    if outline:   # work order 90: the log line names the decision; a border that the evidence does not cover stops here (before any touch)
+        seen = outline_play.outline_seen(plan.read_text(encoding='utf-8-sig'))
+        outline.check(seen)
+        if seen:
+            line = outline.line(seen)
+            print(line, flush=True)
+            with (folder/'actions.log').open('a', encoding='utf-8') as note:
+                print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
     turn.check_position_cells(plan.read_text(encoding='utf-8-sig'), frame)   # work order 77 round 2: the reader and marks.py see the same bracket cells
     path, labels = turn.parse_plan(0, plan.read_text(encoding='utf-8-sig'), frozen=frozen, shielded=shielded)
     try:
@@ -133,8 +250,11 @@ def run(folder, name, flags):
     for cell, colour in info.items():   # work order 77: the plan must play the cell as the colour that was read (the loop variable is not `name`: that is the move name)
         if labels[cell[1] * 6 + cell[0]] != colour:
             raise turn.Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
+    for cell, colour in shocked_colours.items():   # the plan plays the shocked rune as the colour that was named, and the route never enters it
+        if labels[cell[1] * 6 + cell[0]] != colour or cell in path:
+            raise turn.Stop(f'plan_shocked_cell:{cell[0]},{cell[1]}')
     before = drag.board(frame)
-    accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
+    accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
                              spill=turn.spill_of(route_marked['marked']))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
@@ -143,7 +263,10 @@ def run(folder, name, flags):
         return 0
     def veto(live):
         # Only the exact board pixels already accepted by the solver and ordinary() can authorize DOWN.
-        if not np.array_equal(before, drag.board(live)):
+        if shocked:   # the shocked cells flicker: they are left out of the comparison (PreTouch.shocked proves that they look shocked and that the route avoids them)
+            if drag.changed_cells(before, drag.board(live), shocked):
+                raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
+        elif not np.array_equal(before, drag.board(live)):
             raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
 
     # Count solver time, but not reference or final-frame transfer, toward the settle interval.
@@ -154,7 +277,12 @@ def run(folder, name, flags):
         time.sleep(remaining)
     if not settled_at <= time.monotonic() < expires:
         raise drag.GuardRefusal('Final capture is outside the allowed interval. No touch.')
-    return drag.execute_plan(adb, folder, ref, plan, path, before, frame_veto=veto, expires=expires)
+    if arena['arena']:   # review 90 round 1 (High): from here on the wave may change; only a frame after the move that is judged `no` (status.py) clears it
+        wave_change.mark_touch(folder)
+    code = drag.execute_plan(adb, folder, ref, plan, path, before, animated=tuple(shocked), frame_veto=veto, expires=expires, shocked=tuple(shocked))
+    if arena['arena'] and code == 1:   # refused before the touch: nothing happened
+        wave_change.clear_touch(folder)
+    return code
 
 
 if __name__ == '__main__':

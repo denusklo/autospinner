@@ -562,5 +562,113 @@
    "note": "9 moves, 7 tool turns, one hand move (shape wave), HP 100 percent.",
    "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md"
   }
- ]
+ ],
+ "outline_play": {
+  "ignore_key": "shape-shield",
+  "note": "Work order 90. These are the seven outline boards that the commander played by hand on 2026-12-15 (battles 3 and 4 in the afternoon, battles 6 to 10 in the evening: the evening five are the 'five sends' of the work order): the plan was made from the board rows that the commander typed (cmd/NAME.board), the move was sent with the exception tool, the shape was NOT followed, and the wave died (actions.log of arena-1215). The outline column is what phone/puzzle-outline.js reads on the reference frame: complete = a closed outline, partial = it stops with puzzle_outline_uncertain. turn.py and spin.sh play such a board as an ordinary board ONLY with --team 1-28 --use-team-ignores and a defender that is the shape rule (the greyed icon, or --defender NAME with a variant listed here); a partial outline passes only for a variant that has a partial case here. Replay-proven, NOT phone-proven for the new code. b10w1 is the case that the tool REFUSES: the cell 3,2 is a badge of unsure colour (Badge?Heart/Light) and the commander typed it by eye; that is the intended stricter behaviour, the ignore itself is proven by the move that landed.",
+  "variants": [
+   {
+    "id": "loose",
+    "text": "需以指定的形狀消除相應數量的光符石 (可連同形狀外旁邊的符石消除) 才會對敵人造成攻擊傷害",
+    "defenders": [
+     "罪愆篡改 ‧ 洛基"
+    ],
+    "evidence": [
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 3 wave 2 (罪愆篡改 ‧ 洛基, Light shape, side mark of 6 combos)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b3w2.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b3w2.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b3/w2-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b3w2-after.png (frame after the move)"
+      ],
+      "move": "plain 23-step move, 6 combos (first batch 2), the shape was not followed; the wave died (B3 W2 dead by commander HAND)",
+      "outline": "complete"
+     },
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 4 wave 2 (罪愆篡改 ‧ 洛基, Light shape, side mark of 6 combos)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b4w2.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b4w2.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b4/w2-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b4w2-after.png (frame after the move)"
+      ],
+      "move": "plain 28-step move, 6 combos (first batch 1), the shape was not followed; the wave died (B4 W2 dead by commander HAND)",
+      "outline": "complete"
+     }
+    ]
+   },
+   {
+    "id": "strict",
+    "text": "需以與敵人相同屬性的符石，以指定的形狀消除 (不可連同形狀外旁邊的符石消除) 才會對敵人造成攻擊傷害",
+    "defenders": [
+     "獅吼震森 ‧ 木法沙"
+    ],
+    "evidence": [
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 6 wave 1 (獅吼震森 ‧ 木法沙, Wood shape)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b6w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b6w1.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b6/w1-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b6w1-after.png (frame after the move)"
+      ],
+      "move": "plain 26-step move, 7 combos (first batch 3), the shape was not followed; the wave died (B6 W1 dead by commander HAND)",
+      "outline": "partial"
+     },
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 7 wave 1 (獅吼震森 ‧ 木法沙)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b7w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b7w1.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b7/w1-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b7w1-after.png (frame after the move)"
+      ],
+      "move": "plain 21-step move, 6 combos (first batch 2), the shape was not followed; the wave died (B7 W1 dead by commander HAND)",
+      "outline": "complete"
+     },
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 8 wave 1 (獅吼震森 ‧ 木法沙)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b8w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b8w1.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b8/w1-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b8w1-after.png (frame after the move)"
+      ],
+      "move": "plain 28-step move, 8 combos (first batch 7), the shape was not followed; the wave died (B8 W1 dead by commander HAND)",
+      "outline": "partial"
+     },
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 9 wave 1 (獅吼震森 ‧ 木法沙)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b9w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b9w1.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b9/w1-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b9w1-after.png (frame after the move)"
+      ],
+      "move": "plain 27-step move, 6 combos (first batch 2), the shape was not followed; the wave died (B9 W1 dead by commander HAND)",
+      "outline": "partial"
+     },
+     {
+      "date": "2026-12-15",
+      "where": "arena battle 10 wave 1 (獅吼震森 ‧ 木法沙)",
+      "frames": [
+       "phone/screenshots/arena-1215/cmd/b10w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1215/cmd/b10w1.txt (plan of the move)",
+       "phone/screenshots/arena-1215/b10/w1-e.png (skill text)",
+       "phone/screenshots/arena-1215/cmd/b10w1-after.png (frame after the move)"
+      ],
+      "move": "plain 27-step move, 6 combos (first batch 1), the shape was not followed; the wave died (B10 W1 dead by commander HAND)",
+      "outline": "partial"
+     }
+    ]
+   }
+  ]
+ }
 }

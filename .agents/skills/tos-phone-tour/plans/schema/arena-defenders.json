@@ -1,0 +1,258 @@
+{
+ "type": "object",
+ "properties": {
+  "version": {
+   "type": "integer",
+   "enum": [
+    1
+   ]
+  },
+  "id": {
+   "type": "string",
+   "enum": [
+    "arena-defenders"
+   ]
+  },
+  "team": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+  },
+  "name": {
+   "type": "string",
+   "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+  },
+  "note": {
+   "type": "string",
+   "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+  },
+  "sources": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+   },
+   "minItems": 1
+  },
+  "entries": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "defender",
+       "rule"
+      ]
+     },
+     "names": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+      },
+      "minItems": 1
+     },
+     "rule_text": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+        },
+        "source": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "reading": {
+         "type": "string",
+         "enum": [
+          "frame",
+          "ocr",
+          "summary"
+         ]
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "text",
+        "source",
+        "reading"
+       ]
+      },
+      "minItems": 1
+     },
+     "icons": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+      },
+      "minItems": 0
+     },
+     "shape_variant": {
+      "type": "string",
+      "enum": [
+       "loose",
+       "strict"
+      ]
+     },
+     "move": {
+      "type": "object",
+      "properties": {
+       "route": {
+        "type": "string",
+        "enum": [
+         "tool",
+         "tool+hand",
+         "hand",
+         "stop"
+        ]
+       },
+       "flags": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^--[a-z][a-z0-9-]*(?:=[A-Za-z0-9:,.+_-]+)?$"
+        },
+        "minItems": 0
+       },
+       "status": {
+        "type": "string",
+        "enum": [
+         "phone-proven",
+         "text only",
+         "unproven"
+        ]
+       },
+       "instruction": {
+        "type": "string",
+        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+       },
+       "evidence": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+        },
+        "minItems": 0
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "route",
+       "flags",
+       "status",
+       "instruction",
+       "evidence"
+      ]
+     },
+     "ignores": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "item": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "profile_key": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "proven",
+          "greyed_only",
+          "proven_not",
+          "unknown"
+         ]
+        },
+        "evidence": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+         },
+         "minItems": 0
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "item",
+        "profile_key",
+        "status",
+        "evidence"
+       ]
+      },
+      "minItems": 0
+     },
+     "hand_off": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "case": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+        },
+        "why": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "case",
+        "why"
+       ]
+      },
+      "minItems": 0
+     },
+     "lessons": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+      },
+      "minItems": 0
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "key",
+     "kind",
+     "names",
+     "rule_text",
+     "icons",
+     "move",
+     "ignores",
+     "hand_off",
+     "lessons"
+    ]
+   },
+   "minItems": 1
+  }
+ },
+ "additionalProperties": false,
+ "required": [
+  "version",
+  "id",
+  "team",
+  "name",
+  "note",
+  "sources",
+  "entries"
+ ],
+ "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

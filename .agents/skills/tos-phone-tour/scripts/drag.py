@@ -321,7 +321,7 @@ def capture_reference(adb, out, deadline=None):
         dest.write(raw)
 
 
-USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."]   one guarded drag, sent at most once
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
@@ -357,6 +357,27 @@ def take_animated_option(args):
         raise ValueError('Duplicate animated cell.')
     cells = tuple(tuple(map(int, token.split(','))) for token in tokens)
     return args[:i] + args[i + 2:], cells
+
+
+SHOCKED_MAX = 12   # work order 89: the most shocked cells a plan may name (8 were seen: 諸神 W2). Unknown animation (--animated) stays at 6.
+
+
+def take_shocked_option(args):
+    """--shocked "c,r ..." (work order 89): 1 to SHOCKED_MAX cells that the enemy skill (電擊) shocks. Each must look shocked on the frame (special_cells.PreTouch.shocked),
+    the route may enter none, and the board comparison leaves them out (they flicker). Returns (args without the option, cells)."""
+    if '--shocked' not in args:
+        return args, ()
+    i = args.index('--shocked')
+    if args.count('--shocked') != 1 or i + 1 == len(args):
+        raise ValueError('Use --shocked once with one quoted list of cells.')
+    tokens = str(args[i + 1]).split()
+    if not 1 <= len(tokens) <= SHOCKED_MAX:
+        raise ValueError(f'List 1 to {SHOCKED_MAX} shocked cells.')
+    if not all(re.fullmatch(r'[0-5],[0-4]', token) for token in tokens):
+        raise ValueError('Invalid shocked cell. Use column,row, from 0,0 to 5,4.')
+    if len(set(tokens)) != len(tokens):
+        raise ValueError('Duplicate shocked cell.')
+    return args[:i] + args[i + 2:], tuple(tuple(map(int, token.split(','))) for token in tokens)
 
 
 def check_steps(path):
@@ -1212,6 +1233,10 @@ def main(args):
         capture_reference(adb_command(), Path(args[1]))
         return 0
     args, animated = take_animated_option(args)
+    args, shocked = take_shocked_option(args)
+    if set(animated) & set(shocked):
+        raise ValueError('A cell is either --animated or --shocked.')
+    animated = animated + shocked   # the route avoids them and the board comparison leaves them out; --shocked is also proven by the picture
     if args[:1] == ['--tap-test']:
         rest, spec = tap_tools.take_options(args[1:])
         if spec is None or len(rest) != 1:
@@ -1284,7 +1309,7 @@ def main(args):
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps)
+    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked)
 
 
 def touch_route_fits_move_time(adb, path, profile=None):
@@ -1299,7 +1324,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
 
 
-def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None):
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=()):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -1322,7 +1347,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
                 raise GuardRefusal(str(error)) from error
         if taps is not None or re.search(r'^\[TOS\] TOUCH_', plan_text, re.M):
             touch_route_fits_move_time(adb, path)   # H2 of the review: a longer route would be cut by the game at an unplanned cell
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text)
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:

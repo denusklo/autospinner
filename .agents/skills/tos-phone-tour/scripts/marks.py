@@ -261,6 +261,36 @@ def find_position(frame):
     return {cell: base_colour(frame, *cell) for cell in sorted(position_cells(frame), key=lambda c: (c[1], c[0]))}
 
 
+# Work order 89: a SHOCKED rune (電擊, 諸神 W2: 8 Light runes; arena defenders 波羅斯 and 琳叩斯): a rune turned white with blue lightning round it. Measured per 90x90 cell of
+# the 540x1170 frame: WHITE = share of pixels with S < 50 and V > 215, BLUE = share with H 100-130, S >= 80, V >= 190. The 8 shocked cells of gods-night/b/m32.ref.png and
+# the single shocked cells of arena-1214/b1c/s6.png (5,0), arena-1214b/b2/w2a.png (3,4) and arena-1214c/b3/w4-x.png (0,4) measure WHITE 0.28-0.47, BLUE 0.11-0.28;
+# no other cell of these four frames has WHITE >= 0.22 together with BLUE >= 0.08 (the nearest: WHITE 0.26 with BLUE 0.001, a plain enhanced Light rune; WHITE 0.17 with BLUE 0.26,
+# a glass shield). The lightning flickers: the same cell measured 0.28 in one gate capture and 0.43 in the next, so the limits sit below the lowest positive.
+SHOCK_WHITE = 0.22
+SHOCK_BLUE = 0.08
+
+
+def shock_scores(frame):
+    """{(x, y): (white share, blue share)} of every cell of the board."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    white = (s < 50) & (v > 215)
+    blue = (h >= 100) & (h <= 130) & (s >= 80) & (v >= 190)
+    out = {}
+    for y in range(5):
+        for x in range(6):
+            sl = (slice(90*y, 90*y + 90), slice(90*x, 90*x + 90))
+            out[(x, y)] = (float(white[sl].mean()), float(blue[sl].mean()))
+    return out
+
+
+def find_shocked(frame):
+    """The set of (x, y) cells that look shocked (white with blue lightning). A frame in the middle of a dissolve or a flash can read like it: the caller names the cells and
+    judges the rest (special_cells.PreTouch.shocked); this reading alone opens nothing."""
+    return {cell for cell, (white, blue) in shock_scores(frame).items() if white >= SHOCK_WHITE and blue >= SHOCK_BLUE}
+
+
 def find_locked(frame):
     """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
     wood, glowing = [], []

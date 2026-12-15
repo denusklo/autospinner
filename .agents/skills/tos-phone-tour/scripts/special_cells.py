@@ -92,6 +92,7 @@ ICED_HANDLINGS = ('must clear', 'clear only if useful', ORDINARY_HANDLING)   # w
 ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally; when it is not dissolved this turn it becomes frozen (冰封) at the end of the turn '
              'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
 BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye badge whose colour vote is not sure (phone/badge-runes.js)
+SHOCKED_MAX = 12   # work order 89: 8 shocked cells were seen (諸神 W2); the limit has headroom
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
                  'is a plan note, not a solver constraint')
@@ -298,7 +299,7 @@ def _no_badges():
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=()):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -317,6 +318,7 @@ class PreTouch:
         self.badger = badger if badger is not None else (badges_of if inspector is _REAL_INSPECT else (lambda frame: _no_badges()))
         self.badge_cells = None     # (accepted, refused) cells of the first capture of this gate: they must not change
         self.badge_last = None
+        self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
         self.badge_now = {}
         self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
 
@@ -388,6 +390,7 @@ class PreTouch:
         known |= self._enhanced(frame, flagged)
         known |= self._frozen(seen, flagged)
         known |= self._iced(frame, seen, flagged, found)  # work order 77: partly iced runes (凍結) play as their base colour
+        known |= self._shocked(frame)   # work order 89: named shocked cells, proven by the picture
         known |= self._position(frame, found, flagged, seen)  # work order 77: yellow position brackets are information only
         known |= self._kinds(frame, found, flagged, known, seen)
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
@@ -674,6 +677,33 @@ class PreTouch:
             detail = next(s.detail for s in seen.cells[cell] if s.state == 'iced')
             self._note(f'cell {cell[0]},{cell[1]}: {detail}; the user answered iced ({handling}); {ICED_NOTE}')
         return cells
+
+    def _shocked(self, frame):
+        """Work order 89 (item 5): the cells that the plan names as shocked (the enemy skill names 電擊; --shocked of drag.py, up to SHOCKED_MAX). Each named cell must LOOK
+        shocked on this frame (marks.find_shocked: white with blue lightning), no recognised shocked cell may stay unnamed, and the route enters none of them (a touch on a
+        shocked rune stops the move). Anything else is refused and named: unknown animation stays refused. Returns the named cells (they need no user answer).
+        Replay-proven only (frames of 2026-12-14 and 2026-12-15); never sent as a move with this many cells (see the report of work order 89)."""
+        import marks
+        if not self.shocked:
+            return set()   # an unnamed shocked cell is judged by the ordinary rules (the reader flags it, the user's answer is needed): nothing changes
+        if len(self.shocked) > SHOCKED_MAX:
+            raise Refused(f'{len(self.shocked)} shocked cells named, at most {SHOCKED_MAX}. No touch.')
+        seen = marks.find_shocked(frame)
+        scores = marks.shock_scores(frame)
+        lacking = [c for c in self.shocked if c not in seen]
+        if lacking:
+            raise Refused('Named as shocked but not recognised as shocked on this frame: ' + '; '.join(f'{x},{y} (white {scores[x, y][0]:.2f}, blue {scores[x, y][1]:.2f})' for x, y in lacking)
+                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}. Unknown animation stays refused. No touch.')
+        unnamed = sorted(seen - set(self.shocked), key=lambda c: (c[1], c[0]))
+        if unnamed:
+            raise Refused('Shocked cells that the plan does not name: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + '. Name every shocked cell with --shocked. No touch.')
+        if self.route:
+            entered = [c for c in self.shocked if c in set(self.route)]
+            if entered:
+                raise Refused('The route enters shocked cell(s) ' + ' '.join(f'{x},{y}' for x, y in entered) + ' (a touch on a shocked rune stops the move). No touch.')
+        self._note('shocked cells ' + ' '.join(f'{x},{y}' for x, y in sorted(self.shocked, key=lambda c: (c[1], c[0])))
+                   + ': named by the plan, each looks shocked (white with blue lightning), the route enters none of them; they flicker and are left out of the board comparison')
+        return set(self.shocked)
 
     def _position(self, frame, found, flagged, seen):
         """Work order 77: accept the runes inside yellow position brackets (state position): the user's answer (handling normal) exists and the plan's colour

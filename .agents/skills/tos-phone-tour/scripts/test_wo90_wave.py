@@ -170,9 +170,10 @@ class StatusLine(unittest.TestCase):
         a, b = FX / 'outline' / 'b3w2.png', FX / 'outline' / 'b6w1.png'
         with tempfile.TemporaryDirectory() as tmp:
             code, lines = self.run_status(a, '--run', tmp)
-            self.assertTrue(lines[-1].endswith('wave_changed=no wave_seen=1'), lines[-1])
+            self.assertIn(' wave_changed=no wave_seen=1', lines[-1])
             code, lines = self.run_status(b, '--run', tmp)   # another defender on the next frame
-            self.assertTrue(lines[-1].startswith('STATUS ') and lines[-1].endswith('wave_changed=yes wave_seen=2'), lines[-1])
+            self.assertTrue(lines[-1].startswith('STATUS ') and ' wave_changed=yes wave_seen=2' in lines[-1], lines[-1])
+            self.assertLess(lines[-1].index('wave_changed='), lines[-1].index('defender='), lines[-1])   # the defender fields stay last (older readers of the line)
             self.assertTrue(lines[0].startswith('WAVE_CHANGED wave_changed=yes wave_seen=2'), lines)
             self.assertTrue(any(l.startswith('READ_DEFENDER') for l in lines))
             self.assertEqual(sum(l.startswith('STATUS ') for l in lines), 1)

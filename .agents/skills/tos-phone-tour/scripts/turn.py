@@ -25,6 +25,7 @@ import route_limit
 import screen
 import stage_plan
 import status
+import defender_list
 import team_profile
 import wave_id
 
@@ -72,6 +73,7 @@ def options(args):
     p.add_argument('--dissolve-later', help='Work order 86: the shocked rune(s) of this move, cells COL,ROW or COL,ROW+COL,ROW (the enemy skill: a shocked rune that is not dissolved = no damage, and no first-batch group of its colour). The rune must dissolve in batch 2 or later; use with --first-wave-no X. The cell changes every turn, so it holds for ONE move: needs --max-turns 1 (autospin.js --dissolve-later; no stage-plan field).')
     p.add_argument('--team', dest='team_id', help='Work order 87: the team profile (teams/ID.json, `team_profile.py --help`): sets the route limit, the default solver flags and the move time default of the team, prints ONE TEAM line to the log. A stub, an incomplete profile (without --team-incomplete-ok) and a team with a touch rule that the solver cannot plan (hand_route) are refused. A plan may name its profile (team_profile).')
     p.add_argument('--use-team-ignores', action='store_true', help='Work order 87: relax a defender demand ONLY for the PROVEN ignores of the team profile (today: the greyed shape shield). Default: the strict demand. Needs --team or a plan with team_profile.')
+    p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop or hand (黑嘉嘉, sticky cells) stops the run before the first move. A defender that the list cannot name prints READ_DEFENDER.')
     p.add_argument('--team-incomplete-ok', action='store_true', help='Work order 87: accept a team profile whose text_complete is false (unread rules may apply).')
     for name in FLAGS:
         p.add_argument('--' + name, action='append')
@@ -124,6 +126,12 @@ def options(args):
         team_id = a.stage['team_profile']
     a.use_team_ignores = bool(a.use_team_ignores or (a.stage and a.stage.get('use_team_ignores')))
     if a.use_team_ignores and not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--use-team-ignores (and the plan field) works on an ARENA plan only: it relaxes a defender icon stop, and only the arena reads defender icons.')   # review 87 round 2: no silent no-op
+    a.defender_entry, a.defender_pending = None, a.defender   # work order 90: the entry of --defender (printed at the first planning step of the first wave) and whether it is still to be printed
+    if a.defender:
+        if not (a.stage and a.stage['kind'] == 'arena'): raise ValueError('--defender works on an ARENA plan only (the defender list is the list of arena defenders).')
+        import defender_list
+        try: defender_list.next_lines(None, a.defender)   # a name that no entry has stops here
+        except defender_list.ListError as e: raise ValueError(str(e)) from e
     a.team, a.team_route_limit = None, None
     if team_id:
         try: a.team = team_profile.for_tools(team_id, a.team_incomplete_ok)
@@ -2110,6 +2118,16 @@ def confirm_empty(adb, reading, record):
     return later
 
 
+def defender_listing(a, reading):
+    """Work order 90: print the entry of the defender list that the wave points to: the NAME of --defender for the first wave of the run, else the rule entries that the
+    icon label points to; READ_DEFENDER when neither names the defender. Printing only: nothing is added to the flags. Returns the entry of a NAME (else None)."""
+    name, a.defender_pending = getattr(a, 'defender_pending', None), None
+    lines, entry, ask = defender_list.next_lines(reading.label, name)
+    for text in lines:
+        drag.emit(sys.stderr, f'wave {a.wave}: ' + text if text.startswith(('DEFENDER_LIST', defender_list.READ)) else text)
+    return entry
+
+
 def defender_flags(a, frame, record, seen, adb=None):
     """Work order 72: the solver flags of the arena wave that FRAME shows. The defender's skill icon is read once per wave (defender.py, at the
     first planning step of the wave; the icon does not change inside a defender) and then decides: `none` or a kind with solver flags goes on
@@ -2139,6 +2157,9 @@ def defender_flags(a, frame, record, seen, adb=None):
             if first: drag.emit(sys.stderr, relaxed.line())
     if first:
         drag.emit(sys.stderr, reading.line().replace('DEFENDER ', f'DEFENDER wave {a.wave}/{len(a.stage["waves"])}: ', 1))
+        listed = defender_listing(a, reading)   # work order 90: the entry of the defender list as the next instruction (or READ_DEFENDER)
+        if listed is not None and defender_list.stops(listed):
+            raise Stop(f'plan_handoff:defender_list:{listed["key"]}: the route of this defender is `{listed["move"]["route"]}`: ' + '; '.join(h['why'] for h in listed['hand_off']))
     if stop:
         raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else ''))
     try:

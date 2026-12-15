@@ -1,0 +1,38 @@
+{
+ "b3w2": {
+  "defender": "洛基",
+  "variant": "loose",
+  "note": "12-15 battle 3 wave 2, Light shape, side mark 6 COM (4 turns); outline complete (ABORT=puzzle_outline)",
+  "source": "phone/screenshots/arena-1215/cmd/b3w2.ref.raw (+ .board, .txt)"
+ },
+ "b4w2": {
+  "defender": "洛基",
+  "variant": "loose",
+  "note": "12-15 battle 4 wave 2, Light shape, side mark 6 COM; outline complete",
+  "source": "phone/screenshots/arena-1215/cmd/b4w2.ref.raw (+ .board, .txt)"
+ },
+ "b6w1": {
+  "defender": "木法沙",
+  "variant": "strict",
+  "note": "12-15 battle 6 wave 1, Wood shape; ABORT=puzzle_outline_uncertain",
+  "source": "phone/screenshots/arena-1215/cmd/b6w1.ref.raw (+ .board, .txt)"
+ },
+ "b7w1": {
+  "defender": "木法沙",
+  "variant": "strict",
+  "note": "12-15 battle 7 wave 1, Wood shape; ABORT=puzzle_outline cells=4,10,16,22,28",
+  "source": "phone/screenshots/arena-1215/cmd/b7w1.ref.raw (+ .board, .txt)"
+ },
+ "b8w1": {
+  "defender": "木法沙",
+  "variant": "strict",
+  "note": "12-15 battle 8 wave 1, Wood shape; the outline reads as ambiguous (puzzle_outline_uncertain)",
+  "source": "phone/screenshots/arena-1215/cmd/b8w1.ref.raw (+ .board, .txt)"
+ },
+ "b9w1": {
+  "defender": "木法沙",
+  "variant": "strict",
+  "note": "12-15 battle 9 wave 1, Wood shape (the sixth send; the work order counts five)",
+  "source": "phone/screenshots/arena-1215/cmd/b9w1.ref.raw (+ .board, .txt)"
+ }
+}

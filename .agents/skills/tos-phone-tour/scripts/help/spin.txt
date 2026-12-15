@@ -6,6 +6,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
        [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R]
+       [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
 move. Inspect NAME.log and actions.log. Unknown or special runes need the user's answer (ask_user.py --help).
@@ -87,3 +88,11 @@ In a stage plan (`turn.py --plan`) `beam` and `max-path` are the FIRST search on
 
 TEAM PROFILE (work order 87; `team_profile.py --help`)
 `--team ID` takes the team profile `teams/ID.json`: its route limit is a CAP on the route in cells (never above what the move time allows), its default solver flags and move time apply where you typed nothing, `--combo-policy=off` when the profile says so. ONE `TEAM id=... | rules: ... | ignores: ...` line is printed and written to actions.log. A stub, a profile with text_complete false (unless `--team-incomplete-ok`) and a team whose touch rule the solver cannot plan (preset-tohka: the first 10 touched runes become the START type) stop with a message (`hand_route: ...`) before the phone is touched. The in-game move time bonus is not added to the move time of the tools. Not with a mechanic target (--l-groups, --squares, --colour-runes).
+
+ARENA DEFENDER LIST (work order 90)
+-----------------------------------
+`--defender NAME` (a name or key of `defender_list.py list`, or `unlisted`) says which defender the operator READ for this move (long-press the enemy). The entry of the arena defender list
+(`plans/arena/defenders.json`, validated by `defender_list.py`) is printed as the next instruction: the rule text as read, the icon, what the move must do with team 1-28 (flags), what the team
+ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. An entry with the route `stop` or `hand` (黑嘉嘉: the look of the runes is false;
+sticky cells) stops spin.sh before the capture. A name that no entry has is refused (exit 1). `--arena` alone prints, above the STATUS line, the rule entries that the icon of the frame after the
+move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.

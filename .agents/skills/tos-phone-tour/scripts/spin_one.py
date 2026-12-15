@@ -59,6 +59,27 @@ def apply_team(flags):
     return rest + add, profile, team_profile.route_limit(profile), team_profile.team_line(profile)
 
 
+def take_arena(flags):
+    """Work order 90: the arena options of spin.sh taken out of FLAGS (they are no solver flags): `--defender=NAME` (the defender the operator read; a name or key of
+    defender_list.py list, or `unlisted`), `--arena`, `--use-team-ignores`. Returns (rest, dict(defender, arena, use_ignores))."""
+    names = [s.partition('=')[2] for s in flags if s.startswith('--defender=')]
+    if len(names) > 1: raise ValueError('Use --defender once.')
+    rest = [s for s in flags if not s.startswith('--defender=') and s not in ('--arena', '--use-team-ignores')]
+    return rest, dict(defender=names[0] if names else None, arena='--arena' in flags or bool(names), use_ignores='--use-team-ignores' in flags)
+
+
+def named_defender(name):
+    """Work order 90: the entry of the defender list for the NAME the operator typed (printed as the next instruction). A name that no entry has is a ValueError
+    (before any device access); an entry with the route `stop` or `hand` stops the tool (turn.Stop) with its reason. Returns the entry, or None for `unlisted`."""
+    import defender_list
+    lines, entry, _ = defender_list.next_lines(None, name)
+    for text in lines:
+        print(text, flush=True)
+    if defender_list.stops(entry):
+        raise turn.Stop(f'plan_handoff:defender_list:{entry["key"]}: the route of this defender is `{entry["move"]["route"]}`: ' + '; '.join(h['why'] for h in entry['hand_off']))
+    return entry
+
+
 def start_end_marks(frame, options, adb):
     """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾); the gate before the touch then refuses it (review 80 round 1: the boards of two captures are never identical). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
     a mark seen in any capture counts, GO and END each at least once, never in two places) and the flags --start and --end (and the cells under the marks)
@@ -85,6 +106,8 @@ def start_end_marks(frame, options, adb):
 def run(folder, name, flags):
     if not folder.is_dir() or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', name):
         raise ValueError('Expected a run directory and a simple spin name.')
+    flags, arena = take_arena(flags)   # work order 90: before any device access
+    entry = named_defender(arena['defender']) if arena['defender'] else None
     flags, team, team_cap, team_line = apply_team(flags)   # work order 87: before any device access
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
     adb = drag.adb_command()

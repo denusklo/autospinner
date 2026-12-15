@@ -349,6 +349,8 @@ def main(argv=None):
     p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave= above).')
     p.add_argument('--plan-log', type=Path, help='Solver log of the move (for combos_planned=).')
     p.add_argument('--also', type=Path, nargs='*', default=[], help='More frames of the post-drag sequence (for combos_seen=).')
+    p.add_argument('--arena', action='store_true', help='Work order 90: an arena battle: print the entry of the defender list (defender_list.py) that the icon points to, or READ_DEFENDER, above the STATUS line.')
+    p.add_argument('--defender', metavar='NAME', help='Work order 90: the defender the operator read (a name or key of defender_list.py list, or unlisted): its entry is printed above the STATUS line.')
     a = p.parse_args(argv)
     if a.capture == (a.frame is not None):
         p.error('Give FRAME or --capture.')
@@ -358,8 +360,30 @@ def main(argv=None):
     before = load(a.ref) if a.ref else None
     text = a.plan_log.read_text(encoding='utf-8-sig', errors='replace') if a.plan_log and a.plan_log.is_file() else None
     wave, total = a.wave or (None, None)
-    print(build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text,
-                also=[small_frame(load(path)) for path in a.also], charged_on=a.charged))
+    notes = []
+    if a.defender:   # a name that no entry has stops here, before the state of the run folder is touched
+        import defender_list
+        try:
+            defender_list.next_lines(None, a.defender)
+        except defender_list.ListError as error:
+            print(error, file=sys.stderr)
+            return 2
+    status_line = build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text,
+                        also=[small_frame(load(path)) for path in a.also], charged_on=a.charged)
+    if a.arena or a.defender:   # work order 90: the defender list prints the next instruction; READ_DEFENDER when it cannot name the defender
+        import defender_list
+        label = re.search(r' defender=(\S+)', status_line)
+        try:
+            listed, _, ask = defender_list.next_lines(label[1] if label else None, a.defender)
+        except defender_list.ListError as error:
+            print(error, file=sys.stderr)
+            return 2
+        if ask and any(n.startswith('READ_DEFENDER') for n in notes):
+            listed = []   # the wave signal already says it
+        notes.extend(listed)
+    for note in notes:
+        print(note)
+    print(status_line)   # the STATUS line stays the LAST line (spin.sh reads it with tail -n 1)
     return 0
 
 

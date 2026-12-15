@@ -289,10 +289,7 @@
       "route": "two-phase",
       "solver": {},
       "kills": true,
-      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line)",
-      "launch_flags": {
-       "min_groups": 1
-      }
+      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line)"
      }
     ],
     "hand": [],

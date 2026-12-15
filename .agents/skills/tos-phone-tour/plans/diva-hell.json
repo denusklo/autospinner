@@ -276,7 +276,7 @@
       },
       "kills": false,
       "expect": "~63兆 left, freeze 1 of 2 moves",
-      "note": "Bank: slots 2 and 6 were kept charged by m92."
+      "note": "Bank: slots 2 and 6 were kept charged by m92. Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
      },
      {
       "bar": 2,
@@ -289,7 +289,8 @@
       "route": "two-phase",
       "solver": {},
       "kills": true,
-      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line)"
+      "expect": "bar 2 dead inside the 2 frozen moves (100 percent line)",
+      "note": "Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
      }
     ],
     "hand": [],
@@ -382,7 +383,7 @@
        "min_groups": 1,
        "tap_short_max": 3
       },
-      "note": "If only 2 can launch: do not move, tell the commander."
+      "note": "If only 2 can launch: do not move, tell the commander. Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
      }
     ],
     "hand": [],
@@ -504,7 +505,7 @@
       },
       "kills": true,
       "expect": "dead in 1 move (m97: 117 of 120 cells, first batch 4 combos)",
-      "note": "--touch-route --touch-hearts 0:0,1:0,5:c --touch-target 100 --touch-steps 120 --first-combos=3+ --start GO --end END"
+      "note": "--touch-route --touch-hearts 0:0,1:0,5:c --touch-target 100 --touch-steps 120 --first-combos=3+ --start GO --end END Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
      }
     ],
     "hand": [
@@ -530,10 +531,10 @@
    ],
    "mode": "agent",
    "solver": {},
-   "min_hp_percent": 50,
+   "min_hp_percent": 60,
    "untouchable": [],
    "skills_to_use": [],
-   "note": "304兆 = 3 launches + ~29兆 normal damage (令音 ATK x3). Must die in ONE move at full HP with an all-Light first batch.",
+   "note": "304兆 = 3 launches + normal damage (令音 ATK x3). Must die in ONE move. The kill takes HP by the 深淵滅 gauge: run 1 m99 cost 0 (gauge -300% after the 30-Light batch), but run 2 m118 went 300% -> 0% -> 50% (the cascades) and the kill cost 50% of max HP (2,305,170 -> 1,152,585). Start the move at 60% HP or more and never kill below that.",
    "heart": {
     "bars": [
      {
@@ -548,7 +549,8 @@
       ],
       "danger": [
        "a kill at gauge over the HP percent = GAME OVER",
-       "a Dark rune in the first batch raises the gauge"
+       "a Dark rune in the first batch raises the gauge",
+       "the kill cost is NOT always 0: 50% of max HP in run 2 (m118), about 30% in the free stage test"
       ],
       "note": "hits is the number of launches; the 4th 100兆 is the normal damage of 令音 ATK x3"
      }
@@ -576,18 +578,18 @@
       "route": "two-phase",
       "solver": {},
       "kills": true,
-      "expect": "banner 3 x 100兆 + normal; gauge -300% after the 30-Light batch; kill costs 0 (m99). m98 landed 2 of 3 launches (banner 200兆): then cast 鏖殺公 on a plain Light rune again and move once more",
+      "expect": "banner 3 x 100兆 + normal; the gauge goes down with the 30 Light runes (-300% in m99) and the cascades can raise it again (run 2: 0% -> 50%): the kill costs the gauge percent of max HP. If fewer than 3 launches land (m98: banner 200兆, slot 2 missed; m138: slot 1 missed): STOP, do not cast or move again, report the banner and the portraits",
       "launch_flags": {
        "min_groups": 1,
        "tap_short_max": 3
       },
-      "note": "Surest members first: 2,1,6."
+      "note": "Run 1 order 2,1,6. The missed tap was the SECOND tap both times (m98 order 1,2,6: slot 2; m138 order 2,1,6: slot 1); the cause is not known, so the order does not prevent it. W6 did not attack after m98 (no sleep icon seen; the reason is unknown): do not count on it."
      }
     ],
     "hand": [],
     "stop": [
-     "Hits fewer than planned: stop and report (m98).",
-     "No kill attempt at low HP after the 90% attack: heal first."
+     "Fewer launches than planned: stop and report (m98, m138); no second cast, no second move.",
+     "No kill attempt below 60% HP (the kill can cost 50% of max HP): heal first (Hearts, 冰結傀儡 RCV x4)."
     ]
    }
   },
@@ -731,7 +733,8 @@
       "route": "two-phase",
       "solver": {},
       "kills": true,
-      "expect": "BOSS dead: stage cleared (m103)"
+      "expect": "BOSS dead: stage cleared (m103)",
+      "note": "Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
      }
     ],
     "hand": [],

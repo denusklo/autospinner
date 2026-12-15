@@ -264,10 +264,13 @@ def find_position(frame):
 # Work order 89: a SHOCKED rune (電擊, 諸神 W2: 8 Light runes; arena defenders 波羅斯 and 琳叩斯): a rune turned white with blue lightning round it. Measured per 90x90 cell of
 # the 540x1170 frame: WHITE = share of pixels with S < 50 and V > 215, BLUE = share with H 100-130, S >= 80, V >= 190. The 8 shocked cells of gods-night/b/m32.ref.png and
 # the single shocked cells of arena-1214/b1c/s6.png (5,0), arena-1214b/b2/w2a.png (3,4) and arena-1214c/b3/w4-x.png (0,4) measure WHITE 0.28-0.47, BLUE 0.11-0.28;
-# no other cell of these four frames has WHITE >= 0.22 together with BLUE >= 0.08 (the nearest: WHITE 0.26 with BLUE 0.001, a plain enhanced Light rune; WHITE 0.17 with BLUE 0.26,
+# no other cell of these four frames has WHITE >= 0.26 together with BLUE >= 0.10 (the nearest: WHITE 0.26 with BLUE 0.001, a plain enhanced Light rune; WHITE 0.17 with BLUE 0.26,
 # a glass shield). The lightning flickers: the same cell measured 0.28 in one gate capture and 0.43 in the next, so the limits sit below the lowest positive.
-SHOCK_WHITE = 0.22
-SHOCK_BLUE = 0.08
+# Review 89 round 2 (M3): a Water rune under a white 連環光牢 beam (gods-night/b/m39: white 0.26-0.27, blue 0.080-0.082) and one inside a white puzzle outline (gods-night/pc/t1c, w9g:
+# white 0.22-0.25, blue 0.34) read as shocked with the first limits (0.22 and 0.08); with 0.26 and 0.10 none of the beam, outline and static frames of the phone folders listed in the
+# tests does, and the 11 shocked cells above keep their margin (lowest positive: white 0.279, blue 0.113).
+SHOCK_WHITE = 0.26
+SHOCK_BLUE = 0.10
 
 
 def shock_scores(frame):

@@ -1238,6 +1238,8 @@ def main(args):
         return 0
     args, animated = take_animated_option(args)
     args, shocked = take_shocked_option(args)
+    if animated and shocked:
+        raise ValueError('Use --animated (unknown animation) or --shocked (the picture proves it), not both: up to 18 cells would be out of the board comparison.')
     if set(animated) & set(shocked):
         raise ValueError('A cell is either --animated or --shocked.')
     animated = animated + shocked   # the route avoids them and the board comparison leaves them out; --shocked is also proven by the picture

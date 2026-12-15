@@ -4,7 +4,7 @@
   heart_run.py PLAN --replay RUN_DIR --moves N,N,...   DRY mode: derive the planner flags of every move from the plan and compare them with the recorded plans
                                                 (RUN_DIR/mN.plan, mN.taptest: gods-night/b); every difference is printed, exit 1 when there is one
   heart_run.py PLAN --gauge FRAME               read the 悸動 number of a battle frame (OCR of the heart-ring number under the enemy)
-  heart_run.py PLAN --play RUN_DIR --prep-frame FRAME [--send]   the live loop (see below); without --send it only prints the commands
+  heart_run.py PLAN --play RUN_DIR --prep-frame FRAME [--start N]   the loop in its PRINT-ONLY form (see below); --send is refused
 
 PLAN is a plan id (diva-hell) or a path. The plan carries (stage_plan.py, fields `engine` and `heart`): casts, hearts (the bank), launch slots and order, flags, hand reasons
 and stop rules; the team profile teams/1-29.json carries the engine facts. The tool never sends a cast: a portrait tap and a selection prompt stay with the operator.
@@ -12,7 +12,7 @@ and stop rules; the team profile teams/1-29.json carries the engine facts. The t
 The live loop, per move: (1) print the next cast as an instruction and wait; (2) capture a fresh frame and check that it shows the board that the cast makes (the colours
 come from the cell reader and the badge reader; a cell that cannot be read is a HAND hand-off naming the cells); (3) read the 悸動 gauge and stop below the plan's floor when
 a cast comes next; (4) plan the two-phase route with `node phone/autospin.js --board B --dry --raw-board-log ...` (the bank of the plan; the operator may pass `--hearts a/b/c`);
-(5) check the plan (MISS, budget, drag.py --plan-test and --tap-test); (6) with --send only: `drag.py RUN REF PLAN --launch-slots ...` once, never again; (7) print the
+(5) check the plan (MISS, budget, drag.py --plan-test and --tap-test); (6) the commander sends by hand (`--send` is refused: that path was never run and was removed); (7) print the
 launch result (launched=n/m, still_charged) and ONE STATUS line; (8) stop on every stop rule. First live use: a free custom stage or the real stage with the commander watching.
 """
 import argparse
@@ -106,7 +106,10 @@ def instruction(plan, wave_no, move_index):
     heart = wave['heart']
     move = heart['moves'][move_index - 1]
     bar = next(b for b in heart['bars'] if b['bar'] == move['bar'])
-    lines = [f"WAVE {wave_no} bar {bar['bar']} ({bar['hp_trillions']}兆, {bar['hits']} hits, {bar['enemies']} enemy): move {move_index} of {len(heart['moves'])}"]
+    lines = [f"WAVE {wave_no} bar {bar['bar']} ({bar['hp_trillions']}兆, {bar['hits']} hits, {bar['enemies']} enemy): move {move_index} of {len(heart['moves'])}; HP floor of the wave {wave['min_hp_percent']}%",
+             f"  wave note: {wave['note']}"]
+    for danger in bar.get('danger', []):
+        lines.append(f'  DANGER: {danger}')
     for v in heart.get('variants', []):
         lines.append(f"  variant: {v['label']}: " + '; '.join(v['rules']))
     if move['casts']:
@@ -118,6 +121,8 @@ def instruction(plan, wave_no, move_index):
     lines.append(f"  hearts (columns 0/1/5) the planner starts from: {move['hearts']}; target {move['target']}; route {move['route']}")
     lines.append(f"  launch slots in order: {','.join(map(str, move['launch']))}" + (f" ({'; '.join(f'{k}={v}' for k, v in move['launch_flags'].items())})" if move.get('launch_flags') else ''))
     lines.append(f"  expect: {move['expect']}" + ('  [KILLS]' if move['kills'] else ''))
+    if move.get('note'):
+        lines.append(f"  move note: {move['note']}")
     for h in move.get('hand', []) + heart.get('hand', []):
         lines.append(f'  HAND: {h}')
     for s in heart.get('stop', []):
@@ -290,84 +295,63 @@ def run_cmd(cmd, **kw):
     return sp.run(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, cwd=ROOT, **kw)
 
 
-def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, out=print, ask=input):
-    """The loop. Every step prints what it does. Raises Stop on a stop rule. Without SEND no drag is sent (the commands are printed)."""
+def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, out=print, ask=input, start=1, allow_incomplete=False):
+    """The loop in its PRINT-ONLY form (review 89 round 2, M2): it checks the team, reads the frame and the gauge, checks the board that the cast makes and prints the planner and drag
+    commands of each move; it never sends. SEND is refused: the send path was never run, not even on the fake phone, and it was removed. The commander runs the printed commands
+    (autospin.js, touch_budget.py, drag.py --plan-test, --tap-test, drag.py with the launch slots). START is the 1-based number of the move to begin with (a run is entered at a later move
+    too). HEARTS (a/b/c) is what the operator sees; without it the plan's hearts of the move are used (the plan carries the bank)."""
+    if send:
+        raise Stop('--send is refused: the send path of this loop was never run (not on a phone, not on the fake phone) and does not exist. Run the printed commands by hand.')
     if not os.environ.get('TOS_SERIAL'):
         raise Stop('TOS_SERIAL is not set: pin the phone first (the tool never picks a device)')
-    profile = team_profile.load(team_profile.path_of(plan['team_profile']))
+    try:
+        profile = team_profile.resolve(plan['team_profile'], allow_incomplete=allow_incomplete)   # a stub or an incomplete profile refuses, as turn.py --team does
+    except team_profile.TeamError as error:
+        raise Stop(f'{error} (--team-incomplete-ok is the commander\'s decision)') from error
     check = team_profile.check_frame(profile, prep_frame)   # the 戰鬥準備 frame that the operator saved before the entry: team label, leader skill, portraits, helper
     out('TEAM CHECK ' + json.dumps(check, ensure_ascii=False)[:400])
     if not (check.get('ok') if isinstance(check, dict) and 'ok' in check else True):
         raise Stop('the team check of 戰鬥準備 failed: ' + json.dumps(check, ensure_ascii=False)[:300])
+    import cv2
+    import drag
     import screen
     reader = screen.engine()
-    bank = hearts
-    run_dir = Path(run_dir)
-    for n, (wave_no, bar_no, index, move) in enumerate(all_moves(plan), 1):
+    run_dir = Path(run_dir).resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    def capture(name):
+        ref = run_dir / name
+        done = run_cmd([sys.executable, str(HERE / 'drag.py'), '--capture-ref', str(ref)])
+        if done.returncode or not ref.is_file():
+            raise Stop('the capture failed: ' + done.stdout.decode('utf-8', 'replace')[-200:])
+        frame = drag.raw_frame(ref.read_bytes())
+        return ref, cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] != (1170, 540) else frame
+
+    moves = all_moves(plan)
+    for n, (wave_no, bar_no, index, move) in enumerate(moves, 1):
+        if n < start:
+            continue
         wave = plan['waves'][wave_no - 1]
+        _, before = capture(f'hr{n}.before.raw')   # the gauge is read BEFORE the cast: the cast needs the floor (review 89 round 2, L3)
+        gauge = gauge_seen if gauge_seen is not None else read_gauge(before, reader)
+        out(f'GAUGE {gauge}')
+        check_gauge(plan, gauge, move)
         out(instruction(plan, wave_no, index))
         if move['route'] == 'hand':
             raise Stop('this move is a HAND move in the plan: ' + '; '.join(move.get('hand', [])))
+        if move['route'] == 'touch-route':
+            raise Stop('a touch-route move needs --start/--end (the GO and END cells that the operator reads on the frame): HAND; the plan names the flags: ' + ' '.join(planner_flags(plan, wave, move, hearts)))
         ask('cast done (or none) and the dissolve is over? press Enter: ')
-        ref = run_dir / f'hr{n}.ref.raw'
-        run_cmd([sys.executable, str(HERE / 'drag.py'), '--capture-ref', str(ref)])
-        import drag
-        frame = drag.raw_frame(ref.read_bytes())
-        import cv2
-        small = cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] != (1170, 540) else frame
-        gauge = gauge_seen if gauge_seen is not None else read_gauge(small, reader)
-        out(f'GAUGE {gauge}')
-        check_gauge(plan, gauge, move)
+        ref, small = capture(f'hr{n}.ref.raw')
         ok, why = check_board(board_letters(small), move)
         out(('BOARD OK ' if ok else 'BOARD ') + why)
         if not ok:
             raise Stop(why)
-        flags = planner_flags(plan, wave, move, bank)
+        flags = planner_flags(plan, wave, move, hearts)
         out('PLAN node phone/autospin.js --board B --dry --raw-board-log ' + ' '.join(flags))
-        out('SEND drag.py RUN REF PLAN ' + ' '.join(drag_flags(move)) + ('' if send else '   (not sent: add --send)'))
-        if not send:
-            continue
-        bank = send_move(plan, wave, move, n, small, ref, run_dir, flags, bank or parse_hearts(move['hearts']), out)
-        answer = ask('did the wave or bar die as planned? y / n: ').strip().lower()
-        if answer != 'y' and move['kills']:
-            raise Stop('the move was meant to kill and the operator says it did not: stop and report the banner and the bar (never resend)')
+        out('SEND (by hand) drag.py RUN ' + str(ref) + ' PLAN ' + ' '.join(drag_flags(move)))
+        ask('move done by hand? press Enter for the next move, Ctrl-C to stop: ')
     return 0
-
-
-def send_move(plan, wave, move, n, small, ref, run_dir, flags, bank, out):
-    """Steps 4 to 7 of the loop for one move: the board file, the plan, the checks, ONE drag with the launch slots, the launch result, one STATUS line. Returns the new bank."""
-    letters = board_letters(small)
-    board = run_dir / f'hr{n}.board'
-    board.write_text('\n'.join(' '.join(letters[(x, y)] for x in range(6)) for y in range(5)) + '\n', encoding='utf-8')
-    planfile = run_dir / f'hr{n}.plan'
-    done = run_cmd(['node', str(ROOT / 'phone/autospin.js'), '--board', str(board), '--dry', '--raw-board-log', *flags], timeout=180)
-    planfile.write_bytes(done.stdout)
-    text = done.stdout.decode('utf-8', 'replace')
-    if done.returncode or re.search(r'MISS|ABORT', text):
-        raise Stop(f'the plan has MISS or ABORT (exit {done.returncode}): ' + ' '.join(l for l in text.splitlines() if 'MISS' in l or 'ABORT' in l)[:300])
-    budget = run_cmd([sys.executable, str(HERE / 'touch_budget.py'), '--profile', 'fast-hold', '--plan', str(planfile)], timeout=60)
-    if b'"fits": true' not in budget.stdout:
-        raise Stop('the route does not fit the move time (touch_budget.py)')
-    for check in (['--plan-test', str(planfile)], ['--tap-test', str(planfile), *drag_flags(move)]):
-        res = run_cmd([sys.executable, str(HERE / 'drag.py'), *check], timeout=60)
-        if res.returncode:
-            raise Stop('drag.py ' + check[0] + ' refused: ' + res.stdout.decode('utf-8', 'replace')[-300:])
-    out('SENDING ONE DRAG (never resent)')
-    sent = run_cmd([sys.executable, str(HERE / 'drag.py'), str(run_dir), str(ref), str(planfile), *drag_flags(move)], timeout=120)
-    reply = sent.stdout.decode('utf-8', 'replace')
-    out(f'DRAG EXIT {sent.returncode} ' + reply.strip()[-400:])
-    if sent.returncode:
-        raise Stop(f'exit {sent.returncode} of drag.py: inspect the phone, never resend')
-    match = re.search(r'launched=(\d+)/(\d+) still_charged=\[([0-9, ]*)\] charged_now=\[([0-9, ]*)\]', reply)
-    result = None
-    if match:
-        slots = lambda s: [int(x) for x in s.replace(' ', '').split(',') if x]   # noqa: E731
-        result = {'launched': int(match[1]), 'planned': int(match[2]), 'still_charged': slots(match[3]), 'charged_now': slots(match[4])}
-    out('LAUNCH ' + check_launch(result, move))
-    predicted = {int(c): int(v) for c, v in re.findall(r'(\d):(\d+)', (re.search(r'TOUCH_POINTS=([0-9:,]+)', text) or [None, ''])[1])}
-    after = run_cmd([sys.executable, str(HERE / 'status.py'), '--capture'], timeout=90)
-    out(after.stdout.decode('utf-8', 'replace').strip().splitlines()[-1] if after.stdout.strip() else 'STATUS unavailable')
-    return hearts_after(bank, set(move['launch']) - set(result['still_charged'] if result else []), predicted)
 
 
 def main(argv=None):
@@ -382,6 +366,8 @@ def main(argv=None):
     p.add_argument('--send', action='store_true')
     p.add_argument('--hearts', help='the bank a/b/c (columns 0, 1, 5) when it differs from the plan')
     p.add_argument('--gauge-seen', type=int)
+    p.add_argument('--start', type=int, default=1, help='the 1-based number of the move to begin with')
+    p.add_argument('--team-incomplete-ok', action='store_true')
     a = p.parse_args(argv)
     helptext.utf8_streams()
     plan = load_plan(a.plan)
@@ -413,7 +399,7 @@ def main(argv=None):
         if not a.prep_frame:
             p.error('--play needs --prep-frame (the 戰鬥準備 frame saved before the entry)')
         try:
-            return play(plan, a.play, a.prep_frame, a.send, parse_hearts(a.hearts) if a.hearts else None, a.gauge_seen)
+            return play(plan, a.play, a.prep_frame, a.send, parse_hearts(a.hearts) if a.hearts else None, a.gauge_seen, start=a.start, allow_incomplete=a.team_incomplete_ok)
         except Stop as stop:
             print('STOP ' + str(stop), file=sys.stderr)
             return 2

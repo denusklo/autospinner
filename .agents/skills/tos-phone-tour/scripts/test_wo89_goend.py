@@ -128,6 +128,44 @@ class GoEnd(unittest.TestCase):
         first, _, _ = self.gate(raw_frame(SHOTS / f'{name}.ref.raw'), rows, path_between(go, (0, 4)))
         self.assertIn('The plan runs', first)
 
+    def gods_pre(self, tweak):
+        """The m37 reference with a badge reading changed by TWEAK(badges) (a synthetic reading on the real frame); returns the refusal text or 'ok'."""
+        text = (SHOTS / 'gods-night/b/m37.plan').read_text(encoding='utf-8')
+        route = [tuple(map(int, p.split(','))) for p in text.split('PATH=')[1].splitlines()[0].split()]
+        def badger(frame):
+            return tweak(special_cells.badges_of(frame))
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = Path(tmp) / 'ref.raw'
+            ref.write_bytes(cv2.cvtColor(raw_frame(SHOTS / 'gods-night/b/c37.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
+            pre = special_cells.PreTouch(ref, review=REVIEW, inspector=special_cells.inspect, badger=badger, route=route, plan_text=plan_text_of([['w'] * 6 for _ in range(5)]))
+            try:
+                pre.preflight()
+                return 'ok'
+            except special_cells.Refused as refused:
+                return str(refused)
+
+    def test_another_mark_next_to_end_is_refused_not_passed_on_a_one_of_two_check(self):
+        """Review 89 round 2 (M4): a neighbour of END (3,1) refused by the badge reader for another reason (a glow) passed before, with 'GO/END on a badge board' in the note."""
+        def tweak(badges):
+            accepted = {c: v for c, v in badges.accepted.items() if c != (3, 1)}
+            return badges._replace(accepted=accepted, refused={**badges.refused, (3, 1): ('Water/Dark', 'glow: an unknown overlay')})
+        self.assertIn('3,1', self.gods_pre(tweak))
+        self.assertNotEqual(self.gods_pre(tweak), 'ok')
+
+    def test_the_end_cell_with_another_reason_is_refused(self):
+        def tweak(badges):
+            return badges._replace(refused={c: (n, 'glow: an unknown overlay' if c == (4, 0) else w) for c, (n, w) in badges.refused.items()})
+        self.assertNotEqual(self.gods_pre(tweak), 'ok')
+
+    def test_the_end_cell_with_the_end_mark_reason_still_passes(self):
+        self.assertEqual(self.gods_pre(lambda badges: badges), 'ok')
+
+    def test_a_small_board_gets_no_end_rule(self):
+        def tweak(badges):
+            keep = dict(list(badges.accepted.items())[:10])
+            return badges._replace(accepted=keep)
+        self.assertNotEqual(self.gods_pre(tweak), 'ok')
+
     def test_a_plan_without_the_board_gets_no_trust(self):
         """The plan's colour is what stands in for the hidden colour: without the plan's rows there is nothing to trust and the unreadable GO colour still refuses."""
         name, (go, end) = 'arena-1214/cmd/b4w2', CASES['arena-1214/cmd/b4w2']

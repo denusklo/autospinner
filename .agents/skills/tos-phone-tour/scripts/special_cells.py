@@ -270,6 +270,8 @@ def remember_badges(frame, text):
         _BADGES.pop(next(iter(_BADGES)))
     _BADGES[_frame_key(frame)] = badge_kind.parse(text)
     stop = re.search(r'^\[TOS\] ABORT=(puzzle_outline\w*)', text, re.M)   # work order 89: why a capture gave no cells at all
+    if len(_ABORTS) >= 8:
+        _ABORTS.pop(next(iter(_ABORTS)))
     _ABORTS[_frame_key(frame)] = stop[1] if stop else None
 
 
@@ -420,13 +422,14 @@ class PreTouch:
         self.position_cells |= set(found.position)
         # Work order 89 (item 6): GO and END on a badge board. The tag hides the colour under it and the END sparks spill on the neighbour cells, so those readings flicker and the
         # badge reader refuses the END cell with its candidates ('Badge?Water/Fire', reason: END mark). When marks.py found GO and END (the route was checked against both before
-        # this point) the cells GO, END and the eight neighbours of END are no part of the comparison between the captures, and a refused or unsure reading in them is accepted
-        # as the plan's colour when the plan's letter is one of the candidates. Every other cell keeps the ordinary rule.
+        # this point) the cells GO and END are no part of the comparison between the captures, and a refused reading of the END cell is accepted as the plan's colour when
+        # (review 89 round 2, M4) the board is a badge board, the reason of the refusal is the END mark (the red spikes), the reader flags no other mark on the cell and the
+        # plan's letter is one of the candidates. Every other cell, the neighbours of END included, keeps the ordinary rule and is refused when its reading is not sure.
         if found.go and found.end:
-            ex, ey = found.end
-            self.go_end_cells |= {tuple(found.go)} | {(ex + dx, ey + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if 0 <= ex + dx < 6 and 0 <= ey + dy < 5}
+            self.go_end_cells |= {tuple(found.go), tuple(found.end)}   # review 89 round 2 (M4): the two marked cells only, never the neighbours
         outside = lambda cell: cell not in self.position_cells and cell not in self.go_end_cells   # noqa: E731
         raw_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
+        earlier = self.badge_cells
         if self.badge_cells is None:
             self.badge_cells = raw_now
         self.badge_last = raw_now
@@ -434,9 +437,10 @@ class PreTouch:
         seen_now = ({c: v for c, v in raw_now[0].items() if outside(c)}, {c for c in raw_now[1] if outside(c)})
         first = ({c: v for c, v in self.badge_cells[0].items() if outside(c)}, {c for c in self.badge_cells[1] if outside(c)})
         stopped = _ABORTS.get(_frame_key(frame))
-        if first != seen_now and stopped and not badges.accepted and not badges.refused:
+        if stopped == 'puzzle_outline_uncertain' and not badges.accepted and not badges.refused and not unsure and (self.position_cells or (earlier is not None and earlier[0])):
+            # review 89 round 2 (M1): this holds for the REFERENCE capture too (nothing was compared with it, so the old test did not see it): no cell was read, the badge rule looked at nothing
             raise Refused(f'The cell reader stopped on this capture (ABORT={stopped}: a puzzle outline on the board, or the dim end of a pulsing bracket or glow that looks like one); '
-                          'no cell was read, the badge cells of the first capture cannot be compared. No touch. Capture again; if it stops again the state is a puzzle outline on a badge board: HAND.')
+                          'no cell was read, so the badge cells cannot be judged. No touch. Capture again; if it stops again the state is a puzzle outline on a badge board: HAND.')
         if first != seen_now:
             was = set(first[0])
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
@@ -444,15 +448,19 @@ class PreTouch:
                           + (' and refused ' + badge_kind.cells_text(set(badges.refused)) if badges.refused else '') + '). No touch.')
         spots = {}   # GO/END cells whose refused or unsure badge reading the plan colour covers
         for cell, (names, why) in sorted({**unsure, **badges.refused}.items(), key=lambda t: (t[0][1], t[0][0])):
-            if cell in self.go_end_cells and cell not in self.position_cells:
+            if found.end and cell == tuple(found.end) and cell in self.go_end_cells and cell not in self.position_cells:
                 planned = self.letters.get(cell)
                 candidates = {badge_kind.LETTER.get(n) for n in names.split('/')}
+                labels = [label for x, y, label in self._flagged if (x, y) == cell]
+                if len(badges.accepted) < BADGE_BOARD_MIN or 'END mark' not in why or any(not re.fullmatch(BADGE_FLAG, label) for label in labels):
+                    continue   # not the one case that is known: the ordinary refusal below names it
                 if planned is None or planned not in candidates:
-                    raise Refused(f'The cell {cell[0]},{cell[1]} next to the GO or END mark has a badge reading {names} ({why}) and the plan colour '
+                    raise Refused(f'The END cell {cell[0]},{cell[1]} has a badge reading {names} ({why}) and the plan colour '
                                   f'{planned or "(none)"} is not one of the candidates. No touch.')
                 spots[cell] = planned
-        if (self.position_cells | self.go_end_cells) & (set(badges.refused) | set(unsure)):
-            badges = badges._replace(refused={c: v for c, v in badges.refused.items() if outside(c)}, unsure={c: v for c, v in unsure.items() if outside(c)})
+        if (self.position_cells | set(spots)) & (set(badges.refused) | set(unsure)):
+            hidden = lambda c: c not in self.position_cells and c not in spots   # noqa: E731
+            badges = badges._replace(refused={c: v for c, v in badges.refused.items() if hidden(c)}, unsure={c: v for c, v in unsure.items() if hidden(c)})
             unsure = dict(badges.unsure)
         if spots:
             self._note('GO/END on a badge board: ' + ' '.join(f'{x},{y}' for x, y in sorted(spots, key=lambda c: (c[1], c[0])))
@@ -657,18 +665,6 @@ class PreTouch:
         real phone only a plain `normal` answer with the right colour can count (judge_store.decide). The name is kept for the callers and the tests."""
         return self._rules().kind_handling(state)
 
-    def _badge_in_bracket(self, cell):
-        """True when the reader flags the rune inside a position bracket as an unsure badge (`Badge?Water/Dark`) AND the plan's letter at the cell is one of the
-        candidates (work order 89). Without a plan letter, or with another letter, it stays another mark (refused). The colour itself is then judged by `_colour_agrees`."""
-        sys.path.insert(0, str(PHONE/'tools'))
-        import badge_kind
-        planned = self.letters.get(cell)
-        for x, y, label in self._flagged:
-            if (x, y) == cell and re.fullmatch(BADGE_FLAG, label):
-                names = label.split('?', 1)[1].split('/')
-                return planned is not None and planned in {badge_kind.LETTER.get(n) for n in names}
-        return False
-
     def _other_mark(self, cell, found, allowed='', frame=None):
         """Why the rune at CELL carries another mark than the one that is judged (work order 77 round 2, M2), or None: a Pandora skull, or a reader flag
         (thorn, curse, weathered, fiery position ...) that is not ALLOWED (a regular expression for the whole label, e.g. the `+` that the reader reads from ice)."""
@@ -727,7 +723,7 @@ class PreTouch:
                           + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}. Unknown animation stays refused. No touch.')
         unnamed = sorted(seen - set(self.shocked), key=lambda c: (c[1], c[0]))
         if unnamed:
-            raise Refused('Shocked cells that the plan does not name: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + '. Name every shocked cell with --shocked. No touch.')
+            raise Refused('Cells that look shocked and are not named: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + '. Name them with --shocked ONLY when the picture shows a shocked rune there; a white beam or outline can look like it: then HAND. No touch.')
         if self.route:
             entered = [c for c in self.shocked if c in set(self.route)]
             if entered:
@@ -752,13 +748,16 @@ class PreTouch:
         for cell in sorted(cells, key=lambda c: (c[1], c[0])):
             iced = cell in iced_seen(seen)   # an iced rune inside brackets: the reader's `+` is its ice, its colour is read from the visible top
             allowed = r'[A-Za-z]+\+' if iced else ''
-            if self._badge_in_bracket(cell):
-                allowed = BADGE_FLAG   # work order 89: the pulse of the bracket makes the badge colour vote unsure (Badge?Water/Dark): the plan colour must be one of the candidates
             other = self._other_mark(cell, found, allowed, frame)
             if other:
                 raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} carries another mark ({other}): the answer for position does not cover it. No touch. '
                               + ASK.format(cells=f'{cell[0]},{cell[1]}'))
             sure = self.badge_now.get(cell)
+            if sure is None and not iced and (self.badge_now or (self.badge_cells and self.badge_cells[0])):   # a board on which badges were read in any capture
+                # review 89 round 2 (H1): on a badge board the hue of marks.py is wrong under a bracket (Water read as Light) in some phases, so it must not judge the cell: no
+                # confident badge colour in THIS capture means no pass (strict, in both directions: the right and the wrong plan letter are refused alike). Capture again.
+                raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} has no confident badge colour on this capture (the bracket pulse hides the badge); '
+                              'the hue reading is not used under a bracket on a badge board. No touch. Capture again; if it repeats: HAND.')
             if sure is not None and not iced:
                 # Work order 89: a badge whose colour the badge reader read with confidence is the colour of the rune. The bracket's glow makes the hue reading of marks.py wrong
                 # on such a cell (諸神 W9 m44: Water read as Light at 5,0), so the plan letter is compared with the badge colour, not with the hue.

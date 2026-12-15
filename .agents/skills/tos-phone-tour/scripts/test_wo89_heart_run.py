@@ -5,6 +5,7 @@ tests are skipped when they are not there). NOT phone-proven: the live loop (--p
 """
 import io
 import os
+from contextlib import redirect_stderr
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -159,6 +160,47 @@ class Pure(unittest.TestCase):
         finally:
             if old is not None:
                 os.environ['TOS_SERIAL'] = old
+
+    def test_send_is_refused_even_with_a_pinned_phone(self):
+        """Review 89 round 2 (M2): the send path never ran and does not exist any more."""
+        os.environ['TOS_SERIAL'] = 'test-serial'
+        try:
+            with self.assertRaisesRegex(hr.Stop, '--send is refused'):
+                hr.play(self.plan, '.', 'prep.png', send=True)
+            self.assertFalse(hasattr(hr, 'send_move'))
+            with self.assertRaises(SystemExit):
+                with redirect_stderr(io.StringIO()):
+                    hr.main(['diva-hell', '--play', '.', '--prep-frame', 'x.png', '--bogus'])
+            self.assertEqual(hr.main(['diva-hell', '--play', '.', '--prep-frame', 'x.png', '--send']), 2)
+        finally:
+            del os.environ['TOS_SERIAL']
+
+    def test_an_incomplete_profile_refuses_the_loop(self):
+        """The profile 1-29 has text_complete false: the loop refuses like turn.py --team, unless the commander passes --team-incomplete-ok."""
+        os.environ['TOS_SERIAL'] = 'test-serial'
+        try:
+            with self.assertRaisesRegex(hr.Stop, 'incomplete'):
+                hr.play(self.plan, '.', 'prep.png')
+        finally:
+            del os.environ['TOS_SERIAL']
+
+    def test_the_sheet_prints_the_notes_the_dangers_and_the_hp_floor(self):
+        """Review 89 round 2 (M5, L9): W6 says that the kill costs gauge percent of max HP (50% in run 2), the move note and the stop lines are on the sheet."""
+        text = hr.instruction(self.plan, 6, 1)
+        self.assertIn('HP floor of the wave 60%', text)
+        self.assertIn('50% of max HP', text)
+        self.assertIn('DANGER: the kill cost is NOT always 0', text)
+        self.assertIn('move note:', text)
+        self.assertIn('the SECOND tap both times', text)
+        self.assertNotIn('kill costs 0', text.replace('the kill cost is NOT always 0', ''))
+        self.assertIn('STOP: No kill attempt below 60% HP', text)
+        self.assertEqual(self.plan['waves'][5]['min_hp_percent'], 60)
+        self.assertIn('Hearts-only first batch', hr.instruction(self.plan, 2, 2))
+
+    def test_the_w6_expect_line_and_the_stop_rule_agree(self):
+        move = self.plan['waves'][5]['heart']['moves'][0]
+        self.assertIn('STOP, do not cast or move again', move['expect'])
+        self.assertNotIn('cast 鏖殺公 on a plain Light rune again', move['expect'])
 
 
 @unittest.skipIf(B is None or not (B / 'm90.plan').is_file(), 'the recorded run (gods-night/b) is not on this machine')

@@ -62,6 +62,13 @@ class Option(unittest.TestCase):
             drag.take_shocked_option(['--shocked'])
 
 
+class Combined(unittest.TestCase):
+    def test_animated_and_shocked_together_are_refused(self):
+        """Review 89 round 2 (L4): 6 unknown + 12 shocked cells would leave 18 of 30 cells out of the board comparison."""
+        with self.assertRaisesRegex(ValueError, 'not both'):
+            drag.main(['--plan-test', 'x.plan', '--animated', '0,0', '--shocked', '1,0'])
+
+
 @unittest.skipIf(SHOTS is None or not (SHOTS / 'arena-1214c' / 'b3' / 'w4-x.png').is_file(), 'the recordings of 2026-12-14 and 2026-12-15 are not on this machine')
 class Picture(unittest.TestCase):
     def test_the_eight_shocked_cells_of_gods_w2_are_recognised_and_nothing_else(self):
@@ -79,6 +86,20 @@ class Picture(unittest.TestCase):
         for name in ('drag-gate-1797279173629487200.raw', 'drag-gate-1797279182369403400.raw'):
             frame = raw_frame(SHOTS / 'gods-night/b' / name)
             self.assertEqual(marks.find_shocked(frame), W2, name)
+
+    def test_a_beam_and_a_puzzle_outline_are_not_shocked(self):
+        """Review 89 round 2 (M3): a Water rune under a white 連環光牢 beam (m39: 8 cells, white 0.26-0.27, blue 0.08) and inside a white puzzle outline (white 0.22-0.25, blue 0.34)
+        read as shocked with the first limits and could be named with --shocked. The static frames of the phone folders that were measured now read none."""
+        for name in ('gods-night/b/m39.ref.png', 'gods-night/rc-m38b.png', 'gods-night/pc/t1c.png', 'gods-night/pc/w9g.png'):
+            with self.subTest(name):
+                self.assertEqual(marks.find_shocked(png_frame(SHOTS / name)), set())
+        self.assertEqual(marks.find_shocked(raw_frame(SHOTS / 'gods-night/b/drag-gate-1797281566572584400.raw')), set())
+
+    def test_the_beam_cells_cannot_be_named(self):
+        frame = png_frame(SHOTS / 'gods-night/b/m39.ref.png')
+        pre = special_cells.PreTouch(None, review=None, inspector=lambda f: [], route=((0, 0), (0, 1)), plan_text='', shocked=[(1, 0), (2, 0)])
+        with self.assertRaisesRegex(special_cells.Refused, 'Named as shocked but not recognised'):
+            pre._shocked(frame)
 
     def test_what_looks_nearly_shocked_is_not(self):
         """The nearest negatives of the four frames: a plain enhanced Light rune (white 0.26, blue 0.00) and a glass shield (white 0.17, blue 0.26)."""
@@ -109,7 +130,7 @@ class Gate(unittest.TestCase):
 
     def test_a_shocked_cell_that_the_plan_does_not_name_is_refused(self):
         frame = png_frame(SHOTS / 'gods-night/b/m32.ref.png')
-        with self.assertRaisesRegex(special_cells.Refused, 'do not name|does not name') as caught:
+        with self.assertRaisesRegex(special_cells.Refused, 'look shocked and are not named') as caught:
             self.pre(sorted(W2 - {(3, 4)}))._shocked(frame)
         self.assertIn('3,4', str(caught.exception))
 

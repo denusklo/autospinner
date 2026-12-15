@@ -61,7 +61,7 @@ ENGINE = obj(dict(
     attackers=obj(dict(slots=arr(num(1, 6)), columns=arr(num(0, 5)), ally_slot=num(1, 6), note=NOTE)),
     touch=obj(dict(status=STATUS, rule=dict(type='string', enum=['enter', 'distinct']), gain_per_step=num(1, 99), first_batch_gain=num(0, 99),
                    steps_per_move=num(1, 999), move_ms=num(1, 60000), cap=num(1, 9999), source=TEXT, note=NOTE)),
-    launch=obj(dict(status=STATUS, rule=TEXT, resets_member=BOOL, hits_per_launch=TEXT, window=TEXT, order=TEXT, third_tap_may_miss=BOOL, source=TEXT)),
+    launch=obj(dict(status=STATUS, rule=TEXT, resets_member=BOOL, hits_per_launch=TEXT, window=TEXT, order=TEXT, a_tap_may_miss=BOOL, source=TEXT)),
     survive=obj(dict(status=STATUS, line=TEXT, ignored_by=arr(TEXT), never=TEXT, source=TEXT)),
     proven_actives=arr(PROVEN_ACTIVE)), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
 SCHEMA = obj(dict(

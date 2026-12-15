@@ -407,9 +407,9 @@
    "resets_member": true,
    "hits_per_launch": "100兆 each; banner 300兆 for three",
    "window": "taps at 60, 310 and 560 ms after the UP; the window is longer with 3 or more groups in the first batch; on a 1-group board use --launch-min-groups 1 --tap-short-max 3",
-   "order": "surest member first: the 四糸乃 first, 十香 last; the third tap (560 ms) missed once (地獄級 m98: banner 200兆, slot 2 still glowing) and the tool logged taps=3/3",
-   "third_tap_may_miss": true,
-   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (33 taps in 13 moves, 28 of 28 in PART A); phone/screenshots/arena-task/DIVA-HELL-REPORT.md (m98)"
+   "order": "a launch tap can miss and the order does not explain it: m98 (地獄級 W6, order 1,2,6, banner 200兆) lost the SECOND tap (slot 2), m138 (order 2,1,6) lost the SECOND tap (slot 1); the first tap landed every time. The tool logged taps=3/3 both times. Order of the plan: the 四糸乃 first, 十香 last (run 1); runs 2 and 3 launched banked members first on some bars",
+   "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (33 taps in 13 moves, 28 of 28 in PART A); phone/screenshots/arena-task/DIVA-HELL-REPORT.md (m98)",
+   "a_tap_may_miss": true
   },
   "survive": {
    "status": "phone-proven",
@@ -441,7 +441,7 @@
      "血浴地型 overlay",
      "the 角色符石地型 position frames"
     ],
-    "note": "Cast on the rune type the wave wants: Water on plain boards, Light on 地獄級 W6 (gauge to -300%), a non-Dark rune on W3. Not on a shield-shaped Heart/Dark rune.",
+    "note": "Cast on the rune type the wave wants: Water on plain boards, Light on 地獄級 W6 (gauge to -300%), a non-Dark rune on W3. Not on a shield-shaped Heart/Dark rune. On 地獄級 W6 the Light board does not make the kill free: run 2 (m118) went gauge 300% -> 0% -> 50% by the cascades and the kill cost 50% of max HP.",
     "source": "phone/screenshots/arena-task/GODS-NIGHT-REPORT.md (PART C); phone/screenshots/arena-task/DIVA-HELL-RUNSHEET.md"
    },
    {
@@ -485,12 +485,11 @@
     "name": "數據解析",
     "cost": "CD 17 but CD 0 at entry (team skill) until cast",
     "works": [
-     "ATK x3 for 2 turns (人類 and [X] members)",
-     "a sleep turn for the enemy"
+     "ATK x3 for 2 turns (人類 and [X] members)"
     ],
     "fails_under": [],
     "does_not_remove": [],
-    "note": "Used once, 地獄級 W6 (m98).",
+    "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown).",
     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
    }
   ]

@@ -83,7 +83,7 @@ class Frames(unittest.TestCase):
                 self.assertEqual(taps.glowing_slots(frame(G / 'b' / f'm{move}.ref.png')), now)
 
     def test_margin_between_glow_and_dark(self):
-        """The shares of the three attackers on the frames above: every glow is at least 0.2, every dark band at most 0.02 (the limit sits at 0.12)."""
+        """The shares of the three attackers on the frames above: every glow is at least 0.2, every dark band at most 0.02 (the limits are 0.06 and 0.02)."""
         glow, dark = [], []
         for move in (31, 41, 44, 90, 93, 99, 100):
             shares = taps.glow_shares(frame(G / 'b' / f'm{move}.ref.png'))
@@ -91,6 +91,44 @@ class Frames(unittest.TestCase):
                 (glow if slot in taps.glowing_slots(frame(G / 'b' / f'm{move}.ref.png')) else dark).append(shares[slot])
         self.assertGreaterEqual(min(glow), 0.2)
         self.assertLessEqual(max(dark), 0.02)
+
+    def test_the_bright_background_of_the_free_stage(self):
+        """Review 89 round 2 (H2): on the free custom stage a glowing portrait reads 0.10 to 0.24, a dark one 0.00. The first limit 0.12 called m66 slot 2 (log taps=2/2, red frame)
+        dark: 'launched=2/2 still_charged=[]'. Now it is charged; the plain frames stay dark."""
+        for move, now in {60: [], 61: [2, 6], 62: [2, 6], 63: [2, 6], 64: [2, 6], 65: [], 66: [2], 67: [2, 6], 68: [], 69: []}.items():
+            with self.subTest(move=move):
+                self.assertEqual(taps.glowing_slots(frame(G / f'm{move}-after.png')), now)
+                self.assertEqual(taps.unsure_slots(frame(G / f'm{move}-after.png')), [])
+        self.assertEqual(taps.launch_result([1, 2], frame(G / 'm66-after.png')), {'launched': 1, 'planned': 2, 'still_charged': [2], 'charged_now': [2]})
+
+    def test_no_reading_of_the_saved_frames_lies_between_the_limits(self):
+        """The 549 readings of slots 1, 2, 6 on the after and reference frames of gods-night: none between DARK_MAX and GLOW_MIN (a bounded set: the frames of one folder)."""
+        seen = 0
+        for path in sorted(G.glob('m*-after.png')) + sorted((G / 'b').glob('m*.ref.png')):
+            image = cv2.imread(str(path))
+            if image is None:
+                continue
+            shares = taps.glow_shares(cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA))
+            for slot in taps.ATTACKER_SLOTS:
+                seen += 1
+                self.assertFalse(taps.DARK_MAX < shares[slot] < taps.GLOW_MIN, (path.name, slot, shares[slot]))
+        self.assertGreater(seen, 400)
+
+    def test_an_unsure_reading_gives_no_launch_result(self):
+        import numpy as np
+        frame_ = np.zeros((1170, 540, 3), np.uint8)
+        frame_[488:500, 90:180] = (40, 40, 220)   # half of the band: share 0.5 is glowing
+        frame_[488:490, 180:270] = (40, 40, 220)   # 2 of 24 rows: 0.083 is glowing too
+        frame_[488:489, 270:360] = (40, 40, 220)   # not a slot of ours
+        self.assertIsNotNone(taps.launch_result([1], frame_))
+        edge = np.zeros((1170, 540, 3), np.uint8)
+        edge[488:489, 0:90] = (40, 40, 220)   # 1 of 24 rows = 0.042 on slot 1: between the limits
+        self.assertEqual(taps.unsure_slots(edge), [1])
+        self.assertIsNone(taps.launch_result([1, 2, 6], edge))
+
+    def test_status_adds_charged_only_on_request(self):
+        import inspect
+        self.assertIs(inspect.signature(status.build).parameters['charged_on'].default, False)   # another team's red hair must not print charged=
 
     def test_status_names_the_charged_slots(self):
         frame_after = frame(G / 'm98-after.png')

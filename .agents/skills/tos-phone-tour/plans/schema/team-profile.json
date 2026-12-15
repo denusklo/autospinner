@@ -1239,7 +1239,7 @@
               "type": "string",
               "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
             },
-            "third_tap_may_miss": {
+            "a_tap_may_miss": {
               "type": "boolean"
             },
             "source": {
@@ -1255,7 +1255,7 @@
             "hits_per_launch",
             "window",
             "order",
-            "third_tap_may_miss",
+            "a_tap_may_miss",
             "source"
           ]
         },

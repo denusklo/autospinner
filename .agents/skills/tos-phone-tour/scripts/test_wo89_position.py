@@ -84,7 +84,8 @@ class Store(unittest.TestCase):
                     row[head.index('who')] = 'user'
                     row[head.index('time')] = '2026-12-12T16:00:00+00:00'
                     row[head.index('source')] = 'user'
-        csv.writer((self.review / 'labels.csv').open('w', encoding='utf-8', newline=''), lineterminator='\n').writerows(rows)
+        with (self.review / 'labels.csv').open('w', encoding='utf-8', newline='') as handle:
+            csv.writer(handle, lineterminator=chr(10)).writerows(rows)
 
 
 @unittest.skipIf(P01 is None or not P01.is_file(), 'the emulator frame p01.png of 2026-12-12 is not on this machine')
@@ -172,7 +173,7 @@ class GateReplay(unittest.TestCase):
         else:
             os.environ['TOS_CELLS_DATA'] = cls.old_data
 
-    def gate(self, plan, ref, lives, base=None):
+    def gate(self, plan, ref, lives, base=None, plan_text=None):
         """(preflight result, [veto result of every live capture]); a result is 'ok' or the refusal text."""
         def run(call):
             try:
@@ -184,14 +185,37 @@ class GateReplay(unittest.TestCase):
             path = Path(tmp) / 'ref.raw'
             here = base or B
             path.write_bytes(cv2.cvtColor(raw_frame(here / ref), cv2.COLOR_BGR2RGB).tobytes())
-            pre = special_cells.PreTouch(path, review=REVIEW, inspector=special_cells.inspect, badger=special_cells.badges_of, plan_text=(here / plan).read_text(encoding='utf-8'))
+            pre = special_cells.PreTouch(path, review=REVIEW, inspector=special_cells.inspect, badger=special_cells.badges_of, plan_text=plan_text if plan_text is not None else (here / plan).read_text(encoding='utf-8'))
             first = run(pre.preflight)
             return first, [run(lambda name=name: pre.veto(raw_frame(here / name))) for name in lives], pre
 
-    def test_diva_w1_m90_dim_capture_passes_the_badge_comparison(self):
+    def test_diva_w1_m90_dim_capture_is_refused_not_passed(self):
+        """Review 89 round 2 (H1): in the dim phase the badge of 0,4 is unsure (Badge?Water/Dark). The hue of marks.py must not judge it: refused, nothing is sent."""
         first, lives, pre = self.gate('m90.plan', 'cd90b.ref.raw', ['drag-gate-1797320430116221200.raw'])
-        self.assertEqual((first, lives), ('ok', ['ok']))   # the live run: refused for 'position' (no answer), then 'badge cells changed ... refused 0,4'
-        self.assertTrue(any('position brackets at 0,4 5,4: the user answered position (normal)' in n for n in pre.notes))
+        self.assertEqual(first, 'ok')
+        self.assertIn('0,4', lives[0])
+        self.assertTrue('another mark' in lives[0] or 'no confident badge colour' in lives[0], lives[0])
+
+    def test_run_2_w1_hidden_badge_phase_refuses_the_right_and_the_wrong_plan_alike(self):
+        """Review 89 round 2 (H1): drag-gate-1797325089179714500.raw (m110): no badge reading at 0,4, the node reader says Water, marks.base_colour says Light. Before the fix the RIGHT
+        plan (Water) was refused and a WRONG plan (Light) passed preflight and veto."""
+        frame = 'drag-gate-1797325089179714500.raw'
+        text = (B / 'm110.plan').read_text(encoding='utf-8')
+        rows = [line for line in text.splitlines() if line.startswith('[TOS] BOARD_ROW4=')]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0].split('=')[1].startswith('Water,'))
+        wrong = text.replace(rows[0], '[TOS] BOARD_ROW4=Light,' + rows[0].split('=')[1].split(',', 1)[1])
+        for name, plan_text in (('right', text), ('wrong', wrong)):
+            with self.subTest(plan=name):
+                first, lives, _ = self.gate('m110.plan', frame, [frame], plan_text=plan_text)
+                self.assertIn('no confident badge colour', first)
+                self.assertIn('no confident badge colour', lives[0])
+
+    def test_a_dim_reference_is_refused_and_not_passed_silently(self):
+        """Review 89 round 2 (M1): cd130.ref.raw (run 3): the node reader stopped on the REFERENCE, 0 badge cells. Before: preflight ok, and a dim live capture passed too."""
+        first, lives, _ = self.gate('m130.plan', 'cd130.ref.raw', ['drag-gate-1797320399235565500.raw'])
+        self.assertIn('The cell reader stopped on this capture (ABORT=puzzle_outline_uncertain', first)
+        self.assertIn('The cell reader stopped on this capture', lives[0])
 
     def test_diva_w1_m90_reader_abort_in_the_dimmest_phase_still_refuses(self):
         """NOT opened: at the dimmest phase the node reader stops (ABORT=puzzle_outline_uncertain), no cell is read. The gate refuses (the operator captures again)."""

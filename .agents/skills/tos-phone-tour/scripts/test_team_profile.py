@@ -610,7 +610,7 @@ class Engine89(unittest.TestCase):
         e = p['engine']
         self.assertEqual(e['attackers']['columns'], [0, 1, 5])
         self.assertEqual((e['touch']['gain_per_step'], e['touch']['first_batch_gain'], e['touch']['steps_per_move'], e['touch']['status']), (3, 8, 120, 'phone-proven'))
-        self.assertTrue(e['launch']['third_tap_may_miss'] and e['launch']['resets_member'])
+        self.assertTrue(e['launch']['a_tap_may_miss'] and e['launch']['resets_member'])
         self.assertEqual([a['name'] for a in e['proven_actives']], ['鏖殺公', '冰結傀儡', '聖潔約會', '數據解析'])
         self.assertIn('GO/END marks', e['proven_actives'][0]['does_not_remove'])
         self.assertEqual([m['card'] for m in p['members']], [11328, 11329, 11323, 11325])

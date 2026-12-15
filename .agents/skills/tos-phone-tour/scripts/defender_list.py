@@ -224,7 +224,8 @@ def next_lines(label, name=None, data=None):
     return out, found[0], False
 
 
-TARGET_FLAGS = ('--clear-all', '--first-wave-no', '--first-wave-have', '--first-combos', '--total-combos', '--first-runes', '--first-attr-combos')
+# --total-combos is NOT here: the floor of a combo side mark is an ADDED demand (it stays for waves after the defender that made it), never a contradiction of an entry (review 90 round 2, Medium)
+TARGET_FLAGS = ('--clear-all', '--first-wave-no', '--first-wave-have', '--first-combos', '--first-runes', '--first-attr-combos')
 
 
 def contradicts(e, icon_flags):

@@ -216,6 +216,31 @@ class M6NameAgainstIcon(unittest.TestCase):
         self.assertEqual(dl.contradicts(dl.lookup('魯迪烏斯'), ('--first-wave-no=l',)), [])
         self.assertEqual(dl.contradicts(dl.lookup('鐵拐李'), ('--total-combos=6+',)), [])
 
+    def args(self, name):
+        return SimpleNamespace(wave=2, team=PROFILE, use_team_ignores=False, defender_pending=name, flags=[], move_time=None, time_cut_ms=None, wave_move_time=None,
+                               stage=dict(waves=[1, 2, 3, 4, 5]), wave_outline={})
+
+    def test_a_combo_side_mark_is_an_added_demand_not_a_contradiction(self):
+        """Review 90 round 2 (Medium): the mark of at least 7 combos runs on for waves after 鈴子; a named defender under it is not a clash and keeps the floor."""
+        e = dl.lookup('魯迪烏斯')
+        self.assertEqual(dl.contradicts(e, ('--first-wave-no=l', '--total-combos=7+')), [])
+        reading = defender.Reading('first_no', 'l', ['--first-wave-no=l', '--total-combos=7+'], 1.0, 0.1, 'crest', marks=('combo_floor:7@side',))
+        with patch.object(defender, 'read', return_value=reading), patch('sys.stderr', new=open(os.devnull, 'w')):
+            flags = turn.defender_flags(self.args('魯迪烏斯'), None, {}, {})
+        self.assertIn('--total-combos=7+', flags)
+        self.assertIn('--first-wave-no=l', flags)
+
+    def test_the_stop_text_never_tells_the_operator_to_drop_the_floor(self):
+        reading = defender.Reading('clear_all', 'l', ['--clear-all=l', '--total-combos=7+'], 1.0, 0.1, 'cross', marks=('combo_floor:7@side',))
+        with patch.object(defender, 'read', return_value=reading), patch('sys.stderr', new=open(os.devnull, 'w')):
+            with self.assertRaises(turn.Stop) as caught:
+                turn.defender_flags(self.args('毛倡妓'), None, {}, {})
+        text = str(caught.exception)
+        self.assertIn('defender_list_conflict:move-time-light', text)
+        self.assertIn('--clear-all=l', text)
+        self.assertNotIn('adds --total-combos', text)   # only the real clash is named
+        self.assertIn('KEEP every --total-combos=N+', text)
+
     def test_turn_stops_on_a_contradiction(self):
         a = SimpleNamespace(wave=2, team=PROFILE, use_team_ignores=False, defender_pending='毛倡妓', flags=[], move_time=None, time_cut_ms=None, wave_move_time=None,
                             stage=dict(waves=[1, 2, 3, 4, 5]), wave_outline={})

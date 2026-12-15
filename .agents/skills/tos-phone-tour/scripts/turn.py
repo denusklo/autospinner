@@ -2190,7 +2190,7 @@ def defender_flags(a, frame, record, seen, adb=None):
         clash = defender_list.contradicts(listed, reading.flags) if listed is not None else []
         if clash:   # review 90 round 1 (M): the name and the icon ask for different demands (毛倡妓: clear-all by the icon, first-wave-no by the text)
             raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says {" ".join(listed["move"]["flags"])} and the icon reading adds {" ".join(clash)}; '
-                       'the icon is not the rule: play this wave with spin.sh and the flags of the entry')
+                       'the icon is not the rule: play this wave with spin.sh and the flags of the entry, and KEEP every --total-combos=N+ of a side mark in the command (it is an added demand)')
         if listed is not None and defender_list.stops(listed):
             raise Stop(f'plan_handoff:defender_list:{listed["key"]}: the route of this defender is `{listed["move"]["route"]}`: ' + '; '.join(h['why'] for h in listed['hand_off']))
     if stop:

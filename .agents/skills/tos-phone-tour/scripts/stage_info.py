@@ -1,0 +1,788 @@
+"""Read the 關卡資訊 of a stage: every wave, every enemy, every bar (階段), every skill text, from the phone (work order 92).
+
+  stage_info.py --out DIR [--serial S] [--known FILE] [--wiki es.json] [--resume] [--overview] [--max-waves N]    walk the phone and read
+  stage_info.py --dry FRAME [FRAME ...] [--json]                                                                  no phone: what would the walk do on these frames
+  stage_info.py --read DIR                                                                                       read the saved frames of an earlier walk again (no phone)
+
+START: the operator opens 戰鬥準備 of the stage (from the stage list: tap the difficulty row; the helper list and the refill offer are NOT handled: the tool
+stops on them). The tab 關卡資訊 may be open or not (the tool taps the tab). It ends on the same screen; 確定 is never tapped.
+
+READ-ONLY BY CONSTRUCTION (`Guard`): every tap and every swipe goes through `Pilot`. Before it, a fresh stable capture is classified by pictures (`stage_reader.classify`:
+戰鬥準備 with the 關卡資訊 list / 敵技總覽 / 戰鬥準備 with the 隊伍資訊 tab; anything else is `unknown`). The point must lie inside the allowed box of THAT screen: the list
+of the panel (x 60-1000, y 1000-1945, never the 確定 button, never the arrow at the right edge) and the tab 關卡資訊 on the team tab; on 敵技總覽 only the back arrow. An unknown
+screen (stage list, helper list, a dialog, a refill offer, a battle) ends the run with exit 3, one line and NO tap. The game is a 1080x2340 panel: another size also stops.
+
+WALK. The panel is one list. A wave row (WAVE n, BOSS, RANDOM) opens one wave (one at a time). The open wave shows its enemies as portraits (tap one to select it), the name,
+CD and three numbers of the selected enemy, and below them the skill list that scrolls by itself. Every skill row is opened (tap the row, lowest first), the list is
+scrolled until two captures are equal, a phase row (第 n 階段) opens one bar (its own numbers and skills) and the rows of the next bar come after it. Taps are made one at a time
+and a capture follows each (wait for a stable frame, no long fixed sleeps). Texts are read from the FINAL view of each scroll position (all rows open), stitched by the measured
+scroll. The OCR runs in a second thread while the walk goes on. Numbers are read from at least two captures and must agree.
+
+EXIT: 0 done, 2 usage, 3 stopped on an unknown screen (no tap sent), 4 the walk did not converge (limit reached), 5 phone not ready.
+Output (in --out): STAGE-INFO.json, STAGE-INFO.md, NEEDS-LOOK.md (crops of what needs the eye), WIKI-DIFF.md (with --wiki), taps.log, frames/, crops/.
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import time
+
+import cv2
+import numpy as np
+
+import stage_reader as R
+
+HERE = Path(__file__).resolve().parent
+SEED = HERE / 'stage_skills.json'
+EXIT_OK, EXIT_USAGE, EXIT_UNKNOWN, EXIT_LIMIT, EXIT_NOT_READY = 0, 2, 3, 4, 5
+
+TAB_INFO = (560, 925, 1020, 965)         # the tab 關卡資訊 (only tapped on the team tab)
+OVERVIEW_IN = (1014, 1450, 1046, 1490)   # the arrow at the right edge of the enemy row
+OVERVIEW_OUT = (14, 1450, 60, 1490)      # the back arrow of 敵技總覽
+BAND_TOP = 996                           # y of the rule of the open wave when it sits at the top of the list
+INNER_SWIPE = (540, 1900, 540, 1500, 600)
+OUTER_START = 1290
+
+
+class StopWalk(Exception):
+    """The walk ends here. `code` is the exit code, `line` the one line that says why."""
+
+    def __init__(self, code, line):
+        super().__init__(line)
+        self.code, self.line = code, line
+
+
+# ---------------------------------------------------------------------------------------------------------------- the guard
+def _inside(x, y, box):
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+class Guard:
+    """The one place that decides whether an input is allowed. Pure: screen name and points in, an error text or None out."""
+
+    PANEL_TAP = R.SAFE   # x 60-1000, y 1000-1945
+    OVERVIEW_LIST = (60, 1060, 1000, 1940)
+
+    @classmethod
+    def tap(cls, screen, kind, x, y):
+        if screen == 'wave_panel':
+            if kind in ('band', 'header', 'portrait') and _inside(x, y, cls.PANEL_TAP):
+                return None
+            if kind == 'overview_in' and _inside(x, y, OVERVIEW_IN):
+                return None
+        elif screen == 'team_tab':
+            if kind == 'tab_info' and _inside(x, y, TAB_INFO):
+                return None
+        elif screen == 'overview':
+            if kind == 'overview_out' and _inside(x, y, OVERVIEW_OUT):
+                return None
+        else:
+            return f'screen is {screen}: no tap'
+        return f'tap {kind} at {x},{y} is not allowed on {screen}'
+
+    @classmethod
+    def swipe(cls, screen, x1, y1, x2, y2):
+        if screen == 'wave_panel' and all(_inside(x, y, (60, 1000, 1000, 1945)) for x, y in ((x1, y1), (x2, y2))):
+            return None
+        if screen == 'overview' and all(_inside(x, y, cls.OVERVIEW_LIST) for x, y in ((x1, y1), (x2, y2))):
+            return None
+        return f'swipe {x1},{y1}->{x2},{y2} is not allowed on {screen}'
+
+
+# ---------------------------------------------------------------------------------------------------------------- devices
+class AdbDevice:
+    """The phone over adb (pinned serial through the seam of work order 69: a fake session never reaches a real device)."""
+
+    def __init__(self, serial=None):
+        from drag import adb_command, capture_ready
+        if serial:
+            os.environ['TOS_SERIAL'] = serial
+        self.adb = adb_command()
+        try:
+            capture_ready(self.adb)
+        except Exception as error:   # not awake, game not in front, wrong size
+            raise StopWalk(EXIT_NOT_READY, f'phone not ready: {error}') from error
+
+    def capture(self):
+        data = subprocess.run(self.adb + ['exec-out', 'screencap', '-p'], capture_output=True, timeout=30).stdout
+        frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
+        if frame is None:
+            raise StopWalk(EXIT_NOT_READY, 'no picture from the phone')
+        return frame
+
+    def tap(self, x, y):
+        subprocess.run(self.adb + ['shell', 'input', 'tap', str(x), str(y)], capture_output=True, timeout=15)
+
+    def swipe(self, x1, y1, x2, y2, ms):
+        subprocess.run(self.adb + ['shell', 'input', 'swipe', str(x1), str(y1), str(x2), str(y2), str(ms)], capture_output=True, timeout=15)
+
+
+class Shot:
+    __slots__ = ('id', 'frame', 'screen', 'why')
+
+    def __init__(self, id, frame, screen, why):
+        self.id, self.frame, self.screen, self.why = id, frame, screen, why
+
+
+class Pilot:
+    """Capture, classify, guard, send, log. Nothing else sends input."""
+
+    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False):
+        self.dev, self.out, self.settle, self.max_actions, self.say, self.keep_all = device, Path(out_dir), settle, max_actions, say, keep_all
+        self.actions = 0
+        self.frames_dir = self.out / 'frames'
+        self.frames_dir.mkdir(parents=True, exist_ok=True)
+        self.log = open(self.out / 'taps.log', 'a', encoding='utf-8')
+        self.counter = 0
+        self.last = None
+
+    def _save(self, frame):
+        self.counter += 1
+        return self.counter
+
+    def look(self, tries=6, expect_known=True):
+        """A stable capture (two captures in a row show the same panel) and its screen. Stops on an unknown screen."""
+        prev, frame = None, None
+        for _ in range(tries):
+            frame = self.dev.capture()
+            if prev is not None and R.view_equal(prev, frame, tol=0.003):
+                break
+            prev = frame
+            time.sleep(0.12)
+        screen, why = R.classify(frame)
+        shot = Shot(self._save(frame), frame, screen, why)
+        self.last = shot
+        if expect_known and screen == 'unknown':
+            self.stop_unknown(shot)
+        return shot
+
+    def stop_unknown(self, shot):
+        path = self.frames_dir / f'stop-{shot.id:03d}.png'
+        cv2.imwrite(str(path), shot.frame)
+        self.log.write(f'STOP unknown screen: {shot.why} | frame {path.name}\n')
+        self.log.flush()
+        raise StopWalk(EXIT_UNKNOWN, f'STOP unknown screen ({shot.why}); no tap sent; frame {path}')
+
+    def keep(self, shot):
+        """Write the frame of this shot to frames/ (evidence). Returns the file name."""
+        name = f'{shot.id:03d}.png'
+        path = self.frames_dir / name
+        if not path.exists():
+            cv2.imwrite(str(path), shot.frame)
+        return name
+
+    def _budget(self):
+        self.actions += 1
+        if self.actions > self.max_actions:
+            raise StopWalk(EXIT_LIMIT, f'STOP action limit {self.max_actions} reached (the walk does not converge)')
+
+    def tap(self, kind, x, y, why):
+        """Tap after a fresh capture on a known screen; the point must be allowed on THAT screen. Returns the next stable shot."""
+        self._budget()
+        fresh = self.look()
+        error = Guard.tap(fresh.screen, kind, x, y)
+        if error:
+            self.log.write(f'REFUSED {error} | {why} | frame {fresh.id}\n')
+            self.log.flush()
+            raise StopWalk(EXIT_UNKNOWN, f'STOP guard refused: {error}')
+        self.dev.tap(x, y)
+        time.sleep(self.settle)
+        after = self.look()
+        self.log.write(f'{x},{y} | {fresh.screen} {kind}: {why} | frame {fresh.id} -> {after.id}\n')
+        self.log.flush()
+        return after
+
+    def swipe(self, x1, y1, x2, y2, ms, why):
+        self._budget()
+        fresh = self.look()
+        error = Guard.swipe(fresh.screen, x1, y1, x2, y2)
+        if error:
+            self.log.write(f'REFUSED {error} | {why} | frame {fresh.id}\n')
+            self.log.flush()
+            raise StopWalk(EXIT_UNKNOWN, f'STOP guard refused: {error}')
+        self.dev.swipe(x1, y1, x2, y2, ms)
+        time.sleep(self.settle + ms / 1000.0)
+        after = self.look()
+        self.log.write(f'swipe {x1},{y1}->{x2},{y2} | {fresh.screen}: {why} | frame {fresh.id} -> {after.id}\n')
+        self.log.flush()
+        return after
+
+
+# ---------------------------------------------------------------------------------------------------------------- the reader (OCR)
+class Reader:
+    """OCR side. `band_label` and `phase_number` are small reads in the walk thread; the section reading runs in a second thread."""
+
+    def __init__(self, known, engine_factory=None):
+        self.known = known
+        self._factory = engine_factory or R.new_engine
+        self._local = threading.local()
+        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+
+    def engine(self):
+        if getattr(self._local, 'engine', None) is None:
+            self._local.engine = self._factory()
+        return self._local.engine
+
+    def band_label(self, frame, y):
+        got = R.rec_line(self.engine(), frame, 115, y + 10, 340, y + 56)
+        text = (got[0] if got else '').upper().replace(' ', '')
+        text = text.replace('0', 'O') if text.startswith('B') else text
+        if re.match(r'^B[O0]SS?$', text) or text.startswith('BO'):
+            return 'BOSS'
+        m = re.match(r'^WAVE(\d+)', text)
+        if m:
+            return f'WAVE {m[1]}'
+        if text.startswith('RANDOM') or text.startswith('RAND'):
+            return 'RANDOM'
+        return text or '?'
+
+    def phase_number(self, frame, y):
+        got = R.rec_line(self.engine(), frame, 130, y - 24, 420, y + 24)
+        m = re.search(r'(\d)', got[0]) if got else None
+        return int(m[1]) if m else None
+
+    def submit(self, fn, *args):
+        return self.pool.submit(fn, *args)
+
+    def read_section(self, section, frames):
+        """Section: {shots:[{id, offset}], sticky:[ids], ...}; frames: id -> frame. Returns the reading of one bar of one enemy."""
+        eng = self.engine()
+        per_shot, sticky = [], []
+        for k, sh in enumerate(section['shots']):
+            frame = frames[sh['id']]
+            raws = R.ocr_panel(eng, frame)
+            per_shot.append(R.frame_items(eng, frame, k, sh['offset'], raws))
+        for sid in section['sticky']:
+            frame = frames[sid]
+            sticky.append(R.parse_sticky(R.ocr_panel(eng, frame)))
+        stats, bad = R.stats_agree(sticky)
+        merged = R.merge_items(per_shot)
+        phases, skills, flags = R.skills_of(merged, self.known)
+        phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, rows=len(merged))
+
+
+# ---------------------------------------------------------------------------------------------------------------- the walk
+class Walker:
+    def __init__(self, pilot, reader, out_dir, resume=False, overview=False, max_waves=40, say=print):
+        self.p, self.r, self.out, self.say = pilot, reader, Path(out_dir), say
+        self.resume, self.overview, self.max_waves = resume, overview, max_waves
+        self.frames = {}          # id -> frame, for the reading thread
+        self.futures = []
+        self.waves = []
+        self.flags = []
+        self.labels_seen = set()
+        self.done = set()
+        self.t_start = time.perf_counter()
+        self.timings = []
+        if resume and (self.out / 'progress.json').exists():
+            prog = json.loads((self.out / 'progress.json').read_text(encoding='utf-8'))
+            self.waves = prog['waves']
+            self.done = {w['label'] for w in self.waves}
+            self.say(f'resume: {len(self.done)} wave(s) already read: {", ".join(sorted(self.done))}')
+
+    # -- helpers
+    def _keep(self, shot):
+        self.p.keep(shot)
+        self.frames[shot.id] = shot.frame
+        return shot.id
+
+    def _note(self, text):
+        self.flags.append(text)
+        self.say('FLAG ' + text)
+
+    def enter(self):
+        shot = self.p.look()
+        if shot.screen == 'team_tab':
+            self.say('team tab open: tapping the tab 關卡資訊')
+            shot = self.p.tap('tab_info', 800, 945, 'open the tab 關卡資訊')
+        if shot.screen == 'overview':
+            shot = self.p.tap('overview_out', 30, 1470, 'back from 敵技總覽')
+        if shot.screen != 'wave_panel':
+            raise StopWalk(EXIT_UNKNOWN, f'STOP expected the 關卡資訊 list, found {shot.screen}')
+        return shot
+
+    def swipe_inner(self, why='scroll the skill list'):
+        x1, y1, x2, y2, ms = INNER_SWIPE
+        return self.p.swipe(x1, y1, x2, y2, ms, why)
+
+    def swipe_outer(self, shot, down=False):
+        """Scroll the list of waves. Start on a collapsed wave row when one is in view (it never holds a skill list), else on the portrait row of the open wave at the top."""
+        bs = [b for b in R.bands(shot.frame) if not b['expanded']]
+        y0 = (max(b['y'] for b in bs) + 30) if bs else OUTER_START
+        y0 = min(max(y0, 1010), 1920)
+        if down:
+            return self.p.swipe(540, min(y0, 1300), 540, min(y0, 1300) + 500, 600, 'scroll the wave list down')
+        return self.p.swipe(540, y0, 540, max(1010, y0 - 600), 600, 'scroll the wave list')
+
+    def outer_to_top(self):
+        shot = self.p.look()
+        for _ in range(8):
+            nxt = self.swipe_outer(shot, down=True)
+            if R.view_equal(shot.frame, nxt.frame):
+                return nxt
+            shot = nxt
+        return shot
+
+    # -- waves
+    def top_band(self, shot):
+        return next((b for b in R.bands(shot.frame) if b['expanded'] and abs(b['y'] - BAND_TOP) <= 10), None)
+
+    def run(self):
+        self.enter()
+        self.outer_to_top()
+        count = 0
+        while count < self.max_waves:
+            shot = self.p.look()
+            top = self.top_band(shot)
+            if top is not None:
+                label = self.r.band_label(shot.frame, top['y'])
+                self.labels_seen.add(label)
+                if label not in self.done:
+                    t0 = time.perf_counter()
+                    self.read_wave(label, shot)
+                    self.done.add(label)
+                    self.timings.append((label, round(time.perf_counter() - t0, 1)))
+                    self.save_progress()
+                    count += 1
+            if self.open_next_band(self.p.look()) is None:
+                break
+        else:
+            self._note(f'stopped at the limit of {self.max_waves} waves')
+        missing = sorted(self.labels_seen - self.done)
+        if missing:
+            self._note('wave rows seen but not read: ' + ', '.join(missing))
+        self.finish()
+
+    def open_next_band(self, shot):
+        """Open the next wave row that is not read yet (scrolling the list when needed). The shot of the open wave, or None at the end of the list."""
+        last = None
+        for _ in range(14):
+            for b in sorted(R.bands(shot.frame), key=lambda b: b['y']):
+                if b['expanded']:
+                    continue
+                label = self.r.band_label(shot.frame, b['y'])
+                self.labels_seen.add(label)
+                if label in self.done:
+                    continue
+                self.say(f'opening {label}')
+                shot = self.bring_to_top(self.p.tap('band', b['tap'][0], b['tap'][1], f'open {label}'))
+                if self.top_band(shot) is None:
+                    raise StopWalk(EXIT_LIMIT, f'STOP {label} did not open at the top of the list')
+                return shot
+            if last is not None and R.view_equal(last.frame, shot.frame):
+                return None
+            last = shot
+            shot = self.swipe_outer(shot)
+        raise StopWalk(EXIT_LIMIT, 'STOP no further wave row found after 14 scrolls')
+
+    def bring_to_top(self, shot):
+        for _ in range(3):
+            top = next((x for x in R.bands(shot.frame) if x['expanded']), None)
+            if top is not None and abs(top['y'] - BAND_TOP) <= 10:
+                return shot
+            if top is None:
+                return shot
+            dy = top['y'] - BAND_TOP
+            y0 = min(1900, max(1100, top['y'] + 300))
+            shot = self.p.swipe(540, y0, 540, max(1010, y0 - dy), 600, 'bring the open wave to the top')
+        return shot
+
+    def read_wave(self, label, shot):
+        wave = dict(label=label, index=len(self.waves) + 1, enemies=[], flags=[])
+        self.say(f'{label}: reading')
+        top_id = self._keep(shot)
+        ports = R.portraits(shot.frame)
+        n = len(ports)
+        wave['portraits_seen'] = n
+        enemy_idx = 0
+        done_abs = set()
+        hx = 0     # horizontal scroll of the portrait row so far
+        while True:
+            ports = R.portraits(shot.frame)
+            if not ports:
+                wave['flags'].append('no portrait found (the enemy row did not show)')
+                break
+            sel = [q for q in ports if q['selected']]
+            targets = [q for q in ports if not q['cut'] and q['cx'] <= 1000 and round((q['cx'] + hx) / 60) not in done_abs]
+            if not targets:
+                cut = [q for q in ports if q['cut']]
+                if cut and hx < 3000:
+                    nxt = self.p.swipe(950, 1260, 350, 1260, 500, 'scroll the portrait row')
+                    mv = hshift(shot.frame, nxt.frame)
+                    if mv is None or mv < 20:
+                        break
+                    hx += mv
+                    shot = nxt
+                    continue
+                break
+            q = targets[0]
+            if not q['selected']:
+                shot = self.p.tap('portrait', q['cx'], q['cy'], f'select enemy {enemy_idx + 1}')
+                now = [x for x in R.portraits(shot.frame) if x['selected']]
+                if not now or abs(now[0]['cx'] - q['cx']) > 40:
+                    wave['flags'].append(f'enemy {enemy_idx + 1}: the selection marker did not move')
+            done_abs.add(round((q['cx'] + hx) / 60))
+            enemy = self.read_enemy(label, enemy_idx, shot, wave)
+            wave['enemies'].append(enemy)
+            enemy_idx += 1
+            shot = self.to_wave_top(shot)
+        self.waves.append(wave)
+
+    def to_wave_top(self, shot):
+        """Back to the top state of the open wave (band at the top, skill list at its top): scroll the skill list down until two captures are equal."""
+        shot = self.p.look()
+        for _ in range(12):
+            nxt = self.p.swipe(540, 1560, 540, 1900, 600, 'skill list back to the top')
+            if R.view_equal(shot.frame, nxt.frame, R.INNER):
+                return nxt
+            shot = nxt
+        return shot
+
+    # -- one enemy
+    def read_enemy(self, label, idx, shot, wave):
+        enemy = dict(index=idx + 1, bars=[], flags=[])
+        self.say(f'  {label} enemy {idx + 1}')
+        hs = [h for h in R.headers(shot.frame) if h['kind'] == 'phase' and R.INNER[1] <= h['y'] <= R.INNER[3]]
+        if not hs:
+            sec = self.read_section(label, idx, None, shot)
+            enemy['bars'].append(sec)
+        else:
+            number = 1
+            seen = set()
+            while number is not None and number not in seen and len(seen) < 6:
+                seen.add(number)
+                shot = self.open_phase(shot, number)
+                if shot is None:
+                    enemy['flags'].append(f'bar {number}: its row was not found')
+                    break
+                sec = self.read_section(label, idx, number, shot)
+                enemy['bars'].append(sec)
+                number = number + 1 if self.phase_visible(self.p.last, number + 1) else None
+        return enemy
+
+    def phase_visible(self, shot, number):
+        for h in R.headers(shot.frame):
+            if h['kind'] == 'phase' and not h['expanded'] and self.r.phase_number(shot.frame, h['y']) == number:
+                return True
+        return False
+
+    def open_phase(self, shot, number):
+        """Open the row of bar `number` (it may be below: scroll the skill list)."""
+        last = None
+        for _ in range(10):
+            for h in R.headers(shot.frame):
+                if h['kind'] != 'phase' or h['y'] < R.INNER[1] or h['y'] > R.INNER[3]:
+                    continue
+                n = self.r.phase_number(shot.frame, h['y'])
+                if n == number:
+                    if h['expanded']:
+                        return shot
+                    return self.p.tap('header', h['tap'][0], h['tap'][1], f'open bar {number}')
+            if last is not None and R.view_equal(last.frame, shot.frame, R.INNER):
+                return None
+            last = shot
+            shot = self.swipe_inner('look for the row of bar %d' % number)
+        return None
+
+    # -- one section: the skill list of one bar (or of an enemy without bars)
+    def read_section(self, label, idx, number, shot):
+        section = dict(label=label, enemy=idx + 1, bar=number, shots=[], sticky=[], flags=[])
+        cur = shot
+        offset = 0
+        tried = {}
+        sticky = [self._keep(cur)]
+        guard_loops = 0
+        while guard_loops < 60:
+            guard_loops += 1
+            hs = [h for h in R.headers(cur.frame) if R.INNER[1] <= h['y'] <= R.INNER[3]]
+            coll = [h for h in hs if h['kind'] == 'skill' and not h['expanded']]
+            coll = [h for h in coll if tried.get((offset, h['y']), 0) < 2]
+            if coll:
+                h = max(coll, key=lambda h: h['y'])
+                tried[(offset, h['y'])] = tried.get((offset, h['y']), 0) + 1
+                cur = self.p.tap('header', h['tap'][0], h['tap'][1], f'open skill row ({label} enemy {idx + 1}' + (f' bar {number})' if number else ')'))
+                continue
+            if len(sticky) < 2:
+                sticky.append(self._keep(cur))
+            sid = self._keep(cur)
+            section['shots'].append(dict(id=sid, offset=offset))
+            before = cur
+            cur = self.swipe_inner()
+            if R.view_equal(before.frame, cur.frame, R.INNER):
+                break
+            dy = R.shift(before.frame, cur.frame)
+            if dy is None:
+                section['flags'].append(f'frame {cur.id}: the scroll could not be measured; text of this part may be repeated or cut')
+                dy = 230
+            offset += dy
+        else:
+            section['flags'].append('the skill list did not end after 60 steps')
+        if len(sticky) < 2:
+            sticky.append(self._keep(self.p.look()))
+        section['sticky'] = sticky[:3]
+        fut = self.r.submit(self.r.read_section, section, dict(self.frames))
+        section['future'] = fut
+        self.futures.append(section)
+        self.say(f'    read: {len(section["shots"])} view(s)')
+        return section
+
+    # -- results
+    def save_progress(self):
+        data = [self.resolve_wave(w, keep_future=False) for w in self.waves]
+        (self.out / 'progress.json').write_text(json.dumps(dict(waves=data), ensure_ascii=False, indent=1), encoding='utf-8')
+
+    def resolve_wave(self, wave, keep_future=True):
+        out = dict(wave)
+        out['enemies'] = []
+        for e in wave['enemies']:
+            ee = dict(e)
+            ee['bars'] = [self.resolve_section(s) for s in e['bars']]
+            out['enemies'].append(ee)
+        return out
+
+    def resolve_section(self, s):
+        if 'result' in s:
+            return s['result']
+        fut = s.get('future')
+        res = fut.result() if fut else None
+        bar = dict(bar=s['bar'], frames=[f'{x["id"]:03d}.png' for x in s['shots']], sticky_frames=[f'{x:03d}.png' for x in s['sticky']], flags=list(s['flags']))
+        if res:
+            st = res['stats']
+            bar.update(hp=st['hp'], atk=st['atk'], defense=st['defense'], cd=st['cd'], name=st['name'], stats_flags=res['stats_flags'],
+                       label=res['phases'][0]['label'] if res['phases'] else None, phases=res['phases'], skills=res['skills'], flags=bar['flags'] + res['flags'])
+        s['result'] = bar
+        return bar
+
+    def finish(self):
+        self.save_progress()
+
+
+def hshift(a, b):
+    """How far the portrait row moved to the left between two frames (pixels), or None."""
+    ra = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)[1190:1330, 40:1040].astype(np.int16)
+    rb = cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)[1190:1330, 40:1040].astype(np.int16)
+    best = (1e9, None)
+    for dx in range(20, 900):
+        d = float(np.abs(ra[:, dx:] - rb[:, :ra.shape[1] - dx]).mean())
+        if d < best[0]:
+            best = (d, dx)
+    zero = float(np.abs(ra - rb).mean())
+    return best[1] if best[1] is not None and best[0] < 0.6 * zero and best[0] < 14 else None
+
+
+# ---------------------------------------------------------------------------------------------------------------- dry mode
+def describe_next(frame):
+    """What the walk would do first on this frame: (screen, why, action text). No device."""
+    screen, why = R.classify(frame)
+    if screen == 'unknown':
+        return screen, why, 'STOP: unknown screen, no tap'
+    if screen == 'team_tab':
+        err = Guard.tap(screen, 'tab_info', 800, 945)
+        return screen, why, f'tap tab 關卡資訊 at 800,945 ({"allowed" if err is None else err})'
+    if screen == 'overview':
+        return screen, why, 'tap the back arrow at 30,1470 (allowed)'
+    hs = [h for h in R.headers(frame) if R.INNER[1] <= h['y'] <= R.INNER[3]]
+    coll = [h for h in hs if h['kind'] == 'skill' and not h['expanded']]
+    if coll:
+        h = max(coll, key=lambda h: h['y'])
+        return screen, why, f'tap skill row at {h["tap"][0]},{h["tap"][1]} (lowest closed row of {len(coll)}; Guard: {Guard.tap(screen, "header", *h["tap"]) or "allowed"})'
+    ph = [h for h in hs if h['kind'] == 'phase' and not h['expanded']]
+    if ph:
+        h = min(ph, key=lambda h: h['y'])
+        return screen, why, f'tap bar row at {h["tap"][0]},{h["tap"][1]} (Guard: {Guard.tap(screen, "header", *h["tap"]) or "allowed"})'
+    bs = [b for b in R.bands(frame) if not b['expanded']]
+    if bs and not any(b['expanded'] for b in R.bands(frame)):
+        b = min(bs, key=lambda b: b['y'])
+        return screen, why, f'tap wave row at {b["tap"][0]},{b["tap"][1]}'
+    return screen, why, 'swipe the skill list (540,1900 -> 540,1500)'
+
+
+# ---------------------------------------------------------------------------------------------------------------- output
+def money(v):
+    return v['text'] if isinstance(v, dict) and v else '?'
+
+
+def build_json(stage, waves):
+    return dict(stage=stage, tool='stage_info.py (work order 92)', game_layout=R.layout.current_version(), waves=waves)
+
+
+def needs_look(waves):
+    out = []
+    for w in waves:
+        for e in w['enemies']:
+            for b in e['bars']:
+                base = f'{w["label"]} enemy {e["index"]}' + (f' bar {b["bar"]}' if b.get('bar') else '')
+                for why in b.get('stats_flags', []):
+                    if 'read once' in why or 'not read' in why or 'disagree' in why:
+                        out.append(dict(where=base, what='numbers: ' + why, kind='stats', frames=b.get('sticky_frames')))
+                for f in b.get('flags', []):
+                    out.append(dict(where=base, what=f, kind='bar', frames=b.get('frames')))
+                for ph in b.get('phases') or []:
+                    for sk in ph['skills']:
+                        if sk['needs_look']:
+                            out.append(dict(where=base, what=f'{sk["title"]}: ' + '; '.join(f for f in sk['flags'] if f != 'differs_from_known'), kind='skill', title=sk['title'], frames=b.get('frames')))
+                for sk in b.get('skills') or []:
+                    if sk['needs_look']:
+                        out.append(dict(where=base, what=f'{sk["title"]}: ' + '; '.join(f for f in sk['flags'] if f != 'differs_from_known'), kind='skill', title=sk['title'], frames=b.get('frames')))
+            for f in e.get('flags', []):
+                out.append(dict(where=f'{w["label"]} enemy {e["index"]}', what=f, kind='enemy', frames=None))
+        for f in w.get('flags', []):
+            out.append(dict(where=w['label'], what=f, kind='wave', frames=None))
+    return out
+
+
+def markdown(stage, waves, flags):
+    lines = [f'# {stage}: stage info (read from the phone by stage_info.py, work order 92)', '']
+    lines += ['| Wave | Enemy | Bar | CD | HP | ATK | DEF | Skills (title: text) |', '|---|---|---|---|---|---|---|---|']
+    for w in waves:
+        for e in w['enemies']:
+            for b in e['bars']:
+                skills = []
+                for ph in b.get('phases') or []:
+                    if ph.get('note'):
+                        skills.append(f'[{ph["label"]}] {ph["note"]}')
+                    skills += [fmt_skill(s) for s in ph['skills']]
+                skills += [fmt_skill(s) for s in b.get('skills') or []]
+                lines.append(f'| {w["label"]} | {b.get("name") or "?"} | {b.get("bar") or "-"} | {b.get("cd") or "?"} | {money(b.get("hp"))} | {money(b.get("atk"))} | '
+                             f'{money(b.get("defense"))} | {"; ".join(skills) or "-"} |')
+    lines += ['', '`?` = not read; `[check]` = needs the eye (see NEEDS-LOOK.md); `[differs]` = the phone text differs from a known text.']
+    if flags:
+        lines += ['', '## Walk notes'] + [f'- {f}' for f in flags]
+    return '\n'.join(lines) + '\n'
+
+
+def fmt_skill(s):
+    mark = ' [check]' if s['needs_look'] else ' [differs]' if s['basis'] == 'phone_ocr_differs_from_known' else ''
+    return f'{s["title"]}「{s["text"]}」{mark}'
+
+
+def known_for_diff(path):
+    return R.load_known(path)
+
+
+def wiki_diff(waves, wiki_path):
+    """Skills and numbers against a wiki dump: added (on the phone only), missing (wiki only is not knowable per stage: the dump is global, so `missing` is limited to titles of
+    the wiki entries that the stage names), different (same title, text differs)."""
+    wiki = R.load_known(wiki_path)
+    out = ['# Phone against wiki', '']
+    added, different, same = [], [], 0
+    for w in waves:
+        for e in w['enemies']:
+            for b in e['bars']:
+                allsk = [s for ph in b.get('phases') or [] for s in ph['skills']] + list(b.get('skills') or [])
+                for s in allsk:
+                    entries, _ = R.find_known(s['title'], wiki)
+                    where = f'{w["label"]} enemy {e["index"]}' + (f' bar {b["bar"]}' if b.get('bar') else '')
+                    if not entries:
+                        added.append(f'{where}: {s["title"]} (not in the wiki dump)')
+                        continue
+                    best = max(R.similarity(s['text'], x['text']) for x in entries)
+                    if best >= 0.85 and R.digits(s['text']) == R.digits(entries[0]['text']):
+                        same += 1
+                    else:
+                        different.append(f'{where}: {s["title"]}: phone 「{s["text"]}」 / wiki 「{entries[0]["text"]}」 (similarity {best:.2f})')
+    out += [f'- same: {same}', f'- added on the phone: {len(added)}', f'- different: {len(different)}', '']
+    out += ['## Added (the wiki dump has no such title)'] + [f'- {a}' for a in added] + ['', '## Different'] + [f'- {d}' for d in different]
+    return '\n'.join(out) + '\n'
+
+
+def write_crops(out_dir, waves):
+    """Crops of what needs the eye: the frame region of every flagged skill (the whole inner list of its frames, cut to the skill rows)."""
+    out = Path(out_dir)
+    (out / 'crops').mkdir(exist_ok=True)
+    made = []
+    for n, item in enumerate(needs_look(waves), 1):
+        frames = item.get('frames') or []
+        if not frames:
+            continue
+        path = out / 'frames' / frames[0]
+        if not path.exists():
+            continue
+        img = cv2.imread(str(path))
+        crop = img[1380:1950, 40:1040]
+        name = f'crops/look-{n:02d}.png'
+        cv2.imwrite(str(out / name), crop)
+        item['crop'] = name
+        made.append(name)
+    return made
+
+
+def write_outputs(out_dir, stage, waves, flags, wiki=None):
+    out = Path(out_dir)
+    data = build_json(stage, waves)
+    look = needs_look(waves)
+    write_crops(out, waves)
+    look = needs_look(waves)
+    data['needs_look'] = look
+    data['walk_flags'] = flags
+    (out / 'STAGE-INFO.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    (out / 'STAGE-INFO.md').write_text(markdown(stage, waves, flags), encoding='utf-8')
+    lines = ['# Needs a look', ''] + [f'- {i["where"]}: {i["what"]}' + (f' (crop {i["crop"]})' if i.get('crop') else '') for i in look]
+    (out / 'NEEDS-LOOK.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    if wiki:
+        (out / 'WIKI-DIFF.md').write_text(wiki_diff(waves, wiki), encoding='utf-8')
+    return look
+
+
+# ---------------------------------------------------------------------------------------------------------------- CLI
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    ap.add_argument('--out', type=Path, help='run folder (frames, logs, results)')
+    ap.add_argument('--serial', help='phone serial (default: TOS_SERIAL)')
+    ap.add_argument('--known', action='append', default=[], help='extra known skill texts (JSON: seed list or wiki dump)')
+    ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
+    ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
+    ap.add_argument('--overview', action='store_true', help='(not built in this version)')
+    ap.add_argument('--max-waves', type=int, default=40)
+    ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
+    ap.add_argument('--stage', default='stage', help='name of the stage for the output')
+    ap.add_argument('--dry', nargs='+', type=Path, metavar='FRAME', help='no phone: classify these frames and print the first input the walk would make')
+    ap.add_argument('--read', type=Path, metavar='DIR', help='no phone: read again the frames of an earlier walk')
+    ap.add_argument('--json', action='store_true')
+    a = ap.parse_args(argv)
+    if a.dry:
+        rows = []
+        for p in a.dry:
+            screen, why, action = describe_next(R.load(p))
+            rows.append(dict(frame=str(p), screen=screen, why=why, action=action))
+            if not a.json:
+                print(f'{p}: {screen} ({why}) -> {action}')
+        if a.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return EXIT_OK
+    if a.out is None:
+        ap.error('--out DIR is required (or --dry FRAME...)')
+    a.out.mkdir(parents=True, exist_ok=True)
+    known = R.load_known(SEED, *a.known, a.wiki)
+    reader = Reader(known)
+    try:
+        pilot = Pilot(AdbDevice(a.serial), a.out, settle=a.settle)
+        walker = Walker(pilot, reader, a.out, resume=a.resume, overview=a.overview, max_waves=a.max_waves)
+        t0 = time.perf_counter()
+        try:
+            walker.run()
+        except StopWalk as stop:
+            walker.save_progress()
+            print(stop.line)
+            return stop.code
+        waves = [walker.resolve_wave(w) for w in walker.waves]
+        look = write_outputs(a.out, a.stage, waves, walker.flags, a.wiki)
+        total = time.perf_counter() - t0
+        print(f'{len(waves)} wave(s), {sum(len(w["enemies"]) for w in waves)} enemy row(s), {len(look)} item(s) need a look; {total:.0f} s '
+              f'({walker.p.actions} inputs); timings per wave: {walker.timings}')
+        return EXIT_OK
+    except StopWalk as stop:
+        print(stop.line)
+        return stop.code
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
+    sys.exit(main())

@@ -166,12 +166,12 @@ def _colour_counts(frame, y):
 
 
 def headers(frame):
-    """Skill and phase rows in view: [{y, x, kind: skill|phase|other, expanded, tap}] top to bottom (triangle at x 95-135)."""
+    """Skill and phase rows in view: [{y, x, kind: skill|phase|other, expanded, tap}] top to bottom (white triangle at x 95-135; 165-190 for the skills of a bar)."""
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     bright = (hsv[..., 2] > 190) & (hsv[..., 1] < 60)
     out = []
-    for x, y, w, h, a in _comps(bright, 80, 140, PANEL[1], PANEL[3], 150):
-        if not (20 <= w <= 32 and 22 <= h <= 32):
+    for x, y, w, h, a in _comps(bright, 80, 215, PANEL[1], PANEL[3], 150):
+        if not (20 <= w <= 32 and 22 <= h <= 32) or a < 0.45 * w * h:   # a solid triangle, not a character of the text
             continue
         cy = y + h // 2
         yellow, red = _colour_counts(frame, cy)
@@ -203,12 +203,15 @@ def portraits(frame):
             merged.append([a, b])
     out = []
     for a, b in merged:
+        if b >= 1035 and 50 <= b - a < 150 and a > 700:   # the next portrait runs into the right edge: the row scrolls sideways
+            out.append(dict(cx=a + 82, cy=1260, x0=a, selected=False, cut=True))
+            continue
         if b - a < 150:   # an icon column alone
             continue
         cx = a + 82
         patch = frame[1343:1370, max(0, cx - 25):cx + 25]
         selected = bool(patch.size and int(patch.max(axis=2).max()) > 120)
-        out.append(dict(cx=cx, cy=1260, x0=a, selected=selected, cut=b >= 1035 and (b - a) < 200))
+        out.append(dict(cx=cx, cy=1260, x0=a, selected=selected, cut=False))
     return out
 
 
@@ -219,7 +222,7 @@ def view_equal(a, b, region=None, tol=0.002):
     return float((cv2.absdiff(gray(a)[y1:y2, x1:x2], gray(b)[y1:y2, x1:x2]) > 24).mean()) < tol
 
 
-def shift(prev, cur, lo=20, hi=420, region=(100, 1510, 880, 1940)):
+def shift(prev, cur, lo=2, hi=420, region=(100, 1510, 880, 1940)):
     """dy such that the content of `cur` is the content of `prev` moved UP by dy (a swipe up in the skill list), found by the best overlap. None when no
     overlap matches well (a tap changed the content, or the shift is out of range). Error: the mean absolute pixel difference of the overlap."""
     x1, y1, x2, y2 = region
@@ -730,3 +733,21 @@ def skills_of(items, known):
         ph['skills'] = [finish_skill(sk, known) for sk in ph['skills']]
         del ph['note_items']
     return phases, [finish_skill(sk, known) for sk in top], flags
+
+
+def only_bar(phases, bar, flags):
+    """A section is ONE bar: of the bar rows in its document keep the row of that bar (the row of the next bar, closed, sits at the end of the list and the closed
+    row of an earlier bar above it). No bar rows (an enemy without bars): nothing to do."""
+    if bar is None or not phases:
+        return phases, flags
+    keep = [p for p in phases if p['number'] == bar and p['skills'] or p['number'] == bar and p['expanded']]
+    if not keep:
+        keep = [p for p in phases if p['expanded']][:1]
+        flags = flags + [f'bar {bar}: no bar row with that number was read; took the open one']
+    if len(keep) > 1:
+        flags = flags + [f'bar {bar}: {len(keep)} rows with that number; merged']
+        first = keep[0]
+        for p in keep[1:]:
+            first['skills'] += p['skills']
+        keep = [first]
+    return keep, flags

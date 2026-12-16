@@ -564,7 +564,7 @@ DROPPABLE = '屬疊禦敵積擊才鎖繼'
 def fold(text):
     """Comparison form for the known-text rule: width folded, no spaces, punctuation, bullets or arrows. The script is NOT folded (a simplified character is a difference)."""
     text = unicodedata.normalize('NFKC', text)
-    return ''.join(c for c in text if c.isalnum() or c in '%≥≤')
+    return ''.join(c for c in text if c.isalnum() or c in '%≥≤.+-<>=/')   # signs and the decimal point stay: 1.5 is not 15, CD+1 is not CD-1
 
 
 def agrees(phone, known, limit=3):

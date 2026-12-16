@@ -28,6 +28,10 @@ class StrictRules(unittest.TestCase):
         self.assertEqual(R.known_text('【首消相同種類盾 - 心符石通用】', phone, known)['status'], 'differs')
         self.assertEqual(R.find_known('【首消不同種類盾-心符石通用】', known)[0], [], 'another title (不同 against 相同) is another skill')
 
+    def test_numbers_with_a_sign_or_a_decimal_point_are_not_folded_away(self):
+        for a, b in (('攻擊力提升15倍', '攻擊力提升1.5倍'), ('CD+1', 'CD-1'), ('連擊數>5', '連擊數<5'), ('1/2', '12')):
+            self.assertFalse(R.agrees(a, b), (a, b))
+
     def test_each_kind_of_difference_is_a_difference(self):
         base = '當 HP 低於 30% 時 ⇒ 敵人的攻擊力提升 2 倍 ⇒ 持續 3 回合 左側 ≥5 組 人類 增加 萬'
         known = [dict(title='【測試】', text=base, source='hand:test')]

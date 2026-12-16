@@ -20,7 +20,7 @@ and a capture follows each (wait for a stable frame, no long fixed sleeps). Text
 scroll. The OCR runs in a second thread while the walk goes on. Numbers are read from at least two captures and must agree.
 
 EXIT: 0 done, 2 usage, 3 stopped on an unknown screen or a refused input (see the last line of taps.log: an input is logged BEFORE it is sent), 4 the walk did not converge
-(limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 waves can be missing (a row seen and not read, a gap in the WAVE numbers, the end of the list not proven, a count that differs from --expect-waves).
+(limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 waves can be missing (a row seen and not read, the end of the list not proven, --max-waves reached, a count that differs from --expect-waves).
 Output (in --out): STAGE-INFO.json, STAGE-INFO.md, NEEDS-LOOK.md (crops of what needs the eye), WIKI-DIFF.md (with --wiki), taps.log, frames/, crops/.
 """
 import argparse
@@ -292,7 +292,7 @@ class Reader:
         text = text.replace('0', 'O') if text.startswith('B') else text
         if re.match(r'^B[O0]SS?$', text) or text.startswith('BO'):
             return 'BOSS'
-        m = re.match(r'^WAVE(\d+)', text)
+        m = re.search(r'WAVE(\d+)', text)
         if m:
             return f'WAVE {m[1]}'
         if text.startswith('RANDOM') or text.startswith('RAND'):
@@ -322,8 +322,10 @@ class Reader:
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        notes = [f[6:] for f in flags if f.startswith('note: ')]
+        flags = [f for f in flags if not f.startswith('note: ')]
         flags = flags + R.icon_flags(stats.get('icons'), phases, skills)
-        return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, rows=len(merged))
+        return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, notes=notes, rows=len(merged))
 
 
 # ---------------------------------------------------------------------------------------------------------------- the walk
@@ -407,7 +409,12 @@ class Walker:
                     break
                 shot = nxt
                 if self.row_at_top(shot):
-                    return shot
+                    # one swipe that moves nothing may be a lost input or a start in a list that does not scroll: ask once more from the wave row itself
+                    again = self.swipe_outer(shot, down=True, start=1030)
+                    if R.view_equal(shot.frame, again.frame):
+                        return again
+                    shot, moved = again, True
+                    break
             if not moved:
                 raise StopWalk(EXIT_LIMIT, 'STOP the wave list cannot be scrolled to its top (no swipe moves it and no wave row is at the top): nothing is read; scroll it to the top by hand')
         raise StopWalk(EXIT_LIMIT, 'STOP the top of the wave list was not reached after 12 swipes')
@@ -420,7 +427,7 @@ class Walker:
         """The last view of the wave list is the END: the ornament that closes the list is in view (a rule that is no wave row: it reads as nothing, low in the panel), or the
         list is short and a further row would show (every row closed and 170 px free under the last one)."""
         bs = R.bands(shot.frame)
-        if any(b['expanded'] and b['y'] > 1700 and self.r.band_label(shot.frame, b['y']) == '?' for b in bs):
+        if any(b['expanded'] and 1915 <= b['y'] <= 1935 and self.r.band_label(shot.frame, b['y']) == '?' for b in bs):
             return True
         return bool(bs) and all(not b['expanded'] for b in bs) and max(b['y'] for b in bs) + 170 <= 1940
 
@@ -458,7 +465,8 @@ class Walker:
             self._block('the end of the wave list is not proven (no closing ornament and no free space under the last row in the last view): a swipe that does not scroll looks the same')
         numbers = sorted({int(m[1]) for w in self.waves for m in [re.match(r'WAVE (\d+)$', w['label'])] if m})
         if numbers and numbers != list(range(numbers[0], numbers[-1] + 1)):
-            self._block(f'the WAVE numbers read have a gap: {numbers}')
+            # NOT blocking: a stage with a RANDOM row shows only its fixed waves (WAVE 1, WAVE 3, BOSS, RANDOM are recorded lists)
+            self._note(f'the WAVE numbers read skip some numbers: {numbers} (normal on a stage with a RANDOM row)')
         if self.expect_waves is not None and len(self.waves) != self.expect_waves:
             self._block(f'{len(self.waves)} wave row(s) read, {self.expect_waves} expected (--expect-waves counts the ROWS of the wave list; a RANDOM row is one row)')
         self._note(f'{len(self.waves)} wave row(s) read; rows seen: {", ".join(sorted(self.labels_seen))}')
@@ -471,9 +479,9 @@ class Walker:
                 if b['expanded']:   # a wave that is open and not read (a stopped walk): bring it to the top
                     label = self.r.band_label(shot.frame, b['y'])
                     if label == '?':
-                        if abs(b['y'] - BAND_TOP) <= 10:   # the closing ornament is never up here: an open wave row that reads as nothing
-                            raise StopWalk(EXIT_LIMIT, 'STOP an open wave row at the top of the list could not be read: look at the screen')
-                        continue
+                        if 1915 <= b['y'] <= 1935:   # the closing ornament of the list
+                            continue
+                        raise StopWalk(EXIT_LIMIT, f'STOP an open wave row (y {b["y"]}) could not be read and it is not the closing ornament: look at the screen')
                     self.labels_seen.add(label)
                     if label not in self.done:
                         shot = self.bring_to_top(shot)
@@ -728,7 +736,7 @@ class Walker:
         if res:
             st = res['stats']
             bar.update(hp=st['hp'], atk=st['atk'], defense=st['defense'], cd=st['cd'], name=st['name'], stats_flags=res['stats_flags'],
-                       label=res['phases'][0]['label'] if res['phases'] else None, phases=res['phases'], skills=res['skills'], flags=bar['flags'] + res['flags'])
+                       label=res['phases'][0]['label'] if res['phases'] else None, phases=res['phases'], skills=res['skills'], notes=res.get('notes', []), flags=bar['flags'] + res['flags'])
         s['result'] = bar
         return bar
 
@@ -998,7 +1006,7 @@ def main(argv=None, device=None, reader=None):
     ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
     ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
     ap.add_argument('--max-waves', type=int, default=40)
-    ap.add_argument('--expect-waves', type=int, help='optional: the number of ROWS of the wave list that you count by eye (a RANDOM row is one row; not the battle count). The tool also counts its own: every row it sees must be read, the WAVE numbers must have no gap, and the end of the list must be proven; else exit 6')
+    ap.add_argument('--expect-waves', type=int, help='optional: the number of ROWS of the wave list that you count by eye (a RANDOM row is one row; not the battle count). The tool also counts its own: every row it sees must be read and the end of the list must be proven; else exit 6')
     ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
     ap.add_argument('--fast', action='store_true', help='one capture per look instead of two equal ones (faster, trusts --settle; use after a supervised run)')
     ap.add_argument('--stage', default='stage', help='name of the stage for the output')

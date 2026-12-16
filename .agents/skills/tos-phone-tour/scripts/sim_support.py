@@ -62,8 +62,10 @@ class FakeReader(S.Reader):
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        notes = [f[6:] for f in flags if f.startswith('note: ')]
+        flags = [f for f in flags if not f.startswith('note: ')]
         flags = flags + R.icon_flags(stats.get('icons'), phases, skills)
-        return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, rows=len(merged))
+        return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, notes=notes, rows=len(merged))
 
 
 def make_walker(stage, out_dir=None, known=(), **kw):

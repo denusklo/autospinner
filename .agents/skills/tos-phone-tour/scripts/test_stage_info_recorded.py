@@ -38,31 +38,37 @@ class RecordedRound2(unittest.TestCase):
             self.assertEqual(R.icon_count(R.load(path)), want, path.name)
         self.assertGreaterEqual(checked, 12)
 
-    def test_icons_equal_closed_skill_rows_on_every_recorded_frame_with_a_complete_list(self):
-        """Every recorded frame (relic9, diva) whose skill list is complete in view with all rows closed: the number of icons equals the number of rows. The one
-        exception is a row that has no triangle (a plain text line with an icon: relic9/S1 boss 攻前盾), where the icon count is the better number."""
-        import glob
-        n = same = 0
-        odd = []
-        for pat in ('relic9/C/*.png', 'relic9/S*/*.png', 'relic9/*.png'):
-            for path in sorted(glob.glob(str(SHOTS / pat)))[::2]:   # every second frame: time
-                f = R.load(path)
-                if f.shape[:2] != (2340, 1080) or R.classify(f)[0] != 'wave_panel':
-                    continue
-                if not any(b['expanded'] and abs(b['y'] - 996) <= 10 for b in R.bands(f)):
-                    continue
-                hs = [h for h in R.headers(f) if h['kind'] == 'skill' and 1530 <= h['y'] <= 1940]
-                if not hs or any(h['expanded'] for h in hs) or hs[-1]['y'] > 1830 or hs[0]['y'] > 1580:
-                    continue
-                n += 1
-                c = R.icon_count(f)
-                if c == len(hs):
-                    same += 1
-                else:
-                    odd.append((Path(path).parent.name + '/' + Path(path).name, len(hs), c))
-        self.assertGreaterEqual(n, 10)
-        self.assertTrue(all(name.startswith('S1/') for name, _, _ in odd), odd)
-        self.assertGreaterEqual(same / n, 0.85)
+    def test_icons_equal_closed_skill_rows_on_named_frames(self):
+        """Named frames (no sweep of a folder that grows): a complete list, every row closed, the number of icons beside the portrait equals the number of rows."""
+        R1 = SHOTS / 'relic9'
+        for name, rows in (('C/w3_06', 3), ('C/w3_x', 3), ('C/w4_x', 3), ('C/w4r_x', 3), ('C/w5_x', 3), ('C/w7_03', 3), ('S1/w7_03', 2), ('p03', 3)):
+            f = R.load(R1 / (name + '.png'))
+            hs = [h for h in R.headers(f) if h['kind'] == 'skill' and 1530 <= h['y'] <= 1940]
+            self.assertEqual((len(hs), R.icon_count(f)), (rows, rows), name)
+
+    def test_four_portraits_of_the_random_wave_with_wide_icons(self):
+        """Review 92 round 3, High: the icon of the second column joined the next portrait (gap 5 px) and the block was thrown away; the cut fourth portrait was taken for a
+        full one. S7/rn_*: 3 portraits and the cut 4th."""
+        for name in ('rn_1', 'rn_2', 'rn_x'):
+            got = R.portraits(R.load(SHOTS / 'relic9' / 'S7' / (name + '.png')))
+            self.assertEqual([(q['x0'], q['cut']) for q in got], [(64, False), (357, False), (651, False), (890, True)], name)
+            self.assertTrue(got[0]['selected'])
+        # the rows that were right stay right
+        self.assertEqual([q['x0'] for q in R.portraits(R.load(SHOTS / 'diva/hl/c02.png'))], [64, 357, 650, 944])
+        self.assertEqual([q['x0'] for q in R.portraits(R.load(self.C / 'w5_x.png'))], [303, 596])
+
+    def test_a_plain_line_under_the_skill_rows_is_a_skill(self):
+        """Review 92 round 3, Medium: S1/bo_03 shows `攻前盾：...` under 【無法控制】 with an icon of its own (3 icons, 2 rows with a triangle). The line starts at x 79 and was dropped."""
+        eng = R.new_engine()
+        known = R.load_known(SEED)
+        for name in ('bo_03', 'bo_04'):
+            f = R.load(SHOTS / 'relic9' / 'S1' / (name + '.png'))
+            phases, top, _ = R.skills_of(R.merge_items([R.frame_items(eng, f, 0, 0)]), known)
+            self.assertEqual(len(top), R.icon_count(f), name)
+            self.assertEqual(top[-1]['title'], '【攻前盾】', name)
+            self.assertTrue(top[-1]['needs_look'] and any('without a title triangle' in x for x in top[-1]['flags']))
+            self.assertIn('第', top[-1]['text'])
+            self.assertEqual(top[1]['title'], '【無法控制】', 'the STAT label of the icon is not part of the title')
 
     def test_a_new_text_with_a_dropped_glyph_is_never_silent(self):
         """Out of sample frames (the first snapshot did not hold them): the OCR drops glyphs with a high line score; no skill may come out as read with no flag

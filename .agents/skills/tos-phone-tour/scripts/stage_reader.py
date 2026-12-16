@@ -187,25 +187,35 @@ def portraits(frame):
     top = next((b for b in bands(frame) if b['expanded'] and abs(b['y'] - 996) <= 12), None)
     dy = top['y'] - 996 if top else 0   # the wave row may sit a few px off its place: the rows of the portrait block move with it
     g = gray(frame).astype(np.float32)
-    col = g[PORTRAIT_Y[0] + dy:PORTRAIT_Y[1] + dy, 40:1040].std(axis=0) > 12
-    runs, s = [], None
-    for i, v in enumerate(col):
-        if v and s is None:
-            s = i
-        if not v and s is not None:
-            runs.append([s + 40, i + 40])
-            s = None
-    if s is not None:
-        runs.append([s + 40, 1040])
+    std = g[PORTRAIT_Y[0] + dy:PORTRAIT_Y[1] + dy, 40:1040].std(axis=0)
+
+    def runs_of(mask, lo=0, hi=None):
+        runs, s0 = [], None
+        for i in range(lo, hi if hi is not None else len(mask)):
+            if mask[i] and s0 is None:
+                s0 = i
+            if not mask[i] and s0 is not None:
+                runs.append([s0 + 40, i + 40])
+                s0 = None
+        if s0 is not None:
+            runs.append([s0 + 40, (hi if hi is not None else len(mask)) + 40])
+        merged = []
+        for a, b in runs:
+            if merged and a - merged[-1][1] < 6:
+                merged[-1][1] = b
+            else:
+                merged.append([a, b])
+        return merged
+
     merged = []
-    for a, b in runs:
-        if merged and a - merged[-1][1] < 6:
-            merged[-1][1] = b
+    for a, b in runs_of(std > 12):   # low threshold: the dark art of some portraits has little contrast
+        if b - a > 200:   # an icon column (or two) has joined the next portrait: look again at the stricter threshold inside the block
+            merged += [r for r in runs_of(std > 22, a - 40, b - 40) if r[1] - r[0] >= 50] or [[a, b]]
         else:
             merged.append([a, b])
     out = []
     for a, b in merged:
-        if b >= 1035 and 50 <= b - a < 150 and a > 700:   # the next portrait runs into the right edge: the row scrolls sideways
+        if b >= 1035 and b - a >= 50 and a > 700 and a + 164 > 1036:   # the portrait runs past the right edge: the row scrolls sideways
             out.append(dict(cx=a + 82, cy=1260, x0=a, selected=False, cut=True))
             continue
         if not 150 <= b - a <= 200:   # an icon column (about 50 px), or a block that is no portrait
@@ -563,7 +573,7 @@ DROPPABLE = '屬疊禦敵積擊才鎖繼'
 
 def fold(text):
     """Comparison form for the known-text rule: width folded, no spaces, punctuation, bullets or arrows. The script is NOT folded (a simplified character is a difference)."""
-    text = unicodedata.normalize('NFKC', text)
+    text = re.sub(r'(?<=\d)[,·](?=\d)', '.', unicodedata.normalize('NFKC', text))   # 1,5 and 1·5 are 1.5 (never 15)
     return ''.join(c for c in text if c.isalnum() or c in '%≥≤.+-<>=/')   # signs and the decimal point stay: 1.5 is not 15, CD+1 is not CD-1
 
 
@@ -697,11 +707,11 @@ def frame_items(engine, frame, shot_index, offset, raws=None):
             parts = []
         for r in parts:
             used.add(id(r))
-        text = ''.join(r.text for r in sorted(parts, key=lambda r: r.x1))
+        text = re.sub(r'STAT$', '', ''.join(r.text for r in sorted(parts, key=lambda r: r.x1)).strip())   # the label of the icon at the right edge
         score = min((r.score for r in parts), default=0.0)
         items.append(Item(doc_y=h['y'] + offset, y=h['y'], kind=h['kind'], text=text, score=score, expanded=h['expanded'], shot=shot_index,
                           tri_x=h['x'], x=min((r.x1 for r in parts), default=h['x'] + 40), edge=False))
-    body = [r for r in raws if id(r) not in used and r.cy >= INNER[1] - 10 and r.cy <= INNER[3] + 20 and r.x1 > 100]
+    body = [r for r in raws if id(r) not in used and r.cy >= INNER[1] - 10 and r.cy <= INNER[3] + 20 and r.x1 > 60]
     for r in sorted(body, key=lambda r: r.cy):
         if r.x1 > 880:   # an icon, a number tag, a stray glyph at the right edge
             continue
@@ -817,6 +827,8 @@ def finish_skill(sk, known):
     if edge and kt['status'] != 'confirmed':
         flags.append(f'{len(edge)} line(s) only half in view (box edge)')
     flags += ring_flags
+    if sk.get('plain'):
+        flags.append('a skill row without a title triangle (a plain text line with its own icon): read as a skill, check the crop')
     suspect = simplified_only(ocr_text)
     if suspect:
         flags.append('simplified-only characters left: ' + ''.join(suspect))
@@ -856,8 +868,21 @@ def skills_of(items, known):
             current = dict(title=re.sub(r'\s+', '', it.text), title_score=round(it.score, 3), expanded=it.expanded, line_items=[], tri_x=it.tri_x, marks=[(it.shot, it.y)])
             (current_phase['skills'] if current_phase else top).append(current)
         elif it.kind == 'line':
-            if current_phase is not None and (current is None or it.line.box[0] < current['tri_x'] - 5):
+            left = current is not None and it.line.box[0] < current['tri_x'] - 5   # starts left of the rows' triangles: not text of the open skill
+            if current_phase is not None and (current is None or left):
                 current_phase['note_items'].append(it)
+            elif current_phase is None and left:
+                m = re.match(r'^([^：:]{1,12})[：:](.*)$', it.line.text.strip())
+                if m:   # a skill row that has no triangle (`攻前盾：敵人無視...` with its own icon): a skill of its own
+                    it.line.text = m[2].strip()
+                    current = dict(title=f'【{m[1].strip()}】', title_score=round(it.score, 3), expanded=True, line_items=[it], tri_x=it.line.box[0] + 5, plain=True,
+                                   marks=[(it.shot, it.y)])
+                    top.append(current)
+                elif current.get('plain'):
+                    current['line_items'].append(it)
+                    current['marks'].append((it.shot, it.y))
+                else:
+                    flags.append('note: ' + it.line.text.strip())   # a label under the list (a name): kept, not a skill
             elif current is not None:
                 current['line_items'].append(it)
                 current['marks'].append((it.shot, it.y))

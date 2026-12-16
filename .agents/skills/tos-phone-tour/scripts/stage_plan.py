@@ -264,6 +264,7 @@ def sheet_main(argv):
             try: info=json.loads(a.stage_info.read_text(encoding='utf-8-sig'))
             except (OSError,ValueError) as exc: print(f'REFUSED: {a.stage_info}: {exc}'); return 1
         problems=play_sheet.entry_problems(plan,info)
+        for line in play_sheet.reading_notes(plan,info): print(line)
         if info is not None:
             for line in play_sheet.stage_reading_problems(plan,info): print(f'  - {line}')   # render() does not know the reading
         if a.entry and problems:

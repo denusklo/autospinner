@@ -314,7 +314,8 @@
       "skills": [
        "100 percent line",
        "全版消除盾",
-       "首消 >=10 組盾"
+       "首消 >=10 組盾",
+       "首攻 CD1"
       ],
       "danger": [
        "its first attack ends the run: freeze it before the first move"
@@ -485,7 +486,7 @@
      },
      {
       "id": "other-lines",
-      "text": "lines of the wave as the phone shows them (the short names of the other mechanics are the same lines): 20 次受擊護盾 - 暗, 減傷抗性, 符石轉換, 減傷抗性 - 首消符石種類, 反擊, 首消 ≥10 組屬性符石盾",
+      "text": "lines of the wave as the phone shows them (bar 2 also has 首攻 CD1: it acts first, the freeze before the first move is the rule): 20 次受擊護盾 - 暗, 減傷抗性, 符石轉換, 減傷抗性 - 首消符石種類, 反擊, 首消 ≥10 組屬性符石盾, 首攻 CD1",
       "status": "proven",
       "can_kill": false,
       "covers": [
@@ -494,7 +495,8 @@
        "符石轉換",
        "減傷抗性 - 首消符石種類",
        "反擊",
-       "首消 ≥10 組屬性符石盾"
+       "首消 ≥10 組屬性符石盾",
+       "首攻 CD1"
       ],
       "evidence": {
        "kind": "stage",
@@ -515,7 +517,8 @@
      "符石轉換",
      "減傷抗性 - 首消符石種類",
      "反擊",
-     "首消 ≥10 組屬性符石盾"
+     "首消 ≥10 組屬性符石盾",
+     "首攻 CD1"
     ]
    }
   },
@@ -794,14 +797,13 @@
      ]
     },
     "casts": [],
-    "first_batch": "--first-wave-no=d,l --first-combos=2+ (全消光盾, 反首消暗 - 反擊: no Light, no Dark); every spare step into column 5. Spare steps: --touch-cols = the launch slots, then column 5 (the farm); candidates in heart_run.py --show: send the first plan without ABORT, short or ERROR.",
+    "first_batch": "--first-wave-no=d,l --first-combos=2+ (全消光盾, 反首消暗 - 反擊: no Light, no Dark); every spare step into column 5. Spare steps: The columns are per move: heart_run.py --show prints --touch-cols (the launch slots, then column 5); send the first plan without ABORT, short or ERROR.",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
       "--touch-route",
-      "--touch-cols=0:34,1:34,5:22",
       "--touch-steps 100",
       "--first-wave-no=d,l",
       "--first-combos=2+"
@@ -981,14 +983,13 @@
       "target": "四糸乃 A (EP 12/12) BEFORE the first move: freeze 2 (runs 4 to 7: m158, m177, m197, m217)"
      }
     ],
-    "first_batch": "--first-combos=3+; GO and END: read the cells on the frame (they move every turn); every spare step into column 5. Spare steps: --touch-cols = the launch slots, then column 5 (the farm); candidates in heart_run.py --show: send the first plan without ABORT, short or ERROR.",
+    "first_batch": "--first-combos=3+; GO and END: read the cells on the frame (they move every turn); every spare step into column 5. Spare steps: The columns are per move: heart_run.py --show prints --touch-cols (the launch slots, then column 5); send the first plan without ABORT, short or ERROR.",
     "tool_notes": {
      "overlay": "none",
      "marks": "起結有序: GO (green swirl) and END (red swirl); END may show only red sparks",
      "start": "--start GO --end END (the touch route runs from GO to END; two-phase refuses pins)",
      "flags": [
       "--touch-route",
-      "--touch-cols=0:34,1:34,5:12",
       "--touch-steps 100",
       "--first-combos=3+",
       "--start GO",
@@ -1196,14 +1197,13 @@
       "target": "a plain LIGHT rune; check 30 Light, no shield-shaped or Dark cell"
      }
     ],
-    "first_batch": "the 30-Light batch drives the 深淵滅 gauge to -300%; cascades with Dark raise it again (the kill cost 0 in runs 1, 4, 7 and 30% and 40% HP in runs 5, 6). Spare steps: --touch-cols = the launch slots, then column 5 (the farm); candidates in heart_run.py --show: send the first plan without ABORT, short or ERROR.",
+    "first_batch": "the 30-Light batch drives the 深淵滅 gauge to -300%; cascades with Dark raise it again (the kill cost 0 in runs 1, 4, 7 and 30% and 40% HP in runs 5, 6). Spare steps: The columns are per move: heart_run.py --show prints --touch-cols (the launch slots, then column 5); send the first plan without ABORT, short or ERROR.",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
       "--touch-route",
-      "--touch-cols=0:34,1:34,5:18",
       "--touch-steps 100",
       "--launch-min-groups 1",
       "--tap-short-max 3"
@@ -1237,6 +1237,9 @@
       "covers": [
        "深淵滅 300%",
        "暗之佑律"
+      ],
+      "ocr_forms": [
+       "深淵-進場300%"
       ]
      },
      {
@@ -1248,7 +1251,10 @@
        "嗜血屠刀 90%"
       ],
       "note": "it did not attack in 4 runs, the reason is unknown; the plan does not count on the grace",
-      "not_lethal_because": "the sheet moves only at full HP (hp_limit): 90% of full HP leaves 10%; below full HP it would end the run, so the move is not made"
+      "not_lethal_because": "the sheet moves only at full HP (hp_limit): 90% of full HP leaves 10%; below full HP it would end the run, so the move is not made",
+      "ocr_forms": [
+       "噗血屠刀90%"
+      ]
      },
      {
       "id": "other-lines",
@@ -1293,7 +1299,7 @@
    ],
    "mode": "agent",
    "solver": {},
-   "min_hp_percent": 50,
+   "min_hp_percent": 35,
    "untouchable": [],
    "skills_to_use": [],
    "note": "BOSS: bar 1 338兆 (4 hits, 2 moves, one 837k attack), bar 2 385兆 (4 hits): main line = the cast of 最後之劍 before any move (runs 4 to 7); fallback = 冰結傀儡 B and 2 safe moves, 鏖殺公 on Water every move: no Hearts, no Light.",
@@ -1417,6 +1423,7 @@
     ],
     "hand": [],
     "stop": [
+     "Before the FIRST move of bar 1: stop below 60% HP (run 6 entered at 60.0% and cleared); before the second move below 35%.",
      "Bar 2: 最後之劍 greyed in her dialog: fallback line (冰結傀儡 四糸乃 B, 鏖殺公 Water, launches 6,1,2, text only: no move of the plan), alive after the 2 frozen moves: stop."
     ]
    },
@@ -1444,14 +1451,13 @@
       "note": "fallback: 冰結傀儡 四糸乃 B, then 鏖殺公 Water and launches 6,1,2"
      }
     ],
-    "first_batch": "bar 1: 30 Water from the cast (no Hearts, no Light); every spare step into column 5 until 最後之劍 is enabled. Spare steps: --touch-cols = the launch slots, then column 5 (the farm); candidates in heart_run.py --show: send the first plan without ABORT, short or ERROR.",
+    "first_batch": "bar 1: 30 Water from the cast (no Hearts, no Light); every spare step into column 5 until 最後之劍 is enabled. Spare steps: The columns are per move: heart_run.py --show prints --touch-cols (the launch slots, then column 5); send the first plan without ABORT, short or ERROR.",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
       "--touch-route",
-      "--touch-cols=0:34,1:34,5:18",
       "--touch-steps 100",
       "--launch-min-groups 1",
       "--tap-short-max 3"
@@ -1493,6 +1499,9 @@
        "100 percent line",
        "首攻 CD1",
        "≥29 連擊盾"
+      ],
+      "ocr_forms": [
+       "≥29連盾"
       ]
      },
      {
@@ -1509,6 +1518,9 @@
        "力的印記 - 暗",
        "反首消光符石盾 - 反擊",
        "回復顛倒"
+      ],
+      "ocr_forms": [
+       "回復倒"
       ]
      },
      {

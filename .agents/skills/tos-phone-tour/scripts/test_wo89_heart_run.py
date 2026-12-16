@@ -275,7 +275,7 @@ def plan_board(board, flags):
 class FarmColumns(unittest.TestCase):
     """Review 94 round 2 H and round 3 H: the flags that the plan derives must give, on the recorded boards of runs 4 to 7, a plan that is `ok` AND lets every launch slot reach 100 hearts
     (the planner says ok for a plan that charges nobody). The planner is the real one."""
-    GROUPS = {(4, 1): (176, 196, 216), (5, 1): (158,), (5, 2): (159, 178, 198, 218), (6, 1): (160,), (6, 2): (161,), (7, 1): (162, 180, 200, 221), (7, 2): (163,)}
+    GROUPS = {(4, 1): (176, 196, 216), (5, 1): (158, 177, 197, 217), (5, 2): (159, 178, 198, 218), (6, 1): (160, 179, 199, 219), (6, 2): (161, 220), (7, 1): (162, 180, 200, 221), (7, 2): (163, 181, 201, 222)}   # all 26 touch-route boards of runs 4 to 7 (round 4: 19 before)
 
     def test_the_first_candidate_is_ok_and_charges_every_launch_slot_on_the_boards_of_runs_4_to_7(self):
         plan = hr.load_plan('diva-hell')

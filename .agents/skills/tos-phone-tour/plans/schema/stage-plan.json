@@ -964,6 +964,14 @@
                       },
                       "minItems": 0
                     },
+                    "ocr_forms": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                      },
+                      "minItems": 0
+                    },
                     "note": {
                       "type": "string",
                       "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"

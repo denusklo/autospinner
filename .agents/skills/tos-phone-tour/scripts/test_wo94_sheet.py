@@ -381,10 +381,9 @@ class Round3(Plans):
                         self.assertLessEqual(cols, {s - 1 for s in m['launch']} | {5})   # only the launch slots and column 5
         first = {n: plan['waves'][n - 1]['heart']['moves'][0]['touch_cols'][0] for n in (4, 5, 6, 7)}
         self.assertEqual(first, {4: '0:34,1:34,5:22', 5: '0:34,1:34,5:12', 6: '0:34,1:34,5:18', 7: '5:90'})   # runs 5 to 7 (m176, m158, m160, m180): the fresh start of W4 charges slots 1 and 2
-        sheet_flag = {4: '0:34,1:34,5:22', 5: '0:34,1:34,5:12', 6: '0:34,1:34,5:18', 7: '0:34,1:34,5:18'}   # W7: one flag for two moves (after 士道 and from 0/0/0)
-        for n in (4, 5, 6, 7):
-            self.assertIn(f'--touch-cols={sheet_flag[n]}', plan['waves'][n - 1]['sheet']['tool_notes']['flags'])
-            self.assertFalse(any(':N' in f for f in plan['waves'][n - 1]['sheet']['tool_notes']['flags']), 'no placeholder')
+        for n in (4, 5, 6, 7):   # round 4: the columns are per move; the sheet flags carry none (one flag cannot serve two moves with different banks)
+            self.assertIn('--touch-route', plan['waves'][n - 1]['sheet']['tool_notes']['flags'])
+            self.assertFalse(any(f.startswith('--touch-cols') for f in plan['waves'][n - 1]['sheet']['tool_notes']['flags']))
 
     def test_h_the_derived_flags_carry_the_columns(self):
         import heart_run
@@ -412,7 +411,7 @@ class Round3(Plans):
     def test_h_the_sheet_flags_must_be_the_flags_of_the_moves(self):
         plan = copy.deepcopy(self.diva)
         plan['waves'][3]['sheet']['tool_notes']['flags'] = ['--touch-route', '--touch-cols=5:N', '--touch-steps 100']       # the placeholder of round 2
-        self.assertTrue(any('W4: the sheet needs exactly one --touch-cols that is a candidate' in p for p in self.problems(plan)))
+        self.assertTrue(any('W4: the sheet flags carry --touch-cols: the columns are per move' in p for p in self.problems(plan)))
         plan = copy.deepcopy(self.diva)
         plan['waves'][3]['sheet']['tool_notes']['flags'] = ['--touch-two-phase', '--touch-cols=5:70', '--touch-steps 100']
         self.assertTrue(any('W4: the heart moves are touch-route but the sheet flags are not' in p for p in self.problems(plan)))
@@ -420,8 +419,8 @@ class Round3(Plans):
         plan['waves'][0]['sheet']['tool_notes']['flags'] = ['--touch-steps 100']
         self.assertTrue(any('W1: the heart moves are two-phase but the sheet flags lack' in p for p in self.problems(plan)))
         plan = copy.deepcopy(self.diva)
-        plan['waves'][4]['sheet']['tool_notes']['flags'].append('--touch-cols=0:34,5:40')                                 # two --touch-cols
-        self.assertTrue(any('W5: the sheet needs exactly one --touch-cols' in p for p in self.problems(plan)))
+        plan['waves'][4]['sheet']['tool_notes']['flags'].append('--touch-cols=0:34,5:40')                                 # any --touch-cols in the sheet
+        self.assertTrue(any('W5: the sheet flags carry --touch-cols' in p for p in self.problems(plan)))
 
     def test_h_a_heart_cast_that_the_sheet_does_not_have_is_refused(self):
         plan = copy.deepcopy(self.diva)
@@ -547,19 +546,23 @@ class Round4(Plans):
         self.assertEqual(plan['waves'][4]['heart']['moves'][1]['touch_cols'][0], '0:34,5:45')
         self.assertEqual(plan['waves'][6]['heart']['moves'][0]['touch_cols'][0], '5:90')
 
-    def test_h_the_one_sheet_flag_must_serve_every_move_of_the_wave(self):
-        """W7: `5:85` is right after 士道 (200/200/100) and fires nothing in the second move (0/0/0)."""
+    def test_h_one_sheet_flag_cannot_serve_two_moves_so_the_sheet_has_none(self):
+        """Round 4 Low: W5 `0:34,1:34,5:12` gave 十香 13 steps instead of 45 in move 2 (99 hearts less); W7 `0:34,1:34,5:18` is refused by the planner in move 1 (the cap). The sheet names no --touch-cols."""
+        for n in (5, 7):
+            plan = copy.deepcopy(self.diva)
+            plan['waves'][n - 1]['sheet']['tool_notes']['flags'].append('--touch-cols=0:34,1:34,5:18')
+            self.assertTrue(any(f'W{n}: the sheet flags carry --touch-cols' in p for p in self.problems(plan)), n)
         plan = copy.deepcopy(self.diva)
-        plan['waves'][6]['sheet']['tool_notes']['flags'] = ['--touch-route', '--touch-cols=5:90', '--touch-steps 100']
-        found = self.problems(plan)
-        self.assertTrue(any('W7: the sheet needs exactly one --touch-cols' in p for p in found) or any('W7: the sheet flag --touch-cols=5:90 gives slot 1 too few steps in move 2' in p for p in found), found)
-        plan['waves'][6]['heart']['moves'][1]['touch_cols'].append('5:90')    # not loadable either: the candidate itself is refused
+        plan['waves'][6]['heart']['moves'][1]['touch_cols'].append('5:90')    # the candidate itself is refused: slot 1 from 0/0/0
         with self.assertRaises(ValueError):
             sp.load(self.write(plan))
-        plan = copy.deepcopy(self.diva)
-        plan['waves'][6]['heart']['moves'][0]['touch_cols'].append('0:34,1:34,5:18')
-        plan['waves'][6]['sheet']['tool_notes']['flags'] = ['--touch-route', '--touch-cols=0:34,1:34,5:18', '--touch-steps 100']
-        self.assertEqual([p for p in self.problems(plan) if 'W7' in p], [])
+
+    def test_low_an_empty_flag_list_is_no_pass(self):
+        for n in (4, 5, 6, 7, 1, 2, 3):
+            plan = copy.deepcopy(self.diva)
+            plan['waves'][n - 1]['sheet']['tool_notes']['flags'] = []
+            found = self.problems(plan)
+            self.assertTrue(any(f'W{n}: the heart moves are' in p and 'sheet flags' in p for p in found), (n, found))
 
     # ---- the stage reading
     def test_m_a_blocked_reading_is_refused(self):
@@ -572,8 +575,59 @@ class Round4(Plans):
         self.assertTrue(any('is BLOCKED' in p for p in play_sheet.entry_problems(plan, old)))
         cleared = self.reading(plan, {})
         cleared['blocking'] = []
-        cleared['walk_flags'] = ['the block of WAVE 4 was cleared: the operator read this wave by hand (the enemies beyond the cut portrait row are NOT in the table)']
-        self.assertTrue(any('carries a cleared block' in p for p in play_sheet.entry_problems(plan, cleared)))
+        cleared['walk_flags'] = ['the block of RANDOM was cleared: the operator read this wave by hand (the enemies beyond the cut portrait row are NOT in the table)']
+        self.assertEqual(play_sheet.entry_problems(plan, cleared), [])   # review 94 round 4: a cleared block must be able to reach ENTRY OK (RANDOM of 地獄級 has a cut 4th portrait: always blocked)
+        notes = play_sheet.reading_notes(plan, cleared)
+        self.assertEqual(len(notes), 1)
+        self.assertIn('the block of RANDOM was cleared', notes[0])
+        self.assertIn('skills_read', notes[0])
+
+    def test_m_a_cleared_random_block_gives_entry_ok_and_names_the_wave_on_the_command_line(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        for flag in ('the block of RANDOM is cleared: the operator read this wave by hand',
+                     'the block of RANDOM was cleared: the operator read this wave by hand (the enemies beyond the cut portrait row are NOT in the table)'):   # clear_block and the line after --resume
+            reading = self.reading(plan, {})
+            reading['blocking'] = []
+            reading['walk_flags'] = [flag]
+            path = self.dir / 'r.json'
+            path.write_text(json.dumps(reading), encoding='utf-8')
+            code, text = run(['check', 'diva-hell', '--entry', '--stage-info', str(path)])
+            self.assertEqual(code, 0, text[-400:])
+            self.assertIn('NOTE: the block of RANDOM was cleared', text)
+            self.assertIn('ENTRY OK', text)
+        reading['blocking'] = ['WAVE 4: the portrait row shows more enemies']     # another block: still refused
+        path.write_text(json.dumps(reading), encoding='utf-8')
+        self.assertEqual(run(['check', 'diva-hell', '--entry', '--stage-info', str(path)])[0], 1)
+
+    def test_m_the_forms_that_the_reader_writes_are_accepted_with_a_note(self):
+        """Review 94 round 4 M: the reader writes 回復倒, 深淵-進場300%, 噗血屠刀90%, ≥29連盾 (recorded frames of the reading of 地獄級: e1793, d07, k0) and cannot repair them. The mechanics carry them as ocr_forms."""
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        reading = self.reading(plan, {6: ['深淵-進場300%', '噗血屠刀90%'], 7: ['回復倒', '≥29連盾']})
+        self.assertEqual(play_sheet.entry_problems(plan, reading), [])
+        notes = play_sheet.reading_notes(plan, reading)
+        self.assertEqual(len(notes), 4)
+        self.assertTrue(all('look at the crop' in n for n in notes))
+        # a form that is not listed is refused, also one glyph off a listed title: 噗 is an OCR form, 暰 is not
+        self.assertEqual(len(play_sheet.entry_problems(plan, self.reading(plan, {6: ['暰血屠刀90%']}))), 1)
+
+    def test_m_w2_bar_2_has_the_first_attack_line(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        self.assertIn('首攻 CD1', plan['waves'][1]['heart']['bars'][1]['skills'])
+        self.assertIn('首攻 CD1', plan['waves'][1]['sheet']['skills_read'])
+        self.assertEqual(play_sheet.entry_problems(plan, self.reading(plan, {2: ['首攻CD1']})), [])
+
+    def test_low_a_row_without_enemies_and_a_odd_label_are_refused_cleanly(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        reading = self.reading(plan, {})
+        reading['waves'][3]['enemies'] = []
+        self.assertTrue(any('with no enemy read' in p for p in play_sheet.entry_problems(plan, reading)))
+        reading = self.reading(plan, {}, extra=('WAVE X',))
+        self.assertIn('the stage reading has a row `WAVE X` that no wave of the plan has', play_sheet.entry_problems(plan, reading))
+
+    def test_low_w7_has_one_hp_number_in_the_print(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        self.assertEqual(plan['waves'][6]['min_hp_percent'], 35)
+        self.assertTrue(any('FIRST move of bar 1' in s and '60%' in s for s in plan['waves'][6]['heart']['stop']))
 
     def test_m_a_reading_with_a_missing_row_or_a_foreign_row_is_refused(self):
         plan = sp.load(sp.PLANS / 'diva-hell.json')

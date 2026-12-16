@@ -56,7 +56,7 @@ def schema(obj, arr, num, string, TEXT):
     flag = string(r'--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?')
     evidence = obj(dict(kind=dict(type='string', enum=['stage', 'free-stage']), where=TEXT, source=TEXT))
     mechanic = obj(dict(id=key, text=TEXT, status=dict(type='string', enum=['proven', 'unknown']), can_kill=dict(type='boolean'), evidence=evidence,
-                        covers=arr(TEXT), note=TEXT, not_lethal_because=TEXT), ['id', 'text', 'status', 'can_kill'])
+                        covers=arr(TEXT), ocr_forms=arr(TEXT), note=TEXT, not_lethal_because=TEXT), ['id', 'text', 'status', 'can_kill'])
     wave = obj(dict(
         kill=obj(dict(method=dict(type='string', enum=KILL_METHODS), reason=TEXT, attack_pct=num(0, 1000), launch_slots=arr(num(1, 6)), user_method=TEXT), ['method', 'reason']),
         skills_read=arr(TEXT),
@@ -197,24 +197,14 @@ def heart_problems(plan, w, ws):
     if missing:
         out.append(f'W{n}: the heart moves cast {", ".join(missing)} but the sheet has no such cast')
     flags = (ws.get('tool_notes') or {}).get('flags', [])
-    if flags:   # the flags of the sheet must be the flags of the moves (review 94 round 2 H: where the steps go is the main line)
-        routes = {m['route'] for m in moves}
-        if 'touch-route' in routes and ('--touch-route' not in flags or '--touch-two-phase' in flags):
-            out.append(f'W{n}: the heart moves are touch-route but the sheet flags are not (--touch-route, never --touch-two-phase)')
-        if 'two-phase' in routes and '--touch-two-phase' not in flags:
-            out.append(f'W{n}: the heart moves are two-phase but the sheet flags lack --touch-two-phase')
-        cands = {c for m in moves for c in m.get('touch_cols', [])}
-        given = [f.split('=', 1)[1] for f in flags if f.startswith('--touch-cols=')]
-        if cands and (len(given) != 1 or given[0] not in cands):
-            out.append(f'W{n}: the sheet needs exactly one --touch-cols that is a candidate of a heart move ({sorted(cands)}); it has {given}')
-        for value in [g for g in given if re.fullmatch(r'[0-5]:[0-9]+(?:,[0-5]:[0-9]+)*', g)]:   # (a placeholder like 5:N is already refused above) the one flag of the sheet is read by the operator for EVERY move of the wave: it must let the launch slots of every touch-route move launch
-            for j, m in enumerate(moves, 1):
-                if m['route'] == 'touch-route':
-                    ok, slot = launch_columns_ok(m, value)
-                    if not ok:
-                        out.append(f'W{n}: the sheet flag --touch-cols={value} gives slot {slot} too few steps in move {j} (it cannot reach {m["target"]} hearts from {m["hearts"]}): it would fire no launch')
-        if not cands and given:
-            out.append(f'W{n}: the sheet has --touch-cols but no heart move names touch_cols')
+    routes = {m['route'] for m in moves}
+    # the flags of the sheet are the flags of the moves (review 94 round 2 H). An empty list is not a pass (round 4): a touch-route wave names --touch-route, a two-phase wave --touch-two-phase.
+    if 'touch-route' in routes and ('--touch-route' not in flags or '--touch-two-phase' in flags):
+        out.append(f'W{n}: the heart moves are touch-route but the sheet flags are not (--touch-route, never --touch-two-phase)')
+    if 'two-phase' in routes and '--touch-two-phase' not in flags:
+        out.append(f'W{n}: the heart moves are two-phase but the sheet flags lack --touch-two-phase')
+    if any(f.startswith('--touch-cols') for f in flags):   # review 94 round 4: ONE flag cannot serve two moves with different banks (W5: 13 steps for 十香 instead of 45; W7: the cap); the columns are named per move
+        out.append(f'W{n}: the sheet flags carry --touch-cols: the columns are per move (touch_cols of each heart move, heart_run.py --show); take the flag out of the sheet')
     if any(m.get('no_drag') for m in moves) != any(c['active'] == '最後之劍' for c in ws.get('casts', [])) and any(m.get('no_drag') for m in moves):
         out.append(f'W{n}: a heart move casts 最後之劍 without a drag but the sheet has no 最後之劍 cast')
     steps = {int(x) for f in (ws.get('tool_notes') or {}).get('flags', []) for x in re.findall(r'--touch-steps[ =](\d+)', f)}
@@ -232,7 +222,7 @@ def skill_titles(stage_info, plan):
     out = {}
     for w in stage_info.get('waves', []):
         label = w['label']
-        number = int(label.split()[1]) if label.startswith('WAVE ') else last if label == 'BOSS' else 1 if label == 'RANDOM' and 'WAVE 1' not in labels else None
+        number = int(label.split()[1]) if label.startswith('WAVE ') and label.split()[1].isdigit() else last if label == 'BOSS' else 1 if label == 'RANDOM' and 'WAVE 1' not in labels else None
         if number is None:
             continue
         for e in w.get('enemies', []):
@@ -248,9 +238,17 @@ def stage_info_problems(plan, w, ws, stage_info):
     """A title of the reading must EQUAL (brackets and blanks away) a `covers` entry of a mechanic of the wave or an entry of `skills_read`: a short title that sits inside a longer text is not
     enough (review 94 round 3: 【反擊】 on W3 was covered by `首消 23 粒數盾 - 反擊`)."""
     norm = lambda t: re.sub(r'[【】\s]', '', t)
-    covered = {norm(c) for m in ws.get('mechanics', []) for c in m.get('covers', [])} | {norm(t) for t in ws.get('skills_read', [])}
+    covered = {norm(c) for m in ws.get('mechanics', []) for c in m.get('covers', [])} | {norm(t) for t in ws.get('skills_read', [])} | {norm(f) for m in ws.get('mechanics', []) for f in m.get('ocr_forms', [])}
     titles = skill_titles(stage_info, plan).get(w['wave'], set())
     return [f'W{w["wave"]}: the stage reading shows the skill `{t}` and no mechanic of the sheet covers it (covers or skills_read must carry the title as the phone shows it)' for t in sorted(titles) if t not in covered]
+
+
+def ocr_matches(plan, w, ws, stage_info):
+    """[(reader title, the covered title)] for the titles of the reading that match an `ocr_forms` entry (a form that the reader writes for a title that it cannot repair: recorded frames)."""
+    norm = lambda t: re.sub(r'[【】\s]', '', t)
+    exact = {norm(c) for m in ws.get('mechanics', []) for c in m.get('covers', [])} | {norm(t) for t in ws.get('skills_read', [])}
+    forms = {norm(f): (m.get('covers') or [m['id']])[0] for m in ws.get('mechanics', []) for f in m.get('ocr_forms', [])}
+    return [(t, forms[t]) for t in sorted(skill_titles(stage_info, plan).get(w['wave'], set())) if t not in exact and t in forms]
 
 
 def reading_problems(plan, stage_info):
@@ -261,8 +259,6 @@ def reading_problems(plan, stage_info):
     out = []
     blocks = list(stage_info['blocking']) if isinstance(stage_info.get('blocking'), list) else [f[len('BLOCKING: '):] for f in stage_info.get('walk_flags', []) if str(f).startswith('BLOCKING: ')]
     out += [f'the stage reading is BLOCKED (read the wave by hand and clear it, or read again): {b}' for b in blocks]
-    cleared = [f for f in stage_info.get('walk_flags', []) if 'was cleared' in str(f) or 'is cleared' in str(f)]
-    out += [f'the stage reading carries a cleared block (a wave was read by hand, its enemies are not in the table): {f}' for f in cleared]
     last = len(plan['waves'])
     labels = [w['label'] for w in stage_info['waves']]
     mapped = set()
@@ -273,6 +269,23 @@ def reading_problems(plan, stage_info):
         else:
             mapped.add(number)
     out += [f'W{w["wave"]}: the stage reading has no row for this wave' for w in plan['waves'] if 'sheet' in w and w['wave'] not in mapped]
+    out += [f'the stage reading has a row `{w["label"]}` with no enemy read (the walk did not read it: its skills cannot be compared)' for w in stage_info['waves'] if not w.get('enemies')]
+    return out
+
+
+def reading_notes(plan, stage_info):
+    """Information for the operator (never a refusal): the waves whose block was cleared after a hand reading (their enemies beyond the cut portrait row are NOT in the reading; the sheet's
+    `skills_read` of that wave is the hand reading), and titles that matched an `ocr_forms` entry (look at the crop). Review 94 round 4: a cleared block must be able to reach ENTRY OK."""
+    if not isinstance(stage_info, dict) or not isinstance(stage_info.get('waves'), list):
+        return []
+    out = []
+    for f in stage_info.get('walk_flags', []):
+        m = re.search(r'the block of (.+?) (?:was|is) cleared', str(f))
+        if m:
+            out.append(f'NOTE: the block of {m[1]} was cleared (the wave was read by hand): its enemies beyond the cut portrait row are not in the reading; the sheet carries that hand reading in skills_read')
+    for w in plan['waves']:
+        if 'sheet' in w:
+            out += [f'NOTE: W{w["wave"]}: the reader shows `{t}`, an OCR form of `{c}`: look at the crop of the reading' for t, c in ocr_matches(plan, w, w['sheet'], stage_info)]
     return out
 
 

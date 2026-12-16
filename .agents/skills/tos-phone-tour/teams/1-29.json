@@ -493,6 +493,110 @@
     "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown).",
     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
    }
-  ]
+  ],
+  "ally_charge": {
+   "member": "公主 ‧ 夜刀神十香 (official ally, slot 6)",
+   "cap": 1000,
+   "looks": [
+    {
+     "look": "plain",
+     "hearts": "under 100",
+     "reads_as": "not_charged"
+    },
+    {
+     "look": "red_orange",
+     "hearts": "100 to about 200 (the aura and frame of 四糸乃)",
+     "reads_as": "charged"
+    },
+    {
+     "look": "pink_purple",
+     "hearts": "about 200 up to 1000 (violet frame and aura, sparkles, a heart outline above; the same look to the cap)",
+     "reads_as": "charged"
+    }
+   ],
+   "reader": "taps.tohka_state (work order 94): charged = red OR purple look in the band above the portrait AND on the ring of the portrait; not_charged = both plain; unknown = anything between or no portrait art (a black frame, the VICTORY screen). STATUS: charged=..,6 and charged_unknown=6; LAUNCH: unknown=[6]. Charged means 100 or more hearts, NOT that a launch lands (m385: charged before and after, nothing fired, slot 2 fired nothing either).",
+   "ready_source": "The dialog of 十香: the title of 最後之劍 is white and selectable when enabled (hearts of the team 1000 or more), grey when not. The pictures do NOT show it (the purple look is the same from about 200 to the cap): read the dialog from a count of about 700 on.",
+   "counts": [
+    {
+     "run": "run 5",
+     "est": 69,
+     "seen": "not_charged",
+     "where": "after m176, reference frame m177",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 5",
+     "est": 93,
+     "seen": "charged",
+     "where": "after m177, reference frame m178",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 6",
+     "est": 63,
+     "seen": "not_charged",
+     "where": "after m196, reference frame m197",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 6",
+     "est": 108,
+     "seen": "charged",
+     "where": "after m197, reference frame m198",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 7",
+     "est": 69,
+     "seen": "not_charged",
+     "where": "after m216, reference frame m217",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 7",
+     "est": 93,
+     "seen": "charged",
+     "where": "after m217, reference frame m218",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 4",
+     "est": 591,
+     "seen": "not_ready",
+     "where": "BOSS bar 1 dialog after m161: 最後之劍 grey",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 4",
+     "est": 1003,
+     "seen": "ready",
+     "where": "BOSS bar 2 dialog: white (the count matched: it counted 士道 +100)",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 5",
+     "est": 820,
+     "seen": "ready",
+     "where": "BOSS bar 2 dialog: white",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 6",
+     "est": 733,
+     "seen": "ready",
+     "where": "BOSS bar 2 dialog: white",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    },
+    {
+     "run": "run 7",
+     "est": 772,
+     "seen": "ready",
+     "where": "BOSS bar 2 dialog: white",
+     "source": "phone/screenshots/diva/actions.log (operator count per move); phone/screenshots/gods-night/b/mN.ref.png (the frame before move N = the state after move N-1)"
+    }
+   ],
+   "undercount": "The step count (3 per step, no first-batch gain) undercounts: a count of 93 to 108 was already 100 or more (3 of 3 runs), and at BOSS bar 2 the dialog said enabled at a count of 733 to 820, so the true sum was 180 to 270 higher (run 4 matched at 1003). Never plan a launch or the cast of 最後之劍 on the count alone: read the picture (launch) and the dialog (最後之劍).",
+   "note": "Measured on the reference frames of runs 4 to 7 (2026-12-16); other helpers or an ally of another look are not covered."
+  }
  }
 }

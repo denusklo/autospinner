@@ -57,13 +57,19 @@ BOARD = obj(dict(
     combo_bonuses=arr(obj(dict(what=TEXT, counts_against_combo_shield=SHIELD, status=STATUS, source=TEXT, note=NOTE)))))
 # Work order 89: the engine of a 心動值 team as PROVEN on the phone (touch rule, launch rule, the actives, the survive line). Optional: the older profiles have none.
 PROVEN_ACTIVE = obj(dict(member=TEXT, name=TEXT, cost=TEXT, works=arr(TEXT), fails_under=arr(TEXT), does_not_remove=arr(TEXT), note=NOTE, source=TEXT))
+# Work order 94 (issue #17): how the charge of the ally (十香, slot 6) is READ and what the operator's step count says against the picture. `reader` = what the tool says
+# (taps.tohka_state: charged / not_charged / unknown); `ready_source` = where 最後之劍 ready is read (the dialog, never the picture); `counts` = the measured pairs of the
+# operator's step count (est) and the picture: the count undercounts (the first-batch gain and the 士道 casts are not in it). Optional: other profiles have none.
+CHARGE_COUNT = obj(dict(run=TEXT, est=num(0, 2000), seen=dict(type='string', enum=['not_charged', 'charged', 'ready', 'not_ready']), where=TEXT, source=TEXT))
+ALLY_CHARGE = obj(dict(member=TEXT, cap=num(1, 9999), looks=arr(obj(dict(look=dict(type='string', enum=['plain', 'red_orange', 'pink_purple']), hearts=TEXT, reads_as=TEXT))),
+                       reader=LONG, ready_source=LONG, counts=arr(CHARGE_COUNT), undercount=LONG, note=NOTE))
 ENGINE = obj(dict(
     attackers=obj(dict(slots=arr(num(1, 6)), columns=arr(num(0, 5)), ally_slot=num(1, 6), note=NOTE)),
     touch=obj(dict(status=STATUS, rule=dict(type='string', enum=['enter', 'distinct']), gain_per_step=num(1, 99), first_batch_gain=num(0, 99),
                    steps_per_move=num(1, 999), move_ms=num(1, 60000), cap=num(1, 9999), source=TEXT, note=NOTE)),
     launch=obj(dict(status=STATUS, rule=TEXT, resets_member=BOOL, hits_per_launch=TEXT, window=TEXT, order=TEXT, a_tap_may_miss=BOOL, source=TEXT)),
     survive=obj(dict(status=STATUS, line=TEXT, ignored_by=arr(TEXT), never=TEXT, source=TEXT)),
-    proven_actives=arr(PROVEN_ACTIVE)), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
+    proven_actives=arr(PROVEN_ACTIVE), ally_charge=ALLY_CHARGE), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
 # Work order 90: PLAYING a board that carries the outline of a shape shield (指定形狀盾) as an ordinary board needs phone evidence PER VARIANT of the rule text: a move that was
 # sent on such a board without following the shape and did damage. `outline` says what the board showed: complete (the outline reader found a closed outline), partial (it stopped with
 # puzzle_outline_uncertain: a partial or ambiguous border). A partial outline may pass only for a variant that has a partial case. Optional: the older profiles have none.

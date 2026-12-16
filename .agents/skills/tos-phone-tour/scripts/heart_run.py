@@ -189,7 +189,7 @@ def check_launch(result, move):
     if result is None:
         return 'launch result unreadable (no portrait row): look at the phone'
     if result['launched'] < result['planned']:
-        raise Stop(f"launched={result['launched']}/{result['planned']} still_charged={result['still_charged']}: read the banner and tell the commander; never tap again by the tool")
+        raise Stop(f"launched={result['launched']}/{result['planned']} still_charged={result['still_charged']}{' unknown=' + str(result['unknown']) if result.get('unknown') else ''}: read the banner and tell the commander; never tap again by the tool")
     return f"launched={result['launched']}/{result['planned']}"
 
 

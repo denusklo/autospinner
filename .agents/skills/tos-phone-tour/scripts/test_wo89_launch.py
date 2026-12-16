@@ -42,6 +42,8 @@ class Result(unittest.TestCase):
     def test_arithmetic(self):
         import numpy as np
         dark = np.zeros((1170, 540, 3), np.uint8)
+        dark[512:590, 452:538:2] = (60, 60, 60)    # work order 94: slot 6 needs portrait art to read as not charged (a black frame is unknown); grey stripes are plain
+        dark[512:590, 453:538:2] = (130, 130, 130)
         self.assertEqual(taps.launch_result([1, 2, 6], dark), {'launched': 3, 'planned': 3, 'still_charged': [], 'charged_now': []})
         lit = dark.copy()
         lit[488:512, 90:180] = (40, 40, 220)   # a red aura above slot 2
@@ -102,14 +104,14 @@ class Frames(unittest.TestCase):
         self.assertEqual(taps.launch_result([1, 2], frame(G / 'm66-after.png')), {'launched': 1, 'planned': 2, 'still_charged': [2], 'charged_now': [2]})
 
     def test_no_reading_of_the_saved_frames_lies_between_the_limits(self):
-        """The 549 readings of slots 1, 2, 6 on the after and reference frames of gods-night: none between DARK_MAX and GLOW_MIN (a bounded set: the frames of one folder)."""
+        """The readings of slots 1 and 2 on the after and reference frames of gods-night: none between DARK_MAX and GLOW_MIN (a bounded set: the frames of one folder)."""
         seen = 0
         for path in sorted(G.glob('m*-after.png')) + sorted((G / 'b').glob('m*.ref.png')):
             image = cv2.imread(str(path))
             if image is None:
                 continue
             shares = taps.glow_shares(cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA))
-            for slot in taps.ATTACKER_SLOTS:
+            for slot in (1, 2):   # work order 94: slot 6 (十香) has her own reader (taps.tohka_state, test_wo94_tohka.py): purple and red looks
                 seen += 1
                 self.assertFalse(taps.DARK_MAX < shares[slot] < taps.GLOW_MIN, (path.name, slot, shares[slot]))
         self.assertGreater(seen, 400)

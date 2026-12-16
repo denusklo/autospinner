@@ -35,6 +35,8 @@ from dataclasses import dataclass
 import json
 import re
 
+import numpy as np
+
 import route_limit
 import touch_profile
 import layout
@@ -281,28 +283,99 @@ def glow_shares(frame):
     return out
 
 
+# Work order 94 (item 1, issue #17): 十香 (slot 6, the official 公主 ‧ 夜刀神十香 as the ally) does NOT glow red-orange only. Measured on the 394 usable frames of gods-night (the after frames
+# and the reference frames of 2026-12-14 to 2026-12-16; main folder, read only): her portrait has THREE looks and no value between them.
+#   plain          no glow: the band above the portrait and the portrait ring have no red and little purple (under 100 hearts).
+#   red-orange     the same aura and frame as 四糸乃 (100 to about 200 hearts).
+#   pink-purple    a violet frame and a violet aura with sparkles, a heart outline above (about 200 hearts and more; it looks the same up to the cap 1000).
+# The old reader looked for RED only: it read the purple look as "not charged" (m159, m178, m218, m198: the operator lost the count) and the red look as charged. The new reader asks for
+# red OR purple, in the band above the portrait AND on the ring of the portrait (both must agree), says `not_charged` only when BOTH are plain and `unknown` for everything between.
+# Evidence: the 394 readings split into 186 charged and 208 not_charged and none unknown; against the recorded moves (launch of slot 6 and the operator's counts): every reference frame after
+# a launch of 十香 is not_charged, every reference frame before one is charged; run 5 to 7: est 63 to 69 = not_charged, est 93 to 108 = charged (the count undercounts, see the profile).
+# The pictures do NOT show 最後之劍 (hearts 1000 or more): the purple look is the same from about 200 to the cap. The sure source for that is the dialog of 十香 (the skill title is white
+# when enabled, grey when not). A frame that has no portrait art (a dark or blank capture) is `unknown`, never `not_charged`.
+# charged means the gauge is 100 or more, NOT that a launch will land: m385 (共鳴 BOSS) showed her charged (red before, purple after) and nothing fired; slot 2 did nothing too.
+TOHKA_SLOT = 6
+TOHKA_BOX = (452, 538, 512, 590)      # x0, x1, y0, y1 of the portrait of slot 6 on the 540x1170 frame
+TOHKA_BAND = (488, 512, 450, 540)     # y0, y1, x0, x1 of the aura band above it
+TOHKA_RING = 6                        # pixels of the ring of the portrait
+TOHKA_RED_BAND, TOHKA_RED_RING = 0.10, 0.15          # at or above both: the red-orange look
+TOHKA_PURPLE_BAND, TOHKA_PURPLE_RING = 0.30, 0.28    # at or above both: the pink-purple look
+TOHKA_PLAIN = dict(band_red=0.03, ring_red=0.05, band_pur=0.20, ring_pur=0.24)   # at or below ALL: plain. Recorded plain frames: 0.00, 0.03, 0.14, 0.20 (ring_pur up to 0.20 with a buff icon)
+TOHKA_MIN_ART = 25.0                  # colour spread of the portrait: a blank or dark frame has none (the capture of a move in flight is black)
+
+
+def tohka_shares(frame):
+    """The measures of the portrait of slot 6 on a 540x1170 BGR frame: band_red, band_pur (the aura above), ring_red, ring_pur (the ring of the portrait), art (colour spread)."""
+    if getattr(frame, 'shape', None) != (1170, 540, 3):
+        raise ValueError('The reader of slot 6 needs a 540x1170 BGR battle frame.')
+    x0, x1, y0, y1 = TOHKA_BOX
+    box = frame[y0:y1, x0:x1].astype(int)
+    b, g, r = box[..., 0], box[..., 1], box[..., 2]
+    ring = np.zeros(box.shape[:2], bool)
+    ring[:TOHKA_RING, :] = ring[-TOHKA_RING:, :] = ring[:, :TOHKA_RING] = ring[:, -TOHKA_RING:] = True
+    red = (r >= 120) & (r >= 1.5 * g) & (r >= 1.3 * b)
+    pur = (b >= 90) & (r >= 70) & (g < 0.8 * b) & (g < 0.9 * r)
+    by0, by1, bx0, bx1 = TOHKA_BAND
+    band = frame[by0:by1, bx0:bx1].astype(int)
+    bb, bg, br = band[..., 0], band[..., 1], band[..., 2]
+    return dict(band_red=round(float(((br >= 70) & (br >= 1.6 * bg) & (br >= 1.4 * bb)).mean()), 3),
+                band_pur=round(float(((bb >= 90) & (br >= 70) & (bg < 0.8 * bb) & (bg < 0.9 * br)).mean()), 3),
+                ring_red=round(float(red[ring].mean()), 3), ring_pur=round(float(pur[ring].mean()), 3),
+                art=round(float(box.reshape(-1, 3).std(axis=0).mean()), 1))
+
+
+def tohka_state(frame):
+    """'charged' (the red-orange or the pink-purple look: 100 hearts or more), 'not_charged' (plain) or 'unknown' (between, or no portrait art). A frame that cannot be read gives 'unknown'.
+    Never says 最後之劍: only the dialog of 十香 does."""
+    try:
+        m = tohka_shares(frame)
+    except (ValueError, IndexError, TypeError):
+        return 'unknown'
+    if m['art'] < TOHKA_MIN_ART:
+        return 'unknown'
+    if (m['band_red'] >= TOHKA_RED_BAND and m['ring_red'] >= TOHKA_RED_RING) or (m['band_pur'] >= TOHKA_PURPLE_BAND and m['ring_pur'] >= TOHKA_PURPLE_RING):
+        return 'charged'
+    if all(m[k] <= v for k, v in TOHKA_PLAIN.items()):
+        return 'not_charged'
+    return 'unknown'
+
+
 def glowing_slots(frame, slots=ATTACKER_SLOTS):
-    """The attacker slots whose portrait glows (sorted)."""
+    """The attacker slots whose portrait glows (sorted). Slots 1 and 2: the red glow share. Slot 6 (十香): tohka_state == 'charged' (red or purple look)."""
     shares = glow_shares(frame)
-    return [slot for slot in sorted(slots) if shares[slot] >= GLOW_MIN]
+    out = [slot for slot in sorted(slots) if slot != TOHKA_SLOT and shares[slot] >= GLOW_MIN]
+    if TOHKA_SLOT in slots and tohka_state(frame) == 'charged':
+        out.append(TOHKA_SLOT)
+    return sorted(out)
 
 
 def unsure_slots(frame, slots=ATTACKER_SLOTS):
-    """The attacker slots whose share lies between the dark and the glow limit (the picture does not decide)."""
+    """The attacker slots (1 and 2) whose share lies between the dark and the glow limit (the picture does not decide). Slot 6 has its own `unknown_slots`."""
     shares = glow_shares(frame)
-    return [slot for slot in sorted(slots) if DARK_MAX < shares[slot] < GLOW_MIN]
+    return [slot for slot in sorted(slots) if slot != TOHKA_SLOT and DARK_MAX < shares[slot] < GLOW_MIN]
+
+
+def unknown_slots(frame, slots=ATTACKER_SLOTS):
+    """[6] when slot 6 is asked for and tohka_state says unknown (work order 94): neither charged nor not charged. The operator then counts steps (and the count undercounts)."""
+    return [TOHKA_SLOT] if TOHKA_SLOT in slots and tohka_state(frame) == 'unknown' else []
 
 
 def launch_result(planned, frame):
-    """What the picture says after the move: {'launched': n, 'planned': m, 'still_charged': [slots], 'charged_now': [slots]}.
+    """What the picture says after the move: {'launched': n, 'planned': m, 'still_charged': [slots], 'charged_now': [slots]} and, only when non-empty, 'unknown': [6].
     still_charged = the PLANNED slots that still glow (the launch did not fire or did not reset the member); charged_now = every attacker slot that glows.
-    launched = planned minus still_charged. Never raises: a frame that cannot be read gives None. The tool never retries a tap on this result."""
+    launched = planned minus still_charged minus unknown (a planned slot 6 that the picture cannot read is not counted as launched: a wrong 'launched' is worse than none).
+    Never raises: a frame that cannot be read gives None. The tool never retries a tap on this result."""
     try:
         if unsure_slots(frame):
             return None   # review 89 round 2 (H2): a share between the limits is no answer; a wrong 'launched' is worse than none
         now = glowing_slots(frame)
         still = [slot for slot in sorted(planned) if slot in now]
-        return {'launched': len(planned) - len(still), 'planned': len(planned), 'still_charged': still, 'charged_now': now}
+        unknown = [slot for slot in sorted(planned) if slot in unknown_slots(frame)]
+        out = {'launched': len(planned) - len(still) - len(unknown), 'planned': len(planned), 'still_charged': still, 'charged_now': now}
+        if unknown:
+            out['unknown'] = unknown
+        return out
     except (ValueError, IndexError, TypeError):
         return None
 
@@ -311,7 +384,8 @@ def launch_text(result):
     """One log fragment, or '' when there is no result."""
     if not result:
         return ''
-    return f" launched={result['launched']}/{result['planned']} still_charged={result['still_charged']} charged_now={result['charged_now']}"
+    unknown = f" unknown={result['unknown']}" if result.get('unknown') else ''   # work order 94: slot 6 that the picture cannot read
+    return f" launched={result['launched']}/{result['planned']} still_charged={result['still_charged']} charged_now={result['charged_now']}{unknown}"
 
 
 def portrait_check(frame, points):

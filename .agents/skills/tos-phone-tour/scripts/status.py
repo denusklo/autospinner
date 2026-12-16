@@ -260,7 +260,7 @@ def defender_info(frame):
 
 
 def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
-         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None, wave_info=None):   # CHARGED only for a team with 心動值 (status.py --charged): another team has red hair and red frames
+         enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None, wave_info=None, charged_unknown=None):   # CHARGED only for a team with 心動值 (status.py --charged): another team has red hair and red frames
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
     WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
@@ -289,6 +289,8 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
             parts.append(f'defender_info={defender_note}')   # work order 86 round 3: shield dots (information) and greyed signs; only when there are some
     if charged and battle:
         parts.append('charged=' + ','.join(map(str, charged)))   # work order 89: the attacker slots (1, 2, 6) whose portrait glows (心動值 100 or more): still_charged after a launch, banked otherwise
+    if charged_unknown and battle:
+        parts.append('charged_unknown=' + ','.join(map(str, charged_unknown)))   # work order 94: slot 6 (十香) between the looks or without art: neither charged nor not charged; count steps, or read her dialog
     if judge:
         parts.append(f'judge_used={judge}')   # work order 79: this turn played on a judge answer that the user has not confirmed (judge.py pending lists them)
     return ' '.join(parts)
@@ -304,6 +306,15 @@ def charged_slots(small):
     try:
         import taps
         return [] if taps.unsure_slots(small) else taps.glowing_slots(small)
+    except (ImportError, ValueError, IndexError):
+        return []
+
+
+def charged_unknown(small):
+    """Work order 94: [6] when the portrait of 十香 is neither plain nor glowing (taps.tohka_state), else []."""
+    try:
+        import taps
+        return taps.unknown_slots(small)
     except (ImportError, ValueError, IndexError):
         return []
 
@@ -356,7 +367,8 @@ def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, 
                 enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
                 defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None,
-                charged=charged_slots(small) if battle and charged_on else None, wave_info=wave_info)
+                charged=charged_slots(small) if battle and charged_on else None, wave_info=wave_info,
+                charged_unknown=charged_unknown(small) if battle and charged_on else None)
 
 
 def parse_wave_arg(text):

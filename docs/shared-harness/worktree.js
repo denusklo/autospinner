@@ -3,7 +3,7 @@ Status: COMPLETE
 Purpose: Builder worktrees (AGENTS.md "Builders work in a separate copy"): create, check, merge and remove one worktree per work order.
 Usage: node docs/shared-harness/worktree.js create ORDER   git worktree add <main>-wt/ORDER -b wo/ORDER master
        node docs/shared-harness/worktree.js check ORDER    fail (exit 1) on any junction or symlink inside the worktree
-       node docs/shared-harness/worktree.js merge ORDER [--fixes N]   commander only: refuse a dirty main folder, merge wo/ORDER with --no-ff, then run harness-check.js --full
+       node docs/shared-harness/worktree.js merge ORDER [--fixes N]   commander only: refuse a dirty main folder, merge wo/ORDER with --no-ff, then run harness-check.js --full as the watched job merge-ORDER (watch-job.js, work order 94)
                                                        --fixes N adds the line `Fixes #N` to the merge commit message (the order's GitHub issue; the push closes it)
        node docs/shared-harness/worktree.js remove ORDER   run check, then `git worktree remove` (never forced; git itself refuses a dirty worktree)
 Options: --repo PATH (any path inside the repository; default: this script's repository), --base BRANCH (default master),
@@ -106,7 +106,11 @@ function merge(repo, order, base, ignoreUntracked, fixes) {
   console.log(`merged ${branch} into ${base} with --no-ff`);
   const harness = path.join(main, 'docs', 'shared-harness', 'harness-check.js');
   if (!fs.existsSync(harness)) throw new Refused(`merged, but ${harness} is missing: run the full check by hand`);
-  const result = spawnSync(process.execPath, [harness, '--full'], { cwd: main, stdio: 'inherit' });
+  // Work order 94 (issue #29): the full check runs as a WATCHED job (watch-job.js): the pane watchdog tells the commander `job merge-ORDER ended: exit N, last line ...`.
+  // After the merges of orders 90, 91 and 92 the check ended unseen.
+  const watch = path.join(__dirname, 'watch-job.js');
+  if (!fs.existsSync(watch)) throw new Refused(`merged, but ${watch} is missing: run the full check by hand`);
+  const result = spawnSync(process.execPath, [watch, `merge-${order}`, '--', process.execPath, harness, '--full'], { cwd: main, stdio: 'inherit' });
   if (result.status !== 0) {
     console.error(`harness-check.js --full FAILED (exit ${result.status}) after the merge; the merge commit stays: fix forward or revert it by hand`);
     return 1;

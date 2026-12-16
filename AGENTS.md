@@ -23,7 +23,9 @@ Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scr
 - For game mechanics, board recognition and previous failures, start with the [game knowledge index](docs/game/README.md). Search for the relevant term; do not load entire fact or lesson files.
 - For live gameplay, follow the [phone tour skill](.agents/skills/tos-phone-tour/SKILL.md). Pin ADB to the identified phone. Capture the current screen, log each action and inspect the next screen. Do not reuse a stale tap after a timeout. Keep captures local and redact sensitive information before sharing.
 - Capture first, read after: run the command that creates a screenshot or file, wait for its result, then read the file in the NEXT step. Tool calls sent in one message run at the same time, so a read sent together with the capture fails with ENOENT (47 of 48 such errors in one phone session, 2026-12-09).
-- Before battle entry, validate the [stage plan](.agents/skills/tos-phone-tour/SKILL.md) (`stage_plan.py --help`, `turn.py --help`) and use `turn.py --plan` only on a verified, approved wave. The play sheet of the plan must pass `stage_plan.py check PLAN --entry` (every wave: kill method, casts, first-batch rule, tool notes, decision rules, mechanics proven or unknown; an unknown that can kill needs the user's words); at the end of the run `stage_plan.py stops LOG --plan PLAN --append` writes the `STOPS n` line that the commander reports.
+- Before battle entry, validate the [stage plan](.agents/skills/tos-phone-tour/SKILL.md) (`stage_plan.py --help`, `turn.py --help`) and use `turn.py --plan` only on a verified, approved wave.
+- The play sheet of the plan must pass `stage_plan.py check PLAN --entry` before entry (every wave: kill method, casts, first-batch rule, tool notes, decision rules, mechanics proven or unknown; an unknown that can kill needs the user's words).
+  At the end of the run `stage_plan.py stops LOG --plan PLAN --append` writes the `STOPS n` line that the commander reports.
 - For backpack inspections, duplicate audits, and card operations, use the [backpack skill](.agents/skills/tos-backpack/SKILL.md).
 - Check the exact stage and difficulty before battle. Obtain approval before spending stamina or currency. Require approval for the exact cards and operation before a transfer, sale, fusion or dismantling. A duplicate is not permission to remove a card.
 - For recognition changes, capture the board first with `node phone/autospin.js --check`. This writes local artifacts. Ask the user about ambiguous game semantics before changing the solver.
@@ -46,6 +48,8 @@ The main folder `C:\Projectsutospinner` belongs to the live phone operator. It 
 - The builder commits on its branch. After an accepted review the commander merges the branch into `master` in the main folder, runs `node docs/shared-harness/harness-check.js --full`, and removes the worktree with `git worktree remove` (without `--force`).
 - The phone operator never edits tracked files and reports any tool message it does not know.
 - The pane watchdog (`docs/shared-harness/watchdog/`, README: install) tells the commander when a worker pane stopped working, sits idle with a changed screen (a question or a result), or has been inside one command for 20 minutes.
+- The watchdog follows the commander's session (not the pane id: `watchdog.py --register` in a new commander pane) and says so in `ALERT.txt` and a herdr notification when it cannot reach the commander for 3 polls.
+  It repeats an unanswered report once after 10 minutes and reports a background job that ended: start long checks with `node docs/shared-harness/watch-job.js NAME -- command ...` (`worktree.js merge` does it for the merge check).
 
 ## Verification and independent review
 

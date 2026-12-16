@@ -14,7 +14,8 @@ const { spawnSync } = require('child_process');
 const SCRIPT = path.join(__dirname, 'worktree.js');
 const EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-cfg-')), 'gitconfig');
 fs.writeFileSync(EMPTY_CONFIG, '');
-const ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1' };
+const WATCH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-watch-'));   // work order 94: the merge check runs as a watched job; its state goes here, not to the real watchdog folder
+const ENV = { ...process.env, WATCHDOG_DIR: WATCH_DIR, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1' };
 
 function git(cwd, ...args) {
   const r = spawnSync('git', ['-c', 'core.autocrlf=false', '-C', cwd, ...args], { encoding: 'utf8', env: ENV });
@@ -203,6 +204,38 @@ test('remove runs check first and never forces: a link or a dirty worktree block
   assert.strictEqual(done.code, 0, done.out);
   assert.ok(!fs.existsSync(r.wt('6')));
   assert.ok(git(r.main, 'branch', '--list', 'wo/6').includes('wo/6'), 'the branch is kept');
+});
+
+test('merge runs the full check as the watched job merge-ORDER (work order 94, issue 29)', () => {
+  const r = makeRepo();
+  tool(r.main, 'create', '94');
+  commitIn(r.wt('94'), 'b.txt', 'b\n');
+  const out = tool(r.main, 'merge', '94');
+  assert.strictEqual(out.code, 0, out.out);
+  assert.strictEqual(fs.readFileSync(path.join(r.main, 'harness-ran.txt'), 'utf8'), '--full');
+  const job = JSON.parse(fs.readFileSync(path.join(WATCH_DIR, 'jobs', 'merge-94.json'), 'utf8'));
+  assert.strictEqual(job.status, 'ended');
+  assert.strictEqual(job.exit, 0);
+  assert.ok(job.command.includes('harness-check.js --full'), job.command);
+  assert.ok(out.out.includes('harness-check.js --full passed'));
+});
+
+test('a failing check through the watched job: exit 1, the job state says exit 1 (the watchdog reports it)', () => {
+  const r = makeRepo();
+  tool(r.main, 'create', '95');
+  commitIn(r.wt('95'), 'b.txt', 'b\n');
+  fs.writeFileSync(path.join(r.main, 'harness-fail'), '1');
+  const out = tool(r.main, 'merge', '95');
+  assert.strictEqual(out.code, 1, out.out);
+  const job = JSON.parse(fs.readFileSync(path.join(WATCH_DIR, 'jobs', 'merge-95.json'), 'utf8'));
+  assert.strictEqual(job.exit, 1);
+  assert.ok(out.out.includes('FAILED (exit 1)'));
+});
+
+test('the merge check does not run the harness directly any more', () => {
+  const source = fs.readFileSync(SCRIPT, 'utf8');
+  assert.ok(source.includes('watch-job.js'));
+  assert.ok(!/spawnSync\(process\.execPath, \[harness,/.test(source));
 });
 
 test('the script never passes a force option to git', () => {

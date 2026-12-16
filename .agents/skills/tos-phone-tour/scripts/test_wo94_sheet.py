@@ -654,7 +654,8 @@ class Round4(Plans):
         """Review 94 round 3 Low: a new 【反擊】 on W3 was covered by `首消 23 粒數盾 - 反擊`."""
         plan = sp.load(sp.PLANS / 'diva-hell.json')
         found = play_sheet.entry_problems(plan, self.reading(plan, {3: ['反擊']}))
-        self.assertEqual(found, ['W3: the stage reading shows the skill `反擊` and no mechanic of the sheet covers it (covers or skills_read must carry the title as the phone shows it)'])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith('W3: the stage reading shows the skill `反擊` and no mechanic of the sheet covers it (covers or skills_read must carry the title as the phone shows it'), found)
         self.assertEqual(play_sheet.entry_problems(plan, self.reading(plan, {3: ['首消 23 粒數盾 - 反擊', '隱身', '魂暈']})), [])   # blanks and brackets do not count
 
     def test_m_the_shipped_diva_plan_passes_with_the_titles_of_the_phone(self):
@@ -708,6 +709,35 @@ class Round4(Plans):
         for name in ('AGENTS.md', '.agents/skills/tos-phone-tour/SKILL.md', '.agents/skills/tos-phone-tour/LESSONS.md'):
             text = (root / name).read_text(encoding='utf-8')
             self.assertTrue('--stage-info' in text, name)
+
+
+class Round6(Plans):
+    """Review 94 round 5 (the last Medium): the reader joins badge text to a title and writes wrong end brackets; the shipped plan must pass on those forms."""
+    reading = staticmethod(Round3.reading)
+
+    def test_the_title_core_is_the_text_inside_the_first_bracket_pair(self):
+        for raw, core in (('【≥29連盾】≥29', '≥29連盾'), ('【回復倒〗', '回復倒'), ('【首攻 CD1】', '首攻CD1'), ('【無法控制', '無法控制'), ('無法控制', '無法控制'), ('  【全版消除盾】  ', '全版消除盾')):
+            self.assertEqual(play_sheet.title_core(raw), core, raw)
+
+    def test_the_view_of_boss_bar_2_as_the_reader_writes_it_passes(self):
+        """k0..k3 of the reading of 地獄級: `【≥29連盾】≥29` (the badge `≥29 COM` joined to the title). Before: ENTRY REFUSED with one line for W7."""
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        reading = self.reading(plan, {})
+        reading['waves'][6]['enemies'][0]['bars'][0]['skills'] = [dict(title='【≥29連盾】≥29'), dict(title='【回復倒〗'), dict(title='【首攻CD1】')]
+        self.assertEqual(play_sheet.entry_problems(plan, reading), [])
+        self.assertEqual(len(play_sheet.reading_notes(plan, reading)), 2)       # the two OCR forms: look at the crop
+
+    def test_a_wrong_form_is_still_refused_and_the_line_names_ocr_forms(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        reading = self.reading(plan, {})
+        reading['waves'][6]['enemies'][0]['bars'][0]['skills'] = [dict(title='【≥30連盾】≥30')]
+        found = play_sheet.entry_problems(plan, reading)
+        self.assertEqual(len(found), 1)
+        self.assertIn('ocr_forms', found[0])
+
+    def test_the_right_enemy_of_w4_may_show_the_mirror_title(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        self.assertEqual(play_sheet.entry_problems(plan, self.reading(plan, {4: ['反首消光符石盾 - 反擊', '全消暗盾']})), [])
 
 
 if __name__ == '__main__':

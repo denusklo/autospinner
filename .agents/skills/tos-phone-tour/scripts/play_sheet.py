@@ -214,6 +214,13 @@ def heart_problems(plan, w, ws):
     return out
 
 
+def title_core(title):
+    """The title of a skill of the reading without its brackets and blanks. Only the text inside the FIRST 【 】 pair counts: the reader joins the badge text at the right end of the row to the
+    title (`【≥29連盾】≥29`), writes a wrong end bracket (`回復倒〗`) or none (review 94 round 5: the shipped plan was refused on the recorded view of BOSS bar 2)."""
+    m = re.match(r'\s*【([^】〗]*)', title)
+    return re.sub(r'\s', '', m[1] if m else re.sub(r'[【】〗]', '', title))
+
+
 def skill_titles(stage_info, plan):
     """{plan wave number: set of skill titles (without 【】)} from a STAGE-INFO.json. The wave rows of the phone map to the plan: WAVE n is wave n, RANDOM is wave 1 (when no WAVE 1 row
     exists), BOSS is the last wave."""
@@ -228,7 +235,7 @@ def skill_titles(stage_info, plan):
         for e in w.get('enemies', []):
             for b in e.get('bars', []):
                 for s in [s for ph in b.get('phases') or [] for s in ph.get('skills', [])] + list(b.get('skills') or []):
-                    title = re.sub(r'[【】\s]', '', s.get('title') or '')
+                    title = title_core(s.get('title') or '')
                     if title:
                         out.setdefault(number, set()).add(title)
     return out
@@ -240,7 +247,7 @@ def stage_info_problems(plan, w, ws, stage_info):
     norm = lambda t: re.sub(r'[【】\s]', '', t)
     covered = {norm(c) for m in ws.get('mechanics', []) for c in m.get('covers', [])} | {norm(t) for t in ws.get('skills_read', [])} | {norm(f) for m in ws.get('mechanics', []) for f in m.get('ocr_forms', [])}
     titles = skill_titles(stage_info, plan).get(w['wave'], set())
-    return [f'W{w["wave"]}: the stage reading shows the skill `{t}` and no mechanic of the sheet covers it (covers or skills_read must carry the title as the phone shows it)' for t in sorted(titles) if t not in covered]
+    return [f'W{w["wave"]}: the stage reading shows the skill `{t}` and no mechanic of the sheet covers it (covers or skills_read must carry the title as the phone shows it; a form that the reader writes and cannot repair goes into ocr_forms of the mechanic after you looked at the crop)' for t in sorted(titles) if t not in covered]
 
 
 def ocr_matches(plan, w, ws, stage_info):

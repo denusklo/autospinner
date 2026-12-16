@@ -19,6 +19,9 @@ scrolled until two captures are equal, a phase row (第 n 階段) opens one bar 
 and a capture follows each (wait for a stable frame, no long fixed sleeps). Texts are read from the FINAL view of each scroll position (all rows open), stitched by the measured
 scroll. The OCR runs in a second thread while the walk goes on. Numbers are read from at least two captures and must agree.
 
+RESUME AND BLOCKS (work order 94, issue 50): a wave whose portrait row is cut (more than 3 enemies) is BLOCKING until the operator reads it by hand. The block is read back from progress.json on
+--resume (exit 6, the warning on top of STAGE-INFO.md and in STAGE-INFO.json `blocking`); `--clear-block WAVE --out DIR` (no phone) clears it after the hand reading and writes the outputs again.
+
 EXIT: 0 done, 2 usage, 3 stopped on an unknown screen or a refused input (see the last line of taps.log: an input is logged BEFORE it is sent), 4 the walk did not converge
 (limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 waves can be missing (a row seen and not read, the end of the list not proven, --max-waves reached, a count that differs from --expect-waves).
 Output (in --out): STAGE-INFO.json, STAGE-INFO.md, NEEDS-LOOK.md (crops of what needs the eye), WIKI-DIFF.md (with --wiki), taps.log, frames/, crops/.
@@ -341,13 +344,23 @@ class Walker:
         self.labels_seen = set()
         self.typical_dy = 230   # how far a full inner swipe scrolls the list (learned on the first long list)
         self.done = set()
+        self.cleared = []        # work order 94 (issue 50): the waves whose block the operator cleared after reading them by hand (--clear-block)
         self.t_start = time.perf_counter()
         self.timings = []
         if resume and (self.out / 'progress.json').exists():
             prog = json.loads((self.out / 'progress.json').read_text(encoding='utf-8'))
             self.waves = prog['waves']
             self.done = {w['label'] for w in self.waves}
+            self.cleared = list(prog.get('cleared', []))
+            for label in self.cleared:   # review 94 M: the trace of a clear stays in the notes of every later output
+                self.flags.append(f'the block of {label} was cleared: the operator read this wave by hand (the enemies beyond the cut portrait row are NOT in the table)')
             self.say(f'resume: {len(self.done)} wave(s) already read: {", ".join(sorted(self.done))}')
+            for text in wave_blocks(self.waves, self.cleared):
+                # Work order 94 (issue 50): a wave whose portrait row was cut stays BLOCKING after a restart (the block is read back from the waves of progress.json, which carry
+                # the flag): the exit code is 6 and STAGE-INFO.md keeps the warning until the operator has read that wave by hand and clears it (--clear-block).
+                self.blocking.append(text)
+                self.flags.append('BLOCKING: ' + text + ' (kept from the earlier run: progress.json)')
+                self.say('FLAG BLOCKING (kept): ' + text)
 
     # -- helpers
     def _keep(self, shot):
@@ -711,7 +724,7 @@ class Walker:
     def save_progress(self, final=True):
         """progress.json: the waves that are read. final=False never waits for the OCR thread (the waves still being read are saved by the next call)."""
         data = [self.resolve_wave(w) for w in self.waves if final or self.wave_ready(w)]
-        (self.out / 'progress.json').write_text(json.dumps(dict(waves=data), ensure_ascii=False, indent=1), encoding='utf-8')
+        (self.out / 'progress.json').write_text(json.dumps(dict(waves=data, cleared=self.cleared), ensure_ascii=False, indent=1), encoding='utf-8')
 
     def resolve_wave(self, wave):
         out = dict(wave)
@@ -802,8 +815,23 @@ def needs_look(waves):
     return out
 
 
-def markdown(stage, waves, flags):
+CUT_ROW = 'the portrait row shows more enemies than are in view'
+
+
+def wave_blocks(waves, cleared=()):
+    """The blocks of the waves of a walk that stay until the operator reads the wave by hand (work order 94, issue 50): a wave with a cut portrait row (more_portraits) that is not cleared.
+    The text is the flag of the wave, so that a progress.json of an older run (which has no list of blocks) gives the same answer."""
+    out = []
+    for w in waves:
+        if w.get('more_portraits') and w['label'] not in cleared:
+            out += [f for f in w.get('flags', []) if f.startswith(w['label'] + ': ') and CUT_ROW in f] or [f"{w['label']}: {CUT_ROW}; the enemies beyond the edge are NOT read: read this wave by hand"]
+    return out
+
+
+def markdown(stage, waves, flags, blocking=()):
     lines = [f'# {stage}: stage info (read from the phone by stage_info.py, work order 92)', '']
+    if blocking:
+        lines += ['> **BLOCKING (the tool ends with exit 6): this reading is NOT complete.** Do not plan from it until every point is settled:'] + [f'> - {b}' for b in blocking] + ['']
     lines += ['| Wave | Enemy | Bar | CD | HP | ATK | DEF | Check | Skills (title: text) |', '|---|---|---|---|---|---|---|---|---|']
     for w in waves:
         for e in w['enemies']:
@@ -964,15 +992,16 @@ def write_crops(out_dir, waves):
     return made
 
 
-def write_outputs(out_dir, stage, waves, flags, wiki=None):
+def write_outputs(out_dir, stage, waves, flags, wiki=None, blocking=()):
     out = Path(out_dir)
     write_crops(out, waves)   # first: the crop path is written into the entries that needs_look() lists
     data = build_json(stage, waves)
     look = needs_look(waves)
     data['needs_look'] = look
     data['walk_flags'] = flags
+    data['blocking'] = list(blocking)   # work order 94: the reasons why the reading may be incomplete (exit 6); read back by --resume (the cut rows) and by --clear-block
     (out / 'STAGE-INFO.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
-    (out / 'STAGE-INFO.md').write_text(markdown(stage, waves, flags), encoding='utf-8')
+    (out / 'STAGE-INFO.md').write_text(markdown(stage, waves, flags, blocking), encoding='utf-8')
     lines = ['# Needs a look', ''] + [f'- {i["where"]}: {i["what"]}' + (f' (crop {i["crop"]})' if i.get('crop') else '') for i in look]
     (out / 'NEEDS-LOOK.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     if wiki:
@@ -981,6 +1010,35 @@ def write_outputs(out_dir, stage, waves, flags, wiki=None):
 
 
 # ---------------------------------------------------------------------------------------------------------------- CLI
+def clear_block(out_dir, label, stage, wiki=None):
+    """Work order 94 (issue 50), no phone: the operator read the wave LABEL by hand. Its block is cleared in progress.json (`cleared`) and the outputs are written again; the exit code is 6
+    while any other block stays (STAGE-INFO.json `blocking`), else 0."""
+    out = Path(out_dir)
+    try:
+        prog = json.loads((out / 'progress.json').read_text(encoding='utf-8'))
+        data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        print(f'STOP --clear-block needs progress.json and STAGE-INFO.json of an earlier walk in {out}')
+        return EXIT_USAGE
+    if label not in {w['label'] for w in prog['waves']} or not wave_blocks([w for w in prog['waves'] if w['label'] == label]):
+        print(f'STOP no block for the wave {label}: nothing to clear (waves with a block: {", ".join(sorted({w["label"] for w in prog["waves"] if wave_blocks([w], prog.get("cleared", []))})) or "none"})')
+        return EXIT_USAGE
+    prog['cleared'] = sorted(set(prog.get('cleared', [])) | {label})
+    (out / 'progress.json').write_text(json.dumps(prog, ensure_ascii=False, indent=1), encoding='utf-8')
+    if 'blocking' in data:
+        remaining = [b for b in data['blocking'] if not b.startswith(label + ': ')]
+    else:   # an STAGE-INFO.json of an older walk has no list: the blocks are the BLOCKING lines of the walk notes (review 94 Low)
+        remaining = [f[len('BLOCKING: '):] for f in data.get('walk_flags', []) if f.startswith('BLOCKING: ') and not f.startswith('BLOCKING: ' + label + ': ')]
+    flags = [f for f in data.get('walk_flags', []) if not (f.startswith('BLOCKING: ' + label + ': '))]
+    flags.append(f'the block of {label} is cleared: the operator read this wave by hand')
+    write_outputs(out, data.get('stage') or stage, prog['waves'], flags, wiki, remaining)
+    if remaining:
+        print('STOP-FLAGS (exit 6): ' + ' | '.join(remaining))
+        return EXIT_COUNT
+    print(f'the block of {label} is cleared; no other block stays')
+    return EXIT_OK
+
+
 def main(argv=None, device=None, reader=None):
     helptext.utf8_streams()   # CJK text on a cp1252 console must never end the walk
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -989,6 +1047,7 @@ def main(argv=None, device=None, reader=None):
     ap.add_argument('--known', action='append', default=[], help='extra known skill texts (JSON: seed list or wiki dump)')
     ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
     ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
+    ap.add_argument('--clear-block', metavar='WAVE', help='work order 94: no phone. The wave WAVE (for example RANDOM) was read BY HAND (its enemies beyond the cut row): clear its block in --out and write the outputs again. Exit 6 while another block stays')
     ap.add_argument('--max-waves', type=int, default=40)
     ap.add_argument('--expect-waves', type=int, help='optional: the number of ROWS of the wave list that you count by eye (a RANDOM row is one row; not the battle count). The tool also counts its own: every row it sees must be read and the end of the list must be proven; else exit 6')
     ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
@@ -1009,6 +1068,8 @@ def main(argv=None, device=None, reader=None):
         return EXIT_OK
     if a.out is None:
         ap.error('--out DIR is required (or --dry FRAME...)')
+    if a.clear_block:
+        return clear_block(a.out, a.clear_block, a.stage, a.wiki)
     a.out.mkdir(parents=True, exist_ok=True)
     known = R.load_known(SEED, *a.known)   # the wiki is compared with (--wiki), never a source of text
     reader = reader or Reader(known)
@@ -1025,7 +1086,7 @@ def main(argv=None, device=None, reader=None):
             return stop.code
         pilot.close()
         waves = [walker.resolve_wave(w) for w in walker.waves]
-        look = write_outputs(a.out, a.stage, waves, walker.flags, a.wiki)
+        look = write_outputs(a.out, a.stage, waves, walker.flags, a.wiki, walker.blocking)
         total = time.perf_counter() - t0
         print(f'{len(waves)} wave(s), {sum(len(w["enemies"]) for w in waves)} enemy row(s), {len(look)} item(s) need a look; {total:.0f} s '
               f'({walker.p.actions} inputs); timings per wave: {walker.timings}')

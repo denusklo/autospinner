@@ -22,7 +22,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(schema,sp.SCHEMA)
         plans={p.stem:sp.load(p) for p in sp.PLANS.glob('*.json')}
         self.assertEqual({k:(p['id'],len(p['waves'])) for k,p in plans.items()},
-                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6),('diva-hell',7),('gods-rift-nightmare',9)]})
+                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6),('diva-hell',7),('gods-rift-nightmare',9),('forged-witch',6)]})
         self.assertEqual(plans['penance']['cost'],dict(stamina=50,tickets=0,coins=250000))
         self.assertEqual(self.data['waves'][3]['solver']['first-wave-have'],'w,f,g')
         self.assertEqual(self.data['waves'][6]['skills'][0]['id'],204)
@@ -119,13 +119,13 @@ class HeartPlans89(unittest.TestCase):
         self.assertEqual((d['team_profile'],d['cost']['stamina'],d['engine']['gauge_min']),('1-29',50,50))
         bars=[(w['wave'],b['bar'],b['hp_trillions'],b['hits']) for w in d['waves'] for b in w['heart']['bars']]
         self.assertEqual(bars,[(1,1,276,3),(2,1,327,4),(2,2,363,4),(3,1,282,3),(4,1,196,2),(5,1,295,3),(6,1,304,3),(7,1,338,4),(7,2,385,4)])
-        self.assertEqual(sum(len(w['heart']['moves']) for w in d['waves']),13)   # the clear had 14 moves (m90..m103); the plan holds the way without the failed first try of W6 (m98)
+        self.assertEqual(sum(len(w['heart']['moves']) for w in d['waves']),14)   # work order 94 round 2: the main line of runs 4 to 7 (W5 and W6 in two moves, BOSS bar 2 = the cast of 最後之劍)
         self.assertEqual([len(v['label']) > 0 for v in d['waves'][2]['heart']['variants']],[True,True])   # W3: 夢魘 ‧ 時崎狂三 or 華霜婷
         self.assertEqual(len(d['waves'][0]['heart']['variants']),2)   # the random first wave
         w6=d['waves'][5]['heart']['moves'][0]
-        self.assertEqual([c['active'] for c in w6['casts']],['數據解析','鏖殺公']); self.assertEqual(w6['launch'],[2,1,6])
-        self.assertEqual(d['waves'][6]['heart']['moves'][2]['casts'][0]['active'],'冰結傀儡')
-        self.assertTrue(any('--touch-steps 120' in f for f in d['engine']['base_flags']))
+        self.assertEqual([c['active'] for c in w6['casts']],['數據解析','鏖殺公']); self.assertEqual(w6['launch'],[1,2])   # 十香 launches on W1 to W3 only
+        last=d['waves'][6]['heart']['moves'][2]; self.assertEqual((last['casts'][0]['active'],last.get('no_drag'),last['launch']),('最後之劍',True,[]))
+        self.assertTrue(any('--touch-steps 100' in f for f in d['engine']['base_flags']))   # the 120-step drag of m156 was cut
 
     def test_gods_is_a_record_of_13_moves(self):
         g=self.gods

@@ -8,20 +8,43 @@ It reports (one prompt to the commander per poll):
 2. **new:** a pane that is **idle now** and whose visible text (hash of the last 20 lines, colours and trailing blanks ignored) is not the text of the last report, **once per change**. This closes the blind spot of 2026-12-14: a pane that worked for less than one poll interval and stopped with a question was never seen as `working`, so nothing was reported (35 minutes lost). A pane seen for the first time only sets the baseline (no report). A text that still moves after the 20 s settle time waits for the next poll;
 3. a pane **inside one command** for 20 minutes or more (`Elapsed Nm`), once per 20-minute step (unchanged).
 
+4. **work order 94 (c):** a pane that was reported as idle with a changed screen and still shows the **same screen 10 minutes later** (nobody acted: on 2026-12-16 a ready plan waited 90 minutes): the report is **repeated once** (`--repeat-min 10`, 0 = never). A reply, a prompt or any work changes the screen or starts work and ends the waiting;
+5. **work order 94 (b):** a **background job that ended**: `job NAME ended: exit N, last line "..."` (see "Background jobs"), once; and a job whose heartbeat stopped for 3 minutes (the wrapper was killed), once.
+
 It never reports the commander's own pane, and only looks at `pi` agents whose pane id starts with `w1:`.
+
+## The commander (work order 94, issue #29)
+
+The watchdog used to be started with the pane id of the commander. On 2026-12-16 the pane was restarted under a new id and 75 prompts failed; nobody was told. Now:
+
+- It follows the **session**, not the pane id. Herdr gives the session of every pi pane: `herdr agent list` (and `herdr agent get PANE`) shows `agent_session.value`, the path of the session file. At the start the watchdog reads the session of the commander pane (the argument, else `$HERDR_PANE_ID`: the pane that starts it) and writes `DIR/commander.json` `{pane, session}`. At every poll it finds the pane that runs that session. A new pane id is followed (`the commander pane is now ...` in `log.txt`); a new session in the same pane (a `/new`) is adopted.
+- **Every start registers the pane that starts it** (the argument, else `$HERDR_PANE_ID`): an old `commander.json` never wins, and a running watchdog follows the new file. Start it only from the commander pane (a start from another pane makes that pane the commander).
+- A commander that starts in a new pane **and** a new session runs `python docs/shared-harness/watchdog/watchdog.py --register` (no argument: its own `$HERDR_PANE_ID`). The running watchdog reads the file at every poll and follows.
+- When the commander **cannot be reached** 3 polls in a row (no pane runs the session, or `herdr agent prompt` fails), the watchdog tells the user: the file `DIR/ALERT.txt` (what failed, the pending report, what to do) and a **herdr notification** (`herdr notification show`, sound `request`; herdr offers nothing else that reaches the user without a pane). Again every 30 failed polls. `ALERT.txt` goes when a prompt arrives. The reports stay pending meanwhile (a failed prompt does not use up a report).
+- Only `agent list`, `agent get`, `agent prompt`, `pane list`, `pane read` and `notification show` are used. Replay-proven with a fake herdr, not run against a live herdr: the first live use is the check that `agent list` shows `agent_session` for the commander pane in your herdr version (it did on 2026-12-16, herdr 0.9.4-preview).
+
+## Background jobs (work order 94, issue #29)
+
+```bash
+node docs/shared-harness/watch-job.js NAME -- node docs/shared-harness/harness-check.js --full &
+```
+
+`watch-job.js` runs the command without a shell, passes its output through, writes `DIR/jobs/NAME.json` (`status` running or ended, `exit`, `last_line`, a heartbeat every 20 s) and `DIR/jobs/NAME.log`, and exits with the exit code of the command. The watchdog reports `job NAME ended: exit N, last line "..."` once per run (NAME and its start time). `worktree.js merge` runs the full check of the merge this way (`merge-ORDER`): after the merges of orders 90, 91 and 92 that check ended unseen.
 
 ## Install (the commander)
 
 ```bash
 cp docs/shared-harness/watchdog/watchdog.sh docs/shared-harness/watchdog/watchdog.py /c/tmp/watchdog/
 touch /c/tmp/watchdog/STOP        # stops the old script (it checks the file every 40 s); wait about a minute
-bash /c/tmp/watchdog/watchdog.sh w1:pS &     # your own pane id; the script removes STOP at its start
+bash /c/tmp/watchdog/watchdog.sh &     # from the commander pane ($HERDR_PANE_ID is the commander); the script removes STOP at its start
 ```
 
-Run it from the repository instead with `bash docs/shared-harness/watchdog/watchdog.sh w1:pS &` (state and log still go to `/c/tmp/watchdog`; `WATCHDOG_DIR` changes that). Options go after the pane id: `--interval 40 --settle 20 --lines 20 --long-min 20 --prefix w1: --once`. `WATCHDOG_PYTHON` picks the Python (default `python`), `HERDR_BIN` the herdr binary. Files: `state.json` (per pane: last state, hash of the last reported text, long-command step), `log.txt` (every message), `debug.txt` (state changes). The old per-pane files in `state/` are not read.
+A pane id as the first argument still works (`watchdog.sh w1:pS &`): it is registered as the commander.
+
+Run it from the repository instead with `bash docs/shared-harness/watchdog/watchdog.sh w1:pS &` (state and log still go to `/c/tmp/watchdog`; `WATCHDOG_DIR` changes that). Options go after the pane id (if any): `--interval 40 --settle 20 --lines 20 --long-min 20 --repeat-min 10 --prefix w1: --once --register`. `WATCHDOG_PYTHON` picks the Python (default `python`), `HERDR_BIN` the herdr binary. Files: `commander.json`, `ALERT.txt` (only while the commander is not reachable), `jobs/`, `state.json` (per pane: last state, hash of the last reported text, long-command step), `log.txt` (every message), `debug.txt` (state changes). The old per-pane files in `state/` are not read.
 
 Noise: the text rule reports every change of the idle screen once. If a pane draws something that changes by itself while idle (a clock), raise `--settle`, or lower `--lines` so that only the end of the screen counts.
 
 ## Test
 
-`python docs/shared-harness/watchdog/test_watchdog.py` (a fake Herdr: scripted pane lists, status and screen text; the sleeps are counted, not slept; the start script runs once with a fake `herdr`). Replay-proven only: not run against a live herdr.
+`python docs/shared-harness/watchdog/test_watchdog.py` and `test_watchdog_94.py` (the commander, the alert, the repeat, the jobs); `node docs/shared-harness/test-watch-job.js` (a fake Herdr: scripted pane lists, status and screen text; the sleeps are counted, not slept; the start script runs once with a fake `herdr`). Replay-proven only: not run against a live herdr.

@@ -3,6 +3,7 @@ import argparse
 import helptext
 import json
 import mechanics
+import play_sheet
 from pathlib import Path
 import re
 
@@ -50,17 +51,19 @@ WAVE['properties']['mechanics']=mechanics.schema(obj, arr, num, string, TEXT)
 # Plan field `engine`: the entry checks, the base touch flags and the stop rules. Wave field `heart`: variants (random first wave, W3 enemy), bars (hits needed),
 # moves (casts in order, hearts, launch slots and order, planner flags) and HAND conditions. turn.py does not send a cast: the casts are INSTRUCTIONS for the operator
 # (a portrait tap and a selection prompt stay with the operator); `heart_run.py` prints them and plans the two-phase route. See docs/game/touch-route.md.
-CAST_ACTIVES = ['聖潔約會', '鏖殺公', '冰結傀儡', '數據解析']
+CAST_ACTIVES = ['聖潔約會', '鏖殺公', '冰結傀儡', '數據解析', '最後之劍']   # work order 94 (issue #28): 最後之劍 is a cast of the main line
 CAST = obj(dict(active=dict(type='string', enum=CAST_ACTIVES), target=TEXT, note=TEXT), ['active', 'target'])
 HEARTS = string(r'[0-9]{1,4}/[0-9]{1,4}/[0-9]{1,4}')   # hearts of the columns 0, 1 and 5 (slot 1, slot 2 and the ally 十香) that the planner starts from, AFTER the casts
 LAUNCH_FLAGS = obj(dict(min_groups=num(1, 9), tap_short_max=num(0, 3)), [])
 VARIANT = obj(dict(label=TEXT, enemies=arr(TEXT), rules=arr(TEXT), must_die_in_move=num(1, 20), note=TEXT), ['label', 'enemies', 'rules'])
 BAR = obj(dict(bar=num(1, 3), hp_trillions=num(1, 99999), enemies=num(1, 5), hits=num(1, 9), skills=arr(TEXT), danger=arr(TEXT), note=TEXT), ['bar', 'hp_trillions', 'enemies', 'hits', 'skills'])
 MOVE = obj(dict(bar=num(1, 3), casts=arr(CAST), hearts=HEARTS, target=num(100, 1000), launch=arr(num(1, 6)), launch_flags=LAUNCH_FLAGS,
-                route=dict(type='string', enum=['two-phase', 'touch-route', 'hand']), solver=SOLVER, kills=dict(type='boolean'), expect=TEXT, hand=arr(TEXT), note=TEXT),
+                route=dict(type='string', enum=['two-phase', 'touch-route', 'hand']), solver=SOLVER, kills=dict(type='boolean'), expect=TEXT, hand=arr(TEXT), note=TEXT, no_drag=dict(type='boolean'), touch_cols=arr(string(r'[0-5]:[0-9]{1,3}(?:,[0-5]:[0-9]{1,3}){0,5}'), 1)),
            ['bar', 'casts', 'hearts', 'target', 'launch', 'route', 'solver', 'kills', 'expect'])
 HEART = obj(dict(variants=arr(VARIANT), bars=arr(BAR, 1), moves=arr(MOVE, 1), hand=arr(TEXT), stop=arr(TEXT)), ['bars', 'moves'])
 WAVE['properties']['heart'] = HEART
+# Work order 94: the play sheet (play_sheet.py): optional, checked by `stage_plan.py check FILE [--entry]`.
+WAVE['properties']['sheet'], PLAN_SHEET = play_sheet.schema(obj, arr, num, string, TEXT)
 ENGINE = obj(dict(entry=arr(TEXT, 1), base_flags=arr(string(r'--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?'), 1), tap_flags=arr(string(r'--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?')),
                   gauge_min=num(0, 300), stop=arr(TEXT, 1), hand=arr(TEXT), never=arr(TEXT), after_clear=arr(TEXT)),
                  ['entry', 'base_flags', 'gauge_min', 'stop', 'never'])
@@ -93,7 +96,7 @@ SCHEMA = obj(dict(version=dict(type='integer',enum=[1]), id=string(r'[a-z][a-z0-
                   sources=arr(TEXT,1), preview=arr(TEXT,1), defaults=SOLVER, waves=arr(WAVE,1), skill_rules=arr(SKILL_RULE),
                   move_time_ms=num(1000,60000),
                   # Work order 87: the team profile of the stage (teams/ID.json; stage_plan.load checks that it exists) and the plan's own request to relax the PROVEN ignores of that team (default: the strict demand).
-                  team_profile=string(r'[a-z0-9][a-z0-9-]{0,47}'), use_team_ignores=dict(type='boolean'), engine=ENGINE),
+                  team_profile=string(r'[a-z0-9][a-z0-9-]{0,47}'), use_team_ignores=dict(type='boolean'), engine=ENGINE, sheet=PLAN_SHEET),
              ['version','id','kind','name','path','cost','team','helper','sources','preview','defaults','waves'])
 
 
@@ -155,6 +158,7 @@ def load(path):
         mechanics.validate(w, flags, i, plan["kind"])
         check_heart(plan, w, i)
         if plan['kind']=='arena' and w['mode'].startswith('freeze-'): raise ValueError('Never use a freeze probe in the arena.')
+    play_sheet.validate(plan)
     return plan
 
 
@@ -186,10 +190,24 @@ def check_heart(plan, w, i):
         flags = plan['defaults'] | w['solver'] | m['solver']
         if 'first-runes' in flags and flags.keys() & {'first-combos', 'first-attr-combos'}: raise ValueError(f'{where}: conflicting rune and combo targets.')
         if m['route'] == 'hand' and not m['hand']: raise ValueError(f'{where}: a hand move names its reason (hand).')
+        if m['route'] == 'touch-route':   # work order 94 round 3 (review 94 H): where the steps go IS the main line: the columns of the launch slots, then column 5 (the farm of 十香)
+            if not m.get('touch_cols') and 'sheet' in w: raise ValueError(f'{where}: a touch-route move names touch_cols (the --touch-cols candidates, tried in order: the first plan without ABORT, short or ERROR is sent).')
+            allowed = {s - 1 for s in m['launch']} | {5}
+            gain = eng['touch']['gain_per_step']
+            for cand in m.get('touch_cols', []):
+                pairs = [(int(c), int(n)) for c, n in (x.split(':') for x in cand.split(','))]
+                if len({c for c, _ in pairs}) != len(pairs) or 5 not in {c for c, _ in pairs} or not {c for c, _ in pairs} <= allowed or sum(n for _, n in pairs) > 100:
+                    raise ValueError(f'{where}: touch_cols {cand!r}: only the columns of the launch slots and column 5, each once, column 5 always (the farm), at most 100 steps.')
+                ok, slot = play_sheet.launch_columns_ok(m, cand, gain)
+                if not ok:
+                    raise ValueError(f'{where}: touch_cols {cand!r}: slot {slot} starts from {m["hearts"]} and cannot reach {m["target"]} hearts with these steps: it would fire no launch (the planner still says ok).')
+        if m.get('no_drag'):   # work order 94 round 2: the cast itself kills (最後之劍): no drag, no launch
+            if '最後之劍' not in [k['active'] for k in m['casts']] or m['launch'] or not m['kills']:
+                raise ValueError(f'{where}: a no_drag move casts 最後之劍, launches nothing and kills.')
     if set(last) != bars: raise ValueError(f'Wave {i}: every bar needs at least one move.')
     for b in h['bars']:
         if not h['moves'][last[b['bar']] - 1]['kills']: raise ValueError(f'Wave {i} bar {b["bar"]}: its last move must be the one that kills.')
-        launched = sum(len(m['launch']) for m in h['moves'] if m['bar'] == b['bar'])
+        launched = sum(10 if m.get('no_drag') else len(m['launch']) for m in h['moves'] if m['bar'] == b['bar'])   # 最後之劍: 10 x 100兆
         if launched < b['hits']: raise ValueError(f'Wave {i} bar {b["bar"]}: {launched} launches planned, {b["hits"]} hits needed.')
     for v in h.get('variants', []):
         if 'must_die_in_move' in v and v['must_die_in_move'] > len(h['moves']): raise ValueError(f'Wave {i}: variant {v["label"]!r}: must_die_in_move is beyond the moves.')
@@ -218,8 +236,65 @@ def fields_summary():
     return chr(10).join(out) + chr(10)
 
 
-def main():
-    p=argparse.ArgumentParser(epilog=fields_summary()+helptext.text('plan'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); p.add_argument('--rule',metavar='SKILL_TEXT',help='Print the rule that matches this enemy skill text.'); a=p.parse_args()
+def resolve(ref):
+    path=Path(ref)
+    return path if path.is_file() else PLANS/f'{ref}.json'
+
+
+def sheet_main(argv):
+    """Work order 94: `check FILE [--entry]` and `stops LOG [--plan FILE] [--after TEXT] [--append]` (play_sheet.py). Exit 0 ok, 1 refused."""
+    helptext.utf8_streams()
+    p=argparse.ArgumentParser(prog='stage_plan.py', description=play_sheet.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub=p.add_subparsers(dest='cmd', required=True)
+    c=sub.add_parser('check', help='validate the plan and its play sheet; --entry refuses an incomplete sheet')
+    c.add_argument('file'); c.add_argument('--entry', action='store_true', help='refuse (exit 1) unless every wave of the sheet is complete')
+    c.add_argument('--stage-info', type=Path, metavar='STAGE-INFO.json', help='the stage reading (stage_info.py): every skill title in it must be in a mechanic of its wave; without it the titles are only the writer\'s list')
+    t=sub.add_parser('stops', help='count the STOP / HAND / WAIT lines of a run log and print `STOPS n`')
+    t.add_argument('log', type=Path); t.add_argument('--plan', help='a plan id or path: the expected stops of its sheet are printed with the count')
+    t.add_argument('--after', metavar='TEXT', help='count only the lines after the last line that contains TEXT (the start of the run); default: the lines after the last STOPS line')
+    t.add_argument('--whole', action='store_true', help='count the whole log')
+    t.add_argument('--append', action='store_true', help='append the line `HH:MM:SS STOPS n ...` to the log')
+    a=p.parse_args(argv)
+    if a.cmd=='check':
+        try: plan=load(resolve(a.file))
+        except (ValueError,OSError) as exc: print(f'REFUSED: {a.file}: {exc}'); return 1
+        print(play_sheet.render(plan))
+        info=None
+        if a.stage_info:
+            try: info=json.loads(a.stage_info.read_text(encoding='utf-8-sig'))
+            except (OSError,ValueError) as exc: print(f'REFUSED: {a.stage_info}: {exc}'); return 1
+        problems=play_sheet.entry_problems(plan,info)
+        for line in play_sheet.reading_notes(plan,info): print(line)
+        if info is not None:
+            for line in play_sheet.stage_reading_problems(plan,info): print(f'  - {line}')   # render() does not know the reading
+        if a.entry and problems:
+            print(f'ENTRY REFUSED: {len(problems)} problem(s) in the play sheet of {plan["id"]}')
+            return 1
+        if a.entry: print(f'ENTRY OK: the play sheet of {plan["id"]} is complete; expected stops {len(play_sheet.expected_stops(plan))}' + ('' if info is not None else '; NOT compared with a stage reading (--stage-info): skills_read is the writer\'s own list'))
+        return 0
+    expected=None
+    if a.plan:
+        try: expected=len(play_sheet.expected_stops(load(resolve(a.plan))))
+        except (ValueError,OSError) as exc: print(f'REFUSED: {a.plan}: {exc}'); return 1
+    try: lines=a.log.read_text(encoding='utf-8-sig').splitlines()
+    except OSError as exc: print(f'REFUSED: {a.log}: {exc}'); return 1
+    try: n,kinds=play_sheet.count_stops(lines,a.after,a.whole)
+    except ValueError as exc: print(f'REFUSED: {exc}'); return 1
+    import time
+    out=play_sheet.stops_line(n,kinds,expected,time.strftime('%H:%M:%S') if a.append else None)
+    print(out)
+    if a.append:
+        old=a.log.read_bytes(); nl=bytes([13,10]) if bytes([13,10]) in old else bytes([10])
+        lead=b"" if not old or old.endswith(bytes([10])) else nl
+        with a.log.open("ab") as f: f.write(lead+out.encode("utf-8")+nl)
+    return 0
+
+
+def main(argv=None):
+    import sys
+    argv=sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in ('check','stops'): sys.exit(sheet_main(argv))
+    p=argparse.ArgumentParser(epilog=fields_summary()+helptext.text('plan'), formatter_class=argparse.RawDescriptionHelpFormatter, description=__doc__); p.add_argument('files',type=Path,nargs='*'); p.add_argument('--schema',action='store_true'); p.add_argument('--rule',metavar='SKILL_TEXT',help='Print the rule that matches this enemy skill text.'); a=p.parse_args(argv)
     if a.rule is not None:
         found=rule_for(a.rule); print(chr(10).join(f'{n}: {t}' for n,t in found) if found else 'no known rule: stop and ask'); return
     if a.schema:

@@ -1,0 +1,709 @@
+{
+ "version": 1,
+ "id": "forged-witch",
+ "kind": "pve",
+ "name": "千變萬化的贋造魔女 (team 1-29 + official 十香, 6 battles, cleared 2026-12-16 with one free revive; W4 with the method of the user)",
+ "path": [
+  "千變萬化的贋造魔女"
+ ],
+ "cost": {
+  "stamina": 40,
+  "coins": 0,
+  "tickets": 0
+ },
+ "team": "1-29 四糸乃, 四糸乃, 琴里, 令音, 士道 (unchanged)",
+ "helper": "Official 公主 ‧ 夜刀神十香",
+ "sources": [
+  "phone/screenshots/arena-task/RELIC-SHEETS-1216.md",
+  "phone/screenshots/diva/actions.log (G5 lines)",
+  "phone/screenshots/arena-task/HANDOVER-1216.md"
+ ],
+ "preview": [
+  "The user enters the stage (40 stamina; the row path is read on the phone) and presses 確定; the operator plays. Scene skill 空間震 50% has no effect with team 1-29. Before any input read the team and the helper against the profile 1-29."
+ ],
+ "defaults": {},
+ "team_profile": "1-29",
+ "waves": [
+  {
+   "wave": 1,
+   "enemies": [
+    "夢火啟途 ‧ 謝貝妮 (RANDOM first wave: every variant is the same enemy)"
+   ],
+   "skills": [],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "RANDOM first wave, 162兆, 2 hits, ATK 632,753, CD 2. 灼熱地型 on columns 0 and 5 (each clear inside costs 50,000 HP), 火符石加護, 連擊 >=17 盾.",
+   "sheet": {
+    "kill": {
+     "method": "launch",
+     "reason": "162兆 needs 2 hits in one move; CD 2 gives no attack after move 1; a normal kill is too slow and the attack is 29% of max HP.",
+     "attack_pct": 29,
+     "launch_slots": [
+      1,
+      2
+     ]
+    },
+    "casts": [],
+    "first_batch": "any colours; keep runes of columns 0 and 5 out of the first batch where the plan allows (each clear inside the burn area costs 50,000 HP; a touch is free).",
+    "tool_notes": {
+     "overlay": "灼熱 burn overlay on columns 0 and 5 and glass (火符石加護) runes: the gate refuses (m388 to m390)",
+     "marks": "none",
+     "start": "none",
+     "flags": [
+      "--touch-two-phase",
+      "--touch-steps 100",
+      "--shield-rule=clear_none"
+     ]
+    },
+    "decisions": [
+     {
+      "case": "hp_limit",
+      "rule": "Stop and tell the commander below 60% HP before a move."
+     },
+     {
+      "case": "missed_launch",
+      "rule": "Bank the charge, move again at once (CD 2: no attack after the first move); a second miss: stop and tell the commander."
+     }
+    ],
+    "mechanics": [
+     {
+      "id": "burn-area",
+      "text": "灼熱地型 on columns 0 and 5: each clear inside costs 50,000 HP (a shield absorbs it)",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W1 m390 and m391: dead in 2 moves, HP full",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "灼熱地型"
+      ]
+     },
+     {
+      "id": "fire-glass",
+      "text": "火符石加護 (glass runes): they need a shield rule",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W1 m390 and m391 with the commander send",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "火符石加護"
+      ]
+     },
+     {
+      "id": "combo-shield-17",
+      "text": "≥17 連擊盾: a launch is not stopped by combo shields",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "combo shields did not stop a launch (HANDOVER-1216 section 2)",
+       "source": "phone/screenshots/arena-task/RELIC-SHEETS-1216.md"
+      },
+      "covers": [
+       "≥17 連擊盾"
+      ]
+     }
+    ],
+    "stops": [
+     {
+      "kind": "HAND",
+      "why": "W1: the burn overlay and the glass runes make the gate refuse the sends (3 refusals before touch in G5); the commander sends the move."
+     }
+    ],
+    "skills_read": [
+     "灼熱地型",
+     "火符石加護",
+     "≥17 連擊盾"
+    ]
+   }
+  },
+  {
+   "wave": 2,
+   "enemies": [
+    "美的暴力 ‧ 內蒂"
+   ],
+   "skills": [],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "186兆, 2 hits, ATK 376,088, CD 1. 起動浮標 (start on the marked member portrait), 首消 17 粒數盾 - 反擊 (exactly 17), 光符石加護. 冰結傀儡 first (no 無法控制).",
+   "sheet": {
+    "kill": {
+     "method": "launch",
+     "reason": "186兆 needs 2 hits; the wave is frozen (冰結傀儡 first) so the count shield and the attack do not act; one launch per move expected (start mark).",
+     "attack_pct": 17,
+     "launch_slots": [
+      1,
+      2
+     ]
+    },
+    "casts": [
+     {
+      "active": "冰結傀儡",
+      "target": "四糸乃 A before the first move (no 無法控制 here): freeze icon 2 = 2 frozen moves"
+     },
+     {
+      "active": "鏖殺公",
+      "target": "a Water rune when the first move left it alive (30 Water, no shields)",
+      "note": "G5: used in the second move"
+     }
+    ],
+    "first_batch": "exactly 17 first-batch runes (--first-runes 17) unless the move kills it; the freeze greys the NUM 17 icon.",
+    "tool_notes": {
+     "overlay": "board dimmed while the buoy shows",
+     "marks": "起動浮標 on a member PORTRAIT (it moves to the next member after each move)",
+     "start": "the move starts with the finger on the portrait that carries the buoy (a commander send with a portrait touch-down; the gate does not know this start)",
+     "flags": [
+      "--touch-two-phase",
+      "--first-runes 17",
+      "--launch-min-groups 1",
+      "--tap-short-max 3"
+     ]
+    },
+    "decisions": [
+     {
+      "case": "hp_limit",
+      "rule": "Stop and tell the commander below 60% HP before a move."
+     },
+     {
+      "case": "missed_launch",
+      "rule": "Frozen: a miss costs nothing; move again with the charged member first. Not frozen (icon gone) and not exactly 17 and it may not die: no move, tell the commander."
+     }
+    ],
+    "mechanics": [
+     {
+      "id": "buoy-start",
+      "text": "起動浮標: the move must start on the member portrait with the buoy",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W2 m392 and m396: portrait start slot 4 and slot 6, both played",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "起動浮標 - 光成員優先"
+      ]
+     },
+     {
+      "id": "count-17",
+      "text": "首消 17 粒數盾 - 反擊: exactly 17 first-batch runes, else counters by the gap (376k each); a wrong count is safe only when the move kills",
+      "status": "proven",
+      "can_kill": true,
+      "evidence": {
+       "kind": "stage",
+       "where": "暴風之舞 W5 m361 (30 runes against 23: 7 counters) and the kill moves m363",
+       "source": "phone/screenshots/arena-task/RELIC-SHEETS-1216.md"
+      },
+      "covers": [
+       "首消 17 粒數盾 - 反擊"
+      ]
+     },
+     {
+      "id": "frozen-counters",
+      "text": "counters of the count shield WHILE the enemy is frozen",
+      "status": "unknown",
+      "can_kill": true,
+      "note": "W2 m392 and m396 passed with HP full, but the first batches were not exactly 17 and no counter showed: not understood"
+     },
+     {
+      "id": "light-glass",
+      "text": "光符石加護",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W2 m392 and m396: no effect seen",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "光符石加護"
+      ]
+     }
+    ],
+    "stops": [
+     {
+      "kind": "HAND",
+      "why": "W2: the buoy start on a portrait is a commander send (the gate does not know it); G5 needed a STOP and three sends."
+     }
+    ],
+    "skills_read": [
+     "起動浮標 - 光成員優先",
+     "首消 17 粒數盾 - 反擊",
+     "光符石加護"
+    ]
+   }
+  },
+  {
+   "wave": 3,
+   "enemies": [
+    "提燈指迷 ‧ 安妮特"
+   ],
+   "skills": [],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "165兆, 2 hits, ATK 636,295, CD 2. 虛之印記 - 心 (10): one marked Heart cleared = death at the turn end. 光符石護盾 30 粒, 暗符石加護.",
+   "sheet": {
+    "kill": {
+     "method": "launch",
+     "reason": "165兆 needs 2 hits; 鏖殺公 on a plain non-Heart rune removes every marked Heart first; CD 2 so a miss is safe.",
+     "attack_pct": 29,
+     "launch_slots": [
+      1,
+      2
+     ]
+    },
+    "casts": [
+     {
+      "active": "鏖殺公",
+      "target": "a plain Light rune (30 Light) or another non-Heart colour; no Heart on the board"
+     }
+    ],
+    "first_batch": "30 runes of one colour from the cast; NO Heart anywhere in the first batch (a marked Heart cleared = death).",
+    "tool_notes": {
+     "overlay": "none",
+     "marks": "虛之印記 on the Hearts (before the cast); glass Dark runes",
+     "start": "none",
+     "flags": [
+      "--touch-two-phase",
+      "--launch-min-groups 1",
+      "--tap-short-max 3"
+     ]
+    },
+    "decisions": [
+     {
+      "case": "hp_limit",
+      "rule": "Stop and tell the commander below 60% HP before a move."
+     },
+     {
+      "case": "missed_launch",
+      "rule": "CD 2: a miss is safe, cast 鏖殺公 again (new Hearts are marked every turn) and move; any Heart left after the cast: no move, tell the commander."
+     }
+    ],
+    "mechanics": [
+     {
+      "id": "void-mark-heart",
+      "text": "虛之印記 - 心 (10): every Heart gets a mark; 10 layers = the summoner dies at the turn end; 鏖殺公 removes marked runes",
+      "status": "proven",
+      "can_kill": true,
+      "evidence": {
+       "kind": "stage",
+       "where": "W3 m397: 鏖殺公 Light, no Heart cleared, dead in 1 move, HP full",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "虛之印記 - 心 (10)"
+      ]
+     },
+     {
+      "id": "light-shield-30",
+      "text": "光符石護盾 30 粒 and 暗符石加護",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W3 m397: the 30-Light cast and the launches passed",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "光符石護盾 30 粒",
+       "暗符石加護"
+      ]
+     }
+    ],
+    "stops": [],
+    "skills_read": [
+     "光符石護盾 30 粒",
+     "虛之印記 - 心 (10)",
+     "暗符石加護"
+    ]
+   }
+  },
+  {
+   "wave": 4,
+   "enemies": [
+    "邦德思基 #1 (全消暗盾)",
+    "邦德思基 #2 (反首消光符石盾)"
+   ],
+   "skills": [],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "2 x 92兆, 1 hit each, ATK 190,365 each, CD 1, 攻前盾, 亡命爆擊 70% after each death. User method (2026-12-16): NO launch (one launch kills both: 2 x 70% = 140% killed us in G5 m398); kill them one at a time.",
+   "sheet": {
+    "kill": {
+     "method": "normal",
+     "reason": "User method: no launch. #1 (全消暗盾) takes damage only when EVERY Dark is cleared in the first batch: clear ALL Dark AND some Light (the Light hurts only #2 by 1: 反首消光符石盾); heal; then moves without Light hurt only #2.",
+     "attack_pct": 18,
+     "user_method": "user, 2026-12-16 (RELIC-SHEETS-1216.md, W4 rule for the NEXT run): do NOT launch on W4; kill the two 邦德思基 one at a time with normal attacks. Both attack every turn (CD 1): 2 x 190,365 = 18% of 2,171,205 HP, above the 10% rule, so the method is an exception by the order of the user."
+    },
+    "casts": [
+     {
+      "active": "聖潔約會",
+      "target": "士道 before the first kill (強減傷); hearts for the heal between the kills",
+      "note": "the 士道 line did NOT save us from 2 x 70% in G5"
+     }
+    ],
+    "first_batch": "Kill #1: ALL Dark runes AND some Light in the first batch (Dark alone also hurts #2). Heal until HP is full. Kill #2: NO Light in the first batch (pass --first-wave-no=l instead of --first-wave-have=d,l). One kill per move; never both together. Check \"all Dark\" by eye: the planner cannot demand it.",
+    "tool_notes": {
+     "overlay": "none",
+     "marks": "none (the first-batch rule above is the only rule; the flag --first-wave-have=d,l is for kill #1, --first-wave-no=l for kill #2)",
+     "start": "none",
+     "flags": [
+      "--touch-two-phase",
+      "--touch-steps 100",
+      "--first-wave-have=d,l"
+     ]
+    },
+    "decisions": [
+     {
+      "case": "hp_limit",
+      "rule": "Before each KILL move (not before every move): HP full (亡命爆擊 70% follows each death). A move that does not kill (move 1 does no damage: 攻前盾) is made above 50% HP: both enemies attack every turn (18% per turn). Heal with Hearts in the first batch between the kills."
+     },
+     {
+      "case": "wave_changed",
+      "rule": "If both enemies are dead or one launch landed by mistake: stop, read the screen, tell the commander."
+     },
+     {
+      "case": "other",
+      "rule": "Move 1 does NO damage (攻前盾: nothing until its first attack): read the damage from the second move. If the second move also shows under a tenth of a bar on the target: stop and tell the commander (the normal damage is not measured, issue 53)."
+     }
+    ],
+    "mechanics": [
+     {
+      "id": "death-blast-x2",
+      "text": "2 x 亡命爆擊 70% on ONE kill (a launch kills both): 140% of the HP",
+      "status": "proven",
+      "can_kill": true,
+      "evidence": {
+       "kind": "stage",
+       "where": "G5 W4 m398: 士道 cast, HP full, one launch: 戰鬥失敗; free revive used",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "亡命爆擊 70%"
+      ]
+     },
+     {
+      "id": "death-blast-heal",
+      "text": "亡命爆擊 70% once per kill, with a heal between the two kills: the heal to full HP is enough",
+      "status": "unknown",
+      "can_kill": true,
+      "note": "never tried: if HP is not back to more than 70% before the second kill, that kill ends the run"
+     },
+     {
+      "id": "normal-damage",
+      "text": "the normal damage of the team (no launch) against 92兆",
+      "status": "unknown",
+      "can_kill": false,
+      "note": "not measured (issue 53): the damage of one normal move may be far below 92兆"
+     },
+     {
+      "id": "attack-first-shield",
+      "text": "攻前盾 on both 邦德思基: no damage until its first attack; a launch ignores it (proven), a normal move does not",
+      "status": "unknown",
+      "can_kill": false,
+      "covers": [
+       "攻前盾"
+      ],
+      "note": "the first normal move may do no damage at all"
+     },
+     {
+      "id": "all-dark-shield",
+      "text": "全消暗盾 (#1) and 反首消光符石盾 (#2): damage only with all Dark cleared (#1) and none when Light is cleared in the first batch (#2); each death costs 亡命爆擊 70%",
+      "status": "unknown",
+      "can_kill": true,
+      "covers": [
+       "全消暗盾",
+       "反首消光符石盾"
+      ],
+      "note": "the user's rule; the effect on a normal move was never seen"
+     }
+    ],
+    "stops": [
+     {
+      "kind": "WAIT",
+      "why": "W4: after the first normal move read the damage and tell the commander (issue 53, the normal damage is not measured)."
+     },
+     {
+      "kind": "HAND",
+      "why": "W4: the heal between the two kills is checked by the operator before the second kill."
+     }
+    ],
+    "skills_read": [
+     "攻前盾",
+     "全消暗盾",
+     "反首消光符石盾",
+     "亡命爆擊 70%"
+    ]
+   }
+  },
+  {
+   "wave": 5,
+   "enemies": [
+    "魔女 ‧ 七罪"
+   ],
+   "skills": [],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "177兆, 2 hits, ATK 314,128, CD 1. 起結有序 - 木 (ATK 0 and no heal if missed), 木連擊零化, 木符石加護.",
+   "sheet": {
+    "kill": {
+     "method": "launch",
+     "reason": "177兆 needs 2 hits; one launch per move with GO/END (2 moves); 鏖殺公 first when glass Wood blocks the padding and the END cell.",
+     "attack_pct": 14,
+     "launch_slots": [
+      1,
+      2
+     ]
+    },
+    "casts": [
+     {
+      "active": "鏖殺公",
+      "target": "a Water rune: removes the glass runes and keeps GO and END",
+      "note": "G5 m399 to m400"
+     }
+    ],
+    "first_batch": "--first-wave-no=g (木連擊零化: no Wood in the first batch); the route runs from GO to END.",
+    "tool_notes": {
+     "overlay": "none",
+     "marks": "起結有序: GO and END on glass Wood runes; END is not recognised by the gate",
+     "start": "--start GO --end END",
+     "flags": [
+      "--touch-route",
+      "--first-wave-no=g",
+      "--start GO",
+      "--end END",
+      "--launch-min-groups 1"
+     ]
+    },
+    "decisions": [
+     {
+      "case": "hp_limit",
+      "rule": "Stop and tell the commander below 50% HP before a move."
+     },
+     {
+      "case": "missed_launch",
+      "rule": "314k per turn: one more move with the charged member; never more than 3 moves; a GO or END refusal is a HAND."
+     }
+    ],
+    "mechanics": [
+     {
+      "id": "go-end-wood",
+      "text": "起結有序 - 木: start on GO, end on END, else ATK 0 and no heal",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W5 m399 and m400: the gate refused END on glass Wood, the commander sent both",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "起結有序 - 木"
+      ]
+     },
+     {
+      "id": "wood-zero",
+      "text": "木連擊零化 and 木符石加護",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "W5 m399 and m400",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "木連擊零化",
+       "木符石加護"
+      ]
+     }
+    ],
+    "stops": [
+     {
+      "kind": "HAND",
+      "why": "W5: END on glass Wood is not recognised by the gate (m399, m400): the commander sends the moves."
+     }
+    ],
+    "skills_read": [
+     "起結有序 - 木",
+     "木連擊零化",
+     "木符石加護"
+    ]
+   }
+  },
+  {
+   "wave": 6,
+   "enemies": [
+    "成熟魔女 ‧ 七罪 (phase 1)",
+    "成熟魔女 ‧ 七罪 (phase 2)"
+   ],
+   "skills": [],
+   "mode": "agent",
+   "solver": {},
+   "min_hp_percent": 50,
+   "untouchable": [],
+   "skills_to_use": [],
+   "note": "BOSS: phase 1 153兆 (2 hits, ATK 326,239, CD 7, 終結倒數 7 = 100% HP after 7 turns), phase 2 197兆 (2 hits, ATK 385,307, CD 1, 淨世 removes our buffs at its entry).",
+   "sheet": {
+    "kill": {
+     "method": "launch",
+     "reason": "Both phases need 2 hits; phase 1 has a 7 turn countdown; phase 2 is frozen (冰結傀儡 after 淨世) and killed by 鏖殺公 Water and launches.",
+     "attack_pct": 18,
+     "launch_slots": [
+      1,
+      2
+     ]
+    },
+    "casts": [
+     {
+      "active": "冰結傀儡",
+      "target": "phase 2 only, 四糸乃 B, AFTER it appears (淨世 removes our buffs at its entry): freeze 2"
+     },
+     {
+      "active": "鏖殺公",
+      "target": "phase 2: a WATER rune (30 Water); phase 1 if needed"
+     }
+    ],
+    "first_batch": "phase 1: 3+ groups; phase 2: 30 Water from the cast.",
+    "tool_notes": {
+     "overlay": "none",
+     "marks": "none",
+     "start": "none",
+     "flags": [
+      "--touch-two-phase",
+      "--touch-steps 100"
+     ]
+    },
+    "decisions": [
+     {
+      "case": "hp_limit",
+      "rule": "Stop and tell the commander below 60% HP before a move."
+     },
+     {
+      "case": "missed_launch",
+      "rule": "Phase 1: countdown 2 or less with the bar alive: stop and tell the commander (3 moves at most). Phase 2: alive after the 2 frozen moves: stop."
+     }
+    ],
+    "mechanics": [
+     {
+      "id": "countdown-7",
+      "text": "終結倒數 7 (phase 1): after 7 turns the summoner loses 100% HP",
+      "status": "proven",
+      "can_kill": true,
+      "evidence": {
+       "kind": "stage",
+       "where": "BOSS phase 1 m402: dead in 1 move at countdown 1 of 7",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "終結倒數"
+      ]
+     },
+     {
+      "id": "pure-world",
+      "text": "淨世 (phase 2): our buffs are removed at its entry; 冰結傀儡 is cast after it",
+      "status": "proven",
+      "can_kill": false,
+      "evidence": {
+       "kind": "stage",
+       "where": "BOSS phase 2 m404: cast after the entry, freeze 2, dead in 1 frozen move",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      },
+      "covers": [
+       "淨世",
+       "首攻 CD1",
+       "火十字限盾 (≥3 組)",
+       "回復弱化"
+      ]
+     },
+     {
+      "id": "all-clear-shield",
+      "text": "全版消除盾 against a launch",
+      "status": "unknown",
+      "can_kill": false,
+      "note": "other damage-1 shields did not stop a launch; this one was not tested alone",
+      "covers": [
+       "全版消除盾"
+      ]
+     },
+     {
+      "id": "wood-glass",
+      "text": "木符石加護 on both phases (glass Wood runes)",
+      "status": "proven",
+      "can_kill": false,
+      "covers": [
+       "木符石加護"
+      ],
+      "evidence": {
+       "kind": "stage",
+       "where": "BOSS phases m402 and m404: dead with glass Wood runes on the board",
+       "source": "phone/screenshots/diva/actions.log (lines of G5, 2026-12-16 20:00 to 23:20)"
+      }
+     },
+     {
+      "id": "cross-shield",
+      "text": "火十字限盾 (≥3 組) of phase 2: a launch is not stopped by cross or shape shields",
+      "status": "proven",
+      "can_kill": false,
+      "covers": [
+       "火十字限盾 (≥3 組)"
+      ],
+      "evidence": {
+       "kind": "stage",
+       "where": "HANDOVER-1216 section 2: 十字/shape shields did not stop a launch; BOSS phase 2 m404",
+       "source": "phone/screenshots/arena-task/RELIC-SHEETS-1216.md"
+      }
+     },
+     {
+      "id": "heal-weak",
+      "text": "回復弱化 and 首攻 CD1 of phase 2: no heal, it acts first once the freeze ends",
+      "status": "unknown",
+      "can_kill": false,
+      "covers": [
+       "回復弱化",
+       "首攻 CD1"
+      ],
+      "note": "the phase died in one frozen move; the effect of 回復弱化 itself was not tested"
+     }
+    ],
+    "stops": [],
+    "skills_read": [
+     "全版消除盾",
+     "木符石加護",
+     "終結倒數",
+     "首攻 CD1",
+     "淨世",
+     "火十字限盾 (≥3 組)",
+     "回復弱化"
+    ]
+   }
+  }
+ ],
+ "sheet": {
+  "main_line": "W4 without a launch (user, 2026-12-16): one launch kills both 邦德思基 and their two 亡命爆擊 70% (140% of max HP) end the run; kill them one at a time with normal moves by their opposite shields: #1 全消暗盾, #2 反首消光符石盾. All other waves: launches 1,2 (十香 banks for the 最後之劍 option on BOSS phase 2: 10 x 100兆).",
+  "normal_rule": {
+   "max_attack_pct": 10,
+   "text": "A normal kill (no launch) is the default only where one enemy turn costs at most 10 percent of the max HP of the team; above that the sheet names launch or skill and says why. A wave with the order of the user may state `kill.user_method` as the exception."
+  },
+  "acceptances": [],
+  "entry_stops": []
+ }
+}

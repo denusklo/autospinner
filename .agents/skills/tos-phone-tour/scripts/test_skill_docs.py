@@ -119,7 +119,8 @@ KEY_OPTIONS = {
     'inventory.py': ['capture', 'record', 'export'], 'teams.py': ['candidate'], 'glossary.py': ['--fetch'],
     'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes', '--update', '--sort-check'],
     'update_scan.py': ['export', 'plan'], 'growth_read.py': ['--json', '--save-crop'], 'growth_plan.py': ['--goal', '--reserve', '--target-level'],
-    'dismantle_candidates.py': ['--cache', '--out'], 'combo_video.py': ['--plan-log', '--box', 'COMBO_MAX'], 'combo.py': ['COMBO value=', 'seen(frames)'],
+    'dismantle_candidates.py': ['--cache', '--out'], 'combo_video.py': ['--plan-log', '--box', 'COMBO_MAX'], 'rec_loop.py': ['--bit-rate', '--max-pieces', '--min-free-mb'],   # work order 94
+    'combo.py': ['COMBO value=', 'seen(frames)'],
     'growth.py': ['--dry', '--wrap', '--where', 'Exit codes'],
     'replay_session.py': ['--tool', 'WORSE', 'RECORDING ENDS'],
     'solver_bench.py': ['--targets', 'WORK:', 'BOARDS:'],

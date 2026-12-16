@@ -1,19 +1,32 @@
 #!/usr/bin/env python3
 """Status: COMPLETE
 Purpose: tells the commander pane when a worker pane (a pi agent in Herdr) needs a look. Work order 86 (E): the tracked copy of the live script
-         C:\\tmp\\watchdog\\watchdog.sh, with the blind spot closed.
+         C:\\tmp\\watchdog\\watchdog.sh, with the blind spot closed. Work order 94 (issue #29): it finds the commander by itself, says so when it cannot reach
+         the commander, reports ended background jobs and repeats a report that nobody answered.
 
 What it reports to the commander pane (one `herdr agent prompt` per poll, the messages joined):
   1. a pane that STOPPED WORKING between two polls (working -> idle), after a re-check of SETTLE seconds (the old rule, unchanged);
-  2. NEW (work order 86): a pane that is IDLE now and whose visible text (hash of the last LINES lines) is not the text of the last report, ONCE per
-     change. The old rule saw only a working -> idle edge BETWEEN two polls: a pane that worked for less than one poll interval and stopped with a
-     question was never reported (35 minutes lost on 2026-12-14). A pane seen for the first time only sets the baseline (no report);
-  3. a pane inside ONE command for LONG_MIN minutes or more ("Elapsed Nm" in its visible text), once per LONG_MIN-minute step (unchanged).
-It never reports the commander's own pane (ME), and a pane that is not a pi agent of the workspace prefix.
+  2. a pane that is IDLE now and whose visible text (hash of the last LINES lines) is not the text of the last report, ONCE per
+     change (work order 86). A pane seen for the first time only sets the baseline (no report);
+  3. a pane inside ONE command for LONG_MIN minutes or more ("Elapsed Nm" in its visible text), once per LONG_MIN-minute step (unchanged);
+  4. NEW (work order 94, c): a pane that was reported as idle with a changed screen and still shows the SAME screen REPEAT_MIN minutes later (nobody acted: on 2026-12-16 a
+     ready plan waited 90 minutes): the report is repeated ONCE;
+  5. NEW (work order 94, b): a background job that ended: `job NAME ended: exit N, last line ...` (state files of watch-job.js in DIR/jobs/), once; and a job whose
+     heartbeat stopped (the wrapper was killed) once.
+It never reports the commander's own pane, and a pane that is not a pi agent of the workspace prefix.
 
-Usage:   python watchdog.py COMMANDER_PANE [--dir DIR] [--interval 40] [--settle 20] [--lines 20] [--long-min 20] [--prefix w1:] [--once]
+THE COMMANDER (work order 94, a). On 2026-12-16 the watchdog was started with the pane id of the commander; the pane was restarted under a new id and 75 prompts failed without
+anybody being told. Now the watchdog follows the SESSION: `herdr agent list` gives every pi pane with its `agent_session` (the path of the session file) and `herdr agent get PANE`
+gives the same for one pane. At start (and with --register) the watchdog reads the session of the commander pane (the argument, else $HERDR_PANE_ID: the pane that starts it) and
+writes DIR/commander.json {pane, session}. At every poll it looks for the pane whose session is that session: a new pane id is followed ("commander pane is now ..."); a session
+that is gone while the pane id still exists as a pi agent (a /new in the same pane) is adopted. The file is read again at every poll: a commander that starts a new session in a new pane
+runs `python watchdog.py --register` (no argument: its own $HERDR_PANE_ID) and the running watchdog follows. Nothing is invented: only `agent list`, `agent get`, `agent prompt`.
+WHEN THE COMMANDER IS NOT REACHABLE (the pane cannot be found, or `agent prompt` fails) 3 polls in a row, the watchdog says so where the user looks: the file DIR/ALERT.txt and a
+herdr notification (`herdr notification show`, sound request); again every 30 failed polls; the file is removed when a prompt arrives. The reports stay pending meanwhile.
+
+Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 40] [--settle 20] [--lines 20] [--long-min 20] [--repeat-min 10] [--prefix w1:] [--once] [--register]
 Stop:    touch DIR/STOP      (watchdog.sh removes it at start)
-State:   DIR/state.json (per pane: last state, last reported text hash, last long-command step), DIR/log.txt (messages), DIR/debug.txt (state changes).
+State:   DIR/state.json (per pane: last state, last reported text hash, long-command step, the repeat), DIR/commander.json, DIR/ALERT.txt, DIR/log.txt (messages), DIR/debug.txt.
 Install: see docs/shared-harness/watchdog/README.md. Tests: test_watchdog.py (a fake Herdr, no herdr needed).
 """
 import argparse
@@ -29,10 +42,13 @@ from pathlib import Path
 
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
 ELAPSED = re.compile(r'Elapsed (\d+)m')
+FAILS_BEFORE_ALERT = 3      # failed polls in a row before the user is told
+ALERT_EVERY = 30            # and again after this many more failed polls
+STALE_JOB_S = 180           # a running job whose heartbeat is older than this has lost its wrapper
 
 
 class Herdr:
-    """The four herdr commands of the live script, through one runner (a test gives a fake runner)."""
+    """The herdr commands of the live script, through one runner (a test gives a fake runner)."""
 
     def __init__(self, binary=None, run=None):
         self.binary = binary or os.environ.get('HERDR_BIN') or 'herdr'
@@ -53,6 +69,27 @@ class Herdr:
         except (ValueError, KeyError, TypeError):
             return []
 
+    def agents(self):
+        """{pane id: session} of every pi agent (`herdr agent list`: agent_session.value is the path of the session file), or None when the command failed."""
+        answer = self.run(['agent', 'list'])
+        if answer is None:
+            return None
+        try:
+            out = {}
+            for a in json.loads(answer or '{}')['result']['agents']:
+                if a.get('agent') == 'pi':
+                    out[a['pane_id']] = (a.get('agent_session') or {}).get('value')
+            return out
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    def session_of(self, pane):
+        """The session of one pane (`herdr agent get PANE`), or None."""
+        try:
+            return (json.loads(self.run(['agent', 'get', pane]) or '{}')['result']['agent'].get('agent_session') or {}).get('value')
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+
     def status(self, pane):
         try:
             return json.loads(self.run(['agent', 'get', pane]) or '{}')['result']['agent']['agent_status']
@@ -65,6 +102,10 @@ class Herdr:
     def prompt(self, pane, text):
         """True when herdr took the prompt (review 86 round 2: a failed prompt must not use up the report)."""
         return self.run(['agent', 'prompt', pane, text]) is not None
+
+    def notify(self, title, body):
+        """A herdr notification (`herdr notification show`): the only thing herdr offers to reach the user without a pane. True when the command worked."""
+        return self.run(['notification', 'show', title, '--body', body, '--sound', 'request', '--position', 'top-right']) is not None
 
 
 def clean(text):
@@ -79,10 +120,27 @@ def tail_hash(text, lines):
     return hashlib.sha1('\n'.join(rows[-lines:]).encode('utf-8')).hexdigest()[:16]
 
 
+def read_json(path):
+    try:
+        value = json.loads(Path(path).read_text(encoding='utf-8'))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def register(directory, herdr, pane):
+    """Write DIR/commander.json for the commander pane PANE. Returns the identity written. A pane without a readable session is written with the pane only."""
+    ident = dict(pane=pane, session=herdr.session_of(pane))
+    d = Path(directory)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / 'commander.json').write_text(json.dumps(ident, ensure_ascii=False, sort_keys=True), encoding='utf-8')
+    return ident
+
+
 class Watchdog:
-    def __init__(self, me, herdr, directory, *, prefix='w1:', lines=20, settle=20.0, long_min=20, sleep=time.sleep, clock=time.time):
+    def __init__(self, me, herdr, directory, *, prefix='w1:', lines=20, settle=20.0, long_min=20, repeat_min=10, sleep=time.sleep, clock=time.time):
         self.me, self.herdr, self.dir = me, herdr, Path(directory)
-        self.prefix, self.lines, self.settle, self.long_min = prefix, lines, settle, long_min
+        self.prefix, self.lines, self.settle, self.long_min, self.repeat_min = prefix, lines, settle, long_min, repeat_min
         self.sleep, self.clock = sleep, clock
         self.dir.mkdir(parents=True, exist_ok=True)
         self.state_file = self.dir / 'state.json'
@@ -90,10 +148,16 @@ class Watchdog:
             self.state = json.loads(self.state_file.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             self.state = {}
+        self.health = self.state.pop('_health', {}) if isinstance(self.state, dict) else {}
+        self.sessions_seen = {}
 
     # ---- helpers --------------------------------------------------------------------------------------------------------------
     def stamp(self):
         return datetime.fromtimestamp(self.clock()).strftime('%H:%M')
+
+    def log(self, text):
+        with (self.dir / 'log.txt').open('a', encoding='utf-8') as out:
+            out.write(f"{datetime.fromtimestamp(self.clock()).strftime('%F %T')} {text}\n")
 
     def debug(self, text):
         with (self.dir / 'debug.txt').open('a', encoding='utf-8') as out:
@@ -106,25 +170,84 @@ class Watchdog:
         return status == 'working' or any('Working' in line for line in tail)
 
     def save(self):
-        self.state_file.write_text(json.dumps(self.state, sort_keys=True), encoding='utf-8')
+        self.state_file.write_text(json.dumps({**self.state, '_health': self.health}, sort_keys=True), encoding='utf-8')
+
+    # ---- the commander (work order 94 a) ----------------------------------------------------------------------------------------
+    def resolve_commander(self):
+        """The pane of the commander NOW, or None when it cannot be found. Follows the session (commander.json), see the module text. Without `agents` on the herdr object
+        (an old fake) or when `herdr agent list` fails, the last known pane is kept (a prompt to it may still work and is judged by its own result)."""
+        ident = read_json(self.dir / 'commander.json')
+        pane, session = ident.get('pane') or self.me, ident.get('session')
+        agents = self.herdr.agents() if hasattr(self.herdr, 'agents') else None
+        if agents is None:
+            return pane
+        found = next((p for p, s in agents.items() if session and s == session), None)
+        if found is None and pane in agents:
+            if session and agents[pane] != session:
+                self.log(f'the commander has a new session in pane {pane} (a /new): following it')
+            found = pane                                  # the pane id still exists (the session may be new, or was never known)
+        if found is None:
+            return None
+        if found != self.me or agents[found] != session or found != ident.get('pane'):
+            if found != self.me:
+                self.log(f'the commander pane is now {found} (it was {self.me}): following the session')
+            (self.dir / 'commander.json').write_text(json.dumps(dict(pane=found, session=agents[found]), ensure_ascii=False, sort_keys=True), encoding='utf-8')
+        self.me = found
+        return found
+
+    def note_failure(self, why, pending):
+        """One failed poll. At FAILS_BEFORE_ALERT in a row (and every ALERT_EVERY after that) the user is told: DIR/ALERT.txt and a herdr notification."""
+        n = self.health['fails'] = self.health.get('fails', 0) + 1
+        self.health['why'] = 'lookup' if 'no pane runs' in why else 'prompt'
+        self.debug(f'the commander is not reachable ({n} in a row): {why}')
+        if n == FAILS_BEFORE_ALERT or (n > FAILS_BEFORE_ALERT and (n - FAILS_BEFORE_ALERT) % ALERT_EVERY == 0):
+            text = (f'{datetime.fromtimestamp(self.clock()).strftime("%F %T")} WATCHDOG: the commander is not reachable for {n} polls in a row ({why}). '
+                    f'Pending report: {pending[:300] or "none"}. Start `python docs/shared-harness/watchdog/watchdog.py --register` in the commander pane, or restart the watchdog there.')
+            (self.dir / 'ALERT.txt').write_text(text + '\n', encoding='utf-8')
+            self.log(text)
+            notify = getattr(self.herdr, 'notify', None)
+            if notify is None or not notify('WATCHDOG: the commander is not reachable', text[:400]):
+                self.debug('no herdr notification (it failed or is not offered): ALERT.txt is the only notice')
+
+    def note_success(self):
+        if self.health.get('fails', 0) >= FAILS_BEFORE_ALERT:
+            self.log('the commander is reachable again')
+            try:
+                (self.dir / 'ALERT.txt').unlink()
+            except OSError:
+                pass
+        self.health['fails'] = 0
 
     # ---- one poll -------------------------------------------------------------------------------------------------------------
     def poll(self):
-        """Look at every worker pane once; returns the list of messages (also sent to the commander and logged)."""
+        """Look at every worker pane and job once; returns the list of messages (also sent to the commander and logged)."""
         msgs = []
         before = json.loads(json.dumps(self.state))   # a failed prompt gives the state back: the same report comes at the next poll
+        commander = self.resolve_commander()
         for pane in self.herdr.panes(self.prefix):
             if pane == self.me:
                 continue
             msgs += self.check(pane)
+        msgs += self.check_jobs()
         if msgs:
             text = ' '.join(msgs)
-            with (self.dir / 'log.txt').open('a', encoding='utf-8') as out:
-                out.write(f"{datetime.fromtimestamp(self.clock()).strftime('%F %T')} {text}\n")
-            sent = self.herdr.prompt(self.me, f'WATCHDOG: {text} check these panes now (read their last lines and reports), act, and tell the user only what matters.')
+            self.log(text)
+            if commander is None:
+                sent = False
+                self.note_failure('no pane runs the commander session', text)
+            else:
+                sent = self.herdr.prompt(commander, f'WATCHDOG: {text} check these panes now (read their last lines and reports), act, and tell the user only what matters.')
+                if sent is False:
+                    self.note_failure('herdr agent prompt failed', text)
+                else:
+                    self.note_success()
             if sent is False:
                 self.state = before
                 self.debug('prompt to the commander failed: the report is kept for the next poll')
+        elif commander is None:
+            self.note_failure('no pane runs the commander session', '')
+        elif self.health.get('fails') and self.health.get('why') == 'lookup':
+            self.note_success()                       # the commander pane is found again and no prompt failed: the lookup failures are over
         self.save()
         return msgs
 
@@ -149,6 +272,7 @@ class Watchdog:
             if prev == 'working':
                 out.append(f'{short} stopped working at {self.stamp()};')
                 entry['hash'] = digest                  # this text is reported: the text rule must not report it again
+                self.mark_reported(entry, digest)
             elif 'hash' not in entry:
                 entry['hash'] = digest                  # first sight of an idle pane: the baseline, not a report
             elif digest != entry['hash']:
@@ -162,8 +286,12 @@ class Watchdog:
                     if again == digest:
                         out.append(f'{short} is idle and its screen changed since the last report ({self.stamp()}): a question or a result may wait;')
                         entry['hash'] = digest
+                        self.mark_reported(entry, digest)
+            else:
+                out += self.repeat(entry, short, digest)
             entry.pop('long', None)
         else:
+            entry.pop('rep', None)                      # working again: whoever acted, the waiting is over
             text = '\n'.join(clean(self.herdr.read(pane, 10)))
             found = ELAPSED.findall(text)
             minutes = int(found[-1]) if found else None
@@ -173,20 +301,67 @@ class Watchdog:
         entry['now'] = now
         return out
 
+    # ---- a report that nobody answered (work order 94 c) --------------------------------------------------------------------------
+    def mark_reported(self, entry, digest):
+        entry['rep'] = dict(at=self.clock(), hash=digest, repeated=False)
 
-def main(argv=None):
+    def repeat(self, entry, short, digest):
+        """The pane was reported, is idle and shows the same screen as at the report: REPEAT_MIN minutes later the report is repeated ONCE (the commander did not act: a
+        reply, a prompt or any key would have changed the screen or started work)."""
+        rep = entry.get('rep')
+        if not rep or rep.get('repeated') or rep.get('hash') != digest or not self.repeat_min:
+            return []
+        waited = (self.clock() - rep['at']) / 60
+        if waited < self.repeat_min:
+            return []
+        rep['repeated'] = True
+        return [f"{short} has waited {int(waited)} min since {datetime.fromtimestamp(rep['at']).strftime('%H:%M')} (idle, the same screen: a plan, a HAND or a question may be waiting for you; this is the one repeat);"]
+
+    # ---- background jobs (work order 94 b) ------------------------------------------------------------------------------------------
+    def check_jobs(self):
+        """DIR/jobs/NAME.json is written by watch-job.js: status running|ended, exit, last_line, started, ended, beat. An ended job is reported once (per run: NAME and its
+        start time); a running job whose heartbeat stopped for STALE_JOB_S is reported once as lost."""
+        out, seen = [], self.state.setdefault('_jobs', {})
+        for path in sorted((self.dir / 'jobs').glob('*.json')):
+            job = read_json(path)
+            name = job.get('name') or path.stem
+            key = f"{name}@{job.get('started')}"
+            last = str(job.get('last_line') or '').strip()
+            last = (last[:140] + '...') if len(last) > 140 else last
+            if job.get('status') == 'ended' and seen.get(key) != 'ended':   # a job that was reported lost and then ended is reported again
+                how = f"exit {job.get('exit')}" if job.get('exit') is not None else f"signal {job.get('signal')}"
+                out.append(f'job {name} ended: {how}, last line "{last}";')
+                seen[key] = 'ended'
+            elif job.get('status') == 'running' and key not in seen and self.clock() - float(job.get('beat') or 0) > STALE_JOB_S:
+                out.append(f'job {name} lost: no heartbeat for {int((self.clock() - float(job.get("beat") or 0)) / 60)} min, its wrapper may have been killed; last line "{last}";')
+                seen[key] = 'lost'
+        return out
+
+
+def main(argv=None, herdr=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('me', help='pane id of the commander (never reported), for example w1:pS')
+    p.add_argument('me', nargs='?', help='pane id of the commander (never reported), for example w1:pS; default: $HERDR_PANE_ID, the pane that starts the watchdog')
     p.add_argument('--dir', default=os.environ.get('WATCHDOG_DIR', 'C:/tmp/watchdog'))
     p.add_argument('--interval', type=float, default=40.0, help='seconds between two polls')
     p.add_argument('--settle', type=float, default=20.0, help='seconds to wait before a stop or a text change is believed')
     p.add_argument('--lines', type=int, default=20, help='last N visible lines that the text hash covers')
     p.add_argument('--long-min', type=int, default=20)
+    p.add_argument('--repeat-min', type=int, default=10, help='minutes after which an unanswered report is repeated once (0 = never)')
     p.add_argument('--prefix', default='w1:')
     p.add_argument('--once', action='store_true', help='one poll, then exit')
+    p.add_argument('--register', action='store_true', help='write DIR/commander.json for the commander pane (the argument or $HERDR_PANE_ID) and exit; a running watchdog follows it')
     a = p.parse_args(argv)
+    me = a.me or os.environ.get('HERDR_PANE_ID')
+    if not me:
+        p.error('no commander pane: give it as an argument or start the watchdog from the commander pane ($HERDR_PANE_ID)')
+    herdr = herdr or Herdr()
+    if a.register:
+        ident = register(a.dir, herdr, me)
+        print(f"registered the commander: pane {ident['pane']}, session {ident['session'] or 'unknown (pane only)'}", flush=True)
+        return 0
     stop = Path(a.dir) / 'STOP'
-    dog = Watchdog(a.me, Herdr(), a.dir, prefix=a.prefix, lines=a.lines, settle=a.settle, long_min=a.long_min)
+    register(a.dir, herdr, me)                        # review 94 H: a start ALWAYS registers the pane that starts it (an old commander.json never wins: it sent reports to an old pane)
+    dog = Watchdog(me, herdr, a.dir, prefix=a.prefix, lines=a.lines, settle=a.settle, long_min=a.long_min, repeat_min=a.repeat_min)
     while not stop.exists():
         for message in dog.poll():
             print(message, flush=True)

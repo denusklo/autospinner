@@ -34,6 +34,7 @@ import time
 import cv2
 import numpy as np
 
+import helptext
 import stage_reader as R
 
 HERE = Path(__file__).resolve().parent
@@ -842,6 +843,7 @@ def write_outputs(out_dir, stage, waves, flags, wiki=None):
 
 # ---------------------------------------------------------------------------------------------------------------- CLI
 def main(argv=None, device=None, reader=None):
+    helptext.utf8_streams()   # CJK text on a cp1252 console must never end the walk
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument('--out', type=Path, help='run folder (frames, logs, results)')
     ap.add_argument('--serial', help='phone serial (default: TOS_SERIAL)')

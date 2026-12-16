@@ -38,7 +38,7 @@
    "x": 40,
    "y": 2100,
    "margin": 12,
-   "min_score": 0.9,
+   "min_score": 0.75,
    "source": "phone/screenshots/relic9/p03.png"
   },
   {

@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / 'phone/tools'))
 import marks
+from replay93 import paint_out_sparks
 import special_cells
 import spin_one
 import turn
@@ -44,6 +45,12 @@ def frame(name):
     return out
 
 
+def missed_frame(wave):
+    """A capture where the END sparks are NOT seen. Work order 93: the sparks test of marks.find_end now finds the sparks of the recorded `end-missed` captures (b2w5 at 1,3 and
+    b3w3 at 1,4, the cells of the good captures), so the capture is made by painting the red sparks of the END cell and its ring out of the recorded one."""
+    return paint_out_sparks(frame(f'{wave}-end-missed'), WAVES[wave][1])
+
+
 class RouteOverCaptures(unittest.TestCase):
     def test_both_marks_are_read_on_a_good_capture(self):
         for wave, route in WAVES.items():
@@ -53,7 +60,8 @@ class RouteOverCaptures(unittest.TestCase):
     def test_a_capture_that_misses_the_end_sparks_gives_go_alone_and_the_next_captures_complete_it(self):
         for wave, (go, end) in (('b2w5', WAVES['b2w5']), ('b3w3', WAVES['b3w3'])):
             with self.subTest(wave):
-                missed, good = frame(f'{wave}-end-missed'), frame(f'{wave}-a')
+                missed, good = missed_frame(wave), frame(f'{wave}-a')
+                self.assertEqual(marks.find_end(frame(f'{wave}-end-missed')), end)   # work order 93: the recorded capture shows the sparks and is read now
                 self.assertEqual(marks.read_route([missed]), (go, None))
                 self.assertEqual(marks.read_route([missed, missed, good]), (go, end))
                 self.assertEqual(marks.read_route([missed, good, missed]), (go, end))
@@ -73,7 +81,7 @@ class RouteOverCaptures(unittest.TestCase):
         self.assertEqual(marks.read_route([plain, plain]), (None, None))
 
     def test_mark_info_looks_again_only_when_one_mark_is_missing(self):
-        missed, good = frame('b2w5-end-missed'), frame('b2w5-a')
+        missed, good = missed_frame('b2w5'), frame('b2w5-a')
         with self.assertRaises(turn.Stop) as caught:
             turn.mark_info(missed)                                   # one capture: GO without END, as before
         self.assertEqual(str(caught.exception), 'go_mark_without_end_mark')

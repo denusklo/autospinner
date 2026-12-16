@@ -110,8 +110,13 @@ class Frames(unittest.TestCase):
             image = cv2.imread(str(path))
             if image is None:
                 continue
-            shares = taps.glow_shares(cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA))
+            small = cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA)
+            shares = taps.glow_shares(small)
+            import marks
+            buoy = marks.find_buoy(small)   # work order 93: the 起動浮標 (a yellow rhombus) lies over one portrait on the buoy waves (贋造 W2, m392 to m396): its reading is no glow reading
             for slot in (1, 2):   # work order 94: slot 6 (十香) has her own reader (taps.tohka_state, test_wo94_tohka.py): purple and red looks
+                if slot == buoy:
+                    continue
                 seen += 1
                 self.assertFalse(taps.DARK_MAX < shares[slot] < taps.GLOW_MIN, (path.name, slot, shares[slot]))
         self.assertGreater(seen, 400)

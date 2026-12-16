@@ -371,6 +371,14 @@ const BRACKET_INSET = 4;
 const BRACKET_STEP = 6;
 const BRACKET_SHARE = 0.6;
 const BRACKET_CORNERS = 3;
+// Work order 93 (item 5, issue #8): the brackets PULSE. At the dim end of the pulse the two BOTTOM corner blocks fade (0.14 to 0.48 of the patch on the phone frames of 為歌姬獻上喝采 地獄級 W1,
+// 2026-12-15 and 2026-12-16: gods-night/b m90, m110, m130, m150, m170, m190, m210) while the two TOP blocks stay at 0.82 to 0.92. The old test (3 of 4 corners) then saw no bracket, the olive
+// glow lines of the cell passed the gold test, and the reader stopped with `puzzle_outline_uncertain` on a board that has no outline. marks.py (work order 89) already had this dim rule
+// for the gate; the reader gets the same one: both top patches at BRACKET_DIM_TOP or more and the two bottom patches together at BRACKET_DIM_BOTTOM or more. How it differs from the
+// glow lines of a real outline: an outline is a thin line along the cell borders, it never fills BOTH top corner blocks (24 px square, at least 0.75 of their pixels) of one cell and
+// at the same time part of the bottom ones; test-puzzle-outline.js keeps every recorded outline (gold, silver, emulator and phone) and adds the dim-phase frames of W1.
+const BRACKET_DIM_TOP = 0.6;
+const BRACKET_DIM_BOTTOM = 0.3;
 
 function isBracketYellow(rgb) {
   if (!Array.isArray(rgb) || rgb.length < 3) {
@@ -397,6 +405,7 @@ function detectBrackets(pixel) {
   for (let row = 0; row < BOARD_ROWS; row++) {
     for (let column = 0; column < BOARD_COLUMNS; column++) {
       let corners = 0;
+      const share = {};
       for (const oy of [BRACKET_INSET, last]) {
         for (const ox of [BRACKET_INSET, last]) {
           let yellow = 0;
@@ -407,10 +416,13 @@ function detectBrackets(pixel) {
               if (isBracketYellow(pixel(column * CELL_SIZE + ox + dx, BOARD_TOP + row * CELL_SIZE + oy + dy))) yellow++;
             }
           }
+          share[`${oy},${ox}`] = yellow / total;
           if (yellow >= BRACKET_SHARE * total) corners++;
         }
       }
-      if (corners >= BRACKET_CORNERS) found.add(row * BOARD_COLUMNS + column);
+      const top = Math.min(share[`${BRACKET_INSET},${BRACKET_INSET}`], share[`${BRACKET_INSET},${last}`]);
+      const bottom = share[`${last},${BRACKET_INSET}`] + share[`${last},${last}`];
+      if (corners >= BRACKET_CORNERS || (top >= BRACKET_DIM_TOP && bottom >= BRACKET_DIM_BOTTOM)) found.add(row * BOARD_COLUMNS + column);
     }
   }
   return found;

@@ -321,7 +321,7 @@ def capture_reference(adb, out, deadline=None):
         dest.write(raw)
 
 
-USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--overlay frost|burn|grid]   one guarded drag, sent at most once
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--overlay frost|burn|grid] [--start-portrait N]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
@@ -378,6 +378,39 @@ def take_shocked_option(args):
     if len(set(tokens)) != len(tokens):
         raise ValueError('Duplicate shocked cell.')
     return args[:i] + args[i + 2:], tuple(tuple(map(int, token.split(','))) for token in tokens)
+
+
+def take_start_portrait_option(args):
+    """--start-portrait N (work order 93): the move starts with the finger DOWN ON THE PORTRAIT of team slot N (1 to 6; the 起動浮標 of 千變萬化的贋造魔女 W2: the user: "drag from that
+    角色, the rune dragged follows the card type"), goes straight down into the top cell of column N-1 and then follows the plan path, which must start at that cell. Returns
+    (args without the option, N or None). The gate checks, on the reference and on every live frame, that the buoy mark is on THAT portrait and that the board is the dimmed board
+    of a buoy move; the plan must carry START_PORTRAIT=N and START_PORTRAIT_RESULT ... ok (autospin.js --touch-route --start-portrait N --portrait-colour L)."""
+    if '--start-portrait' not in args:
+        return args, None
+    i = args.index('--start-portrait')
+    if args.count('--start-portrait') != 1 or i + 1 == len(args) or not re.fullmatch(r'[1-6]', str(args[i + 1])):
+        raise ValueError('Use --start-portrait once with the team slot 1 to 6.')
+    return args[:i] + args[i + 2:], int(args[i + 1])
+
+
+PORTRAIT_X = lambda slot: 90 + 180 * (slot - 1)   # noqa: E731 - native coordinates: the portrait of slot N and the column N-1 share this x
+PORTRAIT_LEAD_Y = (1090, 1125, 1160, 1195, 1230)   # the touch-down on the portrait, then straight down to the board (the proven sends m392 slot 4 and m396 slot 6 of 2026-12-16)
+
+
+def portrait_lead(slot):
+    """The points of the finger from the portrait of SLOT down to the top of the board (native coordinates)."""
+    return tuple((PORTRAIT_X(slot), y) for y in PORTRAIT_LEAD_Y)
+
+
+def start_portrait_plan(text, slot, path):
+    """The plan of a portrait start: the path starts on the top cell of column SLOT-1, the plan says START_PORTRAIT=SLOT and its result is ok. GuardRefusal otherwise."""
+    if tuple(path[0]) != (slot - 1, 0):
+        raise GuardRefusal(f'The plan starts at {tuple(path[0])}, not at the top cell {(slot - 1, 0)} of the column of slot {slot}. No touch.')
+    said = re.search(r'^\[TOS\] START_PORTRAIT=(\d) ', text or '', re.M)
+    if said is None or int(said[1]) != slot:
+        raise GuardRefusal(f'The plan has no START_PORTRAIT={slot} line: plan again with autospin.js --touch-route --start-portrait {slot} --portrait-colour L (the card type). No touch.')
+    if not re.search(r'^\[TOS\] START_PORTRAIT_RESULT=.* ok$', text, re.M):
+        raise GuardRefusal('The plan does not say START_PORTRAIT_RESULT ... ok (the start cell and the held rune must stay out of the first batch). No touch.')
 
 
 OVERLAY_NAMES = ('frost', 'burn', 'grid')
@@ -519,7 +552,7 @@ def release_rows(text, path):
     return [''.join(row) for row in grid]
 
 
-def checked_points(path, animated, profile=touch_profile.CONSERVATIVE):
+def checked_points(path, animated, profile=touch_profile.CONSERVATIVE, lead=()):
     check_steps(path)
     for cell in path:
         if cell in animated:
@@ -531,7 +564,7 @@ def checked_points(path, animated, profile=touch_profile.CONSERVATIVE):
             cell = ((x - BOARD_LEFT) // CELL, (y - BOARD_TOP) // CELL)
             if cell in animated:
                 raise ValueError(f'Touch point {(x, y)} is in animated cell {cell}. No touch.')
-    return coords
+    return tuple(lead) + coords
 
 
 def wait_for_header(stdout):
@@ -1068,12 +1101,12 @@ def check_pointers(adb, attempt, limit, log, gate):
 
 
 def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, post_sample=None,
-              *, session=None, profile=None, expires=None, taps=None, ignore=()):
+              *, session=None, profile=None, expires=None, taps=None, ignore=(), start_portrait=None):
     limit = expires if expires is not None else time.monotonic() + ATTEMPT_SECONDS
     profile = profile or touch_profile.choose(adb[-1])
     why = profile.why or 'given by the caller'   # (not inside the f-string below: nested quotes need Python 3.12)
     schedule_mode(adb)   # an invalid TOS_DRAG_SCHEDULE refuses before any device access
-    all_points = checked_points(path, animated, profile)
+    all_points = checked_points(path, animated, profile, lead=portrait_lead(start_portrait) if start_portrait else ())   # work order 93: the finger comes from the portrait
     coords = iter(all_points)
     x, y = next(coords)
     down = f"d 0 {x} {y} 100\nc\n".encode()
@@ -1309,6 +1342,7 @@ def main(args):
     args, animated = take_animated_option(args)
     args, shocked = take_shocked_option(args)
     args, overlay = take_overlay_option(args)
+    args, start_portrait = take_start_portrait_option(args)
     if animated and shocked:
         raise ValueError('Use --animated (unknown animation) or --shocked (the picture proves it), not both: up to 18 cells would be out of the board comparison.')
     if set(animated) & set(shocked):
@@ -1386,7 +1420,7 @@ def main(args):
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay)
+    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait)
 
 
 def touch_route_fits_move_time(adb, path, profile=None):
@@ -1401,7 +1435,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
 
 
-def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None):
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -1424,7 +1458,10 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
                 raise GuardRefusal(str(error)) from error
         if taps is not None or re.search(r'^\[TOS\] TOUCH_', plan_text, re.M):
             touch_route_fits_move_time(adb, path)   # H2 of the review: a longer route would be cut by the game at an unplanned cell
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked)
+        if start_portrait:
+            start_portrait_plan(plan_text, start_portrait, path)   # before any frame is read: the plan must be a portrait-start plan
+            record(log, f'{gate.name} | start on the portrait of slot {start_portrait}: touch-down at x={PORTRAIT_X(start_portrait)}, straight down into {tuple(path[0])}, then the plan path')
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:
@@ -1454,7 +1491,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             finally:
                 for note in pre.notes[seen:]:
                     record(log, f'{gate.name} | live frame: {note}')
-        send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=veto, expires=expires, taps=taps, ignore=tuple(sorted(ignore)))
+        send_once(adb, path, reference, gate, attempt, animated, log, frame_veto=veto, expires=expires, taps=taps, ignore=tuple(sorted(ignore)), start_portrait=start_portrait)
     except (Exception, KeyboardInterrupt) as error:
         detail = f' {type(error).__name__}: {error}'.rstrip('.') + '.'
     ended = None

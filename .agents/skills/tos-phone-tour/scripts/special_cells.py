@@ -103,6 +103,12 @@ ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame,
        'review page, then plan again. A hand-written board file does not replace the answer.')
 
 
+def _small(frame):
+    """The 540x1170 frame of a full frame (a native 1080x2340 PNG is scaled down)."""
+    import cv2
+    return cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] == (2340, 1080) else frame
+
+
 class Refused(ValueError):
     """Caller converts this into drag.GuardRefusal (exit 1, no touch)."""
 
@@ -327,7 +333,7 @@ def _no_badges():
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=()):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -350,6 +356,12 @@ class PreTouch:
         self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
         self.badge_now = {}
         self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
+        # Work order 93 (item 3): a move that starts on a PORTRAIT (起動浮標; drag.py --start-portrait N). The finger goes down on the portrait of slot N and into the top cell of column N-1;
+        # the game puts the character rune there (its colour is the card type, the plan letter of that cell). That ONE cell is "replaced": the colour, shield and badge checks that compare
+        # the frame with the plan skip it (what lies on it now is not what the plan plays). Every other cell keeps every check.
+        self.start_portrait = start_portrait
+        self.replaced = {(start_portrait - 1, 0)} if start_portrait else set()
+        self.dim_cells = set()   # cells whose badge reading was accepted on the DIMMED board of a buoy move (kept out of the badge comparison)
 
     def _rules(self):
         if self.rules is None:
@@ -424,6 +436,11 @@ class PreTouch:
         known |= self._iced(frame, seen, flagged, found)  # work order 77: partly iced runes (凍結) play as their base colour
         known |= self._shocked(frame)   # work order 89: named shocked cells, proven by the picture
         known |= self._position(frame, found, flagged, seen)  # work order 77: yellow position brackets are information only
+        replaced = flagged & self.replaced
+        if replaced:
+            known |= replaced
+            self._note('start on the portrait of slot %d: cell %d,0 is replaced by the character rune (plan letter %s, the card type); the checks of its own colour, shield and badge are skipped for that cell only'
+                       % (self.start_portrait, self.start_portrait - 1, self.letters.get((self.start_portrait - 1, 0), '?')))
         known |= self._kinds(frame, found, flagged, known, seen)
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
@@ -435,9 +452,30 @@ class PreTouch:
         the badge cells between two captures of this gate. Accepted: the cell plays as its base colour; one note line says why. Returns the accepted cells."""
         sys.path.insert(0, str(PHONE/'tools'))
         import badge_kind
+        import marks
         badges = self.badger(frame)
+        if self.replaced & (set(badges.accepted) | set(badges.refused) | set(getattr(badges, 'unsure', None) or {})):
+            drop = lambda m: {c: v for c, v in m.items() if c not in self.replaced}   # noqa: E731
+            badges = badges._replace(accepted=drop(badges.accepted), refused=drop(badges.refused), unsure=drop(getattr(badges, 'unsure', None) or {}))
         accepted = set(badges.accepted)
         unsure = dict(getattr(badges, 'unsure', None) or {})
+        # Work order 93 (item 3): the DIMMED board of a buoy move tints every rune dark, so the badge reader's clean-rune envelope refuses every cell ('glow or overlay ... saturation 87 outside
+        # 100..192', gods-night/b m396: 30 Water runes with eye badges, 30 refusals). On that board (buoy on the named portrait and the dimmed board, both proven by picture) a refused or unsure
+        # reading is accepted as the plan's colour when the ONLY reason is the dimming, the label is a badge reading and the plan letter is the FIRST (best) candidate of the colour vote.
+        # A plan letter that is only the second candidate, another reason (skull, GO, END) or another flag stays refused.
+        dim_spots = {}
+        if self.start_portrait and marks.buoy_dimmed(_small(frame)):
+            for cell, (names, why) in {**unsure, **badges.refused}.items():
+                labels = [label for x, y, label in self._flagged if (x, y) == cell]
+                if 'glow or overlay' in why and not any(k in why for k in ('Pandora skull', 'END mark', 'GO tag')) and all(re.fullmatch(BADGE_FLAG, label) for label in labels) \
+                        and self.letters.get(cell) is not None and self.letters.get(cell) == badge_kind.LETTER.get(names.split('/')[0]):
+                    dim_spots[cell] = self.letters[cell]
+            self.dim_cells |= set(dim_spots)
+            if dim_spots:
+                badges = badges._replace(refused={c: v for c, v in badges.refused.items() if c not in dim_spots}, unsure={c: v for c, v in unsure.items() if c not in dim_spots})
+                unsure = dict(badges.unsure)
+                self._note(f'buoy move, dimmed board: {len(dim_spots)} badge cell(s) accepted as the plan colour (the dimming is the only reason of the refusal and the plan letter is the best candidate of the vote): '
+                           + ' '.join(f'{x},{y}' for x, y in sorted(dim_spots, key=lambda c: (c[1], c[0]))))
         # Work order 89: a cell inside yellow position brackets is a known mark (state position, judged by _position with the plan colour). The brackets pulse and take
         # the badge reading with them (accepted in one capture, a colour vote of 0.63 in the next: 為歌姬獻上喝采 W1 m90, 諸神 W9 m44), so such a cell is no part of the
         # comparison between the captures and a refusal of its badge reading is not raised here. A position cell seen in ANY capture of this gate stays out of both.
@@ -449,7 +487,7 @@ class PreTouch:
         # plan's letter is one of the candidates. Every other cell, the neighbours of END included, keeps the ordinary rule and is refused when its reading is not sure.
         if found.go and found.end:
             self.go_end_cells |= {tuple(found.go), tuple(found.end)}   # review 89 round 2 (M4): the two marked cells only, never the neighbours
-        outside = lambda cell: cell not in self.position_cells and cell not in self.go_end_cells   # noqa: E731
+        outside = lambda cell: cell not in self.position_cells and cell not in self.go_end_cells and cell not in self.dim_cells   # noqa: E731
         raw_now = (dict(badges.accepted), set(badges.refused) | set(unsure))   # cell -> colour: a colour that changes between two captures is a change too (review 85 round 2)
         earlier = self.badge_cells
         if self.badge_cells is None:
@@ -512,7 +550,7 @@ class PreTouch:
             raise Refused(f'Eye badge (race_badge) at {cell[0]},{cell[1]} without a confident base colour: {names} ({why}). No touch. Ask the user what the rune is '
                           '(phone/tools/ask_user.py) and play the move by hand only under the exception rule; the tools do not guess a colour under a badge.')
         if not accepted:
-            return set(spots)
+            return set(spots) | set(dim_spots)
         rule = badge_kind.policy()
         if not rule.get('accept'):
             raise Refused(f'Eye-badge runes at {badge_kind.cells_text(accepted)}: the policy phone/tools/known-kinds.json does not accept the kind race_badge. No touch.')
@@ -539,7 +577,7 @@ class PreTouch:
             self._kind_answer('race_badge', accepted, rule['handling'])
         self._note(f'eye badge (race_badge) at {len(accepted)} cell(s) {badge_kind.cells_text(accepted)}: enhanced race rune, plays as its base colour ({rule["handling"]}); '
                    f'no per-pixel user answer needed, the rule is on record ({rule["source_short"]}); the colours were read with confidence; no other mark on these cells')
-        return accepted | set(spots)
+        return accepted | set(spots) | set(dim_spots)
 
     def _enhanced(self, frame, flagged):
         """Work order 48: a cell that one frame reads as the electric candidate Water^ is an enhanced rune when the
@@ -806,7 +844,7 @@ class PreTouch:
         """Work order 74: the glass shields of the frame (state blessed, one state) are accepted only with the user's answer and a plan that
         names the decision of the wave and proves it (module docstring). Looked for on EVERY cell: the reader may call such a rune plain.
         Returns the set of the shielded cells; Refused otherwise."""
-        cells = {cell for cell, kinds in seen.cells.items() if any(s.state == 'blessed' and s.confident for s in kinds)}
+        cells = {cell for cell, kinds in seen.cells.items() if any(s.state == 'blessed' and s.confident for s in kinds)} - self.replaced   # work order 93: the replaced start cell lost its shield
         if not cells:
             return set()
         where = ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))
@@ -976,8 +1014,23 @@ class PreTouch:
                           'gives wrong ones under it (諸神 W7 m41: Wood and Water! on an all-Water board). No touch. HAND: the commander checks the frame, names the colours and sends the move '
                           'with the exception rule; the enemy skill sets the team attack to 0 only when the move ENDS on an overlay cell, a launch (攻略) ignores enemy skills.')
 
+    def _buoy(self, frame):
+        """Work order 93: the move starts on the portrait of slot N only when THIS frame shows the 起動浮標 on THAT portrait and the dimmed board of a buoy move."""
+        if not self.start_portrait:
+            return
+        import cv2
+        import marks
+        small = cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] == (2340, 1080) else frame
+        slot = marks.find_buoy(small)
+        if slot != self.start_portrait:
+            raise Refused(f'The move starts on the portrait of slot {self.start_portrait}, but the buoy mark (起動浮標) is '
+                          + ('not seen on any portrait' if slot is None else f'on the portrait of slot {slot}') + ' on this frame. No touch.')
+        if not marks.buoy_dimmed(small):
+            raise Refused('The board is not the dimmed board of a buoy move (every rune tinted dark until the first touch): another screen or a move that is already running. No touch.')
+
     def preflight(self):
         self.reference = self._read_reference()
+        self._buoy(self.reference)
         self._board_state(self.reference)
         cells = self.known_marks(self.reference, self.inspector(self.reference) or [])   # always: sticky and shot cells matter on a frame that the reader accepts too
         if cells:
@@ -985,6 +1038,7 @@ class PreTouch:
 
     def veto(self, live):
         """Inside the capture-age window: one reader run; a heavy answer lookup only if the live frame differs."""
+        self._buoy(live)
         self._board_state(live)
         cells = self.known_marks(live, self.inspector(live) or [])
         if not cells:

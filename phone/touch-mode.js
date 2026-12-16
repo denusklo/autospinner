@@ -42,8 +42,103 @@ function makeCanEnter(cells, flagOf, labelOf, { shield = 'avoid' } = {}) {
   };
 }
 
+// Work order 93 (item 3): a move that starts on a PORTRAIT (起動浮標, 千變萬化的贋造魔女 W2). The user: "use 角色符石 (drag from that 角色), and the rune dragged follows the card type (if drag
+// from a water type card, the rune will be water)". `--start-portrait N` (slot 1 to 6) `--portrait-colour L` (the card type: w f g l d h; the team profile files carry no attribute of a
+// slot, so the operator names it) plans a route that starts on the TOP cell of column N-1 and treats that cell as the character rune: a plain rune of colour L (its own colour, shield
+// and badge are gone). What the game does with the displaced rune is NOT proven (cr396.mp4 shows the card face on the cell from the first touch frame and no spare rune anywhere), so the
+// plan keeps BOTH the start cell and the cell where the held rune lands out of every first-batch group (START_PORTRAIT_RESULT ends in MISS otherwise and drag.py refuses the plan).
+function takePortrait(args) {
+  const slotRaw = T.valueOf(args, '--start-portrait'), colourRaw = T.valueOf(args, '--portrait-colour');
+  if (slotRaw === null && colourRaw === null) return null;
+  const slot = Number(slotRaw);
+  if (slotRaw === null || !Number.isInteger(slot) || slot < 1 || slot > 6) throw Error('--start-portrait N: the team slot 1 to 6 whose portrait the finger goes down on');
+  const colour = colourRaw === null ? -1 : T.LETTERS.indexOf(String(colourRaw).toLowerCase());
+  if (colour < 0 || String(colourRaw).length !== 1) throw Error('--start-portrait needs --portrait-colour L: the card type of that member, one of w f g l d h (the rune that is dragged follows the card type)');
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i], name = a.split('=')[0];
+    if (name === '--start-portrait' || name === '--portrait-colour') { if (!a.includes('=')) i++; continue; }
+    rest.push(a);
+  }
+  if (rest.some(a => a === '--start' || a.startsWith('--start='))) throw Error('--start-portrait starts on the top cell of the column of that slot: no --start');
+  return { slot, colour, cell: { x: slot - 1, y: 0 }, rest };
+}
+
+function portraitBoard(args, portrait) {
+  const file = T.valueOf(args, '--board');
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  let row = 0;
+  const out = lines.map(line => {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) return line;
+    const tokens = t.split(/[\s,]+/).filter(Boolean);
+    if (row++ === 0) tokens[portrait.cell.x] = T.LETTERS[portrait.colour];
+    return tokens.join(' ');
+  });
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'portrait93-')), 'board.txt');
+  fs.writeFileSync(tmp, out.join('\n'));
+  return tmp;
+}
+
+function withoutCell(args, cell) {   // the --shield-cell of the replaced cell goes (the character rune has no shield); the others stay
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    let raw = null;
+    if (a.startsWith('--shield-cell=')) raw = a.slice('--shield-cell='.length);
+    else if (a === '--shield-cell' && i + 1 < args.length) raw = args[i + 1];
+    if (raw !== null && raw === `${cell.x},${cell.y}`) { if (a === '--shield-cell') i++; continue; }
+    out.push(a);
+  }
+  return out;
+}
+
+async function runPortrait(args, spec, portrait, dispatch) {
+  if (spec.mode !== 'route') throw Error('--start-portrait works with --touch-route only (the two-phase route starts at the held rune and the probe needs no start)');
+  const board = portraitBoard(args, portrait);
+  const argv = withoutCell(portrait.rest, portrait.cell);
+  const i = argv.findIndex(a => a === '--board' || a.startsWith('--board='));
+  if (argv[i] === '--board') argv[i + 1] = board; else argv[i] = `--board=${board}`;
+  argv.push(`--start=${portrait.cell.x},${portrait.cell.y}`);
+  const captured = [];
+  const realLog = console.log;
+  console.log = (...a) => { captured.push(util.format(...a)); };
+  let error = null;
+  try { await runTouchPlain(argv, dispatch); } catch (e) { error = e; }
+  console.log = realLog;
+  const text = captured.join('\n');
+  if (error) { console.log(text); throw error; }
+  const lines = text.split('\n');
+  const pathLine = lines.find(l => /^\[TOS\] PATH=/.test(l));
+  const firstLine = lines.find(l => /^\[TOS\] FIRST_WAVE_CLEARED=/.test(l));
+  const note = [];
+  if (pathLine && firstLine !== undefined) {
+    const cells = pathLine.slice('[TOS] PATH='.length).split(' ');
+    const end = cells[cells.length - 1], start = `${portrait.cell.x},${portrait.cell.y}`;
+    const first = new Set(firstLine.slice('[TOS] FIRST_WAVE_CLEARED='.length).split(' ').filter(Boolean));
+    const bad = [start, end].filter((c, k, all) => all.indexOf(c) === k && first.has(c));
+    note.push(`[TOS] START_PORTRAIT=${portrait.slot} colour=${T.NAMES[portrait.colour]} (the card type): the finger goes down on the portrait of slot ${portrait.slot} and straight down into cell ${start}; that cell plays as the character rune, a plain ${T.NAMES[portrait.colour]} rune (its own colour, shield and badge are gone); BOARD_ROW has that colour there. What the game does with the displaced rune is NOT proven`);
+    note.push(`[TOS] START_PORTRAIT_RESULT=the start cell ${start} and the cell where the held rune lands ${end} are in no first-batch group (not proven what the game does with the displaced rune) ${bad.length ? 'MISS: ' + bad.join(' ') + ' in the first batch' : 'ok'}`);
+  } else {
+    note.push('[TOS] START_PORTRAIT_RESULT=the plan has no PATH or FIRST_WAVE_CLEARED line to check MISS');
+  }
+  const dry = lines.findIndex(l => /^\[TOS\] DRY_RUN=1/.test(l));
+  if (dry >= 0) lines.splice(dry, 0, ...note); else lines.push(...note);
+  console.log(lines.join('\n'));
+}
+
 async function runTouch(args, dispatch) {
   const spec = T.parseTouchArgs(args);
+  const portrait = takePortrait(args);
+  if (portrait) {
+    refuse(portrait.rest);
+    return runPortrait(args, spec, portrait, dispatch);
+  }
+  return runTouchPlain(args, dispatch, spec);
+}
+
+async function runTouchPlain(args, dispatch, specGiven) {
+  const spec = specGiven || T.parseTouchArgs(args);
   refuse(args);
   if (spec.mode === 'probe') return dispatch(args);
   if (spec.mode === 'two-phase') return runTwoPhase(args, spec, dispatch);

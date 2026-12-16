@@ -471,6 +471,52 @@ def check_typed_board(frame, letters):
     return agree, disagree, unreadable
 
 
+# Work order 93 (item 3): the 起動浮標 (buoy) of 千變萬化的贋造魔女 W2: "each turn one member shows the buoy; you may only start on the marked position (the character rune)". On the screen
+# it is a yellow rhombus (H 18-34, S >= 130, V >= 190) that sits on the top edge of the portrait of that member and bobs up and down (centre y 492 to 543 on the 540x1170 frame; it
+# moves to another member each turn). One connected yellow blob in the band y 458 to 600 that is 33 to 38 px wide, 45 to 50 px high and 450 to 620 px in area, whose centre lies
+# within 14 px of the centre of a portrait slot (x = 45 + 90 * (slot - 1)). Calibration: gods-night/b m392 and cd392 (slot 4), m393, cd393, m394, cd394, m396, cd396 (slot 6) and
+# relic9/G5/b a391, a392, c2, c3, f2, sd1, w2b (slots 4 and 6): 11 positives; the 265 reference frames of gods-night/b and the 240 frames of relic9 (G5, S7, G8) give no other blob
+# of this size (the nearest: 16x16 px gold icons and a 26x10 px bar). Whether the buoy is on THAT portrait is the whole point: find_buoy returns the slot number or None, and None
+# when two blobs qualify.
+# The board of a buoy move is DIMMED until the first touch (the runes are tinted dark: every cell's disc mean V is 101 to 160 on m392 to m396 and the G5 frames, against at least 196
+# on every ordinary board; a dark screen is no board: no cell below 90). When the finger goes down on the portrait the board lights up (cr396.mp4, frame 6 of the 30 fps cut).
+BUOY_SIZE = ((33, 38), (45, 50), (450, 620))
+BUOY_SLOT_X = 14
+BUOY_BAND = (458, 600)
+BUOY_DIM = (90, 170)
+
+
+def find_buoy(frame):
+    """The slot (1 to 6) whose portrait shows the 起動浮標 (yellow rhombus), or None (none, or two blobs of the right size)."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., i].astype(int) for i in range(3))
+    yellow = ((h >= 18) & (h <= 34) & (s >= 130) & (v >= 190)).astype(np.uint8)
+    yellow[:BUOY_BAND[0]] = 0
+    yellow[BUOY_BAND[1]:] = 0
+    yellow = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, _, stats, centres = cv2.connectedComponentsWithStats(yellow, connectivity=8)
+    slots = []
+    for i in range(1, count):
+        width, height, area = stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT], stats[i, cv2.CC_STAT_AREA]
+        if not (BUOY_SIZE[0][0] <= width <= BUOY_SIZE[0][1] and BUOY_SIZE[1][0] <= height <= BUOY_SIZE[1][1] and BUOY_SIZE[2][0] <= area <= BUOY_SIZE[2][1]):
+            continue
+        slot = int(centres[i][0] // 90) + 1
+        if 1 <= slot <= 6 and abs(centres[i][0] - (45 + 90*(slot - 1))) <= BUOY_SLOT_X:
+            slots.append(slot)
+    return slots[0] if len(slots) == 1 else None
+
+
+def buoy_dimmed(frame):
+    """True when the board is the dimmed board of a buoy move: every one of the 30 cells has a disc mean V between BUOY_DIM[0] and BUOY_DIM[1]."""
+    hsv = cv2.cvtColor(board(frame), cv2.COLOR_BGR2HSV)
+    for y in range(5):
+        for x in range(6):
+            mean = float(hsv[90*y:90*y + 90, 90*x:90*x + 90, 2][_DISC].mean())
+            if not BUOY_DIM[0] <= mean <= BUOY_DIM[1]:
+                return False
+    return True
+
+
 def find_locked(frame):
     """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
     wood, glowing = [], []

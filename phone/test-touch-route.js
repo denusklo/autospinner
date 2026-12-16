@@ -589,6 +589,28 @@ test('two-phase: a shielded rune on the farm route is only moved; clear_all is j
   assert.deepStrictEqual(withShield(r.out).after.shields.sort(), carry(M144_SHIELDS, log.path));
 });
 
+// ---------------------------------------------------------------------------------------------------------------- work order 93, item 3: a start on a portrait
+test('start on a portrait: the start cell plays as the character rune (card colour, no shield), the route starts there, start and held rune stay out of the first batch', () => {
+  const r = cli(M395, '--touch-route', '--touch-steps=60', '--touch-cols=1:34', '--shield-rule=clear_none', ...shieldFlags(M395_SHIELDS), '--start-portrait', '6', '--portrait-colour', 'd', '--first-combos=2+');
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /START_PORTRAIT=6 colour=Dark/);
+  assert.match(r.out, /START_PORTRAIT_RESULT=.* ok$/m);
+  assert.match(r.out, /BOARD_ROW0=Light\+,Dark,Heart,Fire,Heart,Dark$/m);   // 5,0 was a glass Light: now the plain Dark character rune
+  assert.doesNotMatch(r.out, /SHIELD_CELLS=[^(]*5,0/);
+  const log = parseLog(r.out);
+  assert.deepStrictEqual(log.path[0], { x: 5, y: 0 });
+  const first = (/^\[TOS\] FIRST_WAVE_CLEARED=(.*)$/m.exec(r.out)[1] || '').split(' ');
+  assert.ok(!first.includes('5,0') && !first.includes(`${log.path[log.path.length - 1].x},${log.path[log.path.length - 1].y}`));
+  assert.ok(T.countTouches(log.path, 'enter')[1] >= 34);
+});
+
+test('start on a portrait: refusals (no colour, bad slot, a typed --start, the two-phase route)', () => {
+  assert.match(cli(M395, '--touch-route', '--touch-steps=60', '--start-portrait', '6').out, /--portrait-colour/);
+  assert.match(cli(M395, '--touch-route', '--touch-steps=60', '--start-portrait', '9', '--portrait-colour', 'd').out, /--start-portrait N/);
+  assert.match(cli(M395, '--touch-route', '--touch-steps=60', '--start-portrait', '6', '--portrait-colour', 'd', '--start=1,1').out, /no --start/);
+  assert.match(cli(M144, '--touch-two-phase', '--touch-hearts', '5:100', '--touch-steps', '120', '--start-portrait', '6', '--portrait-colour', 'd').out, /--touch-route only/);
+});
+
 let failed = 0;
 for (const { name, fn } of tests) {
   try { fn(); console.log('ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }

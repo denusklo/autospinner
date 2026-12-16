@@ -60,6 +60,8 @@ Before editing:
 5. Name owning files/symbols, in-scope and out-of-scope paths, observable acceptance criteria, command/file budget, and exact baseline/focused/regression commands.
 6. Record the retry key and attempt count when continuing a failure; resolve any active circuit breaker before writing.
 
+Task record: open tasks are GitHub issues of the public repository `denusklo/autospinner`, not text in a doc. Every work order has an issue and names it; the merge commit message carries `Fixes #N`. An issue never holds private data (account or user ID, login mail, device serial, IP address, local user name in a path, account counts, names of other players) and no screenshot is uploaded. Labels and the full rule: `docs/game/backlog.md`, section Tasks.
+
 After editing:
 
 1. Run the narrowest behavior-owning check and required regression.

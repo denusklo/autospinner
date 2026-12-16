@@ -3,7 +3,8 @@ Status: COMPLETE
 Purpose: Builder worktrees (AGENTS.md "Builders work in a separate copy"): create, check, merge and remove one worktree per work order.
 Usage: node docs/shared-harness/worktree.js create ORDER   git worktree add <main>-wt/ORDER -b wo/ORDER master
        node docs/shared-harness/worktree.js check ORDER    fail (exit 1) on any junction or symlink inside the worktree
-       node docs/shared-harness/worktree.js merge ORDER    commander only: refuse a dirty main folder, merge wo/ORDER with --no-ff, then run harness-check.js --full
+       node docs/shared-harness/worktree.js merge ORDER [--fixes N]   commander only: refuse a dirty main folder, merge wo/ORDER with --no-ff, then run harness-check.js --full
+                                                       --fixes N adds the line `Fixes #N` to the merge commit message (the order's GitHub issue; the push closes it)
        node docs/shared-harness/worktree.js remove ORDER   run check, then `git worktree remove` (never forced; git itself refuses a dirty worktree)
 Options: --repo PATH (any path inside the repository; default: this script's repository), --base BRANCH (default master),
          --ignore-untracked (merge: untracked files in the main folder do not count as dirty).
@@ -86,7 +87,7 @@ function check(repo, order) {
   return 0;
 }
 
-function merge(repo, order, base, ignoreUntracked) {
+function merge(repo, order, base, ignoreUntracked, fixes) {
   const { main, dir, branch } = locate(repo, order);
   if (git(main, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status !== 0) throw new Refused(`branch ${branch} does not exist`);
   const status = git(main, ['status', '--porcelain', ignoreUntracked ? '--untracked-files=no' : '--untracked-files=normal']).stdout.trim();
@@ -96,7 +97,8 @@ function merge(repo, order, base, ignoreUntracked) {
   if (fs.existsSync(dir) && git(dir, ['status', '--porcelain']).stdout.trim()) throw new Refused(`the worktree ${dir} has uncommitted changes; the builder must commit first`);
   const links = fs.existsSync(dir) ? findLinks(dir) : [];
   if (links.length) throw new Refused(`the worktree ${dir} holds ${links.length} junction(s) or symlink(s); nothing merged:\n  ${links.join('\n  ')}`);
-  const done = git(main, ['merge', '--no-ff', '-m', `Merge ${branch}`, branch], { allowFail: true });
+  const message = ['-m', `Merge ${branch}`, ...(fixes ? ['-m', `Fixes #${fixes}`] : [])];
+  const done = git(main, ['merge', '--no-ff', ...message, branch], { allowFail: true });
   if (done.status !== 0) {
     git(main, ['merge', '--abort'], { allowFail: true });
     throw new Refused(`merge of ${branch} failed and was aborted:\n${(done.stdout + done.stderr).trim()}`);
@@ -139,11 +141,14 @@ function main(argv) {
     const repo = path.resolve(take('--repo') || path.join(__dirname, '..', '..'));
     const base = take('--base') || 'master';
     const ignoreUntracked = flag('--ignore-untracked');
+    const fixes = take('--fixes');
+    if (fixes !== null && !/^[1-9][0-9]{0,8}$/.test(fixes)) throw new Refused('--fixes needs an issue number (digits only)');
     const [command, order, ...extra] = args;
-    if (extra.length || !['create', 'check', 'merge', 'remove'].includes(command)) throw new Refused('usage: worktree.js create|check|merge|remove ORDER [--repo PATH] [--base BRANCH] [--ignore-untracked]');
+    if (extra.length || !['create', 'check', 'merge', 'remove'].includes(command)) throw new Refused('usage: worktree.js create|check|merge|remove ORDER [--repo PATH] [--base BRANCH] [--ignore-untracked] [--fixes N]');
+    if (fixes !== null && command !== 'merge') throw new Refused('--fixes is for merge only');
     if (command === 'create') return create(repo, order, base);
     if (command === 'check') return check(repo, order);
-    if (command === 'merge') return merge(repo, order, base, ignoreUntracked);
+    if (command === 'merge') return merge(repo, order, base, ignoreUntracked, fixes);
     return remove(repo, order);
   } catch (error) {
     if (!(error instanceof Refused)) throw error;

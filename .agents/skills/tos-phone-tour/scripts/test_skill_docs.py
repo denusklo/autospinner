@@ -127,6 +127,7 @@ KEY_OPTIONS = {
     'fake_session.py': ['--battle', '--state', 'CANNOT SHOW ANOTHER OUTCOME', 'AGAINST A WAVE CONSTRAINT'],
     'helper.py': ['--card', 'HELPER_SELECTED', 'Exit codes', 'preset'],
     'touch_budget.py': ['--move-time-ms', '--profile', '--plan'],
+    'stage_info.py': ['--dry', '--resume', 'READ-ONLY BY CONSTRUCTION', 'EXIT:'],   # work order 92
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 

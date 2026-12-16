@@ -1,0 +1,55 @@
+{
+ "version": "2026.701",
+ "anchors": [
+  {
+   "name": "prep_title",
+   "screen": "prep",
+   "file": "stage_info/prep_title.png",
+   "x": 150,
+   "y": 240,
+   "margin": 12,
+   "min_score": 0.9,
+   "source": "phone/screenshots/relic9/p03.png"
+  },
+  {
+   "name": "prep_ability",
+   "screen": "prep",
+   "file": "stage_info/prep_ability.png",
+   "x": 470,
+   "y": 1960,
+   "margin": 12,
+   "min_score": 0.9,
+   "source": "phone/screenshots/relic9/p03.png"
+  },
+  {
+   "name": "prep_confirm",
+   "screen": "prep",
+   "file": "stage_info/prep_confirm.png",
+   "x": 755,
+   "y": 2185,
+   "margin": 12,
+   "min_score": 0.9,
+   "source": "phone/screenshots/relic9/p03.png"
+  },
+  {
+   "name": "prep_flag",
+   "screen": "prep",
+   "file": "stage_info/prep_flag.png",
+   "x": 40,
+   "y": 2100,
+   "margin": 12,
+   "min_score": 0.75,
+   "source": "phone/screenshots/relic9/p03.png"
+  },
+  {
+   "name": "overview_title",
+   "screen": "overview",
+   "file": "stage_info/overview_title.png",
+   "x": 50,
+   "y": 1000,
+   "margin": 12,
+   "min_score": 0.9,
+   "source": "phone/screenshots/relic9/p10.png"
+  }
+ ]
+}

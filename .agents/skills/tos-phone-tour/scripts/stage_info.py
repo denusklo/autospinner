@@ -131,8 +131,9 @@ class Shot:
 class Pilot:
     """Capture, classify, guard, send, log. Nothing else sends input."""
 
-    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False, gap=0.12):
+    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False, gap=0.12, fast=False):
         self.dev, self.out, self.settle, self.max_actions, self.say, self.keep_all, self.gap = device, Path(out_dir), settle, max_actions, say, keep_all, gap
+        self.fast = fast   # one capture per look (no second capture to prove the frame is still): only after a supervised run showed that the panel is still after `settle`
         self.actions = 0
         self.frames_dir = self.out / 'frames'
         self.frames_dir.mkdir(parents=True, exist_ok=True)
@@ -151,7 +152,7 @@ class Pilot:
     def look(self, tries=6, expect_known=True):
         """A stable capture (two captures in a row show the same panel) and its screen. Stops on an unknown screen."""
         prev, frame = None, None
-        for _ in range(tries):
+        for _ in range(1 if self.fast else tries):
             frame = self.dev.capture()
             if prev is not None and R.view_equal(prev, frame, tol=0.003):
                 break
@@ -686,30 +687,86 @@ def known_for_diff(path):
     return R.load_known(path)
 
 
+def _all_skills(bar):
+    return [s for ph in bar.get('phases') or [] for s in ph['skills']] + list(bar.get('skills') or [])
+
+
+def _num(v):
+    return v.get('value') if isinstance(v, dict) else v
+
+
 def wiki_diff(waves, wiki_path):
-    """Skills and numbers against a wiki dump: added (on the phone only), missing (wiki only is not knowable per stage: the dump is global, so `missing` is limited to titles of
-    the wiki entries that the stage names), different (same title, text differs)."""
-    wiki = R.load_known(wiki_path)
+    """Phone against a wiki file (WIKI-DIFF.md). Two formats:
+      - the skill dump `es.json` ({id: {title, effect}}): per skill of the stage, same / different text / not in the dump (`added`). A global dump cannot say what is
+        missing, and it has no numbers.
+      - a stage file {"waves": [{"label", "enemies": [{"name", "bars": [{"hp", "atk", "def", "skills": [{"title", "text"}]}]}]}]}: also `missing` (on the wiki, not on the
+        phone) and `different` numbers (hp, atk, def as numbers or text like 2.59兆)."""
+    data = json.loads(Path(wiki_path).read_text(encoding='utf-8'))
     out = ['# Phone against wiki', '']
-    added, different, same = [], [], 0
-    for w in waves:
-        for e in w['enemies']:
-            for b in e['bars']:
-                allsk = [s for ph in b.get('phases') or [] for s in ph['skills']] + list(b.get('skills') or [])
-                for s in allsk:
-                    entries, _ = R.find_known(s['title'], wiki)
+    same, added, different, missing = 0, [], [], []
+    if isinstance(data, dict) and 'waves' in data:
+        wk = {w['label'].replace(' ', '').upper(): w for w in data['waves']}
+        seen = set()
+        for w in waves:
+            key = w['label'].replace(' ', '').upper()
+            ww = wk.get(key)
+            if ww is None:
+                added.append(f'{w["label"]}: the wave is not in the wiki file')
+                continue
+            seen.add(key)
+            for ei, e in enumerate(w['enemies']):
+                we = ww['enemies'][ei] if ei < len(ww['enemies']) else None
+                for bi, b in enumerate(e['bars']):
                     where = f'{w["label"]} enemy {e["index"]}' + (f' bar {b["bar"]}' if b.get('bar') else '')
-                    if not entries:
-                        added.append(f'{where}: {s["title"]} (not in the wiki dump)')
+                    wb = (we['bars'][bi] if we and bi < len(we['bars']) else None)
+                    if wb is None:
+                        added.append(f'{where}: not in the wiki file')
                         continue
-                    best = max(R.similarity(s['text'], x['text']) for x in entries)
-                    if best >= 0.85 and R.digits(s['text']) == R.digits(entries[0]['text']):
-                        same += 1
-                    else:
-                        different.append(f'{where}: {s["title"]}: phone 「{s["text"]}」 / wiki 「{entries[0]["text"]}」 (similarity {best:.2f})')
-    out += [f'- same: {same}', f'- added on the phone: {len(added)}', f'- different: {len(different)}', '']
-    out += ['## Added (the wiki dump has no such title)'] + [f'- {a}' for a in added] + ['', '## Different'] + [f'- {d}' for d in different]
-    return '\n'.join(out) + '\n'
+                    for field, key2 in (('hp', 'hp'), ('atk', 'atk'), ('defense', 'def')):
+                        pv, wv = _num(b.get(field)), wb.get(key2)
+                        wvn = R.parse_number(str(wv)) if wv is not None else None
+                        if wv is not None and pv != wvn:
+                            different.append(f'{where}: {field} phone {money(b.get(field))} / wiki {wv}')
+                    ph_sk = _all_skills(b)
+                    wiki_sk = wb.get('skills', [])
+                    for s in ph_sk:
+                        m = next((x for x in wiki_sk if R.similarity(_title(x), s['title']) >= 0.8 and R.digits(_title(x)) == R.digits(s['title'])), None)
+                        if m is None:
+                            added.append(f'{where}: {s["title"]} (not on the wiki)')
+                        elif R.similarity(s['text'], m.get('text', '')) >= 0.85 and R.same_markers(s['text'], m.get('text', '')):
+                            same += 1
+                        else:
+                            different.append(f'{where}: {s["title"]}: phone 「{s["text"]}」 / wiki 「{m.get("text", "")}」')
+                    for x in wiki_sk:
+                        if not any(R.similarity(_title(x), s['title']) >= 0.8 and R.digits(_title(x)) == R.digits(s['title']) for s in ph_sk):
+                            missing.append(f'{where}: {_title(x)} (on the wiki, not read on the phone)')
+        for key, ww in wk.items():
+            if key not in seen:
+                missing.append(f'{ww["label"]}: the wave is on the wiki, not on the phone')
+    else:
+        wiki = R.load_known(wiki_path)
+        for w in waves:
+            for e in w['enemies']:
+                for b in e['bars']:
+                    where = f'{w["label"]} enemy {e["index"]}' + (f' bar {b["bar"]}' if b.get('bar') else '')
+                    for s in _all_skills(b):
+                        entries, _ = R.find_known(s['title'], wiki)
+                        if not entries:
+                            added.append(f'{where}: {s["title"]} (not in the wiki dump)')
+                            continue
+                        best = max(R.similarity(s['text'], x['text']) for x in entries)
+                        if best >= 0.85 and R.same_markers(s['text'], entries[0]['text']):
+                            same += 1
+                        else:
+                            different.append(f'{where}: {s["title"]}: phone 「{s["text"]}」 / wiki 「{entries[0]["text"]}」 (similarity {best:.2f})')
+    out += [f'- same: {same}', f'- added (on the phone only): {len(added)}', f'- missing (on the wiki only): {len(missing)}', f'- different: {len(different)}', '']
+    out += ['## Added'] + [f'- {a}' for a in added] + ['', '## Missing'] + [f'- {m}' for m in missing] + ['', '## Different'] + [f'- {d}' for d in different]
+    return chr(10).join(out) + chr(10)
+
+
+def _title(x):
+    t = x.get('title', '')
+    return t if t.startswith('【') else f'【{t}】'
 
 
 def write_crops(out_dir, waves):
@@ -751,7 +808,7 @@ def write_outputs(out_dir, stage, waves, flags, wiki=None):
 
 
 # ---------------------------------------------------------------------------------------------------------------- CLI
-def main(argv=None):
+def main(argv=None, device=None, reader=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument('--out', type=Path, help='run folder (frames, logs, results)')
     ap.add_argument('--serial', help='phone serial (default: TOS_SERIAL)')
@@ -760,6 +817,7 @@ def main(argv=None):
     ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
     ap.add_argument('--max-waves', type=int, default=40)
     ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
+    ap.add_argument('--fast', action='store_true', help='one capture per look instead of two equal ones (faster, trusts --settle; use after a supervised run)')
     ap.add_argument('--stage', default='stage', help='name of the stage for the output')
     ap.add_argument('--dry', nargs='+', type=Path, metavar='FRAME', help='no phone: classify these frames and print the first input the walk would make')
     ap.add_argument('--json', action='store_true')
@@ -778,17 +836,19 @@ def main(argv=None):
         ap.error('--out DIR is required (or --dry FRAME...)')
     a.out.mkdir(parents=True, exist_ok=True)
     known = R.load_known(SEED, *a.known, a.wiki)
-    reader = Reader(known)
+    reader = reader or Reader(known)
     try:
-        pilot = Pilot(AdbDevice(a.serial), a.out, settle=a.settle)
+        pilot = Pilot(device or AdbDevice(a.serial), a.out, settle=a.settle, gap=0.12 if device is None else 0, fast=a.fast)
         walker = Walker(pilot, reader, a.out, resume=a.resume, max_waves=a.max_waves)
         t0 = time.perf_counter()
         try:
             walker.run()
         except StopWalk as stop:
             walker.save_progress()
+            pilot.close()
             print(stop.line)
             return stop.code
+        pilot.close()
         waves = [walker.resolve_wave(w) for w in walker.waves]
         look = write_outputs(a.out, a.stage, waves, walker.flags, a.wiki)
         total = time.perf_counter() - t0
@@ -798,6 +858,9 @@ def main(argv=None):
     except StopWalk as stop:
         print(stop.line)
         return stop.code
+    except ValueError as error:   # no serial set, no adb
+        print(f'STOP {error}')
+        return EXIT_NOT_READY
 
 
 if __name__ == '__main__':

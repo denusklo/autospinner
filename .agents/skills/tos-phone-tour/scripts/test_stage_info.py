@@ -28,6 +28,10 @@ SEED = Path(__file__).resolve().parent / 'stage_skills.json'
 HAVE = (SHOTS / 'relic9/p05.png').is_file() and (SHOTS / 'diva/hl/d00.png').is_file()
 
 
+def say(text):
+    print(text.encode('ascii', 'backslashreplace').decode('ascii'))
+
+
 def walk(stage, **kw):
     w, out = T.make_walker(stage, **kw)
     code = 0
@@ -165,6 +169,56 @@ class SimWalk(unittest.TestCase):
         self.assertEqual(look, [])
 
 
+class Cli(unittest.TestCase):
+    def test_main_walks_and_writes_the_outputs(self):
+        stage = T.demo_stage()
+        out = Path(tempfile.mkdtemp(prefix='si-cli-'))
+        code = S.main(['--out', str(out), '--stage', 'demo', '--settle', '0'], device=T.SimDevice(stage), reader=T.FakeReader())
+        self.assertEqual(code, 0)
+        data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
+        self.assertEqual(data['stage'], 'demo')
+        self.assertEqual([w['label'] for w in data['waves']], ['WAVE 1', 'WAVE 2', 'WAVE 3', 'BOSS'])
+        self.assertTrue((out / 'taps.log').read_text(encoding='utf-8').startswith('300,1745 | wave_panel header'))
+
+    def test_main_stops_with_exit_3_on_a_dialog(self):
+        stage = T.demo_stage()
+        stage.screen = 'dialog'
+        out = Path(tempfile.mkdtemp(prefix='si-cli-'))
+        self.assertEqual(S.main(['--out', str(out), '--settle', '0'], device=T.SimDevice(stage), reader=T.FakeReader()), S.EXIT_UNKNOWN)
+        self.assertEqual(stage.events, [])
+
+
+class WikiDiff(unittest.TestCase):
+    def waves(self):
+        sk = lambda t, x: dict(title=t, text=x)   # noqa: E731
+        return [dict(label='WAVE 1', enemies=[dict(index=1, bars=[dict(bar=None, hp=dict(text='2.59兆', value=2590000000000), atk=dict(text='276,535', value=276535),
+                                                                       defense=dict(text='6,000,000', value=6000000),
+                                                                       skills=[sk('【甲盾】', '首批消除 5 組'), sk('【乙律】', '進場時 全部轉為火'), sk('【只在手機】', '新的技能')], phases=[])])])]
+
+    def test_stage_file_reports_added_missing_different_and_numbers(self):
+        wiki = dict(waves=[dict(label='WAVE 1', enemies=[dict(name='甲', bars=[dict(hp='2.6兆', atk=276535, **{'def': 6000000}, skills=[
+            dict(title='【甲盾】', text='首批消除 5 組'), dict(title='【乙律】', text='進場時 全部轉為水'), dict(title='【只在wiki】', text='x')])])]),
+            dict(label='WAVE 2', enemies=[])])
+        path = Path(tempfile.mkdtemp()) / 'stage.json'
+        path.write_text(json.dumps(wiki, ensure_ascii=False), encoding='utf-8')
+        md = S.wiki_diff(self.waves(), path)
+        self.assertIn('- same: 1', md)
+        self.assertIn('hp phone 2.59兆 / wiki 2.6兆', md, 'a different number')
+        self.assertIn('【乙律】: phone', md)
+        self.assertIn('【只在手機】 (not on the wiki)', md)
+        self.assertIn('【只在wiki】 (on the wiki, not read on the phone)', md)
+        self.assertIn('WAVE 2: the wave is on the wiki, not on the phone', md)
+
+    def test_skill_dump_reports_same_different_and_added(self):
+        dump = {'1': dict(title='【甲盾】', effect='首批消除 5 組'), '2': dict(title='【乙律】', effect='進場時 全部轉為水')}
+        path = Path(tempfile.mkdtemp()) / 'es.json'
+        path.write_text(json.dumps(dump, ensure_ascii=False), encoding='utf-8')
+        md = S.wiki_diff(self.waves(), path)
+        self.assertIn('- same: 1', md)
+        self.assertIn('【乙律】: phone', md)
+        self.assertIn('【只在手機】 (not in the wiki dump)', md)
+
+
 class Guards(unittest.TestCase):
     def test_panel_taps(self):
         g = S.Guard
@@ -230,6 +284,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(R.find_known('【首消 18 粒數盾-反擊】', self.KNOWN)[0][0]['title'], '【首消 18 粒數盾 - 反擊】')
         got = R.known_text('【深淵滅 - 進場 300%】', '進場時，深淵滅為 100%', self.KNOWN)
         self.assertEqual(got['status'], 'differs', 'the text has another number: never taken from the list')
+        got = R.known_text('【全消光盾】', self.KNOWN[0]['text'].replace('光', '暗'), self.KNOWN)
+        self.assertEqual(got['status'], 'differs', 'another rune colour is another skill')
 
     def test_no_title_no_known_text(self):
         got = R.known_text('【全新技能】', '什麼都不知道', self.KNOWN)
@@ -361,8 +417,8 @@ class RecordedFrames(unittest.TestCase):
         exact = [r for r in rows if r['exact']]
         for r in rows:
             if not r['exact']:
-                print(f'MISS {r["frame"]} {r["title"]}\n   phone: {r["phone"]}\n   hand : {r["hand"]}')
-        print(f'OCR of {len(rows)} recorded skill texts (single frames, repairs on, no known text): exact {len(exact)} ({100 * len(exact) / len(rows):.0f} %)')
+                say(f'MISS {r["frame"]} {r["title"]}\n   phone: {r["phone"]}\n   hand : {r["hand"]}')
+        say(f'OCR of {len(rows)} recorded skill texts (single frames, repairs on, no known text): exact {len(exact)} ({100 * len(exact) / len(rows):.0f} %)')
         self.assertGreaterEqual(len(exact) / len(rows), 0.85)
         # with the known-text rule (leave one out: the entry that is under test is not in the list) the misses of a dropped rare glyph are confirmed by ANOTHER source
         for r in rows:

@@ -294,6 +294,16 @@ def digits(text):
     return re.findall(r'\d+', unicodedata.normalize('NFKC', text))
 
 
+MARKERS = '火水木光暗心'
+
+
+def same_markers(a, b):
+    """Two texts name the same numbers and the same rune colours (a 火 against a 水 is a different skill, whatever the rest says)."""
+    from collections import Counter
+    fa, fb = norm(a), norm(b)
+    return digits(a) == digits(b) and Counter(c for c in fa if c in t2s(MARKERS)) == Counter(c for c in fb if c in t2s(MARKERS))
+
+
 def similarity(a, b):
     na, nb = norm(a), norm(b)
     if not na and not nb:
@@ -545,6 +555,8 @@ def find_known(title, known, threshold=0.8, margin=0.08):
     if best < threshold:
         return [], best
     same = [e for s, e in scored if s >= best - 1e-9]
+    if best >= 0.999:   # the same title (folded): a similar title of another skill does not matter
+        return same, best
     others = [s for s, e in scored if s < best - 1e-9 and _title_core(e['title']) != _title_core(same[0]['title'])]
     if others and max(others) > best - margin:
         return [], best
@@ -560,7 +572,7 @@ def known_text(title, ocr_text, known, text_threshold=0.85):
         return dict(status='none', text=ocr_text, known=None, source=None, similarity=0.0, title=None)
     scored = sorted(((similarity(ocr_text, e['text']), e) for e in entries), key=lambda t: -t[0])
     best, entry = scored[0]
-    if best >= text_threshold and digits(ocr_text) == digits(entry['text']):
+    if best >= text_threshold and same_markers(ocr_text, entry['text']):
         return dict(status='confirmed', text=entry['text'], known=entry['text'], source=entry['source'], similarity=round(best, 3), title=entry['title'])
     return dict(status='differs', text=ocr_text, known=[dict(text=e['text'], source=e['source'], similarity=round(sc, 3)) for sc, e in scored[:3]],
                 source=entry['source'], similarity=round(best, 3), title=entry['title'])

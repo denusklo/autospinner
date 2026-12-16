@@ -28,25 +28,13 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`. **Before a b
 | Read a screen (stamina, counts, warnings) | `$S/screen.py`, `$S/ocr.py` |
 | Helper list: read the helpers, select the approved one by card number (2860 Pandora) and confirm it; never presses 確定 | `$S/helper.py` |
 | Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |
-| Research a stage, write and validate a stage plan; the team profile (leader, team text, board rules, ignores, actives; pre-entry check of 戰鬥準備; `--team ID`) | `$S/stage_plan.py`, `$S/wave_id.py`, `$S/team_profile.py` |
+| Research a stage, write and validate a stage plan; read the 關卡資訊 (every wave, enemy, bar, skill text; read-only; recipe [READ-STAGE-INFO.md](READ-STAGE-INFO.md)); the team profile (leader, team text, board rules, ignores, actives; pre-entry check of 戰鬥準備; `--team ID`) | `$S/stage_plan.py`, `$S/stage_info.py`, `$S/wave_id.py`, `$S/team_profile.py` |
 | Play a verified wave of a plan (the stage-plan workflow; lessons of the live runs: [LESSONS.md](LESSONS.md)) | `$S/turn.py --plan PLAN` |
 | One approved ordinary turn, shield settings; prints one `STATUS` line: read a picture only when it shows special, dialog, other, `?` in a field you need, or HP below the plan's stop level; arena (work order 90): `--arena --defender NAME`, the read step `status.py --capture --run DIR --defender NAME` after `wave_changed=yes\|unsure`, defender list `plans/arena/defenders.json` | `$S/spin.sh`, `$S/status.py` |
 | Maximum combo of a recorded turn from its video, combo counter of a frame (offline) | `$S/combo_video.py`, `$S/combo.py` |
 | Guarded drag, plan from a full PNG, calibration; 心動值 touch route and portrait taps after the release ([touch-route.md](../../../docs/game/touch-route.md), `drag.py --help` TAPS) | `$S/drag.py`, `$S/touch_budget.py` |
 | Replay a recorded session offline (same / better / WORSE per turn), or play one battle on a fake phone with the normal commands (model comparison, no device); benchmark the solver on every recorded board (default combo policy: `spin.sh` and `turn.py` pass `--combo-policy=auto` unless you type a target, see `docs/game/combo-policy.md`) | `$S/replay_session.py SESSION [--tool spin or turn]`; `$S/fake_session.py start SESSION --battle N --state DIR` (operator brief: scripts/help/fake-operator-brief.md); `$S/solver_bench.py list or run or report`; arena defender icons (`turn.py` reads the skill icon, `docs/game/defender-icons.md`): `$S/defender_eval.py table or loo` |
 | Enemy skills that show only after the move starts (PvE only) | `$S/freeze_live.py` |
-| Read the 關卡資訊 of a stage before entry: every wave, enemy, bar (階段) and skill text, read-only, with a list of what needs the eye; dry mode on saved frames (recipe: Read the stage info) | `$S/stage_info.py` (`--help`), `$S/stage_reader.py` |
 | Unknown rune, card or decision: pi tool `ask_user` in the pane (review page as fallback); saved rules; learning | `phone/tools/ask_user.py`, `phone/tools/known_states.py`, `phone/tools/learn.py` |
 | Backpack and card operations | the `tos-backpack` skill |
 | Card inventory, glossary, teams | the `tos-team-glossary` skill |
-
-## Read the stage info
-
-`stage_info.py` reads the 關卡資訊 of a stage on the phone (work order 92), faster and more exact than the wiki. It taps only inside the 關卡資訊 list of 戰鬥準備, never 確定, and stops on every other screen without a tap. Replay-proven only until the first supervised live run (see REPORT WO92).
-
-1. Open the stage by hand up to 戰鬥準備 (tap the difficulty row; if the helper list, a refill offer or any dialog shows, deal with it first: the tool refuses those screens). Do not press 確定. The tab 關卡資訊 may be open or not.
-2. Pin the serial. First run, supervised: watch every tap. `TOS_SERIAL=SERIAL .venv/Scripts/python $S/stage_info.py --out phone/screenshots/RUN/si --stage "NAME" [--wiki phone/screenshots/arena-task/relic9-wiki/es.json]`. Dry check on saved frames: `$S/stage_info.py --dry FRAME...` (prints the screen and the first input; no phone).
-3. Read `STAGE-INFO.md` (table per wave, enemy, bar), then `NEEDS-LOOK.md`: open the crops listed there with the eye; do not trust a flagged line. A skill text is `confirmed_by_known` only when the phone OCR agrees with a known text (hand reading, glossary, wiki) above 0.85 and with the same numbers; otherwise the OCR text stays (`phone_ocr`, or `phone_ocr_differs_from_known` with both texts). Numbers come from two captures and must agree.
-4. A stop (exit 3 unknown screen, 4 limit) saves `progress.json`: fix the screen by hand, then `--resume` with the same `--out`.
-5. Still needs the eye: a rare glyph that the OCR drops (屬, 疊, 禦, 敵: the tool repairs 敵 and reports every repair in `fixes`), a bar or enemy flagged `icons`, a scroll that could not be measured, a portrait row that scrolls sideways (unproven on the phone), the battle itself (a skill that shows only after the move, [LESSONS](LESSONS.md) 12).
-

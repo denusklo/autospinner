@@ -154,6 +154,50 @@ class SelfCount(unittest.TestCase):
         self.assertEqual(code, S.EXIT_COUNT)
 
 
+class HonestPortraitRow(unittest.TestCase):
+    """Review 92 round 4, Medium: a wave with more than 3 portraits. The tool does not scroll the row sideways (the measure can be wrong by a pitch, the swipe can fail
+    silently). A cut portrait = more enemies than in view: the visible ones are read, the wave gets a flag and a BLOCKING line, exit 6."""
+
+    @staticmethod
+    def pool(n):
+        def sk(t):
+            return F.SSkill(t, [f'{t} 行0'], ['•'])
+        return F.FakeStage([F.SWave('RANDOM', [F.SEnemy(f'e{i}', '1', [F.SBar(skills=[sk(f'【p{i}】')])]) for i in range(n)]),
+                            F.SWave('BOSS', [F.SEnemy('王', '1', [F.SBar(skills=[sk('【王】')])])])], opened=0)
+
+    def run_main(self, stage):
+        out = Path(tempfile.mkdtemp(prefix='si-pr-'))
+        code = S.main(['--out', str(out), '--settle', '0'], device=T.SimDevice(stage), reader=T.FakeReader())
+        return code, json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8')), out
+
+    def test_pools_of_4_5_6_and_9_read_the_visible_enemies_and_end_non_zero(self):
+        for n in (4, 5, 6, 9):
+            stage = self.pool(n)
+            code, data, out = self.run_main(stage)
+            self.assertEqual(code, S.EXIT_COUNT, n)
+            wave = data['waves'][0]
+            self.assertEqual(len(wave['enemies']), 3, f'{n} portraits: the 3 in view are read, the rest is not claimed')
+            self.assertTrue(any('NOT read' in f for f in wave['flags']), n)
+            self.assertTrue(any('BLOCKING' in f and 'read this wave by hand' in f for f in data['walk_flags']), n)
+            self.assertEqual([w['label'] for w in data['waves']], ['RANDOM', 'BOSS'], 'the walk goes on to the next wave')
+            for e in stage.events:
+                if e[0] == 'swipe':
+                    self.assertLess(abs(e[1] - e[3]), abs(e[2] - e[4]), 'no sideways swipe: ' + str(e))
+                if e[0] == 'tap':
+                    self.assertLessEqual(e[1], 1000, 'no tap on a cut portrait')
+
+    def test_a_pool_that_fits_is_read_in_full_with_exit_0(self):
+        code, data, _ = self.run_main(self.pool(3))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(data['waves'][0]['enemies']), 3)
+        self.assertFalse(any('BLOCKING' in f for f in data['walk_flags']))
+
+    def test_the_wave_flag_is_in_needs_look(self):
+        code, data, out = self.run_main(self.pool(5))
+        self.assertTrue(any('portrait row' in i['what'] for i in data['needs_look'] if i['kind'] == 'wave'))
+        self.assertIn('read this wave by hand', (out / 'NEEDS-LOOK.md').read_text(encoding='utf-8'))
+
+
 class CropsShowTheSkill(unittest.TestCase):
     """Review 92 round 2, Medium 2: every flagged entry carries the path of a crop, and the crop shows THAT skill."""
 

@@ -533,23 +533,20 @@ class Walker:
         self._keep(shot)
         enemy_idx = 0
         done_abs = set()
-        hx = 0     # horizontal scroll of the portrait row so far
         while True:
             ports = R.portraits(shot.frame)
             if not ports:
                 wave['flags'].append('no portrait found (the enemy row did not show)')
                 break
-            targets = [q for q in ports if not q['cut'] and q['cx'] <= 1000 and round((q['cx'] + hx) / 60) not in done_abs]
+            if any(q['cut'] for q in ports) and not wave.get('more_portraits'):
+                # HONEST, not clever: a portrait that runs past the right edge means more enemies than the row shows. The tool does not scroll the row (a scroll measure can be wrong
+                # by a pitch when the portraits look alike, and a swipe can fail silently). It reads the enemies that are in view and ends non-zero: the rest is read by hand.
+                wave['more_portraits'] = True
+                msg = f'{label}: the portrait row shows more enemies than are in view (a portrait is cut at the right edge); the enemies beyond the edge are NOT read: read this wave by hand'
+                wave['flags'].append(msg)
+                self._block(msg)
+            targets = [q for q in ports if not q['cut'] and q['cx'] <= 1000 and round(q['cx'] / 60) not in done_abs]
             if not targets:
-                cut = [q for q in ports if q['cut']]
-                if cut and hx < 3000:
-                    nxt = self.p.swipe(950, 1260, 350, 1260, 500, 'scroll the portrait row')
-                    mv = hshift(shot.frame, nxt.frame)
-                    if mv is None or mv < 20:
-                        break
-                    hx += mv
-                    shot = nxt
-                    continue
                 break
             q = targets[0]
             if not q['selected']:
@@ -557,7 +554,7 @@ class Walker:
                 now = [x for x in R.portraits(shot.frame) if x['selected']]
                 if not now or abs(now[0]['cx'] - q['cx']) > 40:
                     wave['flags'].append(f'enemy {enemy_idx + 1}: the selection marker did not move')
-            done_abs.add(round((q['cx'] + hx) / 60))
+            done_abs.add(round(q['cx'] / 60))
             shot = self.list_at_top(shot)
             enemy = self.read_enemy(label, enemy_idx, shot, wave)
             wave['enemies'].append(enemy)
@@ -742,19 +739,6 @@ class Walker:
 
     def finish(self):
         self.save_progress()
-
-
-def hshift(a, b):
-    """How far the portrait row moved to the left between two frames (pixels), or None."""
-    ra = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)[1190:1330, 40:1040].astype(np.int16)
-    rb = cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)[1190:1330, 40:1040].astype(np.int16)
-    best = (1e9, None)
-    for dx in range(20, 900):
-        d = float(np.abs(ra[:, dx:] - rb[:, :ra.shape[1] - dx]).mean())
-        if d < best[0]:
-            best = (d, dx)
-    zero = float(np.abs(ra - rb).mean())
-    return best[1] if best[1] is not None and best[0] < 0.6 * zero and best[0] < 14 else None
 
 
 # ---------------------------------------------------------------------------------------------------------------- dry mode

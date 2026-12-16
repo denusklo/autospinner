@@ -57,6 +57,18 @@ class RecordedRound2(unittest.TestCase):
         self.assertEqual([q['x0'] for q in R.portraits(R.load(SHOTS / 'diva/hl/c02.png'))], [64, 357, 650, 944])
         self.assertEqual([q['x0'] for q in R.portraits(R.load(self.C / 'w5_x.png'))], [303, 596])
 
+    def test_a_cut_portrait_is_found_on_every_recorded_row_of_4_and_never_on_the_others(self):
+        """The walk is honest about a row that shows more enemies than it holds: it needs the cut portrait to be found, also when only a sliver shows."""
+        D = SHOTS / 'diva' / 'hl'
+        for path in (D / 'c02.png', D / 'c13.png', D / 'c14.png', SHOTS / 'relic9/S7/rn_1.png', SHOTS / 'relic9/S7/rn_2.png', SHOTS / 'relic9/A/ra_02.png'):
+            if not path.is_file():
+                continue
+            got = R.portraits(R.load(path))
+            self.assertEqual([q['cut'] for q in got], [False, False, False, True], path.name)
+        for path in (SHOTS / 'relic9/p05.png', self.C / 'w5_x.png', D / 'd00.png', self.C / 'w3_x.png', self.C / 'w5b_01.png'):
+            self.assertFalse(any(q['cut'] for q in R.portraits(R.load(path))), path.name)
+        self.assertTrue((D / 'c14.png').is_file() and (D / 'c13.png').is_file())
+
     def test_a_plain_line_under_the_skill_rows_is_a_skill(self):
         """Review 92 round 3, Medium: S1/bo_03 shows `攻前盾：...` under 【無法控制】 with an icon of its own (3 icons, 2 rows with a triangle). The line starts at x 79 and was dropped."""
         eng = R.new_engine()

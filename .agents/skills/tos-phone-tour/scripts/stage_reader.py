@@ -215,7 +215,7 @@ def portraits(frame):
             merged.append([a, b])
     out = []
     for a, b in merged:
-        if b >= 1035 and b - a >= 50 and a > 700 and a + 164 > 1036:   # the portrait runs past the right edge: the row scrolls sideways
+        if b >= 1035 and b - a >= 12 and a > 700 and a + 164 > 1036:   # anything of a portrait that runs past the right edge (even a sliver): the row has more enemies
             out.append(dict(cx=a + 82, cy=1260, x0=a, selected=False, cut=True))
             continue
         if not 150 <= b - a <= 200:   # an icon column (about 50 px), or a block that is no portrait

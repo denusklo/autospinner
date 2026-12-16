@@ -93,16 +93,6 @@ class SimWalk(unittest.TestCase):
             for x, y in pts:
                 self.assertTrue(60 <= x <= 1000 and 1000 <= y <= 1945, (e, 'outside the panel: the 確定 button (886,2232) and the arrow at x 1030 are out of reach'))
 
-    def test_a_wave_with_many_portraits_scrolls_sideways(self):
-        def sk(t, n):
-            return F.SSkill(t, [f'{t} 行{i}' for i in range(n)], ['•'] * n)
-        stage = F.FakeStage([F.SWave('RANDOM', [F.SEnemy(f'敵{i}', '1', [F.SBar(skills=[sk(f'【隨{i}a】', 2), sk(f'【隨{i}b】', 1)])]) for i in range(5)]),
-                             F.SWave('BOSS', [F.SEnemy('王', '1', [F.SBar(skills=[sk('【王】', 2)])])])], opened=0)
-        w, _, code = walk(stage)
-        self.assertEqual(code, 0)
-        self.assertEqual(read_back(w), truth_of(stage))
-        self.assertEqual(len(w.waves[0]['enemies']), 5)
-
     def test_start_on_the_team_tab_taps_the_tab_first(self):
         stage = T.demo_stage()
         stage.screen = 'team_tab'

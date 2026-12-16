@@ -72,3 +72,14 @@ def gate(run, move, ref, lives=(), plan=None, **kw):
         pre = special_cells.PreTouch(ref_path, review=REVIEW, inspector=special_cells.inspect, badger=special_cells.badges_of, route=route, plan_text=plan_text, **kw)
         first = attempt(pre.preflight)
         return first, [attempt(lambda live=live: pre.veto(frame_of(run / live))) for live in lives], pre
+
+
+def paint_out_sparks(frame, cell):
+    """A copy of FRAME with every red spark pixel around CELL painted dark (the END mark is gone, the GO tag stays)."""
+    out = frame.copy()
+    x, y = cell
+    top, left = 620 + 90*y - 40, max(0, 90*x - 40)
+    patch = out[top:top + 170, left:90*x + 130]
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    patch[((hsv[..., 0] <= 8) | (hsv[..., 0] >= 170)) & (hsv[..., 1] >= 110)] = (20, 20, 20)
+    return out

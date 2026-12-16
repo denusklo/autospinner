@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import marks
 import replay93
+from replay93 import paint_out_sparks
 import special_cells
 
 SHOTS = replay93.SHOTS
@@ -36,17 +37,6 @@ HAVE = B is not None and (B / 'm355.ref.png').is_file() and (SHOTS / 'arena-1214
 def plan_ends(path):
     route = replay93.route_of(Path(path).read_text(encoding='utf-8', errors='replace'))
     return route[0], route[-1]
-
-
-def paint_out_sparks(frame, cell):
-    """A copy of FRAME with every red spark pixel around CELL painted dark (the END mark is gone, the GO tag stays)."""
-    out = frame.copy()
-    x, y = cell
-    top, left = 620 + 90*y - 40, max(0, 90*x - 40)
-    patch = out[top:top + 170, left:90*x + 130]
-    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-    patch[((hsv[..., 0] <= 8) | (hsv[..., 0] >= 170)) & (hsv[..., 1] >= 110)] = (20, 20, 20)
-    return out
 
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-14 to 2026-12-16 are not on this machine')

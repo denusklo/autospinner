@@ -70,6 +70,15 @@ class Looks(unittest.TestCase):
         self.assertEqual(taps.tohka_state(np.zeros((1170, 540, 3), np.uint8)), 'unknown')
         self.assertEqual(taps.tohka_state(np.zeros((10, 10, 3), np.uint8)), 'unknown')   # not a battle frame: no exception
 
+    def test_a_row_dimmed_by_a_dialog_is_unknown(self):
+        """The gear menu dims the row: 5 of 60 recorded dialog frames read not_charged before the brightness limit (rc-m154a: a plain-looking dimmed portrait)."""
+        self.assertEqual(taps.tohka_state(embed('dialog-m154a')), 'unknown')
+        self.assertLess(taps.tohka_shares(embed('dialog-m154a'))['bright'], taps.TOHKA_MIN_BRIGHT)
+        for name in LABELS:
+            self.assertGreaterEqual(taps.tohka_shares(embed(name))['bright'], 130, name)   # no battle fixture is near the limit
+            dimmed = (embed(name) * 0.3).astype(np.uint8)
+            self.assertEqual(taps.tohka_state(dimmed), 'unknown', name)
+
     def test_between_the_looks_is_unknown(self):
         frame = embed('not_charged-m152-ref')
         frame[488:494, 450:540] = (40, 40, 220)   # the band is red but the ring stays plain

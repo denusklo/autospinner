@@ -290,10 +290,11 @@ def glow_shares(frame):
 #   pink-purple    a violet frame and a violet aura with sparkles, a heart outline above (about 200 hearts and more; it looks the same up to the cap 1000).
 # The old reader looked for RED only: it read the purple look as "not charged" (m159, m178, m218, m198: the operator lost the count) and the red look as charged. The new reader asks for
 # red OR purple, in the band above the portrait AND on the ring of the portrait (both must agree), says `not_charged` only when BOTH are plain and `unknown` for everything between.
-# Evidence: the 394 readings split into 186 charged and 208 not_charged and none unknown; against the recorded moves (launch of slot 6 and the operator's counts): every reference frame after
+# Evidence: the 396 usable frames split into 187 charged, 206 not_charged and 3 unknown (m34-after and the m35 reference frame: a dim row; m386-after: the VICTORY screen); none lies between the looks; against the recorded moves (launch of slot 6 and the operator's counts): every reference frame after
 # a launch of 十香 is not_charged, every reference frame before one is charged; run 5 to 7: est 63 to 69 = not_charged, est 93 to 108 = charged (the count undercounts, see the profile).
 # The pictures do NOT show 最後之劍 (hearts 1000 or more): the purple look is the same from about 200 to the cap. The sure source for that is the dialog of 十香 (the skill title is white
-# when enabled, grey when not). A frame that has no portrait art (a dark or blank capture) is `unknown`, never `not_charged`.
+# when enabled, grey when not). A frame that has no portrait art (a dark or blank capture) or a row that a dialog dims (the gear menu: brightness 19 to 48 against 130 and more; 60 recorded dialog
+# frames gave 55 unknown and 5 not_charged BEFORE the brightness limit: a dimmed row read as plain, a false `not_charged`) is `unknown`, never `not_charged`.
 # charged means the gauge is 100 or more, NOT that a launch will land: m385 (共鳴 BOSS) showed her charged (red before, purple after) and nothing fired; slot 2 did nothing too.
 TOHKA_SLOT = 6
 TOHKA_BOX = (452, 538, 512, 590)      # x0, x1, y0, y1 of the portrait of slot 6 on the 540x1170 frame
@@ -303,6 +304,7 @@ TOHKA_RED_BAND, TOHKA_RED_RING = 0.10, 0.15          # at or above both: the red
 TOHKA_PURPLE_BAND, TOHKA_PURPLE_RING = 0.30, 0.28    # at or above both: the pink-purple look
 TOHKA_PLAIN = dict(band_red=0.03, ring_red=0.05, band_pur=0.20, ring_pur=0.24)   # at or below ALL: plain. Recorded plain frames: 0.00, 0.03, 0.14, 0.20 (ring_pur up to 0.20 with a buff icon)
 TOHKA_MIN_ART = 25.0                  # colour spread of the portrait: a blank or dark frame has none (the capture of a move in flight is black)
+TOHKA_MIN_BRIGHT = 100.0              # mean brightness (max channel) of the portrait: a dialog (the gear menu, a skill dialog) dims the row to 19-48; every battle frame reads 130 or more. A dimmed row hides the glow: unknown
 
 
 def tohka_shares(frame):
@@ -322,7 +324,7 @@ def tohka_shares(frame):
     return dict(band_red=round(float(((br >= 70) & (br >= 1.6 * bg) & (br >= 1.4 * bb)).mean()), 3),
                 band_pur=round(float(((bb >= 90) & (br >= 70) & (bg < 0.8 * bb) & (bg < 0.9 * br)).mean()), 3),
                 ring_red=round(float(red[ring].mean()), 3), ring_pur=round(float(pur[ring].mean()), 3),
-                art=round(float(box.reshape(-1, 3).std(axis=0).mean()), 1))
+                art=round(float(box.reshape(-1, 3).std(axis=0).mean()), 1), bright=round(float(box.max(axis=2).mean()), 1))
 
 
 def tohka_state(frame):
@@ -332,8 +334,8 @@ def tohka_state(frame):
         m = tohka_shares(frame)
     except (ValueError, IndexError, TypeError):
         return 'unknown'
-    if m['art'] < TOHKA_MIN_ART:
-        return 'unknown'
+    if m['art'] < TOHKA_MIN_ART or m['bright'] < TOHKA_MIN_BRIGHT:
+        return 'unknown'                           # no art (a blank frame) or a row dimmed by a dialog: the glow cannot be judged
     if (m['band_red'] >= TOHKA_RED_BAND and m['ring_red'] >= TOHKA_RED_RING) or (m['band_pur'] >= TOHKA_PURPLE_BAND and m['ring_pur'] >= TOHKA_PURPLE_RING):
         return 'charged'
     if all(m[k] <= v for k, v in TOHKA_PLAIN.items()):

@@ -139,6 +139,28 @@ test('merge makes a --no-ff merge commit and then runs harness-check.js --full',
   assert.strictEqual(fs.readFileSync(path.join(r.main, 'harness-ran.txt'), 'utf8'), '--full');
 });
 
+test('merge --fixes N adds the line Fixes #N to the merge commit message; a bad value is refused (work order 91)', () => {
+  const r = makeRepo();
+  tool(r.main, 'create', '31');
+  commitIn(r.wt('31'), 'b.txt', 'b\n');
+  assert.strictEqual(tool(r.main, 'merge', '31', '--fixes', 'x1').code, 2, 'not a number');
+  assert.strictEqual(tool(r.main, 'merge', '31', '--fixes', '0').code, 2, 'zero');
+  assert.strictEqual(tool(r.main, 'check', '31', '--fixes', '5').code, 2, 'merge only');
+  assert.ok(!fs.existsSync(path.join(r.main, 'b.txt')), 'nothing merged yet');
+  const out = tool(r.main, 'merge', '31', '--fixes', '91');
+  assert.strictEqual(out.code, 0, out.out);
+  const message = git(r.main, 'log', '-1', '--format=%B').trim().split('\n').map(line => line.trim()).filter(Boolean);
+  assert.deepStrictEqual(message, ['Merge wo/31', 'Fixes #91']);
+});
+
+test('merge without --fixes keeps the one-line message', () => {
+  const r = makeRepo();
+  tool(r.main, 'create', '32');
+  commitIn(r.wt('32'), 'c.txt', 'c\n');
+  assert.strictEqual(tool(r.main, 'merge', '32').code, 0);
+  assert.deepStrictEqual(git(r.main, 'log', '-1', '--format=%B').trim().split('\n').map(line => line.trim()).filter(Boolean), ['Merge wo/32']);
+});
+
 test('a failing harness check makes the exit code 1 and keeps the merge', () => {
   const r = makeRepo();
   tool(r.main, 'create', '4');

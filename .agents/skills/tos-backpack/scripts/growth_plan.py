@@ -1,5 +1,5 @@
 """Plan the 強化合成 selection with the least waste that never uses a reserved material. NO tapping tool exists: the
-user presses every final confirm himself (docs/game/backlog.md section F). This script only prints a plan.
+user presses every final confirm himself (docs/game/backlog.md, "User rules for cards"). This script only prints a plan.
 
     growth_plan.py READ.json [--goal level|skill] [--reserve RESERVE.json] [--factor F] [--factor-for 水=F] [--allow-other-attribute] [--json]
     growth_plan.py --need EXP --materials MATERIALS.json --attribute 火 [--goal ...]

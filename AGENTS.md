@@ -29,6 +29,13 @@ Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scr
 - For recognition changes, capture the board first with `node phone/autospin.js --check`. This writes local artifacts. Ask the user about ambiguous game semantics before changing the solver.
 - For workflow failures, keep changes to the bounded task and stop after the shared retry budget.
 
+## Tasks are GitHub issues
+
+- Open tasks live as issues of `denusklo/autospinner` (`gh issue create -R denusklo/autospinner`), not in `docs/game/backlog.md` (it keeps rules and durable facts). Labels and the full rule: [backlog.md](docs/game/backlog.md), section Tasks.
+- Every work order has an issue and names it. The commander merges with `node docs/shared-harness/worktree.js merge ORDER --fixes N`, so the merge commit says `Fixes #N` and closes the issue.
+- The repository is PUBLIC. An issue never holds a game account or user ID, login mail, device serial, IP address, local user name in a path, account counts (currency, stamina) or names of other players.
+- `gh` cannot upload a picture: name the local evidence file and write "picture on request".
+
 ## Builders work in a separate copy
 
 The main folder `C:\Projectsutospinner` belongs to the live phone operator. It receives only reviewed work (user rule, 2026-12-09).

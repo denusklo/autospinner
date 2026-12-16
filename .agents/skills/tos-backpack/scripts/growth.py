@@ -34,7 +34,7 @@ WORK ORDER 82 (first live use of 2026-12-13, game 2026.701):
  - The fee ceiling (expect.max_fee, --max-fee) is compared with 所需金幣 of the panel (100 for one 6,000,000 item on 2026-12-13).
  - A window plan whose panel shows "Lv. MAX" (the level cap) while the window ends below the cap is refused: exit 6, the selector stays open.
 
-THE USER PRESSES EVERY FINAL CONFIRM HIMSELF (docs/game/backlog.md section F). This tool never taps 確定, never taps
+THE USER PRESSES EVERY FINAL CONFIRM HIMSELF (docs/game/backlog.md, "User rules for cards"). This tool never taps 確定, never taps
 填滿經驗值 (a plan with fill_exp is refused: the game would pick materials by itself, reserved ones too), never opens or
 touches 分解 / 移至素材背包 / a sale. Every tap goes through one guard that allows only five kinds of tap (a portrait
 cell of the grid, the 強化合成 card of the popup, a tab, the 顯示所有 box, a material tile) and refuses a point inside

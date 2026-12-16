@@ -153,6 +153,14 @@ class FakeStage:
 
     def capture(self):
         self.captures += 1
+        key = (len(self.events), self.screen, self.open_wave, self.outer)
+        if getattr(self, '_last_key', None) == key:   # nothing happened since the last capture: the same picture (the panel is still)
+            return self._last_frame
+        frame = self._capture()
+        self._last_key, self._last_frame = key, frame
+        return frame
+
+    def _capture(self):
         if self.screen == 'dialog':
             img = self.canvas('info') // 2
             frame = img.view(SimFrame)

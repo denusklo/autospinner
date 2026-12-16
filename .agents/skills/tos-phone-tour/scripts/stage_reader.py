@@ -184,8 +184,10 @@ def portraits(frame):
     """The enemy portraits of the open wave, left to right: [{cx, cy, x0, selected, cut}]. A portrait is a 164 px wide block of art; the icons of its
     skills sit in a narrow column to its right. The selected one has a gold marker (a small triangle) under it. `cut`: the block runs into the
     right edge (the row scrolls sideways: more enemies)."""
+    top = next((b for b in bands(frame) if b['expanded'] and abs(b['y'] - 996) <= 12), None)
+    dy = top['y'] - 996 if top else 0   # the wave row may sit a few px off its place: the rows of the portrait block move with it
     g = gray(frame).astype(np.float32)
-    col = g[PORTRAIT_Y[0]:PORTRAIT_Y[1], 40:1040].std(axis=0) > 22
+    col = g[PORTRAIT_Y[0] + dy:PORTRAIT_Y[1] + dy, 40:1040].std(axis=0) > 12
     runs, s = [], None
     for i, v in enumerate(col):
         if v and s is None:
@@ -209,7 +211,7 @@ def portraits(frame):
         if not 150 <= b - a <= 200:   # an icon column (about 50 px), or a block that is no portrait
             continue
         cx = a + 82
-        patch = frame[1343:1370, max(0, cx - 25):cx + 25]
+        patch = frame[1343 + dy:1370 + dy, max(0, cx - 25):cx + 25]
         selected = bool(patch.size and int(patch.max(axis=2).max()) > 120)
         out.append(dict(cx=cx, cy=1260, x0=a, selected=selected, cut=False))
     return out
@@ -315,21 +317,23 @@ def similarity(a, b):
 CONFUSIONS = {'撃': '擊', '擎': '擊', '壤': '壞'}
 
 
+# simplified characters that the recogniser returns for a real traditional character of this game (each seen on a recorded frame; a table, not a converter: a
+# converter turns a legal 后 into 後)
+SIMPLIFIED = {'则': '則', '伤': '傷', '唤': '喚', '师': '師', '颠': '顛', '击': '擊', '护': '護', '坏': '壞', '圣': '壘'}
+# 敵 is never emitted by the recogniser: 敵人 comes out as 人. Only the forms that the recorded frames show are repaired (人類, 機械人, 個人 stay).
+ENEMY_FORMS = re.compile(r'(?<![敵])人(?=(?:承受|反擊|無視|不會|會|發動|根據|攻擊|生存|造成|額外|受到|首次|第\d))|(?<=對)人(?=造成)|(?<=擊中)人(?=[：:])|(?<=個)人(?=生存)|(?<=當)人(?=受)|(?<=直至)人(?=第)')
+
+
 def repair(text):
-    """(text, fixes): the repairs that are certain for this game's text. 擎/撃 -> 擊, 壤 -> 壞. `人` that is not part of 敵人 -> 敵人: the recogniser never emits 敵
-    (every 敵人 of the recorded frames came out as 人) and a skill text speaks of 敵人 only. Every repair is named in `fixes`, the raw text is kept."""
+    """(text, fixes): the repairs that are certain for this game's text, each one named in `fixes` (the raw text is kept next to it). 擎/撃 -> 擊, 壤 -> 壞,
+    the table SIMPLIFIED, and 人 -> 敵人 in the forms of ENEMY_FORMS only."""
     fixes = []
     out = text
-    for wrong, right in CONFUSIONS.items():
+    for wrong, right in list(CONFUSIONS.items()) + list(SIMPLIFIED.items()):
         if wrong in out:
             out = out.replace(wrong, right)
             fixes.append(f'{wrong}->{right}')
-    for c in simplified_only(out):
-        back = _s2t_char(c)
-        if back != c:
-            out = out.replace(c, back)
-            fixes.append(f'{c}->{back}')
-    fixed = re.sub(r'(?<!敵)人', '敵人', out)
+    fixed = ENEMY_FORMS.sub('敵人', out)
     if fixed != out:
         fixes.append('人->敵人')
         out = fixed
@@ -539,41 +543,57 @@ def _title_core(title):
     return re.sub(r'[【】\[\]]', '', title)
 
 
-def find_known(title, known, threshold=0.8, margin=0.08):
-    """The known entries that carry the same skill title as the OCR title (same digits, similar letters). [] when none or when the match is not unique
-    enough. Returns (entries, similarity)."""
-    core = _title_core(title)
-    scored = []
-    for e in known:
-        kc = _title_core(e['title'])
-        if digits(core) != digits(kc):
+# characters that the recogniser drops without a trace (a rare glyph); a known text may restore them, nothing else
+DROPPABLE = '屬疊禦敵積擊才鎖繼'
+
+
+def fold(text):
+    """Comparison form for the known-text rule: width folded, no spaces, punctuation, bullets or arrows. The script is NOT folded (a simplified character is a difference)."""
+    text = unicodedata.normalize('NFKC', text)
+    return ''.join(c for c in text if c.isalnum() or c in '%≥≤')
+
+
+def agrees(phone, known, limit=3):
+    """True when the phone text IS the known text, or is the known text with at most `limit` characters of DROPPABLE missing. Any other difference (a substitution,
+    an added character, a missing negation, number, unit, comparison or colour) is a difference: the phone text stays."""
+    a, b = fold(phone), fold(known)
+    if a == b:
+        return True
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    dropped = 0
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == 'equal':
             continue
-        scored.append((similarity(core, kc), e))
-    if not scored:
+        if tag == 'insert' and all(c in DROPPABLE for c in b[j1:j2]):
+            dropped += j2 - j1
+            continue
+        return False
+    return dropped <= limit and same_markers(phone, known)
+
+
+def find_known(title, known):
+    """The known entries whose title IS the phone title (same rule as the text: equal, or with dropped glyphs, same digits and rune colours). ([], 0) when none.
+    A different title of the same look (another colour, another number) never matches. Returns (entries, 1.0 or 0.0)."""
+    core = _title_core(title)
+    found = [e for e in known if agrees(core, _title_core(e['title'])) and digits(core) == digits(_title_core(e['title']))]
+    if not found:
         return [], 0.0
-    best = max(s for s, _ in scored)
-    if best < threshold:
-        return [], best
-    same = [e for s, e in scored if s >= best - 1e-9]
-    if best >= 0.999:   # the same title (folded): a similar title of another skill does not matter
-        return same, best
-    others = [s for s, e in scored if s < best - 1e-9 and _title_core(e['title']) != _title_core(same[0]['title'])]
-    if others and max(others) > best - margin:
-        return [], best
-    return same, best
+    exact = [e for e in found if fold(_title_core(e['title'])) == fold(core)]
+    return (exact or found), 1.0
 
 
-def known_text(title, ocr_text, known, text_threshold=0.85):
-    """The rule of the work order: the title names known entries; the known text is TAKEN only when the text that the phone OCR read agrees with it
-    above `text_threshold` (similarity of the folded text, and the same numbers). Otherwise the OCR text stays and the entry says `differs_from_known`
-    with both texts. Returns dict(status: confirmed | differs | none, text, known, source, similarity, title)."""
-    entries, tsim = find_known(title, known)
+def known_text(title, ocr_text, known):
+    """The rule of the work order, strict: the title names known entries; the known text is TAKEN only when the phone text IS that text or lacks characters of
+    DROPPABLE (`agrees`). Otherwise the phone text stays and the entry says `differs_from_known` with both texts. Returns dict(status: confirmed | differs | none,
+    text, known, source, similarity, title)."""
+    entries, _ = find_known(title, known)
     if not entries:
         return dict(status='none', text=ocr_text, known=None, source=None, similarity=0.0, title=None)
     scored = sorted(((similarity(ocr_text, e['text']), e) for e in entries), key=lambda t: -t[0])
+    for sc, e in scored:
+        if agrees(ocr_text, e['text']):
+            return dict(status='confirmed', text=e['text'], known=e['text'], source=e['source'], similarity=round(sc, 3), title=e['title'])
     best, entry = scored[0]
-    if best >= text_threshold and same_markers(ocr_text, entry['text']):
-        return dict(status='confirmed', text=entry['text'], known=entry['text'], source=entry['source'], similarity=round(best, 3), title=entry['title'])
     return dict(status='differs', text=ocr_text, known=[dict(text=e['text'], source=e['source'], similarity=round(sc, 3)) for sc, e in scored[:3]],
                 source=entry['source'], similarity=round(best, 3), title=entry['title'])
 
@@ -787,15 +807,18 @@ def finish_skill(sk, known):
     if kt['status'] == 'confirmed':
         basis, conf = 'confirmed_by_known', 'high'
     elif kt['status'] == 'differs':
-        basis, conf = 'phone_ocr_differs_from_known', 'low' if flags else 'medium'
+        basis, conf = 'phone_ocr_differs_from_known', 'low'
         flags.append('differs_from_known')
     else:
-        basis, conf = 'phone_ocr', 'low' if flags else 'medium'
+        # the recogniser drops rare glyphs with a high line score (measured out of sample: a third of the new texts had a dropped or wrong glyph and no low score):
+        # a text with no known partner is for the eye, always
+        basis, conf = 'phone_ocr', 'unverified'
+        flags.append('text not verified: no known text for this title; the OCR can drop a character without a low score')
     return dict(title=shown_title, title_ocr=title_raw, title_known=bool(entries), text=kt['text'], text_ocr=ocr_text, basis=basis, source='phone',
                 confirmed_by=kt['source'] if kt['status'] == 'confirmed' else None, known=kt['known'] if kt['status'] == 'differs' else None,
                 known_similarity=kt['similarity'], confidence=conf, min_line_score=round(min(scores), 3), fixes=fixes,
                 lines=[dict(glyph=ln.glyph, text=ln.text, raw=ln.raw, score=round(ln.score, 3)) for ln in lines], flags=flags,
-                needs_look=bool([f for f in flags if f != 'differs_from_known']), expanded=sk['expanded'])
+                needs_look=basis != 'confirmed_by_known' or bool(flags), expanded=sk['expanded'])
 
 
 def skills_of(items, known):
@@ -843,9 +866,13 @@ def only_bar(phases, bar, flags):
     return keep, flags
 
 
+NO_ICON_TITLES = ('首攻CD',)   # a skill row that has no icon beside the portrait (recorded: 【首攻 CD1】)
+
+
 def icon_flags(icons, phases, skills):
-    """Completeness check: the icons beside the portrait against the skill rows read for the bar. A difference is a flag (a missed row, or an icon without a row)."""
-    rows = len(skills) + sum(len(p['skills']) for p in phases)
+    """Completeness check: the icons beside the portrait against the skill rows read for the bar (rows without an icon by nature are left out). A difference is a flag."""
+    rows_all = list(skills) + [s for p in phases for s in p['skills']]
+    rows = sum(1 for s in rows_all if not any(k in fold(s['title']) for k in NO_ICON_TITLES))
     if icons is None:
         return ['icons beside the portrait could not be counted']
     if icons != rows:

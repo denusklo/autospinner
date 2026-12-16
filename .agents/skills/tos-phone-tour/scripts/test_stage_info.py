@@ -166,7 +166,7 @@ class SimWalk(unittest.TestCase):
         self.assertEqual(sk['source'], 'phone')
         md = (Path(out) / 'STAGE-INFO.md').read_text(encoding='utf-8')
         self.assertIn('| WAVE 2 |', md)
-        self.assertEqual(look, [])
+        self.assertTrue(look and all('text not verified' in i['what'] for i in look), 'no known text: every skill is for the eye (round 2)')
 
 
 class Cli(unittest.TestCase):
@@ -325,7 +325,7 @@ class Rules(unittest.TestCase):
                                dict(title='【乙】', needs_look=False, flags=[])])])])]
         what = [i['what'] for i in S.needs_look(waves)]
         self.assertIn('numbers: atk: read once', what)
-        self.assertTrue(any('【甲】' in x and 'half in view' in x and 'differs' not in x for x in what))
+        self.assertTrue(any('【甲】' in x and 'half in view' in x and 'differs_from_known' in x for x in what), 'a skill that differs from a known text is for the eye too')
         self.assertFalse(any('【乙】' in x for x in what))
 
 

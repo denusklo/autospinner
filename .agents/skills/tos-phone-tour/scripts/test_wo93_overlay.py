@@ -160,6 +160,14 @@ class LimitedComparison(unittest.TestCase):
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
 class TypedBoard(unittest.TestCase):
+    def test_a_dark_rune_under_frost_is_never_read_as_water(self):
+        """Review 93 round 1 (M): cell 5,4 of m373 to m376 is a Dark rune with a blue frost tint; 13 captures voted Water with shares up to 0.90 on 306 to 712 pixels. None may read now."""
+        frames = [replay93.frame_of(B / n) for n in ('cd373.ref.raw', 'cd375.ref.raw', 'cd376.ref.raw')]
+        frames += [replay93.frame_of(B / n) for ref, plan in (('cd373.ref.raw', 'm373.plan'), ('cd375.ref.raw', 'm375.plan'), ('cd376.ref.raw', 'm376.plan')) for n in lives_of(ref, plan)]
+        self.assertGreaterEqual(len(frames), 20)
+        for frame in frames:
+            self.assertNotEqual(marks.read_cell(frame, 5, 4)[0], 'Water')
+
     def test_the_reader_names_a_colour_only_when_sure_and_agrees_with_the_typed_boards(self):
         for ref, plan in (('cd373.ref.raw', 'm373.plan'), ('cd375.ref.raw', 'm375.plan'), ('cd376.ref.raw', 'm376.plan'), ('cd390.ref.raw', 'm390.plan'), ('cd391.ref.raw', 'm391.plan'), ('cd368.ref.raw', 'm368.plan')):
             with self.subTest(ref):
@@ -167,7 +175,7 @@ class TypedBoard(unittest.TestCase):
                 agree, disagree, unreadable = marks.check_typed_board(replay93.frame_of(B / ref), letters)
                 self.assertEqual(disagree, [])
                 self.assertEqual(len(agree) + len(unreadable), 30)
-                self.assertGreaterEqual(len(agree), 18)
+                self.assertGreaterEqual(len(agree), 16)   # round 2: the limits 0.85 and 900 pixels; 20 for burn, 30 for grid
 
     def test_the_flame_cells_of_the_burn_columns_are_unreadable_not_wrong(self):
         _, _, unreadable = marks.check_typed_board(replay93.frame_of(B / 'cd390.ref.raw'), {})
@@ -222,7 +230,8 @@ class GateWithTheFlag(unittest.TestCase):
             with self.subTest(move):
                 first, lives, pre = self.run_gate(move, overlay)
                 self.assertEqual((first, set(lives)), ('ok', {'ok'}))
-                self.assertTrue(any(f'overlay {overlay} recognised on the frame' in n for n in pre.notes))
+                note = next(n for n in pre.notes if f'overlay {overlay} recognised on the frame' in n)
+                self.assertRegex(note, r'flagged cells taken for the overlay: .*\d,\d:\S+')   # review 93 round 1 (M): each accepted flag is named
                 ref = f'cd{move[1:]}.ref.raw'
                 first, _, _ = replay93.gate('gods-night/b', move, ref, [])
                 self.assertIn('Unknown or special rune without a user answer', first)
@@ -232,7 +241,42 @@ class GateWithTheFlag(unittest.TestCase):
         for move, overlay, cell in (('m391', 'burn', '0,2'), ('m375', 'frost', '5,2')):
             with self.subTest(move):
                 first, lives, _ = self.run_gate(move, overlay)
-                self.assertTrue('Unknown or special rune without a user answer' in first and cell in first, first)
+                self.assertTrue(first.startswith(f'Overlay {overlay}: a cell of the route or of the first batch that the overlay hides') and cell in first, first)
+
+    def test_a_hidden_route_cell_without_a_reader_flag_is_refused_too(self):
+        """Review 93 round 1 (H): the solver reader names a plain WRONG colour on hidden frost cells without a flag, so only the flagged ones were looked at. Now every cell of the route and of
+        the first batch must be read by the picture; here the reader flags NOTHING (an injected inspector) and the hidden cells still refuse."""
+        text = (B / 'm375.plan').read_text(encoding='utf-8', errors='replace')
+        keep = drag.overlay_compare_cells(text, drag.route(text))
+        frame = replay93.frame_of(B / 'cd375.ref.raw')
+        pre = special_cells.PreTouch(None, review=Path('.'), route=drag.route(text), plan_text=text, inspector=lambda f, timeout=10, detail=False: [], badger=lambda f: type('B', (), {'accepted': {}, 'refused': {}, 'unsure': {}})(),
+                                     overlay='frost', overlay_keep=keep)
+        pre.reference = frame
+        with self.assertRaises(special_cells.Refused) as caught:
+            pre.known_marks(frame, [])
+        self.assertIn('Overlay frost: a cell of the route or of the first batch that the overlay hides', str(caught.exception))
+        self.assertIn('not readable', str(caught.exception))
+        marks_ok = marks.check_typed_board(frame, special_cells.plan_letters(text))
+        hidden = sorted(c for c in keep if c in set(marks_ok[2]))
+        self.assertTrue(hidden)
+        with self.assertRaises(drag.GuardRefusal) as caught:
+            drag.overlay_board_check(frame, text, keep)
+        self.assertIn('hidden by the overlay', str(caught.exception))
+        self.assertIn(f'{hidden[0][0]},{hidden[0][1]}', str(caught.exception))
+
+    def test_a_real_state_under_the_overlay_is_not_taken_for_an_artefact(self):
+        """Review 93 round 1 (M): m390 (burn), cell 0,0 flagged by the reader. When the state recogniser is confident there (a glass shield, frozen ...) the cell keeps its own rule."""
+        text = (B / 'm390.plan').read_text(encoding='utf-8', errors='replace')
+        keep = drag.overlay_compare_cells(text, drag.route(text))
+        frame = replay93.frame_of(B / 'cd390.ref.raw')
+        pre = special_cells.PreTouch(None, review=Path('.'), route=drag.route(text), plan_text=text, overlay='burn', overlay_keep=keep)
+        pre._flagged = [(0, 0, 'Dark$'), (0, 1, 'Light$')]
+        found = marks.Marks(None, None, set())
+        State = type('State', (), {'confident': True, 'state': 'frozen'})
+        seen = type('Seen', (), {'cells': {(0, 0): [State()]}})()
+        self.assertEqual(pre._overlay_cells(frame, {(0, 0), (0, 1)}, found, seen), {(0, 1)})   # 0,1 is an artefact; 0,0 is a recognised state and stays unexplained
+        none = type('Seen', (), {'cells': {}})()
+        self.assertEqual(pre._overlay_cells(frame, {(0, 0), (0, 1)}, found, none), {(0, 0), (0, 1)})
 
     def test_the_wrong_overlay_name_changes_nothing(self):
         first, lives, _ = self.run_gate('m390', 'frost')

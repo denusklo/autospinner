@@ -160,7 +160,8 @@ class GoEnd(unittest.TestCase):
     def test_the_end_cell_with_the_end_mark_reason_still_passes(self):
         self.assertEqual(self.gods_pre(lambda badges: badges), 'ok')
 
-    def test_a_small_board_gets_no_end_rule(self):
+    def test_a_board_with_few_accepted_badges_is_still_refused_by_the_hue_check(self):
+        """Renamed (review 93 round 1): since work order 93 the END badge rule holds on every board; this board (10 accepted badge cells) is refused by the colour check of known_marks."""
         def tweak(badges):
             keep = dict(list(badges.accepted.items())[:10])
             return badges._replace(accepted=keep)

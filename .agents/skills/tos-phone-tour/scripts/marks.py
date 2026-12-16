@@ -432,12 +432,14 @@ def find_overlays(frame):
 
 
 # Work order 93 (item 2): a cell reader that SAYS when it cannot read. Under frost or burn the reader of the solver (phone/autospin.js) read Light as Water (frost, 2026-12-16) because
-# it always names a colour. This one names a colour only when 75 % of the saturated pixels of the central disc (S >= 100, V >= 100, radius 30) fall into the hue range of ONE colour
-# and at least 500 of them exist; otherwise it returns None for the cell. Measured against the boards that the commander typed and sent (gods-night/b, plan BOARD_ROW lines):
+# it always names a colour. This one names a colour only when 85 % of the saturated pixels of the central disc (S >= 100, V >= 100, radius 30) fall into the hue range of ONE colour
+# and at least 900 of them exist; otherwise it returns None for the cell. Measured against the boards that the commander typed and sent (gods-night/b, plan BOARD_ROW lines):
 # frost m373: 20 cells agree, 1 disagrees at the limit 0.70 (a Dark rune tinted blue, 0.71; None at 0.75), 9 unreadable; frost cd375: 21 agree, 0 disagree, 9 unreadable;
 # burn m390, cd390: 20 agree, 0 disagree, the 10 flame cells of columns 0 and 5 unreadable (Fire 0.46 to 0.66); grid m368, plain m372, m399: 30 of 30 agree.
-CELL_READ_SHARE = 0.75
-CELL_READ_MIN = 500
+# Review 93 round 1 (M): the first limits (0.75, 500) held by a hair: a Dark rune under frost voted Water with share 0.772 on 474 pixels (cell 5,4 of m373 to m376, 13 captures, all
+# wrong, the pixel counts 306 to 712). Now 0.85 and 900 pixels (a third of the disc): none of the 13 reads; boards that read before still read (grid 30 of 30, burn 20 of 30).
+CELL_READ_SHARE = 0.85
+CELL_READ_MIN = 900
 _HUE_NAMES = (('Light', 14, 36), ('Wood', 37, 88), ('Water', 89, 122), ('Dark', 123, 156), ('Heart', 157, 176))
 
 

@@ -416,6 +416,12 @@ def start_portrait_plan(text, slot, path):
         raise GuardRefusal(f'The plan has no START_PORTRAIT={slot} line: plan again with autospin.js --touch-route --start-portrait {slot} --portrait-colour L (the card type). No touch.')
     if not re.search(r'^\[TOS\] START_PORTRAIT_RESULT=.* ok$', text, re.M):
         raise GuardRefusal('The plan does not say START_PORTRAIT_RESULT ... ok (the start cell and the held rune must stay out of the first batch). No touch.')
+    batch = special_cells.first_batch(text)   # review 93 round 1 (L): the gate looks itself, it does not trust the RESULT line alone
+    if batch is None:
+        raise GuardRefusal('The plan has no FIRST_WAVE_CLEARED line: the first batch cannot be checked against the start cell and the held rune. No touch.')
+    held = [tuple(c) for c in (path[0], path[-1]) if tuple(c) in batch]
+    if held:
+        raise GuardRefusal(f'The start cell or the cell where the held rune lands {held[0]} is in the first batch (FIRST_WAVE_CLEARED). No touch.')
 
 
 OVERLAY_NAMES = ('frost', 'burn', 'grid')
@@ -448,7 +454,7 @@ def overlay_compare_cells(plan_text, path):
 OVERLAY_READABLE_MIN = 12   # the cells that the typed board is checked against: fewer than this and the typed board has no proof (the overlay hides too much)
 
 
-def overlay_board_check(frame, plan_text):
+def overlay_board_check(frame, plan_text, keep=None):
     """Work order 93 (item 2): with a limited comparison the typed (planned) board must still agree with every cell that marks.read_cell CAN read on the frame; a cell that it cannot
     read is named and left out. Raises GuardRefusal on a disagreement, on too few readable cells, or when the plan has no board. Returns a log line."""
     import marks
@@ -460,6 +466,9 @@ def overlay_board_check(frame, plan_text):
     if disagree:
         raise GuardRefusal('The plan board differs from the frame on cell(s) the reader can read: ' + '; '.join(
             f'{x},{y} plan {letters[x, y]}, frame {marks.LETTERS[marks.read_cell(small_frame(frame), x, y)[0]]}' for x, y in disagree) + '. No touch.')
+    hidden = sorted(c for c in (keep or ()) if c in set(unreadable))   # review 93 round 1 (H): a cell of the route or the first batch that cannot be read proves nothing
+    if hidden:
+        raise GuardRefusal('A cell of the route or of the first batch is hidden by the overlay and cannot be read: ' + cells(hidden) + '. The typed letter would stand unchecked. No touch.')
     if len(agree) < OVERLAY_READABLE_MIN:
         raise GuardRefusal(f'Only {len(agree)} of 30 cells can be read under the overlay (at least {OVERLAY_READABLE_MIN} are needed to check the plan board). No touch.')
     return f'plan board agrees with {len(agree)} readable cells; cannot read: {cells(unreadable) or "none"}'
@@ -1348,6 +1357,8 @@ def main(args):
     args, shocked = take_shocked_option(args)
     args, overlay = take_overlay_option(args)
     args, start_portrait = take_start_portrait_option(args)
+    if (overlay or start_portrait) and args[:1] in (['--tap-test'], ['--gate-test'], ['--route-timing'], ['--plan-test'], ['--pacer-test'], ['--capture-ref']):
+        raise ValueError('--overlay and --start-portrait belong to the live drag only (RUN FAST_REF PLAN); this dry mode would ignore them. No touch.')   # review 93 round 1 (L)
     if animated and shocked:
         raise ValueError('Use --animated (unknown animation) or --shocked (the picture proves it), not both: up to 18 cells would be out of the board comparison.')
     if set(animated) & set(shocked):
@@ -1479,7 +1490,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             ignore, line = overlay_ignored(pre.reference, overlay, plan_text, path)
             record(log, f'{gate.name} | {line}')
             if ignore:
-                record(log, f'{gate.name} | overlay {overlay}: ' + overlay_board_check(pre.reference, plan_text))
+                record(log, f'{gate.name} | overlay {overlay}: ' + overlay_board_check(pre.reference, plan_text, keep))
 
         def veto(live):
             if frame_veto is not None:
@@ -1488,7 +1499,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
                 import marks
                 if overlay not in marks.find_overlays(small_frame(live)):
                     raise GuardRefusal(f'The overlay {overlay} is no longer recognised on the live frame, so the limited board comparison does not apply. No touch.')
-                overlay_board_check(live, plan_text)
+                overlay_board_check(live, plan_text, keep)
             seen = len(pre.notes)
             try:
                 pre.veto(live)

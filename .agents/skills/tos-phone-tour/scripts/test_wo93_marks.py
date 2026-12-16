@@ -165,7 +165,7 @@ Badges = namedtuple('Badges', 'accepted refused unsure')
 
 
 class NeighbourSpill(unittest.TestCase):
-    """The badge rule on the cells around END, with an injected badge reader (no frame): END has 8 neighbours at most; each keeps the ordinary rule."""
+    """The badge rule on the END cell and the cells around it, with an injected badge reader (no frame): the END cell is covered by the plan letter, its 8 neighbours keep the ordinary rule."""
     END = ('Water/Fire', '8 bright-red spikes around the cell (clean cells at most 5): END mark')
 
     def run_rule(self, refused, letters, accepted_cells=28, end=(5, 4), go=(3, 0)):
@@ -183,8 +183,12 @@ class NeighbourSpill(unittest.TestCase):
     def letters(self):
         return {(x, y): 'w' for y in range(5) for x in range(6)}
 
-    def test_the_end_cell_and_its_spilled_neighbour_are_accepted_on_a_badge_board(self):
-        self.assertIsNone(self.run_rule({(5, 4): self.END, (4, 4): self.END}, self.letters()))
+    def test_the_end_cell_is_accepted_but_its_spilled_neighbour_stays_refused(self):
+        """Review 93 round 1 (M): no recorded frame shows a refused neighbour of END, so the neighbour keeps the ordinary rule (the stricter option)."""
+        self.assertIsNone(self.run_rule({(5, 4): self.END}, self.letters()))
+        refusal = self.run_rule({(5, 4): self.END, (4, 4): self.END}, self.letters())
+        self.assertIn('4,4', refusal)
+        self.assertIn('END mark', refusal)
 
     def test_a_neighbour_with_another_reason_is_refused(self):
         refusal = self.run_rule({(5, 4): self.END, (4, 4): ('Water/Fire', 'a grey skull look: Pandora skull')}, self.letters())
@@ -193,11 +197,6 @@ class NeighbourSpill(unittest.TestCase):
     def test_a_cell_two_steps_from_end_is_refused(self):
         self.assertIn('3,4', self.run_rule({(5, 4): self.END, (3, 4): self.END}, self.letters()))
 
-    def test_a_neighbour_whose_plan_colour_is_no_candidate_is_refused(self):
-        letters = self.letters()
-        letters[(4, 4)] = 'd'
-        self.assertIn('not one of the candidates', self.run_rule({(5, 4): self.END, (4, 4): self.END}, letters))
-
     def test_the_end_cell_on_an_ordinary_board_needs_the_plan_colour_among_the_candidates(self):
         letters = self.letters()
         letters[(5, 4)] = 'd'
@@ -205,8 +204,10 @@ class NeighbourSpill(unittest.TestCase):
         letters[(5, 4)] = 'l'
         self.assertIn('not one of the candidates', self.run_rule({(5, 4): ('Dark/Fire', self.END[1])}, letters, accepted_cells=1))
 
-    def test_a_neighbour_on_an_ordinary_board_stays_refused(self):
-        self.assertIn('4,4', self.run_rule({(5, 4): self.END, (4, 4): self.END}, self.letters(), accepted_cells=2))
+    def test_a_wrong_plan_letter_on_the_end_cell_of_a_badge_board_is_refused(self):
+        letters = self.letters()
+        letters[(5, 4)] = 'd'
+        self.assertIn('not one of the candidates', self.run_rule({(5, 4): self.END}, letters))
 
 
 if __name__ == '__main__':

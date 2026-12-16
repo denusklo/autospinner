@@ -41,8 +41,8 @@ def small(frame):
     return cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[0] == 2340 else frame
 
 
-def plan_with(text, slot, colour='Water', ok=True):
-    return text.rstrip('\n') + f'\n[TOS] START_PORTRAIT={slot} colour={colour} (the card type)\n[TOS] START_PORTRAIT_RESULT=the start cell and the end cell are in no first-batch group ' + ('ok' if ok else 'MISS') + '\n'
+def plan_with(text, slot, colour='Water', ok=True, first='0,3 1,3 2,3'):
+    return text.rstrip('\n') + f'\n[TOS] FIRST_WAVE_CLEARED={first}\n[TOS] START_PORTRAIT={slot} colour={colour} (the card type)\n[TOS] START_PORTRAIT_RESULT=the start cell and the end cell are in no first-batch group ' + ('ok' if ok else 'MISS') + '\n'
 
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
@@ -122,6 +122,13 @@ class Recipe(unittest.TestCase):
         with self.assertRaises(drag.GuardRefusal) as caught:
             drag.start_portrait_plan(plan_with(text, 4, ok=False), 4, [(3, 0), (3, 1)])
         self.assertIn('START_PORTRAIT_RESULT', str(caught.exception))
+        # review 93 round 1 (L): the gate looks at FIRST_WAVE_CLEARED itself, a RESULT line that says ok is not enough
+        for first in ('3,0 3,1', '1,1 2,1'):
+            with self.assertRaises(drag.GuardRefusal) as caught:
+                drag.start_portrait_plan(plan_with(text, 4, first=first), 4, [(3, 0), (3, 1)] if first == '3,0 3,1' else [(3, 0), (2, 1)])
+            self.assertIn('first batch', str(caught.exception))
+        with self.assertRaises(drag.GuardRefusal):
+            drag.start_portrait_plan(text + '[TOS] START_PORTRAIT=4 colour=Water' + chr(10) + '[TOS] START_PORTRAIT_RESULT=x ok' + chr(10), 4, [(3, 0), (3, 1)])   # no FIRST_WAVE_CLEARED line
         # drag.route() already refuses a *_RESULT line that does not end in ok
         with self.assertRaises(ValueError):
             drag.route(plan_with('[TOS] PATH=3,0 3,1\n', 4, ok=False) + '[TOS] DRY_RUN=1\n')
@@ -151,8 +158,10 @@ class GateReplay(unittest.TestCase):
         notes = ' '.join(pre.notes)
         self.assertIn('cell 5,0 is replaced by the character rune', notes)
         self.assertIn('buoy move, dimmed board: 29 badge cell(s)', notes)
-        first, _, _ = replay93.gate('gods-night/b', 'm396', 'cd396.ref.raw')   # without the option: as before
-        self.assertIn('Eye badge (race_badge) without a confident base colour', first)
+        first, _, _ = replay93.gate('gods-night/b', 'm396', 'cd396.ref.raw')   # without the option: refused by name (review 93 round 1)
+        self.assertIn('the move must start on that portrait', first)
+        first, _, _ = replay93.gate('gods-night/b', 'm392', 'cd392.ref.raw')
+        self.assertIn('the board is the dimmed board of a buoy move', first)
 
     def test_the_buoy_must_be_on_the_named_portrait(self):
         first, _, _ = replay93.gate('gods-night/b', 'm392', 'cd392.ref.raw', start_portrait=6)

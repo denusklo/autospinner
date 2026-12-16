@@ -454,32 +454,38 @@ class PreTouch:
         known |= self._kinds(frame, found, flagged, known, seen)
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
-        known |= self._overlay_cells(frame, flagged - known)
+        known |= self._overlay_cells(frame, flagged - known, found, seen)
         return [c for c in cells if (c[0], c[1]) not in known]
 
-    def _overlay_cells(self, frame, rest):
-        """Work order 93 (item 2): the flagged cells REST that a recognised overlay explains (see __init__): off the route and the first batch they need no answer; on them the colour
-        must be read with confidence and equal the plan letter. Returns the explained cells. Empty when no overlay was named or the picture test does not see it on THIS frame."""
-        if not self.overlay or not self.overlay_keep or not rest:
+    def _overlay_cells(self, frame, rest, found, seen):
+        """Work order 93 (item 2), review 93 round 1 (H): with an overlay named and SEEN on this frame (marks.find_overlays) EVERY cell of the route and of the first batch (OVERLAY_KEEP)
+        must be read by marks.read_cell with confidence and equal the plan letter, whether the reader flagged it or not (the solver reader names a plain WRONG colour on hidden frost cells
+        without a flag); GO, END and the replaced portrait cell have their own rules. A cell that fails refuses the move. The flagged cells REST are then explained (they are the reader's
+        guesses under the overlay: `Fire#`, `Wood%$`, `Dark+&`); each is named in the note WITH its flag, so the log shows what was taken for an artefact (review 93 M: a real state that
+        state_kinds does not recognise would also pass here: first-live-use check). Returns the explained cells. Empty when no overlay was named or it is not seen on THIS frame."""
+        if not self.overlay or not self.overlay_keep:
             return set()
         import marks
         small = _small(frame)
         if self.overlay not in marks.find_overlays(small):
             return set()
-        explained, off, read = set(), [], []
-        for cell in sorted(rest, key=lambda c: (c[1], c[0])):
-            if cell not in self.overlay_keep:
-                explained.add(cell)
-                off.append(cell)
-                continue
+        skip = {tuple(c) for c in (found.go, found.end) if c} | self.replaced
+        bad = []
+        for cell in sorted(self.overlay_keep - skip, key=lambda c: (c[1], c[0])):
             colour, _ = marks.read_cell(small, *cell)
-            if colour is not None and self.letters.get(cell) == marks.LETTERS[colour]:
-                explained.add(cell)
-                read.append(cell)
+            if colour is None or self.letters.get(cell) != marks.LETTERS[colour]:
+                bad.append(f'{cell[0]},{cell[1]} (plan {self.letters.get(cell, "?")}, frame {marks.LETTERS[colour] if colour else "not readable"})')
+        if bad:
+            raise Refused(f'Overlay {self.overlay}: a cell of the route or of the first batch that the overlay hides is not read with confidence or differs from the plan: ' + '; '.join(bad)
+                          + '. No touch. A typed letter on such a cell proves nothing: plan a route and a first batch on cells that can be read, or HAND.')
+        labels = {(x, y): label for x, y, label in self._flagged}
+        # Review 93 round 1 (M): a REAL state under the overlay must still stop. A flagged cell on which the state recogniser (state_kinds: glass shield, frozen, iced, sticky, shot ...)
+        # is confident is not taken for an artefact: it keeps its own rule (answer and plan proof), so it stays in the list of cells that need one.
+        real = {cell for cell in rest if any(k.confident for k in seen.cells.get(cell, []))}
+        explained = set(rest) - real
         if explained:
-            text = lambda group: ' '.join(f'{x},{y}' for x, y in group)   # noqa: E731
-            self._note(f'overlay {self.overlay} recognised on the frame: flagged cells off the route and off the first batch need no answer ({text(off) or "none"}); flagged cells on them read with '
-                       f'confidence and equal to the plan ({text(read) or "none"})')
+            self._note(f'overlay {self.overlay} recognised on the frame: every cell of the route and of the first batch reads with confidence and equals the plan; flagged cells taken for the overlay: '
+                       + ' '.join(f'{x},{y}:{labels.get((x, y), "?")}' for x, y in sorted(explained, key=lambda c: (c[1], c[0]))))
         return explained
 
     def _badges(self, frame, found, flagged, seen):
@@ -546,23 +552,21 @@ class PreTouch:
         # Work order 93 (item 1): GO or END on this cell is a KNOWN second mark when the route runs from GO to END (known_marks checked that before this point). The badge reader
         # refuses such a cell for the mark itself ('END mark': the red sparks dirty the colour vote; 'GO tag': the white glyph does). It is accepted as the plan's colour when the
         # reason of the refusal is the mark of THAT cell, the reader flags no other mark on it and the plan's letter is one of the two candidate colours. This holds on every
-        # board (m377: one eye-badge rune on an ordinary board, END on it, Dark/Fire; the old rule needed 20 badge cells). The sparks spill over the border: the (up to) 8 neighbours
-        # of END keep the ordinary rule (a confident colour, the plan letter equal), but a neighbour whose ONLY reason is 'END mark' (the spill) is accepted on the same terms as
-        # END when the board is a badge board. Nothing else changes: another reason, a plan letter that is no candidate, a second mark on the cell stay refused.
+        # board (m377: one eye-badge rune on an ordinary board, END on it, Dark/Fire; the old rule needed 20 badge cells). Review 93 round 1 (M): the sparks spill over the border, but no
+        # recorded frame shows a refused NEIGHBOUR of END, so a neighbour keeps the ordinary rule and stays refused when its reading is not sure (the stricter option); only the GO cell and
+        # the END cell are accepted on these terms. Nothing else changes: another reason, a plan letter that is no candidate, a second mark on the cell stay refused.
         end_cell = tuple(found.end) if found.end else None
         go_cell = tuple(found.go) if found.go else None
-        near_end = lambda cell: end_cell is not None and cell != end_cell and max(abs(cell[0] - end_cell[0]), abs(cell[1] - end_cell[1])) == 1   # noqa: E731
         for cell, (names, why) in sorted({**unsure, **badges.refused}.items(), key=lambda t: (t[0][1], t[0][0])):
             marked = (cell == end_cell and 'END mark' in why) or (cell == go_cell and 'GO tag' in why)
-            spill = near_end(cell) and 'END mark' in why and 'GO tag' not in why
-            if (marked or spill) and cell not in self.position_cells and (spill or cell in self.go_end_cells):
+            if marked and cell not in self.position_cells and cell in self.go_end_cells:
                 planned = self.letters.get(cell)
                 candidates = {badge_kind.LETTER.get(n) for n in names.split('/')}
                 labels = [label for x, y, label in self._flagged if (x, y) == cell]
-                if any(not re.fullmatch(BADGE_FLAG, label) for label in labels) or (spill and len(badges.accepted) < BADGE_BOARD_MIN):
+                if any(not re.fullmatch(BADGE_FLAG, label) for label in labels):
                     continue   # not the one case that is known: the ordinary refusal below names it
                 if planned is None or planned not in candidates:
-                    raise Refused(f'The {"END" if cell == end_cell else "GO" if cell == go_cell else "END-neighbour"} cell {cell[0]},{cell[1]} has a badge reading {names} ({why}) and the plan colour '
+                    raise Refused(f'The {"END" if cell == end_cell else "GO"} cell {cell[0]},{cell[1]} has a badge reading {names} ({why}) and the plan colour '
                                   f'{planned or "(none)"} is not one of the candidates. No touch.')
                 spots[cell] = planned
         if (self.position_cells | set(spots)) & (set(badges.refused) | set(unsure)):
@@ -1078,12 +1082,16 @@ class PreTouch:
                           'with the exception rule; the enemy skill sets the team attack to 0 only when the move ENDS on an overlay cell, a launch (攻略) ignores enemy skills.')
 
     def _buoy(self, frame):
-        """Work order 93: the move starts on the portrait of slot N only when THIS frame shows the 起動浮標 on THAT portrait and the dimmed board of a buoy move."""
-        if not self.start_portrait:
-            return
+        """Work order 93: the move starts on the portrait of slot N only when THIS frame shows the 起動浮標 on THAT portrait and the dimmed board of a buoy move.
+        Review 93 round 1 (L): a buoy board WITHOUT --start-portrait is refused by name (a drag from a board cell is not valid in that turn)."""
         import cv2
         import marks
         small = cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] == (2340, 1080) else frame
+        if not self.start_portrait:
+            if marks.find_buoy(small) is not None and marks.buoy_dimmed(small):
+                raise Refused(f'The buoy mark (起動浮標) is on the portrait of slot {marks.find_buoy(small)} and the board is the dimmed board of a buoy move: the move must start on that portrait '
+                              '(drag.py --start-portrait N, plan made with --touch-route --start-portrait N --portrait-colour L). No touch.')
+            return
         slot = marks.find_buoy(small)
         if slot != self.start_portrait:
             raise Refused(f'The move starts on the portrait of slot {self.start_portrait}, but the buoy mark (起動浮標) is '

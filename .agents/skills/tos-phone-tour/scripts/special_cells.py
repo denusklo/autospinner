@@ -468,16 +468,27 @@ class PreTouch:
             raise Refused('The eye-badge cells changed between the captures of this gate (first '
                           + (badge_kind.cells_text(was) or 'none') + ', now ' + (badge_kind.cells_text(set(seen_now[0])) or 'none')
                           + (' and refused ' + badge_kind.cells_text(set(badges.refused)) if badges.refused else '') + '). No touch.')
-        spots = {}   # GO/END cells whose refused or unsure badge reading the plan colour covers
+        spots = {}   # GO/END cells (and the neighbours of END) whose refused or unsure badge reading the plan colour covers
+        # Work order 93 (item 1): GO or END on this cell is a KNOWN second mark when the route runs from GO to END (known_marks checked that before this point). The badge reader
+        # refuses such a cell for the mark itself ('END mark': the red sparks dirty the colour vote; 'GO tag': the white glyph does). It is accepted as the plan's colour when the
+        # reason of the refusal is the mark of THAT cell, the reader flags no other mark on it and the plan's letter is one of the two candidate colours. This holds on every
+        # board (m377: one eye-badge rune on an ordinary board, END on it, Dark/Fire; the old rule needed 20 badge cells). The sparks spill over the border: the (up to) 8 neighbours
+        # of END keep the ordinary rule (a confident colour, the plan letter equal), but a neighbour whose ONLY reason is 'END mark' (the spill) is accepted on the same terms as
+        # END when the board is a badge board. Nothing else changes: another reason, a plan letter that is no candidate, a second mark on the cell stay refused.
+        end_cell = tuple(found.end) if found.end else None
+        go_cell = tuple(found.go) if found.go else None
+        near_end = lambda cell: end_cell is not None and cell != end_cell and max(abs(cell[0] - end_cell[0]), abs(cell[1] - end_cell[1])) == 1   # noqa: E731
         for cell, (names, why) in sorted({**unsure, **badges.refused}.items(), key=lambda t: (t[0][1], t[0][0])):
-            if found.end and cell == tuple(found.end) and cell in self.go_end_cells and cell not in self.position_cells:
+            marked = (cell == end_cell and 'END mark' in why) or (cell == go_cell and 'GO tag' in why)
+            spill = near_end(cell) and 'END mark' in why and 'GO tag' not in why
+            if (marked or spill) and cell not in self.position_cells and (spill or cell in self.go_end_cells):
                 planned = self.letters.get(cell)
                 candidates = {badge_kind.LETTER.get(n) for n in names.split('/')}
                 labels = [label for x, y, label in self._flagged if (x, y) == cell]
-                if len(badges.accepted) < BADGE_BOARD_MIN or 'END mark' not in why or any(not re.fullmatch(BADGE_FLAG, label) for label in labels):
+                if any(not re.fullmatch(BADGE_FLAG, label) for label in labels) or (spill and len(badges.accepted) < BADGE_BOARD_MIN):
                     continue   # not the one case that is known: the ordinary refusal below names it
                 if planned is None or planned not in candidates:
-                    raise Refused(f'The END cell {cell[0]},{cell[1]} has a badge reading {names} ({why}) and the plan colour '
+                    raise Refused(f'The {"END" if cell == end_cell else "GO" if cell == go_cell else "END-neighbour"} cell {cell[0]},{cell[1]} has a badge reading {names} ({why}) and the plan colour '
                                   f'{planned or "(none)"} is not one of the candidates. No touch.')
                 spots[cell] = planned
         if (self.position_cells | set(spots)) & (set(badges.refused) | set(unsure)):

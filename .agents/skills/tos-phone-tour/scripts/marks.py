@@ -138,14 +138,69 @@ def spike_runs(frame):
     return out
 
 
+# Work order 93 (item 1): the END mark seen from the red sparks alone. The ring test above counts narrow runs on one circle (radius 43 to 52) and misses the sparks of 2026-12-16
+# when they are few or lie over a neighbour (m355 on a Light rune: 5 runs, m399 on a glass rune: 8 runs but 6 on the neighbour, m158 and m400: 4 and 5 runs). The sparks are bright
+# red SLIVERS that point away from the rune: a connected red component (area 6 to 600 px, length at least 2 times its width) whose long axis points at the cell centre (cosine at
+# least SPARK_COS), whose centroid is 30 to 70 px from that centre and which does not come nearer than 26 px to it (a Fire rune, a flame badge, a burn overlay and a heart are
+# blobs or sit inside the disc). The sparks of a neighbour that spill over the border point at THEIR centre, so they count for the END cell, not for the neighbour (m400: END 7,
+# the neighbour 2). Measured on the 22 frames of 諸神 (b/) with a GO tag and a known END: END cell 4 to 16 sparks, the best other cell 1 to 4; on the 208 frames without a GO tag
+# (frost, burn, grid, shocked, flame badges, the 虛之印記 flower, GO sparks) no frame has a best cell above 6 and every one of those has a second cell at the same count (a tie).
+SPARK_MIN = 4
+SPARK_COS = 0.85
+SPARK_ELONG = 2.0
+SPARK_AREA = (6, 600)
+SPARK_RADIUS = (30, 70)
+SPARK_INNER = 26
+
+
+def spark_scores(frame):
+    """Per cell, the number of red sparks (slivers pointing at the cell centre). 5x6 array of ints."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., i].astype(int) for i in range(3))
+    red = (((h <= 8) | (h >= 170)) & (s >= 110) & (v >= 190)).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(red, connectivity=8)
+    centres = np.array([[x*90 + 45, y*90 + 45] for y in range(5) for x in range(6)], float)
+    out = np.zeros(30, int)
+    for i in range(1, count):
+        if not SPARK_AREA[0] <= stats[i, cv2.CC_STAT_AREA] <= SPARK_AREA[1]:
+            continue
+        ys, xs = np.nonzero(labels[stats[i, cv2.CC_STAT_TOP]:stats[i, cv2.CC_STAT_TOP] + stats[i, cv2.CC_STAT_HEIGHT],
+                                   stats[i, cv2.CC_STAT_LEFT]:stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH]] == i)
+        pts = np.stack([xs + stats[i, cv2.CC_STAT_LEFT], ys + stats[i, cv2.CC_STAT_TOP]], 1).astype(float)
+        mid = pts.mean(0)
+        weights, vectors = np.linalg.eigh(np.cov((pts - mid).T))
+        if weights[1] < 1e-6 or np.sqrt(weights[1] / max(weights[0], 1e-3)) < SPARK_ELONG:
+            continue
+        axis = vectors[:, 1]
+        offsets = mid - centres
+        radius = np.hypot(offsets[:, 0], offsets[:, 1])
+        for k in np.flatnonzero((radius >= SPARK_RADIUS[0]) & (radius <= SPARK_RADIUS[1])):
+            if abs(float(offsets[k] @ axis)) / radius[k] >= SPARK_COS and np.hypot(*(pts - centres[k]).T).min() >= SPARK_INNER:
+                out[k] += 1
+    return out.reshape(5, 6)
+
+
 def find_end(frame):
+    """(x, y) of the END mark or None. The sparks test (spark_scores) decides: at least SPARK_MIN sparks, at least 2 more than any other cell and at least twice
+    as many. The ring test of work order 44 is the second opinion for a frame that the sparks test does not decide; when both name a cell they must name the same one."""
+    sparks = spark_scores(frame)
+    order = np.argsort(sparks, axis=None)[::-1]
+    best, second = int(sparks.flat[order[0]]), int(sparks.flat[order[1]])
+    by_sparks = None
+    if best >= SPARK_MIN and best >= second + 2 and best >= 2*second:
+        y, x = np.unravel_index(order[0], sparks.shape)
+        by_sparks = (int(x), int(y))
     runs = spike_runs(frame)
     order = np.argsort(runs, axis=None)[::-1]
     best, second = int(runs.flat[order[0]]), int(runs.flat[order[1]])
-    if best < END_MIN or best < END_RATIO * max(second, 1):
+    by_ring = None
+    if best >= END_MIN and best >= END_RATIO * max(second, 1):
+        y, x = np.unravel_index(order[0], runs.shape)
+        by_ring = (int(x), int(y))
+    if by_sparks and by_ring and by_sparks != by_ring:
         return None
-    y, x = np.unravel_index(order[0], runs.shape)
-    return int(x), int(y)
+    return by_sparks or by_ring
 
 
 def skull_score(frame, x, y):

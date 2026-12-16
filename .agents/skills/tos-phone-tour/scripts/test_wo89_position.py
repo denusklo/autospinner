@@ -189,12 +189,13 @@ class GateReplay(unittest.TestCase):
             first = run(pre.preflight)
             return first, [run(lambda name=name: pre.veto(raw_frame(here / name))) for name in lives], pre
 
-    def test_diva_w1_m90_dim_capture_is_refused_not_passed(self):
-        """Review 89 round 2 (H1): in the dim phase the badge of 0,4 is unsure (Badge?Water/Dark). The hue of marks.py must not judge it: refused, nothing is sent."""
+    def test_diva_w1_m90_dim_capture_passes_when_an_earlier_capture_read_the_badge(self):
+        """Review 89 round 2 (H1): in the dim phase the badge of 0,4 is unsure (Badge?Water/Dark). The hue of marks.py must not judge it. Work order 93 (item 5, issue #8): the cell
+        is judged over ALL captures of the gate: the reference read the badge of 0,4 with confidence (Water), the dim capture did not, no capture read another colour and the plan
+        letter is Water: it passes (test_wo93_position.py replays the seven sends). Before: refused ('another mark' / 'no confident badge colour on this capture')."""
         first, lives, pre = self.gate('m90.plan', 'cd90b.ref.raw', ['drag-gate-1797320430116221200.raw'])
-        self.assertEqual(first, 'ok')
-        self.assertIn('0,4', lives[0])
-        self.assertTrue('another mark' in lives[0] or 'no confident badge colour' in lives[0], lives[0])
+        self.assertEqual((first, lives), ('ok', ['ok']))
+        self.assertTrue(any('read with confidence on an earlier capture' in n for n in pre.notes))
 
     def test_run_2_w1_hidden_badge_phase_refuses_the_right_and_the_wrong_plan_alike(self):
         """Review 89 round 2 (H1): drag-gate-1797325089179714500.raw (m110): no badge reading at 0,4, the node reader says Water, marks.base_colour says Light. Before the fix the RIGHT
@@ -208,20 +209,22 @@ class GateReplay(unittest.TestCase):
         for name, plan_text in (('right', text), ('wrong', wrong)):
             with self.subTest(plan=name):
                 first, lives, _ = self.gate('m110.plan', frame, [frame], plan_text=plan_text)
-                self.assertIn('no confident badge colour', first)
-                self.assertIn('no confident badge colour', lives[0])
+                self.assertEqual(first, 'ok')   # work order 93: a cell that this capture cannot read stays PENDING in the preflight; the veto decides
+                self.assertIn('no confident badge colour in any capture', lives[0])   # no capture read the cell: refused for the right and the wrong plan alike
 
-    def test_a_dim_reference_is_refused_and_not_passed_silently(self):
-        """Review 89 round 2 (M1): cd130.ref.raw (run 3): the node reader stopped on the REFERENCE, 0 badge cells. Before: preflight ok, and a dim live capture passed too."""
+    def test_a_dim_reference_no_longer_stops_the_reader(self):
+        """Review 89 round 2 (M1): cd130.ref.raw (run 3): the node reader stopped on the REFERENCE, 0 badge cells (puzzle_outline_uncertain). Work order 93 (item 5): the reader sees both bracket
+        cells now (phone/puzzle-outline.js: the dim rule of marks.py), so nothing stops it and the gate judges the cells over the captures."""
         first, lives, _ = self.gate('m130.plan', 'cd130.ref.raw', ['drag-gate-1797320399235565500.raw'])
-        self.assertIn('The cell reader stopped on this capture (ABORT=puzzle_outline_uncertain', first)
-        self.assertIn('The cell reader stopped on this capture', lives[0])
+        self.assertNotIn('The cell reader stopped', first)
+        self.assertNotIn('The cell reader stopped', lives[0])
+        self.assertEqual((first, lives), ('ok', ['ok']))
 
-    def test_diva_w1_m90_reader_abort_in_the_dimmest_phase_still_refuses(self):
-        """NOT opened: at the dimmest phase the node reader stops (ABORT=puzzle_outline_uncertain), no cell is read. The gate refuses (the operator captures again)."""
+    def test_diva_w1_m90_dimmest_phase_is_read_now(self):
+        """Opened by work order 93 (item 5): at the dimmest phase the node reader used to stop (ABORT=puzzle_outline_uncertain, no cell read). It reads the board now (the brackets own their
+        glow lines); the cell 0,4 is judged by the captures of the gate."""
         first, lives, pre = self.gate('m90.plan', 'cd90b.ref.raw', ['drag-gate-1797320399235565500.raw'])
-        self.assertEqual(first, 'ok')
-        self.assertIn('The cell reader stopped on this capture (ABORT=puzzle_outline_uncertain', lives[0])   # work order 89 item 7 names the reason (before: 'badge cells changed ... now none')
+        self.assertEqual((first, lives), ('ok', ['ok']))
 
     def test_gods_w9_m44_position_cells_with_a_confident_badge(self):
         first, lives, pre = self.gate('m44.plan', 'c44.ref.raw', ['drag-gate-1797283579024756200.raw', 'drag-gate-1797283619253754400.raw'])

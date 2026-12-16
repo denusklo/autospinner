@@ -84,7 +84,7 @@ class Bloodbath(unittest.TestCase):
 @unittest.skipIf(B is None or not (B / 'drag-gate-1797320399235565500.raw').is_file() or not (SHOTS.parent / 'datasets' / 'review' / 'labels.csv').is_file(),
                  'the recordings of 2026-12-15 and the review store are not on this machine')
 class ReaderStopped(unittest.TestCase):
-    def test_a_capture_without_cells_says_why(self):
+    def test_the_dim_capture_is_read_now_where_it_used_to_stop_the_reader(self):
         review = SHOTS.parent / 'datasets' / 'review'
         old = os.environ.get('TOS_CELLS_DATA')
         os.environ['TOS_CELLS_DATA'] = str(review.parent / 'cells')
@@ -98,16 +98,17 @@ class ReaderStopped(unittest.TestCase):
                 ref.write_bytes(cv2.cvtColor(raw_frame(B / 'cd90b.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
                 pre = special_cells.PreTouch(ref, review=review, inspector=special_cells.inspect, badger=special_cells.badges_of, plan_text=text)
                 pre.preflight()
-                with self.assertRaises(special_cells.Refused) as caught:
-                    pre.veto(raw_frame(B / 'drag-gate-1797320399235565500.raw'))
+                # Work order 93 (item 5): the reader sees both bracket cells on this dim capture now (phone/puzzle-outline.js dim rule), so it no longer stops with
+                # puzzle_outline_uncertain; the veto passes because the reference read the badge colour of 0,4 with confidence (test_wo93_position.py).
+                pre.veto(raw_frame(B / 'drag-gate-1797320399235565500.raw'))
+                caught = None
         finally:
             special_cells.inspect = patched
             if old is None:
                 os.environ.pop('TOS_CELLS_DATA', None)
             else:
                 os.environ['TOS_CELLS_DATA'] = old
-        self.assertIn('ABORT=puzzle_outline_uncertain', str(caught.exception))   # before: 'The eye-badge cells changed between the captures ... now none'
-        self.assertIn('Capture again', str(caught.exception))
+        self.assertIsNone(caught)   # before work order 93: Refused 'ABORT=puzzle_outline_uncertain ... Capture again' (and before 89: 'The eye-badge cells changed between the captures ... now none')
 
 
 if __name__ == '__main__':

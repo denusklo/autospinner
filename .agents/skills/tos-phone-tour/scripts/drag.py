@@ -393,13 +393,18 @@ def take_start_portrait_option(args):
     return args[:i] + args[i + 2:], int(args[i + 1])
 
 
-PORTRAIT_X = lambda slot: 90 + 180 * (slot - 1)   # noqa: E731 - native coordinates: the portrait of slot N and the column N-1 share this x
-PORTRAIT_LEAD_Y = (1090, 1125, 1160, 1195, 1230)   # the touch-down on the portrait, then straight down to the board (the proven sends m392 slot 4 and m396 slot 6 of 2026-12-16)
+PORTRAIT_LEAD_STEPS = (0, 35, 70, 105, 140)   # the finger goes straight down from the portrait in 35 px steps (the proven sends m392 slot 4 and m396 slot 6 of 2026-12-16: y 1090 to 1230)
+
+
+def PORTRAIT_X(slot):
+    """Screen x of the portrait of team SLOT; it is also the x of the board column SLOT-1 (the layout says so: portraits.centers_x)."""
+    return layout.load().portrait_center(slot)[0]
 
 
 def portrait_lead(slot):
-    """The points of the finger from the portrait of SLOT down to the top of the board (native coordinates)."""
-    return tuple((PORTRAIT_X(slot), y) for y in PORTRAIT_LEAD_Y)
+    """The points of the finger from the portrait of SLOT down to the top of the board (native coordinates, from the layout)."""
+    x, y = layout.load().portrait_center(slot)
+    return tuple((x, y + step) for step in PORTRAIT_LEAD_STEPS)
 
 
 def start_portrait_plan(text, slot, path):

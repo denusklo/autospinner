@@ -212,8 +212,11 @@ def portraits(frame):
             continue
         cx = a + 82
         patch = frame[1343 + dy:1370 + dy, max(0, cx - 25):cx + 25]
-        selected = bool(patch.size and int(patch.max(axis=2).max()) > 120)
-        out.append(dict(cx=cx, cy=1260, x0=a, selected=selected, cut=False))
+        bright = (patch.max(axis=2) > 120) if patch.size else np.zeros((1, 1), bool)
+        selected = bool(bright.any())
+        # the centre of the gold marker under the portrait: a stable anchor (the left edge of the art moves 2 to 3 px with the column threshold)
+        mx = int(max(0, cx - 25) + np.where(bright.any(axis=0))[0].mean()) if selected else None
+        out.append(dict(cx=cx, cy=1260, x0=a, selected=selected, cut=False, mx=mx))
     return out
 
 
@@ -224,7 +227,8 @@ def icon_count(frame, portrait=None):
         portrait = next((q for q in portraits(frame) if q['selected']), None)
     if portrait is None:
         return None
-    xa, xb = portrait['x0'] + 164 + 8, min(1040, portrait['x0'] + 164 + 120)
+    anchor = portrait.get('mx') or portrait['cx']   # centre of the portrait; its right edge is 82 px further, the icons start 12 px after it
+    xa, xb = anchor + 82 + 12, min(1040, anchor + 82 + 125)
     sub = frame[1165:1340, xa:xb].astype(np.int16)
     if sub.size == 0:
         return 0
@@ -232,7 +236,17 @@ def icon_count(frame, portrait=None):
     mask = (np.abs(sub - bg).max(axis=2) > 45).astype(np.uint8)
     mask = cv2.dilate(mask, np.ones((7, 7), np.uint8))
     n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
-    return sum(1 for i in range(1, n) if st[i][4] >= 700)
+    comps = sorted(((int(st[i][0]), int(st[i][1]), int(st[i][2]), int(st[i][3])) for i in range(1, n) if st[i][4] >= 700), key=lambda c: (c[0] // 30, c[1]))
+    count = 0
+    prev = None
+    for x, y, w, h in comps:
+        # an icon with a label under it (the `>=20 COM` icon) comes as two pieces, each shorter than an icon (about 50 px): one icon
+        if prev and h < 40 and prev[3] < 40 and abs(x - prev[0]) <= 12 and 0 <= y - (prev[1] + prev[3]) <= 12:
+            prev = None
+            continue
+        count += 1
+        prev = (x, y, w, h)
+    return count
 
 
 def view_equal(a, b, region=None, tol=0.002):
@@ -757,6 +771,9 @@ def clean_title(title):
     return out
 
 
+R_TOP, R_BOTTOM = 1480, 1958   # the rows of a skill crop stay inside the skill list (and its edge)
+
+
 def number_rings(lines):
     """Circled numbers: the recogniser reads the ring badly (① comes back as ① or 1, ② as 2 or ?), and the rows of one skill are numbered in order. The k-th ring
     of the skill is the k-th circled number; a ring whose own reading is a different digit is named in the returned flags."""
@@ -814,7 +831,12 @@ def finish_skill(sk, known):
         # a text with no known partner is for the eye, always
         basis, conf = 'phone_ocr', 'unverified'
         flags.append('text not verified: no known text for this title; the OCR can drop a character without a low score')
-    return dict(title=shown_title, title_ocr=title_raw, title_known=bool(entries), text=kt['text'], text_ocr=ocr_text, basis=basis, source='phone',
+    by_shot = {}
+    for k, y in sk.get('marks', []):
+        lo, hi = by_shot.get(k, (y, y))
+        by_shot[k] = (min(lo, y), max(hi, y))
+    regions = [dict(shot=k, y1=max(R_TOP, lo - 45), y2=min(R_BOTTOM, hi + 45)) for k, (lo, hi) in sorted(by_shot.items())]
+    return dict(title=shown_title, title_ocr=title_raw, regions=regions, title_known=bool(entries), text=kt['text'], text_ocr=ocr_text, basis=basis, source='phone',
                 confirmed_by=kt['source'] if kt['status'] == 'confirmed' else None, known=kt['known'] if kt['status'] == 'differs' else None,
                 known_similarity=kt['similarity'], confidence=conf, min_line_score=round(min(scores), 3), fixes=fixes,
                 lines=[dict(glyph=ln.glyph, text=ln.text, raw=ln.raw, score=round(ln.score, 3)) for ln in lines], flags=flags,
@@ -831,13 +853,14 @@ def skills_of(items, known):
             phases.append(current_phase)
             current = None
         elif it.kind == 'skill':
-            current = dict(title=re.sub(r'\s+', '', it.text), title_score=round(it.score, 3), expanded=it.expanded, line_items=[], tri_x=it.tri_x)
+            current = dict(title=re.sub(r'\s+', '', it.text), title_score=round(it.score, 3), expanded=it.expanded, line_items=[], tri_x=it.tri_x, marks=[(it.shot, it.y)])
             (current_phase['skills'] if current_phase else top).append(current)
         elif it.kind == 'line':
             if current_phase is not None and (current is None or it.line.box[0] < current['tri_x'] - 5):
                 current_phase['note_items'].append(it)
             elif current is not None:
                 current['line_items'].append(it)
+                current['marks'].append((it.shot, it.y))
             else:
                 flags.append(f'text before the first header (document y {it.doc_y})')
     for ph in phases:

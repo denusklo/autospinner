@@ -95,7 +95,7 @@ class FakeStage:
 
     def _max_outer(self):
         total = sum(BLOCK if i == self.open_wave else ROW for i in range(len(self.waves)))
-        return max(0, total - (1958 - TOP) + 30)
+        return max(0, total - 804)   # the closing ornament of the list ends at y 1800
 
     def _enemy(self, wi=None):
         wi = self.open_wave if wi is None else wi
@@ -193,6 +193,10 @@ class FakeStage:
             meta['bands'][y] = w.label
             if i == self.open_wave:
                 self._draw_wave(img, meta, i, y)
+        end = ys[-1] + (BLOCK if len(self.waves) - 1 == self.open_wave else ROW)
+        if R.PANEL[1] <= end <= R.PANEL[3] - 70:   # the ornament that closes the list: a rule and an arrow-like mark, no label
+            self._rect(img, 100, end, 1000, end + 2, (195, 195, 195))
+            self._rect(img, 975, end + 18, 1006, end + 26, (240, 240, 240))
         out = img.view(SimFrame)
         out.meta = meta
         return out

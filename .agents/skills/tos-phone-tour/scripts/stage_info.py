@@ -20,7 +20,7 @@ and a capture follows each (wait for a stable frame, no long fixed sleeps). Text
 scroll. The OCR runs in a second thread while the walk goes on. Numbers are read from at least two captures and must agree.
 
 EXIT: 0 done, 2 usage, 3 stopped on an unknown screen or a refused input (see the last line of taps.log: an input is logged BEFORE it is sent), 4 the walk did not converge
-(limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 the waves read differ from --expect-waves.
+(limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 waves can be missing (a row seen and not read, a gap in the WAVE numbers, the end of the list not proven, a count that differs from --expect-waves).
 Output (in --out): STAGE-INFO.json, STAGE-INFO.md, NEEDS-LOOK.md (crops of what needs the eye), WIKI-DIFF.md (with --wiki), taps.log, frames/, crops/.
 """
 import argparse
@@ -335,6 +335,7 @@ class Walker:
         self.futures = []
         self.waves = []
         self.flags = []
+        self.blocking = []     # reasons why waves can be missing: the walk then ends with exit 6, never 0
         self.labels_seen = set()
         self.typical_dy = 230   # how far a full inner swipe scrolls the list (learned on the first long list)
         self.done = set()
@@ -356,6 +357,11 @@ class Walker:
         self.flags.append(text)
         self.say('FLAG ' + text)
 
+    def _block(self, text):
+        """A reason why a wave may be missing: written as a flag and ends the walk with exit 6."""
+        self.blocking.append(text)
+        self._note('BLOCKING: ' + text)
+
     def enter(self):
         shot = self.p.look()
         if shot.screen == 'team_tab':
@@ -371,23 +377,52 @@ class Walker:
         x1, y1, x2, y2, ms = INNER_SWIPE
         return self.p.swipe(x1, y1, x2, y2, ms, why)
 
-    def swipe_outer(self, shot, down=False):
+    def swipe_outer(self, shot, down=False, start=None):
         """Scroll the list of waves. Start on a collapsed wave row when one is in view (it never holds a skill list), else on the portrait row of the open wave at the top."""
         bs = [b for b in R.bands(shot.frame) if not b['expanded']]
         y0 = (max(b['y'] for b in bs) + 30) if bs else OUTER_START
         y0 = min(max(y0, 1100), 1920)   # at least 90 px of swipe
+        if start is not None and not down:
+            y0 = start
         if down:
-            return self.p.swipe(540, min(y0, 1300), 540, min(y0, 1300) + 500, 600, 'scroll the wave list down')
+            y1 = start if start is not None else min(y0, 1300)
+            return self.p.swipe(540, y1, 540, y1 + 500, 600, 'scroll the wave list down')
         return self.p.swipe(540, y0, 540, max(1010, y0 - 600), 600, 'scroll the wave list')
 
+    OUTER_ALTS = (1100, 1700, 1900)   # other starts of a swipe up on the wave list (an open wave may hold its skill list under 1290)
+    TOP_STARTS = (1290, 1060)   # where a swipe down starts when no closed wave row is in view: the portrait row of an open wave, or the strip above its skill list
+
     def outer_to_top(self):
+        """Scroll the wave list to its top and PROVE it: a swipe down that moves nothing is the top only when a wave row sits at y 996. A start with the open wave above the view
+        (its skill list under the first start point) is tried from the other start points; when no swipe moves the list and no row is at 996 the walk stops (exit 4): no reading
+        starts in the middle of the list."""
         shot = self.p.look()
-        for _ in range(8):
-            nxt = self.swipe_outer(shot, down=True)
-            if R.view_equal(shot.frame, nxt.frame):
-                return nxt
-            shot = nxt
-        return shot
+        for _ in range(12):
+            moved = False
+            starts = [None] + [y for y in self.TOP_STARTS]
+            for start in starts:
+                nxt = self.swipe_outer(shot, down=True, start=start)
+                if not R.view_equal(shot.frame, nxt.frame):
+                    shot, moved = nxt, True
+                    break
+                shot = nxt
+                if self.row_at_top(shot):
+                    return shot
+            if not moved:
+                raise StopWalk(EXIT_LIMIT, 'STOP the wave list cannot be scrolled to its top (no swipe moves it and no wave row is at the top): nothing is read; scroll it to the top by hand')
+        raise StopWalk(EXIT_LIMIT, 'STOP the top of the wave list was not reached after 12 swipes')
+
+    @staticmethod
+    def row_at_top(shot):
+        return any(abs(b['y'] - BAND_TOP) <= 10 for b in R.bands(shot.frame))
+
+    def end_proven(self, shot):
+        """The last view of the wave list is the END: the ornament that closes the list is in view (a rule that is no wave row: it reads as nothing, low in the panel), or the
+        list is short and a further row would show (every row closed and 170 px free under the last one)."""
+        bs = R.bands(shot.frame)
+        if any(b['expanded'] and b['y'] > 1700 and self.r.band_label(shot.frame, b['y']) == '?' for b in bs):
+            return True
+        return bool(bs) and all(not b['expanded'] for b in bs) and max(b['y'] for b in bs) + 170 <= 1940
 
     # -- waves
     def top_band(self, shot):
@@ -415,30 +450,36 @@ class Walker:
             if self.open_next_band(self.p.look()) is None:
                 break
         else:
-            self._note(f'stopped at the limit of {self.max_waves} waves')
+            self._block(f'stopped at the limit of {self.max_waves} waves (--max-waves): the rest of the list was not read')
         missing = sorted(self.labels_seen - self.done)
         if missing:
-            self._note('wave rows seen but not read: ' + ', '.join(missing))
+            self._block('wave rows seen but not read: ' + ', '.join(missing))
+        if not self.end_proven(self.p.last):
+            self._block('the end of the wave list is not proven (no closing ornament and no free space under the last row in the last view): a swipe that does not scroll looks the same')
+        numbers = sorted({int(m[1]) for w in self.waves for m in [re.match(r'WAVE (\d+)$', w['label'])] if m})
+        if numbers and numbers != list(range(numbers[0], numbers[-1] + 1)):
+            self._block(f'the WAVE numbers read have a gap: {numbers}')
         if self.expect_waves is not None and len(self.waves) != self.expect_waves:
-            self._note(f'{len(self.waves)} wave(s) read, {self.expect_waves} expected (--expect-waves): a wave is missed or the list did not scroll')
-        elif self.expect_waves is None:
-            self._note(f'{len(self.waves)} wave(s) read; the end of the list is two equal captures, with no count to check it against: compare with the battle count of the stage row (--expect-waves N)')
+            self._block(f'{len(self.waves)} wave row(s) read, {self.expect_waves} expected (--expect-waves counts the ROWS of the wave list; a RANDOM row is one row)')
+        self._note(f'{len(self.waves)} wave row(s) read; rows seen: {", ".join(sorted(self.labels_seen))}')
         self.finish()
 
     def open_next_band(self, shot):
         """Open the next wave row that is not read yet (scrolling the list when needed). The shot of the open wave, or None at the end of the list."""
-        last = None
         for _ in range(14):
             for b in sorted(R.bands(shot.frame), key=lambda b: b['y']):
                 if b['expanded']:   # a wave that is open and not read (a stopped walk): bring it to the top
                     label = self.r.band_label(shot.frame, b['y'])
                     if label == '?':
+                        if abs(b['y'] - BAND_TOP) <= 10:   # the closing ornament is never up here: an open wave row that reads as nothing
+                            raise StopWalk(EXIT_LIMIT, 'STOP an open wave row at the top of the list could not be read: look at the screen')
                         continue
                     self.labels_seen.add(label)
                     if label not in self.done:
                         shot = self.bring_to_top(shot)
                         if self.top_band(shot) is not None:
                             return shot
+                        raise StopWalk(EXIT_LIMIT, f'STOP the open wave {label} could not be brought to the top (it is not read yet): scroll the list by hand and resume')
                     continue
                 label = self.r.band_label(shot.frame, b['y'])
                 if label == '?':
@@ -451,10 +492,16 @@ class Walker:
                 if self.top_band(shot) is None:
                     raise StopWalk(EXIT_LIMIT, f'STOP {label} did not open at the top of the list')
                 return shot
-            if last is not None and R.view_equal(last.frame, shot.frame):
-                return None
-            last = shot
-            shot = self.swipe_outer(shot)
+            nxt = self.swipe_outer(shot)
+            if R.view_equal(shot.frame, nxt.frame) and not self.end_proven(nxt):
+                # nothing moved and this is not the end: the swipe may have started inside the skill list of the open wave. Try the other start points.
+                for start in self.OUTER_ALTS:
+                    nxt = self.swipe_outer(shot, start=start)
+                    if not R.view_equal(shot.frame, nxt.frame):
+                        break
+            if R.view_equal(shot.frame, nxt.frame):
+                return None   # the caller asks end_proven(): without proof the walk ends with exit 6
+            shot = nxt
         raise StopWalk(EXIT_LIMIT, 'STOP no further wave row found after 14 scrolls')
 
     def bring_to_top(self, shot):
@@ -746,16 +793,16 @@ def needs_look(waves):
                 base = f'{w["label"]} enemy {e["index"]}' + (f' bar {b["bar"]}' if b.get('bar') else '')
                 for why in b.get('stats_flags', []):
                     if 'read once' in why or 'not read' in why or 'disagree' in why:
-                        out.append(dict(where=base, what='numbers: ' + why, kind='stats', frames=b.get('sticky_frames')))
+                        out.append(dict(where=base, what='numbers: ' + why, kind='stats', frames=b.get('sticky_frames'), crop=b.get('crop')))
                 for f in b.get('flags', []):
-                    out.append(dict(where=base, what=f, kind='bar', frames=b.get('frames')))
+                    out.append(dict(where=base, what=f, kind='bar', frames=b.get('frames'), crop=b.get('crop')))
                 for ph in b.get('phases') or []:
                     for sk in ph['skills']:
                         if sk['needs_look']:
-                            out.append(dict(where=base, what=f'{sk["title"]}: ' + '; '.join(sk['flags']), kind='skill', title=sk['title'], frames=b.get('frames')))
+                            out.append(dict(where=base, what=f'{sk["title"]}: ' + '; '.join(sk['flags']), kind='skill', title=sk['title'], frames=b.get('frames'), crop=sk.get('crop')))
                 for sk in b.get('skills') or []:
                     if sk['needs_look']:
-                        out.append(dict(where=base, what=f'{sk["title"]}: ' + '; '.join(sk['flags']), kind='skill', title=sk['title'], frames=b.get('frames')))
+                        out.append(dict(where=base, what=f'{sk["title"]}: ' + '; '.join(sk['flags']), kind='skill', title=sk['title'], frames=b.get('frames'), crop=sk.get('crop')))
             for f in e.get('flags', []):
                 out.append(dict(where=f'{w["label"]} enemy {e["index"]}', what=f, kind='enemy', frames=None))
         for f in w.get('flags', []):
@@ -880,32 +927,55 @@ def _title(x):
     return t if t.startswith('【') else f'【{t}】'
 
 
+def _slug(text):
+    return re.sub(r'[^0-9A-Za-z]+', '-', text).strip('-')[:40] or 'x'   # ASCII only: cv2.imwrite cannot write a CJK path on Windows (it returns False)
+
+
+def _write_png(path, image):
+    ok, buf = cv2.imencode('.png', image)
+    if not ok:
+        raise ValueError(f'cannot encode {path}')
+    Path(path).write_bytes(buf.tobytes())
+
+
 def write_crops(out_dir, waves):
-    """Crops of what needs the eye: the frame region of every flagged skill (the whole inner list of its frames, cut to the skill rows)."""
+    """One crop per entry for the eye, written into the entry (`crop`, a path under the run folder). A skill: its own rows, cut from the view(s) in which the rows were read
+    (`regions`: view number, y range; several views are stacked). A bar: the portrait block and the numbers of its first capture."""
     out = Path(out_dir)
     (out / 'crops').mkdir(exist_ok=True)
     made = []
-    for n, item in enumerate(needs_look(waves), 1):
-        frames = item.get('frames') or []
-        if not frames:
-            continue
-        path = out / 'frames' / frames[0]
-        if not path.exists():
-            continue
-        img = cv2.imread(str(path))
-        crop = img[1380:1950, 40:1040]
-        name = f'crops/look-{n:02d}.png'
-        cv2.imwrite(str(out / name), crop)
-        item['crop'] = name
-        made.append(name)
+    for w in waves:
+        for e in w['enemies']:
+            for b in e['bars']:
+                tag = f'{_slug(w["label"])}-e{e["index"]}-b{b.get("bar") or 1}'
+                frames = b.get('frames') or []
+                for i, sk in enumerate([s for ph in b.get('phases') or [] for s in ph['skills']] + list(b.get('skills') or []), 1):
+                    if not sk.get('needs_look'):
+                        continue
+                    parts = []
+                    for r in sk.get('regions') or []:
+                        if r['shot'] < len(frames) and (out / 'frames' / frames[r['shot']]).exists():
+                            img = cv2.imread(str(out / 'frames' / frames[r['shot']]))
+                            parts.append(img[r['y1']:r['y2'], 40:1040])
+                    if not parts:
+                        continue
+                    name = f'crops/{tag}-s{i}.png'
+                    _write_png(out / name, np.vstack(parts) if len(parts) > 1 else parts[0])
+                    sk['crop'] = name
+                    made.append(name)
+                sticky = b.get('sticky_frames') or []
+                if sticky and (out / 'frames' / sticky[0]).exists() and (b.get('flags') or [x for x in b.get('stats_flags', []) if 'read once' in x or 'disagree' in x or 'not read' in x]):
+                    name = f'crops/{tag}-numbers.png'
+                    _write_png(out / name, cv2.imread(str(out / 'frames' / sticky[0]))[1150:1520, 40:1040])
+                    b['crop'] = name
+                    made.append(name)
     return made
 
 
 def write_outputs(out_dir, stage, waves, flags, wiki=None):
     out = Path(out_dir)
+    write_crops(out, waves)   # first: the crop path is written into the entries that needs_look() lists
     data = build_json(stage, waves)
-    look = needs_look(waves)
-    write_crops(out, waves)
     look = needs_look(waves)
     data['needs_look'] = look
     data['walk_flags'] = flags
@@ -928,7 +998,7 @@ def main(argv=None, device=None, reader=None):
     ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
     ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
     ap.add_argument('--max-waves', type=int, default=40)
-    ap.add_argument('--expect-waves', type=int, help='the number of battles of the stage row (戰鬥 n): a different count of waves read is flagged and ends with exit 6')
+    ap.add_argument('--expect-waves', type=int, help='optional: the number of ROWS of the wave list that you count by eye (a RANDOM row is one row; not the battle count). The tool also counts its own: every row it sees must be read, the WAVE numbers must have no gap, and the end of the list must be proven; else exit 6')
     ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
     ap.add_argument('--fast', action='store_true', help='one capture per look instead of two equal ones (faster, trusts --settle; use after a supervised run)')
     ap.add_argument('--stage', default='stage', help='name of the stage for the output')
@@ -967,7 +1037,8 @@ def main(argv=None, device=None, reader=None):
         total = time.perf_counter() - t0
         print(f'{len(waves)} wave(s), {sum(len(w["enemies"]) for w in waves)} enemy row(s), {len(look)} item(s) need a look; {total:.0f} s '
               f'({walker.p.actions} inputs); timings per wave: {walker.timings}')
-        if a.expect_waves is not None and len(waves) != a.expect_waves:
+        if walker.blocking:
+            print('STOP-FLAGS (exit 6): ' + ' | '.join(walker.blocking))
             return EXIT_COUNT
         return EXIT_OK
     except StopWalk as stop:

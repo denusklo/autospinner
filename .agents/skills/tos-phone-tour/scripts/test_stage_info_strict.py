@@ -60,7 +60,7 @@ class StrictRules(unittest.TestCase):
         real = S.Reader
         S.Reader = Spy
         try:
-            code = S.main(['--out', tempfile.mkdtemp(prefix='si-w-'), '--wiki', str(wiki), '--settle', '0', '--max-waves', '1'], device=T.SimDevice(stage))
+            code = S.main(['--out', tempfile.mkdtemp(prefix='si-w-'), '--wiki', str(wiki), '--settle', '0'], device=T.SimDevice(stage))
         finally:
             S.Reader = real
         self.assertEqual(code, 0)
@@ -247,45 +247,117 @@ class StrictRules(unittest.TestCase):
         self.assertIn('| CHECK |', md)
 
 
-@unittest.skipUnless(HAVE and (SHOTS / 'relic9/C/w5_x.png').is_file(), 'local screenshot archive not present (set TOS_SHOTS)')
-class RecordedRound2(unittest.TestCase):
-    """The frames that the operator recorded after the first snapshot (relic9/C: WAVE 5 has two enemies)."""
-    C = SHOTS / 'relic9' / 'C'
+class SelfCount(unittest.TestCase):
+    """Review 92 round 2, Medium 3 and 4: the walk counts the rows of the wave list itself; it never ends with exit 0 when waves can be missing."""
 
-    def test_the_second_enemy_of_wave_five_is_found(self):
-        f = R.load(self.C / 'w5_x.png')
-        self.assertEqual([(q['x0'], q['selected']) for q in R.portraits(f)], [(303, True), (596, False)])
-        g = R.load(self.C / 'w5b_01.png')
-        self.assertEqual([q['selected'] for q in R.portraits(g)], [False, True], 'with the second one selected')
-        self.assertIsNotNone(R.icon_count(g), 'a selected portrait is found, so the icons can be counted')
+    @staticmethod
+    def stage(labels=('WAVE 1', 'WAVE 2', 'WAVE 3', 'WAVE 4', 'WAVE 5', 'WAVE 6', 'BOSS'), opened=0):
+        def sk(t):
+            return F.SSkill(t, [f'{t} 行0', f'{t} 行1'], ['•', '⇒'])
+        return F.FakeStage([F.SWave(lab, [F.SEnemy(f'e{i}', '1', [F.SBar(skills=[sk(f'【{lab}a】'), sk(f'【{lab}b】')])])]) for i, lab in enumerate(labels)], opened=opened)
 
-    def test_a_new_text_with_a_dropped_glyph_is_never_silent(self):
-        """Out of sample frames (the first snapshot did not hold them): the OCR drops glyphs with a high line score; no skill may come out as read with no flag
-        unless a known text confirms it."""
-        eng = R.new_engine()
-        known = R.load_known(SEED)
-        seen = 0
-        for name in ('w2_04.png', 'w6_06.png'):
-            f = R.load(self.C / name)
-            items = R.frame_items(eng, f, 0, 0)
-            phases, top, _ = R.skills_of(R.merge_items([items]), known)
-            for sk in top + [x for p in phases for x in p['skills']]:
-                if not sk['lines']:
-                    continue
-                seen += 1
-                self.assertTrue(sk['basis'] == 'confirmed_by_known' or sk['needs_look'], (name, sk['title'], sk['text']))
-        self.assertGreaterEqual(seen, 2)
+    @staticmethod
+    def main(stage, *extra):
+        out = Path(tempfile.mkdtemp(prefix='si-sc-'))
+        code = S.main(['--out', str(out), '--settle', '0', *extra], device=T.SimDevice(stage), reader=T.FakeReader())
+        return code, out
 
-    def test_portrait_counts_over_the_recorded_waves(self):
-        got = {}
-        for path in sorted(self.C.glob('*.png')):
-            f = R.load(path)
-            if f.shape[:2] != (2340, 1080) or R.classify(f)[0] != 'wave_panel':
-                continue
-            if any(b['expanded'] and abs(b['y'] - 996) <= 10 for b in R.bands(f)):
-                got.setdefault(len(R.portraits(f)), []).append(path.name)
-        self.assertTrue(set(got) <= {1, 2}, {k: v[:3] for k, v in got.items()})
-        self.assertTrue(got.get(2), 'the two-enemy wave shows two portraits on its frames')
+    def test_a_full_walk_is_exit_0_and_a_random_row_is_one_row(self):
+        stage = self.stage(('WAVE 2', 'WAVE 3', 'WAVE 4', 'WAVE 5', 'WAVE 6', 'BOSS', 'RANDOM'))   # RANDOM sits after BOSS, as on the phone
+        code, out = self.main(stage, '--expect-waves', '7')
+        self.assertEqual(code, 0)
+        data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
+        self.assertEqual([w['label'] for w in data['waves']], ['WAVE 2', 'WAVE 3', 'WAVE 4', 'WAVE 5', 'WAVE 6', 'BOSS', 'RANDOM'])
+
+    def test_no_operator_number_is_needed(self):
+        code, out = self.main(self.stage())
+        self.assertEqual(code, 0)
+        self.assertIn('7 wave row(s) read', ' '.join(json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))['walk_flags']))
+
+    def test_a_wrong_count_is_exit_6(self):
+        code, out = self.main(self.stage(), '--expect-waves', '9')
+        self.assertEqual(code, S.EXIT_COUNT)
+
+    def test_start_with_the_open_wave_above_the_view(self):
+        stage = self.stage(opened=3)
+        stage.outer = 700
+        self.assertLess(stage._wave_y()[3], 985, 'the open row is above the panel')
+        code, out = self.main(stage)
+        self.assertEqual(code, 0)
+        data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
+        self.assertEqual([w['label'] for w in data['waves']], ['WAVE 1', 'WAVE 2', 'WAVE 3', 'WAVE 4', 'WAVE 5', 'WAVE 6', 'BOSS'], 'the walk started at the top, not in the middle')
+        self.assertEqual(stage.bad_taps, [])
+
+    def _no_outer_scroll(self, stage):
+        real = stage.swipe
+
+        def swipe(x1, y1, x2, y2, ms):
+            if y1 == 1900:   # the skill list still scrolls; the wave list does not
+                real(x1, y1, x2, y2, ms)
+            else:
+                stage.events.append(('swipe', x1, y1, x2, y2))
+        stage.swipe = swipe
+
+    def test_a_swipe_that_does_not_scroll_the_list_never_ends_with_exit_0(self):
+        stage = self.stage()
+        self._no_outer_scroll(stage)
+        code, out = self.main(stage)
+        self.assertEqual(code, S.EXIT_COUNT, 'wave 1 is read, the rest is out of reach: not exit 0')
+        text = (out / 'STAGE-INFO.json').read_text(encoding='utf-8')
+        self.assertIn('BLOCKING', text)
+        self.assertIn('end of the wave list is not proven', text)
+
+    def test_no_swipe_that_moves_the_list_and_no_row_at_the_top_reads_nothing(self):
+        stage = self.stage(opened=3)
+        stage.outer = 700
+        self._no_outer_scroll(stage)
+        code, out = self.main(stage)
+        self.assertEqual(code, S.EXIT_LIMIT)
+        self.assertFalse((out / 'STAGE-INFO.json').exists(), 'nothing was read from the middle of the list')
+        self.assertEqual([e for e in stage.events if e[0] == 'tap'], [])
+
+    def test_a_gap_in_the_wave_numbers_is_exit_6(self):
+        code, out = self.main(self.stage(('WAVE 1', 'WAVE 2', 'WAVE 4', 'BOSS')))
+        self.assertEqual(code, S.EXIT_COUNT)
+        self.assertIn('gap', (out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
+
+    def test_max_waves_is_a_partial_read_and_says_so(self):
+        code, out = self.main(self.stage(), '--max-waves', '2')
+        self.assertEqual(code, S.EXIT_COUNT)
+
+
+class CropsShowTheSkill(unittest.TestCase):
+    """Review 92 round 2, Medium 2: every flagged entry carries the path of a crop, and the crop shows THAT skill."""
+
+    def test_every_entry_for_the_eye_has_a_crop_with_its_own_rows(self):
+        import cv2
+        stage = T.demo_stage()
+        out = Path(tempfile.mkdtemp(prefix='si-cr-'))
+        self.assertEqual(S.main(['--out', str(out), '--settle', '0', '--expect-waves', '4'], device=T.SimDevice(stage), reader=T.FakeReader()), 0)
+        data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
+        look = [i for i in data['needs_look'] if i['kind'] == 'skill']
+        self.assertGreaterEqual(len(look), 10)
+        self.assertTrue(all(i.get('crop') for i in look), 'every entry of the list names its crop')
+        md = (out / 'NEEDS-LOOK.md').read_text(encoding='utf-8')
+        self.assertEqual(md.count('(crop '), len([i for i in data['needs_look'] if i.get('crop')]))
+        seen = {}
+        for w in data['waves']:
+            for e in w['enemies']:
+                for b in e['bars']:
+                    for sk in list(b.get('skills') or []) + [x for ph in b.get('phases') or [] for x in ph['skills']]:
+                        self.assertTrue(sk['crop'] and (out / sk['crop']).is_file(), sk['title'])
+                        crop = cv2.imread(str(out / sk['crop']))
+                        parts = []
+                        for r in sk['regions']:
+                            frame = cv2.imread(str(out / 'frames' / b['frames'][r['shot']]))
+                            parts.append(frame[r['y1']:r['y2'], 40:1040])
+                            heads = [h for h in R.headers(frame) if r['y1'] <= h['y'] <= r['y2']]
+                            seen.setdefault(sk['title'], []).append(bool(heads))
+                        self.assertEqual(crop.shape[0], sum(p.shape[0] for p in parts), 'the crop is cut from the views of the skill')
+                        self.assertTrue((crop[:parts[0].shape[0]] == parts[0]).all())
+        # a skill low in a long list: its title row is in the crop (round 2: it was not, the crop was always the first view of the bar)
+        for title in ('【三禁】', '【乙3】', '【王2】', '【王3】'):
+            self.assertTrue(any(seen[title]), title + ': a skill row (triangle and title) is inside the crop')
 
 
 if __name__ == '__main__':

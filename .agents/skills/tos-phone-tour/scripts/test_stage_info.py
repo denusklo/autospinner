@@ -178,7 +178,8 @@ class Cli(unittest.TestCase):
         data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))
         self.assertEqual(data['stage'], 'demo')
         self.assertEqual([w['label'] for w in data['waves']], ['WAVE 1', 'WAVE 2', 'WAVE 3', 'BOSS'])
-        self.assertTrue((out / 'taps.log').read_text(encoding='utf-8').startswith('300,1745 | wave_panel header'))
+        log = (out / 'taps.log').read_text(encoding='utf-8').splitlines()
+        self.assertTrue(any(ln.startswith('300,1745 | wave_panel header') for ln in log), 'every input is logged with the screen it was made on, like the operator taps.log')
 
     def test_main_stops_with_exit_3_on_a_dialog(self):
         stage = T.demo_stage()

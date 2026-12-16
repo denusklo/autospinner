@@ -360,7 +360,7 @@ class Walker:
                     self.read_wave(label, shot)
                     self.done.add(label)
                     self.timings.append((label, round(time.perf_counter() - t0, 1)))
-                    self.save_progress()
+                    self.save_progress(final=False)
                     count += 1
             if self.open_next_band(self.p.look()) is None:
                 break
@@ -414,9 +414,7 @@ class Walker:
     def read_wave(self, label, shot):
         wave = dict(label=label, index=len(self.waves) + 1, enemies=[], flags=[])
         self.say(f'{label}: reading')
-        top_id = self._keep(shot)
-        ports = R.portraits(shot.frame)
-        n = len(ports)
+        self._keep(shot)
         enemy_idx = 0
         done_abs = set()
         hx = 0     # horizontal scroll of the portrait row so far
@@ -425,7 +423,6 @@ class Walker:
             if not ports:
                 wave['flags'].append('no portrait found (the enemy row did not show)')
                 break
-            sel = [q for q in ports if q['selected']]
             targets = [q for q in ports if not q['cut'] and q['cx'] <= 1000 and round((q['cx'] + hx) / 60) not in done_abs]
             if not targets:
                 cut = [q for q in ports if q['cut']]
@@ -563,7 +560,11 @@ class Walker:
         if len(sticky) < 2:
             sticky.append(self._keep(self.p.look()))
         section['sticky'] = sticky[:3]
-        fut = self.r.submit(self.r.read_section, section, dict(self.frames))
+        need = {sh['id'] for sh in section['shots']} | set(section['sticky'])
+        sub = {i: self.frames[i] for i in need}
+        for i in need:   # the reading thread holds what it needs; the rest of the run does not keep 7 MB per frame in memory
+            self.frames.pop(i, None)
+        fut = self.r.submit(self.r.read_section, section, sub)
         section['future'] = fut
         self.futures.append(section)
         self.say(f'    read: {len(section["shots"])} view(s)')
@@ -580,11 +581,15 @@ class Walker:
         return shot
 
     # -- results
-    def save_progress(self):
-        data = [self.resolve_wave(w, keep_future=False) for w in self.waves]
+    def wave_ready(self, wave):
+        return all('result' in s or 'shots' not in s or s['future'].done() for e in wave['enemies'] for s in e['bars'])
+
+    def save_progress(self, final=True):
+        """progress.json: the waves that are read. final=False never waits for the OCR thread (the waves still being read are saved by the next call)."""
+        data = [self.resolve_wave(w) for w in self.waves if final or self.wave_ready(w)]
         (self.out / 'progress.json').write_text(json.dumps(dict(waves=data), ensure_ascii=False, indent=1), encoding='utf-8')
 
-    def resolve_wave(self, wave, keep_future=True):
+    def resolve_wave(self, wave):
         out = dict(wave)
         out['enemies'] = []
         for e in wave['enemies']:

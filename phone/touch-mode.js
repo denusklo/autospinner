@@ -13,7 +13,7 @@ const os = require('os');
 const path = require('path');
 const util = require('util');
 const T = require('./touch-route');
-const { BoardSimulator } = require('../algorithm.js');
+const { BoardSimulator, isShielded } = require('../algorithm.js');
 
 const INCOMPATIBLE = [/^--convert(=|$)/, /^--rearrange/, /^--fire-route/, /^--drag-from/, /^--dissolve-later/, /^--puzzle/, /^--turn-frame$/, /^--spin-frame$/, /^--legacy-live$/];
 
@@ -26,13 +26,119 @@ function refuse(args) {
 
 // Which cells the padding may enter: a plain colour, no overlay, no flag, a plain rune on it, not a cell of --animated or --stop-cell
 // (those carry TOUCH_ENDS in `flags`), not a sealed column (the thorn overlay is in the label).
-function makeCanEnter(cells, flagOf, labelOf) {
-  const plain = cells.map((row, y) => row.map((c, x) => T.NAMES.includes(labelOf(c)) && (flagOf(x, y) | 0) === 0));
-  return (x, y, rows, held) => plain[y][x] && rows[y][x] >= 0 && rows[y][x] <= 5 && held >= 0 && held <= 5;
+// Work order 93 (item 4, issue #2): a glass shield (加護) is a property of the RUNE (it travels with it; the label of the cell carries a `+`). The padding is a closed walk that
+// swaps runes out and back, so it dissolves nothing and breaks no shield rule (docs/game/rune-states.md: clear_none says "no shielded rune is in any group of any batch": a rune that is
+// only MOVED is in no group; the solver itself moves shielded runes). So the HELD rune may be a shielded one (m395, m399: the route starts on a glass rune and the old test refused every
+// padding), and with shield 'move' the walk may also enter a cell that holds a shielded rune. With shield 'avoid' (the first try) it walks on cells without a shielded rune only.
+function makeCanEnter(cells, flagOf, labelOf, { shield = 'avoid' } = {}) {
+  const bare = c => labelOf(c).replace(/\+$/, '');   // the shield mark is no overlay of the cell (it is per rune: the board value says it)
+  const plain = cells.map((row, y) => row.map((c, x) => T.NAMES.includes(bare(c)) && (flagOf(x, y) | 0) === 0));
+  const runeOk = v => v >= 0 && v <= 5;
+  return (x, y, rows, held) => {
+    if (!plain[y][x]) return false;
+    const v = rows[y][x];
+    if (!(runeOk(v) || (shield === 'move' && isShielded(v)))) return false;
+    return runeOk(held) || isShielded(held);   // the held rune is carried and comes back
+  };
+}
+
+// Work order 93 (item 3): a move that starts on a PORTRAIT (起動浮標, 千變萬化的贋造魔女 W2). The user: "use 角色符石 (drag from that 角色), and the rune dragged follows the card type (if drag
+// from a water type card, the rune will be water)". `--start-portrait N` (slot 1 to 6) `--portrait-colour L` (the card type: w f g l d h; the team profile files carry no attribute of a
+// slot, so the operator names it) plans a route that starts on the TOP cell of column N-1 and treats that cell as the character rune: a plain rune of colour L (its own colour, shield
+// and badge are gone). What the game does with the displaced rune is NOT proven (cr396.mp4 shows the card face on the cell from the first touch frame and no spare rune anywhere), so the
+// plan keeps BOTH the start cell and the cell where the held rune lands out of every first-batch group (START_PORTRAIT_RESULT ends in MISS otherwise and drag.py refuses the plan).
+function takePortrait(args) {
+  const slotRaw = T.valueOf(args, '--start-portrait'), colourRaw = T.valueOf(args, '--portrait-colour');
+  if (slotRaw === null && colourRaw === null) return null;
+  const slot = Number(slotRaw);
+  if (slotRaw === null || !Number.isInteger(slot) || slot < 1 || slot > 6) throw Error('--start-portrait N: the team slot 1 to 6 whose portrait the finger goes down on');
+  const colour = colourRaw === null ? -1 : T.LETTERS.indexOf(String(colourRaw).toLowerCase());
+  if (colour < 0 || String(colourRaw).length !== 1) throw Error('--start-portrait needs --portrait-colour L: the card type of that member, one of w f g l d h (the rune that is dragged follows the card type)');
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i], name = a.split('=')[0];
+    if (name === '--start-portrait' || name === '--portrait-colour') { if (!a.includes('=')) i++; continue; }
+    rest.push(a);
+  }
+  if (rest.some(a => a === '--start' || a.startsWith('--start='))) throw Error('--start-portrait starts on the top cell of the column of that slot: no --start');
+  return { slot, colour, cell: { x: slot - 1, y: 0 }, rest };
+}
+
+function portraitBoard(args, portrait) {
+  const file = T.valueOf(args, '--board');
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  let row = 0;
+  const out = lines.map(line => {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) return line;
+    const tokens = t.split(/[\s,]+/).filter(Boolean);
+    if (row++ === 0) tokens[portrait.cell.x] = T.LETTERS[portrait.colour];
+    return tokens.join(' ');
+  });
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'portrait93-')), 'board.txt');
+  fs.writeFileSync(tmp, out.join('\n'));
+  return tmp;
+}
+
+function withoutCell(args, cell) {   // the --shield-cell of the replaced cell goes (the character rune has no shield); the others stay
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    let raw = null;
+    if (a.startsWith('--shield-cell=')) raw = a.slice('--shield-cell='.length);
+    else if (a === '--shield-cell' && i + 1 < args.length) raw = args[i + 1];
+    if (raw !== null && raw === `${cell.x},${cell.y}`) { if (a === '--shield-cell') i++; continue; }
+    out.push(a);
+  }
+  return out;
+}
+
+async function runPortrait(args, spec, portrait, dispatch) {
+  if (spec.mode !== 'route') throw Error('--start-portrait works with --touch-route only (the two-phase route starts at the held rune and the probe needs no start)');
+  const board = portraitBoard(args, portrait);
+  const argv = withoutCell(portrait.rest, portrait.cell);
+  const i = argv.findIndex(a => a === '--board' || a.startsWith('--board='));
+  if (argv[i] === '--board') argv[i + 1] = board; else argv[i] = `--board=${board}`;
+  argv.push(`--start=${portrait.cell.x},${portrait.cell.y}`);
+  const captured = [];
+  const realLog = console.log;
+  console.log = (...a) => { captured.push(util.format(...a)); };
+  let error = null;
+  try { await runTouchPlain(argv, dispatch); } catch (e) { error = e; }
+  console.log = realLog;
+  const text = captured.join('\n');
+  if (error) { console.log(text); throw error; }
+  const lines = text.split('\n');
+  const pathLine = lines.find(l => /^\[TOS\] PATH=/.test(l));
+  const firstLine = lines.find(l => /^\[TOS\] FIRST_WAVE_CLEARED=/.test(l));
+  const note = [];
+  if (pathLine && firstLine !== undefined) {
+    const cells = pathLine.slice('[TOS] PATH='.length).split(' ');
+    const end = cells[cells.length - 1], start = `${portrait.cell.x},${portrait.cell.y}`;
+    const first = new Set(firstLine.slice('[TOS] FIRST_WAVE_CLEARED='.length).split(' ').filter(Boolean));
+    const bad = [start, end].filter((c, k, all) => all.indexOf(c) === k && first.has(c));
+    note.push(`[TOS] START_PORTRAIT=${portrait.slot} colour=${T.NAMES[portrait.colour]} (the card type): the finger goes down on the portrait of slot ${portrait.slot} and straight down into cell ${start}; that cell plays as the character rune, a plain ${T.NAMES[portrait.colour]} rune (its own colour, shield and badge are gone); BOARD_ROW has that colour there. What the game does with the displaced rune is NOT proven`);
+    note.push(`[TOS] START_PORTRAIT_RESULT=the start cell ${start} and the cell where the held rune lands ${end} are in no first-batch group (not proven what the game does with the displaced rune) ${bad.length ? 'MISS: ' + bad.join(' ') + ' in the first batch' : 'ok'}`);
+  } else {
+    note.push('[TOS] START_PORTRAIT_RESULT=the plan has no PATH or FIRST_WAVE_CLEARED line to check MISS');
+  }
+  const dry = lines.findIndex(l => /^\[TOS\] DRY_RUN=1/.test(l));
+  if (dry >= 0) lines.splice(dry, 0, ...note); else lines.push(...note);
+  console.log(lines.join('\n'));
 }
 
 async function runTouch(args, dispatch) {
   const spec = T.parseTouchArgs(args);
+  const portrait = takePortrait(args);
+  if (portrait) {
+    refuse(portrait.rest);
+    return runPortrait(args, spec, portrait, dispatch);
+  }
+  return runTouchPlain(args, dispatch, spec);
+}
+
+async function runTouchPlain(args, dispatch, specGiven) {
+  const spec = specGiven || T.parseTouchArgs(args);
   refuse(args);
   if (spec.mode === 'probe') return dispatch(args);
   if (spec.mode === 'two-phase') return runTwoPhase(args, spec, dispatch);
@@ -84,12 +190,40 @@ function solverArgs(args) {
   const out = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i], name = a.split('=')[0];
-    const strip = name.startsWith('--touch-') || ['--board', '--max-moves', '--start', '--animated'].includes(name);
+    const strip = name.startsWith('--touch-') || ['--board', '--max-moves', '--start', '--animated', '--shield-cell'].includes(name);   // --shield-cell: phase 2 gets the cells after phase 1 (shieldCellsOf, moveMarks)
     if (!strip) { out.push(a); continue; }
     if (!a.includes('=') && !FLAG_BOOLEANS.has(name) && i + 1 < args.length) i++;
   }
   return out;
 }
+
+// Work order 93 (item 4, issue #2): the glass-shield (加護) cells of the command line (--shield-cell C,R, repeatable, also as --shield-cell=C,R) and where they are after a route:
+// the shield travels WITH the rune, so a swap moves it. The two-phase planner passes the moved cells to the solver of phase 2 and checks the result against its BOARD_AFTER_ROW `+` marks.
+function shieldCellsOf(args) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    let raw = null;
+    if (a.startsWith('--shield-cell=')) raw = a.slice('--shield-cell='.length);
+    else if (a === '--shield-cell' && i + 1 < args.length) raw = args[++i];
+    if (raw === null) continue;
+    const m = /^([0-5]),([0-4])$/.exec(raw);
+    if (!m) throw Error(`--shield-cell: expected col,row (e.g. 5,0), got "${raw}"`);
+    if (!out.some(c => c.x === +m[1] && c.y === +m[2])) out.push({ x: +m[1], y: +m[2] });
+  }
+  return out;
+}
+
+function moveMarks(marks, route) {
+  let at = new Set(marks.map(c => `${c.x},${c.y}`));
+  for (let i = 1; i < route.length; i++) {
+    const a = `${route[i - 1].x},${route[i - 1].y}`, b = `${route[i].x},${route[i].y}`;
+    const hasA = at.has(a), hasB = at.has(b);
+    if (hasA !== hasB) { if (hasA) { at.delete(a); at.add(b); } else { at.delete(b); at.add(a); } }
+  }
+  return [...at].map(t => ({ x: +t.split(',')[0], y: +t.split(',')[1] })).sort((p, q) => p.y - q.y || p.x - q.x);
+}
+const cellsText = cs => cs.map(c => `${c.x},${c.y}`).join(' ');
 
 function stopCellsOf(args) {
   const cells = [];
@@ -147,10 +281,14 @@ async function runTwoPhase(args, spec, dispatch) {
   out(`TOUCH_PHASE1=${n1} steps, farming ${Object.keys(needs).map(k => `${k}:${needs[k]}`).join(',') || 'nothing'}${farm.pos ? ` (the route ends at ${farm.pos.x},${farm.pos.y})` : ''}; steps into each column ${T.colText(farm.touches)}; predicted hearts after phase 1 ${spec.given.map(k => `${k}:${Math.min(spec.hearts[k] + spec.gain * farm.touches[k], spec.caps[k])}`).join(',')}`);
   if (rest < 6) { console.log(notes.join('\n')); console.log(`[TOS] ABORT=touch-two-phase phase 1 needs ${n1} of the ${spec.budget} steps: ${rest} are left for the solver, at least 6 are needed (no touch sent)`); return; }
   // phase 2: the solver from the board after phase 1, from the held rune, with ALL the remaining steps
+  const shields0 = shieldCellsOf(args);
+  const shields1 = moveMarks(shields0, farm.path);
+  if (shields0.length) out(`TOUCH_SHIELD=${shields0.length} glass-shield cell(s) ${cellsText(shields0)}; phase 1 only swaps runes (nothing dissolves) and moves them to ${cellsText(shields1) || 'none'}; the solver of phase 2 plans from there with the shield rule of the command line, and this log lists the cells of the ORIGINAL board`);
   const rows1 = T.applyRoute(rows, farm.path);
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'twophase88-')), 'board.txt');
   fs.writeFileSync(tmp, rows1.map(r => r.map(t => T.LETTERS[t]).join(' ')).join('\n') + '\n');
   const argv = solverArgs(args).concat(['--dry', '--raw-board-log', '--board', tmp, `--max-moves=${rest}`]);
+  for (const c of shields1) argv.push(`--shield-cell=${c.x},${c.y}`);
   if (farm.pos) argv.push(`--start=${farm.pos.x},${farm.pos.y}`);
   const stopList = T.valueOf(args, '--animated');
   if (stopList !== null) argv.push(`--stop-cell=${stopList}`);
@@ -170,9 +308,12 @@ async function runTwoPhase(args, spec, dispatch) {
   if (farm.pos && (p2[0].x !== farm.pos.x || p2[0].y !== farm.pos.y)) { console.log(`[TOS] ABORT=touch-two-phase the solver did not start at the held rune ${farm.pos.x},${farm.pos.y} (no touch sent)`); return; }
   const full = farm.path.length ? farm.path.concat(p2.slice(1)) : p2;
   // checks: orthogonal steps, inside the budget, and the release board of the whole route is the board that the solver printed for phase 2
-  const afterRows = [0, 1, 2, 3, 4].map(y => { const l = lines.find(q => q.startsWith(`[TOS] BOARD_AFTER_ROW${y}=`)); return l.split('=')[1].split(',').map(n => T.NAMES.indexOf(n)); });
+  const afterRows = [0, 1, 2, 3, 4].map(y => { const l = lines.find(q => q.startsWith(`[TOS] BOARD_AFTER_ROW${y}=`)); return l.split('=')[1].split(',').map(n => T.NAMES.indexOf(n.replace(/\+$/, ''))); });
+  const afterShields = [0, 1, 2, 3, 4].flatMap(y => { const l = lines.find(q => q.startsWith(`[TOS] BOARD_AFTER_ROW${y}=`)); return l.split('=')[1].split(',').map((n, x) => (n.endsWith('+') ? { x, y } : null)).filter(Boolean); });
+  const shieldsAfter = moveMarks(shields0, full);
   const problem = T.checkSteps(full) || (full.length - 1 > spec.budget ? 'the route is longer than the budget' : null)
-    || (JSON.stringify(T.applyRoute(rows, full)) !== JSON.stringify(afterRows) ? 'the release board of the whole route is not the board of phase 2' : null);
+    || (JSON.stringify(T.applyRoute(rows, full)) !== JSON.stringify(afterRows) ? 'the release board of the whole route is not the board of phase 2' : null)
+    || (cellsText(shieldsAfter) !== cellsText(afterShields) ? `the shielded runes after the whole route (${cellsText(shieldsAfter) || 'none'}) are not the \`+\` cells of the board of phase 2 (${cellsText(afterShields) || 'none'})` : null);
   if (problem) { console.log(`[TOS] ABORT=touch-two-phase-verify ${problem} (no touch sent)`); return; }
   const counts = T.countTouches(full, 'enter');
   const solve = lines.find(l => /^\[TOS\] SOLVE /.test(l));
@@ -193,10 +334,15 @@ async function runTwoPhase(args, spec, dispatch) {
   // the log: the solver's text, with the ORIGINAL board in the BOARD_ROW lines and the whole route in PATH
   const outLines = lines.map((l, i) => {
     const m = /^\[TOS\] BOARD_ROW(\d)=/.exec(l);
-    if (m) return `[TOS] BOARD_ROW${m[1]}=` + rows[+m[1]].map(t => T.NAMES[t]).join(',');
+    if (m) return `[TOS] BOARD_ROW${m[1]}=` + rows[+m[1]].map((t, x) => T.NAMES[t] + (shields0.some(c => c.x === x && c.y === +m[1]) ? '+' : '')).join(',');
+    if (shields0.length && /^\[TOS\] SHIELD_CELL_OVERRIDE=/.test(l)) return null;   // the cells of phase 2 are not the cells of the board that drag.py checks
+    const sc = /^\[TOS\] SHIELD_CELLS=\S.*?( \(.*)$/.exec(l);
+    if (sc && shields0.length) return `[TOS] SHIELD_CELLS=${cellsText(shields0)}${sc[1]}`;
     if (i === pathIdx) return '[TOS] PATH=' + full.map(q => `${q.x},${q.y}`).join(' ');
     return l;
   });
+  for (let i = outLines.length - 1; i >= 0; i--) if (outLines[i] === null) outLines.splice(i, 1);
+  for (const c of shields0.slice().reverse()) outLines.splice(outLines.findIndex(l => /^\[TOS\] BOARD_ROW0=/.test(l)), 0, `[TOS] SHIELD_CELL_OVERRIDE=(${c.x},${c.y}) marked shielded (the original board; phase 1 moves it, see TOUCH_SHIELD)`);
   const dry = outLines.map((l, i) => /^\[TOS\] DRY_RUN=1/.test(l) ? i : -1).filter(i => i >= 0).pop();
   outLines.splice(dry, 0, ...notes.map(l => l));
   console.log(outLines.join('\n'));
@@ -250,14 +396,24 @@ function pad(ctx) {
   const solverRows = sol.board.grid;
   const mine = T.applyRoute(rows, net);
   if (!mine.every((row, y) => row.every((v, x) => v === solverRows[y][x]))) return { abort: 'touch-net-mismatch the solver board is not the plain swap board of its own route: this board uses a move rule that the padding does not know' };
-  const canEnter = makeCanEnter(cells, (x, y) => flagGrid[y][x], labelOf);
+  let canEnter = makeCanEnter(cells, (x, y) => flagGrid[y][x], labelOf, { shield: 'avoid' });
   const t0 = Date.now();
-  const res = T.planPad({ net, board: rows, need: spec.need, rule: spec.rule, budget: spec.budget, canEnter, order: spec.order, given: spec.given });
+  const plan = enter => T.planPad({ net, board: rows, need: spec.need, rule: spec.rule, budget: spec.budget, canEnter: enter, order: spec.order, given: spec.given });
+  let res = plan(canEnter);
+  // Work order 93: shielded runes on the board. The first try walks on cells without a shielded rune; when that does not reach the wanted touches, the second try may also move
+  // shielded runes (see makeCanEnter); the better one stands and the log says which.
+  const shielded = rows.flat().some(isShielded);
+  let shieldWalk = shielded ? 'avoid' : null;
+  if (shielded && !res.ok) {
+    const moving = makeCanEnter(cells, (x, y) => flagGrid[y][x], labelOf, { shield: 'move' });
+    const second = plan(moving);
+    if (second.ok || second.scale > res.scale) { res = second; canEnter = moving; shieldWalk = 'move'; }
+  }
   const problems = T.verifyRoute({ board: rows, net, route: res.route, insertAt: res.insertAt ?? 0, padLen: res.padLen, canEnter });
   if (problems.length) return { abort: 'touch-verify ' + problems.join('; ') };
   if (res.route.length - 1 > spec.budget && res.padLen > 0) return { abort: 'touch-verify the padded route is longer than the budget' };
   sol.path = res.route;
-  return { spec, res, net, rows, ms: Date.now() - t0 };
+  return { spec, res, net, rows, ms: Date.now() - t0, shieldWalk };
 }
 
 function report(plan, ctx) {
@@ -276,6 +432,7 @@ function report(plan, ctx) {
   out(`TOUCH_MODE=route rule=${spec.rule} gain=${spec.gain} order=${spec.order} priority=${spec.priority}; column k = team slot k+1; attackers (columns that gain 心動值): ${spec.attackers.join(',')}${spec.defaultTarget ? '; default target: the attackers to 100 points each' : ''}`);
   out(`TOUCH_ROUTE=${net.length - 1} net cells of the solver, ${res.padLen} cells of padding${res.insertAt === null ? '' : ` after net cell ${res.insertAt} (spine row ${res.spineRow}, columns in the order ${res.order.join(' ')})`}, ${cellsMoved} cells in all of ${spec.budget} allowed; the padding walks out and back over the same cells, so the release board is the solver's board`);
   out(`TOUCH_STEPS=budget ${spec.budget} (source: ${spec.budgetSource}), used ${cellsMoved}; steps per column ${T.colText(counts)}; crossing: ${wasted} step(s) enter a column that is no target (${T.colText(crossing)}), the padding crosses the board twice to come back (the price of an unchanged release board)`);
+  if (plan.shieldWalk) out(`TOUCH_PADDING_SHIELD=${plan.shieldWalk === 'avoid' ? 'the padding walks on cells without a shielded rune (the held rune may be a shielded one: it is carried out and back)' : 'the padding also moves shielded runes (the first try without them did not reach the touches); a rune that is only moved dissolves nothing, the walk returns it, SHIELD_RESULT is the solver own'}`);
   out('TOUCH_COUNT=' + T.colText(counts) + ` (rule ${spec.rule}; the pick-up cell is not counted)`);
   out('TOUCH_COUNT_OTHER_RULE=' + T.colText(alt) + ` (the same route under rule ${spec.rule === 'enter' ? 'distinct' : 'enter'}: this is what is left if the game counts the other way)`);
   // predicted 心動值 of the attackers: what the member has now, plus the touches, never above the cap; the others gain nothing

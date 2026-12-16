@@ -138,14 +138,69 @@ def spike_runs(frame):
     return out
 
 
+# Work order 93 (item 1): the END mark seen from the red sparks alone. The ring test above counts narrow runs on one circle (radius 43 to 52) and misses the sparks of 2026-12-16
+# when they are few or lie over a neighbour (m355 on a Light rune: 5 runs, m399 on a glass rune: 8 runs but 6 on the neighbour, m158 and m400: 4 and 5 runs). The sparks are bright
+# red SLIVERS that point away from the rune: a connected red component (area 6 to 600 px, length at least 2 times its width) whose long axis points at the cell centre (cosine at
+# least SPARK_COS), whose centroid is 30 to 70 px from that centre and which does not come nearer than 26 px to it (a Fire rune, a flame badge, a burn overlay and a heart are
+# blobs or sit inside the disc). The sparks of a neighbour that spill over the border point at THEIR centre, so they count for the END cell, not for the neighbour (m400: END 7,
+# the neighbour 2). Measured on the 22 frames of 諸神 (b/) with a GO tag and a known END: END cell 4 to 16 sparks, the best other cell 1 to 4; on the 208 frames without a GO tag
+# (frost, burn, grid, shocked, flame badges, the 虛之印記 flower, GO sparks) no frame has a best cell above 6 and every one of those has a second cell at the same count (a tie).
+SPARK_MIN = 4
+SPARK_COS = 0.85
+SPARK_ELONG = 2.0
+SPARK_AREA = (6, 600)
+SPARK_RADIUS = (30, 70)
+SPARK_INNER = 26
+
+
+def spark_scores(frame):
+    """Per cell, the number of red sparks (slivers pointing at the cell centre). 5x6 array of ints."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., i].astype(int) for i in range(3))
+    red = (((h <= 8) | (h >= 170)) & (s >= 110) & (v >= 190)).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(red, connectivity=8)
+    centres = np.array([[x*90 + 45, y*90 + 45] for y in range(5) for x in range(6)], float)
+    out = np.zeros(30, int)
+    for i in range(1, count):
+        if not SPARK_AREA[0] <= stats[i, cv2.CC_STAT_AREA] <= SPARK_AREA[1]:
+            continue
+        ys, xs = np.nonzero(labels[stats[i, cv2.CC_STAT_TOP]:stats[i, cv2.CC_STAT_TOP] + stats[i, cv2.CC_STAT_HEIGHT],
+                                   stats[i, cv2.CC_STAT_LEFT]:stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH]] == i)
+        pts = np.stack([xs + stats[i, cv2.CC_STAT_LEFT], ys + stats[i, cv2.CC_STAT_TOP]], 1).astype(float)
+        mid = pts.mean(0)
+        weights, vectors = np.linalg.eigh(np.cov((pts - mid).T))
+        if weights[1] < 1e-6 or np.sqrt(weights[1] / max(weights[0], 1e-3)) < SPARK_ELONG:
+            continue
+        axis = vectors[:, 1]
+        offsets = mid - centres
+        radius = np.hypot(offsets[:, 0], offsets[:, 1])
+        for k in np.flatnonzero((radius >= SPARK_RADIUS[0]) & (radius <= SPARK_RADIUS[1])):
+            if abs(float(offsets[k] @ axis)) / radius[k] >= SPARK_COS and np.hypot(*(pts - centres[k]).T).min() >= SPARK_INNER:
+                out[k] += 1
+    return out.reshape(5, 6)
+
+
 def find_end(frame):
+    """(x, y) of the END mark or None. The sparks test (spark_scores) decides: at least SPARK_MIN sparks, at least 2 more than any other cell and at least twice
+    as many. The ring test of work order 44 is the second opinion for a frame that the sparks test does not decide; when both name a cell they must name the same one."""
+    sparks = spark_scores(frame)
+    order = np.argsort(sparks, axis=None)[::-1]
+    best, second = int(sparks.flat[order[0]]), int(sparks.flat[order[1]])
+    by_sparks = None
+    if best >= SPARK_MIN and best >= second + 2 and best >= 2*second:
+        y, x = np.unravel_index(order[0], sparks.shape)
+        by_sparks = (int(x), int(y))
     runs = spike_runs(frame)
     order = np.argsort(runs, axis=None)[::-1]
     best, second = int(runs.flat[order[0]]), int(runs.flat[order[1]])
-    if best < END_MIN or best < END_RATIO * max(second, 1):
+    by_ring = None
+    if best >= END_MIN and best >= END_RATIO * max(second, 1):
+        y, x = np.unravel_index(order[0], runs.shape)
+        by_ring = (int(x), int(y))
+    if by_sparks and by_ring and by_sparks != by_ring:
         return None
-    y, x = np.unravel_index(order[0], runs.shape)
-    return int(x), int(y)
+    return by_sparks or by_ring
 
 
 def skull_score(frame, x, y):
@@ -313,6 +368,155 @@ def bloodbath_shares(frame):
 def find_bloodbath(frame):
     """True when at least BLOODBATH_CELLS of the 30 cells carry the dim red overlay of 血浴地型 (the whole board)."""
     return sum(share >= BLOODBATH_CELL for share in bloodbath_shares(frame)) >= BLOODBATH_CELLS
+
+
+# Work order 93 (item 2): the three board overlays that animate and made the board comparison before the touch refuse 16 sends (frost, snow), 3 (burn) and 1 (grid) on 2026-12-16.
+# Each test sees the overlay from a picture feature that the enemy text names; the operator passes the name (drag.py --overlay NAME) and the comparison is limited only when the
+# test agrees on the frame. Calibration frames (gods-night/b, 2026-12-16; read only): frost 精靈之力的共鳴 W2 (m373, m376, cd373, cd375, cd376), burn 千變萬化的贋造魔女 W1 (m388 to m391,
+# cd390, cd391), grid 結界地型 on 暴風 BOSS bar 2 (m366 to m368, cd368).
+#   frost  the frost lies on the board edge as a pale blue haze with snow: the share of pixels H 85-115, S 15-110, V >= 190 in the 14 px strips at the left, right and top edge of the board.
+#          Frost frames 0.08 to 0.45 on all three (the live captures of the sends: 0.08 is the lowest, cd376); any other frame of the run at most 0.03. FROST_EDGE = 0.06 on all 3 strips (the bottom strip is not used: the frost is thin there).
+#   burn   flames on columns 0 and 5: per cell (the 74x74 centre) the share of flame pixels (H <= 24 or >= 172, S >= 130, V >= 140) is >= 0.25 AND the share of pixels with a strong
+#          vertical or horizontal gradient of V is >= 0.20 (the flame texture; a plain Fire rune has the colour but a smooth body: 0.18; burn cells 0.21 to 0.29 over the pulse). Burn frames: 9 or 10 of the 10 cells of columns
+#          0 and 5; BURN_CELLS = 8 of 10 and at most BURN_OTHER = 3 cells outside these two columns (a board of Fire runes has many flame-coloured cells but no texture).
+#   grid   the green frame of 結界地型 on the board edge: the share of green pixels (H 45-90, S >= 90, V >= 60) in the 8 px strips at the right, top and bottom edge is 0.36 to 0.56 on the
+#          grid frames; any other frame at most 0.04. GRID_EDGE = 0.2 on all three. The grid is dim (median V of the green pixels 90 to 119 on the 5 frames);
+#          a green beam of 連環光牢 over the board (gods-night/b/m39) has the same green strips (0.20 to 0.37) but is bright (median V 145 to 152): GRID_VALUE = 130 refuses it.
+FROST_EDGE = 0.06
+BURN_FLAME = 0.25
+BURN_GRAD = 0.20
+BURN_CELLS = 8
+BURN_OTHER = 3
+GRID_EDGE = 0.20
+GRID_VALUE = 130
+OVERLAYS = ('frost', 'burn', 'grid')
+
+
+def overlay_scores(frame):
+    """The numbers behind find_overlays: dict(frost=[left, right, top], burn=(cells in columns 0 and 5, cells elsewhere), grid=[right, top, bottom])."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    pale = (h >= 85) & (h <= 115) & (s >= 15) & (s <= 110) & (v >= 190)
+    frost = [float(pale[:, :14].mean()), float(pale[:, -14:].mean()), float(pale[:14, :].mean())]
+    green = (h >= 45) & (h <= 90) & (s >= 90) & (v >= 60)
+    strips = ((slice(None), slice(-8, None)), (slice(0, 8), slice(None)), (slice(-8, None), slice(None)))
+    grid = [float(green[sl].mean()) for sl in strips]
+    grid_value = max(float(np.median(v[sl][green[sl]])) if green[sl].any() else 255.0 for sl in strips)   # a glowing green BEAM (連環光牢, m39) is bright: 145 to 152
+    flame = ((h <= 24) | (h >= 172)) & (s >= 130) & (v >= 140)
+    vv = v.astype(np.float32)
+    grad = np.hypot(cv2.Sobel(vv, cv2.CV_32F, 1, 0), cv2.Sobel(vv, cv2.CV_32F, 0, 1)) > 250
+    edge, other = 0, 0
+    for y in range(5):
+        for x in range(6):
+            sl = (slice(90*y + 8, 90*y + 82), slice(90*x + 8, 90*x + 82))
+            if flame[sl].mean() >= BURN_FLAME and grad[sl].mean() >= BURN_GRAD:
+                if x in (0, 5):
+                    edge += 1
+                else:
+                    other += 1
+    return dict(frost=frost, burn=(edge, other), grid=grid, grid_value=grid_value)
+
+
+def find_overlays(frame):
+    """The set of overlay names ('frost', 'burn', 'grid') whose picture test agrees on this 540x1170 frame."""
+    scores = overlay_scores(frame)
+    found = set()
+    if min(scores['frost']) >= FROST_EDGE:
+        found.add('frost')
+    if scores['burn'][0] >= BURN_CELLS and scores['burn'][1] <= BURN_OTHER:
+        found.add('burn')
+    if min(scores['grid']) >= GRID_EDGE and scores['grid_value'] <= GRID_VALUE:
+        found.add('grid')
+    return found
+
+
+# Work order 93 (item 2): a cell reader that SAYS when it cannot read. Under frost or burn the reader of the solver (phone/autospin.js) read Light as Water (frost, 2026-12-16) because
+# it always names a colour. This one names a colour only when 85 % of the saturated pixels of the central disc (S >= 100, V >= 100, radius 30) fall into the hue range of ONE colour
+# and at least 900 of them exist; otherwise it returns None for the cell. Measured against the boards that the commander typed and sent (gods-night/b, plan BOARD_ROW lines):
+# frost m373: 20 cells agree, 1 disagrees at the limit 0.70 (a Dark rune tinted blue, 0.71; None at 0.75), 9 unreadable; frost cd375: 21 agree, 0 disagree, 9 unreadable;
+# burn m390, cd390: 20 agree, 0 disagree, the 10 flame cells of columns 0 and 5 unreadable (Fire 0.46 to 0.66); grid m368, plain m372, m399: 30 of 30 agree.
+# Review 93 round 1 (M): the first limits (0.75, 500) held by a hair: a Dark rune under frost voted Water with share 0.772 on 474 pixels (cell 5,4 of m373 to m376, 13 captures, all
+# wrong, the pixel counts 306 to 712). Now 0.85 and 900 pixels (a third of the disc): none of the 13 reads; boards that read before still read (grid 30 of 30, burn 20 of 30).
+CELL_READ_SHARE = 0.85
+CELL_READ_MIN = 900
+_HUE_NAMES = (('Light', 14, 36), ('Wood', 37, 88), ('Water', 89, 122), ('Dark', 123, 156), ('Heart', 157, 176))
+
+
+def read_cell(frame, x, y):
+    """(colour name or None, share): the colour of the rune at (x, y) when the hue vote is clear, else None."""
+    hsv = cv2.cvtColor(cell_of(board(frame), x, y), cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    mask = _DISC & (s >= 100) & (v >= 100)
+    if int(mask.sum()) < CELL_READ_MIN:
+        return None, 0.0
+    hues = h[mask]
+    votes = {name: int(((hues >= low) & (hues <= high)).sum()) for name, low, high in _HUE_NAMES}
+    votes['Fire'] = int(((hues <= 13) | (hues >= 177)).sum())
+    best = max(votes, key=votes.get)
+    share = votes[best] / len(hues)
+    return (best, round(share, 2)) if share >= CELL_READ_SHARE else (None, round(share, 2))
+
+
+def check_typed_board(frame, letters):
+    """Compare the plan's (typed) board LETTERS {(x, y): letter} with every cell that read_cell can read on FRAME. Returns (agree, disagree, unreadable): the cells."""
+    agree, disagree, unreadable = [], [], []
+    for y in range(5):
+        for x in range(6):
+            colour, _ = read_cell(frame, x, y)
+            if colour is None:
+                unreadable.append((x, y))
+            elif letters.get((x, y)) == LETTERS[colour]:
+                agree.append((x, y))
+            else:
+                disagree.append((x, y))
+    return agree, disagree, unreadable
+
+
+# Work order 93 (item 3): the 起動浮標 (buoy) of 千變萬化的贋造魔女 W2: "each turn one member shows the buoy; you may only start on the marked position (the character rune)". On the screen
+# it is a yellow rhombus (H 18-34, S >= 130, V >= 190) that sits on the top edge of the portrait of that member and bobs up and down (centre y 492 to 543 on the 540x1170 frame; it
+# moves to another member each turn). One connected yellow blob in the band y 458 to 600 that is 33 to 38 px wide, 45 to 50 px high and 450 to 620 px in area, whose centre lies
+# within 14 px of the centre of a portrait slot (x = 45 + 90 * (slot - 1)). Calibration: gods-night/b m392 and cd392 (slot 4), m393, cd393, m394, cd394, m396, cd396 (slot 6) and
+# relic9/G5/b a391, a392, c2, c3, f2, sd1, w2b (slots 4 and 6): 11 positives; the 265 reference frames of gods-night/b and the 240 frames of relic9 (G5, S7, G8) give no other blob
+# of this size (the nearest: 16x16 px gold icons and a 26x10 px bar). Whether the buoy is on THAT portrait is the whole point: find_buoy returns the slot number or None, and None
+# when two blobs qualify.
+# The board of a buoy move is DIMMED until the first touch (the runes are tinted dark: every cell's disc mean V is 101 to 160 on m392 to m396 and the G5 frames, against at least 196
+# on every ordinary board; a dark screen is no board: no cell below 90). When the finger goes down on the portrait the board lights up (cr396.mp4, frame 6 of the 30 fps cut).
+BUOY_SIZE = ((33, 38), (45, 50), (450, 620))
+BUOY_SLOT_X = 14
+BUOY_BAND = (458, 600)
+BUOY_DIM = (90, 170)
+
+
+def find_buoy(frame):
+    """The slot (1 to 6) whose portrait shows the 起動浮標 (yellow rhombus), or None (none, or two blobs of the right size)."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., i].astype(int) for i in range(3))
+    yellow = ((h >= 18) & (h <= 34) & (s >= 130) & (v >= 190)).astype(np.uint8)
+    yellow[:BUOY_BAND[0]] = 0
+    yellow[BUOY_BAND[1]:] = 0
+    yellow = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, _, stats, centres = cv2.connectedComponentsWithStats(yellow, connectivity=8)
+    slots = []
+    for i in range(1, count):
+        width, height, area = stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT], stats[i, cv2.CC_STAT_AREA]
+        if not (BUOY_SIZE[0][0] <= width <= BUOY_SIZE[0][1] and BUOY_SIZE[1][0] <= height <= BUOY_SIZE[1][1] and BUOY_SIZE[2][0] <= area <= BUOY_SIZE[2][1]):
+            continue
+        slot = int(centres[i][0] // 90) + 1
+        if 1 <= slot <= 6 and abs(centres[i][0] - (45 + 90*(slot - 1))) <= BUOY_SLOT_X:
+            slots.append(slot)
+    return slots[0] if len(slots) == 1 else None
+
+
+def buoy_dimmed(frame):
+    """True when the board is the dimmed board of a buoy move: every one of the 30 cells has a disc mean V between BUOY_DIM[0] and BUOY_DIM[1]."""
+    hsv = cv2.cvtColor(board(frame), cv2.COLOR_BGR2HSV)
+    for y in range(5):
+        for x in range(6):
+            mean = float(hsv[90*y:90*y + 90, 90*x:90*x + 90, 2][_DISC].mean())
+            if not BUOY_DIM[0] <= mean <= BUOY_DIM[1]:
+                return False
+    return True
 
 
 def find_locked(frame):

@@ -67,6 +67,17 @@ class EndFromSparks(unittest.TestCase):
             for x, y in neighbours:
                 self.assertLessEqual(sparks[y, x], 2, (name, (x, y)))
 
+    def test_turn_takes_start_and_end_from_the_marks_themselves(self):
+        """Issue #10: turn.mark_info (the fast loop and spin_one) writes --start and --end from the GO tag and the END sparks: the five frames that stopped with 'GO mark without END mark'."""
+        import turn
+        # m400 (a 30-Water badge board) is not here: turn.mark_info stops on it with mark_colour_unreadable:3,0 (the colour under the GO tag of a badge board cannot be read by hue); the
+        # gate takes the plan letter there (work order 89), the fast loop does not: NOT fixed by work order 93.
+        for name in ('m355', 'm158', 'm399'):
+            with self.subTest(name):
+                go, end = plan_ends(B / f'{name}.plan')
+                info = turn.mark_info(cv2.imread(str(B / f'{name}.ref.png')))
+                self.assertEqual((info['route'], info['flags'][:2]), ((go, end), [f'--start={go[0]},{go[1]}', f'--end={end[0]},{end[1]}']))
+
     def test_no_end_on_the_overlay_frames(self):
         for name in ('m373', 'm390', 'm389', 'm368', 'm32', 'm303'):
             with self.subTest(name):

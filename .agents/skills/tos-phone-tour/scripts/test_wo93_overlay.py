@@ -192,5 +192,52 @@ class TypedBoard(unittest.TestCase):
             drag.overlay_board_check(replay93.frame_of(B / 'cd375.ref.raw'), '[TOS] PATH=0,0 0,1')
 
 
+@unittest.skipUnless(HAVE and replay93.REVIEW is not None and (replay93.REVIEW / 'labels.csv').is_file(), 'the recordings of 2026-12-16 or the review store are not on this machine')
+class GateWithTheFlag(unittest.TestCase):
+    """PreTouch with overlay=NAME and the cells of the route and first batch: the reader's flags on the cells that the overlay hides (frost `Fire#`, burn `Wood%$`, grid `Dark+&`)."""
+    @classmethod
+    def setUpClass(cls):
+        import os
+        cls.old_data, cls.old_inspect = os.environ.get('TOS_CELLS_DATA'), special_cells.inspect
+        replay93.use_main_classifier()
+
+    @classmethod
+    def tearDownClass(cls):
+        import os
+        special_cells.inspect = cls.old_inspect
+        if cls.old_data is None:
+            os.environ.pop('TOS_CELLS_DATA', None)
+        else:
+            os.environ['TOS_CELLS_DATA'] = cls.old_data
+
+    def run_gate(self, move, overlay):
+        ref = f'cd{move[1:]}.ref.raw'
+        text = (B / f'{move}.plan').read_text(encoding='utf-8', errors='replace')
+        keep = drag.overlay_compare_cells(text, drag.route(text))
+        return replay93.gate('gods-night/b', move, ref, lives_of(ref, f'{move}.plan')[:2], overlay=overlay, overlay_keep=keep)
+
+    def test_the_grid_board_m368_and_the_burn_board_m390_pass_with_the_flag_and_were_refused_without(self):
+        """m368 (結界地型: the commander typed the board, the reader flagged eight cells) and m390 (灼熱地型): before, 'Unknown or special rune without a user answer'."""
+        for move, overlay in (('m368', 'grid'), ('m390', 'burn')):
+            with self.subTest(move):
+                first, lives, pre = self.run_gate(move, overlay)
+                self.assertEqual((first, set(lives)), ('ok', {'ok'}))
+                self.assertTrue(any(f'overlay {overlay} recognised on the frame' in n for n in pre.notes))
+                ref = f'cd{move[1:]}.ref.raw'
+                first, _, _ = replay93.gate('gods-night/b', move, ref, [])
+                self.assertIn('Unknown or special rune without a user answer', first)
+
+    def test_a_flagged_cell_on_the_route_that_the_overlay_hides_is_still_refused(self):
+        """m391 (burn: 0,2 0,3 5,3 are on the route and unreadable) and the reference of m375 (frost: 5,2): no answer, no pass."""
+        for move, overlay, cell in (('m391', 'burn', '0,2'), ('m375', 'frost', '5,2')):
+            with self.subTest(move):
+                first, lives, _ = self.run_gate(move, overlay)
+                self.assertTrue('Unknown or special rune without a user answer' in first and cell in first, first)
+
+    def test_the_wrong_overlay_name_changes_nothing(self):
+        first, lives, _ = self.run_gate('m390', 'frost')
+        self.assertIn('Unknown or special rune without a user answer', first)
+
+
 if __name__ == '__main__':
     unittest.main()

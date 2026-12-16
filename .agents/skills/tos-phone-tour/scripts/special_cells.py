@@ -333,7 +333,7 @@ def _no_badges():
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -362,6 +362,11 @@ class PreTouch:
         self.start_portrait = start_portrait
         self.replaced = {(start_portrait - 1, 0)} if start_portrait else set()
         self.dim_cells = set()   # cells whose badge reading was accepted on the DIMMED board of a buoy move (kept out of the badge comparison)
+        # Work order 93 (item 2): a board overlay that animates (drag.py --overlay frost|burn|grid) and the cells that the move uses (the route and the first batch). On a frame where the
+        # picture test sees that overlay, a cell that the reader flags and that lies OUTSIDE these cells needs no answer (the overlay hides it, the move never touches it and no first-batch
+        # group holds it); a flagged cell INSIDE them must be read by marks.read_cell and agree with the plan letter. Nothing else changes.
+        self.overlay = overlay
+        self.overlay_keep = set(overlay_keep) if overlay_keep else set()
         # Work order 93 (item 5, issue #8): a position-bracket cell on a badge board is judged over ALL captures of this gate. A capture that reads its badge colour with confidence records it
         # here; a capture that cannot (the bracket pulse hides the badge) leaves the cell PENDING in the preflight and is judged in the veto (the capture right before the touch).
         self.position_colours = {}   # cell -> the set of confident badge colours (letters) that any capture of this gate read there
@@ -449,7 +454,33 @@ class PreTouch:
         known |= self._kinds(frame, found, flagged, known, seen)
         self._shield_rule(seen)   # work order 74: every glass shield needs the decision of the wave in the plan
         known |= self._rune_states(frame, found, flagged)   # only cells the reader refused need explaining (a frame the reader accepts is unchanged)
+        known |= self._overlay_cells(frame, flagged - known)
         return [c for c in cells if (c[0], c[1]) not in known]
+
+    def _overlay_cells(self, frame, rest):
+        """Work order 93 (item 2): the flagged cells REST that a recognised overlay explains (see __init__): off the route and the first batch they need no answer; on them the colour
+        must be read with confidence and equal the plan letter. Returns the explained cells. Empty when no overlay was named or the picture test does not see it on THIS frame."""
+        if not self.overlay or not self.overlay_keep or not rest:
+            return set()
+        import marks
+        small = _small(frame)
+        if self.overlay not in marks.find_overlays(small):
+            return set()
+        explained, off, read = set(), [], []
+        for cell in sorted(rest, key=lambda c: (c[1], c[0])):
+            if cell not in self.overlay_keep:
+                explained.add(cell)
+                off.append(cell)
+                continue
+            colour, _ = marks.read_cell(small, *cell)
+            if colour is not None and self.letters.get(cell) == marks.LETTERS[colour]:
+                explained.add(cell)
+                read.append(cell)
+        if explained:
+            text = lambda group: ' '.join(f'{x},{y}' for x, y in group)   # noqa: E731
+            self._note(f'overlay {self.overlay} recognised on the frame: flagged cells off the route and off the first batch need no answer ({text(off) or "none"}); flagged cells on them read with '
+                       f'confidence and equal to the plan ({text(read) or "none"})')
+        return explained
 
     def _badges(self, frame, found, flagged, seen):
         """Work order 85: the kind race_badge. The reading comes from the node run (phone/badge-runes.js; the rule is data in phone/tools/known-kinds.json).

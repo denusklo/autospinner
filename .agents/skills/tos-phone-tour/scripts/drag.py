@@ -1461,7 +1461,8 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
         if start_portrait:
             start_portrait_plan(plan_text, start_portrait, path)   # before any frame is read: the plan must be a portrait-start plan
             record(log, f'{gate.name} | start on the portrait of slot {start_portrait}: touch-down at x={PORTRAIT_X(start_portrait)}, straight down into {tuple(path[0])}, then the plan path')
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait)
+        keep = overlay_compare_cells(plan_text, path) if overlay else None
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:

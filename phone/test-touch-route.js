@@ -509,6 +509,86 @@ test('two-phase: refusals of the command line (plain board, raw log, no start)',
   assert.strictEqual(special.code, 0, special.out);
 });
 
+// ---------------------------------------------------------------------------------------------------------------- work order 93, item 4: shields (issue #2)
+// The boards are the real ones of 2026-12-15 and 2026-12-16 (phone/screenshots/gods-night/b: m144 BOSS bar 2 of 地獄級, m395 W2 of 贋造): the glass-shield cells are typed with --shield-cell.
+const M144 = [[1, 3, 1, 2, 0, 0], [2, 5, 4, 2, 5, 4], [2, 4, 3, 4, 0, 4], [1, 4, 5, 1, 4, 0], [1, 3, 5, 3, 4, 2]];
+const M144_SHIELDS = ['1,1', '2,1', '4,1', '5,1', '1,2', '3,2', '5,2', '1,3', '2,3', '4,3', '2,4', '4,4'];
+const M395 = [[3, 4, 5, 1, 5, 3], [3, 2, 4, 2, 3, 2], [4, 4, 0, 5, 1, 5], [3, 5, 0, 0, 5, 2], [3, 0, 4, 2, 3, 0]];
+const M395_SHIELDS = ['0,0', '5,0', '0,1', '4,1', '0,3', '0,4', '4,4'];
+const shieldFlags = cells => cells.flatMap(c => ['--shield-cell', c]);
+const withShield = out => {   // the board rows of the log with their `+` marks: {types, shields}
+  const grab = key => [0, 1, 2, 3, 4].map(y => new RegExp(`^[[]TOS] ${key}${y}=(.*)$`, 'm').exec(out)[1].split(','));
+  const split = rows => ({ types: rows.map(r => r.map(t => NAMES.indexOf(t.replace(/\+$/, '')))), shields: rows.flatMap((r, y) => r.map((t, x) => t.endsWith('+') ? `${x},${y}` : null)).filter(Boolean) });
+  return { before: split(grab('BOARD_ROW')), after: split(grab('BOARD_AFTER_ROW')) };
+};
+const carry = (shields, route) => {   // the shield travels with the rune: where the shielded runes are after the route
+  let at = new Set(shields);
+  for (let i = 1; i < route.length; i++) {
+    const a = `${route[i - 1].x},${route[i - 1].y}`, b = `${route[i].x},${route[i].y}`;
+    const ha = at.has(a), hb = at.has(b);
+    if (ha !== hb) { at.delete(ha ? a : b); at.add(ha ? b : a); }
+  }
+  return [...at].sort();
+};
+
+test('touch route: the held start rune is a glass rune (m395: 7 shielded runes, the route starts on 5,0): the padding is found with the shield rule clear_none', () => {
+  const r = cli(M395, '--touch-route', '--touch-steps=60', '--touch-cols=1:34', '--shield-rule=clear_none', ...shieldFlags(M395_SHIELDS), '--start=5,0', '--first-combos=2+');
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /TOUCH_RESULT=1 column\(s\) 1:34\/34, \d+ of 60 cells, first batch \d+ combo\(s\) ok$/m);   // before: 1:2/34 ... MISS
+  assert.match(r.out, /TOUCH_PADDING_SHIELD=/);
+  assert.match(r.out, /SHIELD_RULE=clear_none/);
+  assert.match(r.out, /SHIELD_RESULT=cleared 0 of 7 \(first batch 0\); rule clear_none ok/);
+  assert.doesNotMatch(r.out, /MISS|ABORT/);
+  const log = parseLog(r.out);
+  assert.strictEqual(log.path[0].x === 5 && log.path[0].y === 0, true, 'the route starts on the glass rune');
+  assert.deepStrictEqual(stepByStep(log.board, log.path), log.after, 'the padding returns every swap: the release board is the solver board');
+  assert.ok(T.countTouches(log.path, 'enter')[1] >= 34);
+});
+
+test('touch route: a plan that cannot meet the touches still says MISS (the shield walk is no way round the budget)', () => {
+  const r = cli(M395, '--touch-route', '--touch-steps=30', '--touch-cols=1:34', '--shield-rule=clear_none', ...shieldFlags(M395_SHIELDS), '--start=5,0', '--first-combos=2+');
+  assert.match(r.out, /TOUCH_RESULT=.* MISS$/m);
+});
+
+test('two-phase with glass shields (m144: 12 shielded Heart and Dark runes, clear_none): the log carries SHIELD_RULE, SHIELD_CELLS of the original board, SHIELD_RESULT ok', () => {
+  const r = cli(M144, '--touch-two-phase', '--touch-hearts', '0:100,1:100,5:0', '--touch-target', '100', '--touch-steps', '120', '--shield-rule=clear_none', ...shieldFlags(M144_SHIELDS), '--first-combos=3+');
+  assert.strictEqual(r.code, 0, r.out);   // before: the verify step aborted or the lines were missing
+  assert.doesNotMatch(r.out, /MISS|ABORT/);
+  assert.match(r.out, /SHIELD_RULE=clear_none .*12 shielded rune/);
+  assert.match(r.out, new RegExp(`SHIELD_CELLS=${M144_SHIELDS.join(' ')} [(]`));   // the cells of the ORIGINAL board (phase 1 moves them)
+  assert.match(r.out, /SHIELD_RESULT=cleared 0 of 12 \(first batch 0\); rule clear_none ok$/m);
+  assert.match(r.out, /TOUCH_SHIELD=12 glass-shield cell/);
+  assert.match(r.out, /TOUCH_RESULT=.* ok$/m);
+  const log = parseLog(r.out);
+  const marks = withShield(r.out);
+  assert.deepStrictEqual(marks.before.shields.sort(), M144_SHIELDS.slice().sort(), 'BOARD_ROW carries the + of the original shielded cells');
+  assert.deepStrictEqual(marks.after.shields.sort(), carry(M144_SHIELDS, log.path), 'the + cells after the drag are where the shielded runes are after the WHOLE route (an independent walk)');
+  assert.deepStrictEqual(stepByStep(M144, log.path), marks.after.types);
+  const first = (/^\[TOS\] FIRST_WAVE_CLEARED=(.*)$/m.exec(r.out)[1] || '').split(' ').filter(Boolean);
+  assert.deepStrictEqual(first.filter(c => marks.after.shields.includes(c)), [], 'no shielded rune is in the first batch');
+  assert.strictEqual((r.out.match(/\bpath=/gi) || []).length, 1);
+  assert.ok(r.out.trim().endsWith('[TOS] DRY_RUN=1 (no touch sent)'));
+});
+
+test('two-phase: --shield-rule without shield cells still writes SHIELD_RULE and SHIELD_RESULT (0 of 0); a bad --shield-cell is refused', () => {
+  const r = cli(BOARD, '--touch-two-phase', '--touch-hearts', '5:100', '--touch-steps', '120', '--shield-rule=clear_none', '--first-combos=2+');
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /SHIELD_RULE=clear_none/);
+  assert.match(r.out, /SHIELD_RESULT=cleared 0 of 0 \(first batch 0\); rule clear_none ok/);
+  const bad = cli(BOARD, '--touch-two-phase', '--touch-hearts', '5:100', '--touch-steps', '120', '--shield-rule=clear_none', '--shield-cell', '9,9');
+  assert.notStrictEqual(bad.code, 0);
+  assert.match(bad.out, /--shield-cell/);
+});
+
+test('two-phase: a shielded rune on the farm route is only moved; clear_all is judged on the first batch of phase 2', () => {
+  const r = cli(M144, '--touch-two-phase', '--touch-hearts', '0:100,1:100,5:0', '--touch-target', '100', '--touch-steps', '120', '--shield-rule=keep_one', ...shieldFlags(M144_SHIELDS), '--first-combos=3+');
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /SHIELD_RULE=keep_one/);
+  assert.match(r.out, /SHIELD_RESULT=cleared \d+ of 12 \(first batch \d+\); rule keep_one ok$/m);
+  const log = parseLog(r.out);
+  assert.deepStrictEqual(withShield(r.out).after.shields.sort(), carry(M144_SHIELDS, log.path));
+});
+
 let failed = 0;
 for (const { name, fn } of tests) {
   try { fn(); console.log('ok   ' + name); } catch (error) { failed++; console.log('FAIL ' + name + '\n' + (error.stack || error)); }

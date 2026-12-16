@@ -233,7 +233,7 @@ class Wo83Facts(unittest.TestCase):
         return (ROOT/rel).read_text(encoding='utf-8')
 
     def test_selection_prompt_tap_count_depends_on_the_skill(self):
-        for rel in ('.agents/skills/tos-phone-tour/LESSONS.md', 'docs/game/backlog.md'):
+        for rel in ('.agents/skills/tos-phone-tour/LESSONS.md',):   # work order 91: the task text moved to GitHub issue 13; the facts stay in LESSONS
             text = self.text(rel)
             self.assertIn('ONE column tap', text, rel)
             self.assertIn('FIVE column taps', text, rel)
@@ -243,7 +243,7 @@ class Wo83Facts(unittest.TestCase):
 
     def test_touch_rule_names_the_existing_convert_flag(self):
         self.assertIn('--convert', (ROOT/'phone/autospin.js').read_text(encoding='utf-8'))
-        for rel in ('.agents/skills/tos-phone-tour/teams/preset-tohka.json', 'docs/game/backlog.md'):
+        for rel in ('.agents/skills/tos-phone-tour/teams/preset-tohka.json',):   # work order 91: the open part is GitHub issue 5
             text = self.text(rel)
             self.assertIn('--convert', text, rel)
             self.assertIn('Not tried live', text.replace('not tried live', 'Not tried live'), rel)
@@ -280,6 +280,44 @@ class Wo83Facts(unittest.TestCase):
         text = self.text('docs/game/preset-teams.md') + self.text('.agents/skills/tos-phone-tour/teams/preset-newbie.json')
         self.assertNotIn('a tap on a column opens a **selection prompt**', text)
         self.assertIn('ONE column tap (selection prompt)', text)
+
+
+class Wo91Tasks(unittest.TestCase):
+    """Work order 91: tasks are GitHub issues; backlog.md keeps rules and durable facts; no private data in the public repository."""
+
+    @staticmethod
+    def text(rel):
+        return (ROOT/rel).read_text(encoding='utf-8')
+
+    def test_backlog_says_where_tasks_live(self):
+        text = self.text('docs/game/backlog.md')
+        self.assertIn('## Tasks', text)
+        self.assertIn('Fixes #N', text)
+        for label in ('tool-gap', 'gate', 'reader', 'planner', 'operator-tools', 'needs-phone-proof', 'needs-user-decision', 'housekeeping', 'work-order'):
+            self.assertIn('`' + label + '`', text, label)
+        self.assertIn('PUBLIC', text)
+        self.assertIn('picture on request', text)
+
+    def test_backlog_keeps_the_user_quotes(self):
+        text = self.text('docs/game/backlog.md')
+        for quote in ('"never B"', '"till 90, +- 5 level"', '"only the new from [古神遺跡] where complete will got stone. not new one should not be complete again."'):
+            self.assertIn(quote, text, quote)
+
+    def test_backlog_has_no_private_data(self):
+        text = self.text('docs/game/backlog.md')
+        # by pattern only: this file must never hold an ID, not even as a literal to forbid
+        self.assertIsNone(re.search(r'UID|@[a-z0-9-]+[.][a-z]', text))
+        runs = [run for run in re.findall(r'[0-9]{8,}', text) if not re.fullmatch(r'20[0-9]{2}[01][0-9][0-3][0-9]', run)]   # dates (YYYYMMDD) are fine
+        self.assertEqual(runs, [])
+
+    def test_the_procedure_is_in_agents_and_the_policy(self):
+        for rel in ('AGENTS.md', 'docs/shared-harness/REPOSITORY-POLICY.md'):
+            text = self.text(rel)
+            self.assertIn('Fixes #N', text, rel)
+            self.assertIn('GitHub issues', text, rel)
+            self.assertIn('backlog.md', text, rel)
+        self.assertIn('merge ORDER --fixes N', self.text('AGENTS.md'))
+        self.assertIn('--fixes N', self.text('docs/shared-harness/worktree.js'))
 
 
 if __name__ == '__main__':

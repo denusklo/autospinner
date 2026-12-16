@@ -25,7 +25,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 ### 每回合攻擊最多 20% (damage cap) and 4 s move time
 - Text (same skill): 「移動符石時間變為 4 秒 (「界限突破及排珠類」以外的時間技能失效)。每回合攻擊最多只能造成敵人生命力 20% 的傷害 (主動技除外)。」 (SAT)
 - **Phone-proven**: about 20 percent of the bar per turn at most (a move with damage far above the cap took 20 percent). Five moves were needed for bar 1. Damage per turn depended on the colours cleared, not on the cap.
-- Tool: `status.py` reads the two-bar boss wrong (see [backlog.md](backlog.md) section D2).
+- Tool: `status.py` reads the two-bar boss wrong (GitHub issue #19).
 
 ## Start, end, shape
 
@@ -34,7 +34,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - It blocks our attack **and** our recovery until the move starts on GO and ends on END. (SAT)
 - **Phone-proven**: one hand move GO 2,0 to END 0,4, 16 cells, first batch 2 combos, killed bar 2.
 - Ignored by: 華生 生命之觸 (members' damage ignores 起結有序); the P2 and P3 teams ([preset-teams.md](preset-teams.md)).
-- Flags: `--start x,y --end x,y`. Built: [backlog.md](backlog.md) A1. Gap: `--puzzle` refuses a board with GO/END, so shape plus start/end is not plannable (SAT).
+- Flags: `--start x,y --end x,y`. Built (marks, orders 42 and 44). Gap: `--puzzle` refuses a board with GO/END, so shape plus start/end is not plannable (SAT; GitHub issue #4).
 
 ### 指定形狀 with 龍族強化符石
 - Text, 撒達 bar 2: 「以指定形狀消除龍族強化符石 (不可連同形狀旁的符石) 會對敵人造成攻擊傷害。」 (SAT, OCR of the phone text; the wiki text of 3720 says 「才會」)

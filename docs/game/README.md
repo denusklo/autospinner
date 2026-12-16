@@ -22,5 +22,6 @@ Index of what exists. A historical observation is not proof of what is on the ph
 | Touch route for the 心動值 teams: many touches of chosen columns in one move, the touch rule that is NOT proven, the probe, the route budget (work order 88) | [touch-route.md](touch-route.md), `touch_budget.py`, `autospin.js --touch-route` |
 | Puzzle shields | [puzzle-shield.md](puzzle-shield.md) |
 | What do the rune states mean (frozen 冰封, iced 凍結, yellow position brackets, race rune, hurricane, glass shield 加護 and what a wave does with it, fog cell, eye badge, slashed Water no_solvable, 淨化印記 ...)? | [rune-states.md](rune-states.md) |
-| What is built, proven live or open; unbuilt mechanics | [backlog.md](backlog.md), [mechanics-plan.md](mechanics-plan.md) |
+| Where the open tasks live (GitHub issues, labels, privacy rule), the user's standing rules, durable facts | [backlog.md](backlog.md) |
+| Unbuilt enemy mechanics (probes and tool requirements) | [mechanics-plan.md](mechanics-plan.md) |
 | What does the solver do today? | [algorithm.js](../../algorithm.js), [verify.js](../../verify.js) |

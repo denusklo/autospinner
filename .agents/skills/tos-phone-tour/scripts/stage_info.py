@@ -1,8 +1,7 @@
 """Read the 關卡資訊 of a stage: every wave, every enemy, every bar (階段), every skill text, from the phone (work order 92).
 
-  stage_info.py --out DIR [--serial S] [--known FILE] [--wiki es.json] [--resume] [--overview] [--max-waves N]    walk the phone and read
+  stage_info.py --out DIR [--serial S] [--known FILE] [--wiki es.json] [--resume] [--max-waves N] [--stage NAME]   walk the phone and read
   stage_info.py --dry FRAME [FRAME ...] [--json]                                                                  no phone: what would the walk do on these frames
-  stage_info.py --read DIR                                                                                       read the saved frames of an earlier walk again (no phone)
 
 START: the operator opens 戰鬥準備 of the stage (from the stage list: tap the difficulty row; the helper list and the refill offer are NOT handled: the tool
 stops on them). The tab 關卡資訊 may be open or not (the tool taps the tab). It ends on the same screen; 確定 is never tapped.
@@ -42,7 +41,7 @@ SEED = HERE / 'stage_skills.json'
 EXIT_OK, EXIT_USAGE, EXIT_UNKNOWN, EXIT_LIMIT, EXIT_NOT_READY = 0, 2, 3, 4, 5
 
 TAB_INFO = (560, 925, 1020, 965)         # the tab 關卡資訊 (only tapped on the team tab)
-OVERVIEW_IN = (1014, 1450, 1046, 1490)   # the arrow at the right edge of the enemy row
+OVERVIEW_IN = (1014, 1450, 1046, 1490)   # the arrow at the right edge of the enemy row (kept in the guard; the walk does not use 敵技總覽: the icon count beside the portrait is the check)
 OVERVIEW_OUT = (14, 1450, 60, 1490)      # the back arrow of 敵技總覽
 BAND_TOP = 996                           # y of the rule of the open wave when it sits at the top of the list
 INNER_SWIPE = (540, 1900, 540, 1500, 600)
@@ -132,14 +131,18 @@ class Shot:
 class Pilot:
     """Capture, classify, guard, send, log. Nothing else sends input."""
 
-    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False):
-        self.dev, self.out, self.settle, self.max_actions, self.say, self.keep_all = device, Path(out_dir), settle, max_actions, say, keep_all
+    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False, gap=0.12):
+        self.dev, self.out, self.settle, self.max_actions, self.say, self.keep_all, self.gap = device, Path(out_dir), settle, max_actions, say, keep_all, gap
         self.actions = 0
         self.frames_dir = self.out / 'frames'
         self.frames_dir.mkdir(parents=True, exist_ok=True)
         self.log = open(self.out / 'taps.log', 'a', encoding='utf-8')
         self.counter = 0
         self.last = None
+        self.last_time = 0.0
+
+    def close(self):
+        self.log.close()
 
     def _save(self, frame):
         self.counter += 1
@@ -153,10 +156,10 @@ class Pilot:
             if prev is not None and R.view_equal(prev, frame, tol=0.003):
                 break
             prev = frame
-            time.sleep(0.12)
+            time.sleep(self.gap)
         screen, why = R.classify(frame)
         shot = Shot(self._save(frame), frame, screen, why)
-        self.last = shot
+        self.last, self.last_time = shot, time.monotonic()
         if expect_known and screen == 'unknown':
             self.stop_unknown(shot)
         return shot
@@ -176,6 +179,12 @@ class Pilot:
             cv2.imwrite(str(path), shot.frame)
         return name
 
+    def current(self):
+        """The shot to check an input against: the stable capture that ended the last input when it is younger than 1.5 s, else a new one."""
+        if self.last is not None and self.last.screen != 'unknown' and time.monotonic() - self.last_time < 1.5:
+            return self.last
+        return self.look()
+
     def _budget(self):
         self.actions += 1
         if self.actions > self.max_actions:
@@ -184,7 +193,7 @@ class Pilot:
     def tap(self, kind, x, y, why):
         """Tap after a fresh capture on a known screen; the point must be allowed on THAT screen. Returns the next stable shot."""
         self._budget()
-        fresh = self.look()
+        fresh = self.current()
         error = Guard.tap(fresh.screen, kind, x, y)
         if error:
             self.log.write(f'REFUSED {error} | {why} | frame {fresh.id}\n')
@@ -199,14 +208,14 @@ class Pilot:
 
     def swipe(self, x1, y1, x2, y2, ms, why):
         self._budget()
-        fresh = self.look()
+        fresh = self.current()
         error = Guard.swipe(fresh.screen, x1, y1, x2, y2)
         if error:
             self.log.write(f'REFUSED {error} | {why} | frame {fresh.id}\n')
             self.log.flush()
             raise StopWalk(EXIT_UNKNOWN, f'STOP guard refused: {error}')
         self.dev.swipe(x1, y1, x2, y2, ms)
-        time.sleep(self.settle + ms / 1000.0)
+        time.sleep(self.settle)   # `adb shell input swipe` returns when the gesture is over
         after = self.look()
         self.log.write(f'swipe {x1},{y1}->{x2},{y2} | {fresh.screen}: {why} | frame {fresh.id} -> {after.id}\n')
         self.log.flush()
@@ -259,19 +268,20 @@ class Reader:
             per_shot.append(R.frame_items(eng, frame, k, sh['offset'], raws))
         for sid in section['sticky']:
             frame = frames[sid]
-            sticky.append(R.parse_sticky(R.ocr_panel(eng, frame)))
+            sticky.append(R.parse_sticky(R.ocr_panel(eng, frame), frame))
         stats, bad = R.stats_agree(sticky)
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        flags = flags + R.icon_flags(stats.get('icons'), phases, skills)
         return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, rows=len(merged))
 
 
 # ---------------------------------------------------------------------------------------------------------------- the walk
 class Walker:
-    def __init__(self, pilot, reader, out_dir, resume=False, overview=False, max_waves=40, say=print):
+    def __init__(self, pilot, reader, out_dir, resume=False, max_waves=40, say=print):
         self.p, self.r, self.out, self.say = pilot, reader, Path(out_dir), say
-        self.resume, self.overview, self.max_waves = resume, overview, max_waves
+        self.resume, self.max_waves = resume, max_waves
         self.frames = {}          # id -> frame, for the reading thread
         self.futures = []
         self.waves = []
@@ -364,7 +374,13 @@ class Walker:
         last = None
         for _ in range(14):
             for b in sorted(R.bands(shot.frame), key=lambda b: b['y']):
-                if b['expanded']:
+                if b['expanded']:   # a wave that is open and not read (a stopped walk): bring it to the top
+                    label = self.r.band_label(shot.frame, b['y'])
+                    self.labels_seen.add(label)
+                    if label not in self.done:
+                        shot = self.bring_to_top(shot)
+                        if self.top_band(shot) is not None:
+                            return shot
                     continue
                 label = self.r.band_label(shot.frame, b['y'])
                 self.labels_seen.add(label)
@@ -389,7 +405,7 @@ class Walker:
             if top is None:
                 return shot
             dy = top['y'] - BAND_TOP
-            y0 = min(1900, max(1100, top['y'] + 300))
+            y0 = min(1900, top['y'] + 30)   # start on the wave row: it never holds a skill list
             shot = self.p.swipe(540, y0, 540, max(1010, y0 - dy), 600, 'bring the open wave to the top')
         return shot
 
@@ -399,7 +415,6 @@ class Walker:
         top_id = self._keep(shot)
         ports = R.portraits(shot.frame)
         n = len(ports)
-        wave['portraits_seen'] = n
         enemy_idx = 0
         done_abs = set()
         hx = 0     # horizontal scroll of the portrait row so far
@@ -432,6 +447,7 @@ class Walker:
             wave['enemies'].append(enemy)
             enemy_idx += 1
             shot = self.to_wave_top(shot)
+        wave['enemy_count'] = len(wave['enemies'])
         self.waves.append(wave)
 
     def to_wave_top(self, shot):
@@ -509,6 +525,8 @@ class Walker:
                 cur = self.p.tap('header', h['tap'][0], h['tap'][1], f'open skill row ({label} enemy {idx + 1}' + (f' bar {number})' if number else ')'))
                 continue
             if len(sticky) < 2:
+                if cur.id == sticky[0]:   # no tap yet: this is the same capture, take a second one for the numbers
+                    cur = self.p.look()
                 sticky.append(self._keep(cur))
             sid = self._keep(cur)
             section['shots'].append(dict(id=sid, offset=offset))
@@ -549,6 +567,8 @@ class Walker:
     def resolve_section(self, s):
         if 'result' in s:
             return s['result']
+        if 'shots' not in s:   # a bar that was read before (progress.json)
+            return s
         fut = s.get('future')
         res = fut.result() if fut else None
         bar = dict(bar=s['bar'], frames=[f'{x["id"]:03d}.png' for x in s['shots']], sticky_frames=[f'{x:03d}.png' for x in s['sticky']], flags=list(s['flags']))
@@ -738,12 +758,10 @@ def main(argv=None):
     ap.add_argument('--known', action='append', default=[], help='extra known skill texts (JSON: seed list or wiki dump)')
     ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
     ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
-    ap.add_argument('--overview', action='store_true', help='(not built in this version)')
     ap.add_argument('--max-waves', type=int, default=40)
     ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
     ap.add_argument('--stage', default='stage', help='name of the stage for the output')
     ap.add_argument('--dry', nargs='+', type=Path, metavar='FRAME', help='no phone: classify these frames and print the first input the walk would make')
-    ap.add_argument('--read', type=Path, metavar='DIR', help='no phone: read again the frames of an earlier walk')
     ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
     if a.dry:
@@ -763,7 +781,7 @@ def main(argv=None):
     reader = Reader(known)
     try:
         pilot = Pilot(AdbDevice(a.serial), a.out, settle=a.settle)
-        walker = Walker(pilot, reader, a.out, resume=a.resume, overview=a.overview, max_waves=a.max_waves)
+        walker = Walker(pilot, reader, a.out, resume=a.resume, max_waves=a.max_waves)
         t0 = time.perf_counter()
         try:
             walker.run()

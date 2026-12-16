@@ -56,18 +56,19 @@ class FakeReader(S.Reader):
             per_shot.append(sorted(items, key=lambda i: i.doc_y))
         for sid in section['sticky']:
             st = frames[sid].meta['sticky']
-            sticky.append(dict(name=st['name'], cd=st['cd'], hp=dict(text=st['hp'], value=st['hp']), atk=dict(text=st['atk'], value=st['atk']),
+            sticky.append(dict(icons=R.icon_count(frames[sid]), name=st['name'], cd=st['cd'], hp=dict(text=st['hp'], value=st['hp']), atk=dict(text=st['atk'], value=st['atk']),
                                defense=dict(text=st['defense'], value=st['defense'])))
         stats, bad = R.stats_agree(sticky)
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        flags = flags + R.icon_flags(stats.get('icons'), phases, skills)
         return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, rows=len(merged))
 
 
 def make_walker(stage, out_dir=None, known=(), **kw):
     out_dir = out_dir or tempfile.mkdtemp(prefix='stage-info-')
-    pilot = S.Pilot(SimDevice(stage), out_dir, settle=0, **{k: v for k, v in kw.items() if k in ('max_actions',)})
+    pilot = S.Pilot(SimDevice(stage), out_dir, settle=0, gap=0, **{k: v for k, v in kw.items() if k in ('max_actions',)})
     return S.Walker(pilot, FakeReader(known), out_dir, say=lambda *a: None, **{k: v for k, v in kw.items() if k in ('resume', 'max_waves')}), out_dir
 
 

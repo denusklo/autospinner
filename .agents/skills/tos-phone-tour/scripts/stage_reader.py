@@ -215,6 +215,24 @@ def portraits(frame):
     return out
 
 
+def icon_count(frame, portrait=None):
+    """The number of skill icons beside the selected portrait (two columns of up to three icons right of the portrait). An independent count of the
+    skill rows of the bar: the walk compares the two. None when no portrait is selected."""
+    if portrait is None:
+        portrait = next((q for q in portraits(frame) if q['selected']), None)
+    if portrait is None:
+        return None
+    xa, xb = portrait['x0'] + 164 + 8, min(1040, portrait['x0'] + 164 + 120)
+    sub = frame[1165:1340, xa:xb].astype(np.int16)
+    if sub.size == 0:
+        return 0
+    bg = np.median(sub.reshape(-1, 3), axis=0)
+    mask = (np.abs(sub - bg).max(axis=2) > 45).astype(np.uint8)
+    mask = cv2.dilate(mask, np.ones((7, 7), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+    return sum(1 for i in range(1, n) if st[i][4] >= 700)
+
+
 def view_equal(a, b, region=None, tol=0.002):
     """Two frames show the same thing: fewer than `tol` of the pixels of the region differ. Default: the stable part of the whole panel (the animated
     orb at the top right and the arrow at the right edge are left out). `region` = (x1, y1, x2, y2), for example INNER."""
@@ -223,14 +241,21 @@ def view_equal(a, b, region=None, tol=0.002):
 
 
 def shift(prev, cur, lo=2, hi=420, region=(100, 1510, 880, 1940)):
-    """dy such that the content of `cur` is the content of `prev` moved UP by dy (a swipe up in the skill list), found by the best overlap. None when no
-    overlap matches well (a tap changed the content, or the shift is out of range). Error: the mean absolute pixel difference of the overlap."""
+    """dy such that the content of `cur` is the content of `prev` moved UP by dy (a swipe up in the skill list), found by the best overlap (coarse search on a
+    half size picture, then exact). None when no overlap matches well (a tap changed the content, or the shift is out of range)."""
     x1, y1, x2, y2 = region
-    a = gray(prev)[y1:y2, x1:x2].astype(np.int16)
-    b = gray(cur)[y1:y2, x1:x2].astype(np.int16)
+    a = cv2.cvtColor(prev[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY).astype(np.int16)
+    b = cv2.cvtColor(cur[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY).astype(np.int16)
     n = a.shape[0]
+    top = min(hi, n - 60)
+    a2, b2 = a[::2, ::2], b[::2, ::2]
+    n2 = a2.shape[0]
+    coarse = [(float(np.abs(a2[d:] - b2[:n2 - d]).mean()), d * 2) for d in range(max(1, lo // 2), top // 2)]
+    if not coarse:
+        return None
+    _, c = min(coarse)
     best = (1e9, None)
-    for dy in range(lo, min(hi, n - 60)):
+    for dy in range(max(lo, c - 3), min(top, c + 4)):
         d = float(np.abs(a[dy:] - b[:n - dy]).mean())
         if d < best[0]:
             best = (d, dy)
@@ -410,10 +435,32 @@ def _first_runs(frame, raw, n=3):
     return out
 
 
+CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
+
+
+def _ring_left_of(frame, raw):
+    """A circled number (a ring of 34x34 px) just left of the text box: the recogniser leaves it out of the box."""
+    x0 = max(100, raw.x1 - 52)
+    g = gray(frame)[max(0, raw.y1 - 3):raw.y2 + 3, x0:max(x0 + 1, raw.x1 - 4)]
+    if g.size == 0:
+        return False
+    ink = g > 150
+    cols = np.where(ink.any(axis=0))[0]
+    rows = np.where(ink.any(axis=1))[0]
+    if len(cols) == 0 or len(rows) == 0:
+        return False
+    w, h = cols.max() - cols.min() + 1, rows.max() - rows.min() + 1
+    sub = ink[rows.min():rows.max() + 1, cols.min():cols.max() + 1]
+    return 28 <= w <= 42 and 28 <= h <= 42 and 0.15 <= sub.mean() <= 0.5
+
+
 def leading_glyph(frame, raw):
     """(glyph, rest_x): the bullet `•` (a small round dot, 9x10 px) or the arrow `⇒` (34x24 px) at the left of a text line, and where the text after it
     starts. (None, None) for a line without one. The text of a skill under a phase row is indented 70 px more, so the position says nothing: the shape does."""
     runs = _first_runs(frame, raw)
+    ring = _ring_left_of(frame, raw)
+    if ring:
+        return 'ring', raw.x1
     if len(runs) < 2:
         return None, None
     first, nxt = runs[0], runs[1]
@@ -440,7 +487,16 @@ def read_body_line(engine, frame, raw):
     """A text line of a skill: split the leading glyph, read the rest again, repair. The recogniser reads `⇒ 才` as one blob and loses the 才."""
     glyph, rest_x = leading_glyph(frame, raw)
     score, text, x = raw.score, raw.text, raw.x1
-    if glyph:
+    if glyph is None and raw.text[:1] in CIRCLED:
+        glyph, text = raw.text[0], raw.text[1:].lstrip()
+        rest_x = None
+    if glyph == 'ring':
+        again = rec_line(engine, frame, raw.x1 - 4, max(0, raw.y1 - 3), min(PANEL[2], raw.x2 + 8), raw.y2 + 3)
+        if again:
+            text, score = again
+        digit = rec_line(engine, frame, max(100, raw.x1 - 50), max(0, raw.y1 - 3), raw.x1 - 6, raw.y2 + 3)
+        glyph = 'ring' + (digit[0] if digit and digit[0] else '')
+    elif glyph and rest_x is not None:
         again = rec_line(engine, frame, max(100, rest_x - 6), max(0, raw.y1 - 3), min(PANEL[2], raw.x2 + 8), raw.y2 + 3)
         if again:
             text, score = again
@@ -517,10 +573,11 @@ LOW_SCORE = 0.85
 CD_RE = re.compile(r'^CD\s*(\d+)\s*(\(\s*\d+\s*\))?$', re.I)
 
 
-def parse_sticky(raws):
+def parse_sticky(raws, frame=None):
     """Name, CD, HP, ATK, DEF from the OCR boxes of the fixed part (y 1380-1500) of one frame. Missing parts are None."""
     box = [r for r in raws if STICKY[0] <= r.cy <= STICKY[1]]
     out = dict(name=None, name_score=None, cd=None, hp=None, atk=None, defense=None, boxes=[r.as_dict() for r in box])
+    out['icons'] = icon_count(frame) if frame is not None else None
     cd = next((r for r in box if r.x1 > 780 and CD_RE.match(r.text.replace(' ', ' ').strip())), None)
     if cd:
         m = CD_RE.match(cd.text.strip())
@@ -542,6 +599,10 @@ def parse_sticky(raws):
 def stats_agree(readings):
     """Combine the sticky readings of several captures: every field must agree (same parsed value). (merged, disagreements)."""
     merged, bad = {}, []
+    icons = [r.get('icons') for r in readings if r.get('icons') is not None]
+    merged['icons'] = icons[0] if icons and len(set(icons)) == 1 else None
+    if icons and len(set(icons)) > 1:
+        bad.append(f'icons: captures disagree {sorted(set(icons))}')
     for key in ('name', 'cd', 'hp', 'atk', 'defense'):
         vals = []
         for r in readings:
@@ -585,7 +646,7 @@ def frame_items(engine, frame, shot_index, offset, raws=None):
     for h in hdr:
         if h['y'] < INNER[1] - 10 or h['y'] > INNER[3] + 10:
             continue
-        parts = [r for r in raws if abs(r.cy - h['y']) <= 20 and r.x1 >= h['x'] + 20 and r.x2 < 960]
+        parts = [r for r in raws if abs(r.cy - h['y']) <= 20 and r.x1 >= h['x'] + 20 and r.x1 < 950]
         if not parts:
             parts = []
         for r in parts:
@@ -594,7 +655,7 @@ def frame_items(engine, frame, shot_index, offset, raws=None):
         score = min((r.score for r in parts), default=0.0)
         items.append(Item(doc_y=h['y'] + offset, y=h['y'], kind=h['kind'], text=text, score=score, expanded=h['expanded'], shot=shot_index,
                           tri_x=h['x'], x=min((r.x1 for r in parts), default=h['x'] + 40), edge=False))
-    body = [r for r in raws if id(r) not in used and r.cy >= INNER[1] - 10 and r.cy <= INNER[3] + 20 and r.x2 < 960 and r.x1 > 100]
+    body = [r for r in raws if id(r) not in used and r.cy >= INNER[1] - 10 and r.cy <= INNER[3] + 20 and r.x1 > 100]
     for r in sorted(body, key=lambda r: r.cy):
         if r.x1 > 880:   # an icon, a number tag, a stray glyph at the right edge
             continue
@@ -664,9 +725,25 @@ def clean_title(title):
     return out
 
 
+def number_rings(lines):
+    """Circled numbers: the recogniser reads the ring badly (① comes back as ① or 1, ② as 2 or ?), and the rows of one skill are numbered in order. The k-th ring
+    of the skill is the k-th circled number; a ring whose own reading is a different digit is named in the returned flags."""
+    flags, k = [], 0
+    for ln in lines:
+        if ln.glyph and ln.glyph.startswith('ring'):
+            read = ln.glyph[4:5]
+            digit = CIRCLED.index(read) + 1 if read and read in CIRCLED else int(read) if read.isdigit() else None
+            if digit is not None and digit != k + 1:
+                flags.append(f'ring {k + 1} read as {read}')
+            ln.glyph = CIRCLED[k] if k < len(CIRCLED) else '◦'
+            k += 1
+    return flags
+
+
 def finish_skill(sk, known):
     """One skill of the document: the repaired OCR text, the known-text rule, confidence and flags."""
     lines = [it.line for it in sk['line_items']]
+    ring_flags = number_rings(lines)
     segs = join_segments(lines)
     ocr_text = ' '.join((f'{g} ' if g else '') + t for g, t in segs).strip()
     title = clean_title(sk['title'])
@@ -690,6 +767,7 @@ def finish_skill(sk, known):
         flags.append(f'{len(low)} text line(s) with OCR confidence below {LOW_SCORE}')
     if edge and kt['status'] != 'confirmed':
         flags.append(f'{len(edge)} line(s) only half in view (box edge)')
+    flags += ring_flags
     suspect = simplified_only(ocr_text)
     if suspect:
         flags.append('simplified-only characters left: ' + ''.join(suspect))
@@ -751,3 +829,13 @@ def only_bar(phases, bar, flags):
             first['skills'] += p['skills']
         keep = [first]
     return keep, flags
+
+
+def icon_flags(icons, phases, skills):
+    """Completeness check: the icons beside the portrait against the skill rows read for the bar. A difference is a flag (a missed row, or an icon without a row)."""
+    rows = len(skills) + sum(len(p['skills']) for p in phases)
+    if icons is None:
+        return ['icons beside the portrait could not be counted']
+    if icons != rows:
+        return [f'{icons} skill icon(s) beside the portrait, {rows} skill row(s) read']
+    return []

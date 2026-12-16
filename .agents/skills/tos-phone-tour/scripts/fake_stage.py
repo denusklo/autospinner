@@ -219,6 +219,12 @@ class FakeStage:
         shown = bar
         meta['sticky'] = dict(name=e.name, cd=e.cd, hp=shown.hp, atk=shown.atk, defense=shown.defense)
         meta['selected'] = ei
+        # the icons of the skills of the shown bar: two columns of up to three right of the selected portrait
+        sx = 66 + 293 * sel - hs + 164
+        for n, _ in enumerate(shown.skills):
+            col, row = divmod(n, 3)
+            ix, iy = sx + 14 + col * 58, y + 195 + row * 56
+            img[iy:iy + 44, ix:ix + 44] = (60 + 30 * n, 160 - 20 * n, 200 - 10 * n)
         # fixed block
         self._rect(img, 60, y + 470, 1000, y + 500, (20, 20, 20))
         # inner list

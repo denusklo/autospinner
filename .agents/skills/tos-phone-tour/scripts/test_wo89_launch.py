@@ -42,8 +42,8 @@ class Result(unittest.TestCase):
     def test_arithmetic(self):
         import numpy as np
         dark = np.zeros((1170, 540, 3), np.uint8)
-        dark[512:590, 452:538:2] = (60, 60, 60)    # work order 94: slot 6 needs portrait art to read as not charged (a black frame is unknown); grey stripes are plain
-        dark[512:590, 453:538:2] = (130, 130, 130)
+        dark[512:590, 452:538:2] = (110, 110, 110)    # work order 94: slot 6 needs bright portrait art to read as not charged (a black or dimmed frame is unknown); grey stripes are plain
+        dark[512:590, 453:538:2] = (200, 200, 200)
         self.assertEqual(taps.launch_result([1, 2, 6], dark), {'launched': 3, 'planned': 3, 'still_charged': [], 'charged_now': []})
         lit = dark.copy()
         lit[488:512, 90:180] = (40, 40, 220)   # a red aura above slot 2

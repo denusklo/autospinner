@@ -32,6 +32,11 @@ SHOCKED CELLS (work order 89, replay-proven only)
 
 `--animated` stays at six cells and every cell in it is unknown animation. When the enemy skill names 電擊 (shocked runes: 諸神 W2 had eight, a shocked rune is a white rune with blue lightning and a touch on it stops the move), name them with `--shocked "c,r c,r ..."` (up to 12) instead. The gate then checks: every named cell LOOKS shocked on the reference and on the live frame (`marks.find_shocked`: white share 0.26 or more and blue share 0.10 or more of the cell), every shocked-looking cell is named, the route enters none of them, and the board comparison leaves them out. A cell that fails is named in the refusal with its numbers. `--plan-test` and `--tap-test` take the same list. Not phone-proven with this many cells: first live use on a free custom stage.
 
+BOARD OVERLAYS THAT ANIMATE (work order 93, replay-proven only)
+----------------------------------------------------------------
+
+`--overlay frost|burn|grid` (one name; an unknown name is refused). Use it only when the enemy text of the wave names the overlay: 寒之氣 (frost and snow on the edge cells) = frost, 灼熱地型 (flames on columns 0 and 5) = burn, 結界地型 (green grid) = grid. The picture test of `marks.find_overlays` must see that overlay on the gate frame AND on every live frame; else the board comparison stays on all 30 cells, as without the flag. With the overlay recognised the comparison before the touch covers only the cells of the route and the cells of the first batch (FIRST_WAVE_CLEARED); the ignored cells are written to actions.log; a compared cell that changed still refuses. The typed plan board must agree with every cell that `marks.read_cell` can read (a hue vote of 75 percent or more); at least 12 cells must be readable; the cells it cannot read are named and left out. Not proven on the phone: the sends m375, m376, m390 and m391 of 2026-12-16 landed with the commander's wrapper that did the same by hand. `spin.sh` does not take `--overlay` (its reader still stops on these boards).
+
 BUBBLE RUNES
 ------------
 

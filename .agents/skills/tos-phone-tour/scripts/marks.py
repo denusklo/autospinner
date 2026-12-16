@@ -370,6 +370,107 @@ def find_bloodbath(frame):
     return sum(share >= BLOODBATH_CELL for share in bloodbath_shares(frame)) >= BLOODBATH_CELLS
 
 
+# Work order 93 (item 2): the three board overlays that animate and made the board comparison before the touch refuse 16 sends (frost, snow), 3 (burn) and 1 (grid) on 2026-12-16.
+# Each test sees the overlay from a picture feature that the enemy text names; the operator passes the name (drag.py --overlay NAME) and the comparison is limited only when the
+# test agrees on the frame. Calibration frames (gods-night/b, 2026-12-16; read only): frost 精靈之力的共鳴 W2 (m373, m376, cd373, cd375, cd376), burn 千變萬化的贋造魔女 W1 (m388 to m391,
+# cd390, cd391), grid 結界地型 on 暴風 BOSS bar 2 (m366 to m368, cd368).
+#   frost  the frost lies on the board edge as a pale blue haze with snow: the share of pixels H 85-115, S 15-110, V >= 190 in the 14 px strips at the left, right and top edge of the board.
+#          Frost frames 0.08 to 0.45 on all three (the live captures of the sends: 0.08 is the lowest, cd376); any other frame of the run at most 0.03. FROST_EDGE = 0.06 on all 3 strips (the bottom strip is not used: the frost is thin there).
+#   burn   flames on columns 0 and 5: per cell (the 74x74 centre) the share of flame pixels (H <= 24 or >= 172, S >= 130, V >= 140) is >= 0.25 AND the share of pixels with a strong
+#          vertical or horizontal gradient of V is >= 0.20 (the flame texture; a plain Fire rune has the colour but a smooth body: 0.18; burn cells 0.21 to 0.29 over the pulse). Burn frames: 9 or 10 of the 10 cells of columns
+#          0 and 5; BURN_CELLS = 8 of 10 and at most BURN_OTHER = 3 cells outside these two columns (a board of Fire runes has many flame-coloured cells but no texture).
+#   grid   the green frame of 結界地型 on the board edge: the share of green pixels (H 45-90, S >= 90, V >= 60) in the 8 px strips at the right, top and bottom edge is 0.36 to 0.56 on the
+#          grid frames; any other frame at most 0.04. GRID_EDGE = 0.2 on all three. The grid is dim (median V of the green pixels 90 to 119 on the 5 frames);
+#          a green beam of 連環光牢 over the board (gods-night/b/m39) has the same green strips (0.20 to 0.37) but is bright (median V 145 to 152): GRID_VALUE = 130 refuses it.
+FROST_EDGE = 0.06
+BURN_FLAME = 0.25
+BURN_GRAD = 0.20
+BURN_CELLS = 8
+BURN_OTHER = 3
+GRID_EDGE = 0.20
+GRID_VALUE = 130
+OVERLAYS = ('frost', 'burn', 'grid')
+
+
+def overlay_scores(frame):
+    """The numbers behind find_overlays: dict(frost=[left, right, top], burn=(cells in columns 0 and 5, cells elsewhere), grid=[right, top, bottom])."""
+    b = board(frame)
+    hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    pale = (h >= 85) & (h <= 115) & (s >= 15) & (s <= 110) & (v >= 190)
+    frost = [float(pale[:, :14].mean()), float(pale[:, -14:].mean()), float(pale[:14, :].mean())]
+    green = (h >= 45) & (h <= 90) & (s >= 90) & (v >= 60)
+    strips = ((slice(None), slice(-8, None)), (slice(0, 8), slice(None)), (slice(-8, None), slice(None)))
+    grid = [float(green[sl].mean()) for sl in strips]
+    grid_value = max(float(np.median(v[sl][green[sl]])) if green[sl].any() else 255.0 for sl in strips)   # a glowing green BEAM (連環光牢, m39) is bright: 145 to 152
+    flame = ((h <= 24) | (h >= 172)) & (s >= 130) & (v >= 140)
+    vv = v.astype(np.float32)
+    grad = np.hypot(cv2.Sobel(vv, cv2.CV_32F, 1, 0), cv2.Sobel(vv, cv2.CV_32F, 0, 1)) > 250
+    edge, other = 0, 0
+    for y in range(5):
+        for x in range(6):
+            sl = (slice(90*y + 8, 90*y + 82), slice(90*x + 8, 90*x + 82))
+            if flame[sl].mean() >= BURN_FLAME and grad[sl].mean() >= BURN_GRAD:
+                if x in (0, 5):
+                    edge += 1
+                else:
+                    other += 1
+    return dict(frost=frost, burn=(edge, other), grid=grid, grid_value=grid_value)
+
+
+def find_overlays(frame):
+    """The set of overlay names ('frost', 'burn', 'grid') whose picture test agrees on this 540x1170 frame."""
+    scores = overlay_scores(frame)
+    found = set()
+    if min(scores['frost']) >= FROST_EDGE:
+        found.add('frost')
+    if scores['burn'][0] >= BURN_CELLS and scores['burn'][1] <= BURN_OTHER:
+        found.add('burn')
+    if min(scores['grid']) >= GRID_EDGE and scores['grid_value'] <= GRID_VALUE:
+        found.add('grid')
+    return found
+
+
+# Work order 93 (item 2): a cell reader that SAYS when it cannot read. Under frost or burn the reader of the solver (phone/autospin.js) read Light as Water (frost, 2026-12-16) because
+# it always names a colour. This one names a colour only when 75 % of the saturated pixels of the central disc (S >= 100, V >= 100, radius 30) fall into the hue range of ONE colour
+# and at least 500 of them exist; otherwise it returns None for the cell. Measured against the boards that the commander typed and sent (gods-night/b, plan BOARD_ROW lines):
+# frost m373: 20 cells agree, 1 disagrees at the limit 0.70 (a Dark rune tinted blue, 0.71; None at 0.75), 9 unreadable; frost cd375: 21 agree, 0 disagree, 9 unreadable;
+# burn m390, cd390: 20 agree, 0 disagree, the 10 flame cells of columns 0 and 5 unreadable (Fire 0.46 to 0.66); grid m368, plain m372, m399: 30 of 30 agree.
+CELL_READ_SHARE = 0.75
+CELL_READ_MIN = 500
+_HUE_NAMES = (('Light', 14, 36), ('Wood', 37, 88), ('Water', 89, 122), ('Dark', 123, 156), ('Heart', 157, 176))
+
+
+def read_cell(frame, x, y):
+    """(colour name or None, share): the colour of the rune at (x, y) when the hue vote is clear, else None."""
+    hsv = cv2.cvtColor(cell_of(board(frame), x, y), cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    mask = _DISC & (s >= 100) & (v >= 100)
+    if int(mask.sum()) < CELL_READ_MIN:
+        return None, 0.0
+    hues = h[mask]
+    votes = {name: int(((hues >= low) & (hues <= high)).sum()) for name, low, high in _HUE_NAMES}
+    votes['Fire'] = int(((hues <= 13) | (hues >= 177)).sum())
+    best = max(votes, key=votes.get)
+    share = votes[best] / len(hues)
+    return (best, round(share, 2)) if share >= CELL_READ_SHARE else (None, round(share, 2))
+
+
+def check_typed_board(frame, letters):
+    """Compare the plan's (typed) board LETTERS {(x, y): letter} with every cell that read_cell can read on FRAME. Returns (agree, disagree, unreadable): the cells."""
+    agree, disagree, unreadable = [], [], []
+    for y in range(5):
+        for x in range(6):
+            colour, _ = read_cell(frame, x, y)
+            if colour is None:
+                unreadable.append((x, y))
+            elif letters.get((x, y)) == LETTERS[colour]:
+                agree.append((x, y))
+            else:
+                disagree.append((x, y))
+    return agree, disagree, unreadable
+
+
 def find_locked(frame):
     """{(x, y): 'Wood'} when every Wood rune of the board glows (at least LOCK_MIN_RUNES of them), else {}."""
     wood, glowing = [], []

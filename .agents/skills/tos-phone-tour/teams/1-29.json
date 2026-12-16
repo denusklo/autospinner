@@ -492,6 +492,20 @@
     "does_not_remove": [],
     "note": "Used once per run on 地獄級 W6. The sleep turn of the card text was NOT seen: W6 did not attack after m98 and no sleep icon was visible (reason unknown).",
     "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+   },
+   {
+    "member": "公主 ‧ 夜刀神十香",
+    "name": "最後之劍",
+    "cost": "EP 100 (EP 100/100 at every cast); once per battle; the hearts of the team must sum to 1000 or more (title white = enabled, grey = not)",
+    "works": [
+     "10 x 100兆 Dark damage in total, ignores boosts and enemy skills; the 385兆 of 為歌姬獻上喝采 地獄級 BOSS bar 2 died to it before any move (runs 4 to 7, 4 of 4)",
+     "no target prompt: 確定 only",
+     "10 turns of rage and ATK x10 for the members (not needed after the kill)"
+    ],
+    "fails_under": [],
+    "does_not_remove": [],
+    "note": "The sum is not shown by the pictures: read the dialog of 十香 (the title is white when enabled). Reached by BOSS bar 2 in 4 of 4 runs by saving 十香 from W4 (every spare step into column 5); the step count undercounts by 180 to 270 (see engine.ally_charge).",
+    "source": "phone/screenshots/arena-task/DIVA-HELL-RUNSHEET.md (Run 4: full text and cast); phone/screenshots/diva/actions.log (runs 5 to 7: ENABLED lines)"
    }
   ],
   "ally_charge": {

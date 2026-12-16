@@ -24,6 +24,7 @@ import subprocess as sp
 import sys
 
 import helptext
+import play_sheet
 import stage_plan
 import team_profile
 
@@ -373,10 +374,12 @@ def main(argv=None):
     plan = load_plan(a.plan)
     if a.show:
         for wave in plan['waves']:
-            for i in range(1, len(wave['heart']['moves']) + 1):
+            for i in range(1, len(wave.get('heart', {}).get('moves', [])) + 1):   # work order 94: a wave without a heart block (a sheet-only plan) has no moves to print
                 print(instruction(plan, wave['wave'], i))
                 print()
-        print('ENGINE STOP RULES:\n  ' + '\n  '.join(plan['engine']['stop']))
+        if 'engine' in plan:
+            print('ENGINE STOP RULES:\n  ' + '\n  '.join(plan['engine']['stop']))
+        print(play_sheet.render(plan))   # work order 94: the checked play sheet (kill method, casts, decisions, mechanics, expected stops, the entry check)
         return 0
     if a.replay:
         pairs = []

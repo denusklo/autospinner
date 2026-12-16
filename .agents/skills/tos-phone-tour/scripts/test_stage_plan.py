@@ -22,7 +22,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(schema,sp.SCHEMA)
         plans={p.stem:sp.load(p) for p in sp.PLANS.glob('*.json')}
         self.assertEqual({k:(p['id'],len(p['waves'])) for k,p in plans.items()},
-                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6),('diva-hell',7),('gods-rift-nightmare',9)]})
+                         {k:(k,n) for k,n in [('penance',6),('pursuit',8),('momoyama',8),('arena',5),('relic-dark',6),('diva-hell',7),('gods-rift-nightmare',9),('forged-witch',6)]})
         self.assertEqual(plans['penance']['cost'],dict(stamina=50,tickets=0,coins=250000))
         self.assertEqual(self.data['waves'][3]['solver']['first-wave-have'],'w,f,g')
         self.assertEqual(self.data['waves'][6]['skills'][0]['id'],204)

@@ -150,6 +150,48 @@ class Commander(Base):
         self.assertEqual([p for p, _ in self.fake.prompts], ['w1:pS'])
 
 
+class Start(Base):
+    """Review 94 High: a start from a pane always registers that pane; an old commander.json never wins."""
+
+    def start(self, env_pane, *extra):
+        import os
+        old = os.environ.get('HERDR_PANE_ID')
+        os.environ['HERDR_PANE_ID'] = env_pane
+        try:
+            return w.main(['--dir', str(self.tmp), '--settle', '0', '--once', *extra], herdr=self.fake)
+        finally:
+            if old is None:
+                del os.environ['HERDR_PANE_ID']
+            else:
+                os.environ['HERDR_PANE_ID'] = old
+
+    def test_an_old_commander_file_does_not_win_over_the_pane_that_starts_the_watchdog(self):
+        self.fake.add('w1:pOLD', session='S_OLD')                 # the old commander pane is still open and idle (a handover)
+        self.fake.add('w1:pNEW', session='S_NEW')
+        self.fake.add('w1:pB', 'A')
+        (self.tmp / 'commander.json').write_text(json.dumps(dict(pane='w1:pOLD', session='S_OLD')), encoding='utf-8')
+        self.assertEqual(self.start('w1:pNEW'), 0)
+        self.assertEqual(self.ident(), dict(pane='w1:pNEW', session='S_NEW'))
+        self.fake.panes_state['w1:pB']['text'] = 'B'
+        self.start('w1:pNEW')
+        self.assertEqual([p for p, _ in self.fake.prompts], ['w1:pNEW'], 'the report goes to the pane that started the watchdog, never to the old one')
+
+    def test_an_old_file_of_a_gone_pane_does_not_make_the_new_commander_unreachable(self):
+        self.fake.add('w1:pNEW', session='S_NEW')
+        self.fake.add('w1:pB', 'A')
+        (self.tmp / 'commander.json').write_text(json.dumps(dict(pane='w1:pOLD', session='S_OLD')), encoding='utf-8')
+        self.start('w1:pNEW')
+        self.fake.panes_state['w1:pB']['text'] = 'B'
+        self.start('w1:pNEW')
+        self.assertEqual([p for p, _ in self.fake.prompts], ['w1:pNEW'])
+        self.assertFalse((self.tmp / 'ALERT.txt').exists())
+
+    def test_the_pane_argument_is_registered_too(self):
+        self.fake.add('w1:pS', session='S_S')
+        w.main(['w1:pS', '--dir', str(self.tmp), '--once'], herdr=self.fake)
+        self.assertEqual(self.ident(), dict(pane='w1:pS', session='S_S'))
+
+
 class Alert(Base):
     def lost_commander(self):
         self.fake.add('w1:pS', session=SESSION)
@@ -329,6 +371,15 @@ class Jobs(Base):
         msgs = dog.poll()
         self.assertEqual(len(msgs), 1)
         self.assertIn('job full lost: no heartbeat for 10 min', msgs[0])
+        self.assertEqual(dog.poll(), [])
+
+    def test_a_job_that_was_lost_and_then_ended_is_reported_as_ended(self):
+        """Review 94 Low: the PC slept, the job was reported lost, then it ended with exit 1: that must reach the commander."""
+        dog = self.dog()
+        self.job('merge-1', beat=int(self.clock[0]) - 10 * 60, last_line='running')
+        self.assertIn('job merge-1 lost', dog.poll()[0])
+        self.job('merge-1', status='ended', exit=1, last_line='FAIL x', ended=int(self.clock[0]))
+        self.assertEqual(dog.poll(), ['job merge-1 ended: exit 1, last line "FAIL x";'])
         self.assertEqual(dog.poll(), [])
 
     def test_a_failed_prompt_keeps_the_job_report(self):

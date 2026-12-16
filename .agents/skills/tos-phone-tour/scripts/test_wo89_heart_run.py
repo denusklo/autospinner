@@ -34,7 +34,10 @@ def main_shots():
 
 SHOTS = main_shots()
 B = SHOTS / 'gods-night' / 'b' if SHOTS else None
-DIVA = '1.1=90,2.1=91,2.2=92,2.3=93,2.4=94,3.1=95,4.1=96,5.1=97,6.1=99,7.1=100,7.2=101,7.3=102,7.4=103'
+# Work order 94 round 2: the plan holds the main line of run 4 (2026-12-16, m150 to m163: 十香 launches on W1 to W3 only, touch-route and 100 steps from W4, 最後之劍 on BOSS bar 2). The first six moves of
+# run 4 were planned with 120 steps (the 100-step rule came after m156): those are the only differences.
+DIVA = '1.1=150,2.1=151,2.2=152,2.3=153,2.4=154,3.1=155,4.1=157,5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'
+DIVA_100 = '4.1=157,5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'   # the moves of run 4 that already used 100 steps: no difference at all
 GODS = '1.1=31,2.1=33,3.1=34,3.2=36,5.1=38,6.1=39,6.2=40,8.1=42,9.1=43,9.3=45'
 
 
@@ -49,7 +52,7 @@ class Pure(unittest.TestCase):
     def test_the_plan_is_found_by_id_and_by_path(self):
         self.assertEqual(self.plan['id'], 'diva-hell')
         self.assertEqual(hr.load_plan(stage_plan.PLANS / 'diva-hell.json')['id'], 'diva-hell')
-        self.assertEqual(len(hr.all_moves(self.plan)), 13)
+        self.assertEqual(len(hr.all_moves(self.plan)), 14)   # work order 94 round 2: the main line has W5 and W6 in two moves and BOSS bar 2 as the cast of 最後之劍
 
     def test_planner_flags_carry_the_bank_and_the_target_of_the_move(self):
         wave = self.plan['waves'][1]
@@ -58,7 +61,7 @@ class Pure(unittest.TestCase):
         self.assertIn('--touch-two-phase', flags)
         self.assertIn('--touch-hearts=0:0,1:100,5:100', flags)
         self.assertIn('--touch-target=100', flags)
-        self.assertIn('--touch-steps=120', flags)
+        self.assertIn('--touch-steps=100', flags)   # the routes of the main line are at most 100 steps
         self.assertIn('--first-combos=3+', flags)
         passed = hr.planner_flags(self.plan, wave, move, (0, 120, 105))   # the operator passes the hearts he sees
         self.assertIn('--touch-hearts=0:0,1:120,5:105', passed)
@@ -71,16 +74,17 @@ class Pure(unittest.TestCase):
         self.assertTrue(any(f.startswith('--touch-have=') for f in flags))
 
     def test_drag_flags_name_the_launch_order_and_the_tap_window(self):
-        wave = self.plan['waves'][5]   # W6: the surest first (2,1,6) and the one-group window
-        self.assertEqual(hr.drag_flags(wave['heart']['moves'][0]), ['--launch-slots', '2,1,6', '--launch-min-groups', '1', '--tap-short-max', '3'])
+        wave = self.plan['waves'][5]   # W6: 十香 does not launch (main line) and the one-group window
+        self.assertEqual(hr.drag_flags(wave['heart']['moves'][0]), ['--launch-slots', '1,2', '--launch-min-groups', '1', '--tap-short-max', '3'])
         self.assertEqual(hr.drag_flags(self.plan['waves'][3]['heart']['moves'][0]), ['--launch-slots', '1,2'])
 
     def test_the_instruction_says_the_casts_in_order_the_hearts_and_the_hand_reasons(self):
         text = hr.instruction(self.plan, 6, 1)
         self.assertLess(text.index('數據解析'), text.index('鏖殺公'))
         self.assertIn('plain LIGHT rune', text)
-        self.assertIn('launch slots in order: 2,1,6', text)
-        self.assertIn('[KILLS]', text)
+        self.assertIn('launch slots in order: 1,2', text)
+        self.assertNotIn('[KILLS]', text)   # the first of the two W6 moves leaves about 30%
+        self.assertIn('[KILLS]', hr.instruction(self.plan, 6, 2))
         self.assertIn('wait: a fresh capture must show the board that the cast makes', text)
         self.assertIn('HAND:', hr.instruction(self.plan, 1, 1))   # W1: the position frames
         self.assertIn('no cast', hr.instruction(self.plan, 4, 1))
@@ -224,9 +228,12 @@ class Pure(unittest.TestCase):
 @unittest.skipIf(B is None or not (B / 'm90.plan').is_file(), 'the recorded run (gods-night/b) is not on this machine')
 class Replay(unittest.TestCase):
     """The dry mode: the plan must reproduce what was sent (planner kind, hearts, target, steps, barred colours, launch slots and order, tap flags, the floor)."""
-    def test_diva_hell_reproduces_its_13_recorded_moves(self):
-        diffs = hr.replay(hr.load_plan('diva-hell'), B, pairs(DIVA))
-        self.assertEqual(diffs, [])
+    def test_diva_hell_reproduces_the_13_recorded_moves_of_run_4(self):
+        """Review 94 H1: the plan is the main line, not the line of runs 1 to 3. The moves that used 100 steps match exactly; m150 to m155 were planned with 120 steps (the 100-step rule came later)."""
+        plan = hr.load_plan('diva-hell')
+        self.assertEqual(hr.replay(plan, B, pairs(DIVA_100)), [])
+        diffs = hr.replay(plan, B, pairs(DIVA))
+        self.assertEqual(diffs, [f'm{n}: steps 120 recorded, 100 derived' for n in range(150, 156)])
 
     def test_gods_reproduces_its_plain_moves(self):
         diffs = hr.replay(hr.load_plan('gods-rift-nightmare'), B, pairs(GODS))
@@ -237,13 +244,14 @@ class Replay(unittest.TestCase):
         plan['waves'][1]['heart']['moves'][2]['hearts'] = '0/0/100'
         plan['waves'][5]['heart']['moves'][0]['launch'] = [1, 2, 6]
         plan['waves'][3]['heart']['moves'][0]['solver'] = {'first-wave-no': 'd,l,w'}
-        diffs = hr.replay(plan, B, pairs(DIVA))
-        self.assertEqual(sorted(d.split(':')[0] for d in diffs), ['m93', 'm96', 'm99'])
+        diffs = [d for d in hr.replay(plan, B, pairs(DIVA)) if 'steps' not in d]
+        self.assertEqual(sorted(d.split(':')[0] for d in diffs), ['m153', 'm157', 'm160'])
 
     def test_the_cli_replay_exit_codes(self):
         base = ['diva-hell', '--replay', str(B), '--moves']
-        self.assertEqual(hr.main([*base, DIVA]), 0)
-        self.assertEqual(hr.main([*base, '1.1=91']), 1)   # the wrong recorded move: m91 starts from 200/200/100 too, but not with Dark barred only
+        self.assertEqual(hr.main([*base, DIVA_100]), 0)
+        self.assertEqual(hr.main([*base, DIVA]), 1)   # the 120-step moves of the start of run 4
+        self.assertEqual(hr.main([*base, '1.1=151']), 1)   # the wrong recorded move: m91 starts from 200/200/100 too, but not with Dark barred only
 
 
 @unittest.skipIf(B is None or not (B / 'm91.ref.png').is_file(), 'the recorded frames (gods-night/b) are not on this machine')

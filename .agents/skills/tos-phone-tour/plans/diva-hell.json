@@ -40,7 +40,7 @@
    "--touch-two-phase",
    "--touch-hearts 0:a,1:b,5:c",
    "--touch-target 100",
-   "--touch-steps 120"
+   "--touch-steps 100"
   ],
   "gauge_min": 50,
   "stop": [
@@ -261,6 +261,12 @@
       "kind": "HAND",
       "why": "the position frames at 0,4 and 5,4 make the gate refuse the first send (GuardRefusal 5,4:Dark+ in runs 1 to 7): the commander sends it by hand with the position exception."
      }
+    ],
+    "skills_read": [
+     "攻前盾",
+     "暗連擊零化",
+     "符石轉暗",
+     "無法控制"
     ]
    }
   },
@@ -371,9 +377,9 @@
       "hearts": "0/100/100",
       "target": 100,
       "launch": [
-       1,
        2,
-       6
+       6,
+       1
       ],
       "route": "two-phase",
       "solver": {
@@ -478,7 +484,14 @@
       ]
      }
     ],
-    "stops": []
+    "stops": [],
+    "skills_read": [
+     "反擊 100%",
+     "防禦崩壞",
+     "100 percent line",
+     "全版消除盾",
+     "首消 >=10 組盾"
+    ]
    }
   },
   {
@@ -553,9 +566,9 @@
       "hearts": "0/0/0",
       "target": 100,
       "launch": [
-       1,
        2,
-       6
+       6,
+       1
       ],
       "route": "two-phase",
       "solver": {},
@@ -642,7 +655,12 @@
       ]
      }
     ],
-    "stops": []
+    "stops": [],
+    "skills_read": [
+     "首消 23 粒數盾 - 反擊",
+     "消暗禁咒",
+     "無法控制"
+    ]
    }
   },
   {
@@ -693,13 +711,14 @@
        1,
        2
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {
        "first-wave-no": "d,l",
        "first-combos": "2+"
       },
       "kills": true,
-      "expect": "both dead together (m96)"
+      "expect": "both dead together (m157: touch-route, 71 steps into column 5, first batch 2 groups; HP refilled to full)",
+      "note": "Run 4 m156 was a 120-step plan: MOVE TOO LONG 5,968 ms, the taps were dropped and both enemies hit (HP 53%). Never above 100 steps. Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
      }
     ],
     "hand": [],
@@ -715,14 +734,14 @@
      ]
     },
     "casts": [],
-    "first_batch": "--first-wave-no=d,l --first-combos=2+ (全消光盾, 反首消暗 - 反擊: no Light, no Dark); every spare step into column 5.",
+    "first_batch": "--first-wave-no=d,l --first-combos=2+ (全消光盾, 反首消暗 - 反擊: no Light, no Dark); every spare step into column 5. (N = the spare steps of the move: every one goes into column 5)",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
-      "--touch-two-phase",
-      "--touch-hearts 0:0,1:0,5:0",
+      "--touch-route",
+      "--touch-cols=5:N",
       "--touch-steps 100",
       "--first-wave-no=d,l",
       "--first-combos=2+"
@@ -770,7 +789,13 @@
       ]
      }
     ],
-    "stops": []
+    "stops": [],
+    "skills_read": [
+     "能力繼承",
+     "全消光盾",
+     "反首消暗符石盾 - 反擊",
+     "防禦崩壞"
+    ]
    }
   },
   {
@@ -811,21 +836,42 @@
     "moves": [
      {
       "bar": 1,
-      "casts": [],
+      "casts": [
+       {
+        "active": "冰結傀儡",
+        "target": "四糸乃 A (EP 12/12), before the first move: freeze 2",
+        "note": "runs 4 to 7 (m158, m177, m197, m217)"
+       }
+      ],
       "hearts": "0/0/0",
       "target": 100,
       "launch": [
        1,
-       2,
-       6
+       2
+      ],
+      "route": "touch-route",
+      "solver": {
+       "first-combos": "3+"
+      },
+      "kills": false,
+      "expect": "~30% left (2 hits), freeze 1 (m158)",
+      "note": "--start GO --end END (read the cells; END may show only red sparks: the gate refuses until the commander names it). Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
+     },
+     {
+      "bar": 1,
+      "casts": [],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1
       ],
       "route": "touch-route",
       "solver": {
        "first-combos": "3+"
       },
       "kills": true,
-      "expect": "dead in 1 move (m97: 117 of 120 cells, first batch 4 combos)",
-      "note": "--touch-route --touch-hearts 0:0,1:0,5:c --touch-target 100 --touch-steps 120 --first-combos=3+ --start GO --end END Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
+      "expect": "dead in the second frozen move (m159: 41 steps into column 5)",
+      "note": "--start GO --end END. Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
      }
     ],
     "hand": [
@@ -836,7 +882,7 @@
    "sheet": {
     "kill": {
      "method": "launch",
-     "reason": "295兆 needs 3 hits over two moves; slots 1 and 2 only on the main line.",
+     "reason": "295兆 needs 3 hits over two frozen moves: launches 1,2 in the first, 1 in the second; 十香 is not launched (she is farmed for 最後之劍).",
      "launch_slots": [
       1,
       2
@@ -845,19 +891,17 @@
     "casts": [
      {
       "active": "冰結傀儡",
-      "target": "四糸乃 A (EP refilled to 12/12) when the wave survives the first move: 2 frozen moves",
-      "note": "run 4 to 7"
+      "target": "四糸乃 A (EP 12/12) BEFORE the first move: freeze 2 (runs 4 to 7: m158, m177, m197, m217)"
      }
     ],
-    "first_batch": "--first-combos=3+; GO and END: read the cells on the frame (they move every turn); every spare step into column 5.",
+    "first_batch": "--first-combos=3+; GO and END: read the cells on the frame (they move every turn); every spare step into column 5. (N = the spare steps of the move: every one goes into column 5)",
     "tool_notes": {
      "overlay": "none",
      "marks": "起結有序: GO (green swirl) and END (red swirl); END may show only red sparks",
-     "start": "--start GO --end END (two-phase refuses pins: use --touch-route)",
+     "start": "--start GO --end END (the touch route runs from GO to END; two-phase refuses pins)",
      "flags": [
       "--touch-route",
-      "--touch-hearts 0:0,1:0,5:c",
-      "--touch-target 100",
+      "--touch-cols=5:N",
       "--touch-steps 100",
       "--first-combos=3+",
       "--start GO",
@@ -910,6 +954,11 @@
       "kind": "HAND",
       "why": "END not recognised by the gate in 2 of 4 runs (red sparks only): the commander names END (GO 1,3 END 5,4 in run 4)."
      }
+    ],
+    "skills_read": [
+     "起結有序 - 光",
+     "轉化符石技能無效",
+     "愈攻愈強"
     ]
    }
   },
@@ -933,7 +982,7 @@
    "min_hp_percent": 60,
    "untouchable": [],
    "skills_to_use": [],
-   "note": "304兆 = 3 launches + normal damage (令音 ATK x3). Must die in ONE move. The kill takes HP by the 深淵滅 gauge: run 1 m99 cost 0 (gauge -300% after the 30-Light batch), but run 2 m118 went 300% -> 0% -> 50% (the cascades) and the kill cost 50% of max HP (2,305,170 -> 1,152,585). Start the move at 60% HP or more and never kill below that.",
+   "note": "304兆 = 2 launches per move over TWO moves on the main line (runs 4 to 7: about 30% left after the first, dead after the second; 令音 ATK x3). The kill takes HP by the 深淵滅 gauge: run 2 m118 went 300% -> 0% -> 50% and cost 50% of max HP. Move at full HP; never kill below 60%.",
    "heart": {
     "bars": [
      {
@@ -970,19 +1019,42 @@
       "hearts": "0/0/0",
       "target": 100,
       "launch": [
-       2,
        1,
-       6
+       2
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {},
-      "kills": true,
-      "expect": "banner 3 x 100兆 + normal; the gauge goes down with the 30 Light runes (-300% in m99) and the cascades can raise it again (run 2: 0% -> 50%): the kill costs the gauge percent of max HP. If fewer than 3 launches land (m98: banner 200兆, slot 2 missed; m138: slot 1 missed): STOP, do not cast or move again, report the banner and the portraits",
+      "kills": false,
+      "expect": "~30% left after 2 hits, gauge 0%, no attack (m160). If fewer than 2 launches land (m98: banner 200兆, slot 2 missed; m138: slot 1 missed): STOP, do not cast or move again, report the banner and the portraits",
       "launch_flags": {
        "min_groups": 1,
        "tap_short_max": 3
       },
-      "note": "Run 3 (player helper レゼ 十香): launch misses m138 (1), m139 (2), m141 (1), m143 (2) and one on a three-group board; run 1 m98. Which tap missed differs; the cause is unknown. A miss costs a move (W6: 3 moves in run 3). No attack of W6 after m98: reason unknown, do not count on it."
+      "note": "Run 3 (player helper レゼ 十香): launch misses m138 (1), m139 (2), m141 (1), m143 (2) and one on a three-group board; run 1 m98. Which tap missed differs; the cause is unknown. A miss costs a move (W6: 3 moves in run 3). No attack of W6 after m98: reason unknown, do not count on it. Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
+     },
+     {
+      "bar": 1,
+      "casts": [
+       {
+        "active": "鏖殺公",
+        "target": "a plain LIGHT rune; check 30 Light, no shield-shaped or Dark cell"
+       }
+      ],
+      "hearts": "0/0/0",
+      "target": 100,
+      "launch": [
+       1,
+       2
+      ],
+      "route": "touch-route",
+      "solver": {},
+      "kills": true,
+      "expect": "dead, free kill, HP full (m161); repeat only at HP full and gauge 0% (the standing permission of the commander)",
+      "launch_flags": {
+       "min_groups": 1,
+       "tap_short_max": 3
+      },
+      "note": "Second board had shield runes: the cast of 鏖殺公 removed them. Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
      }
     ],
     "hand": [],
@@ -994,10 +1066,10 @@
    "sheet": {
     "kill": {
      "method": "launch",
-     "reason": "304兆 = 3 launches + the normal damage of 令音 ATK x3; it must die in ONE move (or at gauge 0 in the repeat).",
+     "reason": "304兆 = 2 launches per move over two moves (runs 4 to 7: about 30% left after the first, dead after the second, no attack between); 十香 is not launched.",
      "launch_slots": [
-      2,
-      1
+      1,
+      2
      ]
     },
     "casts": [
@@ -1010,26 +1082,27 @@
       "target": "a plain LIGHT rune; check 30 Light, no shield-shaped or Dark cell"
      }
     ],
-    "first_batch": "the 30-Light batch drives the 深淵滅 gauge to -300%: the kill is free; a Dark in the cascades raises it again.",
+    "first_batch": "the 30-Light batch drives the 深淵滅 gauge to -300%: the kill is free; a Dark in the cascades raises it again. (N = the spare steps of the move: every one goes into column 5)",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
-      "--touch-two-phase",
-      "--touch-hearts 0:0,1:0,5:0",
+      "--touch-route",
+      "--touch-cols=5:N",
+      "--touch-steps 100",
       "--launch-min-groups 1",
       "--tap-short-max 3"
      ]
     },
     "decisions": [
      {
-      "case": "hp_limit",
-      "rule": "Stop and tell the commander below 60% HP before a move; a kill at a gauge above 0 costs that percent of max HP: arrive with full HP, never kill below about 60%."
-     },
-     {
       "case": "missed_launch",
       "rule": "If W6 survives with the gauge at 0 and HP full and it did not attack: repeat the move without asking; otherwise stop and tell the commander."
+     },
+     {
+      "case": "hp_limit",
+      "rule": "Move only at FULL HP (heal first: Hearts, 冰結傀儡 RCV x4): a kill at a gauge above 0 costs that percent of max HP and 嗜血屠刀 90% ends the run below 90% HP. Stop and tell the commander below 100%."
      }
     ],
     "mechanics": [
@@ -1056,10 +1129,16 @@
       "covers": [
        "嗜血屠刀 90%"
       ],
-      "note": "90% of full HP leaves 10%: arrive at full HP; the plan does not count on the grace"
+      "note": "it did not attack in 4 runs, the reason is unknown; the plan does not count on the grace",
+      "not_lethal_because": "the sheet moves only at full HP (hp_limit): 90% of full HP leaves 10%; below full HP it would end the run, so the move is not made"
      }
     ],
-    "stops": []
+    "stops": [],
+    "skills_read": [
+     "深淵滅 300%",
+     "暗之佑律",
+     "嗜血屠刀 90%"
+    ]
    }
   },
   {
@@ -1132,14 +1211,18 @@
       "hearts": "200/200/100",
       "target": 100,
       "launch": [
-       2,
        1,
-       6
+       2
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {},
       "kills": false,
-      "expect": "~38兆 left (m100)"
+      "expect": "~40% left after 2 hits (m162: 士道 +100, hearts 200/200, 85 steps into column 5)",
+      "launch_flags": {
+       "min_groups": 1,
+       "tap_short_max": 3
+      },
+      "note": "鏖殺公 on WATER (no Hearts: 回復顛倒; no Light: 反擊). Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
      },
      {
       "bar": 1,
@@ -1152,60 +1235,39 @@
       "hearts": "0/0/0",
       "target": 100,
       "launch": [
-       2,
-       1
-      ],
-      "route": "two-phase",
-      "solver": {},
-      "kills": true,
-      "expect": "bar 1 dead; bar 2 appears, no attack (m101)",
-      "note": "Keep 十香 charged: she was banked at ~105 (the plan counted 0)."
-     },
-     {
-      "bar": 2,
-      "casts": [
-       {
-        "active": "冰結傀儡",
-        "target": "四糸乃 B",
-        "note": "before the first move of bar 2"
-       },
-       {
-        "active": "鏖殺公",
-        "target": "a WATER rune"
-       }
-      ],
-      "hearts": "0/0/0",
-      "target": 100,
-      "launch": [
-       6,
        1,
        2
       ],
-      "route": "two-phase",
+      "route": "touch-route",
       "solver": {},
-      "kills": false,
-      "expect": "~85兆 left, freeze 1 (m102)"
+      "kills": true,
+      "expect": "bar 1 dead; bar 2 appears, no attack (m163; 十香 reaches 1000 in this move)",
+      "launch_flags": {
+       "min_groups": 1,
+       "tap_short_max": 3
+      },
+      "note": "Every spare step goes into column 5 (--touch-cols=5:N after columns 0 and 1 have what they need for 100)."
      },
      {
       "bar": 2,
       "casts": [
        {
-        "active": "鏖殺公",
-        "target": "a WATER rune"
+        "active": "最後之劍",
+        "target": "BEFORE any move: the dialog title of 十香 must be white (the hearts sum to 1000 or more); 確定 only",
+        "note": "fallback when it is greyed: 冰結傀儡 四糸乃 B, then 鏖殺公 Water and launches 6,1,2, within the 2 frozen moves"
        }
       ],
       "hearts": "0/0/0",
       "target": 100,
-      "launch": [
-       1,
-       2,
-       6
-      ],
-      "route": "two-phase",
+      "launch": [],
+      "route": "hand",
       "solver": {},
       "kills": true,
-      "expect": "BOSS dead: stage cleared (m103)",
-      "note": "Launch order of run 1. Runs 2 and 3 launched the banked members first here (they were already glowing); no order is proven to prevent a missed tap."
+      "no_drag": true,
+      "expect": "BOSS dead before any move: VICTORY (runs 4 to 7, 4 of 4: 1,000兆 against 385兆)",
+      "hand": [
+       "no drag: the cast of 最後之劍 kills bar 2; read the dialog first"
+      ]
      }
     ],
     "hand": [],
@@ -1233,15 +1295,17 @@
       "note": "fallback: 冰結傀儡 四糸乃 B, then 鏖殺公 Water and launches 6,1,2"
      }
     ],
-    "first_batch": "bar 1: 30 Water from the cast (no Hearts, no Light); every spare step into column 5 until 最後之劍 is enabled.",
+    "first_batch": "bar 1: 30 Water from the cast (no Hearts, no Light); every spare step into column 5 until 最後之劍 is enabled. (N = the spare steps of the move: every one goes into column 5)",
     "tool_notes": {
      "overlay": "none",
      "marks": "none",
      "start": "none",
      "flags": [
-      "--touch-two-phase",
-      "--touch-hearts 0:0,1:0,5:0",
-      "--touch-steps 100"
+      "--touch-route",
+      "--touch-cols=5:N",
+      "--touch-steps 100",
+      "--launch-min-groups 1",
+      "--tap-short-max 3"
      ]
     },
     "decisions": [
@@ -1257,7 +1321,7 @@
     "mechanics": [
      {
       "id": "last-sword",
-      "text": "最後之劍 (EP 100): needs the hearts of the team to sum to 1000; 10 x 100兆, ignores enemy skills; no target prompt",
+      "text": "最後之劍 (EP 100): needs a heart sum of 1000 (the card text: 自身心動值數量的總和); 10 x 100兆, ignores enemy skills; no target prompt",
       "status": "proven",
       "can_kill": false,
       "evidence": {
@@ -1306,12 +1370,20 @@
       "note": "open tool gap; not needed on the main line (no move on bar 2)"
      }
     ],
-    "stops": []
+    "stops": [],
+    "skills_read": [
+     "力的印記 - 暗",
+     "反首消光符石盾 - 反擊",
+     "回復顛倒",
+     "100 percent line",
+     "首攻 CD1",
+     "≥29 連擊盾"
+    ]
    }
   }
  ],
  "sheet": {
-  "main_line": "十香: 鏖殺公 ‧ 最後之劍 kills BOSS bar 2 (runs 4 to 7, 4 of 4). She launches only on W1 to W3 (where 3 hits in one move are needed), then never: every spare step of every route goes into column 5 after columns 0 and 1 have what they need for 100; from W4 the launches are 1,2 only. On BOSS bar 2 cast 最後之劍 BEFORE any move (it needs the hearts of the team to sum to 1000: read her dialog, the title is white when enabled); fallback 冰結傀儡 四糸乃 B. Routes at most 100 steps (--touch-steps 100): the one 120-step drag was cut by the game.",
+  "main_line": "十香: 鏖殺公 ‧ 最後之劍 kills BOSS bar 2 (runs 4 to 7, 4 of 4). She launches only on W1 to W3 (where 3 hits in one move are needed), then never: every spare step of every route goes into column 5 after columns 0 and 1 have what they need for 100; from W4 the launches are 1,2 only. On BOSS bar 2 cast 最後之劍 BEFORE any move (it needs a heart sum of 1000: the card text says 自身心動值數量的總和, whose sum is not proven: read her dialog, the title is white when enabled); fallback 冰結傀儡 四糸乃 B. Routes at most 100 steps (--touch-steps 100): the one 120-step drag was cut by the game.",
   "normal_rule": {
    "max_attack_pct": 10,
    "text": "A normal kill (no launch) is the default only where one enemy turn costs at most 10 percent of the max HP of the team; above that the sheet names launch or skill and says why."

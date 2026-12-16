@@ -126,6 +126,25 @@ class Clear(unittest.TestCase):
         self.assertEqual(main(pool(5), out, '--resume'), 0, 'a later resume does not block again')
         self.assertEqual(json.loads((out / 'progress.json').read_text(encoding='utf-8'))['cleared'], ['RANDOM'])
 
+    def test_the_trace_of_a_clear_stays_after_the_next_resume(self):
+        """Review 94 M: clear, then resume (a normal order): the new outputs must still say that the wave was read by hand and that its enemies are not in the table."""
+        out = self.copy()
+        self.assertEqual(S.main(['--out', str(out), '--clear-block', 'RANDOM']), 0)
+        self.assertEqual(main(pool(5), out, '--resume'), 0)
+        data = info(out)
+        self.assertTrue(any('block of RANDOM was cleared' in f and 'NOT in the table' in f for f in data['walk_flags']), data['walk_flags'])
+        self.assertIn('block of RANDOM was cleared', (out / 'STAGE-INFO.md').read_text(encoding='utf-8'))
+
+    def test_an_older_json_without_the_blocking_list_keeps_the_other_blocks(self):
+        """Review 94 Low: STAGE-INFO.json of an older walk has no `blocking`; the other blocks stand in walk_flags and must keep the exit code 6."""
+        out = self.copy()
+        data = info(out)
+        data.pop('blocking')
+        data['walk_flags'].append('BLOCKING: the end of the wave list is not proven (made up for this test)')
+        (out / 'STAGE-INFO.json').write_text(json.dumps(data), encoding='utf-8')
+        self.assertEqual(S.main(['--out', str(out), '--clear-block', 'RANDOM']), S.EXIT_COUNT)
+        self.assertEqual(info(out)['blocking'], ['the end of the wave list is not proven (made up for this test)'])
+
     def test_clear_block_of_a_wave_without_a_block_is_refused(self):
         out = self.copy()
         self.assertEqual(S.main(['--out', str(out), '--clear-block', 'BOSS']), S.EXIT_USAGE)

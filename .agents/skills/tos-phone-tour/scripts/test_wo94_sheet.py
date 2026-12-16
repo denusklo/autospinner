@@ -69,20 +69,25 @@ class Plans(unittest.TestCase):
         self.assertNotIn('launch_slots', w4['kill'])
         for word in ('全消暗盾', '反首消光符石盾', 'one at a time'):
             self.assertIn(word, plan['sheet']['main_line'] + w4['kill']['reason'] + w4['first_batch'])
-        self.assertLessEqual(w4['kill']['attack_pct'], play_sheet._limit(plan['sheet']))
+        self.assertGreater(w4['kill']['attack_pct'], play_sheet._limit(plan['sheet']))   # both 邦德思基 attack every turn: 18 percent, an EXCEPTION by the order of the user (review 94 M)
+        self.assertIn('user, 2026-12-16', w4['kill']['user_method'])
+        self.assertIn('AND some Light', w4['first_batch'])   # review 94 M: all Dark AND some Light kills #1 only; no Light is for #2
+        self.assertIn('--first-wave-have=d,l', w4['tool_notes']['flags'])
         self.assertTrue(all(w['sheet']['kill']['method'] == 'launch' for w in plan['waves'] if w['wave'] != 4))
 
     def test_forged_witch_is_refused_for_its_two_unknowns_and_passes_with_the_user_words(self):
         plan = sp.load(sp.PLANS / 'forged-witch.json')
         problems = play_sheet.entry_problems(plan)
-        self.assertEqual(len(problems), 2)
-        self.assertTrue(any('W2:frozen-counters' in p for p in problems) and any('W4:death-blast-heal' in p for p in problems))
+        self.assertEqual(len(problems), 3)
+        for blocked in ('W2:frozen-counters', 'W4:death-blast-heal', 'W4:all-dark-shield'):
+            self.assertTrue(any(blocked in p for p in problems), blocked)
         code, text = run(['check', 'forged-witch', '--entry'])
         self.assertEqual(code, 1)
         self.assertIn('ENTRY REFUSED', text)
         accepted = copy.deepcopy(self.witch)
         accepted['sheet']['acceptances'] = [dict(mechanic='W2:frozen-counters', text='I accept the risk of the counters while frozen', date='2026-12-17'),
-                                            dict(mechanic='W4:death-blast-heal', text='I accept: heal to full before the second kill', date='2026-12-17')]
+                                            dict(mechanic='W4:death-blast-heal', text='I accept: heal to full before the second kill', date='2026-12-17'),
+                                            dict(mechanic='W4:all-dark-shield', text='I accept: the opposite shields as I described', date='2026-12-17')]
         self.assertEqual(self.problems(accepted), [])
         code, text = run(['check', str(self.write(accepted)), '--entry'])
         self.assertEqual(code, 0)
@@ -149,7 +154,10 @@ class Plans(unittest.TestCase):
 
     def test_normal_needs_the_stated_small_attack(self):
         plan = copy.deepcopy(self.witch)
-        plan['waves'][3]['sheet']['kill']['attack_pct'] = 25
+        del plan['waves'][3]['sheet']['kill']['user_method']
+        self.invalid(plan, 'rule allows 10%')   # 18 percent without the order of the user
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][0]['sheet']['kill'] = dict(method='normal', reason='x', attack_pct=29)
         self.invalid(plan, 'rule allows 10%')
         plan = copy.deepcopy(self.witch)
         del plan['waves'][3]['sheet']['kill']['attack_pct']
@@ -157,6 +165,7 @@ class Plans(unittest.TestCase):
         plan = copy.deepcopy(self.witch)
         plan['sheet']['normal_rule']['max_attack_pct'] = 30   # a looser rule is the sheet's own word, stated
         plan['waves'][3]['sheet']['kill']['attack_pct'] = 25
+        del plan['waves'][3]['sheet']['kill']['user_method']
         sp.load(self.write(plan))
         plan = copy.deepcopy(self.witch)
         del plan['sheet']['normal_rule']
@@ -217,7 +226,7 @@ class Plans(unittest.TestCase):
             self.assertIn('ENTRY CHECK', text)
         self.assertIn('CAST 最後之劍', shown['diva-hell'])
         self.assertIn('ENTRY CHECK: complete', shown['diva-hell'])
-        self.assertIn('2 problem(s), entry refused', shown['forged-witch'])
+        self.assertIn('3 problem(s), entry refused', shown['forged-witch'])
 
 
 class Stops(unittest.TestCase):
@@ -230,17 +239,25 @@ class Stops(unittest.TestCase):
         '20:21:17 recorder STOP + pkill (storage full dialog)',
         '19:28:27 G8 W6 text read; WAIT: 2-hit kill on a one-colour board = tell commander first',
         '22:54:19 G5 W5 m399 GuardRefusal. HAND; HP full and then STOP too',
-        '23:30:00 STOPS 4 (HAND 2, STOP 2) expected 3',
-        'STOPS 9',
+        '22:45:32 G5 m398 W4 died. Revive dialog. NO TAP: ask commander',
+        '20:18:58 G5 W2 freeze 2; no drag, wait for commander',
     ]
+    CLOSED = LOG + ['23:30:00 STOPS 7 (HAND 2, STOP 3, WAIT 2) expected 3']
 
     def test_the_count(self):
         n, kinds = play_sheet.count_stops(self.LOG)
-        self.assertEqual((n, kinds), (5, {'HAND': 2, 'STOP': 2, 'WAIT': 1}))   # one line is one stop; a recorder STOP and a STOPS line are not stops
+        self.assertEqual((n, kinds), (7, {'HAND': 2, 'STOP': 3, 'WAIT': 2}))   # one line is one stop; plain words count (review 94 M); a recorder STOP and a STOPS line are not stops
+
+    def test_the_default_scope_is_the_run_since_the_last_stops_line(self):
+        """Review 94 M: the documented command has no --after; the log holds many runs. A closed run is not counted again."""
+        self.assertEqual(play_sheet.count_stops(self.CLOSED)[0], 0)
+        later = self.CLOSED + ['23:40:00 next run: m1 refused. HAND', '23:50:00 W2 STOP: ask']
+        self.assertEqual(play_sheet.count_stops(later), (2, {'HAND': 1, 'STOP': 1}))
+        self.assertEqual(play_sheet.count_stops(later, whole=True)[0], 7 + 2)
 
     def test_after_the_start_of_the_run(self):
         n, kinds = play_sheet.count_stops(self.LOG, after='W6 text read')
-        self.assertEqual(n, 1)
+        self.assertEqual(n, 3)
         with self.assertRaises(ValueError):
             play_sheet.count_stops(self.LOG, after='no such line')
 
@@ -259,9 +276,93 @@ class Stops(unittest.TestCase):
             self.assertEqual(len(lines), 4)
             self.assertTrue(lines[-1].endswith('STOPS 3 (HAND 1, STOP 2) expected 2'))
             code, text = run(['stops', str(log)])
-            self.assertEqual(text.strip(), 'STOPS 3 (HAND 1, STOP 2)')   # the appended line is no stop
+            self.assertEqual(text.strip(), 'STOPS 0')   # the run is closed by the appended line (the default scope)
+            self.assertEqual(run(['stops', str(log), '--whole'])[1].strip(), 'STOPS 3 (HAND 1, STOP 2)')
             self.assertEqual(run(['stops', str(log), '--after', 'missing text'])[0], 1)
             self.assertEqual(run(['stops', str(Path(tmp) / 'nothing.log')])[0], 1)
+
+
+class Round2(Plans):
+    """Review 94 round 1: the High and Medium findings as regression tests."""
+
+    def test_h1_the_sheet_and_the_heart_moves_of_diva_hell_say_the_same(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        launches = {w['wave']: sorted({s for m in w['heart']['moves'] for s in m['launch']}) for w in plan['waves']}
+        self.assertEqual(launches, {1: [1, 2, 6], 2: [1, 2, 6], 3: [1, 2, 6], 4: [1, 2], 5: [1, 2], 6: [1, 2], 7: [1, 2]})   # 十香 launches on W1 to W3 only (W7 bar 2 is the cast)
+        last = plan['waves'][6]['heart']['moves'][-1]
+        self.assertEqual((last['casts'][0]['active'], last['no_drag'], last['launch'], last['kills']), ('最後之劍', True, [], True))
+        self.assertEqual(plan['engine']['base_flags'][-1], '--touch-steps 100')
+        for n in (4, 5, 6, 7):
+            self.assertIn('--touch-route', plan['waves'][n - 1]['sheet']['tool_notes']['flags'])
+            self.assertTrue(all(m['route'] in ('touch-route', 'hand') for m in plan['waves'][n - 1]['heart']['moves']))
+        self.assertEqual(plan['waves'][4]['heart']['moves'][0]['casts'][0]['active'], '冰結傀儡')   # BEFORE the first move of W5 in 4 of 4 runs
+        self.assertEqual(plan['waves'][4]['sheet']['casts'][0]['active'], '冰結傀儡')
+
+    def test_h1_a_contradiction_between_the_sheet_and_the_heart_moves_is_refused(self):
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][4]['heart']['moves'][0]['launch'] = [1, 2, 6]    # the line of runs 1 to 3: 十香 launches on W5
+        found = self.problems(plan)
+        self.assertTrue(any(p.startswith('W5: the sheet launches slots [1, 2] but the heart moves launch [1, 2, 6]') for p in found), found)
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][4]['sheet']['tool_notes']['flags'] = ['--touch-route', '--touch-steps 120']
+        self.assertTrue(any('--touch-steps [120] but the plan engine says [100]' in p for p in self.problems(plan)))
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][6]['sheet']['casts'] = [c for c in plan['waves'][6]['sheet']['casts'] if c['active'] != '最後之劍']
+        self.assertTrue(any('casts 最後之劍 without a drag but the sheet has no' in p for p in self.problems(plan)))
+
+    def test_h1_a_no_drag_move_is_strict(self):
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][6]['heart']['moves'][-1]['launch'] = [1]
+        self.invalid(plan, 'a no_drag move casts 最後之劍')
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][6]['heart']['moves'][-1]['casts'] = [dict(active='鏖殺公', target='x')]
+        self.invalid(plan, 'a no_drag move casts 最後之劍')
+
+    def test_h2_a_skill_of_the_stage_reading_that_no_mechanic_covers_blocks_a_plan_without_a_heart_block(self):
+        plan = copy.deepcopy(self.witch)
+        w4 = plan['waves'][3]['sheet']
+        w4['mechanics'] = [m for m in w4['mechanics'] if m['id'] != 'attack-first-shield']
+        found = self.problems(plan)
+        self.assertTrue(any('`攻前盾` (skills_read) is in no mechanic' in p for p in found), found)
+        plan = copy.deepcopy(self.witch)
+        del plan['waves'][3]['sheet']['skills_read']
+        self.assertTrue(any('W4: sheet.skills_read is missing' in p for p in self.problems(plan)))
+        plan['waves'][3]['sheet']['skills_read'] = []
+        self.assertTrue(any('skills_read is empty' in p for p in self.problems(plan)))
+
+    def test_h2_every_wave_of_forged_witch_lists_what_the_stage_reading_shows(self):
+        plan = sp.load(sp.PLANS / 'forged-witch.json')
+        self.assertTrue(all(w['sheet']['skills_read'] for w in plan['waves']))
+        self.assertIn('攻前盾', plan['waves'][3]['sheet']['skills_read'])
+        self.assertIn('終結倒數', plan['waves'][5]['sheet']['skills_read'])
+
+    def test_m1_an_unknown_that_names_a_lethal_line_cannot_say_can_kill_false_without_a_reason(self):
+        plan = copy.deepcopy(self.witch)
+        for m in plan['waves'][3]['sheet']['mechanics']:
+            if m['id'] in ('death-blast-heal', 'all-dark-shield'):
+                m['can_kill'] = False
+        found = self.problems(plan)
+        self.assertEqual(len([p for p in found if 'says can_kill false without not_lethal_because' in p]), 2, found)
+        self.assertFalse([p for p in found if 'UNKNOWN and can kill' in p and 'W4' in p])
+        for m in plan['waves'][3]['sheet']['mechanics']:
+            if m['id'] in ('death-blast-heal', 'all-dark-shield'):
+                m['not_lethal_because'] = 'a stated reason'
+        self.assertFalse([p for p in self.problems(plan) if 'W4' in p])   # the reason is the writer's word, and it is printed
+
+    def test_m1_the_shipped_unknown_bloodthirst_gives_its_reason_and_the_plan_moves_at_full_hp(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        m = next(m for m in plan['waves'][5]['sheet']['mechanics'] if m['id'] == 'bloodthirst')
+        self.assertEqual((m['status'], m['can_kill']), ('unknown', False))
+        self.assertIn('full HP', m['not_lethal_because'])
+        hp = next(d for d in plan['waves'][5]['sheet']['decisions'] if d['case'] == 'hp_limit')
+        self.assertIn('FULL HP', hp['rule'])
+        del m['not_lethal_because']
+        self.assertTrue(any('bloodthirst is UNKNOWN' in p for p in play_sheet.entry_problems(plan)))
+
+    def test_m2_the_normal_exception_of_the_user_is_printed(self):
+        text = play_sheet.render(sp.load(sp.PLANS / 'forged-witch.json'))
+        self.assertIn('EXCEPTION to the normal-kill limit: the order of the user', text)
+        self.assertIn('skills read: 攻前盾', text)
 
 
 if __name__ == '__main__':

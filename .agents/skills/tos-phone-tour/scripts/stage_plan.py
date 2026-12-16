@@ -58,7 +58,7 @@ LAUNCH_FLAGS = obj(dict(min_groups=num(1, 9), tap_short_max=num(0, 3)), [])
 VARIANT = obj(dict(label=TEXT, enemies=arr(TEXT), rules=arr(TEXT), must_die_in_move=num(1, 20), note=TEXT), ['label', 'enemies', 'rules'])
 BAR = obj(dict(bar=num(1, 3), hp_trillions=num(1, 99999), enemies=num(1, 5), hits=num(1, 9), skills=arr(TEXT), danger=arr(TEXT), note=TEXT), ['bar', 'hp_trillions', 'enemies', 'hits', 'skills'])
 MOVE = obj(dict(bar=num(1, 3), casts=arr(CAST), hearts=HEARTS, target=num(100, 1000), launch=arr(num(1, 6)), launch_flags=LAUNCH_FLAGS,
-                route=dict(type='string', enum=['two-phase', 'touch-route', 'hand']), solver=SOLVER, kills=dict(type='boolean'), expect=TEXT, hand=arr(TEXT), note=TEXT),
+                route=dict(type='string', enum=['two-phase', 'touch-route', 'hand']), solver=SOLVER, kills=dict(type='boolean'), expect=TEXT, hand=arr(TEXT), note=TEXT, no_drag=dict(type='boolean')),
            ['bar', 'casts', 'hearts', 'target', 'launch', 'route', 'solver', 'kills', 'expect'])
 HEART = obj(dict(variants=arr(VARIANT), bars=arr(BAR, 1), moves=arr(MOVE, 1), hand=arr(TEXT), stop=arr(TEXT)), ['bars', 'moves'])
 WAVE['properties']['heart'] = HEART
@@ -190,10 +190,13 @@ def check_heart(plan, w, i):
         flags = plan['defaults'] | w['solver'] | m['solver']
         if 'first-runes' in flags and flags.keys() & {'first-combos', 'first-attr-combos'}: raise ValueError(f'{where}: conflicting rune and combo targets.')
         if m['route'] == 'hand' and not m['hand']: raise ValueError(f'{where}: a hand move names its reason (hand).')
+        if m.get('no_drag'):   # work order 94 round 2: the cast itself kills (最後之劍): no drag, no launch
+            if '最後之劍' not in [k['active'] for k in m['casts']] or m['launch'] or not m['kills']:
+                raise ValueError(f'{where}: a no_drag move casts 最後之劍, launches nothing and kills.')
     if set(last) != bars: raise ValueError(f'Wave {i}: every bar needs at least one move.')
     for b in h['bars']:
         if not h['moves'][last[b['bar']] - 1]['kills']: raise ValueError(f'Wave {i} bar {b["bar"]}: its last move must be the one that kills.')
-        launched = sum(len(m['launch']) for m in h['moves'] if m['bar'] == b['bar'])
+        launched = sum(10 if m.get('no_drag') else len(m['launch']) for m in h['moves'] if m['bar'] == b['bar'])   # 最後之劍: 10 x 100兆
         if launched < b['hits']: raise ValueError(f'Wave {i} bar {b["bar"]}: {launched} launches planned, {b["hits"]} hits needed.')
     for v in h.get('variants', []):
         if 'must_die_in_move' in v and v['must_die_in_move'] > len(h['moves']): raise ValueError(f'Wave {i}: variant {v["label"]!r}: must_die_in_move is beyond the moves.')
@@ -236,7 +239,8 @@ def sheet_main(argv):
     c.add_argument('file'); c.add_argument('--entry', action='store_true', help='refuse (exit 1) unless every wave of the sheet is complete')
     t=sub.add_parser('stops', help='count the STOP / HAND / WAIT lines of a run log and print `STOPS n`')
     t.add_argument('log', type=Path); t.add_argument('--plan', help='a plan id or path: the expected stops of its sheet are printed with the count')
-    t.add_argument('--after', metavar='TEXT', help='count only the lines after the last line that contains TEXT (the start of the run)')
+    t.add_argument('--after', metavar='TEXT', help='count only the lines after the last line that contains TEXT (the start of the run); default: the lines after the last STOPS line')
+    t.add_argument('--whole', action='store_true', help='count the whole log')
     t.add_argument('--append', action='store_true', help='append the line `HH:MM:SS STOPS n ...` to the log')
     a=p.parse_args(argv)
     if a.cmd=='check':
@@ -255,7 +259,7 @@ def sheet_main(argv):
         except (ValueError,OSError) as exc: print(f'REFUSED: {a.plan}: {exc}'); return 1
     try: lines=a.log.read_text(encoding='utf-8-sig').splitlines()
     except OSError as exc: print(f'REFUSED: {a.log}: {exc}'); return 1
-    try: n,kinds=play_sheet.count_stops(lines,a.after)
+    try: n,kinds=play_sheet.count_stops(lines,a.after,a.whole)
     except ValueError as exc: print(f'REFUSED: {exc}'); return 1
     import time
     out=play_sheet.stops_line(n,kinds,expected,time.strftime('%H:%M:%S') if a.append else None)

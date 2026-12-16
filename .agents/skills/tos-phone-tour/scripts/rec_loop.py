@@ -36,6 +36,7 @@ DEFAULT_MAX_PIECES = 3
 DEFAULT_MIN_FREE_MB = 1500
 PULL_WAIT_S = 3                  # after a piece has ended: let the phone close the file
 EXIT_STORAGE = 3
+EXIT_REFUSED = 2             # a start that would lose a recording: an old stop file, a local file with the name of a piece
 EXIT_PHONE = 1
 
 
@@ -121,7 +122,6 @@ class Recorder:
         self.max_pieces, self.min_free_mb, self.remote_dir = max_pieces, min_free_mb, remote_dir.rstrip('/')
         self.stop_file = Path(stop_file) if stop_file else self.out / 'STOP'
         self.sleep, self.clock, self.say = sleep, clock, say
-        self.out.mkdir(parents=True, exist_ok=True)
         self.pulled = []
         self.started = []           # (name, start time) of the pieces not yet pulled
 
@@ -158,20 +158,30 @@ class Recorder:
         return True, ''
 
     def pull_and_delete(self, name):
-        """Pull one piece; delete it on the phone only when the local file has the size of the remote file. True when it is gone from the phone."""
+        """Pull one piece; delete it on the phone only when the local file has the size of the remote file. True when it is gone from the phone.
+        Review 94: (1) a local file with this name is never overwritten (the videos are cited by number); (2) the pull goes to NAME.part and is renamed after the size check;
+        (3) the size on the phone must be the same twice, one second apart (a file that still grows is open)."""
         remote = f'{self.remote_dir}/{name}'
-        local = self.out / name
+        local, part = self.out / name, self.out / (name + '.part')
         want = self.phone.size(remote)
         if want is None:
             self.log(f'REC {name} is not on the phone any more')
             return True
-        if not self.phone.pull(remote, local):
+        if local.exists():
+            self.log(f'REC {name} exists in {self.out}: not pulled, not deleted on the phone (use another --first or another --out)')
+            return False
+        self.phone.sleep(1)
+        if self.phone.size(remote) != want:
+            self.log(f'REC {name} still grows on the phone: not pulled yet')
+            return False
+        if not self.phone.pull(remote, part):
             self.log(f'REC pull of {name} failed: it stays on the phone')
             return False
-        got = local.stat().st_size if local.exists() else None
+        got = part.stat().st_size if part.exists() else None
         if got != want:
             self.log(f'REC pull of {name}: {got} bytes here, {want} on the phone: it stays on the phone')
             return False
+        part.replace(local)
         self.phone.remove(remote)
         self.pulled.append((name, got))
         self.log(f'REC pulled {name} ({got} bytes), deleted on the phone')
@@ -196,10 +206,10 @@ class Recorder:
                 self.pull_and_delete(name)
         self.started = [(n, t) for n, t in self.started if n in self.phone.pieces(self.remote_dir, self.prefix)]
 
-    def storage_stop(self, reason):
+    def storage_stop(self, reason, code=EXIT_STORAGE):
         self.log(f'REC STOPPED: {reason}')
         self.drain(wait_for_end=True)
-        return EXIT_STORAGE
+        return code
 
     # ---- the loop ------------------------------------------------------------------------------------------------------------
     def run(self):
@@ -210,6 +220,10 @@ class Recorder:
             return EXIT_PHONE
 
     def _run(self):
+        self.out.mkdir(parents=True, exist_ok=True)
+        if self.stopping():
+            self.log(f'REC STOPPED: the stop file {self.stop_file} is present: nothing was started (remove it to record)')
+            return EXIT_REFUSED
         while not self.stopping():
             ok, reason = self.free_ok()
             if not ok:
@@ -221,6 +235,8 @@ class Recorder:
                 if len(on_phone) >= self.max_pieces:
                     return self.storage_stop(f'{len(on_phone)} pieces are on the phone (limit {self.max_pieces}) and pulling did not remove them')
             name = self.name(self.n)
+            if (self.out / name).exists():
+                return self.storage_stop(f'{name} already exists in {self.out}: it would be overwritten (use another --first or another --out)', EXIT_REFUSED)
             self.phone.start(self.size, self.bit_rate, self.piece_s, f'{self.remote_dir}/{name}')
             self.log(f'REC start {name} ({self.size}, {self.bit_rate // 1000} kbit/s, {self.piece_s} s, at most {worst_case_bytes(self.bit_rate, self.piece_s) // 1048576} MB)')
             self.started.append((name, self.clock()))

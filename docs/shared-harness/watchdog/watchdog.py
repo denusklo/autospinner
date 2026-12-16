@@ -328,17 +328,17 @@ class Watchdog:
             key = f"{name}@{job.get('started')}"
             last = str(job.get('last_line') or '').strip()
             last = (last[:140] + '...') if len(last) > 140 else last
-            if job.get('status') == 'ended' and key not in seen:
+            if job.get('status') == 'ended' and seen.get(key) != 'ended':   # a job that was reported lost and then ended is reported again
                 how = f"exit {job.get('exit')}" if job.get('exit') is not None else f"signal {job.get('signal')}"
                 out.append(f'job {name} ended: {how}, last line "{last}";')
                 seen[key] = 'ended'
-            elif job.get('status') == 'running' and seen.get(key) != 'lost' and key not in seen and self.clock() - float(job.get('beat') or 0) > STALE_JOB_S:
+            elif job.get('status') == 'running' and key not in seen and self.clock() - float(job.get('beat') or 0) > STALE_JOB_S:
                 out.append(f'job {name} lost: no heartbeat for {int((self.clock() - float(job.get("beat") or 0)) / 60)} min, its wrapper may have been killed; last line "{last}";')
                 seen[key] = 'lost'
         return out
 
 
-def main(argv=None):
+def main(argv=None, herdr=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('me', nargs='?', help='pane id of the commander (never reported), for example w1:pS; default: $HERDR_PANE_ID, the pane that starts the watchdog')
     p.add_argument('--dir', default=os.environ.get('WATCHDOG_DIR', 'C:/tmp/watchdog'))
@@ -354,14 +354,13 @@ def main(argv=None):
     me = a.me or os.environ.get('HERDR_PANE_ID')
     if not me:
         p.error('no commander pane: give it as an argument or start the watchdog from the commander pane ($HERDR_PANE_ID)')
-    herdr = Herdr()
+    herdr = herdr or Herdr()
     if a.register:
         ident = register(a.dir, herdr, me)
         print(f"registered the commander: pane {ident['pane']}, session {ident['session'] or 'unknown (pane only)'}", flush=True)
         return 0
     stop = Path(a.dir) / 'STOP'
-    if not (Path(a.dir) / 'commander.json').is_file() or a.me:
-        register(a.dir, herdr, me)                    # a pane given on the command line (or the first start) is the commander now
+    register(a.dir, herdr, me)                        # review 94 H: a start ALWAYS registers the pane that starts it (an old commander.json never wins: it sent reports to an old pane)
     dog = Watchdog(me, herdr, a.dir, prefix=a.prefix, lines=a.lines, settle=a.settle, long_min=a.long_min, repeat_min=a.repeat_min)
     while not stop.exists():
         for message in dog.poll():

@@ -338,6 +338,9 @@ def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, ou
         out(f'GAUGE {gauge}')
         check_gauge(plan, gauge, move)
         out(instruction(plan, wave_no, index))
+        if move.get('no_drag'):   # work order 94 round 2: a cast that kills (最後之劍): nothing to plan or send
+            ask('the cast is done and the bar is dead? press Enter for the next move: ')
+            continue
         if move['route'] == 'hand':
             raise Stop('this move is a HAND move in the plan: ' + '; '.join(move.get('hand', [])))
         if move['route'] == 'touch-route':

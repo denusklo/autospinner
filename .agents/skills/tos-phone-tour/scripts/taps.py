@@ -290,7 +290,7 @@ def glow_shares(frame):
 #   pink-purple    a violet frame and a violet aura with sparkles, a heart outline above (about 200 hearts and more; it looks the same up to the cap 1000).
 # The old reader looked for RED only: it read the purple look as "not charged" (m159, m178, m218, m198: the operator lost the count) and the red look as charged. The new reader asks for
 # red OR purple, in the band above the portrait AND on the ring of the portrait (both must agree), says `not_charged` only when BOTH are plain and `unknown` for everything between.
-# Evidence: the 396 usable frames split into 187 charged, 206 not_charged and 3 unknown (m34-after and the m35 reference frame: a dim row; m386-after: the VICTORY screen); none lies between the looks; against the recorded moves (launch of slot 6 and the operator's counts): every reference frame after
+# Evidence: the 396 usable frames split into 187 charged, 205 not_charged and 4 unknown (m34-after, the m35 reference frame and the m81 reference frame (an info popup): a dim row; m386-after: the VICTORY screen); none lies between the looks; against the recorded moves (launch of slot 6 and the operator's counts): every reference frame after
 # a launch of 十香 is not_charged, every reference frame before one is charged; run 5 to 7: est 63 to 69 = not_charged, est 93 to 108 = charged (the count undercounts, see the profile).
 # The pictures do NOT show 最後之劍 (hearts 1000 or more): the purple look is the same from about 200 to the cap. The sure source for that is the dialog of 十香 (the skill title is white
 # when enabled, grey when not). A frame that has no portrait art (a dark or blank capture) or a row that a dialog dims (the gear menu: brightness 19 to 48 against 130 and more; 60 recorded dialog
@@ -304,7 +304,7 @@ TOHKA_RED_BAND, TOHKA_RED_RING = 0.10, 0.15          # at or above both: the red
 TOHKA_PURPLE_BAND, TOHKA_PURPLE_RING = 0.30, 0.28    # at or above both: the pink-purple look
 TOHKA_PLAIN = dict(band_red=0.03, ring_red=0.05, band_pur=0.20, ring_pur=0.24)   # at or below ALL: plain. Recorded plain frames: 0.00, 0.03, 0.14, 0.20 (ring_pur up to 0.20 with a buff icon)
 TOHKA_MIN_ART = 25.0                  # colour spread of the portrait: a blank or dark frame has none (the capture of a move in flight is black)
-TOHKA_MIN_BRIGHT = 100.0              # mean brightness (max channel) of the portrait: a dialog (the gear menu, a skill dialog) dims the row to 19-48; every battle frame reads 130 or more. A dimmed row hides the glow: unknown
+TOHKA_MIN_BRIGHT = 120.0              # mean brightness (max channel) of the portrait: a dialog (the gear menu, a skill dialog) dims the row to 19-48, an info popup over the row (m81) reads 101; battle frames read 130 or more. A dimmed row hides the glow: unknown
 
 
 def tohka_shares(frame):

@@ -151,12 +151,55 @@ class Loop(Rig):
         # the old loop (720x1560, 8 Mbit, 178 s): 178 MB per piece, as measured on 344 recorded pieces (largest 178,088,100 bytes)
         self.assertAlmostEqual(rl.worst_case_bytes(8_000_000, 178) / 178_088_100, 1.0, places=2)
 
-    def test_a_stop_before_the_first_piece_starts_nothing(self):
+    def test_an_old_stop_file_refuses_the_start_with_exit_2_and_a_line(self):
+        """Review 94 M: an old DIR/STOP ended the loop at once with exit 0 and no recording (the old script removed it first)."""
+        self.out.mkdir(parents=True, exist_ok=True)
         (self.out / 'STOP').write_text('', encoding='utf-8')
         rec = self.recorder()
-        self.assertEqual(rec.run(), 0)
+        self.assertEqual(rec.run(), rl.EXIT_REFUSED)
         self.assertEqual(self.adb.files, {})
         self.assertFalse([c for c in self.adb.calls if len(c) > 1 and str(c[1]).startswith('nohup')])
+        self.assertIn('REC STOPPED: the stop file', self.log())
+        self.assertTrue(any('stop file' in line for line in self.said), 'said on the output too')
+
+    def test_a_local_piece_with_the_same_name_is_never_overwritten(self):
+        """Review 94 M: a second run with the same --out and the default --first 1 pulled g01.mp4 over the video of the first run."""
+        self.out.mkdir(parents=True, exist_ok=True)
+        (self.out / 'g01.mp4').write_bytes(b'the proof of the first run')
+        rec = self.recorder()
+        self.assertEqual(rec.run(), rl.EXIT_REFUSED)
+        self.assertEqual((self.out / 'g01.mp4').read_bytes(), b'the proof of the first run')
+        self.assertFalse([c for c in self.adb.calls if len(c) > 1 and str(c[1]).startswith('nohup')], 'no piece was started')
+        self.assertIn('g01.mp4 already exists', self.log())
+
+    def test_the_pull_never_overwrites_and_never_deletes_for_a_local_name(self):
+        self.out.mkdir(parents=True, exist_ok=True)
+        (self.out / 'g05.mp4').write_bytes(b'x')
+        self.adb.files['/sdcard/g05.mp4'] = 5 * MB
+        rec = self.recorder()
+        self.assertFalse(rec.pull_and_delete('g05.mp4'))
+        self.assertIn('/sdcard/g05.mp4', self.adb.files)
+        self.assertEqual((self.out / 'g05.mp4').read_bytes(), b'x')
+
+    def test_a_file_that_still_grows_is_not_pulled(self):
+        """Review 94 Low: the size must be the same twice, a second apart (an open file grows)."""
+        self.adb.files['/sdcard/g06.mp4'] = dict(start=self.now[0], limit=178, rate=3_000_000)
+        rec = self.recorder()
+        self.assertFalse(rec.pull_and_delete('g06.mp4'))
+        self.assertIn('/sdcard/g06.mp4', self.adb.files)
+        self.assertIn('still grows', self.log())
+        self.assertFalse(list(self.out.glob('g06*')), 'nothing was pulled, not even a part file')
+
+    def test_a_short_pull_leaves_no_file_with_the_final_name(self):
+        self.adb.files['/sdcard/g07.mp4'] = 9 * MB
+        self.adb.short_pull = {'/sdcard/g07.mp4'}
+        rec = self.recorder()
+        self.assertFalse(rec.pull_and_delete('g07.mp4'))
+        self.assertFalse((self.out / 'g07.mp4').exists())
+        self.assertIn('/sdcard/g07.mp4', self.adb.files)
+        self.adb.short_pull = set()
+        self.assertTrue(rec.pull_and_delete('g07.mp4'))   # the retry is not blocked by the earlier part file
+        self.assertTrue((self.out / 'g07.mp4').is_file())
 
 
 class FreeSpace(Rig):
@@ -274,7 +317,8 @@ class Errors(Rig):
     def test_main_dry_prints_the_settings_and_needs_a_serial(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(rl.main(['--serial', 'X', '--out', str(self.out), '--dry']), 0)
+            self.assertEqual(rl.main(['--serial', 'X', '--out', str(self.out / 'fresh'), '--dry']), 0)
+        self.assertFalse((self.out / 'fresh').exists(), '--dry touches nothing, also not the folder')
         self.assertIn('540x1170, 3000 kbit/s', out.getvalue())
         self.assertIn('at most 3 on the phone', out.getvalue())
         with unittest.mock.patch.dict('os.environ', {}, clear=False) as env:

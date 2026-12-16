@@ -352,6 +352,8 @@ class Walker:
             self.waves = prog['waves']
             self.done = {w['label'] for w in self.waves}
             self.cleared = list(prog.get('cleared', []))
+            for label in self.cleared:   # review 94 M: the trace of a clear stays in the notes of every later output
+                self.flags.append(f'the block of {label} was cleared: the operator read this wave by hand (the enemies beyond the cut portrait row are NOT in the table)')
             self.say(f'resume: {len(self.done)} wave(s) already read: {", ".join(sorted(self.done))}')
             for text in wave_blocks(self.waves, self.cleared):
                 # Work order 94 (issue 50): a wave whose portrait row was cut stays BLOCKING after a restart (the block is read back from the waves of progress.json, which carry
@@ -1023,7 +1025,10 @@ def clear_block(out_dir, label, stage, wiki=None):
         return EXIT_USAGE
     prog['cleared'] = sorted(set(prog.get('cleared', [])) | {label})
     (out / 'progress.json').write_text(json.dumps(prog, ensure_ascii=False, indent=1), encoding='utf-8')
-    remaining = [b for b in data.get('blocking', []) if not b.startswith(label + ': ')]
+    if 'blocking' in data:
+        remaining = [b for b in data['blocking'] if not b.startswith(label + ': ')]
+    else:   # an STAGE-INFO.json of an older walk has no list: the blocks are the BLOCKING lines of the walk notes (review 94 Low)
+        remaining = [f[len('BLOCKING: '):] for f in data.get('walk_flags', []) if f.startswith('BLOCKING: ') and not f.startswith('BLOCKING: ' + label + ': ')]
     flags = [f for f in data.get('walk_flags', []) if not (f.startswith('BLOCKING: ' + label + ': '))]
     flags.append(f'the block of {label} is cleared: the operator read this wave by hand')
     write_outputs(out, data.get('stage') or stage, prog['waves'], flags, wiki, remaining)

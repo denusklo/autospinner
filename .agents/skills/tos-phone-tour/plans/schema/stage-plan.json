@@ -714,6 +714,9 @@
                     "note": {
                       "type": "string",
                       "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    },
+                    "no_drag": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": false,
@@ -785,6 +788,10 @@
                       "maximum": 6
                     },
                     "minItems": 0
+                  },
+                  "user_method": {
+                    "type": "string",
+                    "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
                   }
                 },
                 "additionalProperties": false,
@@ -792,6 +799,14 @@
                   "method",
                   "reason"
                 ]
+              },
+              "skills_read": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                },
+                "minItems": 0
               },
               "casts": {
                 "type": "array",
@@ -942,6 +957,10 @@
                       "minItems": 0
                     },
                     "note": {
+                      "type": "string",
+                      "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                    },
+                    "not_lethal_because": {
                       "type": "string",
                       "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
                     }

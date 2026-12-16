@@ -79,6 +79,11 @@ class Looks(unittest.TestCase):
             dimmed = (embed(name) * 0.3).astype(np.uint8)
             self.assertEqual(taps.tohka_state(dimmed), 'unknown', name)
 
+    def test_an_info_popup_over_the_row_is_unknown(self):
+        """Review 94 Low: b/m81.ref.png, an enemy info popup covers most of the portrait (brightness 101). With the limit at 100 it read not_charged."""
+        self.assertEqual(taps.tohka_state(embed('popup-m81-ref')), 'unknown')
+        self.assertLess(taps.tohka_shares(embed('popup-m81-ref'))['bright'], taps.TOHKA_MIN_BRIGHT)
+
     def test_between_the_looks_is_unknown(self):
         frame = embed('not_charged-m152-ref')
         frame[488:494, 450:540] = (40, 40, 220)   # the band is red but the ring stays plain

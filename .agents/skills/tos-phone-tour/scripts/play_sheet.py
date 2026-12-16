@@ -31,7 +31,10 @@ CASES = ['hp_limit', 'missed_launch', 'wave_changed', 'refusal', 'other']
 STOP_KINDS = ['HAND', 'WAIT', 'STOP']
 ACTIVES = ['聖潔約會', '鏖殺公', '冰結傀儡', '數據解析', '最後之劍']
 DEFAULT_MAX_ATTACK_PCT = 10   # the default limit of `normal`: one enemy turn costs at most this percent of max HP (a stricter value is always allowed)
+LETHAL_WORDS = re.compile(r'生命力|死亡|亡命|倒數|屠刀|暴擊|反擊|%|death|dies|counter|lethal', re.I)   # words of a text that can end the run: an unknown with one of them says can_kill true or why not
 STOP_LINE = re.compile(r'\b(STOP|HAND|WAIT)\b')   # the words of the operator's log (uppercase, whole words: `STOPS`, `stop` and `recorder STOP` are not stops)
+STOPS_MARK = re.compile(r'^\s*(?:\d\d:\d\d:\d\d\s+)?STOPS\s+\d')
+ASKING = re.compile(r'ask(?:ing)? (?:the )?commander|wait(?:ing)? for (?:the )?commander|NO TAP', re.I)
 NOT_A_STOP = re.compile(r'recorder\s+STOP|^\s*(?:\d\d:\d\d:\d\d\s+)?STOPS\b|\bpkill\b')
 
 
@@ -41,9 +44,10 @@ def schema(obj, arr, num, string, TEXT):
     flag = string(r'--[a-z][a-z0-9-]*(?:[ =][A-Za-z0-9:,.+_-]+)?')
     evidence = obj(dict(kind=dict(type='string', enum=['stage', 'free-stage']), where=TEXT, source=TEXT))
     mechanic = obj(dict(id=key, text=TEXT, status=dict(type='string', enum=['proven', 'unknown']), can_kill=dict(type='boolean'), evidence=evidence,
-                        covers=arr(TEXT), note=TEXT), ['id', 'text', 'status', 'can_kill'])
+                        covers=arr(TEXT), note=TEXT, not_lethal_because=TEXT), ['id', 'text', 'status', 'can_kill'])
     wave = obj(dict(
-        kill=obj(dict(method=dict(type='string', enum=KILL_METHODS), reason=TEXT, attack_pct=num(0, 1000), launch_slots=arr(num(1, 6))), ['method', 'reason']),
+        kill=obj(dict(method=dict(type='string', enum=KILL_METHODS), reason=TEXT, attack_pct=num(0, 1000), launch_slots=arr(num(1, 6)), user_method=TEXT), ['method', 'reason']),
+        skills_read=arr(TEXT),
         casts=arr(obj(dict(active=dict(type='string', enum=ACTIVES), target=TEXT, note=TEXT), ['active', 'target'])),
         first_batch=TEXT,
         tool_notes=obj(dict(overlay=TEXT, marks=TEXT, start=TEXT, flags=arr(flag)), []),
@@ -78,8 +82,8 @@ def validate(plan):
             if kill['method'] == 'normal':
                 if 'attack_pct' not in kill:
                     raise ValueError(f'{where}: the method normal states attack_pct (the enemy attack of one turn in percent of max HP)')
-                if kill['attack_pct'] > limit:
-                    raise ValueError(f'{where}: the method normal with an attack of {kill["attack_pct"]}% of max HP: the rule allows {limit}% at most; use launch or skill and say why')
+                if kill['attack_pct'] > limit and not kill.get('user_method'):
+                    raise ValueError(f'{where}: the method normal with an attack of {kill["attack_pct"]}% of max HP: the rule allows {limit}% at most; use launch or skill and say why (or name the order of the user in kill.user_method)')
             if kill['method'] == 'skill' and not ws.get('casts'):
                 raise ValueError(f'{where}: the method skill names the casts that kill (casts)')
         for m in ws.get('mechanics', []):
@@ -121,7 +125,7 @@ def entry_problems(plan):
         if ws is None:
             out.append(f'W{n}: no sheet')
             continue
-        for field in ('kill', 'casts', 'first_batch', 'tool_notes', 'decisions', 'mechanics', 'stops'):
+        for field in ('kill', 'casts', 'first_batch', 'tool_notes', 'decisions', 'mechanics', 'stops', 'skills_read'):
             if field not in ws:
                 out.append(f'W{n}: sheet.{field} is missing' + (' (an empty list says: none)' if field in ('casts', 'stops') else ''))
         kill = ws.get('kill')
@@ -138,17 +142,43 @@ def entry_problems(plan):
                 out.append(f'W{n}: sheet.decisions has no hp_limit (the HP at which the operator stops or heals)')
             if kill and kill['method'] == 'launch' and 'missed_launch' not in cases:
                 out.append(f'W{n}: sheet.decisions has no missed_launch (what the operator does when a launch does not land)')
+        if 'skills_read' in ws and not ws['skills_read']:
+            out.append(f'W{n}: sheet.skills_read is empty: list the skill titles that the stage reading (關卡資訊) shows for this wave')
         if 'mechanics' in ws:
             if not ws['mechanics']:
                 out.append(f'W{n}: sheet.mechanics is empty: list every mechanic of the wave with its status')
             for m in ws['mechanics']:
+                if m['status'] == 'unknown' and not m['can_kill'] and LETHAL_WORDS.search(m['text'] + ' ' + ' '.join(m.get('covers', [])) + ' ' + m.get('note', '')) and not m.get('not_lethal_because', '').strip():
+                    out.append(f'W{n}: mechanic {m["id"]} is UNKNOWN, its text names a percent-HP, death, counter or countdown line, and it says can_kill false without not_lethal_because (the reason it cannot end the run)')
                 if m['status'] == 'unknown' and m['can_kill'] and not accepted(plan, n, m['id']):
                     out.append(f'W{n}: mechanic {m["id"]} is UNKNOWN and can kill ({m["text"][:60]}): blocked unless sheet.acceptances carries the user\'s words for W{n}:{m["id"]}')
             covered = ' '.join(m['text'] + ' ' + ' '.join(m.get('covers', [])) for m in ws['mechanics'])
-            for bar in w.get('heart', {}).get('bars', []):
-                for skill in bar['skills']:
-                    if skill not in covered:
-                        out.append(f'W{n}: the skill `{skill}` of bar {bar["bar"]} is in no mechanic (text or covers)')
+            # every skill that the stage reading shows (sheet.skills_read: the titles as read from 關卡資訊) and every skill of the bars must be in a mechanic: a mechanic that nobody wrote down blocks
+            wanted = [(t, 'skills_read') for t in ws.get('skills_read', [])] + [(sk, f'bar {bar["bar"]}') for bar in w.get('heart', {}).get('bars', []) for sk in bar['skills']]
+            for skill, where in wanted:
+                if skill not in covered:
+                    out.append(f'W{n}: the skill `{skill}` ({where}) is in no mechanic (text or covers)')
+            out += heart_problems(plan, w, ws)
+    return out
+
+
+def heart_problems(plan, w, ws):
+    """Work order 94 round 2: the sheet and the heart block of the same wave must say the same (review 94 H1: two contradicting lines, `ENTRY OK`): the launch slots, the cast that kills without a drag
+    and the number of steps."""
+    h, out, n = w.get('heart'), [], w['wave']
+    if not h:
+        return out
+    kill = ws.get('kill') or {}
+    moves = h['moves']
+    slots = {s for m in moves for s in m['launch']}
+    if kill.get('method') == 'launch' and set(kill.get('launch_slots', [])) != slots:
+        out.append(f'W{n}: the sheet launches slots {sorted(kill.get("launch_slots", []))} but the heart moves launch {sorted(slots)}: the two lines contradict each other')
+    if any(m.get('no_drag') for m in moves) != any(c['active'] == '最後之劍' for c in ws.get('casts', [])) and any(m.get('no_drag') for m in moves):
+        out.append(f'W{n}: a heart move casts 最後之劍 without a drag but the sheet has no 最後之劍 cast')
+    steps = {int(x) for f in (ws.get('tool_notes') or {}).get('flags', []) for x in re.findall(r'--touch-steps[ =](\d+)', f)}
+    base = {int(x) for f in plan.get('engine', {}).get('base_flags', []) for x in re.findall(r'--touch-steps[ =](\d+)', f)}
+    if steps and base and steps != base:
+        out.append(f'W{n}: the sheet says --touch-steps {sorted(steps)} but the plan engine says {sorted(base)}')
     return out
 
 
@@ -162,15 +192,19 @@ def expected_stops(plan):
 
 
 # ---- the run log ---------------------------------------------------------------------------------------------------------------------------------
-def count_stops(lines, after=None):
+def count_stops(lines, after=None, whole=False):
     """The operator's stops in a run log: lines that carry the word STOP, HAND or WAIT (uppercase, whole word). One line is one stop. A recorder STOP, a `STOPS n` line and a pkill
-    line are not stops. AFTER: only the lines after the LAST line that contains this text (the start of the run). Returns (n, {kind: count})."""
+    line are not stops. Plain words count too: `ask commander`, `wait for commander`, `NO TAP`. SCOPE: AFTER = only the lines after the LAST line that contains this text (the start of the run); without it the lines after the last `STOPS n` line (WHOLE = the whole log). Returns (n, {kind: count})."""
     lines = list(lines)
     if after:
         marks = [i for i, line in enumerate(lines) if after in line]
         if not marks:
             raise ValueError(f'no line contains {after!r}')
         lines = lines[marks[-1] + 1:]
+    elif not whole:   # review 94 M: the default scope is the run since the last `STOPS` line (the operator's log holds many runs)
+        marks = [i for i, line in enumerate(lines) if STOPS_MARK.search(line)]
+        if marks:
+            lines = lines[marks[-1] + 1:]
     kinds = {}
     for line in lines:
         if NOT_A_STOP.search(line):
@@ -178,6 +212,11 @@ def count_stops(lines, after=None):
         found = STOP_LINE.findall(line)
         if found:
             kinds[found[0]] = kinds.get(found[0], 0) + 1
+        else:
+            phrase = ASKING.search(line)   # the real log asks in plain words too: `NO TAP: ask commander`, `wait for commander`
+            if phrase:
+                kind = 'WAIT' if 'wait' in phrase[0].lower() else 'STOP'
+                kinds[kind] = kinds.get(kind, 0) + 1
     return sum(kinds.values()), kinds
 
 
@@ -209,6 +248,10 @@ def render(plan):
         if kill:
             head += (f' slots {",".join(map(str, kill["launch_slots"]))}' if kill.get('launch_slots') else '') + (f' (enemy attack {kill["attack_pct"]}% of max HP)' if 'attack_pct' in kill else '') + f': {kill["reason"]}'
         out.append(head)
+        if kill and kill.get('user_method'):
+            out.append(f'    EXCEPTION to the normal-kill limit: the order of the user: {kill["user_method"]}')
+        if ws.get('skills_read'):
+            out.append('    skills read: ' + '; '.join(ws['skills_read']))
         for c in ws.get('casts', []):
             out.append(f'    CAST {c["active"]}: {c["target"]}' + (f' ({c["note"]})' if c.get('note') else ''))
         if 'first_batch' in ws:

@@ -190,8 +190,9 @@ class FakeStage:
         return out
 
     @staticmethod
-    def _rect(img, x1, y1, x2, y2, colour):
-        y1c, y2c = max(R.PANEL[1], y1), min(R.PANEL[3], y2)
+    def _rect(img, x1, y1, x2, y2, colour, clip=None):
+        lo, hi = clip or (R.PANEL[1], R.PANEL[3])
+        y1c, y2c = max(R.PANEL[1], lo, y1), min(R.PANEL[3], hi, y2)
         if y2c > y1c:
             img[y1c:y2c, x1:x2] = colour
 
@@ -246,10 +247,10 @@ class FakeStage:
             else:
                 bi, si, sk, opened, nested = pay
                 title, colour, tx = sk.title, (0, 235, 255), (170 if nested else 100)
-            if lo <= mid - 20 and mid + 20 <= hi:   # the whole row is in the box
-                tri = (tx, mid - 14, tx + (28 if opened else 24), mid + 12 if opened else mid + 15)
-                self._rect(img, tri[0], mid - (13 if opened else 14), tri[0] + (28 if opened else 24), mid - (13 if opened else 14) + (26 if opened else 29), (240, 240, 240))
-                self._rect(img, tx + 45, mid - 15, tx + 45 + 420, mid + 15, colour)
+            if lo - 40 <= mid <= hi + 40:   # a row that is cut by the box edge is drawn cut, as the game does
+                top_t = mid - (13 if opened else 14)
+                self._rect(img, tx, top_t, tx + (28 if opened else 24), top_t + (26 if opened else 29), (240, 240, 240), clip=(lo, hi))
+                self._rect(img, tx + 45, mid - 15, tx + 45 + 420, mid + 15, colour, clip=(lo, hi))
             if lo - 20 <= mid <= hi + 20:
                 complete = lo <= mid - 20 and mid + 20 <= hi
                 meta['rows'].append(dict(kind=kind, y=mid, text=title, x=tx + 45, expanded=bool(opened), edge=not complete,
@@ -268,7 +269,7 @@ class FakeStage:
         x = 147 if note else (218 if nested else 148)
         complete = lo <= y - 20 and y + 20 <= hi
         if lo - 25 <= y <= hi + 25:
-            self._rect(img, x, y - 14, x + 20 + 14 * len(text), y + 14, (235, 235, 235))
+            self._rect(img, x, y - 14, x + 20 + 14 * len(text), y + 14, (235, 235, 235), clip=(lo, hi))
             meta['rows'].append(dict(kind='line', y=y, text=text, x=x, edge=not complete, glyph=glyph, note=note))
 
     # ------------------------------------------------------------------ input

@@ -197,7 +197,7 @@ def portraits(frame):
         runs.append([s + 40, 1040])
     merged = []
     for a, b in runs:
-        if merged and a - merged[-1][1] < 14:
+        if merged and a - merged[-1][1] < 6:
             merged[-1][1] = b
         else:
             merged.append([a, b])
@@ -206,7 +206,7 @@ def portraits(frame):
         if b >= 1035 and 50 <= b - a < 150 and a > 700:   # the next portrait runs into the right edge: the row scrolls sideways
             out.append(dict(cx=a + 82, cy=1260, x0=a, selected=False, cut=True))
             continue
-        if b - a < 150:   # an icon column alone
+        if not 150 <= b - a <= 200:   # an icon column (about 50 px), or a block that is no portrait
             continue
         cx = a + 82
         patch = frame[1343:1370, max(0, cx - 25):cx + 25]

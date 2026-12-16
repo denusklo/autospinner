@@ -288,6 +288,7 @@ class Walker:
         self.waves = []
         self.flags = []
         self.labels_seen = set()
+        self.typical_dy = 230   # how far a full inner swipe scrolls the list (learned on the first long list)
         self.done = set()
         self.t_start = time.perf_counter()
         self.timings = []
@@ -444,12 +445,20 @@ class Walker:
                 if not now or abs(now[0]['cx'] - q['cx']) > 40:
                     wave['flags'].append(f'enemy {enemy_idx + 1}: the selection marker did not move')
             done_abs.add(round((q['cx'] + hx) / 60))
+            shot = self.list_at_top(shot)
             enemy = self.read_enemy(label, enemy_idx, shot, wave)
             wave['enemies'].append(enemy)
             enemy_idx += 1
-            shot = self.to_wave_top(shot)
+            shot = self.p.look()
         wave['enemy_count'] = len(wave['enemies'])
         self.waves.append(wave)
+
+    def list_at_top(self, shot):
+        """The skill list of the selected enemy starts at its top (its first row where the first row of a fresh wave is). If it does not, scroll it back."""
+        hs = [h for h in R.headers(shot.frame) if R.INNER[1] <= h['y'] <= R.INNER[3]]
+        if hs and hs[0]['y'] <= 1580:
+            return shot
+        return self.to_wave_top(shot)
 
     def to_wave_top(self, shot):
         """Back to the top state of the open wave (band at the top, skill list at its top): scroll the skill list down until two captures are equal."""
@@ -539,6 +548,15 @@ class Walker:
             if dy is None:
                 section['flags'].append(f'frame {cur.id}: the scroll could not be measured; text of this part may be repeated or cut')
                 dy = 230
+            elif dy < 0.6 * self.typical_dy:
+                # the list moved much less than a full swipe: it hit its end with this swipe (the frame after it is the last view). Spares the extra swipe
+                # that proves the end by two equal captures; the last view is read like any other.
+                offset += dy
+                cur = self.settle_view(cur)
+                section['shots'].append(dict(id=self._keep(cur), offset=offset))
+                break
+            else:
+                self.typical_dy = max(self.typical_dy, dy)
             offset += dy
         else:
             section['flags'].append('the skill list did not end after 60 steps')
@@ -550,6 +568,16 @@ class Walker:
         self.futures.append(section)
         self.say(f'    read: {len(section["shots"])} view(s)')
         return section
+
+    def settle_view(self, shot):
+        """The last view of a list after a short scroll: open every row that this view shows (a row that came into view with the last swipe) and capture again."""
+        for _ in range(8):
+            hs = [h for h in R.headers(shot.frame) if R.INNER[1] <= h['y'] <= R.INNER[3] and h['kind'] == 'skill' and not h['expanded']]
+            if not hs:
+                return shot
+            h = max(hs, key=lambda h: h['y'])
+            shot = self.p.tap('header', h['tap'][0], h['tap'][1], 'open skill row (last view)')
+        return shot
 
     # -- results
     def save_progress(self):

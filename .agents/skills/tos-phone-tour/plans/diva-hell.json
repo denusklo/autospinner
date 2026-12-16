@@ -485,13 +485,16 @@
      },
      {
       "id": "other-lines",
-      "text": "lines of the wave that the plan states in its skills and that did not stop a clear: 20 次受擊護盾 - 暗, 減傷抗性, 符石轉換",
+      "text": "lines of the wave as the phone shows them (the short names of the other mechanics are the same lines): 20 次受擊護盾 - 暗, 減傷抗性, 符石轉換, 減傷抗性 - 首消符石種類, 反擊, 首消 ≥10 組屬性符石盾",
       "status": "proven",
       "can_kill": false,
       "covers": [
        "20 次受擊護盾 - 暗",
        "減傷抗性",
-       "符石轉換"
+       "符石轉換",
+       "減傷抗性 - 首消符石種類",
+       "反擊",
+       "首消 ≥10 組屬性符石盾"
       ],
       "evidence": {
        "kind": "stage",
@@ -509,7 +512,10 @@
      "首消 >=10 組盾",
      "20 次受擊護盾 - 暗",
      "減傷抗性",
-     "符石轉換"
+     "符石轉換",
+     "減傷抗性 - 首消符石種類",
+     "反擊",
+     "首消 ≥10 組屬性符石盾"
     ]
    }
   },
@@ -675,17 +681,30 @@
      },
      {
       "id": "other-lines",
-      "text": "lines of the wave that the plan states in its skills and that did not stop a clear: 魂暈, 隱身",
+      "text": "the line of 夢魘 ‧ 時崎狂三 (W3 in all 7 runs): 魂暈",
       "status": "proven",
       "can_kill": false,
       "covers": [
-       "魂暈",
-       "隱身"
+       "魂暈"
       ],
       "evidence": {
        "kind": "stage",
        "where": "runs 1 to 7 of 2026-12-15 and 2026-12-16: the wave was cleared with these lines on it",
        "source": "phone/screenshots/arena-task/DIVA-HELL-RUNSHEET.md"
+      }
+     },
+     {
+      "id": "stealth",
+      "text": "隱身 of 孤寂心 ‧ 華霜婷 (the other W3 variant): it does not stop 攻略",
+      "status": "proven",
+      "can_kill": false,
+      "covers": [
+       "隱身"
+      ],
+      "evidence": {
+       "kind": "free-stage",
+       "where": "free stage test 1: shields and 隱身 do not stop 攻略; S3 m343 W3 華霜婷 dead (2026-12-16)",
+       "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
       }
      }
     ],
@@ -754,11 +773,11 @@
       },
       "kills": true,
       "expect": "both dead together (m157: touch-route, 71 steps into column 5, first batch 2 groups; HP refilled to full)",
-      "note": "Run 4 m156 was a 120-step plan: MOVE TOO LONG 5,968 ms, the taps were dropped and both enemies hit (HP 53%). Never above 100 steps. Every spare step goes into column 5: see touch_cols.",
+      "note": "Run 4 m156 was a 120-step plan: MOVE TOO LONG 5,968 ms, the taps were dropped, both enemies hit (HP 53%), and slots 1 and 2 were already charged: m157 farmed 5:70 as a second try. From a fresh start (runs 5 to 7: m176, m196, m216) the move charges slots 1 and 2 first: 0:34,1:34 and the rest into column 5. Never above 100 steps.",
       "touch_cols": [
-       "5:70",
-       "5:60",
-       "5:40"
+       "0:34,1:34,5:22",
+       "0:34,1:34,5:20",
+       "0:34,1:34,5:6"
       ]
      }
     ],
@@ -782,7 +801,7 @@
      "start": "none",
      "flags": [
       "--touch-route",
-      "--touch-cols=5:70",
+      "--touch-cols=0:34,1:34,5:22",
       "--touch-steps 100",
       "--first-wave-no=d,l",
       "--first-combos=2+"
@@ -936,9 +955,9 @@
       "expect": "dead in the second frozen move (m159: 41 steps into column 5)",
       "note": "--start GO --end END. Every spare step goes into column 5: see touch_cols.",
       "touch_cols": [
+       "0:34,5:45",
        "0:34,5:40",
-       "0:34,5:30",
-       "0:34,5:20"
+       "0:34,5:30"
       ]
      }
     ],
@@ -1018,11 +1037,12 @@
      },
      {
       "id": "other-lines",
-      "text": "lines of the wave that the plan states in its skills and that did not stop a clear: 首消不同種類盾 - 5 組",
+      "text": "lines of the wave as the phone shows them (the short names of the other mechanics are the same lines): 首消不同種類盾 - 5 組, 首消不同種類盾 - 5 組 - 心符石通用",
       "status": "proven",
       "can_kill": false,
       "covers": [
-       "首消不同種類盾 - 5 組"
+       "首消不同種類盾 - 5 組",
+       "首消不同種類盾 - 5 組 - 心符石通用"
       ],
       "evidence": {
        "kind": "stage",
@@ -1041,7 +1061,8 @@
      "起結有序 - 光",
      "轉化符石技能無效",
      "愈攻愈強",
-     "首消不同種類盾 - 5 組"
+     "首消不同種類盾 - 5 組",
+     "首消不同種類盾 - 5 組 - 心符石通用"
     ]
    }
   },
@@ -1199,7 +1220,7 @@
      },
      {
       "case": "other",
-      "rule": "If W6 dies in the FIRST move: look at the HP before the BOSS (runs 5 and 6 arrived at 70% and 60%); below 70% heal first (士道 Hearts), never enter the BOSS below 60%."
+      "rule": "W6 dead in the FIRST move: no heal (BOSS bar 1 punishes Hearts: 回復顛倒) and no stop for the HP of that kill (runs 5 and 6 lost 30% and 40%); go on with the BOSS as planned if HP is 60% or more (run 6 entered at 60.0% and cleared), below 60% stop and tell the commander."
      }
     ],
     "mechanics": [
@@ -1231,11 +1252,12 @@
      },
      {
       "id": "other-lines",
-      "text": "lines of the wave that the plan states in its skills and that did not stop a clear: 無法控制",
+      "text": "lines of the wave as the phone shows them (the short names of the other mechanics are the same lines): 無法控制, 深淵滅 - 進場 300%",
       "status": "proven",
       "can_kill": false,
       "covers": [
-       "無法控制"
+       "無法控制",
+       "深淵滅 - 進場 300%"
       ],
       "evidence": {
        "kind": "stage",
@@ -1249,7 +1271,8 @@
      "深淵滅 300%",
      "暗之佑律",
      "嗜血屠刀 90%",
-     "無法控制"
+     "無法控制",
+     "深淵滅 - 進場 300%"
     ]
    }
   },
@@ -1336,9 +1359,9 @@
       },
       "note": "鏖殺公 on WATER (no Hearts: 回復顛倒; no Light: 反擊). Every spare step goes into column 5: see touch_cols.",
       "touch_cols": [
+       "5:90",
        "5:85",
-       "5:70",
-       "5:50"
+       "5:70"
       ]
      },
      {
@@ -1428,7 +1451,7 @@
      "start": "none",
      "flags": [
       "--touch-route",
-      "--touch-cols=5:85",
+      "--touch-cols=0:34,1:34,5:18",
       "--touch-steps 100",
       "--launch-min-groups 1",
       "--tap-short-max 3"
@@ -1437,7 +1460,7 @@
     "decisions": [
      {
       "case": "hp_limit",
-      "rule": "Stop and tell the commander below 60% HP before a move; bar 1 attacks once with 837k between its moves."
+      "rule": "Before the FIRST move of bar 1: stop below 60% HP (run 6 entered at 60.0% and cleared). Between the two moves of bar 1 its 837k attack takes about 22% (run 6: 38.5% left): stop below 35% before the second move. No Hearts on bar 1."
      },
      {
       "case": "missed_launch",
@@ -1497,13 +1520,14 @@
      },
      {
       "id": "other-lines",
-      "text": "lines of the wave that the plan states in its skills and that did not stop a clear: 無法控制, 首消相同種類盾 - 5 組, 消光禁咒",
+      "text": "lines of the wave as the phone shows them (the short names of the other mechanics are the same lines): 無法控制, 首消相同種類盾 - 5 組, 消光禁咒, 首消相同種類盾 - 5 組 - 心符石通用",
       "status": "proven",
       "can_kill": false,
       "covers": [
        "無法控制",
        "首消相同種類盾 - 5 組",
-       "消光禁咒"
+       "消光禁咒",
+       "首消相同種類盾 - 5 組 - 心符石通用"
       ],
       "evidence": {
        "kind": "stage",
@@ -1522,7 +1546,8 @@
      "≥29 連擊盾",
      "無法控制",
      "首消相同種類盾 - 5 組",
-     "消光禁咒"
+     "消光禁咒",
+     "首消相同種類盾 - 5 組 - 心符石通用"
     ]
    }
   }

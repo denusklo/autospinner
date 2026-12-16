@@ -38,6 +38,18 @@ ASKING = re.compile(r'ask(?:ing)? (?:the )?commander|wait(?:ing)? for (?:the )?c
 NOT_A_STOP = re.compile(r'recorder\s+STOP|^\s*(?:\d\d:\d\d:\d\d\s+)?STOPS\b|\bpkill\b')
 
 
+def launch_columns_ok(move, cand, gain=3):
+    """Review 94 round 3 H: a launch slot needs its hearts: the bank of the move plus GAIN per step in --touch-cols must reach the target (100), else the member cannot launch and the planner
+    still says ok. CAND: a --touch-cols value `0:34,1:34,5:22`. Slots 3 to 5 are no attackers and are not looked at. Returns (ok, the first slot that cannot launch or None)."""
+    bank = dict(zip((0, 1, 5), (int(x) for x in move['hearts'].split('/'))))
+    want = {int(c): int(n) for c, n in (x.split(':') for x in cand.split(','))}
+    for slot in move['launch']:
+        col = slot - 1
+        if col in bank and bank[col] + gain * want.get(col, 0) < move['target']:
+            return False, slot
+    return True, None
+
+
 def schema(obj, arr, num, string, TEXT):
     """(the schema of the wave field `sheet`, the schema of the plan field `sheet`). The helpers come from stage_plan (no import: stage_plan imports this module)."""
     key = string(r'[a-z0-9][a-z0-9-]{0,39}')
@@ -117,6 +129,8 @@ def entry_problems(plan, stage_info=None):
     """The list of reasons why the sheet may not be used to ENTER the battle. Empty = the sheet is complete. STAGE_INFO: the parsed STAGE-INFO.json of stage_info.py (the stage reading):
     every skill title that it shows for a wave must be inside a mechanic of that wave (review 94 round 2: `skills_read` is typed by the writer, the reading is not)."""
     out = []
+    if stage_info is not None:
+        out += reading_problems(plan, stage_info)
     if 'sheet' not in plan:
         return ['the plan has no sheet (plan field `sheet`, wave field `sheet`): no entry on an unchecked plan']
     if any(w['sheet'].get('kill', {}).get('method') == 'normal' for w in plan['waves'] if 'sheet' in w) and 'normal_rule' not in plan['sheet']:
@@ -143,7 +157,7 @@ def entry_problems(plan, stage_info=None):
                 out.append(f'W{n}: sheet.decisions has no hp_limit (the HP at which the operator stops or heals)')
             if kill and kill['method'] == 'launch' and 'missed_launch' not in cases:
                 out.append(f'W{n}: sheet.decisions has no missed_launch (what the operator does when a launch does not land)')
-        if stage_info is not None:
+        if isinstance(stage_info, dict) and isinstance(stage_info.get('waves'), list):
             out += stage_info_problems(plan, w, ws, stage_info)
         if 'skills_read' in ws and not ws['skills_read']:
             out.append(f'W{n}: sheet.skills_read is empty: list the skill titles that the stage reading (關卡資訊) shows for this wave')
@@ -193,6 +207,12 @@ def heart_problems(plan, w, ws):
         given = [f.split('=', 1)[1] for f in flags if f.startswith('--touch-cols=')]
         if cands and (len(given) != 1 or given[0] not in cands):
             out.append(f'W{n}: the sheet needs exactly one --touch-cols that is a candidate of a heart move ({sorted(cands)}); it has {given}')
+        for value in [g for g in given if re.fullmatch(r'[0-5]:[0-9]+(?:,[0-5]:[0-9]+)*', g)]:   # (a placeholder like 5:N is already refused above) the one flag of the sheet is read by the operator for EVERY move of the wave: it must let the launch slots of every touch-route move launch
+            for j, m in enumerate(moves, 1):
+                if m['route'] == 'touch-route':
+                    ok, slot = launch_columns_ok(m, value)
+                    if not ok:
+                        out.append(f'W{n}: the sheet flag --touch-cols={value} gives slot {slot} too few steps in move {j} (it cannot reach {m["target"]} hearts from {m["hearts"]}): it would fire no launch')
         if not cands and given:
             out.append(f'W{n}: the sheet has --touch-cols but no heart move names touch_cols')
     if any(m.get('no_drag') for m in moves) != any(c['active'] == '最後之劍' for c in ws.get('casts', [])) and any(m.get('no_drag') for m in moves):
@@ -225,13 +245,41 @@ def skill_titles(stage_info, plan):
 
 
 def stage_info_problems(plan, w, ws, stage_info):
-    covered = re.sub(r'[【】\s]', '', ' '.join(m['text'] + ' ' + ' '.join(m.get('covers', [])) for m in ws.get('mechanics', [])) + ' ' + ' '.join(ws.get('skills_read', [])))
+    """A title of the reading must EQUAL (brackets and blanks away) a `covers` entry of a mechanic of the wave or an entry of `skills_read`: a short title that sits inside a longer text is not
+    enough (review 94 round 3: 【反擊】 on W3 was covered by `首消 23 粒數盾 - 反擊`)."""
+    norm = lambda t: re.sub(r'[【】\s]', '', t)
+    covered = {norm(c) for m in ws.get('mechanics', []) for c in m.get('covers', [])} | {norm(t) for t in ws.get('skills_read', [])}
     titles = skill_titles(stage_info, plan).get(w['wave'], set())
-    return [f'W{w["wave"]}: the stage reading shows the skill `{t}` and no mechanic of the sheet covers it' for t in sorted(titles) if t not in covered]
+    return [f'W{w["wave"]}: the stage reading shows the skill `{t}` and no mechanic of the sheet covers it (covers or skills_read must carry the title as the phone shows it)' for t in sorted(titles) if t not in covered]
+
+
+def reading_problems(plan, stage_info):
+    """An incomplete or unreadable stage reading is refused (review 94 round 3 M): a block of the walk (`blocking`, or BLOCKING lines of an older file), a plan wave without a row, a row that no
+    plan wave has. Returns the list of reasons."""
+    if not isinstance(stage_info, dict) or not isinstance(stage_info.get('waves'), list) or not stage_info['waves']:
+        return ['the stage reading has no waves: it is not a STAGE-INFO.json of stage_info.py']
+    out = []
+    blocks = list(stage_info['blocking']) if isinstance(stage_info.get('blocking'), list) else [f[len('BLOCKING: '):] for f in stage_info.get('walk_flags', []) if str(f).startswith('BLOCKING: ')]
+    out += [f'the stage reading is BLOCKED (read the wave by hand and clear it, or read again): {b}' for b in blocks]
+    cleared = [f for f in stage_info.get('walk_flags', []) if 'was cleared' in str(f) or 'is cleared' in str(f)]
+    out += [f'the stage reading carries a cleared block (a wave was read by hand, its enemies are not in the table): {f}' for f in cleared]
+    last = len(plan['waves'])
+    labels = [w['label'] for w in stage_info['waves']]
+    mapped = set()
+    for label in labels:
+        number = int(label.split()[1]) if label.startswith('WAVE ') and label.split()[1].isdigit() else last if label == 'BOSS' else 1 if label == 'RANDOM' and 'WAVE 1' not in labels else None
+        if number is None or not 1 <= number <= last:
+            out.append(f'the stage reading has a row `{label}` that no wave of the plan has')
+        else:
+            mapped.add(number)
+    out += [f'W{w["wave"]}: the stage reading has no row for this wave' for w in plan['waves'] if 'sheet' in w and w['wave'] not in mapped]
+    return out
 
 
 def stage_reading_problems(plan, stage_info):
-    out = []
+    out = reading_problems(plan, stage_info)
+    if not isinstance(stage_info, dict):
+        return out
     for w in plan['waves']:
         if 'sheet' in w:
             out += stage_info_problems(plan, w, w['sheet'], stage_info)

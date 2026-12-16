@@ -4,6 +4,7 @@ Replay-proven on the recorded run of 2026-12-15 (main folder phone/screenshots/g
 tests are skipped when they are not there). NOT phone-proven: the live loop (--play) was never run on a phone or on a fake phone with a real stage; its pure parts are tested here.
 """
 import io
+import re
 import os
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -37,7 +38,8 @@ B = SHOTS / 'gods-night' / 'b' if SHOTS else None
 # Work order 94 round 2: the plan holds the main line of run 4 (2026-12-16, m150 to m163: 十香 launches on W1 to W3 only, touch-route and 100 steps from W4, 最後之劍 on BOSS bar 2). The first six moves of
 # run 4 were planned with 120 steps (the 100-step rule came after m156): those are the only differences.
 DIVA = '1.1=150,2.1=151,2.2=152,2.3=153,2.4=154,3.1=155,4.1=157,5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'
-DIVA_100 = '4.1=157,5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'   # the moves of run 4 that already used 100 steps: no difference at all
+DIVA_100 = '5.1=158,5.2=159,6.1=160,6.2=161,7.1=162,7.2=163'   # the moves of run 4 that already used 100 steps and the farm of the main line: no difference at all
+# m157 (W4) is the SECOND try of run 4 (after m156 had charged slots 1 and 2): it farmed 5:70. The plan carries the fresh start of runs 5 to 7 (0:34,1:34,5:22): the one difference of run 4.
 GODS = '1.1=31,2.1=33,3.1=34,3.2=36,5.1=38,6.1=39,6.2=40,8.1=42,9.1=43,9.3=45'
 
 
@@ -229,11 +231,13 @@ class Pure(unittest.TestCase):
 class Replay(unittest.TestCase):
     """The dry mode: the plan must reproduce what was sent (planner kind, hearts, target, steps, barred colours, launch slots and order, tap flags, the floor)."""
     def test_diva_hell_reproduces_the_13_recorded_moves_of_run_4(self):
-        """Review 94 H1: the plan is the main line, not the line of runs 1 to 3. The moves that used 100 steps match exactly; m150 to m155 were planned with 120 steps (the 100-step rule came later)."""
+        """Review 94 H1: the plan is the main line, not the line of runs 1 to 3. The moves that used 100 steps match exactly; m150 to m155 were planned with 120 steps; m157 was the second try of W4."""
         plan = hr.load_plan('diva-hell')
         self.assertEqual(hr.replay(plan, B, pairs(DIVA_100)), [])
         diffs = hr.replay(plan, B, pairs(DIVA))
-        self.assertEqual(diffs, [f'm{n}: steps 120 recorded, 100 derived' for n in range(150, 156)])
+        self.assertEqual(diffs[:6], [f'm{n}: steps 120 recorded, 100 derived' for n in range(150, 156)])
+        self.assertEqual(len(diffs), 7)
+        self.assertTrue(diffs[6].startswith("m157: touch columns 5:70 recorded, not in the plan's touch_cols ['0:34,1:34,5:22'"))
 
     def test_gods_reproduces_its_plain_moves(self):
         diffs = hr.replay(hr.load_plan('gods-rift-nightmare'), B, pairs(GODS))
@@ -244,53 +248,72 @@ class Replay(unittest.TestCase):
         plan['waves'][1]['heart']['moves'][2]['hearts'] = '0/0/100'
         plan['waves'][5]['heart']['moves'][0]['launch'] = [1, 2, 6]
         plan['waves'][3]['heart']['moves'][0]['solver'] = {'first-wave-no': 'd,l,w'}
-        diffs = [d for d in hr.replay(plan, B, pairs(DIVA)) if 'steps' not in d]
+        diffs = [d for d in hr.replay(plan, B, pairs(DIVA)) if 'steps' not in d and 'touch columns' not in d]
         self.assertEqual(sorted(d.split(':')[0] for d in diffs), ['m153', 'm157', 'm160'])
 
     def test_the_cli_replay_exit_codes(self):
         base = ['diva-hell', '--replay', str(B), '--moves']
         self.assertEqual(hr.main([*base, DIVA_100]), 0)
-        self.assertEqual(hr.main([*base, DIVA]), 1)   # the 120-step moves of the start of run 4
+        self.assertEqual(hr.main([*base, DIVA]), 1)   # the 120-step moves of the start of run 4 and the second try m157
         self.assertEqual(hr.main([*base, '1.1=151']), 1)   # the wrong recorded move: m91 starts from 200/200/100 too, but not with Dark barred only
 
 
 
 
 def plan_board(board, flags):
-    """Send a recorded board through the real planner (node phone/autospin.js --dry) with FLAGS. Returns (the TOUCH_RESULT line, a refusal text or '')."""
+    """Send a recorded board through the real planner (node phone/autospin.js --dry) with FLAGS. Returns (the TOUCH_RESULT line, a refusal text or '', {column: predicted hearts})."""
     done = sp.run(['node', str(ROOT / 'phone' / 'autospin.js'), '--board', str(board), '--dry', '--raw-board-log', *flags], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=ROOT, timeout=120)
     text = done.stdout + done.stderr
     result = next((l for l in text.splitlines() if 'TOUCH_RESULT=' in l), '')
     bad = [l for l in text.splitlines() if any(w in l for w in ('ABORT', 'short of', 'ERROR'))]
-    return result, ' | '.join(bad)
+    points = next((l for l in text.splitlines() if 'TOUCH_POINTS=' in l), '')
+    found = {int(c): int(v) for c, v in re.findall(r'(\d):(\d+)', points.split('TOUCH_POINTS=')[1].split(' ')[0])} if points else {}
+    return result, ' | '.join(bad), found
 
 
 @unittest.skipIf(B is None or not (B / 'm157.board').is_file() or sp.run(['node', '--version'], capture_output=True).returncode != 0, 'the recorded boards (gods-night/b) or node are not here')
 class FarmColumns(unittest.TestCase):
-    """Review 94 round 2 H: the flags that the plan derives must give, on the recorded boards, the plan that was sent (the planner is the real one). The replay alone cannot see the columns."""
-    MOVES = {(4, 1): 157, (5, 1): 158, (5, 2): 159, (6, 1): 160, (6, 2): 161, (7, 1): 162, (7, 2): 163}
+    """Review 94 round 2 H and round 3 H: the flags that the plan derives must give, on the recorded boards of runs 4 to 7, a plan that is `ok` AND lets every launch slot reach 100 hearts
+    (the planner says ok for a plan that charges nobody). The planner is the real one."""
+    GROUPS = {(4, 1): (176, 196, 216), (5, 1): (158,), (5, 2): (159, 178, 198, 218), (6, 1): (160,), (6, 2): (161,), (7, 1): (162, 180, 200, 221), (7, 2): (163,)}
 
-    def test_the_derived_flags_give_the_recorded_columns_on_every_recorded_board(self):
+    def test_the_first_candidate_is_ok_and_charges_every_launch_slot_on_the_boards_of_runs_4_to_7(self):
         plan = hr.load_plan('diva-hell')
-        for (wave_no, index), n in self.MOVES.items():
+        for (wave_no, index), boards in self.GROUPS.items():
             wave = plan['waves'][wave_no - 1]
             move = wave['heart']['moves'][index - 1]
-            result, bad = plan_board(B / f'm{n}.board', hr.planner_flags(plan, wave, move))
-            rec = hr.recorded(B, n)
-            with self.subTest(move=n):
-                self.assertEqual(bad, '', result)
-                self.assertTrue(result.endswith('ok'), result)
-                got = ','.join(f"{item.split(':')[0]}:{item.split('/')[1]}" for item in result.split('column(s) ')[1].split(',')[0].split()[:])
-                self.assertEqual(got, rec['cols'])                  # the wanted counts of the plan are the wanted counts that were sent
-                self.assertIn(rec['cols'], move['touch_cols'])
+            bank = dict(zip((0, 1, 5), hr.parse_hearts(move['hearts'])))
+            for n in boards:
+                result, bad, points = plan_board(B / f'm{n}.board', hr.planner_flags(plan, wave, move))
+                with self.subTest(wave=wave_no, move=index, board=n):
+                    self.assertEqual(bad, '', result)
+                    self.assertTrue(result.endswith('ok'), result)
+                    for slot in move['launch']:
+                        col = slot - 1
+                        if col in bank:
+                            self.assertGreaterEqual(max(bank[col], points.get(col, 0)), move['target'], f'slot {slot} cannot launch: {points}')
+
+    def test_w4_charges_slots_1_and_2_not_only_column_5(self):
+        """Round 3 High: the candidates of W4 were `5:70` (a copy of m157, the second try): the planner said ok and slots 1 and 2 stayed at 0 to 24. Runs 5 to 7 sent 0:34,1:34,5:22."""
+        plan = hr.load_plan('diva-hell')
+        move = plan['waves'][3]['heart']['moves'][0]
+        self.assertTrue(all(c.startswith('0:34,1:34,5:') for c in move['touch_cols']), move['touch_cols'])
+        wave = plan['waves'][3]
+        result, bad, points = plan_board(B / 'm176.board', ['--touch-route', '--touch-steps=100', '--touch-have=0:0,1:0,5:0', '--touch-cols=5:70', '--first-wave-no=d,l', '--first-combos=2+'])
+        self.assertEqual(bad, '', result)                    # the old candidate: the planner says ok ...
+        self.assertLess(points.get(0, 0), 100)               # ... and slot 1 stays under 100
+        self.assertLess(points.get(1, 0), 100)
+        result, bad, points = plan_board(B / 'm176.board', hr.planner_flags(plan, wave, move))
+        self.assertGreaterEqual(points[0], 100)
+        self.assertGreaterEqual(points[1], 100)
 
     def test_without_the_columns_the_same_boards_end_short_or_abort(self):
-        """The flags of round 2 (no --touch-cols): W6 asks 34 steps for each of the three columns = 102 of 100: short. This is what the stop at the move would have been."""
+        """The flags of round 2 (no --touch-cols): W6 asks 34 steps for each of the three columns = 102 of 100: short."""
         plan = hr.load_plan('diva-hell')
         wave = plan['waves'][5]
         move = wave['heart']['moves'][0]
         flags = [f for f in hr.planner_flags(plan, wave, move) if not f.startswith('--touch-cols')]
-        result, bad = plan_board(B / 'm160.board', flags)
+        result, bad, _ = plan_board(B / 'm160.board', flags)
         self.assertNotEqual(bad, '', result)
 
     def test_a_replay_that_reads_the_columns_names_a_wrong_candidate(self):
@@ -299,6 +322,11 @@ class FarmColumns(unittest.TestCase):
         diffs = hr.replay(plan, B, [(6, 1, 160)])
         self.assertEqual(len(diffs), 1)
         self.assertIn("m160: touch columns 0:34,1:34,5:18 recorded, not in the plan's touch_cols", diffs[0])
+
+    def test_runs_5_to_7_reproduce_the_columns_of_w4_and_the_boss(self):
+        plan = hr.load_plan('diva-hell')
+        diffs = hr.replay(plan, B, [(4, 1, 176), (4, 1, 216)])
+        self.assertEqual([d for d in diffs if 'touch columns' in d], [])
 
 
 @unittest.skipIf(B is None or not (B / 'm91.ref.png').is_file(), 'the recorded frames (gods-night/b) are not on this machine')

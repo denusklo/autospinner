@@ -241,6 +241,12 @@ class Recorder:
                 if len(on_phone) >= self.max_pieces:
                     return self.storage_stop(f'{len(on_phone)} pieces are on the phone (limit {self.max_pieces}) and pulling did not remove them')
             name = self.name(self.n)
+            if f'{name}' in on_phone:   # review 94 round 3: pull a leftover first (a failed pull of an earlier run): the second start must not be needed
+                self.drain()
+                on_phone = self.phone.pieces(self.remote_dir, self.prefix)
+                while name not in on_phone and (self.out / name).exists():   # the leftover is a local file now: the new piece takes the next free number
+                    self.n += 1
+                    name = self.name(self.n)
             if f'{name}' in on_phone:
                 return self.storage_stop(f'{name} is already on the phone (an earlier run left it): screenrecord would write over it (use another --first)', EXIT_REFUSED)
             if (self.out / name).exists():

@@ -193,10 +193,14 @@ def check_heart(plan, w, i):
         if m['route'] == 'touch-route':   # work order 94 round 3 (review 94 H): where the steps go IS the main line: the columns of the launch slots, then column 5 (the farm of 十香)
             if not m.get('touch_cols') and 'sheet' in w: raise ValueError(f'{where}: a touch-route move names touch_cols (the --touch-cols candidates, tried in order: the first plan without ABORT, short or ERROR is sent).')
             allowed = {s - 1 for s in m['launch']} | {5}
+            gain = eng['touch']['gain_per_step']
             for cand in m.get('touch_cols', []):
                 pairs = [(int(c), int(n)) for c, n in (x.split(':') for x in cand.split(','))]
                 if len({c for c, _ in pairs}) != len(pairs) or 5 not in {c for c, _ in pairs} or not {c for c, _ in pairs} <= allowed or sum(n for _, n in pairs) > 100:
                     raise ValueError(f'{where}: touch_cols {cand!r}: only the columns of the launch slots and column 5, each once, column 5 always (the farm), at most 100 steps.')
+                ok, slot = play_sheet.launch_columns_ok(m, cand, gain)
+                if not ok:
+                    raise ValueError(f'{where}: touch_cols {cand!r}: slot {slot} starts from {m["hearts"]} and cannot reach {m["target"]} hearts with these steps: it would fire no launch (the planner still says ok).')
         if m.get('no_drag'):   # work order 94 round 2: the cast itself kills (最後之劍): no drag, no launch
             if '最後之劍' not in [k['active'] for k in m['casts']] or m['launch'] or not m['kills']:
                 raise ValueError(f'{where}: a no_drag move casts 最後之劍, launches nothing and kills.')

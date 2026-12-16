@@ -365,7 +365,7 @@ class Round3(Rig):
         (self.out / 'g09.mp4.part').write_bytes(b'x')
         self.assertEqual(rl.next_number(self.out, 'g'), 121)
 
-    def test_a_piece_with_the_new_name_that_is_still_on_the_phone_is_not_written_over(self):
+    def test_a_piece_with_the_new_name_that_cannot_be_pulled_is_not_written_over(self):
         self.adb.files['/sdcard/g01.mp4'] = 5 * MB
         self.adb.fail_pull = {'/sdcard/g01.mp4'}
         rec = self.recorder(max_pieces=3)
@@ -373,6 +373,16 @@ class Round3(Rig):
         self.assertIn('g01.mp4 is already on the phone', self.log())
         self.assertEqual(self.adb.files['/sdcard/g01.mp4'], 5 * MB)
         self.assertFalse([c for c in self.adb.calls if len(c) > 1 and str(c[1]).startswith('nohup')])
+
+    def test_a_leftover_piece_with_the_next_number_is_pulled_first_and_the_start_goes_on(self):
+        """Review 94 round 3 Low: the refusal pulled the piece, so only the second start worked. A recorder in the background must not need a second start."""
+        self.adb.files['/sdcard/g01.mp4'] = 5 * MB
+        self.stop_at = self.now[0] + 200
+        rec = self.recorder(max_pieces=3)
+        self.assertEqual(rec.run(), 0)
+        self.assertNotIn('already on the phone', self.log())
+        self.assertIn('REC pulled g01.mp4', self.log())
+        self.assertTrue((self.out / 'g01.mp4').is_file())
 
 
 if __name__ == '__main__':

@@ -482,6 +482,15 @@ class PreTouch:
         # Review 93 round 1 (M): a REAL state under the overlay must still stop. A flagged cell on which the state recogniser (state_kinds: glass shield, frozen, iced, sticky, shot ...)
         # is confident is not taken for an artefact: it keeps its own rule (answer and plan proof), so it stays in the list of cells that need one.
         real = {cell for cell in rest if any(k.confident for k in seen.cells.get(cell, []))}
+        # Round 2 (commander, strict): on a cell of the route or of the first batch a reader flag is NOT taken for the overlay, also when the hue reads the plan letter: the flag may be a
+        # state that state_kinds does not know with confidence (no-entry, curse, glow, ice ...). The move is refused and the cell and the flag are named (the operator hands it over).
+        # Off the route and the first batch the flag is still taken for the overlay.
+        on_route = sorted((c for c in rest if c in self.overlay_keep and c not in skip), key=lambda c: (c[1], c[0]))
+        if on_route:
+            labels_now = {(x, y): label for x, y, label in self._flagged}
+            raise Refused(f'Overlay {self.overlay}: the reader flags a cell of the route or of the first batch: '
+                          + '; '.join(f'{x},{y} flag {labels_now.get((x, y), "?")}' for x, y in on_route)
+                          + '. The flag may be a state (no-entry, curse, glow, ice) that the overlay does not explain. No touch. HAND: the commander looks at the cell.')
         explained = set(rest) - real
         if explained:
             self._note(f'overlay {self.overlay} recognised on the frame: every cell of the route and of the first batch reads with confidence and equals the plan; flagged cells taken for the overlay: '

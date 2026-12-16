@@ -224,17 +224,24 @@ class GateWithTheFlag(unittest.TestCase):
         keep = drag.overlay_compare_cells(text, drag.route(text))
         return replay93.gate('gods-night/b', move, ref, lives_of(ref, f'{move}.plan')[:2], overlay=overlay, overlay_keep=keep)
 
-    def test_the_grid_board_m368_and_the_burn_board_m390_pass_with_the_flag_and_were_refused_without(self):
-        """m368 (結界地型: the commander typed the board, the reader flagged eight cells) and m390 (灼熱地型): before, 'Unknown or special rune without a user answer'."""
-        for move, overlay in (('m368', 'grid'), ('m390', 'burn')):
-            with self.subTest(move):
-                first, lives, pre = self.run_gate(move, overlay)
-                self.assertEqual((first, set(lives)), ('ok', {'ok'}))
-                note = next(n for n in pre.notes if f'overlay {overlay} recognised on the frame' in n)
-                self.assertRegex(note, r'flagged cells taken for the overlay: .*\d,\d:\S+')   # review 93 round 1 (M): each accepted flag is named
-                ref = f'cd{move[1:]}.ref.raw'
-                first, _, _ = replay93.gate('gods-night/b', move, ref, [])
-                self.assertIn('Unknown or special rune without a user answer', first)
+    def test_the_burn_board_m390_passes_with_the_flag_and_was_refused_without(self):
+        """m390 (灼熱地型): the reader flags only cells of columns 0 and 5, off the route and the first batch. Before: 'Unknown or special rune without a user answer'."""
+        first, lives, pre = self.run_gate('m390', 'burn')
+        self.assertEqual((first, set(lives)), ('ok', {'ok'}))
+        note = next(n for n in pre.notes if 'overlay burn recognised on the frame' in n)
+        self.assertRegex(note, r'flagged cells taken for the overlay: .*\d,\d:\S+')   # review 93 round 1 (M): each accepted flag is named
+        first, _, _ = replay93.gate('gods-night/b', 'm390', 'cd390.ref.raw', [])
+        self.assertIn('Unknown or special rune without a user answer', first)
+
+    def test_a_reader_flag_on_a_route_or_first_batch_cell_is_refused_and_named_also_when_the_hue_reads_the_plan_letter(self):
+        """Round 2 (commander, strict): m368 (結界地型): ten kept cells are flagged (3,0 Heart+, 5,0 Dark+& ...) and every one is read by the picture as the plan letter; the flag may still be a
+        state that state_kinds does not know, so the move is refused and the cells and flags are named. Before this rule m368 passed (the sent wave of 17:52:13, exit 0, was typed by hand)."""
+        first, lives, _ = self.run_gate('m368', 'grid')
+        self.assertTrue(first.startswith('Overlay grid: the reader flags a cell of the route or of the first batch:'), first)
+        self.assertIn('3,0 flag Heart+', first)
+        self.assertIn('5,0 flag Dark+&', first)
+        self.assertIn('HAND', first)
+        self.assertTrue(all(t.startswith('Overlay grid: the reader flags a cell') for t in lives), lives)
 
     def test_a_flagged_cell_on_the_route_that_the_overlay_hides_is_still_refused(self):
         """m391 (burn: 0,2 0,3 5,3 are on the route and unreadable) and the reference of m375 (frost: 5,2): no answer, no pass."""

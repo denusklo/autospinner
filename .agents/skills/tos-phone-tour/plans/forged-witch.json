@@ -373,7 +373,7 @@
     "decisions": [
      {
       "case": "hp_limit",
-      "rule": "Stop and tell the commander below 100% HP before a move; before EACH kill: 亡命爆擊 70% of the max HP follows every death; HP must be full before the first kill and full again before the second (heal with Hearts in the first batch between the kills)."
+      "rule": "Before each KILL move (not before every move): HP full (亡命爆擊 70% follows each death). A move that does not kill (move 1 does no damage: 攻前盾) is made above 50% HP: both enemies attack every turn (18% per turn). Heal with Hearts in the first batch between the kills."
      },
      {
       "case": "wave_changed",

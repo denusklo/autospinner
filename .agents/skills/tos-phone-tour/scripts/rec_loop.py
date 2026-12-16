@@ -44,6 +44,12 @@ class PhoneError(RuntimeError):
     """The phone does not answer (adb failed three times)."""
 
 
+def next_number(out_dir, prefix):
+    """The first piece number of a new run in OUT_DIR: the highest PREFIX+number.mp4 there plus 1 (1 in an empty or new folder). A second run never starts at g01 over the videos of the first."""
+    found = [int(m[1]) for p in Path(out_dir).glob(prefix + '*.mp4') for m in [re.fullmatch(re.escape(prefix) + r'([0-9]+)\.mp4', p.name)] if m]
+    return max(found, default=0) + 1
+
+
 def worst_case_bytes(bit_rate, seconds):
     """The most that a piece can take: bit rate x seconds / 8 (screenrecord never writes more on average; the measure of 344 pieces equals it)."""
     return int(bit_rate * seconds / 8)
@@ -235,6 +241,8 @@ class Recorder:
                 if len(on_phone) >= self.max_pieces:
                     return self.storage_stop(f'{len(on_phone)} pieces are on the phone (limit {self.max_pieces}) and pulling did not remove them')
             name = self.name(self.n)
+            if f'{name}' in on_phone:
+                return self.storage_stop(f'{name} is already on the phone (an earlier run left it): screenrecord would write over it (use another --first)', EXIT_REFUSED)
             if (self.out / name).exists():
                 return self.storage_stop(f'{name} already exists in {self.out}: it would be overwritten (use another --first or another --out)', EXIT_REFUSED)
             self.phone.start(self.size, self.bit_rate, self.piece_s, f'{self.remote_dir}/{name}')
@@ -255,6 +263,10 @@ class Recorder:
                 break
         self.log('REC stop requested: the last piece ends and is pulled')
         self.drain(wait_for_end=True)
+        try:
+            self.stop_file.unlink()   # review 94 round 2 M: the stop file is obeyed once; the next start in this folder must not be refused by it
+        except OSError:
+            pass
         return 0
 
 
@@ -262,7 +274,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--serial', default=os.environ.get('TOS_SERIAL'), help='the phone (default $TOS_SERIAL)')
     p.add_argument('--out', type=Path, required=True, help='folder for the pulled pieces and rec.log')
-    p.add_argument('--first', type=int, default=1, help='number of the first piece')
+    p.add_argument('--first', type=int, default=None, help='number of the first piece (default: the highest number in --out plus 1, else 1)')
     p.add_argument('--prefix', default='g')
     p.add_argument('--size', default=DEFAULT_SIZE)
     p.add_argument('--bit-rate', type=int, default=DEFAULT_BIT_RATE)
@@ -279,13 +291,13 @@ def main(argv=None):
     if not re.fullmatch(r'g|[a-z][a-z0-9_-]{0,11}', a.prefix):
         p.error('--prefix: letters, digits, dash, underscore')
     try:
-        rec = Recorder(Phone(a.serial), a.out, first=a.first, prefix=a.prefix, size=a.size, bit_rate=a.bit_rate, piece_s=a.piece_s, overlap_s=a.overlap_s,
+        rec = Recorder(Phone(a.serial), a.out, first=a.first if a.first is not None else next_number(a.out, a.prefix), prefix=a.prefix, size=a.size, bit_rate=a.bit_rate, piece_s=a.piece_s, overlap_s=a.overlap_s,
                        max_pieces=a.max_pieces, min_free_mb=a.min_free_mb, remote_dir=a.remote_dir, stop_file=a.stop_file)
     except ValueError as error:
         p.error(str(error))
     if a.dry:
         print(f'size {a.size}, {a.bit_rate // 1000} kbit/s, pieces of {a.piece_s} s (at most {worst_case_bytes(a.bit_rate, a.piece_s) // 1048576} MB each), '
-              f'at most {a.max_pieces} on the phone, stop under {a.min_free_mb} MB free (plus the worst case of one piece); pieces: {rec.name(a.first)} ...; stop file {rec.stop_file}')
+              f'at most {a.max_pieces} on the phone, stop under {a.min_free_mb} MB free (plus the worst case of one piece); pieces: {rec.name(rec.n)} ...; stop file {rec.stop_file}')
         return 0
     return rec.run()
 

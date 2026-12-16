@@ -85,6 +85,8 @@ def planner_flags(plan, wave, move, hearts=None):
         flags.append(name if not value else f'{name}={value}')
     if move['route'] == 'touch-route':
         flags = [f for f in flags if not f.startswith('--touch-hearts')] + [f'--touch-have={hearts_flag(hearts)}']
+        if move.get('touch_cols'):   # work order 94 round 3: only the launch slots and then the farm of column 5 (the recorded commands of runs 4 to 7); the first candidate, see instruction()
+            flags.append(f"--touch-cols={move['touch_cols'][0]}")
     solver = plan['defaults'] | wave['solver'] | move['solver']
     flags += [f'--{k}={v}' for k, v in solver.items()]
     return flags
@@ -120,6 +122,8 @@ def instruction(plan, wave_no, move_index):
     else:
         lines.append('  no cast: the board stays as it is')
     lines.append(f"  hearts (columns 0/1/5) the planner starts from: {move['hearts']}; target {move['target']}; route {move['route']}")
+    if move.get('touch_cols'):
+        lines.append('  touch columns (try in order; send the FIRST plan without ABORT, short or ERROR): ' + '  '.join(f'--touch-cols={c}' for c in move['touch_cols']))
     lines.append(f"  launch slots in order: {','.join(map(str, move['launch']))}" + (f" ({'; '.join(f'{k}={v}' for k, v in move['launch_flags'].items())})" if move.get('launch_flags') else ''))
     lines.append(f"  expect: {move['expect']}" + ('  [KILLS]' if move['kills'] else ''))
     if move.get('note'):
@@ -243,6 +247,9 @@ def recorded(run_dir, n):
         out['target'], out['hearts'] = int(m[1]), (int(m[2]), int(m[3]), int(m[4]))
     m = re.search(r'TOUCH_BUDGET=(\d+)', text) or re.search(r'TOUCH_STEPS=budget (\d+)', text)
     out['steps'] = int(m[1]) if m else None
+    m = re.search(r'TOUCH_RESULT=\d+ column\(s\) ((?:\d:\d+/\d+ ?)+)', text)
+    # the columns that the planner was asked for: `0:35/34` is 35 touches planned for the 34 wanted; the wanted ones are the --touch-cols of the recorded command
+    out['cols'] = ','.join(f"{item.split(':')[0]}:{item.split('/')[1]}" for item in m[1].split()) if m else None
     m = re.search(r'FIRST_WAVE_NO=([A-Za-z,]+) ', text)
     out['no'] = sorted(PLAIN[w] for w in m[1].split(',')) if m else []
     m = re.search(r'TOUCH_RESULT=.*first batch (\d+) (?:group|combo)', text)
@@ -272,6 +279,8 @@ def replay(plan, run_dir, pairs):
                 diffs.append(f"m{n}: hearts {rec.get('hearts')} recorded, {parse_hearts(move['hearts'])} derived")
             if rec.get('target') != move['target']:
                 diffs.append(f"m{n}: target {rec.get('target')} recorded, {move['target']} derived")
+        if kind == 'touch-route' and rec.get('cols') is not None and move.get('touch_cols') and rec['cols'] not in move['touch_cols']:
+            diffs.append(f"m{n}: touch columns {rec['cols']} recorded, not in the plan's touch_cols {move.get('touch_cols', [])}")
         if rec['steps'] != int(want.get('--touch-steps', 0)):
             diffs.append(f"m{n}: steps {rec['steps']} recorded, {want.get('--touch-steps')} derived")
         barred = sorted({l if len(l) == 1 else PLAIN[l.capitalize()] for l in (plan['defaults'] | wave['solver'] | move['solver']).get('first-wave-no', '').split(',') if l})

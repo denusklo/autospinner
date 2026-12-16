@@ -191,7 +191,7 @@ class Pure(unittest.TestCase):
     def test_the_sheet_prints_the_notes_the_dangers_and_the_hp_floor(self):
         """Review 89 round 2 (M5, L9): W6 says that the kill costs gauge percent of max HP (50% in run 2), the move note and the stop lines are on the sheet."""
         text = hr.instruction(self.plan, 6, 1)
-        self.assertIn('HP floor of the wave 60%', text)
+        self.assertIn('HP floor of the wave 100%', text)   # round 3: W6 is moved at full HP (the sheet and the heart block say the same)
         self.assertIn('50% of max HP', text)
         self.assertIn('DANGER: the kill cost is NOT always 0', text)
         self.assertIn('move note:', text)
@@ -199,8 +199,8 @@ class Pure(unittest.TestCase):
         self.assertNotIn('SECOND tap', text)
         self.assertNotIn('sure', text.split('move note:')[1].split('STOP')[0].replace('no tap is proven to be sure', ''))
         self.assertNotIn('kill costs 0', text.replace('the kill cost is NOT always 0', ''))
-        self.assertIn('STOP: No kill attempt below 60% HP', text)
-        self.assertEqual(self.plan['waves'][5]['min_hp_percent'], 60)
+        self.assertIn('STOP: No move below FULL HP', text)
+        self.assertEqual(self.plan['waves'][5]['min_hp_percent'], 100)
         self.assertIn('Hearts-only first batch', hr.instruction(self.plan, 2, 2))
 
     def test_run_3_facts_are_in_the_plan_and_the_profile(self):
@@ -252,6 +252,53 @@ class Replay(unittest.TestCase):
         self.assertEqual(hr.main([*base, DIVA_100]), 0)
         self.assertEqual(hr.main([*base, DIVA]), 1)   # the 120-step moves of the start of run 4
         self.assertEqual(hr.main([*base, '1.1=151']), 1)   # the wrong recorded move: m91 starts from 200/200/100 too, but not with Dark barred only
+
+
+
+
+def plan_board(board, flags):
+    """Send a recorded board through the real planner (node phone/autospin.js --dry) with FLAGS. Returns (the TOUCH_RESULT line, a refusal text or '')."""
+    done = sp.run(['node', str(ROOT / 'phone' / 'autospin.js'), '--board', str(board), '--dry', '--raw-board-log', *flags], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=ROOT, timeout=120)
+    text = done.stdout + done.stderr
+    result = next((l for l in text.splitlines() if 'TOUCH_RESULT=' in l), '')
+    bad = [l for l in text.splitlines() if any(w in l for w in ('ABORT', 'short of', 'ERROR'))]
+    return result, ' | '.join(bad)
+
+
+@unittest.skipIf(B is None or not (B / 'm157.board').is_file() or sp.run(['node', '--version'], capture_output=True).returncode != 0, 'the recorded boards (gods-night/b) or node are not here')
+class FarmColumns(unittest.TestCase):
+    """Review 94 round 2 H: the flags that the plan derives must give, on the recorded boards, the plan that was sent (the planner is the real one). The replay alone cannot see the columns."""
+    MOVES = {(4, 1): 157, (5, 1): 158, (5, 2): 159, (6, 1): 160, (6, 2): 161, (7, 1): 162, (7, 2): 163}
+
+    def test_the_derived_flags_give_the_recorded_columns_on_every_recorded_board(self):
+        plan = hr.load_plan('diva-hell')
+        for (wave_no, index), n in self.MOVES.items():
+            wave = plan['waves'][wave_no - 1]
+            move = wave['heart']['moves'][index - 1]
+            result, bad = plan_board(B / f'm{n}.board', hr.planner_flags(plan, wave, move))
+            rec = hr.recorded(B, n)
+            with self.subTest(move=n):
+                self.assertEqual(bad, '', result)
+                self.assertTrue(result.endswith('ok'), result)
+                got = ','.join(f"{item.split(':')[0]}:{item.split('/')[1]}" for item in result.split('column(s) ')[1].split(',')[0].split()[:])
+                self.assertEqual(got, rec['cols'])                  # the wanted counts of the plan are the wanted counts that were sent
+                self.assertIn(rec['cols'], move['touch_cols'])
+
+    def test_without_the_columns_the_same_boards_end_short_or_abort(self):
+        """The flags of round 2 (no --touch-cols): W6 asks 34 steps for each of the three columns = 102 of 100: short. This is what the stop at the move would have been."""
+        plan = hr.load_plan('diva-hell')
+        wave = plan['waves'][5]
+        move = wave['heart']['moves'][0]
+        flags = [f for f in hr.planner_flags(plan, wave, move) if not f.startswith('--touch-cols')]
+        result, bad = plan_board(B / 'm160.board', flags)
+        self.assertNotEqual(bad, '', result)
+
+    def test_a_replay_that_reads_the_columns_names_a_wrong_candidate(self):
+        plan = hr.load_plan('diva-hell')
+        plan['waves'][5]['heart']['moves'][0]['touch_cols'] = ['0:34,1:34,5:30']
+        diffs = hr.replay(plan, B, [(6, 1, 160)])
+        self.assertEqual(len(diffs), 1)
+        self.assertIn("m160: touch columns 0:34,1:34,5:18 recorded, not in the plan's touch_cols", diffs[0])
 
 
 @unittest.skipIf(B is None or not (B / 'm91.ref.png').is_file(), 'the recorded frames (gods-night/b) are not on this machine')

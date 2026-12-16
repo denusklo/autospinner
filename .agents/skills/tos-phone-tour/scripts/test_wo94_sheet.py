@@ -177,7 +177,7 @@ class Plans(unittest.TestCase):
         self.invalid(plan, 'names launch_slots')
         plan = copy.deepcopy(self.witch)
         plan['waves'][3]['sheet']['kill']['launch_slots'] = [1]
-        self.invalid(plan, 'belong to the method launch')
+        self.invalid(plan, 'not to a normal kill')
         plan = copy.deepcopy(self.diva)
         plan['waves'][6]['sheet']['casts'] = []
         self.invalid(plan, 'names the casts that kill')
@@ -363,6 +363,141 @@ class Round2(Plans):
         text = play_sheet.render(sp.load(sp.PLANS / 'forged-witch.json'))
         self.assertIn('EXCEPTION to the normal-kill limit: the order of the user', text)
         self.assertIn('skills read: 攻前盾', text)
+
+
+class Round3(Plans):
+    """Review 94 round 2: the farm columns, the stage reading, the facts of W6 (regression tests)."""
+
+    def test_h_every_touch_route_move_of_a_sheet_plan_names_the_farm_columns(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        for n in (4, 5, 6, 7):
+            for m in plan['waves'][n - 1]['heart']['moves']:
+                if m['route'] == 'touch-route':
+                    self.assertTrue(m['touch_cols'], (n, m['expect']))
+                    for cand in m['touch_cols']:
+                        cols = {int(x.split(':')[0]) for x in cand.split(',')}
+                        self.assertIn(5, cols)                                  # the farm of 十香
+                        self.assertLessEqual(cols, {s - 1 for s in m['launch']} | {5})   # only the launch slots and column 5
+        first = {n: plan['waves'][n - 1]['heart']['moves'][0]['touch_cols'][0] for n in (4, 5, 6, 7)}
+        self.assertEqual(first, {4: '5:70', 5: '0:34,1:34,5:12', 6: '0:34,1:34,5:18', 7: '5:85'})   # the recorded commands of run 4 (m157, m158, m160, m162)
+        for n in (4, 5, 6, 7):
+            self.assertIn(f'--touch-cols={first[n]}', plan['waves'][n - 1]['sheet']['tool_notes']['flags'])
+            self.assertFalse(any(':N' in f for f in plan['waves'][n - 1]['sheet']['tool_notes']['flags']), 'no placeholder')
+
+    def test_h_the_derived_flags_carry_the_columns(self):
+        import heart_run
+        plan = heart_run.load_plan('diva-hell')
+        wave = plan['waves'][5]
+        self.assertIn('--touch-cols=0:34,1:34,5:18', heart_run.planner_flags(plan, wave, wave['heart']['moves'][0]))
+        wave = plan['waves'][0]   # a two-phase move has none
+        self.assertFalse([f for f in heart_run.planner_flags(plan, wave, wave['heart']['moves'][0]) if f.startswith('--touch-cols')])
+
+    def test_h_a_touch_route_move_of_a_sheet_plan_without_columns_does_not_load(self):
+        plan = copy.deepcopy(self.diva)
+        del plan['waves'][5]['heart']['moves'][0]['touch_cols']
+        self.invalid(plan, 'names touch_cols')
+
+    def test_h_the_columns_are_strict(self):
+        for bad in ('0:34,1:34', '2:10,5:10', '0:60,1:60,5:10', '0:34,0:34,5:10', '5:101'):
+            plan = copy.deepcopy(self.diva)
+            plan['waves'][5]['heart']['moves'][0]['touch_cols'] = [bad]
+            with self.subTest(bad=bad):
+                self.invalid(plan, 'touch_cols|invalid text')
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][5]['heart']['moves'][0]['touch_cols'] = ['0:34,1:34,5:18', '5:ab']
+        self.invalid(plan, 'invalid text')
+
+    def test_h_the_sheet_flags_must_be_the_flags_of_the_moves(self):
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][3]['sheet']['tool_notes']['flags'] = ['--touch-route', '--touch-cols=5:N', '--touch-steps 100']       # the placeholder of round 2
+        self.assertTrue(any('W4: the sheet needs exactly one --touch-cols that is a candidate' in p for p in self.problems(plan)))
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][3]['sheet']['tool_notes']['flags'] = ['--touch-two-phase', '--touch-cols=5:70', '--touch-steps 100']
+        self.assertTrue(any('W4: the heart moves are touch-route but the sheet flags are not' in p for p in self.problems(plan)))
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][0]['sheet']['tool_notes']['flags'] = ['--touch-steps 100']
+        self.assertTrue(any('W1: the heart moves are two-phase but the sheet flags lack' in p for p in self.problems(plan)))
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][4]['sheet']['tool_notes']['flags'].append('--touch-cols=0:34,5:40')                                 # two --touch-cols
+        self.assertTrue(any('W5: the sheet needs exactly one --touch-cols' in p for p in self.problems(plan)))
+
+    def test_h_a_heart_cast_that_the_sheet_does_not_have_is_refused(self):
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][4]['sheet']['casts'] = []
+        self.assertTrue(any('W5: the heart moves cast 冰結傀儡 but the sheet has no such cast' in p for p in self.problems(plan)))
+
+    def test_h_a_skill_wave_states_and_keeps_its_launch_slots(self):
+        plan = copy.deepcopy(self.diva)
+        plan['waves'][6]['heart']['moves'][0]['launch'] = [1, 2, 6]
+        self.assertTrue(any(p.startswith('W7: the sheet launches slots [1, 2] but the heart moves launch [1, 2, 6]') for p in self.problems(plan)))
+        plan = copy.deepcopy(self.witch)
+        plan['waves'][3]['heart'] = dict(bars=[], moves=[])
+        # a normal kill with launches in the heart block (the schema of a heart block is not met by this stub: the refusal is the load)
+        with self.assertRaises(ValueError):
+            sp.load(self.write(plan))
+
+    def test_m_the_sheet_is_compared_with_the_stage_reading(self):
+        """Review 94 round 2 M: delete the mechanic AND its title in skills_read: ENTRY OK. With the stage reading the title is still in the reading."""
+        plan = copy.deepcopy(self.witch)
+        w4 = plan['waves'][3]['sheet']
+        w4['mechanics'] = [m for m in w4['mechanics'] if m['id'] != 'attack-first-shield']
+        w4['skills_read'] = [t for t in w4['skills_read'] if t != '攻前盾']
+        plan['sheet']['acceptances'] = [dict(mechanic=m, text='accepted for this test', date='2026-12-17') for m in ('W2:frozen-counters', 'W4:death-blast-heal', 'W4:all-dark-shield')]
+        self.assertEqual(self.problems(plan), [])                             # the writer's own list: nothing to compare with
+        reading = dict(waves=[dict(label='WAVE 4', enemies=[dict(bars=[dict(phases=[], skills=[dict(title='【攻前盾】'), dict(title='【全消暗盾】')])])])])
+        loaded = sp.load(self.write(plan))
+        found = play_sheet.entry_problems(loaded, reading)
+        self.assertEqual(found, ['W4: the stage reading shows the skill `攻前盾` and no mechanic of the sheet covers it'])
+
+    def test_m_the_wave_rows_of_the_phone_map_to_the_plan(self):
+        plan = sp.load(sp.PLANS / 'forged-witch.json')
+        reading = dict(waves=[dict(label=lab, enemies=[dict(bars=[dict(skills=[dict(title=f'【{lab} t】')])])]) for lab in ('WAVE 2', 'WAVE 3', 'BOSS', 'RANDOM')])
+        got = play_sheet.skill_titles(reading, plan)
+        self.assertEqual(got, {2: {'WAVE2t'}, 3: {'WAVE3t'}, 6: {'BOSSt'}, 1: {'RANDOMt'}})
+
+    def test_m_the_command_takes_a_stage_reading_and_says_when_it_did_not(self):
+        code, text = run(['check', 'diva-hell', '--entry'])
+        self.assertEqual(code, 0)
+        self.assertIn('NOT compared with a stage reading', text)
+        reading = self.dir / 'STAGE-INFO.json'
+        reading.write_text(json.dumps(dict(waves=[dict(label='WAVE 3', enemies=[dict(bars=[dict(skills=[dict(title='【一個新技能】')])])])])), encoding='utf-8')
+        code, text = run(['check', 'diva-hell', '--entry', '--stage-info', str(reading)])
+        self.assertEqual(code, 1)
+        self.assertIn('W3: the stage reading shows the skill `一個新技能`', text)
+        self.assertEqual(run(['check', 'diva-hell', '--entry', '--stage-info', str(self.dir / 'none.json')])[0], 1)
+
+    def test_m_the_lines_of_the_diva_waves_are_all_carried(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        for n, titles in {2: ['20 次受擊護盾 - 暗', '減傷抗性', '符石轉換'], 3: ['魂暈', '隱身'], 4: ['全消暗盾', '反首消光符石盾'], 5: ['首消不同種類盾 - 5 組'], 6: ['無法控制'],
+                          7: ['無法控制', '首消相同種類盾 - 5 組', '消光禁咒']}.items():
+            ws = plan['waves'][n - 1]['sheet']
+            covered = ' '.join(m['text'] + ' ' + ' '.join(m.get('covers', [])) for m in ws['mechanics'])
+            for t in titles:
+                self.assertIn(t, ws['skills_read'])
+                self.assertIn(t, covered)
+
+    def test_m_the_facts_of_w6_are_not_written_as_four_of_four(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        w6 = plan['waves'][5]['sheet']
+        self.assertIn('in runs 5 and 6 it died in ONE move', w6['kill']['reason'])
+        self.assertIn('30% and 40%', w6['kill']['reason'])
+        self.assertNotIn('the kill is free;', w6['first_batch'])
+        self.assertTrue(any(d['case'] == 'other' and 'FIRST move' in d['rule'] and '60%' in d['rule'] for d in w6['decisions']))
+        self.assertIn('RUN 4', plan['sheet']['main_line'])
+        self.assertEqual(plan['waves'][5]['min_hp_percent'], 100)   # the heart block says the same as the sheet (full HP)
+        self.assertIn('FULL HP', ' '.join(plan['waves'][5]['heart']['stop']).upper().replace('FULL', 'FULL'))
+
+    def test_low_the_old_line_text_of_w7_is_gone(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        w7 = plan['waves'][6]
+        self.assertNotIn('hearts of the team', json.dumps(w7['sheet']))
+        self.assertNotIn('freeze it before the first move', w7['heart']['bars'][1]['danger'][0].replace('without it freeze it before the first move (fallback)', ''))
+        self.assertIn('最後之劍', w7['heart']['bars'][1]['danger'][0])
+
+    def test_low_the_w4_hp_rule_of_forged_witch_is_before_each_kill(self):
+        plan = sp.load(sp.PLANS / 'forged-witch.json')
+        rule = next(d for d in plan['waves'][3]['sheet']['decisions'] if d['case'] == 'hp_limit')['rule']
+        self.assertTrue(rule.startswith('Before each KILL move'))
 
 
 if __name__ == '__main__':

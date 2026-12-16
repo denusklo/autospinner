@@ -332,5 +332,48 @@ class Errors(Rig):
         self.assertIn('adb_seam.command', text)
 
 
+class Round3(Rig):
+    """Review 94 round 2 M: the normal use (touch STOP, start again in the same folder) must work."""
+
+    def test_the_stop_file_is_removed_after_it_was_obeyed(self):
+        self.stop_at = self.now[0] + 200
+        rec = self.recorder()
+        self.assertEqual(rec.run(), 0)
+        self.assertFalse((self.out / 'STOP').exists(), 'the next start in this folder is not refused by the old stop file')
+
+    def test_a_second_run_in_the_same_folder_goes_on_with_the_next_number(self):
+        self.stop_at = self.now[0] + 200
+        first = self.recorder()
+        self.assertEqual(first.run(), 0)
+        names = sorted(p.name for p in self.out.glob('g*.mp4'))
+        self.assertTrue(names)
+        self.assertEqual(rl.next_number(self.out, 'g'), int(names[-1][1:3]) + 1)
+        self.stop_at = self.now[0] + 200
+        second = self.recorder(first=rl.next_number(self.out, 'g'))
+        self.assertEqual(second.run(), 0)
+        later = sorted(p.name for p in self.out.glob('g*.mp4'))
+        self.assertEqual(len(later), len(set(later)))
+        self.assertTrue(set(names) < set(later), 'the pieces of the first run are all still there')
+        self.assertEqual({p.name: p.stat().st_size for p in self.out.glob('g*.mp4') if p.name in names}, {n: (self.out / n).stat().st_size for n in names})
+
+    def test_the_first_number_of_a_new_folder_is_1_and_other_files_do_not_count(self):
+        self.assertEqual(rl.next_number(self.out / 'nothing', 'g'), 1)
+        self.out.mkdir(parents=True, exist_ok=True)
+        (self.out / 'g07.mp4').write_bytes(b'x')
+        (self.out / 'g120.mp4').write_bytes(b'x')
+        (self.out / 'h200.mp4').write_bytes(b'x')
+        (self.out / 'g09.mp4.part').write_bytes(b'x')
+        self.assertEqual(rl.next_number(self.out, 'g'), 121)
+
+    def test_a_piece_with_the_new_name_that_is_still_on_the_phone_is_not_written_over(self):
+        self.adb.files['/sdcard/g01.mp4'] = 5 * MB
+        self.adb.fail_pull = {'/sdcard/g01.mp4'}
+        rec = self.recorder(max_pieces=3)
+        self.assertEqual(rec.run(), rl.EXIT_STORAGE if False else rl.EXIT_REFUSED)
+        self.assertIn('g01.mp4 is already on the phone', self.log())
+        self.assertEqual(self.adb.files['/sdcard/g01.mp4'], 5 * MB)
+        self.assertFalse([c for c in self.adb.calls if len(c) > 1 and str(c[1]).startswith('nohup')])
+
+
 if __name__ == '__main__':
     unittest.main()

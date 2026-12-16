@@ -77,8 +77,8 @@ def validate(plan):
         if kill:
             if kill['method'] == 'launch' and not kill.get('launch_slots'):
                 raise ValueError(f'{where}: the method launch names launch_slots')
-            if kill['method'] != 'launch' and kill.get('launch_slots'):
-                raise ValueError(f'{where}: launch_slots belong to the method launch only')
+            if kill['method'] == 'normal' and kill.get('launch_slots'):
+                raise ValueError(f'{where}: launch_slots belong to the methods launch and skill, not to a normal kill')
             if kill['method'] == 'normal':
                 if 'attack_pct' not in kill:
                     raise ValueError(f'{where}: the method normal states attack_pct (the enemy attack of one turn in percent of max HP)')
@@ -113,8 +113,9 @@ def accepted(plan, number, mechanic_id):
 
 
 # ---- the entry check ---------------------------------------------------------------------------------------------------------------------------
-def entry_problems(plan):
-    """The list of reasons why the sheet may not be used to ENTER the battle. Empty = the sheet is complete."""
+def entry_problems(plan, stage_info=None):
+    """The list of reasons why the sheet may not be used to ENTER the battle. Empty = the sheet is complete. STAGE_INFO: the parsed STAGE-INFO.json of stage_info.py (the stage reading):
+    every skill title that it shows for a wave must be inside a mechanic of that wave (review 94 round 2: `skills_read` is typed by the writer, the reading is not)."""
     out = []
     if 'sheet' not in plan:
         return ['the plan has no sheet (plan field `sheet`, wave field `sheet`): no entry on an unchecked plan']
@@ -142,6 +143,8 @@ def entry_problems(plan):
                 out.append(f'W{n}: sheet.decisions has no hp_limit (the HP at which the operator stops or heals)')
             if kill and kill['method'] == 'launch' and 'missed_launch' not in cases:
                 out.append(f'W{n}: sheet.decisions has no missed_launch (what the operator does when a launch does not land)')
+        if stage_info is not None:
+            out += stage_info_problems(plan, w, ws, stage_info)
         if 'skills_read' in ws and not ws['skills_read']:
             out.append(f'W{n}: sheet.skills_read is empty: list the skill titles that the stage reading (關卡資訊) shows for this wave')
         if 'mechanics' in ws:
@@ -171,14 +174,67 @@ def heart_problems(plan, w, ws):
     kill = ws.get('kill') or {}
     moves = h['moves']
     slots = {s for m in moves for s in m['launch']}
-    if kill.get('method') == 'launch' and set(kill.get('launch_slots', [])) != slots:
+    if kill.get('method') in ('launch', 'skill') and set(kill.get('launch_slots', [])) != slots:
         out.append(f'W{n}: the sheet launches slots {sorted(kill.get("launch_slots", []))} but the heart moves launch {sorted(slots)}: the two lines contradict each other')
+    if kill.get('method') == 'normal' and slots:
+        out.append(f'W{n}: the sheet kills normally but the heart moves launch {sorted(slots)}')
+    cast_sheet = {c['active'] for c in ws.get('casts', [])}
+    missing = sorted({c['active'] for m in moves for c in m['casts']} - cast_sheet)
+    if missing:
+        out.append(f'W{n}: the heart moves cast {", ".join(missing)} but the sheet has no such cast')
+    flags = (ws.get('tool_notes') or {}).get('flags', [])
+    if flags:   # the flags of the sheet must be the flags of the moves (review 94 round 2 H: where the steps go is the main line)
+        routes = {m['route'] for m in moves}
+        if 'touch-route' in routes and ('--touch-route' not in flags or '--touch-two-phase' in flags):
+            out.append(f'W{n}: the heart moves are touch-route but the sheet flags are not (--touch-route, never --touch-two-phase)')
+        if 'two-phase' in routes and '--touch-two-phase' not in flags:
+            out.append(f'W{n}: the heart moves are two-phase but the sheet flags lack --touch-two-phase')
+        cands = {c for m in moves for c in m.get('touch_cols', [])}
+        given = [f.split('=', 1)[1] for f in flags if f.startswith('--touch-cols=')]
+        if cands and (len(given) != 1 or given[0] not in cands):
+            out.append(f'W{n}: the sheet needs exactly one --touch-cols that is a candidate of a heart move ({sorted(cands)}); it has {given}')
+        if not cands and given:
+            out.append(f'W{n}: the sheet has --touch-cols but no heart move names touch_cols')
     if any(m.get('no_drag') for m in moves) != any(c['active'] == '最後之劍' for c in ws.get('casts', [])) and any(m.get('no_drag') for m in moves):
         out.append(f'W{n}: a heart move casts 最後之劍 without a drag but the sheet has no 最後之劍 cast')
     steps = {int(x) for f in (ws.get('tool_notes') or {}).get('flags', []) for x in re.findall(r'--touch-steps[ =](\d+)', f)}
     base = {int(x) for f in plan.get('engine', {}).get('base_flags', []) for x in re.findall(r'--touch-steps[ =](\d+)', f)}
     if steps and base and steps != base:
         out.append(f'W{n}: the sheet says --touch-steps {sorted(steps)} but the plan engine says {sorted(base)}')
+    return out
+
+
+def skill_titles(stage_info, plan):
+    """{plan wave number: set of skill titles (without 【】)} from a STAGE-INFO.json. The wave rows of the phone map to the plan: WAVE n is wave n, RANDOM is wave 1 (when no WAVE 1 row
+    exists), BOSS is the last wave."""
+    last = len(plan['waves'])
+    labels = {w['label'] for w in stage_info.get('waves', [])}
+    out = {}
+    for w in stage_info.get('waves', []):
+        label = w['label']
+        number = int(label.split()[1]) if label.startswith('WAVE ') else last if label == 'BOSS' else 1 if label == 'RANDOM' and 'WAVE 1' not in labels else None
+        if number is None:
+            continue
+        for e in w.get('enemies', []):
+            for b in e.get('bars', []):
+                for s in [s for ph in b.get('phases') or [] for s in ph.get('skills', [])] + list(b.get('skills') or []):
+                    title = re.sub(r'[【】\s]', '', s.get('title') or '')
+                    if title:
+                        out.setdefault(number, set()).add(title)
+    return out
+
+
+def stage_info_problems(plan, w, ws, stage_info):
+    covered = re.sub(r'[【】\s]', '', ' '.join(m['text'] + ' ' + ' '.join(m.get('covers', [])) for m in ws.get('mechanics', [])) + ' ' + ' '.join(ws.get('skills_read', [])))
+    titles = skill_titles(stage_info, plan).get(w['wave'], set())
+    return [f'W{w["wave"]}: the stage reading shows the skill `{t}` and no mechanic of the sheet covers it' for t in sorted(titles) if t not in covered]
+
+
+def stage_reading_problems(plan, stage_info):
+    out = []
+    for w in plan['waves']:
+        if 'sheet' in w:
+            out += stage_info_problems(plan, w, w['sheet'], stage_info)
     return out
 
 

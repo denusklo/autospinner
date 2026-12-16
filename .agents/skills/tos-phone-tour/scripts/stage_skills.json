@@ -1,0 +1,242 @@
+[
+ {
+  "title": "【攻前盾】",
+  "text": "• 敵人無視任何傷害，直至敵人第 1 次攻擊。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【符石轉暗】",
+  "text": "• 每回合結束時，將所有與指定位置符石相同種類的符石 ⇒ 轉化為暗符石",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【20 次受擊護盾 - 暗】",
+  "text": "• 敵人受到 20 次暗屬性傷害後 ⇒ 才能對其造成傷害 ⇒ 否則敵人承受傷害變為 1",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【減傷抗性 - 首消符石種類】",
+  "text": "首批消除多於 1 種符石：每首批消除多 1 種符石 ⇒ 該回合敵人減少 50% 所受傷害",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【反擊】",
+  "text": "• 當敵人受到攻擊傷害 ⇒ 反擊自身 100% 攻擊傷害",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【隱身】",
+  "text": "敵人會隱身，直至發動第 1 次攻擊，隱身期間不受任何攻擊傷害 (主動技能除外) 及無視所有控制技能",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【深淵滅 - 進場 300%】",
+  "text": "• 進場時，深淵滅為 300% • 每消除 1 粒光符石 ⇒ 減少 10% 深淵滅 • 每消除 1 粒暗符石 ⇒ 提升 10% 深淵滅 • 擊敵人後 ⇒ 根據深淵滅 % ⇒ 消耗召喚師相應 % 生命力",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【暗之佑律】",
+  "text": "• 進場時、每回合結束時及每次發動主動技能 ⇒ 所有被移除及引爆的符石 ⇒ 以暗符石代替",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【嗜血屠刀 90%】",
+  "text": "• 發動攻擊時 ⇒ 扣除召喚師 90% 生命力 (無視所有減傷效果和意志技能)",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【無法控制】",
+  "text": "敵人不會被附上狀態。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【暗連擊零化】",
+  "text": "首批消除暗符石 ⇒ 該回合全隊攻擊力變 0 ⇒ 敵人根據首消暗符石組數 ⇒ 額外追打相應次數攻擊",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【防禦崩壞】",
+  "text": "敵人無視所有減傷效果和意志技能。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【全版消除盾】",
+  "text": "首批消除場上所有符石 ⇒ 才能對敵人造成傷害。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【符石轉換】",
+  "text": "每回合將所有符石轉化為 ⇒ 五屬符石各 6 粒",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【首消 ≥10 組屬性符石盾】",
+  "text": "首批消除 ≥10 組屬性符石 ⇒ 才能對敵人造成傷害。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【首消 23 粒數盾 - 反擊】",
+  "text": "首批消除 23 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1 • 達成條件時 ⇒ 敵人不會發動攻擊 • 反之，敵人根據差距符石數量反擊相應次數攻擊",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【消暗禁咒】",
+  "text": "無法消除暗符石。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【能力繼承】",
+  "text": "只要場上 1 個敵人生存，它會即時完全回復自身生命，吸收死去同伴的能力",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【全消光盾】",
+  "text": "首批消除場上所有光符石 ⇒ 才能對敵人造成攻擊傷害 ⇒ 否則敵人承受傷害變為 1 (需消除光符石)",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【反首消暗符石盾 - 反擊】",
+  "text": "首批消除暗符石及擊中敵人：敵人承受傷害變為 1，敵人反擊",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【起結有序 - 光】",
+  "text": "需以指定 (光符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠。未有達成上述條件：該回合攻擊力變為 0",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【首消不同種類盾 - 5 組 - 心符石通用】",
+  "text": "達成首消「指定連擊」條件 ⇒ 才會對敵人造成傷害，不能重複首消相同種類，心符石通用",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【轉化符石技能無效】",
+  "text": "所有轉化符石技能效果無效 (轉化種族符石而不改變符石種類的技能除外)",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【愈攻愈強】",
+  "text": "首次受到敵人攻擊時 ⇒ 扣除召喚師 25% 生命力 (無視所有減傷效果和意志技能) • 受到敵人攻擊次數愈多時 ⇒ 攻擊力持續提升",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【力的印記 - 暗】",
+  "text": "回合結束時所有暗符石 ⇒ 添加力的印記 • 每消除 1 粒力的印記符石 ⇒ 下回合獲得 1 重印記力量 • 疊至最高 10 重印記力量 ⇒ 才會對敵人造成傷害 • 召喚師死亡後 ⇒ 清空力的印記及印記力量",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【反首消光符石盾 - 反擊】",
+  "text": "首批消除光符石及擊中敵人：① 敵人承受傷害變為 1 ② 敵人反擊 ⇒ 自身 100% 攻擊傷害",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【回復顛倒】",
+  "text": "透過「消除心符石或兼具心符石效果」的回復效果無效 • 消除心符石或「兼具心符石效果的符石」⇒ 扣除召喚師相應效果的生命力 (此效果不計算連擊 (Combo) 加乘)",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【首攻 CD1】",
+  "text": "敵人首次攻擊變為 CD 1。",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【首消相同種類盾 - 5 組 - 心符石通用】",
+  "text": "達成首消「指定連擊」條件 ⇒ 才會對敵人造成傷害",
+  "source": "hand:diva/STAGE-INFO.md"
+ },
+ {
+  "title": "【暗以外弱攻 5%】",
+  "text": "暗屬性以外傷害減至 5%",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【光連擊零化】",
+  "text": "首批消除光符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【電擊之光 ‧ 電擊符石】",
+  "text": "• 進場時將所有光符石 ⇒ 添加為電擊符石 • 每回合結束時，隨機將 3 粒符石 ⇒ 添加為電擊符石 • 如有電擊符石未被消除 ⇒ 全隊攻擊力變 0 • 電擊符石一經觸碰 ⇒ 即時停止移動符石",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【加護符石】",
+  "text": "• 每回合將五屬符石各 1 粒 ⇒ 添加為加護符石 ⇒ 最多加至五屬加護符石各 1 粒 • 加護符石不能引爆 • 場上沒有加護符石 ⇒ 無法對敵人造成傷害",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【兩相消耗】",
+  "text": "• 消耗敵人生命力時 ⇒ 消耗召喚師 100% 生命力",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【錮縛 - 技能】",
+  "text": "進場時永久封鎖所有成員的主動技能。",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【亡命爆擊 800,000】",
+  "text": "• 敵人死亡後會對召喚師 ⇒ 造成 800,000 點傷害",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【消心禁咒】",
+  "text": "98 回合內，無法消除心符石",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【虛之印記 - 暗】",
+  "text": "• 每回合所有暗符石 ⇒ 添加虛之印記 • 每消除 1 粒虛之印記符石 ⇒ 獲得 2 重印記力量 • 疊至最高 10 重印記力量 ⇒ 回合結束時召喚師會死亡 召喚師死亡後，清空虛之印記及印記力量。",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【血浴地型 (攻擊零化)】",
+  "text": "• 30 個位置 ⇒ 出現血浴地型 在血浴地型位置結束轉珠 ⇒ 全隊攻擊力變為 0",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【20 次受擊護盾】",
+  "text": "敵人受到 20 次傷害後，才能對其造成傷害，否則敵人承受傷害變為 1。",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【首消 25 粒數盾 - 反擊】",
+  "text": "• 首批消除 25 粒符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1 • 達成條件時 ⇒ 敵人不會發動攻擊 • 反之，敵人根據差距符石數量反擊相應次數攻擊",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【陰之氣 - 拘束】",
+  "text": "• 進場時，敵人會擁有 30 層陰之氣 • 陰之氣為 0 時 ⇒ 回合結束時，陰之氣消失 • 陰之氣 ≥0 ⇒ 拘束所有成員：不能發動龍刻脈動、主動技能及龍刻技能",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【首消 ≥8 組屬性符石盾】",
+  "text": "首批消除 ≥8 組屬性符石才能對敵人造成傷害。",
+  "source": "hand:gods/STAGE-INFO.md"
+ },
+ {
+  "title": "【陰之氣 - 拘束】",
+  "text": "進場時，敵人會擁有 5 層陰之氣",
+  "source": "glossary:enemy-skills.md"
+ },
+ {
+  "title": "【淨化印記 - 光】",
+  "text": "每回合所有光符石 ⇒ 添加淨化印記",
+  "source": "glossary:enemy-skills.md"
+ },
+ {
+  "title": "【光符石加護】",
+  "text": "每回合將光符石添加為加護符石 ⇒ 加護符石不能引爆 ⇒ 場上沒有加護符石 ⇒ 無法對敵人造成傷害",
+  "source": "glossary:enemy-skills.md"
+ },
+ {
+  "title": "【消水禁咒】",
+  "text": "2 回合內，無法消除水符石",
+  "source": "glossary:enemy-skills.md"
+ },
+ {
+  "title": "【連擊】",
+  "text": "敵人會在 1 回合內連續攻擊 2 次",
+  "source": "glossary:enemy-skills.md"
+ }
+]

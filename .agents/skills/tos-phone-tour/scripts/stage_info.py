@@ -158,12 +158,24 @@ class Shot:
         self.id, self.frame, self.screen, self.why, self.t = id, frame, screen, why, t   # t: when the last screenshot of this look STARTED (time.monotonic)
 
 
-MAX_AGE = 1.2   # seconds from the start of the screenshot that an input is checked against to the moment it is sent
+MAX_AGE = 1.2   # seconds from the start of the screenshot that an input is checked against to the moment it is sent (stage_entry.py, work order 95, sets its own: its classifier reads the screen by OCR)
 
 
 class Pilot:
     """Capture, classify, guard, send, log. Nothing else sends input. Strict rules: the frame that an input is checked against is a fresh stable capture taken directly
-    before it (no reuse of an older one); the target of a tap is found again in THAT frame; the input is written to taps.log BEFORE it is sent."""
+    before it (no reuse of an older one); the target of a tap is found again in THAT frame; the input is written to taps.log BEFORE it is sent.
+
+    Work order 95: `stage_entry.py` reuses this class and changes only what it must, through four small hooks: `guard` (the class with the allowed boxes), `classify` (the screens it knows),
+    `equal` (when two captures show the same screen) and `max_age`. Nothing else sends input there."""
+    guard = Guard
+    max_age = MAX_AGE
+    send_age = None   # work order 95: when set, the capture must be at most this many seconds old at the moment of the SEND (checked AFTER `expect`, which may read the frame slowly)
+
+    def classify(self, frame):
+        return R.classify(frame)
+
+    def equal(self, a, b):
+        return R.view_equal(a, b, tol=0.003)
 
     def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False, gap=0.12, fast=False):
         self.dev, self.out, self.settle, self.max_actions, self.say, self.keep_all, self.gap = device, Path(out_dir), settle, max_actions, say, keep_all, gap
@@ -191,7 +203,7 @@ class Pilot:
         for _ in range(1 if self.fast else tries):
             t = time.monotonic()
             frame = self.dev.capture()
-            if prev is not None and R.view_equal(prev, frame, tol=0.003):
+            if prev is not None and self.equal(prev, frame):
                 still = True
                 break
             prev = frame
@@ -200,7 +212,7 @@ class Pilot:
             self.log.write(f'STOP the screen is never still ({tries} captures differ)\n')
             self.log.flush()
             raise StopWalk(EXIT_LIMIT, f'STOP the screen is never still ({tries} captures differ): animation, a popup or a slow phone; the last line of taps.log says what was sent')
-        screen, why = R.classify(frame)
+        screen, why = self.classify(frame)
         shot = Shot(self._save(frame), frame, screen, why, t)
         self.last = shot
         if expect_known and screen == 'unknown':
@@ -231,18 +243,21 @@ class Pilot:
         """A fresh stable capture that is still young when the input goes out (age counted from the start of its last screenshot)."""
         for _ in range(2):
             shot = self.look()
-            if time.monotonic() - shot.t <= MAX_AGE:
+            if time.monotonic() - shot.t <= self.max_age:
                 return shot
-        raise StopWalk(EXIT_LIMIT, f'STOP a capture takes longer than {MAX_AGE} s: the check of an input would be on an old frame; nothing was sent')
+        raise StopWalk(EXIT_LIMIT, f'STOP a capture takes longer than {self.max_age} s: the check of an input would be on an old frame; nothing was sent')
 
-    def tap(self, kind, x, y, why, expect=None):
+    def tap(self, kind, x, y, why, expect=None, look_after=True):
         """Tap after a fresh capture on a known screen. The point must be allowed on THAT screen, and `expect(frame)` (the target is at the tap point in THAT frame)
-        must hold: else the walk stops and nothing is sent. Returns the next stable shot."""
+        must hold: else the walk stops and nothing is sent. Returns the next stable shot (`look_after=False`, work order 95: None; the screen after the tap is not still,
+        for example a battle that starts: the caller looks itself)."""
         self._budget()
         fresh = self._fresh()
-        error = Guard.tap(fresh.screen, kind, x, y)
+        error = self.guard.tap(fresh.screen, kind, x, y)
         if error is None and expect is not None and not expect(fresh.frame):
             error = f'the {kind} at {x},{y} is not in the fresh frame (the screen moved since it was read)'
+        if error is None and self.send_age is not None and time.monotonic() - fresh.t > self.send_age:
+            error = f'the frame is {time.monotonic() - fresh.t:.1f} s old at the moment of the input (limit {self.send_age} s)'
         if error:
             self.log.write(f'REFUSED {error} | {why} | frame {fresh.id}\n')
             self.log.flush()
@@ -251,6 +266,10 @@ class Pilot:
         self.log.flush()
         self.dev.tap(x, y)
         time.sleep(self.settle)
+        if not look_after:
+            self.log.write(f'{x},{y} | {fresh.screen} {kind}: {why} | frame {fresh.id} -> (not looked at by the tool; the caller captures)\n')
+            self.log.flush()
+            return None
         after = self.look()
         self.log.write(f'{x},{y} | {fresh.screen} {kind}: {why} | frame {fresh.id} -> {after.id}\n')
         self.log.flush()
@@ -259,7 +278,7 @@ class Pilot:
     def swipe(self, x1, y1, x2, y2, ms, why):
         self._budget()
         fresh = self._fresh()
-        error = Guard.swipe(fresh.screen, x1, y1, x2, y2)
+        error = self.guard.swipe(fresh.screen, x1, y1, x2, y2)
         if error:
             self.log.write(f'REFUSED {error} | {why} | frame {fresh.id}\n')
             self.log.flush()

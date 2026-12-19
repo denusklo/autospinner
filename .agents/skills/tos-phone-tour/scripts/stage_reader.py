@@ -154,6 +154,28 @@ def bands(frame):
                 kind = 'expanded'
         if kind:
             out.append(dict(y=y, expanded=kind == 'expanded', tap=(BAND_TAP_X, y + 30)))
+    out += _clipped_open_band(g, [b['y'] for b in out])
+    return out
+
+
+ARROW_BELOW_RULE = 26      # px from the rule of a wave row to the top of its wide arrow (recorded: 995 -> 1021, 996 -> 1023)
+LIST_TOP = 994             # the list scrolls under a fixed frame: a rule above this y is not drawn (recorded: the rule of WAVE 3 was hidden, its arrow showed 5 px higher than usual)
+
+
+def _clipped_open_band(g, found):
+    """Work order 97 (finding 1 of the first live run): an OPEN wave row that the game scrolled a few px too far up has its bright rule under the fixed frame of the list; its wide
+    arrow at the right edge still shows. The row is then found by the arrow: [{y (the rule would be here), expanded: True, clipped: True, tap}]. Only an arrow whose rule would lie above the
+    visible top of the list counts (arrow top y 1000 to 1019), and only when no rule was found within 12 px, so a wide shape lower in the list is never taken for a wave row."""
+    sub = (g[PANEL[1]:PANEL[1] + 60, 950:1015] > 150).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(sub, 8)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        top = PANEL[1] + y
+        if a >= 100 and 24 <= w <= 40 and h <= 12 and 1000 <= top <= LIST_TOP + ARROW_BELOW_RULE - 1:
+            rule = top - ARROW_BELOW_RULE
+            if not any(abs(rule - f) <= 12 for f in found):
+                out.append(dict(y=rule, expanded=True, tap=(BAND_TAP_X, rule + 30), clipped=True))
     return out
 
 
@@ -259,6 +281,16 @@ def icon_count(frame, portrait=None):
     return count
 
 
+def cut_below(frame):
+    """Work order 97: the last view of a skill list is cut by the bottom of the panel (the box of the list is taller than what shows, the frame of the panel hides the last 40 px of the last row; recorded:
+    every last view of the live run). True when text ink sits at the bottom of the visible list (y 1898 to 1920) and no closed bar row is in view (a bar row below means that the text above it is
+    whole)."""
+    g = gray(frame)[1898:1920, 100:880]
+    if float((g > 150).mean()) < 0.03:
+        return False
+    return not any(h['kind'] == 'phase' and not h['expanded'] and INNER[1] <= h['y'] <= INNER[3] for h in headers(frame))
+
+
 def view_equal(a, b, region=None, tol=0.002):
     """Two frames show the same thing: fewer than `tol` of the pixels of the region differ. Default: the stable part of the whole panel (the animated
     orb at the top right and the arrow at the right edge are left out). `region` = (x1, y1, x2, y2), for example INNER."""
@@ -343,7 +375,9 @@ CONFUSIONS = {'撃': '擊', '擎': '擊', '壤': '壞'}
 
 # simplified characters that the recogniser returns for a real traditional character of this game (each seen on a recorded frame; a table, not a converter: a
 # converter turns a legal 后 into 後)
-SIMPLIFIED = {'则': '則', '伤': '傷', '唤': '喚', '师': '師', '颠': '顛', '击': '擊', '护': '護', '坏': '壞', '圣': '壘'}
+SIMPLIFIED = {'则': '則', '伤': '傷', '唤': '喚', '师': '師', '颠': '顛', '击': '擊', '护': '護', '坏': '壞', '圣': '壘',
+              # work order 97, seen on the live run of 2026-12-18 (each is a character that the game never prints; 凈 is the form the OCR gives for 淨, as the operator's hand reading says)
+              '属': '屬', '内': '內', '随': '隨', '凈': '淨'}
 # 敵 is never emitted by the recogniser: 敵人 comes out as 人. Only the forms that the recorded frames show are repaired (人類, 機械人, 個人 stay).
 ENEMY_FORMS = re.compile(r'(?<![敵])人(?=(?:承受|反擊|無視|不會|會|發動|根據|攻擊|生存|造成|額外|受到|首次|第\d))|(?<=對)人(?=造成)|(?<=擊中)人(?=[：:])|(?<=個)人(?=生存)|(?<=當)人(?=受)|(?<=直至)人(?=第)')
 
@@ -666,6 +700,11 @@ def stats_agree(readings):
             if v is None:
                 continue
             vals.append(v['value'] if isinstance(v, dict) else v)
+        if key == 'name' and len(set(vals)) > 1 and len({norm(v) for v in vals}) == 1:
+            # work order 97: the same name in two scripts (號 / 号, 宮 / 宫) is the same name: the traditional one stays (the game never prints a simplified-only character)
+            best = min(dict.fromkeys(vals), key=lambda v: len(simplified_only(v)))
+            vals = [best] * len(vals)
+            readings = [dict(r, name=best) if r.get('name') is not None else r for r in readings]
         if not vals:
             merged[key] = None
             bad.append(f'{key}: not read')
@@ -680,9 +719,51 @@ def stats_agree(readings):
     return merged, bad
 
 
+def _subsequence(small, big):
+    it = iter(big)
+    return all(c in it for c in small)
+
+
+def known_name(name, names):
+    """(name, note): the enemy name against the known names (hand readings; the same rule as the known skill texts, review 92): the phone name IS a known name (same after the script
+    folding: 宫 and 宮 are one name) or lacks at most two glyphs of exactly one known name that it is a part of (the OCR drops a rare glyph with a high score: 鳶一折紙 comes out as 一折).
+    Anything else stays as the phone says it, flagged when it holds a simplified-only character. `names`: [{name, source}]."""
+    if not name:
+        return name, None
+    key = norm(name)
+    exact = [n for n in names if norm(n['name']) == key]
+    if exact:
+        return exact[0]['name'], (None if exact[0]['name'] == name else f'name {name} -> {exact[0]["name"]} (script of the OCR)')
+    cands = [n for n in names if len(key) >= 2 and _subsequence(key, norm(n['name'])) and len(norm(n['name'])) - len(key) <= 2]
+    if len(cands) == 1:
+        return cands[0]['name'], f'name {name} -> {cands[0]["name"]} (the OCR dropped {len(norm(cands[0]["name"])) - len(key)} glyph(s); the known name contains what the phone read)'
+    bad = simplified_only(name)
+    return name, (f'name {name}: no known name; simplified-only character(s) {"".join(bad)} left' if bad else None)
+
+
+def load_names(path):
+    """Known enemy names: [{name, source}] from a JSON list."""
+    try:
+        return json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+
+
+def one_bar(phases, skills, bar):
+    """Work order 97 (finding 4 of the first live run): the skills of ONE bar are always the `skills` of that bar, where they were read from. The list of the first bar shows its row 第 1 階段
+    above the skills (they came as the skills of that row); when bar 2 opens the list jumps and the row of bar 2 sits above the view (its skills came as plain skills). Both are the skills
+    of the bar: the phase row stays as the label (and its note), its skills move."""
+    if bar is None:
+        return phases, skills
+    moved = list(skills) + [s for p in phases for s in p['skills']]
+    for p in phases:
+        p['skills'] = []
+    return phases, moved
+
+
 class Item:
     """One row of the skill list in document coordinates: a header (skill | phase) or a text line."""
-    __slots__ = ('doc_y', 'kind', 'text', 'line', 'score', 'edge', 'shot', 'x', 'expanded', 'tri_x', 'y', 'y1', 'y2')
+    __slots__ = ('doc_y', 'kind', 'text', 'line', 'score', 'edge', 'shot', 'x', 'expanded', 'tri_x', 'y', 'y1', 'y2', 'room')
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -693,14 +774,16 @@ def _yellow_row(frame, y):
     return _colour_counts(frame, y)[0] > 60
 
 
-def frame_items(engine, frame, shot_index, offset, raws=None):
-    """The list rows that one frame shows, in document coordinates (offset = scroll of this frame against the first one)."""
+def frame_items(engine, frame, shot_index, offset, raws=None, inner=None):
+    """The list rows that one frame shows, in document coordinates (offset = scroll of this frame against the first one). `inner`: the box of the list in THIS frame (work order 97: the view
+    after a scroll of the wave list has the box higher up); default INNER."""
+    inner = inner or INNER
     raws = raws if raws is not None else ocr_panel(engine, frame)
     hdr = headers(frame)
     hdr_y = {h['y'] for h in hdr}
     items, used = [], set()
     for h in hdr:
-        if h['y'] < INNER[1] - 10 or h['y'] > INNER[3] + 10:
+        if h['y'] < inner[1] - 10 or h['y'] > inner[3] + 10:
             continue
         parts = [r for r in raws if abs(r.cy - h['y']) <= 20 and r.x1 >= h['x'] + 20 and r.x1 < 950]
         if not parts:
@@ -710,12 +793,12 @@ def frame_items(engine, frame, shot_index, offset, raws=None):
         text = re.sub(r'STAT$', '', ''.join(r.text for r in sorted(parts, key=lambda r: r.x1)).strip())   # the label of the icon at the right edge
         score = min((r.score for r in parts), default=0.0)
         items.append(Item(doc_y=h['y'] + offset, y=h['y'], kind=h['kind'], text=text, score=score, expanded=h['expanded'], shot=shot_index,
-                          tri_x=h['x'], x=min((r.x1 for r in parts), default=h['x'] + 40), edge=False))
-    body = [r for r in raws if id(r) not in used and r.cy >= INNER[1] - 10 and r.cy <= INNER[3] + 20 and r.x1 > 60]
+                          tri_x=h['x'], x=min((r.x1 for r in parts), default=h['x'] + 40), edge=False, room=min(h['y'] - inner[1], inner[3] - h['y'])))
+    body = [r for r in raws if id(r) not in used and r.cy >= inner[1] - 10 and r.cy <= inner[3] + 20 and r.x1 > 60]
     for r in sorted(body, key=lambda r: r.cy):
         if r.x1 > 880:   # an icon, a number tag, a stray glyph at the right edge
             continue
-        edge = r.y1 < INNER[1] - 2 or r.y2 > INNER[3]
+        edge = r.y1 < inner[1] - 2 or r.y2 > inner[3]
         # a title that wraps to a second row is yellow and has no triangle of its own
         if any(it.kind == 'skill' and 0 < r.cy - it.y < 80 and it.shot == shot_index for it in items) and _yellow_row(frame, r.cy) and not any(abs(r.cy - y) < 15 for y in hdr_y):
             owner = max((it for it in items if it.kind in ('skill', 'phase') and it.y < r.cy and it.shot == shot_index), key=lambda it: it.y)
@@ -729,7 +812,7 @@ def frame_items(engine, frame, shot_index, offset, raws=None):
         if line is None:
             line = Line(r.cy, r.x1, repair(r.text)[0], r.text, r.score, None, repair(r.text)[1], (r.x1, r.y1, r.x2, r.y2))
         items.append(Item(doc_y=r.cy + offset, y=r.cy, kind='line', text=line.text, line=line, score=line.score, edge=edge, shot=shot_index, x=line.x,
-                          y1=r.y1, y2=r.y2))
+                          y1=r.y1, y2=r.y2, room=min(r.cy - inner[1], inner[3] - r.cy)))
     return sorted(items, key=lambda it: it.doc_y)
 
 
@@ -748,7 +831,7 @@ def merge_items(per_shot, tol=16):
             groups.append([it])
 
     def room(it):
-        return min(it.y - INNER[1], INNER[3] - it.y)
+        return it.room if it.room is not None else min(it.y - INNER[1], INNER[3] - it.y)
     out = []
     for g in groups:
         best = max(g, key=lambda it: (not it.edge, room(it), it.score))
@@ -770,6 +853,15 @@ def join_segments(lines):
         else:
             segs.append([None, text])
     return segs
+
+
+def split_badge(title):
+    """(title, badge): the text after the closing bracket of the title is the label of the icon at the right edge of the row (`【≥30連擊盾】30`, `【凈世】STAT`), not a part of the title.
+    Work order 97. A title without a closing bracket is returned as it is."""
+    i = title.find('】')
+    if i < 0:
+        return title, ''
+    return title[:i + 1], title[i + 1:].strip()
 
 
 def clean_title(title):
@@ -805,8 +897,8 @@ def finish_skill(sk, known):
     ring_flags = number_rings(lines)
     segs = join_segments(lines)
     ocr_text = ' '.join((f'{g} ' if g else '') + t for g, t in segs).strip()
-    title = clean_title(sk['title'])
-    title_raw = sk['title']
+    title_raw, badge = split_badge(sk['title'])
+    title = clean_title(title_raw)
     entries, _ = find_known(title, known)
     shown_title = title
     if entries:
@@ -848,7 +940,7 @@ def finish_skill(sk, known):
         lo, hi = by_shot.get(k, (y, y))
         by_shot[k] = (min(lo, y), max(hi, y))
     regions = [dict(shot=k, y1=max(R_TOP, lo - 45), y2=min(R_BOTTOM, hi + 45)) for k, (lo, hi) in sorted(by_shot.items())]
-    return dict(title=shown_title, title_ocr=title_raw, regions=regions, title_known=bool(entries), text=kt['text'], text_ocr=ocr_text, basis=basis, source='phone',
+    return dict(title=shown_title, title_ocr=title_raw, badge=badge, regions=regions, title_known=bool(entries), text=kt['text'], text_ocr=ocr_text, basis=basis, source='phone',
                 confirmed_by=kt['source'] if kt['status'] == 'confirmed' else None, known=kt['known'] if kt['status'] == 'differs' else None,
                 known_similarity=kt['similarity'], confidence=conf, min_line_score=round(min(scores), 3), fixes=fixes,
                 lines=[dict(glyph=ln.glyph, text=ln.text, raw=ln.raw, score=round(ln.score, 3)) for ln in lines], flags=flags,

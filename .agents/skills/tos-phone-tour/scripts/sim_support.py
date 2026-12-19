@@ -41,8 +41,9 @@ class FakeReader(S.Reader):
         for k, sh in enumerate(section['shots']):
             meta = frames[sh['id']].meta
             items = []
+            inner = sh.get('inner') or R.INNER
             for row in meta['rows']:
-                if row['y'] < R.INNER[1] - 10 or row['y'] > R.INNER[3] + 20:
+                if row['y'] < inner[1] - 10 or row['y'] > inner[3] + 20:
                     continue
                 edge = row['edge']
                 text = '###' if edge else row['text']
@@ -62,6 +63,7 @@ class FakeReader(S.Reader):
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        phases, skills = R.one_bar(phases, skills, section.get('bar'))
         notes = [f[6:] for f in flags if f.startswith('note: ')]
         flags = [f for f in flags if not f.startswith('note: ')]
         flags = flags + R.icon_flags(stats.get('icons'), phases, skills)

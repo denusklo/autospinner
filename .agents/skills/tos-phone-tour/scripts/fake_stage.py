@@ -63,7 +63,7 @@ class SWave:
 
 
 class FakeStage:
-    def __init__(self, waves, opened=0, start_screen='wave_panel', phase_jump=True):
+    def __init__(self, waves, opened=0, start_screen='wave_panel', phase_jump=True, inner_gain=1.043, box_extra=40):
         self.waves = waves
         self.screen = start_screen
         self.open_wave = opened          # index or None
@@ -75,6 +75,8 @@ class FakeStage:
         self.open_skills = set()         # (wave, enemy, bar, skill)
         self.events, self.bad_taps, self.captures = [], [], 0
         self.phase_jump = phase_jump
+        self.box_extra = box_extra        # px of the box of the skill list that lie BELOW what shows: the frame of the panel hides the last 40 px of the last row (recorded, work order 97); the wave list scrolled up shows them
+        self.inner_gain = inner_gain      # px that the skill list scrolls per px of swipe: 1.043 as measured on the phone (work order 97; the first stand-in had 0.58, a guess)
         self.dialog = False
         self._canvas = {}
 
@@ -131,7 +133,7 @@ class FakeStage:
         return sum(h for _, h, _ in self._rows(wi))
 
     def _max_inner(self, wi):
-        return max(0, self._inner_height(wi) - (INNER_BOTTOM - INNER_TOP) + 20)
+        return max(0, self._inner_height(wi) - (INNER_BOTTOM + self.box_extra - INNER_TOP) + 20)
 
     # ------------------------------------------------------------------ frames
     def canvas(self, tab='info'):
@@ -182,12 +184,12 @@ class FakeStage:
         ys = self._wave_y()
         for i, w in enumerate(self.waves):
             y = ys[i]
-            if y < R.PANEL[1] - 5 or y > R.PANEL[3] - 70:
+            if y + (BLOCK if i == self.open_wave else ROW) < R.PANEL[1] + 5 or y > R.PANEL[3] - 70:   # a block that reaches into the panel shows (work order 97: the open wave scrolled up by a little)
                 continue
             self._rect(img, 100, y, 1000, y + 2, (195, 195, 195))                 # the rule
             self._rect(img, 100, y + 3, 1000, y + 60, (55, 55, 60))
             if i == self.open_wave:
-                self._rect(img, 975, y + 18, 1006, y + 26, (240, 240, 240))       # a wide arrow
+                self._rect(img, 975, y + 26, 1006, y + 34, (240, 240, 240))       # a wide arrow (its top 26 px under the rule, as recorded)
             else:
                 self._rect(img, 984, y + 15, 991, y + 45, (240, 240, 240))        # a tall arrow
             meta['bands'][y] = w.label
@@ -196,7 +198,7 @@ class FakeStage:
         end = ys[-1] + (BLOCK if len(self.waves) - 1 == self.open_wave else ROW)
         if R.PANEL[1] <= end <= R.PANEL[3] - 20:   # the ornament that closes the list: a rule and an arrow-like mark, no label
             self._rect(img, 100, end, 1000, end + 2, (195, 195, 195))
-            self._rect(img, 975, end + 18, 1006, end + 26, (240, 240, 240))
+            self._rect(img, 975, end + 26, 1006, end + 34, (240, 240, 240))
         out = img.view(SimFrame)
         out.meta = meta
         return out
@@ -238,7 +240,11 @@ class FakeStage:
             col, row = divmod(n, 3)
             ix, iy = sx + 14 + col * 58, y + 195 + row * 56
             img[iy:iy + 44, ix:ix + 44] = (60 + 30 * n, 160 - 20 * n, 200 - 10 * n)
-        # fixed block
+        # fixed block (name, CD and numbers: textured grey, as the live panel is, so that the scroll of the wave list can be measured on it)
+        noise = np.random.RandomState(11).randint(40, 120, (90, 940)).astype(np.uint8)
+        self._rect(img, 60, y + 380, 1000, y + 470, (20, 20, 20))
+        if R.PANEL[1] <= y + 380 and y + 470 <= R.PANEL[3]:
+            img[y + 380:y + 470, 60:1000] = noise[..., None]
         self._rect(img, 60, y + 470, 1000, y + 500, (20, 20, 20))
         # inner list
         scroll = self.inner.get((wi, ei), 0)
@@ -249,7 +255,8 @@ class FakeStage:
             doc += h
 
     def _draw_row(self, img, meta, kind, top, h, pay, wy):
-        lo, hi = INNER_TOP + (wy - TOP), INNER_BOTTOM + (wy - TOP)
+        lo, hi = INNER_TOP + (wy - TOP), INNER_BOTTOM + self.box_extra + (wy - TOP)
+        lo, hi = max(lo, R.PANEL[1]), min(hi, INNER_BOTTOM)   # what shows: the panel clips the box at the top and at the bottom (work order 97: the box is taller than what shows)
         mid = top + 45
         if kind in ('phase', 'skill'):
             if kind == 'phase':
@@ -357,7 +364,7 @@ class FakeStage:
             ei = self.selected.get(self.open_wave, 0)
             if INNER_TOP + (wy - TOP) <= y1 <= INNER_BOTTOM + (wy - TOP):
                 key = (self.open_wave, ei)
-                self.inner[key] = int(min(max(0, self.inner.get(key, 0) + dy * 0.58), self._max_inner(self.open_wave)))
+                self.inner[key] = int(min(max(0, self.inner.get(key, 0) + dy * self.inner_gain), self._max_inner(self.open_wave)))
                 return
             if wy + 190 <= y1 <= wy + 350 and abs(x1 - x2) > abs(y1 - y2):
                 n = len(self.waves[self.open_wave].enemies)

@@ -45,12 +45,17 @@ import stage_reader as R
 
 HERE = Path(__file__).resolve().parent
 SEED = HERE / 'stage_skills.json'
-EXIT_OK, EXIT_USAGE, EXIT_UNKNOWN, EXIT_LIMIT, EXIT_NOT_READY, EXIT_COUNT = 0, 2, 3, 4, 5, 6
+NAMES = HERE / 'stage_names.json'   # work order 97: known enemy names (hand readings)
+EXIT_OK, EXIT_USAGE, EXIT_UNKNOWN, EXIT_LIMIT, EXIT_NOT_READY, EXIT_COUNT, EXIT_ERROR = 0, 2, 3, 4, 5, 6, 7   # 7 (work order 97): the STOP file of the operator, or an error of the tool itself
 
 TAB_INFO = (560, 925, 1020, 965)         # the tab 關卡資訊 (only tapped on the team tab)
 OVERVIEW_OUT = (14, 1450, 60, 1490)      # the back arrow of 敵技總覽
 BAND_TOP = 996                           # y of the rule of the open wave when it sits at the top of the list
-INNER_SWIPE = (540, 1900, 540, 1500, 600)
+# Work order 97: the live run showed that a swipe of 400 px scrolls the skill list by about 417 px (6 pairs of recorded views: 416 to 419), and the window that measures the scroll is 430 px
+# high: two views then overlap by about 12 px and the scroll could not be measured on 10 of 14 sections (the text of two skills ran together). A swipe of 300 px scrolls about 313 px: the
+# views overlap by about 100 px, and a row that is cut at the edge of one view shows whole in the next.
+INNER_SWIPE = (540, 1900, 540, 1600, 600)
+SCROLL_GAIN = 1.043
 OUTER_START = 1290
 
 
@@ -100,11 +105,43 @@ class Guard:
 
 
 # ---------------------------------------------------------------------------------------------------------------- devices
+def decode_raw(data, size=(1080, 2340)):
+    """`adb exec-out screencap` (no -p): a header of 12 bytes (width, height, format; 16 bytes with the colour space on Android 10 and later; unsigned 32 bit, little endian), then
+    width x height x 4 bytes RGBA (format 1). The frame as BGR, or None when the size, the format or the length is not what a 1080x2340 screen gives (the caller stops)."""
+    for head in (16, 12):
+        if len(data) != head + size[0] * size[1] * 4:
+            continue
+        w, h, fmt = (int.from_bytes(data[i:i + 4], 'little') for i in (0, 4, 8))
+        if (w, h, fmt) != (size[0], size[1], 1):
+            return None
+        rgba = np.frombuffer(data, np.uint8, offset=head).reshape(h, w, 4)
+        return cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+    return None
+
+
+def probe_capture(device, say=print, n=5, clock=time.monotonic):
+    """Work order 97, no input: n screenshots as PNG and n as raw. Prints the seconds of each, and whether the first raw frame equals the first PNG frame (the same pixels: the panel is still).
+    Returns {mode: [seconds]}."""
+    times, first = {}, {}
+    for mode in ('png', 'raw'):
+        times[mode] = []
+        for _ in range(n):
+            t = clock()
+            frame = device.capture(mode)
+            times[mode].append(round(clock() - t, 2))
+            first.setdefault(mode, frame)
+        say(f'capture {mode}: {times[mode]} s (mean {sum(times[mode]) / n:.2f})')
+    same = float((cv2.absdiff(first['png'], first['raw']) > 8).mean())
+    say(f'first png frame against first raw frame: {same * 100:.3f} % of the pixels differ ({"the same picture" if same < 0.002 else "NOT the same: do not use --capture raw"})')
+    return times
+
+
 class AdbDevice:
     """The phone over adb (pinned serial through the seam of work order 69: a fake session never reaches a real device)."""
 
-    def __init__(self, serial=None):
+    def __init__(self, serial=None, capture='png'):
         from drag import adb_command, capture_ready
+        self.mode = capture
         if serial:
             os.environ['TOS_SERIAL'] = serial
         self.adb = adb_command()
@@ -119,7 +156,14 @@ class AdbDevice:
         except subprocess.TimeoutExpired as error:
             raise StopWalk(EXIT_NOT_READY, f'STOP adb timed out ({" ".join(args[:3])}); the last input may or may not have arrived: look at the phone') from error
 
-    def capture(self):
+    def capture(self, mode=None):
+        mode = mode or self.mode
+        if mode == 'raw':   # work order 97: no PNG step on the phone (the phone's CPU is most of the 1 s of a capture); the frame is the same, a wrong size or format is an error
+            data = self._run(['exec-out', 'screencap'], 30).stdout
+            frame = decode_raw(data)
+            if frame is None:
+                raise StopWalk(EXIT_NOT_READY, f'the raw screenshot has an unknown format ({len(data)} bytes): use --capture png')
+            return frame
         data = self._run(['exec-out', 'screencap', '-p'], 30).stdout
         frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
         if frame is None:
@@ -158,6 +202,8 @@ class Shot:
         self.id, self.frame, self.screen, self.why, self.t = id, frame, screen, why, t   # t: when the last screenshot of this look STARTED (time.monotonic)
 
 
+FRESH_TRIES = 5     # work order 97: a capture that is too old is thrown away and taken again, up to this many times in a row, BEFORE any input
+WITNESS_AGE = 3.0   # work order 97: the last capture of a look can be the first of the pair of the next look (no input in between) when it is at most this many seconds old
 MAX_AGE = 1.2   # seconds from the start of the screenshot that an input is checked against to the moment it is sent (stage_entry.py, work order 95, sets its own: its classifier reads the screen by OCR)
 
 
@@ -169,6 +215,8 @@ class Pilot:
     `equal` (when two captures show the same screen) and `max_age`. Nothing else sends input there."""
     guard = Guard
     max_age = MAX_AGE
+    fresh_tries = FRESH_TRIES   # work order 97: see `_fresh`
+    carry = False   # work order 97: see `look`. OFF by default: the rule of review 92 is two fresh captures before every input; `--carry-witness` turns the proposal on (the reviewer decides)
     send_age = None   # work order 95: when set, the capture must be at most this many seconds old at the moment of the SEND (checked AFTER `expect`, which may read the frame slowly)
 
     def classify(self, frame):
@@ -177,8 +225,10 @@ class Pilot:
     def equal(self, a, b):
         return R.view_equal(a, b, tol=0.003)
 
-    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False, gap=0.12, fast=False):
+    def __init__(self, device, out_dir, settle=0.3, max_actions=600, say=print, keep_all=False, gap=0.12, fast=False, carry=None):
         self.dev, self.out, self.settle, self.max_actions, self.say, self.keep_all, self.gap = device, Path(out_dir), settle, max_actions, say, keep_all, gap
+        if carry is not None:
+            self.carry = carry
         self.fast = fast   # one capture per look (no second capture to prove the frame is still): only after supervised runs showed that the panel is still after `settle`
         self.actions = 0
         self.frames_dir = self.out / 'frames'
@@ -188,6 +238,8 @@ class Pilot:
         used = [int(m[1]) for f in self.frames_dir.iterdir() for m in [re.match(r'^(?:stop-)?(\d+)\.png$', f.name)] if m]
         self.counter = max(used, default=0)
         self.last = None
+        self._witness = None   # (frame, start time) of the last capture, valid until an input is sent
+        self.retakes = 0       # work order 97: captures thrown away because they were too old
 
     def close(self):
         self.log.close()
@@ -200,9 +252,14 @@ class Pilot:
         """A stable capture (two captures in a row show the same panel; a panel that never gets still in `tries` captures ends the walk) and its screen. Stops on an
         unknown screen."""
         prev, frame, t, still = None, None, 0.0, self.fast
+        if self.carry and not self.fast and self._witness is not None and time.monotonic() - self._witness[1] <= WITNESS_AGE:
+            # Work order 97 (speed): no input was sent since the last capture, so that capture is the first of the pair: ONE new capture proves that the panel is still. The frame that an input
+            # is checked against is still the NEW capture (its own age counts), never the witness.
+            prev = self._witness[0]
         for _ in range(1 if self.fast else tries):
             t = time.monotonic()
             frame = self.dev.capture()
+            self._witness = (frame, t)
             if prev is not None and self.equal(prev, frame):
                 still = True
                 break
@@ -226,6 +283,14 @@ class Pilot:
         self.log.flush()
         raise StopWalk(EXIT_UNKNOWN, f'STOP unknown screen ({shot.why}); frame {path}; the last line of taps.log says whether an input was sent before it')
 
+    def keep_stop(self, shot):
+        """Work order 97: the frame at a stop that is not an unknown screen (evidence for a replay). Returns the file name."""
+        path = self.frames_dir / f'stop-{shot.id:03d}.png'
+        cv2.imwrite(str(path), shot.frame)
+        self.log.write(f'STOP frame kept: {path.name}\n')
+        self.log.flush()
+        return path.name
+
     def keep(self, shot):
         """Write the frame of this shot to frames/ (evidence). Returns the file name."""
         name = f'{shot.id:03d}.png'
@@ -235,17 +300,29 @@ class Pilot:
         return name
 
     def _budget(self):
+        if (self.out / 'STOP').exists():   # work order 97: the operator's STOP file ends the walk before the next input (the outputs are written, exit 7)
+            self.log.write('STOP the file STOP exists in the run folder: nothing was sent\n')
+            self.log.flush()
+            raise StopWalk(EXIT_ERROR, 'STOP the file STOP exists in the run folder (the operator asked to stop): nothing was sent')
         self.actions += 1
         if self.actions > self.max_actions:
             raise StopWalk(EXIT_LIMIT, f'STOP action limit {self.max_actions} reached (the walk does not converge)')
 
     def _fresh(self):
-        """A fresh stable capture that is still young when the input goes out (age counted from the start of its last screenshot)."""
-        for _ in range(2):
+        """A fresh stable capture that is still young when the input goes out (age counted from the start of its last screenshot). Work order 97: a capture that is too old is
+        THROWN AWAY and a new one is taken (a fresh pair), up to `fresh_tries` times in a row. All of this happens BEFORE the input: no input is ever sent on an old frame. The
+        walk ends only when every try was too old (the phone or the cable is slow): exit 4, nothing sent, and the outputs of the waves that were read are written."""
+        for attempt in range(1, self.fresh_tries + 1):
             shot = self.look()
-            if time.monotonic() - shot.t <= self.max_age:
+            age = time.monotonic() - shot.t
+            if age <= self.max_age:
                 return shot
-        raise StopWalk(EXIT_LIMIT, f'STOP a capture takes longer than {self.max_age} s: the check of an input would be on an old frame; nothing was sent')
+            self.retakes += 1
+            self.log.write(f'RETAKE frame {shot.id} was {age:.2f} s old (limit {self.max_age} s): thrown away, taken again ({attempt}/{self.fresh_tries}); nothing was sent\n')
+            self.log.flush()
+        self.log.write(f'STOP {self.fresh_tries} captures in a row took longer than {self.max_age} s: nothing was sent\n')
+        self.log.flush()
+        raise StopWalk(EXIT_LIMIT, f'STOP a capture takes longer than {self.max_age} s ({self.fresh_tries} captures in a row, each one thrown away and taken again): the check of an input would be on an old frame; nothing was sent')
 
     def tap(self, kind, x, y, why, expect=None, look_after=True):
         """Tap after a fresh capture on a known screen. The point must be allowed on THAT screen, and `expect(frame)` (the target is at the tap point in THAT frame)
@@ -264,6 +341,7 @@ class Pilot:
             raise StopWalk(EXIT_UNKNOWN, f'STOP guard refused: {error}; nothing was sent')
         self.log.write(f'SEND tap {x},{y} | {fresh.screen} {kind}: {why} | frame {fresh.id}, {time.monotonic() - fresh.t:.2f} s old\n')
         self.log.flush()
+        self._witness = None   # an input changes the screen: the next look needs its own pair
         self.dev.tap(x, y)
         time.sleep(self.settle)
         if not look_after:
@@ -285,6 +363,7 @@ class Pilot:
             raise StopWalk(EXIT_UNKNOWN, f'STOP guard refused: {error}; nothing was sent')
         self.log.write(f'SEND swipe {x1},{y1}->{x2},{y2} | {fresh.screen}: {why} | frame {fresh.id}, {time.monotonic() - fresh.t:.2f} s old\n')
         self.log.flush()
+        self._witness = None
         self.dev.swipe(x1, y1, x2, y2, ms)
         time.sleep(self.settle)   # `adb shell input swipe` returns when the gesture is over
         after = self.look()
@@ -297,8 +376,9 @@ class Pilot:
 class Reader:
     """OCR side. `band_label` and `phase_number` are small reads in the walk thread; the section reading runs in a second thread."""
 
-    def __init__(self, known, engine_factory=None):
+    def __init__(self, known, engine_factory=None, names=None):
         self.known = known
+        self.names = list(names) if names is not None else R.load_names(NAMES)
         self._factory = engine_factory or R.new_engine
         self._local = threading.local()
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -336,7 +416,7 @@ class Reader:
         for k, sh in enumerate(section['shots']):
             frame = frames[sh['id']]
             raws = R.ocr_panel(eng, frame)
-            per_shot.append(R.frame_items(eng, frame, k, sh['offset'], raws))
+            per_shot.append(R.frame_items(eng, frame, k, sh['offset'], raws, sh.get('inner')))
         for sid in section['sticky']:
             frame = frames[sid]
             sticky.append(R.parse_sticky(R.ocr_panel(eng, frame), frame))
@@ -344,9 +424,15 @@ class Reader:
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        phases, skills = R.one_bar(phases, skills, section.get('bar'))
         notes = [f[6:] for f in flags if f.startswith('note: ')]
         flags = [f for f in flags if not f.startswith('note: ')]
         flags = flags + R.icon_flags(stats.get('icons'), phases, skills)
+        stats['name'], name_note = R.known_name(stats.get('name'), self.names)
+        if name_note:
+            notes.append(name_note)
+            if 'no known name' in name_note:
+                flags.append(name_note)
         return dict(stats=stats, stats_flags=bad, phases=phases, skills=skills, flags=flags, notes=notes, rows=len(merged))
 
 
@@ -361,11 +447,16 @@ class Walker:
         self.flags = []
         self.blocking = []     # reasons why waves can be missing: the walk then ends with exit 6, never 0
         self.labels_seen = set()
-        self.typical_dy = 230   # how far a full inner swipe scrolls the list (learned on the first long list)
+        self.expected_dy = round(SCROLL_GAIN * abs(INNER_SWIPE[1] - INNER_SWIPE[3]))   # how far a full inner swipe scrolls the list (measured live, work order 97)
+        self.typical_dy = self.expected_dy   # the largest scroll measured so far
+        self.where = 'before the first wave'
+        self.shifted = 0          # work order 97: px that the wave list was scrolled up to show the last rows whole (see `peek_below`)
         self.done = set()
         self.cleared = []        # work order 94 (issue 50): the waves whose block the operator cleared after reading them by hand (--clear-block)
         self.t_start = time.perf_counter()
         self.timings = []
+        self.partial = None       # work order 97: the wave that is being read (a stop writes it as PARTIAL)
+        self.stage_names = []
         if resume and (self.out / 'progress.json').exists():
             prog = json.loads((self.out / 'progress.json').read_text(encoding='utf-8'))
             self.waves = prog['waves']
@@ -472,7 +563,7 @@ class Walker:
         self.outer_to_top()
         count = 0
         while count < self.max_waves:
-            shot = self.p.look()
+            shot = self.p.last   # the look that ended the last input (planning only: every input takes its own fresh capture)
             top = self.top_band(shot)
             label = self.r.band_label(shot.frame, top['y']) if top is not None else None
             if label == '?':
@@ -486,7 +577,7 @@ class Walker:
                     self.timings.append((label, round(time.perf_counter() - t0, 1)))
                     self.save_progress(final=False)
                     count += 1
-            if self.open_next_band(self.p.look()) is None:
+            if self.open_next_band(self.p.last) is None:
                 break
         else:
             self._block(f'stopped at the limit of {self.max_waves} waves (--max-waves): the rest of the list was not read')
@@ -528,9 +619,14 @@ class Walker:
                 if label in self.done:
                     continue
                 self.say(f'opening {label}')
+                self.where = f'opening {label}'
                 shot = self.bring_to_top(self.p.tap('band', b['tap'][0], b['tap'][1], f'open {label}', expect=want_band(b['tap'][1])))
+                if self.top_band(shot) is None:   # work order 97: look once more (the list may still have been moving) before the walk ends; the frame is kept as evidence
+                    time.sleep(self.p.settle)
+                    shot = self.bring_to_top(self.p.look())
                 if self.top_band(shot) is None:
-                    raise StopWalk(EXIT_LIMIT, f'STOP {label} did not open at the top of the list')
+                    name = self.p.keep_stop(shot)
+                    raise StopWalk(EXIT_LIMIT, f'STOP {label} did not open at the top of the list (frame {name}; bands seen: {[(x["y"], x["expanded"]) for x in R.bands(shot.frame)]})')
                 return shot
             nxt = self.swipe_outer(shot)
             if R.view_equal(shot.frame, nxt.frame) and not self.end_proven(nxt):
@@ -561,7 +657,10 @@ class Walker:
 
     def read_wave(self, label, shot):
         wave = dict(label=label, index=len(self.waves) + 1, enemies=[], flags=[])
+        self.partial = wave   # work order 97: a stop writes what this wave has so far (INCOMPLETE)
         self.say(f'{label}: reading')
+        self.where = label
+        self.shifted = 0
         self._keep(shot)
         enemy_idx = 0
         done_abs = set()
@@ -589,11 +688,14 @@ class Walker:
             done_abs.add(round(q['cx'] / 60))
             shot = self.list_at_top(shot)
             enemy = self.read_enemy(label, enemy_idx, shot, wave)
-            wave['enemies'].append(enemy)
             enemy_idx += 1
-            shot = self.p.look()
+            more = any(not x['cut'] and x['cx'] <= 1000 and round(x['cx'] / 60) not in done_abs for x in ports)
+            if not more:
+                break
+            shot = self.restore_top() if self.shifted else self.p.last
         wave['enemy_count'] = len(wave['enemies'])
         self.waves.append(wave)
+        self.partial = None
 
     def list_at_top(self, shot):
         """The skill list of the selected enemy starts at its top (its first row where the first row of a fresh wave is). If it does not, scroll it back."""
@@ -604,7 +706,7 @@ class Walker:
 
     def to_wave_top(self, shot):
         """Back to the top state of the open wave (band at the top, skill list at its top): scroll the skill list down until two captures are equal."""
-        shot = self.p.look()
+        shot = self.p.last
         for _ in range(12):
             nxt = self.p.swipe(540, 1560, 540, 1900, 600, 'skill list back to the top')
             if R.view_equal(shot.frame, nxt.frame, R.INNER):
@@ -615,6 +717,7 @@ class Walker:
     # -- one enemy
     def read_enemy(self, label, idx, shot, wave):
         enemy = dict(index=idx + 1, bars=[], flags=[])
+        wave['enemies'].append(enemy)   # at once: a stop keeps the bars that are read
         self.say(f'  {label} enemy {idx + 1}')
         hs = [h for h in R.headers(shot.frame) if h['kind'] == 'phase' and R.INNER[1] <= h['y'] <= R.INNER[3]]
         if not hs:
@@ -626,14 +729,14 @@ class Walker:
             rows_at_start = len(hs)
             while number is not None and number not in seen and len(seen) < 6:
                 seen.add(number)
-                shot = self.open_phase(self.p.look(), number)   # a FRESH frame: the rows moved while the last bar was read
+                shot = self.open_phase(self.p.last, number)   # the look of the last input (the rows moved while the last bar was read: not the frame of before it)
                 if shot is None:
                     enemy['flags'].append(f'bar {number}: its row was not found')
                     break
                 sec = self.read_section(label, idx, number, shot)
                 enemy['bars'].append(sec)
-                number = number + 1 if self.phase_visible(self.p.look(), number + 1) else None
-            rest = self.closed_bar_rows(self.p.look())
+                number = number + 1 if self.phase_visible(self.p.last, number + 1) else None
+            rest = self.closed_bar_rows(self.p.last)
             unread = [n for n in rest if n is None or n not in seen]
             if unread:
                 enemy['flags'].append(f'a closed bar row is still in view that was not read (number {unread}): the bars of this enemy may be incomplete')
@@ -699,8 +802,9 @@ class Walker:
                 break
             dy = R.shift(before.frame, cur.frame)
             if dy is None:
-                section['flags'].append(f'frame {cur.id}: the scroll could not be measured; text of this part may be repeated or cut')
-                dy = 230
+                # not measurable (a short overlap): the scroll that a full swipe makes (measured live), flagged
+                section['flags'].append(f'frame {cur.id}: the scroll could not be measured; the known scroll of a swipe ({self.expected_dy} px) was used: check the text of this part')
+                dy = self.expected_dy
             elif dy < 0.6 * self.typical_dy:
                 # the list moved much less than a full swipe: it hit its end with this swipe (the frame after it is the last view). Spares the extra swipe
                 # that proves the end by two equal captures; the last view is read like any other.
@@ -713,6 +817,7 @@ class Walker:
             offset += dy
         else:
             section['flags'].append('the skill list did not end after 60 steps')
+        self.peek_below(section)
         if len(sticky) < 2:
             sticky.append(self._keep(self.p.look()))
         section['sticky'] = sticky[:3]
@@ -725,6 +830,45 @@ class Walker:
         self.futures.append(section)
         self.say(f'    read: {len(section["shots"])} view(s)')
         return section
+
+    PEEK_SWIPE = (540, 1290, 540, 1010, 600)   # the swipe that scrolls the WAVE list (it starts on the portrait row, as `swipe_outer` does)
+
+    def peek_below(self, section):
+        """Work order 97 (finding in the live frames: every last row of a skill list was read half cut). At the end of the list the frame of the panel hides the last 40 px of its last row (the
+        box of the list is taller than what shows). Scrolling the WAVE list up a little shows the whole row: one more view of the section, its rows placed by the measured scroll. The wave list
+        stays scrolled (`self.shifted`): `read_wave` scrolls it back when another enemy of the wave is still to be read."""
+        last = section['shots'][-1]
+        before = self.p.last
+        if not R.cut_below(before.frame):
+            return
+        x1, y1, x2, y2, ms = self.PEEK_SWIPE
+        after = self.p.swipe(x1, y1, x2, y2, ms, 'wave list up: show the last rows whole')
+        if R.view_equal(before.frame, after.frame):   # nothing moved (the end of the wave list): nothing new to read
+            return
+        shift = R.shift(before.frame, after.frame, lo=40, hi=420, region=(100, 1030, 880, 1890))
+        if shift is None:
+            shift = round(0.9 * abs(y1 - y2))
+            section['flags'].append(f'frame {after.id}: the scroll of the wave list could not be measured; {shift} px was used for the last rows: check them')
+        self.shifted += shift
+        inner = (R.INNER[0], max(1000, R.INNER[1] - shift), R.INNER[2], R.INNER[3])
+        section['shots'].append(dict(id=self._keep(after), offset=last['offset'] + shift, inner=inner))
+
+    def restore_top(self):
+        """Scroll the wave list back down by what `peek_below` scrolled, until the open wave row is at the top again (the portrait row shows). At most three swipes."""
+        x1, y1, x2, y2, ms = self.PEEK_SWIPE
+        shot = self.p.last
+        for _ in range(3):
+            if any(b['expanded'] for b in R.bands(shot.frame)):   # the open wave row is in view again: `bring_to_top` sets the exact place
+                break
+            step = min(abs(y1 - y2), max(60, round(self.shifted / 0.9)))
+            shot = self.p.swipe(x1, y2, x2, y2 + step, ms, 'wave list back down')
+            self.shifted = max(0, self.shifted - round(0.9 * step))
+        shot = self.bring_to_top(shot)
+        if self.top_band(shot) is None:
+            name = self.p.keep_stop(shot)
+            raise StopWalk(EXIT_LIMIT, f'STOP the open wave did not come back to the top of the list after the last rows were shown (frame {name}): scroll the list by hand and use --resume')
+        self.shifted = 0
+        return shot
 
     def settle_view(self, shot):
         """The last view of a list after a short scroll: open every row that this view shows (a row that came into view with the last swipe) and capture again."""
@@ -740,10 +884,27 @@ class Walker:
     def wave_ready(self, wave):
         return all('result' in s or 'shots' not in s or s['future'].done() for e in wave['enemies'] for s in e['bars'])
 
-    def save_progress(self, final=True):
-        """progress.json: the waves that are read. final=False never waits for the OCR thread (the waves still being read are saved by the next call)."""
+    def save_progress(self, final=True, partial=False):
+        """progress.json: the waves that are read. final=False never waits for the OCR thread (the waves still being read are saved by the next call). partial=True (a stop, work order 97)
+        also writes the wave that was being read under `partial`: it is for the outputs of the stop only, a resume reads that wave again."""
         data = [self.resolve_wave(w) for w in self.waves if final or self.wave_ready(w)]
-        (self.out / 'progress.json').write_text(json.dumps(dict(waves=data, cleared=self.cleared), ensure_ascii=False, indent=1), encoding='utf-8')
+        out = dict(waves=data, cleared=self.cleared)
+        if partial and self.partial is not None:
+            out['partial'] = self.resolve_partial()
+        (self.out / 'progress.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
+
+    def resolve_partial(self):
+        wave = self.resolve_wave(self.partial)
+        wave['partial'] = True
+        wave['enemy_count'] = len(wave['enemies'])
+        return wave
+
+    def stopped_waves(self):
+        """The waves of a stop (work order 97): every wave that is read, and the wave that was being read (PARTIAL: only the bars that were finished)."""
+        waves = [self.resolve_wave(w) for w in self.waves]
+        if self.partial is not None:
+            waves.append(self.resolve_partial())
+        return waves
 
     def resolve_wave(self, wave):
         out = dict(wave)
@@ -760,12 +921,16 @@ class Walker:
         if 'shots' not in s:   # a bar that was read before (progress.json)
             return s
         fut = s.get('future')
-        res = fut.result() if fut else None
+        try:
+            res = fut.result() if fut else None
+        except Exception as error:   # work order 97: the OCR of one bar failed: the bar stays in the outputs, flagged
+            s['flags'].append(f'the OCR of this bar failed: {type(error).__name__}: {error}')
+            res = None
         bar = dict(bar=s['bar'], frames=[f'{x["id"]:03d}.png' for x in s['shots']], sticky_frames=[f'{x:03d}.png' for x in s['sticky']], flags=list(s['flags']))
         if res:
             st = res['stats']
             bar.update(hp=st['hp'], atk=st['atk'], defense=st['defense'], cd=st['cd'], name=st['name'], stats_flags=res['stats_flags'],
-                       label=res['phases'][0]['label'] if res['phases'] else None, phases=res['phases'], skills=res['skills'], notes=res.get('notes', []), flags=bar['flags'] + res['flags'])
+                       label=res['phases'][0]['label'] if res['phases'] else (f'第{s["bar"]}階段' if s.get('bar') else None), phases=res['phases'], skills=res['skills'], notes=res.get('notes', []), flags=bar['flags'] + res['flags'])
         s['result'] = bar
         return bar
 
@@ -847,8 +1012,14 @@ def wave_blocks(waves, cleared=()):
     return out
 
 
-def markdown(stage, waves, flags, blocking=()):
+def markdown(stage, waves, flags, blocking=(), incomplete=None):
     lines = [f'# {stage}: stage info (read from the phone by stage_info.py, work order 92)', '']
+    if incomplete:
+        read = ', '.join(w['label'] for w in waves if not w.get('partial')) or 'none'
+        part = [w['label'] for w in waves if w.get('partial')]
+        lines += [f'> **INCOMPLETE (the walk STOPPED, exit {incomplete["code"]}): this reading is NOT complete.** It stopped at **{incomplete["wave"]}**: {incomplete["why"]}',
+                  f'> - waves read in full: {read}' + (f'; wave read in part (the bars that were finished): {", ".join(part)}' if part else ''),
+                  '> - continue with `--resume` and the same `--out` (the waves above are not read again); do not plan a battle from this file.', '']
     if blocking:
         lines += ['> **BLOCKING (the tool ends with exit 6): this reading is NOT complete.** Do not plan from it until every point is settled:'] + [f'> - {b}' for b in blocking] + ['']
     lines += ['| Wave | Enemy | Bar | CD | HP | ATK | DEF | Check | Skills (title: text) |', '|---|---|---|---|---|---|---|---|---|']
@@ -861,7 +1032,7 @@ def markdown(stage, waves, flags, blocking=()):
                         skills.append(f'[{ph["label"]}] {ph["note"]}')
                     skills += [fmt_skill(s) for s in ph['skills']]
                 skills += [fmt_skill(s) for s in b.get('skills') or []]
-                lines.append(f'| {w["label"]} | {b.get("name") or "?"} | {b.get("bar") or "-"} | {b.get("cd") or "?"} | {money(b.get("hp"))} | {money(b.get("atk"))} | '
+                lines.append(f'| {w["label"]}{" (PARTIAL)" if w.get("partial") else ""} | {b.get("name") or "?"} | {b.get("bar") or "-"} | {b.get("cd") or "?"} | {money(b.get("hp"))} | {money(b.get("atk"))} | '
                              f'{money(b.get("defense"))} | {bar_mark(b)} | {"; ".join(skills) or "-"} |')
     lines += ['', '`?` = not read; `[verified]` = the phone OCR agrees with a known text (or only lacks a dropped glyph of a short list); `[unverified]` = no known text: the OCR can drop a character with a high score, look at the crop; `[differs]` = a known text for this title differs; `[check]` = other flags (NEEDS-LOOK.md). The Check column says CHECK when the numbers of the bar were read once or disagree, or the walk flagged the bar.']
     if flags:
@@ -1011,16 +1182,20 @@ def write_crops(out_dir, waves):
     return made
 
 
-def write_outputs(out_dir, stage, waves, flags, wiki=None, blocking=()):
+def write_outputs(out_dir, stage, waves, flags, wiki=None, blocking=(), incomplete=None):
     out = Path(out_dir)
     write_crops(out, waves)   # first: the crop path is written into the entries that needs_look() lists
     data = build_json(stage, waves)
     look = needs_look(waves)
     data['needs_look'] = look
     data['walk_flags'] = flags
+    blocking = list(blocking)
+    if incomplete:   # work order 97: a stop. `blocking` carries it too, so that the play sheet refuses the file (play_sheet.reading_problems) without a new rule
+        data['incomplete'] = dict(incomplete, waves_read=[w['label'] for w in waves if not w.get('partial')], partial=[w['label'] for w in waves if w.get('partial')])
+        blocking = blocking + [f'INCOMPLETE: the walk stopped at {incomplete["wave"]} (exit {incomplete["code"]}): {incomplete["why"]}']
     data['blocking'] = list(blocking)   # work order 94: the reasons why the reading may be incomplete (exit 6); read back by --resume (the cut rows) and by --clear-block
     (out / 'STAGE-INFO.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
-    (out / 'STAGE-INFO.md').write_text(markdown(stage, waves, flags, blocking), encoding='utf-8')
+    (out / 'STAGE-INFO.md').write_text(markdown(stage, waves, flags, blocking[:-1] if incomplete else blocking, incomplete), encoding='utf-8')
     lines = ['# Needs a look', ''] + [f'- {i["where"]}: {i["what"]}' + (f' (crop {i["crop"]})' if i.get('crop') else '') for i in look]
     (out / 'NEEDS-LOOK.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     if wiki:
@@ -1050,12 +1225,32 @@ def clear_block(out_dir, label, stage, wiki=None):
         remaining = [f[len('BLOCKING: '):] for f in data.get('walk_flags', []) if f.startswith('BLOCKING: ') and not f.startswith('BLOCKING: ' + label + ': ')]
     flags = [f for f in data.get('walk_flags', []) if not (f.startswith('BLOCKING: ' + label + ': '))]
     flags.append(f'the block of {label} is cleared: the operator read this wave by hand')
-    write_outputs(out, data.get('stage') or stage, prog['waves'], flags, wiki, remaining)
-    if remaining:
-        print('STOP-FLAGS (exit 6): ' + ' | '.join(remaining))
+    waves = list(prog['waves']) + ([prog['partial']] if prog.get('partial') else [])
+    incomplete = data.get('incomplete')
+    remaining = [b for b in remaining if not (incomplete and b.startswith('INCOMPLETE: '))]   # write_outputs adds it again
+    write_outputs(out, data.get('stage') or stage, waves, flags, wiki, remaining, incomplete and {k: incomplete[k] for k in ('wave', 'why', 'code')})
+    if remaining or incomplete:
+        print('STOP-FLAGS (exit 6): ' + ' | '.join(remaining + (['INCOMPLETE: the walk stopped at ' + incomplete['wave']] if incomplete else [])))
         return EXIT_COUNT
     print(f'the block of {label} is cleared; no other block stays')
     return EXIT_OK
+
+
+def stopped(walker, pilot, a, code, line):
+    """Work order 97: EVERY stop (age rule, unknown screen, STOP file, an error) writes STAGE-INFO.json and STAGE-INFO.md for the waves that are read, marked INCOMPLETE with the wave
+    where the walk stopped and why. The exit code is the code of the stop (never 0). A resume (`--resume`, same --out) goes on with the waves that are missing."""
+    pilot.close()
+    print(line)
+    try:
+        walker.save_progress(partial=True)
+        waves = walker.stopped_waves()
+        where = walker.partial['label'] if walker.partial is not None else walker.where
+        write_outputs(a.out, a.stage, waves, walker.flags, a.wiki, walker.blocking, dict(wave=where, why=line, code=code))
+        print(f'INCOMPLETE: STAGE-INFO.md and STAGE-INFO.json written for {sum(1 for w in waves if not w.get("partial"))} wave(s) read in full'
+              f'{" and " + walker.partial["label"] + " in part" if walker.partial is not None else ""}; stopped at {where}; continue with --resume')
+    except Exception as error:   # the exit code of the stop stays
+        print(f'WARNING: the outputs of the stop could not be written: {type(error).__name__}: {error}')
+    return code
 
 
 def main(argv=None, device=None, reader=None):
@@ -1065,11 +1260,15 @@ def main(argv=None, device=None, reader=None):
     ap.add_argument('--serial', help='phone serial (default: TOS_SERIAL)')
     ap.add_argument('--known', action='append', default=[], help='extra known skill texts (JSON: seed list or wiki dump)')
     ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
-    ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again)')
+    ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again; the wave where it stopped is read again from its start). Work order 97: every stop writes STAGE-INFO.md marked INCOMPLETE; this is the way to finish it')
+    ap.add_argument('--capture', choices=('png', 'raw'), default='png', help='work order 97: how the screenshot is taken: png (adb screencap -p, the default, about 1 s over USB) or raw (screencap without the PNG step: the same frame, check the time with --probe-capture first)')
+    ap.add_argument('--probe-capture', action='store_true', help='work order 97: no input. Take 5 screenshots of each kind (png and raw), print the seconds of each and whether the frames are equal, then end')
     ap.add_argument('--clear-block', metavar='WAVE', help='work order 94: no phone. The wave WAVE (for example RANDOM) was read BY HAND (its enemies beyond the cut row): clear its block in --out and write the outputs again. Exit 6 while another block stays')
     ap.add_argument('--max-waves', type=int, default=40)
     ap.add_argument('--expect-waves', type=int, help='optional: the number of ROWS of the wave list that you count by eye (a RANDOM row is one row; not the battle count). The tool also counts its own: every row it sees must be read and the end of the list must be proven; else exit 6')
     ap.add_argument('--settle', type=float, default=0.3, help='seconds to wait after an input before the capture')
+    ap.add_argument('--carry-witness', action='store_true', help='work order 97 (a PROPOSAL for the reviewer, off by default): when no input was sent since the last capture, that capture is the first of the next pair, so a look before an input takes ONE new capture instead of two (the frame that the input is checked against is still the new one, with its own age). The stability test is the same: two equal captures')
+    ap.add_argument('--max-actions', type=int, default=600, help='stop after this many inputs (the walk does not converge)')
     ap.add_argument('--fast', action='store_true', help='one capture per look instead of two equal ones (faster, trusts --settle; use after a supervised run)')
     ap.add_argument('--stage', default='stage', help='name of the stage for the output')
     ap.add_argument('--dry', nargs='+', type=Path, metavar='FRAME', help='no phone: classify these frames and print the first input the walk would make')
@@ -1085,24 +1284,34 @@ def main(argv=None, device=None, reader=None):
         if a.json:
             print(json.dumps(rows, ensure_ascii=False, indent=1))
         return EXIT_OK
-    if a.out is None:
+    if a.out is None and not a.probe_capture:
         ap.error('--out DIR is required (or --dry FRAME...)')
     if a.clear_block:
         return clear_block(a.out, a.clear_block, a.stage, a.wiki)
+    if a.probe_capture:
+        try:
+            probe_capture(device or AdbDevice(a.serial))
+        except StopWalk as stop:
+            print(stop.line)
+            return stop.code
+        return EXIT_OK
     a.out.mkdir(parents=True, exist_ok=True)
     known = R.load_known(SEED, *a.known)   # the wiki is compared with (--wiki), never a source of text
     reader = reader or Reader(known)
     try:
-        pilot = Pilot(device or AdbDevice(a.serial), a.out, settle=a.settle, gap=0.12 if device is None else 0, fast=a.fast)
+        pilot = Pilot(device or AdbDevice(a.serial, a.capture), a.out, settle=a.settle, gap=0.12 if device is None else 0, fast=a.fast, max_actions=a.max_actions, carry=a.carry_witness or None)
         walker = Walker(pilot, reader, a.out, resume=a.resume, max_waves=a.max_waves, expect_waves=a.expect_waves)
         t0 = time.perf_counter()
         try:
             walker.run()
         except StopWalk as stop:
-            walker.save_progress()
-            pilot.close()
-            print(stop.line)
-            return stop.code
+            return stopped(walker, pilot, a, stop.code, stop.line)
+        except KeyboardInterrupt:
+            return stopped(walker, pilot, a, EXIT_ERROR, 'STOP interrupted by the operator (Ctrl+C)')
+        except Exception as error:   # work order 97: an error of the tool itself does not lose what was read
+            import traceback
+            traceback.print_exc()
+            return stopped(walker, pilot, a, EXIT_ERROR, f'STOP error of the tool: {type(error).__name__}: {error}')
         pilot.close()
         waves = [walker.resolve_wave(w) for w in walker.waves]
         look = write_outputs(a.out, a.stage, waves, walker.flags, a.wiki, walker.blocking)

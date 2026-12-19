@@ -399,8 +399,13 @@ def observe(frame_path, gallery=None):
     """Read a 戰鬥準備 frame once (helper.py's reader: OCR and portrait gallery): dict(label, band, leader, slot0, slot5, on_prep). GALLERY: a helper.Gallery, a folder or None."""
     import helper
     gal = gallery if isinstance(gallery, helper.Gallery) else helper.Gallery.load(gallery)   # a Gallery object (tests load it once) or a folder or None
-    reader = helper.Reader(gal)
-    frame = helper.load_png(frame_path)
+    return observe_frame(helper.load_png(frame_path), helper.Reader(gal))
+
+
+def observe_frame(frame, reader):
+    """The reading of observe() on a frame in memory (work order 95: stage_entry.py reads the frame it has just captured). READER: a helper.Reader (OCR and gallery)."""
+    import helper
+    gal = reader.gallery
     boxes = reader.ocr(frame)
     kind = helper.classify(boxes)
     confirm = any(helper.n(t) == helper.n('確定') and y > 2100 and 700 < x < 1060 for t, s, x, y in boxes)

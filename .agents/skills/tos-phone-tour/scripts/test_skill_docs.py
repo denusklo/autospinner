@@ -129,6 +129,7 @@ KEY_OPTIONS = {
     'helper.py': ['--card', 'HELPER_SELECTED', 'Exit codes', 'preset'],
     'touch_budget.py': ['--move-time-ms', '--profile', '--plan'],
     'stage_info.py': ['--dry', '--resume', 'READ-ONLY BY CONSTRUCTION', 'EXIT:'],   # work order 92
+    'stage_entry.py': ['--confirm', '--no-sheet', '--select-team', 'THE STEPS', 'EXIT:'],   # work order 95
 }
 INDEX_ROOT = {'tos-phone-tour': SCRIPTS, 'tos-backpack': SCRIPTS, 'tos-team-glossary': ROOT/'.agents/skills/tos-team-glossary/scripts'}
 

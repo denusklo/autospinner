@@ -1,4 +1,6 @@
 """Test support of work order 92: a device and a reader that run the walker on `fake_stage.FakeStage` (no phone, no OCR)."""
+import atexit
+import shutil
 import tempfile
 
 import fake_stage as F
@@ -41,8 +43,9 @@ class FakeReader(S.Reader):
         for k, sh in enumerate(section['shots']):
             meta = frames[sh['id']].meta
             items = []
+            inner = sh.get('inner') or R.INNER
             for row in meta['rows']:
-                if row['y'] < R.INNER[1] - 10 or row['y'] > R.INNER[3] + 20:
+                if row['y'] < inner[1] - 10 or row['y'] > inner[3] + 20:
                     continue
                 edge = row['edge']
                 text = '###' if edge else row['text']
@@ -62,6 +65,7 @@ class FakeReader(S.Reader):
         merged = R.merge_items(per_shot)
         phases, skills, flags = R.skills_of(merged, self.known)
         phases, flags = R.only_bar(phases, section.get('bar'), flags)
+        phases, skills = R.one_bar(phases, skills, section.get('bar'))
         notes = [f[6:] for f in flags if f.startswith('note: ')]
         flags = [f for f in flags if not f.startswith('note: ')]
         flags = flags + R.icon_flags(stats.get('icons'), phases, skills)
@@ -69,7 +73,9 @@ class FakeReader(S.Reader):
 
 
 def make_walker(stage, out_dir=None, known=(), **kw):
-    out_dir = out_dir or tempfile.mkdtemp(prefix='stage-info-')
+    if out_dir is None:
+        out_dir = tempfile.mkdtemp(prefix='stage-info-')
+        atexit.register(shutil.rmtree, out_dir, True)   # work order 97: every walk writes frames (3 MB each); the folders of older runs had filled the disk
     pilot = S.Pilot(SimDevice(stage), out_dir, settle=0, gap=0, **{k: v for k, v in kw.items() if k in ('max_actions',)})
     return S.Walker(pilot, FakeReader(known), out_dir, say=lambda *a: None, **{k: v for k, v in kw.items() if k in ('resume', 'max_waves')}), out_dir
 

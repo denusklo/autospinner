@@ -150,7 +150,7 @@ class SimWalk(unittest.TestCase):
             self.assertTrue((Path(out) / name).is_file(), name)
         data = json.loads((Path(out) / 'STAGE-INFO.json').read_text(encoding='utf-8'))
         bar = data['waves'][1]['enemies'][0]['bars'][0]
-        sk = bar['phases'][0]['skills'][0]
+        sk = bar['skills'][0]   # work order 97: the skills of a bar are the `skills` of the bar
         for key in ('title', 'text', 'source', 'confidence', 'basis', 'lines', 'flags'):
             self.assertIn(key, sk)
         self.assertEqual(sk['source'], 'phone')

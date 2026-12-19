@@ -82,7 +82,9 @@ class SelfCount(unittest.TestCase):
         self._no_outer_scroll(stage)
         code, out = self.main(stage)
         self.assertEqual(code, S.EXIT_LIMIT)
-        self.assertFalse((out / 'STAGE-INFO.json').exists(), 'nothing was read from the middle of the list')
+        data = json.loads((out / 'STAGE-INFO.json').read_text(encoding='utf-8'))   # work order 97: every stop writes the outputs; here there is nothing in them
+        self.assertEqual(data['waves'], [], 'nothing was read from the middle of the list')
+        self.assertIn('INCOMPLETE', ' '.join(data['blocking']))
         self.assertEqual([e for e in stage.events if e[0] == 'tap'], [])
 
     def test_skipped_wave_numbers_are_normal_on_a_stage_with_a_random_row(self):

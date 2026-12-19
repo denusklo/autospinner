@@ -24,7 +24,7 @@ Enforced by code: see PHASE4-w1-pH.md in `docs/instruction-audit/`. **Before a b
 
 | Task | Command (from the repo root; `S=.agents/skills/tos-phone-tour/scripts`) |
 |---|---|
-| Connect, capture, tap once, prepare and enter a battle | `$S/snap.sh`, `$S/step.sh`, `$S/prep.sh`, `$S/enter.sh` |
+| Connect, capture, tap once, prepare and enter a battle; **enter a stage from the stage row** (one checked sequence: row, team, helper, stage info, play sheet, only then 確定; recipe [ENTER-A-STAGE.md](ENTER-A-STAGE.md); replaces the hand-made `enter.sh` of the stone run) | `$S/snap.sh`, `$S/step.sh`, `$S/prep.sh`, `$S/stage_entry.py` (`$S/enter.sh`: the old blind tap) |
 | Read a screen (stamina, counts, warnings) | `$S/screen.py`, `$S/ocr.py` |
 | Helper list: read the helpers, select the approved one by card number (2860 Pandora) and confirm it; never presses 確定 | `$S/helper.py` |
 | Layout of the game version (taps, board geometry, anchors); check, table, re-tour | `phone/tools/layout.py`; data in `layouts/CURRENT` -> `layouts/<version>/places.md` |

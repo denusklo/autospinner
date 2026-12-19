@@ -1,4 +1,6 @@
 """Test support of work order 92: a device and a reader that run the walker on `fake_stage.FakeStage` (no phone, no OCR)."""
+import atexit
+import shutil
 import tempfile
 
 import fake_stage as F
@@ -71,7 +73,9 @@ class FakeReader(S.Reader):
 
 
 def make_walker(stage, out_dir=None, known=(), **kw):
-    out_dir = out_dir or tempfile.mkdtemp(prefix='stage-info-')
+    if out_dir is None:
+        out_dir = tempfile.mkdtemp(prefix='stage-info-')
+        atexit.register(shutil.rmtree, out_dir, True)   # work order 97: every walk writes frames (3 MB each); the folders of older runs had filled the disk
     pilot = S.Pilot(SimDevice(stage), out_dir, settle=0, gap=0, **{k: v for k, v in kw.items() if k in ('max_actions',)})
     return S.Walker(pilot, FakeReader(known), out_dir, say=lambda *a: None, **{k: v for k, v in kw.items() if k in ('resume', 'max_waves')}), out_dir
 

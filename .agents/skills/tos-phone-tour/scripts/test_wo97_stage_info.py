@@ -6,10 +6,12 @@ the bars, BOSS and RANDOM.
 Part 2 (needs the local archive `phone/screenshots/si-1218`, else skipped): the reading side of the live run 2 replayed on its saved frames (`replay_stage_info.py`).
 Time is a fake clock: no assertion about wall time.
 """
+import atexit
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import types
 import unittest
@@ -27,6 +29,20 @@ import sim_support as T  # noqa: E402
 import stage_info as S  # noqa: E402
 import stage_reader as R  # noqa: E402
 from test_stage_info import SHOTS, SEED, read_back, truth_of, walk  # noqa: E402
+
+# every walk writes frames (3 MB each): the temporary folders of this file go away when the process ends (the disk of the machine was nearly full of leftovers of older test runs)
+_MADE = []
+_real_mkdtemp = tempfile.mkdtemp
+
+
+def _mkdtemp(*a, **k):
+    path = _real_mkdtemp(*a, **k)
+    _MADE.append(path)
+    return path
+
+
+tempfile.mkdtemp = _mkdtemp
+atexit.register(lambda: [shutil.rmtree(d, ignore_errors=True) for d in _MADE])
 
 HERE = Path(__file__).resolve().parent
 FIX = HERE / 'fixtures' / 'wo97'

@@ -152,7 +152,8 @@ def shocked_marks(options, frame):
     if len(colours) != 1:
         raise turn.Stop('shocked_colour: a shocked rune is read as ONE colour: give --first-wave-no with exactly one colour letter (the colour that the enemy shocks), for example --first-wave-no=d')
     seen = marks.find_shocked(frame)
-    lacking = [c for c in cells if c not in seen]
+    named = marks.shocked_named(frame, list(cells))   # one frame: the white test only (review 96 round 1: the lightning needs a series)
+    lacking = [c for c in cells if c not in named]
     if lacking:
         scores = marks.shock_scores(frame)
         raise turn.Stop('shocked_not_seen: ' + ' '.join(f'{x},{y}' for x, y in lacking) + ' does not look shocked on this capture ('

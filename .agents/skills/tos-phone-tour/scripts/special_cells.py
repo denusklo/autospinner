@@ -93,6 +93,7 @@ ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally;
              'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
 BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye badge whose colour vote is not sure (phone/badge-runes.js)
 BADGE_BOARD_MIN = 20   # work order 89: a board with this many accepted eye-badge cells is a badge board (the ones seen had 28 of 30)
+END_SPILL_RED = 0.03   # work order 96: the share of a neighbour of END that may be red outside the END sparks (the fire hazard has 0.06 and more)
 SHOCKED_MAX = 12   # work order 89: 8 shocked cells were seen (諸神 W2); the limit has headroom
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
@@ -330,10 +331,33 @@ def _no_badges():
     return badge_kind.NONE
 
 
+def end_spill_explained(frame, end, cells, position_cells=()):
+    """Work order 96 (item 2): {cell: (colour name, vote share)} of the cells next to the END mark that the reader flags with a lone `$` (`Light$`) only because the red END sparks spill over
+    the border (2026-12-17: m5 w2o, w4i). The reader's fire-hazard test counts spark pixels on a Light rune. A cell is explained when ALL hold: an END spark (a sliver that points at the END
+    cell) has its centre in it; the reader's flag is the lone `$` of the colour that it names; the cell shows no shock (white test or lightning) and no position bracket; it has no bright red
+    outside the sparks (at most END_SPILL_RED of its pixels: a fire hazard has 0.06 and more, a Fire rune 0.4); and read with the sparks painted out (marks.end_neighbour_colour: 85 percent of
+    the hue vote) its colour is confident and the one that the label names. The caller compares the colour with the plan's letter."""
+    import marks
+    labels = {(x, y): label for x, y, label in cells}
+    candidates = sorted(c for c in marks.spill_cells(frame, end) if re.fullmatch(r'[A-Za-z]+\$', labels.get(c, '')))
+    if not candidates:
+        return {}
+    shocked = marks.find_shocked(frame) | marks.halo_cells(frame)
+    out = {}
+    for cell in candidates:
+        if cell in shocked or cell in position_cells:
+            continue
+        colour, share = marks.end_neighbour_colour(frame, end, cell)
+        if colour is None or labels[cell][:-1] != colour or marks.spill_red(frame, end, cell) > END_SPILL_RED:
+            continue
+        out[cell] = (colour, share)
+    return out
+
+
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None, shocked_series=()):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -354,6 +378,10 @@ class PreTouch:
         self.badge_last = None
         self.go_end_cells = set()   # work order 89: the GO cell and the cells around the END mark seen in any capture of this gate (kept out of the badge comparison)
         self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
+        # Work order 96 (item 1): extra captures (0.25 s apart, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
+        # is proven shocked although a single capture may hide the lightning or the wash; it still may not be entered and the other checks of _shocked stay.
+        self.shocked_series = tuple(shocked_series)
+        self.shocked_proven = None   # the cells proven by the series, read once
         self.badge_now = {}
         self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
         # Work order 93 (item 3): a move that starts on a PORTRAIT (起動浮標; drag.py --start-portrait N). The finger goes down on the portrait of slot N and into the top cell of column N-1;
@@ -434,13 +462,18 @@ class PreTouch:
             for cell, tag in ((found.go, True), (found.end, False)):
                 if trust and not tag and self._badge_says(frame, cell):
                     continue   # the END sparks make the hue reading of marks.py unreliable (Water read as Light); the badge reading of the cell agrees with the plan colour
-                self._colour_agrees(frame, cell, tag=tag, plan_trust=trust)
+                if tag:
+                    self._colour_agrees(frame, cell, tag=tag, plan_trust=trust)
+                else:
+                    self._end_cell_agrees(frame, cell, trust)
             known |= {found.go, found.end}
+            known |= self._end_neighbours(frame, found.end, cells)   # work order 96: the cells that the END sparks spill on
         frozen_now = self._frozen_seen(seen)   # a frozen rune plays as nothing (never dissolves): its base colour is not needed under a skull
         for cell in (flagged & found.skulls) - frozen_now:
             self._colour_agrees(frame, cell, skull=True)
             known.add(cell)
         known |= self._badges(frame, found, flagged, seen)   # work order 85: the eye badge (race_badge): the base colour, no per-pixel answer, nothing else on the cell
+        known |= self._symbol_boards(frame, flagged)   # work order 96 (item 4): a black-and-white board and the cells under the dragon glow, read by their symbols
         known |= self._enhanced(frame, flagged)
         known |= self._frozen(seen, flagged)
         known |= self._iced(frame, seen, flagged, found)  # work order 77: partly iced runes (凍結) play as their base colour
@@ -527,6 +560,14 @@ class PreTouch:
                 unsure = dict(badges.unsure)
                 self._note(f'buoy move, dimmed board: {len(dim_spots)} badge cell(s) accepted as the plan colour (the dimming is the only reason of the refusal and the plan letter is the best candidate of the vote): '
                            + ' '.join(f'{x},{y}' for x, y in sorted(dim_spots, key=lambda c: (c[1], c[0]))))
+        # Work order 96 (item 3, the unsure badge cell): see _resolve_unsure_badges.
+        resolved = self._resolve_unsure_badges(frame, found, badges, unsure)
+        symbol_decided = set()
+        if resolved:
+            badges = badges._replace(accepted={**badges.accepted, **resolved}, refused={c: v for c, v in badges.refused.items() if c not in resolved},
+                                     unsure={c: v for c, v in unsure.items() if c not in resolved})
+            accepted, unsure = set(badges.accepted), dict(badges.unsure)
+        symbol_decided = set(resolved)
         # Work order 89: a cell inside yellow position brackets is a known mark (state position, judged by _position with the plan colour). The brackets pulse and take
         # the badge reading with them (accepted in one capture, a colour vote of 0.63 in the next: 為歌姬獻上喝采 W1 m90, 諸神 W9 m44), so such a cell is no part of the
         # comparison between the captures and a refusal of its badge reading is not raised here. A position cell seen in ANY capture of this gate stays out of both.
@@ -611,7 +652,7 @@ class PreTouch:
             # refused, as before). The marks that known_marks judges only on a cell that the reader FLAGGED are not covered by the badge rule: the no-entry sign and the lock glow
             # refuse here; the Pandora skull is checked here the way known_marks checks a flagged skull (the plan colour must be the colour under it).
             marks_here = [name for name, cells in (('no-entry sign', found.noentry), ('lock glow', found.locked)) if cell in cells]
-            labels = [label for x, y, label in self._flagged if (x, y) == cell]
+            labels = [label for x, y, label in self._flagged if (x, y) == cell and not (cell in symbol_decided and label.startswith('Badge?'))]   # work order 96: the reader's own `Badge?A/B` is what the symbol decided
             other = marks_here + [f'the reader flags it as {label}' for label in labels]
             if other:
                 raise Refused(f'The eye-badge rune at {cell[0]},{cell[1]} carries another mark ({", ".join(other)}): the rule for the badge does not cover it. No touch. '
@@ -837,10 +878,21 @@ class PreTouch:
             raise Refused(f'{len(self.shocked)} shocked cells named, at most {SHOCKED_MAX}. No touch.')
         seen = marks.find_shocked(frame)
         scores = marks.shock_scores(frame)
-        lacking = [c for c in self.shocked if c not in seen]
+        named = marks.shocked_named(frame, list(self.shocked))   # one frame: the white test only (review 96 round 1: the lightning proves a cell only over a series)
+        proven = set()
+        if self.shocked_series:
+            self._series_on_this_board(frame)   # every capture of the series is the board of THIS frame (else Refused)
+            if self.shocked_proven is None:
+                self.shocked_proven = marks.series_proven(marks.shocked_series(self.shocked_series, list(self.shocked)))
+            proven = self.shocked_proven
+        lacking = [c for c in self.shocked if c not in named and c not in proven]
         if lacking:
-            raise Refused('Named as shocked but not recognised as shocked on this frame: ' + '; '.join(f'{x},{y} (white {scores[x, y][0]:.2f}, blue {scores[x, y][1]:.2f})' for x, y in lacking)
-                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}. Unknown animation stays refused. No touch.')
+            halo = marks.halo_scores(frame)
+            raise Refused('Named as shocked but not recognised as shocked on this frame: ' + '; '.join(
+                f'{x},{y} (white {scores[x, y][0]:.2f}, blue {scores[x, y][1]:.2f}, lightning {halo[x, y][0]:.2f} in {halo[x, y][1]} corners)' for x, y in lacking)
+                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}. '
+                          + 'A series of 6 to 8 captures of this board (drag.py --shocked-series, taken in this run after the last move) proves a cell by its lightning: '
+                          + f'{marks.SHOCK_ARC_SHARE} of the corner zone in {marks.SHOCK_ARC_CORNERS} corners on half of them. Unknown animation stays refused. No touch.')
         unnamed = sorted(seen - set(self.shocked), key=lambda c: (c[1], c[0]))
         if unnamed:
             raise Refused('Cells that look shocked and are not named: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + '. Name them with --shocked ONLY when the picture shows a shocked rune there; a white beam or outline can look like it: then HAND. No touch.')
@@ -849,8 +901,26 @@ class PreTouch:
             if entered:
                 raise Refused('The route enters shocked cell(s) ' + ' '.join(f'{x},{y}' for x, y in entered) + ' (a touch on a shocked rune stops the move). No touch.')
         self._note('shocked cells ' + ' '.join(f'{x},{y}' for x, y in sorted(self.shocked, key=lambda c: (c[1], c[0])))
-                   + ': named by the plan, each looks shocked (white with blue lightning), the route enters none of them; they flicker and are left out of the board comparison')
+                   + ': named by the plan, each looks shocked (white with blue lightning'
+                   + ''.join(f'; {x},{y} by its lightning only' for (x, y), how in sorted(named.items(), key=lambda kv: (kv[0][1], kv[0][0])) if how == 'halo')
+                   + ''.join(f'; {x},{y} proven by a series of {len(self.shocked_series)} captures' for (x, y) in sorted(proven & (set(self.shocked) - set(named)), key=lambda c: (c[1], c[0])))
+                   + '), the route enters none of them; they flicker and are left out of the board comparison')
         return set(self.shocked)
+
+    def _series_on_this_board(self, frame):
+        """Review 96 round 1 (M): the captures of --shocked-series must be of the board that is played. Every capture equals this frame on every cell that is not named (the tolerant
+        compare of the gate, the named cells left out); one that does not is Refused with the cells (a series of another move or another board proves nothing). Fails closed: a frame that
+        cannot be compared refuses too."""
+        import drag
+        small = _small(frame)
+        for number, capture in enumerate(self.shocked_series, 1):
+            try:
+                changed = drag.changed_cells(drag.board(small), drag.board(capture), tuple(self.shocked))
+            except (ValueError, drag.GuardRefusal, cv2_error()) as error:
+                raise Refused(f'Shocked series: capture {number} cannot be compared with the board ({error}). No touch.') from error
+            if changed:
+                raise Refused(f'Shocked series: capture {number} of {len(self.shocked_series)} is not of the board that is played (cells that are not named differ: '
+                              + ' '.join(f'{x},{y}' for x, y in sorted(changed, key=lambda c: (c[1], c[0]))[:8]) + '). Take the series again in this run, after the last move, of the same board. No touch.')
 
     def _position(self, frame, found, flagged, seen):
         """Work order 77: accept the runes inside yellow position brackets (state position): the user's answer (handling normal) exists and the plan's colour
@@ -1032,6 +1102,124 @@ class PreTouch:
         batch = first_batch(self.plan_text)
         return self.route is not None and batch is not None and cell not in self.route and cell not in batch
 
+    def _resolve_unsure_badges(self, frame, found, badges, unsure):
+        """Work order 96 (item 3, issue #65): a badge cell that the colour vote cannot decide (`Badge?Heart/Fire`, `Badge?Heart/Light`) is decided by its SYMBOL when the picture of the rune body
+        names one of the two candidates (symbol_runes: a heart is a Heart whatever the glow does to its hue). Arena 2026-12-17, team 1-28, butterfly badges: b1 W1 2,1 (a Heart: its red glow at the
+        bottom edge made 6 spike runs, `END mark`, and split the vote Heart/Fire) and b1 W5 5,0 under the gold border of a shape outline (best colour Heart 0.70 of the votes, need 0.7).
+        A cell is decided when ALL hold: the reader's only label on it is `Badge?A/B`; the reason is a colour vote (`best colour ...`, `second colour ...`) or the END spikes on a board with no GO
+        tag and no spark sliver pointing at the cell (the glow of a Heart, not the END mark); the symbol reading is confident (similarity 0.6, margin 0.25) and is one of the two candidates.
+        A symbol that names another colour, a reading that is not confident and every other reason (a glow, a skull, a GO or END mark that is really there) keep the cell unsure. Returns
+        {cell: letter} (the cell is then an accepted badge colour, the plan's letter must equal it).
+        The behaviour rule for a cell that stays unsure (symbol not confident): the typed letter of the plan stands ONLY when it is one of the two candidates AND the plan proves that the cell
+        is not on the route and not in the first-batch clear (`_off_plan`), AND the symbol, if it reads, does not name another colour. The first batch is what the shields and the damage of
+        the wave depend on; a cell that is not part of it cannot change that. (Both arena cells of 2026-12-17 were in the first batch: the symbol decides them, not this rule. Replay-proven only.)"""
+        import symbol_runes
+        sys.path.insert(0, str(PHONE/'tools'))
+        import badge_kind
+        import marks
+        out = {}
+        labels = {}
+        for x, y, label in self._flagged:
+            labels.setdefault((x, y), []).append(label)
+        for cell, (names, why) in sorted({**unsure, **badges.refused}.items(), key=lambda t: (t[0][1], t[0][0])):
+            if labels.get(cell) != [f'Badge?{names}'] or cell in self.replaced or cell in set(found.position) or cell in self.position_cells:
+                continue   # a cell inside position brackets keeps its own rule (work order 93: the m150 and m170 replays stay refused; no phone case for the symbol there)
+            by_vote = re.match(r'(best|second) colour ', why) is not None
+            by_spikes = 'END mark' in why and found.go is None and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN
+            if not (by_vote or by_spikes):
+                continue
+            candidates = [n for n in names.split('/')]
+            letters = {badge_kind.LETTER.get(n) for n in candidates}
+            symbol, sim, margin = symbol_runes.read_symbol(frame, *cell)
+            if symbol is not None and symbol_runes.NAME_LETTER[symbol] in letters:
+                out[cell] = symbol_runes.NAME_LETTER[symbol]
+                self._note(f'cell {cell[0]},{cell[1]}: eye badge, the colour vote could not decide {names} ({why}); the symbol in the middle of the rune is {symbol} '
+                           f'(similarity {sim:.2f}, margin {margin:.2f}), one of the two candidates: it plays as {symbol}')
+                continue
+            planned = self.letters.get(cell)
+            if symbol is None and planned in letters and self._off_plan(cell):
+                out[cell] = planned
+                self._note(f'cell {cell[0]},{cell[1]}: eye badge, {names} not decided by the vote or the symbol; the typed letter {planned} is one of the two candidates and the plan proves that the cell '
+                           f'is not on the route and not in the first-batch clear: it stands')
+        return out
+
+    def _symbol_boards(self, frame, flagged):
+        """Work order 96 (item 4, issue #65). Two boards that the colour reader cannot read, read by their SYMBOLS (symbol_runes.py):
+        (a) a BLACK-AND-WHITE board (幽閉空間: the reader calls every cell Hurricane): accepted only when EVERY one of the 30 cells is read by its symbol with confidence (similarity 0.6, margin
+        0.25) AND the plan carries a typed board (BOARD_ROW) whose 30 letters equal the symbols. A letter that differs from a confident symbol is refused and named (the typed board is checked
+        cell by cell). A cell that does not read keeps the old refusal for the whole board.
+        (b) cells under the full glow of the DRAGON badge (every cell of the board has the dragon emblem; the reader flags the glow `Water^`): a flagged cell whose colour is confident (the symbol,
+        else the hue vote without the corner of the badge) needs no user answer. Cells that do not read (a pale Water gem under the white wash) stay flagged and are judged as before. On such a board
+        a typed letter that differs from a confident reading is refused, flagged cell or not (2026-12-17: a Dark typed as Heart at 5,1 went into a move).
+        Returns the flagged cells that are explained."""
+        import symbol_runes
+        known = set()
+        flagged_cells = set(flagged)
+        labels = {(x, y): label for x, y, label in self._flagged}
+        mono = symbol_runes.monochrome_board(frame)
+        if mono is not None:
+            unread = sorted(c for c, (name, _, _) in mono.items() if name is None)
+            if unread or not self.letters:
+                return known   # not every cell reads, or no typed board to check: the old refusal (named cells, Hurricane) stands
+            wrong = sorted(c for c, (name, _, _) in mono.items() if self.letters.get(c) != symbol_runes.NAME_LETTER[name])
+            if wrong:
+                raise Refused('Black-and-white board: the typed board disagrees with the symbols at ' + '; '.join(
+                    f'{x},{y} (typed {self.letters.get((x, y))}, symbol {mono[x, y][0]} {mono[x, y][1]:.2f})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
+            known |= flagged_cells
+            self._note('black-and-white board (幽閉空間): all 30 cells read by their symbols (lowest similarity '
+                       f'{min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}) and the typed board agrees on every cell; the reader labels ({len(flagged_cells)} cells) are not used')
+            return known
+        glow = symbol_runes.dragon_board(frame)
+        if glow is None:
+            return known
+        confident = {c: name for c, (name, how) in glow.items() if name}
+        wrong = sorted(c for c, name in confident.items() if self.letters.get(c) is not None and self.letters[c] != symbol_runes.NAME_LETTER[name])
+        if wrong:
+            raise Refused('Dragon-enhanced board: the typed board disagrees with the reading at ' + '; '.join(
+                f'{x},{y} (typed {self.letters[x, y]}, read {confident[x, y]} by {glow[x, y][1]})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
+        explained = {c for c in flagged_cells if c in confident and re.fullmatch(r'[A-Za-z]+\^', labels[c])}
+        if explained:
+            known |= explained
+            self._note(f'dragon-enhanced board: {len(explained)} flagged cell(s) are the glow of the dragon badge, read by their symbol or hue ({len(confident)} of 30 cells read): '
+                       + ' '.join(f'{x},{y}' for x, y in sorted(explained, key=lambda c: (c[1], c[0]))) + '; no user answer needed' + ('; the typed board agrees on every cell that reads' if self.letters else '; the plan has no typed board to compare'))
+        return known
+
+    def _end_cell_agrees(self, frame, cell, trust):
+        """Work order 96 (item 2), review 96 round 1: the END cell. The colour under the sparks is the hue VOTE of the frame with the sparks painted out, else the SYMBOL of the rune, else the old
+        median hue (marks.end_colour; a vote and a symbol that differ are no answer and refuse). The typed letter alone never names the colour. A cell that reads nothing keeps the old rules
+        (a badge board: the plan colour stands: `_colour_agrees`)."""
+        import marks
+        name, how = marks.end_colour(frame, cell, self.letters, skull=cell in marks.analyse(frame).skulls)
+        if name is None and how.startswith('conflict'):
+            raise Refused(f'The colour under the END mark at {cell} is not sure ({how}). No touch.')
+        if name is None:
+            try:
+                self._colour_agrees(frame, cell, tag=False, plan_trust=trust)   # the old rules (a badge board: the plan colour stands; a cell off the plan)
+                return
+            except Refused as error:
+                if 'not readable' not in str(error):
+                    raise
+                raise Refused(f'{error} (read again with the END sparks painted out: {how})') from error
+        planned = self.letters.get(cell)
+        if planned is not None and planned != marks.LETTERS[name]:
+            raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {name} ({how}). No touch.')
+        if how == 'symbol':
+            self._note(f'cell {cell[0]},{cell[1]}: END mark, the colour under the sparks is {name}, read by the symbol of the rune (no hue vote is possible on this rune)')
+
+    def _end_neighbours(self, frame, end, cells):
+        """Work order 96 (item 2): the cells that the END sparks spill on and that the reader flags with a lone `$` are known when `end_spill_explained` says so (see there); a plan letter
+        that differs from the colour read is refused. Returns the cells explained."""
+        import marks
+        explained = end_spill_explained(frame, end, cells, position_cells=self.position_cells)
+        for cell, (colour, share) in explained.items():
+            planned = self.letters.get(cell)
+            if planned is not None and planned != marks.LETTERS[colour]:
+                raise Refused(f'The plan has {planned} at {cell} but the rune next to the END mark is {colour} (read with the sparks painted out). No touch.')
+            label = next(l for x, y, l in cells if (x, y) == cell)
+            self._note(f'cell {cell[0]},{cell[1]}: the flag {label} is the END sparks spilling over from {end[0]},{end[1]}; read with the sparks painted out it is {colour} '
+                       f'(vote {share:.2f}) and the plan has {planned or "no letter"}')
+        return set(explained)
+
     def _badge_says(self, frame, cell):
         """Work order 89: True when the badge reader's reading of CELL agrees with the plan's letter: an accepted badge colour equal to it, or a refused or unsure reading
         whose candidates include it. Refused (Refused) when an accepted badge colour differs. False when the reader says nothing about the cell or the plan has no letter."""
@@ -1057,6 +1245,8 @@ class PreTouch:
     def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False, iced=False, plan_trust=False):
         import marks
         seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow, iced=iced)
+        if seen is None and tag:
+            seen = marks.read_cell(frame, *cell)[0]   # work order 96: the GO tag hides part of the rune; the hue vote (85 percent) of the rest still names the colour (m400: Water 0.94)
         if seen is None and plan_trust and self.letters.get(cell) is not None:
             # Work order 89 (item 6): the GO tag (or the END sparks) hides the colour of a badge rune, and the reader cannot give it. On a badge board whose other cells the reader
             # accepted, and with GO, END and the route checked above, the plan's colour for this cell stands. The commander's rows (b/m37.ref.png: all Water, GO 4,3, END 4,0)

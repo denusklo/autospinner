@@ -24,7 +24,7 @@ runs `python watchdog.py --register` (no argument: its own $HERDR_PANE_ID) and t
 WHEN THE COMMANDER IS NOT REACHABLE (the pane cannot be found, or `agent prompt` fails) 3 polls in a row, the watchdog says so where the user looks: the file DIR/ALERT.txt and a
 herdr notification (`herdr notification show`, sound request); again every 30 failed polls; the file is removed when a prompt arrives. The reports stay pending meanwhile.
 
-Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 40] [--settle 20] [--lines 20] [--long-min 20] [--repeat-min 10] [--prefix w1:] [--once] [--register]
+Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 10] [--settle 10] [--lines 20] [--long-min 20] [--repeat-min 10] [--prefix w1:] [--once] [--register]
 Stop:    touch DIR/STOP      (watchdog.sh removes it at start)
 State:   DIR/state.json (per pane: last state, last reported text hash, long-command step, the repeat), DIR/commander.json, DIR/ALERT.txt, DIR/log.txt (messages), DIR/debug.txt.
 Install: see docs/shared-harness/watchdog/README.md. Tests: test_watchdog.py (a fake Herdr, no herdr needed).
@@ -138,7 +138,7 @@ def register(directory, herdr, pane):
 
 
 class Watchdog:
-    def __init__(self, me, herdr, directory, *, prefix='w1:', lines=20, settle=20.0, long_min=20, repeat_min=10, sleep=time.sleep, clock=time.time):
+    def __init__(self, me, herdr, directory, *, prefix='w1:', lines=20, settle=10.0, long_min=20, repeat_min=10, sleep=time.sleep, clock=time.time):
         self.me, self.herdr, self.dir = me, herdr, Path(directory)
         self.prefix, self.lines, self.settle, self.long_min, self.repeat_min = prefix, lines, settle, long_min, repeat_min
         self.sleep, self.clock = sleep, clock
@@ -342,8 +342,8 @@ def main(argv=None, herdr=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('me', nargs='?', help='pane id of the commander (never reported), for example w1:pS; default: $HERDR_PANE_ID, the pane that starts the watchdog')
     p.add_argument('--dir', default=os.environ.get('WATCHDOG_DIR', 'C:/tmp/watchdog'))
-    p.add_argument('--interval', type=float, default=40.0, help='seconds between two polls')
-    p.add_argument('--settle', type=float, default=20.0, help='seconds to wait before a stop or a text change is believed')
+    p.add_argument('--interval', type=float, default=10.0, help='seconds between two polls')
+    p.add_argument('--settle', type=float, default=10.0, help='seconds to wait before a stop or a text change is believed')
     p.add_argument('--lines', type=int, default=20, help='last N visible lines that the text hash covers')
     p.add_argument('--long-min', type=int, default=20)
     p.add_argument('--repeat-min', type=int, default=10, help='minutes after which an unanswered report is repeated once (0 = never)')

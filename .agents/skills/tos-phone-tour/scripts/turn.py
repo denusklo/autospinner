@@ -1119,10 +1119,11 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         flagged = special_cells.inspect(frame) or []
     except special_cells.Refused:
         return {}, []   # the planning run reports it
+    spill, spill_lines = end_spill_marks(frame, flagged)   # work order 96: the cells that the END sparks spill on (`Light$`) play as their colour
     read_as = {(x, y): label for x, y, label in flagged if label.endswith('^') and label[:-1] in special_cells.PLAIN}
     candidates = sorted(read_as)
     if not candidates:
-        return {}, []
+        return spill, spill_lines
     cells = tiles(drag.board(frame))
     framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
     resolved = enhanced_letters(framed, candidates)
@@ -1144,7 +1145,62 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         if said:
             out[(x, y)] = LETTER[said[1]]
             lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')
-    return out, lines
+    return {**out, **spill}, lines + spill_lines
+
+
+def symbol_exempt(frame):   # returns (exempt {cell: name}, lines, badge_cells decided by the symbol)
+    """Work order 96 (items 3 and 4): cells that the SYMBOL reader (symbol_runes.py) names, as {(x, y): colour name} and lines; mark_info puts them in `exempt` like the cells under a GO tag
+    (the solver gets them as `--mark-cells`, ordinary() does not compare them with the gallery):
+    (a) a black-and-white board (幽閉空間) whose 30 cells ALL read by their symbols with confidence: all 30 cells;
+    (b) a board under the full glow of the dragon badge: the cells whose colour is confident (symbol or hue without the badge corner); the others stay as they are (a pale Water gem: the
+        board still stops on it);
+    (c) a `Badge?A/B` cell that the colour vote could not decide and whose symbol names one of the two candidates (special_cells._resolve_unsure_badges, the rule of the gate).
+    A cell that is already read by the reader as a plain colour is passed too (the readings agree or the cell is not read by the reader); the typed board of a hand plan is checked by the gate
+    (special_cells._symbol_boards)."""
+    import special_cells
+    import symbol_runes
+    framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
+    out, lines, decided = {}, [], set()
+    mono = symbol_runes.monochrome_board(framed)
+    if mono is not None:
+        if all(name for name, _, _ in mono.values()):
+            out = {cell: name for cell, (name, _, _) in mono.items()}
+            lines.append(f'black-and-white board: all 30 cells read by their symbols (lowest similarity {min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}), passed to the solver as their colours')
+        return out, lines, decided
+    glow = symbol_runes.dragon_board(framed)
+    if glow is not None:
+        for cell, (name, how) in glow.items():
+            if name:
+                out[cell] = name
+        lines.append(f'dragon-enhanced board: {len(out)} of 30 cells read under the glow (symbol or hue), passed to the solver as their colours')
+        return out, lines, decided
+    try:
+        flagged = special_cells.inspect(framed) or []
+    except special_cells.Refused:
+        return out, lines, decided
+    if isinstance(flagged, list) and any(label.startswith('Badge?') for _, _, label in flagged):
+        badges = special_cells.badges_of(framed)
+        pre = special_cells.PreTouch(None, review=None, inspector=lambda f: [], route=None, plan_text='')
+        pre._flagged = list(flagged)
+        for cell, letter in pre._resolve_unsure_badges(framed, marks.analyse(framed), badges, dict(getattr(badges, 'unsure', None) or {})).items():
+            out[cell] = next(n for n, l in marks.LETTERS.items() if l == letter)
+            decided.add(cell)
+        lines += list(pre.notes)
+    return out, lines, decided
+
+
+def end_spill_marks(frame, flagged):
+    """Work order 96 (item 2, issue #9 follow-up): with a GO and an END mark on the board the cells that the END sparks spill on and that the reader flags `Light$` (the fire-hazard test counts
+    spark pixels) play as the colour read with the sparks painted out (special_cells.end_spill_explained). Returns (marks {(x, y): letter}, lines)."""
+    import special_cells
+    found = marks.analyse(frame)
+    if not (found.go and found.end):
+        return {}, []
+    framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
+    explained = special_cells.end_spill_explained(framed, found.end, flagged)
+    return ({cell: marks.LETTERS[colour] for cell, (colour, _) in explained.items()},
+            [f'cell {x},{y}: the flag is the END sparks spilling over from {found.end[0]},{found.end[1]}; read with the sparks painted out it is {colour} (vote {share:.2f}), passed to the solver as {colour}'
+             for (x, y), (colour, share) in explained.items()])
 
 
 def frozen_marks(frame, review=None):
@@ -1453,8 +1509,11 @@ def mark_info(frame, user_flags=(), more=None):
     if found.go or found.end:
         if not (found.go and found.end):
             raise Stop('go_mark_without_end_mark' if found.go else 'end_mark_without_go_mark')
-        put(found.go, marks.base_colour(frame, *found.go, tag=True, skull=found.go in found.skulls))
-        put(found.end, marks.base_colour(frame, *found.end, skull=found.end in found.skulls))
+        go_name = marks.base_colour(frame, *found.go, tag=True, skull=found.go in found.skulls)
+        if go_name is None:
+            go_name = marks.read_cell(frame, *found.go)[0]   # work order 96: the hue vote of the rune around the tag (m400: Water 0.94)
+        put(found.go, go_name)
+        put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
         flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']
         info['route'] = (found.go, found.end)
     # A Pandora skull is NOT accepted here: the fast loop never plays a board with a skull (drag.py may, for a typed plan).
@@ -1474,6 +1533,13 @@ def mark_info(frame, user_flags=(), more=None):
             put(cell, name)
         flags.append('--avoid-clear=' + ','.join(sorted({LETTER[c] for c in found.locked.values()})))
         info['locked'] = sorted(found.locked)
+    sym, sym_lines, sym_badges = symbol_exempt(frame)   # work order 96: cells named by their symbols (black-and-white board, dragon glow, an unsure badge cell)
+    for cell, name in sym.items():
+        if exempt.get(cell, name) != name:
+            raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
+        exempt[cell] = name
+    info['notes'] += sym_lines
+    info['symbol_badges'] = sorted(sym_badges)   # review 96 round 1: the badge cells that the symbol decided (inspect_cells drops only THEIR entries of BADGE_REFUSED / BADGE_UNSURE)
     plain, notes, kinds = info_marks(frame, found)   # work order 77: iced runes (凍結) and runes inside position brackets play as their base colour
     for cell, name in plain.items():
         if exempt.get(cell, name) != name:
@@ -1486,6 +1552,19 @@ def mark_info(frame, user_flags=(), more=None):
     if exempt or info['plain']:
         flags.append('--mark-cells=' + '+'.join(f'{x},{y}:{LETTER[n]}' for (x, y), n in sorted({**exempt, **info['plain']}.items())))
     return dict(exempt=exempt, flags=flags, **info)
+
+
+def drop_symbol_badges(text, cells):
+    """Remove from the `[TOS] BADGE_REFUSED=` and `BADGE_UNSURE=` lines of the reader the ENTRIES (`x,y:A/B (why)`, joined by `; `) of the CELLS that the symbol decided; a line with no entry left
+    goes. Every other entry stays: the GO and END cells of a badge board, a lock or a no-entry cell keep the refusal of master (review 96 round 1, High)."""
+    def fix(match):
+        head, value, tail = match[1], match[2], match[3] or ''
+        entries = re.split(r'; (?=\d,\d:)', value)
+        keep = [e for e in entries if tuple(map(int, e.split(':', 1)[0].split(','))) not in cells]
+        if len(keep) == len(entries):
+            return match[0]
+        return f'{head}{"; ".join(keep)}{tail}' if keep else ''
+    return re.sub(r'^(\[TOS\] BADGE_(?:REFUSED|UNSURE)=)(.*?)( \(the old reading of the cell stays.*)?$', fix, text, flags=re.M).strip()
 
 
 def inspect_cells(frame, gallery, timeout, more=None):
@@ -1502,7 +1581,8 @@ def inspect_cells(frame, gallery, timeout, more=None):
         raise Stop('solver_timeout') from e
     text = proc.stdout.decode('utf-8').strip()
     check_position_cells(text, frame)
-    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS|BADGE_CELLS|BADGE_READ|OUTLINE_SEEN)=.*$', '', text, flags=re.M).strip()   # work order 77: POSITION_CELLS names the yellow brackets (information only); work order 85: BADGE_* name the eye-badge cells (the log of the one reader of the kind race_badge)
+    text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS|BADGE_CELLS|BADGE_READ|OUTLINE_SEEN)=.*$', '', text, flags=re.M).strip()
+    text = drop_symbol_badges(text, set(map(tuple, marked.get('symbol_badges', ()))))   # review 96 round 1: entry by entry, only the cells that the symbol decided; GO and END cells keep their refusal
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#+,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])

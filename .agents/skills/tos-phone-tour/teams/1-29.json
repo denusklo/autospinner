@@ -359,6 +359,16 @@
    "rule": "Never resend a launch move or a tap after a timeout; read the banner first.",
    "why": "taps=3/3 in the log is not proof that three launches fired (地獄級 m98).",
    "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+  },
+  {
+   "rule": "Never launch (攻略) on a bar where two enemies carry 亡命爆擊 70% and both die in that move.",
+   "why": "千變萬化的贋造魔女 W4, run 1, m398: one launch killed both 邦德思基, 2 x 70% of max HP, dead at full HP although 士道 had been cast (強減傷 and the no-death line do not stop it: the text has no 「無視意志」 but the loss came anyway). Kill them one at a time with normal attacks through their opposite shields.",
+   "source": "phone/screenshots/arena-task/RELIC-SHEETS-1216.md (W4 PROVEN DEADLY); HANDOVER-1217.md section 5"
+  },
+  {
+   "rule": "Never cast two actives from full HP under 開技消耗代價 (50 percent of MAX HP per cast); 鏖殺公 ignores the cost.",
+   "why": "Free test 2026-12-16: two casts from full left 1 HP.",
+   "source": "phone/screenshots/arena-task/HANDOVER-1216.md section 2 (frames relic9/B/32, relic9/B/37)"
   }
  ],
  "results": [
@@ -373,6 +383,12 @@
    "outcome": "cleared",
    "note": "零石通關, HP full throughout; one hand move (position frames).",
    "source": "phone/screenshots/arena-task/DIVA-HELL-REPORT.md"
+  },
+  {
+   "where": "千變萬化的贋造魔女 (2026-12-16 evening)",
+   "outcome": "cleared",
+   "note": "One free revive (回鍋 20 to 19, user-approved) after the W4 亡命爆擊 2 x 70% kill; +1 first-clear stone. 精靈之力的共鳴 Lv. 1 cleared the same evening (no first-clear stone). 二人一體的暴風之舞 cleared (+1). A count shield wanted exactly N: 30 runes against 23 gave 7 counters (m361).",
+   "source": "phone/screenshots/arena-task/HANDOVER-1217.md section 2; RELIC-SHEETS-1216.md"
   }
  ],
  "engine": {

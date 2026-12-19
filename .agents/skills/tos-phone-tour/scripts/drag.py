@@ -321,7 +321,7 @@ def capture_reference(adb, out, deadline=None):
         dest.write(raw)
 
 
-USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--overlay frost|burn|grid] [--start-portrait N]   one guarded drag, sent at most once
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--shocked-series "REF REF ..."] [--overlay frost|burn|grid] [--start-portrait N]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
@@ -378,6 +378,49 @@ def take_shocked_option(args):
     if len(set(tokens)) != len(tokens):
         raise ValueError('Duplicate shocked cell.')
     return args[:i] + args[i + 2:], tuple(tuple(map(int, token.split(','))) for token in tokens)
+
+
+def take_shocked_series_option(args):
+    """--shocked-series "REF REF ..." (work order 96): 4 to 8 more captures of the same board (`--capture-ref OUT.raw`, 0.25 s apart, no touch) that prove the cells named by --shocked
+    when one capture hides the lightning or the wash. Needs --shocked. Returns (args without the option, list of frames' paths)."""
+    if '--shocked-series' not in args:
+        return args, ()
+    i = args.index('--shocked-series')
+    if args.count('--shocked-series') != 1 or i + 1 == len(args):
+        raise ValueError('Use --shocked-series once with one quoted list of capture files.')
+    paths = str(args[i + 1]).split()
+    if not 4 <= len(paths) <= 8:
+        raise ValueError('List 4 to 8 captures for --shocked-series (6 to 8 are asked for, 0.25 s apart).')
+    for name in paths:
+        if not Path(name).is_file():
+            raise ValueError(f'No such capture: {name}')
+    return args[:i] + args[i + 2:], tuple(paths)
+
+
+def check_series_fresh(run, ref, paths):
+    """Review 96 round 1 (M), fails closed: the captures of --shocked-series must be taken in THIS run: inside the run folder, not older than the reference capture minus 10 minutes, newer than the end
+    of the last move of the run (the newest `.post.raw`), and not in the future. A file that fails is a ValueError (no touch). The board itself is compared by the gate (PreTouch._series_on_this_board)."""
+    run = Path(run).resolve()
+    newest_move = max([p.stat().st_mtime for p in run.glob('*.post.raw')] or [0.0])
+    ref_time = Path(ref).stat().st_mtime if Path(ref).is_file() else None
+    now = time.time()
+    for name in paths:
+        path = Path(name).resolve()
+        if run not in path.parents:
+            raise ValueError(f'Shocked series: {name} is not in the run folder {run}. Take the series in this run. No touch.')
+        when = path.stat().st_mtime
+        if when <= newest_move:
+            raise ValueError(f'Shocked series: {name} is older than the last move of this run. Take the series again after the last move. No touch.')
+        if ref_time is not None and when < ref_time - 600:
+            raise ValueError(f'Shocked series: {name} is more than 10 minutes older than the reference capture. No touch.')
+        if when > now + 5:
+            raise ValueError(f'Shocked series: {name} has a time in the future. No touch.')
+
+
+def load_series(paths):
+    """The captures of --shocked-series as 540x1170 BGR frames."""
+    import shock_colour
+    return tuple(shock_colour.load(p) for p in paths)
 
 
 def take_start_portrait_option(args):
@@ -870,6 +913,43 @@ def end_reason(before_raw, after_raw, reader=None):
     return None
 
 
+# Work order 96 (item 5, issue #66): about half of the drags of 2026-12-17 ended exit 3 (ObservationExpired) although the move had landed: the 異空轉生 stage (one card, every rune carries all
+# attribute effects) dissolves and refills the board for 15 to 25 s, so the board never held still for STABLE_SECONDS and no result screen or new wave followed (24 of 24 uncertain drags of
+# yz-1217 and 1 of pot-1217 were that; the commander looked at the phone each time and the turn had been played: the HP and the board had moved). The cases: the observation saw the board
+# CHANGE and go on changing (samples 11 to 20, changed=True, stable_s=0 in every audit line), the window ended during a capture (20 of 25), with no stable board (4) or by the screen check (1),
+# and the last frame differs from the gate frame in 15 to 29 of the 30 cells. A touch that did not play leaves the board as it was; only a played move makes a dissolve. So a last frame that
+# (a) is a battle screen (not a dialog, not a dimmed or unreadable screen), (b) differs from the frame before the move in at least DISSOLVE_MIN_CELLS cells (tolerant compare, the named animated
+# cells left out) and (c) came from an observation that saw the change and no stable board over at least DISSOLVE_MIN_SAMPLES samples is positive evidence that the move was played: exit 0
+# with the reason, the same way as the evidence of work order 63. Nothing else changes: a board that changed in a few cells, a screen that cannot be read, a dialog and a window with
+# fewer samples stay exit 3 (the true unknown), and no path of the tool ever resends a move.
+DISSOLVE_MIN_CELLS = 12
+DISSOLVE_MIN_SAMPLES = 6
+
+
+def dissolve_reason(before_raw, after_raw, attempt, animated=(), reader=None):
+    """The reason text when the last frame after the release shows a dissolve in progress (see above), else None. BEFORE_RAW is the gate frame, AFTER_RAW the last frame after the release.
+    Reads only."""
+    if not (attempt.saw_change and attempt.samples >= DISSOLVE_MIN_SAMPLES and attempt.stable_s < STABLE_SECONDS):
+        return None
+    import screen
+    import status
+    import turn
+    before, after = raw_frame(before_raw), raw_frame(after_raw)
+    import marks
+    if marks.find_overlays(before):   # review 96 round 1 (L): an overlay (frost, burn, grid) changes cells without a move
+        return None
+    try:
+        changed = changed_cells(board(before), board(after), animated)
+    except GuardRefusal:   # a uniform board (a black screen) cannot be compared: no evidence
+        return None
+    if len(changed) < DISSOLVE_MIN_CELLS:
+        return None
+    if status.screen_state(turn.scan(after, reader or screen.engine())) != 'battle':
+        return None
+    return (f'the board differs from the frame before the move in {len(changed)} of 30 cells and was still changing when the window ended '
+            f'({attempt.samples} samples, no stable board): a dissolve and refill in progress')
+
+
 def png_board_digest(native):
     import cv2
     rgba = cv2.cvtColor(board(native, archive=True), cv2.COLOR_BGR2RGBA)
@@ -1355,10 +1435,13 @@ def main(args):
         return 0
     args, animated = take_animated_option(args)
     args, shocked = take_shocked_option(args)
+    args, series_paths = take_shocked_series_option(args)
+    if series_paths and not shocked:
+        raise ValueError('--shocked-series proves the cells of --shocked: name them. No touch.')
     args, overlay = take_overlay_option(args)
     args, start_portrait = take_start_portrait_option(args)
-    if (overlay or start_portrait) and args[:1] in (['--tap-test'], ['--gate-test'], ['--route-timing'], ['--plan-test'], ['--pacer-test'], ['--capture-ref']):
-        raise ValueError('--overlay and --start-portrait belong to the live drag only (RUN FAST_REF PLAN); this dry mode would ignore them. No touch.')   # review 93 round 1 (L)
+    if (overlay or start_portrait or series_paths) and args[:1] in (['--tap-test'], ['--gate-test'], ['--route-timing'], ['--plan-test'], ['--pacer-test'], ['--capture-ref']):
+        raise ValueError('--overlay, --start-portrait and --shocked-series belong to the live drag only (RUN FAST_REF PLAN); this dry mode would ignore them. No touch.')   # review 93 round 1 (L)
     if animated and shocked:
         raise ValueError('Use --animated (unknown animation) or --shocked (the picture proves it), not both: up to 18 cells would be out of the board comparison.')
     if set(animated) & set(shocked):
@@ -1435,8 +1518,10 @@ def main(args):
     reference = read_board(ref)
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
+    if series_paths:
+        check_series_fresh(run, ref, series_paths)
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait)
+    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else ())
 
 
 def touch_route_fits_move_time(adb, path, profile=None):
@@ -1451,7 +1536,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
 
 
-def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None):
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None, shocked_series=()):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -1478,7 +1563,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             start_portrait_plan(plan_text, start_portrait, path)   # before any frame is read: the plan must be a portrait-start plan
             record(log, f'{gate.name} | start on the portrait of slot {start_portrait}: touch-down at x={PORTRAIT_X(start_portrait)}, straight down into {tuple(path[0])}, then the plan path')
         keep = overlay_compare_cells(plan_text, path) if overlay else None
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep)
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep, shocked_series=shocked_series)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:
@@ -1518,6 +1603,11 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             ended = end_reason(gate.read_bytes(), attempt.last_raw) if attempt.last_raw and gate.is_file() else None
         except (Exception, KeyboardInterrupt) as error:   # a failed read leaves the outcome uncertain (exit 3)
             audit_warning(log, f'{gate.name}: end evidence not read: {type(error).__name__}: {error}')
+        if not ended:
+            try:   # work order 96: a dissolve in progress is evidence too (the board kept changing; a touch that did not play leaves the board as it was)
+                ended = dissolve_reason(gate.read_bytes(), attempt.last_raw, attempt, tuple(animated)) if attempt.last_raw and gate.is_file() else None
+            except (Exception, KeyboardInterrupt) as error:
+                audit_warning(log, f'{gate.name}: dissolve evidence not read: {type(error).__name__}: {error}')
         if ended:
             attempt.confirmed = True
             attempt.end_reason = ended

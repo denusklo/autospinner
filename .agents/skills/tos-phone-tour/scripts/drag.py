@@ -321,7 +321,7 @@ def capture_reference(adb, out, deadline=None):
         dest.write(raw)
 
 
-USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--overlay frost|burn|grid] [--start-portrait N]   one guarded drag, sent at most once
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--shocked-series "REF REF ..."] [--overlay frost|burn|grid] [--start-portrait N]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
@@ -378,6 +378,29 @@ def take_shocked_option(args):
     if len(set(tokens)) != len(tokens):
         raise ValueError('Duplicate shocked cell.')
     return args[:i] + args[i + 2:], tuple(tuple(map(int, token.split(','))) for token in tokens)
+
+
+def take_shocked_series_option(args):
+    """--shocked-series "REF REF ..." (work order 96): 4 to 8 more captures of the same board (`--capture-ref OUT.raw`, 0.25 s apart, no touch) that prove the cells named by --shocked
+    when one capture hides the lightning or the wash. Needs --shocked. Returns (args without the option, list of frames' paths)."""
+    if '--shocked-series' not in args:
+        return args, ()
+    i = args.index('--shocked-series')
+    if args.count('--shocked-series') != 1 or i + 1 == len(args):
+        raise ValueError('Use --shocked-series once with one quoted list of capture files.')
+    paths = str(args[i + 1]).split()
+    if not 4 <= len(paths) <= 8:
+        raise ValueError('List 4 to 8 captures for --shocked-series (6 to 8 are asked for, 0.25 s apart).')
+    for name in paths:
+        if not Path(name).is_file():
+            raise ValueError(f'No such capture: {name}')
+    return args[:i] + args[i + 2:], tuple(paths)
+
+
+def load_series(paths):
+    """The captures of --shocked-series as 540x1170 BGR frames."""
+    import shock_colour
+    return tuple(shock_colour.load(p) for p in paths)
 
 
 def take_start_portrait_option(args):
@@ -1355,10 +1378,13 @@ def main(args):
         return 0
     args, animated = take_animated_option(args)
     args, shocked = take_shocked_option(args)
+    args, series_paths = take_shocked_series_option(args)
+    if series_paths and not shocked:
+        raise ValueError('--shocked-series proves the cells of --shocked: name them. No touch.')
     args, overlay = take_overlay_option(args)
     args, start_portrait = take_start_portrait_option(args)
-    if (overlay or start_portrait) and args[:1] in (['--tap-test'], ['--gate-test'], ['--route-timing'], ['--plan-test'], ['--pacer-test'], ['--capture-ref']):
-        raise ValueError('--overlay and --start-portrait belong to the live drag only (RUN FAST_REF PLAN); this dry mode would ignore them. No touch.')   # review 93 round 1 (L)
+    if (overlay or start_portrait or series_paths) and args[:1] in (['--tap-test'], ['--gate-test'], ['--route-timing'], ['--plan-test'], ['--pacer-test'], ['--capture-ref']):
+        raise ValueError('--overlay, --start-portrait and --shocked-series belong to the live drag only (RUN FAST_REF PLAN); this dry mode would ignore them. No touch.')   # review 93 round 1 (L)
     if animated and shocked:
         raise ValueError('Use --animated (unknown animation) or --shocked (the picture proves it), not both: up to 18 cells would be out of the board comparison.')
     if set(animated) & set(shocked):
@@ -1436,7 +1462,7 @@ def main(args):
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait)
+    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else ())
 
 
 def touch_route_fits_move_time(adb, path, profile=None):
@@ -1451,7 +1477,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
 
 
-def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None):
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None, shocked_series=()):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -1478,7 +1504,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             start_portrait_plan(plan_text, start_portrait, path)   # before any frame is read: the plan must be a portrait-start plan
             record(log, f'{gate.name} | start on the portrait of slot {start_portrait}: touch-down at x={PORTRAIT_X(start_portrait)}, straight down into {tuple(path[0])}, then the plan path')
         keep = overlay_compare_cells(plan_text, path) if overlay else None
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep)
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep, shocked_series=shocked_series)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:

@@ -349,6 +349,69 @@ def find_shocked(frame):
     return {cell for cell, (white, blue) in shock_scores(frame).items() if white >= SHOCK_WHITE and blue >= SHOCK_BLUE}
 
 
+# Work order 96 (item 1, issue #64): the shocked rune WITHOUT the white wash. A shocked Wood (潛能解放, 2026-12-17) is a cyan-green gem with blue lightning around it: its white share is
+# 0.06 to 0.20 (the limit above is 0.26) and the test above never saw it (6 references, 5 refusals "Named as shocked but not recognised ... white 0.07"). A shocked Heart showed the same
+# on 6 of 14 captures (blue 0.06 to 0.09). What every shocked cell shows, in every capture, is the lightning: bright blue arcs (B >= 170, B - R >= 40, B - G >= 25, V >= 170) in the
+# corner zone of the cell outside the rune body (distance from the centre 43 px or more) and in at least three of the four corners (distance 40 or more). Measured per 90x90 cell
+# on 40 cell readings of the pot-1217 captures (Wood and Light 6 captures each, Heart and Light 14 each, 0.25 s apart; the boards w2b2 and w2b3 give the true colours): shocked cells arc
+# share 0.16 to 0.47 (35 of 40 at 0.20 or more); 168 readings of the cells around them: 0 to 0.19 (two of them pass with the limit 0.15, none with 0.20). A cell that one capture misses is
+# proven by the SERIES (shocked_series: half of 6 to 14 captures; Wood 5 of 6, Heart 12 of 14, Light 6 of 6 and 14 of 14). The strict
+# test above stays the test for "a cell looks shocked and is not named" (a neighbour's spill must never name a cell); this halo test only helps a cell that the plan NAMES. Where it
+# is wrong: a frost overlay (寒之氣) and the blue position frames of the corner cells have a blue haze in the corners too (96 cells on 30 frames of 諸神 read like it): the halo test
+# is not used on a frame that shows the frost overlay, and a cell that only the halo test passes is said so in the note of the gate.
+SHOCK_ARC_SHARE = 0.20
+SHOCK_ARC_CORNER = 0.09
+SHOCK_ARC_CORNERS = 3
+_GY, _GX = np.mgrid[:90, :90]
+_ZONE = np.hypot(_GY - 45, _GX - 45)
+_QUADS = [(_GY < 45) & (_GX < 45), (_GY < 45) & (_GX >= 45), (_GY >= 45) & (_GX < 45), (_GY >= 45) & (_GX >= 45)]
+
+
+def halo_scores(frame):
+    """{(x, y): (arc share in the corner zone, number of corners with arcs)} of every cell: the lightning of a shocked rune, whatever the colour of the rune."""
+    b = board(frame).astype(int)
+    hsv = cv2.cvtColor(board(frame), cv2.COLOR_BGR2HSV).astype(int)
+    arc = (b[..., 0] >= 170) & (b[..., 0] - b[..., 2] >= 40) & (b[..., 0] - b[..., 1] >= 25) & (hsv[..., 2] >= 170)
+    out = {}
+    for y in range(5):
+        for x in range(6):
+            cell = arc[90*y:90*y + 90, 90*x:90*x + 90]
+            share = float(cell[_ZONE >= 43].mean())
+            corners = sum(float(cell[(_ZONE >= 40) & q].mean()) >= SHOCK_ARC_CORNER for q in _QUADS)
+            out[(x, y)] = (share, corners)
+    return out
+
+
+def halo_cells(frame):
+    """The cells whose lightning shows (arc share and corners above), none on a frame with the frost overlay (blue haze in the corners)."""
+    if 'frost' in find_overlays(frame):
+        return set()
+    return {cell for cell, (share, corners) in halo_scores(frame).items() if share >= SHOCK_ARC_SHARE and corners >= SHOCK_ARC_CORNERS}
+
+
+def shocked_named(frame, cells):
+    """{cell: 'white' | 'halo'} for each of the NAMED cells that looks shocked on this frame: the white-with-blue-lightning test, else the halo test. A cell that fails both is left out."""
+    strict = find_shocked(frame)
+    halo = halo_cells(frame) if any(c not in strict for c in cells) else set()
+    return {c: ('white' if c in strict else 'halo') for c in cells if c in strict or c in halo}
+
+
+def shocked_series(frames, cells, need=0.5):
+    """Work order 96: the named cells over a SERIES of captures (6 to 8, 0.25 s apart: the pulse hides the white wash in some of them). A cell looks shocked in the series when
+    it passes shocked_named on at least NEED of the captures (and on at least two). Returns {cell: (captures that passed, captures)}; the caller judges (a cell that passes in fewer
+    than NEED of them is not proven)."""
+    counts = {c: 0 for c in cells}
+    for frame in frames:
+        for c in shocked_named(frame, cells):
+            counts[c] += 1
+    return {c: (counts[c], len(frames)) for c in cells}
+
+
+def series_proven(result, need=0.5):
+    """The cells of a shocked_series result that are proven: passed in at least `need` of the captures and in at least two."""
+    return {c for c, (hit, total) in result.items() if total and hit >= 2 and hit / total >= need}
+
+
 # Work order 89 (item 7): the 血浴地型 overlay (諸神 W7: 30 cells; the enemy skill: ending the move on one sets our attack to 0). A dim red tint lies over EVERY cell and the reader
 # gets the colours wrong under it (m41: Wood and Water! on a board that was all Water). Measured per 90x90 cell: RED = share of pixels with R > 1.5 G + 8, R > 1.5 B + 8, 35 < R < 150
 # (the tint is dim; a Fire rune is bright). gods-night/b/c41.ref.raw: every cell 0.30 to 0.60; over the 1,719 saved frames the third smallest cell of any other frame is 0.05 at most.

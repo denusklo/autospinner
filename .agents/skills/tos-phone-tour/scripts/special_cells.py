@@ -333,7 +333,7 @@ def _no_badges():
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None, shocked_series=()):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -354,6 +354,10 @@ class PreTouch:
         self.badge_last = None
         self.go_end_cells = set()   # work order 89: the GO cell and the cells around the END mark seen in any capture of this gate (kept out of the badge comparison)
         self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
+        # Work order 96 (item 1): extra captures (0.25 s apart, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
+        # is proven shocked although a single capture may hide the lightning or the wash; it still may not be entered and the other checks of _shocked stay.
+        self.shocked_series = tuple(shocked_series)
+        self.shocked_proven = None   # the cells proven by the series, read once
         self.badge_now = {}
         self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
         # Work order 93 (item 3): a move that starts on a PORTRAIT (起動浮標; drag.py --start-portrait N). The finger goes down on the portrait of slot N and into the top cell of column N-1;
@@ -837,10 +841,17 @@ class PreTouch:
             raise Refused(f'{len(self.shocked)} shocked cells named, at most {SHOCKED_MAX}. No touch.')
         seen = marks.find_shocked(frame)
         scores = marks.shock_scores(frame)
-        lacking = [c for c in self.shocked if c not in seen]
+        named = marks.shocked_named(frame, list(self.shocked))   # work order 96: the white test, else the halo test (lightning in the corners; not on a frost frame)
+        if self.shocked_series and self.shocked_proven is None:
+            self.shocked_proven = marks.series_proven(marks.shocked_series(self.shocked_series, list(self.shocked)))
+        proven = self.shocked_proven or set()
+        lacking = [c for c in self.shocked if c not in named and c not in proven]
         if lacking:
-            raise Refused('Named as shocked but not recognised as shocked on this frame: ' + '; '.join(f'{x},{y} (white {scores[x, y][0]:.2f}, blue {scores[x, y][1]:.2f})' for x, y in lacking)
-                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}. Unknown animation stays refused. No touch.')
+            halo = marks.halo_scores(frame)
+            raise Refused('Named as shocked but not recognised as shocked on this frame: ' + '; '.join(
+                f'{x},{y} (white {scores[x, y][0]:.2f}, blue {scores[x, y][1]:.2f}, lightning {halo[x, y][0]:.2f} in {halo[x, y][1]} corners)' for x, y in lacking)
+                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}, or lightning {marks.SHOCK_ARC_SHARE} in {marks.SHOCK_ARC_CORNERS} corners (not on a frost frame). '
+                          + 'A series of 6 to 8 captures (drag.py --shocked-series) can prove a cell whose lightning pulses. Unknown animation stays refused. No touch.')
         unnamed = sorted(seen - set(self.shocked), key=lambda c: (c[1], c[0]))
         if unnamed:
             raise Refused('Cells that look shocked and are not named: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + '. Name them with --shocked ONLY when the picture shows a shocked rune there; a white beam or outline can look like it: then HAND. No touch.')
@@ -849,7 +860,10 @@ class PreTouch:
             if entered:
                 raise Refused('The route enters shocked cell(s) ' + ' '.join(f'{x},{y}' for x, y in entered) + ' (a touch on a shocked rune stops the move). No touch.')
         self._note('shocked cells ' + ' '.join(f'{x},{y}' for x, y in sorted(self.shocked, key=lambda c: (c[1], c[0])))
-                   + ': named by the plan, each looks shocked (white with blue lightning), the route enters none of them; they flicker and are left out of the board comparison')
+                   + ': named by the plan, each looks shocked (white with blue lightning'
+                   + ''.join(f'; {x},{y} by its lightning only' for (x, y), how in sorted(named.items(), key=lambda kv: (kv[0][1], kv[0][0])) if how == 'halo')
+                   + ''.join(f'; {x},{y} proven by a series of {len(self.shocked_series)} captures' for (x, y) in sorted(proven & (set(self.shocked) - set(named)), key=lambda c: (c[1], c[0])))
+                   + '), the route enters none of them; they flicker and are left out of the board comparison')
         return set(self.shocked)
 
     def _position(self, frame, found, flagged, seen):

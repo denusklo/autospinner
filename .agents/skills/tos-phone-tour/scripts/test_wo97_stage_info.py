@@ -889,12 +889,21 @@ class RestartInsideAWave(unittest.TestCase):
             self.assertIn(f'| {w.label} |', md2, (label, k))
         self.assertEqual(stage.bad_taps, [])
 
-    def test_stops_inside_the_waves_with_bars_of_the_live_shape(self):
-        pts = self.points(live_shape, ('WAVE 2', 'WAVE 8', 'BOSS'))
-        self.assertEqual(len(pts), 6)
+    def stops_in(self, label):
+        pts = self.points(live_shape, (label,))
+        self.assertEqual(len(pts), 2)
         for label, k in pts:
             with self.subTest(wave=label, actions=k):
                 self.check_point(live_shape, label, k, S.EXIT_COUNT)   # RANDOM stays BLOCKING (exit 6), as designed
+
+    def test_stops_inside_wave_2_of_the_live_shape_two_bars(self):
+        self.stops_in('WAVE 2')
+
+    def test_stops_inside_wave_8_of_the_live_shape_two_bars(self):
+        self.stops_in('WAVE 8')
+
+    def test_stops_inside_the_boss_of_the_live_shape_three_bars(self):
+        self.stops_in('BOSS')
 
     def test_stops_inside_every_wave_of_the_demo_stage(self):
         pts = self.points(T.demo_stage, ('WAVE 3', 'BOSS')) + [('WAVE 2', 16), ('WAVE 2', 19)]   # 16: the stop inside bar 2 of WAVE 2 that the review found wrong

@@ -93,6 +93,7 @@ ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally;
              'and then cannot be dissolved for 3 turns, so clearing iced runes this turn is usually wanted (a note, not forced)')
 BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye badge whose colour vote is not sure (phone/badge-runes.js)
 BADGE_BOARD_MIN = 20   # work order 89: a board with this many accepted eye-badge cells is a badge board (the ones seen had 28 of 30)
+END_SPILL_RED = 0.03   # work order 96: the share of a neighbour of END that may be red outside the END sparks (the fire hazard has 0.06 and more)
 SHOCKED_MAX = 12   # work order 89: 8 shocked cells were seen (諸神 W2); the limit has headroom
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
@@ -330,6 +331,29 @@ def _no_badges():
     return badge_kind.NONE
 
 
+def end_spill_explained(frame, end, cells, position_cells=()):
+    """Work order 96 (item 2): {cell: (colour name, vote share)} of the cells next to the END mark that the reader flags with a lone `$` (`Light$`) only because the red END sparks spill over
+    the border (2026-12-17: m5 w2o, w4i). The reader's fire-hazard test counts spark pixels on a Light rune. A cell is explained when ALL hold: an END spark (a sliver that points at the END
+    cell) has its centre in it; the reader's flag is the lone `$` of the colour that it names; the cell shows no shock (white test or lightning) and no position bracket; it has no bright red
+    outside the sparks (at most END_SPILL_RED of its pixels: a fire hazard has 0.06 and more, a Fire rune 0.4); and read with the sparks painted out (marks.end_neighbour_colour: 85 percent of
+    the hue vote) its colour is confident and the one that the label names. The caller compares the colour with the plan's letter."""
+    import marks
+    labels = {(x, y): label for x, y, label in cells}
+    candidates = sorted(c for c in marks.spill_cells(frame, end) if re.fullmatch(r'[A-Za-z]+\$', labels.get(c, '')))
+    if not candidates:
+        return {}
+    shocked = marks.find_shocked(frame) | marks.halo_cells(frame)
+    out = {}
+    for cell in candidates:
+        if cell in shocked or cell in position_cells:
+            continue
+        colour, share = marks.end_neighbour_colour(frame, end, cell)
+        if colour is None or labels[cell][:-1] != colour or marks.spill_red(frame, end, cell) > END_SPILL_RED:
+            continue
+        out[cell] = (colour, share)
+    return out
+
+
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
@@ -438,8 +462,12 @@ class PreTouch:
             for cell, tag in ((found.go, True), (found.end, False)):
                 if trust and not tag and self._badge_says(frame, cell):
                     continue   # the END sparks make the hue reading of marks.py unreliable (Water read as Light); the badge reading of the cell agrees with the plan colour
-                self._colour_agrees(frame, cell, tag=tag, plan_trust=trust)
+                if tag:
+                    self._colour_agrees(frame, cell, tag=tag, plan_trust=trust)
+                else:
+                    self._end_cell_agrees(frame, cell, trust)
             known |= {found.go, found.end}
+            known |= self._end_neighbours(frame, found.end, cells)   # work order 96: the cells that the END sparks spill on
         frozen_now = self._frozen_seen(seen)   # a frozen rune plays as nothing (never dissolves): its base colour is not needed under a skull
         for cell in (flagged & found.skulls) - frozen_now:
             self._colour_agrees(frame, cell, skull=True)
@@ -1046,6 +1074,55 @@ class PreTouch:
         batch = first_batch(self.plan_text)
         return self.route is not None and batch is not None and cell not in self.route and cell not in batch
 
+    def _end_cell_agrees(self, frame, cell, trust):
+        """Work order 96 (item 2): the END cell. The colour under the sparks is the hue VOTE of the frame with the sparks painted out (the sparks pull the median hue: m400 of 2026-12-16 read Light
+        for Water), else the old median hue, else (a pale enhanced rune gives no vote: 2026-12-17 w4g, END on an enhanced Heart) the plan's letter when the rest of the typed board agrees
+        with the picture (marks.end_colour)."""
+        import marks
+        name, how = marks.end_colour(frame, cell, self.letters, skull=cell in marks.analyse(frame).skulls)
+        if name is None:
+            try:
+                self._colour_agrees(frame, cell, tag=False, plan_trust=trust)   # the old rules (a badge board: the plan colour stands; a cell off the plan)
+                return
+            except Refused as error:
+                if 'not readable' not in str(error):
+                    raise
+                raise Refused(f'{error} (read again with the END sparks painted out: {how})') from error
+        planned = self.letters.get(cell)
+        if planned is not None and planned != marks.LETTERS[name]:
+            raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {name} ({how}). No touch.')
+        if how == 'plan':
+            # A veto, not a proof: a pale enhanced rune has a colour signature (enhanced.resolve on the frame with the sparks painted out). When it names another colour than the typed letter, refuse.
+            sys.path.insert(0, str(PHONE/'tools'))
+            import enhanced
+            import cv2
+            clean, _ = marks.clean_sparks(frame, cell)
+            try:
+                native = cv2.resize(clean, (1080, 2340), interpolation=cv2.INTER_NEAREST)
+                signature = enhanced.resolve(upscale(clean), [tuple(cell)], self.enhanced_data, colour=native, exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
+            except (OSError, ValueError, KeyError, cv2.error):
+                signature = {}
+            said = signature.get(tuple(cell))
+            if said and said['letter'] != marks.LETTERS[name]:
+                raise Refused(f'The plan has {marks.LETTERS[name]} at {cell} but the enhanced rune under the END sparks has the colour signature of {said["name"]}. No touch.')
+            proof = f' (the colour signature of the enhanced rune says {said["name"]} too)' if said else ''
+            self._note(f'cell {cell[0]},{cell[1]}: END mark, the colour under the sparks is {name}: no hue vote is possible on this rune; the plan letter stands because at least '
+                       f'{marks.END_BOARD_AGREE} other cells read with confidence and none disagrees with the typed board{proof} (GO, END and the route are checked)')
+
+    def _end_neighbours(self, frame, end, cells):
+        """Work order 96 (item 2): the cells that the END sparks spill on and that the reader flags with a lone `$` are known when `end_spill_explained` says so (see there); a plan letter
+        that differs from the colour read is refused. Returns the cells explained."""
+        import marks
+        explained = end_spill_explained(frame, end, cells, position_cells=self.position_cells)
+        for cell, (colour, share) in explained.items():
+            planned = self.letters.get(cell)
+            if planned is not None and planned != marks.LETTERS[colour]:
+                raise Refused(f'The plan has {planned} at {cell} but the rune next to the END mark is {colour} (read with the sparks painted out). No touch.')
+            label = next(l for x, y, l in cells if (x, y) == cell)
+            self._note(f'cell {cell[0]},{cell[1]}: the flag {label} is the END sparks spilling over from {end[0]},{end[1]}; read with the sparks painted out it is {colour} '
+                       f'(vote {share:.2f}) and the plan has {planned or "no letter"}')
+        return set(explained)
+
     def _badge_says(self, frame, cell):
         """Work order 89: True when the badge reader's reading of CELL agrees with the plan's letter: an accepted badge colour equal to it, or a refused or unsure reading
         whose candidates include it. Refused (Refused) when an accepted badge colour differs. False when the reader says nothing about the cell or the plan has no letter."""
@@ -1071,6 +1148,8 @@ class PreTouch:
     def _colour_agrees(self, frame, cell, tag=False, skull=False, glow=False, iced=False, plan_trust=False):
         import marks
         seen = marks.base_colour(frame, *cell, skull=skull or cell in marks.analyse(frame).skulls, tag=tag, glow=glow, iced=iced)
+        if seen is None and tag:
+            seen = marks.read_cell(frame, *cell)[0]   # work order 96: the GO tag hides part of the rune; the hue vote (85 percent) of the rest still names the colour (m400: Water 0.94)
         if seen is None and plan_trust and self.letters.get(cell) is not None:
             # Work order 89 (item 6): the GO tag (or the END sparks) hides the colour of a badge rune, and the reader cannot give it. On a badge board whose other cells the reader
             # accepted, and with GO, END and the route checked above, the plan's colour for this cell stands. The commander's rows (b/m37.ref.png: all Water, GO 4,3, END 4,0)

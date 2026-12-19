@@ -153,15 +153,15 @@ SPARK_RADIUS = (30, 70)
 SPARK_INNER = 26
 
 
-def spark_scores(frame):
-    """Per cell, the number of red sparks (slivers pointing at the cell centre). 5x6 array of ints."""
+def _spark_hits(frame):
+    """Work order 96: every red spark sliver of the board with the cells that it points at: [(pixels (n, 2) of x, y on the board, centroid (x, y), [cell indices 0..29])]."""
     b = board(frame)
     hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(int) for i in range(3))
     red = (((h <= 8) | (h >= 170)) & (s >= 110) & (v >= 190)).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(red, connectivity=8)
     centres = np.array([[x*90 + 45, y*90 + 45] for y in range(5) for x in range(6)], float)
-    out = np.zeros(30, int)
+    hits = []
     for i in range(1, count):
         if not SPARK_AREA[0] <= stats[i, cv2.CC_STAT_AREA] <= SPARK_AREA[1]:
             continue
@@ -175,10 +175,101 @@ def spark_scores(frame):
         axis = vectors[:, 1]
         offsets = mid - centres
         radius = np.hypot(offsets[:, 0], offsets[:, 1])
-        for k in np.flatnonzero((radius >= SPARK_RADIUS[0]) & (radius <= SPARK_RADIUS[1])):
-            if abs(float(offsets[k] @ axis)) / radius[k] >= SPARK_COS and np.hypot(*(pts - centres[k]).T).min() >= SPARK_INNER:
-                out[k] += 1
+        pointed = [int(k) for k in np.flatnonzero((radius >= SPARK_RADIUS[0]) & (radius <= SPARK_RADIUS[1]))
+                   if abs(float(offsets[k] @ axis)) / radius[k] >= SPARK_COS and np.hypot(*(pts - centres[k]).T).min() >= SPARK_INNER]
+        if pointed:
+            hits.append((pts.astype(int), (float(mid[0]), float(mid[1])), pointed))
+    return hits
+
+
+def spark_scores(frame):
+    """Per cell, the number of red sparks (slivers pointing at the cell centre). 5x6 array of ints."""
+    out = np.zeros(30, int)
+    for _, _, pointed in _spark_hits(frame):
+        for k in pointed:
+            out[k] += 1
     return out.reshape(5, 6)
+
+
+# Work order 96 (item 2, issue #9 follow-up): the END sparks and what they touch. The sparks of the END cell spill over the border: the JS reader flags the neighbour `Light$` (its red-and-yellow
+# test for the fire hazard `$` counts spark pixels on a Light rune), 2026-12-17: m5 `w2o` (END 1,4, neighbour 2,4), `w4i` (END 0,3, neighbour 0,2); on an enhanced rune the END cell itself reads no colour
+# (`w4g`: END 2,0, enhanced Heart). The sparks are known pixels: the slivers that point at the END cell (the same ones that find the cell). They are painted out (inpaint, 2 px grown) and the
+# cell is READ on the cleaned frame: the hue vote of read_cell for the neighbour, and for the END cell the same vote or, when the cell is a pale enhanced rune that gives no vote, the plan's
+# letter when the rest of the board agrees (check_typed_board: no confident reading that disagrees, at least END_BOARD_AGREE cells read).
+END_BOARD_AGREE = 12
+
+
+def end_sparks(frame, end):
+    """The sparks that belong to the END cell: [(pixels, centroid)] of the slivers pointing at it."""
+    index = end[1]*6 + end[0]
+    return [(pts, mid) for pts, mid, pointed in _spark_hits(frame) if index in pointed]
+
+
+def spill_cells(frame, end):
+    """The cells other than END that hold the centroid of at least one END spark (the cells that the sparks spill on)."""
+    out = set()
+    for _, (mx, my) in end_sparks(frame, end):
+        cell = (int(mx // 90), int(my // 90))
+        if cell != tuple(end) and 0 <= cell[0] < 6 and 0 <= cell[1] < 5:
+            out.add(cell)
+    return out
+
+
+def clean_sparks(frame, end):
+    """A copy of FRAME with the END sparks of the cell painted out (cv2.inpaint over the spark pixels grown by 2 px). Returns (clean frame, number of sparks)."""
+    sparks = end_sparks(frame, end)
+    if not sparks:
+        return frame, 0
+    mask = np.zeros(frame.shape[:2], np.uint8)
+    for pts, _ in sparks:
+        mask[620 + pts[:, 1], pts[:, 0]] = 255
+    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))
+    return cv2.inpaint(frame, mask, 3, cv2.INPAINT_TELEA), len(sparks)
+
+
+def end_neighbour_colour(frame, end, cell):
+    """(colour name or None, share): the colour of a cell that the END sparks spill on, read on the frame with the sparks painted out (read_cell: 85 percent of the hue vote)."""
+    clean, _ = clean_sparks(frame, end)
+    return read_cell(clean, *cell)
+
+
+def spill_red(frame, end, cell):
+    """The share of CELL that is bright red (the spark colour) outside the END sparks (grown by 2 px). The sparks of END that spill on a neighbour leave 0.00 to 0.01; a fire-hazard
+    cell has 0.06 and more, a Fire rune about 0.4."""
+    hsv = cv2.cvtColor(cell_of(board(frame), *cell), cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = ((h <= 8) | (h >= 170)) & (s >= 110) & (v >= 190)
+    mask = np.zeros(frame.shape[:2], np.uint8)
+    for pts, _ in end_sparks(frame, end):
+        mask[620 + pts[:, 1], pts[:, 0]] = 255
+    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))
+    return float((red & ~(cell_of(mask[620:1070], *cell) > 0)).mean())
+
+
+def end_colour(frame, end, letters=None, skull=False):
+    """(colour name or None, how) of the END cell itself. The red sparks pull the median hue of base_colour (m400 of 2026-12-16: a Water rune read Light, 7 sparks), so the VOTE of read_cell
+    comes first: `how` = 'cleaned' (85 percent of the hue vote, on the frame with the sparks painted out). Then 'hue' (base_colour of the frame: the old reading, kept for runes whose vote is not
+    confident), then 'plan' (no reading is possible on a pale enhanced rune: the plan's letter, accepted only when at least END_BOARD_AGREE other cells read with confidence and none of them
+    disagrees with the typed board). (None, why) when nothing reads."""
+    clean, count = clean_sparks(frame, end)
+    name, share = read_cell(clean, *end)
+    if name:
+        return name, 'cleaned'
+    name = base_colour(frame, *end, skull=skull)
+    if name:
+        return name, 'hue'
+    letter = (letters or {}).get(tuple(end))
+    if letter is None:
+        return None, 'no colour can be read under the sparks and the plan has no letter for the cell'
+    rest = {c: v for c, v in letters.items() if c != tuple(end)}
+    agree, disagree, _ = check_typed_board(clean, {**rest, tuple(end): None})
+    agree = [c for c in agree if c in rest]            # only cells that the plan board names count (a short board gives few, not a disagreement)
+    disagree = [c for c in disagree if c in rest]
+    if disagree:
+        return None, 'the plan board disagrees with the picture at ' + ' '.join(f'{x},{y}' for x, y in disagree)
+    if len(agree) < END_BOARD_AGREE:
+        return None, f'only {len(agree)} other cells read with confidence (need {END_BOARD_AGREE}) to check the typed board'
+    return next(n for n, l in LETTERS.items() if l == letter), 'plan'
 
 
 def find_end(frame):

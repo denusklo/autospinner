@@ -1119,10 +1119,11 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         flagged = special_cells.inspect(frame) or []
     except special_cells.Refused:
         return {}, []   # the planning run reports it
+    spill, spill_lines = end_spill_marks(frame, flagged)   # work order 96: the cells that the END sparks spill on (`Light$`) play as their colour
     read_as = {(x, y): label for x, y, label in flagged if label.endswith('^') and label[:-1] in special_cells.PLAIN}
     candidates = sorted(read_as)
     if not candidates:
-        return {}, []
+        return spill, spill_lines
     cells = tiles(drag.board(frame))
     framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
     resolved = enhanced_letters(framed, candidates)
@@ -1144,7 +1145,21 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
         if said:
             out[(x, y)] = LETTER[said[1]]
             lines.append(f'cell {x},{y}: read as {read_as[(x, y)]}, passed to the solver as {said[1]} (rule b: {said[0]})')
-    return out, lines
+    return {**out, **spill}, lines + spill_lines
+
+
+def end_spill_marks(frame, flagged):
+    """Work order 96 (item 2, issue #9 follow-up): with a GO and an END mark on the board the cells that the END sparks spill on and that the reader flags `Light$` (the fire-hazard test counts
+    spark pixels) play as the colour read with the sparks painted out (special_cells.end_spill_explained). Returns (marks {(x, y): letter}, lines)."""
+    import special_cells
+    found = marks.analyse(frame)
+    if not (found.go and found.end):
+        return {}, []
+    framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
+    explained = special_cells.end_spill_explained(framed, found.end, flagged)
+    return ({cell: marks.LETTERS[colour] for cell, (colour, _) in explained.items()},
+            [f'cell {x},{y}: the flag is the END sparks spilling over from {found.end[0]},{found.end[1]}; read with the sparks painted out it is {colour} (vote {share:.2f}), passed to the solver as {colour}'
+             for (x, y), (colour, share) in explained.items()])
 
 
 def frozen_marks(frame, review=None):
@@ -1453,8 +1468,11 @@ def mark_info(frame, user_flags=(), more=None):
     if found.go or found.end:
         if not (found.go and found.end):
             raise Stop('go_mark_without_end_mark' if found.go else 'end_mark_without_go_mark')
-        put(found.go, marks.base_colour(frame, *found.go, tag=True, skull=found.go in found.skulls))
-        put(found.end, marks.base_colour(frame, *found.end, skull=found.end in found.skulls))
+        go_name = marks.base_colour(frame, *found.go, tag=True, skull=found.go in found.skulls)
+        if go_name is None:
+            go_name = marks.read_cell(frame, *found.go)[0]   # work order 96: the hue vote of the rune around the tag (m400: Water 0.94)
+        put(found.go, go_name)
+        put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96: the vote with the sparks painted out first (the sparks pull the median hue: m400 read Light for Water); no typed board here: a pale rune stays unreadable
         flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']
         info['route'] = (found.go, found.end)
     # A Pandora skull is NOT accepted here: the fast loop never plays a board with a skull (drag.py may, for a typed plan).

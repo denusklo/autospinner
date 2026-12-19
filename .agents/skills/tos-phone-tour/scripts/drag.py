@@ -893,6 +893,40 @@ def end_reason(before_raw, after_raw, reader=None):
     return None
 
 
+# Work order 96 (item 5, issue #66): about half of the drags of 2026-12-17 ended exit 3 (ObservationExpired) although the move had landed: the 異空轉生 stage (one card, every rune carries all
+# attribute effects) dissolves and refills the board for 15 to 25 s, so the board never held still for STABLE_SECONDS and no result screen or new wave followed (24 of 24 uncertain drags of
+# yz-1217 and 1 of pot-1217 were that; the commander looked at the phone each time and the turn had been played: the HP and the board had moved). The cases: the observation saw the board
+# CHANGE and go on changing (samples 11 to 20, changed=True, stable_s=0 in every audit line), the window ended during a capture (20 of 25), with no stable board (4) or by the screen check (1),
+# and the last frame differs from the gate frame in 15 to 29 of the 30 cells. A touch that did not play leaves the board as it was; only a played move makes a dissolve. So a last frame that
+# (a) is a battle screen (not a dialog, not a dimmed or unreadable screen), (b) differs from the frame before the move in at least DISSOLVE_MIN_CELLS cells (tolerant compare, the named animated
+# cells left out) and (c) came from an observation that saw the change and no stable board over at least DISSOLVE_MIN_SAMPLES samples is positive evidence that the move was played: exit 0
+# with the reason, the same way as the evidence of work order 63. Nothing else changes: a board that changed in a few cells, a screen that cannot be read, a dialog and a window with
+# fewer samples stay exit 3 (the true unknown), and no path of the tool ever resends a move.
+DISSOLVE_MIN_CELLS = 12
+DISSOLVE_MIN_SAMPLES = 6
+
+
+def dissolve_reason(before_raw, after_raw, attempt, animated=(), reader=None):
+    """The reason text when the last frame after the release shows a dissolve in progress (see above), else None. BEFORE_RAW is the gate frame, AFTER_RAW the last frame after the release.
+    Reads only."""
+    if not (attempt.saw_change and attempt.samples >= DISSOLVE_MIN_SAMPLES and attempt.stable_s < STABLE_SECONDS):
+        return None
+    import screen
+    import status
+    import turn
+    before, after = raw_frame(before_raw), raw_frame(after_raw)
+    try:
+        changed = changed_cells(board(before), board(after), animated)
+    except GuardRefusal:   # a uniform board (a black screen) cannot be compared: no evidence
+        return None
+    if len(changed) < DISSOLVE_MIN_CELLS:
+        return None
+    if status.screen_state(turn.scan(after, reader or screen.engine())) != 'battle':
+        return None
+    return (f'the board differs from the frame before the move in {len(changed)} of 30 cells and was still changing when the window ended '
+            f'({attempt.samples} samples, no stable board): a dissolve and refill in progress')
+
+
 def png_board_digest(native):
     import cv2
     rgba = cv2.cvtColor(board(native, archive=True), cv2.COLOR_BGR2RGBA)
@@ -1544,6 +1578,11 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             ended = end_reason(gate.read_bytes(), attempt.last_raw) if attempt.last_raw and gate.is_file() else None
         except (Exception, KeyboardInterrupt) as error:   # a failed read leaves the outcome uncertain (exit 3)
             audit_warning(log, f'{gate.name}: end evidence not read: {type(error).__name__}: {error}')
+        if not ended:
+            try:   # work order 96: a dissolve in progress is evidence too (the board kept changing; a touch that did not play leaves the board as it was)
+                ended = dissolve_reason(gate.read_bytes(), attempt.last_raw, attempt, tuple(animated)) if attempt.last_raw and gate.is_file() else None
+            except (Exception, KeyboardInterrupt) as error:
+                audit_warning(log, f'{gate.name}: dissolve evidence not read: {type(error).__name__}: {error}')
         if ended:
             attempt.confirmed = True
             attempt.end_reason = ended

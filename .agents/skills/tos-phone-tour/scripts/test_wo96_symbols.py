@@ -301,6 +301,7 @@ class UnsureBadge(unittest.TestCase):
         self.assertEqual(p._resolve_unsure_badges(frame, found, glow, {}), {})
         class Go:   # a GO tag is on the board: the spikes may be a real END mark
             go = (0, 0)
+            position = ()
         self.assertEqual(p._resolve_unsure_badges(frame, Go(), badges, {}), {})
 
     def test_the_typed_letter_stands_only_off_the_route_and_off_the_first_batch(self):

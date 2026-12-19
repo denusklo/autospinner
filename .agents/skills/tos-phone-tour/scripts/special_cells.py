@@ -1103,8 +1103,8 @@ class PreTouch:
         for x, y, label in self._flagged:
             labels.setdefault((x, y), []).append(label)
         for cell, (names, why) in sorted({**unsure, **badges.refused}.items(), key=lambda t: (t[0][1], t[0][0])):
-            if labels.get(cell) != [f'Badge?{names}'] or cell in self.replaced:
-                continue
+            if labels.get(cell) != [f'Badge?{names}'] or cell in self.replaced or cell in set(found.position) or cell in self.position_cells:
+                continue   # a cell inside position brackets keeps its own rule (work order 93: the m150 and m170 replays stay refused; no phone case for the symbol there)
             by_vote = re.match(r'(best|second) colour ', why) is not None
             by_spikes = 'END mark' in why and found.go is None and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN
             if not (by_vote or by_spikes):

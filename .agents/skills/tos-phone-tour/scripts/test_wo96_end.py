@@ -12,6 +12,7 @@ import re
 import subprocess as sp
 import sys
 import unittest
+import unittest.mock
 
 import cv2
 import numpy as np
@@ -75,28 +76,28 @@ class Reading(unittest.TestCase):
         self.assertLess(float(changed[620:1070].mean()), 0.05)    # a few percent of the board at most
         self.assertEqual(int(changed[:620].sum() + changed[1070:].sum()), 0)   # nothing outside the board
 
-    def test_the_end_cell_of_the_enhanced_heart_needs_the_typed_board(self):
+    def test_the_end_cell_of_the_enhanced_heart_is_read_by_its_symbol(self):
+        """w4g (2026-12-17): no hue vote on a pale enhanced Heart; the symbol reads it (review 96 round 1: the typed letter no longer names the colour)."""
         f = frame('w4g.ref.png')
         self.assertIsNone(marks.base_colour(f, 2, 0))
-        self.assertEqual(marks.end_colour(f, (2, 0), letters('w4g.board')), ('Heart', 'plan'))
-        name, why = marks.end_colour(f, (2, 0), None)
-        self.assertIsNone(name)
-        self.assertIn('plan has no letter', why)
+        self.assertEqual(marks.end_colour(f, (2, 0), letters('w4g.board')), ('Heart', 'symbol'))
+        self.assertEqual(marks.end_colour(f, (2, 0), None), ('Heart', 'symbol'))   # no typed board needed
 
-    def test_a_typed_board_that_disagrees_gives_no_colour_for_the_end_cell(self):
+    def test_a_vote_and_a_symbol_that_differ_give_no_answer(self):
         f = frame('w4g.ref.png')
-        wrong = letters('w4g.board')
-        for cell in ((0, 3), (1, 3), (3, 3), (4, 3), (3, 2)):
-            wrong[cell] = 'w' if wrong[cell] != 'w' else 'f'
-        name, why = marks.end_colour(f, (2, 0), wrong)
+        import symbol_runes
+        with unittest.mock.patch.object(marks, 'read_cell', return_value=('Light', 0.9)):
+            name, why = marks.end_colour(f, (2, 0))
         self.assertIsNone(name)
-        self.assertIn('disagrees with the picture', why)
+        self.assertIn('conflict', why)
+        self.assertEqual(symbol_runes.read_symbol(marks.clean_sparks(f, (2, 0))[0], 2, 0)[0], 'Heart')
 
-    def test_too_few_readable_cells_give_no_colour(self):
-        f = frame('w4g.ref.png')
-        name, why = marks.end_colour(f, (2, 0), {(2, 0): 'h', (0, 0): 'l'})
+    def test_nothing_reads_gives_no_colour(self):
+        f = frame('w4g.ref.png').copy()
+        f[620:710, 180:270] = 40   # END cell 2,0 painted out: no vote, no symbol, no hue
+        name, why = marks.end_colour(f, (2, 0))
         self.assertIsNone(name)
-        self.assertIn('other cells read with confidence', why)
+        self.assertIn('no colour can be read', why)
 
     def test_the_vote_comes_before_the_median_hue_m400(self):
         """gods-night m400 (2026-12-16): all Water; the END sparks pull the median hue of base_colour to Light."""
@@ -125,22 +126,23 @@ class Gate(unittest.TestCase):
         with self.assertRaisesRegex(special_cells.Refused, 'plan has w at .*0, 2.*next to the END mark is Light'):
             q.known_marks(f, [(0, 2, 'Light$')])
 
-    def test_w4g_the_end_cell_on_the_enhanced_heart_passes_with_the_typed_board(self):
+    def test_w4g_the_end_cell_on_the_enhanced_heart_passes_by_its_symbol(self):
         f = frame('w4g.ref.png')
         p = pre('w4g', 'w4g.plan')
         self.assertEqual(p.known_marks(f, []), [])
-        self.assertTrue(any('END mark' in n and 'Heart' in n and 'typed board' in n for n in p.notes), p.notes)
+        self.assertTrue(any('END mark' in n and 'Heart' in n and 'symbol of the rune' in n for n in p.notes), p.notes)
 
-    def test_w4g_with_a_wrong_letter_at_end_is_refused(self):
+    def test_w4g_with_a_wrong_letter_at_end_is_refused_with_or_without_the_cell_model(self):
+        """Review 96 round 1 (M): the veto must not fail open. The symbol reader needs no cell model, so every wrong letter is refused on any machine."""
         f = frame('w4g.ref.png')
         text = (Y / 'w4g.plan').read_text(encoding='utf-8-sig')
-        wrong = re.sub(r'(\[TOS\] BOARD_ROW0=[^,]*,[^,]*,)Heart', r'\1Water', text)
-        self.assertNotEqual(wrong, text)
-        q = special_cells.PreTouch(None, review=None, inspector=lambda x: [], route=drag.route(wrong), plan_text=wrong)
-        if not turn.enhanced_letters(f, [(2, 0)]):
-            self.skipTest('the enhanced-rune classifier data is not on this machine')
-        with self.assertRaisesRegex(special_cells.Refused, 'colour signature of Heart'):
-            q.known_marks(f, [])
+        for wrong in ('Water', 'Fire', 'Wood', 'Light', 'Dark'):
+            with self.subTest(wrong):
+                changed = re.sub(r'(\[TOS\] BOARD_ROW0=[^,]*,[^,]*,)Heart', lambda m: m[1] + wrong, text)
+                self.assertNotEqual(changed, text)
+                q = special_cells.PreTouch(None, review=None, inspector=lambda x: [], route=drag.route(changed), plan_text=changed)
+                with self.assertRaisesRegex(special_cells.Refused, r'plan has . at \(2, 0\) but the rune under the mark is Heart \(symbol\)'):
+                    q.known_marks(f, [])
 
     def test_a_flag_that_is_not_a_lone_dollar_stays_refused(self):
         f = frame('w2o.ref.png')
@@ -179,6 +181,47 @@ class Gate(unittest.TestCase):
         f = frame('w2o.ref.png')
         self.assertGreater(marks.spill_red(f, (1, 4), (1, 3)), 0.3)   # 1,3 is a Fire rune next to END 1,4
         self.assertEqual(pre('w2o', 'w2o.plan').known_marks(f, [(1, 3, 'Fire$')]), [(1, 3, 'Fire$')])
+
+
+FREE = SHOTS / 'free-1218' if SHOTS else None
+
+
+@unittest.skipIf(FREE is None or not (FREE / 'b_goend28/s1.png').is_file(), 'free-1218 is not on this machine')
+class FreeStage(unittest.TestCase):
+    """Review 96 round 1: the free-stage GO and END series of 2026-12-18 (8 captures each; the operator's own runes: eye badges; END and GO marks on each rune kind)."""
+    def ends(self, folder):
+        out = []
+        for i in range(1, 9):
+            f = shock_colour.load(FREE / folder / f's{i}.png')
+            found = marks.analyse(f)
+            self.assertEqual((found.go, found.end), ((0, 0), (5, 4)), (folder, i))
+            out.append((f, marks.end_colour(f, found.end)))
+        return out
+
+    def test_end_on_an_enhanced_heart_reads_heart_on_all_eight_captures_where_the_median_hue_said_light_and_water(self):
+        for f, got in self.ends('b_goend28'):
+            self.assertEqual(got, ('Heart', 'symbol'))
+        self.assertIn(marks.base_colour(shock_colour.load(FREE / 'b_goend28/s1.png'), 5, 4), ('Light', 'Water', None))   # the old reading: wrong
+
+    def test_plain_end_runes_read_by_the_vote(self):
+        self.assertEqual({got for f, got in self.ends('b_goend')}, {('Light', 'cleaned')})
+        self.assertEqual({got for f, got in self.ends('b_goend29')}, {('Wood', 'cleaned')})
+
+    def test_the_typed_letter_at_end_on_the_enhanced_heart_must_be_heart(self):
+        frame_ = shock_colour.load(FREE / 'b_goend28/s1.png')
+        for letter, ok in (('h', True), ('l', False), ('w', False), ('f', False)):
+            with self.subTest(letter):
+                rows = [['w'] * 6 for _ in range(5)]
+                rows[4][5] = letter
+                names = {'w': 'Water', 'l': 'Light', 'h': 'Heart', 'f': 'Fire'}
+                text = '\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(names[c] for c in row) for y, row in enumerate(rows))
+                text += '\n[TOS] PATH=0,0 1,0 2,0 3,0 4,0 5,0 5,1 5,2 5,3 5,4\n[TOS] DRY_RUN=1\n'
+                p = special_cells.PreTouch(None, review=None, inspector=lambda x: [], route=drag.route(text), plan_text=text)
+                if ok:
+                    p._end_cell_agrees(frame_, (5, 4), False)
+                else:
+                    with self.assertRaises(special_cells.Refused):
+                        p._end_cell_agrees(frame_, (5, 4), False)
 
 
 @SKIP

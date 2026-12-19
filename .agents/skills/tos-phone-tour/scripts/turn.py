@@ -1148,7 +1148,7 @@ def enhanced_marks(frame, answers=None, now=None, review=None):
     return {**out, **spill}, lines + spill_lines
 
 
-def symbol_exempt(frame):
+def symbol_exempt(frame):   # returns (exempt {cell: name}, lines, badge_cells decided by the symbol)
     """Work order 96 (items 3 and 4): cells that the SYMBOL reader (symbol_runes.py) names, as {(x, y): colour name} and lines; mark_info puts them in `exempt` like the cells under a GO tag
     (the solver gets them as `--mark-cells`, ordinary() does not compare them with the gallery):
     (a) a black-and-white board (幽閉空間) whose 30 cells ALL read by their symbols with confidence: all 30 cells;
@@ -1160,32 +1160,33 @@ def symbol_exempt(frame):
     import special_cells
     import symbol_runes
     framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
-    out, lines = {}, []
+    out, lines, decided = {}, [], set()
     mono = symbol_runes.monochrome_board(framed)
     if mono is not None:
         if all(name for name, _, _ in mono.values()):
             out = {cell: name for cell, (name, _, _) in mono.items()}
             lines.append(f'black-and-white board: all 30 cells read by their symbols (lowest similarity {min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}), passed to the solver as their colours')
-        return out, lines
+        return out, lines, decided
     glow = symbol_runes.dragon_board(framed)
     if glow is not None:
         for cell, (name, how) in glow.items():
             if name:
                 out[cell] = name
         lines.append(f'dragon-enhanced board: {len(out)} of 30 cells read under the glow (symbol or hue), passed to the solver as their colours')
-        return out, lines
+        return out, lines, decided
     try:
         flagged = special_cells.inspect(framed) or []
     except special_cells.Refused:
-        return out, lines
+        return out, lines, decided
     if isinstance(flagged, list) and any(label.startswith('Badge?') for _, _, label in flagged):
         badges = special_cells.badges_of(framed)
         pre = special_cells.PreTouch(None, review=None, inspector=lambda f: [], route=None, plan_text='')
         pre._flagged = list(flagged)
         for cell, letter in pre._resolve_unsure_badges(framed, marks.analyse(framed), badges, dict(getattr(badges, 'unsure', None) or {})).items():
             out[cell] = next(n for n, l in marks.LETTERS.items() if l == letter)
+            decided.add(cell)
         lines += list(pre.notes)
-    return out, lines
+    return out, lines, decided
 
 
 def end_spill_marks(frame, flagged):
@@ -1532,12 +1533,13 @@ def mark_info(frame, user_flags=(), more=None):
             put(cell, name)
         flags.append('--avoid-clear=' + ','.join(sorted({LETTER[c] for c in found.locked.values()})))
         info['locked'] = sorted(found.locked)
-    sym, sym_lines = symbol_exempt(frame)   # work order 96: cells named by their symbols (black-and-white board, dragon glow, an unsure badge cell)
+    sym, sym_lines, sym_badges = symbol_exempt(frame)   # work order 96: cells named by their symbols (black-and-white board, dragon glow, an unsure badge cell)
     for cell, name in sym.items():
         if exempt.get(cell, name) != name:
             raise Stop(f'mark_colour_conflict:{cell[0]},{cell[1]}')
         exempt[cell] = name
     info['notes'] += sym_lines
+    info['symbol_badges'] = sorted(sym_badges)   # review 96 round 1: the badge cells that the symbol decided (inspect_cells drops only THEIR entries of BADGE_REFUSED / BADGE_UNSURE)
     plain, notes, kinds = info_marks(frame, found)   # work order 77: iced runes (凍結) and runes inside position brackets play as their base colour
     for cell, name in plain.items():
         if exempt.get(cell, name) != name:
@@ -1550,6 +1552,19 @@ def mark_info(frame, user_flags=(), more=None):
     if exempt or info['plain']:
         flags.append('--mark-cells=' + '+'.join(f'{x},{y}:{LETTER[n]}' for (x, y), n in sorted({**exempt, **info['plain']}.items())))
     return dict(exempt=exempt, flags=flags, **info)
+
+
+def drop_symbol_badges(text, cells):
+    """Remove from the `[TOS] BADGE_REFUSED=` and `BADGE_UNSURE=` lines of the reader the ENTRIES (`x,y:A/B (why)`, joined by `; `) of the CELLS that the symbol decided; a line with no entry left
+    goes. Every other entry stays: the GO and END cells of a badge board, a lock or a no-entry cell keep the refusal of master (review 96 round 1, High)."""
+    def fix(match):
+        head, value, tail = match[1], match[2], match[3] or ''
+        entries = re.split(r'; (?=\d,\d:)', value)
+        keep = [e for e in entries if tuple(map(int, e.split(':', 1)[0].split(','))) not in cells]
+        if len(keep) == len(entries):
+            return match[0]
+        return f'{head}{"; ".join(keep)}{tail}' if keep else ''
+    return re.sub(r'^(\[TOS\] BADGE_(?:REFUSED|UNSURE)=)(.*?)( \(the old reading of the cell stays.*)?$', fix, text, flags=re.M).strip()
 
 
 def inspect_cells(frame, gallery, timeout, more=None):
@@ -1567,7 +1582,7 @@ def inspect_cells(frame, gallery, timeout, more=None):
     text = proc.stdout.decode('utf-8').strip()
     check_position_cells(text, frame)
     text = re.sub(r'^\[TOS\] (?:MARK_CELLS|POSITION_CELLS|BADGE_CELLS|BADGE_READ|OUTLINE_SEEN)=.*$', '', text, flags=re.M).strip()
-    text = re.sub(r'^\[TOS\] BADGE_(?:REFUSED|UNSURE)=(\S+?):\S+ \(.*$', lambda m: '' if tuple(map(int, m[1].split(','))) in marked['exempt'] else m[0], text, flags=re.M).strip()   # work order 96: a badge cell decided by its symbol is no refusal   # work order 77: POSITION_CELLS names the yellow brackets (information only); work order 85: BADGE_* name the eye-badge cells (the log of the one reader of the kind race_badge)
+    text = drop_symbol_badges(text, set(map(tuple, marked.get('symbol_badges', ()))))   # review 96 round 1: entry by entry, only the cells that the symbol decided; GO and END cells keep their refusal
     match = re.fullmatch(r'\[TOS\] ORDINARY_CELLS=([A-Za-z#+,]+)',text)
     if proc.returncode or not match:
         raise Stop('cells_refused:' + text[:200])

@@ -10,7 +10,9 @@ How it reads (per capture, then over the series):
     and not over-bright (S >= 90, 90 <= V <= 235). The pulse capture is dropped, not guessed.
   * a counting capture votes the colour band of the 25th percentile of the hue of those pixels (the blue light of the lightning pulls the hue towards blue; the low quarter is the
     least pulled). A hue within 3 of a band edge does not vote (it still counts as usable, so it lowers the confidence).
-  * the answer is a colour with at least 3 votes, at least 0.6 of the usable captures, and no other colour with 2 votes or more. Anything else is NO ANSWER and the commander or the
+  * the Water band does not vote (the blue of the lightning is in it: a shocked Dark or Fire voted Water on the free-stage series); the answer is a colour with at least 3 votes, at least 0.6 of
+    the usable captures, no other colour with 2 votes or more, one capture whose confident SYMBOL names the same colour and none whose confident symbol names another (review 96 round 1); at
+    most 8 captures. Anything else is NO ANSWER and the commander or the
     operator reads the cell. The confidence printed is votes / usable captures.
 Measured on the recorded series of 2026-12-17 (pot-1217, true colours from the typed boards): shocked Wood, 6 captures: Wood, confidence 0.67 (4 usable captures vote Wood,
 2 sit on the Wood/Water edge); shocked Light (2 cells, 14 captures) and shocked Heart (14 captures): NO ANSWER (the white wash covers every capture: 0.7 to 0.9 of the body; the colour
@@ -85,31 +87,51 @@ def read_capture(frame, cell):
     return out
 
 
+LIGHTNING_BAND = 'Water'   # the blue of the lightning (hue 111 to 121) is in the Water band whatever the rune is (review 96 round 1: shocked Dark and Fire voted Water): Water never votes
+MAX_CAPTURES = 8
+
+
+def symbol_of(frame, cell):
+    """The colour name that the symbol reader names on a capture (confident), else None."""
+    import symbol_runes
+    return symbol_runes.read_symbol(frame, *cell)[0]
+
+
 def read_series(frames, cell):
-    """The colour of CELL over the captures: {'colour': name or None, 'confidence': float, 'usable': n, 'votes': {...}, 'captures': [...], 'reason': text}."""
+    """The colour of CELL over the captures: {'colour': name or None, 'confidence': float, 'usable': n, 'votes': {...}, 'captures': [...], 'reason': text}.
+    Review 96 round 1: an answer needs (1) the hue votes (the Water band does not vote: it is the colour of the lightning), (2) at least one capture whose SYMBOL is confident and names the
+    same colour, and (3) no capture whose confident symbol names another colour. At most MAX_CAPTURES captures. Anything else is NO ANSWER."""
     caps = [read_capture(f, cell) for f in frames]
     usable = [c for c in caps if c['usable']]
     votes = {}
     for c in usable:
-        if c['colour']:
+        if c['colour'] and c['colour'] != LIGHTNING_BAND:
             votes[c['colour']] = votes.get(c['colour'], 0) + 1
     out = {'cell': list(cell), 'captures': caps, 'usable': len(usable), 'votes': votes, 'colour': None, 'confidence': 0.0, 'reason': ''}
+    if len(frames) > MAX_CAPTURES:
+        out['reason'] = f'{len(frames)} captures: at most {MAX_CAPTURES} (a series is 6 to 8 captures, 0.25 s apart)'
+        return out
     if len(frames) < 4:
         out['reason'] = f'{len(frames)} captures: at least 4 are needed (6 to 8 are asked for)'
         return out
     if not votes:
-        out['reason'] = 'no capture shows the colour (all washed out or too dark): read the cell by eye from a series'
+        out['reason'] = 'no capture shows the colour (all washed out, too dark or the blue of the lightning): read the cell by eye from a series'
         return out
     best = max(votes, key=votes.get)
     share = votes[best] / len(usable)
     out['confidence'] = round(share, 2)
     rivals = [n for n, k in votes.items() if n != best and k >= RIVAL_VOTES]
+    symbols = [n for n in (symbol_of(f, cell) for f in frames) if n]
     if votes[best] < VOTES_MIN:
         out['reason'] = f'only {votes[best]} votes for {best} (3 needed)'
     elif share < SHARE_MIN:
         out['reason'] = f'{best} has {share:.2f} of the usable captures (0.6 needed)'
     elif rivals:
         out['reason'] = f'{best} and {rivals[0]} both have {RIVAL_VOTES} votes or more'
+    elif any(n != best for n in symbols):
+        out['reason'] = f'the symbol names {sorted(set(symbols) - {best})[0]} on a capture: it disagrees with the hue votes'
+    elif best not in symbols:
+        out['reason'] = f'no capture has a confident symbol that names {best}: the hue alone is not enough'
     else:
         out['colour'] = best
     return out

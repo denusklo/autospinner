@@ -329,6 +329,38 @@ class UnsureBadge(unittest.TestCase):
         self.assertEqual(run(wrong)[0], {})   # the letter is not a candidate
 
 
+class DropSymbolBadges(unittest.TestCase):
+    """Review 96 round 1 (High): inspect_cells drops from the reader's BADGE_REFUSED / BADGE_UNSURE lines only the entries of the cells that the symbol decided, entry by entry."""
+    LINE = '[TOS] BADGE_REFUSED=2,1:Heart/Fire (6 bright-red spikes around the cell (clean cells at most 5): END mark); 5,4:Light/Fire (7 bright-red spikes around the cell: END mark)'
+
+    def test_only_the_entry_of_the_decided_cell_goes(self):
+        got = turn.drop_symbol_badges('first\n' + self.LINE + '\nlast', {(2, 1)})
+        self.assertEqual(got.splitlines()[1], '[TOS] BADGE_REFUSED=5,4:Light/Fire (7 bright-red spikes around the cell: END mark)')
+
+    def test_a_line_with_no_entry_left_goes_and_another_cell_keeps_its_line(self):
+        self.assertNotIn('BADGE_REFUSED', turn.drop_symbol_badges(self.LINE, {(2, 1), (5, 4)}))
+        self.assertEqual(turn.drop_symbol_badges(self.LINE, {(0, 0)}), self.LINE)
+        self.assertEqual(turn.drop_symbol_badges(self.LINE, set()), self.LINE)
+
+    def test_an_unsure_line_keeps_its_tail_when_an_entry_stays(self):
+        line = '[TOS] BADGE_UNSURE=1,1:Water/Dark (x); 2,2:Heart/Fire (y) (the old reading of the cell stays; the badge rule does not cover it)'
+        self.assertEqual(turn.drop_symbol_badges(line, {(1, 1)}), '[TOS] BADGE_UNSURE=2,2:Heart/Fire (y) (the old reading of the cell stays; the badge rule does not cover it)')
+
+
+@unittest.skipIf(SHOTS is None or not (SHOTS / 'free-1218/b_goend/s2.png').is_file(), 'free-1218 is not on this machine')
+class GoEndBadgeBoard(unittest.TestCase):
+    def test_the_refused_end_cell_of_a_badge_board_still_stops_the_tool(self):
+        """free-stage b_goend s2 (END on a Light with the badge: `BADGE_REFUSED=5,4:Light/Fire ... END mark`): master stops; so does this branch (the round-1 High: it went on)."""
+        for name in ('s2.png', 's5.png'):
+            with self.subTest(name):
+                with self.assertRaisesRegex(turn.Stop, r'cells_refused:.*BADGE_REFUSED=5,4:Light/Fire'):
+                    turn.inspect_cells(shock_colour.load(SHOTS / 'free-1218/b_goend' / name), turn.atlas(), 90)
+
+    def test_go_on_an_enhanced_heart_still_stops(self):
+        with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+            turn.inspect_cells(shock_colour.load(SHOTS / 'free-1218/b_goend28/s1.png'), turn.atlas(), 90)
+
+
 @SKIP
 class Tool(unittest.TestCase):
     """The tool path (turn.inspect_cells): the cells the symbol names are passed as marks."""

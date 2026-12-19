@@ -878,17 +878,21 @@ class PreTouch:
             raise Refused(f'{len(self.shocked)} shocked cells named, at most {SHOCKED_MAX}. No touch.')
         seen = marks.find_shocked(frame)
         scores = marks.shock_scores(frame)
-        named = marks.shocked_named(frame, list(self.shocked))   # work order 96: the white test, else the halo test (lightning in the corners; not on a frost frame)
-        if self.shocked_series and self.shocked_proven is None:
-            self.shocked_proven = marks.series_proven(marks.shocked_series(self.shocked_series, list(self.shocked)))
-        proven = self.shocked_proven or set()
+        named = marks.shocked_named(frame, list(self.shocked))   # one frame: the white test only (review 96 round 1: the lightning proves a cell only over a series)
+        proven = set()
+        if self.shocked_series:
+            self._series_on_this_board(frame)   # every capture of the series is the board of THIS frame (else Refused)
+            if self.shocked_proven is None:
+                self.shocked_proven = marks.series_proven(marks.shocked_series(self.shocked_series, list(self.shocked)))
+            proven = self.shocked_proven
         lacking = [c for c in self.shocked if c not in named and c not in proven]
         if lacking:
             halo = marks.halo_scores(frame)
             raise Refused('Named as shocked but not recognised as shocked on this frame: ' + '; '.join(
                 f'{x},{y} (white {scores[x, y][0]:.2f}, blue {scores[x, y][1]:.2f}, lightning {halo[x, y][0]:.2f} in {halo[x, y][1]} corners)' for x, y in lacking)
-                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}, or lightning {marks.SHOCK_ARC_SHARE} in {marks.SHOCK_ARC_CORNERS} corners (not on a frost frame). '
-                          + 'A series of 6 to 8 captures (drag.py --shocked-series) can prove a cell whose lightning pulses. Unknown animation stays refused. No touch.')
+                          + f'. The limits are white {marks.SHOCK_WHITE} and blue {marks.SHOCK_BLUE}. '
+                          + 'A series of 6 to 8 captures of this board (drag.py --shocked-series, taken in this run after the last move) proves a cell by its lightning: '
+                          + f'{marks.SHOCK_ARC_SHARE} of the corner zone in {marks.SHOCK_ARC_CORNERS} corners on half of them. Unknown animation stays refused. No touch.')
         unnamed = sorted(seen - set(self.shocked), key=lambda c: (c[1], c[0]))
         if unnamed:
             raise Refused('Cells that look shocked and are not named: ' + ' '.join(f'{x},{y}' for x, y in unnamed) + '. Name them with --shocked ONLY when the picture shows a shocked rune there; a white beam or outline can look like it: then HAND. No touch.')
@@ -902,6 +906,21 @@ class PreTouch:
                    + ''.join(f'; {x},{y} proven by a series of {len(self.shocked_series)} captures' for (x, y) in sorted(proven & (set(self.shocked) - set(named)), key=lambda c: (c[1], c[0])))
                    + '), the route enters none of them; they flicker and are left out of the board comparison')
         return set(self.shocked)
+
+    def _series_on_this_board(self, frame):
+        """Review 96 round 1 (M): the captures of --shocked-series must be of the board that is played. Every capture equals this frame on every cell that is not named (the tolerant
+        compare of the gate, the named cells left out); one that does not is Refused with the cells (a series of another move or another board proves nothing). Fails closed: a frame that
+        cannot be compared refuses too."""
+        import drag
+        small = _small(frame)
+        for number, capture in enumerate(self.shocked_series, 1):
+            try:
+                changed = drag.changed_cells(drag.board(small), drag.board(capture), tuple(self.shocked))
+            except (ValueError, drag.GuardRefusal, cv2_error()) as error:
+                raise Refused(f'Shocked series: capture {number} cannot be compared with the board ({error}). No touch.') from error
+            if changed:
+                raise Refused(f'Shocked series: capture {number} of {len(self.shocked_series)} is not of the board that is played (cells that are not named differ: '
+                              + ' '.join(f'{x},{y}' for x, y in sorted(changed, key=lambda c: (c[1], c[0]))[:8]) + '). Take the series again in this run, after the last move, of the same board. No touch.')
 
     def _position(self, frame, found, flagged, seen):
         """Work order 77: accept the runes inside yellow position brackets (state position): the user's answer (handling normal) exists and the plan's colour
@@ -1162,15 +1181,17 @@ class PreTouch:
         if explained:
             known |= explained
             self._note(f'dragon-enhanced board: {len(explained)} flagged cell(s) are the glow of the dragon badge, read by their symbol or hue ({len(confident)} of 30 cells read): '
-                       + ' '.join(f'{x},{y}' for x, y in sorted(explained, key=lambda c: (c[1], c[0]))) + '; no user answer needed, the typed board agrees')
+                       + ' '.join(f'{x},{y}' for x, y in sorted(explained, key=lambda c: (c[1], c[0]))) + '; no user answer needed' + ('; the typed board agrees on every cell that reads' if self.letters else '; the plan has no typed board to compare'))
         return known
 
     def _end_cell_agrees(self, frame, cell, trust):
-        """Work order 96 (item 2): the END cell. The colour under the sparks is the hue VOTE of the frame with the sparks painted out (the sparks pull the median hue: m400 of 2026-12-16 read Light
-        for Water), else the old median hue, else (a pale enhanced rune gives no vote: 2026-12-17 w4g, END on an enhanced Heart) the plan's letter when the rest of the typed board agrees
-        with the picture (marks.end_colour)."""
+        """Work order 96 (item 2), review 96 round 1: the END cell. The colour under the sparks is the hue VOTE of the frame with the sparks painted out, else the SYMBOL of the rune, else the old
+        median hue (marks.end_colour; a vote and a symbol that differ are no answer and refuse). The typed letter alone never names the colour. A cell that reads nothing keeps the old rules
+        (a badge board: the plan colour stands: `_colour_agrees`)."""
         import marks
         name, how = marks.end_colour(frame, cell, self.letters, skull=cell in marks.analyse(frame).skulls)
+        if name is None and how.startswith('conflict'):
+            raise Refused(f'The colour under the END mark at {cell} is not sure ({how}). No touch.')
         if name is None:
             try:
                 self._colour_agrees(frame, cell, tag=False, plan_trust=trust)   # the old rules (a badge board: the plan colour stands; a cell off the plan)
@@ -1182,23 +1203,8 @@ class PreTouch:
         planned = self.letters.get(cell)
         if planned is not None and planned != marks.LETTERS[name]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {name} ({how}). No touch.')
-        if how == 'plan':
-            # A veto, not a proof: a pale enhanced rune has a colour signature (enhanced.resolve on the frame with the sparks painted out). When it names another colour than the typed letter, refuse.
-            sys.path.insert(0, str(PHONE/'tools'))
-            import enhanced
-            import cv2
-            clean, _ = marks.clean_sparks(frame, cell)
-            try:
-                native = cv2.resize(clean, (1080, 2340), interpolation=cv2.INTER_NEAREST)
-                signature = enhanced.resolve(upscale(clean), [tuple(cell)], self.enhanced_data, colour=native, exemplars=lambda: self._rules().exemplars_with_base('enhanced'))
-            except (OSError, ValueError, KeyError, cv2.error):
-                signature = {}
-            said = signature.get(tuple(cell))
-            if said and said['letter'] != marks.LETTERS[name]:
-                raise Refused(f'The plan has {marks.LETTERS[name]} at {cell} but the enhanced rune under the END sparks has the colour signature of {said["name"]}. No touch.')
-            proof = f' (the colour signature of the enhanced rune says {said["name"]} too)' if said else ''
-            self._note(f'cell {cell[0]},{cell[1]}: END mark, the colour under the sparks is {name}: no hue vote is possible on this rune; the plan letter stands because at least '
-                       f'{marks.END_BOARD_AGREE} other cells read with confidence and none disagrees with the typed board{proof} (GO, END and the route are checked)')
+        if how == 'symbol':
+            self._note(f'cell {cell[0]},{cell[1]}: END mark, the colour under the sparks is {name}, read by the symbol of the rune (no hue vote is possible on this rune)')
 
     def _end_neighbours(self, frame, end, cells):
         """Work order 96 (item 2): the cells that the END sparks spill on and that the reader flags with a lone `$` are known when `end_spill_explained` says so (see there); a plan letter

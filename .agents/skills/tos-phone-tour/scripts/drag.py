@@ -397,6 +397,26 @@ def take_shocked_series_option(args):
     return args[:i] + args[i + 2:], tuple(paths)
 
 
+def check_series_fresh(run, ref, paths):
+    """Review 96 round 1 (M), fails closed: the captures of --shocked-series must be taken in THIS run: inside the run folder, not older than the reference capture minus 10 minutes, newer than the end
+    of the last move of the run (the newest `.post.raw`), and not in the future. A file that fails is a ValueError (no touch). The board itself is compared by the gate (PreTouch._series_on_this_board)."""
+    run = Path(run).resolve()
+    newest_move = max([p.stat().st_mtime for p in run.glob('*.post.raw')] or [0.0])
+    ref_time = Path(ref).stat().st_mtime if Path(ref).is_file() else None
+    now = time.time()
+    for name in paths:
+        path = Path(name).resolve()
+        if run not in path.parents:
+            raise ValueError(f'Shocked series: {name} is not in the run folder {run}. Take the series in this run. No touch.')
+        when = path.stat().st_mtime
+        if when <= newest_move:
+            raise ValueError(f'Shocked series: {name} is older than the last move of this run. Take the series again after the last move. No touch.')
+        if ref_time is not None and when < ref_time - 600:
+            raise ValueError(f'Shocked series: {name} is more than 10 minutes older than the reference capture. No touch.')
+        if when > now + 5:
+            raise ValueError(f'Shocked series: {name} has a time in the future. No touch.')
+
+
 def load_series(paths):
     """The captures of --shocked-series as 540x1170 BGR frames."""
     import shock_colour
@@ -915,6 +935,9 @@ def dissolve_reason(before_raw, after_raw, attempt, animated=(), reader=None):
     import status
     import turn
     before, after = raw_frame(before_raw), raw_frame(after_raw)
+    import marks
+    if marks.find_overlays(before):   # review 96 round 1 (L): an overlay (frost, burn, grid) changes cells without a move
+        return None
     try:
         changed = changed_cells(board(before), board(after), animated)
     except GuardRefusal:   # a uniform board (a black screen) cannot be compared: no evidence
@@ -1495,6 +1518,8 @@ def main(args):
     reference = read_board(ref)
     if not reference.any():
         raise ValueError("Black reference board. No touch.")
+    if series_paths:
+        check_series_fresh(run, ref, series_paths)
 
     return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else ())
 

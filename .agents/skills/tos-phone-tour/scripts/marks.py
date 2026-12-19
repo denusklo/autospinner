@@ -194,9 +194,8 @@ def spark_scores(frame):
 # Work order 96 (item 2, issue #9 follow-up): the END sparks and what they touch. The sparks of the END cell spill over the border: the JS reader flags the neighbour `Light$` (its red-and-yellow
 # test for the fire hazard `$` counts spark pixels on a Light rune), 2026-12-17: m5 `w2o` (END 1,4, neighbour 2,4), `w4i` (END 0,3, neighbour 0,2); on an enhanced rune the END cell itself reads no colour
 # (`w4g`: END 2,0, enhanced Heart). The sparks are known pixels: the slivers that point at the END cell (the same ones that find the cell). They are painted out (inpaint, 2 px grown) and the
-# cell is READ on the cleaned frame: the hue vote of read_cell for the neighbour, and for the END cell the same vote or, when the cell is a pale enhanced rune that gives no vote, the plan's
-# letter when the rest of the board agrees (check_typed_board: no confident reading that disagrees, at least END_BOARD_AGREE cells read).
-END_BOARD_AGREE = 12
+# cell is READ on the cleaned frame: the hue vote of read_cell for the neighbour, and for the END cell the same vote, else the symbol of the rune (review 96 round 1: the typed letter no
+# longer names the colour; a pale enhanced Heart reads by its symbol).
 
 
 def end_sparks(frame, end):
@@ -247,29 +246,24 @@ def spill_red(frame, end, cell):
 
 
 def end_colour(frame, end, letters=None, skull=False):
-    """(colour name or None, how) of the END cell itself. The red sparks pull the median hue of base_colour (m400 of 2026-12-16: a Water rune read Light, 7 sparks), so the VOTE of read_cell
-    comes first: `how` = 'cleaned' (85 percent of the hue vote, on the frame with the sparks painted out). Then 'hue' (base_colour of the frame: the old reading, kept for runes whose vote is not
-    confident), then 'plan' (no reading is possible on a pale enhanced rune: the plan's letter, accepted only when at least END_BOARD_AGREE other cells read with confidence and none of them
-    disagrees with the typed board). (None, why) when nothing reads."""
+    """(colour name or None, how) of the END cell itself. The red sparks pull the median hue of base_colour (m400 of 2026-12-16: a Water rune read Light, 7 sparks; free-stage b_goend28: an
+    enhanced Heart read Light on 8 frames and Water on 1), so the order is (review 96 round 1): the VOTE of read_cell on the frame with the sparks painted out ('cleaned'); the SYMBOL of the
+    rune (symbol_runes, 'symbol'); a vote and a symbol that name different colours are NO ANSWER; only when neither reads, the old median hue ('hue'). There is no reading from the typed plan
+    letter any more (round 1 removed it: a veto that cannot run must fail closed, and the typed letter alone proves nothing). (None, why) when nothing reads. LETTERS is kept for callers."""
+    import symbol_runes
     clean, count = clean_sparks(frame, end)
-    name, share = read_cell(clean, *end)
-    if name:
-        return name, 'cleaned'
-    name = base_colour(frame, *end, skull=skull)
-    if name:
-        return name, 'hue'
-    letter = (letters or {}).get(tuple(end))
-    if letter is None:
-        return None, 'no colour can be read under the sparks and the plan has no letter for the cell'
-    rest = {c: v for c, v in letters.items() if c != tuple(end)}
-    agree, disagree, _ = check_typed_board(clean, {**rest, tuple(end): None})
-    agree = [c for c in agree if c in rest]            # only cells that the plan board names count (a short board gives few, not a disagreement)
-    disagree = [c for c in disagree if c in rest]
-    if disagree:
-        return None, 'the plan board disagrees with the picture at ' + ' '.join(f'{x},{y}' for x, y in disagree)
-    if len(agree) < END_BOARD_AGREE:
-        return None, f'only {len(agree)} other cells read with confidence (need {END_BOARD_AGREE}) to check the typed board'
-    return next(n for n, l in LETTERS.items() if l == letter), 'plan'
+    vote, _ = read_cell(clean, *end)
+    symbol = symbol_runes.read_symbol(clean, *end)[0]
+    if vote and symbol and vote != symbol:
+        return None, f'conflict: the hue vote says {vote} and the symbol says {symbol}'
+    if vote:
+        return vote, 'cleaned'
+    if symbol:
+        return symbol, 'symbol'
+    hue = base_colour(frame, *end, skull=skull)
+    if hue:
+        return hue, 'hue'
+    return None, 'no colour can be read under the sparks (no hue vote, no symbol, no median hue)'
 
 
 def find_end(frame):
@@ -480,20 +474,22 @@ def halo_cells(frame):
     return {cell for cell, (share, corners) in halo_scores(frame).items() if share >= SHOCK_ARC_SHARE and corners >= SHOCK_ARC_CORNERS}
 
 
-def shocked_named(frame, cells):
-    """{cell: 'white' | 'halo'} for each of the NAMED cells that looks shocked on this frame: the white-with-blue-lightning test, else the halo test. A cell that fails both is left out."""
+def shocked_named(frame, cells, halo=False):
+    """{cell: 'white' | 'halo'} for each of the NAMED cells that looks shocked on this frame. One frame: the white-with-blue-lightning test only. With halo=True (a capture of a SERIES, see
+    shocked_series) a cell that fails it may pass by its lightning (halo_cells). Review 96 round 1 (M): a plain cell between shocked runes passes the lightning test on one frame (4,1 of
+    gods-night/b c32: a glass Water between three shocked Lights, 0.31 in 4 corners), so one frame never proves a cell by its lightning alone."""
     strict = find_shocked(frame)
-    halo = halo_cells(frame) if any(c not in strict for c in cells) else set()
-    return {c: ('white' if c in strict else 'halo') for c in cells if c in strict or c in halo}
+    lit = halo_cells(frame) if halo and any(c not in strict for c in cells) else set()
+    return {c: ('white' if c in strict else 'halo') for c in cells if c in strict or c in lit}
 
 
 def shocked_series(frames, cells, need=0.5):
     """Work order 96: the named cells over a SERIES of captures (6 to 8, 0.25 s apart: the pulse hides the white wash in some of them). A cell looks shocked in the series when
-    it passes shocked_named on at least NEED of the captures (and on at least two). Returns {cell: (captures that passed, captures)}; the caller judges (a cell that passes in fewer
-    than NEED of them is not proven)."""
+    it passes shocked_named(halo=True) on at least NEED of the captures (and on at least two). Returns {cell: (captures that passed, captures)}; the caller judges (a cell that passes in
+    fewer than NEED of them is not proven)."""
     counts = {c: 0 for c in cells}
     for frame in frames:
-        for c in shocked_named(frame, cells):
+        for c in shocked_named(frame, cells, halo=True):
             counts[c] += 1
     return {c: (counts[c], len(frames)) for c in cells}
 

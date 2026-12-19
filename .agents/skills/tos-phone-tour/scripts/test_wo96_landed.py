@@ -213,3 +213,17 @@ class NoResend(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@SKIP
+class Frost(unittest.TestCase):
+    def test_a_frost_board_changes_cells_without_a_move_so_it_is_no_evidence(self):
+        """Review 96 round 1 (L): the frost overlay changes up to 26 of 30 cells between captures of one board with no move; dissolve_reason returns None when the gate frame shows an overlay."""
+        base = SHOTS / 'gods-night/b'
+        gate, other = base / 'cd373.ref.raw', base / 'drag-gate-1797418212873587300.raw'
+        if not (gate.is_file() and other.is_file()):
+            self.skipTest('no frost frames')
+        before, after = gate.read_bytes(), other.read_bytes()
+        import marks
+        self.assertIn('frost', marks.find_overlays(drag.raw_frame(before)))
+        self.assertIsNone(drag.dissolve_reason(before, after, attempt(), reader=reader()))

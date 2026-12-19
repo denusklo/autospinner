@@ -152,12 +152,12 @@ def shocked_marks(options, frame):
     if len(colours) != 1:
         raise turn.Stop('shocked_colour: a shocked rune is read as ONE colour: give --first-wave-no with exactly one colour letter (the colour that the enemy shocks), for example --first-wave-no=d')
     seen = marks.find_shocked(frame)
-    named = marks.shocked_named(frame, list(cells))   # work order 96: white test, else the lightning (halo) test
+    named = marks.shocked_named(frame, list(cells))   # one frame: the white test only (review 96 round 1: the lightning needs a series)
     lacking = [c for c in cells if c not in named]
     if lacking:
         scores = marks.shock_scores(frame)
         raise turn.Stop('shocked_not_seen: ' + ' '.join(f'{x},{y}' for x, y in lacking) + ' does not look shocked on this capture ('
-                        + '; '.join(f'white {scores[c][0]:.2f}, blue {scores[c][1]:.2f}' for c in lacking) + f'; the limits are white {marks.SHOCK_WHITE}, blue {marks.SHOCK_BLUE}, or lightning {marks.SHOCK_ARC_SHARE} in {marks.SHOCK_ARC_CORNERS} corners). The sparks have phases: '
+                        + '; '.join(f'white {scores[c][0]:.2f}, blue {scores[c][1]:.2f}' for c in lacking) + f'; the limits are white {marks.SHOCK_WHITE}, blue {marks.SHOCK_BLUE}). The sparks have phases: '
                         'capture again (run the same command again, no move was sent); name only a rune that the picture shows shocked, else HAND')
     unnamed = sorted(seen - set(cells), key=lambda c: (c[1], c[0]))
     if unnamed:

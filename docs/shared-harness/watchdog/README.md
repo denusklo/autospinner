@@ -4,7 +4,7 @@ Tells the commander pane when a worker pane (a pi agent in Herdr) needs a look. 
 
 It reports (one prompt to the commander per poll):
 
-1. a pane that **stopped working** between two polls (re-checked after 20 s, as before);
+1. a pane that **stopped working** between two polls (re-checked after the settle time, 10 s since work order 96);
 2. **new:** a pane that is **idle now** and whose visible text (hash of the last 20 lines, colours and trailing blanks ignored) is not the text of the last report, **once per change**. This closes the blind spot of 2026-12-14: a pane that worked for less than one poll interval and stopped with a question was never seen as `working`, so nothing was reported (35 minutes lost). A pane seen for the first time only sets the baseline (no report). A text that still moves after the settle time (10 s) waits for the next poll;
 3. a pane **inside one command** for 20 minutes or more (`Elapsed Nm`), once per 20-minute step (unchanged).
 

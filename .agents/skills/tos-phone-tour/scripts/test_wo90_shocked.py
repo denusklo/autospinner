@@ -58,12 +58,21 @@ class Planner(unittest.TestCase):
 
 
 class Marks(unittest.TestCase):
-    def test_a_bright_capture_proves_the_cell_and_a_dim_phase_asks_to_capture_again(self):
+    def test_a_capture_proves_the_cell_and_a_blank_phase_asks_to_capture_again(self):
         for name, (x, y) in CASES.items():
             options = [f'--dissolve-later={x},{y}', '--first-wave-no=d']
             self.assertEqual(spin_one.shocked_marks(options, frame(f'{name}-gate')), ({(x, y): 'Dark'}, [(x, y)]), name)   # the gate capture of the send: 0.31 and 0.26
+            # the reference frame of the same send: white 0.22 and blue 0.25 (a15b2w3) or 0.18 (a15b1w3), below the white limit 0.26: refused before work order 96 ("capture again").
+            # Now the lightning of a15b2w3 names the cell; a15b1w3 (lightning under 0.20 in 3 corners) still asks to capture again.
+            if name == 'a15b2w3':
+                self.assertEqual(spin_one.shocked_marks(options, frame(name)), ({(x, y): 'Dark'}, [(x, y)]), name)
+            else:
+                with self.assertRaisesRegex(turn.Stop, rf'shocked_not_seen: {x},{y} .*capture again'):
+                    spin_one.shocked_marks(options, frame(name))
+            dim = frame(name).copy()   # a phase in which neither the white wash nor the lightning shows: the cell is a plain dark patch
+            dim[620 + 90 * y:620 + 90 * y + 90, 90 * x:90 * x + 90] = 30
             with self.assertRaisesRegex(turn.Stop, rf'shocked_not_seen: {x},{y} .*capture again'):
-                spin_one.shocked_marks(options, frame(name))   # the reference frame of the same send: 0.22 and 0.25, below the limit 0.26
+                spin_one.shocked_marks(options, dim)
 
     def test_a_cell_that_does_not_look_shocked_is_refused(self):
         with self.assertRaisesRegex(turn.Stop, 'shocked_not_seen: 1,1'):

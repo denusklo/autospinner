@@ -1513,7 +1513,7 @@ def mark_info(frame, user_flags=(), more=None):
         if go_name is None:
             go_name = marks.read_cell(frame, *found.go)[0]   # work order 96: the hue vote of the rune around the tag (m400: Water 0.94)
         put(found.go, go_name)
-        put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96: the vote with the sparks painted out first (the sparks pull the median hue: m400 read Light for Water); no typed board here: a pale rune stays unreadable
+        put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
         flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']
         info['route'] = (found.go, found.end)
     # A Pandora skull is NOT accepted here: the fast loop never plays a board with a skull (drag.py may, for a typed plan).

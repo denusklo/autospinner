@@ -211,9 +211,6 @@ class NoResend(unittest.TestCase):
             self.assertNotIn(word, body, word)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 @SKIP
 class Frost(unittest.TestCase):
@@ -227,3 +224,6 @@ class Frost(unittest.TestCase):
         import marks
         self.assertIn('frost', marks.find_overlays(drag.raw_frame(before)))
         self.assertIsNone(drag.dissolve_reason(before, after, attempt(), reader=reader()))
+
+if __name__ == '__main__':
+    unittest.main()

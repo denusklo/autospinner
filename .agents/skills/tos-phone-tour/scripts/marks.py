@@ -440,7 +440,7 @@ def find_shocked(frame):
 # corner zone of the cell outside the rune body (distance from the centre 43 px or more) and in at least three of the four corners (distance 40 or more). Measured per 90x90 cell
 # on 40 cell readings of the pot-1217 captures (Wood and Light 6 captures each, Heart and Light 14 each, 0.25 s apart; the boards w2b2 and w2b3 give the true colours): shocked cells arc
 # share 0.16 to 0.47 (35 of 40 at 0.20 or more); 168 readings of the cells around them: 0 to 0.19 (two of them pass with the limit 0.15, none with 0.20). A cell that one capture misses is
-# proven by the SERIES (shocked_series: half of 6 to 14 captures; Wood 5 of 6, Heart 12 of 14, Light 6 of 6 and 14 of 14). The strict
+# proven by the SERIES (shocked_series: half of 4 to 8 captures; Wood 5 of 6, Heart 12 of 14, Light 6 of 6 and 14 of 14). The strict
 # test above stays the test for "a cell looks shocked and is not named" (a neighbour's spill must never name a cell); this halo test only helps a cell that the plan NAMES. Where it
 # is wrong: a frost overlay (寒之氣) and the blue position frames of the corner cells have a blue haze in the corners too (96 cells on 30 frames of 諸神 read like it): the halo test
 # is not used on a frame that shows the frost overlay, and a cell that only the halo test passes is said so in the note of the gate.

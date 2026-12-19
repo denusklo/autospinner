@@ -231,6 +231,22 @@ class Turn(unittest.TestCase):
         self.assertEqual(info['exempt'], {(3, 0): 'Water', (5, 4): 'Water'})
         self.assertEqual(info['route'], ((3, 0), (5, 4)))
 
+    def test_end_on_a_pale_enhanced_rune_is_named_by_mark_info_by_its_symbol(self):
+        """The refusal that round 2 opened on the tool path (review 96 round 2, M): `turn.mark_info` stopped with mark_colour_unreadable on yz-1217 w4g (END 2,0 on an enhanced Heart) before; it names
+        END Heart now (the symbol alone, no typed board). The same on w4f. The hand send of the same board (13:07 of 12-17, plan w4g, END typed Heart) landed."""
+        for name in ('w4g.ref.png', 'w4f.ref.png'):
+            if not (Y / name).is_file():
+                self.skipTest(name)
+            info = turn.mark_info(frame(name))
+            self.assertEqual(info['route'], ((2, 4), (2, 0)), name)
+            self.assertEqual(info['exempt'][(2, 0)], 'Heart', name)
+
+    def test_end_on_a_cell_that_reads_nothing_still_stops_mark_info(self):
+        f = frame('w4g.ref.png').copy()
+        f[620:710, 180:270] = 40   # END cell 2,0 painted out: no vote, no symbol, no hue; the sparks (outside the cell body) still find END
+        with self.assertRaises(turn.Stop):
+            turn.mark_info(f)
+
     def test_the_other_recorded_boards_keep_their_colours(self):
         for name, want in (('m399.ref.png', {(3, 4): 'Wood', (5, 3): 'Wood'}), ('m355.ref.png', {(2, 4): 'Wood', (0, 3): 'Light'}), ('m158.ref.png', {(1, 3): 'Light', (5, 4): 'Water'})):
             with self.subTest(name):

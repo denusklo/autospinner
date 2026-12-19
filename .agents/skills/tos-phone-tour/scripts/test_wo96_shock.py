@@ -244,9 +244,6 @@ class Option(unittest.TestCase):
             drag.main(['--plan-test', 'x.plan', '--shocked', '1,0', '--shocked-series', ' '.join([here] * 4)])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class SeriesFresh(unittest.TestCase):
     """Review 96 round 1 (M): the captures of --shocked-series are taken in this run, after the last move (drag.check_series_fresh, fails closed)."""
@@ -368,3 +365,6 @@ class FreeStageColour(unittest.TestCase):
             others = [(x, y) for y in range(5) for x in range(6) if (x, y) not in cells_t]
             result = marks.shocked_series(self.series[d], cells_t + others)
             self.assertEqual(marks.series_proven(result), set(cells_t), d)
+
+if __name__ == '__main__':
+    unittest.main()

@@ -283,12 +283,12 @@ def icon_count(frame, portrait=None):
 
 def cut_below(frame):
     """Work order 97: the last view of a skill list is cut by the bottom of the panel (the box of the list is taller than what shows, the frame of the panel hides the last 40 px of the last row; recorded:
-    every last view of the live run). True when text ink sits at the bottom of the visible list (y 1898 to 1920) and no closed bar row is in view (a bar row below means that the text above it is
+    every last view of the live run). True when text ink sits at the bottom of the visible list (y 1880 to 1924) and no closed bar row sits at the bottom (a bar row below the text means that the text above it is
     whole)."""
-    g = gray(frame)[1898:1920, 100:880]
+    g = gray(frame)[1880:1924, 100:880]   # the last text row may start only a few px above the frame of the panel at about y 1925
     if float((g > 150).mean()) < 0.03:
         return False
-    return not any(h['kind'] == 'phase' and not h['expanded'] and INNER[1] <= h['y'] <= INNER[3] for h in headers(frame))
+    return not any(h['kind'] == 'phase' and not h['expanded'] and h['y'] >= 1850 for h in headers(frame))   # a closed bar row at the bottom: the text above it is whole
 
 
 def view_equal(a, b, region=None, tol=0.002):
@@ -321,6 +321,18 @@ def shift(prev, cur, lo=2, hi=420, region=(100, 1510, 880, 1940)):
     if best[1] is None or best[0] > 12.0 or best[0] > 0.6 * zero:
         return None
     return best[1]
+
+
+def shift_cost(prev, cur, dy, region=(100, 1510, 880, 1940)):
+    """Mean absolute difference of the overlap of two views if the content moved up by `dy` (lower is better; None when the overlap is under 40 px). Work order 97: the cost of an
+    expected scroll, to compare with the cost of the measured one."""
+    x1, y1, x2, y2 = region
+    a = cv2.cvtColor(prev[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY).astype(np.int16)
+    b = cv2.cvtColor(cur[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY).astype(np.int16)
+    n = a.shape[0]
+    if dy < 0 or n - dy < 40:
+        return None
+    return float(np.abs(a[dy:] - b[:n - dy]).mean())
 
 
 # ---------------------------------------------------------------------------------------------------------------- text
@@ -377,7 +389,7 @@ CONFUSIONS = {'撃': '擊', '擎': '擊', '壤': '壞'}
 # converter turns a legal 后 into 後)
 SIMPLIFIED = {'则': '則', '伤': '傷', '唤': '喚', '师': '師', '颠': '顛', '击': '擊', '护': '護', '坏': '壞', '圣': '壘',
               # work order 97, seen on the live run of 2026-12-18 (each is a character that the game never prints; 凈 is the form the OCR gives for 淨, as the operator's hand reading says)
-              '属': '屬', '内': '內', '随': '隨', '凈': '淨'}
+              '属': '屬', '内': '內', '随': '隨', '凈': '淨', '减': '減', '时': '時'}
 # 敵 is never emitted by the recogniser: 敵人 comes out as 人. Only the forms that the recorded frames show are repaired (人類, 機械人, 個人 stay).
 ENEMY_FORMS = re.compile(r'(?<![敵])人(?=(?:承受|反擊|無視|不會|會|發動|根據|攻擊|生存|造成|額外|受到|首次|第\d))|(?<=對)人(?=造成)|(?<=擊中)人(?=[：:])|(?<=個)人(?=生存)|(?<=當)人(?=受)|(?<=直至)人(?=第)')
 
@@ -708,6 +720,11 @@ def stats_agree(readings):
         if not vals:
             merged[key] = None
             bad.append(f'{key}: not read')
+        elif len(set(vals)) > 1 and key == 'name':
+            # work order 97: two different readings of a NAME (not only another script): the reading with the better score stays, flagged (the numbers stay None: a wrong number is worse than none)
+            best = max((r for r in readings if r.get('name') is not None), key=lambda r: r.get('name_score') or 0)
+            merged[key] = best['name']
+            bad.append(f'{key}: captures disagree {sorted(set(map(str, vals)))}; the better score is shown')
         elif len(set(vals)) > 1:
             merged[key] = None
             bad.append(f'{key}: captures disagree {sorted(set(map(str, vals)))}')
@@ -864,8 +881,14 @@ def split_badge(title):
     return title[:i + 1], title[i + 1:].strip()
 
 
+# misreadings of a whole title part that the recorded frames show (work order 97): 首 as 百, 態 as 熊. A title only: a text keeps what the phone read.
+TITLE_FORMS = {'百攻CD': '首攻CD', '狀熊': '狀態'}
+
+
 def clean_title(title):
     out = re.sub(r'\s+', '', title)
+    for wrong, right in list(TITLE_FORMS.items()) + list(SIMPLIFIED.items()):
+        out = out.replace(wrong, right)
     for wrong, right in CONFUSIONS.items():
         out = out.replace(wrong, right)
     for c in simplified_only(out):

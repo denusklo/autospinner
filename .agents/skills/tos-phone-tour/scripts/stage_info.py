@@ -733,7 +733,8 @@ class Walker:
                 if shot is None:
                     enemy['flags'].append(f'bar {number}: its row was not found')
                     break
-                sec = self.read_section(label, idx, number, shot)
+                # only the LAST bar shows the wave list scrolled (a closed bar row follows the others: the next bar is opened from the same place, as in the live run)
+                sec = self.read_section(label, idx, number, shot, peek=number >= rows_at_start)
                 enemy['bars'].append(sec)
                 number = number + 1 if self.phase_visible(self.p.last, number + 1) else None
             rest = self.closed_bar_rows(self.p.last)
@@ -773,7 +774,7 @@ class Walker:
         return None
 
     # -- one section: the skill list of one bar (or of an enemy without bars)
-    def read_section(self, label, idx, number, shot):
+    def read_section(self, label, idx, number, shot, peek=True):
         section = dict(label=label, enemy=idx + 1, bar=number, shots=[], sticky=[], flags=[])
         cur = shot
         offset = 0
@@ -800,7 +801,7 @@ class Walker:
             cur = self.swipe_inner()
             if R.view_equal(before.frame, cur.frame, R.INNER):
                 break
-            dy = R.shift(before.frame, cur.frame)
+            dy = self.scroll_between(before.frame, cur.frame)
             if dy is None:
                 # not measurable (a short overlap): the scroll that a full swipe makes (measured live), flagged
                 section['flags'].append(f'frame {cur.id}: the scroll could not be measured; the known scroll of a swipe ({self.expected_dy} px) was used: check the text of this part')
@@ -809,7 +810,10 @@ class Walker:
                 # the list moved much less than a full swipe: it hit its end with this swipe (the frame after it is the last view). Spares the extra swipe
                 # that proves the end by two equal captures; the last view is read like any other.
                 offset += dy
-                cur = self.settle_view(cur)
+                if [h for h in R.headers(cur.frame) if R.INNER[1] <= h['y'] <= R.INNER[3] and h['kind'] == 'skill' and not h['expanded']]:
+                    # work order 97: a row that came into view is still closed: opening it makes the list longer, so this was not the end. The loop opens it and scrolls on; the end is then
+                    # proven by a swipe that moves nothing.
+                    continue
                 section['shots'].append(dict(id=self._keep(cur), offset=offset))
                 break
             else:
@@ -817,7 +821,8 @@ class Walker:
             offset += dy
         else:
             section['flags'].append('the skill list did not end after 60 steps')
-        self.peek_below(section)
+        if peek:
+            self.peek_below(section)
         if len(sticky) < 2:
             sticky.append(self._keep(self.p.look()))
         section['sticky'] = sticky[:3]
@@ -830,6 +835,21 @@ class Walker:
         self.futures.append(section)
         self.say(f'    read: {len(section["shots"])} view(s)')
         return section
+
+    def scroll_between(self, before, cur):
+        """How far the skill list scrolled between two views: measured (`R.shift`), None when it cannot be measured. A measured scroll that is far from what a full swipe makes is either the end of
+        the list (a short scroll) or a periodic text that fooled the measure (lines every 50 px): then the scroll of a full swipe is taken when it fits the two views as well as the measured one."""
+        measured = R.shift(before, cur)
+        if measured is None or abs(measured - self.expected_dy) <= 0.12 * self.expected_dy:
+            return measured
+        c_measured = R.shift_cost(before, cur, measured)
+        near = [(R.shift_cost(before, cur, d), d) for d in range(self.expected_dy - 4, self.expected_dy + 5)]
+        near = [x for x in near if x[0] is not None]
+        if c_measured is not None and near:
+            c_expected, d = min(near)   # a full swipe scrolls 313 px give or take a few
+            if c_expected <= 1.2 * c_measured + 1.0:
+                return d
+        return measured
 
     PEEK_SWIPE = (540, 1290, 540, 1010, 600)   # the swipe that scrolls the WAVE list (it starts on the portrait row, as `swipe_outer` does)
 
@@ -858,7 +878,8 @@ class Walker:
         x1, y1, x2, y2, ms = self.PEEK_SWIPE
         shot = self.p.last
         for _ in range(3):
-            if any(b['expanded'] for b in R.bands(shot.frame)):   # the open wave row is in view again: `bring_to_top` sets the exact place
+            # the open wave row is in view again (a row that reads as a wave label: the closing ornament of the list also looks like an open row and reads as nothing): `bring_to_top` sets the exact place
+            if any(x['expanded'] and self.r.band_label(shot.frame, x['y']) != '?' for x in R.bands(shot.frame)):
                 break
             step = min(abs(y1 - y2), max(60, round(self.shifted / 0.9)))
             shot = self.p.swipe(x1, y2, x2, y2 + step, ms, 'wave list back down')

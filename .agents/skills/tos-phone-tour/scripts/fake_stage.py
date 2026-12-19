@@ -26,6 +26,7 @@ BLOCK = 1050            # height of an open wave from its rule to the next rule
 ROW = 105               # wave row pitch
 INNER_TOP, INNER_BOTTOM = 1510, 1946
 SKILL_ROW, LINE_H, GAP = 95, 50, 38
+LIST_TOP = 994
 
 
 class SimFrame(np.ndarray):
@@ -63,7 +64,7 @@ class SWave:
 
 
 class FakeStage:
-    def __init__(self, waves, opened=0, start_screen='wave_panel', phase_jump=True, inner_gain=1.043, box_extra=40):
+    def __init__(self, waves, opened=0, start_screen='wave_panel', phase_jump=True, inner_gain=1.043, box_extra=40, open_at=996):
         self.waves = waves
         self.screen = start_screen
         self.open_wave = opened          # index or None
@@ -75,6 +76,7 @@ class FakeStage:
         self.open_skills = set()         # (wave, enemy, bar, skill)
         self.events, self.bad_taps, self.captures = [], [], 0
         self.phase_jump = phase_jump
+        self.open_at = open_at            # where the open wave row lands after a tap: 996 as recorded, or 990 (WAVE 3 of the live run: its rule hid under the frame of the list; work order 97)
         self.box_extra = box_extra        # px of the box of the skill list that lie BELOW what shows: the frame of the panel hides the last 40 px of the last row (recorded, work order 97); the wave list scrolled up shows them
         self.inner_gain = inner_gain      # px that the skill list scrolls per px of swipe: 1.043 as measured on the phone (work order 97; the first stand-in had 0.58, a guess)
         self.dialog = False
@@ -133,7 +135,10 @@ class FakeStage:
         return sum(h for _, h, _ in self._rows(wi))
 
     def _max_inner(self, wi):
-        return max(0, self._inner_height(wi) - (INNER_BOTTOM + self.box_extra - INNER_TOP) + 20)
+        # the list ends 8 px above the bottom of its box (the gap after the last row is not part of the list): the last text line then sits half under the frame of the panel
+        rows = self._rows(wi)
+        gap = GAP if rows and rows[-1][0] == 'skill' and rows[-1][2][3] else 0   # the gap after an open skill is not part of the list; a bar row at the end has none
+        return max(0, self._inner_height(wi) - gap - (INNER_BOTTOM + self.box_extra - INNER_TOP) + 8)
 
     # ------------------------------------------------------------------ frames
     def canvas(self, tab='info'):
@@ -186,7 +191,8 @@ class FakeStage:
             y = ys[i]
             if y + (BLOCK if i == self.open_wave else ROW) < R.PANEL[1] + 5 or y > R.PANEL[3] - 70:   # a block that reaches into the panel shows (work order 97: the open wave scrolled up by a little)
                 continue
-            self._rect(img, 100, y, 1000, y + 2, (195, 195, 195))                 # the rule
+            if y >= LIST_TOP:   # the list scrolls under a fixed frame: a rule above this y is not drawn (recorded)
+                self._rect(img, 100, y, 1000, y + 2, (195, 195, 195))             # the rule
             self._rect(img, 100, y + 3, 1000, y + 60, (55, 55, 60))
             if i == self.open_wave:
                 self._rect(img, 975, y + 26, 1006, y + 34, (240, 240, 240))       # a wide arrow (its top 26 px under the rule, as recorded)
@@ -199,6 +205,9 @@ class FakeStage:
         if R.PANEL[1] <= end <= R.PANEL[3] - 20:   # the ornament that closes the list: a rule and an arrow-like mark, no label
             self._rect(img, 100, end, 1000, end + 2, (195, 195, 195))
             self._rect(img, 975, end + 26, 1006, end + 34, (240, 240, 240))
+        base = self.canvas('info')   # the panel clips everything: nothing of an open wave that is scrolled far down shows over the buttons under the panel (work order 97)
+        img[:R.PANEL[1]] = base[:R.PANEL[1]]
+        img[R.PANEL[3]:] = base[R.PANEL[3]:]
         out = img.view(SimFrame)
         out.meta = meta
         return out
@@ -329,7 +338,7 @@ class FakeStage:
             for kind, h, pay in self._rows(wi):
                 top = INNER_TOP - scroll + doc + (wy - TOP)
                 mid = top + 45
-                if kind in ('phase', 'skill') and abs(y - mid) <= 40 and top + 90 > INNER_TOP + (wy - TOP) - 0 and mid + 20 <= INNER_BOTTOM + (wy - TOP):
+                if kind in ('phase', 'skill') and abs(y - mid) <= 40 and top + 90 > INNER_TOP + (wy - TOP) - 0 and mid + 15 <= INNER_BOTTOM + (wy - TOP):
                     if kind == 'phase':
                         bi = pay[0]
                         self.open_bar[(wi, ei)] = bi
@@ -350,7 +359,7 @@ class FakeStage:
 
     def outer_to_open(self, i):
         self.open_wave = i
-        self.outer = self._content_y(i)
+        self.outer = self._content_y(i) + (TOP - self.open_at)
         self.outer = min(self.outer, 10 ** 6)
 
     def swipe(self, x1, y1, x2, y2, ms):

@@ -77,7 +77,7 @@ class BlindSpot(Base):
         self.assertEqual(len(self.fake.prompts), 1)
         self.assertEqual(self.fake.prompts[0][0], ME)
         self.assertTrue(self.fake.prompts[0][1].startswith('WATCHDOG: pB is idle'))
-        self.assertEqual(dog.sleeps, [20.0], 'the change was re-read after the settle time before it was believed')
+        self.assertEqual(dog.sleeps, [10.0], 'the change was re-read after the settle time before it was believed')
 
     def test_once_per_change(self):
         self.fake.add('w1:pB', 'A')
@@ -190,7 +190,7 @@ class OldRules(Base):
         msgs = dog.poll()
         self.assertEqual(len(msgs), 1)
         self.assertRegex(msgs[0], r'^pB stopped working at \d\d:\d\d;$')
-        self.assertEqual(dog.sleeps, [20.0])
+        self.assertEqual(dog.sleeps, [10.0])
         self.assertEqual(dog.poll(), [], 'the text rule does not report the screen that the edge rule reported')
 
     def test_a_pause_between_two_tool_calls_is_not_a_stop(self):

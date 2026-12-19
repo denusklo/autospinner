@@ -213,7 +213,7 @@ class Profile(unittest.TestCase):
 
 
 class SeventhSend(unittest.TestCase):
-    """Battle 10 wave 1 (the last of the evening five): the decision is granted, but one cell is a badge of unsure colour: the tool refuses the board (the commander typed the cell by eye)."""
+    """Battle 10 wave 1 (the last of the evening five): the decision is granted, but one cell is a badge of unsure colour. Before work order 96 the tool refused the board (the commander typed the cell by eye); now the symbol decides the cell."""
 
     def test_the_reader_names_the_unsure_cell_and_stops(self):
         text = node('b10w1', '--turn-frame', '--dry', '--inspect-cells', '--outline-ignored')
@@ -221,14 +221,29 @@ class SeventhSend(unittest.TestCase):
         self.assertIn('ABORT=unknown-or-special 3,2:Badge?Heart/Light', text)
         self.assertNotIn('ORDINARY_CELLS', text)
 
-    def test_the_decision_is_granted_and_the_gate_still_refuses(self):
+    def test_the_decision_is_granted_and_the_symbol_decides_the_unsure_cell(self):
+        """Work order 96 (item 3): this cell (3,2, `Badge?Heart/Light`: the commander typed it by eye) was refused here. The symbol in the middle of the rune is a heart (similarity 1.00, margin 0.77),
+        one of the two candidates, so the gate now passes it as Heart with a note. The plan of this fixture has no typed board (a `BOARD - DETECTED` table), so the picture decides; a plan with
+        a typed board must agree (test_wo96_symbols)."""
         d, why = decision('b10w1', '木法沙')
         self.assertIsNotNone(d, why)
         with tempfile.TemporaryDirectory() as empty, tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'ref.png'
             cv2.imwrite(str(path), frame('b10w1'))
             with special_cells.outline_scope(d):
-                with self.assertRaisesRegex(special_cells.Refused, r'Eye badge \(race_badge\) without a confident base colour.*3,2: Heart/Light'):
+                pre = special_cells.PreTouch(path, route=path_of(plan('b10w1')), plan_text=plan('b10w1'), review=Path(empty))
+                pre.preflight()
+            self.assertTrue(any('3,2' in n and 'symbol in the middle of the rune is Heart' in n for n in pre.notes), pre.notes)
+
+    def test_a_symbol_that_is_not_one_of_the_candidates_keeps_the_refusal(self):
+        d, _ = decision('b10w1', '木法沙')
+        with tempfile.TemporaryDirectory() as empty, tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'ref.png'
+            frame_ = frame('b10w1').copy()
+            frame_[620 + 2 * 90 + 15:620 + 2 * 90 + 75, 3 * 90 + 15:3 * 90 + 75] = 40   # no symbol on the cell
+            cv2.imwrite(str(path), frame_)
+            with special_cells.outline_scope(d):
+                with self.assertRaises(special_cells.Refused):
                     special_cells.PreTouch(path, route=path_of(plan('b10w1')), plan_text=plan('b10w1'), review=Path(empty)).preflight()
 
     def test_the_planner_refuses_it_too(self):

@@ -101,7 +101,8 @@ class GoEnd(unittest.TestCase):
         first, lives, pre = self.gate(raw_frame(SHOTS / 'gods-night/b/c37.ref.raw'), rows, route, [live])
         self.assertEqual((first, lives), ('ok', ['ok']))
         notes = ' '.join(pre.notes)
-        self.assertIn('the colour under the GO tag is not readable on this badge board', notes)
+        # work order 96: the GO colour under the tag is now read by the hue vote of the rune around it (Water, 0.9+), so the plan colour is no longer taken on trust for it
+        self.assertNotIn('the colour under the GO tag is not readable on this badge board', notes)
         self.assertIn('GO/END on a badge board: 4,0', notes)
 
     def test_the_arena_boards_pass_with_the_commanders_rows(self):
@@ -160,12 +161,23 @@ class GoEnd(unittest.TestCase):
     def test_the_end_cell_with_the_end_mark_reason_still_passes(self):
         self.assertEqual(self.gods_pre(lambda badges: badges), 'ok')
 
-    def test_a_board_with_few_accepted_badges_is_still_refused_by_the_hue_check(self):
-        """Renamed (review 93 round 1): since work order 93 the END badge rule holds on every board; this board (10 accepted badge cells) is refused by the colour check of known_marks."""
+    def test_a_board_with_few_accepted_badges_no_longer_depends_on_the_median_hue(self):
+        """Work order 96 (item 2): this board (10 accepted badge cells) was refused because the END sparks pulled the MEDIAN hue of the Water rune to Light. END is read by the hue VOTE
+        with the sparks painted out now (Water, confident) and equals the plan's letter: the colour check passes. A plan letter that differs from the vote is still refused."""
         def tweak(badges):
             keep = dict(list(badges.accepted.items())[:10])
             return badges._replace(accepted=keep)
-        self.assertNotEqual(self.gods_pre(tweak), 'ok')
+        self.assertEqual(self.gods_pre(tweak), 'ok')
+        text = (SHOTS / 'gods-night/b/m37.plan').read_text(encoding='utf-8')
+        route = [tuple(map(int, p.split(','))) for p in text.split('PATH=')[1].splitlines()[0].split()]
+        rows = [['w'] * 6 for _ in range(5)]
+        rows[0][4] = 'f'   # the END cell (4,0) typed Fire although the picture votes Water
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = Path(tmp) / 'ref.raw'
+            ref.write_bytes(cv2.cvtColor(raw_frame(SHOTS / 'gods-night/b/c37.ref.raw'), cv2.COLOR_BGR2RGB).tobytes())
+            pre = special_cells.PreTouch(ref, review=REVIEW, inspector=special_cells.inspect, badger=lambda f: tweak(special_cells.badges_of(f)), route=route, plan_text=plan_text_of(rows))
+            with self.assertRaisesRegex(special_cells.Refused, r'plan has f at \(4, 0\) but the rune under the mark is Water'):
+                pre.preflight()
 
     def test_a_plan_without_the_board_gets_no_trust(self):
         """The plan's colour is what stands in for the hidden colour: without the plan's rows there is nothing to trust and the unreadable GO colour still refuses."""

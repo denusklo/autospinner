@@ -153,15 +153,15 @@ SPARK_RADIUS = (30, 70)
 SPARK_INNER = 26
 
 
-def spark_scores(frame):
-    """Per cell, the number of red sparks (slivers pointing at the cell centre). 5x6 array of ints."""
+def _spark_hits(frame):
+    """Work order 96: every red spark sliver of the board with the cells that it points at: [(pixels (n, 2) of x, y on the board, centroid (x, y), [cell indices 0..29])]."""
     b = board(frame)
     hsv = cv2.cvtColor(b, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., i].astype(int) for i in range(3))
     red = (((h <= 8) | (h >= 170)) & (s >= 110) & (v >= 190)).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(red, connectivity=8)
     centres = np.array([[x*90 + 45, y*90 + 45] for y in range(5) for x in range(6)], float)
-    out = np.zeros(30, int)
+    hits = []
     for i in range(1, count):
         if not SPARK_AREA[0] <= stats[i, cv2.CC_STAT_AREA] <= SPARK_AREA[1]:
             continue
@@ -175,10 +175,95 @@ def spark_scores(frame):
         axis = vectors[:, 1]
         offsets = mid - centres
         radius = np.hypot(offsets[:, 0], offsets[:, 1])
-        for k in np.flatnonzero((radius >= SPARK_RADIUS[0]) & (radius <= SPARK_RADIUS[1])):
-            if abs(float(offsets[k] @ axis)) / radius[k] >= SPARK_COS and np.hypot(*(pts - centres[k]).T).min() >= SPARK_INNER:
-                out[k] += 1
+        pointed = [int(k) for k in np.flatnonzero((radius >= SPARK_RADIUS[0]) & (radius <= SPARK_RADIUS[1]))
+                   if abs(float(offsets[k] @ axis)) / radius[k] >= SPARK_COS and np.hypot(*(pts - centres[k]).T).min() >= SPARK_INNER]
+        if pointed:
+            hits.append((pts.astype(int), (float(mid[0]), float(mid[1])), pointed))
+    return hits
+
+
+def spark_scores(frame):
+    """Per cell, the number of red sparks (slivers pointing at the cell centre). 5x6 array of ints."""
+    out = np.zeros(30, int)
+    for _, _, pointed in _spark_hits(frame):
+        for k in pointed:
+            out[k] += 1
     return out.reshape(5, 6)
+
+
+# Work order 96 (item 2, issue #9 follow-up): the END sparks and what they touch. The sparks of the END cell spill over the border: the JS reader flags the neighbour `Light$` (its red-and-yellow
+# test for the fire hazard `$` counts spark pixels on a Light rune), 2026-12-17: m5 `w2o` (END 1,4, neighbour 2,4), `w4i` (END 0,3, neighbour 0,2); on an enhanced rune the END cell itself reads no colour
+# (`w4g`: END 2,0, enhanced Heart). The sparks are known pixels: the slivers that point at the END cell (the same ones that find the cell). They are painted out (inpaint, 2 px grown) and the
+# cell is READ on the cleaned frame: the hue vote of read_cell for the neighbour, and for the END cell the same vote, else the symbol of the rune (review 96 round 1: the typed letter no
+# longer names the colour; a pale enhanced Heart reads by its symbol).
+
+
+def end_sparks(frame, end):
+    """The sparks that belong to the END cell: [(pixels, centroid)] of the slivers pointing at it."""
+    index = end[1]*6 + end[0]
+    return [(pts, mid) for pts, mid, pointed in _spark_hits(frame) if index in pointed]
+
+
+def spill_cells(frame, end):
+    """The cells other than END that hold the centroid of at least one END spark (the cells that the sparks spill on)."""
+    out = set()
+    for _, (mx, my) in end_sparks(frame, end):
+        cell = (int(mx // 90), int(my // 90))
+        if cell != tuple(end) and 0 <= cell[0] < 6 and 0 <= cell[1] < 5:
+            out.add(cell)
+    return out
+
+
+def clean_sparks(frame, end):
+    """A copy of FRAME with the END sparks of the cell painted out (cv2.inpaint over the spark pixels grown by 2 px). Returns (clean frame, number of sparks)."""
+    sparks = end_sparks(frame, end)
+    if not sparks:
+        return frame, 0
+    mask = np.zeros(frame.shape[:2], np.uint8)
+    for pts, _ in sparks:
+        mask[620 + pts[:, 1], pts[:, 0]] = 255
+    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))
+    return cv2.inpaint(frame, mask, 3, cv2.INPAINT_TELEA), len(sparks)
+
+
+def end_neighbour_colour(frame, end, cell):
+    """(colour name or None, share): the colour of a cell that the END sparks spill on, read on the frame with the sparks painted out (read_cell: 85 percent of the hue vote)."""
+    clean, _ = clean_sparks(frame, end)
+    return read_cell(clean, *cell)
+
+
+def spill_red(frame, end, cell):
+    """The share of CELL that is bright red (the spark colour) outside the END sparks (grown by 2 px). The sparks of END that spill on a neighbour leave 0.00 to 0.01; a fire-hazard
+    cell has 0.06 and more, a Fire rune about 0.4."""
+    hsv = cv2.cvtColor(cell_of(board(frame), *cell), cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = ((h <= 8) | (h >= 170)) & (s >= 110) & (v >= 190)
+    mask = np.zeros(frame.shape[:2], np.uint8)
+    for pts, _ in end_sparks(frame, end):
+        mask[620 + pts[:, 1], pts[:, 0]] = 255
+    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))
+    return float((red & ~(cell_of(mask[620:1070], *cell) > 0)).mean())
+
+
+def end_colour(frame, end, letters=None, skull=False):
+    """(colour name or None, how) of the END cell itself. The red sparks pull the median hue of base_colour (m400 of 2026-12-16: a Water rune read Light, 7 sparks; free-stage b_goend28: an
+    enhanced Heart read Light on 8 frames and Water on 1), so the order is (review 96 round 1): the VOTE of read_cell on the frame with the sparks painted out ('cleaned'); the SYMBOL of the
+    rune (symbol_runes, 'symbol'); a vote and a symbol that name different colours are NO ANSWER; only when neither reads, the old median hue ('hue'). There is no reading from the typed plan
+    letter any more (round 1 removed it: a veto that cannot run must fail closed, and the typed letter alone proves nothing). (None, why) when nothing reads. LETTERS is kept for callers."""
+    import symbol_runes
+    clean, count = clean_sparks(frame, end)
+    vote, _ = read_cell(clean, *end)
+    symbol = symbol_runes.read_symbol(clean, *end)[0]
+    if vote and symbol and vote != symbol:
+        return None, f'conflict: the hue vote says {vote} and the symbol says {symbol}'
+    if vote:
+        return vote, 'cleaned'
+    if symbol:
+        return symbol, 'symbol'
+    hue = base_colour(frame, *end, skull=skull)
+    if hue:
+        return hue, 'hue'
+    return None, 'no colour can be read under the sparks (no hue vote, no symbol, no median hue)'
 
 
 def find_end(frame):
@@ -347,6 +432,71 @@ def find_shocked(frame):
     """The set of (x, y) cells that look shocked (white with blue lightning). A frame in the middle of a dissolve or a flash can read like it: the caller names the cells and
     judges the rest (special_cells.PreTouch.shocked); this reading alone opens nothing."""
     return {cell for cell, (white, blue) in shock_scores(frame).items() if white >= SHOCK_WHITE and blue >= SHOCK_BLUE}
+
+
+# Work order 96 (item 1, issue #64): the shocked rune WITHOUT the white wash. A shocked Wood (潛能解放, 2026-12-17) is a cyan-green gem with blue lightning around it: its white share is
+# 0.06 to 0.20 (the limit above is 0.26) and the test above never saw it (6 references, 5 refusals "Named as shocked but not recognised ... white 0.07"). A shocked Heart showed the same
+# on 6 of 14 captures (blue 0.06 to 0.09). What every shocked cell shows, in every capture, is the lightning: bright blue arcs (B >= 170, B - R >= 40, B - G >= 25, V >= 170) in the
+# corner zone of the cell outside the rune body (distance from the centre 43 px or more) and in at least three of the four corners (distance 40 or more). Measured per 90x90 cell
+# on 40 cell readings of the pot-1217 captures (Wood and Light 6 captures each, Heart and Light 14 each, 0.25 s apart; the boards w2b2 and w2b3 give the true colours): shocked cells arc
+# share 0.16 to 0.47 (35 of 40 at 0.20 or more); 168 readings of the cells around them: 0 to 0.19 (two of them pass with the limit 0.15, none with 0.20). A cell that one capture misses is
+# proven by the SERIES (shocked_series: half of 4 to 8 captures; Wood 5 of 6, Heart 12 of 14, Light 6 of 6 and 14 of 14). The strict
+# test above stays the test for "a cell looks shocked and is not named" (a neighbour's spill must never name a cell); this halo test only helps a cell that the plan NAMES. Where it
+# is wrong: a frost overlay (寒之氣) and the blue position frames of the corner cells have a blue haze in the corners too (96 cells on 30 frames of 諸神 read like it): the halo test
+# is not used on a frame that shows the frost overlay, and a cell that only the halo test passes is said so in the note of the gate.
+SHOCK_ARC_SHARE = 0.20
+SHOCK_ARC_CORNER = 0.09
+SHOCK_ARC_CORNERS = 3
+_GY, _GX = np.mgrid[:90, :90]
+_ZONE = np.hypot(_GY - 45, _GX - 45)
+_QUADS = [(_GY < 45) & (_GX < 45), (_GY < 45) & (_GX >= 45), (_GY >= 45) & (_GX < 45), (_GY >= 45) & (_GX >= 45)]
+
+
+def halo_scores(frame):
+    """{(x, y): (arc share in the corner zone, number of corners with arcs)} of every cell: the lightning of a shocked rune, whatever the colour of the rune."""
+    b = board(frame).astype(int)
+    hsv = cv2.cvtColor(board(frame), cv2.COLOR_BGR2HSV).astype(int)
+    arc = (b[..., 0] >= 170) & (b[..., 0] - b[..., 2] >= 40) & (b[..., 0] - b[..., 1] >= 25) & (hsv[..., 2] >= 170)
+    out = {}
+    for y in range(5):
+        for x in range(6):
+            cell = arc[90*y:90*y + 90, 90*x:90*x + 90]
+            share = float(cell[_ZONE >= 43].mean())
+            corners = sum(float(cell[(_ZONE >= 40) & q].mean()) >= SHOCK_ARC_CORNER for q in _QUADS)
+            out[(x, y)] = (share, corners)
+    return out
+
+
+def halo_cells(frame):
+    """The cells whose lightning shows (arc share and corners above), none on a frame with the frost overlay (blue haze in the corners)."""
+    if 'frost' in find_overlays(frame):
+        return set()
+    return {cell for cell, (share, corners) in halo_scores(frame).items() if share >= SHOCK_ARC_SHARE and corners >= SHOCK_ARC_CORNERS}
+
+
+def shocked_named(frame, cells, halo=False):
+    """{cell: 'white' | 'halo'} for each of the NAMED cells that looks shocked on this frame. One frame: the white-with-blue-lightning test only. With halo=True (a capture of a SERIES, see
+    shocked_series) a cell that fails it may pass by its lightning (halo_cells). Review 96 round 1 (M): a plain cell between shocked runes passes the lightning test on one frame (4,1 of
+    gods-night/b c32: a glass Water between three shocked Lights, 0.31 in 4 corners), so one frame never proves a cell by its lightning alone."""
+    strict = find_shocked(frame)
+    lit = halo_cells(frame) if halo and any(c not in strict for c in cells) else set()
+    return {c: ('white' if c in strict else 'halo') for c in cells if c in strict or c in lit}
+
+
+def shocked_series(frames, cells, need=0.5):
+    """Work order 96: the named cells over a SERIES of captures (6 to 8, 0.25 s apart: the pulse hides the white wash in some of them). A cell looks shocked in the series when
+    it passes shocked_named(halo=True) on at least NEED of the captures (and on at least two). Returns {cell: (captures that passed, captures)}; the caller judges (a cell that passes in
+    fewer than NEED of them is not proven)."""
+    counts = {c: 0 for c in cells}
+    for frame in frames:
+        for c in shocked_named(frame, cells, halo=True):
+            counts[c] += 1
+    return {c: (counts[c], len(frames)) for c in cells}
+
+
+def series_proven(result, need=0.5):
+    """The cells of a shocked_series result that are proven: passed in at least `need` of the captures and in at least two."""
+    return {c for c, (hit, total) in result.items() if total and hit >= 2 and hit / total >= need}
 
 
 # Work order 89 (item 7): the 血浴地型 overlay (諸神 W7: 30 cells; the enemy skill: ending the move on one sets our attack to 0). A dim red tint lies over EVERY cell and the reader

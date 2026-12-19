@@ -535,6 +535,11 @@
    "rule": "Never cast an active in the arena by pressing a lit 確定 on the portrait dialog.",
    "why": "The report remarks that a cast in the arena may be paid (a lit 確定 at CD 7/7; not verified): the stricter reading.",
    "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md (battle 1 wave 3)"
+  },
+  {
+   "rule": "Do not take the proven ignore of the outlined shape plate (指定形狀盾) for an ignore of a cross or T shield (十字限盾, T字限盾).",
+   "why": "No phone case of team 1-28 against a cross or T shield exists. On 2026-12-17 the forced default team needed the real shape on 十字限盾 and T字限盾 (story stages 第五話 and 第十五話: a sideways T and a Heart T did no damage, an upright Light T did). Play such a shield as the enemy text says until a case with this team is on record.",
+   "source": "phone/screenshots/story-1217/actions.log (16:30 to 16:42, 17:12 to 17:23); docs/game/enemy-skills.md, Facts of 2026-12-16 and 2026-12-17"
   }
  ],
  "results": [
@@ -561,6 +566,12 @@
    "outcome": "cleared",
    "note": "9 moves, 7 tool turns, one hand move (shape wave), HP 100 percent.",
    "source": "phone/screenshots/arena-task/HIGH-STAGES-REPORT.md"
+  },
+  {
+   "where": "Arena 2026-12-16 night and 2026-12-17 (team 1-28 with the guild helper): outlined shape plates, among them the strict Light shape of 法拉第 (battle 2 wave 4, 12-16)",
+   "outcome": "won",
+   "note": "Plain move, shape not followed, enemy dead: the strict Light shape is ignored too. 12-16 night: 5 of 5 won (2990 to 3180). The cell 5,3 under the outline read Badge?Heart/Light and the commander typed it (hand move).",
+   "source": "phone/screenshots/arena-1216/actions.log (line 'PHONE-PROVEN team 1-28 ignores the strict LIGHT shape'); phone/screenshots/arena-task/HANDOVER-1217.md section 5"
   }
  ],
  "outline_play": {

@@ -5,7 +5,7 @@ Tells the commander pane when a worker pane (a pi agent in Herdr) needs a look. 
 It reports (one prompt to the commander per poll):
 
 1. a pane that **stopped working** between two polls (re-checked after 20 s, as before);
-2. **new:** a pane that is **idle now** and whose visible text (hash of the last 20 lines, colours and trailing blanks ignored) is not the text of the last report, **once per change**. This closes the blind spot of 2026-12-14: a pane that worked for less than one poll interval and stopped with a question was never seen as `working`, so nothing was reported (35 minutes lost). A pane seen for the first time only sets the baseline (no report). A text that still moves after the 20 s settle time waits for the next poll;
+2. **new:** a pane that is **idle now** and whose visible text (hash of the last 20 lines, colours and trailing blanks ignored) is not the text of the last report, **once per change**. This closes the blind spot of 2026-12-14: a pane that worked for less than one poll interval and stopped with a question was never seen as `working`, so nothing was reported (35 minutes lost). A pane seen for the first time only sets the baseline (no report). A text that still moves after the settle time (10 s) waits for the next poll;
 3. a pane **inside one command** for 20 minutes or more (`Elapsed Nm`), once per 20-minute step (unchanged).
 
 4. **work order 94 (c):** a pane that was reported as idle with a changed screen and still shows the **same screen 10 minutes later** (nobody acted: on 2026-12-16 a ready plan waited 90 minutes): the report is **repeated once** (`--repeat-min 10`, 0 = never). A reply, a prompt or any work changes the screen or starts work and ends the waiting;
@@ -41,10 +41,14 @@ bash /c/tmp/watchdog/watchdog.sh &     # from the commander pane ($HERDR_PANE_ID
 
 A pane id as the first argument still works (`watchdog.sh w1:pS &`): it is registered as the commander.
 
-Run it from the repository instead with `bash docs/shared-harness/watchdog/watchdog.sh w1:pS &` (state and log still go to `/c/tmp/watchdog`; `WATCHDOG_DIR` changes that). Options go after the pane id (if any): `--interval 40 --settle 20 --lines 20 --long-min 20 --repeat-min 10 --prefix w1: --once --register`. `WATCHDOG_PYTHON` picks the Python (default `python`), `HERDR_BIN` the herdr binary. Files: `commander.json`, `ALERT.txt` (only while the commander is not reachable), `jobs/`, `state.json` (per pane: last state, hash of the last reported text, long-command step), `log.txt` (every message), `debug.txt` (state changes). The old per-pane files in `state/` are not read.
+Run it from the repository instead with `bash docs/shared-harness/watchdog/watchdog.sh w1:pS &` (state and log still go to `/c/tmp/watchdog`; `WATCHDOG_DIR` changes that). Options go after the pane id (if any): `--interval 10 --settle 10 --lines 20 --long-min 20 --repeat-min 10 --prefix w1: --once --register`. `WATCHDOG_PYTHON` picks the Python (default `python`), `HERDR_BIN` the herdr binary. Files: `commander.json`, `ALERT.txt` (only while the commander is not reachable), `jobs/`, `state.json` (per pane: last state, hash of the last reported text, long-command step), `log.txt` (every message), `debug.txt` (state changes). The old per-pane files in `state/` are not read.
 
 Noise: the text rule reports every change of the idle screen once. If a pane draws something that changes by itself while idle (a clock), raise `--settle`, or lower `--lines` so that only the end of the screen counts.
 
 ## Test
 
 `python docs/shared-harness/watchdog/test_watchdog.py` and `test_watchdog_94.py` (the commander, the alert, the repeat, the jobs); `node docs/shared-harness/test-watch-job.js` (a fake Herdr: scripted pane lists, status and screen text; the sleeps are counted, not slept; the start script runs once with a fake `herdr`). Replay-proven only: not run against a live herdr.
+
+## Defaults (work order 96, issue #61)
+
+Poll 10 s, settle 10 s (before: 40 and 20): a stop reached the commander after 20 to 60 s on 2026-12-16 and the user called the time between stops expensive. The operator also sends a direct notice at every stop (LESSONS 18 of the tour skill), so the watchdog is the second way. The settle time of 10 s is the one that matters for false alarms: a pane that pauses more than 10 s between two tool calls shows as idle once, and the second look decides. Count the false alarms in `log.txt` over one session (lines `idle ... changed` that the next poll shows as working) and raise `--settle` if the count is more than a few per hour. Not measured yet: the proof that closes issue #61 is one session log with the delay between each stop and the commander's first action.

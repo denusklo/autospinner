@@ -680,6 +680,96 @@ class Round2(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE, 'local screenshot archive of the stone run not present (set TOS_SHOTS)')
+class Round3(unittest.TestCase):
+    """Review 95 round 2: N1 (a helper row of a player can be opened) and N2 (the hand input is named and printed)."""
+
+    def player_run(self, page, prefer):
+        """The recorded page PAGE (friends: helper_h0, guild: helper_s4) is the first page; the gallery names the card of the first complete row (a stand-in for a gallery that knows the card)."""
+        original = SE.names_of
+        marks = []
+
+        def names(row):
+            if row.index == 0 and row.mark in ('friend', 'guild') and row.complete:
+                marks.append(row.mark)
+                return [HELPER]
+            return original(row)
+        phone = E.stone_run(pages=(page, 'helper_s6'))
+        boxes = E.edit('helper_dialog', {})
+        boxes.append(['UID:1234', 0.9, 400, 1450])
+        phone.screens['dialog'] = [E.load_frame('helper_dialog', boxes)]
+        phone.add('helper', 'tap', (300, 200, 800, 700), 'dialog', when=lambda p: p.frame_index == 0)
+        SE.names_of = names
+        try:
+            r = run(self, phone, args=['--prefer', prefer])
+        finally:
+            SE.names_of = original
+        return r, marks
+
+    def test_n1_a_friend_row_is_opened_and_the_dialog_decides(self):
+        r, marks = self.player_run('helper_h0', 'friend,guild,official')
+        self.assertEqual(r.code, 0, r.text)
+        self.assertEqual(marks[:1], ['friend'])
+        self.assertIn('helper row 0: friend', r.taps_log)
+        self.assertIn(('tap', 540, 264), r.inputs)   # the row tap: badge y 214 + 50
+        self.assertIn('helper_mark=player', r.text)
+        self.assertEqual(len(r.confirm_taps()), 0)
+
+    def test_n1_a_guild_row_is_opened_and_the_dialog_decides(self):
+        r, marks = self.player_run('helper_s4', 'guild,friend,official')
+        self.assertEqual(r.code, 0, r.text)
+        self.assertEqual(marks[:1], ['guild'])
+        self.assertIn('helper row 0: guild', r.taps_log)
+        self.assertIn('helper_mark=player', r.text)
+
+    def test_n1_the_dialog_name_still_decides_for_a_player_row(self):
+        original = SE.names_of
+        SE.names_of = lambda row: [HELPER] if row.index == 0 and row.mark == 'friend' else original(row)
+        try:
+            phone = E.stone_run(pages=('helper_h0', 'helper_s6'))
+            phone.screens['dialog'] = [E.load_frame('helper_dialog', E.edit('helper_dialog', {'公主·夜刀神十香': '夢魘·時崎狂三'}))]
+            phone.add('helper', 'tap', (300, 200, 800, 700), 'dialog', when=lambda p: p.frame_index == 0)
+            r = run(self, phone, args=['--prefer', 'friend,guild,official'])
+        finally:
+            SE.names_of = original
+        self.assertEqual(r.code, SE.EXIT_STOP)
+        self.assertIn('is not one of', r.stop_lines[0])
+        self.assertNotIn(('tap', 676, 1512), r.inputs)
+
+    def test_n1_the_row_guard_wants_a_helper_row_with_the_same_text_at_the_same_place(self):
+        eyes = SE.Eyes(helper.Gallery([], 'test'))
+        entry = SE.Entry(__import__('argparse').Namespace(out='unused', require_official=False), None, eyes)
+        view = helper.read_view(E.load_frame('helper_h0'), eyes)
+        row = view.rows[0]
+        self.assertTrue(entry.row_is_here(E.load_frame('helper_h0'), row), 'the page that it was read on')
+        self.assertFalse(entry.row_is_here(E.load_frame('helper_s5'), row), 'another page: another text on that line')
+        boxes = [b for b in E.edit('helper_h0', {}) if not (abs(b[3] - row.y) < 30 and b[2] >= 700)]
+        self.assertFalse(entry.row_is_here(E.load_frame('helper_h0', boxes), row), 'no badge: not a helper row')
+
+    def test_n2_ready_prints_the_hand_input_and_nothing_sends_it(self):
+        r = run(self, E.stone_run())
+        hand = [l for l in r.lines if l.startswith('HAND INPUT')]
+        self.assertEqual(len(hand), 1, r.text)
+        self.assertIn('round back arrow', hand[0])
+        self.assertIn('108,293', hand[0])
+        self.assertIn('Never tap 確定 by hand, never use enter.sh', hand[0])
+        self.assertNotIn(('tap', 108, 293), r.inputs)
+        doc = (Path(SE.__file__).parent.parent / 'ENTER-A-STAGE.md').read_text(encoding='utf-8')
+        for word in ('## Hand inputs (the only ones)', '108,293', 'enter.sh', '確定 by hand'):
+            self.assertIn(word, doc)
+
+    def test_n2_a_stop_on_the_stage_reading_prints_it_and_a_stop_before_does_not(self):
+        r = run(self, E.stone_run(), walk='look')
+        self.assertEqual(r.code, SE.EXIT_READING)
+        self.assertEqual(len([l for l in r.lines if l.startswith('HAND INPUT')]), 1, r.text)
+        self.assertEqual(len(r.stop_lines), 1)
+        r = run(self, E.stone_run(after_row='bag_dialog'))   # a dialog: the user's to close, no hand input of the operator
+        self.assertEqual(r.code, SE.EXIT_STOP)
+        self.assertFalse([l for l in r.lines if l.startswith('HAND INPUT')])
+        r = run(self, E.stone_run(after_confirm=('bag_dialog',)), args=['--confirm'])   # after 確定 the entry was sent: no way back to offer
+        self.assertFalse([l for l in r.lines if l.startswith('HAND INPUT')])
+
+
+@unittest.skipUnless(HAVE, 'local screenshot archive of the stone run not present (set TOS_SHOTS)')
 class Screens(unittest.TestCase):
     def test_a_broken_reading_is_a_stop_line_and_not_a_traceback(self):
         phone = E.stone_run()

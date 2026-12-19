@@ -34,6 +34,10 @@ THE STEPS (in this order; the first thing that is not as expected stops the entr
   8 log     DIR/entry.log (FLAGS, the lines, the SUMMARY: stage, level, team, helper and its mark, stamina and coins before, the cost, the sheet, the inputs), DIR/taps.log (every input of the entry: the SEND
             line before it, as in stage_info.py; the inputs of the walk are in DIR/stage-info/taps.log), DIR/frames/ (the frames of the decisions), DIR/entry.json (the state at the end, never read back).
 
+HAND INPUTS: the tool has no way back (a key event or BACK can leave a paid state). After READY and after a stop in steps 5 to 7 the phone stays on 戰鬥準備; the ONE hand input that an attempt
+still needs is the round back arrow left of the title 戰鬥準備 (about 108,293): capture before, one tap, capture after (the stage list with the same row). The tool prints that line itself (`HAND INPUT`).
+Never tap 確定 by hand and never use enter.sh. Then start again in a NEW folder.
+
 SAFETY: READ-ONLY until step 7 except the taps that open screens (the row, the helper slot, the helper row, 選擇). Every input goes through `Pilot` of stage_info.py (work order 92): a fresh stable capture
 (two equal captures) on a known screen, the point inside the allowed box of that kind of input on that screen (`EntryGuard`), the target found again in that frame, the SEND line before the input. No
 refill, no purchase, no stone, no team switch without the flag, no key event (BACK), no swipe except in the helper list. The serial is pinned (--serial or TOS_SERIAL).
@@ -43,6 +47,7 @@ needs a look, 7 the play sheet is refused. REPLAY-PROVEN ONLY: not run on a phon
 """
 import argparse
 import contextlib
+import difflib
 import hashlib
 import io
 import json
@@ -77,6 +82,8 @@ BATTLE_HP = re.compile(r'\d{4,}\s*/\s*\d{4,}')
 STA = re.compile(r'[體体]力\s*[:：]\s*(\d+)')
 FEE = re.compile(r'所需.{0,2}金.{0,2}\s*[:：]\s*([\d,]+)')
 HELPER_FACE_FILE = 'helper-face.png'
+HAND_BACK = ('HAND INPUT (the tool never sends it): to start again from the stage list, tap the round back arrow left of the title 戰鬥準備 ONCE (about 108,293), with a capture before (戰鬥準備 of the stage, '
+             'no dialog) and a capture after (the stage list with the same row). Never tap 確定 by hand, never use enter.sh, never tap in the lower third of 戰鬥準備. Then start again in a NEW folder.')
 
 
 def ROW_DROPS(stage):
@@ -348,6 +355,7 @@ class Entry:
         self.wait = dict(row=5.0, slot=3.0, helper_row=2.5, select=3.0, swipe=1.2, tab=1.0, confirm=12.0, battle=5.0, team=3.0)
         self.wait.update(wait or {})
         self.state = {}
+        self.confirm_sent = False
         self.sheet_stops = None
         self.sheet_text = 'NO SHEET'
 
@@ -576,12 +584,21 @@ class Entry:
                 names.append(n)
         self.stop(EXIT_STOP, f'no listed helper is one of {self.helpers}; the list offers: ' + '; '.join(names) + '; the operator or the commander decides; nothing else was sent', before)
 
+    def row_is_here(self, frame, row):
+        """`expect` of the helper row tap (review 95 N1): the fresh frame shows a helper ROW at the place where it was read: the same text on the name line (what was READ there: the name of a player, or the card
+        name of an official helper; never the card that the gallery guessed) and a badge (官方, 公會成員, 朋友, Lv.) on the badge line. The card is decided later, by the name in the dialog."""
+        boxes = self.eyes.ocr(frame)
+        line = ' '.join(t for t, s, x, y in sorted(boxes, key=lambda b: b[2]) if abs(y - (row.y + helper.NAME_DY)) < 30 and 250 < x < 800 and y < helper.LIST_BOTTOM + 5).strip()
+        same = line == row.owner or (bool(line) and bool(row.owner) and difflib.SequenceMatcher(None, line, row.owner).ratio() >= 0.9)
+        badge = any(x >= 700 and abs(y - row.y) < 30 and (any(w in helper.n(t) for w in helper.BADGE_WORDS) or re.search(r'lv\.?\s*\d+', t, re.I)) for t, s, x, y in boxes)
+        return same and badge
+
     def open_row(self, shot, row, view):
         self.at(4, 'helper', 'the dialog of the helper')
         shown = (names_of(row) or [row.owner])[0]
 
-        def still(frame):   # the same name on the same line of the fresh frame (the words only: the portraits of the list animate and are slow to match)
-            return any(name_reads(t, shown) and abs(y - (row.y + helper.NAME_DY)) <= 12 for t, s, x, y in self.eyes.ocr(frame) if x > 250)
+        def still(frame):
+            return self.row_is_here(frame, row)
         dlg = self.tap('helper_row', row.tap, f'helper row {row.index}: {row.mark} {shown}', self.wait['helper_row'], expect=still)
         self.need(dlg, ('helper_dialog',), 'the helper dialog after the row tap (one tap was sent; the dialog may be open)')
         boxes = self.eyes.ocr(dlg.frame)
@@ -729,7 +746,9 @@ class Entry:
         looked = self.last_look()   # review 95 L5: READY includes the last look
         if not a.confirm:
             self.say('READY: all checks passed (no 確定 was tapped; add --confirm to enter); ' + self.sheet_text.split(':')[0])
+            self.say(HAND_BACK)
             return None
+        self.confirm_sent = True
         self.press_confirm(looked)
         for attempt in range(8):
             first = self.p.snap()
@@ -849,6 +868,8 @@ def main(argv=None, device=None, eyes=None, walk=None, sleep=time.sleep, wait=No
             print(stop.line)
             with (a.out / 'entry.log').open('a', encoding='utf-8') as f:
                 f.write(f'{time.strftime("%H:%M:%S")} {stop.line}\n')
+            if pilot.actions and not entry.confirm_sent and re.match(r'STOP step [567] ', stop.line):   # the phone stays on 戰鬥準備: the only way back is the operator's one hand input
+                print(HAND_BACK)
             entry.save_state()
             return stop.code
         except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RuntimeError, cv2.error) as error:   # a reading that broke: stricter than a traceback, and nothing more is sent
@@ -861,6 +882,8 @@ def main(argv=None, device=None, eyes=None, walk=None, sleep=time.sleep, wait=No
         except SI.StopWalk as stop:   # the Pilot's own stops (never still, a refused input, adb)
             line = f'STOP step {pilot.step}: ' + (stop.line[5:] if stop.line.startswith('STOP ') else stop.line) + f'; expected {pilot.expected}'
             print(line)
+            if pilot.actions and not entry.confirm_sent and re.match(r'STOP step [567] ', line):
+                print(HAND_BACK)
             with (a.out / 'entry.log').open('a', encoding='utf-8') as f:
                 f.write(f'{time.strftime("%H:%M:%S")} {line}\n')
             entry.save_state()

@@ -29,11 +29,21 @@ TOS_SERIAL=SERIAL .venv/Scripts/python $S/stage_entry.py --out phone/screenshots
 ```
 
 * `--dry` reads the stage list and the plan, sends NO input: use it first (the row, the stamina, the fee, the coins).
-* Without `--confirm` the entry ends on 戰鬥準備 with the last look done and `READY: all checks passed`. To enter, go back to the stage list by hand and run the command again in a NEW folder with `--confirm` (and `--reading FILE` if you have a corrected stage reading). There is no `--resume`.
+* Without `--confirm` the entry ends on 戰鬥準備 with the last look done and `READY: all checks passed`. To enter, make the one hand input above and run the command again in a NEW folder with `--confirm` (and `--reading FILE` if you have a corrected stage reading). There is no `--resume`.
 * `--require-official`: the official helper is the only acceptable one (a friend or guild copy of the card is never taken; the dialog must show no UID). Without it `--prefer` only orders the rows of one page and the SUMMARY names the `helper_mark`.
 * `--stage` is the name as the row shows it (the OCR may drop a glyph); `--level "Lv. 1"` names the level text that must be on the row; `--replay` allows a CLEAR row (the default is only NEW stages).
-* `--helper` takes the FULL dialog name(s), best first: `"公主 ‧ 夜刀神十香"`. A shorter text does not match it. The first page of the list that has a listed helper decides; inside that page the order is the name order, then `--prefer`, then the top-most row. At most 10 pages are read. The helper filter of the list is never touched.
+* `--helper` takes the FULL dialog name(s), best first: `"公主 ‧ 夜刀神十香"`. A shorter text does not match it. A helper of a PLAYER (friend, guild) is opened by its row (the row tap needs a helper row at the place that was read, with its badge; the card is decided by the name in the dialog). The first page of the list that has a listed helper decides; inside that page the order is the name order, then `--prefer`, then the top-most row. At most 10 pages are read. The helper filter of the list is never touched.
 * Outputs in `--out`: `taps.log` (every input of the entry, the SEND line before it), `entry.log` (FLAGS, the lines and the SUMMARY), `entry.json` (the state at the end, never read back), `helper-face.png`, `frames/` (the frames of the decisions), `stage-info/` (the walk of `stage_info.py` with its own `taps.log`), `sheet-check.txt`.
+
+## Hand inputs (the only ones)
+
+The tool never sends BACK or a key event (they can leave a paid state), so after READY and after a stop in steps 5 to 7 the phone stays on 戰鬥準備 of the stage. To try again you need exactly ONE hand input, and the tool prints it itself (`HAND INPUT ...`):
+
+| Screen | Input | Why | Check |
+|---|---|---|---|
+| 戰鬥準備 of the stage (no dialog) | the round back arrow left of the title 戰鬥準備, about (108,293), ONE tap | the stage list is the only start of the tool; READY and a stop on the stage reading leave the phone on 戰鬥準備 | a capture before (戰鬥準備 of the stage, no dialog), a capture after: the stage list shows with the same row. Then start again in a NEW folder |
+
+Never: a tap on 確定 by hand (the paid button; the entry is the tool's `--confirm` run only), `enter.sh` (the old blind tap, with `FINAL` and `RESUME`), a tap in the lower third of 戰鬥準備, a second tap if the first one is not seen on the capture (ask the commander). A stop in steps 0 to 4 has no hand input: nothing was paid and the tool stops where the phone shows (a dialog is the user's to close).
 
 ## The steps and what a stop means
 

@@ -22,8 +22,12 @@ scroll. The OCR runs in a second thread while the walk goes on. Numbers are read
 RESUME AND BLOCKS (work order 94, issue 50): a wave whose portrait row is cut (more than 3 enemies) is BLOCKING until the operator reads it by hand. The block is read back from progress.json on
 --resume (exit 6, the warning on top of STAGE-INFO.md and in STAGE-INFO.json `blocking`); `--clear-block WAVE --out DIR` (no phone) clears it after the hand reading and writes the outputs again.
 
+STOPS (work order 97): every stop writes STAGE-INFO.json and STAGE-INFO.md for the waves that are read, marked INCOMPLETE (the wave where it stopped, why; the wave that was being read as PARTIAL), exit code not 0;
+`--resume` goes on with the waves that are missing. A capture that is older than MAX_AGE (1.2 s) is thrown away and taken again (FRESH_TRIES = 5 in a row) before any input. A file STOP in --out ends the walk before the next input.
+The inner swipe is 300 px (a full swipe scrolls about 313 px); the last row of a list, cut by the frame of the panel, is read from a view after the wave list was scrolled up (`peek_below`, `restore_top`).
+
 EXIT: 0 done, 2 usage, 3 stopped on an unknown screen or a refused input (see the last line of taps.log: an input is logged BEFORE it is sent), 4 the walk did not converge
-(limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 waves can be missing (a row seen and not read, the end of the list not proven, --max-waves reached, a count that differs from --expect-waves).
+(limit reached, a screen that is never still, a wave row that cannot be read), 5 phone not ready or adb failed, 6 waves can be missing (a row seen and not read, the end of the list not proven, --max-waves reached, a count that differs from --expect-waves), 7 the STOP file of the operator or an error of the tool (work order 97).
 Output (in --out): STAGE-INFO.json, STAGE-INFO.md, NEEDS-LOOK.md (crops of what needs the eye), WIKI-DIFF.md (with --wiki), taps.log, frames/, crops/.
 """
 import argparse
@@ -837,19 +841,23 @@ class Walker:
         return section
 
     def scroll_between(self, before, cur):
-        """How far the skill list scrolled between two views: measured (`R.shift`), None when it cannot be measured. A measured scroll that is far from what a full swipe makes is either the end of
-        the list (a short scroll) or a periodic text that fooled the measure (lines every 50 px): then the scroll of a full swipe is taken when it fits the two views as well as the measured one."""
+        """How far the skill list scrolled between two views: measured (`R.shift`), None when it cannot be measured. A measured scroll that is far from what a full swipe makes is either the end
+        of the list (a short scroll) or a periodic text that fooled the measure (lines every 50 px). Then the rows decide: the scroll (the measured one or one near a full swipe) under which more
+        rows of the first view (the triangles of the skill and bar rows) are found again in the second view. Without a difference the measured scroll stays."""
         measured = R.shift(before, cur)
         if measured is None or abs(measured - self.expected_dy) <= 0.12 * self.expected_dy:
             return measured
-        c_measured = R.shift_cost(before, cur, measured)
-        near = [(R.shift_cost(before, cur, d), d) for d in range(self.expected_dy - 4, self.expected_dy + 5)]
-        near = [x for x in near if x[0] is not None]
-        if c_measured is not None and near:
-            c_expected, d = min(near)   # a full swipe scrolls 313 px give or take a few
-            if c_expected <= 1.2 * c_measured + 1.0:
-                return d
-        return measured
+        rows_a = [h['y'] for h in R.headers(before) if R.INNER[1] <= h['y'] <= R.INNER[3]]
+        rows_b = [h['y'] for h in R.headers(cur) if R.INNER[1] <= h['y'] <= R.INNER[3]]
+
+        def found(dy):   # the share of the rows of the first view that stay inside the box and are found again in the second view (None: no row to compare)
+            seen = [y - dy for y in rows_a if y - dy >= R.INNER[1]]
+            return sum(1 for y in seen if any(abs(y - z) <= 4 for z in rows_b)) / len(seen) if seen else None
+        best = max(range(self.expected_dy - 4, self.expected_dy + 5), key=lambda d: found(d) or 0)
+        fb, fm = found(best), found(measured)
+        if fb is not None and fm is not None and fb != fm:
+            return best if fb > fm else measured
+        return measured   # no difference between the rows: the measured scroll stays (a text that repeats with the period of the swipe cannot be told from the scroll; real lists do not)
 
     PEEK_SWIPE = (540, 1290, 540, 1010, 600)   # the swipe that scrolls the WAVE list (it starts on the portrait row, as `swipe_outer` does)
 

@@ -887,12 +887,14 @@ TITLE_FORMS = {'百攻CD': '首攻CD', '狀熊': '狀態'}
 
 def clean_title(title):
     out = re.sub(r'\s+', '', title)
-    for wrong, right in list(TITLE_FORMS.items()) + list(SIMPLIFIED.items()):
+    for wrong, right in SIMPLIFIED.items():
         out = out.replace(wrong, right)
     for wrong, right in CONFUSIONS.items():
         out = out.replace(wrong, right)
     for c in simplified_only(out):
         out = out.replace(c, _s2t_char(c))
+    for wrong, right in TITLE_FORMS.items():   # last: the OCR gave `状熊` (a simplified 状), which the steps above first turn into `狀熊`
+        out = out.replace(wrong, right)
     return out
 
 

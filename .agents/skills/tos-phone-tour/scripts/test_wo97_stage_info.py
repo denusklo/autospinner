@@ -496,8 +496,8 @@ class Scroll(unittest.TestCase):
         self.assertIn('###', json.dumps(read_back(w), ensure_ascii=False))
 
     def test_the_wave_list_comes_back_for_the_next_enemy_of_the_wave(self):
-        stage = F.FakeStage([F.SWave('WAVE 1', [F.SEnemy('甲', '1', [F.SBar(skills=[sk('【a1】', 4), sk('【a2】', 4), sk('【a3】', 4)])]),
-                                                 F.SEnemy('乙', '1', [F.SBar(skills=[sk('【b1】', 4), sk('【b2】', 4), sk('【b3】', 4)])])]),
+        stage = F.FakeStage([F.SWave('WAVE 1', [F.SEnemy('甲', '1', [F.SBar(skills=[sk('【a1】', 3), sk('【a2】', 5), sk('【a3】', 4)])]),
+                                                 F.SEnemy('乙', '1', [F.SBar(skills=[sk('【b1】', 5), sk('【b2】', 3), sk('【b3】', 4)])])]),
                              F.SWave('WAVE 2', [F.SEnemy('丙', '1', [F.SBar(skills=[sk('【c1】', 1)])])])], opened=0)
         w, out, code = walk(stage)
         self.assertEqual(code, 0)
@@ -631,6 +631,7 @@ class NamesAndText(unittest.TestCase):
     def test_title_forms_of_the_live_run(self):
         self.assertEqual(R.clean_title('【百攻CD1】'), '【首攻CD1】')
         self.assertEqual(R.clean_title('【減傷狀熊】'), '【減傷狀態】')
+        self.assertEqual(R.clean_title('【減傷状熊】'), '【減傷狀態】', 'the OCR gave a simplified 状 first')
 
     def test_the_default_names_are_loaded(self):
         reader = S.Reader([])
@@ -734,6 +735,7 @@ class ReplayOfLiveRun2(unittest.TestCase):
         self.assertIn('【淨世】', w5, '凈 -> 淨')
         w8 = [s['title'] for s in self.cells[('WAVE 8', 1, 2)]['skills']]
         self.assertEqual(w8[0], '【首攻 CD1】', 'the title is the known one: 百 is not a word of the title')
+        self.assertEqual(self.cells[('WAVE 8', 1, 1)]['skills'][0]['title'], '【減傷狀態】')
         self.assertFalse([f for f in self.cells[('WAVE 8', 1, 2)]['flags'] if 'icon' in f], 'the row without an icon is counted as such now')
         for b in self.cells.values():
             for s in b['skills']:

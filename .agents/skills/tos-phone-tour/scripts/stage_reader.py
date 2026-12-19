@@ -291,6 +291,17 @@ def cut_below(frame):
     return not any(h['kind'] == 'phase' and not h['expanded'] and h['y'] >= 1850 for h in headers(frame))   # a closed bar row at the bottom: the text above it is whole
 
 
+def peek_inner(frame, shift):
+    """The box of the skill list in a view after the wave list was scrolled up by `shift` px (work order 97, review 97 Medium). Its top moves up with the list. Its bottom must move up too: the closed
+    wave rows (and their labels) that sit under the open wave are not rows of the list. The bottom is the first closed wave row under the list (when one is in view), at most the bottom of the
+    box minus the scroll plus 40 px (the box is taller than what shows)."""
+    bottom = min(INNER[3], INNER[3] - shift + 40)
+    below = [b['y'] for b in bands(frame) if not b['expanded'] and b['y'] > 1100]
+    if below:
+        bottom = min(bottom, min(below) - 4)
+    return (INNER[0], max(1000, INNER[1] - shift), INNER[2], bottom)
+
+
 def view_equal(a, b, region=None, tol=0.002):
     """Two frames show the same thing: fewer than `tol` of the pixels of the region differ. Default: the stable part of the whole panel (the animated
     orb at the top right and the arrow at the right edge are left out). `region` = (x1, y1, x2, y2), for example INNER."""
@@ -742,20 +753,21 @@ def _subsequence(small, big):
 
 
 def known_name(name, names):
-    """(name, note): the enemy name against the known names (hand readings; the same rule as the known skill texts, review 92): the phone name IS a known name (same after the script
-    folding: 宫 and 宮 are one name) or lacks at most two glyphs of exactly one known name that it is a part of (the OCR drops a rare glyph with a high score: 鳶一折紙 comes out as 一折).
-    Anything else stays as the phone says it, flagged when it holds a simplified-only character. `names`: [{name, source}]."""
+    """(name, note, basis): the enemy name against the known names (hand readings). Basis, as for the skills: `known` = the phone name IS a known name (same after the script folding: 宫 and
+    宮 are one name); `restored` = the phone name lacks at most two glyphs of exactly one known name that it is a part of (the OCR drops a rare glyph with a high score: 鳶一折紙 comes out as
+    一折; NO drop list for names, so this is for the eye); `unverified` = no known name: the phone text stays (also when it is right: the OCR cannot tell). Review 97 Medium: only `known` is
+    a name that needs no look. `names`: [{name, source}]."""
     if not name:
-        return name, None
+        return name, None, 'unverified'
     key = norm(name)
     exact = [n for n in names if norm(n['name']) == key]
     if exact:
-        return exact[0]['name'], (None if exact[0]['name'] == name else f'name {name} -> {exact[0]["name"]} (script of the OCR)')
+        return exact[0]['name'], (None if exact[0]['name'] == name else f'name {name} -> {exact[0]["name"]} (script of the OCR)'), 'known'
     cands = [n for n in names if len(key) >= 2 and _subsequence(key, norm(n['name'])) and len(norm(n['name'])) - len(key) <= 2]
     if len(cands) == 1:
-        return cands[0]['name'], f'name {name} -> {cands[0]["name"]} (the OCR dropped {len(norm(cands[0]["name"])) - len(key)} glyph(s); the known name contains what the phone read)'
+        return cands[0]['name'], f'name {name} -> {cands[0]["name"]} (the OCR dropped {len(norm(cands[0]["name"])) - len(key)} glyph(s); the known name contains what the phone read)', 'restored'
     bad = simplified_only(name)
-    return name, (f'name {name}: no known name; simplified-only character(s) {"".join(bad)} left' if bad else None)
+    return name, (f'name {name}: no known name; simplified-only character(s) {"".join(bad)} left' if bad else f'name {name}: no known name'), 'unverified'
 
 
 def load_names(path):

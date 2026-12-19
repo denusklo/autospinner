@@ -282,6 +282,7 @@ class EntryPilot(SI.Pilot):
     max_age = 8.0    # the classifier reads the screen by OCR (seconds); the screens of the entry do not move by themselves, and a list that still flings fails the two equal captures
     send_age = 6.0   # review 95 M7: AFTER the `expect` read (OCR) the capture may be this old at the SEND; the 確定 tap runs with 1.2 s (`Entry.press_confirm`)
 
+    stop_file = None    # work order 97 (review 97): the STOP file is a stage_info.py feature
     carry = False       # work order 97: the capture count of the entry stays as reviewed (review 95)
     fresh_tries = 2     # work order 97: the old rule of the entry (two looks); the retakes of stage_info are for the walk of the list
 

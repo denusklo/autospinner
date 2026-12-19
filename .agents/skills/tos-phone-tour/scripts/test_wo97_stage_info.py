@@ -27,6 +27,8 @@ import fake_stage as F  # noqa: E402
 import replay_stage_info as P  # noqa: E402
 import sim_support as T  # noqa: E402
 import stage_info as S  # noqa: E402
+import play_sheet  # noqa: E402
+import stage_plan as sp  # noqa: E402
 import stage_reader as R  # noqa: E402
 from test_stage_info import SHOTS, SEED, read_back, truth_of, walk  # noqa: E402
 
@@ -616,9 +618,11 @@ class NamesAndText(unittest.TestCase):
         self.assertEqual(R.known_name('崇宫真那', names)[0], '崇宮真那', 'the script of the OCR')
         self.assertEqual(R.known_name('迎風逐·阿爾法與貝塔', names)[0], '迎風逐戰・阿爾法與貝塔', 'one dropped glyph')
         self.assertEqual(R.known_name('一折', names)[0], '鳶一折紙', 'two dropped glyphs, exactly one known name that holds them')
-        name, note = R.known_name('蔷力射·飛', names)
+        name, note, basis = R.known_name('蔷力射·飛', names)
         self.assertEqual(name, '蔷力射·飛', 'not a part of a known name: the phone text stays')
         self.assertIn('no known name', note)
+        self.assertEqual(basis, 'unverified')
+        self.assertEqual([R.known_name(n, names)[2] for n in ('崇宫真那', '一折', '迎風逐·阿爾法與貝塔', '完全不同')], ['known', 'restored', 'restored', 'unverified'])
         self.assertEqual(R.known_name('折', names)[0], '折', 'one glyph is too little')
         self.assertEqual(R.known_name('完全不同', names)[0], '完全不同')
 
@@ -778,7 +782,7 @@ class ReplayOfLiveRun2(unittest.TestCase):
         for label in ('WAVE 2', 'WAVE 3', 'WAVE 4', 'WAVE 5', 'WAVE 6', 'WAVE 7', 'WAVE 8'):
             self.assertIn(f'| {label} |', md)
         self.assertIn('| WAVE 2 | 崇宮真那 | 1 | 1 | 632兆 | 1,472,329 | 720,000,000 |', md)
-        self.assertIn('| WAVE 8 | 鳶一折紙 | 2 | 1 | 682兆 | 1,492,385 | 770,000,000 |', md)
+        self.assertIn('| WAVE 8 | 鳶一折紙 [restored name] | 2 | 1 | 682兆 | 1,492,385 | 770,000,000 |', md)
 
 
 @unittest.skipUnless(HAVE_SI, 'local archive (phone/screenshots/si-1218) not present')
@@ -815,6 +819,277 @@ class RecordedHandFrames(unittest.TestCase):
         last = (skills + [s for p in phases for s in p['skills']])[-1]
         self.assertNotEqual(last['basis'], 'confirmed_by_known', 'the cut view does not pass for the known text')
         self.assertTrue(last['needs_look'])
+
+
+# ---------------------------------------------------------------------------------------------------------------- review 97, round 1
+def expected_rows(stage, skip=('【十字盾4】',)):
+    return [t for t in truth_of(stage) if t[3] not in skip]
+
+
+def rows_of(data):
+    rows = []
+    for w in data['waves']:
+        for e in w['enemies']:
+            for b in e['bars']:
+                for s in b['skills']:
+                    rows.append((w['label'], b['name'], (b['bar'] or 1) - 1, s['title'], [ln['text'] for ln in s['lines']]))
+    return rows
+
+
+_RANGES = {}
+
+
+def wave_action_ranges(make_stage):
+    """[(label, first action, last action)] of every wave of a full walk: the inputs the Pilot had made when the wave was started and when it was finished."""
+    if make_stage in _RANGES:
+        return _RANGES[make_stage]
+    stage = make_stage()
+    marks = []
+    real = S.Walker.read_wave
+
+    def read_wave(self, label, shot):
+        start = self.p.actions
+        real(self, label, shot)
+        marks.append((label, start, self.p.actions))
+    with mock.patch.object(S.Walker, 'read_wave', read_wave):
+        run_main(stage)
+    _RANGES[make_stage] = marks
+    return marks
+
+
+class RestartInsideAWave(unittest.TestCase):
+    """Review 97 High: after a stop in the middle of a wave, `--resume` reads THAT wave again from its start (its skill list put back to the top; a bar that was left open does not count), and
+    a reading that holds a half-read wave is INCOMPLETE and refused by the play sheet until it is read in full."""
+
+    def points(self, make_stage, labels):
+        """Two stop points in each of the waves: in the middle and two inputs before its end (the bars, the rows of the second bar)."""
+        out = []
+        for label, a, b in wave_action_ranges(make_stage):
+            if label in labels:
+                out += [(label, (a + b) // 2), (label, b - 2)]
+        return out
+
+    def check_point(self, make_stage, label, k, want_code):
+        stage = make_stage()
+        code, out = run_main(stage, '--max-actions', str(k))
+        self.assertEqual(code, S.EXIT_LIMIT, (label, k))
+        data, md = outputs(out)
+        self.assertIn('incomplete', data)
+        self.assertTrue(any(b.startswith('INCOMPLETE') for b in data['blocking']))
+        code2, _ = run_main(stage, '--resume', out=out)
+        self.assertEqual(code2, want_code, (label, k))
+        data2, md2 = outputs(out)
+        self.assertNotIn('incomplete', data2, (label, k))
+        self.assertEqual(rows_of(data2), expected_rows(stage), f'{label}: stop after {k} inputs, then --resume: every skill of every bar once')
+        self.assertEqual([w['label'] for w in data2['waves']], [w.label for w in stage.waves], (label, k))
+        for w in data2['waves']:
+            for e in w['enemies']:
+                self.assertTrue(e['bars'], (label, k, w['label']))
+        for w in stage.waves:
+            self.assertIn(f'| {w.label} |', md2, (label, k))
+        self.assertEqual(stage.bad_taps, [])
+
+    def test_stops_inside_the_waves_with_bars_of_the_live_shape(self):
+        pts = self.points(live_shape, ('WAVE 2', 'WAVE 8', 'BOSS'))
+        self.assertEqual(len(pts), 6)
+        for label, k in pts:
+            with self.subTest(wave=label, actions=k):
+                self.check_point(live_shape, label, k, S.EXIT_COUNT)   # RANDOM stays BLOCKING (exit 6), as designed
+
+    def test_stops_inside_every_wave_of_the_demo_stage(self):
+        pts = self.points(T.demo_stage, ('WAVE 3', 'BOSS')) + [('WAVE 2', 16), ('WAVE 2', 19)]   # 16: the stop inside bar 2 of WAVE 2 that the review found wrong
+        for label, k in pts:
+            with self.subTest(wave=label, actions=k):
+                self.check_point(T.demo_stage, label, k, 0)
+
+    def test_control_without_the_proof_the_same_stop_is_read_wrong(self):
+        orig = S.Walker.list_at_top
+        with mock.patch.object(S.Walker, 'list_at_top', lambda self, shot, force=False: orig(self, shot, False)):
+            stage = T.demo_stage()
+            code, out = run_main(stage, '--max-actions', '16')
+            self.assertEqual(code, S.EXIT_LIMIT)
+            code2, _ = run_main(stage, '--resume', out=out)
+            data2, md2 = outputs(out)
+        self.assertNotEqual(rows_of(data2), expected_rows(stage), 'the old restart lost rows of WAVE 2')
+
+    def test_a_wave_found_open_is_put_back_to_its_top_by_a_proof_not_by_the_place_of_its_first_row(self):
+        """The recorded views 028, 086, 088 and 184 have their first row at y 1551 to 1566: the old shortcut (first row at 1580 or less) took them for the top."""
+        if HAVE_SI:
+            for name in ('028', '086', '088', '184'):
+                hs = [h for h in R.headers(R.load(SI / 'si2/frames' / f'{name}.png')) if R.INNER[1] <= h['y'] <= R.INNER[3]]
+                self.assertLessEqual(hs[0]['y'], 1580, name)
+        stage = T.demo_stage()
+        w, out = T.make_walker(stage)
+        calls = []
+        real = S.Walker.to_wave_top
+        with mock.patch.object(S.Walker, 'to_wave_top', lambda self, shot: calls.append(1) or real(self, shot)):
+            w.run()
+        self.assertEqual(len(calls), 1, 'only the wave that was found open (WAVE 1) is proven to be at its top; waves that the walk opens itself are not')
+
+    def test_a_half_read_wave_in_a_reading_is_refused_by_the_play_sheet(self):
+        plan = sp.load(sp.PLANS / 'diva-hell.json')
+        stage = T.demo_stage()
+        code, out = run_main(stage, '--max-actions', '24')
+        data, _ = outputs(out)
+        self.assertTrue(play_sheet.reading_problems(plan, data), 'a real stop is refused')
+        # the same file with the marks removed: the second barrier looks at what the file holds
+        bare = json.loads(json.dumps(data))
+        bare['blocking'] = []
+        del bare['incomplete']
+        self.assertTrue([p for p in play_sheet.reading_problems(plan, bare) if 'only in part' in p], 'a wave with partial: true')
+        for w in bare['waves']:
+            w.pop('partial', None)
+        bare['waves'][-1]['enemies'][0]['bars'] = []
+        self.assertTrue([p for p in play_sheet.reading_problems(plan, bare) if 'enemy with no bar' in p], 'an enemy with no bar read')
+        only_key = json.loads(json.dumps(data))
+        only_key['blocking'] = []
+        self.assertTrue([p for p in play_sheet.reading_problems(plan, only_key) if 'INCOMPLETE' in p], 'the key `incomplete` alone refuses')
+
+    def test_the_blocks_of_a_wave_survive_a_resume(self):
+        stage = live_shape()
+        code, out = run_main(stage)
+        self.assertEqual(code, S.EXIT_COUNT)
+        progress = json.loads((out / 'progress.json').read_text(encoding='utf-8'))
+        random = [w for w in progress['waves'] if w['label'] == 'RANDOM'][0]
+        self.assertTrue(random['blocks'])
+        self.assertEqual(S.wave_blocks([random]), random['blocks'])
+        self.assertEqual(S.wave_blocks([random], ['RANDOM']), [])
+
+
+class PeekBox(unittest.TestCase):
+    """Review 97 Medium: the view `wave list up` must not read the closed wave rows under the open wave (the label of the next wave went into the last skill)."""
+
+    def composite(self):
+        """WAVE 3 (no bars: its row triangle is at x 99), last view, scrolled up by 252 px, with the closed rows BOSS and RANDOM of the recorded frame h1 under its list."""
+        a, h = load_fix('w3-last-view-cut'), load_fix('h1-w8-end-whole')
+        out = a.copy()
+        out[985:1925 - 252] = a[985 + 252:1925]
+        out[1925 - 252:1925] = h[1925 - 252:1925]
+        return out
+
+    def test_the_box_ends_above_the_next_wave_row(self):
+        frame = self.composite()
+        bands = [b['y'] for b in R.bands(frame) if not b['expanded']]
+        self.assertEqual(len(bands), 2, 'BOSS and RANDOM show under the list')
+        inner = R.peek_inner(frame, 252)
+        self.assertLess(inner[3], min(bands))
+        self.assertEqual(inner[1], 1278)
+        self.assertEqual(R.peek_inner(load_fix('c0-wave3-open-rule-hidden'), 252)[3], R.INNER[3] - 252 + 40, 'no closed row under the list: the box ends 40 px under the moved bottom')
+
+    def test_the_label_of_the_next_wave_is_not_a_line_of_the_last_skill(self):
+        eng = R.new_engine()
+        known = R.load_known(SEED)
+        frame = self.composite()
+        old = R.frame_items(eng, frame, 0, 0, None, (R.INNER[0], 1278, R.INNER[2], R.INNER[3]))   # the box of the first version of the peek: its bottom stayed at 1940
+        self.assertTrue([it for it in old if it.text in ('BOSS', 'RANDOM') or (it.line and it.line.text in ('BOSS', 'RANDOM'))], 'control: the old box reads the labels')
+        items = R.frame_items(eng, frame, 0, 0, None, R.peek_inner(frame, 252))
+        texts = [it.text if it.kind != 'line' else it.line.text for it in items]
+        self.assertFalse([t for t in texts if t in ('BOSS', 'RANDOM') or 'WAVE' in t], texts)
+        phases, skills, flags = R.skills_of(R.merge_items([items]), known)
+        last = (skills + [x for p in phases for x in p['skills']])[-1]
+        self.assertEqual(last['title'], '【終結倒數】')
+        self.assertNotIn('BOSS', last['text'])
+        self.assertNotIn('RANDOM', last['text'])
+        self.assertFalse([f for f in flags if f.startswith('note:')])
+
+    def test_the_wave_with_bars_h1_without_the_hand_filter(self):
+        eng = R.new_engine()
+        frame = load_fix('h1-w8-end-whole')
+        items = R.frame_items(eng, frame, 0, 0, None, R.peek_inner(frame, 252))
+        texts = [it.text if it.kind != 'line' else it.line.text for it in items]
+        self.assertFalse([t for t in texts if t in ('BOSS', 'RANDOM')], texts)
+        phases, skills, flags = R.skills_of(R.merge_items([items]), R.load_known(SEED))
+        self.assertFalse([f for f in flags if f.startswith('note:')], 'BOSS and RANDOM were notes of the bar')
+        last = (skills + [x for p in phases for x in p['skills']])[-1]
+        self.assertEqual(last['basis'], 'confirmed_by_known', last['text_ocr'])
+
+    def test_the_walk_uses_that_box(self):
+        stage = T.demo_stage()
+        seen = []
+        real = R.peek_inner
+        with mock.patch.object(R, 'peek_inner', lambda f, s: seen.append(s) or real(f, s)):
+            w, out, code = walk(stage)
+        self.assertEqual(code, 0)
+        self.assertTrue(seen)
+        self.assertEqual(read_back(w), truth_of(stage))
+
+
+class NameBasis(unittest.TestCase):
+    """Review 97 Medium: a name has a basis like a skill text; only a name that IS a known name needs no look; out of sample the figure is measured on another stage."""
+
+    def test_a_name_that_is_not_known_is_marked_in_the_table_and_in_the_list_for_the_eye(self):
+        self.assertEqual(R.known_name('孤寂心·華霜婷', R.load_names(S.NAMES))[2], 'unverified')
+        self.assertEqual(R.known_name('一折', [])[2], 'unverified')
+        waves = [dict(label='WAVE 1', enemies=[dict(index=1, flags=[], bars=[dict(bar=None, name='孤寂心·華霜婷', name_basis='unverified', cd='1', hp=dict(text='282兆', value=1), atk=dict(text='727,396', value=1),
+                                                                                  defense=dict(text='510,000,000', value=1), stats_flags=[], flags=['unverified name: needs a look (no known name for it)'],
+                                                                                  phases=[], skills=[])])])]
+        md = S.markdown('x', waves, [])
+        self.assertIn('孤寂心·華霜婷 [unverified name]', md)
+        self.assertIn('| CHECK |', md)
+        self.assertTrue([i for i in S.needs_look(waves) if 'unverified name' in i['what']])
+
+    def test_the_replay_of_run_2_with_an_empty_name_list_marks_every_name(self):
+        if not HAVE_SI:
+            self.skipTest('local archive (phone/screenshots/si-1218) not present')
+        waves = P.replay(SI / 'si2', 400, names=[], say=lambda *a: None)
+        for w in waves:
+            for e in w['enemies']:
+                for b in e['bars']:
+                    self.assertEqual(b['name_basis'], 'unverified', w['label'])
+                    self.assertTrue([f for f in b['flags'] if f.startswith('unverified name')], (w['label'], b['name']))
+        names = {w['label']: w['enemies'][0]['bars'][0]['name'] for w in waves}
+        self.assertEqual(names['WAVE 3'], '迎風逐·阿爾法與貝塔', 'wrong (戰 dropped) and no longer unmarked')
+        self.assertEqual(names['WAVE 8'], '一折')
+
+    def test_out_of_sample_names_of_the_stage_of_diva(self):
+        """Names of ANOTHER stage (為歌姬獻上喝采 地獄級, hand reading `diva/STAGE-INFO.md`, frames `diva/hl`), read with the name list of this stage: 6 of the 8 frames give the hand name (the
+        script folded), 2 do not (a dropped 鳴 and a dropped 誘); none is `known`, none is restored to a wrong name, all 8 are marked unverified."""
+        D = SHOTS / 'diva' / 'hl'
+        if not (D / 'b01.png').is_file():
+            self.skipTest('local archive (phone/screenshots/diva) not present')
+        hand = {'b01': '萌龍響樂‧卑彌呼', 'c02': '體鳴清脆‧鐵片琴', 'd01': '邦德思基', 'd07': '魅魔奏音‧艾莉亞', 'd10': '歌姬‧誘宵美九', 'd31724': '孤寂心‧華霜婷', 'd51633': '空靈音色‧言洛語', 'e21793': '歌姬‧誘宵美九'}
+        names = R.load_names(S.NAMES)
+        eng = R.new_engine()
+        right = []
+        for key, want in hand.items():
+            f = R.load(D / f'{key}.png')
+            st = R.parse_sticky(R.ocr_panel(eng, f), f)
+            got, note, basis = R.known_name(st['name'], names)
+            self.assertEqual(basis, 'unverified', (key, st['name']))
+            self.assertEqual(got, st['name'])
+            if R.norm(got) == R.norm(want):
+                right.append(key)
+        self.assertEqual(sorted(right), ['b01', 'd01', 'd07', 'd10', 'd31724', 'd51633'], 'the two misses are c02 (體清脆) and e21793 (歌姬‧宵美九)')
+
+    def test_the_names_of_this_stage_are_in_sample(self):
+        """The 10 known names are the hand names of the stage of run 2: the "9 of 10 names" of the first report is in sample."""
+        text = (HERE / 'stage_names.json').read_text(encoding='utf-8')
+        self.assertIn('hand reading 2026-12-18', text)
+        self.assertEqual(len(R.load_names(S.NAMES)), 10)
+
+
+class LateFrame(unittest.TestCase):
+    """Review 97 Low: the age is examined once more after the guard and `expect` (the last check before the SEND line)."""
+
+    def test_a_frame_that_turns_too_old_before_the_send_is_retaken(self):
+        clock = Clock()
+        with mock.patch.object(S, 'time', types.SimpleNamespace(monotonic=clock.monotonic, perf_counter=clock.perf_counter, sleep=clock.sleep)):
+            stage = T.demo_stage()
+            p = S.Pilot(T.SimDevice(stage), tempfile.mkdtemp(prefix='si97-'), settle=0, gap=0)
+            slow = [True]
+
+            def expect(frame):   # the read of the frame takes long the first time
+                if slow[0]:
+                    slow[0] = False
+                    clock.t += 1.25
+                return True
+            p.look()
+            p.swipe(540, 1290, 540, 1790, 600, 'warm')
+            p.tap('header', 300, 1745, 'test', expect=expect)
+            text = (p.out / 'taps.log').read_text(encoding='utf-8')
+            self.assertIn('RETAKE', text)
+            ages = [float(m[1]) for ln in text.splitlines() if ln.startswith('SEND') for m in re.finditer(r'([\d.]+) s old', ln)]
+            self.assertTrue(ages and all(a <= 1.2 for a in ages), ages)
 
 
 if __name__ == '__main__':

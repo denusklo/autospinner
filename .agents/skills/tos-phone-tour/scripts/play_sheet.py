@@ -277,6 +277,11 @@ def reading_problems(plan, stage_info):
             mapped.add(number)
     out += [f'W{w["wave"]}: the stage reading has no row for this wave' for w in plan['waves'] if 'sheet' in w and w['wave'] not in mapped]
     out += [f'the stage reading has a row `{w["label"]}` with no enemy read (the walk did not read it: its skills cannot be compared)' for w in stage_info['waves'] if not w.get('enemies')]
+    # work order 97 (review 97): a second barrier behind the `INCOMPLETE:` line of `blocking`: a stop, a wave read in part and an enemy with no bar or no skill are refused by what they are
+    if stage_info.get('incomplete'):
+        out.append(f'the stage reading is INCOMPLETE (the walk stopped at {stage_info["incomplete"].get("wave")}): read again with --resume')
+    out += [f'the stage reading holds the wave `{w["label"]}` read only in part (a stop): read it again with --resume' for w in stage_info['waves'] if w.get('partial')]
+    out += [f'the stage reading has an enemy with no bar read in `{w["label"]}` (enemy {e.get("index")}): the walk did not read it' for w in stage_info['waves'] for e in w.get('enemies', []) if not e.get('bars')]
     return out
 
 

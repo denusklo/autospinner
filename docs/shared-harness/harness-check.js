@@ -5,12 +5,13 @@ Usage: node docs/shared-harness/harness-check.js            harness validators, 
        node docs/shared-harness/harness-check.js --full     the same, then the full tier (slow files and `verify.js --full`; about 3 minutes)
        node docs/shared-harness/harness-check.js --app      syntax checks of the application JS, then the fast tier only (no validators)
        node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes)
-Tests are discovered and run in parallel by docs/shared-harness/run-tests.js (tiers in test-tiers.json).
+Tests are discovered and run in parallel by docs/shared-harness/run-tests.js (tiers in test-tiers.json). Work order 99: a test class that starts after unittest.main() is an error in the validators here and at the start of every run-tests.js run (check_test_classes.py).
 */
 'use strict';
 
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { pythonCommand } = require('./run-tests.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const EXPECTED_ROOT = path.win32.normalize('C:\\Projects\\autospinner').toLowerCase();
@@ -21,6 +22,7 @@ const VALIDATORS = [
   ['shared validator self-test', process.execPath, ['docs/shared-harness/validate-shared-harness.js', '--self-test']],
   ['shared validator', process.execPath, ['docs/shared-harness/validate-shared-harness.js']],
   ['codex harness validator', process.execPath, ['.codex/hooks/validate-harness.js']],
+  ['test class order (work order 99: no test class after unittest.main())', pythonCommand(), ['-B', 'docs/shared-harness/check_test_classes.py', '--root', '.']],
   ['git diff --check', 'git', [...GIT, 'diff', '--check']]
 ];
 const SYNTAX = ['algorithm.js', 'content.js', 'phone/autospin.js', 'phone/parallel.js']

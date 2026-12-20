@@ -26,6 +26,7 @@ Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scr
 - Before battle entry, validate the [stage plan](.agents/skills/tos-phone-tour/SKILL.md) (`stage_plan.py --help`, `turn.py --help`) and use `turn.py --plan` only on a verified, approved wave.
 - The play sheet is the entry check of the plans that HAVE one (`diva-hell`, `forged-witch`): `stage_plan.py check PLAN --entry --stage-info STAGE-INFO.json` (the reading of `stage_info.py`; a blocked, incomplete or foreign reading is refused) must pass before entry (kill method, casts, first-batch rule, tool notes, decision rules, every mechanic proven or unknown; an unknown that can kill needs the user's words).
   The other plans have no sheet yet (`check` says so): for them the stop rules of the plan and LESSONS.md apply. At the end of a run `stage_plan.py stops LOG --plan PLAN --append` counts since the last `STOPS` line and writes the `STOPS n` line.
+- The commander reports the STOP count of a run (hand-offs, questions, waits), not the move count. Plain spinning is the default kill method; a launch or a cast needs a reason in the sheet (detail: LESSONS.md lessons 16 and 19 of the tour skill).
 - For backpack inspections, duplicate audits, and card operations, use the [backpack skill](.agents/skills/tos-backpack/SKILL.md).
 - Check the exact stage and difficulty before battle. Obtain approval before spending stamina or currency. Require approval for the exact cards and operation before a transfer, sale, fusion or dismantling. A duplicate is not permission to remove a card.
 - For recognition changes, capture the board first with `node phone/autospin.js --check`. This writes local artifacts. Ask the user about ambiguous game semantics before changing the solver.
@@ -37,16 +38,21 @@ Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scr
 - Every work order has an issue and names it. The commander merges with `node docs/shared-harness/worktree.js merge ORDER --fixes N`, so the merge commit says `Fixes #N` and closes the issue.
 - The repository is PUBLIC. An issue never holds a game account or user ID, login mail, device serial, IP address, local user name in a path, account counts (currency, stamina) or names of other players.
 - `gh` cannot upload a picture: name the local evidence file and write "picture on request".
+- Raise an issue at the moment you see a gap; do not carry it in your head.
+- Before a push, scan the outgoing change for private data by VALUE: read the added lines, not the list of changed files (a fixture with one long line shows the whole file as changed).
 
 ## Builders work in a separate copy
 
-The main folder `C:\Projectsutospinner` belongs to the live phone operator. It receives only reviewed work (user rule, 2026-12-09).
+The main folder `C:\Projects\autospinner` belongs to the live phone operator. It receives only reviewed work (user rule, 2026-12-09).
 
-- A builder (any agent that edits code, tests, skills or docs for a work order) works in its own Git worktree: `git worktree add C:\Projectsutospinner-wt\<order> -b wo/<order> master`. Never create it inside `phone/screenshots`.
-- No junctions or symlinks from a worktree into the main folder. Run Python with `C:\Projectsutospinner\.venv\Scripts\python.exe` and read local data (`phone/datasets`, `phone/screenshots`) from the main folder by absolute path, read-only.
+- A builder (any agent that edits code, tests, skills or docs for a work order) works in its own Git worktree: `git worktree add C:\Projects\autospinner-wt\<order> -b wo/<order> master`. Never create it inside `phone/screenshots`.
+- No junctions or symlinks from a worktree into the main folder. Run Python with `C:\Projects\autospinner\.venv\Scripts\python.exe` and read local data (`phone/datasets`, `phone/screenshots`) from the main folder by absolute path, read-only.
 - `node docs/shared-harness/worktree.js create|check|merge|remove ORDER` does these steps (see its header): check fails on any junction or symlink, merge refuses a dirty main folder, merges with `--no-ff` and runs `harness-check.js --full`, remove runs check first and never forces.
 - The builder commits on its branch. After an accepted review the commander merges the branch into `master` in the main folder, runs `node docs/shared-harness/harness-check.js --full`, and removes the worktree with `git worktree remove` (without `--force`).
 - The phone operator never edits tracked files and reports any tool message it does not know.
+- **Never kill a process by image name or by a pattern that can match another agent** (no `taskkill /IM`, `pkill NAME`, `killall`, `Stop-Process -Name`, `wmic ... delete` by name). Kill only a process ID that you started in this session, after you read its command line. A hung test waits for its own time limit.
+  `run-tests.js` ends the process tree of its own run on a timeout and says so. Every work order and every delegation prompt repeats this rule. (Shared policy, section 3. 2026-12-20: one such kill ended every agent session on the machine; issue #69. The Codex hook refuses these commands; pi has no hook for it.)
+- A worker at about 90% context writes a hand-over file ([template](.agents/skills/tos-phone-tour/OPERATOR-HANDOVER.md)) and is replaced by a fresh session. The commander hands off the same way when its session file grows large; the first act of the new commander session is `python docs/shared-harness/watchdog/watchdog.py --register` (without it the reports go nowhere).
 - The pane watchdog (`docs/shared-harness/watchdog/`, README: install) tells the commander when a worker pane stopped working, sits idle with a changed screen (a question or a result), or has been inside one command for 20 minutes.
 - The watchdog follows the commander's session (not the pane id: `watchdog.py --register` in a new commander pane) and says so in `ALERT.txt` and a herdr notification when it cannot reach the commander for 3 polls.
   It repeats an unanswered report once after 10 minutes and reports a background job that ended: start long checks with `node docs/shared-harness/watch-job.js NAME -- command ...` (`worktree.js merge` does it for the merge check).
@@ -59,7 +65,13 @@ Test runs share the machine with the emulator and other panes (work order 78): `
 
 A changed file that no test reaches makes `--changed` run the full tier (`UNKNOWN DEPENDENCY`).
 
-After a change of the solver (`algorithm.js`, `phone/autospin.js`, `phone/parallel.js`, `phone/puzzle-*.js`, `phone/mech-*.js`) or after merging master into your branch with such a change, run `node docs/shared-harness/regen-test-caches.js` and commit the cache files before `--full`: strict mode makes 6 test files fail on a stale key (two branches that regenerate conflict: take either side, regenerate).
+After a change of the solver or the shadow reader (`algorithm.js`, `phone/autospin.js`, `phone/parallel.js`, `phone/puzzle-*.js`, `phone/mech-*.js`; the exact list: `node docs/shared-harness/solver-files.js`) or after merging master into your branch with such a change, run `node docs/shared-harness/regen-test-caches.js` and commit the cache files before your own `--full`.
+
+Strict mode makes 6 test files fail on a stale key (two branches that regenerate conflict: take either side, regenerate). `worktree.js merge` does it again on the merged tree, inside its watched job, when the merge touches such a file; it lists the changed cache files and the commander commits them (the tool never does).
+
+`INCOMPLETE` is not a pass. A test class that starts after `unittest.main()` never runs: `run-tests.js` and `harness-check.js` stop with an error.
+
+Before a review starts, the commander checks that the fix commit exists on the branch (`git log`); a pane that stopped is not proof (network errors look the same).
 
 Use a fresh, independent, read-only reviewer session (never the implementer's session) for final acceptance of writes or external state changes. Read-only questions do not need a reviewer. The reviewer and every delegated pi pane use the strongest model currently available to the user, at high reasoning effort. Record the model actually used in the review findings. This rule does not change the main conversation's model.
 

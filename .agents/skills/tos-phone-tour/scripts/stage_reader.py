@@ -63,10 +63,12 @@ def anchors():
         data = json.loads((base / 'anchors.json').read_text(encoding='utf-8'))
         _ANCHORS = []
         for a in data['anchors']:
-            image = cv2.imread(str(base / Path(a['file']).name), cv2.IMREAD_GRAYSCALE)
-            if image is None:
+            color = cv2.imread(str(base / Path(a['file']).name), cv2.IMREAD_COLOR)
+            if color is None:
                 raise ValueError(f'anchor image {a["file"]} missing')
-            _ANCHORS.append(dict(a, image=image))
+            # work order 98: the template is turned to gray by the SAME function as the frame (`gray`). `IMREAD_GRAYSCALE` rounds a little differently: a still frame then
+            # scored 0.95 against its own template on the flat dark parts of the banner.
+            _ANCHORS.append(dict(a, image=gray(color)))
     return _ANCHORS
 
 
@@ -76,8 +78,9 @@ def match_anchor(frame, a):
     t = a['image']
     h, w = t.shape
     m = a.get('margin', 0)
-    x1, y1 = max(0, a['x'] - m), max(0, a['y'] - m)
-    win = gray(frame)[y1:a['y'] + h + m, x1:a['x'] + w + m]
+    mx, my = (m, m) if isinstance(m, int) else m   # work order 98: [mx, my] when the art moves up or down with the stage (the 確定 button sits 24 px higher on a stage with a turn limit)
+    x1, y1 = max(0, a['x'] - mx), max(0, a['y'] - my)
+    win = gray(frame)[y1:a['y'] + h + my, x1:a['x'] + w + mx]
     if win.shape[0] < h or win.shape[1] < w or float(win.std()) < 1:
         return dict(name=a['name'], score=0.0, ratio=0.0, ok=False)
     res = cv2.matchTemplate(win, t, cv2.TM_CCOEFF_NORMED)
@@ -105,14 +108,23 @@ def classify(frame):
     if frame is None or frame.shape[:2] != (SIZE[1], SIZE[0]):
         return 'unknown', 'not a 1080x2340 frame'
     prep = [match_anchor(frame, a) for a in anchors() if a['screen'] == 'prep']
-    bad = [r['name'] for r in prep if not r['ok']]
+    roles = {a['name']: a.get('role', 'core') for a in anchors()}
+    bad = [r['name'] for r in prep if not r['ok'] and roles[r['name']] == 'core']
     if bad:
         return 'unknown', 'not 戰鬥準備 (anchor ' + ', '.join(bad) + ')'
+    # Work order 98: the ABILITY bar is not on every 戰鬥準備 (earlier days and some stages have none): without it the panel is taller (it ends near y 2080, not 1958) and the walk's
+    # geometry (PANEL, INNER, the proof of the end of a list) was recorded only with the bar. The screen is 戰鬥準備, but this layout is refused with its own reason.
+    no_layout = [r['name'] for r in prep if not r['ok'] and roles[r['name']] == 'layout']
+    if no_layout:
+        return 'unknown', '戰鬥準備 without the ABILITY bar (anchor ' + ', '.join(no_layout) + '): the layout of the panel is not the recorded one'
     tab = tab_state(frame)
-    if tab == 'team':
+    # Work order 98: the colour test alone passed a frame with a popup over the panel (the stage-skill tooltip does not dim the screen). The tab bar must also be the undisturbed tab bar (art of the whole bar).
+    tabs = {a['name']: match_anchor(frame, a) for a in anchors() if a['screen'] == 'tab'}
+    if tab == 'team' and tabs['tab_team']['ok']:
         return 'team_tab', '戰鬥準備, tab 隊伍資訊'
-    if tab != 'info':
-        return 'unknown', '戰鬥準備 with no tab open (half drawn)'
+    if tab != 'info' or not tabs['tab_info']['ok']:
+        why = '戰鬥準備 with no tab open (half drawn)' if tab is None else '戰鬥準備, but the tab bar is not the plain tab bar (a popup or a layer over it)'
+        return 'unknown', why
     ov = [match_anchor(frame, a) for a in anchors() if a['screen'] == 'overview']
     if ov and all(r['ok'] for r in ov):
         return 'overview', '敵技總覽'

@@ -499,15 +499,21 @@ class PreTouch:
         if not self.overlay or not self.overlay_keep:
             return set()
         import marks
+        import overlay_read
         small = _small(frame)
-        if self.overlay not in marks.find_overlays(small):
+        seen_overlays = marks.find_overlays(small)
+        if self.overlay not in seen_overlays:
             return set()
         skip = {tuple(c) for c in (found.go, found.end) if c} | self.replaced
         bad = []
+        by_symbol = []
         for cell in sorted(self.overlay_keep - skip, key=lambda c: (c[1], c[0])):
-            colour, _ = marks.read_cell(small, *cell)
-            if colour is None or self.letters.get(cell) != marks.LETTERS[colour]:
-                bad.append(f'{cell[0]},{cell[1]} (plan {self.letters.get(cell, "?")}, frame {marks.LETTERS[colour] if colour else "not readable"})')
+            reading = overlay_read.read_cell(small, *cell)   # work order 104: the hue vote or the symbol; two that differ are no reading
+            if reading.letter is None or self.letters.get(cell) != reading.letter:
+                why = reading.note if reading.how == 'conflict' else 'frame not readable' if reading.letter is None else f'frame {reading.letter}'
+                bad.append(f'{cell[0]},{cell[1]} (plan {self.letters.get(cell, "?")}, {why})')
+            elif reading.how == 'symbol':
+                by_symbol.append(cell)
         if bad:
             raise Refused(f'Overlay {self.overlay}: a cell of the route or of the first batch that the overlay hides is not read with confidence or differs from the plan: ' + '; '.join(bad)
                           + '. No touch. A typed letter on such a cell proves nothing: plan a route and a first batch on cells that can be read, or HAND.')
@@ -515,15 +521,34 @@ class PreTouch:
         # Review 93 round 1 (M): a REAL state under the overlay must still stop. A flagged cell on which the state recogniser (state_kinds: glass shield, frozen, iced, sticky, shot ...)
         # is confident is not taken for an artefact: it keeps its own rule (answer and plan proof), so it stays in the list of cells that need one.
         real = {cell for cell in rest if any(k.confident for k in seen.cells.get(cell, []))}
-        # Round 2 (commander, strict): on a cell of the route or of the first batch a reader flag is NOT taken for the overlay, also when the hue reads the plan letter: the flag may be a
-        # state that state_kinds does not know with confidence (no-entry, curse, glow, ice ...). The move is refused and the cell and the flag are named (the operator hands it over).
-        # Off the route and the first batch the flag is still taken for the overlay.
+        # Round 2 (commander, strict): on a cell of the route or of the first batch a reader flag is NOT taken for the overlay just because the hue reads the plan letter: the flag may be a
+        # state that state_kinds does not know with confidence (no-entry, curse, glow, ice ...). Work order 104 round 2 (review 104): no picture score clears a flag either (a real shield on an
+        # enhanced Heart scores as plain; under frost the rim score cannot see a shield; the no-entry template knows Water only): every flag on such a cell refuses; the scores are only text.
         on_route = sorted((c for c in rest if c in self.overlay_keep and c not in skip), key=lambda c: (c[1], c[0]))
-        if on_route:
-            labels_now = {(x, y): label for x, y, label in self._flagged}
-            raise Refused(f'Overlay {self.overlay}: the reader flags a cell of the route or of the first batch: '
-                          + '; '.join(f'{x},{y} flag {labels_now.get((x, y), "?")}' for x, y in on_route)
+        unexplained = []
+        for cell in on_route:
+            label = labels.get(cell, '?')
+            if cell in real:   # the state recogniser is confident of a real state here: the cell keeps its own rule
+                kinds = ','.join(sorted({k.state for k in seen.cells.get(cell, []) if k.confident}))
+                unexplained.append((cell, label, f'the state recogniser is confident of {kinds} on this cell'))
+                continue
+            unexplained.append((cell, label, overlay_read.flag_evidence(small, cell, label, seen_overlays)))
+        # Work order 104: off the route and the first batch a flag is still taken for the overlay, EXCEPT a shield or a no-entry sign that the picture does not show to be absent (a washed
+        # glass shield scores 0.54 to 1.00, plain cells at most 0.47: a score above 0.55 is not plain). Such a state off the route can still dissolve in a later batch.
+        for cell in sorted((c for c in rest if c not in self.overlay_keep and c not in real), key=lambda c: (c[1], c[0])):
+            letters_in = overlay_read.label_parts(labels.get(cell, '?'))[1] or ''
+            for ch in ('+', '%'):
+                if ch in letters_in:
+                    ok, why = overlay_read.FLAG_TESTS[ch](small, cell[0], cell[1], seen_overlays)
+                    if not ok:
+                        unexplained.append((cell, labels.get(cell, '?'), why + ' (off the route: a state that dissolves in a later batch can break the wave rule)'))
+        if unexplained:
+            where = 'a cell of the route or of the first batch' if any(c in self.overlay_keep for c, _, _ in unexplained) else 'a cell off the route'
+            raise Refused(f'Overlay {self.overlay}: the reader flags {where}: '
+                          + '; '.join(f'{x},{y} flag {label} ({why})' for (x, y), label, why in unexplained)
                           + '. The flag may be a state (no-entry, curse, glow, ice) that the overlay does not explain. No touch. HAND: the commander looks at the cell.')
+        if by_symbol:
+            self._note(f'overlay {self.overlay}: cell(s) read by the symbol alone (the hue vote cannot read them under the overlay): ' + ' '.join(f'{x},{y}' for x, y in by_symbol))
         explained = set(rest) - real
         if explained:
             self._note(f'overlay {self.overlay} recognised on the frame: every cell of the route and of the first batch reads with confidence and equals the plan; flagged cells taken for the overlay: '

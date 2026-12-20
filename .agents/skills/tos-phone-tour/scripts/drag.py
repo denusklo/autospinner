@@ -498,23 +498,35 @@ OVERLAY_READABLE_MIN = 12   # the cells that the typed board is checked against:
 
 
 def overlay_board_check(frame, plan_text, keep=None):
-    """Work order 93 (item 2): with a limited comparison the typed (planned) board must still agree with every cell that marks.read_cell CAN read on the frame; a cell that it cannot
-    read is named and left out. Raises GuardRefusal on a disagreement, on too few readable cells, or when the plan has no board. Returns a log line."""
-    import marks
+    """Work order 93 (item 2), work order 104: with a limited comparison the typed (planned) board must still agree with every cell that CAN be read on the frame. A cell is read by the
+    hue vote or by the symbol (overlay_read.read_cell; two readings that differ are a conflict, no reading). A disagreement, a kept cell (route or first batch) that cannot be read, too few
+    readable cells, or a plan without a board refuses (GuardRefusal). The cells outside the route and the first batch that cannot be read are UNVERIFIED: overlay_read.exposure says what
+    they may cost, and a send whose rule could break is refused. Returns a log line."""
+    import overlay_read
     letters = special_cells.plan_letters(plan_text)
     if not letters:
         raise GuardRefusal('An overlay move needs the plan board (BOARD_ROW lines) to check against the frame. No touch.')
-    agree, disagree, unreadable = marks.check_typed_board(small_frame(frame), letters)
-    cells = lambda group: ' '.join(f'{x},{y}' for x, y in group)   # noqa: E731
+    small = small_frame(frame)
+    readings = overlay_read.read_board(small)
+    agree, disagree, unreadable, conflicts = overlay_read.check_typed_board(small, letters, readings)
+    cells = lambda group: ' '.join(f'{x},{y}' for x, y in sorted(group, key=lambda c: (c[1], c[0])))   # noqa: E731
     if disagree:
         raise GuardRefusal('The plan board differs from the frame on cell(s) the reader can read: ' + '; '.join(
-            f'{x},{y} plan {letters[x, y]}, frame {marks.LETTERS[marks.read_cell(small_frame(frame), x, y)[0]]}' for x, y in disagree) + '. No touch.')
-    hidden = sorted(c for c in (keep or ()) if c in set(unreadable))   # review 93 round 1 (H): a cell of the route or the first batch that cannot be read proves nothing
+            f'{x},{y} plan {letters[x, y]}, frame {readings[x, y].letter} ({readings[x, y].how}: {readings[x, y].note})' for x, y in sorted(disagree, key=lambda c: (c[1], c[0]))) + '. No touch.')
+    hidden = sorted((c for c in (keep or ()) if c in set(unreadable) | set(conflicts)), key=lambda c: (c[1], c[0]))   # review 93 round 1 (H): a cell of the route or the first batch that cannot be read proves nothing
     if hidden:
-        raise GuardRefusal('A cell of the route or of the first batch is hidden by the overlay and cannot be read: ' + cells(hidden) + '. The typed letter would stand unchecked. No touch.')
+        raise GuardRefusal('A cell of the route or of the first batch is hidden by the overlay and cannot be read: ' + cells(hidden)
+                           + (' (two readings differ: ' + '; '.join(f'{x},{y} {readings[x, y].note}' for x, y in hidden if readings[x, y].how == 'conflict') + ')' if any(readings[c].how == 'conflict' for c in hidden) else '')
+                           + '. The typed letter would stand unchecked. No touch.')
     if len(agree) < OVERLAY_READABLE_MIN:
         raise GuardRefusal(f'Only {len(agree)} of 30 cells can be read under the overlay (at least {OVERLAY_READABLE_MIN} are needed to check the plan board). No touch.')
-    return f'plan board agrees with {len(agree)} readable cells; cannot read: {cells(unreadable) or "none"}'
+    unverified = (set(unreadable) | set(conflicts)) - set(keep or ())
+    risk = overlay_read.exposure(plan_text, route(plan_text), unverified)
+    if risk.refused:
+        raise GuardRefusal('Unverified cells outside the route and the first batch could break the plan: ' + risk.why + '. No touch.')
+    by_symbol = sorted(c for c in agree if readings[c].how == 'symbol')
+    return (f'plan board agrees with {len(agree)} readable cells ({len(by_symbol)} by the symbol alone' + (': ' + cells(by_symbol) if by_symbol else '') + f'); cannot read: {cells(set(unreadable) | set(conflicts)) or "none"}; '
+            + risk.why)
 
 
 def small_frame(frame):
@@ -1584,7 +1596,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
                 import marks
                 if overlay not in marks.find_overlays(small_frame(live)):
                     raise GuardRefusal(f'The overlay {overlay} is no longer recognised on the live frame, so the limited board comparison does not apply. No touch.')
-                overlay_board_check(live, plan_text, keep)
+                record(log, f'{gate.name} | live frame, overlay {overlay}: ' + overlay_board_check(live, plan_text, keep))   # work order 104: every live frame's reading and risk line is logged
             seen = len(pre.notes)
             try:
                 pre.veto(live)

@@ -244,18 +244,20 @@ class GateWithTheFlag(unittest.TestCase):
         self.assertTrue(all(t.startswith('Overlay grid: the reader flags a cell') for t in lives), lives)
 
     def test_a_flagged_cell_on_the_route_that_the_overlay_hides_is_still_refused(self):
-        """m391 (burn: 0,2 0,3 5,3 are on the route and unreadable) and the reference of m375 (frost: 5,2): no answer, no pass."""
-        for move, overlay, cell in (('m391', 'burn', '0,2'), ('m375', 'frost', '5,2')):
+        """m391 (burn: 0,2 0,3 5,3 are on the route and unreadable by the hue and by the symbol) and m376 (frost: 0,3 is pale under the haze: neither reader names it): no answer, no pass.
+        Work order 104: m375's 5,2 and 3,3 (hidden for the hue vote) are read by the SYMBOL now (test_wo104_overlay), so m375 no longer belongs here."""
+        for move, overlay, cell in (('m391', 'burn', '0,2'), ('m376', 'frost', '0,3')):
             with self.subTest(move):
                 first, lives, _ = self.run_gate(move, overlay)
                 self.assertTrue(first.startswith(f'Overlay {overlay}: a cell of the route or of the first batch that the overlay hides') and cell in first, first)
 
     def test_a_hidden_route_cell_without_a_reader_flag_is_refused_too(self):
         """Review 93 round 1 (H): the solver reader names a plain WRONG colour on hidden frost cells without a flag, so only the flagged ones were looked at. Now every cell of the route and of
-        the first batch must be read by the picture; here the reader flags NOTHING (an injected inspector) and the hidden cells still refuse."""
-        text = (B / 'm375.plan').read_text(encoding='utf-8', errors='replace')
+        the first batch must be read by the picture; here the reader flags NOTHING (an injected inspector) and the hidden cell still refuses through the whole `known_marks` (round 2 of
+        work order 104: m376, frost without glass shields, instead of m375 whose cells the symbol reads; m391's shields would be judged first)."""
+        text = (B / 'm376.plan').read_text(encoding='utf-8', errors='replace')
         keep = drag.overlay_compare_cells(text, drag.route(text))
-        frame = replay93.frame_of(B / 'cd375.ref.raw')
+        frame = replay93.frame_of(B / 'cd376.ref.raw')
         pre = special_cells.PreTouch(None, review=Path('.'), route=drag.route(text), plan_text=text, inspector=lambda f, timeout=10, detail=False: [], badger=lambda f: type('B', (), {'accepted': {}, 'refused': {}, 'unsure': {}})(),
                                      overlay='frost', overlay_keep=keep)
         pre.reference = frame
@@ -263,8 +265,9 @@ class GateWithTheFlag(unittest.TestCase):
             pre.known_marks(frame, [])
         self.assertIn('Overlay frost: a cell of the route or of the first batch that the overlay hides', str(caught.exception))
         self.assertIn('not readable', str(caught.exception))
-        marks_ok = marks.check_typed_board(frame, special_cells.plan_letters(text))
-        hidden = sorted(c for c in keep if c in set(marks_ok[2]))
+        import overlay_read
+        read_ok = overlay_read.check_typed_board(frame, special_cells.plan_letters(text))
+        hidden = sorted(c for c in keep if c in set(read_ok[2]) | set(read_ok[3]))
         self.assertTrue(hidden)
         with self.assertRaises(drag.GuardRefusal) as caught:
             drag.overlay_board_check(frame, text, keep)

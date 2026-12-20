@@ -115,19 +115,19 @@ class Colour(unittest.TestCase):
         result = shock_colour.read_series(frames(W2G3), (3, 1))
         self.assertEqual(result['colour'], 'Wood')
         self.assertGreaterEqual(result['confidence'], 0.6)
-        self.assertEqual(result['votes'], {'Wood': 4})
 
-    def test_light_and_heart_give_no_answer_not_a_wrong_colour(self):
-        """Every capture of these cells is washed out (0.7 to 0.9 of the body is white); the saturated edge pixels are the violet of the lightning and would read Dark."""
-        for names, cell in ((W2G3, (0, 2)), (W2G4, (0, 1)), (W2G4, (4, 2))):
+    def test_light_and_heart_never_read_the_violet_of_the_lightning(self):
+        """Every capture of these cells is washed out (0.7 to 0.9 of the body is white); the saturated edge pixels are the violet of the lightning and read Dark in work order 96. Work order 101
+        reads the minimum image of the series: the answer is the true colour or none (the 14 captures are two series: w2g4_1..6 and m3, at most 8 captures each)."""
+        truth = {(0, 2): 'Light', (0, 1): 'Heart', (4, 2): 'Light'}
+        for names, cell in ((W2G3, (0, 2)), (W2G4[:6], (0, 1)), (W2G4[:6], (4, 2)), (W2G4[6:], (0, 1)), (W2G4[6:], (4, 2))):
             with self.subTest(cell=cell):
                 result = shock_colour.read_series(frames(names), cell)
-                self.assertIsNone(result['colour'], result)
-                self.assertNotIn('Dark', result['votes'])
+                self.assertIn(result['colour'], (None, truth[cell]), result)
 
     def test_a_plain_cell_reads_its_colour_over_a_series(self):
         result = shock_colour.read_series(frames(W2G3), (1, 1))   # a plain Wood rune of the same board
-        self.assertEqual((result['colour'], result['confidence']), ('Wood', 1.0))
+        self.assertEqual((result['colour'], result['stability']), ('Wood', 1.0))   # the strict form again (review 101)
 
     def test_fewer_than_four_captures_give_no_answer(self):
         result = shock_colour.read_series(frames(W2G3[:3]), (3, 1))
@@ -138,19 +138,22 @@ class Colour(unittest.TestCase):
         cmd = [sys.executable, str(HERE / 'shock_colour.py'), '3,1'] + [str(POT / n) for n in W2G3]
         done = sp.run(cmd, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertRegex(done.stdout, r'SHOCK_COLOUR 3,1 captures=6 usable=6 votes=\{.Wood.: 4\} colour=Wood confidence=0\.67')
-        done = sp.run(cmd[:2] + ['0,2'] + cmd[3:], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn('no_answer', done.stdout)
+        self.assertRegex(done.stdout, r'SHOCK_COLOUR 3,1 captures=6 symbol=Wood .* colour=Wood stability=\d\.\d+')
+        done = sp.run(cmd[:2] + ['0,0'] + cmd[3:], capture_output=True, text=True)   # a plain cell that is not shocked reads or not: one line either way
+        self.assertIn(done.returncode, (0, 1))
+        self.assertEqual(len(done.stdout.strip().splitlines()), 1)
 
-    def test_a_synthetic_series_a_washed_pulse_does_not_vote(self):
+    def test_a_synthetic_series_washed_in_every_capture_gives_no_answer(self):
         base = frames(W2G3)[0].copy()
         x, y = 3, 1
         washed = base.copy()
-        washed[620 + 90*y:620 + 90*y + 90, 90*x:90*x + 90] = 250   # a white flash over the cell
-        result = shock_colour.read_capture(washed, (3, 1))
-        self.assertFalse(result['usable'])
-        self.assertEqual(result['why'], 'washed out by the pulse')
+        washed[620 + 90*y:620 + 90*y + 90, 90*x:90*x + 90] = 250   # a white flash over the cell in every capture: nothing shows
+        series_ = [washed.copy() for _ in range(6)]
+        for i, f in enumerate(series_):
+            f[0, 0] = i   # six different captures, all white over the cell
+        result = shock_colour.read_series(series_, (3, 1))
+        self.assertIsNone(result['colour'])
+        self.assertIn('not confident', result['reason'])
 
 
 @SKIP
@@ -310,7 +313,7 @@ FREE_TRUTH = {'a_water': ('Water', ['0,1', '4,1', '5,1', '4,2', '5,2', '3,4']), 
 
 @unittest.skipIf(FREE is None or not (FREE / 'a_dark/s1.png').is_file(), 'free-1218 is not on this machine')
 class FreeStageColour(unittest.TestCase):
-    """The labelled shocked series of 2026-12-18 (LABELS.md: every rune of the skill colour is shocked; 8 captures 0.25 s apart per colour). The reviewer found that the hue votes read the BLUE OF THE
+    """The labelled shocked series of 2026-12-18 (LABELS.md: every rune of the skill colour is shocked; 8 captures per colour, 1.4 to 1.5 s apart by the file times). The reviewer found that the hue votes read the BLUE OF THE
     LIGHTNING (shocked Dark voted Water, shocked Fire voted Heart, Light and Water); the answer needs a confident symbol and the Water band does not vote."""
     @classmethod
     def setUpClass(cls):
@@ -322,9 +325,9 @@ class FreeStageColour(unittest.TestCase):
             for c in cells:
                 got = shock_colour.read_series(self.series[d], tuple(map(int, c.split(','))))
                 if got['colour']:
-                    self.assertEqual(got['colour'], truth, (d, c, got['votes']))
+                    self.assertEqual(got['colour'], truth, (d, c, got['reason']))
                     answered[(d, c)] = got['colour']
-        self.assertEqual(set(answered.values()), {'Wood'})   # only the Wood answers (1,0 of a_wood); every other colour: NO ANSWER (the method cannot tell)
+        self.assertEqual(set(answered.values()), {'Water', 'Fire', 'Wood', 'Light', 'Dark'})   # work order 101: every colour answers on some cells (the minimum image of the series), none wrongly
         self.assertIn(('a_wood', '1,0'), answered)
 
     def test_every_subset_of_four_to_eight_captures_of_the_wood_and_dark_cells_never_answers_wrong(self):
@@ -336,12 +339,12 @@ class FreeStageColour(unittest.TestCase):
                 for k in range(4, 9, 2):
                     for idx in itertools.islice(itertools.combinations(range(8), k), 0, None, 7):
                         got = shock_colour.read_series([self.series[d][i] for i in idx], cell)
-                        self.assertIn(got['colour'], (None, truth), (d, c, idx, got['votes']))
+                        self.assertIn(got['colour'], (None, truth), (d, c, idx, got['reason']))
 
-    def test_the_blue_of_the_lightning_never_votes(self):
-        got = shock_colour.read_series(self.series['a_dark'], (4, 1))
-        self.assertNotIn('Water', got['votes'])
-        self.assertIsNone(got['colour'])
+    def test_the_blue_of_the_lightning_is_never_read_as_the_colour(self):
+        for cell in ((4, 1), (1, 2)):
+            got = shock_colour.read_series(self.series['a_dark'], cell)
+            self.assertIn(got['colour'], (None, 'Dark'), got)
 
     def test_more_than_eight_captures_are_refused_as_no_answer(self):
         long = self.series['a_wood'] + self.series['a_wood'][:2]
@@ -350,14 +353,14 @@ class FreeStageColour(unittest.TestCase):
         self.assertIn('at most 8', got['reason'])
 
     def test_a_symbol_that_disagrees_with_the_hue_votes_is_no_answer(self):
-        with unittest.mock.patch.object(shock_colour, 'symbol_of', return_value='Heart'):
+        with unittest.mock.patch.object(shock_colour, '_symbol', return_value=('Heart', 0.9, 0.9)):
             got = shock_colour.read_series(self.series['a_wood'], (1, 0))
         self.assertIsNone(got['colour'])
-        self.assertIn('symbol names Heart', got['reason'])
-        with unittest.mock.patch.object(shock_colour, 'symbol_of', return_value=None):
+        self.assertIn('is not Heart coloured', got['reason'])   # the symbol says Heart, the ring of the gem is green: the colour box vetoes it
+        with unittest.mock.patch.object(shock_colour, '_symbol', return_value=(None, 0.1, 0.0)):
             got = shock_colour.read_series(self.series['a_wood'], (1, 0))
         self.assertIsNone(got['colour'])
-        self.assertIn('no capture has a confident symbol', got['reason'])
+        self.assertIn('not confident', got['reason'])
 
     def test_the_shocked_series_proves_the_labelled_cells_and_no_other_cell(self):
         for d, (truth, cells) in FREE_TRUTH.items():

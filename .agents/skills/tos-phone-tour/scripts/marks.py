@@ -438,7 +438,7 @@ def find_shocked(frame):
 # 0.06 to 0.20 (the limit above is 0.26) and the test above never saw it (6 references, 5 refusals "Named as shocked but not recognised ... white 0.07"). A shocked Heart showed the same
 # on 6 of 14 captures (blue 0.06 to 0.09). What every shocked cell shows, in every capture, is the lightning: bright blue arcs (B >= 170, B - R >= 40, B - G >= 25, V >= 170) in the
 # corner zone of the cell outside the rune body (distance from the centre 43 px or more) and in at least three of the four corners (distance 40 or more). Measured per 90x90 cell
-# on 40 cell readings of the pot-1217 captures (Wood and Light 6 captures each, Heart and Light 14 each, 0.25 s apart; the boards w2b2 and w2b3 give the true colours): shocked cells arc
+# on 40 cell readings of the pot-1217 captures (Wood and Light 6 captures each, Heart and Light 14 each, in fact 1.4 s apart (file times, review 101); the boards w2b2 and w2b3 give the true colours): shocked cells arc
 # share 0.16 to 0.47 (35 of 40 at 0.20 or more); 168 readings of the cells around them: 0 to 0.19 (two of them pass with the limit 0.15, none with 0.20). A cell that one capture misses is
 # proven by the SERIES (shocked_series: half of 4 to 8 captures; Wood 5 of 6, Heart 12 of 14, Light 6 of 6 and 14 of 14). The strict
 # test above stays the test for "a cell looks shocked and is not named" (a neighbour's spill must never name a cell); this halo test only helps a cell that the plan NAMES. Where it
@@ -484,7 +484,7 @@ def shocked_named(frame, cells, halo=False):
 
 
 def shocked_series(frames, cells, need=0.5):
-    """Work order 96: the named cells over a SERIES of captures (6 to 8, 0.25 s apart: the pulse hides the white wash in some of them). A cell looks shocked in the series when
+    """Work order 96: the named cells over a SERIES of captures (6 to 8, one after the other: the pulse hides the white wash in some of them). A cell looks shocked in the series when
     it passes shocked_named(halo=True) on at least NEED of the captures (and on at least two). Returns {cell: (captures that passed, captures)}; the caller judges (a cell that passes in
     fewer than NEED of them is not proven)."""
     counts = {c: 0 for c in cells}

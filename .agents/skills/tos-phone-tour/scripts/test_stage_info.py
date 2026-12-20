@@ -242,8 +242,11 @@ class Guards(unittest.TestCase):
         src = (Path(__file__).resolve().parent / 'stage_info.py').read_text(encoding='utf-8')
         kinds = set(re.findall(r"\.tap\('(\w+)'", src))
         self.assertTrue(kinds <= {'band', 'header', 'portrait', 'tab_info', 'overview_out', 'overview_in'}, kinds)
-        self.assertEqual(len(re.findall(r'\.dev\.tap\(', src)), 1, 'one place sends a tap: Pilot.tap, after the guard')
-        self.assertEqual(len(re.findall(r'\.dev\.swipe\(', src)), 1, 'one place sends a swipe: Pilot.swipe, after the guard')
+        # work order 98: both leave through `Pilot._deliver` (one place, logs INPUT UNCERTAIN when adb fails), called only by Pilot.tap and Pilot.swipe after the guard
+        self.assertEqual(len(re.findall(r'getattr\(self\.dev, name\)\(', src)), 1, 'one place sends an input: Pilot._deliver')
+        self.assertEqual(len(re.findall(r"self\._deliver\('tap'", src)), 1, 'one place sends a tap: Pilot.tap, after the guard')
+        self.assertEqual(len(re.findall(r"self\._deliver\('swipe'", src)), 1, 'one place sends a swipe: Pilot.swipe, after the guard')
+        self.assertEqual(len(re.findall(r'\.dev\.(tap|swipe)\(', src)), 0)
 
 
 class Rules(unittest.TestCase):

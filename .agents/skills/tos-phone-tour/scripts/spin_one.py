@@ -202,7 +202,8 @@ def shocked_with_series(options, frame, series):
       * --dissolve-later C,R with --first-wave-no X: a named cell must be proven by the series or by the white test of the frame; the colour stays the one of the enemy text X, and a
         CONFIDENT series colour that differs from X stops the move (`shocked_colour_differs`); no answer from the series keeps X;
       * without --dissolve-later every proven shocked cell plays as the colour that the series reads (a cell without a confident colour stops the move: `shocked_colour_unreadable`, the
-        refusal of before), and `--stop-cell` keeps the route from passing through or starting on it (the route may END on it: then `plan_shocked_cell` stops the move before the touch).
+        refusal of before), and `--stop-cell` keeps the route from passing through or starting on it. Work order 105 (issue #73): `--no-end-cell` on the same cells keeps the route from ENDING on it
+        too, so the planner finds a plan that never touches a shocked rune (or says `ABORT=no-end-cell-route`); `plan_shocked_cell` stays as the second guard.
     Replay-proven only (recorded series), not phone-proven."""
     import shock_colour
     if not series:
@@ -257,13 +258,16 @@ def shocked_with_series(options, frame, series):
                  'before the first live use and on every wave with a first-batch rule use --dissolve-later C,R --first-wave-no X instead (the series then only checks X)')
     typed = [c for o in options if o.startswith('--stop-cell=') for c in o.partition('=')[2].split('+')]
     stop = '+'.join(dict.fromkeys(typed + [f'{x},{y}' for x, y in cells]))
-    return [o for o in options if not o.startswith('--stop-cell=')] + [f'--stop-cell={stop}'], out, cells, lines
+    typed_no_end = [c for o in options if o.startswith('--no-end-cell=') for c in o.partition('=')[2].split('+')]
+    no_end = '+'.join(dict.fromkeys(typed_no_end + [f'{x},{y}' for x, y in cells]))   # work order 105: the route may not END on a shocked cell either: it never enters one
+    return [o for o in options if not o.startswith(('--stop-cell=', '--no-end-cell='))] + [f'--stop-cell={stop}', f'--no-end-cell={no_end}'], out, cells, lines
 
 
 def shocked_plan_check(shocked_colours, labels, path):
-    """The plan plays each shocked rune as the colour that was named and the route never ENTERS it. --stop-cell does NOT keep the route from ENDING on such a cell (autospin.js: "The route may
-    END on such a cell (the swap counts)"; review 101: 8 of 24 dry plans on the labelled boards): then this stops BEFORE any touch with `plan_shocked_cell:C,R` (the gate would refuse too).
-    Run again with another target or `--max-moves` (a different plan), or HAND. A solver flag that forbids the end needs a change of autospin.js (not made: no solver change in order 101)."""
+    """The plan plays each shocked rune as the colour that was named and the route never ENTERS it. --stop-cell alone does NOT keep the route from ENDING on such a cell (autospin.js: "The route may
+    END on such a cell (the swap counts)"; review 101: 8 of 24 dry plans on the labelled boards). Since work order 105 (issue #73) shocked_with_series also passes `--no-end-cell` for these cells, so the
+    planner never ends there. This check stays as the SECOND guard: a route (from the planner, from a hand-made plan or from a future change) that touches a shocked cell stops BEFORE any touch
+    with `plan_shocked_cell:C,R` (the gate would refuse too). Run again with another target or `--max-moves` (a different plan), or HAND."""
     for cell, colour in shocked_colours.items():
         if labels[cell[1] * 6 + cell[0]] != colour or cell in path:
             raise turn.Stop(f'plan_shocked_cell:{cell[0]},{cell[1]}')

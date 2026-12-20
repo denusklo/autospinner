@@ -228,6 +228,165 @@ test('part D: the runner stops with exit 2 and names file and line when a test c
   assert.strictEqual(runner.checkTestClasses(), '', 'this repository has no such class');
 });
 
+// ---- Work order 106 (issue #74): every test child gets its own temp root; the runner removes it ----------------------------------------------------
+const quiet = async fn => { const log = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = log; } };
+const entriesOf = dir => fs.readdirSync(dir);
+// The tests below use a base folder of their own (options.tempBase), so that "nothing is left" is checked in a folder that no other program writes to.
+const withBase = async fn => {
+  const base = tempDir('rt-base-');
+  runner.resetTempState();
+  try { return await fn(base); } finally { runner.resetTempState(); fs.rmSync(base, { recursive: true, force: true }); }
+};
+const LEAK = "const fs=require('fs'),path=require('path'),os=require('os');"
+  + "const d=fs.mkdtempSync(path.join(os.tmpdir(),'leak-'));fs.mkdirSync(path.join(d,'sub'));fs.writeFileSync(path.join(d,'sub','a.txt'),'hello');fs.writeFileSync(path.join(os.tmpdir(),'loose.png'),'xyz');"
+  + "console.log(JSON.stringify({TEMP:process.env.TEMP,TMP:process.env.TMP,TMPDIR:process.env.TMPDIR,tmpdir:os.tmpdir()}))";
+
+test('work order 106: a child that leaves a folder and a file in its temp root: both gone after the run, and reported in the count', () => withBase(async base => {
+  const result = await runner.runOne({ file: 'leaky.js', command: NODE, args: ['-e', LEAK] }, 120000, { priority: 0, tempBase: base });
+  assert.strictEqual(result.code, 0, result.output);
+  const seen = JSON.parse(result.output.trim().split(/\r?\n/).pop());
+  assert.strictEqual(seen.TEMP, seen.TMP);
+  assert.strictEqual(seen.TEMP, seen.TMPDIR);
+  assert.strictEqual(path.dirname(path.resolve(seen.TEMP)), path.resolve(base), 'the root is a new folder under the base (the real temp folder of the runner in a real run)');
+  assert.ok(path.basename(seen.TEMP).startsWith(runner.TEMP_PREFIX));
+  assert.strictEqual(path.resolve(seen.tmpdir), path.resolve(seen.TEMP), 'os.tmpdir() of the child is its root');
+  assert.deepStrictEqual(entriesOf(base), [], 'the base folder holds nothing after the run: the root with its folder and file is gone');
+  assert.strictEqual(fs.existsSync(seen.TEMP), false);
+  assert.deepStrictEqual({ top: result.temp.top, total: result.temp.total, removed: result.temp.removed }, { top: 2, total: 4, removed: true });   // leak-x, loose.png; plus sub and a.txt
+  assert.ok(result.temp.bytes >= 8);
+  const line = runner.tempLine();
+  assert.match(line, /^TEMP: tests left 2 entries \(4 files and folders, [\d.]+ KB\) in their temp roots, removed by the runner; 1 file\(s\) leak: leaky\.js 2 \(4 files and folders/);
+  assert.match(line, /TEMP LEFT BEHIND: 0$/);
+  assert.strictEqual(runner.tempState.pending.length, 0);
+}));
+
+test('work order 106: two parallel children get two different roots; a child that leaves nothing is reported as 0 and the line says 0 left', () => withBase(async base => {
+  const print = "console.log(process.env.TEMP)";
+  const results = await runner.runAll([{ file: 'a', command: NODE, args: ['-e', print] }, { file: 'b', command: NODE, args: ['-e', print] }], 2, () => 120, { priority: 0, tempBase: base });
+  const roots = results.map(r => r.output.trim());
+  assert.notStrictEqual(roots[0], roots[1]);
+  assert.deepStrictEqual(entriesOf(base), []);
+  assert.deepStrictEqual(results.map(r => r.temp.top), [0, 0]);
+  assert.match(runner.tempLine(), /^TEMP: tests left 0 entries \(0 files and folders, 0\.0 KB\) in their temp roots, removed by the runner; TEMP LEFT BEHIND: 0$/);
+}));
+
+test('work order 106: a child that times out and leaves files: its temp root is gone after the tree is ended', () => withBase(async base => {
+  const hang = "const fs=require('fs'),path=require('path'),os=require('os');fs.mkdirSync(path.join(os.tmpdir(),'held'));fs.writeFileSync(path.join(os.tmpdir(),'held','f.bin'),'x');setTimeout(()=>{},120000)";
+  const result = await quiet(() => runner.runOne({ file: 'hang-temp.js', command: NODE, args: ['-e', hang] }, 8000, { priority: 0, tempBase: base }));
+  assert.ok(result.timedOut);
+  assert.ok(result.temp.top >= 1, 'the child had written into its root before the limit (if not, the limit came on a busy machine before node started: run again); ' + JSON.stringify(result.temp));
+  assert.deepStrictEqual(entriesOf(base), [], 'the root of the child that timed out is gone');
+  assert.strictEqual(result.temp.removed, true);
+  assert.strictEqual(runner.tempState.pending.length, 0);
+}));
+
+test('work order 106: a folder outside the temp root is never touched (also through a link inside the root); the runner refuses every path that is not its own root', () => withBase(async base => {
+  const outside = path.join(base, 'important-neighbour');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep');
+  const bystander = path.join(base, 'run-tests-not-mine');   // looks like a root but the run did not make it
+  fs.mkdirSync(bystander);
+  fs.writeFileSync(path.join(bystander, 'keep.txt'), 'keep');
+  // the child puts a link to the outside folder into its root (a junction on Windows: needs no right; a symlink elsewhere)
+  const link = `const fs=require('fs'),path=require('path'),os=require('os');try{fs.symlinkSync(${JSON.stringify(outside)},path.join(os.tmpdir(),'link-out'),'junction');console.log('LINKED')}catch(e){console.log('NOLINK '+e.code)}`;
+  const result = await runner.runOne({ file: 'link.js', command: NODE, args: ['-e', link] }, 120000, { priority: 0, tempBase: base });
+  assert.match(result.output, /LINKED/, result.output);
+  assert.deepStrictEqual(entriesOf(base).sort(), ['important-neighbour', 'run-tests-not-mine']);
+  assert.strictEqual(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep', 'the target of the link is intact');
+  assert.strictEqual(fs.readFileSync(path.join(bystander, 'keep.txt'), 'utf8'), 'keep');
+  // the guard: not the base itself, not a neighbour, not a folder of another base, not the parent, not a root of another base with the right name
+  const other = tempDir('rt-other-');
+  const foreign = fs.mkdtempSync(path.join(other, runner.TEMP_PREFIX));
+  try {
+    for (const target of [base, outside, bystander + path.sep + '..', path.dirname(base), foreign, path.join(base, 'run-tests-')]) {
+      assert.strictEqual(runner.isOwnRoot(target, base), false, target);
+    }
+    assert.strictEqual(runner.isOwnRoot(bystander, base), true, 'the shape alone is not enough: only a root in the list of the run is removed (see the next check)');
+    assert.strictEqual(await runner.removeRoot(base, base), false);
+    assert.strictEqual(await runner.removeRoot(outside, base), false);
+    assert.strictEqual(await runner.removeRoot(foreign, base), false);
+    assert.ok(fs.existsSync(foreign) && fs.existsSync(outside));
+    // the run removes the roots that it made, by the list: the neighbour with the right shape is not in the list; main() never builds a path by pattern
+    const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+    assert.doesNotMatch(source, /readdirSync\(\s*(os\.tmpdir\(\)|base)\b/, 'the runner never lists the temp folder to find things to delete');
+    assert.doesNotMatch(source, /startsWith\(TEMP_PREFIX\)\)\s*\)?\s*(fs\.)?(rm|unlink)/);
+  } finally { fs.rmSync(other, { recursive: true, force: true }); }
+}));
+
+test('work order 106: a root that cannot be removed is named, tried again at the end, never forced by a pattern', () => withBase(async base => {
+  // A detached descendant outlives the child and holds the root as its working folder: on Windows that blocks the removal.
+  const holder = `const { spawn } = require('child_process');const fs=require('fs');`
+    + `const g = spawn(process.execPath, ['-e', 'setTimeout(()=>{},120000)'], { cwd: process.env.TEMP, stdio: 'ignore', detached: true });`
+    + `fs.writeFileSync(require('path').join(process.env.TEMP, 'f.txt'), 'x'); console.log('GRANDCHILD ' + g.pid); g.unref();`;
+  const result = await runner.runOne({ file: 'holder.js', command: NODE, args: ['-e', holder] }, 120000, { priority: 0, tempBase: base });
+  const grandchild = Number((/GRANDCHILD (\d+)/.exec(result.output) || [])[1]);
+  assert.ok(grandchild > 0, result.output);
+  try {
+    if (process.platform === 'win32') {
+      assert.strictEqual(result.temp.removed, false, 'the folder is the working folder of a running process');
+      assert.strictEqual(runner.tempState.pending.length, 1);
+      assert.match(runner.tempLine(), new RegExp(`TEMP LEFT BEHIND: ${path.basename(result.temp.root)}$`));
+      assert.strictEqual((await runner.retryPending()).length, 1, 'still held: still reported');
+    }
+  } finally {
+    if (alive(grandchild)) { try { process.kill(grandchild); } catch (_) { /* gone */ } }   // the PID that this test started
+  }
+  assert.ok(await waitUntil(() => !alive(grandchild)));
+  assert.deepStrictEqual(await runner.retryPending(), [], 'one more try after the holder has ended removes the root');
+  assert.deepStrictEqual(entriesOf(base), []);
+  assert.match(runner.tempLine(), /TEMP LEFT BEHIND: 0$/);
+}));
+
+test('work order 106: the line names the ten largest leaking files by entries; a retry run counts with its file', () => {
+  const log = [];
+  for (let i = 1; i <= 12; i++) log.push({ file: `f${i}.py`, root: `r${i}`, top: i, total: i * 10, bytes: i * 1048576 });
+  log.push({ file: 'f12.py', root: 'r12b', top: 1, total: 5, bytes: 100 });   // second run of f12.py (retry)
+  log.push({ file: 'clean.py', root: 'rc', top: 0, total: 0, bytes: 0 });
+  const line = runner.tempLine(log, []);
+  assert.match(line, /^TEMP: tests left 79 entries \(\d+ files and folders, 78\.0 MB\) in their temp roots/);
+  assert.match(line, /12 file\(s\) leak, ten largest: f12\.py 13 \(125 files and folders, 12\.0 MB\); f11\.py 11 /);
+  assert.ok(!line.includes('f2.py') && !line.includes('f1.py') && !line.includes('clean.py'));
+  assert.match(runner.tempLine([], [{ root: path.join('x', 'run-tests-abc123') }, { root: path.join('x', 'run-tests-def456') }]), /TEMP LEFT BEHIND: run-tests-abc123, run-tests-def456$/);
+});
+
+test('work order 106: an interrupted runner ends its own children by PID and removes their roots (exit hook); an unrelated process survives', async () => {
+  const base = tempDir('rt-int-');
+  const bystander = require('child_process').spawn(NODE, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+  const pidFile = path.join(base, 'child.pid');
+  const rootFile = path.join(base, 'root.txt');
+  const driver = `const runner = require(${JSON.stringify(path.join(__dirname, 'run-tests.js'))}); const fs = require('fs');`
+    + ` runner.installInterruptCleanup();`
+    + ` const base = fs.mkdtempSync(require('path').join(${JSON.stringify(base)}, 'tb-'));`
+    + ` const child = "require('fs').writeFileSync(" + JSON.stringify(${JSON.stringify(pidFile)}) + ", String(process.pid)); require('fs').writeFileSync(require('path').join(process.env.TEMP, 'x.bin'), '1'); setTimeout(() => {}, 120000)";`
+    + ` runner.runOne({ file: 'int', command: process.execPath, args: ['-e', child] }, 600000, { priority: 0, tempBase: base });`
+    + ` const t = setInterval(() => { if (fs.existsSync(${JSON.stringify(pidFile)}) && fs.readdirSync(base).length) { fs.writeFileSync(${JSON.stringify(rootFile)}, base + '|' + fs.readdirSync(base)[0]); clearInterval(t); process.exit(0); } }, 100);`;
+  let childPid = null;
+  try {
+    const r = spawnSync(NODE, ['-e', driver], { encoding: 'utf8', timeout: 90000 });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    const [tb, name] = fs.readFileSync(rootFile, 'utf8').split('|');
+    childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.ok(childPid > 0);
+    assert.ok(await waitUntil(() => !alive(childPid)), 'the child of the interrupted runner was ended by its PID');
+    assert.ok(await waitUntil(() => !fs.existsSync(path.join(tb, name))), 'its temp root was removed by the exit hook');
+    assert.ok(alive(bystander.pid), 'the unrelated process of the same image name survives');
+  } finally {
+    for (const pid of [bystander.pid, childPid]) if (pid && alive(pid)) { try { process.kill(pid); } catch (_) { /* gone */ } }
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('work order 106: main() wires the temp roots: the env of every child, one temp line after the table, one more try before it, no kept roots', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  assert.match(source, /env: testEnv\(root\)/);
+  assert.match(source, /env\.TEMP = tempRoot; env\.TMP = tempRoot; env\.TMPDIR = tempRoot/);
+  assert.match(source, /await retryPending\(\);\s*console\.log\(tempLine\(\)\)/);
+  const env = runner.testEnv('X:\\somewhere\\run-tests-abc');
+  assert.deepStrictEqual([env.TEMP, env.TMP, env.TMPDIR], Array(3).fill('X:\\somewhere\\run-tests-abc'));
+  const plain = runner.testEnv();
+  assert.strictEqual(plain.TEMP, process.env.TEMP, 'without a root the environment is unchanged (regen-test-caches.js)');
+});
+
 // ---- --changed on a temporary repository --------------------------------------------------------------------------------------------
 function git(dir, ...args) {
   const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' });

@@ -120,7 +120,7 @@ function merge(repo, order, base, ignoreUntracked, fixes) {
   const command = touched.length
     ? [process.execPath, path.join(__dirname, 'merge-check.js'), '--main', main, '--regen']
     : [process.execPath, harness, '--full'];
-  if (touched.length) console.log(`the merge touches ${touched.length} solver or reader file(s) (${touched.slice(0, 5).join(', ')}${touched.length > 5 ? ', ...' : ''}): regen-test-caches.js runs first, inside the watched job merge-${order}; the changed cache files are NOT committed: the commander commits them`);
+  if (touched.length) console.log(`the merge touches ${touched.length} solver or reader file(s) (${touched.slice(0, 5).join(', ')}${touched.length > 5 ? ', ...' : ''}): regen-test-caches.js runs first, inside the watched job merge-${order}; the changed cache files are NOT committed: the commander commits them. The regeneration runs real searches on all cores at normal priority (7 minutes or more): do not merge a solver or reader change while the operator plays a battle`);
   const result = spawnSync(process.execPath, [watch, `merge-${order}`, '--', ...command], { cwd: main, stdio: 'inherit' });
   if (result.status !== 0) {
     console.error(`${touched.length ? 'regen-test-caches.js and ' : ''}harness-check.js --full FAILED (exit ${result.status}) after the merge; the merge commit stays: fix forward or revert it by hand`);

@@ -39,7 +39,27 @@ const REFUSED = [
   'Get-CimInstance Win32_Process -Filter "name=\'node.exe\'" | Invoke-CimMethod -MethodName Terminate',
   'kill $(pgrep node)',
   'kill -9 `pidof node`',
-  'pgrep -f node | xargs kill'
+  'pgrep -f node | xargs kill',
+  // review 99: ordinary spellings that the first list let through
+  'Get-Process node | ForEach-Object { Stop-Process -Id $_.Id -Force }',
+  'Stop-Process -Id (Get-Process node).Id -Force',
+  '(Get-Process node).Kill()',
+  'Stop-Process -ProcessName node',
+  'Stop-Process -InputObject (Get-Process node)',
+  'ps node | kill',
+  '$p = Get-Process node\n$p | Stop-Process',
+  'Get-Process | Where-Object { $_.Name -eq "node" } | Stop-Process',
+  "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId }",
+  "ps aux | grep node | awk '{print $2}' | xargs kill -9",
+  'for p in $(pgrep node); do kill $p; done',
+  'pids=$(pgrep -f node); kill $pids',
+  'pgrep node | while read p; do kill $p; done',
+  "tasklist | grep node | awk '{print $2}' | xargs taskkill //F //PID",
+  'tskill node',
+  'npx fkill node',
+  'npx kill-port 3000',
+  'taskkill /F "/IM" node.exe',
+  'python -c "import psutil; [p.kill() for p in psutil.process_iter() if p.name() == \'node.exe\']"'
 ];
 
 const ALLOWED = [
@@ -54,7 +74,16 @@ const ALLOWED = [
   'Get-Process node',
   'tasklist /FI "IMAGENAME eq node.exe"',
   'node docs/shared-harness/run-tests.js --changed',
-  'git status --short'
+  'git status --short',
+  'ps aux | grep node',
+  'pgrep -fl node',
+  'tskill 1234',
+  'npx fkill 1234',
+  'Get-CimInstance Win32_Process -Filter "ProcessId=1234"',
+  'Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine',
+  'Get-Process -Name node | Select-Object Id,Path',
+  'python -c "import psutil; print(psutil.cpu_count())"',
+  'git log --oneline'
 ];
 
 let failures = 0;
@@ -68,6 +97,7 @@ for (const command of REFUSED) {
     assert.ok(reason, 'the guard let the command through');
     assert.match(reason, /Corrective next step:.*process ID that you started/);
     assert.match(reason, /issue 69/);
+    assert.match(reason, /only NAMES one of these words .* is refused too/);   // review 99: the text says that a grep or an echo is refused too
   });
 }
 for (const command of ALLOWED) {

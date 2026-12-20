@@ -329,6 +329,19 @@ test('C: a failed regeneration stops the job before the full check (exit 1, the 
   assert.match(ok.out, /MERGE_CHECK REGEN changed no file: the caches were current/);
 });
 
+test('C (review 99): a file that was untracked before the regeneration is not listed as changed by it', () => {
+  const r = makeRepo();
+  tool(r.main, 'create', '998');
+  commitIn(r.wt('998'), path.join('phone', 'mech-new.js'), 'module.exports = 8;\n');
+  fs.writeFileSync(path.join(r.main, 'earlier-untracked.txt'), 'u\n');
+  const out = tool(r.main, 'merge', '998', '--ignore-untracked');
+  assert.strictEqual(out.code, 0, out.out);
+  assert.match(out.out, /MERGE_CHECK REGEN changed 1 file\(s\), NOT committed/);
+  assert.match(out.out, /phone\/fixtures\/autospin-cache\/t\.json/);
+  assert.ok(!out.out.includes('earlier-untracked.txt'), out.out);
+  assert.match(out.out, /do not merge a solver or reader change while the operator plays/);
+});
+
 test('C: merge-check.js refuses a call without --main (exit 2) and never commits or stages', () => {
   const run = spawnSync(process.execPath, [path.join(__dirname, 'merge-check.js'), '--regen'], { encoding: 'utf8' });
   assert.strictEqual(run.status, 2);

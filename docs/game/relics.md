@@ -3,7 +3,7 @@
 Search terms: 古神遺跡, 遺跡特許, NEW, CLEAR, 魔法石, 所需金幣, 地獄遺跡, 雙週遺跡, 遠古遺跡. A state of one day: read the screen again before you rely on a number. Evidence is local (`phone/screenshots/`): list `phone/screenshots/arena-task/RELIC-LIST-REPORT.md` (RLIST), relic run `phone/screenshots/arena-task/SAT-REPORT.md` (SAT), Sunday run `phone/screenshots/arena-task/SUN-PLAY-REPORT.md` (SUN), preset run `phone/screenshots/arena-task/PRESET-RUN-REPORT.md` (PRESET). Frames: `phone/screenshots/relic-list/`.
 
 ## User rule
-Play only stages that are NEW. Never play a CLEAR stage again. The user's words are in [backlog.md](backlog.md), section "User rules (standing)", bullet "古神遺跡 (user rule 2026-12-13)". Not repeated here.
+Play only stages that are NEW. Never play a CLEAR stage again (one standing exception: [backlog.md](backlog.md), 為歌姬獻上喝采 地獄級). The user's words are in [backlog.md](backlog.md), section "User rules (standing)", bullet "古神遺跡 (user rule 2026-12-13)". Not repeated here.
 
 ## How the screen marks a stage
 - A gold **NEW** at the top right of a section row or stage row = not cleared. A white **CLEAR** = cleared. The row text changes every few seconds (time left, task type); the label can look faint in one frame. (RLIST)

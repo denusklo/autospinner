@@ -95,6 +95,10 @@ class Findings(unittest.TestCase):
         direct = AFTER.replace('import unittest', 'import unittest\nfrom unittest import main').replace('    unittest.main()', '    main()')
         self.assertEqual([line for line, _ in chk.check_source(direct)], [11])
 
+    def test_an_alias_by_assignment_counts(self):
+        text = AFTER.replace("if __name__ == '__main__':\n    unittest.main()", "run = unittest.main\nif __name__ == '__main__':\n    run()")
+        self.assertEqual([line for line, _ in chk.check_source(text)], [11])
+
     def test_main_inside_a_function_is_not_the_end_of_the_file(self):
         text = src(
             'import unittest',

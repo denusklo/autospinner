@@ -41,18 +41,26 @@ const HIGH_RISK = [
 // machine. An agent ends only a process ID that it started in this session, after reading its command line; never by image name or by a pattern that can match
 // another agent. The text of the whole command is checked, so a command that only talks about these words (an echo, a grep) is refused too: a known false positive.
 const NOT_BY_ID = '(?![^\\r\\n]*\\bprocessid\\s*=)';
+// Pieces of the patterns below. A Get-Process (or gps) with a NAME is any Get-Process whose first argument is not an option except -Name or -ProcessName; a verb is any way to end a process.
+const PS_BY_NAME = '\\b(?:get-process|gps)\\s+(?:-(?:name|processname)\\s+)?[^\\s|;&()\\-]';
+const PS_VERB = '(?:\\b(?:stop-process|spps|kill|taskkill)\\b|\\.\\s*kill\\s*\\()';
 const KILL_BY_NAME = [
-  ['taskkill by image name (/IM)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)[/\\-]{1,2}im\b/i],
-  ['taskkill by filter (/FI)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)[/\\-]{1,2}fi\b/i],
+  ['taskkill by image name (/IM)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)["']?[/\\-]{1,2}im["']?(?=\s|$)/i],
+  ['taskkill by filter (/FI)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)["']?[/\\-]{1,2}fi["']?(?=\s|$)/i],
   ['pkill or killall (they match by name or pattern)', /\b(?:pkill|killall)(?:\.exe)?\b/i],
+  ['tskill, fkill or kill-port by name or port', /\b(?:tskill(?:\.exe)?|fkill)\s+(?!\d+\b)\S|\bkill-port\b/i],
   ['kill of a pgrep, pidof or ps result', /\bkill\b[^\r\n;&|]*(?:\$\(|`)\s*(?:pgrep|pidof|ps)\b/i],
-  ['kill of a pgrep or pidof pipe', /\b(?:pgrep|pidof)\b[^\r\n]*\|\s*xargs\b[^\r\n]*\bkill\b/i],
-  ['Stop-Process by name (-Name)', /\b(?:stop-process|spps)\b[^\r\n;&|]*\s-n(?:a(?:m(?:e)?)?)?\b/i],
-  ['Get-Process by name piped to Stop-Process', /\b(?:get-process|gps)\b(?![^\r\n]*\s-id\b)[^\r\n]*\|[^\r\n]*\b(?:stop-process|spps|kill)\b/i],
+  ['pgrep or pidof together with kill (pipe, loop or variable)', /^(?=[\s\S]*\b(?:pgrep|pidof)\b)[\s\S]*\bkill\b/i],
+  ['ps, tasklist or grep result piped to kill or taskkill', /\b(?:ps|tasklist)\b[^\r\n;&]*\|[^\r\n;&]*\b(?:kill|taskkill)\b/i],
+  ['Stop-Process by name (-Name or -ProcessName)', /\b(?:stop-process|spps)\b[^\r\n;&|]*\s-(?:n(?:a(?:m(?:e)?)?)?|pr\w*)\b/i],
+  ['Get-Process with a name together with Stop-Process, kill or .Kill()', new RegExp(`^(?=[\\s\\S]*${PS_BY_NAME})[\\s\\S]*${PS_VERB}`, 'i')],
+  ['Get-Process piped to Stop-Process, kill or .Kill()', /^(?![\s\S]*\s-id\b)(?=[\s\S]*\b(?:get-process|gps)\b)[\s\S]*(?:\b(?:stop-process|spps|kill)\b|\.\s*kill\s*\()/i],
+  ['ps alias with a name piped to kill', /\bps\s+[^\s|;&\-][^\r\n;&]*\|[^\r\n;&]*\bkill\b/i],
   ['wmic process delete or terminate by condition', new RegExp(`\\bwmic\\b[^\\r\\n]*\\bwhere\\b${NOT_BY_ID}[^\\r\\n]*\\b(?:delete|call\\s+terminate)\\b`, 'i')],
-  ['CIM or WMI process terminate by condition', new RegExp(`\\b(?:get-ciminstance|get-wmiobject|gcim|gwmi)\\b[^\\r\\n]*\\bwin32_process\\b${NOT_BY_ID}[^\\r\\n]*\\b(?:remove-ciminstance|remove-wmiobject|invoke-cimmethod|invoke-wmimethod|terminate)\\b`, 'i')]
+  ['CIM or WMI process listed and ended (Terminate, Remove-CimInstance, Stop-Process, kill)', new RegExp(`^(?=[\\s\\S]*\\b(?:get-ciminstance|get-wmiobject|gcim|gwmi)\\b[^\\r\\n]*\\bwin32_process\\b)(?![\\s\\S]*\\bprocessid\\s*=)[\\s\\S]*(?:\\b(?:remove-ciminstance|remove-wmiobject|invoke-cimmethod|invoke-wmimethod|terminate|stop-process|spps|kill|taskkill)\\b|\\.\\s*kill\\s*\\()`, 'i')],
+  ['psutil process listed and killed or terminated', /^(?=[\s\S]*\bpsutil\b)[\s\S]*\.\s*(?:kill|terminate)\s*\(/i]
 ];
-const KILL_CORRECTIVE = 'kill only a process ID that you started in this session, after reading its command line (for example taskkill /PID n /T /F or kill n); a hung test waits for its own time limit';
+const KILL_CORRECTIVE = 'kill only a process ID that you started in this session, after reading its command line (for example taskkill /PID n /T /F or kill n); a hung test waits for its own time limit. A command that only NAMES one of these words (a grep, an echo, a commit message) is refused too: write such text with the write tool, or split the word';
 
 const WRITE_INTENT = /\b(?:set-content|add-content|out-file|new-item|remove-item|move-item|copy-item|rename-item|mkdir|touch|tee|cp|mv|rm|rmdir|del|erase|copy|move|xcopy|robocopy|mklink|ln|sed\s+-i|perl\s+-pi|git\s+(?:add|commit|merge|rebase|cherry-pick|tag)|npm\s+(?:install|i|update|upgrade)|pnpm\s+(?:add|install|update)|yarn\s+(?:add|install|upgrade))\b|(?:^|[\s)])>{1,2}(?!=)/i;
 const HOME_REFERENCE = /(?:\$env:(?:userprofile|home)|%userprofile%|%home%|\$home\b|~[\\/])/i;

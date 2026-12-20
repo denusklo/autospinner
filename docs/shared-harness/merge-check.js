@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-function changedByRegen(main) {
+function statusLines(main) {
   const status = spawnSync('git', ['-C', main, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
   return status.status === 0 ? status.stdout.split(/\r?\n/).filter(Boolean) : null;
 }
@@ -36,8 +36,10 @@ function run(argv) {
     return 2;
   }
   if (regen) {
+    const before = statusLines(main);   // review 99: a file that was dirty or untracked before the regeneration is not "changed by" it
     const code = step(main, 'step 1 of 2, the merge touched a solver or reader file: regenerate the solver caches', 'regen-test-caches.js', []);
-    const files = changedByRegen(main);
+    const after = statusLines(main);
+    const files = after && before ? after.filter(line => !before.includes(line)) : after;
     if (files && files.length) {
       console.log(`MERGE_CHECK REGEN changed ${files.length} file(s), NOT committed:\n${files.map(line => `  ${line}`).join('\n')}\nCOMMANDER: review them, then commit them (git add the files above; git commit). The full check below runs on this working tree.`);
     } else if (files) console.log('MERGE_CHECK REGEN changed no file: the caches were current.');

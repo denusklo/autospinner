@@ -134,9 +134,9 @@ test('issue 69: a timeout ends the hanging child AND its grandchild by process I
     const log = console.log;
     console.log = (...args) => { printed.push(args.join(' ')); };   // the runner prints a TIMEOUT line: catch it
     let result;
-    try { result = await runner.runOne({ file: 'hang-tree', command: NODE, args: ['-e', hang] }, 8000, { priority: 0 }); } finally { console.log = log; }
+    try { result = await runner.runOne({ file: 'hang-tree', command: NODE, args: ['-e', hang] }, 15000, { priority: 0 }); } finally { console.log = log; }
     assert.ok(result.timedOut, 'the file timed out');
-    assert.ok(fs.existsSync(pidFile), 'the child started its grandchild before the timeout (a very busy machine can fail this: run again)');
+    assert.ok(fs.existsSync(pidFile), 'the child started its grandchild before the limit; if not, the limit timed out on a busy machine: run again (the retry rule treats this text as a time limit inside the test)');
     grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
     childPid = Number((/PID (\d+)/.exec(result.killNote) || [])[1]);
     assert.ok(grandchildPid > 0 && childPid > 0 && childPid !== grandchildPid, `pids ${childPid} ${grandchildPid}`);
@@ -152,6 +152,34 @@ test('issue 69: a timeout ends the hanging child AND its grandchild by process I
   } finally {
     // Only processes that this test started, by their own process ID.
     for (const pid of [bystander.pid, grandchildPid, childPid]) if (pid && alive(pid)) { try { process.kill(pid); } catch (_) { /* gone */ } }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('review 99: a child that has ended is never killed by its number; a detached descendant that holds the pipe does not hold the result', async () => {
+  const dir = tempDir('rt-stale-');
+  const pidFile = path.join(dir, 'grandchild.pid');
+  // the child starts a detached grandchild that keeps stdout open (inherit) for 60 s, writes its PID and EXITS at once: close never comes by itself
+  const script = `const fs = require('fs'); const { spawn } = require('child_process');`
+    + ` const g = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true });`
+    + ` fs.writeFileSync(${JSON.stringify(pidFile)}, String(g.pid)); g.unref(); process.exit(0);`;
+  let grandchildPid = null;
+  try {
+    const log = console.log;
+    const printed = [];
+    console.log = (...args) => { printed.push(args.join(' ')); };
+    let result;
+    try { result = await runner.runOne({ file: 'stale-pid', command: NODE, args: ['-e', script] }, 10000, { priority: 0 }); } finally { console.log = log; }
+    assert.ok(fs.existsSync(pidFile), 'the child did not start its grandchild before the limit (the limit timed out on a busy machine: run again)');
+    grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.ok(alive(grandchildPid), 'the result came while the descendant still lives: the run did not wait for it (and did not kill it by the number of the dead child)');
+    assert.ok(result.timedOut && result.code === 124);
+    assert.match(result.killNote, /had already ended/);
+    assert.match(result.killNote, /NO kill was sent to that number/);
+    assert.doesNotMatch(result.killNote, /ended the process tree/);
+    assert.ok(printed.some(line => /^TIMEOUT stale-pid: .*NO kill was sent/.test(line)), printed.join('|'));
+  } finally {
+    if (grandchildPid && alive(grandchildPid)) { try { process.kill(grandchildPid); } catch (_) { /* gone */ } }   // the PID that this test started, nothing else
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

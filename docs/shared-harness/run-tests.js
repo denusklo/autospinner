@@ -21,7 +21,7 @@ again: `TIME` (a real failure, a hang). In --full (the merge check) a SLOW file 
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
 seconds per file on an idle machine; unknown files count as 5 s). Without it the last alphabetical file (test_turn.py) started last and
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
-Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group and the group is ended). It prints one `TIMEOUT file: ...` line that says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
+Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group and the group is ended). It prints one `TIMEOUT file: ...` line that says so. When the child has already ended at the limit (a descendant may hold the output pipe), it sends NO kill to that number (it may belong to another process now), closes its ends of the pipes and says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
 Test classes (work order 99): before any run the runner checks every test_*.py file with docs/shared-harness/check_test_classes.py. A test class that starts after the module-level call of unittest.main() never runs: the run stops with exit 2, `RUN_TESTS ERROR: ...` and the file and line.
 Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
@@ -205,11 +205,20 @@ function runOne(job, timeoutMs, options = {}) {
 // image name of the JavaScript runtime ended every agent session on the machine. Returns the sentence that goes into the output.
 function killTree(child) {
   const pid = child.pid;
+  // Review 99, Medium: when the child has already ended, its number may belong to another process now (Node closed its handle at the exit). Never run taskkill or
+  // a group kill on it. What can still hold the run is a descendant that keeps the output pipe open: close our ends of both pipes, so that the result comes.
+  if (child.exitCode !== null || child.signalCode !== null) {
+    for (const stream of [child.stdout, child.stderr]) { try { stream.destroy(); } catch (_) { /* gone */ } }
+    return `its own child PID ${pid} had already ended when the limit came (exit ${child.exitCode === null ? child.signalCode : child.exitCode}); a descendant that keeps the output pipe open may still run; NO kill was sent to that number (it may belong to another process now), the pipes were closed so that the result comes; no process was ended by image name`;
+  }
   if (process.platform === 'win32') {
     try {
       const done = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
       if (done.status === 0) return `ended the process tree of its own child (PID ${pid} and its descendants, taskkill /PID ${pid} /T /F); no process was ended by image name`;
-      if (done.status === 128) return `its own child PID ${pid} had already ended when taskkill /PID ${pid} /T /F ran (exit 128: no such process); no process was ended by image name`;   // it ended in the same moment as the limit
+      if (done.status === 128) {   // it ended in the same moment as the limit: the same rule as above, the pipes are closed
+        for (const stream of [child.stdout, child.stderr]) { try { stream.destroy(); } catch (_) { /* gone */ } }
+        return `its own child PID ${pid} ended in the same moment as the limit (taskkill /PID ${pid} /T /F: exit 128, no such process); a descendant may still run; the pipes were closed so that the result comes; no process was ended by image name`;
+      }
       try { child.kill(); } catch (_) { /* gone */ }
       return `taskkill /PID ${pid} /T /F failed (exit ${done.status}); ended only its own child PID ${pid}, descendants may remain; no process was ended by image name`;
     } catch (error) {

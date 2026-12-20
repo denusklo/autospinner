@@ -7,9 +7,12 @@ The call that counts stands at module level (also inside `if __name__ == "__main
 Test class: a class whose base name ends with `TestCase`, whose name starts with `Test`, or that has a method named `test...`.
 Output: one line per finding `FILE:LINE: test class NAME starts after unittest.main() at line N (it never runs)`; a file that cannot be parsed
 is a finding too. Exit 0: no finding, 1: findings, 2: usage.
+Limits (review 99, false negatives that no file has today): a `unittest.main()` inside a wrapper function that the main block calls, `TextTestRunner().run(...)` and `pytest.main` are not seen.
+`main = unittest.main` (an alias by assignment) is seen. The folder walk skips the SKIP_DIRS folders without entering them.
 Why: the reviews of 2026-12 found whole test files whose classes were written below the `unittest.main()` line: green, and the tests never ran.
 """
 import ast
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +31,12 @@ def _names_for_unittest(tree):
             for alias in node.names:
                 if alias.name == 'main':
                     mains.add(alias.asname or 'main')
+    for node in ast.walk(tree):   # second pass: the aliases by assignment need the module names of the first pass
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Attribute) and node.value.attr == 'main' \
+                and isinstance(node.value.value, ast.Name) and node.value.value.id in modules:
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    mains.add(target.id)
     return modules, mains
 
 
@@ -89,12 +98,12 @@ def check_file(path):
 
 def discover(root):
     out = []
-    for path in sorted(Path(root).rglob('test[_-]*.py')):
-        parts = set(path.relative_to(root).parts[:-1])
-        if parts & SKIP_DIRS or '.bak' in path.name:
-            continue
-        out.append(path)
-    return out
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]   # never enter .venv, .git, screenshots ...
+        for name in names:
+            if name.startswith(('test_', 'test-')) and name.endswith('.py') and '.bak' not in name:
+                out.append(Path(folder) / name)
+    return sorted(out)
 
 
 def main(argv):

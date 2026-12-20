@@ -10,7 +10,8 @@ START: the stage list (選擇關卡) with the row of the stage in view. One atte
 THE STEPS (in this order; the first thing that is not as expected stops the entry)
   0 plan    before any input: --members-by-eye is given (the tool never reads members 2 to 5), the team profile of --team loads, --plan loads, its `team_profile` is --team, its path names --stage (and --level),
             its cost is --stamina and --fee, and its play sheet is complete (`stage_plan.py check PLAN --entry` without the stage reading). --no-sheet (degraded mode) skips the plan and says NO SHEET.
-  1 row     the stage name read by OCR equals --stage (dropped glyphs are tolerated, a substituted glyph is not; a second row that reads like it is ambiguous), it reads as a name of the plan's path, the
+  1 row     the stage name read by OCR reads as --stage (dropped glyphs are tolerated, also the last one except an element glyph; a substituted glyph reads only as a LISTED pair of ocr-confusions.json; two rows that read
+            are ambiguous unless one is an exact read; no glyph is ever added), it reads as a name of the plan's path, the
             status is NEW (a CLEAR row needs --replay), the stamina of the row equals --stamina, the coin fee equals --fee (0 = no fee line), the header coins and stamina are enough, nothing else is on
             the row (a lock or a note stops it; with --level L a text of the row equals L). --dry stops here: it reads the screen, sends NO input.
   2 tap     tap the row (600, row y). The next screen must be 戰鬥準備. A dialog (背包上限已滿, 體力不足 with refill offers, a network error, a purchase), the helper list or anything
@@ -197,34 +198,46 @@ def name_reads(text, wanted, drops=1):
 
 # ---------------------------------------------------------------------------------------------------------------- the stage name of a row (work order 98)
 CONFUSIONS_FILE = Path(__file__).resolve().parent / 'fixtures' / 'entry' / 'ocr-confusions.json'
-SIBLING_LAST = '木水火光暗'    # stages of one family differ by the last glyph (the element): a row whose last glyph was dropped is NOT taken for the stage when its name ends in one of these
-ROW_WEAK = 0.6                 # the best row must score at least this (1 minus the cost over the length of the wanted name)
-ROW_MARGIN = 0.15              # ... and beat the second best by this much (a tie or a close second = stop with both names)
+SIBLING_LAST = '木水火光暗'    # stages of one family differ by the last glyph (the element): a name that ends in one of these must keep its last glyph
+ROW_WEAK = 0.6                 # the match must score at least this (1 minus the cost over the length of the wanted name)
 SUB_COST = 0.25                # a listed confusion costs this much of one glyph; a dropped glyph costs 1
 _CONFUSIONS = None
 
 
 def confusions():
-    """{(glyph of the stage name, glyph that the OCR reads instead)} from fixtures/entry/ocr-confusions.json, in the folded form of `normalize`. Each entry names the frame that proves it (a test checks that the
-    stored OCR boxes of that frame hold the read text). A substitution that is not listed does NOT read: it is another stage."""
+    """{(glyph of the stage name in the folded form of `normalize`, the glyph that the OCR emits, AS THE OCR WROTE IT)} from fixtures/entry/ocr-confusions.json. Each entry names the frame that proves it (a test
+    checks that the stored OCR boxes of that frame hold the read text). The read glyph is compared UNFOLDED: the OCR wrote the simplified 记, so the traditional 記 is not this confusion (`normalize` folds both
+    to the same glyph). A substitution that is not listed does NOT read: it is another stage."""
     global _CONFUSIONS
     if _CONFUSIONS is None:
         data = json.loads(CONFUSIONS_FILE.read_text(encoding='utf-8'))
-        _CONFUSIONS = {(normalize(e['wanted']), normalize(e['read'])) for e in data['pairs']}
+        _CONFUSIONS = {(normalize(e['wanted']), e['read']) for e in data['pairs']}
     return _CONFUSIONS
 
 
-def stage_match(text, wanted, extra=0):
-    """How the OCR text of a row reads as the wanted stage name: {drops, subs, score, last_dropped} or None. The text must come from the wanted name by DROPPED glyphs (any place, also the last one) and by
-    LISTED confusions only (`confusions()`); an inserted glyph is allowed only up to `extra` (the stage name on the flag of 戰鬥準備 may carry one more glyph). An unlisted substitution is another stage. At most
-    ROW_DROPS(wanted) glyphs may be dropped, and at least 3 must be read. A name that ends in an element glyph (SIBLING_LAST) must keep its last glyph: 遙古獸鳴‧木 and 遙古獸鳴‧水 are two stages."""
-    t, w = normalize(text or ''), normalize(wanted or '')
+def _glyphs(text):
+    """[(folded glyph, glyph as written)] of the text, the glyphs that `normalize` keeps (letters and digits)."""
+    out = []
+    for ch in text or '':
+        n = normalize(ch)
+        if len(n) == 1:
+            out.append((n, ch))
+    return out
+
+
+def stage_match(text, wanted):
+    """How the OCR text of a row or of the flag reads as the wanted stage name: {drops, subs, score, last_dropped} or None. The text must come from the wanted name by DROPPED glyphs (any place, also the last
+    one) and by LISTED confusions only (`confusions()`). **An inserted glyph never reads** (work order 98 review: with one insert a drop became a substitution and the flag of another stage passed before 確定;
+    review 95 M5: a substituted glyph is another name). An unlisted substitution is another stage. At most ROW_DROPS(wanted) glyphs may be dropped, at least 3 must be read. A name that ends in an element glyph
+    (SIBLING_LAST) must keep its last glyph: 遙古獸鳴‧木 and 遙古獸鳴‧水 are two stages."""
+    tg, wg = _glyphs(text), _glyphs(wanted)
+    t, w = ''.join(g[0] for g in tg), ''.join(g[0] for g in wg)
     if len(t) < 3 or not w:
         return None
     pairs = confusions()
     n, m = len(w), len(t)
     inf = 1e9
-    # cost[i][j]: the cheapest way for w[:i] to give t[:j]; steps: keep or listed substitution (diagonal), drop a glyph of w (down), insert a glyph of t (right, only with `extra`)
+    # cost[i][j]: the cheapest way for w[:i] to give t[:j]; steps: keep or listed substitution (diagonal), drop a glyph of w (down). No step adds a glyph.
     cost = [[inf] * (m + 1) for _ in range(n + 1)]
     how = [[None] * (m + 1) for _ in range(n + 1)]
     cost[0][0] = 0.0
@@ -238,10 +251,8 @@ def stage_match(text, wanted, extra=0):
             if i < n and j < m:
                 if w[i] == t[j] and c < cost[i + 1][j + 1]:
                     cost[i + 1][j + 1], how[i + 1][j + 1] = c, (i, j, 'keep')
-                elif (w[i], t[j]) in pairs and c + SUB_COST < cost[i + 1][j + 1]:
+                elif (w[i], tg[j][1]) in pairs and c + SUB_COST < cost[i + 1][j + 1]:
                     cost[i + 1][j + 1], how[i + 1][j + 1] = c + SUB_COST, (i, j, 'sub')
-            if j < m and extra and c + 1 < cost[i][j + 1]:
-                cost[i][j + 1], how[i][j + 1] = c + 1, (i, j, 'insert')
     if cost[n][m] >= inf:
         return None
     ops, i, j = [], n, m
@@ -251,17 +262,23 @@ def stage_match(text, wanted, extra=0):
         i, j = pi, pj
     drops = [pi for op, pi in ops if op == 'drop']
     subs = sum(1 for op, pi in ops if op == 'sub')
-    inserts = sum(1 for op, pi in ops if op == 'insert')
-    if len(drops) > ROW_DROPS(wanted) or inserts > extra:
+    if len(drops) > ROW_DROPS(wanted):
         return None
     last_dropped = (n - 1) in drops
     if last_dropped and w[-1] in SIBLING_LAST:
         return None
-    return dict(drops=len(drops), subs=subs, inserts=inserts, last_dropped=last_dropped, score=round(1 - (len(drops) + SUB_COST * subs + inserts) / n, 3))
+    return dict(drops=len(drops), subs=subs, last_dropped=last_dropped, score=round(1 - (len(drops) + SUB_COST * subs) / n, 3))
 
 
-def stage_reads(text, wanted, extra=0):
-    return stage_match(text, wanted, extra) is not None
+def stage_reads(text, wanted):
+    return stage_match(text, wanted) is not None
+
+
+def flag_reads(text, stage, level=None):
+    """The stage name on the flag of 戰鬥準備, the last check before 確定. It is compared with the wanted stage name ONLY (never with the OCR text of the row): the same rule as a row (dropped glyphs, listed
+    confusions, no inserted glyph). The flag may carry the level after the name: then the wanted text is `stage + level` (--level), the level glyphs are compared like the rest, and no glyph is ever added to a
+    name that is not complete."""
+    return stage_match(text, stage) is not None or (bool(level) and stage_match(text, stage + level) is not None)
 
 
 def closeness(text, wanted):
@@ -276,17 +293,20 @@ def rank_rows(rows, wanted):
 
 
 def judge_rows(rows, wanted):
-    """(row, None) or (None, the reason with the names). The row with the best match must be clear: at least ROW_WEAK, and ROW_MARGIN over the second best (a tie or a weak best = a stop with both names)."""
+    """(row, None) or (None, the reason with the names). Work order 98, review round 1: ONE row reads as the wanted name, or the best row is an EXACT read (no dropped glyph, no confusion) and no other row is. Two
+    rows that read (a sibling that lost fewer glyphs than the wanted row) stop with both names, as master did."""
     ranked = rank_rows(rows, wanted)
     shown = ' | '.join(f'{r["name"]} (looks like it: {closeness(r["name"], wanted)})' for r in sorted(rows, key=lambda r: -closeness(r['name'], wanted))[:3]) or 'none'
     if not ranked:
         return None, f'no row reads as {wanted!r} (a dropped glyph and the listed OCR confusions read, another glyph is another stage; the rows in view, the closest first: {shown})'
     best = ranked[0]
-    second = ranked[1] if len(ranked) > 1 else None
     if best[0] < ROW_WEAK:
-        return None, f'the best row {best[1]["name"]!r} reads as {wanted!r} only weakly (score {best[0]}, needs {ROW_WEAK})' + (f'; the second best is {second[1]["name"]!r} ({second[0]})' if second else '')
-    if second is not None and best[0] - second[0] < ROW_MARGIN:
-        return None, f'{wanted!r} is ambiguous: the rows {best[1]["name"]!r} (score {best[0]}) and {second[1]["name"]!r} (score {second[0]}) read alike (a clear best needs a margin of {ROW_MARGIN})'
+        return None, f'the best row {best[1]["name"]!r} reads as {wanted!r} only weakly (score {best[0]}, needs {ROW_WEAK})' + (f'; the second best is {ranked[1][1]["name"]!r} ({ranked[1][0]})' if len(ranked) > 1 else '')
+    if len(ranked) > 1:
+        exact = [x for x in ranked if x[2]['drops'] == 0 and x[2]['subs'] == 0]
+        if len(exact) == 1:
+            return exact[0][1], None
+        return None, f'{len(ranked)} rows read as {wanted!r}: ' + ' | '.join(f'{x[1]["name"]!r} (score {x[0]})' for x in ranked) + ': ambiguous (a clear answer needs ONE row that reads, or one row that is an exact read)'
     return best[1], None
 
 
@@ -416,6 +436,8 @@ class EntryPilot(SI.Pilot):
             return 'prep_info', why
         if kind == 'overview':
             return 'unknown', '敵技總覽 (stage_info.py screen)'
+        if 'without the ABILITY bar' in why:   # work order 98 (review, Low): the reason of the pixel classifier, not `no known screen (...)` from the OCR
+            return 'unknown', why
         return classify_boxes(self.eyes.ocr(frame), frame)
 
     def equal(self, a, b):
@@ -426,10 +448,24 @@ class EntryPilot(SI.Pilot):
         except helper.Stop:
             return False
 
-    def fast_check(self, looked, new):
+    ROW_BAND = 200   # px: the band of the tapped row on the stage list may differ by this many pixels (more than 24 gray levels) between the frame that was read and the new frame
+
+    def fast_check(self, looked_frame, new, looked=None, point=None):
         """Work order 98: the new capture shows the same screen as the frame that the OCR checks read (the pixels of the still region, or the rule of the helper list). Every input of the entry goes out on a NEW
-        pair of equal captures that pass this check and are at most 1.2 s old (`Pilot._fast_frame`): the slow checks come first, the input last."""
-        return self.equal(looked, new)
+        pair of equal captures that pass this check and are at most 1.2 s old (`Pilot._fast_frame`): the slow checks come first, the input last. Review round 1 (Low): on 戰鬥準備 the new frame is classified by
+        its pixels too (16 ms, no OCR), and on the stage list the band of the tapped row (y -70 to +110 around the tap) may differ by ROW_BAND pixels at most (the still region allows 4,500)."""
+        if not self.equal(looked_frame, new):
+            return False
+        if looked is not None and looked.screen in ('prep_team', 'prep_info'):
+            kind = R.classify(new)[0]
+            if kind != {'prep_team': 'team_tab', 'prep_info': 'wave_panel'}[looked.screen]:
+                return False
+        if looked is not None and looked.screen == 'stage_list' and point is not None:
+            y1, y2 = max(0, point[1] - 70), min(R.SIZE[1], point[1] + 110)
+            a, b = R.gray(looked_frame)[y1:y2, 60:1020], R.gray(new)[y1:y2, 60:1020]
+            if int((cv2.absdiff(a, b) > 24).sum()) > self.ROW_BAND:
+                return False
+        return True
 
     def stop_unknown(self, shot):
         path = self.frames_dir / f'stop-{shot.id:03d}.png'
@@ -543,11 +579,12 @@ class Entry:
         self.need(shot, ('stage_list',), 'the 選擇關卡 stage list')
         boxes = self.eyes.ocr(shot.frame)
         rows = read_rows(boxes)
-        row, why = judge_rows(rows, a.stage)   # work order 98: the best of the rows on the screen, with a clear margin over the second best
+        row, why = judge_rows(rows, a.stage)   # work order 98: one row reads, or one row is an exact read and no other row is
         if row is None:
             self.stop(EXIT_STOP, f'{why}; nothing was sent', shot)
         match = stage_match(row['name'], a.stage) or {}
-        self.state['row_note'] = ' (the last glyph of the name was not read: check the row by eye)' if match.get('last_dropped') else ''
+        self.state['row_note'] = ' (the last glyph of the name was not read on the row: the flag of 戰鬥準備 must show it before 確定)' if match.get('last_dropped') else ''
+        self.state['row_last_dropped'] = bool(match.get('last_dropped'))
         extras = list(row['extras'])
         if getattr(self, 'plan', None) is not None and not any(stage_reads(row['name'], x) for x in self.plan['path']):
             self.stop(EXIT_SHEET, f'the row {row["name"]!r} does not read as any name of the path of the plan {self.plan["id"]} ({" > ".join(self.plan["path"])}); nothing was sent', shot)
@@ -805,8 +842,11 @@ class Entry:
         if label != a.team:
             problems.append(f'team label {label}, expected {a.team}')
         flag = [t for t, s, x, y in boxes if 2080 < y < 2170 and x < 700]
-        if not any(stage_reads(t, self.state['row_name'], extra=1) or stage_reads(t, a.stage, extra=1) for t in flag):
-            problems.append(f'the stage name flag reads {flag}, expected {a.stage}')
+        # Work order 98 (review round 1, High): the flag is compared with the wanted name ONLY (never with the OCR text of the row), with no inserted glyph; if the row lost its last glyph the flag must show it
+        whole = bool(self.state.get('row_last_dropped'))
+        good = [t for t in flag if flag_reads(t, a.stage, a.level) and not (whole and stage_match(t, a.stage) is not None and stage_match(t, a.stage)['last_dropped'])]
+        if not good:
+            problems.append(f'the stage name flag reads {flag}, expected {a.stage}' + (' (the row did not show the last glyph of the name: the flag must)' if whole else ''))
         facts = header_facts(boxes)
         if facts['coins'] != self.state['coins_before']:
             problems.append(f'coins {facts["coins"]}, at the row {self.state["coins_before"]} (they must not change before 確定)')

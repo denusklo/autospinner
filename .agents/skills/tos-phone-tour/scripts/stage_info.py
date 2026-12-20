@@ -143,11 +143,17 @@ def probe_kinds(device, say=print, n=10, clock=None):
     is an animation, a difference that sits everywhere is the format. The walk never compares frames of two kinds. Returns a dict."""
     clock = clock or time.monotonic   # looked up at the call: a test replaces `time`
     times, still, last, prev = {'png': [], 'raw': []}, {'png': 0, 'raw': 0}, {}, {}
-    pairs = {'png': 0, 'raw': 0}
+    pairs, errors = {'png': 0, 'raw': 0}, {}
     for _ in range(n):
         for mode in ('png', 'raw'):
+            if mode in errors:
+                continue
             t = clock()
-            frame = device.capture(mode)
+            try:
+                frame = device.capture(mode)
+            except StopWalk as stop:   # review round 1 (Low): a raw capture that does not decode does not end the probe before png is judged
+                errors[mode] = stop.line
+                continue
             times[mode].append(round(clock() - t, 2))
             if mode in prev:
                 pairs[mode] += 1
@@ -155,15 +161,20 @@ def probe_kinds(device, say=print, n=10, clock=None):
                     still[mode] += 1
             prev[mode] = last[mode] = frame
     for mode in ('png', 'raw'):
+        if mode in errors:
+            say(f'capture {mode}: FAILED: {errors[mode]}')
+            continue
         say(f'capture {mode}: {times[mode]} s (min {min(times[mode]):.2f}, mean {sum(times[mode]) / n:.2f}, max {max(times[mode]):.2f}); '
             f'{still[mode]} of {pairs[mode]} pairs of consecutive captures are the same picture (the walk rule)')
+    if errors:
+        return dict(times=times, still=still, pairs=pairs, last=last, errors=errors, cross=None)
     whole, bands = _band_share(last['png'], last['raw'])
     sign = (last['raw'].astype(np.int16) - last['png'].astype(np.int16))[R.PANEL[1]:R.PANEL[3], 60:880].reshape(-1, 3).mean(axis=0)
     say(f'last png frame against the raw frame taken right after it: {whole} % of all pixels differ by more than 8; per band (top to bottom) {bands} %; '
         f'mean colour offset raw minus png in the panel (B, G, R): {[round(float(v), 2) for v in sign]}')
     ok_panel = R.view_equal(last['png'], last['raw'], tol=0.003)
     say(f'  in the part of the panel that the walk compares: {"the same picture" if ok_panel else "NOT the same picture"} (the walk never compares a png frame with a raw frame)')
-    return dict(times=times, still=still, pairs=pairs, last=last, cross=dict(whole=whole, bands=bands, offset=[float(v) for v in sign], same_panel=ok_panel))
+    return dict(times=times, still=still, pairs=pairs, last=last, errors={}, cross=dict(whole=whole, bands=bands, offset=[float(v) for v in sign], same_panel=ok_panel))
 
 
 def anchor_lines(frame):
@@ -182,15 +193,23 @@ def probe(device, say=print, n=10, clock=None):
     (an anchor of 0.838) costs ten seconds and not a session. Sends no input. Returns (ready, kind or None, reasons)."""
     data = probe_kinds(device, say, n, clock)
     reasons, usable = [], {}
+    shown = False
     for mode in ('png', 'raw'):
+        if mode in data['errors']:
+            usable[mode] = [f'the capture failed: {data["errors"][mode]}']
+            say(f'kind {mode}: NOT usable: ' + usable[mode][0])
+            continue
         frame = data['last'][mode]
         screen, why, lines = anchor_lines(frame)
-        if mode == 'png':
+        if not shown:
             for line in lines:
                 say(line)
-        elif screen != R.classify(data['last']['png'])[0]:
+            shown = True
+        elif 'png' in data['last'] and screen != R.classify(data['last']['png'])[0]:
             say(f'raw frame: screen {screen} ({why}) but the png frame says {R.classify(data["last"]["png"])[0]}: the anchors do not read a raw frame as a png frame')
         why_not = []
+        if mode == 'raw' and data['cross'] is not None and not data['cross']['same_panel']:
+            why_not.append('the raw frame and the png frame of the same moment are NOT the same picture in the part of the panel that the walk compares: the limits of the anchors and of the equality rule were measured on png')
         if screen not in ('wave_panel', 'team_tab', 'overview'):
             why_not.append(f'the screen is not one that the walk starts on ({why})')
         slow = max(data['times'][mode])
@@ -202,7 +221,7 @@ def probe(device, say=print, n=10, clock=None):
         say(f'kind {mode}: ' + ('usable' if not why_not else 'NOT usable: ' + '; '.join(why_not)))
     kind = next((m for m in ('png', 'raw') if not usable[m]), None)
     if kind:
-        say(f'READY: use {"the default (--capture png)" if kind == "png" else "--capture raw"} for stage_info.py and stage_entry.py')
+        say(f'READY: use {"the default (--capture png)" if kind == "png" else "--capture raw"} (this probe ran on 戰鬥準備: stage_entry.py starts on the stage list, give it the same --capture)')
         return True, kind, []
     reasons = [f'{m}: ' + '; '.join(usable[m]) for m in ('png', 'raw')]
     say('NOT READY: ' + ' | '.join(reasons))
@@ -244,7 +263,7 @@ class AdbDevice:
 
     def capture(self, mode=None):
         mode = mode or self.mode
-        if mode == 'raw':   # work order 97: no PNG step on the phone (the phone's CPU is most of the 1 s of a capture); the frame is the same, a wrong size or format is an error
+        if mode == 'raw':   # work order 97: no PNG step on the phone (the phone's CPU is most of the 1 s of a capture); a wrong size or format is an error; raw against png was never measured on the phone (`--probe` does it)
             data = self._run(['exec-out', 'screencap'], 30).stdout
             frame = decode_raw(data)
             if frame is None:
@@ -307,7 +326,7 @@ class Pilot:
     stop_file = 'STOP'   # work order 97: a file of this name in the run folder ends the walk before the next input (`stage_entry.EntryPilot` has none: its exits are the ones of ENTER-A-STAGE.md)
     fresh_tries = FRESH_TRIES   # work order 97: see `_fresh`
     carry = False   # work order 97: see `look`. OFF by default: the rule of review 92 is two fresh captures before every input; `--carry-witness` turns the proposal on (the reviewer decides)
-    fast_check = None   # work order 98: a hook for tools whose classifier is slow (the entry reads the screen by OCR): `fast_check(looked_frame, new_frame)` -> the new frame shows the same screen as the frame that the slow checks read.
+    fast_check = None   # work order 98: a hook for tools whose classifier is slow (the entry reads the screen by OCR): `fast_check(looked_frame, new_frame, looked_shot, point)` -> the new frame shows the same screen as the frame that the slow checks read (`point`: where a tap goes, or None).
                         # Set it and EVERY input goes out on a NEW pair of equal captures that are checked by pixels only and are at most `fast_age` old at the SEND, after the slow checks (the rule of work order 92 for every input, not only 確定)
     fast_age = MAX_AGE
     send_age = MAX_AGE   # work order 95: the capture must be at most this many seconds old at the moment of the SEND (checked AFTER `expect`, which may read the frame slowly). Work order 97 (review 97): the walk sets it too; a late frame is retaken like an old one
@@ -400,8 +419,8 @@ class Pilot:
             getattr(self.dev, name)(*args)
         except StopWalk as stop:
             self._uncertain(what, stop.line, stop.code)
-        except Exception as error:   # any failure of the transport
-            self._uncertain(what, f'{type(error).__name__}: {error}', EXIT_NOT_READY)
+        except (Exception, KeyboardInterrupt) as error:   # any failure of the transport, and Ctrl+C in the middle of an input: it may have been sent
+            self._uncertain(what, f'{type(error).__name__}: {error}' if str(error) else type(error).__name__, EXIT_NOT_READY)
         self.unseen = what
 
     def _uncertain(self, what, why, code):
@@ -412,7 +431,7 @@ class Pilot:
     def _fast(self):
         return self.fast_check is not None and self.max_age > self.fast_age
 
-    def _fast_frame(self, looked):
+    def _fast_frame(self, looked, point=None):
         """Work order 98 (`fast_check`): after the slow checks, TWO NEW captures that are equal (by the equality rule of the tool) and that show the same screen as `looked` (by `fast_check`), the second one at most
         `fast_age` old at the moment of the SEND. Returns (shot, None) or (None, the reason); a pair that is too old is taken again, up to `fresh_tries` pairs. No OCR here: a capture of the phone costs
         about 0.5 s (raw) to 1.3 s (png), an OCR of a screen costs seconds, and the age of the frame under an input is counted from its capture."""
@@ -429,7 +448,7 @@ class Pilot:
                 time.sleep(self.gap)
             if not still:
                 return None, 'the screen is not still between the checks and the input (3 captures differ): nothing was sent'
-            if not self.fast_check(looked.frame, frame):
+            if not self.fast_check(looked.frame, frame, looked, point):
                 return None, 'the screen is not the one that the checks read any more (the pixels changed since): nothing was sent'
             shot = Shot(self._save(frame), frame, looked.screen, looked.why, t)
             age = time.monotonic() - t
@@ -517,7 +536,7 @@ class Pilot:
             if error is None and late:
                 error = late
             if error is None and self._fast():
-                fresh, error = self._fast_frame(fresh)   # the new pair; the guard and `expect` held for the frame that it equals
+                fresh, error = self._fast_frame(fresh, (x, y))   # the new pair; the guard and `expect` held for the frame that it equals
             break
         if error:
             self.log.write(f'REFUSED {error} | {why} | frame {fresh.id if fresh else "-"}\n')
@@ -549,7 +568,7 @@ class Pilot:
             if error is None and late:
                 error = late
             if error is None and self._fast():
-                fresh, error = self._fast_frame(fresh)
+                fresh, error = self._fast_frame(fresh, None)
             break
         if error:
             self.log.write(f'REFUSED {error} | {why} | frame {fresh.id if fresh else "-"}\n')
@@ -1503,7 +1522,7 @@ def main(argv=None, device=None, reader=None):
     ap.add_argument('--known', action='append', default=[], help='extra known skill texts (JSON: seed list or wiki dump)')
     ap.add_argument('--wiki', type=Path, help='wiki dump (es.json) to compare with: WIKI-DIFF.md')
     ap.add_argument('--resume', action='store_true', help='continue a stopped walk in --out (waves in progress.json are not read again; the wave where it stopped is read again from its start). Work order 97: every stop writes STAGE-INFO.md marked INCOMPLETE; this is the way to finish it')
-    ap.add_argument('--capture', choices=('png', 'raw'), default='png', help='work order 97: how the screenshot is taken: png (adb screencap -p, the default, about 1 s over USB) or raw (screencap without the PNG step: the same frame, check the time with --probe-capture first)')
+    ap.add_argument('--capture', choices=('png', 'raw'), default='png', help='work order 97: how the screenshot is taken: png (adb screencap -p, the default, about 1 s over USB) or raw (screencap without the PNG step: about twice as fast; raw against png was NEVER measured on the phone: run --probe first, it says whether to use it)')
     ap.add_argument('--probe', action='store_true', help='work order 98, no input: the screen that the tool sees with the score of every anchor, 10 captures of each kind (seconds, equal pairs), and READY (which --capture to use) or NOT READY with every reason. Run it first')
     ap.add_argument('--probe-capture', action='store_true', help='work order 97: no input. Take 5 screenshots of each kind (png and raw), print the seconds of each and whether the frames are equal, then end')
     ap.add_argument('--clear-block', metavar='WAVE', help='work order 94: no phone. The wave WAVE (for example RANDOM) was read BY HAND (its enemies beyond the cut row): clear its block in --out and write the outputs again. Exit 6 while another block stays')
@@ -1540,6 +1559,9 @@ def main(argv=None, device=None, reader=None):
         except StopWalk as stop:
             print(stop.line)
             return stop.code
+        except ValueError as error:   # no serial, no adb (review round 1, Low: it was a traceback)
+            print(f'STOP {error}')
+            return EXIT_NOT_READY
         return EXIT_OK
     a.out.mkdir(parents=True, exist_ok=True)
     known = R.load_known(SEED, *a.known)   # the wiki is compared with (--wiki), never a source of text

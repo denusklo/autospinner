@@ -340,6 +340,22 @@
 {
 "frame": "arena-1214/09-after.png",
 "what": "arena 戰鬥準備 (another layout)"
+},
+{
+"frame": "result-20261206-022130/00.png",
+"what": "result screen 已完成關卡 (a battle result still)"
+},
+{
+"frame": "pandora-20261204-002729/end/login-before.png",
+"what": "login announcement 遊戲公告"
+},
+{
+"frame": "pandora-20261204-002729/end/afterlogin.png",
+"what": "login reward 簽到獎賞"
+},
+{
+"frame": "stones-run-20261203-214304/love/notice-before.png",
+"what": "notice 獲得召喚師"
 }
 ],
 "hard": [

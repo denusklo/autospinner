@@ -182,11 +182,99 @@ class NoInputAroundTheRule(unittest.TestCase):
         device = src.split('class AdbDevice')[1].split('def want_header')[0]
         self.assertEqual(sorted(re.findall(r'    def (\w+)\(self', device)), sorted(['__init__', '_run', 'kind', 'capture', '_input', 'tap', 'swipe']), 'the device has no key input; a new one must be added here and go through _deliver')
 
+    def test_no_alias_and_no_second_delivery_in_the_source(self):
+        """Review round 1 (Low): an alias (`d = self.dev; d.tap(...)`) or a second `getattr(self.dev, ...)` was not seen by the text patterns. The syntax tree: no assignment of `.dev` to a name, no call of
+        tap, swipe, key, keyevent or text on an object that is a `.dev`, and `getattr` on a `.dev` only inside `_deliver`."""
+        import ast
+        for name in ('stage_info.py', 'stage_entry.py', 'replay_stage_info.py'):
+            path = HERE / name
+            if not path.exists():
+                continue
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            parents = {}
+            for node in ast.walk(tree):
+                for child in ast.iter_child_nodes(node):
+                    parents[child] = node
+
+            def inside(node, fn):
+                while node in parents:
+                    node = parents[node]
+                    if isinstance(node, ast.FunctionDef) and node.name == fn:
+                        return True
+                return False
+
+            def is_dev(node):
+                return isinstance(node, ast.Attribute) and node.attr == 'dev'
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and is_dev(node.value):
+                    self.fail(f'{name} line {node.lineno}: `.dev` is assigned to a name (an alias of the device)')
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and is_dev(node.func.value) and node.func.attr in ('tap', 'swipe', 'key', 'keyevent', 'text'):
+                    self.fail(f'{name} line {node.lineno}: an input on the device that does not go through Pilot._deliver')
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr' and node.args and is_dev(node.args[0]):
+                    reads_kind = len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'kind'   # the kind of the capture is a read, not an input
+                    self.assertTrue(inside(node, '_deliver') or reads_kind, f'{name} line {node.lineno}: getattr on the device outside _deliver')
+
+    def test_the_syntax_test_sees_an_alias(self):
+        """The test above is not blind: the text of an alias and of a second delivery is found."""
+        import ast
+        bad = ast.parse('class P:\n    def go(self):\n        d = self.dev\n        d.tap(1, 2)\n    def other(self):\n        getattr(self.dev, "tap")(1, 2)\n')
+        found = [n for n in ast.walk(bad) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Attribute) and n.value.attr == 'dev']
+        self.assertEqual(len(found), 1)
+
     def test_every_pilot_that_sends_has_the_age_rule(self):
         self.assertIsNone(SI.Pilot.fast_check, 'stage_info: its classification is by pixels, every look is already inside 1.2 s')
         self.assertEqual(SI.Pilot.max_age, SI.MAX_AGE)
         self.assertTrue(callable(SE.EntryPilot.fast_check), 'the entry: the slow checks, then the new pair')
         self.assertEqual(SE.EntryPilot.fast_age, SI.MAX_AGE)
+
+
+class TheFastFrameIsClassifiedAndTheRowBandIsChecked(unittest.TestCase):
+    """Review round 1 (Low): the new pair under an input is not only 'equal' to the read frame: a 戰鬥準備 frame is classified by its pixels too, and the band of the tapped row on the stage list may differ by 200 px at most."""
+
+    def pilot(self):
+        p = SE.EntryPilot.__new__(SE.EntryPilot)
+        return p
+
+    @unittest.skipUnless(HAVE, 'local screenshot archive of the stone run not present (set TOS_SHOTS)')
+    def test_the_row_band(self):
+        f = E.load_frame('stage_list')
+        looked = SI.Shot(1, f, 'stage_list', 'x')
+        p = self.pilot()
+        y = 1062
+        same = f.copy()
+        self.assertTrue(p.fast_check(f, same, looked, (600, y)))
+        inside = f.copy()
+        inside[y - 20:y + 20, 400:440] = 255   # 1,600 px in the band of the tapped row: the still region (4,500 px) says equal, the band says no
+        self.assertTrue(SE.R.view_equal(f, inside, region=SE.STILL_REGION, tol=0.003), 'the old check passes it')
+        self.assertFalse(p.fast_check(f, inside, looked, (600, y)))
+        outside = f.copy()
+        outside[1500:1540, 400:440] = 255   # the same size on another row
+        self.assertTrue(p.fast_check(f, outside, looked, (600, y)))
+
+    @unittest.skipUnless(HAVE, 'local screenshot archive of the stone run not present (set TOS_SHOTS)')
+    def test_a_prep_frame_is_classified(self):
+        f = E.load_frame('prep_1_29')
+        looked = SI.Shot(1, f, 'prep_team', 'x')
+        p = self.pilot()
+        self.assertTrue(p.fast_check(f, f.copy(), looked, (965, 560)))
+        wrong = SI.Shot(1, f, 'prep_info', 'x')
+        self.assertFalse(p.fast_check(f, f.copy(), wrong, (965, 560)), 'the checked screen was the tab 關卡資訊, the new frame is the tab 隊伍資訊')
+        popup = f.copy()
+        popup[945:960, 300:500] = 0   # a layer over the tab bar that moves less than 4,500 px (3,000)
+        self.assertTrue(SE.R.view_equal(f, popup, region=SE.STILL_REGION, tol=0.003))
+        self.assertFalse(p.fast_check(f, popup, looked, (965, 560)))
+
+
+@unittest.skipUnless(os.path.isfile(str(Path(os.environ.get('TOS_SHOTS') or HERE.parents[3] / 'phone/screenshots') / 'free-1218/a_fire/p4.png')), 'local screenshot archive not present (set TOS_SHOTS)')
+class TheEntryNamesTheLayout(unittest.TestCase):
+    def test_prep_without_the_ability_bar_has_its_own_reason_in_the_entry(self):
+        shots = Path(os.environ.get('TOS_SHOTS') or HERE.parents[3] / 'phone/screenshots')
+        frame = SE.R.load(shots / 'free-1218/a_fire/p4.png')
+        p = SE.EntryPilot.__new__(SE.EntryPilot)
+        screen, why = p.classify(frame)
+        self.assertEqual(screen, 'unknown')
+        self.assertIn('without the ABILITY bar', why)
+        self.assertNotIn('no known screen', why)
 
 
 # ---------------------------------------------------------------------------------------------------------------- (5)
@@ -228,10 +316,38 @@ class TheNameOfTheRow(unittest.TestCase):
         self.assertFalse(SE.stage_reads('遙古獸鳴‧', '遙古獸鳴‧水'))
         self.assertTrue(SE.stage_reads('書寫命運卷', '書寫命運卷軸'), 'a name that does not end in an element may lose its last glyph')
 
-    def test_an_inserted_glyph_does_not_read_except_on_the_flag(self):
+    def test_an_inserted_glyph_never_reads(self):
+        """Review round 1 (High): with one insert a drop became a substitution. No inserted glyph reads, on a row or on the flag."""
         self.assertFalse(SE.stage_reads('祭祀永生果實X', '祭祀永生果實'))
         self.assertFalse(SE.stage_reads('祭祀永生果實乙', '祭祀永生果實'))
-        self.assertTrue(SE.stage_reads('承擔罪孽的擁抱夢', '承擔罪孽的擁抱', extra=1), 'the flag of 戰鬥準備 may carry one more glyph')
+        self.assertFalse(SE.stage_reads('承擔罪孽的擁抱夢', '承擔罪孽的擁抱'))
+        self.assertFalse(SE.stage_reads('印證無常南域', '印證無常北域'), 'a drop and an insert is a substitution: another stage')
+        self.assertFalse(SE.stage_reads('激水狂飙中級', '激水狂飆初級'))
+        self.assertFalse(SE.stage_reads('光之試煉初級', '暗之試煉初級'))
+
+    def test_the_flag_reads_the_level_only_after_the_complete_name(self):
+        self.assertTrue(SE.flag_reads('承擔罪孽的擁抱夢魘級', '承擔罪孽的擁抱', '夢魘級'), 'the name and the level, --level given')
+        self.assertTrue(SE.flag_reads('承擔罪孽的擁抱', '承擔罪孽的擁抱', '夢魘級'))
+        self.assertFalse(SE.flag_reads('承擔罪孽的擁抱夢魘級', '承擔罪孽的擁抱'), 'the level glyphs are extra glyphs when --level is not given')
+        self.assertFalse(SE.flag_reads('承擔罪孽的擁抱地獄級', '承擔罪孽的擁抱', '夢魘級'), 'another level')
+        self.assertFalse(SE.flag_reads('承擔罪孽擁抱夢魘級夢', '承擔罪孽的擁抱', '夢魘級'))
+
+    def test_the_real_flag_texts_of_the_review(self):
+        """The flag texts that the real OCR gave (review 98): they drop and change glyphs like the rows. A drop reads, a changed glyph is another stage."""
+        self.assertTrue(SE.flag_reads('诸神的決裂夢級', '諸神的決裂夢魘級'), 'a dropped glyph (魘), the simplified 诸 is folded')
+        self.assertFalse(SE.flag_reads('诸神的決裂夢級', '諸神的決裂地獄級'), 'the review: master refused it, the round before accepted it (drop 地 and 獄, insert 夢)')
+        self.assertFalse(SE.flag_reads('诸神的決裂夢級', '諸神的決裂地獄級', '地獄級'))
+        for flag in ('遙古獸吼‧木', '遙古龍鳴‧木', '太古獸鳴‧木'):
+            self.assertFalse(SE.flag_reads(flag, '遙古獸鳴‧木'), flag)
+        self.assertTrue(SE.flag_reads('遥古獸·木', '遙古獸鳴‧木'))
+        for flag, stage in (('印證無常南域', '印證無常北域'), ('激水狂飙中級', '激水狂飆初級'), ('光之試煉初級', '暗之試煉初級'), ('書寫命運卷宗', '書寫命運卷軸'), ('試煉之一', '試煉之二')):
+            self.assertFalse(SE.flag_reads(flag, stage), (flag, stage))
+        for flag, stage in (('承檐罪孽的抱夢魔級', '承擔罪孽的擁抱夢魘級'), ('第一話境门', '第一話鏡門')):
+            self.assertFalse(SE.flag_reads(flag, stage), 'a confusion that is not listed (with its frame) is a stop, not a guess')
+
+    def test_the_listed_pair_is_not_widened_to_the_traditional_glyph(self):
+        self.assertTrue(SE.stage_reads('祭记永生果實', '祭祀永生果實'))
+        self.assertFalse(SE.stage_reads('祭記永生果實', '祭祀永生果實'), '`normalize` folds 記 to 记; the pair is the glyph that the OCR wrote')
 
     def row(self, name, y=500):
         return dict(name=name, y=y, sta=15, fee=200000, status='NEW', extras=[], fee_line=True)
@@ -243,15 +359,23 @@ class TheNameOfTheRow(unittest.TestCase):
         self.assertIn('ambiguous', why)
         self.assertEqual(why.count('書寫命運卷'), 3, 'both rows and the wanted name are in the line')
 
-    def test_a_close_second_stops_and_a_clear_best_goes(self):
-        wanted = '祭祀永生果實實'   # 7 glyphs
-        exact, one_drop = self.row('祭祀永生果實實'), self.row('祭祀永生果實')
+    def test_two_rows_that_read_stop_unless_the_best_is_an_exact_read(self):
+        """Review round 1 (Medium): a sibling row that lost fewer glyphs than the wanted row must not win by a margin (master stopped: two rows read)."""
+        row, why = SE.judge_rows([self.row('引英靈魂', 500), self.row('引領英靈魂', 800)], '引領英靈戰魂')   # the real reading of the wanted row (0.667) and a sibling (0.833)
+        self.assertIsNone(row)
+        self.assertIn('2 rows read as', why)
+        self.assertIn('引英靈魂', why)
+        self.assertIn('引領英靈魂', why)
+        row, why = SE.judge_rows([self.row('激水狂飆級', 500), self.row('激狂高級', 800)], '激水狂飆高級')
+        self.assertIsNone(row, why)
+        wanted = '祭祀永生果實實'
+        exact, one_drop, two_drops = self.row('祭祀永生果實實'), self.row('祭祀永生果實'), self.row('祭祀永生果')
         row, why = SE.judge_rows([exact, one_drop], wanted)
-        self.assertIsNone(row, 'exact (1.0) against one dropped glyph (0.857): the margin 0.15 is not met')
-        self.assertIn('祭祀永生果實實', why)
-        two_drops = self.row('祭祀永生果')
-        row, why = SE.judge_rows([exact, two_drops], wanted)
-        self.assertEqual(row['name'], '祭祀永生果實實', why)
+        self.assertEqual(row['name'], '祭祀永生果實實', 'ONE exact read and one that lost a glyph: the exact one')
+        row, why = SE.judge_rows([one_drop, two_drops], wanted)
+        self.assertIsNone(row, 'no exact read: stop')
+        row, why = SE.judge_rows([exact, self.row('祭祀永生果實實', 900)], wanted)
+        self.assertIsNone(row, 'two exact reads: stop')
 
     def test_a_weak_best_stops(self):
         with mock.patch.object(SE, 'ROW_WEAK', 0.9):
@@ -260,8 +384,8 @@ class TheNameOfTheRow(unittest.TestCase):
         self.assertIn('weakly', why)
         self.assertIn('祭祀永生果實', why)
 
-    def test_a_dropped_last_glyph_is_noted_because_two_names_can_differ_only_there(self):
-        """書寫命運卷 is 書寫命運卷軸 and could be another name that ends in a glyph that is not an element. The row line says so, and the plan (the path of the stage) is the net where there is one."""
+    def test_a_dropped_last_glyph_is_noted_and_the_flag_must_show_it(self):
+        """書寫命運卷 is 書寫命運卷軸 and could be another name that ends in another glyph: the ROW line says so, and the flag of 戰鬥準備 (the check before 確定) must show the last glyph."""
         m = SE.stage_match('書寫命運卷', '書寫命運卷軸')
         self.assertTrue(m['last_dropped'])
         self.assertFalse(SE.stage_match('祭记永生果實', '祭祀永生果實')['last_dropped'])
@@ -325,6 +449,52 @@ class TheRowsOfTheLiveListEndToEnd(unittest.TestCase):
         self.assertEqual(r.inputs, [])
 
 
+@unittest.skipUnless(HAVE, 'local screenshot archive of the stone run not present (set TOS_SHOTS)')
+class TheFlagBeforeConfirm(unittest.TestCase):
+    """Review round 1 (High): the stage name flag is the last check before 確定. Whole entries on the stone-run fake phone with `--confirm`: the row text and the flag text are changed to the texts of the review.
+    Master refused every one of these flags at step 7; the first round of order 98 tapped 確定 on them."""
+    FLAG = '遥古獸·木'
+
+    def phone(self, row=None, flag=None):
+        phone = E.stone_run()
+        if row:
+            phone.screens['stage_list'] = [E.load_frame('stage_list', boxes=E.edit('stage_list', {self.FLAG: row}))]
+        if flag:
+            for screen, src in (('prep', 'prep_1_29'), ('prep_helper', 'prep_helper'), ('prep_info', 'prep_info')):
+                phone.screens[screen] = [E.load_frame(src, boxes=E.edit(src, {self.FLAG: flag}))]
+        return phone
+
+    def enter(self, stage, row=None, flag=None, **kw):
+        r = W95.run(self, self.phone(row, flag), args=['--confirm', '--no-sheet'], plan=None, stage=stage, **kw)
+        return r
+
+    def test_a_good_flag_enters(self):
+        r = self.enter('遙古獸鳴‧木')
+        self.assertEqual(r.code, 0, r.text)
+        self.assertEqual(len(r.confirm_taps()), 1)
+
+    def test_a_flag_with_another_glyph_is_refused_before_confirm(self):
+        for flag in ('遙古獸吼‧木', '遙古龍鳴‧木', '太古獸鳴‧木', '遙古獸鳴‧水'):
+            r = self.enter('遙古獸鳴‧木', flag=flag)
+            self.assertNotEqual(r.code, 0, flag)
+            self.assertEqual(r.confirm_taps(), [], f'{flag}: no 確定 tap')
+            self.assertTrue(any('the stage name flag reads' in l for l in r.stop_lines), (flag, r.text))
+
+    def test_a_row_that_lost_its_last_glyph_needs_a_flag_that_shows_it(self):
+        r = self.enter('書寫命運卷軸', row='書寫命運卷', flag='書寫命運卷軸')
+        self.assertEqual(r.code, 0, r.text)
+        self.assertEqual(len(r.confirm_taps()), 1)
+        self.assertTrue(any('last glyph of the name was not read on the row' in l for l in r.lines), r.text)
+        for flag in ('書寫命運卷宗', '書寫命運卷'):
+            r = self.enter('書寫命運卷軸', row='書寫命運卷', flag=flag)
+            self.assertNotEqual(r.code, 0, flag)
+            self.assertEqual(r.confirm_taps(), [], f'{flag}: no 確定 tap')
+            self.assertTrue(any('the stage name flag reads' in l for l in r.stop_lines), (flag, r.text))
+        r = self.enter('試煉之二', row='試煉之', flag='試煉之一')
+        self.assertEqual(r.confirm_taps(), [])
+        self.assertNotEqual(r.code, 0)
+
+
 # ---------------------------------------------------------------------------------------------------------------- (6)
 class AdbFailsInTheMiddleOfAnInput(unittest.TestCase):
     def pilot(self, dev):
@@ -369,6 +539,16 @@ class AdbFailsInTheMiddleOfAnInput(unittest.TestCase):
             self.assertIn('INPUT UNCERTAIN tap 800,945', log)
             self.assertIn('NOT repeated', log)
             self.assertEqual(log.count('SEND tap 800,945'), 1)
+
+    def test_ctrl_c_during_an_input_is_uncertain_too(self):
+        """Review round 1 (Low): Ctrl+C in the middle of an input: the SEND line is written, so INPUT UNCERTAIN must be too."""
+        dev = self.Dev(tap_error=KeyboardInterrupt())
+        p = self.pilot(dev)
+        with self.assertRaises(SI.StopWalk) as ctx:
+            p.tap('tab_info', 800, 945, 'test')
+        self.assertEqual(dev.taps, [(800, 945)])
+        self.assertIn('may have been sent', ctx.exception.line)
+        self.assertIn('INPUT UNCERTAIN tap 800,945', (p.out / 'taps.log').read_text(encoding='utf-8'))
 
     def test_a_capture_that_fails_after_a_sent_input_says_so(self):
         dev = self.Dev(capture_fails_after_tap=True)

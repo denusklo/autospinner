@@ -295,6 +295,44 @@ class TheProbe(unittest.TestCase):
         self.assertGreater(bands[0], 0)
         self.assertEqual(bands[2:], [0.0] * 4, 'the difference sits in the top band only')
 
+    def test_raw_that_is_not_the_png_picture_is_not_ready(self):
+        """Review round 1 (Low): READY for raw uses the cross-kind result. A raw frame that differs from the png frame of the same moment in the panel (the colour limits were measured on png) is not usable."""
+        f = canvas()
+        other = panel_block(f, 120)
+        (ready, kind, reasons), lines, _ = self.run_probe({'png': 1.3, 'raw': 0.5}, lambda m, i: other.copy() if m == 'raw' else f.copy())
+        self.assertFalse(ready, lines[-1])
+        self.assertIn('NOT the same picture in the part of the panel', lines[-1])
+        (ready, kind, _), lines, _ = self.run_probe({'png': 0.6, 'raw': 0.5}, lambda m, i: other.copy() if m == 'raw' else f.copy())
+        self.assertEqual(kind, 'png', 'png alone is fine and stays the default')
+
+    def test_a_raw_capture_that_fails_does_not_end_the_probe(self):
+        f = canvas()
+        clock = Clock()
+
+        class Dev(FakePhone):
+            def capture(self, mode=None):
+                if mode == 'raw':
+                    raise S.StopWalk(S.EXIT_NOT_READY, 'the raw screenshot has an unknown format (123 bytes): use --capture png')
+                return super().capture(mode)
+        dev = Dev(clock, {'png': 0.6, 'raw': 0.5}, lambda m, i: f.copy())
+        lines = []
+        ready, kind, _ = S.probe(dev, say=lines.append, n=3, clock=clock.monotonic)
+        self.assertEqual((ready, kind), (True, 'png'))
+        text = '\n'.join(lines)
+        self.assertIn('capture raw: FAILED', text)
+        self.assertIn('kind raw: NOT usable: the capture failed', text)
+        self.assertIn('screen: wave_panel', text)
+
+    def test_probe_without_a_serial_is_a_clean_message(self):
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('TOS_SERIAL', None)
+            with contextlib.redirect_stdout(buf):
+                code = S.main(['--probe'])
+        self.assertEqual(code, S.EXIT_NOT_READY)
+        self.assertTrue(buf.getvalue().startswith('STOP '), buf.getvalue())
+        self.assertNotIn('Traceback', buf.getvalue())
+
     def test_probe_capture_of_work_order_97_uses_the_same_comparison(self):
         f = canvas()
         clock = Clock()

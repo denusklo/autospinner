@@ -1,25 +1,31 @@
-"""The colour under a shock, from a series of captures (work order 96, item 1, issue #64). No device access.
+"""Shocked runes over a capture series: is a cell shocked, and what colour is under the shock (work orders 96 and 101, issue #64). No device access.
 
-A shocked rune flickers: lightning arcs around it and a white wash over the gem that comes and goes with the pulse. One capture shows the colour of the rune only now and then; the
-colour is there BETWEEN the pulses. Give 6 to 8 full-size captures of the board, 0.25 s apart (540x1170 `.raw`/`.png` or a 1080x2340 `.png`), and the cell:
+A shocked rune flickers: lightning arcs around it and a white wash over the gem that comes and goes with the pulse. One capture hides the colour (on the free-stage series the white
+wash covered 0.5 to 0.9 of the body in almost every capture). Give 4 to 8 full-size captures of the SAME, still board (6 to 8 are asked for; 540x1170 `.raw`/`.png` or a 1080x2340 `.png`):
 
-    python shock_colour.py COL,ROW CAPTURE CAPTURE ...          prints one line:  SHOCK_COLOUR c,r colour=Wood confidence=0.67 usable=6 votes={'Wood': 4} ... | no_answer: reason
+    python shock_colour.py COL,ROW CAPTURE CAPTURE ...          one line:  SHOCK_COLOUR c,r captures=8 colour=Water confidence=0.83 symbol=Water ... | no_answer: reason
+    python shock_colour.py --look CAPTURE CAPTURE ...           one line per cell that is shocked or may be:  SHOCK_LOOK c,r state=shocked hits=8/8 pulse=58.2 [colour=...]
 
-How it reads (per capture, then over the series):
-  * a capture counts only when the gem is not washed out: the white share of the body (radius 34, S < 60, V >= 215) is under 0.5, and at least 100 pixels of the body are saturated
-    and not over-bright (S >= 90, 90 <= V <= 235). The pulse capture is dropped, not guessed.
-  * a counting capture votes the colour band of the 25th percentile of the hue of those pixels (the blue light of the lightning pulls the hue towards blue; the low quarter is the
-    least pulled). A hue within 3 of a band edge does not vote (it still counts as usable, so it lowers the confidence).
-  * the Water band does not vote (the blue of the lightning is in it: a shocked Dark or Fire voted Water on the free-stage series); the answer is a colour with at least 3 votes, at least 0.6 of
-    the usable captures, no other colour with 2 votes or more, one capture whose confident SYMBOL names the same colour and none whose confident symbol names another (review 96 round 1); at
-    most 8 captures. Anything else is NO ANSWER and the commander or the
-    operator reads the cell. The confidence printed is votes / usable captures.
-Measured on the recorded series of 2026-12-17 (pot-1217, true colours from the typed boards): shocked Wood, 6 captures: Wood, confidence 0.67 (4 usable captures vote Wood,
-2 sit on the Wood/Water edge); shocked Light (2 cells, 14 captures) and shocked Heart (14 captures): NO ANSWER (the white wash covers every capture: 0.7 to 0.9 of the body; the colour
-that the saturated edge pixels show there is the violet of the lightning, never the rune). Colours without a sample: Water, Fire, Dark (the operator collects them on the free stage).
-A wrong colour is worse than no colour: the Light and Heart series would read Dark from the edge pixels if the washed captures were allowed to vote.
+WHAT THE SERIES SHOWS (work order 101, measured on free-1218 and pot-1217, see REPORT.md):
+  * LIGHTNING (marks.halo_scores): the blue arcs in the corners of the cell, on at least half of the captures and at least two: the cell is SHOCKED (proven). No plain cell
+    read shocked: 0 of 214 plain cells of the 7 labelled boards, 0 of 270 cells of 9 boards with GO/END marks, glass shields and a buoy.
+  * PULSE: the gem changes by 30 to 80 grey levels between the captures (mean of max minus min over the body); a plain cell by 0 to 6, a GO/END/buoy mark by 18 to 65. A cell that
+    shows lightning on one capture, or a white-test hit, or a pulse of 20 or more is MAYBE shocked: the caller must not touch it (a shocked rune that is read as plain is the dangerous
+    mistake; a plain rune read as "maybe" only costs a stop).
+  * ONE capture: the white test (marks.find_shocked) proves a cell (recall by colour on the free-stage captures: see REPORT.md); the lightning alone gives only MAYBE (a plain glass rune
+    between three shocked Lights showed it on one frame, review 96); the colour is read from one capture only rarely (see `colour_of_one`) and is not used.
+
+THE COLOUR (read_series): the white wash and the lightning only ADD light, so the per-channel MINIMUM of the cell over the series is what the rune shows in its darkest phase of
+every pixel: the gem in its own colour with its symbol (a contact sheet of the 24 labelled cells shows blue Water, red Fire, green Wood, gold Light, purple Dark, pink Heart). Then:
+  1. the SYMBOL of the minimum image (symbol_runes: the edge map of the middle of the cell against the labelled cells) must be CONFIDENT (similarity 0.6, margin 0.25);
+  2. the COLOUR of the outer ring of the gem (radius 26 to 35, badge corner left out; median hue and saturation) must lie in the box of that colour (BOX): the symbol alone is not enough
+     (Dark and Heart, Fire and Heart have close symbols), the hue alone is not enough (the shocked Fire and Heart shift towards pink, the old hue bands read Heart as Dark);
+  3. no capture of the series has a CONFIDENT symbol that names another colour; and
+  4. the answer must survive leaving any one capture out: the minimum image of the other captures is read the same way; none may name another colour and at least 0.6 of them (the
+     CONFIDENCE printed) must name the same colour.
+  Anything else is NO ANSWER (the operator or the commander reads the cell). A wrong colour is worse than none: on every subset of 4 to 8 captures of all labelled series nothing answered wrong.
+  Fewer than 4 captures: no answer (on 2 or 3 captures a shocked Dark read Heart); more than 8: no answer (a series is 6 to 8 captures).
 """
-import json
 import sys
 from pathlib import Path
 
@@ -30,16 +36,30 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import marks
 
+MIN_CAPTURES = 4
+MAX_CAPTURES = 8
+SYMBOL_SIM = 0.6          # symbol_runes.SIM_MIN / MARGIN_MIN: the reading counts only when confident
+SYMBOL_MARGIN = 0.25
+RING_PIXELS = 300         # at least this many saturated pixels in the ring
+LOO_SHARE = 0.6           # leave-one-out confidence needed
+PULSE_MAYBE = 20.0        # mean grey change over the body: shocked 29.5 and more, plain 0 to 6 (marks: GO, END, buoy 18 to 65)
 BODY_RADIUS = 34
-WASH_MAX = 0.5
-MIN_PIXELS = 100
-EDGE_MARGIN = 3
-VOTES_MIN = 3
-SHARE_MIN = 0.6
-RIVAL_VOTES = 2
-BANDS = (('Fire', -1, 13), ('Light', 14, 36), ('Wood', 37, 88), ('Water', 89, 122), ('Dark', 123, 156), ('Heart', 157, 176), ('Fire', 177, 180))
 _YY, _XX = np.mgrid[:90, :90]
-_BODY = np.hypot(_YY - 45, _XX - 45) <= BODY_RADIUS
+_R = np.hypot(_YY - 45, _XX - 45)
+_BADGE = np.hypot(_YY - 22, _XX - 68) <= 26
+_RING = (_R >= 26) & (_R < 35) & ~_BADGE
+_BODY = _R <= BODY_RADIUS
+# Colour boxes of the OUTER RING of the minimum image: ([hue ranges 0..179], saturation low, saturation high). Measured on the shocked cells (ring median hue, saturation):
+# Water 98-102 / 128-148, Fire 160-174 / 181-199, Wood 70-80 / 189-225, Light 176-11 / 106-136, Dark 140-142 / 206-220, Heart 151 / 147. The boxes are wider than the samples and
+# overlap on purpose: they only VETO what the symbol names. Dark and Heart differ by saturation (Dark 170 and more) and Heart starts at hue 146 (Dark's pink side: 142).
+BOX = {
+    'Fire': ([(155, 179), (0, 12)], 150, 255),
+    'Heart': ([(146, 172)], 100, 185),
+    'Dark': ([(125, 152)], 170, 255),
+    'Light': ([(165, 179), (0, 32)], 0, 160),
+    'Water': ([(88, 115)], 0, 175),
+    'Wood': ([(55, 95)], 150, 255),
+}
 
 
 def load(path):
@@ -53,94 +73,169 @@ def load(path):
     return cv2.resize(image, (540, 1170), interpolation=cv2.INTER_AREA) if image.shape[:2] == (2340, 1080) else image
 
 
-def band_of(hue):
-    """(colour name, near an edge) of a hue 0..179."""
-    for name, low, high in BANDS:
-        if low <= hue <= high:
-            return name, min(hue - low, high - hue) < EDGE_MARGIN
-    return None, True
+def cell_image(frame, cell):
+    return marks.cell_of(marks.board(frame), cell[0], cell[1])
 
 
-def read_capture(frame, cell):
-    """What one capture says about the cell: {'usable': bool, 'why': text, 'colour': name or None, 'hue': p25, 'pixels': n, 'wash': share}."""
-    x, y = cell
-    hsv = cv2.cvtColor(marks.cell_of(marks.board(frame), x, y), cv2.COLOR_BGR2HSV).astype(int)
+def composite(frames, cell):
+    """The per-channel minimum of the cell over the captures: the gem in its darkest phase of every pixel (90x90 BGR)."""
+    return np.stack([cell_image(f, cell) for f in frames]).min(axis=0)
+
+
+def ring_colour(image):
+    """(median hue, median saturation, pixels) of the saturated pixels in the outer ring of the gem, or None when there are too few (the hue median is taken around 90 so that red does not wrap)."""
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV).astype(int)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    wash = float(((s < 60) & (v >= 215))[_BODY].mean())
-    mask = _BODY & (s >= 90) & (v >= 90) & (v <= 235)
-    pixels = int(mask.sum())
-    out = {'usable': False, 'colour': None, 'hue': None, 'pixels': pixels, 'wash': round(wash, 2), 'why': ''}
-    if wash >= WASH_MAX:
-        out['why'] = 'washed out by the pulse'
-        return out
-    if pixels < MIN_PIXELS:
-        out['why'] = 'too few coloured pixels'
-        return out
-    out['usable'] = True
-    hue = int(np.percentile(h[mask], 25))
-    name, edge = band_of(hue)
-    out['hue'] = hue
-    if edge:
-        out['why'] = 'hue on the edge of a band'
-    else:
-        out['colour'] = name
-    return out
+    mask = _RING & (s >= 60) & (v >= 100)
+    count = int(mask.sum())
+    if count < RING_PIXELS:
+        return None
+    return float((np.median((h[mask] + 90) % 180) - 90) % 180), float(np.median(s[mask])), count
 
 
-LIGHTNING_BAND = 'Water'   # the blue of the lightning (hue 111 to 121) is in the Water band whatever the rune is (review 96 round 1: shocked Dark and Fire voted Water): Water never votes
-MAX_CAPTURES = 8
+def in_box(name, hue, sat):
+    ranges, low, high = BOX[name]
+    return any(a <= hue <= b for a, b in ranges) and low <= sat <= high
 
 
-def symbol_of(frame, cell):
-    """The colour name that the symbol reader names on a capture (confident), else None."""
+def _symbol(image):
+    """(colour name or None, similarity, margin) of a 90x90 cell by its symbol; the name only when confident."""
     import symbol_runes
-    return symbol_runes.read_symbol(frame, *cell)[0]
+    letter, sim, margin, _ = symbol_runes.classify_patch(image)
+    name = symbol_runes.LETTER_NAME.get(letter)
+    if name and sim >= SYMBOL_SIM and margin >= SYMBOL_MARGIN:
+        return name, round(float(sim), 2), round(float(margin), 2)
+    return None, round(float(sim), 2), round(float(margin), 2)
+
+
+def read_minimum(frames, cell):
+    """(colour name or None, detail) of ONE minimum image (steps 1 and 2 of the module text)."""
+    image = composite(frames, cell)
+    name, sim, margin = _symbol(image)
+    ring = ring_colour(image)
+    detail = {'symbol': name, 'similarity': sim, 'margin': margin, 'ring': None if ring is None else [round(ring[0], 1), round(ring[1], 1), ring[2]]}
+    if name is None:
+        detail['why'] = f'the symbol of the minimum image is not confident (similarity {sim}, margin {margin}; {SYMBOL_SIM} and {SYMBOL_MARGIN} needed)'
+        return None, detail
+    if ring is None:
+        detail['why'] = 'too few coloured pixels in the ring of the gem'
+        return None, detail
+    if not in_box(name, ring[0], ring[1]):
+        detail['why'] = f'the symbol names {name} but the ring (hue {ring[0]:.0f}, saturation {ring[1]:.0f}) is not {name} coloured'
+        return None, detail
+    return name, detail
+
+
+def colour_of_one(frame, cell):
+    """What ONE capture says about the colour (the same two steps on the minimum image of one frame). It answers rarely (REPORT.md: 14 of 200 readings of shocked cells, all right) because
+    the wash hides the symbol; the reader still refuses fewer than 4 captures (on 2 or 3 captures a shocked Dark read Heart). Only for the table of what one frame can decide."""
+    return read_minimum([frame], cell)[0]
 
 
 def read_series(frames, cell):
-    """The colour of CELL over the captures: {'colour': name or None, 'confidence': float, 'usable': n, 'votes': {...}, 'captures': [...], 'reason': text}.
-    Review 96 round 1: an answer needs (1) the hue votes (the Water band does not vote: it is the colour of the lightning), (2) at least one capture whose SYMBOL is confident and names the
-    same colour, and (3) no capture whose confident symbol names another colour. At most MAX_CAPTURES captures. Anything else is NO ANSWER."""
-    caps = [read_capture(f, cell) for f in frames]
-    usable = [c for c in caps if c['usable']]
-    votes = {}
-    for c in usable:
-        if c['colour'] and c['colour'] != LIGHTNING_BAND:
-            votes[c['colour']] = votes.get(c['colour'], 0) + 1
-    out = {'cell': list(cell), 'captures': caps, 'usable': len(usable), 'votes': votes, 'colour': None, 'confidence': 0.0, 'reason': ''}
+    """The colour of CELL over the captures: {'cell', 'colour' (name or None), 'confidence' (0 when none), 'captures', 'reason', 'symbol', 'similarity', 'margin', 'ring', 'loo'}."""
+    out = {'cell': list(cell), 'captures': len(frames), 'colour': None, 'confidence': 0.0, 'reason': '', 'symbol': None, 'similarity': 0.0, 'margin': 0.0, 'ring': None, 'loo': None}
     if len(frames) > MAX_CAPTURES:
-        out['reason'] = f'{len(frames)} captures: at most {MAX_CAPTURES} (a series is 6 to 8 captures, 0.25 s apart)'
+        out['reason'] = f'{len(frames)} captures: at most {MAX_CAPTURES} (a series is 6 to 8 captures)'
         return out
-    if len(frames) < 4:
-        out['reason'] = f'{len(frames)} captures: at least 4 are needed (6 to 8 are asked for)'
+    if len(frames) < MIN_CAPTURES:
+        out['reason'] = f'{len(frames)} captures: at least {MIN_CAPTURES} are needed (6 to 8 are asked for)'
         return out
-    if not votes:
-        out['reason'] = 'no capture shows the colour (all washed out, too dark or the blue of the lightning): read the cell by eye from a series'
+    colour, detail = read_minimum(frames, cell)
+    out.update({k: detail[k] for k in ('symbol', 'similarity', 'margin', 'ring')})
+    if colour is None:
+        out['reason'] = detail['why']
         return out
-    best = max(votes, key=votes.get)
-    share = votes[best] / len(usable)
-    out['confidence'] = round(share, 2)
-    rivals = [n for n, k in votes.items() if n != best and k >= RIVAL_VOTES]
-    symbols = [n for n in (symbol_of(f, cell) for f in frames) if n]
-    if votes[best] < VOTES_MIN:
-        out['reason'] = f'only {votes[best]} votes for {best} (3 needed)'
-    elif share < SHARE_MIN:
-        out['reason'] = f'{best} has {share:.2f} of the usable captures (0.6 needed)'
-    elif rivals:
-        out['reason'] = f'{best} and {rivals[0]} both have {RIVAL_VOTES} votes or more'
-    elif any(n != best for n in symbols):
-        out['reason'] = f'the symbol names {sorted(set(symbols) - {best})[0]} on a capture: it disagrees with the hue votes'
-    elif best not in symbols:
-        out['reason'] = f'no capture has a confident symbol that names {best}: the hue alone is not enough'
-    else:
-        out['colour'] = best
+    other = sorted({n for n in (_symbol(cell_image(f, cell))[0] for f in frames) if n and n != colour})
+    if other:
+        out['reason'] = f'a capture has a confident symbol that names {other[0]}: it disagrees with {colour}'
+        return out
+    same, names = 0, []
+    for i in range(len(frames)):
+        n, _ = read_minimum([f for j, f in enumerate(frames) if j != i], cell)
+        names.append(n)
+        same += n == colour
+    out['loo'] = names
+    contradicting = sorted({n for n in names if n and n != colour})
+    if contradicting:
+        out['reason'] = f'with one capture left out the series reads {contradicting[0]}, not {colour}'
+        return out
+    out['confidence'] = round(same / len(frames), 2)
+    if out['confidence'] < LOO_SHARE:
+        out['reason'] = f'{colour} survives leaving one capture out in {same} of {len(frames)} cases ({LOO_SHARE} needed)'
+        return out
+    out['colour'] = colour
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ is the cell shocked?
+def pulse_scores(frames):
+    """{(x, y): mean over the body of (max - min of the grey value over the captures)} of the 30 cells."""
+    grey = np.stack([cv2.cvtColor(marks.board(f), cv2.COLOR_BGR2GRAY).astype(np.float32) for f in frames])
+    spread = grey.max(axis=0) - grey.min(axis=0)
+    return {(x, y): float(spread[90 * y:90 * y + 90, 90 * x:90 * x + 90][_BODY].mean()) for y in range(5) for x in range(6)}
+
+
+def look_series(frames, cells=None):
+    """{cell: {'state': 'shocked' | 'maybe' | 'plain', 'hits': captures with lightning, 'captures': n, 'white': captures that pass the white test, 'pulse': float}} for CELLS (default: all 30).
+    shocked = lightning on at least half of the captures and at least two (marks.series_proven); maybe = any lightning, any white-test hit, or a pulse of PULSE_MAYBE or more; else plain.
+    A 'maybe' cell is not proven and not cleared: the caller stops (a touch on a shocked rune ends the move)."""
+    cells = list(cells) if cells is not None else [(x, y) for y in range(5) for x in range(6)]
+    counts = marks.shocked_series(frames, cells)
+    proven = marks.series_proven(counts)
+    white = {c: 0 for c in cells}
+    for frame in frames:
+        for c in marks.find_shocked(frame):
+            if c in white:
+                white[c] += 1
+    pulse = pulse_scores(frames)
+    out = {}
+    for c in cells:
+        hits, total = counts[c]
+        state = 'shocked' if c in proven else 'maybe' if hits or white[c] or pulse[c] >= PULSE_MAYBE else 'plain'
+        out[c] = {'state': state, 'hits': hits, 'captures': total, 'white': white[c], 'pulse': round(pulse[c], 1)}
+    return out
+
+
+def look_frame(frame):
+    """What ONE capture can say: {cell: 'shocked'} for the white test (marks.find_shocked), {cell: 'maybe'} for a lightning-only cell. A cell that is not in the result is NOT cleared: a pulse can
+    hide both. One frame never gives the colour."""
+    out = {c: 'maybe' for c in marks.halo_cells(frame)}
+    out.update({c: 'shocked' for c in marks.find_shocked(frame)})
+    return out
+
+
+def read_all(frames):
+    """[(cell, look, reading or None)] of the cells that are shocked or maybe shocked; the colour is read for the shocked ones only."""
+    out = []
+    for cell, look in look_series(frames).items():
+        if look['state'] != 'plain':
+            out.append((cell, look, read_series(frames, cell) if look['state'] == 'shocked' else None))
     return out
 
 
 def main(argv):
-    if len(argv) < 3 or argv[0] in ('-h', '--help'):
+    if len(argv) < 2 or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 0 if argv and argv[0] in ('-h', '--help') else 2
+    if argv[0] == '--look':
+        frames = [load(p) for p in argv[1:]]
+        if len(frames) < MIN_CAPTURES or len(frames) > MAX_CAPTURES:
+            print(f'SHOCK_LOOK no_answer: {len(frames)} captures, {MIN_CAPTURES} to {MAX_CAPTURES} are needed', file=sys.stderr)
+            return 2
+        shown = 0
+        for (x, y), look, reading in sorted(read_all(frames), key=lambda t: (t[0][1], t[0][0])):
+            shown += 1
+            tail = ''
+            if reading is not None:
+                tail = f" colour={reading['colour']} confidence={reading['confidence']}" if reading['colour'] else f" colour=no_answer ({reading['reason']})"
+            print(f"SHOCK_LOOK {x},{y} state={look['state']} hits={look['hits']}/{look['captures']} white={look['white']} pulse={look['pulse']}{tail}")
+        if not shown:
+            print('SHOCK_LOOK none: no cell is shocked or may be (the series is not proof for a cell that the pulse hid in every capture: look at it)')
+        return 0
+    if len(argv) < 3:
+        print(__doc__)
+        return 2
     try:
         col, row = (int(t) for t in argv[0].split(','))
         if not (0 <= col <= 5 and 0 <= row <= 4):
@@ -149,7 +244,7 @@ def main(argv):
         print('The cell is COL,ROW from 0,0 to 5,4.', file=sys.stderr)
         return 2
     result = read_series([load(p) for p in argv[1:]], (col, row))
-    head = f"SHOCK_COLOUR {col},{row} captures={len(argv) - 1} usable={result['usable']} votes={result['votes']}"
+    head = f"SHOCK_COLOUR {col},{row} captures={result['captures']} symbol={result['symbol']} similarity={result['similarity']} margin={result['margin']} ring={result['ring']}"
     if result['colour']:
         print(f"{head} colour={result['colour']} confidence={result['confidence']}")
         return 0

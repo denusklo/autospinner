@@ -122,3 +122,10 @@ SHOCKED RUNE ON A REAL FRAME (work order 90, item 4)
 more) and leaves it out of the board comparison. `shocked_not_seen` = a dim phase of the sparks (the same send measured 0.22 on the reference frame and 0.31 on the gate capture): run the same command again, nothing
 was sent. Several shocked runes: `--dissolve-later C,R+C,R`, every shocked rune must be named (`shocked_unnamed`). Replay-proven on the sends of 12-15 (arena-1214/cmd a15b1w3 and a15b2w3), not phone-proven;
 `turn.py` does not do this yet.
+
+SHOCKED RUNES FROM A CAPTURE SERIES (work order 101, issue #64; replay-proven, NOT phone-proven)
+`spin.sh RUN NAME --shocked-series F1,F2,...,F8` (4 to 8 captures of THIS board in the run folder, taken after the last move with `drag.py --capture-ref RUN/shN.raw`, no touch, about 0.25 s apart; 6 to 8 are asked for)
+reads the shocked runes of the board and the colour under each shock (shock_colour.py: lightning on half of the captures, the per-channel minimum of the series for the colour). Without `--dissolve-later` every
+proven shocked rune plays as the colour that the series reads and `--stop-cell` keeps the route out of it; a shocked rune without a confident colour stops the move (`shocked_colour_unreadable`, as before),
+a cell that may be shocked and is not proven stops it (`shocked_maybe`). With `--dissolve-later C,R --first-wave-no X` the colour stays X (the enemy text); a confident series colour that differs from X stops
+the move (`shocked_colour_differs`). The gate then needs the SAME series to prove the cells again and compares it with the board (PreTouch). Read a series by hand first: `python shock_colour.py --look F1 F2 ...`.

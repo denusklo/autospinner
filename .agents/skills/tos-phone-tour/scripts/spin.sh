@@ -28,7 +28,8 @@ while (( $# )); do
     --first-wave-no|--first-wave-have|--first-wave-have-enhanced|--clear-all) pattern="^($letters|$color(,$color)*)$" ;;
     --shield-rule) pattern='^(clear_all|keep_one|keep:[1-9]|clear_none)$' ;;   # work order 74: the decision of the wave for the glass-shield (加護) runes
     --stop-rows) pattern='^[0-4](,[0-4]){0,4}$' ;;
-    --stop-cell|--enhanced-cell|--no-end-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
+    --stop-cell|--enhanced-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;
+    --no-end-cell) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,29}$' ;;   # work order 105 (issue #73): the route may not END on these cells (with --stop-cell: never entered)
     --shocked-series) pattern='^[^,[:space:]]+(,[^,[:space:]]+){3,7}$' ;;   # work order 101: 4 to 8 capture files of THIS board (drag.py --capture-ref), comma list: the shocked runes and their colour are read from the series
     --dissolve-later) pattern='^[0-5],[0-4](\+[0-5],[0-4]){0,5}$' ;;   # work order 86: the shocked rune(s) of this move must dissolve in batch 2 or later (use with --first-wave-no X)
     --start|--end) pattern='^[0-5],[0-4]$' ;;

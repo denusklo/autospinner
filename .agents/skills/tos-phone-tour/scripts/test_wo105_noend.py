@@ -56,7 +56,7 @@ class SecondGuard(unittest.TestCase):
 class Operator(unittest.TestCase):
     def test_spin_sh_takes_the_option_and_the_help_says_what_it_does(self):
         sh = (HERE / 'spin.sh').read_text(encoding='utf-8')
-        self.assertRegex(sh, r"--stop-cell\|--enhanced-cell\|--no-end-cell\) pattern='\^\[0-5\],\[0-4\]")
+        self.assertRegex(sh, r"--no-end-cell\) pattern='\^\[0-5\],\[0-4\]\(\\\+\[0-5\],\[0-4\]\)\{0,29\}\$'")
         self.assertIn('--stop-cell --no-end-cell --enhanced-cell', sh)      # a mechanic target is solved alone
         text = (HERE / 'help/spin.txt').read_text(encoding='utf-8')
         for word in ('--no-end-cell', 'ABORT=no-end-cell-route', 'ABORT=no-end-cell-end', 'plan_shocked_cell', 'NOT proven on the phone', 'work order 105'):

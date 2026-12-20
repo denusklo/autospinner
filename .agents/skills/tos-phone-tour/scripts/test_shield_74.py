@@ -91,7 +91,9 @@ class OneState(unittest.TestCase):
         self.assertEqual(state_examples.LEGACY_EXAMPLE['shield'], 'blessed')   # an old shield example shows under Glass shield
 
     def test_the_form_describes_both_names_and_offers_the_one(self):
-        info = state_examples.describe(Path(tempfile.mkdtemp()) / 'review')
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)   # work order 106 (issue #74)
+        info = state_examples.describe(folder / 'review')
         self.assertEqual(info['blessed']['title'], 'Glass shield (加護)')
         self.assertIn('shield', info)   # still describable (the review page lists every stored name)
         text = (ROOT / '.pi/extensions/ask-user/form.js').read_text(encoding='utf-8')

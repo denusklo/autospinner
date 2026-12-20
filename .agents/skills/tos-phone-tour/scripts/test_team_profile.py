@@ -23,6 +23,10 @@ import stage_plan
 import team_profile as tp
 import turn
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 MAIN = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone' / 'screenshots')

@@ -19,6 +19,10 @@ import route_limit
 import touch_budget
 import touch_profile
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures(children=True)  # touch-mode.js (live tool) makes twophase88-* folders in the temp folder
+
 ROOT = HERE.parents[3]
 NODE = shutil.which('node')
 BOARD = ['lgdhwl', 'hhdgwf', 'dwwhdh', 'hldlhl', 'wwflwd']   # w f g l d h as rows of letters

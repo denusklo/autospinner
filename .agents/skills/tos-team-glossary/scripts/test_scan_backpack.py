@@ -369,9 +369,10 @@ class Console(unittest.TestCase):
         self.assertIn('假面騎士Decade'.encode('utf-8'), fixed.stdout)
 
     def test_logging_a_cjk_name_works_on_a_cp1252_console(self):
-        code = ("import tempfile, pathlib, scan_backpack as sb; sb.utf8_console(); d = pathlib.Path(tempfile.mkdtemp());"
+        code = ("import tempfile, shutil, pathlib, scan_backpack as sb; sb.utf8_console(); d = pathlib.Path(tempfile.mkdtemp());"
                 "s = sb.Scanner(None, d, None); s.say('slot 1 agreed 2704 假面騎士Decade 暗');"
-                "print((d / 'scan.log').read_text(encoding='utf-8'))")
+                "text = (d / 'scan.log').read_text(encoding='utf-8'); shutil.rmtree(d, True);"   # work order 106: the child removes its own folder
+                "print(text)")
         run = self.run_py(code)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn('假面騎士Decade'.encode('utf-8'), run.stdout)

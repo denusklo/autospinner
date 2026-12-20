@@ -32,6 +32,7 @@ CASES = []
 # that file the label is dropped: the field is not scored, every other label still is.
 PRIVATE = object()
 PRIVATE_FIELDS = ('stamina', 'magic_stones', 'coins')
+NOT_SCORED = []   # (image, field) of every private label that has no value in the local file
 
 
 @functools.lru_cache(maxsize=None)
@@ -45,6 +46,7 @@ def case(folder, stem, category, source='actions.log', **truth):
     source = f'{folder}/{source}' if '/' not in source else source
     image = f'{folder}/{stem}.png'
     known = private_truth().get(image, {})
+    NOT_SCORED.extend((image, k) for k, v in truth.items() if v is PRIVATE and known.get(k) is None)
     truth = {k: (known.get(k) if v is PRIVATE else v) for k, v in truth.items()}
     truth = {k: v for k, v in truth.items() if v is not None}
     CASES.append((image, category, source, truth))
@@ -58,8 +60,8 @@ case(DROP, '03-stamina', 'city', 'arena-task/DROPS-REPORT.md', stamina=PRIVATE, 
 case(S+'/world1', 'back-before', 'stage list', stamina=PRIVATE, magic_stones=PRIVATE)
 case(S+'/relic', 'home-before', 'stage list', stamina=PRIVATE, magic_stones=PRIVATE, coins=PRIVATE)
 case(P+'/r1', 'prep-before', 'stage list')  # Earlier stamina reading, not a label for this capture.
-for f, stones in [('love', 46), ('world1', 47), ('world2', 48)]:
-    case(S+'/'+f, 'enter-before', 'prep', magic_stones=stones, buttons=['確定'])
+for f in ['love', 'world1', 'world2']:
+    case(S+'/'+f, 'enter-before', 'prep', magic_stones=PRIVATE, buttons=['確定'])
 case(A1, '01-before', 'arena lobby', arena_tickets='5/5', magic_stones=PRIVATE, title='競技場大廳')
 case(A2, '02-before', 'arena lobby', arena_tickets='4/5', magic_stones=PRIVATE)
 case(A, '02-before', 'arena lobby', arena_tickets='3/5', title='競技場大廳')
@@ -160,11 +162,13 @@ def main():
               'These are category-image pairs, not warning-free screens. Unknown categories are not in a denominator.',
               f'Time per screen (decode, OCR, parse): median {statistics.median(times):.2f} s, mean {statistics.mean(times):.2f} s, range {min(times):.2f} to {max(times):.2f} s.',
               'No live capture or process startup time is included. The benchmark does not measure tap safety.',
-              'The 84/185 observation predates r1/prep-before.png. That frame contributes timing but no stamina label.',
+              'An earlier stamina observation predates r1/prep-before.png. That frame contributes timing but no stamina label.',
               'A Magic Stone mention on a reward or task screen is a literal match, not necessarily a purchase prompt.',
               'Do not infer a full title or card name from a partial match.',
               f'Per-image time, labels, scores and sources: [{detail.name}]({detail.name}). No recognized text is exported.',
               'Missing text does not establish that a warning is absent. Do not use an OCR match to authorize a tap.']
+    if NOT_SCORED:
+        lines.insert(2, f'PRIVATE LABELS NOT SCORED: {len(NOT_SCORED)} (bench-private-truth.json missing or without these frames)')
     args.out.write_text('\n'.join(lines)+'\n', encoding='utf-8')
     print('\n'.join(lines))
 

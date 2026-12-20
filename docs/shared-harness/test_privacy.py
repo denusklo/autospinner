@@ -3,6 +3,7 @@
 Fails when a tracked (or new, not ignored) text file holds data of a person or of the account again:
   uid       a game account ID (UID followed by 6 or more digits) that is not a placeholder
   balance   a coin / stone / soul amount of the account (3 digit groups or 7+ digits) next to the currency words, not a placeholder, not a round fee
+  count     a Magic Stone or soul count (1 to 5 digits) after the word and a space, colon or equals sign, not a placeholder (a change such as +2 is fine)
   stamina   a stamina fraction (cur/max) next to the word stamina whose max is not the generic 100, not a placeholder
   mail      an e-mail address (not example.com, .org, .test, .invalid, .local)
   serial    a phone serial (8 hex characters with digits and letters) next to serial words or an adb -s flag
@@ -59,6 +60,7 @@ BALANCE_RES = (
 )
 DATE_STAMP_RE = re.compile(r'^20[2-3]\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$')   # 8 digits YYYYMMDD: the name of an archive folder
 STAMINA_RE = re.compile(r'(?i)(?:stamina|體力)\w{0,10}\W{0,12}(\d{1,5})\s*/\s*(\d{2,5})(?!\d)')   # max of 2 or more digits: \"7/7\" is a score, not a stamina
+COUNT_RE = re.compile(r'(?i)\b(?:magic[ _]?stones?|stones?|souls?|魔法石)\w{0,10}[\s:=]{1,3}(\d{1,5})(?![\d,/.])')   # a stone or soul count next to its word; "+2" or "-55" (a change) does not match
 MAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}')
 SERIAL_RE = re.compile(r'(?i)(?:serial\w{0,12}|adb[\'", \[]+-s|(?<![\w-])-s|Device\()[\'"=\s:,]{1,5}([0-9a-f]{8})(?![0-9a-zA-Z])')
 IP_RE = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])')
@@ -102,6 +104,10 @@ def scan_text(name, text):
                         continue   # a folder name such as stones-run-YYYYMMDD-HHMMSS, not an amount
                     if not is_placeholder_digits(digits) and not is_round(digits):
                         found.append(('balance', number))
+        if 'stone' in l or 'soul' in l or '魔法石' in l:
+            for m in COUNT_RE.finditer(line):
+                if not is_placeholder_digits(m.group(1)):
+                    found.append(('count', number))
         if 'stamina' in l or '體力' in l:
             for m in STAMINA_RE.finditer(line):
                 if m.group(2) != '100' and not is_placeholder_digits(m.group(1) + m.group(2)):
@@ -172,6 +178,7 @@ def sample(kind):
         'balance': 'coins ' + groups,
         'stamina': 'stamina ' + '47/' + '230',
         'mail': 'someone' + '@' + 'corp-' + 'mail.com',
+        'count': 'souls ' + '73' + '915',
         'serial': 'adb -s ' + 'a1' + 'b2c3d4',
         'ip': 'host ' + '.'.join(['192', '168', '7', '21']),
         'userpath': 'C:' + '\\Users\\' + 'zz' + 'person' + '\\Desktop',
@@ -228,13 +235,54 @@ class NegativeControls(unittest.TestCase):
             'balance': [box('Nm', 180, 62), box(f'{digits[:3]},{digits[3:6]},{digits[6:]}', 740, 69)],
             'stamina': [box('47/230', 460, 2089), box('BATTLE', 540, 2100)],
             'helper-name': [box('朋友Lv.10', 800, 300), box('SomeName', 280, 340)],
+            'stones': [box('Nm', 186, 74), box('47', 794, 81), box('10', 47, 152)],    # arena result top bar: no + after the count
         }
         for kind, result in cases.items():
             with self.subTest(kind=kind):
                 self.assertIn(kind, ocr_scrub.pending_kinds({'k': result}))
-        scrubbed = json.loads(json.dumps(cases['uid'] + cases['balance'] + cases['stamina'] + cases['helper-name']))
+        scrubbed = json.loads(json.dumps(cases['uid'] + cases['balance'] + cases['stamina'] + cases['helper-name'] + cases['stones']))
         ocr_scrub.scrub_cache({'k': scrubbed})
         self.assertEqual(ocr_scrub.pending_kinds({'k': scrubbed}), {})   # the scrub is complete and stable
+
+    def test_stone_count_in_a_header_crop_is_found(self):
+        box = lambda text, x, y: [[[x, y], [x + 50, y], [x + 50, y + 30], [x, y + 30]], text, 0.9]
+        self.assertIn('stones', ocr_scrub.pending_kinds({'k': [box('47', 150, 46), box('+', 254, 52)]}))
+
+    def test_a_regeneration_run_sees_the_scrubbed_text(self):
+        """Work order 100 round 2: with OCR_CACHE_WRITE the engine returns the same (scrubbed) text that a replay run reads from the file."""
+        import numpy
+        import ocr_cache
+        digits = ''.join(str((i * 7 + 3) % 10) for i in range(9))
+        raw = [[[[300, 850], [350, 850], [350, 880], [300, 880]], 'UID' + ':' + digits, 0.9]]
+
+        class Model:
+            def __init__(self, *a, **k):
+                pass
+
+            def __call__(self, image, *a, **k):
+                return json.loads(json.dumps(raw)), [0.0, 0.0, 0.0]
+
+        saved = (ocr_cache.WRITE, ocr_cache._cache, ocr_cache._dirty, ocr_cache.FIXTURE)
+        try:
+            ocr_cache.WRITE, ocr_cache._cache, ocr_cache._dirty = True, {}, False
+            ocr_cache.FIXTURE = Path(tempfile.gettempdir()) / 'privacy-test-never-written.json'
+            result, _ = ocr_cache.CachedEngine(Model, (), {})(numpy.zeros((4, 4, 3), numpy.uint8))
+            stored = list(ocr_cache._cache.values())[0]
+            self.assertEqual(result, stored)
+            self.assertEqual(ocr_scrub.pending_kinds({'k': result}), {})
+            self.assertNotIn(digits, json.dumps(result))
+        finally:
+            ocr_cache.WRITE, ocr_cache._cache, ocr_cache._dirty, ocr_cache.FIXTURE = saved
+
+    def test_two_names_with_one_placeholder_are_refused(self):
+        name = 'Name' + 'X1'
+        placeholder = ocr_scrub.placeholder_name(name)
+        ocr_scrub._SOURCES[placeholder] = 'Other' + 'Y2'
+        try:
+            with self.assertRaises(ValueError):
+                ocr_scrub.placeholder_name(name)
+        finally:
+            ocr_scrub._SOURCES[placeholder] = name
 
 
 if __name__ == '__main__':

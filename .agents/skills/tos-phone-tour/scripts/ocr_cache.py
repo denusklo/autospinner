@@ -114,7 +114,11 @@ class CachedEngine:
         if not WRITE and strict_cache.enabled():   # work order 60: a miss runs the model (seconds per call); the file fails instead
             strict_cache.miss(f'ocr cache miss (image {getattr(image, "shape", None)})')
         result, timings = self._real()(image, *args, **options)
-        cache[key] = _plain(result)
+        stored = _plain(result)
+        if WRITE:   # work order 100 round 2: a regeneration run must see the text that a replay run sees, or the placeholder-based assertions fail
+            ocr_scrub.scrub_result(stored)
+            result = stored
+        cache[key] = stored
         _dirty = True
         return result, timings
 

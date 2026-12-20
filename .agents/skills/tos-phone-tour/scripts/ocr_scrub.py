@@ -37,10 +37,17 @@ def placeholder_digits(n):
     return (DIGITS * (n // len(DIGITS) + 1))[:n]
 
 
+_SOURCES = {}   # placeholder -> the text it replaced in this process (work order 100 round 2: two names must never share a placeholder)
+
+
 def placeholder_name(name, own=False, prefix='Player'):
     """The own player name becomes `Player`. The name of another player becomes `Player` and 3 hex digits of the MD5 of the name:
-    one name is one placeholder on every screen (the helper tool matches the rows of two pages by name), different names differ."""
-    return prefix if own else prefix + hashlib.md5(name.encode('utf-8')).hexdigest()[:3]
+    one name is one placeholder on every screen (the helper tool matches the rows of two pages by name), different names differ.
+    Raises ValueError when a second, different text gets a placeholder that another text already has (3 hex digits: possible after a regeneration)."""
+    placeholder = prefix if own else prefix + hashlib.md5(name.encode('utf-8')).hexdigest()[:3]
+    if not own and _SOURCES.setdefault(placeholder, name) != name:
+        raise ValueError(f'placeholder collision: two different texts map to {placeholder}; change the hash length in ocr_scrub.placeholder_name')
+    return placeholder
 
 
 def is_placeholder_name(text):
@@ -118,10 +125,15 @@ def find_kinds(result):
                 and re.fullmatch(r'\d{1,3}(,\d{3})*', result[i + 1][1].strip()) and re.fullmatch(r'\d+\s*/\s*\d+', result[i + 2][1].strip()) \
                 and not is_placeholder_digits(result[i + 1][1]):
             found.append((i + 1, 'souls'))
-    # top bar: the Magic Stone count (1 to 3 digits) right before the + button at the top right
+    # top bar: the Magic Stone count (1 to 3 digits). Three layouts: right before the + button (full frame, x > 600; header crop, x about 150);
+    # or, on a screen without that button text (arena result), the number right after the own name at the top right
     for i in idx:
-        if re.fullmatch(r'\d{1,3}', result[i][1].strip()) and _y(result[i]) < TOP_BAR_Y and _x(result[i]) > 600 \
-                and i + 1 in index_set and result[i + 1][1].strip() == '+' and not is_placeholder_digits(result[i][1]):
+        text = result[i][1].strip()
+        if not re.fullmatch(r'\d{1,3}', text) or _y(result[i]) >= TOP_BAR_Y + 20 or is_placeholder_digits(text):
+            continue
+        before_plus = i + 1 in index_set and result[i + 1][1].strip() == '+' and _y(result[i]) < TOP_BAR_Y
+        after_name = i == 1 and 700 < _x(result[i]) < 900 and 0 in index_set and not re.search(r'\d', result[0][1]) and _y(result[0]) < TOP_BAR_Y
+        if before_plus or after_name:
             found.append((i, 'stones'))
     # helper list rows (朋友 / 公會成員 + Lv): the owner name is the left-band text just under the relation text; an
     # official helper row has no such relation text and its name is a card name (game content), so it stays

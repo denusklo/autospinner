@@ -40,8 +40,8 @@ def fields():
     assert screen.parse([], header + [row('13',760,160)], [])['magic_stones'] is None
     assert screen.parse([row('10/20',950,410)], [], [])['backpack'] is None
     for t in ('0/5', '5 / 5 1 1 1 1 1'):
-        r = screen.parse([], [row('46',815,96),row(t,720,172)], [])
-        assert r['arena_tickets'] == t[0]+'/5' and r['magic_stones'] == 46 and r['coins'] is None
+        r = screen.parse([], [row('12',815,96),row(t,720,172)], [])
+        assert r['arena_tickets'] == t[0]+'/5' and r['magic_stones'] == 12 and r['coins'] is None
     for t in ('5/50', '6/5', '5/51', '0/5 tickets?'):
         assert screen.parse([], [row(t,720,172)], [])['arena_tickets'] is None
     for word in screen.WARN:

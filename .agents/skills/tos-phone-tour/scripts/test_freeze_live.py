@@ -3033,7 +3033,7 @@ class Fresh24(Base):
                    '300.1.1.1:5555', '192.0.2.3:5555 ', '-s', '--help', None, 5555,
                    '192.0.2.3',              # a bare address needs its port
                    '1.2.3.4', '0.0.0.0',
-                   '\u0661\u0669\u0662.168.0.3:5555',   # non-ASCII digits
+                   '\u0661\u0669\u0662.0.2.3:5555',   # non-ASCII digits
                    '192.0.2.3:\u0665\u0665\u0665\u0665', '[fd00::1]', '[fd00::1]:0', '[fd00::g]:5555',
                    '[fd00::1', 'fd00::1]:5555', 'fd00::1:5555', 'phone.local:', 'phone..local:5555',
                    '-phone.local:5555', 'phone_local:5555', 'phone.local:5555;id', 'phone local:5555',

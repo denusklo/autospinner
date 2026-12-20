@@ -381,7 +381,7 @@ def take_shocked_option(args):
 
 
 def take_shocked_series_option(args):
-    """--shocked-series "REF REF ..." (work order 96): 4 to 8 more captures of the same board (`--capture-ref OUT.raw`, 0.25 s apart, no touch) that prove the cells named by --shocked
+    """--shocked-series "REF REF ..." (work order 96): 4 to 8 more captures of the same board (`--capture-ref OUT.raw`, one after the other, no touch) that prove the cells named by --shocked
     when one capture hides the lightning or the wash. Needs --shocked. Returns (args without the option, list of frames' paths)."""
     if '--shocked-series' not in args:
         return args, ()
@@ -390,7 +390,7 @@ def take_shocked_series_option(args):
         raise ValueError('Use --shocked-series once with one quoted list of capture files.')
     paths = str(args[i + 1]).split()
     if not 4 <= len(paths) <= 8:
-        raise ValueError('List 4 to 8 captures for --shocked-series (6 to 8 are asked for, 0.25 s apart).')
+        raise ValueError('List 4 to 8 captures for --shocked-series (6 to 8 are asked for, one after the other).')
     for name in paths:
         if not Path(name).is_file():
             raise ValueError(f'No such capture: {name}')

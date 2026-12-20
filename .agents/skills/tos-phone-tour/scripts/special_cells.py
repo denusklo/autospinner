@@ -378,7 +378,7 @@ class PreTouch:
         self.badge_last = None
         self.go_end_cells = set()   # work order 89: the GO cell and the cells around the END mark seen in any capture of this gate (kept out of the badge comparison)
         self.shocked = tuple(tuple(c) for c in shocked)   # work order 89: the cells that the plan names as shocked (電擊); each must look shocked, the route enters none
-        # Work order 96 (item 1): extra captures (0.25 s apart, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
+        # Work order 96 (item 1): extra captures (one after the other, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
         # is proven shocked although a single capture may hide the lightning or the wash; it still may not be entered and the other checks of _shocked stay.
         self.shocked_series = tuple(shocked_series)
         self.shocked_proven = None   # the cells proven by the series, read once

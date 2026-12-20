@@ -43,7 +43,9 @@ _SOURCES = {}   # placeholder -> the text it replaced in this process (work orde
 def placeholder_name(name, own=False, prefix='Player'):
     """The own player name becomes `Player`. The name of another player becomes `Player` and 3 hex digits of the MD5 of the name:
     one name is one placeholder on every screen (the helper tool matches the rows of two pages by name), different names differ.
-    Raises ValueError when a second, different text gets a placeholder that another text already has (3 hex digits: possible after a regeneration)."""
+    Raises ValueError when a second, different text gets a placeholder that another text already has (3 hex digits: possible after a regeneration).
+    LIMIT: the registry lives in one process. `ocr_cache.regenerate` runs every source test file in its own process, and each one loads a file in which the earlier
+    names are already placeholders, so two names from DIFFERENT test files that share 3 hex digits are not detected. Use a longer hash at the next regeneration."""
     placeholder = prefix if own else prefix + hashlib.md5(name.encode('utf-8')).hexdigest()[:3]
     if not own and _SOURCES.setdefault(placeholder, name) != name:
         raise ValueError(f'placeholder collision: two different texts map to {placeholder}; change the hash length in ocr_scrub.placeholder_name')
@@ -83,7 +85,7 @@ def _x(element):
 
 
 def find_kinds(result):
-    """Return [(index, kind)] of the texts of ONE result that must be replaced. Kinds: uid, uid-name, balance, stamina, souls, stones, own-name, helper-name, guild-name."""
+    """Return [(index, kind)] of the texts of ONE result that must be replaced. Kinds: uid, uid-name, balance, stamina, souls, stones, level, exp, own-name, helper-name, guild-name."""
     found, idx = [], _items(result)
     index_set = set(idx)
     for i in idx:
@@ -135,6 +137,28 @@ def find_kinds(result):
         after_name = i == 1 and 700 < _x(result[i]) < 900 and 0 in index_set and not re.search(r'\d', result[0][1]) and _y(result[0]) < TOP_BAR_Y
         if before_plus or after_name:
             found.append((i, 'stones'))
+    # city / backpack / stage-list top bar, header crops, half-scale frames (work order 100 round 3): under the coin text of the top bar sit the
+    # Magic Stone count (a number 1.4 to 3 text heights lower, same x), and, at the left, the own player level and its percentage.
+    # The anchor is the coin text itself (comma number, y < 130), so a number under a big amount in a stage list is never touched.
+    for i in idx:
+        text = result[i][1].strip()
+        if not BALANCE_RE.match(text) or _y(result[i]) >= TOP_BAR_Y + 30:
+            continue
+        height = max(1.0, result[i][0][2][1] - result[i][0][0][1])
+        scale = height / 35.0
+        for j in idx:
+            if j == i:
+                continue
+            other = result[j][1].strip()
+            dy = _y(result[j]) - _y(result[i])
+            if 1.4 * height <= dy <= 3.0 * height and abs(_x(result[j]) - _x(result[i])) <= 100 * scale and re.fullmatch(r'\d{1,3}', other) \
+                    and not is_placeholder_digits(other):
+                found.append((j, 'stones'))
+            if 100 * scale <= _y(result[j]) <= 200 * scale:
+                if _x(result[j]) <= 140 * scale and re.fullmatch(r'[1-9]\d\d', other) and not is_placeholder_digits(other):
+                    found.append((j, 'level'))
+                if _x(result[j]) <= 340 * scale and re.fullmatch(r'\d{1,3}%', other) and not is_placeholder_digits(other):
+                    found.append((j, 'exp'))
     # helper list rows (朋友 / 公會成員 + Lv): the owner name is the left-band text just under the relation text; an
     # official helper row has no such relation text and its name is a card name (game content), so it stays
     for i in idx:
@@ -164,7 +188,7 @@ def scrub_result(result):
         text = result[i][1]
         if kind == 'uid':
             result[i][1] = UID_RE.sub(lambda m: m.group(1) + placeholder_digits(len(m.group(2))), text)
-        elif kind in ('balance', 'stamina', 'souls', 'stones'):
+        elif kind in ('balance', 'stamina', 'souls', 'stones', 'level', 'exp'):
             result[i][1] = _digits_to_placeholder(text)
         else:
             result[i][1] = placeholder_name(text, own=(kind == 'own-name'), prefix='Guild' if kind == 'guild-name' else 'Player')

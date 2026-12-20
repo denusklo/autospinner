@@ -248,6 +248,35 @@ class NegativeControls(unittest.TestCase):
         box = lambda text, x, y: [[[x, y], [x + 50, y], [x + 50, y + 30], [x, y + 30]], text, 0.9]
         self.assertIn('stones', ocr_scrub.pending_kinds({'k': [box('47', 150, 46), box('+', 254, 52)]}))
 
+    def test_own_counts_under_the_coin_text_of_each_top_bar_layout_are_scrubbed(self):
+        """Work order 100 round 3: city / backpack / stage-list top bar (full scale), header crop (count under the coin text), half-scale frame."""
+        def box(text, x, y, h):
+            return [[[x, y], [x + 4 * h, y], [x + 4 * h, y + h], [x, y + h]], text, 0.9]
+        amount = '987,' + '654,' + '321'
+        layouts = {
+            'full': [box('Nm', 178, 62, 35), box(amount, 747, 69, 35), box('377', 81, 137, 35), box('63%', 257, 136, 35), box('47', 742, 143, 35)],
+            'crop': [box(amount, 102, 36, 34), box('47', 96, 108, 34)],
+            'half': [box('Nm', 89, 31, 19), box(amount, 373, 34, 19), box('377', 41, 69, 19), box('47', 372, 72, 19)],
+        }
+        for name, result in layouts.items():
+            with self.subTest(layout=name):
+                found = ocr_scrub.pending_kinds({'k': result})
+                self.assertIn('stones', found)
+                self.assertIn('balance', found)
+                scrubbed = json.loads(json.dumps(result))
+                ocr_scrub.scrub_cache({'k': scrubbed})
+                self.assertEqual(ocr_scrub.pending_kinds({'k': scrubbed}), {})
+                texts = [e[1] for e in scrubbed]
+                for real in ('47', '377', '63%', amount):
+                    self.assertNotIn(real, texts)
+        self.assertIn('level', ocr_scrub.pending_kinds({'k': layouts['full']}))
+        self.assertIn('exp', ocr_scrub.pending_kinds({'k': layouts['full']}))
+
+    def test_a_number_under_an_amount_that_is_not_in_the_top_bar_stays(self):
+        box = lambda text, x, y: [[[x, y], [x + 140, y], [x + 140, y + 35], [x, y + 35]], text, 0.9]
+        stage_list_row = [box('Title', 100, 273), box('123,456,780', 740, 480), box('46', 742, 555)]
+        self.assertEqual(ocr_scrub.pending_kinds({'k': stage_list_row}), {})
+
     def test_a_regeneration_run_sees_the_scrubbed_text(self):
         """Work order 100 round 2: with OCR_CACHE_WRITE the engine returns the same (scrubbed) text that a replay run reads from the file."""
         import numpy

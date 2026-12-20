@@ -810,8 +810,24 @@ class HeldFile(unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
         self.assertFalse(folder.exists())
 
-    def test_the_learn_base_uses_it(self):
-        self.assertIn('self.addCleanup(remove_tree, self.data)', Path(__file__).read_text(encoding='utf-8'))
+    def test_the_learn_base_removes_its_folder_through_remove_tree(self):
+        calls = []
+        real = remove_tree
+
+        class Probe(Base):
+            def test_probe(self):
+                calls.append(self.data)
+                (self.data / 'marker.txt').write_text('x')
+
+        def spy(path, *args, **kwargs):
+            calls.append(('removed', Path(path)))
+            return real(path, *args, **kwargs)
+        with patch.object(sys.modules[__name__], 'remove_tree', spy):
+            result = unittest.TextTestRunner(stream=__import__('io').StringIO()).run(unittest.defaultTestLoader.loadTestsFromTestCase(Probe))
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+        folder = calls[0]
+        self.assertIn(('removed', folder), calls)
+        self.assertFalse(folder.exists())
 
 
 if __name__ == '__main__':

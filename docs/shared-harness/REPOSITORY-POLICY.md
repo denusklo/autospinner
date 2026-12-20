@@ -47,6 +47,7 @@ When a native adapter conflicts with this policy, follow this policy, stop any c
 - Harness-only work must not modify application source, tests, generated phone/browser evidence, dependencies, production state, or global configuration.
 - Before you edit an existing harness file, compare its index and working tree versions with `HEAD`. If both match, Git history holds the previous version. No sibling backup is necessary. Treat an existing file absent from `HEAD` as uncommitted.
 - For uncommitted changes without an approved commit, first make one untouched sibling `.bak.YYYYMMDD-HHMMSS` copy. If the user explicitly requests a commit instead, make sure it contains the previous version before you edit. Approval alone does not save a version. Files you create in this session do not require backups in this session.
+- Never end a process by image name or by a pattern that can match another agent (`taskkill /IM`, `pkill`, `killall`, `Stop-Process -Name`, `wmic ... delete` by name). End only a process ID that you started in this session, after you read its command line. A hung test waits for its own time limit. On 2026-12-20 one such kill ended every agent session on the machine (issue #69). An adapter may add a refusal (the Codex pre-tool hook does).
 - Do not commit unless the User explicitly requests a commit. Approval to edit policy does not grant commit authority.
 
 ## 4. Shared task lifecycle

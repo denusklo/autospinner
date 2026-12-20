@@ -1,0 +1,165 @@
+"""Tests of check_test_classes.py (work order 99, part D): a test class that starts after the call of unittest.main() is an error.
+
+No device, no network. Run: python docs/shared-harness/test_check_test_classes.py
+"""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import check_test_classes as chk  # noqa: E402
+
+ROOT = HERE.parents[1]
+CHECKER = HERE / 'check_test_classes.py'
+
+
+def src(*lines):
+    return '\n'.join(lines) + '\n'
+
+
+AFTER = src(
+    'import unittest',
+    '',
+    'class A(unittest.TestCase):',
+    '    def test_a(self):',
+    '        pass',
+    '',
+    "if __name__ == '__main__':",
+    '    unittest.main()',
+    '',
+    'class B(unittest.TestCase):',
+    '    def test_b(self):',
+    '        pass',
+)
+
+BEFORE = src(
+    'import unittest',
+    '',
+    'class A(unittest.TestCase):',
+    '    def test_a(self):',
+    '        pass',
+    '',
+    'class B(unittest.TestCase):',
+    '    def test_b(self):',
+    '        pass',
+    '',
+    "if __name__ == '__main__':",
+    '    unittest.main()',
+)
+
+
+class Findings(unittest.TestCase):
+    def test_a_class_after_main_is_an_error_with_its_line(self):
+        found = chk.check_source(AFTER)
+        self.assertEqual(len(found), 1)
+        line, message = found[0]
+        self.assertEqual(line, 10)
+        self.assertIn('class B', message)
+        self.assertIn('unittest.main() at line 8', message)
+
+    def test_a_class_before_main_is_fine(self):
+        self.assertEqual(chk.check_source(BEFORE), [])
+
+    def test_main_in_a_string_a_comment_or_a_docstring_is_no_call(self):
+        text = src(
+            '"""Run it with unittest.main() at the end."""',
+            'import unittest',
+            "NOTE = 'unittest.main()'",
+            '# unittest.main()',
+            'class A(unittest.TestCase):',
+            '    def test_a(self):',
+            '        pass',
+            '',
+            "TEXT = '''",
+            'unittest.main()',
+            "'''",
+            '',
+            'class B(unittest.TestCase):',
+            '    def test_b(self):',
+            '        pass',
+        )
+        self.assertEqual(chk.check_source(text), [])
+
+    def test_no_main_at_all_is_fine(self):
+        text = src('import unittest', '', 'class A(unittest.TestCase):', '    def test_a(self):', '        pass')
+        self.assertEqual(chk.check_source(text), [])
+
+    def test_other_spellings_of_main_count(self):
+        aliased = AFTER.replace('import unittest', 'import unittest as ut').replace('unittest.TestCase', 'ut.TestCase').replace('unittest.main()', 'ut.main()')
+        self.assertEqual([line for line, _ in chk.check_source(aliased)], [10])
+        direct = AFTER.replace('import unittest', 'import unittest\nfrom unittest import main').replace('    unittest.main()', '    main()')
+        self.assertEqual([line for line, _ in chk.check_source(direct)], [11])
+
+    def test_main_inside_a_function_is_not_the_end_of_the_file(self):
+        text = src(
+            'import unittest',
+            '',
+            'def run():',
+            '    unittest.main()',
+            '',
+            'class A(unittest.TestCase):',
+            '    def test_a(self):',
+            '        pass',
+            '',
+            'run()',
+        )
+        self.assertEqual(chk.check_source(text), [])
+
+    def test_a_helper_class_after_main_is_not_a_test_class(self):
+        text = AFTER.replace('class B(unittest.TestCase):\n    def test_b(self):', 'class Helper:\n    def run(self):')
+        self.assertEqual(chk.check_source(text), [])
+
+    def test_a_test_class_is_found_by_name_or_by_method_too(self):
+        by_name = AFTER.replace('class B(unittest.TestCase):', 'class TestB(Base):')
+        self.assertEqual([line for line, _ in chk.check_source(by_name)], [10])
+        by_method = AFTER.replace('class B(unittest.TestCase):', 'class B(Base):')
+        self.assertEqual([line for line, _ in chk.check_source(by_method)], [10])
+
+    def test_a_file_that_cannot_be_parsed_is_a_finding(self):
+        found = chk.check_source('def broken(:\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn('cannot parse', found[0][1])
+
+
+class CommandLine(unittest.TestCase):
+    def run_checker(self, *args):
+        return subprocess.run([sys.executable, '-B', str(CHECKER), *args], capture_output=True, encoding='utf-8')
+
+    def test_exit_codes_and_the_line_with_file_and_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / 'test_bad.py'
+            good = Path(tmp) / 'test_good.py'
+            bad.write_text(AFTER, encoding='utf-8')
+            good.write_text(BEFORE, encoding='utf-8')
+            run = self.run_checker(str(bad), str(good))
+            self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+            self.assertIn(f'{bad}:10: test class B starts after unittest.main() at line 8', run.stdout)
+            self.assertIn('TEST_CLASS_ORDER FAIL: 1 finding(s) in 2 file(s)', run.stdout)
+            run = self.run_checker(str(good))
+            self.assertEqual((run.returncode, run.stdout.strip().split(':')[0]), (0, 'TEST_CLASS_ORDER PASS'))
+            self.assertEqual(self.run_checker('--bogus').returncode, 2)
+
+    def test_the_root_scan_skips_screenshots_and_venv_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'phone' / 'screenshots').mkdir(parents=True)
+            (Path(tmp) / '.venv').mkdir()
+            (Path(tmp) / 'pkg').mkdir()
+            (Path(tmp) / 'phone' / 'screenshots' / 'test_x.py').write_text(AFTER, encoding='utf-8')
+            (Path(tmp) / '.venv' / 'test_y.py').write_text(AFTER, encoding='utf-8')
+            (Path(tmp) / 'pkg' / 'test_ok.py').write_text(BEFORE, encoding='utf-8')
+            run = self.run_checker('--root', tmp)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('1 file(s)', run.stdout)
+            (Path(tmp) / 'pkg' / 'test_late.py').write_text(AFTER, encoding='utf-8')
+            self.assertEqual(self.run_checker('--root', tmp).returncode, 1)
+
+    def test_this_repository_has_no_test_class_after_main(self):
+        run = self.run_checker('--root', str(ROOT))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

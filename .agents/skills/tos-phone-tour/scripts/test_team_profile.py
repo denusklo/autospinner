@@ -606,10 +606,6 @@ class Index(unittest.TestCase):
                 tp.for_tools('newcomer')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class Engine89(unittest.TestCase):
     """Work order 89: the engine block of 1-29 holds the phone facts (replay: the numbers are those of PHONE-HEART-REPORT, GODS-NIGHT-REPORT, DIVA-HELL-REPORT)."""
     def test_engine_of_1_29(self):
@@ -618,11 +614,11 @@ class Engine89(unittest.TestCase):
         self.assertEqual(e['attackers']['columns'], [0, 1, 5])
         self.assertEqual((e['touch']['gain_per_step'], e['touch']['first_batch_gain'], e['touch']['steps_per_move'], e['touch']['status']), (3, 8, 120, 'phone-proven'))
         self.assertTrue(e['launch']['a_tap_may_miss'] and e['launch']['resets_member'])
-        self.assertEqual([a['name'] for a in e['proven_actives']], ['鏖殺公', '冰結傀儡', '聖潔約會', '數據解析'])
+        self.assertEqual([a['name'] for a in e['proven_actives']], ['鏖殺公', '冰結傀儡', '聖潔約會', '數據解析', '最後之劍'])   # work order 99: the 5th was added by 8ba35ea (the class had never run: it stood below unittest.main())
         self.assertIn('GO/END marks', e['proven_actives'][0]['does_not_remove'])
         self.assertEqual([m['card'] for m in p['members']], [11328, 11329, 11323, 11325])
         self.assertEqual(p['helper']['accept'], [11327])
-        self.assertEqual([r['outcome'] for r in p['results']], ['cleared', 'cleared'])
+        self.assertEqual([r['outcome'] for r in p['results']], ['cleared', 'cleared', 'cleared'])   # work order 99: a third clear was added later; the class had never run
         self.assertIn(2305170, [h['value'] for h in p['battle_hp']])
         self.assertFalse(any(a['never_cast_live'] for a in p['actives'] if a['member'] != '五河琴里'))
 
@@ -636,3 +632,7 @@ class Engine89(unittest.TestCase):
         path.write_text(json.dumps(d), encoding='utf-8')
         with self.assertRaises(ValueError):
             tp.load(path)
+
+
+if __name__ == '__main__':
+    unittest.main()

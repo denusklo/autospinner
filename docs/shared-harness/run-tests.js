@@ -21,6 +21,8 @@ again: `TIME` (a real failure, a hang). In --full (the merge check) a SLOW file 
 Scheduling (work order 60): the longest files start first (longest-processing-time order from docs/shared-harness/test-timings.json,
 seconds per file on an idle machine; unknown files count as 5 s). Without it the last alphabetical file (test_turn.py) started last and
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
+Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group and the group is ended). It prints one `TIMEOUT file: ...` line that says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
+Test classes (work order 99): before any run the runner checks every test_*.py file with docs/shared-harness/check_test_classes.py. A test class that starts after the module-level call of unittest.main() never runs: the run stops with exit 2, `RUN_TESTS ERROR: ...` and the file and line.
 Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
@@ -172,13 +174,19 @@ function runOne(job, timeoutMs, options = {}) {
       reportFile = path.join(os.tmpdir(), `run-tests-cpu-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
       spawnJob = cpuWrap(job, reportFile);
     }
-    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env: testEnv() });
+    // Outside Windows the child leads its own process group, so that a timeout can end the group (its descendants) by the group ID, never by name.
+    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env: testEnv(), detached: process.platform !== 'win32' });
     setPriority(child.pid, options.priority);
     let output = '';
     let timedOut = false;
+    let killNote = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });
-    const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killNote = killTree(child);
+      console.log(`TIMEOUT ${job.file}: no result after ${Math.round(timeoutMs / 1000)} s; ${killNote}`);
+    }, timeoutMs);
     const cpuSeconds = () => {
       if (!reportFile) return undefined;
       try { return JSON.parse(fs.readFileSync(reportFile, 'utf8')).cpu; } catch (_) { return undefined; } finally { try { fs.unlinkSync(reportFile); } catch (_) { /* none */ } }
@@ -186,17 +194,35 @@ function runOne(job, timeoutMs, options = {}) {
     child.on('error', error => { clearTimeout(timer); resolve({ ...job, code: 127, ms: Date.now() - started, output: String(error) }); });
     child.on('close', code => {
       clearTimeout(timer);
-      resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, cpu: cpuSeconds() });
+      if (killNote) output += `\nRUN_TESTS: ${killNote}\n`;
+      resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, killNote, cpu: cpuSeconds() });
     });
   });
 }
 
 // A killed wrapper or launcher must not leave its children running (they would keep the CPU and the next run would be slow).
+// Work order 99 (issue #69): only the process tree of THIS child, by process ID. Never by image name or pattern: on 2026-12-20 a kill of every process with the
+// image name of the JavaScript runtime ended every agent session on the machine. Returns the sentence that goes into the output.
 function killTree(child) {
+  const pid = child.pid;
   if (process.platform === 'win32') {
-    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); return; } catch (_) { /* fall back */ }
+    try {
+      const done = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      if (done.status === 0) return `ended the process tree of its own child (PID ${pid} and its descendants, taskkill /PID ${pid} /T /F); no process was ended by image name`;
+      try { child.kill(); } catch (_) { /* gone */ }
+      return `taskkill /PID ${pid} /T /F failed (exit ${done.status}); ended only its own child PID ${pid}, descendants may remain; no process was ended by image name`;
+    } catch (error) {
+      try { child.kill(); } catch (_) { /* gone */ }
+      return `taskkill could not run (${error.message}); ended only its own child PID ${pid}; no process was ended by image name`;
+    }
   }
-  try { child.kill(); } catch (_) { /* gone */ }
+  try {
+    process.kill(-pid, 'SIGKILL');   // the child leads its own process group (spawn detached): the group ID is the child's PID
+    return `ended the process group of its own child (group ${pid}, its descendants included, by process ID); no process was ended by name`;
+  } catch (_) {
+    try { child.kill('SIGKILL'); } catch (_) { /* gone */ }
+    return `ended only its own child PID ${pid} (its process group could not be ended); no process was ended by name`;
+  }
 }
 
 async function runAll(jobs, concurrency, limitOf, options = {}) {
@@ -226,10 +252,20 @@ async function retryTimeouts(results, limitOf, options = {}) {
     if (!retryable(first)) continue;
     const again = await runOne(first, limitOf(first) * 1000, options);
     results[index] = again.code === 0
-      ? { ...again, slow: true, firstMs: first.ms, firstTimedOut: first.timedOut }
-      : { ...again, firstMs: first.ms, firstTimedOut: first.timedOut };
+      ? { ...again, slow: true, firstMs: first.ms, firstTimedOut: first.timedOut, firstKillNote: first.killNote }
+      : { ...again, firstMs: first.ms, firstTimedOut: first.timedOut, firstKillNote: first.killNote };
   }
   return results;
+}
+
+// Work order 99, part D: a test class below the module-level unittest.main() never runs (reviews found whole files that were green and tested nothing).
+// check_test_classes.py reads every test_*.py file with `ast`; this returns the text of the findings, or '' when there are none.
+function checkTestClasses() {
+  const script = path.join(__dirname, 'check_test_classes.py');
+  const done = spawnSync(pythonCommand(), ['-B', script, '--root', ROOT], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+  if (done.status === 0) return '';
+  if (done.status === 1) return `a test class starts after unittest.main() (it never runs); move the class above the main block:\n${String(done.stdout).trim()}`;
+  return `check_test_classes.py could not run (exit ${done.status}): ${String(done.stderr || done.error || '').trim().slice(-400)}`;
 }
 
 function machineTimes() {
@@ -247,7 +283,7 @@ function statusOf(r) {
 
 function table(results, wallMs, extra = {}) {
   const rows = results.slice().sort((a, b) => b.ms - a.ms);
-  const line = r => `${statusOf(r)} ${(r.ms / 1000).toFixed(1).padStart(6)} s  exit ${String(r.code).padEnd(3)} ${r.file}${r.slow ? `  (SLOW (machine busy): ${r.firstTimedOut ? 'timed out' : 'a time limit inside the test ran out'} after ${(r.firstMs / 1000).toFixed(0)} s, passed alone)` : ''}`;
+  const line = r => `${statusOf(r)} ${(r.ms / 1000).toFixed(1).padStart(6)} s  exit ${String(r.code).padEnd(3)} ${r.file}${r.slow ? `  (SLOW (machine busy): ${r.firstTimedOut ? 'timed out' : 'a time limit inside the test ran out'} after ${(r.firstMs / 1000).toFixed(0)} s, passed alone)` : ''}${r.killNote || r.firstKillNote ? `  [timeout: ${r.killNote || r.firstKillNote}]` : ''}`;
   const failed = rows.filter(r => r.code !== 0);
   const sum = rows.reduce((s, r) => s + r.ms, 0);
   const lines = rows.map(r => `${line(r)}${typeof r.cpu === 'number' ? `  cpu ${r.cpu.toFixed(1)} s` : ''}`);
@@ -486,6 +522,8 @@ async function main() {
     return 0;
   }
   const arg = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+  const order = checkTestClasses();
+  if (order) { console.error(`RUN_TESTS ERROR: ${order}`); return 2; }
   const changedMode = argv.includes('--changed');
   const full = argv.includes('--full') || (changedMode && !argv.includes('--fast'));
   const files = discover();
@@ -536,5 +574,5 @@ async function main() {
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
   discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
-  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
+  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, killTree, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

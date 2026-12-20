@@ -4,6 +4,8 @@ Purpose: Builder worktrees (AGENTS.md "Builders work in a separate copy"): creat
 Usage: node docs/shared-harness/worktree.js create ORDER   git worktree add <main>-wt/ORDER -b wo/ORDER master
        node docs/shared-harness/worktree.js check ORDER    fail (exit 1) on any junction or symlink inside the worktree
        node docs/shared-harness/worktree.js merge ORDER [--fixes N]   commander only: refuse a dirty main folder, merge wo/ORDER with --no-ff, then run harness-check.js --full as the watched job merge-ORDER (watch-job.js, work order 94)
+                                                       Work order 99: when the merged change touches a solver or reader file (solver-files.js: the require graph of phone/autospin.js, the shadow reader and its imports, the floor of AGENTS.md),
+                                                       the same watched job runs regen-test-caches.js FIRST (merge-check.js --regen), prints which cache files changed and tells the commander to commit them. It never commits them.
                                                        --fixes N adds the line `Fixes #N` to the merge commit message (the order's GitHub issue; the push closes it)
        node docs/shared-harness/worktree.js remove ORDER   run check, then `git worktree remove` (never forced; git itself refuses a dirty worktree)
 Options: --repo PATH (any path inside the repository; default: this script's repository), --base BRANCH (default master),
@@ -17,6 +19,7 @@ Nothing here touches the phone. A merge conflict is aborted (git merge --abort) 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { touchedSolverFiles } = require('./solver-files.js');
 
 class Refused extends Error {}
 
@@ -98,6 +101,7 @@ function merge(repo, order, base, ignoreUntracked, fixes) {
   const links = fs.existsSync(dir) ? findLinks(dir) : [];
   if (links.length) throw new Refused(`the worktree ${dir} holds ${links.length} junction(s) or symlink(s); nothing merged:\n  ${links.join('\n  ')}`);
   const message = ['-m', `Merge ${branch}`, ...(fixes ? ['-m', `Fixes #${fixes}`] : [])];
+  const before = git(main, ['rev-parse', 'HEAD']).stdout.trim();
   const done = git(main, ['merge', '--no-ff', ...message, branch], { allowFail: true });
   if (done.status !== 0) {
     git(main, ['merge', '--abort'], { allowFail: true });
@@ -110,12 +114,19 @@ function merge(repo, order, base, ignoreUntracked, fixes) {
   // After the merges of orders 90, 91 and 92 the check ended unseen.
   const watch = path.join(__dirname, 'watch-job.js');
   if (!fs.existsSync(watch)) throw new Refused(`merged, but ${watch} is missing: run the full check by hand`);
-  const result = spawnSync(process.execPath, [watch, `merge-${order}`, '--', process.execPath, harness, '--full'], { cwd: main, stdio: 'inherit' });
+  // Work order 99 (part C): a merge that changes a solver or reader file makes the cached solver output stale (strict mode: 6 test files fail on a stale key).
+  // The regeneration runs in the same watched job, before the full check; the caches are NOT committed (the commander does that).
+  const touched = touchedSolverFiles(main, git(main, ['diff', '--name-only', '--no-renames', before, 'HEAD']).stdout.split(/\r?\n/).filter(Boolean));
+  const command = touched.length
+    ? [process.execPath, path.join(__dirname, 'merge-check.js'), '--main', main, '--regen']
+    : [process.execPath, harness, '--full'];
+  if (touched.length) console.log(`the merge touches ${touched.length} solver or reader file(s) (${touched.slice(0, 5).join(', ')}${touched.length > 5 ? ', ...' : ''}): regen-test-caches.js runs first, inside the watched job merge-${order}; the changed cache files are NOT committed: the commander commits them`);
+  const result = spawnSync(process.execPath, [watch, `merge-${order}`, '--', ...command], { cwd: main, stdio: 'inherit' });
   if (result.status !== 0) {
-    console.error(`harness-check.js --full FAILED (exit ${result.status}) after the merge; the merge commit stays: fix forward or revert it by hand`);
+    console.error(`${touched.length ? 'regen-test-caches.js and ' : ''}harness-check.js --full FAILED (exit ${result.status}) after the merge; the merge commit stays: fix forward or revert it by hand`);
     return 1;
   }
-  console.log('harness-check.js --full passed');
+  console.log(`${touched.length ? 'regen-test-caches.js ran (commit the changed cache files that it listed) and ' : ''}harness-check.js --full passed`);
   return 0;
 }
 

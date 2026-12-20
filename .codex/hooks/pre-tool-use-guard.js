@@ -1,6 +1,6 @@
 /*
 Status: COMPLETE
-Purpose: Deny detectable out-of-repository writes, traversal, hook disabling, and high-risk commands.
+Purpose: Deny detectable out-of-repository writes, traversal, hook disabling, high-risk commands, and any kill of a process by image name or pattern (work order 99).
 Readers: Codex hook runtime, harness maintainers, and reviewers.
 Source of truth: this file and .codex/hooks.json.
 Related: test-hooks.js.
@@ -36,6 +36,23 @@ const HIGH_RISK = [
   ['mandatory control content modification', /(?:\b(?:set-content|add-content|out-file|remove-item|move-item|copy-item|rename-item|cp|mv|rm|del|erase|copy|move|xcopy|robocopy)\b[^\r\n;&|]*|>{1,2}\s*[^\r\n;&|]*)(?:\.codex[\\/](?:config\.toml|hooks(?:\.json|[\\/])))/i],
   ['filesystem permission change', /\b(?:set-acl|icacls|takeown|chmod|chown)\b/i]
 ];
+
+// Work order 99 (issue #69). On 2026-12-20 a builder ended every process with the image name of the JavaScript runtime and with it every agent session on the
+// machine. An agent ends only a process ID that it started in this session, after reading its command line; never by image name or by a pattern that can match
+// another agent. The text of the whole command is checked, so a command that only talks about these words (an echo, a grep) is refused too: a known false positive.
+const NOT_BY_ID = '(?![^\\r\\n]*\\bprocessid\\s*=)';
+const KILL_BY_NAME = [
+  ['taskkill by image name (/IM)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)[/\\-]{1,2}im\b/i],
+  ['taskkill by filter (/FI)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)[/\\-]{1,2}fi\b/i],
+  ['pkill or killall (they match by name or pattern)', /\b(?:pkill|killall)(?:\.exe)?\b/i],
+  ['kill of a pgrep, pidof or ps result', /\bkill\b[^\r\n;&|]*(?:\$\(|`)\s*(?:pgrep|pidof|ps)\b/i],
+  ['kill of a pgrep or pidof pipe', /\b(?:pgrep|pidof)\b[^\r\n]*\|\s*xargs\b[^\r\n]*\bkill\b/i],
+  ['Stop-Process by name (-Name)', /\b(?:stop-process|spps)\b[^\r\n;&|]*\s-n(?:a(?:m(?:e)?)?)?\b/i],
+  ['Get-Process by name piped to Stop-Process', /\b(?:get-process|gps)\b(?![^\r\n]*\s-id\b)[^\r\n]*\|[^\r\n]*\b(?:stop-process|spps|kill)\b/i],
+  ['wmic process delete or terminate by condition', new RegExp(`\\bwmic\\b[^\\r\\n]*\\bwhere\\b${NOT_BY_ID}[^\\r\\n]*\\b(?:delete|call\\s+terminate)\\b`, 'i')],
+  ['CIM or WMI process terminate by condition', new RegExp(`\\b(?:get-ciminstance|get-wmiobject|gcim|gwmi)\\b[^\\r\\n]*\\bwin32_process\\b${NOT_BY_ID}[^\\r\\n]*\\b(?:remove-ciminstance|remove-wmiobject|invoke-cimmethod|invoke-wmimethod|terminate)\\b`, 'i')]
+];
+const KILL_CORRECTIVE = 'kill only a process ID that you started in this session, after reading its command line (for example taskkill /PID n /T /F or kill n); a hung test waits for its own time limit';
 
 const WRITE_INTENT = /\b(?:set-content|add-content|out-file|new-item|remove-item|move-item|copy-item|rename-item|mkdir|touch|tee|cp|mv|rm|rmdir|del|erase|copy|move|xcopy|robocopy|mklink|ln|sed\s+-i|perl\s+-pi|git\s+(?:add|commit|merge|rebase|cherry-pick|tag)|npm\s+(?:install|i|update|upgrade)|pnpm\s+(?:add|install|update)|yarn\s+(?:add|install|upgrade))\b|(?:^|[\s)])>{1,2}(?!=)/i;
 const HOME_REFERENCE = /(?:\$env:(?:userprofile|home)|%userprofile%|%home%|\$home\b|~[\\/])/i;
@@ -199,6 +216,9 @@ function evaluatePatch(command, cwd) {
 }
 
 function evaluateShell(command, cwd) {
+  for (const [label, pattern] of KILL_BY_NAME) {
+    if (pattern.test(command)) return denial(`${label} is never allowed (a process is ended by its process ID only; issue 69)`, KILL_CORRECTIVE);
+  }
   for (const [label, pattern] of HIGH_RISK) {
     if (pattern.test(command)) {
       return denial(`${label} requires explicit User control`, 'stop and ask the User for the exact approved operation or use a non-destructive diagnostic');
@@ -276,4 +296,4 @@ function run() {
 
 if (require.main === module) run();
 
-module.exports = { ROOT, denial, evaluate, evaluatePatch, evaluateShell, toWindowsPath, hasTraversal, isInsideRoot };
+module.exports = { ROOT, KILL_BY_NAME, denial, evaluate, evaluatePatch, evaluateShell, toWindowsPath, hasTraversal, isInsideRoot };

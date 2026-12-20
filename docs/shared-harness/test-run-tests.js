@@ -3,6 +3,7 @@ Status: COMPLETE
 Purpose: Tests of run-tests.js (work order 78): job default, priority of the child processes, per-file limits, timeout classes
 (SLOW (machine busy) against TIME against FAIL), and the --changed selection on a temporary repository. No phone, no network.
 Usage: node docs/shared-harness/test-run-tests.js
+Work order 99 adds: the timeout cleanup of the own process tree (issue #69) and the check for a test class after unittest.main().
 */
 'use strict';
 
@@ -105,6 +106,85 @@ test('timeout classes: busy machine = SLOW (green), real hang = TIME, error exit
   assert.match(text, /FAIL .*broken/);
   assert.match(text, /SLOW \(machine busy\): 1 file\(s\)/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- Work order 99 (issue #69): a timeout ends the process tree of the runner's own child, never a process by image name ----------------------
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+async function waitUntil(condition, limitMs = 15000) {   // waits for a state, not for a time: the loop ends as soon as the condition is true
+  const end = Date.now() + limitMs;
+  while (Date.now() < end) { if (condition()) return true; await new Promise(resolve => setTimeout(resolve, 100)); }
+  return condition();
+}
+
+test('issue 69: a timeout ends the hanging child AND its grandchild by process ID; an unrelated process of the same image survives', async () => {
+  const dir = tempDir('rt-kill-');
+  const pidFile = path.join(dir, 'grandchild.pid');
+  // detached: libuv puts a plain child in a job object of its parent that ends it when the parent dies; a Python child or a detached one is not (it is what leaks).
+  const grandchild = "setTimeout(() => {}, 120000)";
+  const hang = `const fs = require('fs'); const { spawn } = require('child_process');`
+    + ` const g = spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore', detached: true });`
+    + ` fs.writeFileSync(${JSON.stringify(pidFile)}, String(g.pid)); setTimeout(() => {}, 120000);`;
+  // An unrelated process with the SAME image name as the hanging child, started by this test and not by the runner.
+  const bystander = require('child_process').spawn(NODE, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+  let childPid = null;
+  let grandchildPid = null;
+  try {
+    assert.ok(bystander.pid, 'the bystander started');
+    const printed = [];
+    const log = console.log;
+    console.log = (...args) => { printed.push(args.join(' ')); };   // the runner prints a TIMEOUT line: catch it
+    let result;
+    try { result = await runner.runOne({ file: 'hang-tree', command: NODE, args: ['-e', hang] }, 8000, { priority: 0 }); } finally { console.log = log; }
+    assert.ok(result.timedOut, 'the file timed out');
+    assert.ok(fs.existsSync(pidFile), 'the child started its grandchild before the timeout (a very busy machine can fail this: run again)');
+    grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    childPid = Number((/PID (\d+)/.exec(result.killNote) || [])[1]);
+    assert.ok(grandchildPid > 0 && childPid > 0 && childPid !== grandchildPid, `pids ${childPid} ${grandchildPid}`);
+    assert.ok(await waitUntil(() => !alive(childPid)), 'the hanging child is gone');
+    assert.ok(await waitUntil(() => !alive(grandchildPid)), 'its grandchild is gone');
+    assert.ok(alive(bystander.pid), 'the unrelated process of the same image name is still alive');
+    // The runner says what it did, in its output line and in the result.
+    assert.match(result.killNote, /process tree of its own child/);
+    assert.match(result.killNote, /no process was ended by (image )?name/);
+    assert.match(result.output, /RUN_TESTS: ended the process (tree|group) of its own child/);
+    assert.ok(printed.some(line => /^TIMEOUT hang-tree: .*its own child/.test(line)), printed.join('|'));
+    assert.match(runner.table([result], 1000, {}), /\[timeout: ended the process tree of its own child/);
+  } finally {
+    // Only processes that this test started, by their own process ID.
+    for (const pid of [bystander.pid, grandchildPid, childPid]) if (pid && alive(pid)) { try { process.kill(pid); } catch (_) { /* gone */ } }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('issue 69: the runner and its tests never end a process by image name or by a pattern', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8');
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  assert.doesNotMatch(code, /\/IM\b/i, 'no taskkill /IM');
+  assert.doesNotMatch(code, /\b(pkill|killall)\b/i);
+  assert.doesNotMatch(code, /Stop-Process/i);
+  assert.doesNotMatch(code, /\bwmic\b/i);
+  assert.match(code, /'\/PID'/, 'taskkill takes a process ID');
+});
+
+test('part D: the runner stops with exit 2 and names file and line when a test class starts after unittest.main()', () => {
+  const dir = tempDir('rt-classes-');
+  const shared = path.join(dir, 'docs', 'shared-harness');
+  fs.mkdirSync(shared, { recursive: true });
+  for (const name of ['run-tests.js', 'check_test_classes.py']) fs.copyFileSync(path.join(__dirname, name), path.join(shared, name));
+  const late = 'import unittest\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n\nif __name__ == "__main__":\n    unittest.main()\n\nclass B(unittest.TestCase):\n    def test_b(self):\n        pass\n';
+  const ok = 'import unittest\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n\nif __name__ == "__main__":\n    unittest.main()\n';
+  try {
+    fs.writeFileSync(path.join(dir, 'test_late.py'), late);
+    const bad = spawnSync(NODE, [path.join(shared, 'run-tests.js'), '--list'], { cwd: dir, encoding: 'utf8' });
+    assert.strictEqual(bad.status, 2, bad.stdout + bad.stderr);
+    assert.match(bad.stderr, /^RUN_TESTS ERROR: .*never runs/m);
+    assert.match(bad.stderr, /test_late\.py:10: test class B starts after unittest\.main\(\) at line 8/);
+    fs.writeFileSync(path.join(dir, 'test_late.py'), ok);
+    const good = spawnSync(NODE, [path.join(shared, 'run-tests.js'), '--list'], { cwd: dir, encoding: 'utf8' });
+    assert.strictEqual(good.status, 0, good.stdout + good.stderr);
+    assert.match(good.stdout, /test_late\.py/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.strictEqual(runner.checkTestClasses(), '', 'this repository has no such class');
 });
 
 // ---- --changed on a temporary repository --------------------------------------------------------------------------------------------

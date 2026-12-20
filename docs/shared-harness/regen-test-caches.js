@@ -13,6 +13,7 @@ Runs, one after the other (about 7 minutes for steps 1 to 3 on an idle machine; 
 The keys do not contain the folder of the checkout and ignore line ends, so a cache made in a builder worktree is valid in the main folder.
 The OCR cache (fixtures/ocr-cache.json) changes only with a screenshot, a crop or the model: `python ocr_cache.py --regenerate` (13 minutes).
 Rule after a merge: when master or your branch changes a file of the solver closure, run this script on the merged tree and commit the cache files BEFORE the --full check and the merge.
+Work order 99: `worktree.js merge` runs this script itself (before the full check, in the same watched job) when the merge touches a file of `solver-files.js`; it lists the changed cache files and does NOT commit them: the commander commits them.
 Two branches that both regenerate conflict in the cache JSON: take either side, then run this script again.
 The script runs at normal priority (its searches have wall-clock budgets that fail when starved); REGEN_PRIORITY=low lowers it.
 In a builder worktree the main folder's .venv and local data are used (read only), as in run-tests.js.

@@ -270,10 +270,6 @@ class Resolve(unittest.TestCase):
         self.assertIn('--fetch', out.stdout)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class FuzzyName(unittest.TestCase):
     """Addendum: the card number is the identity; the name is a fuzzy cross-check."""
 
@@ -301,3 +297,7 @@ class FuzzyName(unittest.TestCase):
             self.assertEqual(inv.identify(dict(base, card_id=''), None, False)[1], 'Unreadable card number.')
         with patch.object(inv, 'wiki_for_number', lambda n, c, f: None):
             self.assertIn('No cached wiki entry', inv.identify(base, None, False)[1])
+
+
+if __name__ == '__main__':
+    unittest.main()

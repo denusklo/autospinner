@@ -209,6 +209,7 @@ function killTree(child) {
     try {
       const done = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
       if (done.status === 0) return `ended the process tree of its own child (PID ${pid} and its descendants, taskkill /PID ${pid} /T /F); no process was ended by image name`;
+      if (done.status === 128) return `its own child PID ${pid} had already ended when taskkill /PID ${pid} /T /F ran (exit 128: no such process); no process was ended by image name`;   // it ended in the same moment as the limit
       try { child.kill(); } catch (_) { /* gone */ }
       return `taskkill /PID ${pid} /T /F failed (exit ${done.status}); ended only its own child PID ${pid}, descendants may remain; no process was ended by image name`;
     } catch (error) {

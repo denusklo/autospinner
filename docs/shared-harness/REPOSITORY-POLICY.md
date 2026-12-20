@@ -95,7 +95,7 @@ Capability tiers describe responsibility. Each runtime adapter owns concrete mod
 
 For the pi reviewer and every delegated pi pane, verify the subscription provider, model, and thinking level before sending a brief. Follow the [pi session procedure](../../AGENTS.md#verification-and-independent-review). The native Codex and Claude routes do not change.
 
-Every work order includes goal/background, exact scope/exclusions, acceptance criteria, commands, retry state, stop conditions, and a bounded reporting format.
+Every work order includes goal/background, exact scope/exclusions, acceptance criteria, commands, retry state, stop conditions, and a bounded reporting format. Every work order and delegation prompt also repeats the rule of section 3 against ending a process by image name or pattern.
 
 ## 6. Retry and escalation
 

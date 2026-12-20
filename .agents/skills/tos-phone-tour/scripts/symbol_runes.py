@@ -387,3 +387,28 @@ def decide_badge(frame, cell, candidates):
     A symbol that names a colour outside the candidates is a disagreement with the hue vote: None (the cell stays unsure)."""
     name, sim, margin = read_symbol(frame, *cell)
     return name if name in set(candidates) else None
+
+
+def describe(frame):
+    """Lines that say what the symbol reader makes of a 540x1170 frame: 'black-and-white', 'dragon' or 'neither', then the 5 rows (a letter per cell; `-` no answer, `!` conflict, `p` the pair rule said no)."""
+    mono = monochrome_board(frame)
+    if mono is not None:
+        rows = [''.join(NAME_LETTER[mono[(x, y)][0]] if mono[(x, y)][0] else '-' for x in range(6)) for y in range(5)]
+        return ['kind black-and-white', 'rows ' + ' '.join(rows), f'lowest similarity {min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}',
+                'every cell reads' if all(v[0] for v in mono.values()) else 'NOT every cell reads: the board is refused']
+    glow = dragon_board(frame)
+    if glow is not None:
+        sign = {'conflict': '!', 'pair': 'p', 'unreadable': '-'}
+        rows = [''.join(NAME_LETTER[glow[(x, y)][0]] if glow[(x, y)][0] else sign[glow[(x, y)][1]] for x in range(6)) for y in range(5)]
+        silhouette = sorted(c for c, (n, how) in glow.items() if how == 'silhouette')
+        return ['kind dragon-enhanced (glow)', 'rows ' + ' '.join(rows), 'by silhouette (needs the typed board to agree): ' + (' '.join(f'{x},{y}' for x, y in silhouette) or 'none'),
+                'every cell reads' if all(v[0] for v in glow.values()) else 'some cells do not read: they stay a question']
+    return ['kind neither: this reader says nothing about the board']
+
+
+if __name__ == '__main__':   # python symbol_runes.py FRAME [FRAME ...]  (reads only: no device, no write)
+    import shock_colour
+    for argument in sys.argv[1:]:
+        print(argument)
+        for line in describe(shock_colour.load(argument)):
+            print('  ' + line)

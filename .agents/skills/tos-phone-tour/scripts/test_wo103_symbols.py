@@ -355,6 +355,14 @@ class GlowFixtures(unittest.TestCase):
         with self.assertRaisesRegex(special_cells.Refused, r'0,0 \(typed f, read Water by silhouette\)'):
             pre._symbol_boards(frame, {(0, 0)})
 
+    def test_describe_says_the_kind_and_the_rows_for_the_checklist(self):
+        text = sr.describe(board_frame(self.boards['m1']))
+        self.assertEqual(text[0], 'kind dragon-enhanced (glow)')
+        self.assertEqual(text[1], 'rows wlfgdh lllddd wlfgdh wlfgdh dddlll')
+        self.assertIn('0,0 0,2 0,3', text[2])
+        self.assertEqual(sr.describe(board_frame(self.boards['e2']))[1], 'rows -lfgdh llldd- -lfgdh -lfgdh -ddlll')
+        self.assertEqual(sr.describe(np.full((1170, 540, 3), (200, 60, 20), np.uint8)), ['kind neither: this reader says nothing about the board'])
+
     def test_the_tool_path_leaves_the_pale_water_a_question(self):
         frame = board_frame(self.boards['m1'])
         exempt, lines, decided = turn.symbol_exempt(frame)

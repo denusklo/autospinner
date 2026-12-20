@@ -134,12 +134,13 @@ def _band_share(a, b, thr=8):
     return round(float(d.mean()) * 100, 3), [round(float(d[i * h:(i + 1) * h].mean()) * 100, 2) for i in range(BANDS)]
 
 
-def probe_kinds(device, say=print, n=10, clock=time.monotonic):
+def probe_kinds(device, say=print, n=10, clock=None):
     """Work order 98, no input. n captures of each kind (png and raw), taken ALTERNATELY (png, raw, png, raw, ...) so that both kinds see the same screen at nearly the same time. For each kind: the seconds
     of every capture, and how many of the n-1 pairs of consecutive captures are 'the same picture' by the rule of the walk (`R.view_equal`, the stable part of the panel, fewer than 0.3 % of the pixels
     differ by more than 24 gray levels). Then the cross-kind diagnosis: the last png frame against the raw frame taken right after it (share of the pixels that differ by more than 8 over the whole
     frame and in 6 horizontal bands, the mean signed colour offset), next to the same measure between two frames of ONE kind: a difference that sits in one band (the HUD orb, the ability bar)
     is an animation, a difference that sits everywhere is the format. The walk never compares frames of two kinds. Returns a dict."""
+    clock = clock or time.monotonic   # looked up at the call: a test replaces `time`
     times, still, last, prev = {'png': [], 'raw': []}, {'png': 0, 'raw': 0}, {}, {}
     pairs = {'png': 0, 'raw': 0}
     for _ in range(n):
@@ -174,7 +175,7 @@ def anchor_lines(frame):
     return screen, why, lines
 
 
-def probe(device, say=print, n=10, clock=time.monotonic):
+def probe(device, say=print, n=10, clock=None):
     """Work order 98: ONE read-only command to run first on the phone (`stage_info.py --probe`). It prints the screen that it sees with the score of every anchor, the capture times and the equality of
     consecutive captures of each kind, the cross-kind diagnosis, and one last line: `READY: ...` (and which --capture to use) or `NOT READY: <every reason>`, so that a stop like the one of 2026-12-20
     (an anchor of 0.838) costs ten seconds and not a session. Sends no input. Returns (ready, kind or None, reasons)."""
@@ -207,7 +208,7 @@ def probe(device, say=print, n=10, clock=time.monotonic):
     return False, None, reasons
 
 
-def probe_capture(device, say=print, n=5, clock=time.monotonic):
+def probe_capture(device, say=print, n=5, clock=None):
     """The probe of work order 97 (`--probe-capture`): the capture part only. Work order 98: the comparison is the one of `probe_kinds` (the old one compared the whole frame of a png capture with a raw capture that was
     taken seven seconds later, and counted an animation as a difference of the format). Returns {mode: [seconds]}."""
     return probe_kinds(device, say, n, clock)['times']

@@ -30,7 +30,7 @@ VARIABLE = {
     'team strip, helper slot, skills, the rows of the team (隊伍資訊)': (0, 375, 1080, 905),
     'ability item icons (the count and the icons change with the account; they sit in the middle of the bar)': (160, 1999, 920, 2090),
     'stage name and its level (text on the black bar, x 190 to 700)': (185, 2086, 700, 2160),
-    'item slots and the turn limit line': (150, 2160, 640, 2330),
+    'item slots and the turn limit line (the first slot starts at x 178)': (170, 2160, 640, 2330),
 }
 
 

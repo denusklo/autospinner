@@ -368,6 +368,11 @@ def needs_check(options, facts, cells):
     evaluated += bool(stops)
     if bad:
         broken.append('the route starts on or passes through cell(s) that may only end the move: ' + ' '.join(f'{x},{y}' for x, y in dict.fromkeys(bad)))
+    if 'no-end-cell' in flags:   # work order 105: the route may not END on these cells
+        no_end = {tuple(map(int, c.split(','))) for c in flags['no-end-cell'].split('+')}
+        evaluated += 1
+        if cells and cells[-1] in no_end:
+            broken.append(f'--no-end-cell={flags["no-end-cell"]} but the route ends on {cells[-1][0]},{cells[-1][1]}')
     if sim is not None:
         combos, matched = sim
         colours = [grid[y][x] for x, y in matched]

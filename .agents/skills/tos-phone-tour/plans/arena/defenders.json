@@ -91,7 +91,7 @@
    ],
    "hand_off": [
     {"case": "spin.sh says shocked_not_seen (the sparks of this capture are too dim: white below 0.26)", "why": "capture again: run the same command again, no move was sent; after a few dim captures in a row the commander plays the move by hand"},
-    {"case": "turn.py (the fast loop) meets a shocked rune, or the solver finds no route (DISSOLVE_LATER_STALL)", "why": "only spin.sh plans and sends a shocked-rune move (work order 90 item 4); turn.py still refuses the cell; for a stall play --first-wave-no X --stop-cell C,R, or the commander's cascade search"}
+    {"case": "turn.py (the fast loop) meets a shocked rune, or the solver finds no route (DISSOLVE_LATER_STALL)", "why": "only spin.sh plans and sends a shocked-rune move (work order 90 item 4); turn.py still refuses the cell; for a stall play --first-wave-no X --stop-cell C,R --no-end-cell C,R (spin.sh; work order 105: without the second flag the route may END on the shocked rune), or the commander's cascade search"}
    ],
    "lessons": [
     "The first batch must have no X group, so the shocked X can only dissolve in a cascade.",

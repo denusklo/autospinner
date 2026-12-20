@@ -71,7 +71,7 @@ The solver settings are in the plan file (`solver`; for W4 and W6 it holds the f
 **W3 悖論創造 ‧ 道羅斯 (1583)** 「首批消除光符石 ⓵ 該回合全隊攻擊力變 0 … 每回合移動符石前，敵人會電擊 3 粒光符石；如有符石被電擊而未被消除時，該回合無法對敵人造成攻擊傷害。被電擊的符石一經觸碰，即時停止移動符石」. 157.2M, DEF 50.4k, init CD 1.
 - **Verdict: UNCERTAIN, leaning unlikely.** The skill move is worth 72M to 156M (typical 100M), a plain move 35M: 157M needs the skill move plus two more, about 3 moves, and the enemy acts every move.
 - **Active:** leader Pandora (CD 6): removes the shocks, makes the board enhanced team colours and Heart, her own ATK x(1 + shocks removed). Without her, no move does damage unless a cascade clears all three shocks: stall.
-- **Touch-ends-move cells:** the 3 shocked Light runes. Use `--stop-cell=C,R+C,R+C,R` (board suffix `s`): the route may END on one and never starts on or passes one. Plan flags: `--first-wave-no l --first-wave-have d --first-combos 5+`.
+- **Touch-ends-move cells:** the 3 shocked Light runes. Use `--stop-cell=C,R+C,R+C,R` (board suffix `s`): the route may END on one and never starts on or passes one (add `--no-end-cell=C,R+C,R+C,R` with the same cells so that it never ends on one either: work order 105, replay-proven only; the plan flags below do not carry it). Plan flags: `--first-wave-no l --first-wave-have d --first-combos 5+`.
 - **Read on entry:** Pandora CD, the 3 shocked cells (fresh frame every move: they change), HP.
 - **Stop:** CD above 0 and HP below 60 percent. Box optional (then `--sealed`).
 

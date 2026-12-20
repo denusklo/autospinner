@@ -108,6 +108,11 @@
  *   node phone/autospin.js --stop-rows 0,4       # work order 61: a touch on a cell of these rows ENDS the move (enemy shot rows).
  *   node phone/autospin.js --stop-cell 2,3       # same for one cell (repeatable, or x,y+x,y; a board file marks them with the suffix s). The route
  *                                                # may END on such a cell (the swap counts) and never passes through or starts on one.
+ *   node phone/autospin.js --no-end-cell 2,3     # work order 105 (issue #73): the route may NOT END on this cell (repeatable, or x,y+x,y). Default off: without it every plan is as before.
+ *                                                # Together with --stop-cell on the same cell the finger never ENTERS it (an entry is the only way to end on a cell, and the swap is the
+ *                                                # only way to move its rune): a SHOCKED rune (電擊: 「被電擊的符石一經觸碰，即時停止移動符石」) is then never touched, moved or swapped.
+ *                                                # A plan is searched for with this rule in every solver rung; none found = ABORT=no-end-cell-route (no touch sent). An explicit --end on
+ *                                                # such a cell is refused (ABORT=no-end-cell-end). With --rearrange the cell is not touched at all. Replay-proven only, NOT phone-proven.
  *   node phone/autospin.js --first-wave-have-enhanced=w,f,g,l,d   # work order 61: each listed colour must clear an ENHANCED rune in
  *                                                # the first wave (enemy skill 3233). The reader sees enhanced Water, Fire, Light,
  *                                                # Dark, Heart (signatures); mark others with --enhanced-cell x,y (repeatable, or x,y+x,y; a
@@ -2406,7 +2411,7 @@ async function mainSolve() {
       /^--(?:l-groups|squares|colour-runes)=[a-z0-9,]+$/.test(s) ||   // work order 75 (phone/mech-mode.js)
       /^--(?:beam|max-path|first-combos|first-runes|first-attr-combos|first-wave-no|first-wave-have|first-wave-have-enhanced|clear-all|no-solvable|avoid-clear|avoid-clear-penalty|max-moves|route-room|search-states|search-ms|total-combos|combo-policy|min-total-combos)=[a-z0-9+,]+$/.test(s) ||
       // Work order 61: cells where a touch ends the move (shot rows), enhanced runes that the plan or the operator marked.
-      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
+      /^--stop-rows=[0-4](?:,[0-4]){0,4}$/.test(s) || /^--(?:stop|enhanced|no-end)-cell=[0-5],[0-4](?:\+[0-5],[0-4]){0,29}$/.test(s) || /^--dissolve-later=[0-5],[0-4](?:\+[0-5],[0-4]){0,5}$/.test(s) || s === '--ladder')) {
       throw Error('Use --turn-frame only with --dry and ordinary solver targets');
     }
     const buf = fs.readFileSync(0);
@@ -2659,6 +2664,11 @@ async function mainSolve() {
       return v == null ? [] : String(v).split('+').map(s => parseCellStr(flag, s));
     });
     for (const p of cellListArg('--stop-cell')) cells[p.y][p.x].flags = (cells[p.y][p.x].flags ?? 0) | CELL_FLAGS.TOUCH_ENDS;
+    // Work order 105 (issue #73): --no-end-cell x,y: the route may not END on this cell (the solver's avoidEndCells, as for a briar cell; see avoidEndCells below). With --stop-cell on
+    // the same cell (a shocked rune) the cell is never entered: the end is the only way to enter a stop cell, and an entry is what swaps (moves) the rune. Default off.
+    const noEndCells = [];
+    for (const p of cellListArg('--no-end-cell')) if (!noEndCells.some(q => q.x === p.x && q.y === p.y)) noEndCells.push(p);
+    if (noEndCells.length) console.log('[TOS] NO_END_CELLS=' + noEndCells.map(p => `${p.x},${p.y}`).join(' ') + ' (the route may not END on one of these cells; with --stop-cell on the same cell it is never entered, so its rune is never touched or moved)');
     // Work order 88: --touch-route / --touch-probe (phone/touch-route.js, phone/touch-mode.js). --animated c,r+c,r: an animated cell that the route must never enter
     // (the same as --stop-cell for the solver, and the route may not even end on it, see avoidEndCells below).
     const touchSpec = process.argv.some(a => a.startsWith('--touch-')) ? require('./touch-route').parseTouchArgs(process.argv.slice(2)) : null;
@@ -2675,7 +2685,13 @@ async function mainSolve() {
     for (const p of cellListArg('--enhanced-cell')) cells[p.y][p.x].enhanced = true;
     const touchEndsCells = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (((c.flags ?? 0) & CELL_FLAGS.TOUCH_ENDS) !== 0) touchEndsCells.push(`${gx},${gy}`); }));
-    if (touchEndsCells.length) console.log('[TOS] TOUCH_ENDS_CELLS=' + touchEndsCells.join(' ') + ' (a touch ends the move there: the route may END on one (the swap counts) and never passes through or starts on one)');
+    if (touchEndsCells.length) {
+      // Work order 105: a cell that is also a --no-end-cell cell is never entered at all; the text says what the code does
+      const neverEntered = touchEndsCells.filter(c => noEndCells.some(p => `${p.x},${p.y}` === c));
+      console.log('[TOS] TOUCH_ENDS_CELLS=' + touchEndsCells.join(' ') + (neverEntered.length === touchEndsCells.length
+        ? ' (a touch ends the move there: with --no-end-cell the route never enters one: no start, no pass-through, no end, the rune is never moved)'
+        : ' (a touch ends the move there: the route may END on one (the swap counts) and never passes through or starts on one' + (neverEntered.length ? `; never entered: ${neverEntered.join(' ')} (--no-end-cell)` : '') + ')'));
+    }
 
     const unknowns = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => {
@@ -2686,7 +2702,7 @@ async function mainSolve() {
     // Work order 75: first-batch shape and colour-count targets of the enemy mechanics (L shield, 靈罩 squares, 氣 aura colour); dry only, own module.
     if (process.argv.some(a => /^--(?:l-groups|squares|colour-runes)=/.test(a))) return require('./mech-mode').run(process.argv.slice(2), cells, { cellLabel, logBoard });
     // Work order 88: the probe of the touch gain (one column, exactly N touches); the route planner itself works after the solve (see touchPlan below).
-    if (touchSpec && touchSpec.mode === 'probe') return require('./touch-mode').probe(touchSpec, cells, { cellLabel, logBoard, CELL_FLAGS });
+    if (touchSpec && touchSpec.mode === 'probe') return require('./touch-mode').probe(touchSpec, cells, { cellLabel, logBoard, CELL_FLAGS, noEndCells });
 
     if (afterSpinKill) {
       // Deliberately ignores every other flag/solver: this is just a probe
@@ -2959,7 +2975,7 @@ async function mainSolve() {
     const icedList = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.iced) icedList.push(`${gx},${gy}`); }));
     if (icedList.length) console.log('[TOS] ICED_CELLS=' + icedList.join(' ') + ' (dissolvable this round; first-wave priority before they freeze)');
-    const hasFlags = flagGrid.some(row => row.some(v => v !== 0));
+    let hasFlags = flagGrid.some(row => row.some(v => v !== 0));   // work order 105: `let`: --rearrange with --no-end-cell sets flags below (review 105)
     if (hasFlags) console.log('[TOS] CELL_FLAGS_ROWS=' + flagGrid.map(r => r.join('')).join('|'));
 
     // --start / --end pin the drag's begin/end cell (col,row). Orthogonal to
@@ -2979,7 +2995,13 @@ async function mainSolve() {
     // that cell happens to be briar-marked — avoidEndCells only applies when
     // the User hasn't pinned an explicit end themselves.
     // Work order 88: with --touch-route a cell where a touch ends the move (--stop-cell, --animated) is never entered, also not as the last cell.
-    const avoidEndCells = endCells ? [] : avoidEndCellsDetected.concat(touchSpec ? touchEndsCells.map(s => { const [x, y] = s.split(',').map(Number); return { x, y }; }) : []);
+    // Work order 105: --no-end-cell is a safety rule, not a preference: an explicit --end does NOT override it (a --end on such a cell is refused).
+    const avoidEndCells = (endCells ? [] : avoidEndCellsDetected.concat(touchSpec ? touchEndsCells.map(s => { const [x, y] = s.split(',').map(Number); return { x, y }; }) : []))
+      .concat(noEndCells.filter(p => !(endCells ? [] : avoidEndCellsDetected).some(q => q.x === p.x && q.y === p.y)));
+    if (endCells && noEndCells.some(p => endCells.some(e => e.x === p.x && e.y === p.y))) {
+      console.log(`[TOS] ABORT=no-end-cell-end --end names a cell that --no-end-cell forbids (${endCells.filter(e => noEndCells.some(p => p.x === e.x && p.y === e.y)).map(e => `${e.x},${e.y}`).join(' ')}): give another --end or drop one of the two (no touch sent)`);
+      return;
+    }
     if (endCells && avoidEndCellsDetected.length > 0) {
       console.log('[TOS] BRIAR_END_OVERRIDE=--end given, so briar avoid-end is not enforced this solve (User\'s explicit --end wins)');
     }
@@ -3152,7 +3174,13 @@ async function mainSolve() {
       // single final drag position (multiple independent swaps), so briar's
       // constraint has no equivalent here — silently inapplicable rather than
       // blocking the whole rearrange.
-      if (avoidEndCells.length > 0) console.log('[TOS] BRIAR_IGNORED=--rearrange has no single final drag position; briar avoid-end has no effect here');
+      if (avoidEndCells.some(q => !noEndCells.some(p => p.x === q.x && p.y === q.y))) console.log('[TOS] BRIAR_IGNORED=--rearrange has no single final drag position; briar avoid-end has no effect here');
+      // Work order 105: a --no-end-cell cell is not touched at all in --rearrange (the stricter reading, as for a TOUCH_ENDS cell below)
+      if (noEndCells.length) {
+        for (const p of noEndCells) flagGrid[p.y][p.x] |= CELL_FLAGS.NO_SWAP | CELL_FLAGS.NO_PICKUP;
+        hasFlags = true;   // the rearrange solver gets `flags: hasFlags ? flagGrid : null`: without this a board with no other flagged cell would get none (review 105, Medium)
+        console.log('[TOS] NO_END_REARRANGE=' + noEndCells.map(p => `${p.x},${p.y}`).join(' ') + ' (no single final drag position in --rearrange: these cells are not touched at all)');
+      }
       // Work order 61: a rearrangement has several separate drags; a cell where a touch ends the move is then simply untouchable (the stricter reading).
       const stopped = [];
       for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 6; gx++) {
@@ -3596,7 +3624,7 @@ async function mainSolve() {
           console.log(`[TOS] DISSOLVE_LATER_STALL=${p.x},${p.y} ${name}:${info.count}/${info.need} (${reason}: the marked rune cannot dissolve this turn)`);
         }
         console.log('[TOS] DISSOLVE_LATER_RESULT=' + stalls.map(({ p }) => `${p.x},${p.y}:stall`).join(' ') + ' MISS');
-        console.log('[TOS] ABORT=dissolve-later-stall no damage is possible this turn: play a STALL move instead (run again without --dissolve-later, keep --first-wave-no, add --stop-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ' so that the route does not cross the shocked rune; no damage this turn) (no touch sent)');
+        console.log('[TOS] ABORT=dissolve-later-stall no damage is possible this turn: play a STALL move instead (run again without --dissolve-later, keep --first-wave-no, add --stop-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ' --no-end-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ' so that the route does not cross or end on the shocked rune; no damage this turn) (no touch sent)');
         return;
       }
       // Review 86 round 2 (Medium): the colour of the shocked rune is the colour of the defender's skill (a first-batch group of it sets the team attack to 0). The ban must be
@@ -3833,7 +3861,7 @@ async function mainSolve() {
       } else {
         console.log(`[TOS] NOT_FOUND no route of at most ${depths[depths.length - 1]} moves dissolves ${dissolveLaterCells.map(p => `${p.x},${p.y}`).join(' ')} in batch 2 or later with no ${firstWaveNoTypes.length ? firstWaveNoTypes.map(t => TYPE_NAMES[t]).join('/') : 'banned colour'} in batch 1 (${stopped ? 'the ' + stopped + ' limit of the search was reached: not a proof' : 'every rung ran: none exists inside this route length'})`);
         console.log('[TOS] DISSOLVE_LATER_RESULT=' + dissolveLaterCells.map(p => `${p.x},${p.y}:none`).join(' ') + ' MISS');
-        console.log('[TOS] ABORT=dissolve-later no route found (no touch sent; play a STALL move without --dissolve-later but with --stop-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ', or raise --max-moves / --search-states)');
+        console.log('[TOS] ABORT=dissolve-later no route found (no touch sent; play a STALL move without --dissolve-later but with --stop-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ' --no-end-cell ' + dissolveLaterCells.map(p => `${p.x},${p.y}`).join('+') + ', or raise --max-moves / --search-states)');
         return;
       }
     }
@@ -4133,6 +4161,12 @@ async function mainSolve() {
       return;
     }
 
+    // Work order 105: with --no-end-cell the solvers search only routes that do not end on such a cell; when none exists the reason is said plainly (not the generic start-end abort).
+    if (noEndCells.length && !rearrangeMode && sol.moves.length === 0) {
+      console.log(`[TOS] ABORT=no-end-cell-route no route that avoids ending on ${noEndCells.map(p => `${p.x},${p.y}`).join(' ')} meets the demands within --max-path ${Number(argValue('--max-path') ?? 30)} / --max-moves (no touch sent): ${retryHint}`);
+      return;
+    }
+
     // Start/end pinning is a hard constraint: if the solver couldn't honor it
     // (end unreachable within --max-path, or nothing to seed), abort rather
     // than spin a path that ignores the pins. Checked before the first-wave
@@ -4147,7 +4181,7 @@ async function mainSolve() {
       const avoidOk = !avoidEndCells.some(p => last.x === p.x && last.y === p.y);
       if (sol.moves.length === 0 || !startOk || !endOk || !avoidOk) {
         if (!avoidOk) {
-          console.log(`[TOS] WARNING=solver returned a path ending on an avoided briar cell (${last.x},${last.y}) — this should be impossible; please report with this board+path`);
+          console.log(`[TOS] WARNING=solver returned a path ending on an avoided cell (briar or --no-end-cell) (${last.x},${last.y}) — this should be impossible; please report with this board+path`);
         }
         console.log(`[TOS] ABORT=start-end required start=${startCell ? `${startCell.x},${startCell.y}` : 'any'} end=${endCells ? endCells.map(e => `${e.x},${e.y}`).join('|') : 'any'}${avoidEndCells.length > 0 ? ` avoid:${avoidEndCells.map(p => `${p.x},${p.y}`).join('|')}` : ''} but got start=${first.x},${first.y} end=${last.x},${last.y} moves=${sol.moves.length} — unreachable within --max-path ${Number(argValue('--max-path') ?? 30)} (raise --max-path, or relax --start/--end); no touch sent`);
         return;

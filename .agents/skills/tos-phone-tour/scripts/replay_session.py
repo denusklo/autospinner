@@ -334,6 +334,10 @@ def constraints(options, facts, live_facts=None):
         bad = [c for c in path[:-1] if c in stops]
         if bad:
             broken.append('the route starts on or passes through cell(s) that must only end the move: ' + ' '.join(f'{x},{y}' for x, y in dict.fromkeys(bad)))
+    if 'no-end-cell' in flags:   # work order 105: the route may not END on these cells
+        no_end = {tuple(map(int, c.split(','))) for c in flags['no-end-cell'].split('+')}
+        if len(path) > 0 and path[-1] in no_end:
+            broken.append(f'--no-end-cell={flags["no-end-cell"]} but the route ends on {path[-1][0]},{path[-1][1]}')
     broken += [b for b in self_check(facts) if b.startswith('re-simulation')]
     return broken
 

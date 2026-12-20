@@ -1,31 +1,30 @@
 """Work order 104 (issue #57): the readers and the risk check behind `drag.py --overlay NAME` (frost 寒之氣, burn 灼熱地型, grid 結界地型). No device access.
 
-Three things, each one only strengthens or closes a gap of the order 93 gate; nothing here opens a cell that the gate refused for a reason that this module cannot test:
+Round 2 (review 104, the commander's strict decisions): the picture tests no longer EXPLAIN a reader flag on a cell of the route or the first batch. Such a flag refuses (as review 93
+accepted); the scores below are only text in the refusal line, so that the operator sees why.
 
 1. `read_cell`: a cell is READ when the hue vote (`marks.read_cell`) or the symbol (`symbol_runes.read_symbol`) names a colour with confidence; when both name one and the two differ the
-   cell is a CONFLICT (no reading, named). Under frost the edge cells are washed pale: the hue vote reads 16 to 17 cells of 30, the symbol reads the rest of the cells that are not hidden
-   (gods-night/b: m375 cells 5,2 and 3,3 read by the symbol 0.81 to 1.00, margin 0.64 to 0.77, the hue vote reads neither). Measured on the 840 cell readings of the recorded overlay boards
-   (m368, m373, m375, m376, m390, m391: reference and live captures): the symbol reading names a colour on 531 of them and never a wrong one against the typed board; on the 7,950 typed
-   cells of the 265 recorded plans with a reference frame 7,777 read right, 150 read nothing, and 23 read a colour that is not the typed one (21 of them one plan, m35, typed with all
-   runes Water on a board that is not Water; 2 of them the cells that a portrait start replaces). A cell under flames (burn) or under a heavy frost haze reads nothing: it stays hidden.
-2. `explain_flag`: the solver reader (phone/autospin.js) puts a label on a cell with a state suffix (`Heart+` shield, `Dark&` curse, `Water^` shocked, `Wood%` no-entry, `Fire#` frozen,
-   `Light$` fire hazard, `~` iced, `!` briar). Under an overlay it flags plain runes (order 93). A flag on a cell of the route or of the first batch is taken for the overlay ONLY when an
-   independent picture test shows that the state is not there; a suffix without a test refuses. Tests (limits are the middle of the measured gap):
-     `+` glass shield: the rim score of `state_kinds.blessed_score`: real shields 0.92 to 1.00 (washed or half covered 0.59 to 0.77); plain cells under the overlays at most 0.47 (m368 grid
-         0.43 to 0.47). Limit 0.55: below it the cell is plain, at 0.70 and above it is a shield (the gate already handles that), between the two it is unclear and refuses.
-     `%` no-entry sign: the template score `marks.noentry_scores`: real signs 0.80 and 0.81 (preset-run/s4), plain overlay cells at most 0.56. Limit 0.65, and the sign detector must not name the cell.
-     `^` shocked: not on a frame with frost (the blue haze reads like lightning there: marks.py); else the lightning arc share `marks.halo_scores` at most 0.05 with at most two corners
-         (real shocked cells 0.16 to 0.47 in three or four corners) and the cell is not in `marks.find_shocked`. A single frame can miss a pulse, so this test is for the strict side only: a cell that passes is plain
-         on this frame, the same test runs on the gate frame and on every live frame.
-   No test (no recorded real sample to calibrate it on): `&` curse badge (the badge signature is the colour of a Dark or Heart corner under the grid: 45 to 54 against the limit 55 of
-   the reader; no real curse badge is recorded anywhere), `$` fire hazard (the reader's own flame look), `#` frozen, `~` iced, `!` briar, a label without a suffix, an unknown label.
-3. `exposure`: what a cell that cannot be verified may cost. The cells outside the route and the first batch are not compared; a cell of them that the picture READS and that equals the typed
-   colour is verified on this frame; the others (`unverified`: hidden by flames or haze) could hold another colour than the plan says, and one more line of three after the move would
-   make the first batch bigger than planned. `first_dissolve` replays the route on the typed board (the first dissolve of all 282 recorded plans with a typed board and a
-   FIRST_WAVE_CLEARED line is reproduced exactly) and `exposure` lists every row or column window of three that contains an unverified cell and whose verified cells all have one colour
-   (or none): a window that CAN form. What that costs depends on the plan: with no rule line the cost is a longer first batch (more combos, no break); a plan with a glass-shield decision
-   (SHIELD_RESULT) breaks it when a possible window holds a shielded rune; a plan with any other first-batch rule line (FIRST_WAVE_*, WANT_GROUP_*, ... _RESULT or _TARGET, except TOUCH_*)
-   breaks when any window can form. Such a send is refused; if the replay of the route does not reproduce the plan's first batch, the plan is refused as not judgeable when it has rule lines.
+   cell is a CONFLICT (no reading, named). A vote that is below its own limit is dropped (it is not a reading). Under frost the edge cells are washed pale: the hue vote reads 16 to 17
+   cells of 30, the symbol reads most of the rest that are not hidden (gods-night/b: m375 cells 5,2 and 3,3 by the symbol 0.81 to 1.00, margin 0.64 to 0.77). Measured (builder and review
+   104): no wrong colour against the typed board on the 6 recorded overlay boards (990 cells, 770 read) and on 10,375 cells with pasted overlays; on the 7,950 typed cells of the
+   265 recorded plans the symbol reads 7,777 right, 150 not at all, 23 as another colour (21 of them one plan, m35, typed with all runes Water on a board that is not Water; 2 the cells
+   that a portrait start replaces). A cell under flames (burn) or a steady frost haze reads nothing: it stays hidden.
+2. `flag_evidence`: the solver reader (phone/autospin.js) puts a label on a cell with a state suffix (`Heart+` shield, `Dark&` curse, `Water^` shocked, `Wood%` no-entry, `Fire#`
+   frozen, `Light$` fire hazard, `~` iced, `!` briar). Under an overlay it flags plain runes. Review 104 showed that none of the picture scores can clear such a flag: a real shield on an
+   enhanced Heart scores 0.54 to 0.61 (plain cells up to 0.47, so the "gap" is not there) and under frost the rim score cannot see a shield at all (a pale off-rim share lowers it);
+   the no-entry template is a Water rune with the sign and gives every other colour a plain score by construction (plain Water scores 0.76 to 0.86, the real signs 0.80 and 0.97 to 1.00);
+   the shocked test rests on lossless captures and one frame. So every flag on a cell of the route or of the first batch refuses; `flag_evidence` only names the scores.
+   Off the route and the first batch a flag is still taken for the overlay (order 93) EXCEPT a `+` or `%` whose test is not clearly plain (FLAG_TESTS: an unclear shield score between
+   0.55 and 0.70, a sign score of 0.65 or more): such a state can still dissolve in a later batch.
+3. `exposure`: what a cell that cannot be verified may cost. The cells outside the route and the first batch are not compared; a cell of them that the picture READS and that equals the
+   typed colour is verified on this frame; the others (`unverified`: hidden by flames or haze) could hold another colour than the plan says. `first_dissolve` replays the route on the typed
+   board (the first dissolve of all 300 recorded plans with a board, a route and a first batch is reproduced exactly) and `cascade` follows the dissolves without skyfall through EVERY batch
+   (it reproduces the shield count and the first batch of all 33 recorded plans with a shield decision). For a plan with a shield decision every colour assignment of the unverified cells is
+   run through the cascade (all 6^n when n is at most 5, else every assignment with at most 3 wrong cells: 16,175 boards for the 10 flame cells of m390) and the send is refused when one of
+   them breaks the rule (clear_none, clear_all, keep_one, keep:N) or when the plan cannot be judged (the replay does not reproduce the plan; more boards than the budget). For a plan with
+   any other first-batch rule line (`*_RESULT=`, `*_TARGET=`, EDGE_NO_CLEAR_CELLS, CURSE_CELLS, PUZZLE_PLAN) any row or column window of three that contains an
+   unverified cell and whose verified cells have one colour refuses. With no rule line the cost is the combo count (a wrong cell can add a line or join two planned groups: more or
+   fewer combos) and, on burn columns and the frost ring, team HP (logged, a decision for the user).
 """
 from collections import namedtuple
 from pathlib import Path
@@ -99,47 +98,46 @@ def label_parts(label):
 def _shield(frame, x, y, overlays):
     import state_kinds
     score = state_kinds.blessed_score(state_kinds.tile(state_kinds.to_board(frame), x, y))
-    return score <= SHIELD_PLAIN_MAX, f'glass-shield rim score {score:.2f} (plain up to {SHIELD_PLAIN_MAX}, shield from {state_kinds.BLESSED_MIN})'
+    return score <= SHIELD_PLAIN_MAX, f'glass-shield rim score {score:.2f} (real shields 0.54 to 1.00, plain cells up to 0.47: no separation; blind under frost)'
 
 
 def _noentry(frame, x, y, overlays):
     score = float(marks.noentry_scores(frame)[y, x])
     named = (x, y) in marks.find_noentry(frame)
-    return score < NOENTRY_PLAIN_MAX and not named, f'no-entry sign score {score:.2f} (plain below {NOENTRY_PLAIN_MAX}, real signs 0.80)' + (', the sign detector names it' if named else '')
+    return score < NOENTRY_PLAIN_MAX and not named, (f'no-entry sign score {score:.2f} (the template knows a Water rune only)'
+                                                     + (', the sign detector names it' if named else ''))
 
 
 def _shocked(frame, x, y, overlays):
-    if 'frost' in overlays:
-        return False, 'the lightning test is not valid under frost (blue haze in the cell corners)'
     share, corners = marks.halo_scores(frame)[(x, y)]
     named = (x, y) in marks.find_shocked(frame)
-    return share <= ARC_PLAIN_MAX and corners <= ARC_PLAIN_CORNERS and not named, f'lightning arc share {share:.2f} in {corners} corner(s) (plain up to {ARC_PLAIN_MAX}, shocked cells 0.16 to 0.47)' + (', the shock test names it' if named else '')
+    return share <= ARC_PLAIN_MAX and corners <= ARC_PLAIN_CORNERS and not named, (f'lightning arc share {share:.2f} in {corners} corner(s) (shocked cells from 0.09)'
+                                                                                    + (', the shock test names it' if named else '') + ('; under frost the blue haze reads like lightning' if 'frost' in overlays else ''))
 
 
-FLAG_TESTS = {'+': _shield, '%': _noentry, '^': _shocked}
+FLAG_TESTS = {'+': _shield, '%': _noentry}   # used OFF the route only, to refuse an unclear state; never to pass a cell of the route or the first batch
+EVIDENCE_TESTS = {'+': _shield, '%': _noentry, '^': _shocked}
 NO_TEST = {'&': 'a curse badge cannot be told from the corner of a Dark or Heart rune under the overlay (no recorded real badge to calibrate on)',
            '$': 'the fire-hazard look is the reader\'s own flame test', '#': 'no picture test of a frozen rune under an overlay', '~': 'no picture test of an iced rune under an overlay',
            '!': 'no picture test of briar', '*': 'thorn', '@': 'GO tag'}
 
 
-def explain_flag(frame, cell, label, overlays):
-    """(explained, why): True when every state letter of the reader label has an independent picture test that shows the state is NOT on this cell; why names the numbers or the letter
-    that has no test. A label without a state letter (`Light`) or of another shape is never explained."""
+def flag_evidence(frame, cell, label, overlays):
+    """Text for the refusal line of a reader flag on a cell of the route or the first batch: the picture numbers where a test exists, the reason where none does. It never clears the
+    flag (round 2 of work order 104: no picture score is valid evidence of a missing state under an overlay)."""
     name, suffix = label_parts(label)
     if name is None:
-        return False, f'label {label!r} is not a plain colour with state letters'
+        return f'label {label!r} is not a plain colour with state letters'
     if not suffix:
-        return False, f'label {label!r} carries no state letter: the reader doubts the cell and no test says why'
+        return f'label {label!r} carries no state letter: the reader doubts the cell and no test says why'
     notes = []
     for ch in suffix:
-        test = FLAG_TESTS.get(ch)
+        test = EVIDENCE_TESTS.get(ch)
         if test is None:
-            return False, f'flag {ch}: {NO_TEST.get(ch, "no picture test")}'
-        ok, text = test(frame, cell[0], cell[1], overlays)
-        notes.append(f'{ch} {text}')
-        if not ok:
-            return False, f'flag {ch} is not excluded: {text}'
-    return True, '; '.join(notes)
+            notes.append(f'flag {ch}: {NO_TEST.get(ch, "no picture test")}')
+        else:
+            notes.append(f'flag {ch}: ' + test(frame, cell[0], cell[1], overlays)[1])
+    return '; '.join(notes)
 
 
 # ---------------------------------------------------------------------------------------------------------- what an unverified cell may cost
@@ -180,29 +178,120 @@ def first_dissolve(plan_text, path=None):
 
 
 RULE_LINE = re.compile(r'^\[TOS\] (?!TOUCH_)([A-Z_]*_(?:RESULT|TARGET))=', re.M)
+OTHER_RULE_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'PUZZLE_PLAN')   # plan lines that name a first-batch demand without a RESULT or TARGET suffix (review 104, Low); TOUCH_GROUPS is left out: m390 is a touch plan
 
 
 def rule_lines(plan_text):
-    """The names of the plan's first-batch rule lines other than the shield decision and the touch lines (every `*_RESULT=` and `*_TARGET=`)."""
-    return sorted({m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT'})
+    """The names of the plan's first-batch rule lines other than the shield decision (every `*_RESULT=` and `*_TARGET=` except TOUCH_*, and the lines of OTHER_RULE_LINES)."""
+    names = {m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT'}
+    names |= {n for n in OTHER_RULE_LINES if re.search(rf'^\[TOS\] {n}=', plan_text or '', re.M)}
+    return sorted(names)
+
+
+def cascade(board, shield):
+    """The dissolves of a board after the move WITHOUT skyfall (the runes above fall, nothing refills): (shielded runes cleared in each batch, runes left). BOARD is {cell: letter};
+    SHIELD the cells of the shielded runes (a shield travels with its rune). Reproduces the shield count and the first batch of all 33 recorded plans with a shield decision."""
+    cur = {c: (board[c], c in shield) for c in board}
+    batches = []
+    while True:
+        cleared = set()
+        for y in range(5):
+            for x in range(4):
+                a = [cur.get((x + i, y)) for i in range(3)]
+                if all(a) and a[0][0] == a[1][0] == a[2][0]:
+                    cleared |= {(x + i, y) for i in range(3)}
+        for x in range(6):
+            for y in range(3):
+                a = [cur.get((x, y + i)) for i in range(3)]
+                if all(a) and a[0][0] == a[1][0] == a[2][0]:
+                    cleared |= {(x, y + i) for i in range(3)}
+        if not cleared:
+            return batches, cur
+        batches.append(sum(1 for c in cleared if cur[c][1]))
+        for c in cleared:
+            del cur[c]
+        for x in range(6):
+            column = [cur.pop((x, y)) for y in range(4, -1, -1) if (x, y) in cur]
+            for i, rune in enumerate(column):
+                cur[(x, 4 - i)] = rune
+
+
+def shield_rule_ok(rule, cleared, total):
+    """Whether the shield decision RULE holds when CLEARED of TOTAL shielded runes dissolve in all batches; None for a rule that this check does not know."""
+    if rule == 'clear_none':
+        return cleared == 0
+    if rule == 'clear_all':
+        return cleared == total
+    if rule == 'keep_one':
+        return total - cleared >= 1
+    m = re.fullmatch(r'keep:([1-9])', rule)
+    if m:
+        return total - cleared >= int(m[1])
+    return None
+
+
+COLOURS = ('w', 'f', 'g', 'l', 'd', 'h')
+EXACT_MAX_CELLS = 5        # 6**5 = 7,776 boards: every colour assignment of the unverified cells
+MAX_WRONG = 3              # above that: every assignment with at most this many cells that differ from the typed colour
+MAX_BOARDS = 60000         # more boards than this: not judged, refused
+
+
+def _assignments(cells, typed):
+    """(list of {cell: colour} to try, 'exact' or 'at most 3 wrong cells') or (None, why) when the budget is exceeded."""
+    import itertools
+    n = len(cells)
+    if n <= EXACT_MAX_CELLS:
+        return [dict(zip(cells, combo)) for combo in itertools.product(COLOURS, repeat=n)], 'every colour of the unverified cells'
+    from math import comb
+    count = sum(comb(n, k) * 5 ** k for k in range(MAX_WRONG + 1))
+    if count > MAX_BOARDS:
+        return None, f'{count} boards for {n} unverified cells'
+    out = []
+    for k in range(MAX_WRONG + 1):
+        for chosen in itertools.combinations(cells, k):
+            for colours in itertools.product(*[[c for c in COLOURS if c != typed[cell]] for cell in chosen]):
+                out.append({**{cell: typed[cell] for cell in cells}, **dict(zip(chosen, colours))})
+    return out, f'every assignment with at most {MAX_WRONG} wrong cells of {n} ({len(out)} boards)'
 
 
 Exposure = namedtuple('Exposure', 'judged windows shield_windows rules refused why')
 
 
+_PASSED = []   # (plan key, unverified set, Exposure) of the checks that passed in this process
+
+
 def exposure(plan_text, path, unverified):
+    """The cascade over all assignments takes about 3 s for the 10 flame cells of m390, and the live veto must finish inside the capture age limit (drag.MAX_CAPTURE_AGE, 3 s). A check that
+    passed for a set of unverified cells also holds for every SUBSET of it (the assignments of the subset, the other cells typed, are part of the larger enumeration), so the gate
+    frame pays the time and a live frame whose unverified cells are a subset reuses the verdict. A live frame with another unverified cell is computed again (and may be too old: refused)."""
+    key = (plan_text, tuple(map(tuple, path)))
+    unverified = set(unverified)
+    if not unverified:
+        return _exposure(plan_text, path, unverified)
+    for old_key, old_cells, old_result in _PASSED:
+        if old_key == key and unverified <= old_cells and (len(old_cells) <= EXACT_MAX_CELLS or len(unverified) <= MAX_WRONG):   # the bounded check covers every assignment of at most 3 cells
+            return old_result._replace(why=old_result.why + ' [verdict of an earlier frame of this send: the unverified cells are a subset]')
+    result = _exposure(plan_text, path, unverified)
+    if not result.refused:
+        _PASSED.append((key, unverified, result))
+        del _PASSED[:-8]
+    return result
+
+
+def _exposure(plan_text, path, unverified):
     """What the cells in UNVERIFIED (off the route and the first batch, not read equal to the plan on this frame) may cost. Returns an Exposure: judged (the replay of the route reproduces
     the plan's first batch), windows (row or column windows of three that can form), shield_windows (those with a shielded rune), rules (the plan's other first-batch rule lines), refused
     (True when the cost is a broken rule: the send must be refused) and why (a sentence for the log or the refusal)."""
     unverified = set(unverified)
     rules = rule_lines(plan_text)
-    has_shield_rule = special_cells.shield_result(plan_text) is not None
+    shield_found = special_cells.shield_result(plan_text)
     if not unverified:
         return Exposure(True, [], [], rules, False, 'no unverified cell outside the route and the first batch')
     replay = first_dissolve(plan_text, path)
     planned = special_cells.first_batch(plan_text)
+    cells = ' '.join(f'{x},{y}' for x, y in sorted(unverified, key=lambda c: (c[1], c[0])))
     if replay is None or planned is None or replay[2] != planned:
-        refuse = bool(rules) or has_shield_rule
+        refuse = bool(rules) or shield_found is not None
         return Exposure(False, [], [], rules, refuse, 'the replay of the route on the typed board does not reproduce FIRST_WAVE_CLEARED, so the cost of ' + str(len(unverified))
                         + ' unverified cell(s) cannot be judged' + (' and the plan has a first-batch rule: refused' if refuse else ' (the plan has no first-batch rule line: combos only)'))
     board, shield, _ = replay
@@ -213,22 +302,33 @@ def exposure(plan_text, path, unverified):
     for x in range(6):
         for y in range(3):
             windows.append([(x, y + i) for i in range(3)])
-    possible = []
-    for w in windows:
-        if not any(c in unverified for c in w):
-            continue
-        if len({board[c] for c in w if c not in unverified}) <= 1:
-            possible.append(w)
+    possible = [w for w in windows if any(c in unverified for c in w) and len({board[c] for c in w if c not in unverified}) <= 1]
     shielded = [w for w in possible if any(c in shield for c in w)]
     name = lambda w: '-'.join(f'{x},{y}' for x, y in w)   # noqa: E731
-    cells = ' '.join(f'{x},{y}' for x, y in sorted(unverified, key=lambda c: (c[1], c[0])))
-    if shielded and has_shield_rule:
-        return Exposure(True, possible, shielded, rules, True, f'unverified cell(s) {cells} could complete a line through a glass-shielded rune (window {name(shielded[0])}): the shield rule of the plan could break')
+    if shield_found is not None:
+        # The shield decision speaks about EVERY batch: follow the cascade of every colour assignment of the unverified cells.
+        rule = shield_found[3]
+        typed_cleared = sum(cascade(board, shield)[0])
+        if shield_rule_ok(rule, typed_cleared, len(shield)) is not True or typed_cleared != shield_found[0]:
+            return Exposure(False, possible, shielded, rules, True, f'the cascade of the typed board ({typed_cleared} of {len(shield)} shielded runes dissolve) does not reproduce the plan ({shield_found[0]}, rule {rule}): '
+                            f'the cost of unverified cell(s) {cells} cannot be judged')
+        tries, how = _assignments(sorted(unverified), {c: board[c] for c in unverified})
+        if tries is None:
+            return Exposure(False, possible, shielded, rules, True, f'{how}: the shield rule {rule} cannot be checked against unverified cell(s) {cells}')
+        for assign in tries:
+            changed = {**board, **assign}
+            cleared = sum(cascade(changed, shield)[0])
+            if shield_rule_ok(rule, cleared, len(shield)) is not True:
+                wrong = ', '.join(f'{x},{y}={assign[x, y]} (typed {board[x, y]})' for x, y in sorted(assign, key=lambda c: (c[1], c[0])) if assign[x, y] != board[x, y])
+                return Exposure(True, possible, shielded, rules, True, f'unverified cell(s) {cells}: with {wrong} {cleared} of {len(shield)} glass-shielded runes dissolve in some batch and the shield rule {rule} breaks')
+        shield_text = f'; the shield rule {rule} holds for {how} through every batch'
+    else:
+        shield_text = ''
     if possible and rules:
         return Exposure(True, possible, shielded, rules, True, f'unverified cell(s) {cells} could complete {len(possible)} line(s) of three (for example {name(possible[0])}) and the plan has first-batch rule line(s) '
                         + ', '.join(rules))
     if possible:
-        return Exposure(True, possible, shielded, rules, False, f'unverified cell(s) {cells} could complete {len(possible)} line(s) of three: the first batch could be longer than planned '
-                        '(more combos; the plan has no first-batch rule line' + (' and no possible line reaches a glass-shielded rune' if has_shield_rule else '')
-                        + ': damage only, and a hazard cell of the burn columns or the frost ring that joins such a line costs team HP, about 150k per wave on the burn waves of 2026-12-16)')
-    return Exposure(True, possible, shielded, rules, False, f'unverified cell(s) {cells} cannot complete any line of three after the move')
+        return Exposure(True, possible, shielded, rules, False, f'unverified cell(s) {cells} could complete {len(possible)} line(s) of three or join planned groups: the combo count could differ from the plan '
+                        '(the plan has no first-batch rule line' + (' and its shield rule holds' if shield_found is not None else '') + shield_text
+                        + '; a hazard cell of the burn columns or the frost ring that joins such a line costs team HP, about 150k per wave on the burn waves of 2026-12-16)')
+    return Exposure(True, possible, shielded, rules, False, f'unverified cell(s) {cells} cannot complete any line of three after the move' + shield_text)

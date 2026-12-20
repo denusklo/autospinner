@@ -522,20 +522,19 @@ class PreTouch:
         # is confident is not taken for an artefact: it keeps its own rule (answer and plan proof), so it stays in the list of cells that need one.
         real = {cell for cell in rest if any(k.confident for k in seen.cells.get(cell, []))}
         # Round 2 (commander, strict): on a cell of the route or of the first batch a reader flag is NOT taken for the overlay just because the hue reads the plan letter: the flag may be a
-        # state that state_kinds does not know with confidence (no-entry, curse, glow, ice ...). Work order 104: it is taken for the overlay only when an INDEPENDENT picture test shows that
-        # the state is not on the cell (overlay_read.explain_flag: glass shield rim score, no-entry sign score, lightning arcs off frost); a letter without a test refuses, named with its reason.
+        # state that state_kinds does not know with confidence (no-entry, curse, glow, ice ...). Work order 104 round 2 (review 104): no picture score clears a flag either (a real shield on an
+        # enhanced Heart scores as plain; under frost the rim score cannot see a shield; the no-entry template knows Water only): every flag on such a cell refuses; the scores are only text.
         on_route = sorted((c for c in rest if c in self.overlay_keep and c not in skip), key=lambda c: (c[1], c[0]))
-        unexplained, tested = [], []
+        unexplained = []
         for cell in on_route:
             label = labels.get(cell, '?')
-            if cell in real:   # the state recogniser is confident of a real state here: the cell keeps its own rule, no picture test of ours takes it for the overlay
+            if cell in real:   # the state recogniser is confident of a real state here: the cell keeps its own rule
                 kinds = ','.join(sorted({k.state for k in seen.cells.get(cell, []) if k.confident}))
                 unexplained.append((cell, label, f'the state recogniser is confident of {kinds} on this cell'))
                 continue
-            ok, why = overlay_read.explain_flag(small, cell, label, seen_overlays)
-            (tested if ok else unexplained).append((cell, label, why))
+            unexplained.append((cell, label, overlay_read.flag_evidence(small, cell, label, seen_overlays)))
         # Work order 104: off the route and the first batch a flag is still taken for the overlay, EXCEPT a shield or a no-entry sign that the picture does not show to be absent (a washed
-        # glass shield scores 0.59 to 0.77, plain cells at most 0.47: a score between the two limits is unclear). Such a state off the route can still dissolve in a later batch.
+        # glass shield scores 0.54 to 1.00, plain cells at most 0.47: a score above 0.55 is not plain). Such a state off the route can still dissolve in a later batch.
         for cell in sorted((c for c in rest if c not in self.overlay_keep and c not in real), key=lambda c: (c[1], c[0])):
             letters_in = overlay_read.label_parts(labels.get(cell, '?'))[1] or ''
             for ch in ('+', '%'):
@@ -550,11 +549,7 @@ class PreTouch:
                           + '. The flag may be a state (no-entry, curse, glow, ice) that the overlay does not explain. No touch. HAND: the commander looks at the cell.')
         if by_symbol:
             self._note(f'overlay {self.overlay}: cell(s) read by the symbol alone (the hue vote cannot read them under the overlay): ' + ' '.join(f'{x},{y}' for x, y in by_symbol))
-        if tested:
-            self._note(f'overlay {self.overlay}: reader flag(s) on the route or the first batch shown to be no state by a picture test: '
-                       + '; '.join(f'{x},{y} {label} ({why})' for (x, y), label, why in tested))
-        proven = {cell for cell, _, _ in tested}
-        explained = (set(rest) - proven - real) | proven
+        explained = set(rest) - real
         if explained:
             self._note(f'overlay {self.overlay} recognised on the frame: every cell of the route and of the first batch reads with confidence and equals the plan; flagged cells taken for the overlay: '
                        + ' '.join(f'{x},{y}:{labels.get((x, y), "?")}' for x, y in sorted(explained, key=lambda c: (c[1], c[0]))))

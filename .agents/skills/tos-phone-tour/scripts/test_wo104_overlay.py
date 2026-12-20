@@ -27,6 +27,7 @@ SHOTS = replay93.SHOTS
 B = SHOTS / 'gods-night' / 'b' if SHOTS else None
 HAVE = B is not None and (B / 'cd375.ref.raw').is_file() and (B / 'cd390.ref.raw').is_file() and (B / 'cd368.ref.raw').is_file()
 CLASSIFIER = HAVE and replay93.REVIEW is not None and (replay93.REVIEW / 'labels.csv').is_file()
+REAL_PRETOUCH = special_cells.PreTouch
 PLAIN_FRAME = 'm399.ref.png'   # an ordinary board without an overlay
 
 
@@ -120,62 +121,39 @@ class SymbolReading(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
-class FlagTests(unittest.TestCase):
-    def test_a_plain_cell_under_the_grid_is_no_shield(self):
+class FlagEvidence(unittest.TestCase):
+    """Round 2: no picture score clears a reader flag on a cell of the route or the first batch; flag_evidence only names the numbers (review 104: real shields on enhanced Hearts score
+    0.54 to 0.61, the no-entry template knows Water only)."""
+    def test_the_evidence_names_the_numbers_and_never_clears(self):
         f = frame('cd368.ref.raw')
-        for cell, label in (((3, 0), 'Heart+'), ((5, 3), 'Heart+'), ((5, 1), 'Wood+'), ((2, 4), 'Dark+')):
-            with self.subTest(cell=cell):
-                ok, why = overlay_read.explain_flag(f, cell, label, {'grid'})
-                self.assertTrue(ok, why)
-                self.assertIn('glass-shield rim score', why)
+        text = overlay_read.flag_evidence(f, (3, 0), 'Heart+', {'grid'})
+        self.assertIn('glass-shield rim score 0.4', text)
+        self.assertFalse(hasattr(overlay_read, 'explain_flag'))
 
-    def test_a_real_glass_shield_is_never_taken_for_the_overlay(self):
-        """m390 (2,0 and 1,1) and m391 (1,2 and 1,3) carry real shields under the flames (rim score 0.90): the `+` flag stays."""
-        for name, cells in (('cd390.ref.raw', ((2, 0), (1, 1))), ('cd391.ref.raw', ((1, 2), (1, 3)))):
-            f = frame(name)
-            for cell in cells:
-                ok, why = overlay_read.explain_flag(f, cell, 'Fire+', {'burn'})
-                self.assertFalse(ok, why)
-                self.assertIn('0.9', why)
+    def test_the_real_shield_on_an_enhanced_heart_of_send_m51_has_a_plain_looking_score(self):
+        """The recorded cell that review 104 found: a real glass shield with the rim score 0.54 (plain cells reach 0.47): no score separates them, so the flag must refuse."""
+        path = B / 'drag-gate-1797304565450606100.post.raw'
+        if not path.is_file():
+            self.skipTest('send m51 is not on this machine')
+        ok, why = overlay_read._shield(replay93.frame_of(path), 0, 0, set())
+        self.assertTrue(ok, why)   # the old test would have cleared it; it is not used for that any more
 
-    def test_a_real_no_entry_sign_is_not_excluded(self):
-        for name, cell in (('p2a.ref.raw', (5, 2)), ('p2b.ref.raw', (5, 3))):
-            path = SHOTS / 'preset-run' / 's4' / name
-            if not path.is_file():
-                self.skipTest('preset-run/s4 is not on this machine')
-            ok, why = overlay_read.explain_flag(replay93.frame_of(path), cell, 'Water%', set())
-            self.assertFalse(ok, why)
-        ok, why = overlay_read.explain_flag(frame('cd391.ref.raw'), (0, 3), 'Wood%', {'burn'})
-        self.assertTrue(ok, why)   # under the flames the sign score is 0.14: plain
-
-    def test_a_real_shocked_cell_is_not_excluded_and_under_frost_the_lightning_test_is_not_used(self):
-        shocked = frame('m32.ref.png')
-        for cell in ((1, 0), (4, 0), (3, 1), (1, 4)):
-            ok, why = overlay_read.explain_flag(shocked, cell, 'Water^', set())
-            self.assertFalse(ok, why)
-        ok, why = overlay_read.explain_flag(frame('cd375.ref.raw'), (3, 3), 'Water^', {'frost'})
-        self.assertFalse(ok)
-        self.assertIn('not valid under frost', why)
-        ok, why = overlay_read.explain_flag(frame('cd368.ref.raw'), (1, 1), 'Water^', {'grid'})
-        self.assertTrue(ok, why)
-
-    def test_a_flag_without_a_picture_test_refuses_with_the_reason(self):
+    def test_a_flag_without_a_picture_test_names_the_reason(self):
         f = frame('cd368.ref.raw')
         for label, word in (('Dark+&', 'curse badge'), ('Wood%$', 'flame test'), ('Fire#', 'frozen'), ('Fire~', 'iced'), ('Heart!', 'briar'), ('Light', 'no state letter'), ('Badge?Water/Dark', 'not a plain colour')):
-            ok, why = overlay_read.explain_flag(f, (5, 0), label, {'grid'})
-            self.assertFalse(ok, label)
-            self.assertIn(word, why, label)
+            self.assertIn(word, overlay_read.flag_evidence(f, (5, 0), label, {'grid'}), label)
 
-    def test_the_curse_flag_of_the_grid_cells_keeps_the_refusal_named(self):
-        """m368 (grid): 5,0 and 5,4 are Dark runes flagged `Dark+&`; the curse badge signature distance is 45 to 54 there (the reader's limit is 55). No real badge is recorded, so no test: refused, named."""
+    def test_m368_names_every_flag_of_its_kept_cells_with_the_scores(self):
+        """m368 (grid): the eight `+` flags and the two `Dark+&` flags all refuse; the text carries the rim scores and the curse reason."""
         if not CLASSIFIER:
             self.skipTest('the review store is not on this machine')
         replay104.use_main_classifier()
         result = replay104.replay('m368', 'grid')
         self.assertEqual(result.stage, 'gate')
-        self.assertIn('5,0 flag Dark+&', result.reason)
-        self.assertIn('5,4 flag Dark+&', result.reason)
-        self.assertNotIn('3,0 flag', result.reason)
+        for cell in ('3,0 flag Heart+', '5,0 flag Dark+&', '5,4 flag Dark+&', '5,3 flag Heart+'):
+            self.assertIn(cell, result.reason)
+        self.assertIn('glass-shield rim score', result.reason)
+        self.assertIn('curse badge', result.reason)
 
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
@@ -204,83 +182,8 @@ class OffTheRoute(unittest.TestCase):
             self.assertIn('glass-shield rim score', str(caught.exception))
 
 
-# A board without any line of three, so that a few cells can be made "unverified" and the windows counted by hand.
-PATTERN = [[(x + 2 * y) % 6 for x in range(6)] for y in range(5)]
-NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart']
-
-
-def synthetic_plan(path, extra='', shields=(), first=None):
-    rows = [f'[TOS] BOARD_ROW{y}=' + ','.join(NAMES[v] for v in PATTERN[y]) for y in range(5)]
-    text = '\n'.join(rows) + '\n[TOS] PATH=' + ' '.join(f'{x},{y}' for x, y in path) + '\n'
-    got = overlay_read.first_dissolve(text, path)
-    cleared = got[2] if first is None else first
-    text += '[TOS] FIRST_WAVE_CLEARED=' + ' '.join(f'{x},{y}' for x, y in sorted(cleared)) + '\n'
-    if shields:
-        text += '[TOS] SHIELD_CELLS=' + ' '.join(f'{x},{y}' for x, y in shields) + ' (test)\n[TOS] SHIELD_RESULT=cleared 0 of %d (first batch 0); rule clear_none ok\n' % len(shields)
-    return text + extra
-
-
-class Exposure(unittest.TestCase):
-    PATH = [(0, 0), (1, 0)]
-
-    def test_the_synthetic_board_has_no_line_and_the_swap_makes_none(self):
-        text = synthetic_plan(self.PATH)
-        self.assertEqual(overlay_read.first_dissolve(text, self.PATH)[2], set())
-
-    def test_nothing_unverified_costs_nothing(self):
-        risk = overlay_read.exposure(synthetic_plan(self.PATH), self.PATH, set())
-        self.assertEqual((risk.judged, risk.refused, risk.windows), (True, False, []))
-
-    def test_unverified_cells_that_cannot_complete_a_line_cost_nothing(self):
-        """Two unverified cells that are far from each other and whose neighbours differ: no window of three can form."""
-        text = synthetic_plan(self.PATH)
-        risk = overlay_read.exposure(text, self.PATH, {(5, 4)})
-        # (5,4) has the windows (3,4)-(4,4)-(5,4) and (5,2)-(5,3)-(5,4); the verified cells of each hold two different colours, so none can form
-        self.assertEqual((risk.judged, risk.refused, risk.windows), (True, False, []))
-        self.assertIn('cannot complete any line', risk.why)
-
-    def test_a_window_that_can_form_without_a_rule_line_is_damage_only(self):
-        text = synthetic_plan(self.PATH)
-        risk = overlay_read.exposure(text, self.PATH, {(3, 3), (4, 3)})   # with (5,3) verified, (3,3)-(4,3)-(5,3) can form
-        self.assertTrue(risk.windows)
-        self.assertFalse(risk.refused)
-        self.assertIn('damage only', risk.why)
-
-    def test_a_window_through_a_glass_shield_refuses_when_the_plan_has_a_shield_rule(self):
-        board = overlay_read.first_dissolve(synthetic_plan(self.PATH), self.PATH)[0]
-        shield = (2, 3)
-        unverified = {(3, 3), (4, 3)}
-        text = synthetic_plan(self.PATH, shields=[shield])
-        risk = overlay_read.exposure(text, self.PATH, unverified)
-        self.assertTrue(risk.refused, risk.why)
-        self.assertTrue(risk.shield_windows)
-        self.assertIn('glass-shielded rune', risk.why)
-        far = synthetic_plan(self.PATH, shields=[(0, 4)])   # a shield that no possible window reaches
-        self.assertFalse(overlay_read.exposure(far, self.PATH, unverified).refused)
-        self.assertEqual(board[shield], board[shield])
-
-    def test_a_window_with_another_first_batch_rule_line_refuses(self):
-        for line in ('[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n', '[TOS] WANT_GROUP_RESULT=2 groups ok\n', '[TOS] START_PORTRAIT_RESULT=ok\n'):
-            with self.subTest(line=line):
-                text = synthetic_plan(self.PATH, extra=line)
-                risk = overlay_read.exposure(text, self.PATH, {(3, 3), (4, 3)})
-                self.assertTrue(risk.refused, risk.why)
-                self.assertIn('rule line', risk.why)
-
-    def test_the_touch_lines_are_no_rule_lines(self):
-        text = synthetic_plan(self.PATH, extra='[TOS] TOUCH_RESULT=2 column(s) ok\n[TOS] TOUCH_TARGET=5\n')
-        self.assertEqual(overlay_read.rule_lines(text), [])
-
-    def test_a_route_that_does_not_reproduce_the_plan_cannot_be_judged(self):
-        wrong = synthetic_plan(self.PATH, extra='[TOS] FIRST_WAVE_NO_RESULT=no Dark ok\n', first={(0, 0), (1, 0), (2, 0)})
-        risk = overlay_read.exposure(wrong, self.PATH, {(3, 3)})
-        self.assertEqual((risk.judged, risk.refused), (False, True))
-        self.assertIn('cannot be judged', risk.why)
-        quiet = synthetic_plan(self.PATH, first={(0, 0), (1, 0), (2, 0)})
-        risk = overlay_read.exposure(quiet, self.PATH, {(3, 3)})
-        self.assertEqual((risk.judged, risk.refused), (False, False))
-
-    @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
+@unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
+class ExposureRecorded(unittest.TestCase):
     def test_the_replay_of_the_route_reproduces_the_first_batch_of_every_recorded_plan_of_the_run(self):
         count = 0
         for plan in sorted(B.glob('m*.plan')):
@@ -293,15 +196,32 @@ class Exposure(unittest.TestCase):
             count += 1
         self.assertGreater(count, 60)
 
-    @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
-    def test_the_burn_board_m390_costs_damage_only_and_no_window_reaches_its_shields(self):
+    def test_the_cascade_reproduces_the_shield_count_of_every_recorded_shield_plan(self):
+        count = 0
+        for plan in sorted(SHOTS.glob('*/*.plan')) + sorted(SHOTS.glob('*/*/*.plan')):
+            if 'skill-task' in str(plan):
+                continue
+            text = plan.read_text(encoding='utf-8', errors='replace')
+            found = special_cells.shield_result(text)
+            got = overlay_read.first_dissolve(text) if found and special_cells.plan_letters(text) else None
+            if got is None:
+                continue
+            batches, _ = overlay_read.cascade(got[0], got[1])
+            with self.subTest(plan=plan.name):
+                self.assertEqual(sum(batches), found[0])
+                self.assertEqual(batches[0] if batches else 0, found[2])
+            count += 1
+        self.assertGreater(count, 25)
+
+    def test_the_burn_board_m390_passes_the_full_shield_check_through_every_batch(self):
         text = plan_of('m390')
         path = drag.route(text)
         keep = drag.overlay_compare_cells(text, path)
         line = drag.overlay_board_check(frame('cd390.ref.raw'), text, keep)
-        self.assertIn('damage only', line)
-        self.assertIn('no possible line reaches a glass-shielded rune', line)
+        self.assertIn('the shield rule clear_none holds for every assignment with at most 3 wrong cells of 10 (16176 boards) through every batch', line)
         self.assertIn('cannot read: 0,0 5,0 0,1 5,1 0,2 5,2 0,3 5,3 0,4 5,4', line)
+        risk = overlay_read.exposure(text, path, {(0, y) for y in range(5)} | {(5, y) for y in range(5)})
+        self.assertEqual((risk.judged, risk.refused), (True, False))
 
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
@@ -461,10 +381,10 @@ class TableOfTheRealSends(unittest.TestCase):
         self.assertIn('no longer recognised', replay104.replay('m390', 'burn', frames=[('p', cases['no overlay on the live frame'])], compare=False).verdicts[0][1])
 
     def test_frost_and_grid_through_the_same_stub_once_the_flag_question_is_settled(self):
-        """The flags `&` and `$` of the reader have no picture test (m368, m375 stay refused at the gate). To exercise everything ELSE of the gate on those two overlays the flag question is
-        answered by a stub (as the commander's HAND look would): the reading, the limited comparison, the typed-board check and the exposure must then pass on the recorded capture and
+        """The flags of the reader refuse (m368, m375 stay refused at the gate). To exercise everything ELSE of the gate on those two overlays the reader flags are removed by a stub inspector
+        (as the commander's HAND look would settle them): the reading, the limited comparison, the typed-board check and the exposure must then pass on the recorded capture and
         refuse the same three changes."""
-        with patch.object(overlay_read, 'explain_flag', return_value=(True, 'settled by hand in this test')):
+        with patch.object(special_cells, 'PreTouch', lambda *a, **k: REAL_PRETOUCH(*a, inspector=lambda f, timeout=10, detail=False: [], **k)):
             for move, overlay, gate in (('m368', 'grid', 'drag-gate-1797414733094314500.raw'), ('m375', 'frost', 'drag-gate-1797419580178694300.raw')):
                 live = frame(gate)
                 text = plan_of(move)

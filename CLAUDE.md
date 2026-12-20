@@ -22,6 +22,7 @@ After changing shared-harness or adapter files run `node docs/shared-harness/har
 - **R1 Search first, load targeted**: read only the code and docs that own the task. Do not write assumptions into code that contradict what the code or tests show.
 - **R2 Node verification**: after changing `algorithm.js` run `node docs/shared-harness/harness-check.js --app` (or `node verify.js`; `--full` for every solver search) and paste the actual output.
 - **R3 Structured logs**: browser-side output the User must report is single-line `[TOS] KEY=value`; ask the User to paste only those lines.
+- **R4 No kill by name**: never end a process by image name or by a pattern (`taskkill /IM`, `pkill`, `Stop-Process -Name`); only a process ID that you started, after reading its command line; a hung test waits for its own time limit (shared policy, section 3).
 
 ## Tool routing
 

@@ -26,6 +26,8 @@ What went wrong with the hand-made script in two days, and what stops it now:
 3. You have the plan with its play sheet (`heart_run.py PLAN --show`; `diva-hell` and `forged-witch` have one) or you ask for the degraded mode `--no-sheet` (the summary says NO SHEET and the stop rules of the plan and LESSONS.md apply).
 4. A team profile with `text_complete: true` (`teams/ID.json`), or the commander's decision `--team-incomplete-ok` (1-29 has one open gap). You have looked at the team strip yourself: members 2 to 5 are never read by the tool, so `--members-by-eye` is required (step 0 refuses without it).
 5. A NEW, EMPTY `--out` folder for every attempt. There is no resume: a used folder is refused and no state of an earlier attempt is read.
+6. Backpack space: a full backpack blocks every entry (the dialog 背包上限已滿 stops step 2). Read the card count first, and before a run of several stages count the places that the whole run needs. Freeing space is the user's (card operations).
+7. The team: the user may leave another team selected. Verify the approved team on 戰鬥準備 before every entry (the tool checks it in step 3; you still look at the strip).
 
 ## The command
 

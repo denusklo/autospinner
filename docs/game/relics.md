@@ -3,7 +3,7 @@
 Search terms: 古神遺跡, 遺跡特許, NEW, CLEAR, 魔法石, 所需金幣, 地獄遺跡, 雙週遺跡, 遠古遺跡. A state of one day: read the screen again before you rely on a number. Evidence is local (`phone/screenshots/`): list `phone/screenshots/arena-task/RELIC-LIST-REPORT.md` (RLIST), relic run `phone/screenshots/arena-task/SAT-REPORT.md` (SAT), Sunday run `phone/screenshots/arena-task/SUN-PLAY-REPORT.md` (SUN), preset run `phone/screenshots/arena-task/PRESET-RUN-REPORT.md` (PRESET). Frames: `phone/screenshots/relic-list/`.
 
 ## User rule
-Play only stages that are NEW. Never play a CLEAR stage again. The user's words are in [backlog.md](backlog.md), section "User rules (standing)", bullet "古神遺跡 (user rule 2026-12-13)". Not repeated here.
+Play only stages that are NEW. Never play a CLEAR stage again (one standing exception: [backlog.md](backlog.md), 為歌姬獻上喝采 地獄級). The user's words are in [backlog.md](backlog.md), section "User rules (standing)", bullet "古神遺跡 (user rule 2026-12-13)". Not repeated here.
 
 ## How the screen marks a stage
 - A gold **NEW** at the top right of a section row or stage row = not cleared. A white **CLEAR** = cleared. The row text changes every few seconds (time left, task type); the label can look faint in one frame. (RLIST)
@@ -34,7 +34,8 @@ Play only stages that are NEW. Never play a CLEAR stage again. The user's words 
 | 道具補充站 (10 stamina) | +1 (7 to 8) | SUN |
 | 進獻魔女的禮物 II, 讓精靈嬌羞吧！, 炙熱的依戀, AST的最強王牌 | +1 each (8 to 12) | PRESET |
 | 海峽追蹤 初級, 激水狂飆 初級 (WEEKLY, 10 stamina, 5 battles) | **none** (stayed at 8) | SUN |
-- Not known: whether a 遠古 stage, a lower 雙週 level, or a 活動遺跡 stage gives a stone. No screen names the reward before entry. Result text seen: 「你已完成遺跡特許 ‧ 在永絕的黑暗中 獲贈 1 粒魔法石」.
+- Found by play in the stone run of 2026-12-16 and 2026-12-17 (phone-proven; the evidence is local: `phone/screenshots/arena-task/STONE-RUN.md`): the single stages of the 古神遺跡 tab mostly gave a stone at the first clear; 精靈之力的共鳴 Lv. 1 gave none; a 遠古 row gives one stone per finished row (a row is 5 stages); the main story gives one stone per finished chapter, not per battle (第二間章 眾生怠惰 was complete). The stone run is paused.
+- Not known: whether a lower 雙週 level or a 活動遺跡 stage gives a stone. No screen names the reward before entry. Result text seen: 「你已完成遺跡特許 ‧ 在永絕的黑暗中 獲贈 1 粒魔法石」.
 - 海峽追蹤 and 激水狂飆 gave 「成就達成」 (no active skill, clear within 6 rounds) but no stone.
 
 ## Cleared, do not play again

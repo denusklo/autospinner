@@ -23,6 +23,23 @@ The watchdog used to be started with the pane id of the commander. On 2026-12-16
 - When the commander **cannot be reached** 3 polls in a row (no pane runs the session, or `herdr agent prompt` fails), the watchdog tells the user: the file `DIR/ALERT.txt` (what failed, the pending report, what to do) and a **herdr notification** (`herdr notification show`, sound `request`; herdr offers nothing else that reaches the user without a pane). Again every 30 failed polls. `ALERT.txt` goes when a prompt arrives. The reports stay pending meanwhile (a failed prompt does not use up a report).
 - Only `agent list`, `agent get`, `agent prompt`, `pane list`, `pane read` and `notification show` are used. Replay-proven with a fake herdr, not run against a live herdr: the first live use is the check that `agent list` shows `agent_session` for the commander pane in your herdr version (it did on 2026-12-16, herdr 0.9.4-preview).
 
+## When the commander cannot be reached: what the user does (work order 99, issue #69)
+
+How you know (3 failed polls in a row; with the poll of 10 s that is about 30 s):
+
+1. A **herdr notification** `WATCHDOG: the commander is not reachable` (top right, sound `request`).
+2. The file `C:\tmp\watchdog\ALERT.txt` (`DIR/ALERT.txt`): the time, what failed, the pending report and the command to run. The same text is in `log.txt`. Both repeat after 30 more failed polls. The file is deleted when a prompt reaches the commander again (`the commander is reachable again` in `log.txt`).
+
+What to do:
+
+1. Look at the panes (`herdr agent list`, or the herdr window). When several panes are dead or sit at a shell prompt, an agent probably ended every session on the machine (2026-12-20: a kill by image name). On 2026-12-20 committed work and the uncommitted work in the worktrees survived.
+2. **Restart the panes.** In each pane start pi again in the same folder and resume the old session: `pi --resume` (a list of sessions) or `pi --session PART-OF-THE-ID`. The sessions resume with their history. Start the commander pane first.
+3. **A new commander session registers:** in the commander pane run `python docs/shared-harness/watchdog/watchdog.py --register` (no argument: it reads `$HERDR_PANE_ID`). The running watchdog reads `commander.json` at every poll and follows. Check `log.txt` for `the commander pane is now ...` and `the commander is reachable again`.
+4. The watchdog is a Python process. A kill of the JavaScript runtime does not end it (it survived on 2026-12-20). If it is gone (no new lines in `debug.txt`), start it again from the commander pane: `bash docs/shared-harness/watchdog/watchdog.sh &` (see Install).
+5. Ask the commander for the state of every worker (a worker that was inside a command lost that command; read its last lines before you resend a task).
+
+Seen on 2026-12-20 (read from `C:\tmp\watchdog\log.txt` and `debug.txt`): the kill came at about 13:01. `debug.txt` counts 15 failed polls from 13:02:12 to 13:18:04 (`no pane runs the commander session`; poll 60 s at that time). At the third failed poll, 13:04:14, `log.txt` holds the alert text (the code writes `ALERT.txt` in the same step) and `debug.txt` holds no line `no herdr notification`, so the notification command worked. No second alert came (the repeat is after 30 more polls). The panes were restarted at about 13:19, the commander was reachable again at 13:19:45 and `ALERT.txt` was removed by design, so the file itself is not there to read any more. Whether the user saw the notification is not in any log.
+
 ## Background jobs (work order 94, issue #29)
 
 ```bash

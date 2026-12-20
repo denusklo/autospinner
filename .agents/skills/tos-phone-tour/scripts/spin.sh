@@ -63,7 +63,7 @@ fi
 mech=0; for k in --l-groups --squares --colour-runes; do [[ ${seen[$k]+x} ]] && mech=$((mech+1)); done
 if (( mech > 1 )); then die 'Use one of --l-groups, --squares, --colour-runes.'; fi
 if (( mech == 1 )); then
-  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --dissolve-later --shocked-series --start --end --beam --max-path --shock-bases --team; do
+  for k in --first-combos --first-attr-combos --first-runes --total-combos --combo-policy --first-wave-no --first-wave-have --first-wave-have-enhanced --clear-all --stop-rows --stop-cell --enhanced-cell --dissolve-later --start --end --beam --max-path --shock-bases --team --shocked-series; do
     [[ ! ${seen[$k]+x} ]] || die "A mechanic target is solved alone: remove $k."
   done
 fi

@@ -2,6 +2,7 @@
 
   stage_info.py --out DIR [--serial S] [--known FILE] [--wiki es.json] [--resume] [--max-waves N] [--stage NAME]   walk the phone and read
   stage_info.py --dry FRAME [FRAME ...] [--json]                                                                  no phone: what would the walk do on these frames
+  stage_info.py --probe [--serial S]                                                                              work order 98, NO input: the screen with the score of every anchor, 10 captures of each kind, READY or NOT READY
 
 START: the operator opens 戰鬥準備 of the stage (from the stage list: tap the difficulty row; the helper list and the refill offer are NOT handled: the tool
 stops on them). The tab 關卡資訊 may be open or not (the tool taps the tab). It ends on the same screen; 確定 is never tapped.
@@ -485,7 +486,7 @@ class Pilot:
             self.log.flush()
         self.log.write(f'STOP {self.fresh_tries} captures in a row took longer than {self.max_age} s: nothing was sent\n')
         self.log.flush()
-        raise StopWalk(EXIT_LIMIT, f'STOP a capture takes longer than {self.max_age} s ({self.fresh_tries} captures in a row, each one thrown away and taken again): the check of an input would be on an old frame; nothing was sent')
+        raise StopWalk(EXIT_LIMIT, f'STOP a capture takes longer than {self.max_age} s ({self.fresh_tries} captures in a row, each one thrown away and taken again): the check of an input would be on an old frame; nothing was sent (a faster kind: --capture raw; `--probe` measures both)')
 
     def _late(self, fresh):
         """A message when the frame is older than `send_age` NOW (after the guard and `expect`: the last check before the SEND line), else None."""

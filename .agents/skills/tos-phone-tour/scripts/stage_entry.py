@@ -546,6 +546,8 @@ class Entry:
         row, why = judge_rows(rows, a.stage)   # work order 98: the best of the rows on the screen, with a clear margin over the second best
         if row is None:
             self.stop(EXIT_STOP, f'{why}; nothing was sent', shot)
+        match = stage_match(row['name'], a.stage) or {}
+        self.state['row_note'] = ' (the last glyph of the name was not read: check the row by eye)' if match.get('last_dropped') else ''
         extras = list(row['extras'])
         if getattr(self, 'plan', None) is not None and not any(stage_reads(row['name'], x) for x in self.plan['path']):
             self.stop(EXIT_SHEET, f'the row {row["name"]!r} does not read as any name of the path of the plan {self.plan["id"]} ({" > ".join(self.plan["path"])}); nothing was sent', shot)
@@ -887,7 +889,7 @@ class Entry:
         self.at(1, 'row', 'the 選擇關卡 stage list')
         shot = self.p.look()
         row = self.step1_row(shot)
-        self.say(f'ROW {row["name"]} {row["status"]} stamina {row["sta"]} fee {row["fee"] if row["fee_line"] else "none"}; header coins {self.state["coins_before"]}, stamina {self.state["stamina_before"]}/{self.state["stamina_max"]}')
+        self.say(f'ROW {row["name"]} {row["status"]} stamina {row["sta"]} fee {row["fee"] if row["fee_line"] else "none"}{self.state.get("row_note", "")}; header coins {self.state["coins_before"]}, stamina {self.state["stamina_before"]}/{self.state["stamina_max"]}')
         if a.dry:
             self.say('DRY: the row and the plan are as expected; no input was sent')
             return EXIT_OK

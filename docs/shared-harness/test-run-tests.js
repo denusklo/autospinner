@@ -73,6 +73,19 @@ test('per-file limit follows the measured time; a fixed limit wins', () => {
   assert.strictEqual(runner.fileLimitSec('fast', timings, 7), 7);
 });
 
+test('work order 102: a slow-tier job without a recorded time is named; recorded, fast and unknown-tier jobs are not', () => {
+  const tiers = { slow: ['slow.py', 'sharded.py'], shards: { 'sharded.py': 2 } };
+  const jobs = [
+    { file: 'slow.py', base: 'slow.py' }, { file: 'timed.py', base: 'timed.py' }, { file: 'quick.py', base: 'quick.py' },
+    { file: 'sharded.py#1/2', base: 'sharded.py' }, { file: 'sharded.py#2/2', base: 'sharded.py' },
+  ];
+  const timings = { 'sharded.py#1/2': 40, 'timed.py': 3 };
+  assert.deepStrictEqual(runner.missingTimings(jobs, tiers, timings), ['slow.py', 'sharded.py#2/2']);
+  assert.deepStrictEqual(runner.missingTimings(jobs, tiers, { ...timings, 'slow.py': 9, 'sharded.py#2/2': 0.3 }), []);
+  const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8');
+  assert.match(source, /console\.log\(`WARNING \$\{gaps\.length\} slow-tier file/);
+});
+
 function tempDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
 
 test('timeout classes: busy machine = SLOW (green), real hang = TIME, error exit = FAIL', async () => {

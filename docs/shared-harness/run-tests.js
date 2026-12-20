@@ -23,6 +23,7 @@ seconds per file on an idle machine; unknown files count as 5 s). Without it the
 set the wall time. --record-timings rewrites the file from this run (do it on an idle machine, after a green run).
 Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group and the group is ended). It prints one `TIMEOUT file: ...` line that says so. When the child has already ended at the limit (a descendant may hold the output pipe), it sends NO kill to that number (it may belong to another process now), closes its ends of the pipes and says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
 Test classes (work order 99): before any run the runner checks every test_*.py file with docs/shared-harness/check_test_classes.py. A test class that starts after the module-level call of unittest.main() never runs: the run stops with exit 2, `RUN_TESTS ERROR: ...` and the file and line.
+Gap warning (work order 102, issue #71): a job of the slow tier (test-tiers.json "slow", with its shards) that has no recorded time in test-timings.json is named in one `WARNING` line before the run (not a failure): it would get the 180 s default limit, which a busy machine can exceed. Record the time by hand (a run alone, `--only FILE --jobs 1`).
 Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
@@ -157,6 +158,13 @@ function fileLimitSec(file, timings, fixedSec) {
   const t = timings[file];
   if (typeof t !== 'number') return UNKNOWN_LIMIT_SEC;
   return Math.min(900, Math.max(120, Math.round(6 * t + 60)));
+}
+
+// Work order 102 (issue #71): slow-tier jobs without a recorded time. A file without a time gets the default limit, and the first
+// busy-machine run of a long file then ends INCOMPLETE. The gap is named so that the next order records the time. Returns the job names.
+function missingTimings(jobs, tiers, timings) {
+  const slow = new Set(tiers.slow || []);
+  return jobs.filter(job => slow.has(job.base) && typeof timings[job.file] !== 'number').map(job => job.file);
 }
 
 // ---- running ---------------------------------------------------------------------------------------------------------------------
@@ -557,6 +565,8 @@ async function main() {
   const concurrency = defaultJobs(os.cpus().length, process.env, arg('--jobs'));
   const fixed = Number(arg('--timeout')) || 0;
   const timings = loadTimings();
+  const gaps = missingTimings(jobs, tiers, timings);
+  if (gaps.length) console.log(`WARNING ${gaps.length} slow-tier file(s) without a recorded time (default limit ${UNKNOWN_LIMIT_SEC} s; record it in test-timings.json): ${gaps.join(', ')}`);
   const limitOf = job => fileLimitSec(job.file, timings, fixed);
   const priority = priorityLevel(process.env, argv);
   setPriority(process.pid, priority);   // children inherit it, including the ones that a Python launcher starts
@@ -584,5 +594,5 @@ async function main() {
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
   discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
-  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, killTree, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
+  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, missingTimings, killTree, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

@@ -16,6 +16,17 @@ dragon-enhanced glowing one, 30 cells of Light and Heart, with faint outlines). 
 plain): eye 96 of 96, butterfly 50 of 50, plain 60 of 60, lowest similarity 0.89, lowest margin 0.45. The two arena cells of 2026-12-17: Heart 0.93, margin 0.71. A cell of a menu screen: 0.11 to
 0.29 (no reading). Colours without a black-and-white sample are read from the colour fixtures (Wood and Water are the closest pair: margin 0.02 to 0.08 with black-and-white templates only, 0.48 or
 more with the colour templates).
+
+Work order 103 (issue #65, round 2 of the symbol reader; see REPORT.md "Work order 103"): a CHECKED reading (`read_checked`) for the black-and-white board and for the dragon-glow board.
+The plain reading (`read_symbol`: similarity 0.6, margin 0.25) is unchanged: the badge cells and the END cell use it as before. The board readers use the checked reading:
+  1. stricter numbers (similarity 0.70, margin 0.40; the lowest reading that was RIGHT on the 90 labelled cells with the production templates: 0.78 and 0.48);
+  2. Dark and Heart are named only when a second cue agrees: the left-right symmetry of the edge map (a heart is symmetric, a crescent moon is not; black-and-white cells and colour fixtures:
+     Heart 0.57 to 0.85 on 62 cells, Dark at most 0.39 on 43 cells). On a WASHED glow Dark the symmetry rises to 0.54 (no gap to the Heart minimum), so under the glow the rim hues are the
+     second cue: a symbol-only Heart needs a rim with no Dark-band hue, a symbol-only Dark needs a Dark-band rim. Review 101 measured a shocked Dark that the symbol alone named a confident
+     Heart (252 of 257 confident frames of one recording; similarity up to 1.0, the symmetry of that washed blob is 0.8): NEITHER cue catches a SHOCKED Dark, a shock is a state of its own
+     (the gate's lightning test names it; the black-and-white path explains only the labels that black and white makes);
+  3. a PALE Water gem under the glow (the white wash hides the swirl and the hue) is named by its SILHOUETTE (a drop with a point at the top; IoU with the mean Water gem of the colour
+     fixtures) AND the blue of its rim, both. A cell that reads nothing stays a question.
 """
 from pathlib import Path
 import sys
@@ -101,6 +112,53 @@ def read_symbol(frame, x, y):
     return None, round(sim, 2), round(margin, 2)
 
 
+# ------------------------------------------------------------------------------------------------ the checked reading (work order 103)
+STRICT_SIM = 0.70      # black-and-white and glow boards: the lowest RIGHT reading of the 90 labelled cells with the production templates was 0.78 (and 0.48 margin); 0.6 is the old number
+STRICT_MARGIN = 0.40
+HEART_MIRROR_MIN = 0.50    # Heart: left-right symmetry of the edge map 0.57 to 0.85 on 62 cells (30 black-and-white, 32 colour); the glow board 0.68 to 0.81
+DARK_MIRROR_MAX = 0.46     # Dark: at most 0.39 on 43 cells (9 black-and-white 0.09, 34 colour 0.36); a WASHED glow Dark 0.30 to 0.54 (see the docstring: the rim hues decide there)
+RIM_PIXELS = 100           # the rim of a washed gem keeps this many saturated pixels (the pale Water gem of 12-17: 223)
+RIM_SHARE = 0.85
+
+
+def mirror_score(patch):
+    """The left-right symmetry (correlation of the edge-magnitude map of the centre with its mirror image) of a 90x90 cell: a heart is symmetric (0.57 to 0.85), a crescent moon is not (at
+    most 0.39); the other symbols are in between or below."""
+    return mirror_of_centre(crop(patch))
+
+
+def mirror_of_centre(centre):
+    """mirror_score of the 60x60 grey centre of a cell (the stored black-and-white cells are centres)."""
+    c = cv2.GaussianBlur(centre.astype(np.float32), (0, 0), 1.0)
+    mag = np.hypot(cv2.Sobel(c, cv2.CV_32F, 1, 0), cv2.Sobel(c, cv2.CV_32F, 0, 1))
+    reg = cv2.GaussianBlur(mag[18:58, 4:56], (0, 0), 1.5)
+    a = reg - reg.mean()
+    b = a[:, ::-1]
+    return float((a * b).sum() / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
+
+
+def pair_ok(name, mirror):
+    """Dark and Heart are the pair that a washed or lit rune confuses (review 101): the symmetry must agree with the name. Every other name passes."""
+    if name == 'Heart':
+        return mirror >= HEART_MIRROR_MIN
+    if name == 'Dark':
+        return mirror <= DARK_MIRROR_MAX
+    return True
+
+
+def read_checked(frame, x, y):
+    """(colour name or None, similarity, margin, why) of the rune at (x, y): the CHECKED symbol reading of the board readers (work order 103). A name needs similarity STRICT_SIM and margin
+    STRICT_MARGIN AND, for Dark and Heart, the symmetry cue (pair_ok). `why` says what refused it: '' (named), 'weak' (numbers under the limits), 'pair' (the symmetry says the other one)."""
+    patch = marks.cell_of(marks.board(frame), x, y)
+    letter, sim, margin, _ = classify_patch(patch)
+    if not letter or sim < STRICT_SIM or margin < STRICT_MARGIN:
+        return None, round(sim, 2), round(margin, 2), 'weak'
+    name = LETTER_NAME[letter]
+    if not pair_ok(name, mirror_score(patch)):
+        return None, round(sim, 2), round(margin, 2), 'pair'
+    return name, round(sim, 2), round(margin, 2), ''
+
+
 # ------------------------------------------------------------------------------------------------ black and white (幽閉空間)
 MONO_COLOURED = 0.02   # a black-and-white rune has almost no coloured pixel (S >= 60 and V >= 15): measured 0.00 on the three boards; a colour rune has 0.3 and more
 MONO_CELLS = 26        # a black-and-white board has at least this many grey cells
@@ -124,7 +182,7 @@ def monochrome_board(frame):
     grey = [(x, y) for y in range(5) for x in range(6) if is_grey(frame, x, y)]
     if len(grey) < MONO_CELLS:
         return None
-    return {(x, y): read_symbol(frame, x, y) for y in range(5) for x in range(6)}
+    return {(x, y): read_checked(frame, x, y)[:3] for y in range(5) for x in range(6)}
 
 
 # ------------------------------------------------------------------------------------------------ the dragon badge (龍族強化: 劍骨熔毀, 純真狩獵 ...)
@@ -176,9 +234,84 @@ def hue_vote(frame, x, y):
     return (best if share >= HUE_SHARE else None), round(share, 2), len(hues)
 
 
-def glow_cell(frame, x, y):
-    """(colour name or None, how) of a cell under the glow of the dragon badge: the symbol when confident, else the hue vote (badge corner left out) when confident, 'both' when they agree and
-    (None, 'conflict') when two confident readings differ; (None, 'unreadable') when neither reads (a pale Water gem: the white wash hides the swirl and the hue)."""
+def rim_shares(frame, x, y, s_min=70):
+    """(pixels, {'Water': share, 'Dark': share, 'Heart/Fire': share}) of the saturated pixels (S >= s_min = 70, V >= 80) of the central disc without the badge corner, by hue band: the RIM of a washed
+    gem keeps its colour when the middle is white (the pale Water gem of 12-17: 223 pixels, hue 90 to 113, all Water). Work order 103."""
+    hsv = cv2.cvtColor(marks.cell_of(marks.board(frame), x, y), cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    hues = h[(np.hypot(_Y90 - 45, _X90 - 45) <= 30) & (s >= s_min) & (v >= 80) & ~_BADGE_DISC]
+    if len(hues) == 0:
+        return 0, {}
+    return len(hues), {'Water': float(((hues >= 89) & (hues <= 122)).mean()),
+                       'Dark': float(((hues >= 123) & (hues <= 156)).mean()),
+                       'Heart/Fire': float(((hues >= 157) | (hues <= 13)).mean())}
+
+
+# ------------------------------------------------------------------------------------------------ the silhouette of a pale Water gem (work order 103)
+SILHOUETTE_MIN = 0.88      # IoU with the mean Water gem: Water 0.90 to 0.97 (206 fixtures, template without the kind tested), every other colour at most 0.84
+SILHOUETTE_MARGIN = 0.04   # and this much better than the best other colour
+PALE_RIM_SATURATION = 50   # the rim of a washed Water gem: saturated pixels (S >= 50) in the Water hue band: 99 to 105 pixels at 94 to 100 percent on the board of 12-17 (the frame e2: 62, not enough)
+PALE_RIM_PIXELS = 80
+PALE_RIM_SHARE = 0.90
+_GEM_V = 130
+_silhouettes = None
+
+
+def gem_mask(patch):
+    """The gem body of a 90x90 cell as a 0/1 mask: bright pixels (V >= 130: the cell background is dark brown), closed and opened, the badge corner cleared. A glow or a white wash does not
+    change the SHAPE of the gem."""
+    v = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[..., 2]
+    m = (v >= _GEM_V).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    m[np.hypot(_Y90 - 22, _X90 - 68) <= 28] = 0
+    return m.astype(np.float32)
+
+
+def silhouettes():
+    """{letter: mean gem mask (0/1) of the colour fixtures of that colour} (loaded once; plain, eye and butterfly cells)."""
+    global _silhouettes
+    if _silhouettes is None:
+        names = {'light': 'l', 'wood': 'g', 'water': 'w', 'dark': 'd', 'fire': 'f', 'heart': 'h'}
+        masks = {}
+        for path in sorted(COLOUR_FIXTURES.glob('*.png')):
+            parts = path.stem.split('-')
+            letter = names.get(parts[-2])
+            if letter and parts[0] in ('badge', 'plain'):
+                image = cv2.imread(str(path))
+                if image is not None and image.shape == (90, 90, 3):
+                    masks.setdefault(letter, []).append(gem_mask(image))
+        _silhouettes = {l: (np.mean(m, axis=0) > 0.5).astype(np.float32) for l, m in masks.items() if len(m) >= 10}
+    return _silhouettes
+
+
+def silhouette_read(frame, x, y):
+    """(best letter or None, IoU with it, margin to the second) of the gem shape of the cell against the mean gems of the colour fixtures."""
+    t = silhouettes()
+    if len(t) < 6:
+        return None, 0.0, 0.0
+    m = gem_mask(marks.cell_of(marks.board(frame), x, y))
+    score = {l: float((m * g).sum() / max(1.0, ((m + g) > 0).sum())) for l, g in t.items()}
+    order = sorted(score, key=score.get, reverse=True)
+    return order[0], score[order[0]], score[order[0]] - score[order[1]]
+
+
+def pale_water(frame, x, y):
+    """'Water' for a washed-out gem that has the SILHOUETTE of a Water gem (IoU >= SILHOUETTE_MIN, SILHOUETTE_MARGIN better than every other colour) AND whose rim is blue (PALE_RIM_PIXELS
+    saturated pixels (PALE_RIM_*), PALE_RIM_SHARE of them in the Water hue band); else None. Both are needed: a shape alone is not a colour."""
+    letter, iou, margin = silhouette_read(frame, x, y)
+    if letter != 'w' or iou < SILHOUETTE_MIN or margin < SILHOUETTE_MARGIN:
+        return None
+    n, share = rim_shares(frame, x, y, s_min=PALE_RIM_SATURATION)
+    if n < PALE_RIM_PIXELS or share.get('Water', 0.0) < PALE_RIM_SHARE:
+        return None
+    return 'Water'
+
+
+def glow_evidence(frame, x, y):
+    """(colour name or None, how) of a cell under the dragon glow by the PLAIN reading of work order 96: the symbol at similarity 0.6 and margin 0.25, else the hue vote, 'both' when they agree,
+    (None, 'conflict') when two confident readings differ, (None, 'unreadable') when neither reads. It is the EVIDENCE that a typed letter is checked against (a typed letter that differs from
+    it is refused: the stricter direction); a cell is ACCEPTED only by glow_cell."""
     symbol, _, _ = read_symbol(frame, x, y)
     hue, _, _ = hue_vote(frame, x, y)
     if symbol and hue and symbol != hue:
@@ -192,13 +325,60 @@ def glow_cell(frame, x, y):
     return None, 'unreadable'
 
 
+def glow_cell(frame, x, y):
+    """(colour name or None, how) of a cell under the glow of the dragon badge, ACCEPTED for the solver. Work order 103: the sources are the CHECKED symbol (read_checked), the plain symbol
+    when the hue vote agrees, the hue vote (badge corner left out; at least 900 pixels and 85 percent) and, for a washed-out Water gem, the silhouette with the blue rim (pale_water).
+      'both'       two sources agree (a hue vote and a symbol)
+      'symbol'     the checked symbol alone; a Dark or Heart also needs the symmetry cue (read_checked) and its rim hues not to say the other (rim_shares: a Heart has no Dark-band rim, a Dark has one)
+      'hue'        the hue vote alone (it needs 900 saturated pixels: only a gem that keeps its colour has them)
+      'silhouette' a pale Water gem: the drop silhouette and the blue rim
+      (None, 'conflict') two confident sources differ; (None, 'pair') Dark or Heart and a second cue says no; (None, 'unreadable') nothing reads."""
+    checked, _, _, why = read_checked(frame, x, y)
+    loose, _, _ = read_symbol(frame, x, y)
+    hue, _, _ = hue_vote(frame, x, y)
+    symbol = checked or loose
+    if symbol and hue and symbol != hue:
+        return None, 'conflict'
+    if symbol and hue:
+        return symbol, 'both'
+    if checked:
+        if checked in ('Dark', 'Heart') and not is_grey(frame, x, y):   # a grey (black-and-white) cell has no rim hue to check
+            n, share = rim_shares(frame, x, y)
+            if n < RIM_PIXELS or (checked == 'Heart' and share['Dark'] > 0.10) or (checked == 'Dark' and share['Dark'] < RIM_SHARE):
+                return None, 'pair'
+        return checked, 'symbol'
+    if why == 'pair':
+        return None, 'pair'
+    if hue:
+        return hue, 'hue'
+    if pale_water(frame, x, y):
+        return 'Water', 'silhouette'
+    return None, 'unreadable'
+
+
+def has_dragon_board(frame):
+    return all(has_dragon_badge(frame, x, y) for y in range(5) for x in range(6))
+
+
 def dragon_board(frame):
-    """{(x, y): (colour name or None, how)} for a board whose cells ALL carry the dragon badge (the glow washes the colour out; see glow_cell); None when not every cell has the badge."""
+    """{(x, y): (colour name or None, how)} for a board whose cells ALL carry the dragon badge (the glow washes the colour out; see glow_cell, the ACCEPTED readings); None when not every cell
+    has the badge."""
+    if not has_dragon_board(frame):
+        return None
+    return {(x, y): glow_cell(frame, x, y) for y in range(5) for x in range(6)}
+
+
+def dragon_evidence(frame):
+    """{(x, y): (colour name or None, how)}: what a typed letter is checked against on a dragon board: the accepted reading where there is one, else the plain reading (glow_evidence); None
+    when the board is no dragon board. A typed letter that differs from a name here is refused (work order 103: the stricter direction, and the Dark typed as Heart of 12-17 is caught)."""
+    if not has_dragon_board(frame):
+        return None
+    out = {}
     for y in range(5):
         for x in range(6):
-            if not has_dragon_badge(frame, x, y):
-                return None
-    return {(x, y): glow_cell(frame, x, y) for y in range(5) for x in range(6)}
+            name, how = glow_cell(frame, x, y)
+            out[(x, y)] = (name, how) if name else glow_evidence(frame, x, y)
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ the unsure badge cell (Badge?A/B)

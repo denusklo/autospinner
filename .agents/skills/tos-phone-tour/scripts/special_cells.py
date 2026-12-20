@@ -1165,19 +1165,24 @@ class PreTouch:
             if wrong:
                 raise Refused('Black-and-white board: the typed board disagrees with the symbols at ' + '; '.join(
                     f'{x},{y} (typed {self.letters.get((x, y))}, symbol {mono[x, y][0]} {mono[x, y][1]:.2f})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
-            known |= flagged_cells
+            # work order 103: only the labels that black and white itself makes are explained (`Hurricane`, the glow `Name^`, the dragon glow `Name!`); a label of another mark (spark $, shock, bomb, GO ...) stays for the gate
+            known |= {c for c in flagged_cells if re.fullmatch(r'Hurricane|[A-Za-z]+[!^]', labels.get(c, 'Hurricane'))}
             self._note('black-and-white board (幽閉空間): all 30 cells read by their symbols (lowest similarity '
-                       f'{min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}) and the typed board agrees on every cell; the reader labels ({len(flagged_cells)} cells) are not used')
+                       f'{min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}) and the typed board agrees on every cell; the reader labels ({len(known)} of {len(flagged_cells)} cells) are not used'
+                       + ('' if len(known) == len(flagged_cells) else '; the cells with the label of another mark stay for the gate: ' + ' '.join(f'{x},{y}' for x, y in sorted(flagged_cells - known, key=lambda c: (c[1], c[0])))))
             return known
         glow = symbol_runes.dragon_board(frame)
         if glow is None:
             return known
         confident = {c: name for c, (name, how) in glow.items() if name}
-        wrong = sorted(c for c, name in confident.items() if self.letters.get(c) is not None and self.letters[c] != symbol_runes.NAME_LETTER[name])
+        evidence = {c: (name, how) for c, (name, how) in symbol_runes.dragon_evidence(frame).items() if name}   # work order 103: a typed letter is checked against ANY reading of the cell (the stricter direction), a cell is explained only by an accepted one
+        wrong = sorted(c for c, (name, how) in evidence.items() if self.letters.get(c) is not None and self.letters[c] != symbol_runes.NAME_LETTER[name])
         if wrong:
             raise Refused('Dragon-enhanced board: the typed board disagrees with the reading at ' + '; '.join(
-                f'{x},{y} (typed {self.letters[x, y]}, read {confident[x, y]} by {glow[x, y][1]})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
-        explained = {c for c in flagged_cells if c in confident and re.fullmatch(r'[A-Za-z]+\^', labels[c])}
+                f'{x},{y} (typed {self.letters[x, y]}, read {evidence[x, y][0]} by {evidence[x, y][1]})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
+        # work order 103: a pale Water gem (silhouette and blue rim, one board of evidence) is explained only when the typed board has the same letter; the tool path (no typed board) leaves it a question
+        explained = {c for c in flagged_cells if c in confident and re.fullmatch(r'[A-Za-z]+\^', labels[c])
+                     and (glow[c][1] != 'silhouette' or self.letters.get(c) == symbol_runes.NAME_LETTER[confident[c]])}
         if explained:
             known |= explained
             self._note(f'dragon-enhanced board: {len(explained)} flagged cell(s) are the glow of the dragon badge, read by their symbol or hue ({len(confident)} of 30 cells read): '

@@ -108,11 +108,11 @@ def find_kinds(result):
         found.extend((j, 'guild-name') for j in idx if GUILD_BAND[0] <= _x(result[j]) <= GUILD_BAND[1] and 150 < _y(result[j]) < 2150
                      and not GUILD_KEEP.match(result[j][1].strip()) and not is_placeholder_name(result[j][1])
                      and not RELATION_RE.match(result[j][1].strip()) and result[j][1].strip() != '官方友')
-    # helper dialog: the line after the UID is the guild or a title; a rank title (...召唤師) is game content and stays
+    # helper dialog: the line after the UID is the guild or a title (a rank title too: with name and level it narrows the search)
     for i in idx:
         if UID_RE.search(result[i][1]) and i + 1 < len(result) and (i + 1) in index_set:
             nxt = result[i + 1][1].strip()
-            if nxt and not re.search(r'召[唤喚]師$', nxt) and not is_placeholder_name(nxt) and nxt != '個人紀錄':
+            if nxt and not is_placeholder_name(nxt) and nxt != '個人紀錄':
                 found.append((i + 1, 'guild-name'))
     # footer: stamina (cur/max) is the text right before the BATTLE button
     for i in idx:

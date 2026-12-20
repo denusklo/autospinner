@@ -154,15 +154,16 @@ class Boards(unittest.TestCase):
             self.assertIsNone(sr.monochrome_board(self.frame(image)), image)
         self.assertIsNone(sr.monochrome_board(shock_colour.load(ARENA / 'w1.ref.raw')))
 
-    def test_the_dragon_board_reads_27_of_30_cells_and_finds_the_dark_at_5_1(self):
+    def test_the_dragon_board_reads_30_of_30_cells_and_finds_the_dark_at_5_1(self):
+        """Work order 103 (changed old test: it said 27 of 30, the three pale Water gems unread): the pale Water gems read by their silhouette and blue rim (see test_wo103_symbols)."""
         got = sr.dragon_board(self.frame('m1c.png'))
         self.assertIsNotNone(got)
         rows = board_text(STORY / 'm1i.board')
         unread = [c for c, (name, how) in got.items() if name is None]
-        self.assertEqual(sorted(unread), [(0, 0), (0, 2), (0, 3)])   # the pale Water gems: the white wash hides the swirl and the hue
+        self.assertEqual(sorted(unread), [])
         for (x, y), (name, how) in got.items():
-            if name:
-                self.assertEqual(sr.NAME_LETTER[name], rows[y][x], (x, y, name, how))
+            self.assertEqual(sr.NAME_LETTER[name], rows[y][x], (x, y, name, how))
+        self.assertEqual({c for c, (name, how) in got.items() if how == 'silhouette'}, {(0, 0), (0, 2), (0, 3)})
         self.assertEqual(got[(5, 1)], ('Dark', 'hue'))   # the symbol is washed out, the hue vote without the badge corner says Dark 0.95
 
     def test_only_the_boards_with_a_dragon_badge_on_every_cell_are_dragon_boards(self):
@@ -226,7 +227,7 @@ class Gate(unittest.TestCase):
         text = (STORY / 'm1i.plan').read_text(encoding='utf-8-sig')
         pre = special_cells.PreTouch(None, review=None, inspector=lambda f: [], route=drag.route(text), plan_text=text)
         pre._flagged = [(5, 1, 'Water^'), (0, 0, 'Water^'), (5, 0, 'Water^')]
-        self.assertEqual(pre._symbol_boards(frame, {(5, 1), (0, 0), (5, 0)}), {(5, 1), (5, 0)})   # 0,0 is a pale Water: not read, stays flagged
+        self.assertEqual(pre._symbol_boards(frame, {(5, 1), (0, 0), (5, 0)}), {(5, 1), (0, 0), (5, 0)})   # work order 103: 0,0 is a pale Water read by its silhouette; the typed board has Water there
         self.assertTrue(any('dragon-enhanced board' in n for n in pre.notes), pre.notes)
 
     def test_a_flag_other_than_the_glow_is_not_explained(self):

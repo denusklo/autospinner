@@ -1143,21 +1143,42 @@ class PreTouch:
                            f'is not on the route and not in the first-batch clear: it stands')
         return out
 
+    def _shock_hand(self, frame, kind, silhouette=()):
+        """Work order 103 round 2 (review 103, Medium): a SHOCKED rune on a black-and-white or dragon board is not protected by any symbol cue (on the one measured shocked Dark every cue says Heart) and the
+        reader gives it the SAME label `Name^` as the dragon glow. So the board is HAND (Refused, with this reason) when (a) the plan names shocked cells (电擊, `--shocked`), or (b) the lightning test
+        of marks (halo_cells: bright blue arcs in the corner zone; none on a recorded dragon or black-and-white board, 31 and 20 frames) sees a cell, or (c) the white-with-blue test (find_shocked)
+        sees a cell that is not a pale Water gem read by its silhouette (the white wash of the glow trips that test on exactly those cells). The enemy skill 電擊 on such a board means HAND."""
+        import marks
+        if self.shocked:
+            raise Refused(f'{kind}: the plan names shocked cells ({" ".join(f"{x},{y}" for x, y in self.shocked)}; 電擊): a shocked rune on a {kind.lower()} cannot be read by its symbol (the lightning washes it out). HAND: the commander reads the board. No touch.')
+        lit = sorted(marks.halo_cells(frame) | (marks.find_shocked(frame) - set(silhouette)), key=lambda c: (c[1], c[0]))
+        if lit:
+            raise Refused(f'{kind}: cell(s) {" ".join(f"{x},{y}" for x, y in lit)} look shocked (lightning or white with blue arcs): a shocked rune cannot be read by its symbol and the reader gives it the label of the glow. '
+                          'HAND: the commander reads the board (a 電擊 in the enemy skill means the same). No touch.')
+
     def _symbol_boards(self, frame, flagged):
-        """Work order 96 (item 4, issue #65). Two boards that the colour reader cannot read, read by their SYMBOLS (symbol_runes.py):
-        (a) a BLACK-AND-WHITE board (幽閉空間: the reader calls every cell Hurricane): accepted only when EVERY one of the 30 cells is read by its symbol with confidence (similarity 0.6, margin
-        0.25) AND the plan carries a typed board (BOARD_ROW) whose 30 letters equal the symbols. A letter that differs from a confident symbol is refused and named (the typed board is checked
-        cell by cell). A cell that does not read keeps the old refusal for the whole board.
-        (b) cells under the full glow of the DRAGON badge (every cell of the board has the dragon emblem; the reader flags the glow `Water^`): a flagged cell whose colour is confident (the symbol,
-        else the hue vote without the corner of the badge) needs no user answer. Cells that do not read (a pale Water gem under the white wash) stay flagged and are judged as before. On such a board
-        a typed letter that differs from a confident reading is refused, flagged cell or not (2026-12-17: a Dark typed as Heart at 5,1 went into a move).
+        """Work order 96 (item 4, issue #65), order 103 (rounds 1 and 2). Two boards that the colour reader cannot read, read by their SYMBOLS (symbol_runes.py, the CHECKED reading: similarity 0.70, margin 0.40,
+        a second cue for Dark and Heart):
+        (a) a BLACK-AND-WHITE board (幽閉空間: the reader calls every cell Hurricane): accepted only when EVERY one of the 30 cells is read by its symbol with confidence AND the plan carries a typed board
+        (BOARD_ROW) whose 30 letters equal the symbols. A letter that differs from a confident symbol is refused and named (the typed board is checked cell by cell). A cell that does not read keeps the old
+        refusal for the whole board. Only the label `Hurricane` is explained; `Name!` only when EVERY flagged cell has it and every cell carries the dragon badge (the glowing board of 12-17: 30 of 30);
+        `Name^` (the reader's electric flag), a lone `!` and every other label stay for the gate.
+        (b) a DRAGON-glow board (every cell has the dragon emblem): a flagged cell whose colour is accepted (glow_cell) needs no user answer. A typed letter that differs from ANY reading of a cell (accepted
+        or only plain) is refused and named (2026-12-17: a Dark typed as Heart at 5,1 went into a move). A cell that NOTHING reads (a pale Water gem in the glow phases with too little rim, a washed Dark) and
+        that the reader did not flag is REFUSED and named, typed letter or not (review 103, High: on most captures the node reader flags nothing and stops on the outline instead); a flagged one stays a
+        question as before. A pale Water read by its silhouette is explained only when the typed board has Water there.
+        (c) on both kinds a board with a cell that may be shocked is HAND (_shock_hand).
         Returns the flagged cells that are explained."""
+        import marks
         import symbol_runes
         known = set()
         flagged_cells = set(flagged)
-        labels = {(x, y): label for x, y, label in self._flagged}
+        labels = {}
+        for x, y, label in self._flagged:
+            labels.setdefault((x, y), []).append(label)
         mono = symbol_runes.monochrome_board(frame)
         if mono is not None:
+            self._shock_hand(frame, 'Black-and-white board')
             unread = sorted(c for c, (name, _, _) in mono.items() if name is None)
             if unread or not self.letters:
                 return known   # not every cell reads, or no typed board to check: the old refusal (named cells, Hurricane) stands
@@ -1165,19 +1186,36 @@ class PreTouch:
             if wrong:
                 raise Refused('Black-and-white board: the typed board disagrees with the symbols at ' + '; '.join(
                     f'{x},{y} (typed {self.letters.get((x, y))}, symbol {mono[x, y][0]} {mono[x, y][1]:.2f})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
-            known |= flagged_cells
+            # round 2: `Hurricane` is what black and white makes. `Name!` is explained only when the whole board has it AND the dragon badge (the glowing board of 12-17: 30 of 30 cells); a `!` on some cells
+            # is the reader's no-pickup flag (briar) and `Name^` is its electric flag: they stay for the gate.
+            every_bang = bool(flagged_cells) and all(re.fullmatch(r'[A-Za-z]+!', l) for c in flagged_cells for l in labels.get(c, [])) and len(flagged_cells) == 30 and symbol_runes.has_dragon_board(frame)
+            ok = lambda c: all(l == 'Hurricane' or (every_bang and re.fullmatch(r'[A-Za-z]+!', l)) for l in labels.get(c, ['Hurricane']))
+            known |= {c for c in flagged_cells if ok(c)}
             self._note('black-and-white board (幽閉空間): all 30 cells read by their symbols (lowest similarity '
-                       f'{min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}) and the typed board agrees on every cell; the reader labels ({len(flagged_cells)} cells) are not used')
+                       f'{min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}) and the typed board agrees on every cell; the reader labels ({len(known)} of {len(flagged_cells)} cells) are not used'
+                       + ('' if len(known) == len(flagged_cells) else '; the cells with the label of another mark stay for the gate: ' + ' '.join(f'{x},{y}' for x, y in sorted(flagged_cells - known, key=lambda c: (c[1], c[0])))))
             return known
-        glow = symbol_runes.dragon_board(frame)
+        glow, evidence_all = symbol_runes.dragon_readings(frame)
         if glow is None:
             return known
+        silhouette = {c for c, (name, how) in glow.items() if how == 'silhouette'}
+        self._shock_hand(frame, 'Dragon-enhanced board', silhouette)
         confident = {c: name for c, (name, how) in glow.items() if name}
-        wrong = sorted(c for c, name in confident.items() if self.letters.get(c) is not None and self.letters[c] != symbol_runes.NAME_LETTER[name])
+        evidence = {c: (name, how) for c, (name, how) in evidence_all.items() if name}   # work order 103: a typed letter is checked against ANY reading of the cell (the stricter direction), a cell is explained only by an accepted one
+        wrong = sorted(c for c, (name, how) in evidence.items() if self.letters.get(c) is not None and self.letters[c] != symbol_runes.NAME_LETTER[name])
         if wrong:
             raise Refused('Dragon-enhanced board: the typed board disagrees with the reading at ' + '; '.join(
-                f'{x},{y} (typed {self.letters[x, y]}, read {confident[x, y]} by {glow[x, y][1]})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
-        explained = {c for c in flagged_cells if c in confident and re.fullmatch(r'[A-Za-z]+\^', labels[c])}
+                f'{x},{y} (typed {self.letters[x, y]}, read {evidence[x, y][0]} by {evidence[x, y][1]})' for x, y in wrong) + '. Read the cells from a full-size capture and type them again. No touch.')
+        # work order 103: a pale Water gem (silhouette and blue rim, one board of evidence) is explained only when the typed board has Water there
+        pale_without_letter = {c for c in silhouette if self.letters.get(c) != symbol_runes.NAME_LETTER[confident[c]]}
+        # round 2 (review 103, High): a cell that nothing reads, and a pale Water without its typed letter, is a question. When the reader flagged it the old question stands; when it did not (the
+        # reader stops on the outline and flags nothing on most captures) it must still stop the move here: a typed letter alone never names a rune that no reading names.
+        unasked = sorted(({c for c, (name, how) in glow.items() if name is None} | pale_without_letter) - flagged_cells, key=lambda c: (c[1], c[0]))
+        if unasked:
+            raise Refused('Dragon-enhanced board: no reading for ' + ' '.join(f'{x},{y}' for x, y in unasked) + ' (' + '; '.join(
+                f'{x},{y} {glow[x, y][1]}' + (f', typed {self.letters[x, y]}' if self.letters.get((x, y)) else ', no typed letter') for x, y in unasked)
+                          + '): a cell that nothing reads is a question, flagged by the reader or not, and a typed letter alone does not answer it. Capture again in another glow phase (1 to 2 s later), or read the cell from a full-size capture and answer it. No touch.')
+        explained = {c for c in flagged_cells if c in confident and c not in pale_without_letter and all(re.fullmatch(r'[A-Za-z]+\^', l) for l in labels[c])}
         if explained:
             known |= explained
             self._note(f'dragon-enhanced board: {len(explained)} flagged cell(s) are the glow of the dragon badge, read by their symbol or hue ({len(confident)} of 30 cells read): '

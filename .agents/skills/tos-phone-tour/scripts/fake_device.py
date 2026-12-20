@@ -179,7 +179,7 @@ class Stream:
 
 
 class FakeDevice:
-    def __init__(self, scenes, *, serial='d6c36aba', clock=None, advance_on_drag=True, battery=80, awake=True, foreground=True):
+    def __init__(self, scenes, *, serial='FAKE0001', clock=None, advance_on_drag=True, battery=80, awake=True, foreground=True):
         self.scenes = list(scenes)
         self.serial = serial
         self.clock = clock or FakeClock()

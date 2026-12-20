@@ -1,6 +1,6 @@
 """Offline checks for the scope of the recorded benchmark labels."""
 import json
-from bench_ocr import A, A1, ARCHIVE, CASES, D5, P, score_record, warning_checks
+from bench_ocr import A, A1, ARCHIVE, CASES, D5, P, PRIVATE_FIELDS, score_record, warning_checks
 
 
 def main():
@@ -32,7 +32,10 @@ def main():
     assert len(records) == len(CASES) and {r['image'] for r in records} == set(labels)
     for r in records:
         expected = labels[r['image']]
-        assert set(r) == fields and r['expected'] == expected and r['correct'].keys() == expected.keys()
+        # work order 100: the private labels (stamina, Magic Stones, coins) come from the local bench-private-truth.json; without it they are not compared
+        recorded = {k: v for k, v in r['expected'].items() if k in expected or k not in PRIVATE_FIELDS}
+        scored = {k: v for k, v in r['correct'].items() if k in expected or k not in PRIVATE_FIELDS}
+        assert set(r) == fields and recorded == expected and scored.keys() == expected.keys()
         assert r['warning_checks'].keys() == expected.get('warnings', {}).keys()
         assert all(type(v) is bool for v in r['correct'].values())
         assert all(v is None or type(v) is bool for v in r['warning_checks'].values())

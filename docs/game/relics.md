@@ -21,7 +21,7 @@ Play only stages that are NEW. Never play a CLEAR stage again (one standing exce
 | 活動遺跡 戰慄級 | 30 | 250,000 (200,000 in 3 stages of row 3 and 攜手往遠方) | RLIST |
 | 活動遺跡 三王進駐 / 四王進駐 | 60 | 250,000 | RLIST |
 | 活動遺跡, 6-stage and 4-stage 地獄級 sections | 50 | **500,000** each stage | RLIST, not read in battle |
-- The coin fee is taken at 確定, with no price dialog (SAT). On 淪喪於光芒 the 50 stamina were **not** deducted (185/185 before and after; seen once, not proven why).
+- The coin fee is taken at 確定, with no price dialog (SAT). On 淪喪於光芒 the 50 stamina were **not** deducted (the stamina was the same before and after; seen once, not proven why).
 - Stages of the 古神遺跡 tab and the special stages show **no coin fee** on the row (the 8 stages of 2026-12-13 cost stamina only: PRESET, SUN).
 - Stamina of the 古神遺跡 tab stages: 道具補充站 10, 海峽追蹤 初級 10, 激水狂飆 初級 10, 海峽追蹤 高級 30, 激水狂飆 高級 30, 心跳加速的特訓 II 30, 進獻魔女的禮物 II 30, 讓精靈嬌羞吧！ 30, 炙熱的依戀 30, AST的最強王牌 40.
 

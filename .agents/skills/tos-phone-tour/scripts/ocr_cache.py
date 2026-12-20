@@ -17,6 +17,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import ocr_scrub
 import strict_cache
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +72,8 @@ def _save():
     if WRITE and _dirty:
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
         _cache[META_KEY] = current_meta()
-        FIXTURE.write_text(json.dumps(_cache, ensure_ascii=False, sort_keys=True, separators=(',', ':')), encoding='utf-8')
+        ocr_scrub.scrub_cache(_cache)   # work order 100 (issue #62): no player ID, name, balance or stamina of a recorded screen is written
+        FIXTURE.write_text(ocr_scrub.dump(_cache), encoding='utf-8')
 
 
 atexit.register(_save)

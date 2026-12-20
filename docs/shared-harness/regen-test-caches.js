@@ -48,4 +48,15 @@ for (const [command, args, file, extra] of steps) {
   console.log(`${result.status === 0 ? 'OK  ' : 'FAIL'} ${file} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
   if (result.status !== 0) code = 1;
 }
+// Work order 100 (issue #62): the `args` label of an autospin cache entry shows the temp folder of this machine, with the local user name. The key
+// does not use the label, so the name can be replaced (docs/shared-harness/test_privacy.py fails on any other user name).
+const fs = require('fs');
+const cacheDir = path.join(ROOT, 'phone', 'fixtures', 'autospin-cache');
+for (const name of fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : []) {
+  if (!name.endsWith('.json')) continue;
+  const file = path.join(cacheDir, name);
+  const text = fs.readFileSync(file, 'utf8');
+  const fixed = text.replace(/(Users[\\/]+)[^\\/\s"']+/g, '$1user1');
+  if (fixed !== text) { fs.writeFileSync(file, fixed); console.log(`SCRUB ${path.relative(ROOT, file)}: local user name replaced`); }
+}
 process.exit(code);

@@ -1,0 +1,241 @@
+"""Privacy test of the tracked tree (work order 100, issue #62). The repository is PUBLIC.
+
+Fails when a tracked (or new, not ignored) text file holds data of a person or of the account again:
+  uid       a game account ID (UID followed by 6 or more digits) that is not a placeholder
+  balance   a coin / stone / soul amount of the account (3 digit groups or 7+ digits) next to the currency words, not a placeholder, not a round fee
+  stamina   a stamina fraction (cur/max) next to the word stamina whose max is not the generic 100, not a placeholder
+  mail      an e-mail address (not example.com, .org, .test, .invalid, .local)
+  serial    a phone serial (8 hex characters with digits and letters) next to serial words or an adb -s flag
+  ip        an IPv4 address that is not loopback, a documentation range, a version number or an allow-listed example
+  userpath  a user home path (Windows, Git Bash, WSL, macOS, Linux) whose user name is not a placeholder
+  ocr       the OCR fixture: an unscrubbed text (ID, own name, helper owner name, balance, stamina, soul and stone count) by ocr_scrub.pending_kinds
+
+The test holds NO real value: every rule works by shape, and the allow-lists name placeholders only. The negative controls build their bad
+samples at run time. Placeholder digits are 1234567890123... or one repeated digit (ocr_scrub.is_placeholder_digits).
+Run: python docs/shared-harness/test_privacy.py   (about 3 s)
+"""
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / '.agents' / 'skills' / 'tos-phone-tour' / 'scripts'))
+import ocr_scrub  # noqa: E402
+
+BINARY = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.npz', '.npy', '.pyc', '.onnx', '.zip', '.gz', '.ico', '.woff', '.woff2', '.pdf'}
+MAX_BYTES = 8_000_000
+OCR_FIXTURE = '.agents/skills/tos-phone-tour/scripts/fixtures/ocr-cache.json'
+
+# Allow-lists: (rule, value) pairs that are NOT private data, with the reason. A new entry needs a reason that a reviewer accepts.
+ALLOW_IP = {
+    '10.0.0.1': 'generic example address in serial-validator tests',
+    '10.0.0.5': 'generic example address in serial-validator tests',
+    '10.0.0.7': 'generic example address in serial-validator tests',
+    '10.0.0.9': 'generic example address in serial-validator tests',
+    '192.168.1.5': 'generic example address in tests of the ask-user / review tools',
+    '192.168.1.50': 'generic example address in tests of the ask-user / review tools',
+    '1.2.3.4': 'dummy address',
+    '8.8.8.8': 'public DNS address used as a dummy',
+    '9.9.9.9': 'public DNS address used as a dummy',
+}
+ALLOW_IP_FILES = {
+    'requirements.txt': 'a 4-part package version, not an address',
+}
+ALLOW_USER_NAMES = {'user', 'user1', 'username', 'you', 'me', 'x', 'name', 'public', 'default', 'all users', 'runner', '<user>', '%username%', '$user'}
+ALLOW_MAIL_DOMAINS = ('example.com', 'example.org', 'example.net', '.test', '.invalid', '.local', '.example')
+
+UID_RE = re.compile(r'(?i)\bUID\s*[:：]?\s*(\d{6,})')
+ID_CONTEXT_RE = re.compile(r'(?i)(?:friend|helper|player|guild|owner|好友|朋友|玩家|公會|召喚師)\W{0,6}(?:id|編號)\W{0,4}(\d{8,12})\b')
+CURRENCY = r'(?:coins?|金幣|魔法石|magic[ _]?stones?|stones?|souls?|balance)'
+BALANCE_RES = (
+    re.compile(r'(?i)\b' + CURRENCY + r'\w{0,10}\W{0,12}(\d{1,3}(?:,\d{3}){2,}|\d{7,})(?![\d,])'),
+    re.compile(r'(?i)(?<![\d,])(\d{1,3}(?:,\d{3}){2,}|\d{7,})\W{0,4}' + CURRENCY + r'\b'),
+)
+DATE_STAMP_RE = re.compile(r'^20[2-3]\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$')   # 8 digits YYYYMMDD: the name of an archive folder
+STAMINA_RE = re.compile(r'(?i)(?:stamina|體力)\w{0,10}\W{0,12}(\d{1,5})\s*/\s*(\d{2,5})(?!\d)')   # max of 2 or more digits: \"7/7\" is a score, not a stamina
+MAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}')
+SERIAL_RE = re.compile(r'(?i)(?:serial\w{0,12}|adb[\'", \[]+-s|(?<![\w-])-s|Device\()[\'"=\s:,]{1,5}([0-9a-f]{8})(?![0-9a-zA-Z])')
+IP_RE = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])')
+USERPATH_RE = re.compile(r'(?i)(?:[A-Z]:[\\/]+Users[\\/]+|[\\/]c[\\/]Users[\\/]+|[\\/]mnt[\\/]c[\\/]Users[\\/]+|/Users/|/home/|(?<=\.\./)Users/)([^\\/\s"\'`:*?<>|]+)')
+
+
+def is_placeholder_digits(text):
+    return ocr_scrub.is_placeholder_digits(text)
+
+
+def is_round(digits):
+    return digits.endswith('0000') or digits.endswith('000')
+
+
+def scan_text(name, text):
+    """All findings of one text as [(rule, line number)]. Never returns the matched text (no value in a message)."""
+    found = []
+    if name == OCR_FIXTURE:
+        try:
+            cache = json.loads(text)
+        except ValueError:
+            found.append(('ocr', 1))
+        else:
+            for kind, count in sorted(ocr_scrub.pending_kinds(cache).items()):
+                found.extend([('ocr', 1)] * count)
+    for number, line in enumerate(text.split('\n'), 1):
+        l = line.lower()
+        if 'uid' in l:
+            for m in UID_RE.finditer(line):
+                if not is_placeholder_digits(m.group(1)):
+                    found.append(('uid', number))
+        if 'id' in l:
+            for m in ID_CONTEXT_RE.finditer(line):
+                if not is_placeholder_digits(m.group(1)):
+                    found.append(('uid', number))
+        if any(w in l for w in ('coin', '金幣', '魔法石', 'stone', 'soul', 'balance')):
+            for rx in BALANCE_RES:
+                for m in rx.finditer(line):
+                    digits = re.sub(r'\D', '', m.group(1))
+                    if DATE_STAMP_RE.match(digits) and (m.group(1) == digits):
+                        continue   # a folder name such as stones-run-YYYYMMDD-HHMMSS, not an amount
+                    if not is_placeholder_digits(digits) and not is_round(digits):
+                        found.append(('balance', number))
+        if 'stamina' in l or '體力' in l:
+            for m in STAMINA_RE.finditer(line):
+                if m.group(2) != '100' and not is_placeholder_digits(m.group(1) + m.group(2)):
+                    found.append(('stamina', number))
+        if '@' in line:
+            for m in MAIL_RE.finditer(line):
+                domain = m.group(0).split('@', 1)[1].lower()
+                if not domain.endswith(ALLOW_MAIL_DOMAINS):
+                    found.append(('mail', number))
+        if 'serial' in l or '-s' in l or 'device(' in l:
+            for m in SERIAL_RE.finditer(line):
+                value = m.group(1)
+                if re.search(r'\d', value) and re.search(r'[a-f]', value.lower()):
+                    found.append(('serial', number))
+        if '.' in line and re.search(r'\d\.\d', line):
+            for m in IP_RE.finditer(line):
+                if name in ALLOW_IP_FILES or m.group(0) in ALLOW_IP:
+                    continue
+                try:
+                    ip = ipaddress.IPv4Address(m.group(0))
+                except ValueError:
+                    continue   # 300.1.1.1: not an address
+                documentation = any(ip in ipaddress.IPv4Network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24'))
+                if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip == ipaddress.IPv4Address('255.255.255.255') or documentation:
+                    continue
+                found.append(('ip', number))
+        if 'users' in l or '/home/' in l:
+            for m in USERPATH_RE.finditer(line):
+                if m.group(1).lower() not in ALLOW_USER_NAMES:
+                    found.append(('userpath', number))
+    return found
+
+
+def list_files(root):
+    """Tracked files and new files that are not ignored (a file that is not yet added is checked too)."""
+    out = subprocess.run(['git', '-C', str(root), 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], capture_output=True, check=True).stdout
+    return sorted({p for p in out.decode('utf-8').split('\0') if p})
+
+
+def scan_tree(root):
+    """{(relative path, rule): [line numbers]} for the whole tree."""
+    root = Path(root)
+    result = {}
+    for rel in list_files(root):
+        path = root / rel
+        if path.suffix.lower() in BINARY or not path.is_file():
+            continue
+        try:
+            if path.stat().st_size > MAX_BYTES:
+                continue
+            data = path.read_bytes()
+            if b'\0' in data[:4096]:
+                continue
+            text = data.decode('utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        for rule, number in scan_text(rel, text):
+            result.setdefault((rel, rule), []).append(number)
+    return result
+
+
+def sample(kind):
+    """A made-up bad text per rule, built at run time (this file holds no such literal)."""
+    digits = ''.join(str((i * 7 + 3) % 10) for i in range(9))      # not 1234..., not one repeated digit
+    groups = f'{digits[:3]},{digits[3:6]},{digits[6:9]}'
+    return {
+        'uid': 'UID' + ':' + digits,
+        'balance': 'coins ' + groups,
+        'stamina': 'stamina ' + '47/' + '230',
+        'mail': 'someone' + '@' + 'corp-' + 'mail.com',
+        'serial': 'adb -s ' + 'a1' + 'b2c3d4',
+        'ip': 'host ' + '.'.join(['192', '168', '7', '21']),
+        'userpath': 'C:' + '\\Users\\' + 'zz' + 'person' + '\\Desktop',
+    }
+
+
+class PrivacyTree(unittest.TestCase):
+    def test_tree_is_clean(self):
+        found = scan_tree(ROOT)
+        lines = [f'{rel}: {rule} at line(s) {sorted(set(numbers))[:5]}' for (rel, rule), numbers in sorted(found.items())]
+        self.assertEqual(lines, [], 'private data in the tree (values are not printed); scrub it or, for a placeholder, extend the allow-list with a reason:\n' + '\n'.join(lines))
+
+    def test_regenerating_the_ocr_cache_scrubs_before_it_writes(self):
+        source = (ROOT / '.agents' / 'skills' / 'tos-phone-tour' / 'scripts' / 'ocr_cache.py').read_text(encoding='utf-8')
+        save = source[source.index('def _save'):source.index('atexit.register(_save)')]
+        self.assertIn('ocr_scrub.scrub_cache(_cache)', save)
+        self.assertLess(save.index('ocr_scrub.scrub_cache(_cache)'), save.index('FIXTURE.write_text'))
+
+    def test_ocr_fixture_has_no_pending_scrub(self):
+        cache = json.loads((ROOT / OCR_FIXTURE).read_text(encoding='utf-8'))
+        self.assertEqual(ocr_scrub.pending_kinds(cache), {})
+        self.assertGreater(len(cache), 100)   # the file is the real fixture, not an empty one
+
+
+class NegativeControls(unittest.TestCase):
+    def test_every_rule_fires_on_a_made_up_sample(self):
+        for rule, text in sample('x').items():
+            with self.subTest(rule=rule):
+                self.assertIn(rule, {r for r, _ in scan_text('sample.txt', text)}, text and rule)
+
+    def test_placeholders_do_not_fire(self):
+        ok = ['UID' + ':' + '123456789', 'UID:111111111', 'coins 123,456,789', 'coins=12345678', 'coins 150,000', 'coins 12,000,000',
+              'stamina 90/100', 'stamina 12/345', 'person@example.com', 'adb -s FAKE0001', 'adb -s emulator-5554',
+              'addr 127.0.0.1', 'addr 192.0.2.3:5555', r'C:\Users\user\x', '/Users/user1/x', '/home/user/x', '49,500 coins', '9,900 coins']
+        for text in ok:
+            with self.subTest(text=text):
+                self.assertEqual(scan_text('sample.txt', text), [])
+
+    def test_a_new_untracked_file_with_a_made_up_id_fails_the_tree_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(['git', 'init', '-q', tmp], check=True)
+            (Path(tmp) / 'clean.txt').write_text('nothing here\n', encoding='utf-8')
+            self.assertEqual(scan_tree(tmp), {})
+            (Path(tmp) / 'new-note.txt').write_text('helper dialog\n' + sample('x')['uid'] + '\n', encoding='utf-8')   # not added to git
+            self.assertEqual(sorted(scan_tree(tmp)), [('new-note.txt', 'uid')])
+            (Path(tmp) / '.gitignore').write_text('new-note.txt\n', encoding='utf-8')   # an ignored file is not scanned (screenshots, local data)
+            self.assertEqual(scan_tree(tmp), {})
+
+    def test_ocr_fixture_check_fires_on_each_unscrubbed_kind(self):
+        box = lambda text, x, y: [[[x, y], [x + 50, y], [x + 50, y + 30], [x, y + 30]], text, 0.9]
+        digits = ''.join(str((i * 7 + 3) % 10) for i in range(9))
+        cases = {
+            'uid': [box('Lv.5', 300, 800), box('UID' + ':' + digits, 300, 850)],
+            'balance': [box('Nm', 180, 62), box(f'{digits[:3]},{digits[3:6]},{digits[6:]}', 740, 69)],
+            'stamina': [box('47/230', 460, 2089), box('BATTLE', 540, 2100)],
+            'helper-name': [box('朋友Lv.10', 800, 300), box('SomeName', 280, 340)],
+        }
+        for kind, result in cases.items():
+            with self.subTest(kind=kind):
+                self.assertIn(kind, ocr_scrub.pending_kinds({'k': result}))
+        scrubbed = json.loads(json.dumps(cases['uid'] + cases['balance'] + cases['stamina'] + cases['helper-name']))
+        ocr_scrub.scrub_cache({'k': scrubbed})
+        self.assertEqual(ocr_scrub.pending_kinds({'k': scrubbed}), {})   # the scrub is complete and stable
+
+
+if __name__ == '__main__':
+    unittest.main()

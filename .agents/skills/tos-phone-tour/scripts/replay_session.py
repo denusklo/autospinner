@@ -808,7 +808,7 @@ def table(all_rows):
     return '\n'.join(lines)
 
 
-SERIALS = dict(usb='d6c36aba', wifi='192.168.0.3:5555')
+SERIALS = dict(usb='FAKE0001', wifi='192.0.2.3:5555')
 
 
 def make_context(session, work, transport='usb'):

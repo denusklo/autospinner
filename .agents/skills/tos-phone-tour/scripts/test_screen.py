@@ -27,17 +27,17 @@ def row(text, x, y, score=.99):
 
 
 def fields():
-    header = [row('90,346,780', 820, 87), row('51', 760, 160), row('99', 960, 160)]
-    foot = [row('205 / 185', 540, 2110), row('BATTLE', 540, 2170), row('03:49', 540, 2220)]
+    header = [row('12,345,678', 820, 87), row('12', 760, 160), row('99', 960, 160)]
+    foot = [row('123 / 456', 540, 2110), row('BATTLE', 540, 2170), row('03:49', 540, 2220)]
     full = [row('移至素材背包', 350, 290), row('911 / 905', 950, 410), row('確定', 330, 1450),
             row('取消', 750, 1450), row('5/5', 560, 1070)]
     r = screen.parse(full, header, foot)
     assert (r['title'], r['stamina'], r['regen_timer'], r['magic_stones'], r['coins'], r['backpack']) == (
-        '移至素材背包', '205/185', '03:49', 51, 90346780, '911/905')
+        '移至素材背包', '123/456', '03:49', 12, 12345678, '911/905')
     assert r['buttons'] == ['確定','取消'] and r['arena_tickets'] is None and r['warnings'] == []
     assert screen.parse([], [], foot[:1])['stamina'] is None
-    assert screen.parse([row('5/185',540,2110)], [], foot)['stamina'] is None
-    assert screen.parse([], header + [row('52',760,160)], [])['magic_stones'] is None
+    assert screen.parse([row('5/456',540,2110)], [], foot)['stamina'] is None
+    assert screen.parse([], header + [row('13',760,160)], [])['magic_stones'] is None
     assert screen.parse([row('10/20',950,410)], [], [])['backpack'] is None
     for t in ('0/5', '5 / 5 1 1 1 1 1'):
         r = screen.parse([], [row('46',815,96),row(t,720,172)], [])
@@ -65,7 +65,7 @@ def archived():
         return screen.inspect(screen.read_frame(ARCHIVE/file), reader)
     flow = 'cards-ocr-20261204-0302/'
     r = read(flow+'01-pack-after.png')
-    assert (r['souls'],r['backpack'],r['stamina'],r['regen_timer']) == (41282,'907/905','63/185','07:56')
+    assert (r['souls'],r['backpack'],r['stamina'],r['regen_timer']) == (12345,'907/905','12/345','07:56')
     for f in ['07-select-after.png', '08-dialog-after.png']:
         r = read(flow+f)
         assert r['selection_count'] == 1 and r['warnings'] == [], (f,r)

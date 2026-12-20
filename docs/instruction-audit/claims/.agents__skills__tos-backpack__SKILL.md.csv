@@ -43,7 +43,7 @@ file,lines,claim,class,evidence,enforcement,keep_note
 .agents/skills/tos-backpack/SKILL.md,55,"Stop on unexpected warning, currency charge, or different selection",judgment,,,Core stop rule.
 .agents/skills/tos-backpack/SKILL.md,56,"Distinguish 確定 (335,1452) from 取消 (745,1452)",judgment,,,Coordinates drift; read labels.
 .agents/skills/tos-backpack/SKILL.md,56,Before every confirmation run screen.py --json on fresh dialog; inspect image; OCR never authorizes tap; repeat if dialog changes; read receipt,judgment,,,Pre-confirm scan rule; repeated in 5 other files.
-.agents/skills/tos-backpack/SKILL.md,58,"2026-12-03: dismantling eight cards changed usage 904/905 to 896/905, souls 40,802 to 41,052",history,,,
+.agents/skills/tos-backpack/SKILL.md,58,"2026-12-03: dismantling eight cards changed usage 904/905 to 896/905, souls +250",history,,,
 .agents/skills/tos-backpack/SKILL.md,60,2026-12-04: max-level 貝貝豬 and 蘊魔晶寵 absent from transfer; only dismantle available; ten-card batch triggered rarity warning counting ten but showing four,history,,,
 .agents/skills/tos-backpack/SKILL.md,60,Warning needed separate approval for that exact selection; evidence may be local-only,judgment,,,Same as line 55 rule.
 .agents/skills/tos-backpack/SKILL.md,62,Full backpack blocked battle entry at 907/905; cancel; no buying space or removing cards without approval,judgment,,,Safety: no spending or removal to proceed.

@@ -8,13 +8,16 @@ Usage: node docs/shared-harness/test-worktree.js
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
+// work order 106 (issue #74): every temporary file and folder of this test goes below one folder that is removed when the test ends
+const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scratch-'));
+process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, 'worktree.js');
-const EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-cfg-')), 'gitconfig');
+const EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(SCRATCH, 'wt-cfg-')), 'gitconfig');
 fs.writeFileSync(EMPTY_CONFIG, '');
-const WATCH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-watch-'));   // work order 94: the merge check runs as a watched job; its state goes here, not to the real watchdog folder
+const WATCH_DIR = fs.mkdtempSync(path.join(SCRATCH, 'wt-watch-'));   // work order 94: the merge check runs as a watched job; its state goes here, not to the real watchdog folder
 const ENV = { ...process.env, WATCHDOG_DIR: WATCH_DIR, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1' };
 
 function git(cwd, ...args) {
@@ -29,7 +32,7 @@ function tool(repo, ...args) {
 }
 
 function makeRepo() {
-  const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-test-'));
+  const holder = fs.mkdtempSync(path.join(SCRATCH, 'wt-test-'));
   const main = path.join(holder, 'main');
   fs.mkdirSync(path.join(main, 'docs', 'shared-harness'), { recursive: true });
   git(main, 'init', '-q', '-b', 'master');

@@ -28,6 +28,10 @@ import marks
 import replay93
 import special_cells
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures(children=True)  # touch-mode.js (live tool) makes portrait93-* folders in the temp folder
+
 SHOTS = replay93.SHOTS
 B = SHOTS / 'gods-night' / 'b' if SHOTS else None
 G5 = SHOTS / 'relic9' / 'G5' / 'b' if SHOTS else None

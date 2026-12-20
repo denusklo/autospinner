@@ -15,6 +15,10 @@ import stage_info as S  # noqa: E402
 import stage_reader as R  # noqa: E402
 from test_stage_info import HAVE, SEED, SHOTS, read_back, truth_of, walk  # noqa: E402
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 
 class SelfCount(unittest.TestCase):
     """Review 92 round 2, Medium 3 and 4: the walk counts the rows of the wave list itself; it never ends with exit 0 when waves can be missing."""

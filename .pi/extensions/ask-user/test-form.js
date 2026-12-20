@@ -7,6 +7,9 @@ const assert = require('node:assert/strict');
 const { execSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
+// work order 106 (issue #74): every temporary file and folder of this test goes below one folder that is removed when the test ends
+const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scratch-'));
+process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const zlib = require('node:zlib');
@@ -48,9 +51,9 @@ const PREPARED = {
   bases: ['water', 'fire', 'wood', 'light', 'dark', 'heart', 'unknown'], states: ['normal', 'enhanced', 'new'],
   handling: ['normal (no special rule)', 'must clear', 'unknown'],
 };
-const crop = path.join(os.tmpdir(), 'ask-user-test-crop.png');
+const crop = path.join(SCRATCH, 'ask-user-test-crop.png');
 fs.writeFileSync(crop, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
-const corrupt = path.join(os.tmpdir(), 'ask-user-test-corrupt.png');
+const corrupt = path.join(SCRATCH, 'ask-user-test-corrupt.png');
 fs.writeFileSync(corrupt, Buffer.from('89504e470d0a1a0a', 'hex'));   // a signature and nothing else
 
 // A PNG for the tests (the decoder ignores CRCs): RGBA pixels (array or function), or a palette / grey variant.
@@ -82,7 +85,7 @@ function makePng(w, h, pixels, opts = {}) {
 }
 // A coloured test picture on disk (a gradient, so that scaling has something to average), returns its path.
 function colourPng(name, r, g, b, size = 32) {
-  const file = path.join(os.tmpdir(), `ask-user-test-${name}.png`);
+  const file = path.join(SCRATCH, `ask-user-test-${name}.png`);
   fs.writeFileSync(file, makePng(size, size, (x, y) => [(r + x * 3) & 255, (g + y * 3) & 255, b & 255, 255]));
   return file;
 }
@@ -189,7 +192,7 @@ function suite(name, lib) {
     assert.equal(r.calls, 0);
   });
   test('confirm view: a missing or corrupt crop, or an empty item, never throws', () => {
-    for (const item of [{ ...PENDING, crop: path.join(os.tmpdir(), 'does-not-exist.png') }, { ...PENDING, crop: corrupt }, {}, null, undefined, { ...PENDING, states: 'x', confidence: 'a' }]) {
+    for (const item of [{ ...PENDING, crop: path.join(SCRATCH, 'does-not-exist.png') }, { ...PENDING, crop: corrupt }, {}, null, undefined, { ...PENDING, states: 'x', confidence: 'a' }]) {
       const r = confirmView(item);
       for (const w of WIDTHS) assert.ok(r.comp.render(w).length > 0);
       r.send('o', 'c', 'enter');

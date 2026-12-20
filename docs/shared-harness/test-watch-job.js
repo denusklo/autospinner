@@ -9,6 +9,9 @@ const assert = require('assert');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const os = require('os');
+// work order 106 (issue #74): every temporary file and folder of this test goes below one folder that is removed when the test ends
+const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scratch-'));
+process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { runJob, jobsDir, NAME } = require('./watch-job.js');
@@ -18,7 +21,7 @@ const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
 function tmpEnv(extra = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wj-test-'));
+  const dir = fs.mkdtempSync(path.join(SCRATCH, 'wj-test-'));
   return { dir, env: { ...process.env, WATCHDOG_DIR: dir, ...extra } };
 }
 

@@ -15,6 +15,10 @@ import stage_info as S  # noqa: E402
 import stage_reader as R  # noqa: E402
 from test_stage_info import HAVE, SEED, SHOTS, read_back, truth_of, walk  # noqa: E402
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 
 class StrictRules(unittest.TestCase):
     """Review 92 round 1: every High and Medium finding as a regression test."""

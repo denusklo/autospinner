@@ -4,9 +4,12 @@ from http.client import HTTPConnection
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 from threading import Thread
+import time
 import unittest
 from unittest.mock import patch
 
@@ -31,6 +34,28 @@ from train_cell_classifier import features
 TIMEOUT = 60
 
 
+def remove_tree(path, attempts=40, delay=0.25):
+    """Remove a test folder; a file that is still held does not fail the test (work order 106, issue #74).
+    On Windows a virus scanner or the search indexer can hold a file that was just written (model.npz) for a moment: rmtree then raises
+    PermissionError (WinError 32) although the test itself closed every file (a handle probe over the whole file found none open).
+    The removal is tried again for up to attempts x delay seconds; a folder that stays is named on stderr and left to the temp root of the
+    runner (run-tests.js removes that root and names it when it cannot). Returns True when the folder is gone."""
+    path = Path(path)
+    for _ in range(attempts):
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            time.sleep(delay)
+        else:
+            return True
+    shutil.rmtree(path, ignore_errors=True)   # remove what can be removed
+    if path.exists():
+        print(f'WARNING test_learn: could not remove {path} (a file is still held by another program); left for the temp root of the runner', file=sys.stderr)
+    return not path.exists()
+
+
 class cv2_image:
     """Context manager: the decoded image of a PNG file."""
     def __init__(self, path): self.path = path
@@ -44,9 +69,14 @@ class Base(unittest.TestCase):
     """A temporary datasets folder: review queue, portable labels and a two-class model with a frozen benchmark."""
 
     def setUp(self):
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        self.data = Path(holder.name)
+        self.data = Path(tempfile.mkdtemp())
+        self.addCleanup(remove_tree, self.data)
+        self.assertTrue(self.data.is_dir())
+        # pane_answer.prepare keeps its example crops in <temp folder>/ask-user-states-<hash of the review path> (live behaviour, unchanged);
+        # a test that asked made one such folder per test in the real temp folder (5,000 of them). Here the temp folder is the test folder.
+        gettemp = patch.object(tempfile, 'gettempdir', return_value=str(self.data))
+        gettemp.start()
+        self.addCleanup(gettemp.stop)
         self.review, self.public = self.data / 'review', self.data / 'labelled'
         self.board = np.zeros((2340, 1080, 3), np.uint8)
         self.tiles = list(cells(self.board))
@@ -747,6 +777,41 @@ class NewClasses(Base):
         s = obs['comparisons']['recognizer']
         self.assertEqual((s['agree'], len(s['disagreements'])), (0, 30))
         self.assertTrue(all(c['special'] for c in obs['cells']))
+
+
+class HeldFile(unittest.TestCase):
+    """Work order 106: the cleanup of a test folder survives a file that another program still holds."""
+
+    def test_a_held_file_is_retried_then_removed_and_never_raises(self):
+        folder = Path(tempfile.mkdtemp())
+        (folder / 'models').mkdir()
+        held = open(folder / 'models' / 'model.npz', 'wb')
+        try:
+            Thread(target=lambda: (time.sleep(0.6), held.close())).start()
+            self.assertTrue(remove_tree(folder, attempts=40, delay=0.1))   # on Windows the first tries fail with WinError 32
+        finally:
+            held.close()
+            shutil.rmtree(folder, ignore_errors=True)
+        self.assertFalse(folder.exists())
+
+    def test_a_file_that_stays_held_is_reported_not_raised(self):
+        folder = Path(tempfile.mkdtemp())
+        held = open(folder / 'model.npz', 'wb')
+        try:
+            with patch.object(sys, 'stderr', new=__import__('io').StringIO()) as err:
+                gone = remove_tree(folder, attempts=3, delay=0.01)
+            if sys.platform == 'win32':
+                self.assertFalse(gone)
+                self.assertIn('could not remove', err.getvalue())
+            else:
+                self.assertTrue(gone)   # a held file can be unlinked here
+        finally:
+            held.close()
+            shutil.rmtree(folder, ignore_errors=True)
+        self.assertFalse(folder.exists())
+
+    def test_the_learn_base_uses_it(self):
+        self.assertIn('self.addCleanup(remove_tree, self.data)', Path(__file__).read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

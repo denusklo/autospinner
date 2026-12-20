@@ -5,6 +5,9 @@ const assert = require('assert');
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
+// work order 106 (issue #74): every temporary file and folder of this test goes below one folder that is removed when the test ends
+const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scratch-'));
+process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('path');
 const { Board, BoardSimulator } = require('../algorithm.js');
 const M = require('./mech-search.js');
@@ -251,7 +254,7 @@ function board(flat) {
   return Array.from({ length: 5 }, (_, y) => flat.slice(y * 6, y * 6 + 6).map(t => names[t]).join(' ')).join('\n') + '\n';
 }
 function cli(flat, ...args) {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mech-')), 'b.board');
+  const file = path.join(fs.mkdtempSync(path.join(SCRATCH, 'mech-')), 'b.board');
   fs.writeFileSync(file, board(flat));
   const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--raw-board-log', ...args], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr };

@@ -16,6 +16,10 @@ import screen
 import status
 import turn
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
 RELIC, ARENA = SHOTS/'relic-run', SHOTS/'arena-1209'
 _reader = None

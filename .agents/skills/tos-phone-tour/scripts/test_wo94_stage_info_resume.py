@@ -14,6 +14,10 @@ import fake_stage as F  # noqa: E402
 import sim_support as T  # noqa: E402
 import stage_info as S  # noqa: E402
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 
 def pool(n):
     def sk(t):

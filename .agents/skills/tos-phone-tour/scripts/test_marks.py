@@ -17,6 +17,10 @@ import special_cells
 import enhanced
 from special_cells import Refused
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 W5 = dict(go=(5, 4), end=(3, 2), skulls={(0, 0), (5, 0)}, go_colour='Heart', end_colour='Fire', flagged=[(5, 4, 'Water^')])
 W4 = dict(go=(5, 3), end=(1, 3), skulls={(5, 1)}, go_colour='Wood', end_colour='Light', flagged=[(5, 1, 'Dark+'), (5, 3, 'Wood+')])
 

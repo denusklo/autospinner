@@ -6,6 +6,11 @@ const assert = require('assert');
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
+// work order 106 (issue #74): every temporary file and folder of this test goes below one folder that is removed when the test ends
+const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scratch-'));
+process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
+// the tool under test (autospin.js, touch-mode.js: live code, unchanged) makes its run folders (twophase88-*, portrait93-*) in the temp folder: here that is SCRATCH
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = SCRATCH;
 const path = require('path');
 const { Board } = require('../algorithm.js');
 const T = require('./touch-route.js');
@@ -280,7 +285,7 @@ test('a plan with no dissolving group is a MISS (hard condition), fewer groups t
 // ---------------------------------------------------------------------------------------------------------------- the command line
 const NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart'], LETTERS = 'wfgldh';
 function cli(rows, ...args) {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'touch88-')), 'board.txt');
+  const file = path.join(fs.mkdtempSync(path.join(SCRATCH, 'touch88-')), 'board.txt');
   fs.writeFileSync(file, rows.map(r => r.map(t => LETTERS[t]).join(' ')).join('\n') + '\n');
   const r = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', file, '--dry', '--raw-board-log', '--workers', '1', ...args], { encoding: 'utf8' });
   return { out: r.stdout + r.stderr, code: r.status };
@@ -501,7 +506,7 @@ test('two-phase: a farmed column that the target does not need stays out; the bu
 });
 
 test('two-phase: refusals of the command line (plain board, raw log, no start)', () => {
-  const noRaw = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', (() => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'touch88-')), 'b.txt'); fs.writeFileSync(f, BOARD.map(r => r.map(t => LETTERS[t]).join(' ')).join('\n') + '\n'); return f; })(), '--dry', '--touch-two-phase', '--touch-hearts=5:100', '--touch-steps=100'], { encoding: 'utf8' });
+  const noRaw = spawnSync(process.execPath, [path.join(__dirname, 'autospin.js'), '--board', (() => { const f = path.join(fs.mkdtempSync(path.join(SCRATCH, 'touch88-')), 'b.txt'); fs.writeFileSync(f, BOARD.map(r => r.map(t => LETTERS[t]).join(' ')).join('\n') + '\n'); return f; })(), '--dry', '--touch-two-phase', '--touch-hearts=5:100', '--touch-steps=100'], { encoding: 'utf8' });
   assert.notStrictEqual(noRaw.status, 0); assert.match(noRaw.stdout + noRaw.stderr, /needs --raw-board-log/);
   const withStart = cli(BOARD, '--touch-two-phase', '--touch-hearts=5:100', '--touch-steps=100', '--start=1,1');
   assert.notStrictEqual(withStart.code, 0); assert.match(withStart.out, /no --start or --end/);

@@ -591,6 +591,7 @@ class IceLooks(unittest.TestCase):
         with self.assertRaisesRegex(turn.Stop, 'ice_look_unclear:2,2'):
             turn.mark_info(frame)
         ref = Path(tempfile.mkdtemp()) / 'ref.png'
+        self.addCleanup(__import__('shutil').rmtree, ref.parent, True)   # work order 106 (issue #74)
         cv2.imwrite(str(ref), frame)
         with self.assertRaisesRegex(special_cells.Refused, 'neither clearly iced .* nor clearly frozen'):
             special_cells.PreTouch(ref, review=ref.parent / 'none', inspector=patient_inspect).preflight()
@@ -783,7 +784,8 @@ class Recorder(unittest.TestCase):
         frames = Path(os.environ.get('TOS_TOUR2') or SHOTS / 'emulator/tour2')
         if not (frames / 'fz01.png').is_file():
             self.skipTest('emulator tour 2 frames not found (set TOS_TOUR2 or TOS_SHOTS)')
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'TOS_EVAL_SANDBOX': '1'}):
+        # pane_answer keeps example crops in <temp folder>/ask-user-states-* (live behaviour, unchanged): here the temp folder is the test folder (work order 106)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'TOS_EVAL_SANDBOX': '1'}), patch.object(tempfile, 'gettempdir', return_value=tmp):
             review, data = Path(tmp) / 'review', Path(tmp) / 'data'
             import io
             out = io.StringIO()

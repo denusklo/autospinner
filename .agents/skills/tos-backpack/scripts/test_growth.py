@@ -19,6 +19,10 @@ import growth_read as gr  # noqa: E402
 import growth_digits  # noqa: E402
 import ocr_cache  # noqa: E402
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 RUN18 = next((p for p in (HERE.parents[3] / 'phone/screenshots/arena-task/run18',
                           Path(r'C:\Projects\autospinner\phone\screenshots\arena-task\run18')) if (p / 'e5.png').is_file()), None)
 need_frames = unittest.skipUnless(RUN18, 'run18 frames not present')

@@ -25,6 +25,10 @@ import sim_support as T
 import stage_info as S
 import stage_reader as R
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 HERE = Path(__file__).resolve().parent
 SHOTS = Path(os.environ.get('TOS_SHOTS') or HERE.parents[3] / 'phone/screenshots')
 HAVE = (SHOTS / 'relic9/p05.png').is_file() and (SHOTS / 'relic9/p06.png').is_file() and (SHOTS / 'stone-run/r2b/p0.png').is_file()

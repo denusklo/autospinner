@@ -10,6 +10,7 @@ import os
 import queue
 import re
 import tempfile
+import scratch  # work order 106: remove_tree (a folder with a file that is still held does not fail the test)
 import threading
 import time
 import unittest
@@ -431,6 +432,7 @@ class Base(unittest.TestCase):
         self._redirect = contextlib.redirect_stdout(self._stdout)
         self._redirect.__enter__()
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(scratch.remove_tree, self.tmp)   # work order 106 (issue #74): every test made a folder (fake session with frames) and left it
         self.saved = (fl.classify, fl.weathered, fl.FREEZE_LIMIT, fl.ORB_WAIT, fl.first_batch, fl.autospin_ordinary)
         self.board = board('703-board.txt')
         self.reads = 0
@@ -3108,6 +3110,7 @@ class Orb25(Base):
         """Solve the three exact plans once with the real solver: the tests then do not depend on how fast the
         host solves while a 5 s freeze deadline runs (a slow solve would skip a count after the deadline)."""
         tmp = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(scratch.remove_tree, tmp)   # work order 106 (issue #74)
         e = [r[:] for r in board('703-board.txt')]
         e[2][2], e[2][3] = e[2][3], e[2][2]
         cls._plans = {}

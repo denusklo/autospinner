@@ -22,6 +22,10 @@ import sim_support as T  # noqa: E402
 import stage_info as S  # noqa: E402
 import stage_reader as R  # noqa: E402
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 ROOT = Path(__file__).resolve().parents[4]
 SHOTS = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone/screenshots')
 SEED = Path(__file__).resolve().parent / 'stage_skills.json'

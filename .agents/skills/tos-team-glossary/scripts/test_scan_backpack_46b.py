@@ -13,7 +13,7 @@ import numpy as np
 
 import scan_backpack as sb
 import inventory as inv
-from test_scan_backpack import Base, CARDS, FakeDevice, need_archive, png, read_image, scroll_world
+from test_scan_backpack import ENOUGH_DISK, Base, CARDS, FakeDevice, need_archive, png, read_image, scroll_world, stub_header, stub_recorder
 
 TRIAL = next((p for p in (inv.ROOT / 'phone/screenshots/cards-20261209-0953-scan',
                           Path(r'C:\Projects\autospinner\phone\screenshots\cards-20261209-0953-scan'))
@@ -131,7 +131,7 @@ class Dialog(Base):
         self.sleeps = []
 
     def scanner_for(self, device):
-        s = sb.Scanner(device, self.run_dir, None, sleep=self.sleeps.append, say=self.lines.append)
+        s = sb.Scanner(device, self.run_dir, None, sleep=self.sleeps.append, say=self.lines.append, free_space=ENOUGH_DISK)
         return s
 
     def test_the_wait_goes_on_when_the_grid_returns_and_sends_no_input(self):
@@ -203,6 +203,52 @@ class EarlyStop(Base):
         with self.assertRaises(sb.ScanStop):
             s.scan()
         self.assertTrue(any('STOPPED EARLY: 0 new slots' in t and 'no seconds per card' in t for t in self.lines))
+
+
+@need_archive
+class DiskSpace(Base):
+    """Work order 106 (issue #74): the 6 GB rule is tested with an injected free-space reading, never with the free space of the real disk."""
+
+    def start_with(self, free, **kw):
+        grids, offsets = scroll_world()
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets)
+        return self.scanner(device, free_space=free, **kw), device
+
+    def test_low_space_refuses_with_the_message_and_sends_no_input(self):
+        asked = []
+        s, device = self.start_with(lambda path: asked.append(path) or 1024 * 2 ** 20)
+        with self.assertRaises(sb.ScanStop) as caught:
+            s.start()
+        self.assertEqual(str(caught.exception), 'Only 1024 MB free; a full scan keeps about 3.5 GB of frames.')
+        self.assertEqual(asked, [self.run_dir], 'the disk of the run folder is asked')
+        self.assertEqual(device.inputs, [])
+
+    def test_the_limit_is_6_gb_exactly(self):
+        s, _ = self.start_with(lambda path: 6 * 2 ** 30 - 1)
+        with self.assertRaisesRegex(sb.ScanStop, r'^Only 6143 MB free; a full scan keeps about 3\.5 GB of frames\.$'):
+            s.start()
+        s, _ = self.start_with(lambda path: 6 * 2 ** 30)
+        frame, anchor = s.start()
+        self.assertEqual(anchor[0].split('/')[0], '904')
+
+    def test_with_plenty_of_space_the_scan_starts_whatever_the_real_disk_says(self):
+        full_disk = shutil._ntuple_diskusage(2 ** 40, 2 ** 40 - 2 ** 20, 2 ** 20)   # the real disk reported as nearly full (1 MB free)
+        with patch.object(sb.shutil, 'disk_usage', return_value=full_disk):
+            s, _ = self.start_with(ENOUGH_DISK)
+            frame, anchor = s.start()
+        self.assertEqual(anchor[0].split('/')[0], '904')
+
+    def test_the_live_default_is_the_real_reading(self):
+        full_disk = shutil._ntuple_diskusage(2 ** 40, 2 ** 40 - 2 ** 20, 2 ** 20)
+        grids, offsets = scroll_world()
+        device = FakeDevice(grids, read_image(str(CARDS / '0001-detail.png')), offsets)
+        s = sb.Scanner(device, self.run_dir, None, sleep=lambda x: None, say=self.lines.append, recorder=stub_recorder, header=stub_header(904))
+        self.assertIs(s.free_space, sb.real_free_space)
+        with patch.object(sb.shutil, 'disk_usage', return_value=full_disk) as usage:
+            with self.assertRaisesRegex(sb.ScanStop, 'Only 1 MB free'):
+                s.start()
+        usage.assert_called_once_with(self.run_dir)
+        self.assertEqual(sb.real_free_space(self.run_dir), shutil.disk_usage(self.run_dir).free)
 
 
 @need_trial

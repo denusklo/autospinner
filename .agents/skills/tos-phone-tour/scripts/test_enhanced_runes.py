@@ -21,6 +21,10 @@ import drag
 import enhanced
 import special_cells
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 MAIN = Path(__file__).resolve().parents[4]
 DATA = Path(os.environ.get('TOS_CELLS_DATA') or enhanced.DATA)
 SHOTS = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone/screenshots')

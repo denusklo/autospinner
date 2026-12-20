@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 import scan_backpack as sb
-from test_scan_backpack import Base, CARDS, need_archive, png, read_image, stub_header, stub_recorder
+from test_scan_backpack import ENOUGH_DISK, Base, CARDS, need_archive, png, read_image, stub_header, stub_recorder
 from test_scan_backpack_46c import Scripted
 
 IP = '192.168.1.50:5555'
@@ -32,7 +32,7 @@ class FastRecheckAfterBack(Base):
         real_back = d.back
         d.back = lambda: (marks.append(len(self.sleeps)), real_back())
         s = sb.Scanner(d, self.run_dir, None, sleep=self.sleeps.append, say=self.lines.append, recorder=stub_recorder,
-                       header=stub_header(904), max_slots=1)
+                       header=stub_header(904), max_slots=1, free_space=ENOUGH_DISK)
         return s, d, marks
 
     def test_closing_animation_is_rechecked_at_0_4_s_not_2_s(self):
@@ -53,7 +53,7 @@ class FastRecheckAfterBack(Base):
         self.assertTrue(any('waiting up to 60 s without any input' in l for l in self.lines))
 
     def test_other_waits_keep_the_2_s_step(self):
-        s = sb.Scanner(Scripted(self.grid, [], []), self.run_dir, None, sleep=self.sleeps.append, say=self.lines.append)
+        s = sb.Scanner(Scripted(self.grid, [], []), self.run_dir, None, sleep=self.sleeps.append, say=self.lines.append, free_space=ENOUGH_DISK)
         s.dev.queue = [self.black, self.grid_png]
         self.assertIsNotNone(s.wait_for(sb.is_grid, 'test'))
         self.assertEqual(self.sleeps, [sb.WAIT_STEP, sb.WAIT_STEP])
@@ -134,7 +134,7 @@ class WifiDevice(Base):
 
     def scan(self, **kw):
         return sb.Scanner(self.device(**kw), self.run_dir, None, sleep=lambda s: None, say=self.lines.append, recorder=stub_recorder,
-                          header=stub_header(904), max_slots=1)
+                          header=stub_header(904), max_slots=1, free_space=ENOUGH_DISK)
 
     def kinds(self):
         return [i[2] for i in self.adb.inputs]

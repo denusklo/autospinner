@@ -17,6 +17,10 @@ import marks
 import turn
 from turn import Stop
 
+# work order 106 (issue #74): the folders that this module makes with tempfile.mkdtemp() are removed when it ends
+import scratch  # noqa: E402
+setUpModule, tearDownModule = scratch.module_fixtures()
+
 SIGN = [(2, 0), (3, 1), (4, 1), (2, 2), (0, 3), (5, 3), (2, 4), (3, 4)]
 LOCK = [(0, 0), (3, 0), (0, 1), (3, 1), (1, 2), (4, 2), (5, 3), (4, 4)]
 

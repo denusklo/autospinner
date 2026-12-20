@@ -6,7 +6,6 @@
     ".agents/skills/tos-phone-tour/scripts/test_turn.py",
     ".agents/skills/tos-phone-tour/scripts/test_replay_52.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo90_shocked.py",
-    ".agents/skills/tos-phone-tour/scripts/test_wo101_shock.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo90_outline.py",
     ".agents/skills/tos-phone-tour/scripts/test_kinds_62.py",
     ".agents/skills/tos-team-glossary/scripts/test_card_numbers.py",

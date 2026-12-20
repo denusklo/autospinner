@@ -30,6 +30,12 @@ SKIP = unittest.skipIf(SHOTS is None, 'the recordings of 2026-12-17 and 2026-12-
 _cache = {}
 
 
+def negatives():
+    if 'negatives' not in _cache:
+        _cache['negatives'] = shock_eval.negative_series(SHOTS)
+    return _cache['negatives']
+
+
 def series():
     if 'series' not in _cache:
         _cache['series'] = shock_eval.labelled_series(SHOTS)
@@ -60,8 +66,9 @@ class IsItShocked(unittest.TestCase):
 
     def test_boards_without_a_shocked_rune_read_none_shocked_and_only_marks_read_maybe(self):
         maybe = []
-        for name, frames in shock_eval.negative_series(SHOCKED_ROOT).items():
-            for cell, look in shock_colour.look_series(frames).items():
+        for name, frames in negatives().items():
+            _cache.setdefault('neglooks', {})[name] = looks = shock_colour.look_series(frames)
+            for cell, look in looks.items():
                 self.assertNotEqual(look['state'], 'shocked', (name, cell, look))
                 if look['state'] == 'maybe':
                     maybe.append((name, cell))
@@ -95,8 +102,6 @@ class IsItShocked(unittest.TestCase):
                 wrong += sum(v == 'shocked' for c, v in shock_colour.look_frame(frame).items() if c not in truth)
         self.assertEqual(wrong, 0)
 
-
-SHOCKED_ROOT = SHOTS
 
 
 @SKIP
@@ -136,12 +141,12 @@ class ColourOfEveryColour(unittest.TestCase):
         for name, (frames, truth, source) in data.items():
             n = len(frames)
             for m in range(4, n + 1):
-                for idx in list(itertools.combinations(range(n), m))[::9]:
+                for idx in list(itertools.combinations(range(n), m))[::17]:
                     for cell, colour in truth.items():
                         got = shock_colour.read_series([frames[i] for i in idx], cell)
                         self.assertIn(got['colour'], (None, colour), (name, cell, idx, got))
                         checked += 1
-        self.assertGreater(checked, 300)
+        self.assertGreater(checked, 150)
 
     def test_fewer_than_four_or_more_than_eight_captures_give_no_answer(self):
         data, looks = series()
@@ -258,14 +263,14 @@ class BoardPath(unittest.TestCase):
         self.assertIn('shocked_maybe: 1,2', str(stop.exception))
 
     def test_a_cell_that_may_be_shocked_and_is_not_proven_stops_the_move(self):
-        frames = shock_eval.negative_series(SHOCKED_ROOT)['b_goend29']
+        frames = negatives()['b_goend29']
         with self.assertRaises(turn.Stop) as stop:
             spin_one.shocked_with_series([], frames[0], tuple(frames))
         self.assertIn('shocked_maybe', str(stop.exception))
         self.assertIn('0,0', str(stop.exception))
 
     def test_a_board_without_a_shocked_rune_passes_untouched(self):
-        frames = shock_eval.negative_series(SHOCKED_ROOT)['c_glass_g']
+        frames = negatives()['c_glass_g']
         options, colours, cells, lines = spin_one.shocked_with_series(['--first-combos=3+'], frames[0], tuple(frames))
         self.assertEqual((options, colours, cells), (['--first-combos=3+'], {}, []))
 

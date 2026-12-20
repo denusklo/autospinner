@@ -44,6 +44,9 @@ def read_image(path, flags=cv2.IMREAD_COLOR):
     return None if image is None else image.copy()
 
 
+# Work order 106 (issue #74): the scanner refuses to start below 6 GB free. The tests never read the free space of the real disk: they inject a reading.
+ENOUGH_DISK = lambda path: 100 * 2 ** 30  # noqa: E731
+
 _encoded = {}
 
 
@@ -160,6 +163,7 @@ class Base(unittest.TestCase):
 
     def scanner(self, device, **kw):
         kw.setdefault('recorder', stub_recorder)
+        kw.setdefault('free_space', ENOUGH_DISK)
         kw.setdefault('header', stub_header(904))
         s = sb.Scanner(device, self.run_dir, None, sleep=lambda s: None, say=self.lines.append, **kw)
         return s
@@ -222,7 +226,7 @@ class Scan(Base):
         def record(run, *a, fetch=False, **k):
             return inv.record(run, *a, cache=cache, fetch=True, **k)
         scanner = sb.Scanner(device, self.run_dir, reader, recorder=record, max_slots=7,
-                             sleep=lambda s: None, say=self.lines.append)
+                             sleep=lambda s: None, say=self.lines.append, free_space=ENOUGH_DISK)
         with patch('glossary.request_url', request_url):
             result = scanner.scan()
         self.assertEqual(result['new'], 7)

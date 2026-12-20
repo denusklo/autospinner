@@ -403,9 +403,17 @@ def stamp():
     return datetime.now().astimezone().isoformat(timespec='seconds')
 
 
+def real_free_space(path):
+    """Free bytes of the disk that holds path (the live reading; tests inject another one)."""
+    return shutil.disk_usage(path).free
+
+
 class Scanner:
     def __init__(self, device, run, reader, *, recorder=inv.record, header=inv.header, fetch=False,
-                 max_slots=None, sleep=time.sleep, say=None, clock=time.monotonic, debug=False, resolver=inv.resolve):
+                 max_slots=None, sleep=time.sleep, say=None, clock=time.monotonic, debug=False, resolver=inv.resolve,
+                 free_space=None):
+        # free_space(path) -> free bytes of the disk of path. Work order 106: a seam for the tests; the live default is the real reading.
+        self.free_space = free_space or real_free_space
         self.dev, self.run, self.reader = device, Path(run), reader
         self.recorder, self.header, self.fetch, self.max_slots = recorder, header, fetch, max_slots
         self.sleep, self.clock, self.debug, self.resolver = sleep, clock, debug, resolver
@@ -542,7 +550,7 @@ class Scanner:
                 self.stop_with(f'The backpack changed since the checkpoint: now {anchor[:2]}, saved {old[:2]}. Start a new run directory')
         rows = {int(k): v for k, v in saved['rows'].items()}
         self.recorded = rows
-        free = shutil.disk_usage(self.run).free
+        free = self.free_space(self.run)
         if free < 6 * 2 ** 30:
             raise ScanStop(f'Only {free // 2 ** 20} MB free; a full scan keeps about 3.5 GB of frames.')
         return frame, anchor

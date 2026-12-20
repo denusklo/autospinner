@@ -149,8 +149,9 @@ class ExecutePlan(unittest.TestCase):
         self.assertIn('no longer recognised', str(caught.exception))
 
     def test_a_route_cell_that_the_overlay_hides_refuses_before_any_touch(self):
-        """Review 93 round 1 (H): m375 (frost): 5,2 and 3,3 are on the route and cannot be read: the typed letters would stand unchecked."""
-        code, log, seen = self.run_plan('m375', 'frost')
+        """Review 93 round 1 (H): a cell on the route that nothing can read would stand unchecked. Work order 104: m375's 5,2 and 3,3 read by the symbol now; m391's 0,2 0,3 5,3 lie under
+        the flames of the burn columns (neither the hue nor the symbol names them)."""
+        code, log, seen = self.run_plan('m391', 'burn')
         self.assertEqual(code, 1)
         self.assertNotIn('frame_veto', seen)   # send_once was never reached
         self.assertIn('hidden by the overlay', log)

@@ -1,0 +1,14 @@
+{
+ "note": "Work order 98: the OCR confusions that the stage-name rule of stage_entry.py reads as the same glyph. ONE entry per pair, and every entry names the recorded frame that proves it (a test checks that the stored OCR boxes of that frame hold the read text). A pair that is not listed is another stage: the entry stops and names the closest rows. To add a pair: record the frame, run make_wo98_fixtures.py (or make_entry_fixtures.py), list it here with the stage name and the text that the OCR gave.",
+ "pairs": [
+  {
+   "wanted": "祀",
+   "read": "记",
+   "stage": "祭祀永生果實",
+   "ocr_text": "祭记永生果實",
+   "frame": "live2-1218/b_dry/frames/001.png",
+   "boxes": "list_a",
+   "seen": "2026-12-20, stage list of 遺跡特許 > 遠古遺跡, the row 祭祀永生果實 (NEW); the row is correct on the picture"
+  }
+ ]
+}

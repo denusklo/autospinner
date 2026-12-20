@@ -234,6 +234,25 @@ def hue_vote(frame, x, y):
     return (best if share >= HUE_SHARE else None), round(share, 2), len(hues)
 
 
+HUE_ALONE_MEDIAN = (142, 153)   # a Dark named by the hue vote ALONE: the median hue of its saturated pixels sits in the middle of the Dark band (150 on the washed Dark of 12-17, 5,1 and 0,4 in every phase); a hue shift of +8 (a Heart-band reading) is no Dark
+HUE_ALONE_HEART_MAX = 0.10      # and few pixels are in the Heart band (the real washed Dark: 0.04 to 0.06 at the edge of the gem; a hue shift of +8 puts most of them there)
+
+
+def hue_alone_ok(frame, x, y, name):
+    """Round 2 of work order 103 (review, Low): a colour named by the hue vote ALONE needs a second cue. Only a Dark can pass: its median hue lies inside HUE_ALONE_MEDIAN and the Heart band
+    holds at most HUE_ALONE_HEART_MAX of the pixels (a Dark that the hue vote calls Heart, and a Heart by hue alone, is no answer: a Heart has the symbol). Every other colour passes."""
+    if name == 'Heart':
+        return False
+    if name != 'Dark':
+        return True
+    hsv = cv2.cvtColor(marks.cell_of(marks.board(frame), x, y), cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    hues = h[(np.hypot(_Y90 - 45, _X90 - 45) <= 30) & (s >= 70) & (v >= 80) & ~_BADGE_DISC]
+    if len(hues) == 0:
+        return False
+    return HUE_ALONE_MEDIAN[0] <= float(np.median(hues)) <= HUE_ALONE_MEDIAN[1] and float(((hues >= 157) | (hues <= 13)).mean()) <= HUE_ALONE_HEART_MAX
+
+
 def rim_shares(frame, x, y, s_min=70):
     """(pixels, {'Water': share, 'Dark': share, 'Heart/Fire': share}) of the saturated pixels (S >= s_min = 70, V >= 80) of the central disc without the badge corner, by hue band: the RIM of a washed
     gem keeps its colour when the middle is white (the pale Water gem of 12-17: 223 pixels, hue 90 to 113, all Water). Work order 103."""
@@ -330,9 +349,9 @@ def glow_cell(frame, x, y):
     when the hue vote agrees, the hue vote (badge corner left out; at least 900 pixels and 85 percent) and, for a washed-out Water gem, the silhouette with the blue rim (pale_water).
       'both'       two sources agree (a hue vote and a symbol)
       'symbol'     the checked symbol alone; a Dark or Heart also needs the symmetry cue (read_checked) and its rim hues not to say the other (rim_shares: a Heart has no Dark-band rim, a Dark has one)
-      'hue'        the hue vote alone (it needs 900 saturated pixels: only a gem that keeps its colour has them)
+      'hue'        the hue vote alone (it needs 900 saturated pixels: only a gem that keeps its colour has them); only a Dark, with its median hue in the middle of the Dark band (hue_alone_ok)
       'silhouette' a pale Water gem: the drop silhouette and the blue rim
-      (None, 'conflict') two confident sources differ; (None, 'pair') Dark or Heart and a second cue says no; (None, 'unreadable') nothing reads."""
+      (None, 'conflict') two confident sources differ; (None, 'pair') Dark or Heart and a second cue says no (also a Heart or an off-centre Dark by hue alone); (None, 'unreadable') nothing reads."""
     checked, _, _, why = read_checked(frame, x, y)
     loose, _, _ = read_symbol(frame, x, y)
     hue, _, _ = hue_vote(frame, x, y)
@@ -350,8 +369,10 @@ def glow_cell(frame, x, y):
     if why == 'pair':
         return None, 'pair'
     if hue:
+        if not hue_alone_ok(frame, x, y, hue):
+            return None, 'pair'
         return hue, 'hue'
-    if pale_water(frame, x, y):
+    if loose is None and pale_water(frame, x, y):   # a cell whose plain symbol names a colour is not a pale Water (review 103, Low)
         return 'Water', 'silhouette'
     return None, 'unreadable'
 
@@ -366,6 +387,20 @@ def dragon_board(frame):
     if not has_dragon_board(frame):
         return None
     return {(x, y): glow_cell(frame, x, y) for y in range(5) for x in range(6)}
+
+
+def dragon_readings(frame):
+    """(accepted, evidence) of a dragon board in ONE pass (has_dragon_board once, glow_cell once per cell): the two dicts of dragon_board and dragon_evidence; (None, None) when the board is no
+    dragon board. Review 103 (Low): the gate used to read every cell twice and test the badge three times."""
+    if not has_dragon_board(frame):
+        return None, None
+    accepted, evidence = {}, {}
+    for y in range(5):
+        for x in range(6):
+            name, how = glow_cell(frame, x, y)
+            accepted[(x, y)] = (name, how)
+            evidence[(x, y)] = (name, how) if name else glow_evidence(frame, x, y)
+    return accepted, evidence
 
 
 def dragon_evidence(frame):

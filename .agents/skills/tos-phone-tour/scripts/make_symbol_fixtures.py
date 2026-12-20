@@ -46,10 +46,10 @@ def main():
     gray = cv2.cvtColor(marks.cell_of(marks.board(m1c), 1, 0), cv2.COLOR_BGR2GRAY)
     np.savez_compressed(out / 'dragon-badge.npz', template=gray[12:34, 58:80].astype(np.uint8))
     # work order 103: the glow boards, 90x90 colour cells of three captures of the fixed board of 12-17 (three glow phases: m1c, m1.ref.raw, e2; 30 cells each) and two cells of the Light/Heart board
-    # (b5.ref.png: a Light and a Heart), labelled by the typed boards that the commander checked (m1i.board; the Light/Heart board: columns 0 and 5 Light, columns 1 to 4 Heart, b3.board)
+    # (b5.ref.png: a Light and a Heart); round 2: the Dark at 0,4 of o24.ref.png (a position bracket on a glow Dark: the plain symbol names Dark, the pair rule says no), labelled by the typed boards that the commander checked (m1i.board; the Light/Heart board: columns 0 and 5 Light, columns 1 to 4 Heart, b3.board)
     glow, glabels, gnames, gx, gy = [], [], [], [], []
     fixed, lh = board_rows(S / 'm1i.board'), board_rows(S / 'b3.board')
-    for name, image, rows, only in (('m1c', 'm1c.png', fixed, None), ('m1', 'm1.ref.raw', fixed, None), ('e2', 'e2.png', fixed, None), ('b5', 'b5.ref.png', lh, {(0, 0), (1, 0)})):
+    for name, image, rows, only in (('m1c', 'm1c.png', fixed, None), ('m1', 'm1.ref.raw', fixed, None), ('e2', 'e2.png', fixed, None), ('b5', 'b5.ref.png', lh, {(0, 0), (1, 0)}), ('o24', 'o24.ref.png', fixed, {(0, 4)})):
         frame = shock_colour.load(S / image)
         for y in range(5):
             for x in range(6):

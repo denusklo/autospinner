@@ -1162,12 +1162,20 @@ def symbol_exempt(frame):   # returns (exempt {cell: name}, lines, badge_cells d
     framed = frame if frame.shape == (1170, 540, 3) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
     out, lines, decided = {}, [], set()
     mono = symbol_runes.monochrome_board(framed)
+    glow_now = None if mono is not None else symbol_runes.dragon_board(framed)
+    if mono is not None or glow_now is not None:
+        # work order 103 round 2 (review 103, Medium): a cell that may be SHOCKED (lightning, or white with blue arcs that is not a pale Water read by its silhouette) is HAND on these boards: no
+        # cell is named by its symbol (the shocked rune has the same label as the glow and every symbol cue can say the wrong colour); the old readings and their refusals stand
+        silhouette = {c for c, (name, how) in (glow_now or {}).items() if how == 'silhouette'}
+        lit = sorted(marks.halo_cells(framed) | (marks.find_shocked(framed) - silhouette), key=lambda c: (c[1], c[0]))
+        if lit:
+            return {}, ['black-and-white or dragon board with cell(s) that look shocked (' + ' '.join(f'{x},{y}' for x, y in lit) + '): no cell is read by its symbol (HAND)'], decided
     if mono is not None:
         if all(name for name, _, _ in mono.values()):
             out = {cell: name for cell, (name, _, _) in mono.items()}
             lines.append(f'black-and-white board: all 30 cells read by their symbols (lowest similarity {min(v[1] for v in mono.values()):.2f}, lowest margin {min(v[2] for v in mono.values()):.2f}), passed to the solver as their colours')
         return out, lines, decided
-    glow = symbol_runes.dragon_board(framed)
+    glow = glow_now
     if glow is not None:
         for cell, (name, how) in glow.items():
             if name and how != 'silhouette':   # work order 103: a pale Water gem (silhouette) needs a typed board that agrees: the gate; the tool path leaves it a question

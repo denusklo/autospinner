@@ -1,8 +1,12 @@
 """Work order 104 (issue #57): replay the real sends of 2026-12-16 that needed the commander's board-comparison exception through today's `drag.py --overlay NAME` path.
 
 Dry: no device, no adb. The recorded frames of the main folder are read only (phone/screenshots/gods-night/b). The path is the real one: `drag.execute_plan` runs with its own
-PreTouch (the cell classifier of the main folder), its own overlay checks and its own `frame_veto`; only `send_once` is replaced by a stub that does what `send_once` does with a
-live capture before the touch (`compare_boards` with the ignore cells, then `frame_veto`) on each RECORDED live frame and never touches.
+PreTouch (the cell classifier of the main folder), its own overlay checks and its own `frame_veto`, and (round 3, review 104 Medium) the REAL `drag.send_once` up to the first
+touch-down packet: only the device functions are stubs (a capture returns the recorded frame, the stream is a stub, the first packet that `send_once` would write raises a marker
+and nothing is written), and `drag.time` has an INJECTED clock, so the capture age limit of `send_once` (3.0 s, never raised) judges the veto exactly as on the phone. The clock moves
+by fixed amounts only: CAPTURE_COST_S for a capture and BOARD_COST_S for every board that the shield enumeration runs through `overlay_read.cascade_fast` (no wall clock: the result
+does not depend on the speed of the machine). "accepted" in the table therefore means: the real send path would have written the touch-down, not only that the veto passed.
+(`compare=False` keeps the old stub that runs the veto alone.)
 
     python replay104.py                 the table of the real sends (one line per send and frame)
     python replay104.py --sweep         the frames of the main folder that show an overlay (the picture test), to know that the list of sends is complete
@@ -15,12 +19,14 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import drag
 import marks
+import overlay_read
 import replay93
 import special_cells
 
@@ -36,7 +42,75 @@ SENDS = (
     ('m390', 'burn', '千變萬化的贋造魔女 W1', 'drag-gate-1797422859211123800.raw', 3),
     ('m391', 'burn', '千變萬化的贋造魔女 W1 move 2', 'drag-gate-1797423128246158300.raw', 0),
 )
+CAPTURE_COST_S = 0.3        # one capture and its transfer (a recorded one: 0.27 s, review 104)
+BOARD_COST_S = 0.00019      # one board of the shield enumeration with the ORIGINAL `cascade` (3.1 s for the 16,176 boards of m390): a CONSERVATIVE cost, the new cascade_fast is about 5 times faster
 Result = namedtuple('Result', 'code stage reason log verdicts')   # verdicts: [(frame name, 'ok' or refusal text)]
+
+
+class Clock:
+    """The injected clock of the replay: it moves only by the amounts that the stubs add (no wall clock)."""
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def counting(self, function, cost):
+        def wrapper(*args, **kwargs):
+            self.now += cost
+            return function(*args, **kwargs)
+        return wrapper
+
+
+class _Time:
+    """`drag.time` for the replay: monotonic is the injected clock, everything else is the real module."""
+    def __init__(self, clock):
+        self.monotonic = clock.monotonic
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+class WouldSend(BaseException):
+    """Raised by the stub of `drag.write_packet`: `send_once` got through every check and would write the touch-down now. Nothing is written."""
+
+
+class _Stream:
+    returncode = None
+    stdin = None
+
+    def __init__(self):
+        self.check_status = lambda: None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def make_real_send_once(clock, verdicts):
+    """A function that runs the REAL `drag.send_once` on one recorded live frame with stubbed device functions and the injected clock; appends (name, 'ok') to VERDICTS when the touch-down
+    would be written, and raises GuardRefusal with the real refusal text otherwise (the capture age included)."""
+    import cv2
+    real = drag.send_once
+
+    def run(adb, path, reference, gate, name, frame, animated, log, frame_veto, ignore):
+        raw = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes()
+
+        def capture(adb, deadline=None):
+            clock.now += CAPTURE_COST_S
+            return raw
+
+        def write(stream, packet):
+            raise WouldSend
+        with patch.object(drag, 'time', _Time(clock)), patch.object(drag, 'device_ready'), patch.object(drag, 'capture_ready'), patch.object(drag, 'ensure_schedule', return_value=None), \
+                patch.object(drag, 'capture_raw', capture), patch.object(drag, 'maatouch_stream', lambda adb, attempt: _Stream()), patch.object(drag, 'write_packet', write):
+            try:
+                real(adb, path, reference, gate, drag.Attempt(), animated, log, frame_veto=frame_veto, ignore=ignore)
+            except WouldSend:
+                verdicts.append((name, 'ok'))
+    return run
 
 
 def lives_of(ref, plan):
@@ -53,11 +127,11 @@ def use_main_classifier():
     replay93.use_main_classifier()
 
 
-def replay(move, overlay, lives=None, *, ref=None, plan_text=None, frames=None, ref_frame=None, compare=True):
+def replay(move, overlay, lives=None, *, ref=None, plan_text=None, frames=None, ref_frame=None, compare=True, board_cost=None):
     """Run today's `drag.py RUN REF PLAN --overlay OVERLAY` decision for the recorded send MOVE.
 
     lives: names of the live captures in the run folder (default: the gate capture of the send in SENDS); frames: ready frames [(name, frame)] instead (a negative test);
-    ref_frame: a frame instead of the reference file (a negative test); plan_text: a changed plan; compare=False: only the veto looks at the live frame (shows what the veto alone refuses). Returns a Result: code 1 and stage 'gate' when the refusal came before the first
+    ref_frame: a frame instead of the reference file (a negative test); plan_text: a changed plan; compare=False: only the veto looks at the live frame (shows what the veto alone refuses; no capture age); board_cost: seconds of the injected clock per board of the shield enumeration (default BOARD_COST_S). Returns a Result: code 1 and stage 'gate' when the refusal came before the first
     live frame (the reference), else one verdict per live frame ('ok' = the stub would have sent)."""
     ref = ref or f'cd{move[1:]}.ref.raw'
     plan_name = f'{move}.plan'
@@ -66,16 +140,19 @@ def replay(move, overlay, lives=None, *, ref=None, plan_text=None, frames=None, 
         names = list(lives) if lives is not None else [next(g for m, _, _, g, _ in SENDS if m == move)]
         frames = [(n, replay93.frame_of(B / n)) for n in names]
     verdicts = []
+    overlay_read._PASSED.clear()   # every replay starts like a new process: the gate frame pays for its own enumeration
+    clock = Clock()
+    real_send_once = make_real_send_once(clock, verdicts)
 
     def stub_send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame_veto=None, ignore=(), **_):
-        for name, frame in frames:
+        for number, (name, frame) in enumerate(frames):
             try:
-                bad, detail = drag.compare_boards(reference, drag.board(frame), (*animated, *ignore)) if compare else ([], '')
-                if bad:
-                    raise drag.GuardRefusal(f'Board comparison refused {bad}. {detail}. No touch.')
-                if frame_veto is not None:
-                    frame_veto(frame)
-                verdicts.append((name, 'ok'))
+                if compare:
+                    real_send_once(adb, path, reference, gate.with_name(f'{gate.stem}-{number}.raw'), name, frame, animated, log, frame_veto, ignore)
+                else:
+                    if frame_veto is not None:
+                        frame_veto(frame)
+                    verdicts.append((name, 'ok'))
             except drag.GuardRefusal as refusal:
                 verdicts.append((name, str(refusal)))
     with tempfile.TemporaryDirectory() as tmp:
@@ -90,7 +167,7 @@ def replay(move, overlay, lives=None, *, ref=None, plan_text=None, frames=None, 
             ref_path = B / ref
         path = drag.route(text)
         reference = drag.read_board(ref_path)
-        with patch.object(drag, 'send_once', stub_send_once), patch.object(drag, 'touch_route_fits_move_time'), patch('sys.stderr'), patch('sys.stdout'):
+        with patch.object(drag, 'send_once', stub_send_once), patch.object(drag, 'touch_route_fits_move_time'), patch.object(overlay_read, 'cascade_fast', clock.counting(overlay_read.cascade_fast, BOARD_COST_S if board_cost is None else board_cost)), patch('sys.stderr'), patch('sys.stdout'):
             code = drag.execute_plan(('no-device',), tmp, ref_path, plan, path, reference, overlay=overlay)   # the stub never touches a device
         log = (tmp / 'actions.log').read_text(encoding='utf-8')
     reason = ''

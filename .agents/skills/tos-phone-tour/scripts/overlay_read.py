@@ -20,10 +20,14 @@ accepted); the scores below are only text in the refusal line, so that the opera
    typed colour is verified on this frame; the others (`unverified`: hidden by flames or haze) could hold another colour than the plan says. `first_dissolve` replays the route on the typed
    board (the first dissolve of all 300 recorded plans with a board, a route and a first batch is reproduced exactly) and `cascade` follows the dissolves without skyfall through EVERY batch
    (it reproduces the shield count and the first batch of all 33 recorded plans with a shield decision). For a plan with a shield decision every colour assignment of the unverified cells is
-   run through the cascade (all 6^n when n is at most 5, else every assignment with at most 3 wrong cells: 16,175 boards for the 10 flame cells of m390) and the send is refused when one of
+   run through the cascade (all 6^n when n is at most 5, else every assignment with at most 3 wrong cells: 16,176 boards for the 10 flame cells of m390, typed board included) and the send is refused when one of
    them breaks the rule (clear_none, clear_all, keep_one, keep:N) or when the plan cannot be judged (the replay does not reproduce the plan; more boards than the budget). For a plan with
    any other first-batch rule line (`*_RESULT=`, `*_TARGET=`, EDGE_NO_CLEAR_CELLS, CURSE_CELLS, PUZZLE_PLAN) any row or column window of three that contains an
-   unverified cell and whose verified cells have one colour refuses. With no rule line the cost is the combo count (a wrong cell can add a line or join two planned groups: more or
+   unverified cell and whose verified cells have one colour refuses. A rule that speaks about EVERY batch and is not the shield rule (EVERY_BATCH_LINES, TWO_MATCH) is judged on the first
+   batch only by that window test, and the cascade does not follow it: with such a line (or a shield decision whose total does not equal the SHIELD_CELLS) ANY unverified cell refuses
+   (round 3, review 104 Low 1). Round 3, Medium: the shield enumeration is paid ONCE (the gate frame); a live frame reuses the verdict only for the same question (`_covered`: the same
+   plan, route, typed board, shield cells and rule, a subset of the cells, no larger wrong-cell bound), and the cascade of the enumeration is `cascade_fast` (about 5 times faster than
+   `cascade`, the same batches). With no rule line the cost is the combo count (a wrong cell can add a line or join two planned groups: more or
    fewer combos) and, on burn columns and the frost ring, team HP (logged, a decision for the user).
 """
 from collections import namedtuple
@@ -181,6 +185,14 @@ RULE_LINE = re.compile(r'^\[TOS\] (?!TOUCH_)([A-Z_]*_(?:RESULT|TARGET))=', re.M)
 OTHER_RULE_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'PUZZLE_PLAN')   # plan lines that name a first-batch demand without a RESULT or TARGET suffix (review 104, Low); TOUCH_GROUPS is left out: m390 is a touch plan
 
 
+EVERY_BATCH_LINES = ('EDGE_NO_CLEAR_CELLS', 'CURSE_CELLS', 'AVOID_CLEAR_RESULT', 'RESERVE_RESULT', 'TWO_MATCH')   # demands about EVERY batch (review 104 round 2, Low 1): the window test sees the first batch only
+
+
+def every_batch_lines(plan_text):
+    """The lines of EVERY_BATCH_LINES that the plan has."""
+    return [name for name in EVERY_BATCH_LINES if re.search(rf'^\[TOS\] {name}=', plan_text or '', re.M)]
+
+
 def rule_lines(plan_text):
     """The names of the plan's first-batch rule lines other than the shield decision (every `*_RESULT=` and `*_TARGET=` except TOUCH_*, and the lines of OTHER_RULE_LINES)."""
     names = {m[1] for m in RULE_LINE.finditer(plan_text or '')} - {'SHIELD_RESULT'}
@@ -214,6 +226,36 @@ def cascade(board, shield):
             column = [cur.pop((x, y)) for y in range(4, -1, -1) if (x, y) in cur]
             for i, rune in enumerate(column):
                 cur[(x, 4 - i)] = rune
+
+
+_WINDOWS = tuple([tuple(y * 6 + x + i for i in range(3)) for y in range(5) for x in range(4)] + [tuple((y + i) * 6 + x for i in range(3)) for x in range(6) for y in range(3)])
+_COLUMNS = tuple(tuple(y * 6 + x for y in range(4, -1, -1)) for x in range(6))   # bottom to top
+
+
+def cascade_fast(letters, shield):
+    """The same question as `cascade`, for the enumeration of many boards: LETTERS is a list of 30 colour letters (index y*6+x, row by row), SHIELD a list of 30 bools. Returns the list of
+    shielded runes cleared in each batch (the same list as cascade()[0]; tested on every recorded shield plan and on random boards against `cascade`)."""
+    cur, shielded = list(letters), list(shield)
+    batches = []
+    while True:
+        cleared = set()
+        for a, b, c in _WINDOWS:
+            letter = cur[a]
+            if letter is not None and letter == cur[b] == cur[c]:
+                cleared.add(a)
+                cleared.add(b)
+                cleared.add(c)
+        if not cleared:
+            return batches
+        batches.append(sum(1 for i in cleared if shielded[i]))
+        columns = set()
+        for i in cleared:
+            cur[i] = None
+            columns.add(i % 6)
+        for x in columns:
+            kept = [(cur[i], shielded[i]) for i in _COLUMNS[x] if cur[i] is not None]
+            for n, i in enumerate(_COLUMNS[x]):
+                cur[i], shielded[i] = kept[n] if n < len(kept) else (None, False)
 
 
 def shield_rule_ok(rule, cleared, total):
@@ -257,25 +299,28 @@ def _assignments(cells, typed):
 Exposure = namedtuple('Exposure', 'judged windows shield_windows rules refused why')
 
 
-_PASSED = []   # (plan key, unverified set, Exposure) of the checks that passed in this process
+_PASSED = []   # (question, unverified cells, wrong-cell bound) of the shield enumerations that passed in this process (the live veto must not pay for them again)
+
+
+def wrong_bound(n):
+    """How many wrong cells the enumeration covers for N unverified cells: all N (every colour of every cell) up to EXACT_MAX_CELLS, else MAX_WRONG."""
+    return n if n <= EXACT_MAX_CELLS else MAX_WRONG
+
+
+def _covered(question, unverified):
+    """True when an enumeration that passed earlier in this process is provably the same question as the one for UNVERIFIED now: the same QUESTION (the plan text, the route, the typed
+    board after the move, the shield cells, the shield rule) and a set of unverified cells that is a SUBSET of the earlier set (the assignments of a subset, the other cells typed, are
+    among the assignments of the larger set, so a pass stays a pass), whose wrong-cell bound is not above what the earlier enumeration covered (an earlier bounded check of many
+    cells does not cover every assignment of 4 or 5 cells: that is computed again). Anything else is not covered."""
+    need = wrong_bound(len(unverified))
+    return any(old_question == question and unverified <= old_cells and need <= old_bound for old_question, old_cells, old_bound in _PASSED)
 
 
 def exposure(plan_text, path, unverified):
-    """The cascade over all assignments takes about 3 s for the 10 flame cells of m390, and the live veto must finish inside the capture age limit (drag.MAX_CAPTURE_AGE, 3 s). A check that
-    passed for a set of unverified cells also holds for every SUBSET of it (the assignments of the subset, the other cells typed, are part of the larger enumeration), so the gate
-    frame pays the time and a live frame whose unverified cells are a subset reuses the verdict. A live frame with another unverified cell is computed again (and may be too old: refused)."""
-    key = (plan_text, tuple(map(tuple, path)))
-    unverified = set(unverified)
-    if not unverified:
-        return _exposure(plan_text, path, unverified)
-    for old_key, old_cells, old_result in _PASSED:
-        if old_key == key and unverified <= old_cells and (len(old_cells) <= EXACT_MAX_CELLS or len(unverified) <= MAX_WRONG):   # the bounded check covers every assignment of at most 3 cells
-            return old_result._replace(why=old_result.why + ' [verdict of an earlier frame of this send: the unverified cells are a subset]')
-    result = _exposure(plan_text, path, unverified)
-    if not result.refused:
-        _PASSED.append((key, unverified, result))
-        del _PASSED[:-8]
-    return result
+    """What the cells in UNVERIFIED may cost (see `_exposure`). The shield enumeration over all colour assignments takes seconds for the 10 flame cells of m390; the live veto runs inside the
+    capture age limit (drag.MAX_CAPTURE_AGE, 3 s, never raised). So the enumeration is paid on the gate frame, and a live frame reuses the verdict only when `_covered` says that it is the same
+    question; any other live frame enumerates again (and may be refused as too old)."""
+    return _exposure(plan_text, path, set(unverified))
 
 
 def _exposure(plan_text, path, unverified):
@@ -290,6 +335,12 @@ def _exposure(plan_text, path, unverified):
     replay = first_dissolve(plan_text, path)
     planned = special_cells.first_batch(plan_text)
     cells = ' '.join(f'{x},{y}' for x, y in sorted(unverified, key=lambda c: (c[1], c[0])))
+    every = every_batch_lines(plan_text)
+    if every:   # review 104 round 2, Low 1: a demand about EVERY batch that the cascade does not follow (only the shield rule is followed): stricter, no judgement
+        return Exposure(False, [], [], rules, True, f'unverified cell(s) {cells} and the plan has line(s) {", ".join(every)} that speak about every batch: the check follows the first batch only for them, so it cannot be judged')
+    if shield_found is not None and (special_cells.shield_cells(plan_text) is None or len(special_cells.shield_cells(plan_text)) != shield_found[1]):
+        return Exposure(False, [], [], rules, True, f'unverified cell(s) {cells}: the plan has a shield decision for {shield_found[1]} shielded runes but SHIELD_CELLS names '
+                        f'{"none" if special_cells.shield_cells(plan_text) is None else len(special_cells.shield_cells(plan_text))}: the shield rule cannot be checked, so it cannot be judged')
     if replay is None or planned is None or replay[2] != planned:
         refuse = bool(rules) or shield_found is not None
         return Exposure(False, [], [], rules, refuse, 'the replay of the route on the typed board does not reproduce FIRST_WAVE_CLEARED, so the cost of ' + str(len(unverified))
@@ -308,19 +359,31 @@ def _exposure(plan_text, path, unverified):
     if shield_found is not None:
         # The shield decision speaks about EVERY batch: follow the cascade of every colour assignment of the unverified cells.
         rule = shield_found[3]
-        typed_cleared = sum(cascade(board, shield)[0])
+        typed_cleared = sum(cascade(board, shield)[0])   # the reference implementation, once
         if shield_rule_ok(rule, typed_cleared, len(shield)) is not True or typed_cleared != shield_found[0]:
             return Exposure(False, possible, shielded, rules, True, f'the cascade of the typed board ({typed_cleared} of {len(shield)} shielded runes dissolve) does not reproduce the plan ({shield_found[0]}, rule {rule}): '
                             f'the cost of unverified cell(s) {cells} cannot be judged')
-        tries, how = _assignments(sorted(unverified), {c: board[c] for c in unverified})
-        if tries is None:
-            return Exposure(False, possible, shielded, rules, True, f'{how}: the shield rule {rule} cannot be checked against unverified cell(s) {cells}')
-        for assign in tries:
-            changed = {**board, **assign}
-            cleared = sum(cascade(changed, shield)[0])
-            if shield_rule_ok(rule, cleared, len(shield)) is not True:
-                wrong = ', '.join(f'{x},{y}={assign[x, y]} (typed {board[x, y]})' for x, y in sorted(assign, key=lambda c: (c[1], c[0])) if assign[x, y] != board[x, y])
-                return Exposure(True, possible, shielded, rules, True, f'unverified cell(s) {cells}: with {wrong} {cleared} of {len(shield)} glass-shielded runes dissolve in some batch and the shield rule {rule} breaks')
+        question = (plan_text, tuple(map(tuple, path)), tuple(sorted(board.items())), tuple(sorted(shield)), rule)
+        if _covered(question, unverified):
+            how = f'the verdict of the gate frame, which covered every assignment of these cells ({"every colour" if len(unverified) <= EXACT_MAX_CELLS else f"at most {MAX_WRONG} wrong cells"}; same plan, same typed board, same shield cells, a subset of its unverified cells)'
+        else:
+            tries, how = _assignments(sorted(unverified), {c: board[c] for c in unverified})
+            if tries is None:
+                return Exposure(False, possible, shielded, rules, True, f'{how}: the shield rule {rule} cannot be checked against unverified cell(s) {cells}')
+            order = [(x, y) for y in range(5) for x in range(6)]
+            letters = [board[c] for c in order]
+            flags = [c in shield for c in order]
+            index = {c: i for i, c in enumerate(order)}
+            for assign in tries:
+                changed = list(letters)
+                for c, colour in assign.items():
+                    changed[index[c]] = colour
+                cleared = sum(cascade_fast(changed, flags))
+                if shield_rule_ok(rule, cleared, len(shield)) is not True:
+                    wrong = ', '.join(f'{x},{y}={assign[x, y]} (typed {board[x, y]})' for x, y in sorted(assign, key=lambda c: (c[1], c[0])) if assign[x, y] != board[x, y])
+                    return Exposure(True, possible, shielded, rules, True, f'unverified cell(s) {cells}: with {wrong} {cleared} of {len(shield)} glass-shielded runes dissolve in some batch and the shield rule {rule} breaks')
+            _PASSED.append((question, set(unverified), wrong_bound(len(unverified))))
+            del _PASSED[:-8]
         shield_text = f'; the shield rule {rule} holds for {how} through every batch'
     else:
         shield_text = ''

@@ -207,9 +207,11 @@ class ExposureRecorded(unittest.TestCase):
             if got is None:
                 continue
             batches, _ = overlay_read.cascade(got[0], got[1])
+            order = [(x, y) for y in range(5) for x in range(6)]
             with self.subTest(plan=plan.name):
                 self.assertEqual(sum(batches), found[0])
                 self.assertEqual(batches[0] if batches else 0, found[2])
+                self.assertEqual(overlay_read.cascade_fast([got[0][c] for c in order], [c in got[1] for c in order]), batches)   # round 3: the fast cascade of the enumeration is the same
             count += 1
         self.assertGreater(count, 25)
 
@@ -222,6 +224,24 @@ class ExposureRecorded(unittest.TestCase):
         self.assertIn('cannot read: 0,0 5,0 0,1 5,1 0,2 5,2 0,3 5,3 0,4 5,4', line)
         risk = overlay_read.exposure(text, path, {(0, y) for y in range(5)} | {(5, y) for y in range(5)})
         self.assertEqual((risk.judged, risk.refused), (True, False))
+
+
+    def test_the_check_of_m390_has_the_same_result_with_the_reference_cascade_and_the_fast_one(self):
+        """Round 3: the enumeration of the 16,176 boards runs `cascade_fast`; with the reference `cascade` in its place the Exposure of m390 is the same (same verdict, same text)."""
+        text = plan_of('m390')
+        path = drag.route(text)
+        cells = {(0, y) for y in range(5)} | {(5, y) for y in range(5)}
+        order = [(x, y) for y in range(5) for x in range(6)]
+
+        def reference(letters, flags):
+            return overlay_read.cascade(dict(zip(order, letters)), {c for c, flag in zip(order, flags) if flag})[0]
+        overlay_read._PASSED.clear()
+        fast = overlay_read.exposure(text, path, cells)
+        overlay_read._PASSED.clear()
+        with patch.object(overlay_read, 'cascade_fast', reference):
+            slow = overlay_read.exposure(text, path, cells)
+        self.assertEqual(fast, slow)
+        self.assertFalse(fast.refused)
 
 
 @unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
@@ -347,12 +367,23 @@ class TableOfTheRealSends(unittest.TestCase):
 
     def test_the_table(self):
         got = {move: (verdict, why) for move, _, verdict, why in replay104.table()}
-        self.assertEqual(got['m390'][0], 'accepted')
+        self.assertEqual(got['m390'][0], 'accepted')   # round 3: accepted by the REAL send_once up to the touch-down (injected clock; the capture age limit of 3.0 s applies)
         for move, words in (('m368', ('flag &', '5,0', '5,4')), ('m375', ('flag &', '4,1')), ('m376', ('0,3', 'hides')), ('m391', ('0,2', '0,3', '5,3', 'hides'))):
             with self.subTest(move=move):
                 self.assertEqual(got[move][0], 'REFUSED at the gate frame')
                 for word in words:
                     self.assertIn(word, got[move][1])
+
+    def test_m390_is_accepted_by_the_real_send_path_and_the_replay_does_measure_the_capture_age(self):
+        """Review 104 round 3 (Medium): without the reuse of the verdict (the rule of round 2 did not apply to ten cells) the same send is refused for the capture age, as on the phone."""
+        ok = replay104.replay('m390', 'burn')
+        self.assertEqual([v for _, v in ok.verdicts], ['ok'])
+        with patch.object(overlay_read, '_covered', lambda question, unverified: False):
+            refused = replay104.replay('m390', 'burn')
+        text = refused.verdicts[0][1]
+        self.assertIn('Capture age', text)
+        self.assertIn('3 gate captures, every one too old', text)
+        self.assertIn('veto 3.07 s', text)   # 16,176 boards at the injected cost of 0.19 ms
 
     def test_the_accepted_send_m390_refuses_each_dangerous_change_on_its_live_frame(self):
         live = frame('drag-gate-1797422859211123800.raw')

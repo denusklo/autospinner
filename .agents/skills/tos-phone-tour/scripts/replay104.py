@@ -91,7 +91,7 @@ def replay(move, overlay, lives=None, *, ref=None, plan_text=None, frames=None, 
         path = drag.route(text)
         reference = drag.read_board(ref_path)
         with patch.object(drag, 'send_once', stub_send_once), patch.object(drag, 'touch_route_fits_move_time'), patch('sys.stderr'), patch('sys.stdout'):
-            code = drag.execute_plan(('adb',), tmp, ref_path, plan, path, reference, overlay=overlay)
+            code = drag.execute_plan(('no-device',), tmp, ref_path, plan, path, reference, overlay=overlay)   # the stub never touches a device
         log = (tmp / 'actions.log').read_text(encoding='utf-8')
     reason = ''
     stage = 'live'

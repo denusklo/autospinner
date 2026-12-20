@@ -7,7 +7,7 @@ tapped. The frames are the recorded ones (TOS_SHOTS, the main folder's phone/scr
 its frames are missing. The portrait gallery is fixtures/helper-gallery (make_helper_gallery.py). OCR runs through the OCR cache.
 
 Scripted pages (stated, not hidden): the scroll tests chain pages of two recorded sessions (arena-run-20261203-183350: three real
-consecutive pages after two real swipes; arena-run-20261203-184447: the list in which 咪咪桃 was chosen) because no session
+consecutive pages after two real swipes; arena-run-20261203-184447: the list in which Playerb8e was chosen) because no session
 recorded one helper that was found only after a scroll with its dialog.
 """
 import contextlib
@@ -32,19 +32,19 @@ import helper  # noqa: E402
 HERE = Path(__file__).resolve().parent
 SHOTS = Path(os.environ.get('TOS_SHOTS') or HERE.parents[3] / 'phone/screenshots')
 GALLERY = str(HERE / 'fixtures/helper-gallery')
-SERIAL = 'd6c36aba'
+SERIAL = 'FAKE0001'
 
 FILES = {
-    'first': 'relic-run/129-before.png',                 # list: Prefix_Com (guild) and two official 希望吞蝕 ‧ 潘朵拉 in rows 0 to 2
-    'dlg_guild': 'relic-run/129-after.png',              # helper dialog of row 0 (Prefix_Com)
+    'first': 'relic-run/129-before.png',                 # list: Player7fc (guild) and two official 希望吞蝕 ‧ 潘朵拉 in rows 0 to 2
+    'dlg_guild': 'relic-run/129-after.png',              # helper dialog of row 0 (Player7fc)
     'dlg_official': 'relics-20261204-1121/18-before.png',   # helper dialog of an official 希望吞蝕 ‧ 潘朵拉
     'prep_pandora': 'relic-run/130-after.png',           # 戰鬥準備 with the helper slot filled
     'prep_empty': 'relic-run/127-after.png',             # 戰鬥準備, helper slot empty
     'p0': 'arena-run-20261203-183350/09-after.png',      # three real consecutive list pages (two real swipes), no Pandora
     'p1': 'arena-run-20261203-183350/10-after.png',
     'p2': 'arena-run-20261203-183350/11-after.png',
-    'arena_list': 'arena-1209/8-before.png',             # list of an arena entry: Prefix_Com (Pandora) first, then other players
-    'friends': 'arena-run-20261203-184447/05-after.png',   # list with 咪咪桃 in row 6
+    'arena_list': 'arena-1209/8-before.png',             # list of an arena entry: Player7fc (Pandora) first, then other players
+    'friends': 'arena-run-20261203-184447/05-after.png',   # list with Playerb8e in row 6
     'dlg_mimi': 'arena-run-20261203-184447/06-after.png',
     'prep_mimi': 'arena-run-20261203-184447/07-after.png',
 }
@@ -202,7 +202,7 @@ class ReadFrames(unittest.TestCase):
         # unknown stays unknown; the mini gallery knows one more card (闇遊戲＆三幻神 of row 8, a friend's card), the full gallery does not
         self.assertEqual([r.card for r in rows[3:]], [None, None, None, None, None, 'mimi', None])
         self.assertEqual([r.via for r in rows[:3]], ['portrait', 'portrait+name', 'portrait+name'])
-        self.assertEqual(rows[0].owner, 'Prefix_Com')
+        self.assertEqual(rows[0].owner, 'Player7fc')
         self.assertEqual(rows[0].owner_level, 494)
         self.assertEqual(rows[3].owner_level, 314)
         self.assertEqual(rows[0].cd, 'CD6')
@@ -221,7 +221,7 @@ class ReadFrames(unittest.TestCase):
 
     def test_dialog_and_prep(self):
         dialog = self.view('dlg_guild').dialog
-        self.assertEqual((dialog.card, dialog.level, dialog.skill_level, dialog.owner, dialog.owner_level), ('2860', 99, 10, 'Prefix_Com', 494))
+        self.assertEqual((dialog.card, dialog.level, dialog.skill_level, dialog.owner, dialog.owner_level), ('2860', 99, 10, 'Player7fc', 494))
         self.assertTrue(helper.title_reads(dialog.title, '希望吞蝕 ‧ 潘朵拉'))
         self.assertEqual(dialog.select_tap, (676, 1613))                         # the label of the 選擇 tile (work order 80); the recorded tap of 2026-12-12 was 680,1610
         if have('dlg_official'):
@@ -301,9 +301,9 @@ class Pure(unittest.TestCase):
         rows = [mk(0, 'guild'), mk(1, 'official'), mk(2, 'friend')]
         self.assertEqual([r.mark for r in sorted(rows, key=lambda r: helper.rank(r, ['official', 'friend', 'guild']))], ['official', 'friend', 'guild'])
         self.assertEqual([r.mark for r in sorted(rows, key=lambda r: helper.rank(r, ['guild']))][0], 'guild')
-        self.assertTrue(helper.owner_matches('Prefix_Com', 'guild', 'prefix_com'))
+        self.assertTrue(helper.owner_matches('Player7fc', 'guild', 'player7fc'))
         self.assertTrue(helper.owner_matches('', 'official', 'official'))
-        self.assertFalse(helper.owner_matches('Prefix_Com', 'guild', 'official'))
+        self.assertFalse(helper.owner_matches('Player7fc', 'guild', 'official'))
         with self.assertRaises(helper.Stop):
             helper.parse_prefer('official,stranger')
 
@@ -312,7 +312,7 @@ class Pure(unittest.TestCase):
 class SelectPandora(unittest.TestCase):
     def test_wanted_helper_first_in_the_list_guild_owner(self):
         phone = pandora_phone()
-        code, out, err, log, names = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, log, names = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.OK, err + out)
         self.assertIn('HELPER_SELECTED card=2860', out)
         self.assertEqual(phone.screen, 'prep')
@@ -321,7 +321,7 @@ class SelectPandora(unittest.TestCase):
         self.assertEqual(phone.taps[1][:2], (676, 1613))
         phone.only_expected_taps(self, ['list', 'dialog'])
         self.assertEqual(phone.swipes, [])
-        self.assertIn('tap 540,264 | helper row 0: guild Prefix_Com', log)
+        self.assertIn('tap 540,264 | helper row 0: guild Player7fc', log)
         self.assertIn('tap 676,1613 | 選擇 helper', log)
         self.assertEqual(len(names), 4)                                           # list, list-again, dialog, prep: one file each, never overwritten
         self.assertEqual(len(set(names)), 4)
@@ -342,7 +342,7 @@ class SelectPandora(unittest.TestCase):
 
     def test_the_press_of_the_entry_button_is_never_part_of_it(self):
         phone = pandora_phone()
-        run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertFalse([t for t in phone.taps if t[1] > 2100])
         source = (HERE / 'helper.py').read_text(encoding='utf-8')
         self.assertNotIn('2234', source)
@@ -353,7 +353,7 @@ class SelectPandora(unittest.TestCase):
             self.skipTest('frame missing')
         frames = {'list': 'first', 'dialog': 'dlg_mimi', 'prep': 'prep_pandora'}
         phone = FakePhone(frames, 'list', {'list': [('tap', rows_of('first')[0], 'dialog')], 'dialog': [('tap', select_rect(1613), 'prep')]})
-        code, out, err, log, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, log, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.UNCERTAIN)
         self.assertIn('does not confirm', err)
         self.assertIn('not 2860', err)
@@ -363,7 +363,7 @@ class SelectPandora(unittest.TestCase):
 
     def test_prep_without_the_helper_is_uncertain(self):
         phone = pandora_phone(prep='prep_empty')
-        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.UNCERTAIN)
         self.assertIn('does not confirm the helper', err)
         self.assertEqual(len(phone.taps), 2)
@@ -371,7 +371,7 @@ class SelectPandora(unittest.TestCase):
 
     def test_row_tap_that_opens_nothing_is_uncertain_and_taps_nothing_more(self):
         phone = FakePhone({'list': 'first'}, 'list', {})        # the tap lands but the list stays
-        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.UNCERTAIN)
         self.assertIn('not the helper dialog', err)
         self.assertEqual(len(phone.taps), 1)
@@ -469,7 +469,7 @@ class SelectRefusals(unittest.TestCase):
                     self.awake = False
                 return out
         phone = Sleeps({'list': 'first', 'dialog': 'dlg_guild'}, 'list', {'list': [('tap', rows_of('first')[0], 'dialog')]})
-        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.UNCERTAIN, err)
         self.assertIn('TAPPED 1 time', err)
         self.assertIn('do not repeat', err)
@@ -483,13 +483,13 @@ class SelectRefusals(unittest.TestCase):
             def png(self):
                 return super().png() if len(self.shown) == 1 else dim
         phone = Covered({'list': 'first'}, 'list', {})
-        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.REFUSED)
         self.assertIn('covered', err)
         self.assertEqual(phone.taps, [])
 
     def test_another_helper_in_the_chosen_row_on_the_second_capture_is_refused(self):
-        """Review 80 round 1 (M2): the mean difference of the whole list accepted 1 to 3 rows with another helper. The chosen row (row 0, Prefix_Com) now shows the
+        """Review 80 round 1 (M2): the mean difference of the whole list accepted 1 to 3 rows with another helper. The chosen row (row 0, Player7fc) now shows the
         picture of another row on the second capture: nothing is tapped. The recorded resting captures of the other tests stay accepted."""
         frame = cv2.imread(str(SHOTS / FILES['first']))
         other = frame.copy()
@@ -500,7 +500,7 @@ class SelectRefusals(unittest.TestCase):
             def png(self):
                 return super().png() if len(self.shown) == 1 else cv2.imencode('.png', other)[1].tobytes()
         phone = Swapped({'list': 'first'}, 'list', {})
-        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.REFUSED, out + err)
         self.assertIn('shows another helper', err)
         self.assertEqual(phone.taps, [])
@@ -542,7 +542,7 @@ class SelectRefusals(unittest.TestCase):
                 n = len(self.shown)
                 return super().png() if n == 1 else (SHOTS / FILES['p0']).read_bytes()      # the second capture shows another page
         phone = Moving({'list': 'first'}, 'list', {})
-        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Prefix_Com')
+        code, out, err, _, _ = run_select(self, phone, '--card', '2860', '--owner', 'Player7fc')
         self.assertEqual(code, helper.REFUSED)
         self.assertIn('between the read and the tap', err)
         self.assertEqual(phone.taps, [])
@@ -565,15 +565,15 @@ class SelectRefusals(unittest.TestCase):
 @unittest.skipUnless(have('p0', 'friends', 'dlg_mimi', 'prep_mimi'), 'recorded helper screens not found (set TOS_SHOTS)')
 class SelectAfterScroll(unittest.TestCase):
     def test_wanted_helper_further_down(self):
-        """Scripted pages (see the module docstring): the list starts at a page without 咪咪桃; one swipe shows the page of the recorded
-        session in which 咪咪桃 was chosen (the pages share the row 一念無明 of Lv 837, so the scroll is verified); row 6 opens the recorded
+        """Scripted pages (see the module docstring): the list starts at a page without Playerb8e; one swipe shows the page of the recorded
+        session in which Playerb8e was chosen (the pages share the row Player02f of Lv 837, so the scroll is verified); row 6 opens the recorded
         dialog and 選擇 the recorded preparation screen."""
         frames = {'page0': 'p1', 'page1': 'friends', 'dialog': 'dlg_mimi', 'prep': 'prep_mimi'}
         rules = {'page0': [('swipe', None, 'page1')],
                  'page1': [('tap', row_rect(214 + ROW_PITCH * 6), 'dialog')],
                  'dialog': [('tap', select_rect(1613), 'prep')]}
         phone = FakePhone(frames, 'page0', rules)
-        code, out, err, log, _ = run_select(self, phone, '--card', 'mimi', '--owner', '咪咪桃')   # five rows of the page show this card: the owner picks one
+        code, out, err, log, _ = run_select(self, phone, '--card', 'mimi', '--owner', 'Playerb8e')   # five rows of the page show this card: the owner picks one
         self.assertEqual(code, helper.OK, out + err)
         self.assertIn('HELPER_SELECTED card=mimi', out)
         self.assertEqual(len(phone.swipes), 1)

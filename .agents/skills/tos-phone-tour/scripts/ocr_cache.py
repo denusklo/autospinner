@@ -17,6 +17,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import ocr_scrub
 import strict_cache
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +72,8 @@ def _save():
     if WRITE and _dirty:
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
         _cache[META_KEY] = current_meta()
-        FIXTURE.write_text(json.dumps(_cache, ensure_ascii=False, sort_keys=True, separators=(',', ':')), encoding='utf-8')
+        ocr_scrub.scrub_cache(_cache)   # work order 100 (issue #62): no player ID, name, balance or stamina of a recorded screen is written
+        FIXTURE.write_text(ocr_scrub.dump(_cache), encoding='utf-8')
 
 
 atexit.register(_save)
@@ -112,7 +114,11 @@ class CachedEngine:
         if not WRITE and strict_cache.enabled():   # work order 60: a miss runs the model (seconds per call); the file fails instead
             strict_cache.miss(f'ocr cache miss (image {getattr(image, "shape", None)})')
         result, timings = self._real()(image, *args, **options)
-        cache[key] = _plain(result)
+        stored = _plain(result)
+        if WRITE:   # work order 100 round 2: a regeneration run must see the text that a replay run sees, or the placeholder-based assertions fail
+            ocr_scrub.scrub_result(stored)
+            result = stored
+        cache[key] = stored
         _dirty = True
         return result, timings
 

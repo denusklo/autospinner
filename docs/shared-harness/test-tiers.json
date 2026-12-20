@@ -54,6 +54,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_ocr.py",
     ".agents/skills/tos-phone-tour/scripts/test_cache_strict.py",
     ".agents/skills/tos-phone-tour/scripts/test_skill_docs.py",
-    "docs/shared-harness/test-run-tests.js"
+    "docs/shared-harness/test-run-tests.js",
+    "docs/shared-harness/test_privacy.py"
   ]
 }

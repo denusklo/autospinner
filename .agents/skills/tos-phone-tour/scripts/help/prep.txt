@@ -49,4 +49,4 @@ PHONE AND TOOL HAZARDS
 - In Git Bash use `MSYS_NO_PATHCONV=1` for `adb pull` with `/sdcard/...` paths. Avoid escaped Windows paths in `node -e`.
 - Enhanced (sparkling) runes can stop the board from settling. Use the last complete settle rows or read all 30 cells from a full PNG. If any cell is unclear, stop; then `--board BOARD --dry`, inspect the plan, and use the guarded drag for the approved turn.
 - On animated boards `--check` or settle can take more than 60 seconds. Use `timeout`; inspect the log and a new screen before any further action.
-- At the level-up screen (level 400 to 401) 返回選單 does not respond; stamina above the cap does not rise. Read the actual stamina before the next budget decision.
+- At the level-up screen 返回選單 does not respond; stamina above the cap does not rise. Read the actual stamina before the next budget decision.

@@ -213,8 +213,8 @@ class OneContact(unittest.TestCase):
             self.assertEqual(tp_taps.pointer_state(text), ('unknown', None), text)
 
     def test_the_real_dump_of_the_phone_at_rest_is_healthy_and_its_variants_are_not(self):
-        """Fixture: the first 400 lines of `adb shell dumpsys input` of the phone d6c36aba at rest (USB, game in the foreground, no finger down)."""
-        dump = (Path(__file__).parent / 'fixtures/dumpsys-input-rest-d6c36aba.txt').read_text(encoding='utf-8')
+        """Fixture: the first 400 lines of `adb shell dumpsys input` of the USB test phone (serial not written) at rest (USB, game in the foreground, no finger down)."""
+        dump = (Path(__file__).parent / 'fixtures/dumpsys-input-rest-usb.txt').read_text(encoding='utf-8')
         self.assertIn('Input Dispatcher State:', dump); self.assertIn('TouchStates: <no displays touched>', dump); self.assertIn('Last Raw Touch: pointerCount=0', dump)
         self.assertEqual(tp_taps.pointer_state(dump), ('ok', []))
         down = dump.replace('Last Raw Touch: pointerCount=0', 'Last Raw Touch: pointerCount=1').replace('Last Cooked Touch: pointerCount=0', 'Last Cooked Touch: pointerCount=1')

@@ -13,7 +13,7 @@ import fake_device as fd
 import replay_session as rs
 import touch_profile
 
-SERIAL = 'd6c36aba'
+SERIAL = 'FAKE0001'
 PATH = [(0, 0), (1, 0), (1, 1), (2, 1)]
 
 

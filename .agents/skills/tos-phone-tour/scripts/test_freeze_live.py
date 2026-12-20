@@ -417,7 +417,7 @@ class FakeDevice:
 
 
 def args(mode, run, **kw):
-    a = dict(mode=mode, run=str(run), start=(2, 2), step=(3, 2), serial='d6c36aba', record=False, solver=SOLVER,
+    a = dict(mode=mode, run=str(run), start=(2, 2), step=(3, 2), serial='FAKE0001', record=False, solver=SOLVER,
              move_budget=60.0)
     a.update(kw)
     return argparse.Namespace(**a)
@@ -567,7 +567,7 @@ class Refusals(Base):
         self.assertEqual(cells[0][1][0], 'f')
 
     def test_serial_pinned(self):
-        self.assertEqual(fl.Device('d6c36aba').a[:3], ['adb', '-s', 'd6c36aba'])
+        self.assertEqual(fl.Device('FAKE0001').a[:3], ['adb', '-s', 'FAKE0001'])
 
     def test_header_parser(self):
         def q(lines):
@@ -728,7 +728,7 @@ class Frozen(Base):
 
 class Recorder(Base):
     def device(self, alive):
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         self.calls = []
         def sh(cmd, timeout=15):
             self.calls.append(cmd)
@@ -855,7 +855,7 @@ class Round6(Base):
 
     def test_guard_script_and_commands(self):
         # High 1+2: one single-quote level, tag, pid file, replace-on-arm, disarm.
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         cmds = []
         d.push_guard = lambda timeout=15: True
         d.sh = lambda cmd, timeout=15: cmds.append(cmd) or 'GUARD=4242\nDISARMED'
@@ -879,7 +879,7 @@ class Round6(Base):
         self.assertFalse(d.disarm_guard('1234'))
 
     def test_guard_not_pushed_means_not_armed(self):
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         d.push_guard = lambda timeout=15: False
         d.sh = lambda *a, **k: 'GUARD=1'
         self.assertIsNone(d.arm_guard('1', 5))
@@ -1067,7 +1067,7 @@ class Round6(Base):
         self.assertEqual(dev.events.count('rec-stop'), 1)
 
     def test_record_stop_reports_a_phone_copy_that_stays(self):
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         out = self.tmp / 'probe.mp4'
         out.write_bytes(b'x')
         d.sh = lambda cmd, timeout=15: 'PROC_GONE' if 'PROC_EXISTS' in cmd else ('STILL' if 'rm -f' in cmd else '')
@@ -1083,7 +1083,7 @@ class Round6(Base):
     # ---- round 7 findings ----
     def test_signals_go_through_the_guard_script_with_the_attempt_token(self):
         # High 1: the phone orders STOP against expiry for the same attempt.
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         cmds = []
         d.push_guard = lambda timeout=15: True
         d.sh = lambda cmd, timeout=15: cmds.append(cmd) or 'GUARD=4242\nSIGNAL_OK\nDISARMED'
@@ -1098,13 +1098,13 @@ class Round6(Base):
         d.sh = lambda cmd, timeout=15: cmds.append(cmd) or 'EXPIRED'
         d.tokens['1234'] = tok
         self.assertFalse(d.signal('STOP', '1234'), 'an expired attempt must not report STOP')
-        d2 = fl.Device('d6c36aba')  # not armed: plain kill (used by tests and by old callers)
+        d2 = fl.Device('FAKE0001')  # not armed: plain kill (used by tests and by old callers)
         d2.sh = lambda cmd, timeout=15: cmds.append(cmd) or 'SIGNAL_OK'
         self.assertTrue(d2.signal('CONT', '77'))
         self.assertIn('kill -CONT 77', cmds[-1])
 
     def test_disarm_not_owner_is_not_an_error_but_keeps_token_logic(self):
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         d.push_guard = lambda timeout=15: True
         d.tokens['5'] = '111'
         d.sh = lambda cmd, timeout=15: 'NOT_OWNER'
@@ -1479,7 +1479,7 @@ kill -9 $D
         self.assertEqual(dev.phone, {})
 
     def test_reserve_session_commands(self):
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         cmds = []
         d.push_guard = lambda timeout=15: True
         d.sh = lambda cmd, timeout=15: cmds.append(cmd) or 'RESERVED'
@@ -1569,7 +1569,7 @@ kill -9 $D
     # ---- round 11 findings ----
     def test_uncertain_reserve_reply_is_undone_with_the_saved_token(self):
         # Medium: the reply times out; the phone may have reserved. The token is saved first.
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         d.push_guard = lambda timeout=15: True
         calls = []
 
@@ -1584,7 +1584,7 @@ kill -9 $D
         self.assertEqual(calls[0][1], calls[1][1], 'release uses the token of the reserve request')
         self.assertEqual(d.sessions, {}, 'undone')
         # undo not confirmed: the token stays so that the caller can report the PID
-        d2 = fl.Device('d6c36aba')
+        d2 = fl.Device('FAKE0001')
         d2.push_guard = lambda timeout=15: True
 
         def dead(verb, pid, seconds=0, timeout=15, token=None):
@@ -1593,7 +1593,7 @@ kill -9 $D
         self.assertFalse(d2.reserve_session('1234'))
         self.assertIn('1234', d2.sessions)
         # BUSY_SESSION is certain: nothing of ours, no release attempt
-        d3 = fl.Device('d6c36aba')
+        d3 = fl.Device('FAKE0001')
         d3.push_guard = lambda timeout=15: True
         calls3 = []
         d3._guard = lambda verb, *a, **k: calls3.append(verb) or 'BUSY_SESSION'
@@ -1628,7 +1628,7 @@ kill -9 $D
         self.assertEqual(got['RES_OK'], 'RESERVED')
         self.assertEqual(got['REL_FAIL'], 'RELEASE_FAIL', 'a failed removal is reported')
         self.assertEqual(got['REL_OK'], 'RELEASED')
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         d.push_guard = lambda timeout=15: True
         d._guard = lambda *a, **k: 'RESERVE_FAIL'
         self.assertFalse(d.reserve_session('1234'))
@@ -1684,7 +1684,7 @@ kill -9 $D
         self.assertNotIn('d', dev.events)
 
     def test_record_alive_needs_name_in_cmdline(self):
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         d.sh = lambda cmd, timeout=15: 'screenrecord /sdcard/fp-1.mp4 '
         self.assertTrue(d.record_alive('9', 'fp-1.mp4'))
         d.sh = lambda cmd, timeout=15: ''
@@ -2766,7 +2766,7 @@ class Demo22(Base):
 
     def test_removal_timeout_keeps_the_pulled_local_video(self):
         # Low (r4): the pull is confirmed, the removal on the phone times out.
-        d = fl.Device('d6c36aba')
+        d = fl.Device('FAKE0001')
         out = self.tmp / 'v.mp4'
 
         def sh(cmd, timeout=15):
@@ -3026,15 +3026,15 @@ class Fresh24(Base):
         self.assertEqual(fl.main(base + ['--fresh-limit=nan', '--run', str(self.tmp)]), 1)
         self.assertEqual(fl.main(base + ['--fresh-limit', '11']), 1)
 
-    OK_SERIALS = ('d6c36aba', 'emulator-5554', '192.168.0.3:5555', '10.0.0.1:1', '255.255.255.255:65535',
+    OK_SERIALS = ('FAKE0001', 'emulator-5554', '192.0.2.3:5555', '10.0.0.1:1', '255.255.255.255:65535',
                   'adb-ABC123._adb-tls-connect._tcp', 'phone.local:5555', 'my-phone:5555', 'a.b.c.example.org:65535',
-                  '[fd00::1]:5555', '[::1]:5037', '[2001:db8::8a2e:370:7334]:5555', '[::ffff:192.168.0.3]:5555')
-    BAD_SERIALS = ('', ' ', 'a b', ';rm -rf /', '$(id)', '192.168.0.3:', ':5555', '192.168.0.3:0', '192.168.0.3:65536',
-                   '300.1.1.1:5555', '192.168.0.3:5555 ', '-s', '--help', None, 5555,
-                   '192.168.0.3',              # a bare address needs its port
+                  '[fd00::1]:5555', '[::1]:5037', '[2001:db8::8a2e:370:7334]:5555', '[::ffff:192.0.2.3]:5555')
+    BAD_SERIALS = ('', ' ', 'a b', ';rm -rf /', '$(id)', '192.0.2.3:', ':5555', '192.0.2.3:0', '192.0.2.3:65536',
+                   '300.1.1.1:5555', '192.0.2.3:5555 ', '-s', '--help', None, 5555,
+                   '192.0.2.3',              # a bare address needs its port
                    '1.2.3.4', '0.0.0.0',
-                   '\u0661\u0669\u0662.168.0.3:5555',   # non-ASCII digits
-                   '192.168.0.3:\u0665\u0665\u0665\u0665', '[fd00::1]', '[fd00::1]:0', '[fd00::g]:5555',
+                   '\u0661\u0669\u0662.0.2.3:5555',   # non-ASCII digits
+                   '192.0.2.3:\u0665\u0665\u0665\u0665', '[fd00::1]', '[fd00::1]:0', '[fd00::g]:5555',
                    '[fd00::1', 'fd00::1]:5555', 'fd00::1:5555', 'phone.local:', 'phone..local:5555',
                    '-phone.local:5555', 'phone_local:5555', 'phone.local:5555;id', 'phone local:5555',
                    'h\u00f6st:5555', 'ph\u2024one.local:5555')
@@ -3050,13 +3050,13 @@ class Fresh24(Base):
         for ok in self.OK_SERIALS:
             self.assertEqual(fl.Device(ok).a, ['adb', '-s', ok], ok)
         fl.weathered = lambda *a: []
-        for ok in ('192.168.0.3:5555', 'phone.local:5555', '[fd00::1]:5555'):
+        for ok in ('192.0.2.3:5555', 'phone.local:5555', '[fd00::1]:5555'):
             self.reads = 0
             dev = FakeDevice()
             self.assertEqual(fl.run(args('weather', self.tmp, serial=ok), dev), 0, ok)
 
     def test_invalid_serials_refuse_before_any_phone_call(self):
-        for bad in ('a b', '192.168.0.3:99999', 'x;y', '192.168.0.3', '[fd00::1]', 'phone.local:0'):
+        for bad in ('a b', '192.0.2.3:99999', 'x;y', '192.0.2.3', '[fd00::1]', 'phone.local:0'):
             self.reads = 0
             dev = FakeDevice()
             with self.assertRaises(fl.Refused, msg=bad):

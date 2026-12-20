@@ -417,8 +417,8 @@ def pointer_state(dumpsys_text):
     """What `dumpsys input` says about touching pointers: (state, pointers).
     'stuck': a known pattern says a pointer is down: `touchingPointers=[Pointer(id=2)]` (the emulator incident), `pointerIds=0x<not zero>`, a TouchState line with
     `down=true`, or `Last Raw/Cooked Touch: pointerCount=<not zero>` (the touch mapper of the phone after the last event).
-    'ok': ONLY when the text POSITIVELY shows an empty touch state, in a format that has been seen: the line `TouchStates: <no displays touched>` (the dump of the phone
-    d6c36aba at rest, fixtures/dumpsys-input-rest-d6c36aba.txt) or an explicit `touchingPointers=[]`. No stuck pattern may be present.
+    'ok': ONLY when the text POSITIVELY shows an empty touch state, in a format that has been seen: the line `TouchStates: <no displays touched>` (the dump of the USB test phone
+    at rest, serial not written, fixtures/dumpsys-input-rest-usb.txt) or an explicit `touchingPointers=[]`. No stuck pattern may be present.
     'unknown': everything else (an empty text, an error text, a header only, a format that has not been seen). It is REPORTED, not taken as healthy: the operator
     then does one plain read-only tap test: touch the enemy picture (no button) with a finger; with Show Touches on a dot follows the finger and the game reacts."""
     text = dumpsys_text or ''

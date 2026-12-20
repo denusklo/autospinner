@@ -22,7 +22,7 @@ import turn
 from test_guards import Clock
 
 USB = ['adb', '-s', 'R58M80ABCDE']
-WIFI = ['adb', '-s', '192.168.0.3:5555']
+WIFI = ['adb', '-s', '192.0.2.3:5555']
 PATH = [(0, 0), (1, 0), (1, 1)]
 LONG = [(2, 0), (3, 0), (4, 0), (4, 1), (4, 2), (5, 2), (5, 3), (4, 3), (4, 2), (3, 2), (3, 1), (2, 1), (2, 2), (1, 2)]
 
@@ -88,7 +88,7 @@ class Choice(unittest.TestCase):
         with no_profile_env():
             for serial in ('R58M80ABCDE', '7c2bb5d7', 'ABCDEF0123456789'):
                 p = tp.choose(serial); self.assertEqual(p.name, 'fast-hold'); self.assertIn('USB', p.why)
-            for serial in ('192.168.0.3:5555', '10.0.0.7:37123', 'phone.local:5555',
+            for serial in ('192.0.2.3:5555', '10.0.0.7:37123', 'phone.local:5555',
                            'adb-R58M80ABCDE-xYz1Ab._adb-tls-connect._tcp', 'adb-R58M80ABCDE-xYz1Ab._adb-tls-connect._tcp.'):
                 p = tp.choose(serial); self.assertEqual(p.name, 'wifi-hold', serial); self.assertIn('Wi-Fi', p.why)
             for serial in (None, '', 'emulator-5554', 'a b', 'usb:thing/x'):
@@ -98,11 +98,11 @@ class Choice(unittest.TestCase):
     def test_explicit_profile_always_wins(self):
         for name in ('conservative', 'fast', 'fast-hold', 'wifi-hold', 'custom:5:10:2'):
             with patch.dict(os.environ, TOS_DRAG_PROFILE=name):
-                for serial in ('R58M80ABCDE', '192.168.0.3:5555', None):
+                for serial in ('R58M80ABCDE', '192.0.2.3:5555', None):
                     p = tp.choose(serial); self.assertEqual(p.name, name)
                     self.assertIn('explicit', p.why); self.assertIn(name, p.why)
         with patch.dict(os.environ, TOS_DRAG_PROFILE='nonsense'):
-            with self.assertRaisesRegex(ValueError, 'wifi-hold'): tp.choose('192.168.0.3:5555')
+            with self.assertRaisesRegex(ValueError, 'wifi-hold'): tp.choose('192.0.2.3:5555')
         with patch.dict(os.environ, TOS_DRAG_PROFILE=''):   # set but empty is a mistake, not "unset"
             with self.assertRaises(ValueError): tp.choose('R58M80ABCDE')
 
@@ -305,7 +305,7 @@ class DeviceSend(unittest.TestCase):
         a, writes, logs, clock, error = self.drag(WIFI, path=LONG)
         self.assertIsNone(error); self.assertEqual((a.schedule, a.exit_code(), a.release_scheduled), ('device', 0, True))
         audit = next(l for l in logs if 'profile=' in l)
-        self.assertIn('profile=wifi-hold', audit); self.assertIn('Wi-Fi serial 192.168.0.3:5555', audit)
+        self.assertIn('profile=wifi-hold', audit); self.assertIn('Wi-Fi serial 192.0.2.3:5555', audit)
         self.assertIn('schedule=device', audit)
         data = b''.join(w[1] for w in writes)
         self.assertTrue(data.startswith(b'd 0 ')); self.assertEqual(data.count(b'u 0\nc\n'), 1)   # one UP, not two

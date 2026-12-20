@@ -1626,7 +1626,10 @@ def plan_frozen(text):
 def parse_plan(code, text, min_total_combos=None, frozen=(), shielded=()):
     refusal = re.search(r'^.*(?:ABORT|MISS|WARNING|SETTLE_|did not settle|UNKNOWN_CELLS|INFEASIBLE).*$', text, re.I | re.M)
     if refusal:
-        raise Stop('solver_refused:' + refusal[0][:200])
+        # work order 105 (review 105): a stop that is not `no-end-cell-route` may still be the work of the no-end rule (the only plans left under it miss a floor): say so
+        noted = re.search(r'^\[TOS\] NO_END_CELLS=(\S+(?: \S+)*?) \(', text, re.M)
+        note = f' [--no-end-cell {noted[1]} was on: the same demand may have a plan that ends on such a cell; the route never touches a shocked rune, so HAND or another target]' if noted and 'ABORT=no-end-cell' not in refusal[0] else ''
+        raise Stop('solver_refused:' + refusal[0][:200] + note)
     if code != 0:
         raise RuntimeError(f'Solver exit {code}.')
     if not re.search(r'(?m)^\[TOS\] DRY_RUN=1(?: \(no touch sent\))?\s*\Z', text):

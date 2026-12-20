@@ -358,6 +358,7 @@ function probe(spec, cells, io) {
   const types = labels.flat().map(l => T.NAMES.indexOf(l));
   const blocked = new Set();
   cells.forEach((row, y) => row.forEach((c, x) => { if (((c.flags ?? 0) & io.CELL_FLAGS.TOUCH_ENDS) !== 0) blocked.add(y * 6 + x); }));
+  for (const p of io.noEndCells ?? []) blocked.add(p.y * 6 + p.x);   // work order 105: a --no-end-cell cell is never entered by the probe (the probe has no solver end rule: stricter)
   const res = T.planProbe({ types, col: spec.probeCol, n: spec.probe, members: spec.members, canEnter: (x, y) => !blocked.has(y * 6 + x) });
   if (!res) { out(`ABORT=touch-probe-none no route touches column ${spec.probeCol} exactly ${spec.probe} times inside the column (no touch sent)`); return; }
   const rows = Array.from({ length: 5 }, (_, y) => types.slice(y * 6, y * 6 + 6));

@@ -200,7 +200,7 @@ test('review 86 round 2 (Medium): the colour of the marked rune must be in --fir
 
 test('the stall and no-route lines name --stop-cell, and a tie in combos takes the EARLIER batch of the marked rune', async () => {
   const stall = await run(['--board', path.join(FIX, 'b1w4-stall.board'), '--dissolve-later', '5,0', '--first-wave-no', 'l']);
-  assert.match(stall.out, /add --stop-cell 5,0 so that the route does not cross the shocked rune/);
+  assert.match(stall.out, /add --stop-cell 5,0 --no-end-cell 5,0 so that the route does not cross or end on the shocked rune/);
   const none = await run(['--board', path.join(FIX, 'b1w4c.board'), '--dissolve-later', '5,0', '--first-wave-no', 'l', '--max-moves', '3']);
   assert.match(none.out, /with --stop-cell 5,0/);
   // b1w4c: 5 combos are possible with the marked rune in batch 2 (the hand route) and in batch 3: the plan takes batch 2

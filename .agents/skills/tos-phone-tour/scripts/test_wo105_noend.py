@@ -2,7 +2,7 @@
 
 What is tested: (1) `spin_one.shocked_with_series` passes --no-end-cell next to --stop-cell, (2) the dry planner on recorded boards never ends on or touches a shocked cell with it, and does
 (control) without it, (3) the second guard `shocked_plan_check` still stops a route that ends on a shocked cell (a route made by hand), (4) spin.sh, the help text and the replay checks
-know the option, (5) the table tool counts what the review counted. The recordings are in the main folder (read only); the replay tests are skipped when they are not there."""
+know the option, (5) the operator stop names the option when a floor is missed (turn.parse_plan). The recordings are in the main folder (read only); the replay tests are skipped when they are not there."""
 import re
 import subprocess as sp
 import sys
@@ -54,6 +54,19 @@ class SecondGuard(unittest.TestCase):
 
 
 class Operator(unittest.TestCase):
+    def test_a_stop_that_may_be_the_work_of_the_option_names_it(self):
+        base = '[TOS] NO_END_CELLS=0,1 4,2 (the route may not END)\n[TOS] ABORT=first-combos first=3 required=>=5\n'
+        with self.assertRaises(turn.Stop) as stop:
+            turn.parse_plan(0, base)
+        self.assertIn('solver_refused:[TOS] ABORT=first-combos', str(stop.exception))
+        self.assertIn('--no-end-cell 0,1 4,2 was on', str(stop.exception))
+        with self.assertRaises(turn.Stop) as stop:   # its own reason needs no note; no option, no note
+            turn.parse_plan(0, base.replace('first-combos first=3 required=>=5', 'no-end-cell-route no route'))
+        self.assertNotIn('was on', str(stop.exception))
+        with self.assertRaises(turn.Stop) as stop:
+            turn.parse_plan(0, base.split('\n', 1)[1])
+        self.assertNotIn('was on', str(stop.exception))
+
     def test_spin_sh_takes_the_option_and_the_help_says_what_it_does(self):
         sh = (HERE / 'spin.sh').read_text(encoding='utf-8')
         self.assertRegex(sh, r"--no-end-cell\) pattern='\^\[0-5\],\[0-4\]\(\\\+\[0-5\],\[0-4\]\)\{0,29\}\$'")
@@ -118,10 +131,10 @@ class Planner(unittest.TestCase):
         _, labels = turn.parse_plan(0, with_['text'])
         spin_one.shocked_plan_check(truth, labels, with_['route'])
 
-    def test_a_shocked_wood_series_a_second_colour_pair_and_a_fire_board_also_stay_out(self):
-        for name, options in (('a_water', ['--first-combos=3+']), ('a_dark', ['--first-combos=3+'])):
+    def test_every_colour_of_the_labelled_series_stays_out(self):
+        for name, options in (('a_water', ['--first-combos=3+']), ('a_dark', ['--first-combos=3+']), ('a_wood', ['--first-combos=3+']), ('a_fire', ['--first-combos=3+']), ('a_light', ['--first-combos=3+'])):
             frames, truth, source = data()[name]
-            with_ = shock_noend_eval.plan(frames[0], truth, options, True)
+            with_ = shock_noend_eval.plan(shock_noend_eval.usable_frame(frames, truth, 120), truth, options, True)
             self.assertTrue(with_['plan'], (name, with_.get('reason')))
             self.assertFalse(with_['ends'], name)
             self.assertFalse(set(with_['route']) & set(truth), name)

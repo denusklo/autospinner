@@ -1,6 +1,6 @@
 """Work order 105 (issue #73): the dry planner on the labelled shocked boards, with and without `--no-end-cell`. No device, no adb, read only.
 
-    python shock_noend_eval.py [--markdown] [--series NAME,NAME] [--timeout S]
+    python shock_noend_eval.py [--markdown] [--series NAME,NAME] [--timeout S] [--max-moves N (default 32)]
 
 For each labelled capture series of `shock_eval.labelled_series` (free-1218: a_water, a_fire, a_wood, a_light, a_dark; pot-1217: w2g3, w2g4, m3) the shocked cells are the true cells of the labels,
 played as their labelled colour and given as `--stop-cell` (what `spin_one.shocked_with_series` does). Four option sets, each planned WITHOUT and WITH `--no-end-cell` on the same cells.
@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / 'phone/tools'))
 import shock_eval
 import turn
 
+MAX_MOVES = 32   # the route limit of the run (--max-moves N of this tool; review 105: 23 is the limit of the conservative profile)
 OPTION_SETS = ('first3', 'firstmax', 'first5', 'first3_no')
 
 
@@ -38,7 +39,7 @@ def plan(frame, truth, options, no_end, timeout=120):
     flags = turn.with_info_cells(list(options) + [f'--stop-cell={cells}'] + ([f'--no-end-cell={cells}'] if no_end else []), truth)
     rgba = cv2.cvtColor(cv2.resize(frame, (1080, 2340), interpolation=cv2.INTER_NEAREST), cv2.COLOR_BGR2RGBA).tobytes()
     began = time.monotonic()
-    run = sp.run(['node', str(ROOT / 'phone/autospin.js'), '--spin-frame', '--dry', '--raw-board-log', '--max-moves=32', *flags], input=rgba, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout)
+    run = sp.run(['node', str(ROOT / 'phone/autospin.js'), '--spin-frame', '--dry', '--raw-board-log', f'--max-moves={MAX_MOVES}', *flags], input=rgba, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout)
     text = run.stdout.decode('utf-8', 'replace')
     out = {'seconds': round(time.monotonic() - began, 1), 'flags': flags}
     abort = re.search(r'^\[TOS\] (ABORT=\S+)', text, re.M)
@@ -87,7 +88,10 @@ def main():
     parser.add_argument('--markdown', action='store_true')
     parser.add_argument('--series')
     parser.add_argument('--timeout', type=int, default=120)
+    parser.add_argument('--max-moves', type=int, default=32)
     args = parser.parse_args()
+    global MAX_MOVES
+    MAX_MOVES = args.max_moves
     rows = table(args.series.split(',') if args.series else None, args.timeout)
     ends = {k: sum(1 for r in rows if r[k]['plan'] and r[k]['ends']) for k in ('without', 'with')}
     through = {k: sum(1 for r in rows if r[k]['plan'] and r[k]['through']) for k in ('without', 'with')}

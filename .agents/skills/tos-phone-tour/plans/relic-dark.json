@@ -101,7 +101,7 @@
    "skills_to_use": [
     "Pandora (leader) 絕望的詛咒 ‧ 吞噬 (removes the shocks)"
    ],
-   "note": "UNCERTAIN, leaning unlikely: about 3 moves. ACTIVE leader Pandora (CD 6) removes the shocks. Shocked cells: --stop-cell (route may END on one, never start or pass). Without Pandora no damage: stall. READ: Pandora CD, 3 shocked cells, HP. STOP: CD above 0 and HP below 60%. Box optional (--sealed)."
+   "note": "UNCERTAIN, leaning unlikely: about 3 moves. ACTIVE leader Pandora (CD 6) removes the shocks. Shocked cells: --stop-cell (route may END on one, never start or pass); add --no-end-cell with the same cells (spin.sh, work order 105) so that it never ends on one either. Without Pandora no damage: stall. READ: Pandora CD, 3 shocked cells, HP. STOP: CD above 0 and HP below 60%. Box optional (--sealed)."
   },
   {
    "wave": 4,

@@ -96,6 +96,17 @@ def find_kinds(result):
                 if len(before) >= 2 and not re.search(r'[\d/%:+]', before) and _y(result[i - 1]) < TOP_BAR_Y and _x(result[i - 1]) < _x(result[i]) \
                         and not is_placeholder_name(before):
                     found.append((i - 1, 'own-name'))
+    # helper list (title 選友): every text in the guild-chip column below the title bar, also of a row whose relation text is scrolled off
+    if any(result[i][1].strip() == '選友' for i in idx):
+        found.extend((j, 'guild-name') for j in idx if GUILD_BAND[0] <= _x(result[j]) <= GUILD_BAND[1] and 150 < _y(result[j]) < 2150
+                     and not GUILD_KEEP.match(result[j][1].strip()) and not is_placeholder_name(result[j][1])
+                     and not RELATION_RE.match(result[j][1].strip()) and result[j][1].strip() != '官方友')
+    # helper dialog: the line after the UID is the guild or a title; a rank title (...召唤師) is game content and stays
+    for i in idx:
+        if UID_RE.search(result[i][1]) and i + 1 < len(result) and (i + 1) in index_set:
+            nxt = result[i + 1][1].strip()
+            if nxt and not re.search(r'召[唤喚]師$', nxt) and not is_placeholder_name(nxt) and nxt != '個人紀錄':
+                found.append((i + 1, 'guild-name'))
     # footer: stamina (cur/max) is the text right before the BATTLE button
     for i in idx:
         if STAMINA_RE.match(result[i][1].strip()) and i + 1 < len(result) and (i + 1) in index_set \

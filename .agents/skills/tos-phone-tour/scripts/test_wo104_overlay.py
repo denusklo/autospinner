@@ -178,6 +178,32 @@ class FlagTests(unittest.TestCase):
         self.assertNotIn('3,0 flag', result.reason)
 
 
+@unittest.skipUnless(HAVE, 'the recordings of 2026-12-16 are not on this machine')
+class OffTheRoute(unittest.TestCase):
+    """Off the route and the first batch a reader flag is taken for the overlay (order 93), except a shield or a no-entry sign that the picture does not show to be absent."""
+    def gate(self, label, score=None):
+        text = plan_of('m390')
+        keep = drag.overlay_compare_cells(text, drag.route(text))
+        f = frame('cd390.ref.raw')
+        pre = special_cells.PreTouch(None, review=Path('.'), route=drag.route(text), plan_text=text, overlay='burn', overlay_keep=keep)
+        pre._flagged = [(0, 1, label)]
+        seen = type('Seen', (), {'cells': {}})()
+        import state_kinds
+        with patch.object(state_kinds, 'blessed_score', return_value=score if score is not None else 0.2):
+            return pre._overlay_cells(f, {(0, 1)}, marks.Marks(None, None, set()), seen)
+
+    def test_a_flag_on_a_cell_off_the_route_is_taken_for_the_overlay(self):
+        self.assertEqual(self.gate('Light$'), {(0, 1)})
+        self.assertEqual(self.gate('Light+', score=0.30), {(0, 1)})
+
+    def test_an_unclear_shield_off_the_route_refuses(self):
+        for score in (0.62, 0.70, 0.90):
+            with self.assertRaises(special_cells.Refused) as caught:
+                self.gate('Light+', score=score)
+            self.assertIn('flags a cell off the route', str(caught.exception))
+            self.assertIn('glass-shield rim score', str(caught.exception))
+
+
 # A board without any line of three, so that a few cells can be made "unverified" and the windows counted by hand.
 PATTERN = [[(x + 2 * y) % 6 for x in range(6)] for y in range(5)]
 NAMES = ['Water', 'Fire', 'Wood', 'Light', 'Dark', 'Heart']

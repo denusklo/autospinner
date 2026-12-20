@@ -534,8 +534,18 @@ class PreTouch:
                 continue
             ok, why = overlay_read.explain_flag(small, cell, label, seen_overlays)
             (tested if ok else unexplained).append((cell, label, why))
+        # Work order 104: off the route and the first batch a flag is still taken for the overlay, EXCEPT a shield or a no-entry sign that the picture does not show to be absent (a washed
+        # glass shield scores 0.59 to 0.77, plain cells at most 0.47: a score between the two limits is unclear). Such a state off the route can still dissolve in a later batch.
+        for cell in sorted((c for c in rest if c not in self.overlay_keep and c not in real), key=lambda c: (c[1], c[0])):
+            letters_in = overlay_read.label_parts(labels.get(cell, '?'))[1] or ''
+            for ch in ('+', '%'):
+                if ch in letters_in:
+                    ok, why = overlay_read.FLAG_TESTS[ch](small, cell[0], cell[1], seen_overlays)
+                    if not ok:
+                        unexplained.append((cell, labels.get(cell, '?'), why + ' (off the route: a state that dissolves in a later batch can break the wave rule)'))
         if unexplained:
-            raise Refused(f'Overlay {self.overlay}: the reader flags a cell of the route or of the first batch: '
+            where = 'a cell of the route or of the first batch' if any(c in self.overlay_keep for c, _, _ in unexplained) else 'a cell off the route'
+            raise Refused(f'Overlay {self.overlay}: the reader flags {where}: '
                           + '; '.join(f'{x},{y} flag {label} ({why})' for (x, y), label, why in unexplained)
                           + '. The flag may be a state (no-entry, curse, glow, ice) that the overlay does not explain. No touch. HAND: the commander looks at the cell.')
         if by_symbol:

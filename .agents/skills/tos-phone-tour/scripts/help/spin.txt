@@ -124,8 +124,18 @@ was sent. Several shocked runes: `--dissolve-later C,R+C,R`, every shocked rune 
 `turn.py` does not do this yet.
 
 SHOCKED RUNES FROM A CAPTURE SERIES (work order 101, issue #64; replay-proven, NOT phone-proven)
-`spin.sh RUN NAME --shocked-series F1,F2,...,F8` (4 to 8 captures of THIS board in the run folder, taken after the last move with `drag.py --capture-ref RUN/shN.raw`, no touch, about 0.25 s apart; 6 to 8 are asked for)
-reads the shocked runes of the board and the colour under each shock (shock_colour.py: lightning on half of the captures, the per-channel minimum of the series for the colour). Without `--dissolve-later` every
-proven shocked rune plays as the colour that the series reads and `--stop-cell` keeps the route out of it; a shocked rune without a confident colour stops the move (`shocked_colour_unreadable`, as before),
-a cell that may be shocked and is not proven stops it (`shocked_maybe`). With `--dissolve-later C,R --first-wave-no X` the colour stays X (the enemy text); a confident series colour that differs from X stops
-the move (`shocked_colour_differs`). The gate then needs the SAME series to prove the cells again and compares it with the board (PreTouch). Read a series by hand first: `python shock_colour.py --look F1 F2 ...`.
+`spin.sh RUN NAME --shocked-series F1,F2,...,F8` (4 to 8 captures of THIS board in the run folder, taken after the last move with `drag.py --capture-ref RUN/shN.raw`, no touch, one after the other; 6 to 8
+are asked for; the same file twice or two captures with equal bytes are refused) reads the shocked runes of the board and the colour under each shock (shock_colour.py: lightning on half of the captures
+AND evidence of the cell's own, a white-test hit or a pulsing body; the per-channel minimum of the series for the colour). The recordings are 1.4 to 1.55 s apart (a png capture plus a pause), not 0.25 s;
+the phone's capture times (png 1.24 s, raw 0.55 s) are not proven in a loop.
+A cell that is only `maybe` (lightning alone, a white hit without lightning, a pulse) stops the move (`shocked_maybe`): lightning alone names nothing. Not covered: a shocked rune under another mark
+(shield, enhanced, frozen, position, GO/END: `shocked_under_mark`) and on an outline board (`outline_with_shocked_rune`).
+WITHOUT `--dissolve-later` the series colour is the ONLY source of the colour of a shocked rune (no enemy text is read): the tool prints `SHOCK_COLOUR_SOURCE ... ALONE` and the operator must COMPARE the
+colour of every shocked cell with the skill colour by eye before the first live use. Every proven shocked rune plays as that colour; a shocked rune without a confident colour stops the move
+(`shocked_colour_unreadable`, as before; no flag takes a typed colour for ONE cell: read it by eye and HAND: Heart never answers on the samples, and a ring colour that lies in the guard band between Dark and Heart or in two colour boxes gives no answer). Nothing makes the plan
+dissolve the shocked rune: on a wave with a first-batch rule (電擊 + 首消X: no damage while a shocked rune is left) use `--dissolve-later C,R --first-wave-no X` instead: the colour is then the enemy text
+colour X, the series only checks it (a confident series colour that differs from X stops the move: `shocked_colour_differs`; no answer keeps X).
+`--stop-cell` keeps the route from passing through or starting on a shocked cell, but the route may END on it (autospin.js: "the swap counts"): then the tool stops BEFORE any touch with
+`plan_shocked_cell:C,R`. Run the move again with another target or `--max-moves` (another plan), or HAND. (A solver flag that forbids the end is not built.)
+The gate then needs the SAME series to prove the cells again and compares it with the board (PreTouch); a dry run compares it too (`shocked_series_other_board`). Read a series by hand first:
+`python shock_colour.py --look F1 F2 ...`.

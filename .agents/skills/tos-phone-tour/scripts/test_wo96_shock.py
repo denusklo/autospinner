@@ -127,7 +127,7 @@ class Colour(unittest.TestCase):
 
     def test_a_plain_cell_reads_its_colour_over_a_series(self):
         result = shock_colour.read_series(frames(W2G3), (1, 1))   # a plain Wood rune of the same board
-        self.assertIn(result['colour'], (None, 'Wood'))
+        self.assertEqual((result['colour'], result['stability']), ('Wood', 1.0))   # the strict form again (review 101)
 
     def test_fewer_than_four_captures_give_no_answer(self):
         result = shock_colour.read_series(frames(W2G3[:3]), (3, 1))
@@ -138,7 +138,7 @@ class Colour(unittest.TestCase):
         cmd = [sys.executable, str(HERE / 'shock_colour.py'), '3,1'] + [str(POT / n) for n in W2G3]
         done = sp.run(cmd, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertRegex(done.stdout, r'SHOCK_COLOUR 3,1 captures=6 symbol=Wood .* colour=Wood confidence=\d\.\d+')
+        self.assertRegex(done.stdout, r'SHOCK_COLOUR 3,1 captures=6 symbol=Wood .* colour=Wood stability=\d\.\d+')
         done = sp.run(cmd[:2] + ['0,0'] + cmd[3:], capture_output=True, text=True)   # a plain cell that is not shocked reads or not: one line either way
         self.assertIn(done.returncode, (0, 1))
         self.assertEqual(len(done.stdout.strip().splitlines()), 1)
@@ -148,7 +148,10 @@ class Colour(unittest.TestCase):
         x, y = 3, 1
         washed = base.copy()
         washed[620 + 90*y:620 + 90*y + 90, 90*x:90*x + 90] = 250   # a white flash over the cell in every capture: nothing shows
-        result = shock_colour.read_series([washed] * 6, (3, 1))
+        series_ = [washed.copy() for _ in range(6)]
+        for i, f in enumerate(series_):
+            f[0, 0] = i   # six different captures, all white over the cell
+        result = shock_colour.read_series(series_, (3, 1))
         self.assertIsNone(result['colour'])
         self.assertIn('not confident', result['reason'])
 
@@ -310,7 +313,7 @@ FREE_TRUTH = {'a_water': ('Water', ['0,1', '4,1', '5,1', '4,2', '5,2', '3,4']), 
 
 @unittest.skipIf(FREE is None or not (FREE / 'a_dark/s1.png').is_file(), 'free-1218 is not on this machine')
 class FreeStageColour(unittest.TestCase):
-    """The labelled shocked series of 2026-12-18 (LABELS.md: every rune of the skill colour is shocked; 8 captures 0.25 s apart per colour). The reviewer found that the hue votes read the BLUE OF THE
+    """The labelled shocked series of 2026-12-18 (LABELS.md: every rune of the skill colour is shocked; 8 captures per colour, 1.4 to 1.5 s apart by the file times). The reviewer found that the hue votes read the BLUE OF THE
     LIGHTNING (shocked Dark voted Water, shocked Fire voted Heart, Light and Water); the answer needs a confident symbol and the Water band does not vote."""
     @classmethod
     def setUpClass(cls):

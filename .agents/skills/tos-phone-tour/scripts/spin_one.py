@@ -166,7 +166,7 @@ def shocked_marks(options, frame):
 
 
 def take_shocked_series(flags):
-    """Work order 101: `--shocked-series=P1,P2,...` (4 to 8 captures of THIS board, taken with `drag.py --capture-ref OUT.raw` about 0.25 s apart, no touch) taken out of FLAGS (it is no solver
+    """Work order 101: `--shocked-series=P1,P2,...` (4 to 8 captures of THIS board, taken with `drag.py --capture-ref OUT.raw` one after the other, no touch) taken out of FLAGS (it is no solver
     flag). The files are checked before any device access. Returns (rest, tuple of paths)."""
     given = [s for s in flags if s.startswith('--shocked-series=')]
     rest = [s for s in flags if not s.startswith('--shocked-series=')]
@@ -176,10 +176,16 @@ def take_shocked_series(flags):
         raise ValueError('Use --shocked-series once.')
     paths = [p for p in given[0].partition('=')[2].split(',') if p]
     if not 4 <= len(paths) <= 8:
-        raise ValueError('List 4 to 8 captures for --shocked-series (6 to 8 are asked for, about 0.25 s apart, of the same board).')
+        raise ValueError('List 4 to 8 captures for --shocked-series (6 to 8 are asked for, one after the other, of the same board).')
     for path in paths:
         if not Path(path).is_file():
             raise ValueError(f'No such capture: {path}')
+    if len({str(Path(p).resolve()).lower() for p in paths}) != len(paths):
+        raise ValueError('--shocked-series names the same file twice: a series is captures taken one after the other (one capture never proves a cell by its lightning).')
+    import hashlib
+    sums = [hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths]
+    if len(set(sums)) != len(sums):
+        raise ValueError('--shocked-series holds two captures with the same bytes: a series is captures taken one after the other.')
     return rest, tuple(paths)
 
 
@@ -190,13 +196,13 @@ def _cells_text(cells):
 def shocked_with_series(options, frame, series):
     """Work order 101 (issue #64): the shocked runes of the board from a SERIES of captures (shock_colour.look_series: lightning on half of the captures, pulse), and the colour under each of them
     (shock_colour.read_series: the minimum image of the series). Returns (options, {cell: colour name}, [cells], [log lines]).
-    Without a series this is shocked_marks and nothing else changes. With a series:
+    Without a series this is shocked_marks and nothing else changes. With a series (review 101: the tool names a cell itself only on evidence of its own, see shock_colour.look_series):
       * a cell that may be shocked (`maybe`: lightning once, a white-test hit, or a pulse) and is not proven stops the move (`shocked_maybe`): a touch on a shocked rune ends the move;
       * a proven shocked cell that is not named with --dissolve-later stops it when --dissolve-later is used (`shocked_unnamed`), as before;
       * --dissolve-later C,R with --first-wave-no X: a named cell must be proven by the series or by the white test of the frame; the colour stays the one of the enemy text X, and a
         CONFIDENT series colour that differs from X stops the move (`shocked_colour_differs`); no answer from the series keeps X;
       * without --dissolve-later every proven shocked cell plays as the colour that the series reads (a cell without a confident colour stops the move: `shocked_colour_unreadable`, the
-        refusal of before), and `--stop-cell` keeps the route out of it (a touch on a shocked rune ends the move).
+        refusal of before), and `--stop-cell` keeps the route from passing through or starting on it (the route may END on it: then `plan_shocked_cell` stops the move before the touch).
     Replay-proven only (recorded series), not phone-proven."""
     import shock_colour
     if not series:
@@ -209,7 +215,8 @@ def shocked_with_series(options, frame, series):
     lines = [f'SHOCK_SERIES {len(series)} captures: shocked {_cells_text(proven) or "none"}; maybe {_cells_text(maybe) or "none"}']
     import marks
     seen = marks.find_shocked(frame)
-    unproven = sorted(maybe - set(named), key=lambda c: (c[1], c[0]))
+    looks = {**{c: {'hits': 0, 'captures': len(series), 'white': 0, 'pulse': 0.0} for c in seen}, **looks}
+    unproven = sorted((maybe | (seen - proven)) - set(named) - proven, key=lambda c: (c[1], c[0]))
     if unproven:
         raise turn.Stop('shocked_maybe: ' + _cells_text(unproven) + ' may be shocked (' + '; '.join(
             f"{x},{y} lightning {looks[(x, y)]['hits']}/{looks[(x, y)]['captures']}, white {looks[(x, y)]['white']}, pulse {looks[(x, y)]['pulse']}" for x, y in unproven)
@@ -230,9 +237,10 @@ def shocked_with_series(options, frame, series):
             reading = shock_colour.read_series(series, cell)
             if reading['colour'] and reading['colour'] != wanted:
                 raise turn.Stop(f"shocked_colour_differs: {cell[0]},{cell[1]} reads {reading['colour']} from the series (confidence {reading['confidence']}), the enemy text and --first-wave-no say {wanted}: look at the picture, HAND")
-            lines.append(f"SHOCK_COLOUR {cell[0]},{cell[1]} " + (f"{wanted} confirmed by the series (confidence {reading['confidence']})" if reading['colour'] else f"{wanted} from the enemy text (the series has no answer: {reading['reason'][:90]})"))
+            lines.append(f"SHOCK_COLOUR {cell[0]},{cell[1]} " + (f"{wanted} confirmed by the series (stability {reading['stability']})" if reading['colour'] else f"{wanted} from the enemy text (the series has no answer: {reading['reason'][:90]})"))
+        lines.append('SHOCK_COLOUR_SOURCE: the colour of the named cells is the one of the enemy text (--first-wave-no); the series only checks it')
         return options, {c: wanted for c in named}, named, lines
-    cells = sorted(proven | seen, key=lambda c: (c[1], c[0]))
+    cells = sorted(proven, key=lambda c: (c[1], c[0]))
     if not cells:
         return options, {}, [], lines + ['SHOCK_SERIES no shocked rune on the board']
     out, unreadable = {}, []
@@ -240,14 +248,55 @@ def shocked_with_series(options, frame, series):
         reading = shock_colour.read_series(series, cell)
         if reading['colour']:
             out[cell] = reading['colour']
-            lines.append(f"SHOCK_COLOUR {cell[0]},{cell[1]} {reading['colour']} (confidence {reading['confidence']}, symbol {reading['symbol']} {reading['similarity']}/{reading['margin']}, ring {reading['ring']})")
+            lines.append(f"SHOCK_COLOUR {cell[0]},{cell[1]} {reading['colour']} (stability {reading['stability']}, symbol {reading['symbol']} {reading['similarity']}/{reading['margin']}, ring {reading['ring']})")
         else:
             unreadable.append(f"{cell[0]},{cell[1]} ({reading['reason'][:110]})")
     if unreadable:
         raise turn.Stop('shocked_colour_unreadable: ' + '; '.join(unreadable) + '. The colour under a shock is not guessed: read the cell by eye from a series, then HAND')
+    lines.append('SHOCK_COLOUR_SOURCE: NO enemy text on this path (no --dissolve-later): the colour of every shocked cell comes from the series ALONE. COMPARE each colour with the skill colour by eye '
+                 'before the first live use and on every wave with a first-batch rule use --dissolve-later C,R --first-wave-no X instead (the series then only checks X)')
     typed = [c for o in options if o.startswith('--stop-cell=') for c in o.partition('=')[2].split('+')]
     stop = '+'.join(dict.fromkeys(typed + [f'{x},{y}' for x, y in cells]))
     return [o for o in options if not o.startswith('--stop-cell=')] + [f'--stop-cell={stop}'], out, cells, lines
+
+
+def shocked_plan_check(shocked_colours, labels, path):
+    """The plan plays each shocked rune as the colour that was named and the route never ENTERS it. --stop-cell does NOT keep the route from ENDING on such a cell (autospin.js: "The route may
+    END on such a cell (the swap counts)"; review 101: 8 of 24 dry plans on the labelled boards): then this stops BEFORE any touch with `plan_shocked_cell:C,R` (the gate would refuse too).
+    Run again with another target or `--max-moves` (a different plan), or HAND. A solver flag that forbids the end needs a change of autospin.js (not made: no solver change in order 101)."""
+    for cell, colour in shocked_colours.items():
+        if labels[cell[1] * 6 + cell[0]] != colour or cell in path:
+            raise turn.Stop(f'plan_shocked_cell:{cell[0]},{cell[1]}')
+
+
+def series_on_this_board(frame, series, cells):
+    """Review 101 (Low): a dry run must not describe another board. Every capture equals the reference frame on every cell that is not a shocked cell (the tolerant compare of the gate,
+    PreTouch._series_on_this_board); else a Stop before the solver. Fails closed."""
+    import cv2
+    small = cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] == (2340, 1080) else frame
+    for number, capture in enumerate(series, 1):
+        try:
+            changed = drag.changed_cells(drag.board(small), drag.board(capture), tuple(cells))
+        except (ValueError, drag.GuardRefusal) as error:
+            raise turn.Stop(f'shocked_series_other_board: capture {number} cannot be compared with the reference ({error})') from error
+        if changed:
+            raise turn.Stop(f'shocked_series_other_board: capture {number} of {len(series)} differs from the reference on cells that are not shocked (' + _cells_text(changed)
+                            + '): the series is not of this board. Take it again after the last move')
+
+
+def outline_series_check(outline, cells):
+    """Review 101 (M): the refusal of review 90 round 1 (an outline and a shocked rune are two opened refusals; the outline must be the ONLY special thing) holds for the cells that the
+    series names too, not only for --dissolve-later."""
+    if outline and cells:
+        raise turn.Stop('outline_with_shocked_rune: shocked runes (' + _cells_text(cells) + ') on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+
+
+def shocked_mark_conflicts(cells, marked):
+    """Review 101 (M): a cell that the series names must not replace an earlier mark (the shield `@`, an enhanced, frozen or position cell, a GO/END cell): `--mark-cells` keeps one entry
+    per cell. Returns nothing or raises a Stop `shocked_under_mark`."""
+    both = sorted((set(cells) & set(marked)), key=lambda c: (c[1], c[0]))
+    if both:
+        raise turn.Stop('shocked_under_mark: ' + _cells_text(both) + ' is also read as a marked rune (shield, enhanced, frozen, position, GO/END): a shocked rune under another mark is not covered by any evidence. HAND')
 
 
 def read_pending(folder, arena):
@@ -312,9 +361,15 @@ def _run(folder, name, flags):
             drag.check_series_fresh(folder, ref, series_paths)
             series = drag.load_series(series_paths)
         options, shocked_colours, shocked, shock_lines = shocked_with_series(options, frame, series)   # work order 90 (item 4) and 101: before the reader runs; a shocked rune plays as its colour
+        if series:
+            outline_series_check(outline, shocked)
+            shocked_mark_conflicts(shocked, {**enhanced, **frozen, **shielded, **route_marked['exempt']})
+            series_on_this_board(frame, series, shocked)
         for line in shock_lines:
             print(line, flush=True)
         info, info_lines, info_kinds = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
+        if series:
+            shocked_mark_conflicts(shocked, info)   # review 101: a cell that the series names keeps no mark of another reader
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
             for line in enhanced_lines + frozen_lines + shield_lines + shock_lines + ['NOTE ' + n for n in info_lines]:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
@@ -343,9 +398,7 @@ def _run(folder, name, flags):
     for cell, colour in info.items():   # work order 77: the plan must play the cell as the colour that was read (the loop variable is not `name`: that is the move name)
         if labels[cell[1] * 6 + cell[0]] != colour:
             raise turn.Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
-    for cell, colour in shocked_colours.items():   # the plan plays the shocked rune as the colour that was named, and the route never enters it
-        if labels[cell[1] * 6 + cell[0]] != colour or cell in path:
-            raise turn.Stop(f'plan_shocked_cell:{cell[0]},{cell[1]}')
+    shocked_plan_check(shocked_colours, labels, path)
     before = drag.board(frame)
     accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
                              spill=turn.spill_of(route_marked['marked']))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)

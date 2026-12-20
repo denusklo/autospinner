@@ -1,8 +1,8 @@
 """The measurement of work order 101 (issue #64): shocked runes of every colour over the recorded capture series. No device access, read-only.
 
-    python shock_eval.py [--table | --single | --counts | --spacing | --negative]      prints markdown tables (about 1 to 3 minutes for --table, shorter for the others)
+    python shock_eval.py [--table | --single | --counts | --spacing]      prints markdown tables (about 1 to 3 minutes for --table, shorter for the others)
 
-Evidence (read by absolute path, never copied): `phone/screenshots/free-1218/` (LABELS.md: every rune of the skill colour is shocked; 8 captures 0.25 s apart per colour, runes with the eye badge)
+Evidence (read by absolute path, never copied): `phone/screenshots/free-1218/` (LABELS.md: every rune of the skill colour is shocked; 8 captures per colour, runes with the eye badge; LABELS.md says "0.25 s apart", the FILE TIMES say 1.40 to 1.55 s: `adb exec-out screencap -p` of about 1.2 s plus `sleep 0.25`, see capture_gaps)
 and `phone/screenshots/pot-1217/` (潛能解放: Wood and Light shocked in w2g3_1..6 at 3,1 and 0,2; Heart and Light shocked in w2g4_1..6 (6 captures) and m3/s1..8 (8 captures) at 0,1 and 4,2; true colours from the boards
 that the commander typed, w2b2.txt and w2b3.txt). The plain cells of the same boards and 9 boards without a shocked rune (b_goend*, c_glass*, e_buoy: GO/END marks, glass shields, a buoy)
 are the negatives. HOLD-OUT: the box limits of shock_colour.BOX were fitted on the 8-capture minimum images of the five free-1218 series (Water, Fire, Wood, Light, Dark; the symbol limits
@@ -48,6 +48,26 @@ def labelled_series(root):
     out['w2g4'] = ([shock_colour.load(pot / f'w2g4_{i}.png') for i in range(1, 7)], {(0, 1): 'Heart', (4, 2): 'Light'}, 'pot-1217')
     out['m3'] = ([shock_colour.load(pot / f'm3/s{i}.png') for i in range(1, 9)], {(0, 1): 'Heart', (4, 2): 'Light'}, 'pot-1217')
     return out
+
+
+def series_files(root):
+    """{series name: [capture files]} of the labelled series (the same order as labelled_series)."""
+    free, pot = root / 'free-1218', root / 'pot-1217'
+    out = {d: [free / d / f's{i}.png' for i in range(1, 9)] for d in FREE_TRUTH}
+    out['w2g3'] = [pot / f'w2g3_{i}.png' for i in range(1, 7)]
+    out['w2g4'] = [pot / f'w2g4_{i}.png' for i in range(1, 7)]
+    out['m3'] = [pot / f'm3/s{i}.png' for i in range(1, 9)]
+    return out
+
+
+def capture_gaps(root):
+    """{series name: [seconds between neighbouring captures, from the file modification times]}. The recording script wrote each capture when `screencap` ended."""
+    return {name: [round(b.stat().st_mtime - a.stat().st_mtime, 2) for a, b in zip(files, files[1:])] for name, files in series_files(root).items()}
+
+
+def mean_gap(root):
+    gaps = [g for v in capture_gaps(root).values() for g in v]
+    return sum(gaps) / len(gaps)
 
 
 def negative_series(root):
@@ -172,7 +192,8 @@ def single(root):
 
 
 def spacing(root):
-    """The same series at wider spacing: every STRIDE-th capture (0.25 s x STRIDE) over the windows that give 4 or more captures."""
+    """The same series at wider spacing: every STRIDE-th capture (the measured mean gap x STRIDE) over the windows that give 4 or more captures."""
+    gap = mean_gap(root)
     tab = defaultdict(Counter)
     for name, (frames, truth, source) in labelled_series(root).items():
         n = len(frames)
@@ -186,12 +207,14 @@ def spacing(root):
                         continue
                     for cell, colour in truth.items():
                         tab[(stride, m)][outcome(shock_colour.read_series([frames[i] for i in idx], cell), colour)] += 1
-    lines = ['| spacing | captures | readings | right | no answer | WRONG |', '|---|---|---|---|---|---|']
+    lines = [f'Measured gaps between neighbouring captures (file times): mean {gap:.2f} s, '
+             + '; '.join(f'{n} {min(g):.2f}-{max(g):.2f}' for n, g in capture_gaps(root).items()), '',
+             '| spacing | captures | readings | right | no answer | WRONG |', '|---|---|---|---|---|---|']
     for (stride, m), c in sorted(tab.items()):
-        lines.append(f"| {0.25 * stride:.2f} s | {m} | {sum(c.values())} | {c['right']} | {c['no answer']} | {c['WRONG']} |")
+        lines.append(f"| {gap * stride:.1f} s | {m} | {sum(c.values())} | {c['right']} | {c['no answer']} | {c['WRONG']} |")
     lines += ['', 'Is the cell shocked, at wider spacing (every STRIDE-th capture of the 8-capture series, all start offsets):', '',
               '| spacing | captures | shocked cells | proven | maybe | missed (plain) | plain cells | read shocked | read maybe |', '|---|---|---|---|---|---|---|---|---|']
-    for stride, m in ((1, 8), (2, 4), (3, 3), (4, 2)):
+    for stride, m in ((1, 8), (1, 6), (1, 4), (2, 4)):
         t = Counter()
         for name, (frames, truth, source) in labelled_series(root).items():
             if len(frames) != 8:
@@ -204,7 +227,7 @@ def spacing(root):
                     t[('s_' if cell in truth else 'p_') + look['state']] += 1
         shocked = t['s_shocked'] + t['s_maybe'] + t['s_plain']
         plain = t['p_shocked'] + t['p_maybe'] + t['p_plain']
-        lines.append(f"| {0.25 * stride:.2f} s | {m} | {shocked} | {t['s_shocked']} | {t['s_maybe']} | {t['s_plain']} | {plain} | {t['p_shocked']} | {t['p_maybe']} |")
+        lines.append(f"| {gap * stride:.1f} s | {m} | {shocked} | {t['s_shocked']} | {t['s_maybe']} | {t['s_plain']} | {plain} | {t['p_shocked']} | {t['p_maybe']} |")
     return '\n'.join(lines)
 
 

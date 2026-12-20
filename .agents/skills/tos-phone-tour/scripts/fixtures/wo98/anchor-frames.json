@@ -1,0 +1,574 @@
+{
+"note": "Work order 98: the frames that the anchor tests use (paths under phone/screenshots, the local archive TOS_SHOTS). positive: a 戰鬥準備 with the ABILITY bar and the expected screen; nobar: 戰鬥準備 without the bar (refused with its own reason); dialog: named dialogs, popups and other screens; hard: frames whose anchors match in part; sample: every 60th other frame of the archive.",
+"positive": [
+{
+"frame": "gods-run/r5.png",
+"screen": "team_tab",
+"day": "12-14"
+},
+{
+"frame": "diva/si/ov1.png",
+"screen": "overview",
+"day": "12-15"
+},
+{
+"frame": "diva/si/ov2.png",
+"screen": "overview",
+"day": "12-15"
+},
+{
+"frame": "diva/a05.png",
+"screen": "team_tab",
+"day": "12-15"
+},
+{
+"frame": "diva/si/e1.png",
+"screen": "team_tab",
+"day": "12-15"
+},
+{
+"frame": "gods-night/pb/b08.png",
+"screen": "team_tab",
+"day": "12-15"
+},
+{
+"frame": "gods-night/pc/a07.png",
+"screen": "team_tab",
+"day": "12-15"
+},
+{
+"frame": "gods/si/a6.png",
+"screen": "team_tab",
+"day": "12-15"
+},
+{
+"frame": "diva/a06.png",
+"screen": "wave_panel",
+"day": "12-15"
+},
+{
+"frame": "diva/si/x1.png",
+"screen": "wave_panel",
+"day": "12-15"
+},
+{
+"frame": "gods-night/pb/w2b.png",
+"screen": "wave_panel",
+"day": "12-15"
+},
+{
+"frame": "gods-night/pb/w9f0.png",
+"screen": "wave_panel",
+"day": "12-15"
+},
+{
+"frame": "gods/si/b1.png",
+"screen": "wave_panel",
+"day": "12-15"
+},
+{
+"frame": "gods/si/b4.png",
+"screen": "wave_panel",
+"day": "12-15"
+},
+{
+"frame": "relic9/p10.png",
+"screen": "overview",
+"day": "12-16"
+},
+{
+"frame": "relic9/p12.png",
+"screen": "overview",
+"day": "12-16"
+},
+{
+"frame": "relic9/A/04.png",
+"screen": "team_tab",
+"day": "12-16"
+},
+{
+"frame": "relic9/p02.png",
+"screen": "team_tab",
+"day": "12-16"
+},
+{
+"frame": "relic9/A/16.png",
+"screen": "wave_panel",
+"day": "12-16"
+},
+{
+"frame": "relic9/w2_04.png",
+"screen": "wave_panel",
+"day": "12-16"
+},
+{
+"frame": "relic9/SR2/h3.png",
+"screen": "team_tab",
+"day": "12-17"
+},
+{
+"frame": "relic9/ST-r2a/h3.png",
+"screen": "team_tab",
+"day": "12-17"
+},
+{
+"frame": "stone-run/dT1/h3.png",
+"screen": "team_tab",
+"day": "12-17"
+},
+{
+"frame": "stone-run/s2/n1.png",
+"screen": "team_tab",
+"day": "12-17"
+},
+{
+"frame": "stone-run/dT1/p1.png",
+"screen": "wave_panel",
+"day": "12-17"
+},
+{
+"frame": "stone-run/s2/n5.png",
+"screen": "wave_panel",
+"day": "12-17"
+},
+{
+"frame": "story-1217/v11.png",
+"screen": "wave_panel",
+"day": "12-17"
+},
+{
+"frame": "si-1218/b1.png",
+"screen": "team_tab",
+"day": "12-19"
+},
+{
+"frame": "si-1218/c0.png",
+"screen": "wave_panel",
+"day": "12-19"
+},
+{
+"frame": "si-1218/si2/frames/206.png",
+"screen": "wave_panel",
+"day": "12-19"
+},
+{
+"frame": "live2-1218/b_run/frames/stop-003.png",
+"screen": "team_tab",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/n3.png",
+"screen": "team_tab",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/d1.png",
+"screen": "wave_panel",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/fixtures-wo98/prep_info_tab_5abil_A.png",
+"screen": "wave_panel",
+"day": "12-20"
+},
+{
+"frame": "si-1218/h0.png",
+"screen": "wave_panel",
+"day": "12-20"
+},
+{
+"frame": "si-1218/h5.png",
+"screen": "wave_panel",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/fixtures-wo98/prep_info_tab_5abil_A.png",
+"screen": "wave_panel",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/fixtures-wo98/prep_team_tab_5abil_A.png",
+"screen": "team_tab",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/fixtures-wo98/prep_team_tab_5abil_B.png",
+"screen": "team_tab",
+"day": "12-20"
+},
+{
+"frame": "live2-1218/fixtures-wo98/prep_team_tab_5abil_entry_stop003.png",
+"screen": "team_tab",
+"day": "12-20"
+},
+{
+"frame": "gods/si/a6.png",
+"screen": "team_tab",
+"day": "12-15",
+"note": "turn limit: 確定 sits 24 px higher"
+},
+{
+"frame": "gods-night/pb/b08.png",
+"screen": "team_tab",
+"day": "12-15",
+"note": "turn limit: 確定 sits 24 px higher"
+}
+],
+"nobar": [
+{
+"frame": "arena-task/run10/2-after.png",
+"day": "12-09"
+},
+{
+"frame": "arena5-20261204-1349/01.png",
+"day": "12-04"
+},
+{
+"frame": "battle-20261201-121612/001-after.png",
+"day": "12-01"
+},
+{
+"frame": "demo204-20261206-105627/07-after.png",
+"day": "12-06"
+},
+{
+"frame": "diva/h2/b09.png",
+"day": "12-15"
+},
+{
+"frame": "enota1-20261202-230752/001-after.png",
+"day": "12-02"
+},
+{
+"frame": "enota10-20261203-115402/p2-before.png",
+"day": "12-03"
+},
+{
+"frame": "eval-kit3/scenarios/P1/screens/info_skill.png",
+"day": "12-08"
+},
+{
+"frame": "free-1218/a_fire/p4.png",
+"day": "12-20"
+},
+{
+"frame": "gods-run/84.png",
+"day": "12-14"
+},
+{
+"frame": "preset-run/06-after.png",
+"day": "12-13"
+},
+{
+"frame": "relic-run/131-after.png",
+"day": "12-10"
+},
+{
+"frame": "relic-usb-20261205-124239/011-before.png",
+"day": "12-05"
+},
+{
+"frame": "relic9/B/18.png",
+"day": "12-16"
+}
+],
+"dialog": [
+{
+"frame": "stone-run/r2b/p0.png",
+"what": "背包上限已滿 after the row tap (2026-12-17)"
+},
+{
+"frame": "stone-run/r5b/p0.png",
+"what": "背包上限已滿 (2026-12-17)"
+},
+{
+"frame": "diva/h5/r01.png",
+"what": "friend request dialog (取消 / 確認)"
+},
+{
+"frame": "relic9/s1b.png",
+"what": "體力不足 with the refill offers"
+},
+{
+"frame": "arena-1214/b1c/08-before.png",
+"what": "skill dialog in battle (取消)"
+},
+{
+"frame": "arena-1214/b1c/01-before.png",
+"what": "defender popup"
+},
+{
+"frame": "arena-1214/24-before.png",
+"what": "helper card dialog"
+},
+{
+"frame": "arena-1214/32-before.png",
+"what": "helper list (選擇戰友)"
+},
+{
+"frame": "stone-run/r3w/h2.png",
+"what": "helper dialog of the official helper"
+},
+{
+"frame": "stone-run/r3w/h0.png",
+"what": "helper list"
+},
+{
+"frame": "stone-run/r3w/n0.png",
+"what": "stage list 選擇關卡"
+},
+{
+"frame": "stone-run/r3w/e0.png",
+"what": "battle, first wave"
+},
+{
+"frame": "stone-run/dryA/e0.png",
+"what": "loading screen 正在前往"
+},
+{
+"frame": "relic9/S5/sc.png",
+"what": "popup (tooltip 空間震 50%) over 戰鬥準備: the screen is not dimmed"
+},
+{
+"frame": "relic9/S7/pre.png",
+"what": "popup (tooltip) over 戰鬥準備"
+},
+{
+"frame": "story-1217/g2.png",
+"what": "story stage 戰鬥準備 (another layout, no tab)"
+},
+{
+"frame": "arena-1214/09-after.png",
+"what": "arena 戰鬥準備 (another layout)"
+},
+{
+"frame": "result-20261206-022130/00.png",
+"what": "result screen 已完成關卡 (a battle result still)"
+},
+{
+"frame": "pandora-20261204-002729/end/login-before.png",
+"what": "login announcement 遊戲公告"
+},
+{
+"frame": "pandora-20261204-002729/end/afterlogin.png",
+"what": "login reward 簽到獎賞"
+},
+{
+"frame": "stones-run-20261203-214304/love/notice-before.png",
+"what": "notice 獲得召喚師"
+}
+],
+"hard": [
+"arena-1209/17-after.png",
+"arena-1209/20-after.png",
+"arena-1209/26-after.png",
+"arena-1209/39-after.png",
+"arena-1209/48-after.png",
+"arena-1209/6-after.png",
+"arena-1214/11-before.png",
+"arena-1214/14.png",
+"arena-1214/17-before.png",
+"arena-1214/26-after.png",
+"arena-1214/30-before.png",
+"arena-1214/33-after.png",
+"arena-1214/cmd-prep.png",
+"arena-1214b/04.png",
+"arena-1214b/12.png",
+"arena-1214b/20.png",
+"arena-1214b/28.png",
+"arena-1214b/b3/p5-before.png",
+"arena-1214c/04.png",
+"arena-1214c/14.png",
+"arena-1214c/24.png",
+"arena-1214c/34.png",
+"arena-1214c/44.png",
+"arena-1214c/b4/p5-before.png",
+"arena-1215/101.png",
+"arena-1215/116.png",
+"arena-1215/134.png",
+"arena-1215/44.png",
+"arena-1215/57.png",
+"arena-1216/b1/e1.png",
+"arena-1216/b2/e0.png",
+"arena-1216/b3/h2.png",
+"arena-1217/b2/e0.png",
+"arena-1217/b3/h2.png",
+"arena-1217/b4/e0.png",
+"arena-1217/b5/e0.png",
+"arena-dec07-0052/b3entry-before.png",
+"arena-dec07-0052/b4helpers-before.png",
+"arena-dec07-0052/b4team-after.png",
+"arena-dec07-0052/b5team-after.png",
+"arena-run-20261203-184447/08-before.png",
+"arena-run-20261203-190053/24-before.png",
+"arena-run-20261203-193524/b3/prep-04-choose-after.png",
+"arena-run-20261203-193524/b4/prep-04-choose-after.png",
+"arena-run-20261203-193524/b5/prep-04-choose-after.png",
+"arena-t1/s8.png",
+"demo204-20261206-105627/13-after.png",
+"emulator/fog/cs-run/113719-025-prep.png",
+"emulator/fog/cs-run/113738-029-prep.png",
+"emulator/fog/cs-run/121839-003-prep.png",
+"emulator/fog/cs-run/122049-023-prep.png",
+"emulator/fog/cs-run/123112-006-prep.png",
+"emulator/fog/cs-run/124957-020-prep.png",
+"emulator/fog/s54.png",
+"emulator/fog/s66.png",
+"emulator/heart/cs/174636-005-prep.png",
+"emulator/heart/cs/181923-006-prep.png",
+"emulator/heart/cs/221026-007-prep.png",
+"emulator/heart/f4.png",
+"emulator/heart/n2.png",
+"emulator/heart/z3.png",
+"emulator/tour1/e03.png",
+"emulator/tour2/b05.png",
+"emulator/tour2/d04.png",
+"emulator/tour3/b14.png",
+"emulator/tour3/c06.png",
+"emulator/tour3/c14.png",
+"enota7-20261203-112122/p2-after.png",
+"gods-run/21.png",
+"gods-run/25.png",
+"gods-run/29.png",
+"gods-run/33.png",
+"gods-run/37.png",
+"gods/video/full/s000.png",
+"phone-heart/28.png",
+"relic-run/010-before.png",
+"relic-run/012-before.png",
+"relic-run/019-before.png",
+"relic-run/026.png",
+"relic-run/030.png",
+"relic-run/037-after.png",
+"relic-run/050-before.png",
+"relic9/S7/sc_1.png",
+"relics-20261204-1121/57-after.png",
+"sat-1212/033-after.png",
+"sat-1212/034-before.png",
+"sat-1212/038-before.png",
+"sat-1212/063-before.png",
+"sat-1212/077-after.png",
+"sat-1212/105-before.png",
+"sat-1212/123-after.png",
+"sat-1212/141-after.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmphjvkpnd7/demo-1796635311096-frozen.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmphjvkpnd7/frozen.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmprwbfsg1z/demo-1796634457643-frozen.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmpy28l9jnk/frozen.png",
+"stones-run-20261203-214304/love/enter-before.png",
+"story-1217/k0.png",
+"story-1217/n2.png",
+"story-1217/s8.png",
+"story-1217/ts11.png",
+"story-1217/ts15.png",
+"story-1217/ts19.png",
+"story-1217/ts22.png",
+"story-1217/ts3.png",
+"story-1217/ts7.png",
+"tos-backup/p47.png",
+"tour-live-20261207-171628/r20.png"
+],
+"sample": [
+"23r2-replay-20261206-085517/example-full-scan-20261201-031312/000.png",
+"arena-1214/06.png",
+"arena-1214b/b4/p5-after.png",
+"arena-1215/40.png",
+"arena-1215/b8/w1-e.png",
+"arena-1217/b3/r2.png",
+"arena-dec07-0052/b3friends-before.png",
+"arena-run-20261203-190053/16-before.png",
+"arena-t1/m9.png",
+"arena-task/run12/b1.png",
+"arena-task/run15/12-before.png",
+"arena-task/run16/5-before.png",
+"arena-task/run18/6-after.png",
+"arena-task/run19/9-after.png",
+"arena-task/run7/4.png",
+"candidates-20261207-0021/m03-return.png",
+"cards-20261209-1041-scanA/s00083-grid.png",
+"cards-20261209-1041-scanA/s00203-grid.png",
+"cards-20261209-1041-scanA/s00323-grid.png",
+"cards-20261209-1041-scanA/s00443-grid.png",
+"cards-20261209-1041-scanA/s00563-grid.png",
+"cards-20261209-1041-scanA/s00683-grid.png",
+"cards-20261209-1041-scanA/s00803-grid.png",
+"cards-20261213-update/s00120-grid.png",
+"celestial-20261204-0735/tasks-before.png",
+"daji-yizhuan/03.png",
+"demo703-20261206-125309/turn6.png",
+"diva/h2/a03.png",
+"diva/h3/a04.png",
+"diva/h3/w6.png",
+"diva/h5/a07.png",
+"diva/h6/a07.png",
+"diva/h6/q03.png",
+"diva/h7/q02.png",
+"diva/h8/o04.png",
+"diva/h9/p01.png",
+"diva/hl/p31.png",
+"diva/hl/t05.png",
+"diva/p05b.png",
+"dmg-1218/b4/f14.png",
+"emulator/fog/cs-run/113614-009-picker.png",
+"emulator/fog/cs-run/123054-002-saved.png",
+"emulator/fog/cs-run/150009-005-events.png",
+"emulator/fog/list-run/131150-207-icon.png",
+"emulator/fog/list-run/133105-095-grid.png",
+"emulator/fog/list-run/134744-335-icon.png",
+"emulator/fog/list-run/140444-575-grid.png",
+"emulator/fog/list-run/143852-213-icon.png",
+"emulator/heart/a1.png",
+"emulator/heart/e15.png",
+"emulator/heart/wt/seq60c3_03_194616-post.png",
+"emulator/tour1/n06.png",
+"enota10-20261203-115402/drag-gate.png",
+"enota7-20261203-112122/1796268738132323600-001.png",
+"free-1218/a_dark/k4.png",
+"free-1218/e3.png",
+"gods-night/b3/h01.png",
+"gods-night/m402-after.png",
+"gods-night/rc-m171a.png",
+"gods-night/s03.png",
+"gods/t/m2-lead-1.png",
+"gods/t2/h10.png",
+"gods/t2/m5-team-1.png",
+"guild-20261206-005528/12-after.png",
+"guild-gods/p/t1.png",
+"high-stages/s2/w3.png",
+"keys2-run2/46.png",
+"pandora-20261204-002729/ancient-before.png",
+"preset-run/01-after.png",
+"preset-run/s3/team2/m2a2-1.png",
+"preset-run/s4/c1-after.png",
+"probe204b-20261204-2209/w7/idle.png",
+"relic-list/109.png",
+"relic-list/rows/H21c4-list.png",
+"relic-run/194-after.png",
+"relic9/A/08.png",
+"relic9/B/38.png",
+"relic9/C/00.png",
+"relic9/G8/b/a377.png",
+"relic9/S1/b/09x.png",
+"relic9/S7/02.png",
+"relic9/s3e.png",
+"relics-20261204-1121/ar114-before.png",
+"run-pursuit-2/001.png",
+"sat-1212/151-after.png",
+"sat-1212/cmd-b2w5-after.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmp2sc5cz2v/idle.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmp9spumnxb/pre-down.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmpfk4u_8kn/frozen.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmpn3ebbtjt/idle.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmpt5zqm4e0/frozen.png",
+"skill-task-20261203/wo25-r9-tests-20261207-170340/tmp/tmpznl8i43m/frozen.png",
+"stone-run/dT6/s6.png",
+"stone-run/gd/18.png",
+"stone-run/r4w/s2.png",
+"stones-run-20261203-214304/bars/high-after.png",
+"story-1217/o25.png",
+"sun-play/daji/06-before.png",
+"team-1-28/c3-lead-9.png",
+"tour-live-20261207-171628/r16-before.png",
+"yizhuan-2/b/end-8.png"
+]
+}

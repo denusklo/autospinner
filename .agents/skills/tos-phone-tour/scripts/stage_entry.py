@@ -10,7 +10,8 @@ START: the stage list (選擇關卡) with the row of the stage in view. One atte
 THE STEPS (in this order; the first thing that is not as expected stops the entry)
   0 plan    before any input: --members-by-eye is given (the tool never reads members 2 to 5), the team profile of --team loads, --plan loads, its `team_profile` is --team, its path names --stage (and --level),
             its cost is --stamina and --fee, and its play sheet is complete (`stage_plan.py check PLAN --entry` without the stage reading). --no-sheet (degraded mode) skips the plan and says NO SHEET.
-  1 row     the stage name read by OCR equals --stage (dropped glyphs are tolerated, a substituted glyph is not; a second row that reads like it is ambiguous), it reads as a name of the plan's path, the
+  1 row     the stage name read by OCR reads as --stage (dropped glyphs are tolerated, also the last one except an element glyph; a substituted glyph reads only as a LISTED pair of ocr-confusions.json; two rows that read
+            are ambiguous unless one is an exact read; no glyph is ever added), it reads as a name of the plan's path, the
             status is NEW (a CLEAR row needs --replay), the stamina of the row equals --stamina, the coin fee equals --fee (0 = no fee line), the header coins and stamina are enough, nothing else is on
             the row (a lock or a note stops it; with --level L a text of the row equals L). --dry stops here: it reads the screen, sends NO input.
   2 tap     tap the row (600, row y). The next screen must be 戰鬥準備. A dialog (背包上限已滿, 體力不足 with refill offers, a network error, a purchase), the helper list or anything
@@ -195,6 +196,120 @@ def name_reads(text, wanted, drops=1):
     return all(ch in rest for ch in t)   # review 95 M5: dropped glyphs only; a substituted glyph (光 for 暗) is another name
 
 
+# ---------------------------------------------------------------------------------------------------------------- the stage name of a row (work order 98)
+CONFUSIONS_FILE = Path(__file__).resolve().parent / 'fixtures' / 'entry' / 'ocr-confusions.json'
+SIBLING_LAST = '木水火光暗'    # stages of one family differ by the last glyph (the element): a name that ends in one of these must keep its last glyph
+ROW_WEAK = 0.6                 # the match must score at least this (1 minus the cost over the length of the wanted name)
+SUB_COST = 0.25                # a listed confusion costs this much of one glyph; a dropped glyph costs 1
+_CONFUSIONS = None
+
+
+def confusions():
+    """{(glyph of the stage name in the folded form of `normalize`, the glyph that the OCR emits, AS THE OCR WROTE IT)} from fixtures/entry/ocr-confusions.json. Each entry names the frame that proves it (a test
+    checks that the stored OCR boxes of that frame hold the read text). The read glyph is compared UNFOLDED: the OCR wrote the simplified 记, so the traditional 記 is not this confusion (`normalize` folds both
+    to the same glyph). A substitution that is not listed does NOT read: it is another stage."""
+    global _CONFUSIONS
+    if _CONFUSIONS is None:
+        data = json.loads(CONFUSIONS_FILE.read_text(encoding='utf-8'))
+        _CONFUSIONS = {(normalize(e['wanted']), e['read']) for e in data['pairs']}
+    return _CONFUSIONS
+
+
+def _glyphs(text):
+    """[(folded glyph, glyph as written)] of the text, the glyphs that `normalize` keeps (letters and digits)."""
+    out = []
+    for ch in text or '':
+        n = normalize(ch)
+        if len(n) == 1:
+            out.append((n, ch))
+    return out
+
+
+def stage_match(text, wanted):
+    """How the OCR text of a row or of the flag reads as the wanted stage name: {drops, subs, score, last_dropped} or None. The text must come from the wanted name by DROPPED glyphs (any place, also the last
+    one) and by LISTED confusions only (`confusions()`). **An inserted glyph never reads** (work order 98 review: with one insert a drop became a substitution and the flag of another stage passed before 確定;
+    review 95 M5: a substituted glyph is another name). An unlisted substitution is another stage. At most ROW_DROPS(wanted) glyphs may be dropped, at least 3 must be read. A name that ends in an element glyph
+    (SIBLING_LAST) must keep its last glyph: 遙古獸鳴‧木 and 遙古獸鳴‧水 are two stages."""
+    tg, wg = _glyphs(text), _glyphs(wanted)
+    t, w = ''.join(g[0] for g in tg), ''.join(g[0] for g in wg)
+    if len(t) < 3 or not w:
+        return None
+    pairs = confusions()
+    n, m = len(w), len(t)
+    inf = 1e9
+    # cost[i][j]: the cheapest way for w[:i] to give t[:j]; steps: keep or listed substitution (diagonal), drop a glyph of w (down). No step adds a glyph.
+    cost = [[inf] * (m + 1) for _ in range(n + 1)]
+    how = [[None] * (m + 1) for _ in range(n + 1)]
+    cost[0][0] = 0.0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            c = cost[i][j]
+            if c >= inf:
+                continue
+            if i < n and c + 1 < cost[i + 1][j]:
+                cost[i + 1][j], how[i + 1][j] = c + 1, (i, j, 'drop')
+            if i < n and j < m:
+                if w[i] == t[j] and c < cost[i + 1][j + 1]:
+                    cost[i + 1][j + 1], how[i + 1][j + 1] = c, (i, j, 'keep')
+                elif (w[i], tg[j][1]) in pairs and c + SUB_COST < cost[i + 1][j + 1]:
+                    cost[i + 1][j + 1], how[i + 1][j + 1] = c + SUB_COST, (i, j, 'sub')
+    if cost[n][m] >= inf:
+        return None
+    ops, i, j = [], n, m
+    while (i, j) != (0, 0):
+        pi, pj, op = how[i][j]
+        ops.append((op, pi))
+        i, j = pi, pj
+    drops = [pi for op, pi in ops if op == 'drop']
+    subs = sum(1 for op, pi in ops if op == 'sub')
+    if len(drops) > ROW_DROPS(wanted):
+        return None
+    last_dropped = (n - 1) in drops
+    if last_dropped and w[-1] in SIBLING_LAST:
+        return None
+    return dict(drops=len(drops), subs=subs, last_dropped=last_dropped, score=round(1 - (len(drops) + SUB_COST * subs) / n, 3))
+
+
+def stage_reads(text, wanted):
+    return stage_match(text, wanted) is not None
+
+
+def flag_reads(text, stage, level=None):
+    """The stage name on the flag of 戰鬥準備, the last check before 確定. It is compared with the wanted stage name ONLY (never with the OCR text of the row): the same rule as a row (dropped glyphs, listed
+    confusions, no inserted glyph). The flag may carry the level after the name: then the wanted text is `stage + level` (--level), the level glyphs are compared like the rest, and no glyph is ever added to a
+    name that is not complete."""
+    return stage_match(text, stage) is not None or (bool(level) and stage_match(text, stage + level) is not None)
+
+
+def closeness(text, wanted):
+    """Only for the stop line: how much two names look alike (0 to 1), whatever the rule says."""
+    return round(difflib.SequenceMatcher(None, normalize(text or ''), normalize(wanted or '')).ratio(), 2)
+
+
+def rank_rows(rows, wanted):
+    """The rows of the screen that read as the wanted stage, best first: [(score, row, match)]; ties keep the order on the screen."""
+    got = [(m['score'], r, m) for r in rows for m in [stage_match(r['name'], wanted)] if m]
+    return sorted(got, key=lambda x: -x[0])
+
+
+def judge_rows(rows, wanted):
+    """(row, None) or (None, the reason with the names). Work order 98, review round 1: ONE row reads as the wanted name, or the best row is an EXACT read (no dropped glyph, no confusion) and no other row is. Two
+    rows that read (a sibling that lost fewer glyphs than the wanted row) stop with both names, as master did."""
+    ranked = rank_rows(rows, wanted)
+    shown = ' | '.join(f'{r["name"]} (looks like it: {closeness(r["name"], wanted)})' for r in sorted(rows, key=lambda r: -closeness(r['name'], wanted))[:3]) or 'none'
+    if not ranked:
+        return None, f'no row reads as {wanted!r} (a dropped glyph and the listed OCR confusions read, another glyph is another stage; the rows in view, the closest first: {shown})'
+    best = ranked[0]
+    if best[0] < ROW_WEAK:
+        return None, f'the best row {best[1]["name"]!r} reads as {wanted!r} only weakly (score {best[0]}, needs {ROW_WEAK})' + (f'; the second best is {ranked[1][1]["name"]!r} ({ranked[1][0]})' if len(ranked) > 1 else '')
+    if len(ranked) > 1:
+        exact = [x for x in ranked if x[2]['drops'] == 0 and x[2]['subs'] == 0]
+        if len(exact) == 1:
+            return exact[0][1], None
+        return None, f'{len(ranked)} rows read as {wanted!r}: ' + ' | '.join(f'{x[1]["name"]!r} (score {x[0]})' for x in ranked) + ': ambiguous (a clear answer needs ONE row that reads, or one row that is an exact read)'
+    return best[1], None
+
+
 def read_rows(boxes):
     """The stage rows of the stage list: [{name, y, sta, fee, status, extras}]. A row is anchored on its 體力 line (the name line is 70 px above); the band of a row is y-60 to y+110 around the name line."""
     rows = []
@@ -321,6 +436,8 @@ class EntryPilot(SI.Pilot):
             return 'prep_info', why
         if kind == 'overview':
             return 'unknown', '敵技總覽 (stage_info.py screen)'
+        if 'without the ABILITY bar' in why:   # work order 98 (review, Low): the reason of the pixel classifier, not `no known screen (...)` from the OCR
+            return 'unknown', why
         return classify_boxes(self.eyes.ocr(frame), frame)
 
     def equal(self, a, b):
@@ -330,6 +447,25 @@ class EntryPilot(SI.Pilot):
             return helper.chrome_diff(a) <= helper.CHROME_MAX_DIFF and helper.chrome_diff(b) <= helper.CHROME_MAX_DIFF and helper.same_list(a, b)
         except helper.Stop:
             return False
+
+    ROW_BAND = 200   # px: the band of the tapped row on the stage list may differ by this many pixels (more than 24 gray levels) between the frame that was read and the new frame
+
+    def fast_check(self, looked_frame, new, looked=None, point=None):
+        """Work order 98: the new capture shows the same screen as the frame that the OCR checks read (the pixels of the still region, or the rule of the helper list). Every input of the entry goes out on a NEW
+        pair of equal captures that pass this check and are at most 1.2 s old (`Pilot._fast_frame`): the slow checks come first, the input last. Review round 1 (Low): on 戰鬥準備 the new frame is classified by
+        its pixels too (16 ms, no OCR), and on the stage list the band of the tapped row (y -70 to +110 around the tap) may differ by ROW_BAND pixels at most (the still region allows 4,500)."""
+        if not self.equal(looked_frame, new):
+            return False
+        if looked is not None and looked.screen in ('prep_team', 'prep_info'):
+            kind = R.classify(new)[0]
+            if kind != {'prep_team': 'team_tab', 'prep_info': 'wave_panel'}[looked.screen]:
+                return False
+        if looked is not None and looked.screen == 'stage_list' and point is not None:
+            y1, y2 = max(0, point[1] - 70), min(R.SIZE[1], point[1] + 110)
+            a, b = R.gray(looked_frame)[y1:y2, 60:1020], R.gray(new)[y1:y2, 60:1020]
+            if int((cv2.absdiff(a, b) > 24).sum()) > self.ROW_BAND:
+                return False
+        return True
 
     def stop_unknown(self, shot):
         path = self.frames_dir / f'stop-{shot.id:03d}.png'
@@ -341,7 +477,7 @@ class EntryPilot(SI.Pilot):
     def snap(self):
         """One capture and its screen, no stillness rule and no stop (after the 確定 tap the battle moves by itself)."""
         t = time.monotonic()
-        frame = self.dev.capture()
+        frame = self._capture()
         screen, why = self.classify(frame)
         shot = SI.Shot(self._save(frame), frame, screen, why, t)
         self.last = shot
@@ -443,14 +579,14 @@ class Entry:
         self.need(shot, ('stage_list',), 'the 選擇關卡 stage list')
         boxes = self.eyes.ocr(shot.frame)
         rows = read_rows(boxes)
-        hits = [r for r in rows if name_reads(r['name'], a.stage, ROW_DROPS(a.stage))]
-        if not hits:
-            self.stop(EXIT_STOP, f'no row reads as {a.stage!r} (rows in view: {" | ".join(r["name"] for r in rows) or "none"}); nothing was sent', shot)
-        if len(hits) > 1:
-            self.stop(EXIT_STOP, f'{len(hits)} rows read as {a.stage!r} ({" | ".join(r["name"] for r in hits)}): ambiguous; nothing was sent', shot)
-        row = hits[0]
+        row, why = judge_rows(rows, a.stage)   # work order 98: one row reads, or one row is an exact read and no other row is
+        if row is None:
+            self.stop(EXIT_STOP, f'{why}; nothing was sent', shot)
+        match = stage_match(row['name'], a.stage) or {}
+        self.state['row_note'] = ' (the last glyph of the name was not read on the row: the flag of 戰鬥準備 must show it before 確定)' if match.get('last_dropped') else ''
+        self.state['row_last_dropped'] = bool(match.get('last_dropped'))
         extras = list(row['extras'])
-        if getattr(self, 'plan', None) is not None and not any(name_reads(row['name'], x, ROW_DROPS(x)) for x in self.plan['path']):
+        if getattr(self, 'plan', None) is not None and not any(stage_reads(row['name'], x) for x in self.plan['path']):
             self.stop(EXIT_SHEET, f'the row {row["name"]!r} does not read as any name of the path of the plan {self.plan["id"]} ({" > ".join(self.plan["path"])}); nothing was sent', shot)
         if a.level:
             seen = [e for e in extras if normalize(a.level) == normalize(e)]
@@ -484,7 +620,7 @@ class Entry:
     def row_still(self, row):
         """`expect` of the row tap: the same row reads the same in the fresh frame."""
         def check(frame):
-            again = [r for r in read_rows(self.eyes.ocr(frame)) if name_reads(r['name'], self.a.stage, ROW_DROPS(self.a.stage)) and abs(r['y'] - row['y']) <= 6]
+            again = [r for r in read_rows(self.eyes.ocr(frame)) if stage_reads(r['name'], self.a.stage) and abs(r['y'] - row['y']) <= 6]
             return len(again) == 1 and again[0]['status'] == row['status'] and again[0]['sta'] == row['sta'] and again[0]['fee'] == row['fee']
         return check
 
@@ -636,6 +772,7 @@ class Entry:
         argv = ['--out', str(out_dir), '--stage', stage]
         if self.a.serial:
             argv += ['--serial', self.a.serial]
+        argv += ['--capture', self.a.capture]
         # on the real phone stage_info.py opens its own AdbDevice of the same pinned serial (its tested timing: a gap between the two captures); a fake device is handed over
         return SI.main(argv, device=None if isinstance(self.p.dev, SI.AdbDevice) else self.p.dev)
 
@@ -705,8 +842,11 @@ class Entry:
         if label != a.team:
             problems.append(f'team label {label}, expected {a.team}')
         flag = [t for t, s, x, y in boxes if 2080 < y < 2170 and x < 700]
-        if not any(name_reads(t, self.state['row_name'], ROW_DROPS(a.stage)) or name_reads(t, a.stage, ROW_DROPS(a.stage)) for t in flag):
-            problems.append(f'the stage name flag reads {flag}, expected {a.stage}')
+        # Work order 98 (review round 1, High): the flag is compared with the wanted name ONLY (never with the OCR text of the row), with no inserted glyph; if the row lost its last glyph the flag must show it
+        whole = bool(self.state.get('row_last_dropped'))
+        good = [t for t in flag if flag_reads(t, a.stage, a.level) and not (whole and stage_match(t, a.stage) is not None and stage_match(t, a.stage)['last_dropped'])]
+        if not good:
+            problems.append(f'the stage name flag reads {flag}, expected {a.stage}' + (' (the row did not show the last glyph of the name: the flag must)' if whole else ''))
         facts = header_facts(boxes)
         if facts['coins'] != self.state['coins_before']:
             problems.append(f'coins {facts["coins"]}, at the row {self.state["coins_before"]} (they must not change before 確定)')
@@ -789,7 +929,7 @@ class Entry:
         self.at(1, 'row', 'the 選擇關卡 stage list')
         shot = self.p.look()
         row = self.step1_row(shot)
-        self.say(f'ROW {row["name"]} {row["status"]} stamina {row["sta"]} fee {row["fee"] if row["fee_line"] else "none"}; header coins {self.state["coins_before"]}, stamina {self.state["stamina_before"]}/{self.state["stamina_max"]}')
+        self.say(f'ROW {row["name"]} {row["status"]} stamina {row["sta"]} fee {row["fee"] if row["fee_line"] else "none"}{self.state.get("row_note", "")}; header coins {self.state["coins_before"]}, stamina {self.state["stamina_before"]}/{self.state["stamina_max"]}')
         if a.dry:
             self.say('DRY: the row and the plan are as expected; no input was sent')
             return EXIT_OK
@@ -835,6 +975,7 @@ def build_parser():
     ap.add_argument('--require-official', action='store_true', help='the official helper is the only acceptable one (a friend or guild copy of the card is never taken; the dialog must show no UID)')
     ap.add_argument('--members-by-eye', action='store_true', help='required: you looked at the team strip yourself (members 2 to 5 are not read by the tool)')
     ap.add_argument('--serial', help='phone serial (default: TOS_SERIAL)')
+    ap.add_argument('--capture', choices=('png', 'raw'), default='png', help='work order 98: the kind of screenshot, for the whole run and for the stage reading inside it: png (default) or raw (about twice as fast over USB). Run `stage_info.py --probe` first: it says which one to use. Every input of the entry goes out on a new pair of captures that is at most 1.2 s old')
     ap.add_argument('--gallery', help='card gallery folder (default: the newest phone/datasets/cards-export-*)')
     ap.add_argument('--dry', action='store_true', help='read the stage list and the plan only; send no input at all')
     ap.add_argument('--confirm', action='store_true', help='tap 確定 after every check passed (without it the entry ends with READY)')
@@ -862,7 +1003,7 @@ def main(argv=None, device=None, eyes=None, walk=None, sleep=time.sleep, wait=No
     try:
         if eyes is None:
             eyes = Eyes(helper.Gallery.load(a.gallery))
-        pilot = EntryPilot(device or SI.AdbDevice(a.serial), a.out, eyes, sleep=sleep, settle=0.3, max_actions=40, gap=0.5 if device is None else 0)
+        pilot = EntryPilot(device or SI.AdbDevice(a.serial, a.capture), a.out, eyes, sleep=sleep, settle=0.3, max_actions=40, gap=0.5 if device is None else 0)
         if device is not None:
             pilot.unknown_wait = 0.0
         entry = Entry(a, pilot, eyes, walk=walk, sleep=sleep, wait=wait)

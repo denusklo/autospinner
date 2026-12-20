@@ -889,27 +889,47 @@ class RestartInsideAWave(unittest.TestCase):
             self.assertIn(f'| {w.label} |', md2, (label, k))
         self.assertEqual(stage.bad_taps, [])
 
-    def stops_in(self, label):
+    def stops_in(self, label, which):
+        """Work order 98 (review round 1): the two stop points of a wave are two tests (`which` 0 = the middle, 1 = two inputs before the end): the same points as before, in tests that a shard can hold apart."""
         pts = self.points(live_shape, (label,))
         self.assertEqual(len(pts), 2)
-        for label, k in pts:
-            with self.subTest(wave=label, actions=k):
-                self.check_point(live_shape, label, k, S.EXIT_COUNT)   # RANDOM stays BLOCKING (exit 6), as designed
+        label, k = pts[which]
+        with self.subTest(wave=label, actions=k):
+            self.check_point(live_shape, label, k, S.EXIT_COUNT)   # RANDOM stays BLOCKING (exit 6), as designed
 
-    def test_stops_inside_wave_2_of_the_live_shape_two_bars(self):
-        self.stops_in('WAVE 2')
+    def test_stops_inside_wave_2_of_the_live_shape_two_bars_middle(self):
+        self.stops_in('WAVE 2', 0)
 
-    def test_stops_inside_wave_8_of_the_live_shape_two_bars(self):
-        self.stops_in('WAVE 8')
+    def test_stops_inside_wave_2_of_the_live_shape_two_bars_near_the_end(self):
+        self.stops_in('WAVE 2', 1)
 
-    def test_stops_inside_the_boss_of_the_live_shape_three_bars(self):
-        self.stops_in('BOSS')
+    def test_stops_inside_wave_8_of_the_live_shape_two_bars_middle(self):
+        self.stops_in('WAVE 8', 0)
 
-    def test_stops_inside_every_wave_of_the_demo_stage(self):
+    def test_stops_inside_wave_8_of_the_live_shape_two_bars_near_the_end(self):
+        self.stops_in('WAVE 8', 1)
+
+    def test_stops_inside_the_boss_of_the_live_shape_three_bars_middle(self):
+        self.stops_in('BOSS', 0)
+
+    def test_stops_inside_the_boss_of_the_live_shape_three_bars_near_the_end(self):
+        self.stops_in('BOSS', 1)
+
+    def demo_points(self, part):
         pts = self.points(T.demo_stage, ('WAVE 3', 'BOSS')) + [('WAVE 2', 16), ('WAVE 2', 19)]   # 16: the stop inside bar 2 of WAVE 2 that the review found wrong
-        for label, k in pts:
+        self.assertEqual(len(pts), 6)
+        for label, k in pts[part * 2:part * 2 + 2]:
             with self.subTest(wave=label, actions=k):
                 self.check_point(T.demo_stage, label, k, 0)
+
+    def test_stops_inside_every_wave_of_the_demo_stage_wave_3(self):
+        self.demo_points(0)
+
+    def test_stops_inside_every_wave_of_the_demo_stage_boss(self):
+        self.demo_points(1)
+
+    def test_stops_inside_every_wave_of_the_demo_stage_wave_2(self):
+        self.demo_points(2)
 
     def test_control_without_the_proof_the_same_stop_is_read_wrong(self):
         orig = S.Walker.list_at_top
@@ -1099,6 +1119,27 @@ class LateFrame(unittest.TestCase):
             self.assertIn('RETAKE', text)
             ages = [float(m[1]) for ln in text.splitlines() if ln.startswith('SEND') for m in re.finditer(r'([\d.]+) s old', ln)]
             self.assertTrue(ages and all(a <= 1.2 for a in ages), ages)
+
+
+
+# Work order 98 (review round 1): how the 77 tests are shared over the 11 shards of docs/shared-harness/shard_unittest.py. Measured in ONE process, one test at a time (jobs 1, busy machine, seconds; the full table
+# is in the report): the stop-and-resume walks of RestartInsideAWave were 4 tests of 51 to 77 s (each stops the walk at 2 to 6 points of a stage and reads it again from the start: no shared setup, no cache can
+# help); they are now 9 tests of 20 to 38 s with the SAME stop points. Shape (21 s) and ReplayOfLiveRun2 (4.5 s) have a setUpClass that a split by position paid in every shard that held one of their tests: a
+# class is kept together so that it is paid once. About 45 s per shard at most in that measure (the runner at below-normal priority was 1.8 to 2.2 times slower in the runs of the report: 50 to 90 s).
+R_ = 'RestartInsideAWave.'
+SHARD_GROUPS = [
+    [R_ + 'test_stops_inside_the_boss_of_the_live_shape_three_bars_near_the_end'],
+    [R_ + 'test_stops_inside_the_boss_of_the_live_shape_three_bars_middle', R_ + 'test_a_half_read_wave_in_a_reading_is_refused_by_the_play_sheet'],
+    [R_ + 'test_stops_inside_wave_8_of_the_live_shape_two_bars_middle', R_ + 'test_control_without_the_proof_the_same_stop_is_read_wrong'],
+    [R_ + 'test_stops_inside_wave_8_of_the_live_shape_two_bars_near_the_end', R_ + 'test_a_wave_found_open_is_put_back_to_its_top_by_a_proof_not_by_the_place_of_its_first_row'],
+    [R_ + 'test_stops_inside_wave_2_of_the_live_shape_two_bars_middle'],
+    [R_ + 'test_stops_inside_wave_2_of_the_live_shape_two_bars_near_the_end', R_ + 'test_stops_inside_every_wave_of_the_demo_stage_wave_3'],
+    [R_ + 'test_stops_inside_every_wave_of_the_demo_stage_boss', R_ + 'test_the_blocks_of_a_wave_survive_a_resume'],
+    [R_ + 'test_stops_inside_every_wave_of_the_demo_stage_wave_2', 'AgeRule', 'NameBasis', 'PeekBox'],
+    ['Shape', 'FalseStop', 'ReplayOfLiveRun2'],
+    ['Stops'],
+    ['Scroll', 'CaptureRule', 'NamesAndText', 'RawCapture', 'RecordedHandFrames', 'LateFrame'],
+]
 
 
 if __name__ == '__main__':

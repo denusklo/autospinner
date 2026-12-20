@@ -155,6 +155,10 @@ class FakeStage:
         else:
             img[R.TAB_Y[0] - 4:R.TAB_Y[1] + 4, 60:520] = (116, 88, 51)
             img[R.TAB_Y[0] - 4:R.TAB_Y[1] + 4, 560:1020] = (41, 42, 43)
+        for a in R.anchors():   # work order 98: the art of the tab bar of the open tab (the classifier checks it, not only the colour)
+            if a['name'] == ('tab_info' if tab in ('info', 'overview') else 'tab_team'):
+                h, w = a['image'].shape
+                img[a['y']:a['y'] + h, a['x']:a['x'] + w] = a['image'][..., None]
         self._canvas[tab] = img
         return img.copy()
 

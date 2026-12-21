@@ -3,7 +3,8 @@
 Dry: no device, no adb. The recordings of the main folder (phone/screenshots/gods-night/b) are read only. One ATTEMPT is one run of `drag.py` on one reference capture and ONE live gate
 capture (the gate of a real send judges exactly two captures: the reference, then the capture right before the touch); a send of the log has several attempts (the pulse of the
 brackets refused the first ones). The path is the real one (work order 104 `replay104.replay`): `drag.execute_plan` with its own PreTouch and the REAL `drag.send_once` up to the first
-touch-down packet, with an injected clock (the capture age limit applies). "accepted" means: the real send path would have written the touch-down.
+touch-down packet, with an injected clock. "accepted" means: the real send path would have written the touch-down. The injected clock counts only 0.3 s for a capture and nothing for the veto,
+so the capture-age limit (3.0 s) is NOT proven by this replay for W1: the review measured it with the real clock and a capture of 0.55 s: capture age 0.98 to 1.03 s (decode, compare and veto 0.44 to 0.48 s).
 
     python replay107.py                         the table of the W1 attempts: one line per attempt (move, reference, live capture, result)
     python replay107.py --ordinary [I/N]        gate result and notes of ordinary recorded boards (no brackets), part I of N (every 18th board of the main folder, 3 s per board)

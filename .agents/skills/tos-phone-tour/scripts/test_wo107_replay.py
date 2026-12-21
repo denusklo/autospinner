@@ -1,7 +1,7 @@
 """Work order 107 (issue #8): replay of every recorded real send of 地獄級 W1 through the REAL send path (replay107.py), and of the boards that changed between the captures.
 
 Skipped when the recordings of the main folder (gods-night/b) or the review store are not on the machine (2 tests). The wrong letters, the symbol readings and the core rule are in
-test_wo107_position.py. NOT proven here: a live move on the phone.
+test_wo107_position.py. NOT proven here: a live move on the phone, and the capture age: the injected clock of the replay counts 0.3 s per capture and nothing for the veto (the real clock, measured by review 107: 0.98 to 1.03 s of 3.0 s).
 """
 import os
 from pathlib import Path

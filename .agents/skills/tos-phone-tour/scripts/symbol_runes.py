@@ -21,7 +21,7 @@ Work order 103 (issue #65, round 2 of the symbol reader; see REPORT.md "Work ord
 The plain reading (`read_symbol`: similarity 0.6, margin 0.25) is unchanged: the badge cells and the END cell use it as before. The board readers use the checked reading:
   1. stricter numbers (similarity 0.70, margin 0.40; the lowest reading that was RIGHT on the 90 labelled cells with the production templates: 0.78 and 0.48);
   2. Dark and Heart are named only when a second cue agrees: the left-right symmetry of the edge map (a heart is symmetric, a crescent moon is not; black-and-white cells and colour fixtures:
-     Heart 0.57 to 0.85 on 62 cells, Dark at most 0.39 on 43 cells). On a WASHED glow Dark the symmetry rises to 0.54 (no gap to the Heart minimum), so under the glow the rim hues are the
+     Heart 0.57 to 0.85 on 62 cells, Dark at most 0.39 on 43 cells; work order 107 review: the Dark at 5,4 of 地獄級 W1 measures 0.41 and 0.42 on two captures, limit 0.46: the least room of the three limits). On a WASHED glow Dark the symmetry rises to 0.54 (no gap to the Heart minimum), so under the glow the rim hues are the
      second cue: a symbol-only Heart needs a rim with no Dark-band hue, a symbol-only Dark needs a Dark-band rim. Review 101 measured a shocked Dark that the symbol alone named a confident
      Heart (252 of 257 confident frames of one recording; similarity up to 1.0, the symmetry of that washed blob is 0.8): NEITHER cue catches a SHOCKED Dark, a shock is a state of its own
      (the gate's lightning test names it; the black-and-white path explains only the labels that black and white makes);

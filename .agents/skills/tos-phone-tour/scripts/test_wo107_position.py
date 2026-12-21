@@ -62,7 +62,7 @@ class Seen:
     cells = {}
 
 
-class Gate(unittest.TestCase):
+class GateBase(unittest.TestCase):
     """PreTouch._position on a badge board with an injected badge reader: one call per capture, the same PreTouch (the preflight, then the veto)."""
 
     def gate(self, captures, letters, flagged=(), badge_board=True):
@@ -89,6 +89,8 @@ class Gate(unittest.TestCase):
 
     PLAN = {(0, 4): 'w', (5, 4): 'd'}
 
+
+class Gate(GateBase):
     def test_the_real_crops_are_brackets_and_the_symbol_reads_them_in_every_phase(self):
         for phase in ('bright', 'dim', 'png'):
             frame = self.both(phase)
@@ -136,6 +138,23 @@ class Gate(unittest.TestCase):
         results, _ = self.gate([(blank, {}), (self.both('bright'), {(0, 4): 'w'})], self.PLAN)
         self.assertIn('no confident colour on this capture', results[0])   # the preflight does not leave it pending any more
 
+    def test_a_bracket_that_was_on_an_earlier_capture_and_is_gone_is_refused(self):
+        """Review 107, Low: the gate alone used to leave such a cell to nobody (the board comparison of send_once refused it). Now the gate refuses it too."""
+        class Gone(Found):
+            position = {(5, 4): None}
+        pre = special_cells.PreTouch(None, review=Path('.'), plan_text='')
+        pre.letters = dict(self.PLAN)
+        pre._user_kind_handling = lambda state: (special_cells.ORDINARY_HANDLING, '')
+        pre.badge_now, pre.badge_cells = {}, ({(1, 4): 'w'}, set())
+        pre._position(self.both('dim'), Found, {(0, 4), (5, 4)}, Seen)
+        with self.assertRaises(special_cells.Refused) as caught:
+            pre._position(frame_with({(5, 4): crop(DARK['dim'])}), Gone, {(5, 4)}, Seen)
+        self.assertIn('The position bracket at 0,4 was on an earlier capture of this gate and is not on this capture', str(caught.exception))
+        class Nothing(Found):
+            position = {}
+        with self.assertRaises(special_cells.Refused):
+            pre._position(frame_with({}), Nothing, set(), Seen)
+
     def test_a_blurred_rune_is_no_reading(self):
         """The symbol is read with similarity 0.70 and margin 0.40: a washed-out rune says nothing and the cell is refused."""
         washed = cv2.GaussianBlur(crop(WATER['dim']), (0, 0), 14)
@@ -180,6 +199,78 @@ class Gate(unittest.TestCase):
         pre = special_cells.PreTouch(None, review=Path('.'), plan_text='')
         self.assertEqual(pre._position(self.both('bright'), Nothing, set(), Seen), set())
         self.assertEqual((pre.notes, pre.position_colours), ([], {}))
+
+
+BADGES = ROOT / 'phone/tools/fixtures/badge-runes'
+
+
+def disc(base, source, radius):
+    """BASE with the centre disc of SOURCE (RADIUS px) pasted in: a rune of another colour inside the real rune (the synthetic cells of review 107)."""
+    out = base.copy()
+    yy, xx = np.mgrid[:90, :90]
+    mask = np.hypot(yy - 45, xx - 45) <= radius
+    out[mask] = source[mask]
+    return out
+
+
+class SymbolDoesNotDecideAlone(GateBase):
+    """Work order 107 round 2 (review 107, Medium). The reviewer's two synthetic cells, the same change in the reference and in the live capture: (a) a Fire rune disc (radius 24) inside the real Water
+    rune at 0,4 (symbol Fire 0.88 / 0.52, the reader says `Badge?Water/Dark`); (b) a Heart rune disc (radius 28) inside the real Dark rune at 5,4 (symbol Heart 0.81 / 0.61, the reader says `Heart+`).
+    Each rule has its own test: the other two cues are switched off there (the hue reading returns nothing), so the test fails when ITS rule is taken out."""
+
+    def fire_in_water(self):
+        return frame_with({(0, 4): disc(crop(WATER['dim']), cv2.imread(str(BADGES / 'badge-eye-fire-01.png')), 24), (5, 4): crop(DARK['dim'])})
+
+    def heart_in_dark(self):
+        return frame_with({(0, 4): crop(WATER['dim']), (5, 4): disc(crop(DARK['dim']), cv2.imread(str(BADGES / 'badge-eye-heart-01.png')), 28)})
+
+    def test_the_synthetic_cells_are_read_by_the_symbol_alone(self):
+        self.assertEqual(symbol_runes.read_checked(self.fire_in_water(), 0, 4)[0], 'Fire')
+        self.assertEqual(symbol_runes.read_checked(self.heart_in_dark(), 5, 4)[0], 'Heart')
+
+    def test_both_synthetic_cells_are_refused_with_every_cue_on(self):
+        for frame, plan, label in ((self.fire_in_water(), {**GateBase.PLAN, (0, 4): 'f'}, (0, 4, 'Badge?Water/Dark')), (self.heart_in_dark(), {**GateBase.PLAN, (5, 4): 'h'}, (5, 4, 'Heart+'))):
+            with self.subTest(label):
+                results, _ = self.gate([(frame, {}), (frame, {})], plan, flagged=[label])
+                self.assertNotEqual(results[0], 'ok')
+                self.assertNotEqual(results[1], 'ok')
+
+    def test_rule_1_a_badge_with_two_candidates_needs_a_symbol_among_them(self):
+        with patch.object(marks, 'read_cell', return_value=(None, 0.0)):
+            results, _ = self.gate([(self.fire_in_water(), {})], {**self.PLAN, (0, 4): 'f'}, flagged=[(0, 4, 'Badge?Water/Dark')])
+            self.assertIn('the reader says the eye badge is Dark or Water but the symbol in the middle of the rune says Fire', results[0])
+            # the same cell with no label of the reader: no candidates, rule 1 has nothing to say (the other rules are off here)
+            results, _ = self.gate([(self.fire_in_water(), {})], {**self.PLAN, (0, 4): 'f'})
+            self.assertEqual(results, ['ok'])
+            # a symbol among the candidates passes
+            results, _ = self.gate([(self.both('dim'), {})], self.PLAN, flagged=[(0, 4, 'Badge?Water/Dark')])
+            self.assertEqual(results, ['ok'])
+
+    def test_rule_2_a_symbol_only_dark_or_heart_needs_the_rim_cue(self):
+        with patch.object(marks, 'read_cell', return_value=(None, 0.0)):
+            results, _ = self.gate([(self.heart_in_dark(), {})], {**self.PLAN, (5, 4): 'h'})
+            self.assertIn('the symbol says Heart but the rim of the rune does not agree', results[0])
+            # the real Dark rune passes the cue (all 19 W1 captures do), and a sure badge colour is not a symbol-only reading
+            results, _ = self.gate([(self.both('dim'), {})], self.PLAN)
+            self.assertEqual(results, ['ok'])
+            results, _ = self.gate([(self.heart_in_dark(), {(5, 4): 'h'})], {**self.PLAN, (5, 4): 'h'})
+            self.assertEqual(results, ['ok'])
+
+    def test_rule_3_a_hue_that_names_another_colour_refuses(self):
+        """A flat Water-blue disc over the real Water rune: no symbol, a hue of 1.00 Water. The reader's badge colour says Dark with confidence (a made-up reading): the hue says no."""
+        base = crop(WATER['dim'])
+        yy, xx = np.mgrid[:90, :90]
+        hsv = cv2.cvtColor(base, cv2.COLOR_BGR2HSV)
+        inside = np.hypot(yy - 45, xx - 45) <= 30
+        flat = base.copy()
+        flat[inside] = np.median(base[inside & (hsv[..., 1] >= 100) & (hsv[..., 2] >= 100)], axis=0).astype(np.uint8)
+        frame = frame_with({(0, 4): flat, (5, 4): crop(DARK['dim'])})
+        self.assertEqual(marks.read_cell(frame, 0, 4)[0], 'Water')
+        self.assertIsNone(symbol_runes.read_checked(frame, 0, 4)[0])
+        results, _ = self.gate([(frame, {(0, 4): 'd'})], {**self.PLAN, (0, 4): 'd'})
+        self.assertIn('the hue of the rune says Water', results[0])
+        results, _ = self.gate([(frame, {(0, 4): 'w'})], self.PLAN)   # a badge that agrees with the hue passes
+        self.assertEqual(results, ['ok'])
 
 
 class OtherMarks(unittest.TestCase):
@@ -269,6 +360,17 @@ class Recorded(unittest.TestCase):
                     text, stage = self.replay107.run(a, plan_text=set_row(plan, x, y, name))
                     self.assertEqual(stage, 'gate')
                     self.assertIn(f'The plan has {NAME_LETTER[name]} at ({x}, {y})', text)
+
+    def test_a_refusal_names_the_capture_that_could_not_read(self):
+        """Review 107, Low: the operator must know whether to take a new reference or to send again. The centre of 0,4 painted grey on the reference only: no source reads it."""
+        a = self.attempt('m150')
+        ref = replay93.frame_of(B / a.ref)
+        yy, xx = np.mgrid[:90, :90]
+        cell = ref[620 + 360:620 + 450, 0:90]
+        cell[np.hypot(yy - 45, xx - 45) <= 30] = (128, 128, 128)
+        text, stage = self.replay107.run(a, ref_frame=ref)
+        self.assertEqual(stage, 'gate')
+        self.assertIn('no confident colour on the reference capture (take a NEW reference, then send again)', text)
 
     def test_a_wrong_letter_elsewhere_fails_as_before(self):
         """An eye-badge cell outside the brackets (1,1 is Water): the badge rule, unchanged by this order."""

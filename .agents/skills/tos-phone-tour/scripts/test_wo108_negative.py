@@ -85,19 +85,27 @@ class Recorded(unittest.TestCase):
                         self.assertNotEqual(self.r.free_gate(name, {cell: letter}), 'ok', (name, cell, letter))
 
     def test_the_marks_are_not_found_on_the_other_screens_with_a_mark_of_their_own(self):
-        """A mark taken for GO or END: the position brackets (order 107), the buoy (起動浮標) and the shock frames carry no GO and no END (no tool reads one into them)."""
+        """A mark taken for GO or END: the position brackets (the 15 references of the seven W1 sends, order 107), the buoy (起動浮標), the shock frames, the glass shields and the position frames of the free
+        stage (every one of the 8 captures of each set) carry no GO and no END (marks.find_go / find_end). A sweep of the 3,118 frames of the main folder (builder, once) found GO or END on 213: every one
+        a GO/END board of the sends above (203 with both marks) or a frame with one mark of such a board (10); none of the frames of this list."""
         import marks
-        found = []
-        for path in (SHOTS / 'gods-night' / 'b' / 'cd90.ref.raw', SHOTS / 'gods-night' / 'b' / 'cd110.ref.raw', SHOTS / 'free-1218' / 'e_buoy' / 's1.png', SHOTS / 'free-1218' / 'a_water' / 's1.png',
-                     SHOTS / 'free-1218' / 'a_fire' / 's1.png', SHOTS / 'free-1218' / 'c_glass' / 's1.png'):
+        import replay107
+        paths = [replay107.B / a.ref for a in replay107.attempts()]
+        free = SHOTS / 'free-1218'
+        for name in ('a_dark', 'a_fire', 'a_light', 'a_water', 'a_wood', 'c_glass', 'c_glass_d', 'c_glass_f', 'c_glass_g', 'c_glass_l', 'd_pos', 'e_buoy'):
+            paths += [free / name / f's{i}.png' for i in range(1, 9)]
+        found, read = [], 0
+        for path in paths:
             if not path.is_file():
                 continue
             frame = replay93.frame_of(path)
             if frame.shape[:2] == (2340, 1080):
                 frame = cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
-            found.append((path.name, marks.find_go(frame), marks.find_end(frame)))
-        self.assertGreaterEqual(len(found), 4)
-        self.assertEqual([f for f in found if f[1] or f[2]], [], found)
+            read += 1
+            if marks.find_go(frame) or marks.find_end(frame):
+                found.append((path.name, marks.find_go(frame), marks.find_end(frame)))
+        self.assertGreaterEqual(read, 90)
+        self.assertEqual(found, [])
 
 
 if __name__ == '__main__':

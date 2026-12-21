@@ -101,6 +101,18 @@ class EndNeighbour(unittest.TestCase):
         self.assertIsNone(found.go)
         self.assertFalse(special_cells.PreTouch(None, review=None, inspector=lambda x: [])._end_spill_neighbour(f, found, (4, 4), SPIKES))
 
+    def test_a_reading_by_the_hue_alone_or_the_silhouette_never_decides_the_cell(self):
+        """glow_cell can name a colour by the hue vote alone (`hue`) or by a pale silhouette: that is no second cue for a cell under the sparks, so the cell stays refused."""
+        from unittest import mock
+        import symbol_runes
+        for how in ('hue', 'silhouette'):
+            with self.subTest(how):
+                with mock.patch.object(symbol_runes, 'glow_cell', return_value=('Heart', how)):
+                    with self.assertRaisesRegex(special_cells.Refused, 'without a confident base colour'):
+                        self.pre().known_marks(frame('arena-c5w2-a'), self.FLAGGED)
+        with mock.patch.object(symbol_runes, 'glow_cell', return_value=('Heart', 'both')):
+            self.assertEqual(self.pre().known_marks(frame('arena-c5w2-a'), self.FLAGGED), [])   # control: the same patch with a second cue passes
+
     def test_a_rune_that_the_symbol_cannot_read_stays_refused(self):
         f = frame('arena-c5w2-a')
         f[cell(4, 4)][25:65, 25:65] = 90   # the middle of the rune painted grey

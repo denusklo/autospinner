@@ -1,6 +1,6 @@
 """Work order 108 (issues #10, #9, #40): the recorded GO/END sends through the REAL send path (replay108.py) and the veto of the tools on the real pairs (the negative tests on the recorded frames: test_wo108_negative.py).
 
-Needs the recordings of the main folder (phone/screenshots: arena-1214/cmd, arena-1216/b1, gods-night/b, free-1218) and the review store; the whole class is skipped without them (4 test methods here; the
+Needs the recordings of the main folder (phone/screenshots: arena-1214/cmd, arena-1216/b1, gods-night/b, free-1218) and the review store; the whole class is skipped without them (5 test methods here; the
 CORE tests of the order are test_wo108_marked_board.py (19) and test_wo108_gate.py (14), which run from the small crops of phone/tools/fixtures/goend-108 and skip nothing).
 "One attempt" is one run of drag.py on one reference and ONE live gate capture; "accepted" means that the real send path (drag.execute_plan and the REAL drag.send_once up to the first touch-down packet,
 device functions stubbed, injected clock) would have written the touch-down. The injected clock counts 0.3 s per capture and nothing for the veto: the capture age limit (3.0 s) is NOT proven here.
@@ -66,6 +66,16 @@ class Recorded(unittest.TestCase):
         self.assertEqual(len(arena), 1)
         text, _ = self.r.run(arena[0])
         self.assertIn('The plan has l at (0, 4) but the rune under the mark is Heart (symbol)', text)
+
+    def test_the_planning_side_of_the_tools_reads_the_arena_boards(self):
+        """turn.mark_info and turn.ordinary (spin.sh and turn.py plan with them) on the reference captures of the six arena waves: every one reads (the neighbours of the marks pass the spill rule of work order 80);
+        the reference taken under the enemy-skill dialog (c2w3b) stops `go_mark_without_end_mark`. NOT closed (report, "what stays refused"): 3 of 23 other raw references and 9 of 31 png references of the
+        recordings stop at a neighbour of a mark (`unknown_or_special_cell`): replay108.py --planning."""
+        seen = {send.ref: send for send in self.arena.values()}
+        for ref in ('b2w5.ref.raw', 'b3w1.ref.raw', 'b4w2.ref.raw', 'b5w2.ref.raw', 'c2w3.ref.raw', 'c2w3c.ref.raw', 'c5w2.ref.raw', 'c5w2b.ref.raw', 'c5w2c.ref.raw'):
+            with self.subTest(ref):
+                self.assertEqual(self.r.planning_check(seen[ref]), 'ok')
+        self.assertEqual(self.r.planning_check(seen['c2w3b.ref.raw']), 'STOP go_mark_without_end_mark')
 
     def test_the_veto_of_the_tools_passes_every_real_pair_but_the_one_that_is_another_board(self):
         """Master's veto of spin.sh and turn.py is np.array_equal of the two boards: 0 of 59 real pairs pass it. marked_board.check: 58 of 59; the pair that fails is c2w3b (the live capture shows another board)."""

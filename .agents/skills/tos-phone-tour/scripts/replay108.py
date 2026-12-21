@@ -10,6 +10,7 @@ plan and kept live capture on 2026-12-20). The log line of the real send says ho
 
     python replay108.py                  the table: one line per send (time, run, reference, plan, live capture, then: exit and exception, now)
     python replay108.py --special-cells DIR   use the special_cells.py / marks.py of DIR (a copy of master): the same table "before"
+    python replay108.py --planning       the PLANNING side of the tools (turn.mark_info, turn.ordinary) on the reference capture of every send
     python replay108.py --veto           the veto of the TOOLS (spin.sh: spin_one.veto, turn.py: veto) on the real pair planning capture / capture before the touch: the exact comparison of master
                                          against marked_board.check (this tree)
 
@@ -200,6 +201,31 @@ def tool_veto(send):
     return bool(np.array_equal(drag.board(planning), drag.board(live))), marked_board.check(drag.board(planning), live, (go, end), exempt, labels)
 
 
+def planning_check(send):
+    """'ok' or the reason of the stop of the PLANNING side of the tools (spin.sh: spin_one, turn.py) on the reference capture of a send: the marks over the capture (turn.mark_info), the kinds of the board, and
+    turn.ordinary with the colours under the marks exempt and the spill of the burst and the sparks masked, against the colours of the plan's board (BOARD_ROW)."""
+    import drag
+    import turn
+    folder = SHOTS / send.run
+    plan_dir = SHOTS / PLAN_FOLDERS.get((send.run, send.plan), send.run)
+    letters = special_cells.plan_letters((plan_dir / send.plan).read_text(encoding='utf-8-sig', errors='replace'))
+    if not letters:
+        return 'not judged: the plan has no BOARD_ROW lines'
+    names = {'w': 'Water', 'f': 'Fire', 'g': 'Wood', 'l': 'Light', 'd': 'Dark', 'h': 'Heart'}
+    labels = [names[letters[(x, y)]] for y in range(5) for x in range(6)]
+    frame = replay93.frame_of(folder / send.ref)
+    try:
+        marked = turn.mark_info(frame, [], more=lambda: [frame])
+        info, info_lines, info_kinds = turn.info_marks(frame)
+        enhanced, _ = turn.enhanced_marks(frame)
+        frozen, _ = turn.frozen_marks(frame)
+        shielded, _ = turn.shield_marks(frame)
+        turn.ordinary(drag.board(frame), labels, turn.atlas(), {**marked['exempt'], **enhanced, **frozen, **shielded}, soft=info_kinds, spill=turn.spill_of(marked))
+    except turn.Stop as stop:
+        return 'STOP ' + str(stop)[:200]
+    return 'ok'
+
+
 def table(rows=None):
     use_main_store()
     out = []
@@ -217,6 +243,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--special-cells', metavar='DIR', help='use the special_cells.py and marks.py of DIR (a copy of master)')
     parser.add_argument('--only', metavar='TEXT', help='only the sends whose run/reference contains TEXT')
+    parser.add_argument('--planning', action='store_true', help='the planning side of the tools (turn.mark_info and turn.ordinary) on the reference capture of every send')
     parser.add_argument('--veto', action='store_true', help='the veto of spin.sh and turn.py on the real pairs: exact (master) against marked_board.check')
     parser.add_argument('--part', metavar='I/N', help='part I of N of the list (every N-th send from I): each part stays under 3 minutes')
     options = parser.parse_args()
@@ -227,6 +254,11 @@ if __name__ == '__main__':
     if options.part:
         i, n = map(int, options.part.split('/'))
         rows = rows[i::n]
+    if options.planning:
+        use_main_store()
+        for send in rows:
+            print(' | '.join(str(c) for c in (send.time, send.run, send.ref, 'planning: ' + planning_check(send))))
+        sys.exit(0)
     if options.veto:
         passed = 0
         pairs = [send for send in rows if send.live]

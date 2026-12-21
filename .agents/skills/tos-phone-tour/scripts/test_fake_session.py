@@ -27,6 +27,34 @@ RAW_COMMAND = drag.RAW_COMMAND
 MAATOUCH = drag.MAATOUCH
 
 
+# Work order 109 (issue #72, reviews 102 and 106): step.sh, snap.sh and enter.sh wrap every call of the fake phone in `timeout 15` (and 50, 60). Under a heavy load of the
+# machine (below-normal priority, 24 times slower) such a limit runs out and the test failed with "step.sh logged no tap". The rig puts this `timeout` first on the PATH of the
+# scripts: it multiplies the duration by TOS_TEST_TIMEOUT_SCALE (default 8) and calls the real timeout. The scripts themselves are not changed: on a phone the limits stay.
+TIMEOUT_SCALE = 8
+LIMIT_SCALE = 4   # work order 109: the limits of the subprocess calls of the tests (60 s, 120 s) are 4 times longer: a hang still ends, a starved process under load does not
+TIMEOUT_SHIM = b'''#!/bin/sh
+# test shim (work order 109): timeout DURATION COMMAND... with the duration times TOS_TEST_TIMEOUT_SCALE
+d=$1
+shift
+case "$d" in
+  ''|*[!0-9]*) ;;
+  *) d=$((d * ${TOS_TEST_TIMEOUT_SCALE:-8})) ;;
+esac
+if [ -n "$TOS_TEST_TIMEOUT_DRY" ]; then echo "timeout $d $*"; exit 0; fi
+if [ -x /usr/bin/timeout ]; then exec /usr/bin/timeout "$d" "$@"; fi
+exec "$@"
+'''
+
+
+def finished(done, limit=15):
+    """The result of a shell tool. Exit 124 is `timeout` ending a call of the fake phone after its inner limit (15 s in step.sh and snap.sh): under load that is a
+    time limit that ran out, not a wrong result. It is raised as TimeoutExpired, so that run-tests.js reads it as a time limit inside the test (SLOW, run again alone)
+    and not as FAIL. The exit code is always part of the message of the checks that follow (work order 109)."""
+    if done.returncode == 124:
+        raise subprocess.TimeoutExpired(done.args, limit, output=done.stdout, stderr=done.stderr)
+    return done
+
+
 def cell_xy(c, r):
     return drag.BOARD_LEFT + c * drag.CELL + drag.CELL // 2, drag.BOARD_TOP + r * drag.CELL + drag.CELL // 2
 
@@ -78,9 +106,14 @@ class Rig:
         self.env = dict(os.environ, TOS_FAKE_SESSION='synthetic', TOS_FAKE_STATE=str(self.state), TOS_FAKE_PYTHON=PY, TOS_SERIAL=SERIAL,
                         TOS_FAKE_BLOCK_S='0.3', TOS_EVAL_SANDBOX='1', PYTHONDONTWRITEBYTECODE='1')
         self.env.pop('TOS_FAKE_CMD', None)
+        shim = self.dir / 'shim'
+        shim.mkdir()
+        (shim / 'timeout').write_bytes(TIMEOUT_SHIM)
+        (shim / 'timeout').chmod(0o755)
+        self.env['PATH'] = f'{shim}{os.pathsep}{self.env.get("PATH", "")}'   # first: the scripts find this timeout before any other
         self.tool = None   # the tool run that owns the calls (TOS_FAKE_CMD); None = a raw adb typed by the operator
 
-    def adb(self, *args, cmd=None, input=None, timeout=60):
+    def adb(self, *args, cmd=None, input=None, timeout=60 * LIMIT_SCALE):
         env = dict(self.env)
         if cmd or self.tool:
             env['TOS_FAKE_CMD'] = cmd or self.tool
@@ -112,7 +145,7 @@ class Rig:
         env = dict(self.env, **({'TOS_FAKE_CMD': self.tool} if self.tool else {}))
         proc = subprocess.Popen([PY, str(HERE / 'fake_adb.py'), '-s', SERIAL, 'shell', MAATOUCH], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=env)
-        out, err = proc.communicate(''.join(f'{line}\n' for line in lines).encode(), timeout=60)
+        out, err = proc.communicate(''.join(f'{line}\n' for line in lines).encode(), timeout=60 * LIMIT_SCALE)
         return proc.returncode, out, err
 
     def drag_route(self, cells):
@@ -254,11 +287,11 @@ class Drags(unittest.TestCase):
         rig.adb('fake-mark', 'drag-begin')
         x, y = cell_xy(0, 0)
         proc = subprocess.run([PY, str(HERE / 'fake_adb.py'), '-s', SERIAL, 'shell', drag.PACER], input=f'd 0 {x} {y} 100\nc\ns0.01\nm 0 {x} {y} 100\nc\n'.encode(),
-                              capture_output=True, env=rig.env, timeout=60)
+                              capture_output=True, env=rig.env, timeout=60 * LIMIT_SCALE)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual([t['kind'] for t in rig.log()[1]], ['d', 'm', 'u'])   # the phone's loop released the contact when its input ended
         sink = subprocess.run([PY, str(HERE / 'fake_adb.py'), '-s', SERIAL, 'shell', drag.PACER_LOOP + ' | ' + drag.PACER_SINK],
-                              input=b's0.02\nm 0 0 0 100\ns0.02\nm 0 0 0 100\n', capture_output=True, env=rig.env, timeout=60)
+                              input=b's0.02\nm 0 0 0 100\ns0.02\nm 0 0 0 100\n', capture_output=True, env=rig.env, timeout=60 * LIMIT_SCALE)
         lines = sink.stdout.decode().splitlines()
         self.assertEqual(len(lines), 2)
         self.assertEqual(len(lines[0].split()), 6)                     # the line and the phone's clock
@@ -402,8 +435,8 @@ class Safety(unittest.TestCase):
     def test_the_latency_limits_are_widened_in_fake_mode_only(self):
         code = 'import drag; print(drag.MAX_CAPTURE_AGE, drag.HEADER_TIMEOUT, drag.OBSERVE_SECONDS, drag.STABLE_SECONDS)'
         env = {k: v for k, v in os.environ.items() if k != 'TOS_FAKE_SESSION'}
-        live = subprocess.run([PY, '-B', '-c', code], capture_output=True, text=True, env=env, cwd=HERE, timeout=120).stdout.split()
-        fake = subprocess.run([PY, '-B', '-c', code], capture_output=True, text=True, env=dict(env, TOS_FAKE_SESSION='x'), cwd=HERE, timeout=120).stdout.split()
+        live = subprocess.run([PY, '-B', '-c', code], capture_output=True, text=True, env=env, cwd=HERE, timeout=120 * LIMIT_SCALE).stdout.split()
+        fake = subprocess.run([PY, '-B', '-c', code], capture_output=True, text=True, env=dict(env, TOS_FAKE_SESSION='x'), cwd=HERE, timeout=120 * LIMIT_SCALE).stdout.split()
         self.assertEqual(live, ['3.0', '5.0', '8.0', '1.0'])          # a real session is unchanged
         self.assertEqual(fake, ['15.0', '30.0', '20.0', '1.0'])       # the stable time of the board is not a latency limit
 
@@ -422,7 +455,7 @@ class Safety(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             self.assertFalse(review_queue.sandbox_on())
         probe = 'import os, adb_seam; print(os.environ.get("TOS_EVAL_SANDBOX"), os.environ.get("ANDROID_SERIAL"))'   # a new process: no module is reloaded here
-        done = subprocess.run([PY, '-B', '-c', probe], capture_output=True, text=True, cwd=HERE, timeout=120, env=dict(env, TOS_FAKE_SESSION='x'))
+        done = subprocess.run([PY, '-B', '-c', probe], capture_output=True, text=True, cwd=HERE, timeout=120 * LIMIT_SCALE, env=dict(env, TOS_FAKE_SESSION='x'))
         self.assertEqual(done.stdout.split(), ['1', SERIAL])               # the seam sets the eval marker of work order 66 by itself
 
     @unittest.skipUnless(shutil.which('bash'), 'needs bash')
@@ -434,19 +467,19 @@ class Safety(unittest.TestCase):
         (poison / 'adb').write_bytes(f'#!/bin/sh\necho started > "{marker.as_posix()}"\nexit 9\n'.encode())
         (poison / 'adb').chmod(0o755)
         (poison / 'adb.cmd').write_bytes(f'@echo off\r\necho started > "{marker}"\r\nexit /b 9\r\n'.encode())
-        env = dict(rig.env, PATH=f'{poison}{os.pathsep}{os.environ["PATH"]}', TOS_SERIAL='real-looking-serial')
+        env = dict(rig.env, PATH=f'{poison}{os.pathsep}{rig.env["PATH"]}', TOS_SERIAL='real-looking-serial')
         run = rig.dir / 'run'
         run.mkdir()
-        done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'first'], capture_output=True, env=env, timeout=120)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        done = finished(subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'first'], capture_output=True, env=env, timeout=120 * LIMIT_SCALE))
+        self.assertEqual(done.returncode, 0, f'snap.sh exit {done.returncode}: {done.stderr}')
         self.assertTrue((run / 'first.png').stat().st_size > 1000)
         self.assertIn(b'real-looking-serial is ignored', done.stderr)
         self.assertFalse(marker.exists())
         if shutil.which('ffmpeg'):   # step.sh saves JPG previews with ffmpeg
-            done = subprocess.run([shutil.which('bash'), str(HERE / 'step.sh'), str(run), '1', '540', '1500', 'tap-elsewhere'], capture_output=True, env=env, timeout=120)
+            done = finished(subprocess.run([shutil.which('bash'), str(HERE / 'step.sh'), str(run), '1', '540', '1500', 'tap-elsewhere'], capture_output=True, env=env, timeout=120 * LIMIT_SCALE))
             self.assertFalse(marker.exists())
             events, touches = rig.log()
-            self.assertTrue(any(t['kind'] == 'tap' for t in touches), done.stderr)
+            self.assertTrue(any(t['kind'] == 'tap' for t in touches), f'step.sh exit {done.returncode}, no tap was logged: {done.stderr}')
             self.assertEqual({e['cmd'] for e in events}, {'snap.sh', 'step.sh'})   # each script is one command, its own calls belong to it
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
@@ -460,7 +493,7 @@ class Safety(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix='fake-guard-'))
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / 'probe.js').write_text(script, encoding='utf-8')   # a file, not -e: a command line with these words is refused on some machines
-        done = subprocess.run([shutil.which('node'), str(tmp / 'probe.js')], capture_output=True, text=True, env=env, timeout=120)
+        done = subprocess.run([shutil.which('node'), str(tmp / 'probe.js')], capture_output=True, text=True, env=env, timeout=120 * LIMIT_SCALE)
         self.assertEqual(done.stdout.split(), ['blocked', 'blocked', 'blocked', 'fine'], done.stderr)
         self.assertIn('fake_guard.js', adb_seam.node_options())
         self.assertEqual(adb_seam.node_options(adb_seam.node_options()), adb_seam.node_options())   # once only
@@ -636,7 +669,7 @@ class Round2(unittest.TestCase):
         run = rig.dir / 'run'
         run.mkdir()
         for name in ('one', 'two'):
-            done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), name], capture_output=True, env=rig.env, timeout=120)
+            done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), name], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE)
             self.assertEqual(done.returncode, 0, done.stderr)
             lines = stderr_lines(done)
             self.assertTrue(lines[0].startswith(self.FIRST), (name, lines))
@@ -647,7 +680,7 @@ class Round2(unittest.TestCase):
         # a Python tool (the seam is built by drag.adb_command) says it first and last, and only once
         probe = 'import drag; drag.adb_command(); drag.adb_command()'
         for _ in range(2):
-            done = subprocess.run([PY, '-B', '-c', probe], capture_output=True, env=rig.env, cwd=HERE, timeout=120)
+            done = subprocess.run([PY, '-B', '-c', probe], capture_output=True, env=rig.env, cwd=HERE, timeout=120 * LIMIT_SCALE)
             lines = stderr_lines(done)
             self.assertEqual((lines[0].startswith(self.FIRST), lines[-1], len(lines)), (True, self.LAST, 2), lines)
 
@@ -656,7 +689,7 @@ class Round2(unittest.TestCase):
         rig = Rig(self)
         run = rig.dir / 'run'
         run.mkdir()
-        done = subprocess.run([shutil.which('bash'), str(HERE / 'enter.sh'), str(run)], capture_output=True, env=rig.env, timeout=120)
+        done = subprocess.run([shutil.which('bash'), str(HERE / 'enter.sh'), str(run)], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE)
         self.assertEqual(done.returncode, 1)
         lines = stderr_lines(done)
         self.assertIn('enter.sh does not run in a fake session', ' '.join(lines))
@@ -747,14 +780,14 @@ class Round2(unittest.TestCase):
         fake_on = next(l for l in (HERE / 'snap.sh').read_text(encoding='utf-8').splitlines() if l.startswith('fake_on()'))
         for value, expected in want.items():
             env = dict(os.environ, TOS_FAKE_SESSION=value)
-            got = subprocess.run([PY, '-B', '-c', probe], capture_output=True, text=True, env=env, cwd=HERE, timeout=120).stdout.split()
+            got = subprocess.run([PY, '-B', '-c', probe], capture_output=True, text=True, env=env, cwd=HERE, timeout=120 * LIMIT_SCALE).stdout.split()
             self.assertEqual(got, [expected], ('python', repr(value)))
             if bash:
-                got = subprocess.run([bash, '-c', fake_on + chr(10) + 'if fake_on; then echo True; else echo False; fi'], capture_output=True, text=True, env=env, timeout=60).stdout.split()
+                got = subprocess.run([bash, '-c', fake_on + chr(10) + 'if fake_on; then echo True; else echo False; fi'], capture_output=True, text=True, env=env, timeout=60 * LIMIT_SCALE).stdout.split()
                 self.assertEqual(got, [expected], ('bash', repr(value)))
             if node:
                 env['NODE_OPTIONS'] = adb_seam.node_options()
-                got = subprocess.run([node, str(tmp / 'probe.js')], capture_output=True, text=True, env=env, timeout=60).stdout.split()
+                got = subprocess.run([node, str(tmp / 'probe.js')], capture_output=True, text=True, env=env, timeout=60 * LIMIT_SCALE).stdout.split()
                 self.assertEqual(got, [expected], ('node', repr(value)))
 
     def test_a_lock_that_another_process_took_over_is_not_removed_by_the_old_holder(self):
@@ -773,7 +806,7 @@ class Round2(unittest.TestCase):
         env_lines = '\n'.join(fake_session.env_lines(rig.state))
         unset = '\n'.join(fake_session.unset_lines(rig.state))
         script = env_lines + '\necho "A:$PATH"\n' + unset + '\necho "B:$PATH"\necho "C:${TOS_FAKE_SESSION:-none}:${NODE_OPTIONS:-none}:${ANDROID_SERIAL:-none}"\n'
-        done = subprocess.run([shutil.which('bash'), '-c', script], capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != 'NODE_OPTIONS'}, timeout=60)
+        done = subprocess.run([shutil.which('bash'), '-c', script], capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != 'NODE_OPTIONS'}, timeout=60 * LIMIT_SCALE)
         lines = done.stdout.splitlines()
         entry = fake_session.path_entry(rig.state / 'bin')
         self.assertIn(entry, lines[0])
@@ -818,7 +851,7 @@ class Round3(unittest.TestCase):
         rig = self.ref_png_rig()
         run = rig.dir / 'run'
         run.mkdir()
-        done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'puzzle'], capture_output=True, env=rig.env, timeout=120)
+        done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'puzzle'], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertGreater((run / 'puzzle.png').stat().st_size, 1000)
 
@@ -921,6 +954,52 @@ class Start(unittest.TestCase):
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             fake_session.main(['--help'])
         self.assertIn('--battle', out.getvalue())
+
+
+class InnerLimits(unittest.TestCase):
+    """Work order 109 (issue #72): an inner `timeout N` of a shell tool that runs out under load reads as a time limit (SLOW), not as FAIL; the rig scales those limits."""
+
+    def test_exit_124_of_a_tool_is_a_time_limit_and_any_other_exit_is_returned_as_it_is(self):
+        args = ['bash', 'step.sh']
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            finished(subprocess.CompletedProcess(args, 124, b'', b'x'))
+        self.assertRegex(str(caught.exception), r'timed out after 15 seconds')   # the text that run-tests.js (OWN_TIMEOUT) reads as a limit inside the test
+        for code in (0, 1, 3, 137):
+            done = subprocess.CompletedProcess(args, code, b'', b'')
+            self.assertIs(finished(done), done)
+
+    @unittest.skipUnless(shutil.which('bash'), 'needs bash')
+    def test_the_rig_scales_the_inner_limits_of_the_shell_tools(self):
+        rig = Rig(self)
+        bash = shutil.which('bash')
+        dry = dict(rig.env, TOS_TEST_TIMEOUT_DRY='1')
+        for command, want in (('timeout 15 adb shell input tap 1 2', f'timeout {15 * TIMEOUT_SCALE} adb shell input tap 1 2'),
+                              ('timeout 50 adb exec-out screencap -p', f'timeout {50 * TIMEOUT_SCALE} adb exec-out screencap -p'),
+                              ('timeout 60 py -B screen.py', f'timeout {60 * TIMEOUT_SCALE} py -B screen.py')):
+            done = subprocess.run([bash, '-c', command], capture_output=True, text=True, env=dry, timeout=60 * LIMIT_SCALE)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, want), done.stderr)
+        done = subprocess.run([bash, '-c', 'timeout 15 adb'], capture_output=True, text=True, env=dict(dry, TOS_TEST_TIMEOUT_SCALE='3'), timeout=60 * LIMIT_SCALE)
+        self.assertEqual(done.stdout.strip(), 'timeout 45 adb', 'TOS_TEST_TIMEOUT_SCALE changes the factor')
+        # the real timeout is still called: a command that runs out of its (scaled) limit gives exit 124, and one that ends in time gives its own exit code
+        scale1 = dict(rig.env, TOS_TEST_TIMEOUT_SCALE='1')
+        done = subprocess.run([bash, '-c', 'timeout 1 sleep 30'], capture_output=True, env=scale1, timeout=60 * LIMIT_SCALE)
+        self.assertEqual(done.returncode, 124)
+        done = subprocess.run([bash, '-c', 'timeout 15 sh -c "exit 7"'], capture_output=True, env=rig.env, timeout=60 * LIMIT_SCALE)
+        self.assertEqual(done.returncode, 7)
+
+    def test_the_subprocess_limits_of_this_file_all_scale(self):
+        text = Path(__file__).read_text(encoding='utf-8')
+        code = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
+        self.assertEqual(re.findall(r'timeout=(?:60|120)\b(?! \* LIMIT_SCALE)', code), [], 'a call with a bare limit does not scale with the load')
+        self.assertGreaterEqual(code.count('* LIMIT_SCALE'), 20)
+
+    def test_the_shell_tools_keep_their_limits_and_the_rig_puts_the_shim_first(self):
+        for name in ('step.sh', 'snap.sh'):
+            text = (HERE / name).read_text(encoding='utf-8')
+            self.assertIn('timeout 15 "${ADB[@]}"', text, f'{name}: the limit of a phone call is not changed by this order')
+        rig = Rig(self)
+        self.assertTrue(rig.env['PATH'].startswith(str(rig.dir / 'shim')))
+        self.assertTrue((rig.dir / 'shim' / 'timeout').is_file())
 
 
 if __name__ == '__main__':

@@ -195,22 +195,22 @@ class GateReplay(unittest.TestCase):
         letter is Water: it passes (test_wo93_position.py replays the seven sends). Before: refused ('another mark' / 'no confident badge colour on this capture')."""
         first, lives, pre = self.gate('m90.plan', 'cd90b.ref.raw', ['drag-gate-1797320430116221200.raw'])
         self.assertEqual((first, lives), ('ok', ['ok']))
-        self.assertTrue(any('read with confidence on an earlier capture' in n for n in pre.notes))
+        self.assertTrue(any('read with confidence on this capture' in n for n in pre.notes))   # work order 107: the symbol reads the dim capture itself (93: an earlier capture)
 
-    def test_run_2_w1_hidden_badge_phase_refuses_the_right_and_the_wrong_plan_alike(self):
-        """Review 89 round 2 (H1): drag-gate-1797325089179714500.raw (m110): no badge reading at 0,4, the node reader says Water, marks.base_colour says Light. Before the fix the RIGHT
-        plan (Water) was refused and a WRONG plan (Light) passed preflight and veto."""
+    def test_run_2_w1_hidden_badge_phase_passes_the_right_plan_and_refuses_the_wrong_one(self):
+        """Review 89 round 2 (H1): drag-gate-1797325089179714500.raw (m110): no badge reading at 0,4, the node reader says Water, marks.base_colour says Light. Before work order 89 the RIGHT
+        plan (Water) was refused and a WRONG plan (Light) passed preflight and veto. Work order 93: both refused ('no confident badge colour in any capture'). Work order 107: the symbol
+        in the middle of the rune reads Water (1.00) on this capture, so the right plan passes and the wrong one is refused by name."""
         frame = 'drag-gate-1797325089179714500.raw'
         text = (B / 'm110.plan').read_text(encoding='utf-8')
         rows = [line for line in text.splitlines() if line.startswith('[TOS] BOARD_ROW4=')]
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0].split('=')[1].startswith('Water,'))
         wrong = text.replace(rows[0], '[TOS] BOARD_ROW4=Light,' + rows[0].split('=')[1].split(',', 1)[1])
-        for name, plan_text in (('right', text), ('wrong', wrong)):
-            with self.subTest(plan=name):
-                first, lives, _ = self.gate('m110.plan', frame, [frame], plan_text=plan_text)
-                self.assertEqual(first, 'ok')   # work order 93: a cell that this capture cannot read stays PENDING in the preflight; the veto decides
-                self.assertIn('no confident badge colour in any capture', lives[0])   # no capture read the cell: refused for the right and the wrong plan alike
+        first, lives, _ = self.gate('m110.plan', frame, [frame], plan_text=text)
+        self.assertEqual((first, lives), ('ok', ['ok']))
+        first, lives, _ = self.gate('m110.plan', frame, [frame], plan_text=wrong)
+        self.assertIn('The plan has l at (0, 4) but the rune inside the position brackets is Water (symbol)', first)
 
     def test_a_dim_reference_no_longer_stops_the_reader(self):
         """Review 89 round 2 (M1): cd130.ref.raw (run 3): the node reader stopped on the REFERENCE, 0 badge cells (puzzle_outline_uncertain). Work order 93 (item 5): the reader sees both bracket

@@ -95,6 +95,7 @@ BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye
 BADGE_BOARD_MIN = 20   # work order 89: a board with this many accepted eye-badge cells is a badge board (the ones seen had 28 of 30)
 END_SPILL_RED = 0.03   # work order 96: the share of a neighbour of END that may be red outside the END sparks (the fire hazard has 0.06 and more)
 SHOCKED_MAX = 12   # work order 89: 8 shocked cells were seen (諸神 W2); the limit has headroom
+POSITION_SHIELD_MAX = 0.35   # work order 107: the glass-shield rim score (state_kinds.blessed_score) up to which a `+` inside position brackets is the glow of the bracket (19 W1 captures: 0.07 to 0.20; real shields 0.54 to 1.00)
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
                  'is a plan note, not a solver constraint')
@@ -397,9 +398,7 @@ class PreTouch:
         self.overlay_keep = set(overlay_keep) if overlay_keep else set()
         # Work order 93 (item 5, issue #8): a position-bracket cell on a badge board is judged over ALL captures of this gate. A capture that reads its badge colour with confidence records it
         # here; a capture that cannot (the bracket pulse hides the badge) leaves the cell PENDING in the preflight and is judged in the veto (the capture right before the touch).
-        self.position_colours = {}   # cell -> the set of confident badge colours (letters) that any capture of this gate read there
-        self.position_pending = set()
-        self._final = False
+        self.position_colours = {}   # cell -> the set of confident colours (letters; badge or symbol, work order 107) that any capture of this gate read there
 
     def _rules(self):
         if self.rules is None:
@@ -960,56 +959,83 @@ class PreTouch:
             raise Refused(f'Rune state position at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state='position'))
         if handling != ORDINARY_HANDLING:
             raise Refused(f'Rune state position at {where}: the user answered the handling "{handling}", this check only knows "{ORDINARY_HANDLING}". No touch.')
+        badge_board = bool(self.badge_now or (self.badge_cells and self.badge_cells[0]))   # a board on which eye badges were read in any capture of this gate
         for cell in sorted(cells, key=lambda c: (c[1], c[0])):
             iced = cell in iced_seen(seen)   # an iced rune inside brackets: the reader's `+` is its ice, its colour is read from the visible top
             allowed = r'[A-Za-z]+\+' if iced else ''
-            if self.badge_now or (self.badge_cells and self.badge_cells[0]):
+            if badge_board:
                 # work order 93: on a badge board the reader's label `Badge?Water/Dark` of a bracket cell is the badge reading whose colour vote is not sure (the pulse), not another mark:
-                # the cell is judged below by the colours that the captures of this gate read with confidence.
+                # the cell is judged below by the colours that THIS capture reads with confidence (work order 107: the badge colour or the symbol in the middle of the rune).
                 allowed = f'(?:{allowed})|(?:{BADGE_FLAG})' if allowed else BADGE_FLAG
-                if not any(k.state in ('blessed', 'frozen') and k.confident for k in seen.cells.get(cell, [])):
+                if not any(k.state in ('blessed', 'frozen') and k.confident for k in seen.cells.get(cell, [])) and self._rim_plain(frame, cell):
                     # the glow of the bracket makes the reader's colour mean a `+` (Dark+, gods-night/b m190 and m210 at 5,4) on a rune that the state recogniser does not call a glass shield
-                    # (or frozen); a recognised shield or frozen rune stays another mark and refuses
+                    # (or frozen); a recognised shield or frozen rune stays another mark and refuses. Work order 107: the rim of the cell must also look plain to the shield picture test
+                    # (0.07 to 0.20 on the 19 W1 captures, real shields 0.54 to 1.00): a `+` on a rim that looks like glass is another mark.
                     allowed = f'(?:{allowed})|(?:[A-Za-z]+[+])'
             other = self._other_mark(cell, found, allowed, frame)
             if other:
                 raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} carries another mark ({other}): the answer for position does not cover it. No touch. '
                               + ASK.format(cells=f'{cell[0]},{cell[1]}'))
-            sure = self.badge_now.get(cell)
-            if sure is not None and not iced:
-                known = self.position_colours.setdefault(cell, set())
-                known.add(sure)
-                if len(known) > 1:   # work order 93: two captures read two different colours with confidence: the cell is not what any one capture says
-                    raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} was read as {" and ".join(sorted(badge_kind_word(c) for c in known))} with confidence on different captures of this gate. No touch.')
-            if sure is None and not iced and (self.badge_now or (self.badge_cells and self.badge_cells[0])):   # a board on which badges were read in any capture
+            if iced:
+                self._colour_agrees(frame, cell, iced=True)
+                continue
+            if badge_board:
                 # review 89 round 2 (H1): on a badge board the hue of marks.py is wrong under a bracket (Water read as Light) in some phases, so it must not judge the cell.
-                # Work order 93 (item 5, issue #8): the rule is judged over ALL captures of the gate. The brackets pulse: the same cell reads confidently in one capture and not in the next
-                # (gods-night/b m90 to m210, 地獄級 W1: seven sends that landed under the commander's allowance). The cell passes when the bracket is recognised on THIS capture (it is: this
-                # method runs for it), at least ONE capture of the gate read its badge colour with confidence, NO capture read another colour with confidence, and the plan letter is
-                # that colour. In the preflight a cell that this capture cannot read stays pending (the next capture may read it); the veto, the capture right before the touch, decides.
-                known = self.position_colours.get(cell, set())
-                planned = self.letters.get(cell)
-                if known and planned is not None and planned not in known:
-                    raise Refused(f'The plan has {planned} at {cell} but the rune under the eye badge in the position brackets was read as {" and ".join(sorted(badge_kind_word(c) for c in known))} with confidence. No touch.')
-                if not known:
-                    if self._final:
-                        raise Refused(f'The rune inside the position brackets at {cell[0]},{cell[1]} has no confident badge colour in any capture of this gate (the bracket pulse hides the badge); '
-                                      'the hue reading is not used under a bracket on a badge board. No touch. Capture again; if it repeats: HAND.')
-                    self.position_pending.add(cell)
-                    continue
-                self.position_pending.discard(cell)
-                self._note(f'position bracket cell {cell[0]},{cell[1]}: the badge colour was read with confidence on an earlier capture of this gate ({badge_kind_word(next(iter(known)))}), no capture read another colour, the plan colour agrees; the bracket pulse hides the badge on this capture')
+                # Work order 107 (issue #8): the colour is read on EVERY capture of the gate by the badge colour or by the symbol of the rune (_bracket_colour); the brackets pulse, the symbol does not.
+                self._bracket_colour(frame, cell, self.badge_now.get(cell))
                 continue
-            if sure is not None and not iced:
-                # Work order 89: a badge whose colour the badge reader read with confidence is the colour of the rune. The bracket's glow makes the hue reading of marks.py wrong
-                # on such a cell (諸神 W9 m44: Water read as Light at 5,0), so the plan letter is compared with the badge colour, not with the hue.
-                planned = self.letters.get(cell)
-                if planned is not None and planned != sure:
-                    raise Refused(f'The plan has {planned} at {cell} but the rune under the eye badge in the position brackets is {badge_kind_word(sure)}. No touch.')
-                continue
-            self._colour_agrees(frame, cell, iced=iced)
+            self._symbol_vetoes(frame, cell)
+            self._colour_agrees(frame, cell, iced=False)
         self._note(f'position brackets at {where}: the user answered position (normal); {POSITION_NOTE}')
         return cells
+
+    def _rim_plain(self, frame, cell):
+        """Work order 107: True when the glass-shield picture test (state_kinds.blessed_score of the cell tile) sees no glass at the rim: at most POSITION_SHIELD_MAX."""
+        import state_kinds
+        try:
+            return state_kinds.blessed_score(state_kinds.tile(state_kinds.to_board(frame), *cell)) <= POSITION_SHIELD_MAX
+        except (ValueError, KeyError, IndexError):
+            return False   # a tile that cannot be scored is no proof of a plain rim: the `+` stays another mark
+
+    def _symbol_vetoes(self, frame, cell):
+        """Work order 107: on a board WITHOUT badges the hue judges a bracket cell as before; a CHECKED symbol reading (symbol_runes.read_checked) that names another colour than the plan's refuses
+        it. A symbol that does not read (weak, or the Dark/Heart symmetry cue says no) says nothing here."""
+        import symbol_runes
+        name, sim, margin, _ = symbol_runes.read_checked(frame, *cell)
+        planned = self.letters.get(cell)
+        if name is not None and planned is not None and planned != symbol_runes.NAME_LETTER[name]:
+            raise Refused(f'The plan has {planned} at {cell} but the symbol of the rune inside the position brackets is {name} (similarity {sim:.2f}, margin {margin:.2f}). No touch.')
+
+    def _bracket_colour(self, frame, cell, badge):
+        """Work order 107 (issue #8): the colour of the rune inside yellow position brackets on a BADGE board, read on THIS capture and on every capture of the gate (the reference and the capture
+        before the touch). The hue of marks.py is no source here (the glow of the bracket turns an enhanced Water rune Light: gods-night/b m44). Two sources, each with its own limits:
+        the badge colour (BADGE_CELLS of the reader, `badge`) and the SYMBOL in the middle of the rune (symbol_runes.read_checked: similarity 0.70, margin 0.40, and the symmetry cue for Dark and Heart).
+        The brackets pulse (the badge vote falls under 0.7 in the dim phase: `Badge?Water/Dark`, m150 and m170), the symbol does not (0.89 to 1.00 on all recorded captures of 地獄級 W1).
+        A capture passes the cell when at least one source names a colour, no source names another, the colours of all captures of this gate are the same and the plan letter is that colour.
+        A capture that no source reads is refused (capture again: a raw capture takes about 0.55 s, a png about 1.24 s); nothing is taken from another capture for this one."""
+        import symbol_runes
+        sys.path.insert(0, str(PHONE/'tools'))
+        word = badge_kind_word
+        symbol, sim, margin, why = symbol_runes.read_checked(frame, *cell)
+        symbol = symbol_runes.NAME_LETTER[symbol] if symbol else None
+        sources = {name: letter for name, letter in (('eye badge', badge), ('symbol', symbol)) if letter}
+        where = f'{cell[0]},{cell[1]}'
+        if len(set(sources.values())) > 1:
+            raise Refused(f'The rune inside the position brackets at {where}: the eye badge says {word(badge)} and the symbol in the middle of the rune says {word(symbol)} on this capture. No touch.')
+        if not sources:
+            raise Refused(f'The rune inside the position brackets at {where} has no confident colour on this capture (the badge colour vote is not sure and the symbol reading is '
+                          f'{"too weak" if why == "weak" else "not confirmed by its second cue" if why == "pair" else "missing"}: similarity {sim:.2f}, margin {margin:.2f}); '
+                          'the hue reading is not used under a bracket on a badge board. No touch. Capture again (the brackets pulse); if it repeats: HAND.')
+        letter = next(iter(sources.values()))
+        known = self.position_colours.setdefault(cell, set())
+        known.add(letter)
+        if len(known) > 1:   # work order 93: two captures read two different colours with confidence: the cell is not what any one capture says
+            raise Refused(f'The rune inside the position brackets at {where} was read as {" and ".join(sorted(word(c) for c in known))} with confidence on different captures of this gate. No touch.')
+        planned = self.letters.get(cell)
+        if planned is not None and planned != letter:
+            raise Refused(f'The plan has {planned} at {cell} but the rune inside the position brackets is {word(letter)} ({" and ".join(sorted(sources))}), read with confidence on this capture. No touch.')
+        self._note(f'position bracket cell {where}: {word(letter)} read with confidence on this capture by the {" and the ".join(sorted(sources))} '
+                   + (f'(symbol similarity {sim:.2f}, margin {margin:.2f}) ' if symbol else '') + f'and the plan colour agrees; the bracket pulse is no source of the colour')
 
     def _shield_rule(self, seen):
         """Work order 74: the glass shields of the frame (state blessed, one state) are accepted only with the user's answer and a plan that
@@ -1371,7 +1397,6 @@ class PreTouch:
 
     def veto(self, live):
         """Inside the capture-age window: one reader run; a heavy answer lookup only if the live frame differs."""
-        self._final = True   # work order 93: the capture right before the touch decides what the preflight left pending (position brackets on a badge board)
         self._buoy(live)
         self._board_state(live)
         cells = self.known_marks(live, self.inspector(live) or [])

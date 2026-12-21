@@ -3,8 +3,10 @@
 Replay-proven on the recorded frames of the main folder (gods-night/b, read only; skipped when they are not there): the seven sends m90, m110, m130, m150, m170, m190, m210 of
 2026-12-15 and 2026-12-16 (the same board every time: columns Water Water Heart Heart Heart Dark after 士道's cast, eye badges on columns 0, 1 and 5, brackets at 0,4 and 5,4). Each
 send is replayed with its reference capture (cdN.ref.raw) and every live gate capture that the run kept (drag-gate-*.raw, named in actions.log).
-Result: five of the seven pass (m90, m110, m130, m190, m210); m150 (4 captures) and m170 (3 captures) do NOT: in no capture of them the badge colour of 0,4 is read with confidence
-(the reader: `Badge?Water/Dark`), so the rule 'at least one capture reads it with confidence' cannot pass them. They still need a fresh capture (the pulse changes it) or the hand-off.
+Result of work order 93: five of the seven pass (m90, m110, m130, m190, m210); m150 (4 captures) and m170 (3 captures) did NOT: in no capture of them the badge colour of 0,4 is read with
+confidence (the reader: `Badge?Water/Dark`), so the rule 'at least one capture reads it with confidence' could not pass them.
+WORK ORDER 107 (issue #8) replaced that rule: the colour is read on EVERY capture, by the badge colour or by the symbol of the rune (test_wo107_position.py, test_wo107_replay.py); all seven
+sends pass now, and the tests of this file that encoded the old rule (an earlier capture speaks for a later one, m150 and m170 stay refused) now say the new one.
 NOT proven here: a live move through the tool path (all seven landed under the commander's allowance).
 """
 import os
@@ -80,14 +82,14 @@ class W1Replay(unittest.TestCase):
                 self.assertEqual((first, set(lives)), ('ok', {'ok'}), (first, lives))
                 self.assertGreaterEqual(len(lives), 1)
 
-    def test_m150_and_m170_stay_refused_no_capture_reads_the_cell_with_confidence(self):
+    def test_m150_and_m170_pass_since_work_order_107_the_symbol_reads_the_cell(self):
+        """Work order 93: refused (no capture reads the badge of 0,4 with confidence: `Badge?Water/Dark`). Work order 107: the symbol in the middle of the rune is read on every capture."""
         for move in ('m150', 'm170'):
             with self.subTest(move):
-                first, lives, _ = self.replay(move)
-                self.assertEqual(first, 'ok')   # the preflight leaves the cell pending
+                first, lives, pre = self.replay(move)
+                self.assertEqual((first, set(lives)), ('ok', {'ok'}), (first, lives))
                 self.assertTrue(lives)
-                for text in lives:
-                    self.assertIn('no confident badge colour in any capture of this gate', text)
+                self.assertTrue(any('read with confidence on this capture' in n for n in pre.notes))
 
     def test_a_wrong_plan_letter_at_a_bracket_cell_is_refused_on_every_capture(self):
         for move in ('m90', 'm130'):
@@ -120,9 +122,10 @@ Badges = namedtuple('Badges', 'accepted refused unsure')
 
 
 class AcrossCaptures(unittest.TestCase):
-    """PreTouch._position with an injected badge reader: the rule over several captures (no frame is read)."""
+    """PreTouch._position with an injected badge reader: the rule over several captures (no frame is read: black frames, so the symbol reads nothing here; test_wo107_position.py
+    has the symbol on the real crops). Work order 107: every capture must read the cell by itself; what an earlier capture read only has to AGREE."""
 
-    def gate(self, readings, letters, final_at=None):
+    def gate(self, readings, letters):
         """READINGS: one dict {cell: letter or None} per capture; the badge reader gives the confident ones. Returns the result of each capture ('ok' or the refusal)."""
         frames = iter(readings)
         pre = special_cells.PreTouch(None, review=Path('.'), plan_text='', badger=lambda frame: Badges({c: v for c, v in next(frames).items() if v}, {}, {}))
@@ -135,7 +138,6 @@ class AcrossCaptures(unittest.TestCase):
             noentry = locked = {}
         readings = [{**reading, (1, 4): 'w', (2, 4): 'h'} for reading in readings]   # the other cells of the board read as eye badges (it is a badge board)
         for i, reading in enumerate(readings):
-            pre._final = i == len(readings) - 1 if final_at is None else i >= final_at
             pre.badge_now = {c: v for c, v in reading.items() if v}
             pre.badge_cells = ({c: v for c, v in readings[0].items() if v}, set())
             pre._flagged = [(0, 4, 'Badge?Water/Dark')]
@@ -147,22 +149,29 @@ class AcrossCaptures(unittest.TestCase):
                 results.append(str(refusal))
         return results, pre
 
-    def test_read_once_confident_then_unreadable_passes_when_the_plan_agrees(self):
-        results, pre = self.gate([{(0, 4): 'w'}, {(0, 4): None}], {(0, 4): 'w'})
+    def test_read_on_both_captures_passes_when_the_plan_agrees(self):
+        results, pre = self.gate([{(0, 4): 'w'}, {(0, 4): 'w'}], {(0, 4): 'w'})
         self.assertEqual(results, ['ok', 'ok'])
-        self.assertTrue(any('read with confidence on an earlier capture' in n for n in pre.notes))
+        self.assertTrue(any('read with confidence on this capture' in n for n in pre.notes))
 
-    def test_unreadable_first_then_confident_passes(self):
-        results, _ = self.gate([{(0, 4): None}, {(0, 4): 'w'}], {(0, 4): 'w'})
-        self.assertEqual(results, ['ok', 'ok'])   # pending in the preflight, read in the veto
-
-    def test_never_confident_is_refused_by_the_last_capture(self):
-        results, _ = self.gate([{(0, 4): None}, {(0, 4): None}], {(0, 4): 'w'})
+    def test_a_capture_that_reads_nothing_is_refused_although_an_earlier_one_read_the_cell(self):
+        """Work order 93 let the earlier capture speak for it (pending, then decided by the veto); work order 107 asks both captures."""
+        results, _ = self.gate([{(0, 4): 'w'}, {(0, 4): None}], {(0, 4): 'w'})
         self.assertEqual(results[0], 'ok')
-        self.assertIn('no confident badge colour in any capture', results[1])
+        self.assertIn('no confident colour on this capture', results[1])
+
+    def test_unreadable_first_is_refused_at_once_not_left_pending(self):
+        results, _ = self.gate([{(0, 4): None}, {(0, 4): 'w'}], {(0, 4): 'w'})
+        self.assertIn('no confident colour on this capture', results[0])
+        self.assertEqual(results[1], 'ok')
+
+    def test_never_confident_is_refused_on_both(self):
+        results, _ = self.gate([{(0, 4): None}, {(0, 4): None}], {(0, 4): 'w'})
+        self.assertIn('no confident colour on this capture', results[0])
+        self.assertIn('no confident colour on this capture', results[1])
 
     def test_a_wrong_plan_letter_is_refused_when_a_capture_read_the_colour(self):
-        results, _ = self.gate([{(0, 4): 'w'}, {(0, 4): None}], {(0, 4): 'f'})
+        results, _ = self.gate([{(0, 4): 'w'}, {(0, 4): 'w'}], {(0, 4): 'f'})
         self.assertIn('The plan has f', results[0])
 
     def test_two_captures_with_two_confident_colours_are_refused(self):

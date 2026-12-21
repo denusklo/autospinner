@@ -1,6 +1,7 @@
 """Offline tests of learn.py (answer -> imported -> candidate fit -> promote/rollback, conflicts) and its callers.
 Everything runs in a temporary datasets folder with a synthetic model and benchmark. No device, no network."""
 from http.client import HTTPConnection
+import io
 import json
 from pathlib import Path
 import re
@@ -32,6 +33,8 @@ from rune_data import cells, digest
 from train_cell_classifier import features
 
 TIMEOUT = 60
+REAL_POPEN = subprocess.Popen   # work order 109: the real class, before any test patches it
+CHILD_WAIT = 120.0              # seconds a test waits for a process that it started (a background fit) before it ends that process through its own handle
 
 
 def remove_tree(path, attempts=40, delay=0.25):
@@ -56,6 +59,26 @@ def remove_tree(path, attempts=40, delay=0.25):
     return not path.exists()
 
 
+def wait_for_children(procs, limit=CHILD_WAIT):
+    """Work order 109 (issue #72, review 106): wait for every process that the test started (the background fit of learn.py) BEFORE the temp folder is removed.
+    pane_answer.save(..., run_learn=True) starts `learn.py _fit` with a 5 s wait; on a busy machine the fit needs longer and keeps running after the test: the cleanup then
+    removed the folder under it (WinError 32 on model.npz) and the fit made `<folder>/cells/models` again afterwards. A process that is still running after `limit` seconds is
+    ended through its own Popen handle (never by a number or a name) and named on stderr. Returns the processes that had to be ended."""
+    ended = []
+    for proc in procs:
+        try:
+            proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            ended.append(proc)
+            try:
+                proc.kill()
+                proc.wait(timeout=30)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            print(f'WARNING test_learn: a process of the test ran longer than {limit:g} s and was ended through its handle', file=sys.stderr)
+    return ended
+
+
 class cv2_image:
     """Context manager: the decoded image of a PNG file."""
     def __init__(self, path): self.path = path
@@ -70,8 +93,20 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         self.data = Path(tempfile.mkdtemp())
-        self.addCleanup(remove_tree, self.data)
+        self.addCleanup(remove_tree, self.data)   # cleanups run last in, first out: the wait below is registered after this line, so it runs BEFORE the removal
         self.assertTrue(self.data.is_dir())
+        # work order 109: every process that a test starts through subprocess.Popen (the background fit of learn.py) is remembered and waited for before the folder goes
+        self.started = []
+        started = self.started
+
+        class Tracked(REAL_POPEN):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                started.append(self)
+        tracking = patch.object(subprocess, 'Popen', Tracked)
+        tracking.start()
+        self.addCleanup(tracking.stop)
+        self.addCleanup(lambda: wait_for_children(self.started))
         # pane_answer.prepare keeps its example crops in <temp folder>/ask-user-states-<hash of the review path> (live behaviour, unchanged);
         # a test that asked made one such folder per test in the real temp folder (5,000 of them). Here the temp folder is the test folder.
         gettemp = patch.object(tempfile, 'gettempdir', return_value=str(self.data))
@@ -828,6 +863,58 @@ class HeldFile(unittest.TestCase):
         folder = calls[0]
         self.assertIn(('removed', folder), calls)
         self.assertFalse(folder.exists())
+
+
+class BackgroundFit(unittest.TestCase):
+    """Work order 109 (issue #72, review 106 Low 1): a test waits for the processes that it started before its temp folder is removed."""
+
+    def test_a_process_that_the_test_started_is_waited_for_before_the_folder_is_removed(self):
+        # stands for the background fit of learn.py: it needs a moment, then makes a folder below the test folder (the fit made `cells/models` again after the cleanup)
+        script = 'import sys, time; time.sleep(1.5); import os; os.makedirs(os.path.join(sys.argv[1], "cells", "models2"), exist_ok=True)'
+        seen = []
+        outer = []
+
+        class Probe(Base):
+            def test_probe(self):
+                outer.append(self)
+                self.assertTrue(issubclass(subprocess.Popen, REAL_POPEN) and subprocess.Popen is not REAL_POPEN, 'Popen is tracked while a test of the base runs')
+                subprocess.Popen([sys.executable, '-B', '-c', script, str(self.data)])   # the test ends while this runs
+
+        real = remove_tree
+
+        def spy(path, *args, **kwargs):
+            probe = outer[0]
+            seen.append(([proc.poll() for proc in probe.started], (Path(path) / 'cells' / 'models2').exists()))
+            return real(path, *args, **kwargs)
+        with patch.object(sys.modules[__name__], 'remove_tree', spy):
+            result = unittest.TextTestRunner(stream=io.StringIO()).run(unittest.defaultTestLoader.loadTestsFromTestCase(Probe))
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+        self.assertEqual(len(seen), 1)
+        codes, made = seen[0]
+        self.assertEqual(len(codes), 1)
+        self.assertEqual(codes, [0], 'the process had ended (exit 0) when the folder was removed: the cleanup waited for it')
+        self.assertTrue(made, 'its folder was made before the removal, so the removal did not run under it and nothing was made again after it')
+        self.assertFalse(outer[0].data.exists())
+        self.assertIs(subprocess.Popen, REAL_POPEN, 'the patch is undone after the test')
+
+    def test_a_process_that_runs_out_of_the_limit_is_ended_through_its_own_handle_and_named(self):
+        proc = REAL_POPEN([sys.executable, '-B', '-c', 'import time; time.sleep(120)'])
+        try:
+            with patch.object(sys, 'stderr', new=io.StringIO()) as err:
+                ended = wait_for_children([proc], limit=0.2)
+            self.assertEqual(ended, [proc])
+            self.assertIsNotNone(proc.poll(), 'ended through proc.kill(), the handle that this test holds')
+            self.assertIn('ended through its handle', err.getvalue())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+    def test_a_process_that_ended_in_time_is_not_reported(self):
+        proc = REAL_POPEN([sys.executable, '-B', '-c', 'pass'])
+        self.assertEqual(wait_for_children([proc]), [])
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(wait_for_children([]), [])
 
 
 if __name__ == '__main__':

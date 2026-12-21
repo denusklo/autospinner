@@ -73,7 +73,12 @@ const REFUSED = [
   "ps -W | grep node | awk '{print $1}' | while read p; do taskkill //PID $p //F; done",
   "wmic process where \"name='node.exe'\" get processid | xargs -n1 taskkill /F /PID",
   'npx fkill-cli node',
-  "python -c \"import os,subprocess; [os.kill(int(l.split()[1]),9) for l in subprocess.check_output('tasklist').decode().splitlines() if 'node' in l]\""
+  "python -c \"import os,subprocess; [os.kill(int(l.split()[1]),9) for l in subprocess.check_output('tasklist').decode().splitlines() if 'node' in l]\"",
+  // review 109 L6: same class, still passed before
+  'tasklist /FO CSV | ConvertFrom-Csv | % { Stop-Process -Id $_.PID }',
+  'tasklist | ForEach-Object { taskkill /PID 1 }',
+  'for /f "tokens=2" %a in (\'tasklist\') do taskkill /PID %a /F',
+  "python -c \"import subprocess; subprocess.run(['taskkill','/F','/IM','node.exe'])\""
 ];
 
 const ALLOWED = [
@@ -110,7 +115,13 @@ const ALLOWED = [
   "wmic process where \"name='node.exe'\" get processid",
   'kill $(cat child.pid)',
   'npx fkill-cli 1234',
-  'python -c "import os; os.kill(1234, 9)"'
+  'python -c "import os; os.kill(1234, 9)"',
+  // review 109 L6: look first and kill by number in ONE command with a word that only looks like a loop or a list
+  'echo "$(ps -p 1234 -o args=)"; kill 1234',
+  'ps -ef | grep run-tests; kill 1234; while kill -0 1234 2>/dev/null; do sleep 1; done',
+  'tasklist | grep node; echo "wait for the end"; taskkill //PID 1234 //F',
+  "python -c \"import subprocess; subprocess.run(['taskkill','/PID','1234','/F'])\"",
+  'for /f %a in (pids.txt) do taskkill /PID %a /F'
 ];
 
 let failures = 0;

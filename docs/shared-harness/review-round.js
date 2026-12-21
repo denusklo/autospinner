@@ -18,6 +18,13 @@ Usage:   node docs/shared-harness/review-round.js ORDER REVIEWER-PANE ROUND --mo
                   --poll-seconds N (default 15)
                   --wait-only         do not start anything: wait for the pane that is already reviewing (after a `STILL RUNNING`), then read the verdict
                   --allow-dirty       do not refuse a worktree with changed tracked files
+                  --accept-existing   with --wait-only: read the findings file also when the pane was never seen working (it may hold an EARLIER round: you decide)
+Pane checks (review 109, fixed, no allow list): before ANY input the run reads `herdr pane get` (three tries; a failure is a refusal, never "free") and refuses unless the pane is in
+         the caller's workspace (HERDR_WORKSPACE_ID), is not the caller's own pane (HERDR_PANE_ID), holds no agent or a pi agent that is idle or done (not working, not blocked: a
+         blocked pane has an open dialog; an agent that is not pi is never touched), and has the repository main folder or --worktree as its cwd. It prints what it checked.
+Footer (review 109, M2): the model and the level must be in the footer in FULL. pi cuts the right side of the footer in a narrow pane with no mark: a cut text is `not readable`.
+         At the start that refuses (the brief is withheld; the text says the minimum pane width). At the end a footer that is not readable prints the verdict line with `reviewer
+         model NOT verified at the end` and exits 8. `(auto)` is never read as a provider. Use a reviewer pane of 100 columns or more.
 Rounds:  round 1 says nothing about an earlier file. Round N (N above 1) names the KEPT copy of round N-1: the findings file of the previous round is moved to NAME-r<N-1>.md
          beside it (it is never overwritten or deleted: a different copy that is already there refuses the run). Round 1 refuses when a findings file already exists. Round N refuses
          when neither the findings file nor the kept copy of round N-1 exists. The findings path is free of old content before the reviewer starts, so an old verdict can never be printed.
@@ -25,8 +32,9 @@ Verdict: the LAST line that starts with `VERDICT: ACCEPT` or `VERDICT: REJECT` (
          A file without such a line is refused (exit 4). ACCEPT with a Critical or High count above 0 is flagged.
 Exit:    0 a verdict was printed (the LAST line of the output is the verdict line)   2 refused before anything started (arguments, commit, files, pane busy)
          3 STILL RUNNING at the limit (no verdict)   4 the reviewer stopped without a findings file or without a verdict line   5 the reviewer pane is blocked (it waits for input)
-         6 the reviewer did not start, or the model in the footer is not the model that was asked for   7 the footer at the end shows another model than at the start
-Herdr:   every call goes through herdr() (one function); tests replace it with a fake (test-review-round.js). Calls: `agent get`, `agent read`, `agent prompt` and `pane run`,
+         6 the reviewer did not start, or the model in the footer is not the model that was asked for (or not readable)   7 the footer at the end shows another model than asked
+         8 a verdict line was printed but the model could NOT be verified at the end (footer not readable)
+Herdr:   every call goes through herdr() (one function); tests replace it with a fake (test-review-round.js). Calls: `pane get`, `agent get`, `agent read`, `agent prompt` and `pane run`,
          always with the reviewer pane. A reviewer session that is idle is ended with `/quit` first (a working one refuses the run).
 */
 'use strict';
@@ -49,11 +57,13 @@ const realDeps = () => ({
   now: () => Date.now(),
   log: line => console.log(line),
   warn: line => console.error(line),
+  env: process.env,
 });
 
 // ---- verdict ---------------------------------------------------------------------------------------------------------------------------------
 // A verdict line starts the line (bold markers allowed). Blockquotes, code spans and text before the word do not count.
-const VERDICT_LINE = /^\s*(?:\*\*)?VERDICT:\s*(ACCEPT|REJECT)\b(.*?)(?:\*\*)?\s*$/;
+// After the word only a space, bold markers or the end of the line (the format line `ACCEPT|REJECT C<n>/...` of a brief is not a verdict: round 1 review, L3).
+const VERDICT_LINE = /^\s*(?:\*\*)?VERDICT:\s*(ACCEPT|REJECT)(?=\s|\*|$)(.*?)(?:\*\*)?\s*$/;
 const COUNTS = /^\s*C?(\d+)\/H?(\d+)\/M?(\d+)\/L?(\d+)\b/;
 
 function parseVerdict(text) {
@@ -72,25 +82,63 @@ function parseVerdict(text) {
 }
 
 // ---- footer of the pi pane -----------------------------------------------------------------------------------------------------------------
-// `... 20.5%/1.0M (auto)  (anthropic) claude-sonnet-5-5 • high` : context use / window, then (provider) model, then the thinking level when the model has one.
-const FOOTER = /(\d+(?:\.\d+)?)%\/([\d.]+[KMkm])\b.*?\(([\w.-]+)\)\s+([^\s(]\S*)(?:\s+[•·]\s+(\w+))?\s*$/;
+// pi draws:  STATS  (padding)  [(provider) ]MODEL[ • LEVEL]    with STATS = `... 20.5%/1.0M (auto)`. `(auto)` is the auto-compaction mark, NEVER a provider. In a narrow pane pi
+// drops `(provider)` first and then CUTS the right side with no mark (`claude-fa`, `• hig`); a stats part that is too wide is cut with `...`. A cut text is "not readable",
+// never a different model: judgeFooter() accepts only the full model text and the full level. A level of `off` is drawn `• thinking off`.
+const FOOTER_CONTEXT = /(?:^|\s)(\d+(?:\.\d+)?)%\/([\d.]+[KMkm])(?=\s|$)/;
 
 function parseFooter(screen) {
   const lines = String(screen).split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
-    const m = FOOTER.exec(lines[i].replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd());
-    if (m) return { percent: Number(m[1]), window: m[2], provider: m[3], model: m[4], thinking: m[5] || null, line: lines[i].trim() };
+    const clean = lines[i].replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd();
+    const m = FOOTER_CONTEXT.exec(clean);
+    if (!m) continue;
+    let tail = clean.slice(m.index + m[0].length).replace(/^\s*\(auto\)/, '').trim();
+    let provider = null;
+    const pm = /^\(([\w.-]+)\)\s+(.*)$/.exec(tail);
+    if (pm && pm[1] !== 'auto') { provider = pm[1]; tail = pm[2]; }
+    const mm = /^([^\s(]\S*)(.*)$/.exec(tail);
+    const model = mm ? mm[1] : null;
+    const bm = mm ? /^\s*[•·](.*)$/.exec(mm[2]) : null;
+    const level = bm ? bm[1].trim().replace(/^thinking\b\s*/, '') : null;
+    return { percent: Number(m[1]), window: m[2], provider, model, bullet: Boolean(bm), thinking: level, line: lines[i].trim() };
   }
   return null;
 }
 
-function sameModel(footer, asked) {
-  return footer.model === asked || `${footer.provider}/${footer.model}` === asked;
+// { state: 'ok' | 'unreadable' | 'mismatch', reason }. The model must be the full asked text; a proper prefix of it is a cut (unreadable); anything else is another model.
+// The level must be shown in full when a level was asked (a model without levels shows none: ask --thinking off for it). The provider is checked only when it is drawn.
+function judgeFooter(footer, askedModel, askedThinking) {
+  if (!footer || !footer.model) return { state: 'unreadable', reason: 'the footer shows no model text (the pane is too narrow, or no pi session is drawn)' };
+  const bare = askedModel.split('/').pop();
+  const askedProvider = askedModel.includes('/') ? askedModel.slice(0, askedModel.lastIndexOf('/')) : null;
+  if (footer.model !== bare) {
+    if (bare.startsWith(footer.model)) return { state: 'unreadable', reason: `the model text is cut (\`${footer.model}\`)` };
+    return { state: 'mismatch', reason: `runs model ${footer.provider ? `${footer.provider}/` : ''}${footer.model}, not the asked model ${askedModel}` };
+  }
+  if (askedProvider && footer.provider && footer.provider !== askedProvider) return { state: 'mismatch', reason: `runs provider ${footer.provider}, not ${askedProvider}` };
+  if (!footer.bullet) {
+    if (askedThinking === 'off') return { state: 'ok', reason: 'no level drawn (a model without levels)' };
+    return { state: 'unreadable', reason: `no thinking level is drawn (cut, or a model without levels: then ask --thinking off); ${askedThinking} cannot be verified` };
+  }
+  const level = footer.thinking;
+  if (level === askedThinking) return { state: 'ok', reason: '' };
+  if (level === '' || askedThinking.startsWith(level) || 'thinking'.startsWith(level)) return { state: 'unreadable', reason: `the thinking level is cut (\`${level}\`)` };
+  return { state: 'mismatch', reason: `shows thinking level ${level}, not ${askedThinking}` };
+}
+
+// About the narrowest pane in which a USED session still shows the full model and level (the stats text of a used session is about 55 characters; pi drops (provider) first).
+function minPaneWidth(model, thinking) {
+  return 55 + 2 + model.split('/').pop().length + 3 + thinking.length + 2;
+}
+
+function describeFooter(footer) {
+  return `${footer.provider ? `${footer.provider}/` : ''}${footer.model}${footer.bullet ? ` • ${footer.thinking}` : ''}`;
 }
 
 // ---- arguments ---------------------------------------------------------------------------------------------------------------------------------
 const VALUE_OPTIONS = ['model', 'brief', 'findings', 'worktree', 'expect-commit', 'thinking', 'provider', 'report', 'max-minutes', 'start-grace-seconds', 'poll-seconds'];
-const FLAG_OPTIONS = ['wait-only', 'allow-dirty'];
+const FLAG_OPTIONS = ['wait-only', 'allow-dirty', 'accept-existing'];
 
 function parseArgs(argv) {
   const out = { positional: [], opts: {}, flags: new Set(), errors: [] };
@@ -193,7 +241,7 @@ function buildPrompt({ order, round, brief, findings, worktree, commit, kept, re
     parts.push(`Also read ${kept} (the findings of round ${round - 1})${report ? ` and the latest 'Work order ${order}' sections of ${report}` : ''}, and verify that each finding of that round is fixed.`);
   }
   parts.push(`Write your findings to exactly ${findings}: a table (Severity, Place, Finding, Proof), your model name, and as the LAST line \`VERDICT: ACCEPT|REJECT C<n>/H<n>/M<n>/L<n>\`.`);
-  parts.push('Rate by real-world impact. Start no process by name pattern; do not change files other than the findings file.');
+  parts.push('Rate by real-world impact. Never end a process by image name or by a pattern; do not change files other than the findings file.');
   return parts.join(' ');
 }
 
@@ -206,6 +254,62 @@ function agentState(deps, pane) {
     return { ok: true, status: agent.agent_status, agent: agent.agent };
   } catch (error) { return { ok: false, status: null, error: `unreadable reply: ${error.message}` }; }
 }
+
+// `pane get` answers for every pane (also one with no agent): { pane_id, workspace_id, agent?, agent_status, cwd }. Three tries; a failure is a refusal, never "free".
+function paneInfo(deps, pane) {
+  let error = 'no answer';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const done = deps.herdr(['pane', 'get', pane]);
+    if (done.status === 0) {
+      try {
+        const info = JSON.parse(done.stdout).result.pane;
+        if (info && info.pane_id) return { ok: true, pane: info };
+        error = 'the reply holds no pane';
+      } catch (e) { error = `unreadable reply: ${e.message}`; }
+    } else error = (done.stderr || done.stdout).trim().slice(0, 200) || `exit ${done.status}`;
+    if (attempt < 3) deps.sleep(1000);
+  }
+  return { ok: false, error };
+}
+
+const normPath = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+// The main folder of the repository of a worktree (the parent of the common git dir); null when git cannot say.
+function mainFolderOf(worktree) {
+  const done = git(worktree, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  return done.status === 0 && done.stdout ? path.dirname(path.resolve(done.stdout)) : null;
+}
+
+// Fixed checks before ANY input to a pane (review 109, M1). Returns { error, lines }. `input` false (--wait-only): only the identity checks, nothing is sent.
+function checkPane(deps, pane, { worktree, input }) {
+  const env = deps.env || process.env;
+  const lines = [];
+  const myWorkspace = env.HERDR_WORKSPACE_ID;
+  const myPane = env.HERDR_PANE_ID;
+  if (!myWorkspace || !myPane) return { error: 'HERDR_WORKSPACE_ID and HERDR_PANE_ID are not set: run this from a pane of Herdr, so that the workspace and your own pane can be checked. Nothing was sent' };
+  if (String(pane).toLowerCase() === String(myPane).toLowerCase()) return { error: `${pane} is YOUR OWN pane (HERDR_PANE_ID). Nothing was sent` };
+  lines.push(`not the caller's own pane (${myPane})`);
+  const got = paneInfo(deps, pane);
+  if (!got.ok) return { error: `\`herdr pane get ${pane}\` failed 3 times (${got.error}): the pane is not used as a free pane. Nothing was sent` };
+  const info = got.pane;
+  if (String(info.pane_id).toLowerCase() !== String(pane).toLowerCase()) return { error: `herdr answered for the pane ${info.pane_id}, not ${pane}. Nothing was sent` };
+  if (info.workspace_id !== myWorkspace) return { error: `the pane ${pane} is in the workspace ${info.workspace_id}, the caller is in ${myWorkspace}. Nothing was sent` };
+  lines.push(`workspace ${info.workspace_id} = the caller's workspace`);
+  if (!input) return { lines, info };
+  if (info.agent && info.agent !== 'pi') return { error: `the pane ${pane} holds an agent that is not pi (${info.agent}): its session is never ended or typed into. Nothing was sent` };
+  if (info.agent === 'pi') {
+    if (info.agent_status === 'working') return { error: `the reviewer pane ${pane} is working: it is not started over (end it yourself, or use --wait-only to wait for it). Nothing was sent` };
+    if (info.agent_status === 'blocked') return { error: `the pane ${pane} is blocked (a dialog is open: text typed now would go into it). Nothing was sent` };
+    if (info.agent_status !== 'idle' && info.agent_status !== 'done') return { error: `the pi session in the pane ${pane} is in the state ${info.agent_status}, not idle or done. Nothing was sent` };
+    lines.push(`agent pi, state ${info.agent_status}`);
+  } else lines.push('no agent in the pane (a plain shell)');
+  const allowed = [worktree, mainFolderOf(worktree)].filter(Boolean).map(normPath);
+  if (!allowed.includes(normPath(info.cwd))) return { error: `the cwd of the pane ${pane} is ${info.cwd}, not the repository main folder or the --worktree (${allowed.join(' or ')}): pi would not load the project instructions there, and the pane may belong to something else. Nothing was sent` };
+  lines.push(`cwd ${info.cwd} = ${normPath(info.cwd) === normPath(worktree) ? '--worktree' : 'the repository main folder'}`);
+  return { lines, info };
+}
+
+function shellQuote(p) { return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`; }
 
 function screen(deps, pane, lines = 40) {
   const done = deps.herdr(['agent', 'read', pane, '--source', 'visible', '--lines', String(lines)]);
@@ -246,48 +350,58 @@ function run(argv, deps = realDeps()) {
     // 2. the files, checked without a change (a refusal here touches nothing)
     const plan = planRoundFiles(findings, round);
     if (plan.error) return refuse(plan.error);
-    // 3. the pane must be free
-    const before = agentState(deps, pane);
-    if (before.ok && before.status === 'working') return refuse(`the reviewer pane ${pane} is working: it is not started over (end it yourself, or use --wait-only to wait for it)`);
+    // 3. the pane: fixed checks before ANY input (workspace, own pane, agent, state, cwd; a failed read is a refusal)
+    const checked = checkPane(deps, pane, { worktree, input: true });
+    if (checked.error) return refuse(checked.error);
+    deps.log(`pane checks passed for ${pane}: ${checked.lines.join('; ')}`);
+    const before = checked.info;
     // 4. the findings path is made free of old content (kept copy), so that no old verdict can be read
     applyRoundFiles(plan);
     kept = plan.kept;
     if (kept) deps.log(`round ${round}: the findings of round ${round - 1} are kept in ${kept}; ${findings} is free for the new reviewer`);
+    const untracked = git(worktree, ['status', '--porcelain', '--untracked-files=normal']).stdout.split('\n').filter(line => line.startsWith('??'));
+    if (untracked.length) deps.log(`NOTE: ${untracked.length} untracked file(s) in the worktree are NOT in the commit (the reviewer can read them): ${untracked.slice(0, 5).map(line => line.slice(3)).join(', ')}`);
     // 5. a fresh session with the asked model
-    if (before.ok && before.agent && before.status && before.status !== 'unknown') {
+    if (before.agent === 'pi') {
       deps.herdr(['agent', 'prompt', pane, '/quit']);
       let ended = false;
       for (let i = 0; i < 10 && !ended; i++) {
         deps.sleep(2000);
-        const now = agentState(deps, pane);
-        ended = !now.ok || !now.agent || now.agent !== 'pi' || now.status === 'unknown';
+        const now = paneInfo(deps, pane);
+        ended = now.ok && !now.pane.agent;
       }
-      if (!ended) return refuse(`the old session of the pane ${pane} did not end after /quit: the new session is not started into it`, 6);
+      if (!ended) return refuse(`the old session of the pane ${pane} did not end after /quit (or the pane could not be read): the new session is not started into it`, 6);
     }
     const command = `pi --provider ${provider} --model ${model} --thinking ${thinking}`;
     deps.log(`starting the reviewer in ${pane}: ${command}`);
     const started = deps.herdr(['pane', 'run', pane, command]);
     if (started.status !== 0) return refuse(`herdr could not run the command in the pane ${pane}: ${(started.stderr || started.stdout).trim().slice(0, 200)}`, 6);
     let footer = null;
+    let judged = null;
     const startDeadline = deps.now() + 90000;
     while (deps.now() < startDeadline) {
       deps.sleep(3000);
       footer = parseFooter(screen(deps, pane, 30));
-      if (footer) break;
+      judged = judgeFooter(footer, model, thinking);
+      if (judged.state === 'ok' && footer.percent === 0) break;
+      judged = judged.state === 'ok' ? { state: 'stale', reason: `the session is not fresh (context ${footer.percent}%, not 0.0%)` } : judged;
     }
     if (!footer) return refuse(`the reviewer did not start: no footer of a pi session in the pane ${pane} within 90 s. No verdict (an earlier verdict is not read)`, 6);
-    if (!sameModel(footer, model)) return refuse(`the pane ${pane} runs model ${footer.provider}/${footer.model}, not the asked model ${model}. The brief was NOT sent`, 6);
-    if (footer.percent !== 0) return refuse(`the session in the pane ${pane} is not fresh (context ${footer.percent}%, not 0.0%). The brief was NOT sent`, 6);
-    if (footer.thinking && footer.thinking !== thinking) return refuse(`the pane ${pane} shows thinking level ${footer.thinking}, not ${thinking}. The brief was NOT sent`, 6);
-    deps.log(`REVIEWER MODEL verified in the pane footer: ${footer.provider}/${footer.model}${footer.thinking ? ` • ${footer.thinking}` : ''}, context ${footer.percent.toFixed(1)}%/${footer.window} (fresh session)`);
+    if (judged.state === 'unreadable') return refuse(`the footer of the pane ${pane} is not readable enough to verify the model and the level (${judged.reason}; line: ${footer.line}). The brief was NOT sent. Make the pane at least ${minPaneWidth(model, thinking)} columns wide and run again`, 6);
+    if (judged.state === 'mismatch') return refuse(`the pane ${pane} ${judged.reason}. The brief was NOT sent`, 6);
+    if (judged.state === 'stale') return refuse(`the pane ${pane}: ${judged.reason}. The brief was NOT sent`, 6);
+    deps.log(`REVIEWER MODEL verified in the pane footer: ${describeFooter(footer)}${footer.provider ? '' : ' (provider not drawn in this width)'}, context ${footer.percent.toFixed(1)}%/${footer.window} (fresh session)`);
     const sent = deps.herdr(['agent', 'prompt', pane, buildPrompt({ order, round, brief, findings, worktree, commit, kept, report: o.report ? path.resolve(o.report) : null })]);
     if (sent.status !== 0) return refuse(`herdr could not send the brief to ${pane}: ${(sent.stderr || sent.stdout).trim().slice(0, 200)}`, 6);
     deps.log(`brief sent (round ${round}, commit ${commit.slice(0, 12)}); waiting: limit ${maxMs / 60000} min, poll ${pollMs / 1000} s`);
   } else {
+    const checked = checkPane(deps, pane, { worktree, input: false });
+    if (checked.error) return refuse(`--wait-only: ${checked.error}`);
+    deps.log(`pane checks passed for ${pane} (nothing is sent in --wait-only): ${checked.lines.join('; ')}`);
     const footer = parseFooter(screen(deps, pane, 30));
-    if (!footer) return refuse(`--wait-only: the pane ${pane} shows no pi session`, 6);
-    if (!sameModel(footer, model)) return refuse(`--wait-only: the pane ${pane} runs model ${footer.provider}/${footer.model}, not ${model}`, 6);
-    deps.log(`--wait-only: waiting for the session in ${pane} (model ${footer.provider}/${footer.model}${footer.thinking ? ` • ${footer.thinking}` : ''})`);
+    const judged = judgeFooter(footer, model, thinking);
+    if (judged.state !== 'ok') return refuse(`--wait-only: the pane ${pane} ${judged.state === 'mismatch' ? judged.reason : `is not readable enough to verify the model (${judged.reason}); make it at least ${minPaneWidth(model, thinking)} columns wide`}`, 6);
+    deps.log(`--wait-only: waiting for the session in ${pane} (model ${describeFooter(footer)})`);
   }
 
   // ---- wait ----
@@ -296,6 +410,7 @@ function run(argv, deps = realDeps()) {
   let seenWorking = false;
   let calm = 0;
   let lost = 0;
+  let unknownRuns = 0;
   let last = 'no state read';
   while (true) {
     const state = agentState(deps, pane);
@@ -306,18 +421,19 @@ function run(argv, deps = realDeps()) {
     } else {
       lost = 0;
       last = state.status;
+      if (state.status !== 'unknown') unknownRuns = 0;
       if (state.status === 'blocked') {
         deps.warn(`REVIEW BLOCKED: the reviewer in ${pane} waits for input. Last lines of the pane:\n${tail(screen(deps, pane, 30), 8)}`);
         return 5;
       }
       if (state.status === 'working') { seenWorking = true; calm = 0; }
       else if (state.status === 'unknown') {
-        lost++;
-        if (lost >= 3) return refuse(`the pane ${pane} reports state unknown 3 times in a row`, 4);
+        unknownRuns++;   // review 109 L1: its own counter (the reset above used to clear it every time)
+        if (unknownRuns >= 3) return refuse(`the pane ${pane} reports state unknown 3 times in a row`, 4);
       } else {
         calm++;
         const fileThere = fs.existsSync(findings);
-        if ((seenWorking || fileThere || waitOnly) && calm >= 2) break;
+        if ((seenWorking || fileThere || waitOnly) && calm >= 2) break;   // waitOnly: judged below (L2)
         if (!seenWorking && !fileThere && !waitOnly && deps.now() - started > graceMs) {
           return refuse(`the reviewer in ${pane} never started working within ${graceMs / 1000} s after the brief and wrote no findings file. No verdict`, 6);
         }
@@ -325,7 +441,7 @@ function run(argv, deps = realDeps()) {
     }
     if (deps.now() >= limit) {
       const minutes = Math.round((deps.now() - started) / 60000);
-      deps.log(`STILL RUNNING: the reviewer in ${pane} is still ${last} after ${minutes} min (limit ${maxMs / 60000} min). NO VERDICT yet. Wait on with: node docs/shared-harness/review-round.js ${order} ${pane} ${round} --wait-only --model ${model} --brief ${brief} --findings ${findings} --worktree ${worktree} --max-minutes ${DEFAULTS.maxMinutes}`);
+      deps.log(`STILL RUNNING: the reviewer in ${pane} is still ${last} after ${minutes} min (limit ${maxMs / 60000} min). NO VERDICT yet. Wait on with: node docs/shared-harness/review-round.js ${order} ${pane} ${round} --wait-only --model ${model} --brief ${shellQuote(brief)} --findings ${shellQuote(findings)} --worktree ${shellQuote(worktree)} --max-minutes ${DEFAULTS.maxMinutes}`);
       return 3;
     }
     deps.sleep(pollMs);
@@ -333,7 +449,14 @@ function run(argv, deps = realDeps()) {
 
   // ---- read the verdict ----
   const finalFooter = parseFooter(screen(deps, pane, 30));
-  if (finalFooter && !sameModel(finalFooter, model)) return refuse(`the footer of the pane ${pane} now shows ${finalFooter.provider}/${finalFooter.model}, not ${model}: the review may be from another model. No verdict printed`, 7);
+  const finalJudged = judgeFooter(finalFooter, model, thinking);
+  if (finalJudged.state === 'mismatch') return refuse(`the footer of the pane ${pane} now ${finalJudged.reason}: the review may be from another model. No verdict printed`, 7);
+  // L2: --wait-only reads the file as it stands; a pane that was never seen working may only hold the result of an EARLIER round
+  if (waitOnly && !seenWorking && fs.existsSync(findings) && !parsed.flags.has('accept-existing')) {
+    const when = new Date(fs.statSync(findings).mtimeMs).toISOString();
+    deps.warn(`REVIEW NOT READ: --wait-only did not see the pane ${pane} working, and ${findings} exists (written ${when}). It may be the result of an earlier round. Read the file yourself; if it is this round's result, run again with --accept-existing`);
+    return 4;
+  }
   if (!fs.existsSync(findings)) {
     deps.warn(`REVIEW NO FINDINGS: the reviewer in ${pane} stopped (state ${last}) and ${findings} does not exist. No verdict. Last lines of the pane:\n${tail(screen(deps, pane, 30), 8)}`);
     return 4;
@@ -344,15 +467,21 @@ function run(argv, deps = realDeps()) {
     return 4;
   }
   deps.log(`findings: ${findings} (${verdict.total} lines)`);
-  deps.log(`reviewer model (pane footer): ${finalFooter ? `${finalFooter.provider}/${finalFooter.model}${finalFooter.thinking ? ` • ${finalFooter.thinking}` : ''}` : 'not readable'}`);
+  deps.log(`reviewer model (pane footer): ${finalJudged.state === 'ok' ? describeFooter(finalFooter) : `NOT VERIFIED (${finalJudged.reason})`}`);
   if (verdict.matches > 1) deps.log(`NOTE: the file holds ${verdict.matches} verdict lines; the LAST one (line ${verdict.lineNo}) is used`);
   if (verdict.after) deps.log(`NOTE: ${verdict.after} non-empty line(s) follow the verdict line`);
   if (!verdict.counts) deps.log('NOTE: the verdict line has no counts C<n>/H<n>/M<n>/L<n>');
   if (verdict.verdict === 'ACCEPT' && verdict.counts && (verdict.counts.critical > 0 || verdict.counts.high > 0)) deps.log('WARNING: ACCEPT with a Critical or High finding: read the findings before you merge');
+  if (finalJudged.state !== 'ok') {
+    // M2: a footer that is cut says nothing about the model: the verdict is printed, but never as verified
+    deps.warn(`reviewer model NOT verified at the end (footer not readable: ${finalJudged.reason}). The result below is NOT checked against the asked model ${model}; the pane must be at least ${minPaneWidth(model, thinking)} columns wide for that. Exit 8`);
+    deps.log(verdict.line);
+    return 8;
+  }
   deps.log(verdict.line);   // the LAST line of the output
   return 0;
 }
 
 if (require.main === module) process.exit(run(process.argv.slice(2)));
 
-module.exports = { run, parseVerdict, parseFooter, parseArgs, usageErrors, keptPath, planRoundFiles, applyRoundFiles, buildPrompt, checkCommit, sameModel, realHerdr, DEFAULTS, VERDICT_LINE, FOOTER };
+module.exports = { run, parseVerdict, parseFooter, judgeFooter, minPaneWidth, checkPane, paneInfo, shellQuote, parseArgs, usageErrors, keptPath, planRoundFiles, applyRoundFiles, buildPrompt, checkCommit, realHerdr, DEFAULTS, VERDICT_LINE };

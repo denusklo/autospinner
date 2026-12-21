@@ -46,10 +46,11 @@ exec "$@"
 '''
 
 
-def finished(done, limit=15):
+def finished(done, limit=15 * TIMEOUT_SCALE):
     """The result of a shell tool. Exit 124 is `timeout` ending a call of the fake phone after its inner limit (15 s in step.sh and snap.sh): under load that is a
     time limit that ran out, not a wrong result. It is raised as TimeoutExpired, so that run-tests.js reads it as a time limit inside the test (SLOW, run again alone)
-    and not as FAIL. The exit code is always part of the message of the checks that follow (work order 109)."""
+    and not as FAIL. The exit code is always part of the message of the checks that follow (work order 109). The limit in the text is the scaled inner limit of the shim (15 s x 8;
+    the tools also use 50 s and 60 s: the number names the shortest one)."""
     if done.returncode == 124:
         raise subprocess.TimeoutExpired(done.args, limit, output=done.stdout, stderr=done.stderr)
     return done
@@ -669,7 +670,7 @@ class Round2(unittest.TestCase):
         run = rig.dir / 'run'
         run.mkdir()
         for name in ('one', 'two'):
-            done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), name], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE)
+            done = finished(subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), name], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE))
             self.assertEqual(done.returncode, 0, done.stderr)
             lines = stderr_lines(done)
             self.assertTrue(lines[0].startswith(self.FIRST), (name, lines))
@@ -689,7 +690,7 @@ class Round2(unittest.TestCase):
         rig = Rig(self)
         run = rig.dir / 'run'
         run.mkdir()
-        done = subprocess.run([shutil.which('bash'), str(HERE / 'enter.sh'), str(run)], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE)
+        done = finished(subprocess.run([shutil.which('bash'), str(HERE / 'enter.sh'), str(run)], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE))
         self.assertEqual(done.returncode, 1)
         lines = stderr_lines(done)
         self.assertIn('enter.sh does not run in a fake session', ' '.join(lines))
@@ -851,7 +852,7 @@ class Round3(unittest.TestCase):
         rig = self.ref_png_rig()
         run = rig.dir / 'run'
         run.mkdir()
-        done = subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'puzzle'], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE)
+        done = finished(subprocess.run([shutil.which('bash'), str(HERE / 'snap.sh'), str(run), 'puzzle'], capture_output=True, env=rig.env, timeout=120 * LIMIT_SCALE))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertGreater((run / 'puzzle.png').stat().st_size, 1000)
 
@@ -963,7 +964,7 @@ class InnerLimits(unittest.TestCase):
         args = ['bash', 'step.sh']
         with self.assertRaises(subprocess.TimeoutExpired) as caught:
             finished(subprocess.CompletedProcess(args, 124, b'', b'x'))
-        self.assertRegex(str(caught.exception), r'timed out after 15 seconds')   # the text that run-tests.js (OWN_TIMEOUT) reads as a limit inside the test
+        self.assertRegex(str(caught.exception), r'timed out after %d seconds' % (15 * TIMEOUT_SCALE))   # the text that run-tests.js (OWN_TIMEOUT) reads as a limit inside the test
         for code in (0, 1, 3, 137):
             done = subprocess.CompletedProcess(args, code, b'', b'')
             self.assertIs(finished(done), done)

@@ -79,6 +79,15 @@ def wait_for_children(procs, limit=CHILD_WAIT):
     return ended
 
 
+def finish_children(procs, limit=None):
+    """The cleanup of a test: wait_for_children, and a process that had to be ended is a FAILURE of the test (review 109, L8): the warning on stderr of a passing test is
+    hidden by the runner. The text holds `timed out`, so run-tests.js runs the file once more alone (SLOW) and a real hang fails twice."""
+    limit = CHILD_WAIT if limit is None else limit
+    ended = wait_for_children(procs, limit)
+    if ended:
+        raise subprocess.TimeoutExpired([str(getattr(proc, 'args', 'a process of the test')) for proc in ended], limit)
+
+
 class cv2_image:
     """Context manager: the decoded image of a PNG file."""
     def __init__(self, path): self.path = path
@@ -106,7 +115,7 @@ class Base(unittest.TestCase):
         tracking = patch.object(subprocess, 'Popen', Tracked)
         tracking.start()
         self.addCleanup(tracking.stop)
-        self.addCleanup(lambda: wait_for_children(self.started))
+        self.addCleanup(lambda: finish_children(self.started))
         # pane_answer.prepare keeps its example crops in <temp folder>/ask-user-states-<hash of the review path> (live behaviour, unchanged);
         # a test that asked made one such folder per test in the real temp folder (5,000 of them). Here the temp folder is the test folder.
         gettemp = patch.object(tempfile, 'gettempdir', return_value=str(self.data))
@@ -905,6 +914,20 @@ class BackgroundFit(unittest.TestCase):
             self.assertEqual(ended, [proc])
             self.assertIsNotNone(proc.poll(), 'ended through proc.kill(), the handle that this test holds')
             self.assertIn('ended through its handle', err.getvalue())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+    def test_a_process_that_had_to_be_ended_fails_the_cleanup_as_a_timeout(self):
+        proc = REAL_POPEN([sys.executable, '-B', '-c', 'import time; time.sleep(120)'])
+        try:
+            with patch.object(sys, 'stderr', new=io.StringIO()):
+                with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                    finish_children([proc], limit=0.2)
+            self.assertIn('timed out', str(caught.exception))
+            self.assertIsNotNone(proc.poll())
+            finish_children([REAL_POPEN([sys.executable, '-B', '-c', 'pass'])])   # a process that ends in time: no error
         finally:
             if proc.poll() is None:
                 proc.kill()

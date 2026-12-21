@@ -290,8 +290,8 @@ test('work order 109: the other taskkill results keep their words; a child that 
   assert.match(note, /NO kill was sent to that number/);
 });
 
-test('work order 109: loadFactor steps (x1 below 80 %, x2 from 80 %, x3 from 90 %) and the measure between two CPU samples', () => {
-  assert.deepStrictEqual([0, 0.5, 0.79, 0.8, 0.89, 0.9, 1].map(runner.loadFactor), [1, 1, 1, 2, 2, 3, 3]);
+test('work order 109: loadFactor steps (x1 below 90 %, x2 from 90 %, x3 from 95 %; the default runner load of about 87 % raises nothing) and the measure between two CPU samples', () => {
+  assert.deepStrictEqual([0, 0.5, 0.8, 0.87, 0.89, 0.9, 0.94, 0.95, 1].map(runner.loadFactor), [1, 1, 1, 1, 1, 2, 2, 3, 3]);
   assert.strictEqual(runner.busyBetween({ busy: 100, all: 200 }, { busy: 190, all: 300 }), 0.9);
   assert.strictEqual(runner.busyBetween({ busy: 5, all: 5 }, { busy: 5, all: 5 }), 0, 'no time passed: no division by zero');
 });

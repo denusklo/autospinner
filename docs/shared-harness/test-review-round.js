@@ -41,12 +41,47 @@ function setup() {
   return { dir, wt, brief, findings, head: git(wt, 'rev-parse', 'HEAD'), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
+// pi draws the footer like this (footer.js, render(width)): STATS, padding, then `(provider) model • level`; without the provider when that is too wide; the right side is then CUT
+// with no mark; a stats part that is too wide is cut with `...`. This is the rule that the reviewer of order 109 described; the tests build their footers with it.
+function renderFooter(width, statsLeft, provider, model, level) {
+  let left = statsLeft;
+  if (left.length > width) left = `${left.slice(0, Math.max(0, width - 3))}...`;
+  const bare = level ? `${model} • ${level === 'off' ? 'thinking off' : level}` : model;
+  let right = bare;
+  if (left.length + 2 + `(${provider}) ${bare}`.length <= width) right = `(${provider}) ${bare}`;
+  if (left.length + 2 + right.length <= width) return left + ' '.repeat(width - left.length - right.length) + right;
+  const available = width - left.length - 2;
+  if (available <= 0) return left;
+  const cut = right.slice(0, available);
+  return left + ' '.repeat(Math.max(0, width - left.length - cut.length)) + cut;
+}
+const FRESH = percent => `${percent}%/1.0M (auto)`;
+const USED = '↑22 ↓14k R365k W70k CH99.6% $2.164 7.3%/1.0M (auto)';
+
 // The fake pane. It plays one reviewer: `agent get` says idle, then working for `workingPolls` polls after the brief, then idle again (the findings file is written when
-// the work ends). `footerModel` is what the pane footer shows after `pane run`; `startsPi` false = the command never starts a pi session.
+// the work ends). `footerModel` is what the pane footer shows after `pane run`; `startsPi` false = the command never starts a pi session. `width` is the width of the pane.
+// `pane get` answers like herdr: pane_id, workspace_id, cwd, and agent/agent_status when an agent runs there.
 function fakeHerdr(env, options = {}) {
-  const o = { workingPolls: 3, footerModel: MODEL, footerThinking: 'high', startsPi: true, findingsText: null, alwaysWorking: false, initialStatus: 'idle', initialAgent: null, blockedAfter: null, percent: '0.0', ...options };
-  const fake = { calls: [], prompts: [], clock: 0, session: o.initialAgent ? 'old' : 'none', status: o.initialStatus, polls: 0, briefAt: null, sleeps: 0 };
+  const o = { workingPolls: 3, footerModel: MODEL, footerThinking: 'high', startsPi: true, findingsText: null, alwaysWorking: false, initialStatus: 'idle', initialAgent: null, blockedAfter: null, percent: '0.0',
+    width: 200, workspace: 'w9', cwd: env.wt, callerWorkspace: 'w9', callerPane: 'w9:pC', paneGetFailures: 0, paneGetAlwaysFail: false, otherAgentName: null, unknownAfterBrief: false, ...options };
+  const fake = { calls: [], prompts: [], clock: 0, session: o.initialAgent ? 'old' : 'none', status: o.initialStatus, polls: 0, briefAt: null, sleeps: 0, paneGets: 0 };
+  const statusNow = () => {
+    let status = fake.status;
+    if (fake.briefAt !== null) {
+      fake.polls++;
+      if (o.unknownAfterBrief) status = 'unknown';
+      else if (o.alwaysWorking) status = 'working';
+      else if (o.blockedAfter !== null && fake.polls > o.blockedAfter) status = 'blocked';
+      else if (fake.polls <= o.workingPolls) status = 'working';
+      else {
+        status = 'idle';
+        if (o.findingsText !== null && !fs.existsSync(env.findings)) fs.writeFileSync(env.findings, o.findingsText);
+      }
+    }
+    return status;
+  };
   fake.deps = {
+    env: { HERDR_WORKSPACE_ID: o.callerWorkspace, HERDR_PANE_ID: o.callerPane },
     now: () => fake.clock,
     sleep: ms => { fake.clock += ms; fake.sleeps++; },
     log: line => { fake.out.push(line); },
@@ -54,20 +89,17 @@ function fakeHerdr(env, options = {}) {
     herdr: args => {
       fake.calls.push(args);
       const [group, verb] = args;
+      if (group === 'pane' && verb === 'get') {
+        fake.paneGets++;
+        if (o.paneGetAlwaysFail || fake.paneGets <= o.paneGetFailures) return { status: 1, stdout: '', stderr: 'timeout' };
+        const pane = { pane_id: PANE, workspace_id: o.workspace, cwd: o.cwd, agent_status: 'unknown' };
+        if (fake.session !== 'none') { pane.agent = o.otherAgentName && fake.session === 'old' ? o.otherAgentName : 'pi'; pane.agent_status = fake.briefAt === null ? fake.status : statusNow(); }
+        return { status: 0, stdout: JSON.stringify({ id: 'x', result: { pane } }), stderr: '' };
+      }
       if (group === 'agent' && verb === 'get') {
-        if (fake.session === 'none') return { status: 1, stdout: '', stderr: 'no agent in this pane' };
-        let status = fake.status;
-        if (fake.briefAt !== null) {
-          fake.polls++;
-          if (o.alwaysWorking) status = 'working';
-          else if (o.blockedAfter !== null && fake.polls > o.blockedAfter) status = 'blocked';
-          else if (fake.polls <= o.workingPolls) status = 'working';
-          else {
-            status = 'idle';
-            if (o.findingsText !== null && !fs.existsSync(env.findings)) fs.writeFileSync(env.findings, o.findingsText);
-          }
-        }
-        return { status: 0, stdout: JSON.stringify({ id: 'x', result: { agent: { agent: fake.session === 'old' || fake.session === 'pi' ? 'pi' : 'shell', agent_status: status, pane_id: PANE } } }), stderr: '' };
+        if (fake.session === 'none') return { status: 1, stdout: JSON.stringify({ error: { code: 'agent_not_found' } }), stderr: '' };
+        const status = statusNow();
+        return { status: 0, stdout: JSON.stringify({ id: 'x', result: { agent: { agent: 'pi', agent_status: status, pane_id: PANE } } }), stderr: '' };
       }
       if (group === 'agent' && verb === 'prompt') {
         if (args[3] === '/quit') { fake.session = 'none'; return { status: 0, stdout: '', stderr: '' }; }
@@ -82,9 +114,9 @@ function fakeHerdr(env, options = {}) {
       }
       if (group === 'agent' && verb === 'read') {
         const base = 'some output\n';
-        if (fake.session !== 'pi' && fake.session !== 'old') return { status: 0, stdout: `${base}$ \n`, stdout2: '', stderr: '' };
-        const percent = fake.briefAt === null ? o.percent : '12.5';
-        return { status: 0, stdout: `${base}C:\\somewhere (wo/x)\n↑1 ↓2 R3 W4 CH50% $0.100 ${percent}%/1.0M (auto)  (anthropic) ${o.footerModel}${o.footerThinking ? ` • ${o.footerThinking}` : ''}\n`, stderr: '' };
+        if (fake.session !== 'pi' && fake.session !== 'old') return { status: 0, stdout: `${base}$ \n`, stderr: '' };
+        const stats = fake.briefAt === null ? FRESH(o.percent) : USED;
+        return { status: 0, stdout: `${base}C:\\somewhere (wo/x)\n${renderFooter(o.width, stats, 'anthropic', o.footerModel, o.footerThinking)}\n`, stderr: '' };
       }
       return { status: 2, stdout: '', stderr: `fake herdr: unknown call ${args.join(' ')}` };
     },
@@ -308,7 +340,7 @@ test('(d) every herdr call goes to the reviewer pane and only to it; the script 
     assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
     assert.ok(fake.calls.length > 5);
     for (const call of fake.calls) assert.strictEqual(call[2], PANE, `a call to another pane: ${call.join(' ')}`);
-    assert.deepStrictEqual([...new Set(fake.calls.map(c => `${c[0]} ${c[1]}`))].sort(), ['agent get', 'agent prompt', 'agent read', 'pane run']);
+    assert.deepStrictEqual([...new Set(fake.calls.map(c => `${c[0]} ${c[1]}`))].sort(), ['agent get', 'agent prompt', 'agent read', 'pane get', 'pane run']);
     const source = fs.readFileSync(path.join(__dirname, 'review-round.js'), 'utf8');
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
     assert.strictEqual((code.match(/spawnSync\('herdr'/g) || []).length, 1, 'one function starts herdr');
@@ -394,7 +426,7 @@ test('(f) the model of the footer must be the asked model: another model = exit 
     fs.rmSync(env.findings);
     fake = fakeHerdr(env, { percent: '7.5', findingsText: ACCEPT });
     assert.strictEqual(rr.run(args(env, 1), fake.deps), 6);
-    assert.match(fake.text(), /is not fresh \(context 7\.5%/);
+    assert.match(fake.text(), /the session is not fresh \(context 7\.5%/);
     fake = fakeHerdr(env, { footerThinking: 'low', findingsText: ACCEPT });
     assert.strictEqual(rr.run(args(env, 1), fake.deps), 6);
     assert.match(fake.text(), /shows thinking level low, not high/);
@@ -403,10 +435,9 @@ test('(f) the model of the footer must be the asked model: another model = exit 
 
 test('(f) the footer parser reads provider, model, thinking and context from the real pi footer line', () => {
   const real = 'C:\\x (wo/y)\n↑138 ↓71k R9.2M W203k CH99.5% $2.440 20.5%/1.0M (auto)  (anthropic) claude-sonnet-5-5 • high\n· Claude cache 67/68·9.19M/9.39M 97.8%·write 0.20M\n';
-  assert.deepStrictEqual({ ...rr.parseFooter(real), line: undefined }, { percent: 20.5, window: '1.0M', provider: 'anthropic', model: 'claude-sonnet-5-5', thinking: 'high', line: undefined });
+  assert.deepStrictEqual({ ...rr.parseFooter(real), line: undefined }, { percent: 20.5, window: '1.0M', provider: 'anthropic', model: 'claude-sonnet-5-5', bullet: true, thinking: 'high', line: undefined });
   assert.strictEqual(rr.parseFooter('x 0.0%/200k (anthropic) some-model').thinking, null);
   assert.strictEqual(rr.parseFooter('$ ls\nfile\n'), null);
-  assert.ok(rr.sameModel({ provider: 'anthropic', model: 'm' }, 'anthropic/m') && rr.sameModel({ provider: 'anthropic', model: 'm' }, 'm') && !rr.sameModel({ provider: 'anthropic', model: 'm' }, 'n'));
 });
 
 test('the footer at the end must still show the asked model (a /model change during the review gives exit 7)', () => {
@@ -416,7 +447,7 @@ test('the footer at the end must still show the asked model (a /model change dur
     const real = fake.deps.herdr;
     fake.deps.herdr = a => { const r = real(a); if (a[1] === 'read' && fake.polls >= 4) r.stdout = r.stdout.replace('claude-opus-5-5', 'claude-haiku-5'); return r; };
     assert.strictEqual(rr.run(args(env, 1), fake.deps), 7);
-    assert.match(fake.text(), /now shows anthropic\/claude-haiku-5, not claude-opus-5-5/);
+    assert.match(fake.text(), /now runs model anthropic\/claude-haiku-5, not the asked model claude-opus-5-5/);
     assert.ok(!fake.out.some(line => /^VERDICT:/.test(line)));
   } finally { env.cleanup(); }
 });
@@ -437,6 +468,239 @@ test('arguments: bad values are refused with a clear text and no herdr call; the
     assert.doesNotMatch(source, /[A-Za-z]:\\Users\\|\/Users\/|\/home\/[a-z]/i, 'no local path with a user name');
     const user = os.userInfo().username;   // the name is taken at run time: it must not stand in a tracked file
     if (user && user.length > 2) assert.ok(!source.toLowerCase().includes(user.toLowerCase()), 'the local user name is not in review-round.js');
+  } finally { env.cleanup(); }
+});
+
+// ---- review 109, M1: fixed pane checks before ANY input ---------------------------------------------------------------------------------------
+const nothingSent = fake => !fake.calls.some(c => (c[0] === 'agent' && c[1] === 'prompt') || (c[0] === 'pane' && c[1] === 'run'));
+
+test('M1: a pane of another workspace is refused; nothing is sent, no file moved', () => {
+  const env = setup();
+  try {
+    fs.writeFileSync(env.findings, 'round 1\nVERDICT: REJECT C0/H1/M0/L0\n');
+    const fake = fakeHerdr(env, { workspace: 'w3', initialAgent: 'pi', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 2), fake.deps), 2);
+    assert.match(fake.text(), /the pane w9:pR is in the workspace w3, the caller is in w9\. Nothing was sent/);
+    assert.ok(nothingSent(fake));
+    assert.ok(fs.existsSync(env.findings) && !fs.existsSync(path.join(env.dir, 'FINDINGS-r1.md')), 'no file moved');
+    const waiting = fakeHerdr(env, { workspace: 'w3', initialAgent: 'pi', initialStatus: 'working' });
+    assert.strictEqual(rr.run(args(env, 2, { 'expect-commit': null, 'wait-only': true }), waiting.deps), 2, '--wait-only checks the workspace too');
+    assert.match(waiting.text(), /--wait-only: the pane w9:pR is in the workspace w3/);
+  } finally { env.cleanup(); }
+});
+
+test('M1: the caller\'s own pane is refused (also without the workspace variables)', () => {
+  const env = setup();
+  try {
+    let fake = fakeHerdr(env, { callerPane: PANE, initialAgent: 'pi', initialStatus: 'done', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /w9:pR is YOUR OWN pane \(HERDR_PANE_ID\)\. Nothing was sent/);
+    assert.strictEqual(fake.calls.length, 0);
+    fake = fakeHerdr(env, { findingsText: ACCEPT });
+    fake.deps.env = {};
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /HERDR_WORKSPACE_ID and HERDR_PANE_ID are not set/);
+    assert.strictEqual(fake.calls.length, 0);
+  } finally { env.cleanup(); }
+});
+
+test('M1: a blocked pane (an open dialog) gets no /quit and no command; neither do a pane in another state or an agent that is not pi', () => {
+  const env = setup();
+  try {
+    let fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'blocked', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /the pane w9:pR is blocked \(a dialog is open: text typed now would go into it\)\. Nothing was sent/);
+    assert.ok(nothingSent(fake));
+    fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'unknown', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /is in the state unknown, not idle or done/);
+    assert.ok(nothingSent(fake));
+    for (const name of ['claude', 'codex', 'agy']) {
+      fake = fakeHerdr(env, { initialAgent: name, otherAgentName: name, initialStatus: 'idle', findingsText: ACCEPT });
+      assert.strictEqual(rr.run(args(env, 1), fake.deps), 2, name);
+      assert.match(fake.text(), new RegExp(`holds an agent that is not pi \\(${name}\\): its session is never ended or typed into\\. Nothing was sent`));
+      assert.ok(nothingSent(fake), name);
+    }
+  } finally { env.cleanup(); }
+});
+
+test('M1: a failed read of the pane is a refusal, never "free": two failures then success go on; three failures stop; a working pane after one failure is still refused', () => {
+  const env = setup();
+  try {
+    let fake = fakeHerdr(env, { paneGetAlwaysFail: true, initialAgent: 'pi', initialStatus: 'working', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /`herdr pane get w9:pR` failed 3 times \(timeout\): the pane is not used as a free pane\. Nothing was sent/);
+    assert.strictEqual(fake.calls.filter(c => c[0] === 'pane' && c[1] === 'get').length, 3);
+    assert.ok(nothingSent(fake));
+    // the reviewer's case D: the first read fails, the pane really works: it is refused as working (the old script typed the pi line into it)
+    fake = fakeHerdr(env, { paneGetFailures: 1, initialAgent: 'pi', initialStatus: 'working', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /the reviewer pane w9:pR is working: it is not started over/);
+    assert.ok(nothingSent(fake));
+    fake = fakeHerdr(env, { paneGetFailures: 2, findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, 'two failures are retried');
+  } finally { env.cleanup(); }
+});
+
+test('M1: the cwd of the pane must be the --worktree or the repository main folder', () => {
+  const env = setup();
+  try {
+    let fake = fakeHerdr(env, { cwd: path.dirname(env.dir), findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /the cwd of the pane w9:pR is .* not the repository main folder or the --worktree/);
+    assert.ok(nothingSent(fake));
+    fake = fakeHerdr(env, { cwd: env.wt.toUpperCase().replace(/\\/g, '/') + '/', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, 'case, slash direction and a trailing slash do not matter');
+  } finally { env.cleanup(); }
+});
+
+test('M1: a pane that passes prints what was checked', () => {
+  const env = setup();
+  try {
+    const fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'done', findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
+    assert.match(fake.text(), /pane checks passed for w9:pR: not the caller's own pane \(w9:pC\); workspace w9 = the caller's workspace; agent pi, state done; cwd .* = --worktree/);
+  } finally { env.cleanup(); }
+});
+
+// ---- review 109, M2: the footer in narrow panes -----------------------------------------------------------------------------------------------
+const FABLE = 'claude-fable-5-2';
+const judgeAt = (width, stats, ask = FABLE, level = 'high') => rr.judgeFooter(rr.parseFooter(renderFooter(width, stats, 'anthropic', FABLE, 'high')), ask, level);
+
+test('M2: footers built by the real cutting rule at 100, 62, 44 and 40 columns, fresh and used session', () => {
+  // fresh session (stats = the context part only)
+  assert.strictEqual(judgeAt(100, FRESH('0.0')).state, 'ok');
+  assert.strictEqual(judgeAt(62, FRESH('0.0')).state, 'ok');
+  assert.strictEqual(judgeAt(44, FRESH('0.0')).state, 'ok', '(provider) is dropped first, the model and the level still fit');
+  const f44 = rr.parseFooter(renderFooter(44, FRESH('0.0'), 'anthropic', FABLE, 'high'));
+  assert.strictEqual(f44.provider, null, '(auto) is never read as the provider');
+  assert.strictEqual(f44.model, FABLE);
+  const f40 = renderFooter(40, FRESH('0.0'), 'anthropic', FABLE, 'high');
+  assert.match(f40, /claude-fable-5-2 • hig$/, 'the level is cut with no mark');
+  const j40 = judgeAt(40, FRESH('0.0'));
+  assert.strictEqual(j40.state, 'unreadable');
+  assert.match(j40.reason, /the thinking level is cut \(`hig`\)/);
+  // used session (the stats text is about 51 characters)
+  assert.strictEqual(judgeAt(100, USED).state, 'ok');
+  const f62 = renderFooter(62, USED, 'anthropic', FABLE, 'high');
+  assert.match(f62, /claude-fa$/);
+  const j62 = judgeAt(62, USED);
+  assert.deepStrictEqual([j62.state, /the model text is cut \(`claude-fa`\)/.test(j62.reason)], ['unreadable', true], 'a cut model is not another model');
+  for (const width of [44, 40]) {
+    const f = renderFooter(width, USED, 'anthropic', FABLE, 'high');
+    assert.match(f, /\.\.\.$/, 'the stats part is cut with ...');
+    assert.strictEqual(judgeAt(width, USED).state, 'unreadable', `${width} columns`);
+  }
+});
+
+test('M2: another model is still a mismatch; the provider is checked only when drawn; a missing level is not readable unless --thinking off', () => {
+  const other = rr.parseFooter(renderFooter(100, FRESH('0.0'), 'anthropic', 'claude-haiku-5', 'high'));
+  assert.strictEqual(rr.judgeFooter(other, FABLE, 'high').state, 'mismatch');
+  const full = rr.parseFooter(renderFooter(100, FRESH('0.0'), 'anthropic', FABLE, 'high'));
+  assert.strictEqual(rr.judgeFooter(full, `anthropic/${FABLE}`, 'high').state, 'ok');
+  assert.strictEqual(rr.judgeFooter(full, `openrouter/${FABLE}`, 'high').state, 'mismatch');
+  const noProvider = rr.parseFooter(renderFooter(44, FRESH('0.0'), 'anthropic', FABLE, 'high'));
+  assert.strictEqual(rr.judgeFooter(noProvider, `openrouter/${FABLE}`, 'high').state, 'ok', 'not drawn: not checked (the command line of the start names the provider)');
+  assert.strictEqual(rr.judgeFooter(full, FABLE, 'low').state, 'mismatch');
+  const noLevel = rr.parseFooter(`x 0.0%/1.0M (auto)  ${FABLE}`);
+  assert.strictEqual(rr.judgeFooter(noLevel, FABLE, 'high').state, 'unreadable');
+  assert.strictEqual(rr.judgeFooter(noLevel, FABLE, 'off').state, 'ok');
+  assert.strictEqual(rr.judgeFooter(rr.parseFooter(renderFooter(100, FRESH('0.0'), 'anthropic', FABLE, 'off')), FABLE, 'off').state, 'ok', '`thinking off` is read as off');
+  assert.strictEqual(rr.judgeFooter(null, FABLE, 'high').state, 'unreadable');
+  assert.ok(rr.minPaneWidth(FABLE, 'high') >= 75);
+});
+
+test('M2: start at 40 columns: refused, brief withheld, the minimum width is named', () => {
+  const env = setup();
+  try {
+    const fake = fakeHerdr(env, { width: 40, footerModel: FABLE, findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1, { model: FABLE }), fake.deps), 6);
+    assert.match(fake.text(), /not readable enough to verify the model and the level \(the thinking level is cut \(`hig`\); line: .*\)\. The brief was NOT sent\. Make the pane at least \d+ columns wide and run again/);
+    assert.ok(!fake.calls.some(c => c[1] === 'prompt' && c[3] !== '/quit'));
+    assert.ok(!fake.out.some(line => /^VERDICT:/.test(line)));
+  } finally { env.cleanup(); }
+});
+
+test('M2: whole runs at 100, 62 and 44 columns: 100 is verified (exit 0); 62 and 44 start (fresh footer is readable) and at the end print the verdict as NOT verified, exit 8', () => {
+  const env = setup();
+  try {
+    let fake = fakeHerdr(env, { width: 100, footerModel: FABLE, findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1, { model: FABLE }), fake.deps), 0, fake.text());
+    assert.match(fake.text(), /reviewer model \(pane footer\): anthropic\/claude-fable-5-2 • high/);
+    for (const width of [62, 44]) {
+      fs.rmSync(env.findings, { force: true });
+      fake = fakeHerdr(env, { width, footerModel: FABLE, findingsText: ACCEPT });
+      assert.strictEqual(rr.run(args(env, 1, { model: FABLE }), fake.deps), 8, `${width}: ${fake.text()}`);
+      assert.match(fake.err.join('\n'), /reviewer model NOT verified at the end \(footer not readable: .*\)\. The result below is NOT checked against the asked model claude-fable-5-2; the pane must be at least \d+ columns wide for that\. Exit 8/);
+      assert.match(fake.out.join('\n'), /reviewer model \(pane footer\): NOT VERIFIED/);
+      assert.strictEqual(fake.out[fake.out.length - 1], 'VERDICT: ACCEPT C0/H0/M0/L1', 'the verdict line is still the last line');
+      assert.ok(!/REVIEWER MODEL verified/.test(fake.err.join('')));
+    }
+    assert.match(fake.out.join('\n'), /REVIEWER MODEL verified in the pane footer: claude-fable-5-2 • high \(provider not drawn in this width\)/, 'at 44 columns the start said that the provider is not drawn');
+  } finally { env.cleanup(); }
+});
+
+// ---- review 109 Low rows ---------------------------------------------------------------------------------------------------------------------------
+test('L1: a pane that reports unknown three times in a row stops the wait (exit 4), not after the whole limit', () => {
+  const env = setup();
+  try {
+    const fake = fakeHerdr(env, { unknownAfterBrief: true });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 4);
+    assert.match(fake.text(), /reports state unknown 3 times in a row/);
+    assert.ok(fake.clock < 10 * 60000, `stopped early: ${fake.clock}`);
+  } finally { env.cleanup(); }
+});
+
+test('L2: --wait-only on a pane that was never seen working does not read an existing file as a result (an earlier round); --accept-existing does', () => {
+  const env = setup();
+  try {
+    fs.writeFileSync(env.findings, 'round 1\nVERDICT: ACCEPT C0/H0/M0/L0\n');
+    let fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'done' });
+    assert.strictEqual(rr.run(args(env, 2, { 'expect-commit': null, 'wait-only': true }), fake.deps), 4);
+    assert.match(fake.err.join('\n'), /REVIEW NOT READ: --wait-only did not see the pane w9:pR working, and .* exists \(written \d{4}-/);
+    assert.ok(!fake.out.some(line => /^VERDICT:/.test(line)));
+    fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'done' });
+    assert.strictEqual(rr.run(args(env, 2, { 'expect-commit': null, 'wait-only': true, 'accept-existing': true }), fake.deps), 0);
+    assert.strictEqual(fake.out[fake.out.length - 1], 'VERDICT: ACCEPT C0/H0/M0/L0');
+  } finally { env.cleanup(); }
+});
+
+test('L3: the format line of a brief is not a verdict', () => {
+  for (const text of ['VERDICT: ACCEPT|REJECT C<n>/H<n>/M<n>/L<n>', 'x\nVERDICT: REJECT C0/H1/M0/L0\nVERDICT: ACCEPT|REJECT C<n>/H<n>/M<n>/L<n>']) {
+    const v = rr.parseVerdict(text);
+    assert.ok(!v.ok || v.verdict === 'REJECT', JSON.stringify(v));
+  }
+  assert.strictEqual(rr.parseVerdict('VERDICT: ACCEPT|REJECT C<n>').ok, false);
+  assert.strictEqual(rr.parseVerdict('VERDICT: ACCEPT C0/H0/M0/L1').verdict, 'ACCEPT');
+  assert.strictEqual(rr.parseVerdict('**VERDICT: ACCEPT C0/H0/M0/L1**').verdict, 'ACCEPT');
+  assert.strictEqual(rr.parseVerdict('VERDICT: ACCEPT').verdict, 'ACCEPT');
+});
+
+test('L4: the wait-on command quotes its paths with forward slashes (a path with a space stays one argument)', () => {
+  const env = setup();
+  try {
+    const spaced = path.join(env.dir, 'a b');
+    fs.mkdirSync(spaced);
+    const brief = path.join(spaced, 'BRIEF.md');
+    fs.writeFileSync(brief, 'x');
+    const fake = fakeHerdr(env, { alwaysWorking: true });
+    assert.strictEqual(rr.run(args(env, 1, { brief, 'max-minutes': 1 }), fake.deps), 3);
+    const line = fake.out[fake.out.length - 1];
+    assert.ok(line.includes(`--brief '${brief.replace(/\\/g, '/')}'`), line);
+    assert.match(line, /--findings '[^'\\]+\/FINDINGS\.md' --worktree '[^'\\]+\/wt'/);
+    assert.strictEqual(rr.shellQuote("it's"), "'it'\\''s'");
+  } finally { env.cleanup(); }
+});
+
+test('L5: an untracked file of the worktree is named; the prompt does not say "no process by name pattern"', () => {
+  const env = setup();
+  try {
+    fs.writeFileSync(path.join(env.wt, 'new_test.py'), 'x');
+    const fake = fakeHerdr(env, { findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
+    assert.match(fake.text(), /NOTE: 1 untracked file\(s\) in the worktree are NOT in the commit \(the reviewer can read them\): new_test\.py/);
+    assert.doesNotMatch(fake.prompts[0], /Start no process by name pattern/);
+    assert.match(fake.prompts[0], /Never end a process by image name or by a pattern/);
   } finally { env.cleanup(); }
 });
 

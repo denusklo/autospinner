@@ -286,7 +286,7 @@
     "route": "tool+hand",
     "flags": ["--start=C,R", "--end=C,R"],
     "status": "phone-proven",
-    "instruction": "Start on GO and end on END (the tools read the marks over three captures and plan the wave). The gate before the touch refuses a GO/END board (the marks move in every capture): the commander sends the planned move with the exception tool.",
+    "instruction": "Start on GO and end on END (the tools read the marks over three captures and plan the wave). Work order 108 (replay-proven, NOT phone-proven): the veto of spin.sh and turn.py compares the two captures outside the marks and judges the marks and the colours under them (marked_board.py), and the gate of drag.py reads the cells next to END; the first live GO/END wave of the tools is supervised (checklist in REPORT.md, Work order 108). Until one wave passes live without it, a refusal here is a stop to report, and the commander may still send the planned move with drag.py under the exception rule.",
     "evidence": [
      "12-14 night battle 2 wave 5, battle 4 wave 2, battle 5 wave 2: GO to END, dead",
      "12-14 afternoon battle 2 wave 3 and battle 5 wave 2: END cell refused by the badge rule, sent by the commander"
@@ -296,7 +296,7 @@
     {"item": "起結有序", "profile_key": "start-end", "status": "greyed_only", "evidence": ["night b2w5, b4w2, b5w2: every move started on GO and ended on END"]}
    ],
    "hand_off": [
-    {"case": "GO/END board: the gate refuses (END sparks over the badge cells, the marks animate)", "why": "work order 89 item 6 covers the badge colour of the END cell; the pixel comparison between two captures of a GO/END board is not built"}
+    {"case": "GO/END board: the first live wave of the new veto (work order 108) or a refusal that names a cell (the colour under GO or END that nothing reads, a skill dialog over the board)", "why": "work order 108 built the comparison and the reading of the END neighbours; a refusal that names a cell is a state that the replay did not show (replay108.py lists every recorded send)"}
    ],
    "lessons": ["Seven sends were needed for two waves on 12-14 afternoon (five of them refused before the touch)."]
   },

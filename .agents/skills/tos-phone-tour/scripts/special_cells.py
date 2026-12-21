@@ -1236,9 +1236,10 @@ class PreTouch:
         points at CELL itself (a sliver that points at it would be an END mark of its own: two END marks are refused elsewhere). The sparks come and go, so the test is geometry, not the cells that
         the sparks of this capture happen to hold."""
         import marks
-        if 'END mark' not in why or found.go is None or found.end is None or cell in (tuple(found.go), tuple(found.end)):
+        go, end = getattr(found, 'go', None), getattr(found, 'end', None)
+        if 'END mark' not in why or go is None or end is None or cell in (tuple(go), tuple(end)):
             return False
-        ex, ey = found.end
+        ex, ey = end
         if max(abs(cell[0] - ex), abs(cell[1] - ey)) != 1:
             return False
         return int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN

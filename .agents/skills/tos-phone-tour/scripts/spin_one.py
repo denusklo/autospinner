@@ -85,13 +85,15 @@ def named_defender(name):
     return entry
 
 
-def start_end_marks(frame, options, adb):
+def start_end_marks(frame, options, adb, start_end_named=False):
     """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾); the gate before the touch then refuses it (review 80 round 1: the boards of two captures are never identical). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
     a mark seen in any capture counts, GO and END each at least once, never in two places) and the flags --start and --end (and the cells under the marks)
     come from them. A typed --start / --end is allowed only when it names the same cells. Returns dict(options, exempt, marked): MARKED is the mark_info
     result (or None when there is no GO tag), EXEMPT the cells under the GO and END tags with the colour that was read under them."""
     import marks
     if marks.find_go(frame) is None:
+        if start_end_named:   # work order 108: the operator named the defender 起結有序 (its text demands start on GO and end on END) and no capture shows a GO tag: never planned as an ordinary board
+            raise turn.Stop('start_end_marks_not_seen: the defender text is 起結有序 (start on GO, end on END) but the board shows no GO tag; look at the frame (a dialog, an effect) and capture again, or HAND')
         if any(o.startswith(('--start=', '--end=')) for o in options):
             return dict(options=options, exempt={}, marked=None)   # typed marks on a board that shows none: the solver decides (as before)
         return dict(options=options, exempt={}, marked=None)
@@ -359,7 +361,7 @@ def _run(folder, name, flags):
         frozen, frozen_lines = turn.frozen_marks(frame)   # work order 73: frozen runes (look + the user's answer) go to the solver as `w#`
         shielded, shield_lines = turn.shield_marks(frame)   # work order 74: glass-shield runes (look + the user's answer) go to the solver as `d@`
         turn.require_shield_decision(shielded, options)   # work order 74: shields on the board and no --shield-rule: stop before the solver (plan_handoff:shield_decision)
-        route_marked = start_end_marks(frame, options, adb)   # work order 80: the GO and END marks (over three captures), flags and exempt cells
+        route_marked = start_end_marks(frame, options, adb, start_end_named=bool(entry) and entry.get('key') == 'start-end')   # work order 80: the GO and END marks (over three captures), flags and exempt cells
         options = route_marked['options']
         series = ()
         if series_paths:   # work order 101: the captures must be of THIS run, after the last move (the gate compares the board again: PreTouch._series_on_this_board)

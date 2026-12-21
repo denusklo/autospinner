@@ -220,5 +220,28 @@ class TheToolsUseIt(unittest.TestCase):
         self.assertIn("elif not np.array_equal(board, drag.board(live)):", turn_text)
 
 
+class SpinSh(unittest.TestCase):
+    """spin.sh does not read the icon of the wave: with the defender 起結有序 named by the operator and no GO tag on the board it must stop, not plan an ordinary board."""
+    def test_a_named_start_end_defender_and_no_go_tag_stops(self):
+        import spin_one
+        import turn
+        a, b, route = pair('arena-c5w2')
+        no_go = a.copy()
+        no_go[cell_slice(2, 2)] = no_go[cell_slice(0, 0)]
+        self.assertIsNone(marks.find_go(no_go))
+        with self.assertRaisesRegex(turn.Stop, 'start_end_marks_not_seen'):
+            spin_one.start_end_marks(no_go, [], None, start_end_named=True)
+        self.assertEqual(spin_one.start_end_marks(no_go, ['--x'], None), dict(options=['--x'], exempt={}, marked=None))   # not named: as before
+
+    def test_with_the_go_tag_the_flags_and_the_colours_under_the_marks_come_from_the_board(self):
+        import spin_one
+        a, b, route = pair('arena-c5w2')
+        got = spin_one.start_end_marks(a, [], None, start_end_named=True)
+        self.assertIn('--start=2,2', got['options'])
+        self.assertIn('--end=4,3', got['options'])
+        self.assertEqual(got['exempt'], {(2, 2): 'Light', (4, 3): 'Fire'})
+        self.assertEqual(marked_board.go_end_only(got['marked']), route)
+
+
 if __name__ == '__main__':
     unittest.main()

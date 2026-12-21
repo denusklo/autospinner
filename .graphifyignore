@@ -1,0 +1,9 @@
+# graphify: files that the doc pass (LLM) never reads. Issue #75.
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.csv
+phone/screenshots/
+phone/datasets/

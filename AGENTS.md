@@ -36,10 +36,12 @@ Rebuild the Python environment (3.12) with `python -m venv .venv` and `.venv\Scr
 
 The main folder has a local knowledge graph of this repository in `graphify-out/` (`graph.json`, `GRAPH_REPORT.md`, `graph.html`). Git does not track it (`.git/info/exclude`). The tool is `graphifyy` (a `uv tool`), and the pi skill is `graphify` (issue #75).
 
-- Use the graph to find structure before you read large files: `graphify query "QUESTION"`, `graphify explain NAME`, `graphify path A B`. In a worktree, add `--graph C:\Projects\autospinner\graphify-out\graph.json` (the graph shows `master` of the main folder, not your branch).
+- Use the graph to find structure before you read large files: `graphify query "QUESTION"`, `graphify explain NAME`, `graphify path A B`. A worktree has no graph: add `--graph C:/Projects/autospinner/graphify-out/graph.json` (forward slashes; backslashes break in Git Bash). The graph shows `master` of the main folder, not your branch.
 - The graph is a guide, not proof. An `INFERRED` edge is a guess of the model. Read the source before you change code or report a fact.
-- Local git hooks of the main folder rebuild the code part after a commit, merge, checkout or rebase (local AST, no LLM). Linked worktrees skip the hooks. If the graph is stale, `graphify update .` rebuilds the code part.
-- The doc pass (`graphify extract . --backend gemini --token-budget 12000`) sends the docs to an LLM and costs tokens: do it only when the user approves it. The local `.graphifyignore` keeps images and CSV files out. Never send `phone/screenshots`, `phone/datasets` or any picture to the doc pass.
+- Only the main folder builds the graph. A builder never builds a graph in a worktree and never runs a graphify command that writes in the main folder (it only reads the graph with `--graph`).
+  Local git hooks of the main folder rebuild the code part after a commit, merge, checkout or rebase (local AST, no LLM, about 80 s in the background; `GRAPHIFY_SKIP_HOOK=1` stops it). Linked worktrees skip the hooks. If the graph is stale, the commander or the operator runs `graphify update .` in the main folder.
+- Commands that call an LLM cost tokens: do them only when the user approves it. These are the doc pass (`graphify extract . --backend gemini --token-budget 12000`), `graphify label`, and `graphify cluster-only` without `--no-label`.
+  `GEMINI_API_KEY` is set on this machine, so graphify selects Gemini with no question. The tracked `.graphifyignore` keeps images and CSV files out. Never send `phone/screenshots`, `phone/datasets` or any picture to the doc pass.
 
 ## Tasks are GitHub issues
 

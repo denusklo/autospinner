@@ -48,19 +48,25 @@ const KILL_BY_NAME = [
   ['taskkill by image name (/IM)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)["']?[/\\-]{1,2}im["']?(?=\s|$)/i],
   ['taskkill by filter (/FI)', /\btaskkill(?:\.exe)?\b[^\r\n;&|]*(?:^|\s)["']?[/\\-]{1,2}fi["']?(?=\s|$)/i],
   ['pkill or killall (they match by name or pattern)', /\b(?:pkill|killall)(?:\.exe)?\b/i],
-  ['tskill, fkill or kill-port by name or port', /\b(?:tskill(?:\.exe)?|fkill)\s+(?!\d+\b)\S|\bkill-port\b/i],
-  ['kill of a pgrep, pidof or ps result', /\bkill\b[^\r\n;&|]*(?:\$\(|`)\s*(?:pgrep|pidof|ps)\b/i],
+  ['tskill, fkill or kill-port by name or port', /\b(?:tskill(?:\.exe)?|fkill(?:-cli)?)\s+(?!\d+\b)\S|\bkill-port\b/i],
+  ['kill of a pgrep, pidof, ps, tasklist or wmic result (command substitution)', /\b(?:kill|taskkill(?:\.exe)?)\b[^\r\n;&|]*(?:\$\(|`)\s*(?:pgrep|pidof|ps|tasklist|wmic|get-process)\b/i],
+  ['task list in a command substitution together with kill or taskkill (loop over a list of processes)', /^(?=[\s\S]*(?:\$\(|`)\s*(?:pgrep|pidof|ps|tasklist|wmic|get-process|gps)\b)[\s\S]*\b(?:kill|taskkill)\b/i],
+  ['ps, tasklist or wmic list piped into a loop or xargs that ends processes (work order 109)', /\b(?:ps|tasklist|wmic)\b[^\r\n]*\|[^\r\n]*\b(?:while|xargs|for|foreach)\b[\s\S]*\b(?:kill|taskkill)\b/i],
+  ['os.kill or Process.Kill over a task list (python, node)', /^(?=[\s\S]*\b(?:tasklist|pgrep|psutil|get-process)\b)[\s\S]*\bos\.kill\s*\(/i],
   ['pgrep or pidof together with kill (pipe, loop or variable)', /^(?=[\s\S]*\b(?:pgrep|pidof)\b)[\s\S]*\bkill\b/i],
   ['ps, tasklist or grep result piped to kill or taskkill', /\b(?:ps|tasklist)\b[^\r\n;&]*\|[^\r\n;&]*\b(?:kill|taskkill)\b/i],
   ['Stop-Process by name (-Name or -ProcessName)', /\b(?:stop-process|spps)\b[^\r\n;&|]*\s-(?:n(?:a(?:m(?:e)?)?)?|pr\w*)\b/i],
   ['Get-Process with a name together with Stop-Process, kill or .Kill()', new RegExp(`^(?=[\\s\\S]*${PS_BY_NAME})[\\s\\S]*${PS_VERB}`, 'i')],
-  ['Get-Process piped to Stop-Process, kill or .Kill()', /^(?![\s\S]*\s-id\b)(?=[\s\S]*\b(?:get-process|gps)\b)[\s\S]*(?:\b(?:stop-process|spps|kill)\b|\.\s*kill\s*\()/i],
+  // Work order 109 (issue #72): the old exception (any ` -id` in the text) opened `Get-Process | Where-Object {...} | ForEach-Object { Stop-Process -Id $_.Id }` and
+  // `Stop-Process -Id (Get-Process | ? Name -eq node).Id`: a process ID taken from a pipeline variable is a kill by name. Now only a Get-Process that is itself asked
+  // by ID (`Get-Process -Id 1234`) is exempt; every other Get-Process (a name, no argument, a pipe) together with a verb is refused.
+  ['Get-Process (not asked by -Id) together with Stop-Process, kill or .Kill()', /^(?=[\s\S]*\b(?:get-process|gps)\b(?!\s+-id\b))[\s\S]*(?:\b(?:stop-process|spps|kill)\b|\.\s*kill\s*\()/i],
   ['ps alias with a name piped to kill', /\bps\s+[^\s|;&\-][^\r\n;&]*\|[^\r\n;&]*\bkill\b/i],
   ['wmic process delete or terminate by condition', new RegExp(`\\bwmic\\b[^\\r\\n]*\\bwhere\\b${NOT_BY_ID}[^\\r\\n]*\\b(?:delete|call\\s+terminate)\\b`, 'i')],
   ['CIM or WMI process listed and ended (Terminate, Remove-CimInstance, Stop-Process, kill)', new RegExp(`^(?=[\\s\\S]*\\b(?:get-ciminstance|get-wmiobject|gcim|gwmi)\\b[^\\r\\n]*\\bwin32_process\\b)(?![\\s\\S]*\\bprocessid\\s*=)[\\s\\S]*(?:\\b(?:remove-ciminstance|remove-wmiobject|invoke-cimmethod|invoke-wmimethod|terminate|stop-process|spps|kill|taskkill)\\b|\\.\\s*kill\\s*\\()`, 'i')],
   ['psutil process listed and killed or terminated', /^(?=[\s\S]*\bpsutil\b)[\s\S]*\.\s*(?:kill|terminate)\s*\(/i]
 ];
-const KILL_CORRECTIVE = 'kill only a process ID that you started in this session, after reading its command line (for example taskkill /PID n /T /F or kill n); a hung test waits for its own time limit. A command that only NAMES one of these words (a grep, an echo, a commit message) is refused too: write such text with the write tool, or split the word';
+const KILL_CORRECTIVE = 'kill only a process ID that you started in this session, after reading its command line (for example taskkill /PID n /T /F or kill n); look first (a list of processes is one command), then send the kill by number as a second command, never in the same command as the list; a hung test waits for its own time limit. A command that only NAMES one of these words (a grep, an echo, a commit message) is refused too: write such text with the write tool, or split the word';
 
 const WRITE_INTENT = /\b(?:set-content|add-content|out-file|new-item|remove-item|move-item|copy-item|rename-item|mkdir|touch|tee|cp|mv|rm|rmdir|del|erase|copy|move|xcopy|robocopy|mklink|ln|sed\s+-i|perl\s+-pi|git\s+(?:add|commit|merge|rebase|cherry-pick|tag)|npm\s+(?:install|i|update|upgrade)|pnpm\s+(?:add|install|update)|yarn\s+(?:add|install|upgrade))\b|(?:^|[\s)])>{1,2}(?!=)/i;
 const HOME_REFERENCE = /(?:\$env:(?:userprofile|home)|%userprofile%|%home%|\$home\b|~[\\/])/i;

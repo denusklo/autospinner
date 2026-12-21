@@ -59,7 +59,21 @@ const REFUSED = [
   'npx fkill node',
   'npx kill-port 3000',
   'taskkill /F "/IM" node.exe',
-  'python -c "import psutil; [p.kill() for p in psutil.process_iter() if p.name() == \'node.exe\']"'
+  'python -c "import psutil; [p.kill() for p in psutil.process_iter() if p.name() == \'node.exe\']"',
+  // work order 109 (issue 72, review 99 round 2): a process ID taken from a pipeline variable, and a command substitution of a task list
+  'Get-Process | Where-Object { $_.Name -eq "node" } | ForEach-Object { Stop-Process -Id $_.Id -Force }',
+  'Get-Process | ? Name -eq node | % { Stop-Process -Id $_.Id }',
+  'Get-Process | Where-Object { $_.Name -eq "node" } | % { Stop-Process -Id $_.Id -Force }',
+  'Stop-Process -Id (Get-Process | ? Name -eq node).Id',
+  'Stop-Process -Id (Get-Process -Name node).Id',
+  'gps | where Name -eq node | foreach { kill $_.Id }',
+  'kill $(tasklist | grep node | awk \'{print $2}\')',
+  "taskkill //F //PID $(tasklist | grep node | awk '{print $2}')",
+  "for p in $(ps aux | grep node | awk '{print $2}'); do kill -9 $p; done",
+  "ps -W | grep node | awk '{print $1}' | while read p; do taskkill //PID $p //F; done",
+  "wmic process where \"name='node.exe'\" get processid | xargs -n1 taskkill /F /PID",
+  'npx fkill-cli node',
+  "python -c \"import os,subprocess; [os.kill(int(l.split()[1]),9) for l in subprocess.check_output('tasklist').decode().splitlines() if 'node' in l]\""
 ];
 
 const ALLOWED = [
@@ -83,7 +97,20 @@ const ALLOWED = [
   'Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine',
   'Get-Process -Name node | Select-Object Id,Path',
   'python -c "import psutil; print(psutil.cpu_count())"',
-  'git log --oneline'
+  'git log --oneline',
+  // work order 109: the ways to look and to kill by number that the wider patterns must not catch
+  'Get-Process -Id 1234 | Stop-Process',
+  'Get-Process -Id 1234; Stop-Process -Id 1234',
+  'Stop-Process -Id $childPid',
+  'Stop-Process -Id 1234 -Force',
+  'tasklist | grep node; taskkill //PID 1234 //T //F',
+  'tasklist | findstr node',
+  'ps -W | grep node',
+  'ps aux | grep node | awk \'{print $2}\'',
+  "wmic process where \"name='node.exe'\" get processid",
+  'kill $(cat child.pid)',
+  'npx fkill-cli 1234',
+  'python -c "import os; os.kill(1234, 9)"'
 ];
 
 let failures = 0;
@@ -98,6 +125,7 @@ for (const command of REFUSED) {
     assert.match(reason, /Corrective next step:.*process ID that you started/);
     assert.match(reason, /issue 69/);
     assert.match(reason, /only NAMES one of these words .* is refused too/);   // review 99: the text says that a grep or an echo is refused too
+    assert.match(reason, /look first \(a list of processes is one command\), then send the kill by number as a second command, never in the same command as the list/);   // work order 109: the text says what to do instead
   });
 }
 for (const command of ALLOWED) {

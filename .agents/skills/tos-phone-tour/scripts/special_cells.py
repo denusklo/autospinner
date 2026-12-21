@@ -460,8 +460,6 @@ class PreTouch:
                               f'END mark at {found.end}. No touch.')
             trust = self._badge_board(frame)   # work order 89: on a badge board the tag and the sparks hide the colour; the plan's colour then stands (see _colour_agrees)
             for cell, tag in ((found.go, True), (found.end, False)):
-                if trust and not tag and self._badge_says(frame, cell):
-                    continue   # the END sparks make the hue reading of marks.py unreliable (Water read as Light); the badge reading of the cell agrees with the plan colour
                 if tag:
                     self._colour_agrees(frame, cell, tag=tag, plan_trust=trust)
                 else:
@@ -1204,6 +1202,18 @@ class PreTouch:
                 continue   # a cell inside position brackets keeps its own rule (work order 93; work order 107: `_bracket_colour` reads it by the badge colour or the symbol, with this rule of the candidates inside it)
             by_vote = re.match(r'(best|second) colour ', why) is not None
             by_spikes = 'END mark' in why and found.go is None and int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN
+            if not (by_vote or by_spikes) and self._end_spill_neighbour(frame, found, cell, why):
+                # Work order 108 (issues #9, #10): the cell NEXT TO the END cell on a board whose GO tag and END mark were both found. The red sparks of END spill over its border, the reader counts
+                # them as its own spikes and splits the vote (`Badge?Heart/Fire`, reason END mark): arena 2026-12-14 c2w3 4,0 and c5w2 4,4, an enhanced Heart each; the gate refused the reference
+                # or, as the sparks came and went, the badge cells changed between the two captures. Decided by the CHECKED symbol with its second cues (symbol_runes.glow_cell: the checked
+                # symbol and a hue vote that agree, or the checked symbol with the symmetry and rim cues; never the plain symbol, never the hue alone), which must be one of the two candidates.
+                name, how = symbol_runes.glow_cell(frame, *cell)
+                candidates = {badge_kind.LETTER.get(n) for n in names.split('/')}
+                if name is not None and how in ('both', 'symbol') and symbol_runes.NAME_LETTER[name] in candidates:
+                    out[cell] = symbol_runes.NAME_LETTER[name]
+                    self._note(f'cell {cell[0]},{cell[1]}: eye badge next to the END mark, the red sparks split the colour vote {names} ({why}); the CHECKED symbol of the rune is {name} ({how}), '
+                               f'one of the two candidates: it plays as {name}')
+                continue
             if not (by_vote or by_spikes):
                 continue
             candidates = [n for n in names.split('/')]
@@ -1220,6 +1230,18 @@ class PreTouch:
                 self._note(f'cell {cell[0]},{cell[1]}: eye badge, {names} not decided by the vote or the symbol; the typed letter {planned} is one of the two candidates and the plan proves that the cell '
                            f'is not on the route and not in the first-batch clear: it stands')
         return out
+
+    def _end_spill_neighbour(self, frame, found, cell, why):
+        """Work order 108: True when CELL touches the END cell (the 8 cells around it), the board shows both a GO tag and an END mark, the reader's reason is the END spikes, and no spark sliver
+        points at CELL itself (a sliver that points at it would be an END mark of its own: two END marks are refused elsewhere). The sparks come and go, so the test is geometry, not the cells that
+        the sparks of this capture happen to hold."""
+        import marks
+        if 'END mark' not in why or found.go is None or found.end is None or cell in (tuple(found.go), tuple(found.end)):
+            return False
+        ex, ey = found.end
+        if max(abs(cell[0] - ex), abs(cell[1] - ey)) != 1:
+            return False
+        return int(marks.spark_scores(frame)[cell[1]][cell[0]]) < marks.SPARK_MIN
 
     def _shock_hand(self, frame, kind, silhouette=()):
         """Work order 103 round 2 (review 103, Medium): a SHOCKED rune on a black-and-white or dragon board is not protected by any symbol cue (on the one measured shocked Dark every cue says Heart) and the
@@ -1309,6 +1331,12 @@ class PreTouch:
         if name is None and how.startswith('conflict'):
             raise Refused(f'The colour under the END mark at {cell} is not sure ({how}). No touch.')
         if name is None:
+            if trust and self._badge_says(frame, cell):
+                # Work order 89 (item 6): the END sparks hide the colour, nothing reads it, and the badge reading agrees with the plan colour (an accepted badge colour equal to it, or candidates
+                # that include it). Work order 108: this used to run BEFORE the vote and the symbol and skipped them (free stage b_goend28, END on an enhanced Heart: a typed Fire passed because
+                # the badge candidates were Heart/Fire); now it runs only when no vote and no symbol read the cell, and the ring of the gem must support the plan colour too.
+                self._ring_agrees(frame, cell, 'END sparks')
+                return
             try:
                 self._colour_agrees(frame, cell, tag=False, plan_trust=trust)   # the old rules (a badge board: the plan colour stands; a cell off the plan)
                 return
@@ -1335,6 +1363,20 @@ class PreTouch:
             self._note(f'cell {cell[0]},{cell[1]}: the flag {label} is the END sparks spilling over from {end[0]},{end[1]}; read with the sparks painted out it is {colour} '
                        f'(vote {share:.2f}) and the plan has {planned or "no letter"}')
         return set(explained)
+
+    def _ring_agrees(self, frame, cell, what):
+        """Work order 108: the plan letter of a cell under a GO tag or END sparks that no hue vote and no symbol reads may stand (the rule of work order 89, a badge board) only when the RING of
+        the gem supports that colour (marks.ring_supports: the rim colour that the plate and the sparks leave; it can only agree or refuse). Returns the text for the note line."""
+        import marks
+        letter = self.letters.get(cell)
+        names = {v: k for k, v in marks.LETTERS.items()}
+        if letter is None:
+            raise Refused(f'The colour under the {what} at {cell} is not readable and the plan has no letter for it. No touch.')
+        ok, why = marks.ring_supports(frame, cell[0], cell[1], names[letter])
+        if not ok:
+            raise Refused(f'The colour under the {what} at {cell} is not readable by hue or symbol, and the plan letter {letter} is not supported by the ring of the rune ({why}). No touch. '
+                          'HAND: the commander reads the cell from a full-size capture series.')
+        return why
 
     def _badge_says(self, frame, cell):
         """Work order 89: True when the badge reader's reading of CELL agrees with the plan's letter: an accepted badge colour equal to it, or a refused or unsure reading
@@ -1367,7 +1409,9 @@ class PreTouch:
             # Work order 89 (item 6): the GO tag (or the END sparks) hides the colour of a badge rune, and the reader cannot give it. On a badge board whose other cells the reader
             # accepted, and with GO, END and the route checked above, the plan's colour for this cell stands. The commander's rows (b/m37.ref.png: all Water, GO 4,3, END 4,0)
             # were typed after the same look at the picture. Said in one note line.
-            line = f'cell {cell[0]},{cell[1]}: the colour under the {"GO tag" if tag else "END sparks"} is not readable on this badge board; the plan colour {self.letters[cell]} stands (GO, END and the route are checked)'
+            support = self._ring_agrees(frame, cell, 'GO tag' if tag else 'END sparks')   # work order 108: the plan colour stands only where the ring of the gem supports it too
+            line = (f'cell {cell[0]},{cell[1]}: the colour under the {"GO tag" if tag else "END sparks"} is not readable by hue or symbol on this badge board; the plan colour {self.letters[cell]} stands '
+                    f'(GO, END and the route are checked; {support})')
             if line not in self.notes:
                 self.notes.append(line)
             return

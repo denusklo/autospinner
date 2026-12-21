@@ -10,6 +10,7 @@ import time
 import numpy as np
 
 import drag
+import marked_board
 import route_limit
 import outline_play
 import special_cells
@@ -411,9 +412,15 @@ def _run(folder, name, flags):
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)
     if dry:
         return 0
+    go_end = marked_board.go_end_only(route_marked['marked'], shocked)   # work order 108: a board with GO and END and nothing else special
+
     def veto(live):
         # Only the exact board pixels already accepted by the solver and ordinary() can authorize DOWN.
-        if shocked:   # the shocked cells flicker: they are left out of the comparison (PreTouch.shocked proves that they look shocked and that the route avoids them)
+        if go_end:   # work order 108: the GO burst and the END sparks animate (two captures are never equal): equal outside the marks, the cells next to them and the colours under the marks judged (marked_board.py)
+            problem = marked_board.check(before, live, go_end, route_marked['exempt'], labels)
+            if problem:
+                raise drag.GuardRefusal(f'The GO/END board changed after planning: {problem}. No touch.')
+        elif shocked:   # the shocked cells flicker: they are left out of the comparison (PreTouch.shocked proves that they look shocked and that the route avoids them)
             if drag.changed_cells(before, drag.board(live), shocked):
                 raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
         elif not np.array_equal(before, drag.board(live)):

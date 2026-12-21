@@ -608,6 +608,46 @@ def read_cell(frame, x, y):
     return (best, round(share, 2)) if share >= CELL_READ_SHARE else (None, round(share, 2))
 
 
+# Work order 108 (issues #10, #40): the colour under a GO tag that nothing else reads. The tag is a white plate on the middle of the rune; the burst of green and yellow sparks round it makes the hue
+# vote of the whole disc useless on a PALE enhanced rune (the enhanced Heart of team 1-28: the free stage b_goend28, GO 0,0: no hue vote, symbol hidden by the plate: 8 of 8 captures). The RING of
+# the gem (radius 28 to 42 px, without the plate and without the eye badge) still shows the rim colour. Its saturated pixels (S 60, V 100) are counted per hue band. It is evidence FOR a colour only:
+# the plan letter may stand under a GO tag that nothing reads (the rule of work order 89, a badge board) when the ring supports that colour with RING_SUPPORT_MIN of its pixels (and a Fire also
+# has no Heart-band pixels: a Fire rim is 0.00 in the Heart band on 226 recorded Fire cells, a Heart rim is 0.42 or more on 254 Heart cells). Measured: 2,744 plain cells and 196 GO/END cells of
+# the recordings (support of the plan colour 0.55 and more where the hue reads); the pale Heart under GO: Heart band 0.34 to 0.42, every wrong colour at most 0.17 (Light), Fire band 0.44 to 0.54
+# but then the Heart band is not 0.
+RING_PIXELS = 150
+RING_SUPPORT_MIN = 0.25
+RING_FIRE_HEART_MAX = 0.05
+_RY, _RX = np.mgrid[:90, :90]
+_RING = (np.hypot(_RY - 45, _RX - 45) >= 28) & (np.hypot(_RY - 45, _RX - 45) <= 42) & ~(np.hypot(_RY - 22, _RX - 68) <= 26) & ~((_RY >= 18) & (_RY <= 72) & (_RX >= 12) & (_RX <= 80))
+_BANDS = {name: (low, high) for name, low, high in _HUE_NAMES}
+
+
+def ring_shares(frame, x, y):
+    """{colour name: share of the saturated ring pixels in that hue band, 'n': pixels} of the gem ring of cell (x, y), or None when fewer than RING_PIXELS pixels are saturated."""
+    hsv = cv2.cvtColor(cell_of(board(frame), x, y), cv2.COLOR_BGR2HSV).astype(int)
+    hues = hsv[..., 0][_RING & (hsv[..., 1] >= 60) & (hsv[..., 2] >= 100)]
+    if len(hues) < RING_PIXELS:
+        return None
+    out = {name: float(((hues >= low) & (hues <= high)).sum() / len(hues)) for name, (low, high) in _BANDS.items()}
+    out['Fire'] = float(((hues <= 13) | (hues >= 177)).sum() / len(hues))
+    out['n'] = len(hues)
+    return out
+
+
+def ring_supports(frame, x, y, name):
+    """(True | False, text): the ring of the gem supports the colour NAME (see RING_SUPPORT_MIN). Never a reading on its own: it can only agree or refuse."""
+    shares = ring_shares(frame, x, y)
+    if shares is None:
+        return False, 'the ring of the rune has too few saturated pixels'
+    if shares[name] < RING_SUPPORT_MIN:
+        best = max((n for n in LETTERS), key=lambda n: shares[n])
+        return False, f'the ring of the rune shows {best} ({shares[best]:.2f}) and {name} only {shares[name]:.2f} (needs {RING_SUPPORT_MIN})'
+    if name == 'Fire' and shares['Heart'] > RING_FIRE_HEART_MAX:
+        return False, f'the ring of the rune has Heart pink ({shares["Heart"]:.2f} of its pixels), a Fire rim has none'
+    return True, f'ring support {shares[name]:.2f}'
+
+
 def check_typed_board(frame, letters):
     """Compare the plan's (typed) board LETTERS {(x, y): letter} with every cell that read_cell can read on FRAME. Returns (agree, disagree, unreadable): the cells."""
     agree, disagree, unreadable = [], [], []

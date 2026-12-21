@@ -19,7 +19,7 @@ import cv2
 import scan_backpack as sb
 import inventory as inv
 import update_scan as us
-from test_scan_backpack import Base, FakeDevice, png
+from test_scan_backpack import ENOUGH_DISK, Base, FakeDevice, png
 
 SCAN_A = next((p for p in (inv.ROOT / 'phone/screenshots/cards-20261209-1041-scanA',
                            Path(r'C:\Projects\autospinner\phone\screenshots\cards-20261209-1041-scanA'))
@@ -210,7 +210,7 @@ class Walk(Base):
         self.index = us.OldIndex(old)
         scanner = us.UpdateScanner(device or self.device(), new or self.new, None, self.index, recorder=recorder_with(identities),
                                    header=header or (lambda reader, frame: list(ANCHOR)), sleep=lambda s: None,
-                                   say=self.lines.append, allow_sort_change=allow_sort_change, max_slots=max_slots)
+                                   say=self.lines.append, allow_sort_change=allow_sort_change, max_slots=max_slots, free_space=ENOUGH_DISK)
         return scanner
 
     def test_only_the_new_cards_are_opened_wherever_they_are(self):

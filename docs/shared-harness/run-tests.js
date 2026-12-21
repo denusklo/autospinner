@@ -24,6 +24,7 @@ set the wall time. --record-timings rewrites the file from this run (do it on an
 Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the process tree of ITS OWN child only: the child that it started and that child's descendants, by process ID (Windows: `taskkill /PID n /T /F`; elsewhere the child leads its own process group and the group is ended). It prints one `TIMEOUT file: ...` line that says so. When the child has already ended at the limit (a descendant may hold the output pipe), it sends NO kill to that number (it may belong to another process now), closes its ends of the pipes and says so. It never ends a process by image name or by a pattern, and neither should an agent: a hung test waits for its own time limit (AGENTS.md, "Builders work in a separate copy").
 Test classes (work order 99): before any run the runner checks every test_*.py file with docs/shared-harness/check_test_classes.py. A test class that starts after the module-level call of unittest.main() never runs: the run stops with exit 2, `RUN_TESTS ERROR: ...` and the file and line.
 Gap warning (work order 102, issue #71): a job of the slow tier (test-tiers.json "slow", with its shards) that has no recorded time in test-timings.json is named in one `WARNING` line before the run (not a failure): it would get the 180 s default limit, which a busy machine can exceed. Record the time by hand (a run alone, `--only FILE --jobs 1`).
+Temp roots (work order 106, issue #74): every test child (every file, every shard, every retry run) gets its OWN temp root: a new folder `run-tests-XXXXXX` under the temp folder of the runner, and TEMP, TMP and TMPDIR of the child point to it. Why per child and not per run: a leak is attributed to its file, the disk never holds the leaks of the whole run at once (the root goes when its file ends), and parallel files cannot touch each other's folders. The runner removes the root when the child has ended: after a pass, a failure, a timeout (after killTree: the process tree of its own child has ended first) and when the run is interrupted (SIGINT, SIGTERM, SIGHUP: it ends the process trees of its own children by PID, then removes the roots; a last 'exit' hook removes what is left). It removes ONLY the roots it created itself (it keeps the list; a path is never built by a pattern, never a folder that is not a direct `run-tests-` child of the temp folder). The removal is BOUNDED (review 106): `rm` itself never retries (maxRetries 0, its retries nest per folder level) and the runner makes 3 tries 300 ms apart per root, so a held root costs about 1 s however deep the held file lies. A root that cannot be removed (a process still holds something below it) gets a `WARNING temp root NAME of FILE ...` line at once, is kept in a list, gets one more bounded round at the end of the run (a second WARNING if it stays), and is named in the last temp line. After a HARD end of the runner itself (taskkill of the runner, a crash without the exit hook) the roots of the running children stay in the temp folder with no record: remove such `run-tests-XXXXXX` folders by their exact name, only when no run is active. Before the removal it counts the entries (top level, and all files and folders) and the bytes. The run prints ONE line: `TEMP: tests left N entries (M files and folders, S MB) in their temp roots, removed by the runner; ten largest: file n (size), ...; TEMP LEFT BEHIND: 0` (or the names of the roots that could not be removed). A leaking test is seen by that line. Env RUN_TESTS_KEEP_TEMP is not offered: the roots always go.
 Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
@@ -119,8 +120,9 @@ function plan(files, tiers, full) {
 // Environment of every test process. Worktree mode: when the repository root is a builder worktree, saved evidence and the
 // cell model are read (read-only) from the main folder unless TOS_SHOTS / TOS_CELLS_DATA are already set.
 // BLAS/OpenMP/OpenCV thread pools are limited to 1 thread: the files already run in parallel, so 16 processes with 16 threads each only fight for the cores.
-function testEnv() {
+function testEnv(tempRoot) {
   const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+  if (tempRoot) { env.TEMP = tempRoot; env.TMP = tempRoot; env.TMPDIR = tempRoot; }   // work order 106: the temp root of this child
   if (!env.FREEZE_CACHE) env.FREEZE_CACHE = 'strict';
   env.TOS_EVAL_SANDBOX = '1';   // tests never write the real review store (review_queue.store refuses it)
   for (const name of ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS']) if (!env[name]) env[name] = '1';
@@ -167,6 +169,132 @@ function missingTimings(jobs, tiers, timings) {
   return jobs.filter(job => slow.has(job.base) && typeof timings[job.file] !== 'number').map(job => job.file);
 }
 
+
+// ---- Work order 106 (issue #74): a temp root for every test child, removed by the runner ------------------------------------------------------
+const TEMP_PREFIX = 'run-tests-';
+const CPU_REPORT_NAME = 'run-tests-cpu-report.json';   // written by cpu_run.py into the root of the child: not counted as a leak
+// State of the run: roots that exist now (the interrupt handler ends their children and removes them), roots that could not be removed, one record per ended child.
+const tempState = { active: new Set(), pending: [], log: [] };
+
+function resetTempState() { tempState.active.clear(); tempState.pending.length = 0; tempState.log.length = 0; }
+
+function makeTempRoot(base = os.tmpdir()) {
+  return fs.mkdtempSync(path.join(base, TEMP_PREFIX));
+}
+
+// The only path that this code ever removes: a folder that makeTempRoot made (it is in the list of the run) and that is a direct child of its base with the prefix.
+// Never a path from a pattern, never the temp folder itself.
+function isOwnRoot(root, base) {
+  const full = path.resolve(root);
+  return path.dirname(full) === path.resolve(base) && path.basename(full).startsWith(TEMP_PREFIX) && path.basename(full).length > TEMP_PREFIX.length;
+}
+
+// Entries below a root, without following a link (a symlink or junction counts as one entry and is never entered).
+function measureTree(root) {
+  const stats = { top: 0, total: 0, bytes: 0 };
+  const walkDir = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const entry of entries) {
+      if (depth === 0 && entry.name === CPU_REPORT_NAME) continue;
+      if (depth === 0) stats.top++;
+      stats.total++;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && !entry.isSymbolicLink()) walkDir(full, depth + 1);
+      else { try { stats.bytes += fs.lstatSync(full).size; } catch (_) { /* gone */ } }
+    }
+  };
+  walkDir(root, 0);
+  return stats;
+}
+
+// The removal is BOUNDED (review 106, High): `rm` with maxRetries > 0 retries at EVERY folder level, so the wait grew about 6 times with each folder between the root and
+// a held file (134 s one level down, more than 600 s two levels down, silent). Here `rm` itself never retries (maxRetries 0) and this code makes REMOVE_TRIES tries,
+// REMOVE_DELAY_MS apart: the longest wait for one root is about (REMOVE_TRIES - 1) x REMOVE_DELAY_MS plus the time of the calls, whatever the depth. `rm` does not follow
+// links: a link inside the root is removed, its target stays. options: { tries, delayMs, stats } (tests inject the numbers and read stats.tries).
+const REMOVE_TRIES = 3;
+const REMOVE_DELAY_MS = 300;
+const RM_OPTIONS = { recursive: true, force: true, maxRetries: 0 };
+const sleepSync = ms => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (_) { /* no wait */ } };
+async function removeRoot(root, base, options = {}) {
+  if (!isOwnRoot(root, base)) return false;
+  const tries = options.tries || REMOVE_TRIES;
+  const delayMs = options.delayMs === undefined ? REMOVE_DELAY_MS : options.delayMs;
+  for (let n = 1; n <= tries; n++) {
+    if (options.stats) options.stats.tries = n;
+    try { await fs.promises.rm(root, RM_OPTIONS); } catch (_) { /* judged by the check below */ }
+    if (!fs.existsSync(root)) return true;
+    if (n < tries) await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+  return false;
+}
+function removeRootSync(root, base, options = {}) {
+  if (!isOwnRoot(root, base)) return false;
+  const tries = options.tries || REMOVE_TRIES;
+  const delayMs = options.delayMs === undefined ? REMOVE_DELAY_MS : options.delayMs;
+  for (let n = 1; n <= tries; n++) {
+    if (options.stats) options.stats.tries = n;
+    try { fs.rmSync(root, RM_OPTIONS); } catch (_) { /* judged by the check below */ }
+    if (!fs.existsSync(root)) return true;
+    if (n < tries) sleepSync(delayMs);
+  }
+  return false;
+}
+
+// One more bounded round for the roots that could not be removed (once per call; never by a pattern: only the recorded roots). Returns the roots that are still there.
+async function retryPending(pending = tempState.pending, options = {}) {
+  const still = [];
+  for (const item of pending.splice(0)) if (fs.existsSync(item.root) && !(await removeRoot(item.root, item.base, options))) still.push(item);
+  pending.push(...still);
+  return still;
+}
+
+// A root that stays gets a WARNING line of its own (the temp line only counts): the name, the file, and what to do.
+function warnStuck(item, when) {
+  console.log(`WARNING temp root ${path.basename(item.root)} of ${item.file} ${when}: a process still holds something below it (a descendant of the test that outlived it). The runner does not wait longer and never removes it by a pattern; remove it by this exact name when no run is active.`);
+}
+
+function formatBytes(bytes) { return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`; }
+
+// The one temp line of the run: what the tests left in their roots (before the removal), the ten files with most entries, and what could not be removed.
+function tempLine(log = tempState.log, stuck = tempState.pending) {
+  const per = new Map();
+  for (const r of log) {
+    const p = per.get(r.file) || { file: r.file, top: 0, total: 0, bytes: 0 };
+    p.top += r.top; p.total += r.total; p.bytes += r.bytes;
+    per.set(r.file, p);
+  }
+  const all = [...per.values()];
+  const sum = all.reduce((a, p) => ({ top: a.top + p.top, total: a.total + p.total, bytes: a.bytes + p.bytes }), { top: 0, total: 0, bytes: 0 });
+  const leaking = all.filter(p => p.top > 0).sort((a, b) => b.total - a.total || b.bytes - a.bytes || a.file.localeCompare(b.file));
+  const largest = leaking.slice(0, 10).map(p => `${p.file} ${p.top} (${p.total} files and folders, ${formatBytes(p.bytes)})`).join('; ');
+  const behind = stuck.length ? stuck.map(s => path.basename(s.root)).join(', ') : '0';
+  return `TEMP: tests left ${sum.top} entries (${sum.total} files and folders, ${formatBytes(sum.bytes)}) in their temp roots, ${stuck.length ? 'removed by the runner except the roots named at the end' : 'removed by the runner'}${leaking.length ? `; ${leaking.length} file(s) leak${leaking.length > 10 ? ', ten largest' : ''}: ${largest}` : ''}; TEMP LEFT BEHIND: ${behind}`;
+}
+
+// Interrupt (SIGINT, SIGTERM, SIGHUP) and the 'exit' hook: end the process trees of the children this runner started (by PID, killTree), then remove their roots.
+// Returns the roots that could not be removed. Safe to call twice (the second call finds nothing).
+function interruptCleanup() {
+  for (const item of tempState.active) if (item.child) { try { killTree(item.child); } catch (_) { /* gone */ } }
+  for (const item of [...tempState.active]) { removeRootSync(item.root, item.base); if (fs.existsSync(item.root)) tempState.pending.push(item); tempState.active.delete(item); }
+  for (const item of tempState.pending.splice(0)) if (fs.existsSync(item.root) && !removeRootSync(item.root, item.base)) tempState.pending.push(item);
+  return tempState.pending.map(item => item.root);
+}
+
+let signalsInstalled = false;
+function installInterruptCleanup() {
+  if (signalsInstalled) return;
+  signalsInstalled = true;
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(sig, () => {
+      const stuck = interruptCleanup();
+      console.log(`RUN_TESTS INTERRUPTED (${sig}): the process trees of the own children ended by PID, their temp roots removed; TEMP LEFT BEHIND: ${stuck.length ? stuck.map(r => path.basename(r)).join(', ') : '0'}`);
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    });
+  }
+  process.on('exit', interruptCleanup);   // last resort (an error, process.exit): the children of the run must not outlive it with their roots
+}
+
 // ---- running ---------------------------------------------------------------------------------------------------------------------
 function cpuWrap(job, reportFile) {
   const wrapper = path.join(__dirname, 'cpu_run.py');
@@ -176,14 +304,31 @@ function cpuWrap(job, reportFile) {
 function runOne(job, timeoutMs, options = {}) {
   return new Promise(resolve => {
     const started = Date.now();
+    // Work order 106: this child's own temp root (TEMP, TMP, TMPDIR), made under the temp folder of the runner (options.tempBase: tests of the runner).
+    const base = path.resolve(options.tempBase || os.tmpdir());   // resolved once: a relative TEMP of the runner must not give a relative TEMP to the child
+    let root;
+    try { root = makeTempRoot(base); } catch (error) { resolve({ ...job, code: 127, ms: Date.now() - started, output: `RUN_TESTS: cannot make a temp root under ${base}: ${error.message}` }); return; }
+    const item = { root, base, file: job.file, child: null };
+    tempState.active.add(item);
+    // Ends the life of the root: counts what the child left, removes it (after the child and its tree have ended), records a root that stays.
+    const closeRoot = async () => {
+      const stats = measureTree(root);
+      tempState.log.push({ file: job.file, root, ...stats });
+      const removal = { tries: 0 };
+      const gone = await removeRoot(root, base, { ...options.remove, stats: removal });
+      tempState.active.delete(item);
+      if (!gone) { tempState.pending.push({ root, base, file: job.file }); warnStuck({ root, file: job.file }, 'could not be removed (it is tried once more at the end of the run)'); }
+      return { ...stats, removed: gone, root, tries: removal.tries };
+    };
     let reportFile = null;
     let spawnJob = job;
     if (options.cpu) {
-      reportFile = path.join(os.tmpdir(), `run-tests-cpu-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+      reportFile = path.join(root, CPU_REPORT_NAME);
       spawnJob = cpuWrap(job, reportFile);
     }
     // Outside Windows the child leads its own process group, so that a timeout can end the group (its descendants) by the group ID, never by name.
-    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env: testEnv(), detached: process.platform !== 'win32' });
+    const child = spawn(spawnJob.command, spawnJob.args, { cwd: ROOT, env: testEnv(root), detached: process.platform !== 'win32' });
+    item.child = child;
     setPriority(child.pid, options.priority);
     let output = '';
     let timedOut = false;
@@ -197,13 +342,24 @@ function runOne(job, timeoutMs, options = {}) {
     }, timeoutMs);
     const cpuSeconds = () => {
       if (!reportFile) return undefined;
-      try { return JSON.parse(fs.readFileSync(reportFile, 'utf8')).cpu; } catch (_) { return undefined; } finally { try { fs.unlinkSync(reportFile); } catch (_) { /* none */ } }
+      try { return JSON.parse(fs.readFileSync(reportFile, 'utf8')).cpu; } catch (_) { return undefined; }   // the file is part of the root: removed with it
     };
-    child.on('error', error => { clearTimeout(timer); resolve({ ...job, code: 127, ms: Date.now() - started, output: String(error) }); });
+    let settled = false;
+    child.on('error', error => {
+      // 'error' also comes when a kill of a RUNNING child fails: then the child lives and may hold its root; wait for 'close'. Only a child that never started ends here.
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) { output += `\nRUN_TESTS: error event of a running child: ${error.message}\n`; return; }
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      closeRoot().then(temp => resolve({ ...job, code: 127, ms: Date.now() - started, output: String(error), temp }));
+    });
     child.on('close', code => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       if (killNote) output += `\nRUN_TESTS: ${killNote}\n`;
-      resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, killNote, cpu: cpuSeconds() });
+      const cpu = cpuSeconds();
+      closeRoot().then(temp => resolve({ ...job, code: timedOut ? 124 : code, ms: Date.now() - started, output, timedOut, killNote, cpu, temp }));
     });
   });
 }
@@ -571,12 +727,18 @@ async function main() {
   const priority = priorityLevel(process.env, argv);
   setPriority(process.pid, priority);   // children inherit it, including the ones that a Python launcher starts
   const options = { priority, cpu: argv.includes('--cpu') };
+  resetTempState();
+  installInterruptCleanup();
   const started = Date.now();
   const before = machineTimes();
   const results = await runAll(schedule(jobs, timings), concurrency, limitOf, options);
   await retryTimeouts(results, limitOf, options);
   const wall = Date.now() - started;
   console.log(table(results, wall, { load: loadLine(before, machineTimes(), wall, concurrency, priority) }));
+  if (tempState.pending.length) await new Promise(resolve => setTimeout(resolve, 1500));   // a root with a file that was still open: one more try at the end
+  await retryPending();
+  for (const item of tempState.pending) warnStuck(item, 'is still there after the end of the run');
+  console.log(tempLine());
   const failed = results.filter(r => r.code !== 0);
   for (const r of failed) console.error(`\n--- ${r.file} (exit ${r.code}${r.timedOut ? ', timed out twice: the file hangs or the machine is stuck' : ''}) ---\n${r.output.split(/\r?\n/).slice(-25).join('\n')}`);
   if (argv.includes('--record-timings')) {
@@ -594,5 +756,5 @@ async function main() {
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
   discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
-  priorityLevel, setPriority, defaultJobs, retryable, fileLimitSec, missingTimings, killTree, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
+  priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

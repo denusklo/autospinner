@@ -101,6 +101,11 @@ class Store(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name)
+        # pane_answer.prepare keeps example crops in <temp folder>/ask-user-states-<hash of the review path> (live behaviour, unchanged): one folder per test
+        # in the real temp folder. Here the temp folder is the test folder (work order 106, issue #74).
+        gettemp = patch.object(tempfile, 'gettempdir', return_value=str(self.tmp))
+        gettemp.start()
+        self.addCleanup(gettemp.stop)
         self.review = self.tmp / 'review'
         self.run = self.tmp / 'run'
         self.run.mkdir()

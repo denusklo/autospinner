@@ -6,7 +6,7 @@ brackets refused the first ones). The path is the real one (work order 104 `repl
 touch-down packet, with an injected clock (the capture age limit applies). "accepted" means: the real send path would have written the touch-down.
 
     python replay107.py                         the table of the W1 attempts: one line per attempt (move, reference, live capture, result)
-    python replay107.py --ordinary [I/N]        gate result and notes of ordinary recorded boards (no brackets), part I of N (3 s per board)
+    python replay107.py --ordinary [I/N]        gate result and notes of ordinary recorded boards (no brackets), part I of N (every 18th board of the main folder, 3 s per board)
     python replay107.py --special-cells DIR     use the special_cells.py of DIR (a copy of master) instead of this tree: the same table "before"
 
 Importable: `attempts()`, `run(attempt, ...)`, `Attempt`.
@@ -74,22 +74,34 @@ def table(rows=None):
     return out
 
 
-def ordinary(part, total):
-    """Gate result and notes for ordinary boards (no bracket, a kept live capture): every board of gods-night/b with a plan, a raw reference and a live capture, sorted, every TOTAL-th from PART."""
+def ordinary(part, total, step=18):
+    """Gate result and notes for ORDINARY boards (no bracket on the reference): every STEP-th board with a plan, a reference and a kept live capture of ALL run folders of the main folder (sorted by
+    folder and log order; a board is one (reference, plan) pair), part PART of TOTAL of that list. Returns (number of boards in the list, rows)."""
     import marks
     use_main_store()
-    seen, picked = set(), []
-    for line in (B / 'actions.log').read_text(encoding='utf-8', errors='replace').splitlines():
-        m = re.match(r'\S+ \| (drag-gate-\d+\.raw) \| (cd[0-9a-z]+\.ref\.raw) \| (m[0-9a-z]+\.plan) \|', line)
-        if m and (m[2], m[3]) not in seen and (B / m[1]).is_file() and (B / m[2]).is_file() and (B / m[3]).is_file():
-            seen.add((m[2], m[3]))
-            if not marks.position_cells(replay93.frame_of(B / m[2])):
-                picked.append((m[2], m[3], m[1]))
+    boards = []
+    for log in sorted(SHOTS.rglob('actions.log')):
+        run = log.parent
+        if 'skill-task-20261203' in run.parts:
+            continue
+        seen = set()
+        for line in log.read_text(encoding='utf-8', errors='replace').splitlines():
+            m = re.match(r'\S+ \| (drag-gate-\d+\.raw) \| (\S+\.ref\.(?:raw|png)) \| (\S+\.(?:plan|log)) \| animated', line)
+            if m and (m[2], m[3]) not in seen and all((run / name).is_file() for name in m.groups()):
+                seen.add((m[2], m[3]))
+                boards.append((run.relative_to(SHOTS).as_posix(), m[2], m[3], m[1]))
+    boards = boards[::step]
     rows = []
-    for ref, plan, live in picked[part::total]:
-        first, lives, pre = replay93.gate('gods-night/b', plan[:-5], ref, [live], plan=plan)
-        rows.append((ref, plan, live[-12:], first[:160], lives[0][:160], len(pre.notes), '|'.join(sorted(n[:60] for n in pre.notes))))
-    return len(picked), rows
+    for run, ref, plan, live in boards[part::total]:
+        try:
+            if marks.position_cells(replay93.frame_of(SHOTS / run / ref)):
+                continue
+            first, lives, pre = replay93.gate(run, plan.rsplit('.', 1)[0], ref, [live], plan=plan)
+        except (ValueError, OSError) as error:
+            rows.append((run, ref, plan, 'unreadable', str(error)[:80], 0, ''))
+            continue
+        rows.append((run, ref, plan, first[:150], lives[0][:150], len(pre.notes), '|'.join(sorted(n[:50] for n in pre.notes))))
+    return len(boards), rows
 
 
 if __name__ == '__main__':
@@ -98,6 +110,7 @@ if __name__ == '__main__':
     parser.add_argument('--ordinary', metavar='I/N', nargs='?', const='0/1', help='the gate result and notes of ordinary boards, part I of N')
     parser.add_argument('--special-cells', metavar='DIR', help='use the special_cells.py of DIR (a copy of master)')
     options = parser.parse_args()
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # the notes hold Chinese text
     if SHOTS is None:
         sys.exit('The recordings of the main folder are not on this machine.')
     if options.ordinary:

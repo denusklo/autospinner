@@ -129,6 +129,40 @@ async function waitUntil(condition, limitMs = 15000) {   // waits for a state, n
   return condition();
 }
 
+// Work order 109 (issue #72, review 106): a test ends only a process that it STARTED and that it has not seen dead. A number that the test has seen dead may belong to another
+// process now (Windows gives numbers away at once), so `endStarted` skips it. A child of the test is ended through its handle (child.kill()), never through its number.
+const seenDead = new Set();
+async function waitDead(pid, limitMs) {
+  const ok = await waitUntil(() => !alive(pid), limitMs);
+  if (ok) seenDead.add(pid);
+  return ok;
+}
+function endStarted(pid, send = number => process.kill(number)) {
+  if (!pid || seenDead.has(pid) || !alive(pid)) return false;
+  try { send(pid); } catch (_) { /* gone */ }
+  return true;
+}
+const endChild = child => { try { child.kill(); } catch (_) { /* gone */ } };   // by the handle that Node holds
+
+test('work order 109 (issue 72, review 106): a number that the test has seen dead is never sent a kill; a live process that the test started is ended', async () => {
+  const sent = [];
+  const send = number => { sent.push(number); };
+  const quick = require('child_process').spawn(NODE, ['-e', 'process.exit(0)'], { stdio: 'ignore' });
+  const quickPid = quick.pid;
+  assert.ok(await waitDead(quickPid), 'the short process ended');
+  assert.strictEqual(endStarted(quickPid, send), false, 'seen dead: no kill, even if the number lives again');
+  assert.deepStrictEqual(sent, []);
+  const sleeper = require('child_process').spawn(NODE, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' });
+  try {
+    assert.strictEqual(endStarted(sleeper.pid, send), true);
+    assert.deepStrictEqual(sent, [sleeper.pid]);
+  } finally { endChild(sleeper); }
+  assert.strictEqual(endStarted(null, send), false);
+  const source = fs.readFileSync(__filename, 'utf8');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /if \(\w+ && alive\(\w+\)\) \{ try \{ process\.kill/, 'no test sends a kill to a number without the seen-dead check');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /for \(const pid of \[[^\]]*\]\) if \(pid && alive\(pid\)\)/);
+});
+
 test('issue 69: a timeout ends the hanging child AND its grandchild by process ID; an unrelated process of the same image survives', async () => {
   const dir = tempDir('rt-kill-');
   const pidFile = path.join(dir, 'grandchild.pid');
@@ -153,8 +187,8 @@ test('issue 69: a timeout ends the hanging child AND its grandchild by process I
     grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
     childPid = Number((/PID (\d+)/.exec(result.killNote) || [])[1]);
     assert.ok(grandchildPid > 0 && childPid > 0 && childPid !== grandchildPid, `pids ${childPid} ${grandchildPid}`);
-    assert.ok(await waitUntil(() => !alive(childPid)), 'the hanging child is gone');
-    assert.ok(await waitUntil(() => !alive(grandchildPid)), 'its grandchild is gone');
+    assert.ok(await waitDead(childPid), 'the hanging child is gone');
+    assert.ok(await waitDead(grandchildPid), 'its grandchild is gone');
     assert.ok(alive(bystander.pid), 'the unrelated process of the same image name is still alive');
     // The runner says what it did, in its output line and in the result.
     assert.match(result.killNote, /process tree of its own child/);
@@ -164,7 +198,8 @@ test('issue 69: a timeout ends the hanging child AND its grandchild by process I
     assert.match(runner.table([result], 1000, {}), /\[timeout: ended the process tree of its own child/);
   } finally {
     // Only processes that this test started, by their own process ID.
-    for (const pid of [bystander.pid, grandchildPid, childPid]) if (pid && alive(pid)) { try { process.kill(pid); } catch (_) { /* gone */ } }
+    endChild(bystander);   // our own child: by its handle
+    for (const pid of [grandchildPid, childPid]) endStarted(pid);   // not the ones that the test has seen dead
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -192,7 +227,7 @@ test('review 99: a child that has ended is never killed by its number; a detache
     assert.doesNotMatch(result.killNote, /ended the process tree/);
     assert.ok(printed.some(line => /^TIMEOUT stale-pid: .*NO kill was sent/.test(line)), printed.join('|'));
   } finally {
-    if (grandchildPid && alive(grandchildPid)) { try { process.kill(grandchildPid); } catch (_) { /* gone */ } }   // the PID that this test started, nothing else
+    endStarted(grandchildPid);   // the PID that this test started (seen alive above), nothing else
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -206,6 +241,136 @@ test('issue 69: the runner and its tests never end a process by image name or by
   assert.doesNotMatch(code, /\bwmic\b/i);
   assert.match(code, /'\/PID'/, 'taskkill takes a process ID');
 });
+
+// ---- Work order 109 (issue #72): killTree wording and fallback, load-scaled limit, recreated roots, solver limit of the replay ---------------------------------------
+function fakeChild(over = {}) {
+  const calls = { kill: 0, destroyed: 0, taskkill: 0 };
+  const stream = { destroy() { calls.destroyed++; } };
+  const child = { pid: 424242, exitCode: null, signalCode: null, stdout: stream, stderr: stream, kill() { calls.kill++; return true; }, ...over };
+  return { child, calls };
+}
+const taskkillGives = (calls, status, effect) => pid => { calls.taskkill++; assert.strictEqual(pid, 424242); if (effect) effect(); return { status }; };
+
+test('work order 109: taskkill exit 128 is worded as what it says, and a child that still runs is ended once more through its handle', () => {
+  const { child, calls } = fakeChild();
+  const note = runner.killTree(child, { platform: 'win32', taskkill: taskkillGives(calls, 128) });
+  assert.strictEqual(calls.taskkill, 1);
+  assert.strictEqual(calls.kill, 1, 'the fallback: child.kill() works through the handle of Node, not through the number');
+  assert.ok(calls.destroyed >= 2, 'the pipes are closed so that the result comes');
+  assert.match(note, /taskkill \/PID 424242 \/T \/F gave exit 128 \(a process of the tree had already ended; taskkill also says this when it ended the tree itself\)/);
+  assert.match(note, /ended once more through its process handle \(child\.kill\(\)\)/);
+  assert.match(note, /no process was ended by image name/);
+  assert.doesNotMatch(note, /ended in the same moment as the limit/, 'the old false sentence (a hung child read like a near miss)');
+  assert.doesNotMatch(note, /no such process/);
+});
+
+test('work order 109: exit 128 when the child itself ended meanwhile sends no second kill; a failed fallback is told', () => {
+  const a = fakeChild();
+  const note = runner.killTree(a.child, { platform: 'win32', taskkill: taskkillGives(a.calls, 128, () => { a.child.exitCode = 1; }) });
+  assert.strictEqual(a.calls.kill, 0, 'the child ended: nothing to end');
+  assert.match(note, /the child had ended/);
+  const b = fakeChild({ kill() { throw new Error('denied'); } });
+  assert.match(runner.killTree(b.child, { platform: 'win32', taskkill: taskkillGives(b.calls, 128) }), /could not be ended through its process handle/);
+});
+
+test('work order 109: the other taskkill results keep their words; a child that has ended gets no taskkill at all', () => {
+  const ok = fakeChild();
+  assert.match(runner.killTree(ok.child, { platform: 'win32', taskkill: taskkillGives(ok.calls, 0) }), /^ended the process tree of its own child \(PID 424242 and its descendants, taskkill \/PID 424242 \/T \/F\)/);
+  assert.strictEqual(ok.calls.kill, 0);
+  const bad = fakeChild();
+  assert.match(runner.killTree(bad.child, { platform: 'win32', taskkill: taskkillGives(bad.calls, 1) }), /failed \(exit 1\); ended only its own child PID 424242 through its process handle/);
+  assert.strictEqual(bad.calls.kill, 1);
+  const boom = fakeChild();
+  assert.match(runner.killTree(boom.child, { platform: 'win32', taskkill: () => { throw new Error('no taskkill'); } }), /taskkill could not run \(no taskkill\); ended only its own child PID 424242 through its process handle/);
+  assert.strictEqual(boom.calls.kill, 1);
+  const done = fakeChild({ exitCode: 0 });
+  const note = runner.killTree(done.child, { platform: 'win32', taskkill: taskkillGives(done.calls, 0) });
+  assert.strictEqual(done.calls.taskkill, 0, 'never a taskkill on the number of a child that has ended');
+  assert.strictEqual(done.calls.kill, 0);
+  assert.match(note, /NO kill was sent to that number/);
+});
+
+test('work order 109: loadFactor steps (x1 below 80 %, x2 from 80 %, x3 from 90 %) and the measure between two CPU samples', () => {
+  assert.deepStrictEqual([0, 0.5, 0.79, 0.8, 0.89, 0.9, 1].map(runner.loadFactor), [1, 1, 1, 2, 2, 3, 3]);
+  assert.strictEqual(runner.busyBetween({ busy: 100, all: 200 }, { busy: 190, all: 300 }), 0.9);
+  assert.strictEqual(runner.busyBetween({ busy: 5, all: 5 }, { busy: 5, all: 5 }), 0, 'no time passed: no division by zero');
+});
+
+// The child waits for a file that busyOf creates at the moment of the limit: no clock decides the result, only the order of events.
+const waitForGo = go => `const fs=require('fs');const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(go)})){clearInterval(t);process.exit(0)}},50);setTimeout(()=>process.exit(9),90000)`;
+
+test('work order 109: a limit that comes on a busy machine is raised once; on an idle machine the file is ended; a hang is ended after the one raise', async () => {
+  const dir = tempDir('rt-load-');
+  try {
+    const go = path.join(dir, 'go');
+    const printed = [];
+    let calls = 0;
+    const raised = await quiet2(printed, () => runner.runOne({ file: 'loaded.js', command: NODE, args: ['-e', waitForGo(go)] }, 2000, { priority: 0, busyOf: () => { calls++; fs.writeFileSync(go, '1'); return 0.95; } }));
+    assert.strictEqual(raised.code, 0, raised.output);
+    assert.ok(!raised.timedOut && !raised.killNote);
+    assert.strictEqual(calls, 1);
+    assert.ok(printed.some(line => /^EXTENDED loaded\.js: the machine was 95 % busy during the run; the limit of 2 s is raised to 6 s \(once\)$/.test(line)), printed.join('|'));
+    fs.rmSync(go, { force: true });
+    const idle = [];
+    const ended = await quiet2(idle, () => runner.runOne({ file: 'idle.js', command: NODE, args: ['-e', waitForGo(go)] }, 2000, { priority: 0, busyOf: () => 0.2 }));
+    assert.ok(ended.timedOut && ended.code === 124);
+    assert.ok(!idle.some(line => /^EXTENDED/.test(line)));
+    assert.ok(idle.some(line => /^TIMEOUT idle\.js: no result after 2 s; /.test(line) && !/raised once/.test(line)), idle.join('|'));
+    const hang = [];
+    let hangCalls = 0;
+    const stuck = await quiet2(hang, () => runner.runOne({ file: 'hang.js', command: NODE, args: ['-e', waitForGo(go)] }, 2000, { priority: 0, busyOf: () => { hangCalls++; return 0.99; } }));
+    assert.ok(stuck.timedOut && stuck.code === 124, 'a real hang is ended after ONE raise (x3), not raised again');
+    assert.strictEqual(hang.filter(line => /^EXTENDED/.test(line)).length, 1);
+    assert.ok(hang.some(line => /^TIMEOUT hang\.js: no result after 6 s \(limit raised once for a busy machine\); /.test(line)), hang.join('|'));
+    assert.ok(hangCalls <= 2);
+    assert.strictEqual(runner.statusOf(stuck), 'TIME');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('work order 109: a failure at the solver limit of the replay rig is retried alone; an assertion failure is not', () => {
+  const mk = (output, code = 1) => ({ code, output });
+  assert.ok(runner.retryable(mk('FAIL: ... the solver hit the wall-clock guard of the replay (machine dependent), not its work budget')));
+  assert.ok(runner.retryable(mk('stopped: solver_timeout after 120 s')));
+  assert.ok(!runner.retryable(mk('AssertionError: DEFENDER LOOSER')));
+});
+
+test('work order 109 (issue 72, review 106): a root that a late process made again after its removal is found at the end of the run, removed, named in the line and warned', () => withBase(async base => {
+  // the child starts a detached process that waits until the root is gone and then makes it again (a fit that outlives its test)
+  const late = `const { spawn } = require('child_process');`
+    + ` const code = "const fs=require('fs');const r=process.argv[1];let n=0;const t=setInterval(()=>{if(!fs.existsSync(r)){clearInterval(t);fs.mkdirSync(require('path').join(r,'cells','models'),{recursive:true});process.exit(0)}if(++n>1200)process.exit(0)},50)";`
+    + ` spawn(process.execPath, ['-e', code, process.env.TEMP], { stdio: 'ignore', detached: true }).unref(); console.log('STARTED');`;
+  const result = await runner.runOne({ file: 'late.py', command: NODE, args: ['-e', late] }, 120000, { priority: 0, tempBase: base });
+  assert.match(result.output, /STARTED/);
+  assert.strictEqual(result.temp.removed, true, 'the runner removed the root at the end of the file');
+  const stranger = path.join(base, 'run-tests-stranger');   // looks like a root, is not in the list of the run
+  fs.mkdirSync(stranger);
+  assert.ok(await waitUntil(() => fs.existsSync(result.temp.root), 30000), 'the late process made the root again');
+  assert.ok(await waitUntil(() => fs.existsSync(path.join(result.temp.root, 'cells', 'models')), 30000));
+  const printed = [];
+  const found = await quiet2(printed, () => runner.recheckRoots());
+  assert.deepStrictEqual(found.map(item => item.root), [result.temp.root]);
+  assert.strictEqual(fs.existsSync(result.temp.root), false, 'removed again');
+  assert.ok(fs.existsSync(stranger), 'a folder that is not in the list of the run is never touched');
+  assert.ok(printed.some(line => line.startsWith(`WARNING temp root ${path.basename(result.temp.root)} of late.py was made again after the runner had removed it`) && /removed again now/.test(line)), printed.join('|'));
+  assert.match(runner.tempLine(), new RegExp(`RECREATED AFTER THE REMOVAL by a late process: ${path.basename(result.temp.root)} of late\\.py; TEMP LEFT BEHIND: 0$`));
+  assert.deepStrictEqual(await quiet2([], () => runner.recheckRoots()), [], 'a second look finds nothing');
+}));
+
+test('work order 109: a recreated root that cannot be removed is kept in the pending list (TEMP LEFT BEHIND) and a clean run says nothing about late roots', () => withBase(async base => {
+  const root = path.join(base, runner.TEMP_PREFIX + 'abc999');
+  fs.mkdirSync(root);
+  runner.tempState.log.push({ file: 'x.py', root, base, top: 0, total: 0, bytes: 0 });
+  const realRm = fs.promises.rm;
+  fs.promises.rm = async () => { throw new Error('held'); };   // a holder that never lets go
+  let found;
+  try { found = await quiet(() => runner.recheckRoots(undefined, { tries: 2, delayMs: 5 })); } finally { fs.promises.rm = realRm; }
+  assert.strictEqual(found.length, 1);
+  assert.strictEqual(runner.tempState.pending.length, 1);
+  assert.match(runner.tempLine(), /RECREATED AFTER THE REMOVAL by a late process: run-tests-abc999 of x\.py; TEMP LEFT BEHIND: run-tests-abc999$/);
+  runner.resetTempState();
+  assert.match(runner.tempLine(), /^TEMP: tests left 0 entries .*removed by the runner; TEMP LEFT BEHIND: 0$/);
+  assert.doesNotMatch(runner.tempLine(), /RECREATED/);
+}));
 
 test('part D: the runner stops with exit 2 and names file and line when a test class starts after unittest.main()', () => {
   const dir = tempDir('rt-classes-');
@@ -350,9 +515,9 @@ test('work order 106: a root that cannot be removed is named, tried again at the
       assert.strictEqual((await runner.retryPending(undefined, { tries: 2, delayMs: 10 })).length, 1, 'still held: still reported');
     }
   } finally {
-    if (alive(grandchild)) { try { process.kill(grandchild); } catch (_) { /* gone */ } }   // the PID that this test started
+    endStarted(grandchild);   // the PID that this test started
   }
-  assert.ok(await waitUntil(() => !alive(grandchild)));
+  assert.ok(await waitDead(grandchild));
   assert.deepStrictEqual(await runner.retryPending(), [], 'one more bounded round after the holder has ended removes the root');
   assert.deepStrictEqual(entriesOf(base), []);
   assert.match(runner.tempLine(), /TEMP LEFT BEHIND: 0$/);
@@ -378,9 +543,9 @@ test('review 106 High: a holder THREE folders down costs a bounded number of tri
       assert.strictEqual(stats.tries, 2, 'the end round is bounded the same way');
     }
   } finally {
-    if (alive(grandchild)) { try { process.kill(grandchild); } catch (_) { /* gone */ } }
+    endStarted(grandchild);
   }
-  assert.ok(await waitUntil(() => !alive(grandchild)));
+  assert.ok(await waitDead(grandchild));
   assert.deepStrictEqual(await runner.retryPending(), []);
   assert.deepStrictEqual(entriesOf(base), []);
 }));
@@ -467,12 +632,13 @@ test('work order 106: an interrupted runner ends its own children AND their desc
     childPid = Number(fs.readFileSync(pidFile, 'utf8'));
     grandchildPid = Number(fs.readFileSync(gpidFile, 'utf8'));
     assert.ok(childPid > 0 && grandchildPid > 0);
-    assert.ok(await waitUntil(() => !alive(childPid)), 'the child of the interrupted runner was ended by its PID');
-    assert.ok(await waitUntil(() => !alive(grandchildPid)), 'its detached grandchild was ended with the tree (only killTree reaches it)');
+    assert.ok(await waitDead(childPid), 'the child of the interrupted runner was ended by its PID');
+    assert.ok(await waitDead(grandchildPid), 'its detached grandchild was ended with the tree (only killTree reaches it)');
     assert.ok(await waitUntil(() => !fs.existsSync(path.join(tb, name))), 'its temp root was removed by the exit hook');
     assert.ok(alive(bystander.pid), 'the unrelated process of the same image name survives');
   } finally {
-    for (const pid of [bystander.pid, childPid, grandchildPid]) if (pid && alive(pid)) { try { process.kill(pid); } catch (_) { /* gone */ } }
+    endChild(bystander);
+    for (const pid of [childPid, grandchildPid]) endStarted(pid);
     for (let n = 0; n < 20 && fs.existsSync(base); n++) { try { fs.rmSync(base, { recursive: true, force: true }); } catch (_) { await new Promise(resolve => setTimeout(resolve, 250)); } }
   }
 });

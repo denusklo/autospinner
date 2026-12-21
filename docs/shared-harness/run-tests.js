@@ -25,6 +25,7 @@ Timeout cleanup (work order 99, issue #69): on a timeout the runner ends the pro
 Test classes (work order 99): before any run the runner checks every test_*.py file with docs/shared-harness/check_test_classes.py. A test class that starts after the module-level call of unittest.main() never runs: the run stops with exit 2, `RUN_TESTS ERROR: ...` and the file and line.
 Gap warning (work order 102, issue #71): a job of the slow tier (test-tiers.json "slow", with its shards) that has no recorded time in test-timings.json is named in one `WARNING` line before the run (not a failure): it would get the 180 s default limit, which a busy machine can exceed. Record the time by hand (a run alone, `--only FILE --jobs 1`).
 Temp roots (work order 106, issue #74): every test child (every file, every shard, every retry run) gets its OWN temp root: a new folder `run-tests-XXXXXX` under the temp folder of the runner, and TEMP, TMP and TMPDIR of the child point to it. Why per child and not per run: a leak is attributed to its file, the disk never holds the leaks of the whole run at once (the root goes when its file ends), and parallel files cannot touch each other's folders. The runner removes the root when the child has ended: after a pass, a failure, a timeout (after killTree: the process tree of its own child has ended first) and when the run is interrupted (SIGINT, SIGTERM, SIGHUP: it ends the process trees of its own children by PID, then removes the roots; a last 'exit' hook removes what is left). It removes ONLY the roots it created itself (it keeps the list; a path is never built by a pattern, never a folder that is not a direct `run-tests-` child of the temp folder). The removal is BOUNDED (review 106): `rm` itself never retries (maxRetries 0, its retries nest per folder level) and the runner makes 3 tries 300 ms apart per root, so a held root costs about 1 s however deep the held file lies. A root that cannot be removed (a process still holds something below it) gets a `WARNING temp root NAME of FILE ...` line at once, is kept in a list, gets one more bounded round at the end of the run (a second WARNING if it stays), and is named in the last temp line. After a HARD end of the runner itself (taskkill of the runner, a crash without the exit hook) the roots of the running children stay in the temp folder with no record: remove such `run-tests-XXXXXX` folders by their exact name, only when no run is active. Before the removal it counts the entries (top level, and all files and folders) and the bytes. The run prints ONE line: `TEMP: tests left N entries (M files and folders, S MB) in their temp roots, removed by the runner; ten largest: file n (size), ...; TEMP LEFT BEHIND: 0` (or the names of the roots that could not be removed). A leaking test is seen by that line. Env RUN_TESTS_KEEP_TEMP is not offered: the roots always go.
+Work order 109 (issue #72): (1) a root that a late process makes AGAIN after its removal is found at the end of the run (exact paths of the run, one bounded removal): a `WARNING temp root ... was made again` line, and the temp line says `RECREATED AFTER THE REMOVAL by a late process: ...`. (2) The limit of a file scales with the load: when the limit comes and the machine was 80 % busy or more during the run of the file (all programs), the limit is raised ONCE (x2 at 80 %, x3 at 90 %), with an `EXTENDED file: ...` line; a recorded time cannot do that (it only lowers a limit). A file that runs out of the raised limit is still retried alone. (3) A failure whose output holds `solver_timeout` or `wall-clock guard of the replay` (the replay rig reached the solver limit of turn.py under load) is retried alone like a TimeoutExpired. (4) killTree: exit 128 of taskkill is worded as what it says (a process of the tree had already ended; it is also the answer when taskkill ended the tree) and the child is ended once more through its handle (child.kill()) when it still runs.
 Every run ends with the 10 slowest files and one line about the machine load. Worktree mode: in a builder worktree (no .venv, no local data) the main folder's venv is used and
 TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and phone/datasets/cells (read only). The test processes run with
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
@@ -174,9 +175,9 @@ function missingTimings(jobs, tiers, timings) {
 const TEMP_PREFIX = 'run-tests-';
 const CPU_REPORT_NAME = 'run-tests-cpu-report.json';   // written by cpu_run.py into the root of the child: not counted as a leak
 // State of the run: roots that exist now (the interrupt handler ends their children and removes them), roots that could not be removed, one record per ended child.
-const tempState = { active: new Set(), pending: [], log: [] };
+const tempState = { active: new Set(), pending: [], log: [], late: [] };
 
-function resetTempState() { tempState.active.clear(); tempState.pending.length = 0; tempState.log.length = 0; }
+function resetTempState() { tempState.active.clear(); tempState.pending.length = 0; tempState.log.length = 0; tempState.late.length = 0; }
 
 function makeTempRoot(base = os.tmpdir()) {
   return fs.mkdtempSync(path.join(base, TEMP_PREFIX));
@@ -249,6 +250,25 @@ async function retryPending(pending = tempState.pending, options = {}) {
   return still;
 }
 
+// Work order 109 (issue #72, review 106): the end check of recreated roots. A process of a test that outlives the removal can make its root again (an empty
+// `cells/models` folder, a log file). At the end of the run every root of the run (exact paths from the list of the run, never a pattern) is looked at once more:
+// one that exists again gets one bounded removal, a WARNING line, an entry in tempState.late (the temp line names it) and, when it stays, in the pending list
+// (TEMP LEFT BEHIND). It cannot see a process that writes after the runner has ended; the cure for that is in the test (wait for its own background process).
+async function recheckRoots(log = tempState.log, options = {}) {
+  const found = [];
+  for (const entry of log) {
+    if (!entry.base || !fs.existsSync(entry.root)) continue;
+    if (tempState.pending.some(item => item.root === entry.root)) continue;   // already named as stuck
+    const item = { root: entry.root, base: entry.base, file: entry.file };
+    const gone = await removeRoot(entry.root, entry.base, options);
+    tempState.late.push(item);
+    found.push(item);
+    if (!gone) tempState.pending.push(item);
+    console.log(`WARNING temp root ${path.basename(item.root)} of ${item.file} was made again after the runner had removed it (a process of the test outlived the test and wrote into it); ${gone ? 'removed again now' : 'it could not be removed: remove it by this exact name when no run is active'}`);
+  }
+  return found;
+}
+
 // A root that stays gets a WARNING line of its own (the temp line only counts): the name, the file, and what to do.
 function warnStuck(item, when) {
   console.log(`WARNING temp root ${path.basename(item.root)} of ${item.file} ${when}: a process still holds something below it (a descendant of the test that outlived it). The runner does not wait longer and never removes it by a pattern; remove it by this exact name when no run is active.`);
@@ -257,7 +277,7 @@ function warnStuck(item, when) {
 function formatBytes(bytes) { return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`; }
 
 // The one temp line of the run: what the tests left in their roots (before the removal), the ten files with most entries, and what could not be removed.
-function tempLine(log = tempState.log, stuck = tempState.pending) {
+function tempLine(log = tempState.log, stuck = tempState.pending, late = tempState.late) {
   const per = new Map();
   for (const r of log) {
     const p = per.get(r.file) || { file: r.file, top: 0, total: 0, bytes: 0 };
@@ -269,7 +289,7 @@ function tempLine(log = tempState.log, stuck = tempState.pending) {
   const leaking = all.filter(p => p.top > 0).sort((a, b) => b.total - a.total || b.bytes - a.bytes || a.file.localeCompare(b.file));
   const largest = leaking.slice(0, 10).map(p => `${p.file} ${p.top} (${p.total} files and folders, ${formatBytes(p.bytes)})`).join('; ');
   const behind = stuck.length ? stuck.map(s => path.basename(s.root)).join(', ') : '0';
-  return `TEMP: tests left ${sum.top} entries (${sum.total} files and folders, ${formatBytes(sum.bytes)}) in their temp roots, ${stuck.length ? 'removed by the runner except the roots named at the end' : 'removed by the runner'}${leaking.length ? `; ${leaking.length} file(s) leak${leaking.length > 10 ? ', ten largest' : ''}: ${largest}` : ''}; TEMP LEFT BEHIND: ${behind}`;
+  return `TEMP: tests left ${sum.top} entries (${sum.total} files and folders, ${formatBytes(sum.bytes)}) in their temp roots, ${stuck.length ? 'removed by the runner except the roots named at the end' : 'removed by the runner'}${leaking.length ? `; ${leaking.length} file(s) leak${leaking.length > 10 ? ', ten largest' : ''}: ${largest}` : ''}${late.length ? `; RECREATED AFTER THE REMOVAL by a late process: ${late.map(item => `${path.basename(item.root)} of ${item.file}`).join(', ')}` : ''}; TEMP LEFT BEHIND: ${behind}`;
 }
 
 // Interrupt (SIGINT, SIGTERM, SIGHUP) and the 'exit' hook: end the process trees of the children this runner started (by PID, killTree), then remove their roots.
@@ -301,6 +321,21 @@ function cpuWrap(job, reportFile) {
   return { ...job, command: pythonCommand(), args: ['-B', wrapper, reportFile, '--', job.command, ...job.args] };
 }
 
+// ---- Work order 109 (issue #72): the limit of a file scales with the load of the machine ------------------------------------------------------
+// Five files (taps_88, ladder, test-worktree.js and two shards) ran out of their limit under a heavy load although they need 7 to 60 s alone: at below-normal priority
+// a file can get a few percent of the CPU. A recorded time cannot help (it would lower the limit). So when the limit of a file comes and the machine was busy during
+// its run, the limit is extended ONCE: x2 at 80 % busy or more, x3 at 90 % or more (all programs, from the CPU times of the machine between the start of the file and
+// the limit). The runner itself uses at most jobs/CPUs of the machine, so a busy value above 80 % is mostly other programs. A real hang costs 2 to 3 times longer to be
+// found, only on a busy machine; a file that runs out of the extended limit is still not a verdict (it runs once more alone).
+const LOAD_STEPS = [[0.9, 3], [0.8, 2]];
+function loadFactor(busy) {
+  for (const [from, factor] of LOAD_STEPS) if (busy >= from) return factor;
+  return 1;
+}
+function busyBetween(before, after) {
+  return (after.busy - before.busy) / Math.max(1, after.all - before.all);
+}
+
 function runOne(job, timeoutMs, options = {}) {
   return new Promise(resolve => {
     const started = Date.now();
@@ -313,7 +348,7 @@ function runOne(job, timeoutMs, options = {}) {
     // Ends the life of the root: counts what the child left, removes it (after the child and its tree have ended), records a root that stays.
     const closeRoot = async () => {
       const stats = measureTree(root);
-      tempState.log.push({ file: job.file, root, ...stats });
+      tempState.log.push({ file: job.file, root, base, ...stats });
       const removal = { tries: 0 };
       const gone = await removeRoot(root, base, { ...options.remove, stats: removal });
       tempState.active.delete(item);
@@ -335,11 +370,23 @@ function runOne(job, timeoutMs, options = {}) {
     let killNote = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });
-    const timer = setTimeout(() => {
+    const loadStart = machineTimes();
+    let extended = 0;
+    const onLimit = () => {
+      // Work order 109: a busy machine extends the limit once (see loadFactor). options.busyOf (tests) replaces the measurement.
+      const busy = options.busyOf ? options.busyOf() : busyBetween(loadStart, machineTimes());
+      const factor = extended ? 1 : loadFactor(busy);
+      if (factor > 1) {
+        extended = timeoutMs * (factor - 1);
+        console.log(`EXTENDED ${job.file}: the machine was ${(busy * 100).toFixed(0)} % busy during the run; the limit of ${Math.round(timeoutMs / 1000)} s is raised to ${Math.round(timeoutMs * factor / 1000)} s (once)`);
+        timer = setTimeout(onLimit, extended);
+        return;
+      }
       timedOut = true;
       killNote = killTree(child);
-      console.log(`TIMEOUT ${job.file}: no result after ${Math.round(timeoutMs / 1000)} s; ${killNote}`);
-    }, timeoutMs);
+      console.log(`TIMEOUT ${job.file}: no result after ${Math.round((timeoutMs + extended) / 1000)} s${extended ? ' (limit raised once for a busy machine)' : ''}; ${killNote}`);
+    };
+    let timer = setTimeout(onLimit, timeoutMs);
     const cpuSeconds = () => {
       if (!reportFile) return undefined;
       try { return JSON.parse(fs.readFileSync(reportFile, 'utf8')).cpu; } catch (_) { return undefined; }   // the file is part of the root: removed with it
@@ -367,27 +414,37 @@ function runOne(job, timeoutMs, options = {}) {
 // A killed wrapper or launcher must not leave its children running (they would keep the CPU and the next run would be slow).
 // Work order 99 (issue #69): only the process tree of THIS child, by process ID. Never by image name or pattern: on 2026-12-20 a kill of every process with the
 // image name of the JavaScript runtime ended every agent session on the machine. Returns the sentence that goes into the output.
-function killTree(child) {
+// deps (tests only): { platform, taskkill(pid) } so that the Windows branch runs on any machine against a fake child and a fake taskkill (work order 109).
+function killTree(child, deps = {}) {
   const pid = child.pid;
+  const platform = deps.platform || process.platform;
+  const closePipes = () => { for (const stream of [child.stdout, child.stderr]) { try { stream.destroy(); } catch (_) { /* gone */ } } };
   // Review 99, Medium: when the child has already ended, its number may belong to another process now (Node closed its handle at the exit). Never run taskkill or
   // a group kill on it. What can still hold the run is a descendant that keeps the output pipe open: close our ends of both pipes, so that the result comes.
   if (child.exitCode !== null || child.signalCode !== null) {
-    for (const stream of [child.stdout, child.stderr]) { try { stream.destroy(); } catch (_) { /* gone */ } }
+    closePipes();
     return `its own child PID ${pid} had already ended when the limit came (exit ${child.exitCode === null ? child.signalCode : child.exitCode}); a descendant that keeps the output pipe open may still run; NO kill was sent to that number (it may belong to another process now), the pipes were closed so that the result comes; no process was ended by image name`;
   }
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     try {
-      const done = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      const done = deps.taskkill ? deps.taskkill(pid) : spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
       if (done.status === 0) return `ended the process tree of its own child (PID ${pid} and its descendants, taskkill /PID ${pid} /T /F); no process was ended by image name`;
-      if (done.status === 128) {   // it ended in the same moment as the limit: the same rule as above, the pipes are closed
-        for (const stream of [child.stdout, child.stderr]) { try { stream.destroy(); } catch (_) { /* gone */ } }
-        return `its own child PID ${pid} ended in the same moment as the limit (taskkill /PID ${pid} /T /F: exit 128, no such process); a descendant may still run; the pipes were closed so that the result comes; no process was ended by image name`;
+      if (done.status === 128) {
+        // Review 99 round 2 (issue #72): exit 128 does NOT mean that the child had ended. taskkill also gives 128 when ONE DESCENDANT ended while it went through the tree;
+        // the root was alive and was ended by it. A test that starts short-lived subprocesses gets this most of the time. So the text says only what 128 says, and the
+        // child is ended through the handle that Node holds (child.kill(): not through the number, so it cannot reach another process) when it still runs.
+        let again = 'the child had ended';
+        if (child.exitCode === null && child.signalCode === null) {
+          try { child.kill(); again = 'the child was ended once more through its process handle (child.kill())'; } catch (_) { again = 'the child could not be ended through its process handle'; }
+        }
+        closePipes();   // a descendant that survived may hold the output pipe: close our ends so that the result comes
+        return `taskkill /PID ${pid} /T /F gave exit 128 (a process of the tree had already ended; taskkill also says this when it ended the tree itself); ${again}; a descendant may still run; the pipes were closed so that the result comes; no process was ended by image name`;
       }
       try { child.kill(); } catch (_) { /* gone */ }
-      return `taskkill /PID ${pid} /T /F failed (exit ${done.status}); ended only its own child PID ${pid}, descendants may remain; no process was ended by image name`;
+      return `taskkill /PID ${pid} /T /F failed (exit ${done.status}); ended only its own child PID ${pid} through its process handle, descendants may remain; no process was ended by image name`;
     } catch (error) {
       try { child.kill(); } catch (_) { /* gone */ }
-      return `taskkill could not run (${error.message}); ended only its own child PID ${pid}; no process was ended by image name`;
+      return `taskkill could not run (${error.message}); ended only its own child PID ${pid} through its process handle; no process was ended by image name`;
     }
   }
   try {
@@ -415,7 +472,7 @@ async function runAll(jobs, concurrency, limitOf, options = {}) {
 // A timed-out file is not yet a verdict (work order 78): it runs once more, alone. Passes: SLOW (machine busy), green. Times out again: TIME (hang, red).
 // The same holds for a file that failed because a time limit INSIDE the test ran out (Python TimeoutExpired, "timed out"): a lower priority on a
 // saturated machine can starve a child process of the test for minutes. Any other failure (assertion, error) is never retried.
-const OWN_TIMEOUT = /TimeoutExpired|timed out|TimeoutError|ETIMEDOUT|deadline exceeded/i;
+const OWN_TIMEOUT = /TimeoutExpired|timed out|TimeoutError|ETIMEDOUT|deadline exceeded|solver_timeout|wall-clock guard of the replay/i;   // work order 109: also the solver limit of the replay rig (turn.py --solver-seconds), which a starved process reaches
 function retryable(result) {
   return result.code !== 0 && (result.timedOut || OWN_TIMEOUT.test(String(result.output).split('\n').slice(-60).join('\n')));
 }
@@ -737,6 +794,7 @@ async function main() {
   console.log(table(results, wall, { load: loadLine(before, machineTimes(), wall, concurrency, priority) }));
   if (tempState.pending.length) await new Promise(resolve => setTimeout(resolve, 1500));   // a root with a file that was still open: one more try at the end
   await retryPending();
+  await recheckRoots();   // work order 109: a root that a late process made again
   for (const item of tempState.pending) warnStuck(item, 'is still there after the end of the run');
   console.log(tempLine());
   const failed = results.filter(r => r.code !== 0);
@@ -756,5 +814,5 @@ async function main() {
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
   discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
-  priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
+  priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, recheckRoots, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, loadFactor, busyBetween, LOAD_STEPS, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

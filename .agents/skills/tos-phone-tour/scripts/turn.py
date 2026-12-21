@@ -19,6 +19,7 @@ import defender
 import drag
 import enemy
 import helptext
+import marked_board
 import marks
 import mechanics
 import route_limit
@@ -2541,7 +2542,13 @@ def _run_turns(a, adb, output, profile, session):
                         raise Stop('enemy_cd_region_changed')
                     # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
                     same_scene(frame, live)
-                    if not np.array_equal(board, drag.board(live)):
+                    go_end = marked_board.go_end_only(marked)
+                    if go_end:
+                        # work order 108: a GO/END board: the burst and the sparks animate, two captures are never equal. Equal outside the marks, the cells next to them and the colours under the marks judged.
+                        problem = marked_board.check(board, live, go_end, marked['exempt'], labels)
+                        if problem:
+                            raise Stop(f'board_did_not_settle:go_end:{problem}')
+                    elif not np.array_equal(board, drag.board(live)):
                         raise Stop('board_did_not_settle')
 
                 def log(message):

@@ -1868,10 +1868,21 @@ class TurnTests(unittest.TestCase):
         self.fresh_run()
         self.mock('turn.mark_info', return_value=dict(exempt={}, flags=['--start=0,0', '--end=1,0'], route=((0, 0), (1, 0)), locked=[], blocked=[], notes=[], soft={}, plain={}))
         self.mock('turn.check_marked_plan')
+        # Work order 108: the veto of a GO/END board looks for the GO tag and the END sparks on the live capture. The frames of this rig are synthetic (no tag): the comparison is stubbed here, and the
+        # next test runs the same wave with the real comparison (refused before the touch). The comparison itself: test_wo108_marked_board.py.
+        self.mock('marked_board.check', return_value=None)
         r, err, calls, touches = self.run_arena_one('sat_whirl')
         self.assertEqual((r['exit'], r['sent'], touches), (2, 1, 1), (r, err))
         self.assertIn('--start=0,0', calls[0])
         self.assertIn('--end=1,0', calls[0])
+
+    def test_a_start_end_board_whose_live_capture_shows_no_go_tag_is_refused_before_the_touch(self):
+        """Work order 108: turn.py's veto of a GO/END board is marked_board.check (the exact comparison of master refused every such board). A live capture without the GO tag: no touch."""
+        self.mock('turn.mark_info', return_value=dict(exempt={}, flags=['--start=0,0', '--end=1,0'], route=((0, 0), (1, 0)), locked=[], blocked=[], notes=[], soft={}, plain={}))
+        self.mock('turn.check_marked_plan')
+        r, err, calls, touches = self.run_arena_one('sat_whirl')
+        self.assertEqual((r['exit'], r['sent'], touches), (2, 0, 0), (r, err))
+        self.assertTrue(r['reason'].startswith('board_did_not_settle:go_end:the GO tag is not on the live capture'), r['reason'])
 
     def test_a_lock_icon_without_a_lock_glow_on_the_board_stops(self):
         r, err, calls, touches = self.run_arena_one('lock')

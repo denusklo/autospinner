@@ -57,9 +57,10 @@ class SatBattles(unittest.TestCase):
 @unittest.skipUnless((SHOTS / 'sat-1212' / 'cw7.ref.raw').is_file(), 'the recording sat-1212 is not on this machine (set TOS_SHOTS)')
 class StartEndGateIsNotPassed(unittest.TestCase):
     """Review 80 round 1 (H1). The tools READ and PLAN a start/end wave (marks over three captures, the spill of the burst over the neighbours), but the check
-    directly before the touch is the old exact one and it refuses such a board: the GO burst and the END sparks move in every capture, so the planning capture
+    directly before the touch was the old exact one and it refused such a board (work order 108 replaced it for a GO/END board by marked_board.check: see test_wo108_*.py; this test still pins that the exact
+    comparison of two captures fails, which is why): the GO burst and the END sparks move in every capture, so the planning capture
     and the gate capture of the same board are never identical. The three moves that the commander sent by hand (drag.py, exit 0) pin this: the route is read right,
-    and both tools refuse at the gate. This is a strict refusal, not a play: a gate for a board with a route is not built (it needs a review of its own)."""
+    and both tools refused at the gate (work order 80: a strict refusal, not a play). Work order 108 built the gate for a board with a route (marked_board.py)."""
     MOVES = (('cw7', 'drag-gate-1797094458727238700', ((5, 2), (1, 3))), ('cx2', 'drag-gate-1797095032523578900', ((0, 0), (1, 4))),
              ('cy1', 'drag-gate-1797096512675598700', ((2, 1), (4, 0))))
 

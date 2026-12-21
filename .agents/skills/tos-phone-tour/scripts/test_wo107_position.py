@@ -2,7 +2,7 @@
 
 The rule (special_cells.PreTouch._bracket_colour, a BADGE board): the colour of the rune inside a bracket is read on EVERY capture of the gate (the reference and the capture right before
 the touch) by the eye badge (when its vote is sure) or by the SYMBOL in the middle of the rune (symbol_runes.read_checked); the brackets pulse and take the badge vote with them (m150,
-m170: `Badge?Water/Dark`, vote 0.58 to 0.64 of 0.7), the symbol does not (0.86 to 1.00 on all 27 recorded captures). A capture that no source reads is refused, two sources that differ are
+m170: `Badge?Water/Dark`, vote 0.58 to 0.64 of 0.7), the symbol does not (0.86 to 1.00 on all 26 recorded captures (19 raw, 7 png)). A capture that no source reads is refused, two sources that differ are
 refused, the colours of all captures must be the same and the plan letter must be that colour.
 
 Two kinds of tests:
@@ -280,7 +280,7 @@ class Recorded(unittest.TestCase):
             self.assertIn('The plan has d at (1, 1) but the rune under the eye badge is Water', text)
 
     def test_the_symbol_reads_every_recorded_bracket_capture_with_room_to_spare(self):
-        """27 raw captures and 8 png references of the seven sends: both bracket cells read by the CHECKED symbol reading, the lowest similarity and margin are far from the limits (0.70, 0.40)."""
+        """19 raw captures and 7 png references of the seven sends: both bracket cells read by the CHECKED symbol reading, the lowest similarity and margin are far from the limits (0.70, 0.40)."""
         names = sorted({a.ref for a in self.attempts} | {a.live for a in self.attempts if a.live}) + [f'm{n}.ref.png' for n in (90, 110, 130, 150, 170, 190, 210)]
         low_sim, low_margin = 9, 9
         for name in names:

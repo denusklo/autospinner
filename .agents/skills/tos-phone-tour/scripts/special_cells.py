@@ -984,8 +984,8 @@ class PreTouch:
                 # Work order 107 (issue #8): the colour is read on EVERY capture of the gate by the badge colour or by the symbol of the rune (_bracket_colour); the brackets pulse, the symbol does not.
                 self._bracket_colour(frame, cell, self.badge_now.get(cell))
                 continue
+            self._colour_agrees(frame, cell, iced=False)   # the hue judges first (its refusals read as before)
             self._symbol_vetoes(frame, cell)
-            self._colour_agrees(frame, cell, iced=False)
         self._note(f'position brackets at {where}: the user answered position (normal); {POSITION_NOTE}')
         return cells
 

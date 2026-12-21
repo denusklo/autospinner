@@ -643,6 +643,12 @@ def ring_supports(frame, x, y, name):
     if shares[name] < RING_SUPPORT_MIN:
         best = max((n for n in LETTERS), key=lambda n: shares[n])
         return False, f'the ring of the rune shows {best} ({shares[best]:.2f}) and {name} only {shares[name]:.2f} (needs {RING_SUPPORT_MIN})'
+    # Review 108 round 1 (Low): the colour must also be the LARGEST band. A Heart rim reaches into the Fire band (pink 177 and more) and the other way round, so Heart and Fire are measured
+    # against the four other bands; every other colour against all five others.
+    rivals = [n for n in LETTERS if n != name and not (name in ('Heart', 'Fire') and n in ('Heart', 'Fire'))]
+    stronger = max(rivals, key=lambda n: shares[n])
+    if shares[stronger] > shares[name]:
+        return False, f'the ring of the rune shows {stronger} ({shares[stronger]:.2f}) more than {name} ({shares[name]:.2f})'
     if name == 'Fire' and shares['Heart'] > RING_FIRE_HEART_MAX:
         return False, f'the ring of the rune has Heart pink ({shares["Heart"]:.2f} of its pixels), a Fire rim has none'
     return True, f'ring support {shares[name]:.2f}'

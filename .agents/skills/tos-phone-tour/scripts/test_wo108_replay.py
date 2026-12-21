@@ -1,7 +1,7 @@
 """Work order 108 (issues #10, #9, #40): the recorded GO/END sends through the REAL send path (replay108.py) and the veto of the tools on the real pairs (the negative tests on the recorded frames: test_wo108_negative.py).
 
 Needs the recordings of the main folder (phone/screenshots: arena-1214/cmd, arena-1216/b1, gods-night/b, free-1218) and the review store; the whole class is skipped without them (5 test methods here; the
-CORE tests of the order are test_wo108_marked_board.py (19) and test_wo108_gate.py (14), which run from the small crops of phone/tools/fixtures/goend-108 and skip nothing).
+CORE tests of the order are test_wo108_marked_board.py (21) and test_wo108_gate.py (16), which run from the small crops of phone/tools/fixtures/goend-108 and skip nothing).
 "One attempt" is one run of drag.py on one reference and ONE live gate capture; "accepted" means that the real send path (drag.execute_plan and the REAL drag.send_once up to the first touch-down packet,
 device functions stubbed, injected clock) would have written the touch-down. The injected clock counts 0.3 s per capture and nothing for the veto: the capture age limit (3.0 s) is NOT proven here.
 NOT proven here: a live move on the phone.

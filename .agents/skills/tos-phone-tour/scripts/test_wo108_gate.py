@@ -1,7 +1,7 @@
 """Work order 108 (issues #10, #9, #40): the gate (special_cells.PreTouch.known_marks) on the real GO/END captures of phone/tools/fixtures/goend-108.
 
   1. The cell NEXT TO the END cell that the badge reader splits (`Badge?Heart/Fire`, reason END mark: the red sparks spill into it). Arena 2026-12-14: c2w3 4,0 and c5w2 4,4, an enhanced Heart each.
-     The gate refused the reference (c2w3, c5w2b) or, because the sparks come and go, found the badge cells changed between the two captures (c5w2). Now the CHECKED symbol with its second
+     The gate refused the reference (c2w3, c5w2b) or, because the sparks come and go, found the badge cells changed between the two captures (c5w2). Now the symbol with a second cue (glow_cell: `both` or the checked `symbol`)
      cues decides it (it must be one of the two candidates and the plan letter must be it).
   2. The colour under a GO tag or END sparks that nothing reads (a pale enhanced Heart: the free stage, team 1-28). The plan letter used to stand for ANY letter (5 of 5 wrong letters at GO,
      Fire at END); now the ring of the gem must support it (marks.ring_supports), and the END cell is read by the vote and the symbol before the badge candidates are looked at.
@@ -69,7 +69,7 @@ class EndNeighbour(unittest.TestCase):
         for name in ('arena-c5w2-a', 'arena-c5w2-b'):
             with self.subTest(name):
                 self.assertEqual(pre.known_marks(frame(name), self.FLAGGED), [])
-        self.assertTrue(any('next to the END mark' in n and 'CHECKED symbol of the rune is Heart' in n for n in pre.notes), pre.notes)
+        self.assertTrue(any('next to the END mark' in n and 'symbol of the rune is Heart (glow_cell: both' in n for n in pre.notes), pre.notes)
 
     def test_the_symbol_of_the_cell_is_the_only_thing_that_decides_so_a_wrong_plan_letter_is_refused(self):
         pre = self.pre(letters={(4, 4): 'f'})
@@ -195,6 +195,23 @@ class UnderTheMark(unittest.TestCase):
         ok, why = marks.ring_supports(f, 0, 0, 'Heart')
         self.assertFalse(ok)
         self.assertIn('too few', why)
+
+    def test_the_limit_of_the_ring_and_the_largest_band_are_pinned(self):
+        """Review 108 round 1 (Low): the limit 0.25 and the rule `the colour is the largest band` are pinned on controlled shares (the mutation 0.25 -> 0.10 and "no largest band" fail here)."""
+        from unittest import mock
+
+        def shares(**kw):
+            base = dict(Light=0.0, Wood=0.0, Water=0.0, Dark=0.0, Heart=0.0, Fire=0.0, n=500)
+            base.update(kw)
+            return base
+        cases = (('Heart', shares(Heart=0.24, Fire=0.5), False), ('Heart', shares(Heart=0.26, Fire=0.5), True),          # a Heart rim reaches into the Fire band: only the four other bands count against it
+                 ('Wood', shares(Wood=0.30, Light=0.55), False), ('Wood', shares(Wood=0.55, Light=0.30), True),         # the review's case: a Light rune with Wood 0.25 to 0.35
+                 ('Fire', shares(Fire=0.39, Light=0.54), False), ('Fire', shares(Fire=0.60, Light=0.2), True),
+                 ('Fire', shares(Fire=0.60, Heart=0.10), False), ('Light', shares(Light=0.249, Fire=0.1), False), ('Light', shares(Light=0.25), True))
+        for name, given, want in cases:
+            with self.subTest(name=name, shares=given):
+                with mock.patch.object(marks, 'ring_shares', return_value=given):
+                    self.assertEqual(marks.ring_supports(frame('arena-c5w2-a'), 2, 2, name)[0], want)
 
     def test_the_ring_agrees_with_the_hue_where_the_hue_reads(self):
         """On the GO and END cells of the arena pair: the colour that the hue names is supported by the ring."""

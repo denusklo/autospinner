@@ -1205,13 +1205,13 @@ class PreTouch:
             if not (by_vote or by_spikes) and self._end_spill_neighbour(frame, found, cell, why):
                 # Work order 108 (issues #9, #10): the cell NEXT TO the END cell on a board whose GO tag and END mark were both found. The red sparks of END spill over its border, the reader counts
                 # them as its own spikes and splits the vote (`Badge?Heart/Fire`, reason END mark): arena 2026-12-14 c2w3 4,0 and c5w2 4,4, an enhanced Heart each; the gate refused the reference
-                # or, as the sparks came and went, the badge cells changed between the two captures. Decided by the CHECKED symbol with its second cues (symbol_runes.glow_cell: the checked
-                # symbol and a hue vote that agree, or the checked symbol with the symmetry and rim cues; never the plain symbol, never the hue alone), which must be one of the two candidates.
+                # or, as the sparks came and went, the badge cells changed between the two captures. Decided by symbol_runes.glow_cell with TWO sources (round 2 of review 108, said exactly: `both` = the checked OR the plain
+                # symbol AND a hue vote that agree and do not conflict; `symbol` = the checked symbol with the symmetry and rim cues; `hue` alone and `silhouette` never), which must be one of the two candidates.
                 name, how = symbol_runes.glow_cell(frame, *cell)
                 candidates = {badge_kind.LETTER.get(n) for n in names.split('/')}
                 if name is not None and how in ('both', 'symbol') and symbol_runes.NAME_LETTER[name] in candidates:
                     out[cell] = symbol_runes.NAME_LETTER[name]
-                    self._note(f'cell {cell[0]},{cell[1]}: eye badge next to the END mark, the red sparks split the colour vote {names} ({why}); the CHECKED symbol of the rune is {name} ({how}), '
+                    self._note(f'cell {cell[0]},{cell[1]}: eye badge next to the END mark, the red sparks split the colour vote {names} ({why}); the symbol of the rune is {name} (glow_cell: {how}; `both` = symbol and hue vote agree, `symbol` = checked symbol with its rim cue), '
                                f'one of the two candidates: it plays as {name}')
                 continue
             if not (by_vote or by_spikes):

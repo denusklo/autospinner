@@ -40,7 +40,7 @@ def halo_mask(route, shape=(450, 540)):
 
 def go_end_only(marked, shocked=()):
     """(GO cell, END cell) when MARKED (the turn.mark_info result of the planning capture) holds a GO tag and an END mark and NOTHING else that the exact comparison must keep (no shocked cell, no
-    no-entry sign, no lock glow, no skull, no position bracket, no ice), else None: the caller then keeps the exact comparison, which refuses a GO/END board as before."""
+    no-entry sign, no lock glow, no position bracket, no ice; a skull stops earlier, in turn.ordinary, and is never in `exempt`; frozen and glass-shield cells do not animate: they are compared exactly outside the halo), else None: the caller then keeps the exact comparison, which refuses a GO/END board as before."""
     route = (marked or {}).get('route')
     if not route or shocked:
         return None
@@ -61,7 +61,7 @@ def check(planning, live_frame, route, exempt=None, labels=None):
     """None when the live capture shows the board of the planning capture, else the reason (one line).
 
     planning: the board of the planning capture (450x540x3, drag.board); live_frame: the whole live capture (1170x540x3); route: (GO cell, END cell);
-    exempt: {cell: colour name} as read under the marks on the planning capture (turn.mark_info; may be empty); labels: the 30 colour names of the plan's board (index y*6+x) or None."""
+    exempt: {cell: colour name} as read under the marks on the planning capture (turn.mark_info; both callers pass the GO and the END cell; a mark cell that is NOT in it is not compared for its colour, silently); labels: the 30 colour names of the plan's board (index y*6+x) or None."""
     go, end = (tuple(route[0]), tuple(route[1]))
     live = marks.board(live_frame)
     if planning.shape != live.shape:

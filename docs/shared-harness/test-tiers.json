@@ -25,7 +25,9 @@
     "phone/test-combo-112.js",
     ".agents/skills/tos-phone-tour/scripts/test_wo108_replay.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo108_negative.py",
-    ".agents/skills/tos-phone-tour/scripts/test_wo110_replay.py"
+    ".agents/skills/tos-phone-tour/scripts/test_wo110_replay.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo110_replay_r2.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo110_gate.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

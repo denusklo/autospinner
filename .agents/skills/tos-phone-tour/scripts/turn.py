@@ -982,14 +982,15 @@ def spill_palette(cell, kind):
     return (((h <= 25) | (h >= 165)) & (s >= 110) & (v >= 150)) | white
 
 
-def spill_masks(spill):
+def spill_masks(spill, left_out=None):
     """Work order 80 (the start/end shield 始終盾): {cell: mask function} for the neighbours (8 directions) of the GO and END cells. SPILL is {(x, y): `go` | `end`}.
     The GO burst and the END sparks reach over the edge into the next cell (sat-1212 battle 2 wave 5: 5,1 and 1,2; battle 3 wave 3: 1,0; battle 5 wave 5: 2,0)
     and move every frame, so a user answer for such a cell never fits twice. In the strip of the neighbour that faces the mark (SPILL_DEPTH pixels, a corner
     square for a diagonal neighbour) the pixels in the colours of that mark that the exemplar of the rune does not have at the same place are not compared:
     the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt.
     Work order 110: the colour mask excuses nothing where the rune has the colour of the sparks, so the strip also leaves out the spark SLIVERS (spark_slivers: thin, small patches of added light in the
-    colour of the mark, found against the exemplar of the rune, whatever its colour), up to SPILL_MAX pixels. Everything else in the cell is judged as before."""
+    colour of the mark, found against the exemplar of the rune, whatever its colour), up to SPILL_MAX pixels. Everything else in the cell is judged as before.
+    LEFT_OUT (work order 110 round 2, review Low): a dict that the masks fill with {cell: sliver pixels left out} so that the caller can log which neighbour needed the new rule."""
     parts = {}
     for (sx, sy), kind in spill.items():
         for dx in (-1, 0, 1):
@@ -1003,7 +1004,7 @@ def spill_masks(spill):
                     parts.setdefault((nx, ny), []).append((strip, kind))
     out = {}
     for cell, items in parts.items():
-        def make(items=items):
+        def make(items=items, where=cell):
             def fn(frame_cell, example):
                 found = np.zeros((90, 90), bool)
                 for strip, kind in items:
@@ -1015,6 +1016,8 @@ def spill_masks(spill):
                     slivers = spark_slivers(frame_cell, example, strip, kind)   # work order 110: thin patches in the colours of the mark, whatever the colour of the rune
                     if int(slivers.sum()) <= SPILL_MAX:
                         found |= slivers
+                        if left_out is not None and int(slivers.sum()):
+                            left_out[where] = left_out.get(where, 0) + int(slivers.sum())
                 return cv2.dilate(found.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
             return fn
         out[cell] = make()
@@ -1077,7 +1080,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     """
     soft = dict(soft or {})
     masks = soft_masks(soft)
-    spills = spill_masks(spill or {})   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
+    left_out = {}   # {cell: spark sliver pixels that the rule of work order 110 left out}, for the log line of rule a
+    spills = spill_masks(spill or {}, left_out)   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
                if (i % 6, i // 6) not in exempt
@@ -1103,7 +1107,9 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             if (col, row) not in flagged:
-                notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)')
+                slivers = left_out.get((col, row))
+                notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)'
+                             + (f'; {slivers} spark sliver pixels of the GO/END mark were left out (work order 110)' if slivers else ''))
                 continue
         if answers is None:
             import board_answers

@@ -93,6 +93,17 @@ class SparkNeighbours(unittest.TestCase):
                     labels2[y * 6 + x] = wrong
                     self.assertIsNotNone(stop_of(board, labels2, exempt, spill))
 
+    def test_the_log_says_which_neighbour_needed_the_sliver_rule(self):
+        """Review 110 round 2 (Low): the note of rule a names the spark sliver pixels that were left out, so that a live pass shows which cell used the rule."""
+        for name in ('m177', 'cd355', 'w3z', 'w4e'):
+            with self.subTest(name):
+                x, y = INDEX[name]['stop']
+                board, labels, exempt, spill = board_of(name)
+                notes = judge(board, labels, exempt, spill)
+                mine = [n for n in notes if n.startswith(f'cell {x},{y} ')]
+                self.assertEqual(len(mine), 1, notes)
+                self.assertRegex(mine[0], r'; \d+ spark sliver pixels of the GO/END mark were left out')
+
     def test_the_old_mask_stopped_every_one_of_them_and_the_sliver_rule_is_what_passes_them(self):
         """With spark_slivers switched off (the colour mask of order 80 alone) the four cells without a reader flag stop again: the rule of this order is what closes them."""
         zero = lambda cell, example, strip, kind: np.zeros((90, 90), bool)
@@ -232,6 +243,7 @@ class SliverRule(unittest.TestCase):
     def test_a_patch_that_darkens_is_no_light(self):
         self.assertEqual(self.found((-100, -100, 150)), 0)   # red on a dark base: the blue and green of the rune are gone
         self.assertEqual(self.found((-40, -40, 150)), 160)   # a small fall is the antialiasing of the edge (SLIVER_DARKER)
+        self.assertEqual(self.found((-60, -60, 150)), 0)     # review 110 round 2: just over the limit, 40 to 80 must not pass
 
     def test_too_little_added_light(self):
         self.assertEqual(self.found((0, 0, 90)), 0)    # 90: a difference (more than 80), but less than SLIVER_ADDED
@@ -243,6 +255,11 @@ class SliverRule(unittest.TestCase):
         self.assertEqual(self.found(self.RED, kind='go'), 0)
         self.assertEqual(self.found((150, 0, 0), kind='end'), 0)   # blue light: neither
         self.assertEqual(self.found((150, 0, 0), kind='go'), 0)
+
+    def test_the_red_slack_of_the_light_of_end_is_20(self):
+        """Review 110 round 2: added light that is yellow-green (hue 40, neither red nor orange) and where red is 50 below the green is no spark of END; for GO green leads."""
+        self.assertEqual(self.found((0, 150, 100), kind='end'), 0)
+        self.assertEqual(self.found((0, 150, 100), kind='go'), 160)
 
     def test_white_hot_light_is_a_spark_of_both(self):
         for kind in ('end', 'go'):
@@ -262,6 +279,7 @@ class SliverRule(unittest.TestCase):
             with mock.patch.object(turn, 'spill_palette', lambda c, kind: np.zeros((90, 90), bool)):
                 return int(masks[(0, 2)](cell, self.EXAMPLE).sum())
         self.assertGreater(left_out([50, 60]), 0)                       # two lines of 3 x 60: 360 pixels
+        self.assertEqual(left_out([46, 54, 62]), 0)                     # three lines: 540 pixels, over SPILL_MAX (450); review 110 round 2: a cap of 900 must not pass this
         self.assertEqual(left_out([46, 52, 58, 64, 70, 76]), 0)         # six lines: 1,080 pixels, over SPILL_MAX
 
 class FlagExplained(unittest.TestCase):

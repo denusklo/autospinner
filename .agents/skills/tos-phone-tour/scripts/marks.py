@@ -658,9 +658,10 @@ def ring_supports(frame, x, y, name):
 # hue vote, no median hue and a symbol that the plate hides, and the one-frame reader says `Water^`: the tools stopped `mark_colour_unreadable`. The ring of the gem (ring_shares) names ONE colour here:
 # HEART, when the Heart band holds at least GO_RING_HEART_MIN of the ring, Heart band and Fire band together (a Heart rim reaches into the Fire band) at least GO_RING_PINK_MIN, and no other band more than
 # GO_RING_OTHER_MAX. It never names another colour. Measured on the recordings (the plain and GO/END cells of 55 references, known letters): no other colour reaches Heart 0.28 together with Heart+Fire
-# 0.75 and the others below 0.20 (Dark has Heart 0.23 at most and Heart+Fire 0.28 at most; Fire has Heart 0.00; the Light rune under an END mark has Heart 0.46 only because the red sparks fall into the
+# 0.75 and the others below 0.20 (Dark has Heart 0.23 at most and Heart+Fire 0.28 at most; a plain Fire rim has Heart 0.00 on 226 recorded cells, but a Fire rune with lightning, shock or frost at the rim has Heart 0.34 to 0.47 and the ring then names Heart: see the fire-ring crops of the goend-110 fixtures; the Light rune under an END mark has Heart 0.46 only because the red sparks fall into the
 # ring: END is read another way and this function is for GO), 253 of 254 Heart cells reach it; the pale Heart under GO: Heart 0.34 to 0.42, Heart+Fire 0.88 to 0.94, the others 0.17 at most. Thin
-# evidence for the pale case: ONE recording (8 captures); the caller therefore asks the ring on several captures (turn.mark_info) and the veto reads it again (marked_board.colour_under).
+# evidence for the pale case: ONE recording (8 captures); the caller therefore asks the ring on several captures (turn.mark_info) and the veto reads it again (marked_board.colour_under). The ring is the only cue on
+# its own path (the plate hides the symbol); the median hue and the hue vote read first, and (review 110 round 2) their colour needs ring support too (go_colour).
 GO_RING_HEART_MIN = 0.28
 GO_RING_PINK_MIN = 0.75
 GO_RING_OTHER_MAX = 0.20
@@ -678,13 +679,23 @@ def go_ring_colour(frame, x, y):
 
 
 def go_colour(frame, cell, skull=False):
-    """(colour name or None, how) under the GO tag at CELL: the median hue outside the tag ('median'), else the hue vote ('vote'), else the ring ('ring': only Heart, see go_ring_colour)."""
+    """(colour name or None, how) under the GO tag at CELL: the median hue outside the tag ('median'), else the hue vote ('vote'), else the ring ('ring': only Heart, see go_ring_colour).
+
+    Work order 110 round 2 (review 110, Medium 1): a 'median' or 'vote' colour is an answer only when the ring of the gem SUPPORTS THAT colour too (ring_supports: the same test as the plan letter
+    of a badge board has). On a pale Heart under GO the median reader sees only the green burst (83 to 104 pixels, hue 45 to 60: the Wood band), and a ring that names Heart against a median
+    that says Wood, or a ring that is too thin to say anything, is NO ANSWER (how = 'ring_refuses ...'), never the median alone and never the ring against the median (the rule that end_colour
+    has for a vote against the symbol). Measured: every recorded GO cell that the median reads has ring support for the same colour (review 110: 111 of 111). turn.mark_info, the veto
+    (marked_board.colour_under) and the gate all read through this function, so the rule is the same in the three places."""
     name = base_colour(frame, *cell, tag=True, skull=skull)
+    how = 'median'
+    if name is None:
+        name = read_cell(frame, *cell)[0]
+        how = 'vote'
     if name is not None:
-        return name, 'median'
-    name = read_cell(frame, *cell)[0]
-    if name is not None:
-        return name, 'vote'
+        supported, why = ring_supports(frame, *cell, name)
+        if supported:
+            return name, how
+        return None, f'ring_refuses the {how} colour {name}: {why}'
     name, _ = go_ring_colour(frame, *cell)
     return (name, 'ring') if name else (None, 'none')
 

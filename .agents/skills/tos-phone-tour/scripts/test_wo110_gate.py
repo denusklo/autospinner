@@ -7,6 +7,8 @@ apart) pasted into a black frame.
   2. SpinShVeto: `spin_one.run` against the fake phone (the real reader and solver, the real send path up to the touch-down packet; no device): the pair is planned and passes; the veto that
      `_run` builds refuses a changed board, a capture without the GO tag and a changed colour under GO: a `spin_one` that ignores the result of `marked_board.check` fails
      these tests (checked by a mutation of a copy of the tree, see the report; review 108 round 2, Low: the wiring had no behaviour test; the `turn.py` wiring has the rig tests of test_turn.py).
+  3. RingAgreesWithTheReaders (review 110 round 2, Medium 1): a median or vote colour under GO needs ring support for THAT colour, else no answer (the real GO tag of b_goend29 on real pale Hearts, a forced
+     median, the veto, mark_info; real Fire cells that the ring alone calls Heart). The crops are in phone/tools/fixtures/goend-110 (tag-b29-*, fire-ring-*).
 NOT proven here: a live move on the phone.
 """
 import contextlib
@@ -275,6 +277,111 @@ class SpinShVeto(unittest.TestCase):
             with self.subTest(what):
                 with self.assertRaisesRegex(drag.GuardRefusal, 'The GO/END board changed after planning'):
                     veto(frame('free-b28-b', change))
+
+
+TAGS = ROOT / 'phone/tools/fixtures/goend-110'
+
+
+def tag_donor(name):
+    return cv2.imread(str(TAGS / f'{name}.png'))
+
+
+def tag_mask(donor):
+    """The plate and the burst of a real GO cell (plain Fire rune under it): the white plate and the green and yellow sparks (hue 28 to 100, S 100, V 150), grown by 3 px. The red of the rune is not taken."""
+    hsv = cv2.cvtColor(donor, cv2.COLOR_BGR2HSV).astype(int)
+    plate = ((hsv[..., 1] < 40) & (hsv[..., 2] > 235)).astype(np.uint8)
+    burst = ((hsv[..., 0] >= 28) & (hsv[..., 0] <= 100) & (hsv[..., 1] >= 100) & (hsv[..., 2] >= 150)).astype(np.uint8)
+    grow = np.ones((3, 3), np.uint8)
+    return (cv2.dilate(plate, grow) | cv2.dilate(burst, grow)).astype(bool)
+
+
+def with_the_tag(out, where, donor):
+    """OUT with the plate and the burst of DONOR pasted on the cell WHERE (a real rune stays under them)."""
+    mask = tag_mask(donor)
+    out[cell(*where)][mask] = donor[mask]
+    return out
+
+
+class RingAgreesWithTheReaders(unittest.TestCase):
+    """Review 110, Medium 1: under a GO tag a `median` or `vote` colour is an answer only when the ring of the gem supports THAT colour; a ring that names another colour than the median (or is too
+    thin to say) is NO ANSWER. On a pale Heart the median reader sees only the green burst (the Wood and Light bands). The rule is in marks.go_colour, which turn.mark_info, the veto
+    (marked_board.colour_under) and the gate of the tool all read through."""
+    PALE = ((3, 2), (5, 2), (0, 4), (1, 4))   # real pale enhanced Hearts of the board free-b28 (the crops of order 108)
+
+    def test_the_real_go_tag_on_real_pale_hearts_reads_heart_or_nothing(self):
+        for source in ('free-b28-a', 'free-b28-b'):
+            for where in self.PALE:
+                for tag in ('tag-b29-s1', 'tag-b29-s4', 'tag-b29-s7'):
+                    with self.subTest(f'{source} {where} {tag}'):
+                        f = with_the_tag(frame(source), where, tag_donor(tag))
+                        name, how = marks.go_colour(f, where)
+                        self.assertIn(name, ('Heart', None), (name, how))
+
+    def test_the_median_reader_alone_does_read_a_wrong_colour_there(self):
+        """The reader that go_colour asks first is wrong on these pasted tags (that is why the ring must be asked): Light on the phase s4 of the burst, Fire where the red of the donor leaks in."""
+        seen = set()
+        for where in self.PALE:
+            for tag in ('tag-b29-s1', 'tag-b29-s4', 'tag-b29-s7'):
+                f = with_the_tag(frame('free-b28-a'), where, tag_donor(tag))
+                seen.add(marks.base_colour(f, *where, tag=True))
+        self.assertTrue(seen & {'Light', 'Wood', 'Fire'}, seen)
+        self.assertNotIn('Heart', seen - {None})
+
+    def test_a_median_colour_that_the_ring_does_not_support_is_no_answer_in_the_three_places(self):
+        """The real pale Heart under the real GO tag (free-b28), with the median reader forced to say Wood (150 pixels of the burst, the case of the review): no answer in go_colour, mark_info,
+        colour_under and the veto; with the true reading restored the same frames pass."""
+        a, b = self.A, self.B
+        real = marks.base_colour
+        for forced in ('Wood', 'Light'):
+            with self.subTest(forced):
+                def say(frame_, x, y, *args, _name=forced, **kw):
+                    return _name if kw.get('tag') else real(frame_, x, y, *args, **kw)
+                with mock.patch.object(marks, 'base_colour', say):
+                    self.assertEqual(marks.go_colour(a, (0, 0))[0], None)
+                    self.assertTrue(marks.go_colour(a, (0, 0))[1].startswith('ring_refuses'))
+                    self.assertIsNone(marked_board.colour_under(a, 'go', (0, 0)))
+                    with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+                        turn.mark_info(a, [], more=lambda: [b, a])
+                    exempt = {(0, 0): 'Heart', (5, 4): 'Heart'}
+                    self.assertRegex(marked_board.check(marks.board(a), b, ((0, 0), (5, 4)), exempt) or '', r'colour under the GO mark at \(0, 0\) reads')
+        self.assertEqual(marks.go_colour(a, (0, 0)), ('Heart', 'ring'))
+        self.assertEqual(turn.mark_info(a, [], more=lambda: [b, a])['exempt'][(0, 0)], 'Heart')
+
+    def test_a_vote_that_the_ring_does_not_support_is_no_answer_too(self):
+        real = marks.read_cell
+        with mock.patch.object(marks, 'base_colour', lambda *a, **k: None), mock.patch.object(marks, 'read_cell', lambda f, x, y: ('Wood', 0.9) if (x, y) == (0, 0) else real(f, x, y)):
+            name, how = marks.go_colour(self.A, (0, 0))
+            self.assertIsNone(name)
+            self.assertIn('vote colour Wood', how)
+
+    def test_the_ring_must_have_pixels_for_a_median_colour(self):
+        """A median colour with a ring too thin to judge (fewer than RING_PIXELS saturated pixels) is no answer."""
+        with mock.patch.object(marks, 'base_colour', lambda *a, **k: 'Heart'), mock.patch.object(marks, 'ring_shares', lambda f, x, y: None):
+            self.assertIsNone(marks.go_colour(self.A, (0, 0))[0])
+
+    def test_a_median_colour_with_ring_support_is_kept(self):
+        """The recorded GO cells that the median reads (b_goend: Wood, b_goend29: Fire, 111 of 111 in the review) keep their colour: a plain rune under a GO plate."""
+        for letter in 'wfgldh':
+            f = frame('free-b28-a', under_the_plate(plain_rune(letter)))
+            name, how = marks.go_colour(f, (0, 0))
+            self.assertEqual((name, how), (NAMES[letter], how))
+            self.assertIn(how, ('median', 'vote'))
+
+    def test_real_fire_cells_that_the_ring_alone_calls_heart_are_never_planned_as_heart(self):
+        """The ring names Heart on real Fire cells (lightning or frost at the rim: Heart 0.34 to 0.47 against a Fire band of 0.34 to 0.55). It is the only cue on the path of the ring, so this is the
+        limit of that path (see the comment of GO_RING_HEART_MIN): what keeps the Fire cells safe is that the median and the vote read first. With the GO tag on them: Fire or no answer, never Heart."""
+        for name in ('fire-ring-m32', 'fire-ring-a5', 'fire-ring-m376a', 'fire-ring-m376b'):
+            rune = tag_donor(name)
+            out = np.zeros((1170, 540, 3), np.uint8)
+            out[cell(0, 0)] = rune
+            self.assertEqual(marks.go_ring_colour(out, 0, 0)[0], 'Heart', name)   # the bare cell: the ring says Heart (documented limit)
+            for tag in ('tag-b29-s1', 'tag-b29-s4', 'tag-b29-s7'):
+                with self.subTest(f'{name} {tag}'):
+                    f = with_the_tag(out.copy(), (0, 0), tag_donor(tag))
+                    self.assertNotEqual(marks.go_colour(f, (0, 0))[0], 'Heart')
+
+    A, B = frame('free-b28-a'), frame('free-b28-b')
+
 
 
 if __name__ == '__main__':

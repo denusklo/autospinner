@@ -5,7 +5,7 @@ Needs the recordings of the main folder (read only): skipped without them (all 5
 everywhere). Slow (4 planned references, about 15 to 40 s each on a busy machine): slow tier, time in test-timings.json.
   1. The references that the tools stopped on at a neighbour of a mark (`unknown_or_special_cell`) or at the colour under GO (`mark_colour_unreadable`) are planned and pass the veto/gate of the real
      send path on the kept capture; the plan names the colours of the typed plan wherever the recorded send has one, and the hue vote of the reference does not disagree anywhere.
-  2. What still stops stops for its true reason (the dialog over the board, the glass-shield decision, the shape plate): not a mark case, nothing was opened for them.
+  2. What still stops stops for its true reason (the dialog over the board, the shape plate). The glass-shield waves and the colour under GO on the real captures (review 110, round 2): test_wo110_replay_r2.py.
 """
 from pathlib import Path
 import sys
@@ -31,10 +31,10 @@ def case(prefix):
     return found[0]
 
 
-def run(prefix):
+def run(prefix, options=()):
     import replay108
     replay108.use_main_store()
-    return replay110.run_case(case(prefix))
+    return replay110.run_case(case(prefix), options=options)
 
 
 @unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')

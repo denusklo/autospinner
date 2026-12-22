@@ -43,7 +43,7 @@
   "source": "yz-1217/w3z.ref.png",
   "x0": 2,
   "y0": 2,
-  "cols": 3,
+  "cols": 2,
   "rows": 3,
   "go": [
    4,
@@ -57,7 +57,7 @@
    3,
    3
   ],
-  "letters": "lfhfwgdgl"
+  "letters": "lffwdg"
  },
  "w4e": {
   "source": "yz-1217/w4e.ref.png",

@@ -1,11 +1,11 @@
 """Work order 110 (issues #10, #9, #40): the PLANNING side of the tools on a board with a GO tag and an END mark.
 
-CORE (no recording; skipped: none): crops of real captures (phone/tools/fixtures/goend-110, made by make_wo110_fixtures.py: whole cells, runes only, no HUD, no name, no number) are pasted at their own
+CORE (no recording; skipped: none; needs no cell classifier): crops of real captures (phone/tools/fixtures/goend-110, made by make_wo110_fixtures.py: whole cells, runes only, no HUD, no name, no number) are pasted at their own
 place into a board of exact gallery runes (fixtures/turn-plain.png), and the cell check of the tools (`turn.ordinary`, with the spill of the GO burst and the END sparks) judges them. The six crops are
 the neighbours of a mark that the tools stopped on (`unknown_or_special_cell`): the thin sparks lie on a rune that has the colour of the sparks (the colour mask of order 80 excused nothing there).
 Three groups:
   1. SparkNeighbours: the real crops pass with their right colours; the same cells stop with every wrong colour; with the rule of this order switched off they stop again (the rule is what passes them).
-  2. NotASpark: a patch that is not a thin spark of the mark (a blob, a wide band, a dark patch, a spark far from the mark, too many sparks, a spark of the other colour, a real special rune) stays a
+  2. NotASpark and OneRuleAtATime: a patch that is not a thin spark of the mark (a blob, a wide band, a dark patch, a spark far from the mark, too many sparks, a spark of the other colour, a real special rune) stays a
      difference and stops; a real rune of every colour under the real sparks passes only with its own colour.
   3. FlagExplained: the `Light$` that the reader gives to a rune under the END sparks no longer stops the cell check when the sparks explain it and the colour is the plan's; not when they do not.
 The colour under GO (the ring, marks.go_colour) and the wiring of the veto of spin.sh: test_wo110_gate.py.
@@ -152,33 +152,11 @@ class NotASpark(unittest.TestCase):
             return cell
         self.assertIsNotNone(self.stop(band))
 
-    def test_a_dark_patch_is_no_light_and_stays_a_difference(self):
-        def dark(cell):
-            cell[66:90, 10:14] = (10, 10, 10)   # a thin dark line: sparks add light, they never darken
-            cell[60:90, 70:73] = (10, 10, 10)
-            return cell
-        self.assertIsNotNone(self.stop(dark))
-
     def test_a_thin_line_far_from_the_marks_stays_a_difference(self):
         def far(cell):
             cell[5:9, 20:60] = (30, 30, 250)   # a thin red line at the top, far side of the cell (the strip faces END, below)
             return cell
         self.assertIsNotNone(self.stop(far))
-
-    def test_a_thin_green_line_is_no_spark_of_the_red_sparks_of_end(self):
-        def green(cell):
-            cell[84:88, 20:60] = (30, 250, 30)   # thin and in the facing strip, but green: the sparks of END are red
-            return cell
-        board, labels, exempt, spill = self.board(green)
-        self.assertIsNotNone(stop_of(board, labels, exempt, {tuple(INDEX[self.NAME]['end']): 'end'}))   # only END is next to this cell's strip
-
-    def test_too_many_sparks_are_no_spill(self):
-        def many(cell):
-            for k in range(14):
-                cell[50 + (k % 3) * 12:54 + (k % 3) * 12, 4 + k * 6:8 + k * 6] = (30, 30, 250)
-                cell[46:80, 5 + k * 6:7 + k * 6] = (30, 30, 250)
-            return cell
-        self.assertIsNotNone(self.stop(many))
 
     def test_a_real_special_rune_or_sign_next_to_the_marks_stops(self):
         """Real marks of the recordings pasted at the stop cell: a frozen rune with a skull (fixtures/turn-frozen-skull.png) with every colour as the label; the no-entry sign and the skull of Pandora
@@ -226,6 +204,66 @@ class NotASpark(unittest.TestCase):
                     self.assertIsNotNone(stop_of(board, labels, exempt, spill), f'{NAMES[donor_letter]} judged as {wrong}')
 
 
+class SliverRule(unittest.TestCase):
+    """Every condition of a spark sliver (thin, small, added light, the light of the mark, in the facing strip, a small total) is pinned by a patch that breaks THAT condition only. Synthetic cell: a grey
+    exemplar (100, 100, 100) and the same cell with a patch whose pixels are the exemplar plus a light DELTA (B, G, R): nothing saturates, so the numbers are exact. STRIP is the bottom 45 rows (the mark is below)."""
+    EXAMPLE = np.full((90, 90, 3), 100, np.uint8)
+    STRIP = np.zeros((90, 90), bool)
+    STRIP[45:] = True
+
+    def found(self, delta, rows=slice(60, 64), cols=slice(10, 50), kind='end', strip=None):
+        cell = self.EXAMPLE.copy()
+        cell[rows, cols] = np.clip(np.array(delta) + 100, 0, 255)
+        return int(turn.spark_slivers(cell, self.EXAMPLE, self.STRIP if strip is None else strip, kind).sum())
+
+    RED, GREEN, WHITE = (0, 0, 150), (0, 150, 0), (120, 120, 120)
+
+    def test_control_a_thin_small_patch_of_added_red_light_is_a_spark_of_end(self):
+        self.assertEqual(self.found(self.RED), 160)   # 4 x 40
+
+    def test_area_over_the_limit_even_though_thin(self):
+        self.assertEqual(self.found(self.RED, rows=slice(60, 64), cols=slice(0, 90)), 0)   # 4 x 90 = 360 > SLIVER_AREA
+        self.assertEqual(self.found(self.RED, rows=slice(60, 64), cols=slice(0, 65)), 260)   # 4 x 65 = 260: the limit itself
+
+    def test_width_over_the_limit_even_though_small(self):
+        self.assertEqual(self.found(self.RED, rows=slice(60, 75), cols=slice(10, 25)), 0)   # 15 x 15 = 225 pixels, 15 wide
+        self.assertEqual(self.found(self.RED, rows=slice(60, 72), cols=slice(10, 25)), 180)   # 12 wide: the limit itself
+
+    def test_a_patch_that_darkens_is_no_light(self):
+        self.assertEqual(self.found((-100, -100, 150)), 0)   # red on a dark base: the blue and green of the rune are gone
+        self.assertEqual(self.found((-40, -40, 150)), 160)   # a small fall is the antialiasing of the edge (SLIVER_DARKER)
+
+    def test_too_little_added_light(self):
+        self.assertEqual(self.found((0, 0, 90)), 0)    # 90: a difference (more than 80), but less than SLIVER_ADDED
+        self.assertEqual(self.found((0, 0, 100)), 160)
+
+    def test_the_light_of_another_colour_than_the_mark_is_no_spark_of_it(self):
+        self.assertEqual(self.found(self.GREEN, kind='end'), 0)
+        self.assertEqual(self.found(self.GREEN, kind='go'), 160)
+        self.assertEqual(self.found(self.RED, kind='go'), 0)
+        self.assertEqual(self.found((150, 0, 0), kind='end'), 0)   # blue light: neither
+        self.assertEqual(self.found((150, 0, 0), kind='go'), 0)
+
+    def test_white_hot_light_is_a_spark_of_both(self):
+        for kind in ('end', 'go'):
+            self.assertEqual(self.found(self.WHITE, kind=kind), 160)
+
+    def test_a_patch_outside_the_facing_strip(self):
+        self.assertEqual(self.found(self.RED, rows=slice(10, 14)), 0)
+
+    def test_two_patches_are_two_slivers_but_a_crowd_of_them_is_no_spill(self):
+        """The total cap is in spill_masks: up to SPILL_MAX pixels of slivers are left out of the comparison; more are a glow that stays a difference."""
+        masks = turn.spill_masks({(0, 3): 'end'})
+
+        def left_out(lines):
+            cell = self.EXAMPLE.copy()
+            for top in lines:
+                cell[top:top + 3, 4:64] = np.clip(np.array(self.RED) + 100, 0, 255)
+            with mock.patch.object(turn, 'spill_palette', lambda c, kind: np.zeros((90, 90), bool)):
+                return int(masks[(0, 2)](cell, self.EXAMPLE).sum())
+        self.assertGreater(left_out([50, 60]), 0)                       # two lines of 3 x 60: 360 pixels
+        self.assertEqual(left_out([46, 52, 58, 64, 70, 76]), 0)         # six lines: 1,080 pixels, over SPILL_MAX
+
 class FlagExplained(unittest.TestCase):
     """w4i: a Light rune at 0,2 above END 0,3 that the reader flags `Light$` (the fire-hazard test counts the red pixels of the sparks)."""
 
@@ -251,6 +289,15 @@ class FlagExplained(unittest.TestCase):
             with self.subTest(wrong):
                 stop, *_ = self.run_it('w4i', labels_change=wrong)
                 self.assertIsNotNone(stop)
+
+    def test_reader_flags_keeps_the_flag_when_the_plan_colour_is_not_the_colour_of_the_sparks_reading(self):
+        """The explanation itself (not the pixel rule behind it): the plan says Water for the cell that the sparks explain as Light, so the flag stays."""
+        board, labels, exempt, spill = board_of('w4i')
+        x, y = INDEX['w4i']['stop']
+        with mock.patch.object(special_cells, 'inspect', lambda frame, *a, **k: [(x, y, 'Light$')]):
+            self.assertEqual(turn.reader_flags(turn.embed_board(board), exempt, {}, spill, labels, []), set())
+            labels[y * 6 + x] = 'Water'
+            self.assertEqual(turn.reader_flags(turn.embed_board(board), exempt, {}, spill, labels, []), {(x, y)})
 
     def test_the_old_cell_check_stopped_on_this_flag(self):
         """Without the explanation (spill and labels not given to reader_flags) the flag stops the cell as before."""

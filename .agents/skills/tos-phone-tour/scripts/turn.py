@@ -987,7 +987,9 @@ def spill_masks(spill):
     The GO burst and the END sparks reach over the edge into the next cell (sat-1212 battle 2 wave 5: 5,1 and 1,2; battle 3 wave 3: 1,0; battle 5 wave 5: 2,0)
     and move every frame, so a user answer for such a cell never fits twice. In the strip of the neighbour that faces the mark (SPILL_DEPTH pixels, a corner
     square for a diagonal neighbour) the pixels in the colours of that mark that the exemplar of the rune does not have at the same place are not compared:
-    the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt."""
+    the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt.
+    Work order 110: the colour mask excuses nothing where the rune has the colour of the sparks, so the strip also leaves out the spark SLIVERS (spark_slivers: thin, small patches of added light in the
+    colour of the mark, found against the exemplar of the rune, whatever its colour), up to SPILL_MAX pixels. Everything else in the cell is judged as before."""
     parts = {}
     for (sx, sy), kind in spill.items():
         for dx in (-1, 0, 1):

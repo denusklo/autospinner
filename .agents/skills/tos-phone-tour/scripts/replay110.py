@@ -17,6 +17,7 @@ stage: the letters under GO and END of free-1218/LABELS.md). A wrong plan is nev
     python replay110.py --only TEXT          only cases whose name contains TEXT
     python replay110.py --special-cells DIR  the modules of another tree (a copy of master): the same table "before"
     python replay110.py --list               the cases only
+    python replay110.py --ordinary [--part I/N]  the ordinary boards (no marks): the same output on master and on this tree is the proof that nothing changed without marks
 
 Importable: `cases()`, `run_case(case)`, `Case`, `Result`.
 """
@@ -41,7 +42,7 @@ import replay108  # noqa: E402
 SHOTS = replay93.SHOTS
 NAMES = {'w': 'Water', 'f': 'Fire', 'g': 'Wood', 'l': 'Light', 'd': 'Dark', 'h': 'Heart'}
 Case = namedtuple('Case', 'name group pre gate truth')   # pre: planning captures in the order the tool takes them (the last one repeats); gate: the capture before the touch (None: dry); truth: {cell: letter}
-Result = namedtuple('Result', 'kind text letters wrong doubt')
+Result = namedtuple('Result', 'kind text letters wrong doubt path')
 
 
 # The typed plan of a recorded send is the truth, except where the commander's next attempt shows that the plan had a typo (REPORT work order 108: arena 12-16 b1 w4 typed Light at the END cell, the rune is a Heart: the next attempt a16b1w4 passes with Heart)
@@ -75,6 +76,23 @@ def cases():
     if SHOTS is None:
         return []
     return _send_cases() + _free_cases()
+
+
+def ordinary_cases(step=18):
+    """ORDINARY boards (no GO tag, no END mark, no bracket): every STEP-th (reference, plan) pair with a kept live capture of all run folders of the main folder, as replay107.ordinary lists them. They are the
+    check that a board without marks is planned and stopped exactly as before (`python replay110.py --ordinary I/N`, once on master and once on this tree)."""
+    boards = []
+    for log in sorted(SHOTS.rglob('actions.log')):
+        run = log.parent
+        if 'skill-task-20261203' in run.parts:
+            continue
+        seen = set()
+        for line in log.read_text(encoding='utf-8', errors='replace').splitlines():
+            m = re.match(r'\S+ \| (drag-gate-\d+\.raw) \| (\S+\.ref\.(?:raw|png)) \| (\S+\.(?:plan|log)) \| animated', line)
+            if m and (m[2], m[3]) not in seen and all((run / name).is_file() for name in m.groups()):
+                seen.add((m[2], m[3]))
+                boards.append((run, m[2], m[1]))
+    return [Case(f'{run.relative_to(SHOTS).as_posix()}/{ref.split(".")[0]}', 'ordinary', [run / ref], run / live, {}) for run, ref, live in boards[::step]]
 
 
 def _plan_letters(text):
@@ -111,11 +129,13 @@ def run_case(case, options=(), states=1000000):
         elif kind == 'veto':
             text = ((err.getvalue() + out.getvalue()).strip().splitlines() or ['refused'])[-1]
         plan_file = tmp / 'x.log'
-        letters = _plan_letters(plan_file.read_text(encoding='utf-8-sig', errors='replace')) if plan_file.is_file() else {}
+        plan_text = plan_file.read_text(encoding='utf-8-sig', errors='replace') if plan_file.is_file() else ''
+        letters = _plan_letters(plan_text) if plan_text else {}
+    path = re.search(r'^\[TOS\] PATH=(.*)$', plan_text, re.M)
     wrong = sorted(c for c, letter in case.truth.items() if letters and letters.get(c) not in (None, letter))
     if kind == 'planned' and letters and wrong:
         kind = 'WRONG'
-    return Result(kind, text, letters, wrong, vote_doubts(case, letters) if letters else [])
+    return Result(kind, text, letters, wrong, vote_doubts(case, letters) if letters and case.group != 'ordinary' else [], path[1] if path else '')
 
 
 def vote_doubts(case, letters):
@@ -152,11 +172,16 @@ if __name__ == '__main__':
     parser.add_argument('--only', metavar='TEXT')
     parser.add_argument('--part', metavar='I/N')
     parser.add_argument('--list', action='store_true')
+    parser.add_argument('--ordinary', action='store_true', help='the ordinary boards (no marks) instead of the GO/END cases: every 18th board of the main folder')
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if SHOTS is None:
         sys.exit('The recordings of the main folder are not on this machine.')
-    rows = [c for c in cases() if not options.only or options.only in c.name]
+    rows = [c for c in (ordinary_cases() if options.ordinary else cases()) if not options.only or options.only in c.name]
+    if options.ordinary:   # a board with a mark is a GO/END case of the other table
+        import cv2
+        import marks
+        rows = [c for c in rows if not any(f(replay93.frame_of(c.pre[0]) if replay93.frame_of(c.pre[0]).shape[:2] != (2340, 1080) else cv2.resize(replay93.frame_of(c.pre[0]), (540, 1170))) for f in (marks.find_go, marks.find_end, marks.position_cells))]
     if options.part:
         i, n = map(int, options.part.split('/'))
         rows = rows[i::n]
@@ -171,5 +196,5 @@ if __name__ == '__main__':
         bad += r.kind == 'WRONG' or bool(r.doubt)
         rows_text = '/'.join(''.join(r.letters.get((x, y), '?') for x in range(6)) for y in range(5)) if r.letters else ''
         print(' | '.join([c.name, c.group, r.kind, r.text[:260].replace('\n', ' '), ('wrong cells ' + ' '.join(f'{x},{y}' for x, y in r.wrong)) if r.wrong else '',
-                          ('vote disagrees at ' + ' '.join(f'{x},{y}' for x, y in r.doubt)) if r.doubt else '', 'plan ' + rows_text]), flush=True)
+                          ('vote disagrees at ' + ' '.join(f'{x},{y}' for x, y in r.doubt)) if r.doubt else '', 'plan ' + rows_text, 'path ' + r.path]), flush=True)
     sys.exit(2 if bad else 0)

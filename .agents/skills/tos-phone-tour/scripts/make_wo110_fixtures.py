@@ -31,7 +31,7 @@ S = replay93.SHOTS
 CROPS = {
     'm177': ('gods-night/b/m177.ref.png', 2, 0, 3, 3, (2, 0), (3, 2), (3, 1), 'lfdhwdghl'),
     'cd355': ('gods-night/b/cd355.ref.raw', 0, 2, 3, 3, (2, 4), (0, 3), (0, 2), 'dfglwhhgg'),
-    'w3z': ('yz-1217/w3z.ref.png', 2, 2, 3, 3, (4, 3), (3, 4), (3, 3), 'lfhfwgdgl'),
+    'w3z': ('yz-1217/w3z.ref.png', 2, 2, 2, 3, (4, 3), (3, 4), (3, 3), 'lffwdg'),   # two columns: GO 4,3 is outside the crop (the cell 4,4 under it is an enhanced Light that needs the cell classifier)
     'w4e': ('yz-1217/w4e.ref.png', 3, 2, 3, 3, (5, 4), (4, 2), (3, 2), 'dfhhdwwlg'),
     'w4i': ('yz-1217/w4i.ref.png', 0, 0, 3, 4, (2, 0), (0, 3), (0, 2), 'lwghwdllfldg'),
     'w2o': ('yz-1217/w2o.ref.png', 0, 2, 3, 3, (3, 0), (1, 4), (2, 4), 'dwdhfllfl'),

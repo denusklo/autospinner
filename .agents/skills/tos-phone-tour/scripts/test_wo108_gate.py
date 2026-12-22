@@ -1,8 +1,8 @@
 """Work order 108 (issues #10, #9, #40): the gate (special_cells.PreTouch.known_marks) on the real GO/END captures of phone/tools/fixtures/goend-108.
 
   1. The cell NEXT TO the END cell that the badge reader splits (`Badge?Heart/Fire`, reason END mark: the red sparks spill into it). Arena 2026-12-14: c2w3 4,0 and c5w2 4,4, an enhanced Heart each.
-     The gate refused the reference (c2w3, c5w2b) or, because the sparks come and go, found the badge cells changed between the two captures (c5w2). Now the symbol with a second cue (glow_cell: `both` or the checked `symbol`)
-     cues decides it (it must be one of the two candidates and the plan letter must be it).
+     The gate refused the reference (c2w3, c5w2b) or, because the sparks come and go, found the badge cells changed between the two captures (c5w2). Now the cell is decided by the symbol with a second cue (glow_cell: `both`, the symbol and the hue vote agree; or `symbol`, the checked symbol with the symmetry and rim cues;
+     the hue alone never): it must be one of the two candidates and the plan letter must be it.
   2. The colour under a GO tag or END sparks that nothing reads (a pale enhanced Heart: the free stage, team 1-28). The plan letter used to stand for ANY letter (5 of 5 wrong letters at GO,
      Fire at END); now the ring of the gem must support it (marks.ring_supports), and the END cell is read by the vote and the symbol before the badge candidates are looked at.
 CORE: boards cut from real captures, pasted into a black frame, injected badge reader. NOT proven here: a live move.

@@ -139,6 +139,78 @@ class GoColour(unittest.TestCase):
         self.assertRegex(marked_board.check(board, lost, ((0, 0), (5, 4)), exempt) or '', r'colour under the GO mark at \(0, 0\) reads')
 
 
+PAIRS = {'arena-c5w2': dict(go=(2, 2), end=(4, 3), names=('Light', 'Fire')), 'free-b28': dict(go=(0, 0), end=(5, 4), names=('Heart', 'Heart'))}
+DISC = (np.hypot(*np.mgrid[:90, :90] - 45) <= 30)
+
+
+def rune_under(kind, where, donor):
+    """A change of a frame: a real rune DONOR (90x90) under the mark of KIND ('go': the white plate of the tag stays on it; 'end': the sparks stay, only the middle of the gem, radius 30, is the donor's) at WHERE."""
+    def change(out):
+        original = out[cell(*where)].copy()
+        if kind == 'go':
+            hsv = cv2.cvtColor(original, cv2.COLOR_BGR2HSV)
+            plate = (hsv[..., 1] < 40) & (hsv[..., 2] > 235)
+            out[cell(*where)] = donor
+            out[cell(*where)][plate] = original[plate]
+        else:
+            out[cell(*where)][DISC] = donor[DISC]
+    return change
+
+
+class WrongColourUnderMarks(unittest.TestCase):
+    """The dangerous direction: a wrong colour planned under a mark (the plan then starts or ends on a false rune). A real rune of every colour (taken from the plain board, 6 colours, Dark and Heart
+    among them) is put under the GO plate and under the END sparks of the real frames of two sends: the tool reads that colour or stops; it never keeps the colour that stood there before, and the
+    veto of a planning capture against the live capture with another rune under a mark refuses."""
+
+    def test_the_tool_reads_the_rune_that_is_there_or_stops(self):
+        for name, info in PAIRS.items():
+            for kind, where, was in (('go', info['go'], info['names'][0]), ('end', info['end'], info['names'][1])):
+                for letter in 'wfgldh':
+                    with self.subTest(f'{name} {kind} {NAMES[letter]}'):
+                        f = frame(f'{name}-a', rune_under(kind, where, plain_rune(letter)))
+                        self.assertEqual((marks.find_go(f), marks.find_end(f)), (info['go'], info['end']))
+                        try:
+                            got = turn.mark_info(f, [], more=lambda f=f: [f, f])
+                        except turn.Stop:
+                            continue
+                        self.assertEqual(got['exempt'][where], NAMES[letter])
+                        if NAMES[letter] != was:
+                            self.assertNotEqual(got['exempt'][where], was)
+
+    def test_another_rune_under_a_mark_on_the_capture_before_the_touch_is_refused_by_the_veto(self):
+        for name, info in PAIRS.items():
+            planning, live = frame(f'{name}-a'), frame(f'{name}-b')
+            exempt = {info['go']: marked_board.colour_under(planning, 'go', info['go']), info['end']: marked_board.colour_under(planning, 'end', info['end'])}
+            self.assertIsNone(marked_board.check(marks.board(planning), live, (info['go'], info['end']), exempt))
+            for kind, where, was in (('go', info['go'], info['names'][0]), ('end', info['end'], info['names'][1])):
+                for letter in 'wfgldh':
+                    if NAMES[letter] == was:
+                        continue
+                    with self.subTest(f'{name} {kind} {NAMES[letter]} instead of {was}'):
+                        problem = marked_board.check(marks.board(planning), frame(f'{name}-b', rune_under(kind, where, plain_rune(letter))), (info['go'], info['end']), exempt)
+                        self.assertIsNotNone(problem)
+
+
+class MarkMisread(unittest.TestCase):
+    """GO taken for END or END for GO: the two mark cells swapped on the frame (the plate and the sparks change places). The veto against the planning capture of the other order refuses (a route
+    that starts on the END cell is never sent). The planning side reads the marks from the picture and has no second source to swap; the frame with swapped cells is no real picture (the sparks
+    stay round the old place), so the planning is not judged here."""
+    def swapped(self, name):
+        info = PAIRS[name]
+
+        def change(out):
+            go_cell, end_cell = out[cell(*info['go'])].copy(), out[cell(*info['end'])].copy()
+            out[cell(*info['go'])], out[cell(*info['end'])] = end_cell, go_cell
+        return frame(f'{name}-a', change), info
+
+    def test_the_veto_refuses_the_other_order(self):
+        for name in PAIRS:
+            f, info = self.swapped(name)
+            planning = frame(f'{name}-a')
+            exempt = {info['go']: marked_board.colour_under(planning, 'go', info['go']), info['end']: marked_board.colour_under(planning, 'end', info['end'])}
+            self.assertIn('the GO tag is', marked_board.check(marks.board(planning), f, (info['go'], info['end']), exempt) or '')
+
+
 def raw(f):
     return cv2.cvtColor(f, cv2.COLOR_BGR2RGB).tobytes()
 

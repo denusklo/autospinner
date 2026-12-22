@@ -196,6 +196,38 @@ class Start(Base):
         w.main(['w1:pS', '--dir', str(self.tmp), '--once'], herdr=self.fake)
         self.assertEqual(self.ident(), dict(pane='w1:pS', session='S_S'))
 
+    def test_a_restart_keeps_the_commander_that_registered_after_the_first_start(self):
+        self.fake.add('w1:pS', session='S_S')                       # the old commander pane still holds an idle pi session
+        self.fake.add('w1:pN', session='S_N')
+        self.fake.add('w1:pB', 'A')
+        self.assertEqual(self.start('w1:pS'), 0)                     # the first start from pS registers pS
+        self.assertEqual(self.ident(), dict(pane='w1:pS', session='S_S'))
+        w.register(self.tmp, self.fake, 'w1:pN')                      # a new commander: watchdog.py --register in pN
+        self.assertEqual(self.start('w1:pS', '--no-register'), 0)    # the crash restart of watchdog.sh, with the old $HERDR_PANE_ID
+        self.assertEqual(self.ident(), dict(pane='w1:pN', session='S_N'))
+        self.fake.panes_state['w1:pB']['text'] = 'B'
+        self.start('w1:pS', '--no-register')
+        self.assertEqual([p for p, _ in self.fake.prompts], ['w1:pN'], 'the report goes to the new commander, never to the old pane')
+
+    def test_a_restart_without_a_commander_file_registers(self):
+        self.fake.add('w1:pS', session='S_S')
+        self.assertFalse((self.tmp / 'commander.json').exists())
+        self.start('w1:pS', '--no-register')
+        self.assertEqual(self.ident(), dict(pane='w1:pS', session='S_S'))
+
+    def test_a_restart_with_an_unreadable_commander_file_registers(self):
+        self.fake.add('w1:pS', session='S_S')
+        (self.tmp / 'commander.json').write_text('{not json', encoding='utf-8')
+        self.start('w1:pS', '--no-register')
+        self.assertEqual(self.ident(), dict(pane='w1:pS', session='S_S'))
+
+    def test_a_manual_start_still_registers_over_an_old_file(self):
+        self.fake.add('w1:pS', session='S_S')
+        self.fake.add('w1:pN', session='S_N')
+        w.register(self.tmp, self.fake, 'w1:pN')
+        self.start('w1:pS')                                          # no --no-register: a plain start registers the pane that starts it
+        self.assertEqual(self.ident(), dict(pane='w1:pS', session='S_S'))
+
 
 class Alert(Base):
     def lost_commander(self):
@@ -499,6 +531,33 @@ class Heartbeat(Base):
         self.assertEqual(code, 0)
         self.assertIn('2 poll errors, last error ValueError: x', text)
 
+    def test_status_fails_after_polls_that_all_fail_in_a_row(self):
+        dog = self.dog()
+        def broken():
+            raise ValueError('herdr answer changed')
+        dog.poll = broken
+        for _ in range(w.ERRORS_IN_ROW_MAX - 1):
+            dog.safe_poll()
+        self.assertEqual(w.status(self.tmp, 60, clock=lambda: self.clock[0])[0], 0)
+        dog.safe_poll()
+        code, text = w.status(self.tmp, 60, clock=lambda: self.clock[0])
+        self.assertEqual(code, 1, text)
+        self.assertIn('FAILING', text)
+        self.assertIn('herdr answer changed', text)
+        dog.poll = lambda: []
+        dog.safe_poll()                                                  # one good poll ends the streak
+        self.assertEqual(w.status(self.tmp, 60, clock=lambda: self.clock[0])[0], 0)
+
+    def test_the_default_limit_covers_a_poll_with_five_changed_panes_and_the_stale_text_says_to_check_the_pid(self):
+        self.assertGreaterEqual(w.HEARTBEAT_MAX_AGE_S, 120)
+        dog = self.dog()
+        dog.safe_poll()
+        code, text = w.status(self.tmp, clock=lambda: self.clock[0] + 100)      # 5 panes x settle 10 s + interval: about 60 s and more
+        self.assertEqual(code, 0, text)
+        code, text = w.status(self.tmp, clock=lambda: self.clock[0] + w.HEARTBEAT_MAX_AGE_S + 5)
+        self.assertEqual(code, 1)
+        self.assertIn('Check that pid first', text)
+
     def test_a_broken_heartbeat_file_is_not_running(self):
         (self.tmp / 'heartbeat.json').write_text('{not json', encoding='utf-8')
         self.assertEqual(w.status(self.tmp, 60, clock=lambda: self.clock[0])[0], 2)
@@ -605,6 +664,30 @@ class Restart(unittest.TestCase):
         self.assertEqual(done.returncode, 3)
         self.assertEqual(len(calls), 1)
         self.assertNotIn('starting it again', log)
+
+    def test_a_restart_passes_no_register_and_the_first_start_does_not(self):
+        done, calls, log = self.run_script('if [ "$n" -lt 3 ]; then exit 3; fi\nexit 0')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(calls), 3)
+        self.assertNotIn('--no-register', calls[0])
+        self.assertIn('--no-register', calls[1])
+        self.assertIn('--no-register', calls[2])
+
+    def test_a_status_check_does_not_remove_a_stop_file_and_a_start_does(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        tmp = Path(holder.name)
+        fake = tmp / 'fakepy'
+        fake.write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8', newline='\n')
+        fake.chmod(0o755)
+        wd = tmp / 'wd'
+        wd.mkdir()
+        (wd / 'STOP').write_text('', encoding='utf-8')
+        env = {**os.environ, 'WATCHDOG_DIR': str(wd), 'WATCHDOG_PYTHON': fake.as_posix(), 'WATCHDOG_RESTART_WAIT_S': '0'}
+        subprocess.run([git_bash(), str(HERE / 'watchdog.sh'), 'w1:pS', '--status'], env=env, capture_output=True, text=True, timeout=60)
+        self.assertTrue((wd / 'STOP').exists(), '--status must not delete the STOP file')
+        subprocess.run([git_bash(), str(HERE / 'watchdog.sh'), 'w1:pS'], env=env, capture_output=True, text=True, timeout=60)
+        self.assertFalse((wd / 'STOP').exists(), 'a start removes an old STOP file')
 
     def test_status_and_the_other_one_shot_options_run_once_and_pass_the_exit_code(self):
         for option in ('--status', '--once', '--register'):

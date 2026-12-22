@@ -16,7 +16,6 @@ case "$ME" in
 esac
 D=${WATCHDOG_DIR:-/c/tmp/watchdog}
 HERE=$(cd "$(dirname "$0")" && pwd)
-rm -f "$D/STOP"
 mkdir -p "$D"
 # One-shot options (a status, a registration, one poll, help) run once and give their own exit code: no restart.
 for arg in "$@"; do
@@ -28,16 +27,20 @@ for arg in "$@"; do
       exec "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" --dir "$D" "$@" ;;
   esac
 done
+# A start removes an old STOP file only here, AFTER the one-shot options: `--status` (a read-only check) must not cancel a stop that waits for the end of a long poll.
+rm -f "$D/STOP"
 # Work order 113 (issue #29, the watchdog died once without a message): watchdog.py ends with code 0 only on a STOP file. After any other end (a crash, a kill that bash
 # can see) it is started again after 5 s, and the restart is written to log.txt. Five ends in a row that each lasted less than 30 s stop the loop (a crash that repeats).
 # A kill of this bash itself is not seen from here: `watchdog.py --status` (the heartbeat) is the check from outside.
+# Review 113 round 1: a restart passes --no-register: it must not write commander.json again (a new commander may have registered since the first start); the first start registers.
 FAST=0
+RESTART=''
 while :; do
   START=$(date +%s)
   if [ -n "$ME" ]; then
-    "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" "$ME" --dir "$D" "$@"
+    "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" "$ME" --dir "$D" $RESTART "$@"
   else
-    "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" --dir "$D" "$@"
+    "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" --dir "$D" $RESTART "$@"
   fi
   CODE=$?
   [ "$CODE" -eq 0 ] && exit 0
@@ -49,5 +52,6 @@ while :; do
     exit "$CODE"
   fi
   echo "$(date '+%F %T') watchdog.sh: watchdog.py ended with code $CODE after $RAN s (no STOP file): starting it again in 5 s" >> "$D/log.txt"
+  RESTART='--no-register'
   sleep "${WATCHDOG_RESTART_WAIT_S:-5}"
 done

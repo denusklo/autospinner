@@ -442,13 +442,14 @@ function run(argv, deps = realDeps()) {
       judged = judged.state === 'ok' ? { state: 'stale', reason: `the session is not fresh (context ${footer.percent}%, not 0.0%)` } : judged;
     }
     if (!footer) return refuse(`the reviewer did not start: no footer of a pi session in the pane ${pane} within 90 s. No verdict (an earlier verdict is not read)`, 6);
-    if (judged.state === 'unreadable') return refuse(`the footer of the pane ${pane} is not readable enough to verify the model and the level (${judged.reason}; line: ${footer.line}). The brief was NOT sent. Make the pane at least ${minPaneWidth(model, thinking)} columns wide and run again`, 6);
-    if (judged.state === 'mismatch') return refuse(`the pane ${pane} ${judged.reason}. The brief was NOT sent`, 6);
-    if (judged.state === 'stale') return refuse(`the pane ${pane}: ${judged.reason}. The brief was NOT sent`, 6);
+    // a footer means that the script's own pi session runs: record it BEFORE the footer verdicts, so that a refusal below (exit 6) leaves a known session (review 113 round 1, Low)
     const fresh = paneInfo(deps, pane);
     const newSession = fresh.ok ? sessionOf(fresh.pane) : null;
     if (!newSession) deps.log(`NOTE: herdr shows no session path for the new session in ${pane}: it is recorded without one, so the next run refuses this pane until you end its session yourself`);
     writePaneState(stateFileOf(findings), pane, { session: newSession, order, round, started: new Date().toISOString(), model, thinking });
+    if (judged.state === 'unreadable') return refuse(`the footer of the pane ${pane} is not readable enough to verify the model and the level (${judged.reason}; line: ${footer.line}). The brief was NOT sent. Make the pane at least ${minPaneWidth(model, thinking)} columns wide and run again`, 6);
+    if (judged.state === 'mismatch') return refuse(`the pane ${pane} ${judged.reason}. The brief was NOT sent`, 6);
+    if (judged.state === 'stale') return refuse(`the pane ${pane}: ${judged.reason}. The brief was NOT sent`, 6);
     deps.log(`REVIEWER MODEL verified in the pane footer: ${describeFooter(footer)}${footer.provider ? '' : ' (provider not drawn in this width)'}, context ${footer.percent.toFixed(1)}%/${footer.window} (fresh session)`);
     const sent = deps.herdr(['agent', 'prompt', pane, buildPrompt({ order, round, brief, findings, worktree, commit, kept, report: o.report ? path.resolve(o.report) : null })]);
     if (sent.status !== 0) return refuse(`herdr could not send the brief to ${pane}: ${(sent.stderr || sent.stdout).trim().slice(0, 200)}`, 6);

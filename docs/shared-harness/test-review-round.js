@@ -751,6 +751,21 @@ test('L1: an idle pi session that this script did not start is refused and never
   } finally { env.cleanup(); }
 });
 
+test('R2: a footer refusal (exit 6) still records the session that the script started, so the next run is not told "not started by review-round.js"', () => {
+  const env = setup();
+  try {
+    for (const options of [{ footerModel: 'claude-sonnet-5-5' }, { percent: '7.5' }, { footerThinking: 'low' }]) {
+      fs.rmSync(recordFile(env), { force: true });
+      const fake = fakeHerdr(env, { findingsText: ACCEPT, ...options });
+      assert.strictEqual(rr.run(args(env, 1), fake.deps), 6, fake.text());
+      assert.ok(!fake.calls.some(c => c[0] === 'agent' && c[1] === 'prompt'), 'the brief is not sent');
+      const record = JSON.parse(fs.readFileSync(recordFile(env), 'utf8'))[PANE.toLowerCase()];
+      assert.ok(record && record.session, `the started session is recorded: ${JSON.stringify(options)}`);
+      assert.strictEqual(record.order, '99');
+    }
+  } finally { env.cleanup(); }
+});
+
 test('L1: a session that this script started may be ended and replaced; the new session is recorded for the next run', () => {
   const env = setup();
   try {

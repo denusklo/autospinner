@@ -27,6 +27,7 @@ UID_RE = re.compile(r'(UID\s*[:：]?\s*)(\d{6,})', re.I)
 RELATION_RE = re.compile(r'^(朋友|公會成員|公会成员|好友)\s*L[vV]\.?\s*\d+$')   # helper list: relation and level of the owner (right side of a row)
 NAME_BAND = (240, 330)                                 # helper list: the owner name starts in this x band, 0-100 px under the relation text
 LEVEL_RE = re.compile(r'^Lv\.?\s*\d+$', re.I)
+LEVEL_UP_RE = re.compile(r'(等級提升到\s*L[vV]\.?\s*)(\d+)')   # the level-up dialog: the own player level (work order 115, review 100 round 3)
 BALANCE_RE = re.compile(r'^\d{1,3}(,\d{3}){2,}$')      # 8 or more digits in comma groups
 STAMINA_RE = re.compile(r'^\d{1,5}\s*/\s*[1-9]\d{0,4}$')   # current/max stamina: the text right before the BATTLE button
 SORT_LABEL = '入手時間'                                  # backpack sort bar label; the soul count follows it
@@ -84,8 +85,21 @@ def _x(element):
     return element[0][0][0]
 
 
+def _top_bar_anchor(result, idx, i, height, scale):
+    """(is_top_bar, named) for the coin text at index I of one result (work order 115, review 100 round 3: the anchor rule was wide: any comma number of 8 or more digits near the top was a coin text).
+    A TOP BAR is recognised by its layout, which no other screen has: the coin text comes right AFTER the own player name (a text without digits, at the left, on the top line: NAMED, the full frame
+    and the half-scale frame), or it is the FIRST text of a header crop with the Magic Stone count (1 to 3 digits) 1.4 to 3 heights under it at the same x. The level and the percentage at the left
+    are scrubbed only for a NAMED top bar (a header crop has none). LIMIT: a crop whose first text is a big comma number with a small number right under it looks like a header crop; its small
+    number is scrubbed (a false positive in a test fixture, never a missed private value)."""
+    prev = result[i - 1] if i >= 1 and (i - 1) in set(idx) else None
+    named = bool(prev) and not re.search(r'\d', prev[1]) and _x(prev) < _x(result[i]) and _y(prev) < TOP_BAR_Y + 30 and 1 <= len(prev[1].strip()) <= 12
+    stones = any(1.4 * height <= _y(result[j]) - _y(result[i]) <= 3.0 * height and abs(_x(result[j]) - _x(result[i])) <= 100 * scale and re.fullmatch(r'\d{1,3}', result[j][1].strip())
+                 for j in idx if j != i)
+    return named or (i == idx[0] and stones), named
+
+
 def find_kinds(result):
-    """Return [(index, kind)] of the texts of ONE result that must be replaced. Kinds: uid, uid-name, balance, stamina, souls, stones, level, exp, own-name, helper-name, guild-name."""
+    """Return [(index, kind)] of the texts of ONE result that must be replaced. Kinds: uid, uid-name, balance, stamina, souls, stones, level, level-up, exp, own-name, helper-name, guild-name."""
     found, idx = [], _items(result)
     index_set = set(idx)
     for i in idx:
@@ -140,12 +154,16 @@ def find_kinds(result):
     # city / backpack / stage-list top bar, header crops, half-scale frames (work order 100 round 3): under the coin text of the top bar sit the
     # Magic Stone count (a number 1.4 to 3 text heights lower, same x), and, at the left, the own player level and its percentage.
     # The anchor is the coin text itself (comma number, y < 130), so a number under a big amount in a stage list is never touched.
+    # Work order 115 (review 100 round 3): the anchor must also be a TOP BAR (`_top_bar_anchor`), not any 8+ digit number near the top of a crop.
     for i in idx:
         text = result[i][1].strip()
         if not BALANCE_RE.match(text) or _y(result[i]) >= TOP_BAR_Y + 30:
             continue
         height = max(1.0, result[i][0][2][1] - result[i][0][0][1])
         scale = height / 35.0
+        top_bar, named = _top_bar_anchor(result, idx, i, height, scale)
+        if not top_bar:
+            continue
         for j in idx:
             if j == i:
                 continue
@@ -154,11 +172,16 @@ def find_kinds(result):
             if 1.4 * height <= dy <= 3.0 * height and abs(_x(result[j]) - _x(result[i])) <= 100 * scale and re.fullmatch(r'\d{1,3}', other) \
                     and not is_placeholder_digits(other):
                 found.append((j, 'stones'))
-            if 100 * scale <= _y(result[j]) <= 200 * scale:
+            if named and 100 * scale <= _y(result[j]) <= 200 * scale:
                 if _x(result[j]) <= 140 * scale and re.fullmatch(r'[1-9]\d\d', other) and not is_placeholder_digits(other):
                     found.append((j, 'level'))
                 if _x(result[j]) <= 340 * scale and re.fullmatch(r'\d{1,3}%', other) and not is_placeholder_digits(other):
                     found.append((j, 'exp'))
+    # the level-up dialog repeats the own player level (`等級提升到 Lv.N`): the number is the level of the account (work order 115, review 100 round 3)
+    for i in idx:
+        m = LEVEL_UP_RE.search(result[i][1])
+        if m and not is_placeholder_digits(m.group(2)):
+            found.append((i, 'level-up'))
     # helper list rows (朋友 / 公會成員 + Lv): the owner name is the left-band text just under the relation text; an
     # official helper row has no such relation text and its name is a card name (game content), so it stays
     for i in idx:
@@ -188,6 +211,8 @@ def scrub_result(result):
         text = result[i][1]
         if kind == 'uid':
             result[i][1] = UID_RE.sub(lambda m: m.group(1) + placeholder_digits(len(m.group(2))), text)
+        elif kind == 'level-up':
+            result[i][1] = LEVEL_UP_RE.sub(lambda m: m.group(1) + placeholder_digits(len(m.group(2))), text)
         elif kind in ('balance', 'stamina', 'souls', 'stones', 'level', 'exp'):
             result[i][1] = _digits_to_placeholder(text)
         else:

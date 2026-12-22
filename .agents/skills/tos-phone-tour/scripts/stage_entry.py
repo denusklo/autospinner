@@ -216,20 +216,23 @@ def confusions():
 
 
 def _glyphs(text):
-    """[(folded glyph, glyph as written)] of the text, the glyphs that `normalize` keeps (letters and digits)."""
+    """[(folded character, glyph as written, atomic)] of the text, the characters that `normalize` keeps (letters and digits). A glyph that folds to MORE than one character (Ⅱ Ⅲ Ⅳ, ⑩ to ⑳) gives
+    one entry for each character, all with `atomic` True: such a glyph is one whole sign of the name, never dropped in part (review 98 round 2, finding 2: it was ignored on both sides, so
+    試煉之塔Ⅲ was an exact read of 試煉之塔Ⅱ). A glyph that folds to nothing is not a glyph."""
     out = []
     for ch in text or '':
         n = normalize(ch)
-        if len(n) == 1:
-            out.append((n, ch))
+        for c in n:
+            out.append((c, ch, len(n) > 1))
     return out
 
 
-def stage_match(text, wanted):
+def stage_match(text, wanted, keep_index=None):
     """How the OCR text of a row or of the flag reads as the wanted stage name: {drops, subs, score, last_dropped} or None. The text must come from the wanted name by DROPPED glyphs (any place, also the last
     one) and by LISTED confusions only (`confusions()`). **An inserted glyph never reads** (work order 98 review: with one insert a drop became a substitution and the flag of another stage passed before 確定;
     review 95 M5: a substituted glyph is another name). An unlisted substitution is another stage. At most ROW_DROPS(wanted) glyphs may be dropped, at least 3 must be read. A name that ends in an element glyph
-    (SIBLING_LAST) must keep its last glyph: 遙古獸鳴‧木 and 遙古獸鳴‧水 are two stages."""
+    (SIBLING_LAST) must keep its last glyph: 遙古獸鳴‧木 and 遙古獸鳴‧水 are two stages. An atomic glyph (see `_glyphs`) is never dropped. KEEP_INDEX (work order 115): the glyph of the wanted
+    name at this place (the index in the folded characters) may not be dropped in ANY path: the check of the flag after a row that lost its last glyph."""
     tg, wg = _glyphs(text), _glyphs(wanted)
     t, w = ''.join(g[0] for g in tg), ''.join(g[0] for g in wg)
     if len(t) < 3 or not w:
@@ -246,12 +249,12 @@ def stage_match(text, wanted):
             c = cost[i][j]
             if c >= inf:
                 continue
-            if i < n and c + 1 < cost[i + 1][j]:
+            if i < n and not wg[i][2] and i != keep_index and c + 1 < cost[i + 1][j]:
                 cost[i + 1][j], how[i + 1][j] = c + 1, (i, j, 'drop')
             if i < n and j < m:
                 if w[i] == t[j] and c < cost[i + 1][j + 1]:
                     cost[i + 1][j + 1], how[i + 1][j + 1] = c, (i, j, 'keep')
-                elif (w[i], tg[j][1]) in pairs and c + SUB_COST < cost[i + 1][j + 1]:
+                elif not wg[i][2] and (w[i], tg[j][1]) in pairs and c + SUB_COST < cost[i + 1][j + 1]:
                     cost[i + 1][j + 1], how[i + 1][j + 1] = c + SUB_COST, (i, j, 'sub')
     if cost[n][m] >= inf:
         return None
@@ -274,11 +277,13 @@ def stage_reads(text, wanted):
     return stage_match(text, wanted) is not None
 
 
-def flag_reads(text, stage, level=None):
+def flag_reads(text, stage, level=None, whole=False):
     """The stage name on the flag of 戰鬥準備, the last check before 確定. It is compared with the wanted stage name ONLY (never with the OCR text of the row): the same rule as a row (dropped glyphs, listed
     confusions, no inserted glyph). The flag may carry the level after the name: then the wanted text is `stage + level` (--level), the level glyphs are compared like the rest, and no glyph is ever added to a
-    name that is not complete."""
-    return stage_match(text, stage) is not None or (bool(level) and stage_match(text, stage + level) is not None)
+    name that is not complete. WHOLE (the row lost the last glyph of the name): the flag must show that glyph in BOTH ways of reading it, also when it carries the level (review 98 round 2, finding 1:
+    with --level the last glyph of the name was a middle glyph of `stage + level`, and a flag that lost it too passed)."""
+    keep = len(_glyphs(stage)) - 1 if whole else None
+    return stage_match(text, stage, keep) is not None or (bool(level) and stage_match(text, stage + level, keep) is not None)
 
 
 def closeness(text, wanted):
@@ -844,7 +849,7 @@ class Entry:
         flag = [t for t, s, x, y in boxes if 2080 < y < 2170 and x < 700]
         # Work order 98 (review round 1, High): the flag is compared with the wanted name ONLY (never with the OCR text of the row), with no inserted glyph; if the row lost its last glyph the flag must show it
         whole = bool(self.state.get('row_last_dropped'))
-        good = [t for t in flag if flag_reads(t, a.stage, a.level) and not (whole and stage_match(t, a.stage) is not None and stage_match(t, a.stage)['last_dropped'])]
+        good = [t for t in flag if flag_reads(t, a.stage, a.level, whole)]
         if not good:
             problems.append(f'the stage name flag reads {flag}, expected {a.stage}' + (' (the row did not show the last glyph of the name: the flag must)' if whole else ''))
         facts = header_facts(boxes)

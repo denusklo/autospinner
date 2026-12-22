@@ -332,6 +332,30 @@ class TheNameOfTheRow(unittest.TestCase):
         self.assertFalse(SE.flag_reads('承擔罪孽的擁抱地獄級', '承擔罪孽的擁抱', '夢魘級'), 'another level')
         self.assertFalse(SE.flag_reads('承擔罪孽擁抱夢魘級夢', '承擔罪孽的擁抱', '夢魘級'))
 
+    def test_a_flag_after_a_row_that_lost_its_last_glyph_must_show_it_also_with_a_level(self):
+        """Review 98 round 2, finding 1 (work order 115): with --level the last glyph of the name was a middle glyph of `stage + level`, so a flag that lost it too passed after a row that lost it."""
+        self.assertFalse(SE.flag_reads('書寫命運卷地獄級', '書寫命運卷軸', '地獄級', whole=True), 'the flag lost 軸 too')
+        self.assertFalse(SE.flag_reads('試煉之地獄級', '試煉之二', '地獄級', whole=True))
+        self.assertFalse(SE.flag_reads('書寫命運卷', '書寫命運卷軸', '地獄級', whole=True))
+        self.assertTrue(SE.flag_reads('書寫命運卷軸地獄級', '書寫命運卷軸', '地獄級', whole=True), 'the flag shows the glyph and the level')
+        self.assertTrue(SE.flag_reads('書寫命運卷軸', '書寫命運卷軸', '地獄級', whole=True))
+        # without WHOLE (the row showed the whole name) the rule is as before
+        self.assertTrue(SE.flag_reads('書寫命運卷地獄級', '書寫命運卷軸', '地獄級'))
+        self.assertTrue(SE.flag_reads('書寫命運卷', '書寫命運卷軸'))
+        # a repeated glyph at the end: whole means the LAST one must be kept in the reading
+        self.assertTrue(SE.flag_reads('試煉之二', '試煉之二二', whole=True), 'one of two equal glyphs at the end: the text cannot tell which one was dropped; the last one is kept in the reading')
+
+    def test_a_glyph_that_folds_to_several_characters_is_one_sign_that_is_never_dropped(self):
+        """Review 98 round 2, finding 2 (work order 115): Ⅱ Ⅲ Ⅳ and ⑩ to ⑳ fold to more than one character; they were ignored on both sides, so 試煉之塔Ⅲ was an exact read of 試煉之塔Ⅱ."""
+        for text, wanted in (('試煉之塔Ⅲ', '試煉之塔Ⅱ'), ('試煉之塔Ⅱ', '試煉之塔Ⅲ'), ('試煉之塔', '試煉之塔Ⅱ'), ('試煉之塔Ⅱ', '試煉之塔'), ('試煉之塔Ⅳ', '試煉之塔Ⅱ'), ('試煉之塔⑩', '試煉之塔⑪')):
+            self.assertIsNone(SE.stage_match(text, wanted), (text, wanted))
+            self.assertFalse(SE.flag_reads(text, wanted), (text, wanted))
+        self.assertEqual(SE.stage_match('試煉之塔Ⅲ', '試煉之塔Ⅲ')['score'], 1.0)
+        self.assertEqual(SE.stage_match('試煉之塔⑩', '試煉之塔⑩')['drops'], 0)
+        rows = [dict(name='試煉之塔Ⅱ', y=500, sta=15, fee=0, status='NEW', extras=[], fee_line=False)]
+        row, why = SE.judge_rows(rows, '試煉之塔Ⅲ')
+        self.assertIsNone(row, 'a row of the wrong numeral is another stage')
+
     def test_the_real_flag_texts_of_the_review(self):
         """The flag texts that the real OCR gave (review 98): they drop and change glyphs like the rows. A drop reads, a changed glyph is another stage."""
         self.assertTrue(SE.flag_reads('诸神的決裂夢級', '諸神的決裂夢魘級'), 'a dropped glyph (魘), the simplified 诸 is folded')

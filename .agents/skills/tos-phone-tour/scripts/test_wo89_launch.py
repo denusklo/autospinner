@@ -51,6 +51,9 @@ class Result(unittest.TestCase):
         self.assertEqual(taps.launch_result([1], lit), {'launched': 1, 'planned': 1, 'still_charged': [], 'charged_now': [2]})   # banked, not planned: not a failure
         self.assertIsNone(taps.launch_result([1, 2], np.zeros((10, 10, 3), np.uint8)))   # a frame that is no battle frame: no result, never an exception
         self.assertEqual(taps.launch_text(None), '')
+        self.assertEqual(taps.launch_text(None, expected=True), ' unsure', 'work order 115 (review 89 round 3 L3): a move with taps and no result says so')
+        self.assertEqual(taps.launch_text({}, expected=True), ' unsure')
+        self.assertEqual(taps.launch_text({'launched': 3, 'planned': 3, 'still_charged': [], 'charged_now': []}, expected=True), ' launched=3/3 still_charged=[] charged_now=[]')
         self.assertEqual(taps.launch_text({'launched': 2, 'planned': 3, 'still_charged': [2], 'charged_now': [2]}), ' launched=2/3 still_charged=[2] charged_now=[2]')
 
     def test_slot_three_is_never_an_attacker(self):

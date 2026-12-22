@@ -327,6 +327,28 @@ class TheProbe(unittest.TestCase):
         self.assertIn('kind raw: NOT usable: the capture failed', text)
         self.assertIn('screen: wave_panel', text)
 
+    def test_one_failed_png_capture_makes_raw_not_usable(self):
+        """Review 98 round 2, finding 3 (work order 115): with no png result raw was never compared with png, and the probe said READY for raw."""
+        f = canvas()
+        clock = Clock()
+
+        class Dev(FakePhone):
+            def capture(self, mode=None):
+                if (mode or self.mode) == 'png' and self.n['png'] == 6:
+                    self.n['png'] += 1
+                    raise S.StopWalk(S.EXIT_NOT_READY, 'the png capture does not decode')
+                return super().capture(mode)
+        dev = Dev(clock, {'png': 0.6, 'raw': 0.5}, lambda m, i: f.copy())
+        lines = []
+        ready, kind, reasons = S.probe(dev, say=lines.append, n=10, clock=clock.monotonic)
+        text = '\n'.join(lines)
+        self.assertIn('capture png: FAILED', text)
+        self.assertIn('kind raw: NOT usable: raw was not compared with png', text)
+        self.assertFalse(ready, lines[-1])
+        self.assertIsNone(kind)
+        self.assertTrue(lines[-1].startswith('NOT READY'), lines[-1])
+        self.assertNotIn('READY: use --capture raw', text)
+
     def test_probe_without_a_serial_is_a_clean_message(self):
         buf = io.StringIO()
         with mock.patch.dict(os.environ, {}, clear=False):

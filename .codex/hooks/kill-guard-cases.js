@@ -99,7 +99,11 @@ const REFUSED = [
   'adb shell\npkill -2 screenrecord',
   'adb shell "pkill -2 screenrecord\npkill node"',
   'adb shell pkill -2 screenrecord >out.txt',
-  "adb shell 'pkill -INT screenrecord; sleep 2; ps -A | grep screenrecord'"
+  "adb shell 'pkill -INT screenrecord; sleep 2; ps -A | grep screenrecord'",
+  // work order 115 (review 111 L1): the exception text must not be the only argument of a program that takes a process name
+  'fkill adb -s node shell pkill -2 screenrecord',
+  'npx fkill-cli adb -s node shell pkill -2 screenrecord',
+  'tskill adb shell pkill -2 screenrecord'
 ];
 
 const ALLOWED = [

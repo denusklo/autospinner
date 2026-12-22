@@ -208,7 +208,9 @@ def probe(device, say=print, n=10, clock=None):
         elif 'png' in data['last'] and screen != R.classify(data['last']['png'])[0]:
             say(f'raw frame: screen {screen} ({why}) but the png frame says {R.classify(data["last"]["png"])[0]}: the anchors do not read a raw frame as a png frame')
         why_not = []
-        if mode == 'raw' and data['cross'] is not None and not data['cross']['same_panel']:
+        if mode == 'raw' and data['cross'] is None:   # review 98 round 2, finding 3 (work order 115): no png result, so raw was never compared with png: raw is NOT usable
+            why_not.append('raw was not compared with png (the png capture failed), so it is not known that the anchors and the equality rule read a raw frame like a png frame')
+        elif mode == 'raw' and not data['cross']['same_panel']:
             why_not.append('the raw frame and the png frame of the same moment are NOT the same picture in the part of the panel that the walk compares: the limits of the anchors and of the equality rule were measured on png')
         if screen not in ('wave_panel', 'team_tab', 'overview'):
             why_not.append(f'the screen is not one that the walk starts on ({why})')

@@ -260,7 +260,9 @@ def check_plan(plan_text, spec):
 # (and a sword icon). Measured on the 540x1170 frame as the share of "red" pixels (R >= 70, R >= 1.6 G, R >= 1.4 B) in the band y 488-512 above the portrait of the slot:
 # the three attackers (slots 1, 2, 6) read 0.23 to 0.59 when they glow on the dark background of 地獄級 and 諸神, and 0.10 to 0.24 on the BRIGHT background of the free custom
 # stage (gods-night/m51..m75 after frames); a dark portrait reads 0.00 to 0.01 on both (review 89 round 2, H2: the first limit 0.12 sat inside the bright-background glow values).
-# Over the 549 readings of slots 1, 2, 6 on the saved frames of gods-night no value lies between 0.02 and 0.10. So: at GLOW_MIN or more = glowing, at DARK_MAX or less = dark,
+# Over the 549 readings of slots 1, 2, 6 on the saved PNG frames of gods-night no value lies between 0.02 and 0.10. That holds for the PNG frames only (review 89 round 3, L4): the raw POST captures
+# of m63 and m64 read 0.095 and 0.081 on slot 2 and the dark top of m34 (post) reads 0.018 on all three slots, so the real margins are 0.021 above GLOW_MIN and 0.002 below DARK_MAX (the sweep of 504
+# frames and 1,512 readings found none between 0.02 and 0.06 and two between 0.06 and 0.10). A value in the gap is an error on the safe side: UNSURE. So: at GLOW_MIN or more = glowing, at DARK_MAX or less = dark,
 # in between = UNSURE and the launch result is None (look at the phone). Slot 3 (琴里, red hair) reads 0.14 to 0.15 all the time: it is no attacker and is never looked at.
 # The test reads the PICTURE: the tap stream cannot tell whether a launch fired (地獄級 W6 m98: taps=3/3 logged, banner 200兆, slot 2 still glowing).
 GLOW_BAND = (488, 512)
@@ -382,10 +384,11 @@ def launch_result(planned, frame):
         return None
 
 
-def launch_text(result):
-    """One log fragment, or '' when there is no result."""
+def launch_text(result, expected=False):
+    """One log fragment, or '' when there is no result. EXPECTED (work order 115, review 89 round 3 L3): the move had taps, so a launch result was due; no result then is printed as ` unsure`
+    (the operator can tell "the picture did not decide" from "nothing to report"). The caller that sends taps passes `expected=True`; the default keeps the old text."""
     if not result:
-        return ''
+        return ' unsure' if expected else ''
     unknown = f" unknown={result['unknown']}" if result.get('unknown') else ''   # work order 94: slot 6 that the picture cannot read
     return f" launched={result['launched']}/{result['planned']} still_charged={result['still_charged']} charged_now={result['charged_now']}{unknown}"
 

@@ -277,6 +277,41 @@ class NegativeControls(unittest.TestCase):
         stage_list_row = [box('Title', 100, 273), box('123,456,780', 740, 480), box('46', 742, 555)]
         self.assertEqual(ocr_scrub.pending_kinds({'k': stage_list_row}), {})
 
+    def test_a_named_top_bar_scrubs_level_and_percentage_and_an_unnamed_one_does_not(self):
+        """Work order 115 (review 100 round 3): the coin text anchor needs a top-bar layout (a name before it, or the first text of a header crop with the count under it)."""
+        def box(text, x, y, h=35):
+            return [[[x, y], [x + 4 * h, y], [x + 4 * h, y + h], [x, y + h]], text, 0.9]
+        amount = '987,' + '654,' + '321'
+        named = [box('Nm', 178, 62), box(amount, 747, 69), box('377', 81, 137), box('63%', 257, 136), box('47', 742, 143)]
+        found = ocr_scrub.pending_kinds({'k': named})
+        for kind in ('balance', 'stones', 'level', 'exp'):
+            self.assertIn(kind, found, kind)
+        # the header crop: the coin text first, the count under it, no name and no level
+        crop = [box(amount, 102, 36, 34), box('47', 96, 108, 34)]
+        self.assertEqual(sorted(ocr_scrub.pending_kinds({'k': crop})), ['balance', 'stones'])
+        # a crop that starts with a big number and has a 3-digit number and a percentage at the left, with no name before it: the level and percentage rule does not fire
+        damage = [box(amount, 400, 40), box('377', 81, 137), box('63%', 257, 136)]
+        self.assertNotIn('level', ocr_scrub.pending_kinds({'k': damage}))
+        self.assertNotIn('exp', ocr_scrub.pending_kinds({'k': damage}))
+        self.assertNotIn('stones', ocr_scrub.pending_kinds({'k': damage}), 'no count under it')
+        # the big number is not the first text and nothing before it is a name: no anchor
+        later = [box('Result 12', 300, 20), box(amount, 600, 60), box('47', 598, 150), box('377', 81, 137)]
+        self.assertNotIn('stones', ocr_scrub.pending_kinds({'k': later}))
+        self.assertNotIn('level', ocr_scrub.pending_kinds({'k': later}))
+
+    def test_the_own_level_in_the_level_up_text_is_scrubbed(self):
+        """Work order 115 (review 100 round 3): `等級提升到 Lv.N` repeats the own player level."""
+        box = lambda text, x, y: [[[x, y], [x + 200, y], [x + 200, y + 30], [x, y + 30]], text, 0.9]
+        for text in ('等級提升到 Lv.' + '57', '等級提升到Lv ' + '312', '等級提升到 LV' + '90'):
+            result = [box(text, 300, 800)]
+            self.assertEqual(ocr_scrub.pending_kinds({'k': result}), {'level-up': 1}, text)
+            ocr_scrub.scrub_cache({'k': result})
+            self.assertEqual(ocr_scrub.pending_kinds({'k': result}), {}, text)
+            self.assertTrue(result[0][1].startswith('等級提升到'), result[0][1])
+            self.assertTrue(ocr_scrub.is_placeholder_digits(result[0][1]), 'only placeholder digits are left')
+        other = [box('Lv.' + '57', 300, 800), box('等級 57', 300, 900)]
+        self.assertEqual(ocr_scrub.pending_kinds({'k': other}), {}, 'a level that is not in the level-up text is another rule (a helper level is game data)')
+
     def test_a_regeneration_run_sees_the_scrubbed_text(self):
         """Work order 100 round 2: with OCR_CACHE_WRITE the engine returns the same (scrubbed) text that a replay run reads from the file."""
         import numpy

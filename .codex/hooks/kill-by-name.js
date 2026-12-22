@@ -55,7 +55,9 @@ const ADB_RECORDER_STOP = new RegExp(
 // The first label that matches the whole command text (less the one exception above), or null.
 function findKillByName(command) {
   if (typeof command !== 'string') return null;
-  const text = command.replace(ADB_RECORDER_STOP, ' ');
+  // A word, not a blank (review 111 L1; work order 115): a pattern that needs a word after its program name (`fkill`, `tskill`) must still see an argument when the
+  // exception text is the ONLY argument of that program (`fkill adb -s node shell ...` is a kill of every `node` process).
+  const text = command.replace(ADB_RECORDER_STOP, ' RECORDER_STOP_OK ');
   for (const [label, pattern] of KILL_BY_NAME) if (pattern.test(text)) return label;
   return null;
 }

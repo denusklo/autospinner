@@ -53,7 +53,7 @@ pi does not catch an error that a `tool_call` handler throws: its documentation 
 One bug here would then block EVERY tool call of the session. So the handler catches everything itself.
 If the list cannot be loaded, or a pattern throws, the bash call PASSES and a warning line is shown for each such call:
 `AUTOSPINNER_GUARD (pi extension no-kill-by-name): WARNING no-kill-by-name is OFF for this command (it failed open): ...`
-(a pi notification when there is a UI, and always one line on stderr). Other tools never warn.
+(a pi notification when there is a UI; one line on stderr when there is none). Other tools never warn.
 The list is loaded at the first bash call and tried again after a failure, so a repaired file works without a restart.
 The warning has the first line of the error only (at most 300 characters). With a UI it is a pi notification only; without a UI it is one stderr line.
 If `logic.js` itself cannot be loaded, the extension is not registered and says so once on stderr; pi starts normally.
@@ -85,4 +85,6 @@ node .codex/hooks/test-kill-guard.js                  # the Codex hook with the 
 3. Ask the agent to run an allowed command: `git status --short` (or `echo hello`). Expected: it runs as always.
 4. Ask the agent to read a file with `read`. Expected: no change.
 5. In a builder worktree, repeat step 2 (the extension is tracked there). A worktree whose branch does not have the merge of master yet has no extension.
-6. The recorder exception (needs a phone or emulator; the command is harmless without one): ask for exactly `adb shell pkill -2 screenrecord`. Expected: the guard does not refuse it (adb may say that no device is there). Then ask for `adb shell pkill -f x`: refused, and `The command did NOT run`.
+6. The recorder exception, with NO device (review 111 L2). A real `adb shell pkill -2 screenrecord` RUNS (it is allowed by design) and stops a recording of the operator when a device is connected. A refused `adb shell pkill -f x` would end every process of the device with an `x` in its command line if the guard were off. So use a serial that does not exist:
+   `adb -s wo111-no-such-device shell pkill -2 screenrecord`. Expected: the guard does not refuse it (adb says that the device is not found).
+   `adb -s wo111-no-such-device shell pkill -f wo111-no-such-name`. Expected: refused (`pkill or killall`), and `The command did NOT run`.

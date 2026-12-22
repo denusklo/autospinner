@@ -22,6 +22,11 @@ Usage:   node docs/shared-harness/review-round.js ORDER REVIEWER-PANE ROUND --mo
 Pane checks (review 109, fixed, no allow list): before ANY input the run reads `herdr pane get` (three tries; a failure is a refusal, never "free") and refuses unless the pane is in
          the caller's workspace (HERDR_WORKSPACE_ID), is not the caller's own pane (HERDR_PANE_ID), holds no agent or a pi agent that is idle or done (not working, not blocked: a
          blocked pane has an open dialog; an agent that is not pi is never touched), and has the repository main folder or --worktree as its cwd. It prints what it checked.
+Role check (work order 113, issue #72, review 109 round 2 L1): the pane must be EMPTY or hold a pi session that THIS script started. The script writes one record for each reviewer
+         it starts (pane, session path from `pane get`, order, round, time) into `.review-round-panes.json` next to the findings file. A pi session that is idle or done but has no
+         record with the same session path is refused: it may be the phone operator between two tasks, a builder, or a second reviewer (end it yourself with /quit, then the pane is
+         empty). A pane with no agent must be a shell at its prompt: `herdr pane process-info` must show that the foreground process is the shell itself; a program in the
+         foreground (it would get the `pi ...` line as input) or a failed read is a refusal. A first use therefore needs a pane that was emptied by hand.
 Footer (review 109, M2): the model and the level must be in the footer in FULL. pi cuts the right side of the footer in a narrow pane with no mark: a cut text is `not readable`.
          At the start that refuses (the brief is withheld; the text says the minimum pane width). At the end a footer that is not readable prints the verdict line with `reviewer
          model NOT verified at the end` and exits 8. `(auto)` is never read as a provider. Use a reviewer pane of 100 columns or more.
@@ -87,8 +92,12 @@ function parseVerdict(text) {
 // never a different model: judgeFooter() accepts only the full model text and the full level. A level of `off` is drawn `• thinking off`.
 const FOOTER_CONTEXT = /(?:^|\s)(\d+(?:\.\d+)?)%\/([\d.]+[KMkm])(?=\s|$)/;
 
+// Only the last FOOTER_LINES non-empty lines are looked at (review 109 round 2, L2): the footer is at the bottom, and a line of the reviewer's own text that quotes a footer
+// (a review of this script) must not be read as the footer when the real footer is cut.
+const FOOTER_LINES = 4;
 function parseFooter(screen) {
-  const lines = String(screen).split(/\r?\n/);
+  const all = String(screen).split(/\r?\n/);
+  const lines = all.filter(line => line.trim()).slice(-FOOTER_LINES);
   for (let i = lines.length - 1; i >= 0; i--) {
     const clean = lines[i].replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd();
     const m = FOOTER_CONTEXT.exec(clean);
@@ -280,8 +289,43 @@ function mainFolderOf(worktree) {
   return done.status === 0 && done.stdout ? path.dirname(path.resolve(done.stdout)) : null;
 }
 
+// ---- the record of the panes that this script started (work order 113, review 109 round 2 L1) ----------------------------------------------------
+const STATE_NAME = '.review-round-panes.json';
+const stateFileOf = findings => path.join(path.dirname(findings), STATE_NAME);
+const paneKey = pane => String(pane).toLowerCase();
+
+function readPaneState(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch (_) { return {}; }
+}
+
+function writePaneState(file, pane, record) {
+  const data = readPaneState(file);
+  data[paneKey(pane)] = record;
+  const part = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(part, `${JSON.stringify(data, null, 1)}\n`);
+  fs.renameSync(part, file);
+}
+
+const sessionOf = info => (info && info.agent_session && info.agent_session.value ? String(info.agent_session.value) : null);
+
+// A pane with no agent is "a plain shell at its prompt" only when herdr says that the foreground process IS the shell. Returns null (ok) or a reason.
+function shellNotIdle(deps, pane) {
+  const done = deps.herdr(['pane', 'process-info', '--pane', pane]);
+  if (done.status !== 0) return `\`herdr pane process-info ${pane}\` failed (${(done.stderr || done.stdout).trim().slice(0, 120) || `exit ${done.status}`}): the pane is not taken as a free shell`;
+  let info;
+  try { info = JSON.parse(done.stdout).result.process_info; } catch (error) { return `\`pane process-info\` gave an unreadable reply (${error.message})`; }
+  const running = info && Array.isArray(info.foreground_processes) ? info.foreground_processes : null;
+  if (!running || !running.length || info.shell_pid === undefined || info.shell_pid === null) return '`pane process-info` shows no shell and no foreground process: the pane is not taken as a free shell';
+  const other = running.filter(p => String(p.pid) !== String(info.shell_pid));
+  if (other.length) return `a program runs in the foreground of the pane (${other.slice(0, 3).map(p => p.name || p.argv0 || p.pid).join(', ')}): the \`pi\` line would go into its input`;
+  return null;
+}
+
 // Fixed checks before ANY input to a pane (review 109, M1). Returns { error, lines }. `input` false (--wait-only): only the identity checks, nothing is sent.
-function checkPane(deps, pane, { worktree, input }) {
+function checkPane(deps, pane, { worktree, input, stateFile }) {
   const env = deps.env || process.env;
   const lines = [];
   const myWorkspace = env.HERDR_WORKSPACE_ID;
@@ -302,7 +346,18 @@ function checkPane(deps, pane, { worktree, input }) {
     if (info.agent_status === 'blocked') return { error: `the pane ${pane} is blocked (a dialog is open: text typed now would go into it). Nothing was sent` };
     if (info.agent_status !== 'idle' && info.agent_status !== 'done') return { error: `the pi session in the pane ${pane} is in the state ${info.agent_status}, not idle or done. Nothing was sent` };
     lines.push(`agent pi, state ${info.agent_status}`);
-  } else lines.push('no agent in the pane (a plain shell)');
+    // work order 113: only a session that this script started may be ended and used again (not the operator, a builder or another reviewer in the same folder)
+    const record = stateFile ? readPaneState(stateFile)[paneKey(pane)] : null;
+    const session = sessionOf(info);
+    if (!record || !record.session || !session || record.session !== session) {
+      return { error: `the pi session in the pane ${pane} was not started by review-round.js (${!session ? 'herdr shows no session path for it' : !record ? `no record of this pane in ${stateFile}` : 'the session differs from the recorded one'}): it may be the phone operator, a builder or another reviewer. It is never ended by this script. End it yourself (/quit in that pane) so that the pane is empty, then run again. Nothing was sent` };
+    }
+    lines.push(`the session was started by this script (order ${record.order}, round ${record.round}, ${record.started})`);
+  } else {
+    const busy = shellNotIdle(deps, pane);
+    if (busy) return { error: `the pane ${pane} holds no agent, and ${busy}. Nothing was sent` };
+    lines.push('no agent in the pane; the foreground process is the shell itself (process-info)');
+  }
   const allowed = [worktree, mainFolderOf(worktree)].filter(Boolean).map(normPath);
   if (!allowed.includes(normPath(info.cwd))) return { error: `the cwd of the pane ${pane} is ${info.cwd}, not the repository main folder or the --worktree (${allowed.join(' or ')}): pi would not load the project instructions there, and the pane may belong to something else. Nothing was sent` };
   lines.push(`cwd ${info.cwd} = ${normPath(info.cwd) === normPath(worktree) ? '--worktree' : 'the repository main folder'}`);
@@ -351,7 +406,7 @@ function run(argv, deps = realDeps()) {
     const plan = planRoundFiles(findings, round);
     if (plan.error) return refuse(plan.error);
     // 3. the pane: fixed checks before ANY input (workspace, own pane, agent, state, cwd; a failed read is a refusal)
-    const checked = checkPane(deps, pane, { worktree, input: true });
+    const checked = checkPane(deps, pane, { worktree, input: true, stateFile: stateFileOf(findings) });
     if (checked.error) return refuse(checked.error);
     deps.log(`pane checks passed for ${pane}: ${checked.lines.join('; ')}`);
     const before = checked.info;
@@ -387,6 +442,11 @@ function run(argv, deps = realDeps()) {
       judged = judged.state === 'ok' ? { state: 'stale', reason: `the session is not fresh (context ${footer.percent}%, not 0.0%)` } : judged;
     }
     if (!footer) return refuse(`the reviewer did not start: no footer of a pi session in the pane ${pane} within 90 s. No verdict (an earlier verdict is not read)`, 6);
+    // a footer means that the script's own pi session runs: record it BEFORE the footer verdicts, so that a refusal below (exit 6) leaves a known session (review 113 round 1, Low)
+    const fresh = paneInfo(deps, pane);
+    const newSession = fresh.ok ? sessionOf(fresh.pane) : null;
+    if (!newSession) deps.log(`NOTE: herdr shows no session path for the new session in ${pane}: it is recorded without one, so the next run refuses this pane until you end its session yourself`);
+    writePaneState(stateFileOf(findings), pane, { session: newSession, order, round, started: new Date().toISOString(), model, thinking });
     if (judged.state === 'unreadable') return refuse(`the footer of the pane ${pane} is not readable enough to verify the model and the level (${judged.reason}; line: ${footer.line}). The brief was NOT sent. Make the pane at least ${minPaneWidth(model, thinking)} columns wide and run again`, 6);
     if (judged.state === 'mismatch') return refuse(`the pane ${pane} ${judged.reason}. The brief was NOT sent`, 6);
     if (judged.state === 'stale') return refuse(`the pane ${pane}: ${judged.reason}. The brief was NOT sent`, 6);
@@ -484,4 +544,4 @@ function run(argv, deps = realDeps()) {
 
 if (require.main === module) process.exit(run(process.argv.slice(2)));
 
-module.exports = { run, parseVerdict, parseFooter, judgeFooter, minPaneWidth, checkPane, paneInfo, shellQuote, parseArgs, usageErrors, keptPath, planRoundFiles, applyRoundFiles, buildPrompt, checkCommit, realHerdr, DEFAULTS, VERDICT_LINE };
+module.exports = { run, parseVerdict, parseFooter, stateFileOf, readPaneState, shellNotIdle, FOOTER_LINES, judgeFooter, minPaneWidth, checkPane, paneInfo, shellQuote, parseArgs, usageErrors, keptPath, planRoundFiles, applyRoundFiles, buildPrompt, checkCommit, realHerdr, DEFAULTS, VERDICT_LINE };

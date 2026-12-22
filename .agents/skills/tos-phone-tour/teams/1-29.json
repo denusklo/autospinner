@@ -627,6 +627,136 @@
    ],
    "undercount": "The step count (3 per step, no first-batch gain) undercounts: a count of 93 to 108 was already 100 or more (3 of 3 runs), and at BOSS bar 2 the dialog said enabled at a count of 733 to 820, so the true sum was 180 to 270 higher (run 4 matched at 1003). Never plan a launch or the cast of 最後之劍 on the count alone: read the picture (launch) and the dialog (最後之劍).",
    "note": "Measured on the reference frames of runs 4 to 7 (2026-12-16); other helpers or an ally of another look are not covered."
+  },
+  "damage": {
+   "status": "phone-proven",
+   "unit": "The banner number is the damage of one move. The game's large unit 兆 is 10^12: 1,416,435,084,850 is 1.42 兆.",
+   "setup": "召喚師自設關卡 slot 01, preview (free): enemy HP 9,000,000,000,000,000,000, ATK 1, DEF 100, no enemy skill. Team 1-29 (四糸乃 x3, 令音, 士道) with own 十香 as the ally (no 龍刻 on the ally). Plain moves of spin.sh --total-combos max --no-final: no launch, no portrait tap. 2026-12-18.",
+   "moves": [
+    {
+     "move": "n2",
+     "skill": false,
+     "planned_first": 4,
+     "planned_total": 7,
+     "game_first": 4,
+     "game_counter": 26,
+     "damage": 616695299174,
+     "note": ""
+    },
+    {
+     "move": "n3",
+     "skill": false,
+     "planned_first": 5,
+     "planned_total": 8,
+     "game_first": 5,
+     "game_counter": 27,
+     "damage": 243909698015,
+     "note": ""
+    },
+    {
+     "move": "n4",
+     "skill": false,
+     "planned_first": 5,
+     "planned_total": 8,
+     "game_first": 5,
+     "game_counter": 36,
+     "damage": 1731278364370,
+     "note": ""
+    },
+    {
+     "move": "n5",
+     "skill": false,
+     "planned_first": 1,
+     "planned_total": 8,
+     "game_first": null,
+     "game_counter": 30,
+     "damage": 3086801763997,
+     "note": ""
+    },
+    {
+     "move": "n6",
+     "skill": false,
+     "planned_first": 3,
+     "planned_total": 8,
+     "game_first": 3,
+     "game_counter": null,
+     "damage": 1416435084850,
+     "note": ""
+    },
+    {
+     "move": "n7",
+     "skill": false,
+     "planned_first": 1,
+     "planned_total": 7,
+     "game_first": null,
+     "game_counter": 28,
+     "damage": 1406006005362,
+     "note": "The digits '005' of the banner are uncertain (blurred)."
+    },
+    {
+     "move": "n8",
+     "skill": true,
+     "planned_first": 5,
+     "planned_total": 7,
+     "game_first": 5,
+     "game_counter": 30,
+     "damage": 2943528449800,
+     "note": "Cast #1 of 數據解析, move 1."
+    },
+    {
+     "move": "n9",
+     "skill": true,
+     "planned_first": 5,
+     "planned_total": 9,
+     "game_first": 5,
+     "game_counter": 33,
+     "damage": 7620177580650,
+     "note": "Cast #1, move 2."
+    },
+    {
+     "move": "n10",
+     "skill": true,
+     "planned_first": 3,
+     "planned_total": 6,
+     "game_first": 3,
+     "game_counter": 23,
+     "damage": 13976346149400,
+     "note": "Cast #2 (after the CD reset), move 1."
+    },
+    {
+     "move": "n11",
+     "skill": true,
+     "planned_first": 2,
+     "planned_total": 7,
+     "game_first": 2,
+     "game_counter": 24,
+     "damage": 5251969568076,
+     "note": "Cast #2, move 2."
+    },
+    {
+     "move": "n12",
+     "skill": true,
+     "planned_first": 3,
+     "planned_total": 9,
+     "game_first": 3,
+     "game_counter": 25,
+     "damage": 13141671562242,
+     "note": "Cast #3, move 1."
+    },
+    {
+     "move": "n13",
+     "skill": true,
+     "planned_first": 4,
+     "planned_total": 8,
+     "game_first": 4,
+     "game_counter": null,
+     "damage": null,
+     "note": "Cast #3, move 2. The banner was covered by a pop-up number (6,625,357,0xx,xxx): not counted."
+    }
+   ],
+   "reading": "Without the skill (n2 to n7): mean about 1.42 兆 per move (0.24 to 3.1). With 令音 數據解析 in force (n8 to n12; n13 not readable): mean about 8.6 兆 on the five readable moves (2.9 to 14.0); the issue comment gives about 8.3 兆 with n13 estimated. About 5 to 6 times the plain damage. The spread is large and not explained by the planned combos alone (n5 with first batch 1 did 3.1 兆): the 心動值 bonus of the team (charged launches that were NOT fired) changes between moves. The preview cannot give the same board twice. Normal-attack numbers only.",
+   "expected_moves": "Derived, not measured: a wave of two 92-unit enemies killed one at a time without a launch needs about 65 plain moves per enemy, or about 11 moves under 數據解析 (it lasts 2 turns; its CD is 17). A play sheet that uses the no-launch method must state the expected moves and how the team heals meanwhile.",
+   "source": "phone/screenshots/arena-task/DAMAGE-1-29.md (local); frames phone/screenshots/dmg-1218/ (b2 to b13, ban_sheet2.jpg, ban_sheet3.jpg); issue 53 comment of 2026-12-19"
   }
  }
 }

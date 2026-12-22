@@ -27,14 +27,26 @@ const git = (dir, ...args) => {
 };
 
 // A temporary folder with a repository (one commit), a brief and a place for the findings.
-function setup() {
-  const dir = tempDir('rr-test-');
-  const wt = path.join(dir, 'wt');
+// Work order 113 (review 109 round 2, L5): the repository is made ONCE (git init and a commit cost most of the 31 s of this file); every test gets a copy of it.
+let TEMPLATE = null;
+const TEMPLATE_HOLDER = tempDir('rr-template-');
+process.on('exit', () => { try { fs.rmSync(TEMPLATE_HOLDER, { recursive: true, force: true }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
+function template() {
+  if (TEMPLATE) return TEMPLATE;
+  const wt = path.join(TEMPLATE_HOLDER, 'wt');
   fs.mkdirSync(wt);
   git(wt, 'init', '-q', '-b', 'master');
   fs.writeFileSync(path.join(wt, 'a.txt'), 'one\n');
   git(wt, 'add', '-A');
   git(wt, 'commit', '-q', '-m', 'base');
+  TEMPLATE = wt;
+  return wt;
+}
+
+function setup() {
+  const dir = tempDir('rr-test-');
+  const wt = path.join(dir, 'wt');
+  fs.cpSync(template(), wt, { recursive: true });
   const brief = path.join(dir, 'BRIEF.md');
   fs.writeFileSync(brief, 'brief\n');
   const findings = path.join(dir, 'FINDINGS.md');
@@ -63,8 +75,11 @@ const USED = '↑22 ↓14k R365k W70k CH99.6% $2.164 7.3%/1.0M (auto)';
 // `pane get` answers like herdr: pane_id, workspace_id, cwd, and agent/agent_status when an agent runs there.
 function fakeHerdr(env, options = {}) {
   const o = { workingPolls: 3, footerModel: MODEL, footerThinking: 'high', startsPi: true, findingsText: null, alwaysWorking: false, initialStatus: 'idle', initialAgent: null, blockedAfter: null, percent: '0.0',
-    width: 200, workspace: 'w9', cwd: env.wt, callerWorkspace: 'w9', callerPane: 'w9:pC', paneGetFailures: 0, paneGetAlwaysFail: false, otherAgentName: null, unknownAfterBrief: false, ...options };
-  const fake = { calls: [], prompts: [], clock: 0, session: o.initialAgent ? 'old' : 'none', status: o.initialStatus, polls: 0, briefAt: null, sleeps: 0, paneGets: 0 };
+    width: 200, workspace: 'w9', cwd: env.wt, callerWorkspace: 'w9', callerPane: 'w9:pC', paneGetFailures: 0, paneGetAlwaysFail: false, otherAgentName: null, unknownAfterBrief: false,
+    recordOld: true, noSessionPath: false, foreground: 'shell', ...options };   // work order 113: recordOld = this script started the old session; foreground = what runs in an empty pane
+  const fake = { calls: [], prompts: [], clock: 0, session: o.initialAgent ? 'old' : 'none', status: o.initialStatus, polls: 0, briefAt: null, sleeps: 0, paneGets: 0, runs: 0 };
+  if (o.initialAgent && o.recordOld) fs.writeFileSync(path.join(path.dirname(env.findings), '.review-round-panes.json'), JSON.stringify({ [PANE.toLowerCase()]: { session: 'S-old', order: '99', round: 1, started: 'earlier' } }));
+  const sessionPath = () => (o.noSessionPath ? undefined : { agent: 'pi', kind: 'path', value: fake.session === 'old' ? 'S-old' : `S-new-${fake.runs}` });
   const statusNow = () => {
     let status = fake.status;
     if (fake.briefAt !== null) {
@@ -93,8 +108,14 @@ function fakeHerdr(env, options = {}) {
         fake.paneGets++;
         if (o.paneGetAlwaysFail || fake.paneGets <= o.paneGetFailures) return { status: 1, stdout: '', stderr: 'timeout' };
         const pane = { pane_id: PANE, workspace_id: o.workspace, cwd: o.cwd, agent_status: 'unknown' };
-        if (fake.session !== 'none') { pane.agent = o.otherAgentName && fake.session === 'old' ? o.otherAgentName : 'pi'; pane.agent_status = fake.briefAt === null ? fake.status : statusNow(); }
+        if (fake.session !== 'none') { pane.agent = o.otherAgentName && fake.session === 'old' ? o.otherAgentName : 'pi'; pane.agent_status = fake.briefAt === null ? fake.status : statusNow(); pane.agent_session = sessionPath(); }
         return { status: 0, stdout: JSON.stringify({ id: 'x', result: { pane } }), stderr: '' };
+      }
+      if (group === 'pane' && verb === 'process-info') {
+        if (o.foreground === 'fail') return { status: 1, stdout: '', stderr: 'no process info' };
+        const shell = { pid: 100, name: 'pwsh.exe', argv0: 'pwsh.exe' };
+        const list = o.foreground === 'program' ? [{ pid: 200, name: 'vim.exe', argv0: 'vim.exe' }] : [shell];
+        return { status: 0, stdout: JSON.stringify({ id: 'x', result: { process_info: { shell_pid: 100, foreground_process_group_id: list[0].pid, foreground_processes: list, pane_id: PANE } } }), stderr: '' };
       }
       if (group === 'agent' && verb === 'get') {
         if (fake.session === 'none') return { status: 1, stdout: JSON.stringify({ error: { code: 'agent_not_found' } }), stderr: '' };
@@ -109,7 +130,7 @@ function fakeHerdr(env, options = {}) {
       }
       if (group === 'pane' && verb === 'run') {
         fake.started = args[3];
-        if (o.startsPi) fake.session = 'pi';
+        if (o.startsPi) { fake.session = 'pi'; fake.runs++; }
         return { status: 0, stdout: '', stderr: '' };
       }
       if (group === 'agent' && verb === 'read') {
@@ -559,7 +580,7 @@ test('M1: a pane that passes prints what was checked', () => {
   try {
     const fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'done', findingsText: ACCEPT });
     assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
-    assert.match(fake.text(), /pane checks passed for w9:pR: not the caller's own pane \(w9:pC\); workspace w9 = the caller's workspace; agent pi, state done; cwd .* = --worktree/);
+    assert.match(fake.text(), /pane checks passed for w9:pR: not the caller's own pane \(w9:pC\); workspace w9 = the caller's workspace; agent pi, state done; the session was started by this script \(order 99, round 1, earlier\); cwd .* = --worktree/);
   } finally { env.cleanup(); }
 });
 
@@ -702,6 +723,119 @@ test('L5: an untracked file of the worktree is named; the prompt does not say "n
     assert.doesNotMatch(fake.prompts[0], /Start no process by name pattern/);
     assert.match(fake.prompts[0], /Never end a process by image name or by a pattern/);
   } finally { env.cleanup(); }
+});
+
+// ---- work order 113 (issue #72, review 109 round 2): the role check, the shell check, the footer window --------------------------------------------
+const recordFile = env => path.join(path.dirname(env.findings), '.review-round-panes.json');
+
+test('L1: an idle pi session that this script did not start is refused and never ended (no record, another session, no session path)', () => {
+  const env = setup();
+  try {
+    for (const [label, options] of [['no record', { recordOld: false }], ['no session path', { noSessionPath: true }]]) {
+      const fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'idle', findingsText: ACCEPT, ...options });
+      assert.strictEqual(rr.run(args(env, 1), fake.deps), 2, label);
+      assert.match(fake.text(), /was not started by review-round\.js/, label);
+      assert.match(fake.text(), /End it yourself \(\/quit in that pane\) so that the pane is empty/, label);
+      assert.ok(nothingSent(fake), label);
+      assert.ok(!fake.calls.some(c => c[0] === 'agent' && c[1] === 'prompt'), `${label}: no /quit`);
+    }
+    fs.writeFileSync(recordFile(env), JSON.stringify({ [PANE.toLowerCase()]: { session: 'S-other', order: '5', round: 1, started: 'x' } }));
+    const fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'done', findingsText: ACCEPT, recordOld: false });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 2);
+    assert.match(fake.text(), /the session differs from the recorded one/);
+    assert.ok(nothingSent(fake));
+    fs.writeFileSync(recordFile(env), '{not json');
+    const broken = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'done', findingsText: ACCEPT, recordOld: false });
+    assert.strictEqual(rr.run(args(env, 1), broken.deps), 2);
+    assert.ok(nothingSent(broken));
+  } finally { env.cleanup(); }
+});
+
+test('R2: a footer refusal (exit 6) still records the session that the script started, so the next run is not told "not started by review-round.js"', () => {
+  const env = setup();
+  try {
+    for (const options of [{ footerModel: 'claude-sonnet-5-5' }, { percent: '7.5' }, { footerThinking: 'low' }]) {
+      fs.rmSync(recordFile(env), { force: true });
+      const fake = fakeHerdr(env, { findingsText: ACCEPT, ...options });
+      assert.strictEqual(rr.run(args(env, 1), fake.deps), 6, fake.text());
+      assert.ok(!fake.calls.some(c => c[0] === 'agent' && c[1] === 'prompt'), 'the brief is not sent');
+      const record = JSON.parse(fs.readFileSync(recordFile(env), 'utf8'))[PANE.toLowerCase()];
+      assert.ok(record && record.session, `the started session is recorded: ${JSON.stringify(options)}`);
+      assert.strictEqual(record.order, '99');
+    }
+  } finally { env.cleanup(); }
+});
+
+test('L1: a session that this script started may be ended and replaced; the new session is recorded for the next run', () => {
+  const env = setup();
+  try {
+    const fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'idle', findingsText: ACCEPT });   // recordOld: true = the record of the earlier run
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
+    assert.ok(fake.calls.some(c => c[0] === 'agent' && c[1] === 'prompt' && c[3] === '/quit'));
+    const record = JSON.parse(fs.readFileSync(recordFile(env), 'utf8'))[PANE.toLowerCase()];
+    assert.strictEqual(record.session, 'S-new-1');
+    assert.strictEqual(record.order, '99');
+    assert.strictEqual(record.round, 1);
+    assert.strictEqual(record.model, MODEL);
+    assert.strictEqual(record.thinking, 'high');
+    assert.ok(!Number.isNaN(Date.parse(record.started)));
+    assert.deepStrictEqual(rr.readPaneState(recordFile(env)), JSON.parse(fs.readFileSync(recordFile(env), 'utf8')));
+  } finally { env.cleanup(); }
+});
+
+test('L1: an empty pane is the normal first use: nothing to end, the new session is recorded (also when herdr shows no session path: then the next run refuses)', () => {
+  const env = setup();
+  try {
+    let fake = fakeHerdr(env, { findingsText: ACCEPT });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
+    assert.match(fake.text(), /no agent in the pane; the foreground process is the shell itself \(process-info\)/);
+    assert.strictEqual(JSON.parse(fs.readFileSync(recordFile(env), 'utf8'))[PANE.toLowerCase()].session, 'S-new-1');
+    fs.rmSync(recordFile(env));
+    fs.rmSync(env.findings);
+    fake = fakeHerdr(env, { findingsText: ACCEPT, noSessionPath: true });
+    assert.strictEqual(rr.run(args(env, 1), fake.deps), 0, fake.text());
+    assert.match(fake.text(), /NOTE: herdr shows no session path for the new session/);
+    assert.strictEqual(JSON.parse(fs.readFileSync(recordFile(env), 'utf8'))[PANE.toLowerCase()].session, null);
+  } finally { env.cleanup(); }
+});
+
+test('L1: a pane with no agent is a free shell only when the shell itself is in the foreground; a program or a failed read is a refusal', () => {
+  const env = setup();
+  try {
+    for (const [foreground, text] of [['program', /a program runs in the foreground of the pane \(vim\.exe\)/], ['fail', /process-info w9:pR` failed/]]) {
+      const fake = fakeHerdr(env, { foreground, findingsText: ACCEPT });
+      assert.strictEqual(rr.run(args(env, 1), fake.deps), 2, foreground);
+      assert.match(fake.text(), text, foreground);
+      assert.ok(nothingSent(fake), foreground);
+    }
+    const lone = rr.shellNotIdle({ herdr: () => ({ status: 0, stdout: JSON.stringify({ result: { process_info: { shell_pid: 7, foreground_processes: [] } } }), stderr: '' }) }, PANE);
+    assert.match(lone, /no shell and no foreground process/);
+    const bad = rr.shellNotIdle({ herdr: () => ({ status: 0, stdout: 'not json', stderr: '' }) }, PANE);
+    assert.match(bad, /unreadable reply/);
+    assert.strictEqual(rr.shellNotIdle({ herdr: () => ({ status: 0, stdout: JSON.stringify({ result: { process_info: { shell_pid: 7, foreground_processes: [{ pid: '7' }] } } }), stderr: '' }) }, PANE), null);
+  } finally { env.cleanup(); }
+});
+
+test('L1: --wait-only sends nothing and needs no record', () => {
+  const env = setup();
+  try {
+    const fake = fakeHerdr(env, { initialAgent: 'pi', initialStatus: 'working', recordOld: false, findingsText: ACCEPT, workingPolls: 2 });
+    const code = rr.run(args(env, 1, { 'expect-commit': null, 'accept-existing': true }).concat(['--wait-only']), fake.deps);
+    assert.ok(!fake.calls.some(c => (c[0] === 'agent' && c[1] === 'prompt') || (c[0] === 'pane' && c[1] === 'run')), fake.text());
+    assert.notStrictEqual(code, 2, fake.text());
+  } finally { env.cleanup(); }
+});
+
+test('L2: the footer is read from the last 4 lines only: a quoted footer line higher up is never the footer', () => {
+  const quote = '24.8%/1.0M (auto) (anthropic) claude-sonnet-5-5 • high';
+  const filler = ['one', 'two', 'three', 'four', 'five'];
+  const cut = renderFooter(44, USED, 'anthropic', FABLE, 'high');                  // too narrow: the stats part is cut with `...`, no model
+  assert.strictEqual(rr.parseFooter([quote, ...filler, cut].join('\n')), null);
+  assert.strictEqual(rr.parseFooter([...filler, cut].join('\n')), null);
+  const real = renderFooter(120, USED, 'anthropic', FABLE, 'high');
+  const shown = rr.parseFooter([quote, ...filler, real, 'extension line', ''].join('\n'));
+  assert.strictEqual(shown.model, FABLE);                                           // a trailing line and blank lines do not hide the footer
+  assert.strictEqual(rr.FOOTER_LINES, 4);
 });
 
 (async () => {

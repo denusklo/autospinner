@@ -322,5 +322,79 @@ class Wo91Tasks(unittest.TestCase):
         self.assertIn('--fixes N', self.text('docs/shared-harness/worktree.js'))
 
 
+class Wo113Leftovers(unittest.TestCase):
+    """Work order 113: the leftovers of issues #32, #53, #61, #29 and #37 that a docs test can hold."""
+
+    @staticmethod
+    def text(rel):
+        return (ROOT/rel).read_text(encoding='utf-8')
+
+    def test_the_tour_skill_says_never_press_back_before_the_reward_screens_are_read(self):   # issue #32
+        card = self.text('.agents/skills/tos-phone-tour/SKILL.md').split('## Index')[0]
+        self.assertIn('After a clear use the game buttons only', card)
+        self.assertIn('read each reward screen', card)
+        self.assertIn('never press BACK first', card)
+        self.assertIn('離開戰鬥', card)
+        self.assertLessEqual(len(self.text('.agents/skills/tos-phone-tour/SKILL.md').splitlines()), 40)   # the skill page keeps its size limit
+        route = self.text('docs/game/touch-route.md')
+        self.assertIn('**Never press BACK first**', route)
+        # the rule stays in the plans that carry the recipe of the clear (a plan holds long text: only a yes or no is asserted)
+        self.assertTrue('never BACK first' in self.text('.agents/skills/tos-phone-tour/plans/diva-hell.json'), 'diva-hell.json')
+        self.assertTrue('BACK on result screens' in self.text('.agents/skills/tos-phone-tour/plans/gods-rift-nightmare.json'), 'gods-rift-nightmare.json')
+
+    def test_the_damage_table_of_team_1_29_is_in_the_profile_and_the_page(self):   # issue #53
+        page = self.text('docs/game/preset-teams.md')
+        self.assertIn('engine.damage', page)
+        self.assertIn('1.42', page)
+        self.assertIn('about 65 plain moves', page)
+        profile = json.loads(self.text('.agents/skills/tos-phone-tour/teams/1-29.json'))
+        self.assertEqual(len(profile['engine']['damage']['moves']), 12)
+
+    def test_the_direct_notice_and_the_retry_rules_name_things_that_the_tools_say(self):   # issue #61
+        lessons = self.text('.agents/skills/tos-phone-tour/LESSONS.md')
+        rule = lessons.split('Tell the commander yourself at every stop')[1].split('Refusals you may retry')[0]
+        self.assertIn('commander.json', rule)                       # the pane is read from the file of the watchdog, never a fixed id
+        self.assertIn('never a fixed pane id', rule)
+        self.assertIn('herdr agent prompt', rule)
+        for word in ('STOP', 'HAND', 'WAIT', 'QUESTION', 'RESULT'):
+            self.assertIn(word, rule)
+        self.assertIn('NOTICE FAILED', rule)
+        retry = lessons.split('Refusals you may retry yourself')[1].split('Glowing or shocked runes')[0]
+        for text in ('Capture age', 'Live attempt expired', 'Insufficient time for the touch stream', 'Insufficient time for the pacer self-test', 'Board comparison refused'):
+            self.assertIn(text, retry)
+            self.assertIn(text, self.text('.agents/skills/tos-phone-tour/scripts/drag.py'), f'the retry rule names a refusal that drag.py never prints: {text}')
+        self.assertIn('up to 5 tries', retry)
+        self.assertIn('ONE new gate reference', retry)
+        for never in ('exit 3', 'down_attempted=True', 'Unknown or special rune', 'Phone is not awake', 'Game is not in the foreground'):
+            self.assertIn(never, retry)
+        self.assertIn('lesson 19', self.text('.agents/skills/tos-phone-tour/SKILL.md'))
+        self.assertIn('commander pane read from the file of the watchdog', self.text('.agents/skills/tos-phone-tour/OPERATOR-HANDOVER.md'))
+
+    def test_the_watchdog_defaults_in_the_readme_are_the_defaults_of_the_code(self):   # issue #61
+        code = self.text('docs/shared-harness/watchdog/watchdog.py')
+        self.assertIn("'--interval', type=float, default=10.0", code)
+        self.assertIn("'--settle', type=float, default=10.0", code)
+        readme = self.text('docs/shared-harness/watchdog/README.md')
+        self.assertIn('Poll 10 s, settle 10 s', readme)
+        self.assertIn('log_stats.py', readme)
+        self.assertTrue((ROOT/'docs/shared-harness/watchdog/log_stats.py').is_file())
+
+    def test_the_watchdog_readme_names_what_is_built_and_what_no_code_can_do(self):   # issue #29
+        readme = self.text('docs/shared-harness/watchdog/README.md')
+        for part in ('heartbeat.json', '--status', 'watchdog.sh', 'WATCHDOG NOT RUNNING', 'a check from outside'):
+            self.assertIn(part, readme, part)
+        self.assertIn('--status', self.text('docs/shared-harness/watchdog/watchdog.sh'))
+        self.assertIn('heartbeat.json', self.text('docs/shared-harness/watch-job.js'))
+
+    def test_the_manual_checks_page_closes_the_leftovers_of_issue_37(self):   # issue #37
+        page = self.text('docs/shared-harness/MANUAL-CHECKS.md')
+        self.assertIn('Last result', page)                          # the wait-for-file live check has a recorded result and a procedure
+        self.assertIn('--no-extensions', page)
+        self.assertIn('CLOSED without a run', page)                 # the eval sandbox: the owner's decision, no run
+        self.assertIn('was not run in order 113', page)
+        self.assertIn('83 findings', page)                          # the table of order 66
+        self.assertIn('--status', page)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -9,6 +9,9 @@ State:   DIR/jobs/NAME.json {name, command, cwd, wrapper_pid, started, beat, sta
          reports a running job whose heartbeat stopped (the wrapper was killed).
 Output:  the command's output goes through unchanged (stdout and stderr); the exit code of this wrapper is the exit code of the command (127: it could not start; 128+n: a signal).
          Start it with `&` or in a pane of its own: the commander is told when it ends, whoever looks at it.
+Notice:  at its start (not in the job's log) the wrapper reads DIR/heartbeat.json of the watchdog (work order 113, issue #29). No file, a file of a watchdog that ended, or a beat older
+         than WATCHDOG_STALE_S (default 120) gives one line on stderr: `WATCHDOG NOT RUNNING ...`. The job starts anyway; nobody would be told when it ends, so look at the job yourself
+         or start the watchdog (`bash docs/shared-harness/watchdog/watchdog.sh &` from the commander pane).
 Nothing here touches the phone.
 */
 'use strict';
@@ -28,6 +31,23 @@ function writeState(file, state) {
   const temporary = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, JSON.stringify(state));
   fs.renameSync(temporary, file);
+}
+
+/** Work order 113: a line of text when the watchdog does not run (no heartbeat, ended, or stale), else null. `now` is in epoch seconds. */
+function watchdogNotice(env = process.env, now = Date.now() / 1000) {
+  const dir = path.dirname(jobsDir(env));
+  const limit = Number(env.WATCHDOG_STALE_S || 120);
+  let beat;
+  try {
+    beat = JSON.parse(fs.readFileSync(path.join(dir, 'heartbeat.json'), 'utf8'));
+  } catch (_) {
+    return `WATCHDOG NOT RUNNING: no heartbeat in ${dir}; nobody will be told when this job ends. Start it from the commander pane: bash docs/shared-harness/watchdog/watchdog.sh &`;
+  }
+  if (!beat || typeof beat.beat !== 'number') return `WATCHDOG NOT RUNNING: the heartbeat file in ${dir} is not readable; nobody will be told when this job ends.`;
+  if (beat.ended) return `WATCHDOG NOT RUNNING: it stopped (${beat.ended}); nobody will be told when this job ends. Start it from the commander pane: bash docs/shared-harness/watchdog/watchdog.sh &`;
+  const age = Math.round(now - beat.beat);
+  if (age > limit) return `WATCHDOG NOT RUNNING: its last poll was ${age} s ago (limit ${limit} s); it was killed or hangs, so nobody will be told when this job ends. Check: python docs/shared-harness/watchdog/watchdog.py --status`;
+  return null;
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -95,10 +115,12 @@ async function main(argv) {
     console.error('usage: node docs/shared-harness/watch-job.js NAME -- COMMAND [ARGS...]   (NAME: letters, digits, dot, dash, underscore)');
     return 2;
   }
+  const notice = watchdogNotice();
+  if (notice) console.error(notice);
   const state = await runJob(name, argv.slice(split + 1));
   return state.exit === null ? 1 : state.exit;
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => process.exit(code));
 
-module.exports = { runJob, jobsDir, NAME };
+module.exports = { runJob, jobsDir, watchdogNotice, NAME };

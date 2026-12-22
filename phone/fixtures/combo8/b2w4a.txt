@@ -1,0 +1,7 @@
+# arena 2026-12-15 battle 2 wave 4 (exact 6 combo shield), capture w4a: the ladder said first=3 (not found); a stall move killed it
+# rune letters only (w water, f fire, g wood, l light, d dark, h heart); no HUD, no account data
+w d l f g w
+l w f w h f
+f l w d d w
+d w l f l d
+g d g w d f

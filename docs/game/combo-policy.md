@@ -28,6 +28,21 @@ Budget: one work budget for all steps: 4 000 000 scored states and 8 s of search
 - A total count: `--total-combos N+` (at least N combos in all waves of the drag) or `--total-combos max`. The count is the count of the board after the drag, without new runes that fall in.
 - A plan floor `min_total_combos` stays a check after the solve (`total_combos_below_minimum:N<M`). The policy has no floor of its own. It never plays below a floor that you typed or that the plan holds. When the result is below the plan floor, the log has a `POLICY result is below the plan floor` line and `turn.py` stops as before.
 
+## Exact counts and 8 or more combos (work order 112, issue #7)
+
+Flags of `phone/autospin.js` (dry runs; `spin.sh` and `turn.py` still accept only `--total-combos N+|max`: not wired, see the report of order 112).
+
+| Flag | Meaning | How the plan is judged |
+|---|---|---|
+| `--total-combos N+` | at least N combos in ALL batches of the drag | as before (the ladder of order 59 and 70 first). A miss is searched again by two WIDE rungs: beam 6000, then 20000, steered toward N combos in the first batch. Lines `WIDE_RUNG`, `WIDE_WORK`. A plan that the ladder finds is never replaced |
+| `--total-combos N` | EXACTLY N combos in all batches | the board after the drag is followed through every batch of the runes that are on it (no skyfall). A cascade of the plan's own runes counts: a plan that reaches N only with one, or goes past N with one, is not exact. `TOTAL_COMBOS_RESULT` re-derives the count from the ORIGINAL board and the route (swap by swap) and aborts on any difference |
+| `--first-combos N` (exact, as before) | exactly N combos in the FIRST batch | as before. If the ladder misses it, the same two wide rungs run (recorded board: arena 2026-12-15 battle 2 wave 4, the ladder said first=3, a wide rung gives 6) |
+| `--first-combos N --total-combos N` | N in the first batch and no combo after it | the strictest exact shield: only skyfall can add to N |
+
+What is proven and what is not. The first batch is decided at the release, before any rune lands, so an exact FIRST-batch count does not depend on skyfall. The batches after it depend on what falls, and nobody knows that. So `--total-combos N` is exact for the runes on the board, not proven against skyfall; with `--first-combos N` as well the plan has no own cascade (`later=0`, one batch), which is the most that a tool can say. It is replay-proven on six recorded boards, NOT proven on the phone.
+
+When the demand cannot be met the tool says why, in bounded time. If the colour counts rule it out (a colour with c runes gives at most floor(c/3) combos, 2 for `--2-match`; a drag adds no rune), the answer is at once `NOT_FOUND by count` and `ABORT=total-combos-infeasible` (no search). Otherwise the search ends at the work budget (4 million states) and the wall time (8 s for the ladder, 5 s more for the wide rungs when `--search-ms` is not typed; `--search-ms N` is the whole wall time) with `NOT_FOUND after ladder and wide rungs ...` and `ABORT=total-combos`. That is not a proof: a longer route can have it (on random boards 8 combos needed 47 to 49 moves where 32 gave 7).
+
 ## How to use it
 
 - `spin.sh RUN NAME [options]`: the flag is added if you type none of `--first-combos`, `--first-attr-combos`, `--first-runes`, `--total-combos`, `--beam`, `--max-path`, `--combo-policy`. Type `--combo-policy=off` for the old search.

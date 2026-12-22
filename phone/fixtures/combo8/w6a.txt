@@ -1,0 +1,7 @@
+# arena 2026-12-15 battle 5 wave 6 (the >=8 combo shield), capture w6a (the same board as w6b): colour counts allow 8; the ladder reaches 7
+# rune letters only (w water, f fire, g wood, l light, d dark, h heart); no HUD, no account data
+w g w g g h
+g g l h l l
+g h w w h h
+d w f l w f
+h l h g d d

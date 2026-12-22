@@ -122,7 +122,7 @@
  ".pi/extensions/ask-user/test-form.js": 5.2,
  ".pi/extensions/ask-user/test-logic.js": 0.3,
  ".pi/extensions/wait-for-file/test-logic.js": 2.2,
- "docs/shared-harness/test-review-round.js": 45,
+ "docs/shared-harness/test-review-round.js": 18.5,
  "docs/shared-harness/test-run-tests.js": 83.7,
  "docs/shared-harness/test-worktree.js": 48.5,
  "phone/test-autospin-cache.js": 1,

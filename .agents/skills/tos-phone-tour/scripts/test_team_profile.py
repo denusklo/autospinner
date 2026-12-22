@@ -638,5 +638,52 @@ class Engine89(unittest.TestCase):
             tp.load(path)
 
 
+class Damage113(unittest.TestCase):
+    """Work order 113 (issue #53): the measured normal damage of team 1-29 is in the profile (the table of DAMAGE-1-29.md, replay: no new measurement)."""
+    def damage(self):
+        return tp.load(tp.path_of('1-29'))['engine']['damage']
+
+    def test_the_table_has_the_twelve_measured_moves(self):
+        d = self.damage()
+        self.assertEqual([m['move'] for m in d['moves']], [f'n{i}' for i in range(2, 14)])
+        self.assertEqual([m['skill'] for m in d['moves']], [False] * 6 + [True] * 6)
+        self.assertEqual(d['moves'][0]['damage'], 616695299174)
+        self.assertEqual(d['moves'][9]['damage'], 13976346149400)
+        self.assertIsNone(d['moves'][11]['damage'])   # n13: covered by a pop-up number, never guessed
+        self.assertIn('not counted', d['moves'][11]['note'])
+        self.assertIn('uncertain', d['moves'][5]['note'])   # n7
+
+    def test_the_means_agree_with_the_issue_comment(self):
+        d = self.damage()
+        plain = [m['damage'] for m in d['moves'] if not m['skill']]
+        skill = [m['damage'] for m in d['moves'] if m['skill'] and m['damage']]
+        self.assertAlmostEqual(sum(plain) / len(plain) / 1e12, 1.42, delta=0.01)    # issue 53: about 1.4 (range 0.24 to 3.1)
+        self.assertAlmostEqual(min(plain) / 1e12, 0.24, delta=0.01)
+        self.assertAlmostEqual(max(plain) / 1e12, 3.09, delta=0.02)
+        self.assertAlmostEqual(sum(skill) / len(skill) / 1e12, 8.59, delta=0.02)    # five readable moves; the comment says about 8.3 with n13 estimated
+        self.assertAlmostEqual(min(skill) / 1e12, 2.94, delta=0.01)
+        self.assertAlmostEqual(max(skill) / 1e12, 13.98, delta=0.02)
+        self.assertGreater(sum(skill) / len(skill), 5 * sum(plain) / len(plain))
+
+    def test_the_block_says_what_it_is_not(self):
+        d = self.damage()
+        self.assertIn('Normal-attack numbers only', d['reading'])
+        self.assertIn('Derived, not measured', d['expected_moves'])
+        self.assertIn('no launch', d['setup'])
+        self.assertIn('DAMAGE-1-29.md', d['source'])
+
+    def test_a_bad_damage_block_is_refused(self):
+        d = raw('1-29')
+        d['engine']['damage']['moves'][0]['damage'] = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / '1-29.json'
+            path.write_text(json.dumps(d), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                tp.load(path)
+
+    def test_other_profiles_have_no_damage_block(self):
+        self.assertNotIn('damage', tp.load(tp.path_of('1-28')).get('engine', {}))
+
+
 if __name__ == '__main__':
     unittest.main()

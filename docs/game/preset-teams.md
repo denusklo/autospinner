@@ -27,6 +27,7 @@
 - 異轉 stage 收斂利爪的妖狐 forces a **solo** team: only 染香綺狐 ‧ 妲己 No. 2770 (battle HP 5,166). See [cards.md](cards.md). It has no profile yet (read it in full first).
 - The collab "X" members of P2 and P3 are written [X] in the texts (the DATE A LIVE icon); the icons are not text.
 - Eye badge and butterfly badge: [rune-states.md](rune-states.md). The tools read a badge cell as its base colour since work order 85 (replay-proven; on the phone only team 1-28 was run with the gate: 16 tool turns, no refusal).
+- Normal damage of team 1-29 (issue #53, measured 2026-12-18 on the free stage, plain moves, no launch): the table is `engine.damage` of [`1-29.json`](../../.agents/skills/tos-phone-tour/teams/1-29.json). Mean about 1.42 兆 per move without 數據解析 (0.24 to 3.1), about 8.6 兆 under it (2.9 to 14.0; five readable moves), so about 65 plain moves per 92-unit enemy or about 11 moves under the skill (derived). A play sheet for a no-launch wave states these moves and how the team heals meanwhile.
 
 ## Reading rule: read the team text in full BEFORE the first move
 

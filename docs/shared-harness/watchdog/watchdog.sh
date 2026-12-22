@@ -6,8 +6,9 @@
 # usage:   watchdog.sh [COMMANDER_PANE] [watchdog.py options]        e.g. watchdog.sh &      (started from the commander pane: $HERDR_PANE_ID is the commander)
 #          The watchdog follows the SESSION of the commander, not the pane id (README.md, "The commander").
 # stop:    touch /c/tmp/watchdog/STOP      (this script removes the file at the start)
+# check:   watchdog.sh --status   (exit 0 alive, 1 stale heartbeat, 2 not running; reads DIR/heartbeat.json)
 # install: see README.md in this folder (copy both files to /c/tmp/watchdog, stop the old script, start this one).
-# env:     WATCHDOG_DIR (state, log; default /c/tmp/watchdog), WATCHDOG_PYTHON (default python), HERDR_BIN (default herdr), HERDR_PANE_ID (set by herdr in every pane).
+# env:     WATCHDOG_DIR (state, log; default /c/tmp/watchdog), WATCHDOG_PYTHON (default python), HERDR_BIN (default herdr), HERDR_PANE_ID (set by herdr in every pane), WATCHDOG_RESTART_WAIT_S (seconds before a restart after a crash, default 5).
 ME=${1:-}
 case "$ME" in
   ''|-*) ME='' ;;          # no pane id: watchdog.py uses $HERDR_PANE_ID
@@ -17,7 +18,36 @@ D=${WATCHDOG_DIR:-/c/tmp/watchdog}
 HERE=$(cd "$(dirname "$0")" && pwd)
 rm -f "$D/STOP"
 mkdir -p "$D"
-if [ -n "$ME" ]; then
-  exec "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" "$ME" --dir "$D" "$@"
-fi
-exec "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" --dir "$D" "$@"
+# One-shot options (a status, a registration, one poll, help) run once and give their own exit code: no restart.
+for arg in "$@"; do
+  case "$arg" in
+    --status|--register|--once|-h|--help)
+      if [ -n "$ME" ]; then
+        exec "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" "$ME" --dir "$D" "$@"
+      fi
+      exec "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" --dir "$D" "$@" ;;
+  esac
+done
+# Work order 113 (issue #29, the watchdog died once without a message): watchdog.py ends with code 0 only on a STOP file. After any other end (a crash, a kill that bash
+# can see) it is started again after 5 s, and the restart is written to log.txt. Five ends in a row that each lasted less than 30 s stop the loop (a crash that repeats).
+# A kill of this bash itself is not seen from here: `watchdog.py --status` (the heartbeat) is the check from outside.
+FAST=0
+while :; do
+  START=$(date +%s)
+  if [ -n "$ME" ]; then
+    "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" "$ME" --dir "$D" "$@"
+  else
+    "${WATCHDOG_PYTHON:-python}" "$HERE/watchdog.py" --dir "$D" "$@"
+  fi
+  CODE=$?
+  [ "$CODE" -eq 0 ] && exit 0
+  [ -e "$D/STOP" ] && exit "$CODE"
+  RAN=$(( $(date +%s) - START ))
+  if [ "$RAN" -lt 30 ]; then FAST=$((FAST + 1)); else FAST=0; fi
+  if [ "$FAST" -ge 5 ]; then
+    echo "$(date '+%F %T') watchdog.sh: watchdog.py ended with code $CODE five times in a row within 30 s each: not started again" >> "$D/log.txt"
+    exit "$CODE"
+  fi
+  echo "$(date '+%F %T') watchdog.sh: watchdog.py ended with code $CODE after $RAN s (no STOP file): starting it again in 5 s" >> "$D/log.txt"
+  sleep "${WATCHDOG_RESTART_WAIT_S:-5}"
+done

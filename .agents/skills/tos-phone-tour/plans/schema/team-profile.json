@@ -1479,6 +1479,115 @@
             "undercount",
             "note"
           ]
+        },
+        "damage": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "phone-proven",
+                "text only",
+                "guess",
+                "unread"
+              ]
+            },
+            "unit": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            },
+            "setup": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+            },
+            "moves": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "move": {
+                    "type": "string",
+                    "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+                  },
+                  "skill": {
+                    "type": "boolean"
+                  },
+                  "planned_first": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99
+                  },
+                  "planned_total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99
+                  },
+                  "game_first": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 99
+                  },
+                  "game_counter": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 999
+                  },
+                  "damage": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 1000000000000000
+                  },
+                  "note": {
+                    "type": "string",
+                    "pattern": "^(?:[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999})?$"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "move",
+                  "skill",
+                  "planned_first",
+                  "planned_total",
+                  "game_first",
+                  "game_counter",
+                  "damage",
+                  "note"
+                ]
+              },
+              "minItems": 1
+            },
+            "reading": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+            },
+            "expected_moves": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,2999}$"
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "unit",
+            "setup",
+            "moves",
+            "reading",
+            "expected_moves",
+            "source"
+          ]
         }
       },
       "additionalProperties": false,

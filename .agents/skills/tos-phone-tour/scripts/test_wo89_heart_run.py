@@ -227,6 +227,106 @@ class Pure(unittest.TestCase):
         self.assertNotIn('cast 鏖殺公 on a plain Light rune again', move['expect'])
 
 
+class TheLoopBody(unittest.TestCase):
+    """Work order 115 (review 89 round 3, L5; issue 27): the body of `play` on a fake capture (no phone, no OCR model, no node): the prints of each move, the capture names, a second start in the
+    same run folder, and the `--hearts` of the operator for the first move only. The fake `drag.py --capture-ref` creates its file EXCLUSIVELY, as the real one does."""
+
+    def setUp(self):
+        import tempfile
+        import numpy
+        import drag
+        from unittest import mock
+        self.plan = hr.load_plan('diva-hell')
+        self.tmp = tempfile.TemporaryDirectory(prefix='hr115-')
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name) / 'run'
+        self.captures = []
+        os.environ['TOS_SERIAL'] = 'test-serial'
+        self.addCleanup(os.environ.pop, 'TOS_SERIAL', None)
+
+        def run_cmd(cmd, **kw):
+            ref = Path(cmd[cmd.index('--capture-ref') + 1])
+            self.captures.append(ref.name)
+            if ref.exists():   # the real tool opens the file with exclusive create
+                return sp.CompletedProcess(cmd, 1, stdout=b'file exists')
+            ref.write_bytes(f'capture {len(self.captures)}'.encode())
+            return sp.CompletedProcess(cmd, 0, stdout=b'')
+        for target, value in (
+                (hr, dict(run_cmd=run_cmd, read_gauge=lambda frame, reader: 60, board_letters=lambda frame: {}, check_board=lambda letters, move: (True, 'the board is the one the cast makes'))),
+                (hr.team_profile, dict(check_frame=lambda profile, frame: {'ok': True})),
+                (drag, dict(raw_frame=lambda data: numpy.zeros((1170, 540, 3), numpy.uint8)))):
+            for name, fake in value.items():
+                patcher = mock.patch.object(target, name, fake)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+        import screen
+        patcher = mock.patch.object(screen, 'engine', lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def play(self, **kw):
+        lines, prompts = [], []
+        try:
+            hr.play(self.plan, self.run_dir, 'prep.png', out=lines.append, ask=prompts.append, allow_incomplete=True, **kw)
+        except hr.Stop as stop:
+            return lines, prompts, str(stop)
+        return lines, prompts, None
+
+    def test_the_loop_prints_every_move_until_the_first_move_it_may_not_plan(self):
+        lines, prompts, stop = self.play()
+        text = '\n'.join(lines)
+        self.assertIn('touch-route move needs --start/--end', stop, 'move 7 is a touch-route move: HAND')
+        self.assertEqual(text.count('GAUGE 60'), 7, 'the gauge is read before each of the 7 moves that start')
+        self.assertEqual(text.count('SEND (by hand) drag.py RUN'), 6, 'six moves are printed with a planner and a drag command')
+        self.assertEqual(text.count('PLAN node phone/autospin.js'), 6)
+        self.assertIn('--launch-slots 2,6,1', text)
+        self.assertEqual(text.count('BOARD OK'), 6)
+        self.assertEqual(len(prompts), 12, 'two prompts for each printed move; nothing is sent by the loop')
+        self.assertEqual(sorted(p.name for p in self.run_dir.iterdir()), sorted(f'hr{n}.{k}.raw' for n in range(1, 7) for k in ('before', 'ref')) + ['hr7.before.raw'])
+
+    def test_a_second_start_in_the_same_run_folder_works_and_overwrites_nothing(self):
+        self.play()
+        first = {p.name: p.read_bytes() for p in self.run_dir.iterdir()}
+        lines, prompts, stop = self.play(start=5)
+        self.assertIn('touch-route move needs', stop)
+        self.assertNotIn('capture failed', stop)
+        names = sorted(p.name for p in self.run_dir.iterdir())
+        self.assertIn('hr5.before.2.raw', names)
+        self.assertIn('hr6.ref.2.raw', names)
+        for name, data in first.items():
+            self.assertEqual((self.run_dir / name).read_bytes(), data, f'{name} was not touched')
+        lines, prompts, stop = self.play(start=6)
+        self.assertIn('hr6.before.3.raw', sorted(p.name for p in self.run_dir.iterdir()))
+
+    def test_fresh_path_names_and_its_limit(self):
+        d = Path(self.tmp.name)
+        self.assertEqual(hr.fresh_path(d, 'hr3.ref.raw'), d / 'hr3.ref.raw')
+        (d / 'hr3.ref.raw').write_bytes(b'x')
+        self.assertEqual(hr.fresh_path(d, 'hr3.ref.raw'), d / 'hr3.ref.2.raw')
+        (d / 'hr3.ref.2.raw').write_bytes(b'x')
+        self.assertEqual(hr.fresh_path(d, 'hr3.ref.raw'), d / 'hr3.ref.3.raw')
+        with self.assertRaisesRegex(hr.Stop, 'use a new RUN_DIR'):
+            for k in range(2, 6):
+                (d / f'hr3.ref.{k}.raw').write_bytes(b'x')
+            hr.fresh_path(d, 'hr3.ref.raw', limit=3)
+
+    def test_the_hearts_of_the_operator_are_for_the_first_move_only(self):
+        lines, prompts, stop = self.play(hearts=(10, 20, 30))
+        plans = [l for l in lines if l.startswith('PLAN ')]
+        self.assertIn('--touch-hearts=0:10,1:20,5:30', plans[0], 'the first move uses what the operator sees')
+        self.assertIn('--touch-hearts=0:200,1:200,5:100', plans[1], 'the second move uses the bank of the plan')
+        self.assertTrue(all('0:10,1:20,5:30' not in l for l in plans[1:]))
+        self.assertTrue(any(l.startswith('HEARTS the plan bank') and '10/20/30' in l for l in lines))
+        lines, prompts, stop = self.play(start=2, hearts=(10, 20, 30))
+        self.assertIn('--touch-hearts=0:10,1:20,5:30', [l for l in lines if l.startswith('PLAN ')][0], 'the first move that is played, not move 1')
+
+    def test_the_text_says_what_the_loop_does_and_does_not_do(self):
+        doc = hr.__doc__
+        self.assertIn('What it does NOT do', doc)
+        self.assertIn('no caller in this loop', doc)
+        self.assertNotIn('print the\nlaunch result', doc)
+
+
 @unittest.skipIf(B is None or not (B / 'm90.plan').is_file(), 'the recorded run (gods-night/b) is not on this machine')
 class Replay(unittest.TestCase):
     """The dry mode: the plan must reproduce what was sent (planner kind, hearts, target, steps, barred colours, launch slots and order, tap flags, the floor)."""

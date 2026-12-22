@@ -9,11 +9,15 @@
 PLAN is a plan id (diva-hell) or a path. The plan carries (stage_plan.py, fields `engine` and `heart`): casts, hearts (the bank), launch slots and order, flags, hand reasons
 and stop rules; the team profile teams/1-29.json carries the engine facts. The tool never sends a cast: a portrait tap and a selection prompt stay with the operator.
 
-The live loop, per move: (1) print the next cast as an instruction and wait; (2) capture a fresh frame and check that it shows the board that the cast makes (the colours
-come from the cell reader and the badge reader; a cell that cannot be read is a HAND hand-off naming the cells); (3) read the 悸動 gauge and stop below the plan's floor when
-a cast comes next; (4) plan the two-phase route with `node phone/autospin.js --board B --dry --raw-board-log ...` (the bank of the plan; the operator may pass `--hearts a/b/c`);
-(5) check the plan (MISS, budget, drag.py --plan-test and --tap-test); (6) the commander sends by hand (`--send` is refused: that path was never run and was removed); (7) print the
-launch result (launched=n/m, still_charged) and ONE STATUS line; (8) stop on every stop rule. First live use: a free custom stage or the real stage with the commander watching.
+The loop (`--play`, PRINT-ONLY, never run on a phone), per move. What it DOES: (1) capture the frame before the cast (`drag.py --capture-ref`, a screen capture, no input), read the 悸動 gauge and
+stop below the plan's floor when a cast comes next; (2) print the instruction (casts, hearts, launch slots, hand reasons, stop rules) and wait for the operator; (3) capture a fresh frame and check
+that it shows the board that the cast makes (the cell reader and the badge reader; a cell that cannot be read is a HAND hand-off naming the cells); (4) print the planner command
+(`node phone/autospin.js --board B --dry --raw-board-log ...`, the bank of the plan) and the drag command with the launch slots, and wait until the operator says that the move is done by hand.
+What it does NOT do (the commander does it by hand with the printed commands): run the planner, check the plan (MISS, budget, drag.py --plan-test and --tap-test), send the move (`--send` is
+refused: that path was never run and was removed), read the launch result, print a STATUS line. The pure helpers `check_launch` and `hearts_after` are tested helpers for a later send path and have
+no caller in this loop (work order 115 says so instead of listing them as steps). `--hearts a/b/c` is what the operator sees and counts for the FIRST move that is played (--start) only; every
+later move uses the bank of the plan. Every capture of a run folder gets a new name when the name is taken (`hr3.before.raw`, then `hr3.before.2.raw`): a second start in the same RUN_DIR works and
+overwrites nothing. First live use: a free custom stage or the real stage with the commander watching.
 """
 import argparse
 import json
@@ -301,6 +305,19 @@ def replay(plan, run_dir, pairs):
 
 
 # ---- the live loop -----------------------------------------------------------------------------------------------------------------------
+def fresh_path(run_dir, name, limit=99):
+    """The path for a capture NAME in RUN_DIR that does not exist yet: `hr3.before.raw`, then `hr3.before.2.raw`, `hr3.before.3.raw` ... `drag.py --capture-ref` creates its file exclusively (work order 89 review
+    round 3, L5a: a second start in the same RUN_DIR failed). Nothing is ever overwritten or deleted. Raises Stop after LIMIT names."""
+    run_dir = Path(run_dir)
+    path = run_dir / name
+    stem, suffix = path.stem, path.suffix
+    for k in range(2, limit + 2):
+        if not path.exists():
+            return path
+        path = run_dir / f'{stem}.{k}{suffix}'
+    raise Stop(f'{limit} captures of {name} are in {run_dir} already: use a new RUN_DIR')
+
+
 def run_cmd(cmd, **kw):
     return sp.run(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, cwd=ROOT, **kw)
 
@@ -309,7 +326,8 @@ def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, ou
     """The loop in its PRINT-ONLY form (review 89 round 2, M2): it checks the team, reads the frame and the gauge, checks the board that the cast makes and prints the planner and drag
     commands of each move; it never sends. SEND is refused: the send path was never run, not even on the fake phone, and it was removed. The commander runs the printed commands
     (autospin.js, touch_budget.py, drag.py --plan-test, --tap-test, drag.py with the launch slots). START is the 1-based number of the move to begin with (a run is entered at a later move
-    too). HEARTS (a/b/c) is what the operator sees; without it the plan's hearts of the move are used (the plan carries the bank)."""
+    too). HEARTS (a/b/c) is what the operator sees: it is used for the FIRST move that is played (START) only, every later move uses the bank of the plan (work order 115, review 89 round 3 L5b);
+    without it the plan's hearts of the move are used (the plan carries the bank)."""
     if send:
         raise Stop('--send is refused: the send path of this loop was never run (not on a phone, not on the fake phone) and does not exist. Run the printed commands by hand.')
     if not os.environ.get('TOS_SERIAL'):
@@ -330,7 +348,7 @@ def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, ou
     run_dir.mkdir(parents=True, exist_ok=True)
 
     def capture(name):
-        ref = run_dir / name
+        ref = fresh_path(run_dir, name)
         done = run_cmd([sys.executable, str(HERE / 'drag.py'), '--capture-ref', str(ref)])
         if done.returncode or not ref.is_file():
             raise Stop('the capture failed: ' + done.stdout.decode('utf-8', 'replace')[-200:])
@@ -338,9 +356,13 @@ def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, ou
         return ref, cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA) if frame.shape[:2] != (1170, 540) else frame
 
     moves = all_moves(plan)
+    first = True
     for n, (wave_no, bar_no, index, move) in enumerate(moves, 1):
         if n < start:
             continue
+        seen_hearts, first = (hearts if first else None), False   # the operator's count belongs to the first move that is played
+        if seen_hearts is None and hearts is not None:
+            out(f'HEARTS the plan bank {move["hearts"]} is used (--hearts {"/".join(map(str, hearts))} was for the first move only)')
         wave = plan['waves'][wave_no - 1]
         _, before = capture(f'hr{n}.before.raw')   # the gauge is read BEFORE the cast: the cast needs the floor (review 89 round 2, L3)
         gauge = gauge_seen if gauge_seen is not None else read_gauge(before, reader)
@@ -353,14 +375,14 @@ def play(plan, run_dir, prep_frame, send=False, hearts=None, gauge_seen=None, ou
         if move['route'] == 'hand':
             raise Stop('this move is a HAND move in the plan: ' + '; '.join(move.get('hand', [])))
         if move['route'] == 'touch-route':
-            raise Stop('a touch-route move needs --start/--end (the GO and END cells that the operator reads on the frame): HAND; the plan names the flags: ' + ' '.join(planner_flags(plan, wave, move, hearts)))
+            raise Stop('a touch-route move needs --start/--end (the GO and END cells that the operator reads on the frame): HAND; the plan names the flags: ' + ' '.join(planner_flags(plan, wave, move, seen_hearts)))
         ask('cast done (or none) and the dissolve is over? press Enter: ')
         ref, small = capture(f'hr{n}.ref.raw')
         ok, why = check_board(board_letters(small), move)
         out(('BOARD OK ' if ok else 'BOARD ') + why)
         if not ok:
             raise Stop(why)
-        flags = planner_flags(plan, wave, move, hearts)
+        flags = planner_flags(plan, wave, move, seen_hearts)
         out('PLAN node phone/autospin.js --board B --dry --raw-board-log ' + ' '.join(flags))
         out('SEND (by hand) drag.py RUN ' + str(ref) + ' PLAN ' + ' '.join(drag_flags(move)))
         ask('move done by hand? press Enter for the next move, Ctrl-C to stop: ')

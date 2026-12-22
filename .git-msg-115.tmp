@@ -1,0 +1,9 @@
+Order 115: heart_run loop defects (issue 27 L5), taps comment, launch_text expected
+
+- heart_run: a capture name that is taken gets a new name (second start in the
+  same RUN_DIR works, nothing overwritten); --hearts is for the first played
+  move only; the module text says what the print-only loop does and does not do.
+- tests: the body of play on a fake capture (5 tests).
+- taps: glow-gap comment corrected (PNG only; raw margins), launch_text(None,
+  expected=True) gives ' unsure' for a move with taps (drag.py caller left to
+  its own order).

@@ -105,10 +105,15 @@ For harness or adapter changes, run `node docs/shared-harness/harness-check.js`.
 
 This file supplies instructions, not tool interception. The checks above run from pi. Passing them does **not** install the Codex pre-tool or completion hooks in pi. Do not claim a pi tool call was blocked by a repository hook without a live pi test. Project extensions, if approved later, belong under `.pi/extensions/`.
 
+One project extension DOES intercept a tool call: `.pi/extensions/no-kill-by-name` (work order 111, issue #76; user-approved 2026-12-22). It blocks a `bash` (or `powershell`) call whose command text matches the kill-by-name list of the Codex hook (`.codex/hooks/kill-by-name.js`, one list for both runtimes), before the call runs.
+It is a **tripwire, not a sandbox**: it reads the command text only, so a script file, `node -e` or Python that ends a process by name is not caught, and a command that only mentions these words (grep, echo, a commit message) is refused too. What it cannot catch is in its README.
+The rule itself stays in "Builders work in a separate copy". A pi session must be restarted or reloaded (`/reload`) to load the extension. An exception inside it fails open with a visible warning line.
+
 ## Legacy runtimes
 
 - Project extension `.pi/extensions/ask-user` (tool `ask_user`: in-pane rune/decision questions; user-approved 2026-12-09) is tracked; it never sends phone input.
 - Project extension `.pi/extensions/wait-for-file` (user-approved 2026-12-09) re-registers `read`. It waits while a bash call of the same message still writes the file, so no ENOENT. It changes no other tool.
+- Project extension `.pi/extensions/no-kill-by-name` (user-approved 2026-12-22) blocks a bash command that ends a process by image name or pattern (see "What pi enforces"). Other calls pass unchanged.
 - Codex runtime config lives in `.codex/`; Claude Code retains its own `CLAUDE.md`. Do not apply either runtime's model defaults, hook bindings or CLI commands to pi. Leave their files in place while validators depend on them.
 
 ## 13. Completion report format

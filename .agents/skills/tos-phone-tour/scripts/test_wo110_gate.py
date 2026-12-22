@@ -1,0 +1,209 @@
+"""Work order 110 (issues #10, #9, #40): the colour under GO that the ring names (the pale enhanced Heart of team 1-28), and the wiring of the veto of spin.sh.
+
+CORE (no recording; skipped: none): the boards of phone/tools/fixtures/goend-108 (`free-b28-a`, `free-b28-b`: the free stage, team 1-28, GO 0,0 and END 5,4 on enhanced Hearts, two captures 0.25 s
+apart) pasted into a black frame.
+  1. GoColour: marks.go_colour / turn.mark_info name the Heart under GO from the ring on several captures; one capture, a capture that disagrees, a ring that is gone, or the ring of another colour:
+     no reading (the tool stops `mark_colour_unreadable`); real runes of every colour under the GO plate are never read as Heart (the Dark against Heart pair included); the limits are pinned.
+  2. SpinShVeto: `spin_one.run` against the fake phone (the real reader and solver, the real send path up to the touch-down packet; no device): the pair is planned and passes; the veto that
+     `_run` builds refuses a changed board, a capture without the GO tag and a changed colour under GO: a `spin_one` that ignores the result of `marked_board.check` fails
+     these tests (checked by a mutation of a copy of the tree, see the report; review 108 round 2, Low: the wiring had no behaviour test; the `turn.py` wiring has the rig tests of test_turn.py).
+NOT proven here: a live move on the phone.
+"""
+import contextlib
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / 'phone/tools'))
+import fake_device
+import marked_board
+import marks
+import turn
+
+FIX = ROOT / 'phone/tools/fixtures/goend-108'
+BASE = cv2.imread(str(HERE / 'fixtures/turn-plain.png'))
+NAMES = turn.NAMES
+
+
+def frame(name, change=None):
+    image = cv2.imread(str(FIX / f'{name}.png'))
+    out = np.zeros((1170, 540, 3), np.uint8)
+    out[620:1070] = image
+    if change:
+        change(out)
+    return out
+
+
+def cell(x, y):
+    return (slice(620 + 90 * y, 620 + 90 * y + 90), slice(90 * x, 90 * x + 90))
+
+
+def under_the_plate(donor):
+    """A change of a frame: the rune at 0,0 is DONOR (90x90) with the white plate of the GO tag of that frame laid on it."""
+    def change(out):
+        original = out[cell(0, 0)].copy()
+        hsv = cv2.cvtColor(original, cv2.COLOR_BGR2HSV)
+        plate = (hsv[..., 1] < 40) & (hsv[..., 2] > 235)
+        out[cell(0, 0)] = donor
+        out[cell(0, 0)][plate] = original[plate]
+    return change
+
+
+def plain_rune(letter):
+    at = turn.PLAIN.index(letter)
+    return BASE[(at // 6) * 90:(at // 6) * 90 + 90, (at % 6) * 90:(at % 6) * 90 + 90].copy()
+
+
+class GoColour(unittest.TestCase):
+    A, B = frame('free-b28-a'), frame('free-b28-b')
+
+    def test_nothing_but_the_ring_reads_the_pale_heart_under_go(self):
+        for f in (self.A, self.B):
+            self.assertIsNone(marks.base_colour(f, 0, 0, tag=True))
+            self.assertIsNone(marks.read_cell(f, 0, 0)[0])
+            self.assertEqual(marks.go_colour(f, (0, 0)), ('Heart', 'ring'))
+
+    def test_the_tool_reads_heart_under_go_from_three_captures_and_plans_the_marks(self):
+        got = turn.mark_info(self.A, [], more=lambda: [self.B, self.A])
+        self.assertEqual(got['exempt'], {(0, 0): 'Heart', (5, 4): 'Heart'})
+        self.assertEqual(got['route'], ((0, 0), (5, 4)))
+        self.assertIn('--start=0,0', got['flags'])
+
+    def test_one_capture_alone_does_not_name_it(self):
+        with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+            turn.mark_info(self.A, [], more=None)
+        with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+            turn.mark_info(self.A, [], more=lambda: [])
+
+    def test_a_further_capture_that_does_not_agree_stops(self):
+        def other(out):
+            under_the_plate(plain_rune('w'))(out)
+        water = frame('free-b28-b', other)
+        no_go = frame('free-b28-b', lambda out: out.__setitem__(cell(0, 0), plain_rune('w')))
+        gone = frame('free-b28-b', lambda out: out.__setitem__(cell(0, 0), np.zeros((90, 90, 3), np.uint8)))
+        for what, extra in (('Water under the plate', water), ('no GO tag', no_go), ('no ring', gone)):
+            with self.subTest(what):
+                with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+                    turn.mark_info(self.A, [], more=lambda extra=extra: [self.B, extra])
+
+    def test_no_other_colour_is_read_as_heart_under_the_go_plate(self):
+        for letter in 'wfgld':
+            donor = plain_rune(letter)
+            for source in ('free-b28-a', 'free-b28-b'):
+                with self.subTest(f'{NAMES[letter]} on {source}'):
+                    f = frame(source, under_the_plate(donor))
+                    self.assertEqual(marks.find_go(f), (0, 0))
+                    name, how = marks.go_colour(f, (0, 0))
+                    self.assertNotEqual(name, 'Heart')
+                    self.assertIsNone(marks.go_ring_colour(f, 0, 0)[0], marks.go_ring_colour(f, 0, 0)[1])
+                    try:
+                        got = turn.mark_info(f, [], more=lambda f=f: [f, f])
+                    except turn.Stop:
+                        continue
+                    self.assertEqual(got['exempt'][(0, 0)], NAMES[letter])
+
+    def test_a_plain_heart_under_the_plate_reads_by_the_hue_not_the_ring(self):
+        f = frame('free-b28-a', under_the_plate(plain_rune('h')))
+        self.assertEqual(marks.go_colour(f, (0, 0))[0], 'Heart')
+
+    def test_the_limits_of_the_ring_are_pinned(self):
+        def read(heart, fire, other):
+            shares = dict(Light=other, Wood=0.0, Water=0.0, Dark=0.0, Heart=heart, Fire=fire, n=500)
+            with mock.patch.object(marks, 'ring_shares', lambda f, x, y: shares):
+                return marks.go_ring_colour(self.A, 0, 0)[0]
+        self.assertEqual(read(0.34, 0.50, 0.17), 'Heart')   # the pale Heart of the recording
+        self.assertEqual(read(0.28, 0.50, 0.0), 'Heart')
+        self.assertIsNone(read(0.27, 0.60, 0.0))            # Heart band under the limit (a Dark rim has 0.23 at most)
+        self.assertIsNone(read(0.30, 0.40, 0.0))            # Heart and Fire band together under 0.75
+        self.assertEqual(read(0.30, 0.45, 0.20), 'Heart')
+        self.assertIsNone(read(0.30, 0.45, 0.21))           # another colour above 0.20
+        self.assertIsNone(read(0.0, 0.99, 0.0))             # a Fire rim: no Heart band: never Heart
+        with mock.patch.object(marks, 'ring_shares', lambda f, x, y: None):
+            self.assertIsNone(marks.go_ring_colour(self.A, 0, 0)[0])
+
+    def test_the_veto_reads_the_ring_too_and_refuses_when_it_is_gone(self):
+        exempt = {(0, 0): 'Heart', (5, 4): 'Heart'}
+        board = marks.board(self.A)
+        self.assertIsNone(marked_board.check(board, self.B, ((0, 0), (5, 4)), exempt))
+        lost = frame('free-b28-b', under_the_plate(plain_rune('w')))
+        self.assertRegex(marked_board.check(board, lost, ((0, 0), (5, 4)), exempt) or '', r'colour under the GO mark at \(0, 0\) reads')
+
+
+def raw(f):
+    return cv2.cvtColor(f, cv2.COLOR_BGR2RGB).tobytes()
+
+
+class SpinShVeto(unittest.TestCase):
+    """spin_one.run on the pair free-b28 (a: planning captures, b: the capture before the touch) against the fake phone."""
+    FLAGS = ['--search-ms=0', '--search-states=200000']
+
+    def run_tool(self, live, execute=None):
+        scene = fake_device.Scene('x', pre=[raw(frame('free-b28-a')), raw(frame('free-b28-b')), raw(frame('free-b28-a'))], gate=raw(live), post=None)
+        dev = fake_device.FakeDevice([scene], advance_on_drag=False)
+        import spin_one
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            patches = [mock.patch.object(spin_one.drag, 'execute_plan', execute)] if execute else []
+            with contextlib.ExitStack() as stack:
+                for p in patches:
+                    stack.enter_context(p)
+                try:
+                    code = spin_one.run(Path(tmp), 'x', list(self.FLAGS))
+                except fake_device.RecordingEnded:
+                    code = 'ended' if any(d.events for d in dev.drags) else 'ended without a touch'
+                except (OSError, ValueError, turn.Stop, subprocess.SubprocessError) as error:
+                    code = f'stop: {error}'
+            log = (Path(tmp) / 'actions.log').read_text(encoding='utf-8') if (Path(tmp) / 'actions.log').is_file() else ''
+        return code, log, dev
+
+    def veto_of_the_tool(self):
+        """The frame_veto that spin_one._run builds, caught from the call of drag.execute_plan (the real planning ran before it)."""
+        seen = {}
+
+        def execute(adb, folder, ref, plan, path, before, **kw):
+            seen.update(kw, path=path, before=before, plan=plan.read_text(encoding='utf-8-sig'))
+            return 0
+        code, log, dev = self.run_tool(frame('free-b28-b'), execute)
+        self.assertEqual(code, 0, (code, log[-400:]))
+        self.assertIn('frame_veto', seen)
+        return seen
+
+    def test_the_pair_is_planned_and_passes_to_the_touch(self):
+        code, log, dev = self.run_tool(frame('free-b28-b'))
+        self.assertEqual(code, 'ended', (code, log[-500:]))   # the recording ends after the release: the touch-down was written
+        self.assertTrue(any(d.events for d in dev.drags))
+        self.assertNotIn('GO/END board changed', log)
+
+    def test_a_changed_board_on_the_capture_before_the_touch_is_refused_before_the_touch(self):
+        code, log, dev = self.run_tool(frame('free-b28-b', lambda out: out.__setitem__(cell(3, 3), plain_rune('w'))))
+        self.assertEqual(code, 1, (code, log[-400:]))
+        self.assertFalse(any(d.events for d in dev.drags))   # the gate of drag.py refuses first (`Board comparison refused`); the veto of the tool itself is judged in the next test
+
+    def test_the_veto_function_itself_refuses_what_marked_board_refuses(self):
+        seen = self.veto_of_the_tool()
+        veto = seen['frame_veto']
+        veto(frame('free-b28-b'))   # the other capture of the pair: no exception
+        import drag
+        changes = {
+            'a rune in a far cell': lambda out: out.__setitem__(cell(3, 3), plain_rune('w')),
+            'the GO tag is gone': lambda out: out.__setitem__(cell(0, 0), plain_rune('h')),
+            'another colour under GO': under_the_plate(plain_rune('w')),
+        }
+        for what, change in changes.items():
+            with self.subTest(what):
+                with self.assertRaisesRegex(drag.GuardRefusal, 'The GO/END board changed after planning'):
+                    veto(frame('free-b28-b', change))
+
+
+if __name__ == '__main__':
+    unittest.main()

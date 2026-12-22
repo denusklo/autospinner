@@ -654,6 +654,41 @@ def ring_supports(frame, x, y, name):
     return True, f'ring support {shares[name]:.2f}'
 
 
+# Work order 110 (issues #10, #40): the colour under a GO tag READ from the ring when nothing else reads it. The pale enhanced Heart of team 1-28 under GO (free stage b_goend28, 8 of 8 captures) has no
+# hue vote, no median hue and a symbol that the plate hides, and the one-frame reader says `Water^`: the tools stopped `mark_colour_unreadable`. The ring of the gem (ring_shares) names ONE colour here:
+# HEART, when the Heart band holds at least GO_RING_HEART_MIN of the ring, Heart band and Fire band together (a Heart rim reaches into the Fire band) at least GO_RING_PINK_MIN, and no other band more than
+# GO_RING_OTHER_MAX. It never names another colour. Measured on the recordings (the plain and GO/END cells of 55 references, known letters): no other colour reaches Heart 0.28 together with Heart+Fire
+# 0.75 and the others below 0.20 (Dark has Heart 0.23 at most and Heart+Fire 0.28 at most; Fire has Heart 0.00; the Light rune under an END mark has Heart 0.46 only because the red sparks fall into the
+# ring: END is read another way and this function is for GO), 253 of 254 Heart cells reach it; the pale Heart under GO: Heart 0.34 to 0.42, Heart+Fire 0.88 to 0.94, the others 0.17 at most. Thin
+# evidence for the pale case: ONE recording (8 captures); the caller therefore asks the ring on several captures (turn.mark_info) and the veto reads it again (marked_board.colour_under).
+GO_RING_HEART_MIN = 0.28
+GO_RING_PINK_MIN = 0.75
+GO_RING_OTHER_MAX = 0.20
+
+
+def go_ring_colour(frame, x, y):
+    """('Heart' | None, text): the colour that the ring of the gem names under a GO tag (see GO_RING_HEART_MIN); None when it names none."""
+    shares = ring_shares(frame, x, y)
+    if shares is None:
+        return None, 'the ring of the rune has too few saturated pixels'
+    other = max(shares[n] for n in ('Light', 'Wood', 'Water', 'Dark'))
+    if shares['Heart'] >= GO_RING_HEART_MIN and shares['Heart'] + shares['Fire'] >= GO_RING_PINK_MIN and other <= GO_RING_OTHER_MAX:
+        return 'Heart', f'ring: Heart {shares["Heart"]:.2f}, Fire band {shares["Fire"]:.2f}, other {other:.2f}'
+    return None, f'the ring does not name Heart (Heart {shares["Heart"]:.2f}, Fire band {shares["Fire"]:.2f}, other {other:.2f})'
+
+
+def go_colour(frame, cell, skull=False):
+    """(colour name or None, how) under the GO tag at CELL: the median hue outside the tag ('median'), else the hue vote ('vote'), else the ring ('ring': only Heart, see go_ring_colour)."""
+    name = base_colour(frame, *cell, tag=True, skull=skull)
+    if name is not None:
+        return name, 'median'
+    name = read_cell(frame, *cell)[0]
+    if name is not None:
+        return name, 'vote'
+    name, _ = go_ring_colour(frame, *cell)
+    return (name, 'ring') if name else (None, 'none')
+
+
 def check_typed_board(frame, letters):
     """Compare the plan's (typed) board LETTERS {(x, y): letter} with every cell that read_cell can read on FRAME. Returns (agree, disagree, unreadable): the cells."""
     agree, disagree, unreadable = [], [], []

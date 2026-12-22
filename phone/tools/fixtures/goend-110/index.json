@@ -1,0 +1,122 @@
+{
+ "m177": {
+  "source": "gods-night/b/m177.ref.png",
+  "x0": 2,
+  "y0": 0,
+  "cols": 3,
+  "rows": 3,
+  "go": [
+   2,
+   0
+  ],
+  "end": [
+   3,
+   2
+  ],
+  "stop": [
+   3,
+   1
+  ],
+  "letters": "lfdhwdghl"
+ },
+ "cd355": {
+  "source": "gods-night/b/cd355.ref.raw",
+  "x0": 0,
+  "y0": 2,
+  "cols": 3,
+  "rows": 3,
+  "go": [
+   2,
+   4
+  ],
+  "end": [
+   0,
+   3
+  ],
+  "stop": [
+   0,
+   2
+  ],
+  "letters": "dfglwhhgg"
+ },
+ "w3z": {
+  "source": "yz-1217/w3z.ref.png",
+  "x0": 2,
+  "y0": 2,
+  "cols": 3,
+  "rows": 3,
+  "go": [
+   4,
+   3
+  ],
+  "end": [
+   3,
+   4
+  ],
+  "stop": [
+   3,
+   3
+  ],
+  "letters": "lfhfwgdgl"
+ },
+ "w4e": {
+  "source": "yz-1217/w4e.ref.png",
+  "x0": 3,
+  "y0": 2,
+  "cols": 3,
+  "rows": 3,
+  "go": [
+   5,
+   4
+  ],
+  "end": [
+   4,
+   2
+  ],
+  "stop": [
+   3,
+   2
+  ],
+  "letters": "dfhhdwwlg"
+ },
+ "w4i": {
+  "source": "yz-1217/w4i.ref.png",
+  "x0": 0,
+  "y0": 0,
+  "cols": 3,
+  "rows": 4,
+  "go": [
+   2,
+   0
+  ],
+  "end": [
+   0,
+   3
+  ],
+  "stop": [
+   0,
+   2
+  ],
+  "letters": "lwghwdllfldg"
+ },
+ "w2o": {
+  "source": "yz-1217/w2o.ref.png",
+  "x0": 0,
+  "y0": 2,
+  "cols": 3,
+  "rows": 3,
+  "go": [
+   3,
+   0
+  ],
+  "end": [
+   1,
+   4
+  ],
+  "stop": [
+   2,
+   4
+  ],
+  "letters": "dwdhfllfl"
+ }
+}

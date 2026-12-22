@@ -23,7 +23,8 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo80_rig.py",
     "phone/test-combo-policy.js",
     ".agents/skills/tos-phone-tour/scripts/test_wo108_replay.py",
-    ".agents/skills/tos-phone-tour/scripts/test_wo108_negative.py"
+    ".agents/skills/tos-phone-tour/scripts/test_wo108_negative.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo110_replay.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"

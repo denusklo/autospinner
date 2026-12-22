@@ -49,9 +49,9 @@ Result = namedtuple('Result', 'kind text letters wrong doubt path')
 TRUTH_FIX = {('arena-1216/b1', 'w4.log'): {(0, 4): 'h'}}
 
 
-def _send_cases():
+def _send_cases(runs=None):
     out = []
-    for send in replay108.sends():
+    for send in replay108.sends(runs=runs):
         folder = SHOTS / send.run
         plan_dir = SHOTS / replay108.PLAN_FOLDERS.get((send.run, send.plan), send.run)
         import special_cells
@@ -72,10 +72,11 @@ def _free_cases():
     return out
 
 
-def cases():
+def cases(runs=None):
+    """Every case; RUNS (a set of run folders, relative names such as `gods-night/b`) limits the sends to those folders (the scan of all 76 references takes 45 s) and leaves out the free-stage cases."""
     if SHOTS is None:
         return []
-    return _send_cases() + _free_cases()
+    return _send_cases(runs) if runs is not None else _send_cases() + _free_cases()
 
 
 def ordinary_cases(step=18):

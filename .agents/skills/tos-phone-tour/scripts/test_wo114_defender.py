@@ -48,7 +48,7 @@ class NewIcons(unittest.TestCase):
 
     def test_every_new_template_has_its_picture_its_source_and_its_why(self):
         lib = library()
-        for ident in ('disguise', 'shape_grey_b', 'cross_c', 'convert_orbs', 'convert_orbs_a', 'crest_l', 'leaf_b', 'burst_g_b', 'star_l_c', 'combo8', 'ring6_grey_c'):
+        for ident in ('disguise', 'shape_grey_b', 'cross_c', 'convert_orbs_a', 'crest_l', 'leaf_b', 'burst_g_b', 'star_l_c', 'combo8', 'ring6_grey_c'):
             e = lib[ident]
             self.assertTrue((defender.FIXTURES / e['file']).is_file(), ident)
             self.assertTrue(e['source'].startswith(('arena-1215/', 'arena-1214b/')), (ident, e['source']))

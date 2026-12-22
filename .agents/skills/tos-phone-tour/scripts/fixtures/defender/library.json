@@ -1006,7 +1006,7 @@
    "kind": "convert",
    "param": "",
    "source": "arena-1214b/b3/w3a.png",
-   "why": "arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move [work order 114: the same picture is the conversion to Light and to Dark: the colour is not part of the icon]"
+   "why": "arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move [work order 114: the SAME picture is the conversion to Light (arena-1215 b6 to b10 w3, 魯迪烏斯) and to Dark (b5 w5, 月讀; arena-1214 b4 w4, 睡魔): the colour is not part of the icon, so the template names none]"
   },
   {
    "id": "disguise",
@@ -1045,14 +1045,6 @@
     27,
     30
    ]
-  },
-  {
-   "id": "convert_orbs",
-   "file": "convert_orbs.png",
-   "kind": "convert",
-   "param": "",
-   "source": "arena-1215/b6/w3-x.png",
-   "why": "arena-1215 b6 w3 (魯迪烏斯): the orb stack with a returning arrow = 「首回合敵人會轉換成光屬性」. The SAME picture is 亞絲娜 (water), 魯迪烏斯 (light) and 月讀 (dark): the colour is not in the icon (it is the second icon and the text); before work order 114 this was named convert:w"
   },
   {
    "id": "crest_l",

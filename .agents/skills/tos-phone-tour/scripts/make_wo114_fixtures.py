@@ -31,6 +31,8 @@ FRAMES = defender.FIXTURES / 'frames'
 DIALOGS = defender.FIXTURES / 'dialog'
 A = 'arena-1215/'
 GREY_MATCH = [3, 6, 38, 42]
+CONVERT_WHY = ' [work order 114: the SAME picture is the conversion to Light (arena-1215 b6 to b10 w3, 魯迪烏斯) and to Dark (b5 w5, 月讀; arena-1214 b4 w4, 睡魔): the colour is not part of the icon, so the template names none]'
+REMOVED = ('convert_orbs',)   # a second template of the orb stack (arena-1215 b6 w3) scored 0.75 on a Dark conversion (arena-1214 b4 w4) with a colour score of 0.42 and made the frame unknown: the first template alone reads it
 
 # id -> spec. `slot`: 1 = the second icon (cut SLOT2_DY lower). The `why` says what the dialog and the live play of that wave were.
 NEW = {
@@ -40,8 +42,6 @@ NEW = {
                          why='arena-1215 b6 w1 (木法沙): the STRICT shape plate GREYED (the title of the dialog greyed too) = 指定形狀盾 (不可連同形狀外旁邊的符石消除); a plain move killed it in battles 6 to 10 (the profile ignore shape-shield, proven)'),
     'cross_c': dict(rel=A + 'b1/w2-x.png', kind='light_cross', param='', glyph_box=(9, 10, 27, 30),
                     why='arena-1215 b1 w2 (莎塔如帕, 【全消光盾】): the gold cross. 毛倡妓 (battles 6 to 10 w2, a move-time rule) shows the SAME picture: no picture feature separates them, so the icon is a stop and the dialog decides'),
-    'convert_orbs': dict(rel=A + 'b6/w3-x.png', kind='convert', param='',
-                         why='arena-1215 b6 w3 (魯迪烏斯): the orb stack with a returning arrow = 「首回合敵人會轉換成光屬性」. The SAME picture is 亞絲娜 (water), 魯迪烏斯 (light) and 月讀 (dark): the colour is not in the icon (it is the second icon and the text); before work order 114 this was named convert:w'),
     'crest_l': dict(rel=A + 'b6/w3-x.png', slot=1, kind='first_no', param='l',
                     why='arena-1215 b6 w3 (魯迪烏斯), SECOND icon: a round gold crest = 「首批消除光符石 ① 該回合全隊攻擊力變 0」; --first-wave-no=l: dead in battles 6 to 9'),
     'leaf_b': dict(rel=A + 'b6/w4-x.png', kind='clear_all', param='g', glyph_box=(9, 10, 27, 32),
@@ -89,8 +89,10 @@ def cut_templates(root):
     data = load_library()
     kept = []
     for e in data['entries']:
-        if e['id'] == 'convert_w' or e['id'] in NEW:   # convert_w is renamed below: the picture is the same for every colour of conversion
+        if e['id'] == 'convert_w' or e['id'] in NEW or e['id'] in REMOVED:   # convert_w is renamed below: the picture is the same for every colour of conversion
             continue
+        if e['id'] == 'convert_orbs_a' and 'SAME picture' not in e['why']:
+            e['why'] = e['why'].split(' [work order 114')[0] + CONVERT_WHY
         if e['id'] in ('cross', 'cross_b') and 'work order 114' not in e['why']:   # the gold cross: 全消光盾 and 毛倡妓 show the same picture (work order 114)
             e['kind'], e['param'] = 'light_cross', ''
             e['why'] = e['why'] + ' [work order 114: the same cross is the icon of 毛倡妓 (a move-time rule): the kind is light_cross, a stop; the dialog decides]'
@@ -100,6 +102,8 @@ def cut_templates(root):
         kept.append(e)
     old = {e['id']: e for e in data['entries']}
     ordered = dict(NEW)
+    for ident in REMOVED:
+        (defender.FIXTURES / f'{ident}.png').unlink(missing_ok=True)
     for ident, spec in ordered.items():
         frame = replay114.frame_of(root / spec['rel'])
         x, score = defender.locate_cd(frame)
@@ -120,7 +124,7 @@ def cut_templates(root):
     if 'convert_w' in old:   # the first template of the orb stack (arena-1214, 亞絲娜) stays, under a name without the colour
         e = dict(old['convert_w'], id='convert_orbs_a', file='convert_orbs_a.png', param='')
         (defender.FIXTURES / 'convert_w.png').replace(defender.FIXTURES / 'convert_orbs_a.png')
-        e['why'] = old['convert_w']['why'] + ' [work order 114: the same picture is the conversion to Light and to Dark: the colour is not part of the icon]'
+        e['why'] = old['convert_w']['why'] + CONVERT_WHY
         kept.append(e)
     data['entries'] = kept
     LIB.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding='utf-8')

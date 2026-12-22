@@ -920,10 +920,14 @@ function suite(name, lib) {
   });
 }
 
+// Work order 113 (the TEMP leak of 2026-12-21: 77 files, 242 KB in every run): `npm` turns on the Node compile cache and writes it to <TEMP>/node-compile-cache, which no test
+// removes. The cache is of no use for one call, so it is switched off for this child (NODE_DISABLE_COMPILE_CACHE, Node 22.8 and later). The test below runs npm with a private TEMP.
+const NPM_ENV = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' };
+
 async function realLib() {
   const candidates = [process.env.PI_TUI_DIST];
   try {
-    const root = execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const root = execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: NPM_ENV }).trim();
     candidates.push(path.join(root, '@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-tui/dist/index.js'));
   } catch (_) { /* no npm */ }
   for (const file of candidates.filter(Boolean)) {
@@ -941,6 +945,17 @@ async function realLib() {
   assert.equal(pictureMode(kitty, { ASK_USER_PICTURES: 'blocks' }), 'blocks');
   assert.equal(pictureMode({ images: null }, { ASK_USER_PICTURES: 'inline' }), 'inline');
   assert.equal(pictureMode(kitty, { ASK_USER_PICTURES: 'off' }), 'off');
+  count++;
+})();
+
+(() => {
+  const own = fs.mkdtempSync(path.join(SCRATCH, 'npm-temp-'));
+  let found = '';
+  try {
+    found = execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...NPM_ENV, TEMP: own, TMP: own, TMPDIR: own } }).trim();
+  } catch (_) { /* no npm: nothing to leak, and realLib does not use it either */ }
+  assert.equal(NPM_ENV.NODE_DISABLE_COMPILE_CACHE, '1');
+  assert.deepEqual(fs.readdirSync(own), [], `npm wrote into its TEMP${found ? '' : ' (npm not found)'}: ${fs.readdirSync(own).join(', ')}`);   // the leak was the folder node-compile-cache
   count++;
 })();
 

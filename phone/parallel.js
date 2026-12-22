@@ -67,6 +67,8 @@ function qualifies(sol, options, clearTypeTotals) {
   const minAC = options.minFirstAttrCombos ?? 0;
   if (minC > 0 && (options.exactFirstCombos ? sol.firstCombos !== minC : sol.firstCombos < minC)) return false;
   if (minAC > 0 && (options.exactFirstAttrCombos ? sol.firstAttrCombos !== minAC : sol.firstAttrCombos < minAC)) return false;
+  const minT = options.minTotalCombos ?? 0;   // work order 112: the total-combo demand
+  if (minT > 0 && (options.exactTotalCombos ? sol.comboCount !== minT : sol.comboCount < minT)) return false;
   if (minR > 0 && (options.exactFirstRunes ? sol.firstRunes !== minR : sol.firstRunes < minR)) return false;
   for (const t of options.clearTypes ?? []) {
     if (sol.firstClearedByType[t] < clearTypeTotals[t]) return false;
@@ -111,7 +113,7 @@ function shieldClearAllOk(sol, options) {
 }
 
 function hasDemands(options) {
-  return (options.minFirstCombos ?? 0) > 0 || (options.minFirstAttrCombos ?? 0) > 0
+  return (options.minFirstCombos ?? 0) > 0 || (options.minTotalCombos ?? 0) > 0 || (options.minFirstAttrCombos ?? 0) > 0
     || (options.minFirstRunes ?? 0) > 0
     || (options.clearTypes ?? []).length > 0 || (options.firstWaveNoTypes ?? []).length > 0
     || (options.firstWaveHaveTypes ?? []).length > 0 || (options.firstWaveHaveEnhancedTypes ?? []).length > 0 || (options.wantGroupType ?? null) !== null

@@ -63,13 +63,19 @@ PROVEN_ACTIVE = obj(dict(member=TEXT, name=TEXT, cost=TEXT, works=arr(TEXT), fai
 CHARGE_COUNT = obj(dict(run=TEXT, est=num(0, 2000), seen=dict(type='string', enum=['not_charged', 'charged', 'ready', 'not_ready']), where=TEXT, source=TEXT))
 ALLY_CHARGE = obj(dict(member=TEXT, cap=num(1, 9999), looks=arr(obj(dict(look=dict(type='string', enum=['plain', 'red_orange', 'pink_purple']), hearts=TEXT, reads_as=TEXT))),
                        reader=LONG, ready_source=LONG, counts=arr(CHARGE_COUNT), undercount=LONG, note=NOTE))
+# Work order 113 (issue #53): the NORMAL damage of the team per move, measured on the free stage (enemy HP MAX, no skill; plain moves, no launch, no portrait tap). `damage` is the number
+# on the 「EXCEED」 banner after the move (an integer; the game's large unit 兆 is 10^12, so 616,695,299,174 is 0.62 兆); null = the banner was covered or not readable. `skill` says if the attack
+# active of the team (ATK x3 for 2 turns) was in force. Optional: other profiles have none. A play sheet takes its expected move count from here.
+DAMAGE_MOVE = obj(dict(move=TEXT, skill=BOOL, planned_first=num(0, 99), planned_total=num(0, 99), game_first=dict(type=['integer', 'null'], minimum=0, maximum=99),
+                       game_counter=dict(type=['integer', 'null'], minimum=0, maximum=999), damage=dict(type=['integer', 'null'], minimum=1, maximum=10**15), note=NOTE))
+DAMAGE = obj(dict(status=STATUS, unit=TEXT, setup=LONG, moves=arr(DAMAGE_MOVE, 1), reading=LONG, expected_moves=LONG, source=TEXT))
 ENGINE = obj(dict(
     attackers=obj(dict(slots=arr(num(1, 6)), columns=arr(num(0, 5)), ally_slot=num(1, 6), note=NOTE)),
     touch=obj(dict(status=STATUS, rule=dict(type='string', enum=['enter', 'distinct']), gain_per_step=num(1, 99), first_batch_gain=num(0, 99),
                    steps_per_move=num(1, 999), move_ms=num(1, 60000), cap=num(1, 9999), source=TEXT, note=NOTE)),
     launch=obj(dict(status=STATUS, rule=TEXT, resets_member=BOOL, hits_per_launch=TEXT, window=TEXT, order=TEXT, a_tap_may_miss=BOOL, source=TEXT)),
     survive=obj(dict(status=STATUS, line=TEXT, ignored_by=arr(TEXT), never=TEXT, source=TEXT)),
-    proven_actives=arr(PROVEN_ACTIVE), ally_charge=ALLY_CHARGE), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
+    proven_actives=arr(PROVEN_ACTIVE), ally_charge=ALLY_CHARGE, damage=DAMAGE), ['attackers', 'touch', 'launch', 'survive', 'proven_actives'])
 # Work order 90: PLAYING a board that carries the outline of a shape shield (指定形狀盾) as an ordinary board needs phone evidence PER VARIANT of the rule text: a move that was
 # sent on such a board without following the shape and did damage. `outline` says what the board showed: complete (the outline reader found a closed outline), partial (it stopped with
 # puzzle_outline_uncertain: a partial or ambiguous border). A partial outline may pass only for a variant that has a partial case. Optional: the older profiles have none.

@@ -218,7 +218,11 @@ test('--total-combos N+ is a floor with the ladder, max spends the budget on wid
   const floor = await run(['--board', board('plain-t3'), '--total-combos=7+', ...BUDGET, `--max-moves=${FAST_HOLD}`]);
   assert.ok(solve(floor.out).combos >= 7, floor.out.slice(-800));
   const impossible = await run(['--board', board('plain-t3'), '--total-combos=30+', '--search-ms=0', '--search-states=400000', '--workers=2']);
-  assert.match(impossible.out, /ABORT=total-combos combos=\d+ required>=30/);
+  // work order 112: 30 combos is ruled out by the colour counts (a proof, at once: no search); a count that the colours allow (8) but no route of 6 moves reaches is the search's own abort
+  assert.match(impossible.out, /ABORT=total-combos-infeasible at most \d+ combo\(s\) on this board, required >=30/);
+  assert.ok(!/ESCALATE|LADDER_WORK/.test(impossible.out), impossible.out);
+  const short = await run(['--board', board('plain-t3'), '--total-combos=8+', '--search-ms=0', '--search-states=400000', '--workers=2', '--max-moves=6']);
+  assert.match(short.out, /ABORT=total-combos combos=\d+ required>=8/);
   const bad = await run(['--board', board('plain-t3'), '--total-combos=abc']);
   assert.match(bad.out, /ABORT=total-combos use --total-combos N\+/);
 });

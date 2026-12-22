@@ -20,13 +20,22 @@ anybody being told. Now the watchdog follows the SESSION: `herdr agent list` giv
 gives the same for one pane. At start (and with --register) the watchdog reads the session of the commander pane (the argument, else $HERDR_PANE_ID: the pane that starts it) and
 writes DIR/commander.json {pane, session}. At every poll it looks for the pane whose session is that session: a new pane id is followed ("commander pane is now ..."); a session
 that is gone while the pane id still exists as a pi agent (a /new in the same pane) is adopted. The file is read again at every poll: a commander that starts a new session in a new pane
-runs `python watchdog.py --register` (no argument: its own $HERDR_PANE_ID) and the running watchdog follows. Nothing is invented: only `agent list`, `agent get`, `agent prompt`.
+runs `python watchdog.py --register` (no argument: its own $HERDR_PANE_ID) and the running watchdog follows. A RESTART by watchdog.sh after a crash passes --no-register: it must not
+write commander.json again when the file exists (it would put back the pane that first started the script, over the one that a new commander registered; review 113). Nothing is invented: only `agent list`, `agent get`, `agent prompt`.
 WHEN THE COMMANDER IS NOT REACHABLE (the pane cannot be found, or `agent prompt` fails) 3 polls in a row, the watchdog says so where the user looks: the file DIR/ALERT.txt and a
 herdr notification (`herdr notification show`, sound request); again every 30 failed polls; the file is removed when a prompt arrives. The reports stay pending meanwhile.
 
-Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 10] [--settle 10] [--lines 20] [--long-min 20] [--repeat-min 10] [--prefix w1:] [--once] [--register]
+THE WATCHDOG ITSELF (work order 113, issue #29: it died once without a message). A process cannot tell that it was killed, so three things are built:
+  - a poll that raises an error is written to log.txt (`the watchdog's poll failed ...`) and the loop goes on; an end of the loop is written to log.txt (`the watchdog stopped: ...`);
+  - every poll writes DIR/heartbeat.json {pid, started, beat, polls, errors, last_error, ended}; `python watchdog.py --status [--max-age S]` reads it: exit 0 alive, 1 the
+    heartbeat is older than S seconds (default 60), 2 no file or the watchdog ended on purpose. The commander runs it at the start of a session and before a long job; `watch-job.js`
+    prints a notice at its start when the heartbeat is stale. This is the only thing that can notice a kill: it comes from OUTSIDE the watchdog;
+  - watchdog.sh starts watchdog.py again after a crash (not after a STOP), at most 5 fast crashes in a row.
+
+Usage:   python watchdog.py [COMMANDER_PANE] [--dir DIR] [--interval 10] [--settle 10] [--lines 20] [--long-min 20] [--repeat-min 10] [--prefix w1:] [--once] [--register] [--no-register]
+         python watchdog.py --status [--dir DIR] [--max-age 120]
 Stop:    touch DIR/STOP      (watchdog.sh removes it at start)
-State:   DIR/state.json (per pane: last state, last reported text hash, long-command step, the repeat), DIR/commander.json, DIR/ALERT.txt, DIR/log.txt (messages), DIR/debug.txt.
+State:   DIR/state.json (per pane: last state, last reported text hash, long-command step, the repeat), DIR/commander.json, DIR/ALERT.txt, DIR/heartbeat.json, DIR/log.txt (messages), DIR/debug.txt.
 Install: see docs/shared-harness/watchdog/README.md. Tests: test_watchdog.py (a fake Herdr, no herdr needed).
 """
 import argparse
@@ -45,6 +54,8 @@ ELAPSED = re.compile(r'Elapsed (\d+)m')
 FAILS_BEFORE_ALERT = 3      # failed polls in a row before the user is told
 ALERT_EVERY = 30            # and again after this many more failed polls
 STALE_JOB_S = 180           # a running job whose heartbeat is older than this has lost its wrapper
+HEARTBEAT_MAX_AGE_S = 120   # --status: the watchdog polls every 10 s, but a poll waits the settle time (10 s) for each pane that changed: 5 such panes give 60 s and more (review 113)
+ERRORS_IN_ROW_MAX = 3       # --status: this many failed polls in a row (every poll raises) is exit 1, not alive
 
 
 class Herdr:
@@ -150,6 +161,11 @@ class Watchdog:
             self.state = {}
         self.health = self.state.pop('_health', {}) if isinstance(self.state, dict) else {}
         self.sessions_seen = {}
+        self.started = self.clock()
+        self.polls = 0
+        self.errors = 0
+        self.errors_in_row = 0
+        self.last_error = None
 
     # ---- helpers --------------------------------------------------------------------------------------------------------------
     def stamp(self):
@@ -171,6 +187,30 @@ class Watchdog:
 
     def save(self):
         self.state_file.write_text(json.dumps({**self.state, '_health': self.health}, sort_keys=True), encoding='utf-8')
+
+    def beat(self, ended=None):
+        """DIR/heartbeat.json: written at the end of every poll (and at the end of the loop, with `ended`); `--status` and watch-job.js read it (work order 113)."""
+        data = dict(pid=os.getpid(), started=round(self.started), beat=round(self.clock()), polls=self.polls, errors=self.errors, errors_in_row=self.errors_in_row, last_error=self.last_error, ended=ended)
+        target = self.dir / 'heartbeat.json'
+        part = target.with_name(f'heartbeat.json.{os.getpid()}.tmp')
+        part.write_text(json.dumps(data, sort_keys=True), encoding='utf-8')
+        os.replace(part, target)
+
+    def safe_poll(self):
+        """One poll that never ends the loop: an error is written to log.txt and to the heartbeat; the poll is tried again at the next interval."""
+        try:
+            msgs = self.poll()
+        except Exception as error:                      # a bug or a herdr answer that nobody expected must not kill the watchdog silently
+            self.errors += 1
+            self.errors_in_row += 1
+            self.last_error = f'{type(error).__name__}: {str(error)[:200]}'
+            self.log(f"the watchdog's poll failed ({self.errors} in all): {self.last_error}; it goes on")
+            msgs = []
+        else:
+            self.errors_in_row = 0
+        self.polls += 1
+        self.beat()
+        return msgs
 
     # ---- the commander (work order 94 a) ----------------------------------------------------------------------------------------
     def resolve_commander(self):
@@ -338,6 +378,21 @@ class Watchdog:
         return out
 
 
+def status(directory, max_age=HEARTBEAT_MAX_AGE_S, clock=time.time):
+    """(exit code, text) of `--status`: 0 alive, 1 the heartbeat is too old (killed or hung), 2 no heartbeat file, or the watchdog ended on purpose."""
+    data = read_json(Path(directory) / 'heartbeat.json')
+    if not data or 'beat' not in data:
+        return 2, f'watchdog: NOT RUNNING (no heartbeat in {directory}): start it from the commander pane (bash docs/shared-harness/watchdog/watchdog.sh &)'
+    age = int(clock() - float(data['beat']))
+    if data.get('ended'):
+        return 2, f"watchdog: STOPPED ({data['ended']}) {age} s ago: start it from the commander pane (bash docs/shared-harness/watchdog/watchdog.sh &)"
+    if age > max_age:
+        return 1, f"watchdog: STALE: the last poll was {age} s ago (limit {max_age} s), pid {data.get('pid')}: it was killed or hangs (or it is in a long poll). Check that pid first (is it still a python watchdog.py?) and end that process by its pid; start a new one only when it is gone, or two watchdogs report twice"
+    if int(data.get('errors_in_row') or 0) >= ERRORS_IN_ROW_MAX:
+        return 1, f"watchdog: FAILING: the last {data['errors_in_row']} polls in a row failed (it polls, but sees nothing), last error {data.get('last_error')}, pid {data.get('pid')}: read log.txt; a changed herdr answer is the usual cause"
+    return 0, f"watchdog: alive, last poll {age} s ago, {data.get('polls')} polls, {data.get('errors')} poll errors" + (f", last error {data['last_error']}" if data.get('last_error') else '')
+
+
 def main(argv=None, herdr=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('me', nargs='?', help='pane id of the commander (never reported), for example w1:pS; default: $HERDR_PANE_ID, the pane that starts the watchdog')
@@ -349,8 +404,15 @@ def main(argv=None, herdr=None):
     p.add_argument('--repeat-min', type=int, default=10, help='minutes after which an unanswered report is repeated once (0 = never)')
     p.add_argument('--prefix', default='w1:')
     p.add_argument('--once', action='store_true', help='one poll, then exit')
+    p.add_argument('--status', action='store_true', help='read DIR/heartbeat.json and exit: 0 alive, 1 stale (killed or hung), 2 not running or stopped on purpose')
+    p.add_argument('--max-age', type=float, default=HEARTBEAT_MAX_AGE_S, help='--status: seconds after which the heartbeat is stale')
+    p.add_argument('--no-register', action='store_true', help='used by the restart of watchdog.sh: a start does NOT write commander.json when it already exists (a new commander may have written it with --register); without a file it registers as always')
     p.add_argument('--register', action='store_true', help='write DIR/commander.json for the commander pane (the argument or $HERDR_PANE_ID) and exit; a running watchdog follows it')
     a = p.parse_args(argv)
+    if a.status:
+        code, text = status(a.dir, a.max_age)
+        print(text, flush=True)
+        return code
     me = a.me or os.environ.get('HERDR_PANE_ID')
     if not me:
         p.error('no commander pane: give it as an argument or start the watchdog from the commander pane ($HERDR_PANE_ID)')
@@ -360,17 +422,31 @@ def main(argv=None, herdr=None):
         print(f"registered the commander: pane {ident['pane']}, session {ident['session'] or 'unknown (pane only)'}", flush=True)
         return 0
     stop = Path(a.dir) / 'STOP'
-    register(a.dir, herdr, me)                        # review 94 H: a start ALWAYS registers the pane that starts it (an old commander.json never wins: it sent reports to an old pane)
+    if a.no_register and read_json(Path(a.dir) / 'commander.json').get('pane'):
+        print(f'restart: the commander stays as registered in {a.dir}/commander.json (no register)', flush=True)
+    else:
+        register(a.dir, herdr, me)                    # review 94 H: a start ALWAYS registers the pane that starts it (an old commander.json never wins: it sent reports to an old pane)
     dog = Watchdog(me, herdr, a.dir, prefix=a.prefix, lines=a.lines, settle=a.settle, long_min=a.long_min, repeat_min=a.repeat_min)
-    while not stop.exists():
-        for message in dog.poll():
-            print(message, flush=True)
-        if a.once:
-            break
-        waited = 0.0
-        while waited < a.interval and not stop.exists():
-            time.sleep(min(1.0, a.interval - waited))
-            waited += 1.0
+    why = 'the loop ended'
+    try:
+        while not stop.exists():
+            for message in dog.safe_poll():
+                print(message, flush=True)
+            if a.once:
+                why = 'one poll (--once)'
+                break
+            waited = 0.0
+            while waited < a.interval and not stop.exists():
+                time.sleep(min(1.0, a.interval - waited))
+                waited += 1.0
+        else:
+            why = 'the STOP file'
+    except BaseException as error:                       # also a Ctrl-C or a termination that Python can see: the end is written, then raised again
+        why = f'{type(error).__name__}: {str(error)[:200]}'
+        raise
+    finally:
+        dog.log(f'the watchdog stopped: {why}')
+        dog.beat(ended=why)
     return 0
 
 

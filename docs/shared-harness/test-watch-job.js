@@ -14,7 +14,7 @@ const SCRATCH = require('fs').mkdtempSync(require('path').join(os.tmpdir(), 'scr
 process.on('exit', () => { try { require('fs').rmSync(SCRATCH, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* the temp root of run-tests.js is removed by the runner */ } });
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { runJob, jobsDir, NAME } = require('./watch-job.js');
+const { runJob, jobsDir, watchdogNotice, NAME } = require('./watch-job.js');
 
 const SCRIPT = path.join(__dirname, 'watch-job.js');
 const tests = [];
@@ -118,6 +118,45 @@ test('the state file is written whole (no temporary file stays)', () => {
   cli(env, 'clean', '--', process.execPath, '-e', '0');
   assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'jobs')).sort(), ['clean.json', 'clean.log']);
   assert.ok(jobsDir({ WATCHDOG_DIR: 'X' }).replace(/\\/g, '/').endsWith('X/jobs'));
+});
+
+// work order 113 (issue #29): a job that starts while the watchdog does not run says so on stderr
+const beatFile = (dir, data) => fs.writeFileSync(path.join(dir, 'heartbeat.json'), JSON.stringify(data));
+
+test('watchdogNotice: no file, unreadable, ended, stale and fresh', () => {
+  const { dir, env } = tmpEnv();
+  assert.ok(/WATCHDOG NOT RUNNING: no heartbeat/.test(watchdogNotice(env, 1000)));
+  fs.writeFileSync(path.join(dir, 'heartbeat.json'), '{not json');
+  assert.ok(/WATCHDOG NOT RUNNING: no heartbeat/.test(watchdogNotice(env, 1000)));
+  beatFile(dir, { pid: 1 });
+  assert.ok(/not readable/.test(watchdogNotice(env, 1000)));
+  beatFile(dir, { beat: 990, ended: 'the STOP file' });
+  assert.ok(/it stopped \(the STOP file\)/.test(watchdogNotice(env, 1000)));
+  beatFile(dir, { beat: 800, ended: null });
+  const stale = watchdogNotice(env, 1000);
+  assert.ok(/last poll was 200 s ago \(limit 120 s\)/.test(stale), stale);
+  assert.ok(/watchdog\.py --status/.test(stale));
+  beatFile(dir, { beat: 900, ended: null });
+  assert.strictEqual(watchdogNotice(env, 1000), null);                                   // 100 s: alive
+  assert.ok(/limit 50 s/.test(watchdogNotice({ ...env, WATCHDOG_STALE_S: '50' }, 1000)));
+});
+
+test('a job without a watchdog: one notice on stderr, not in the job log, and the job still runs', () => {
+  const { dir, env } = tmpEnv();
+  const r = cli(env, 'nodog', '--', process.execPath, '-e', "console.log('PASS body')");
+  assert.strictEqual(r.status, 0);
+  assert.strictEqual(r.stderr.split('WATCHDOG NOT RUNNING').length - 1, 1, r.stderr);
+  assert.ok(r.stdout.includes('PASS body'));
+  assert.ok(!fs.readFileSync(path.join(dir, 'jobs', 'nodog.log'), 'utf8').includes('WATCHDOG'));
+  assert.strictEqual(state(dir, 'nodog').exit, 0);
+});
+
+test('a job with a fresh heartbeat of the watchdog prints no notice', () => {
+  const { dir, env } = tmpEnv();
+  beatFile(dir, { beat: Math.round(Date.now() / 1000), ended: null });
+  const r = cli(env, 'withdog', '--', process.execPath, '-e', '0');
+  assert.strictEqual(r.status, 0);
+  assert.ok(!r.stderr.includes('WATCHDOG'), r.stderr);
 });
 
 (async () => {

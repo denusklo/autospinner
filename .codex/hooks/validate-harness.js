@@ -14,7 +14,7 @@ const REQUIRED = [
   'AGENTS.md', '.codex/config.toml', '.codex/hooks.json',
   '.codex/agents/coding-worker.toml', '.codex/agents/harness-explorer.toml',
   '.codex/agents/harness-worker.toml', '.codex/agents/fresh-context-reviewer.toml',
-  '.codex/hooks/pre-tool-use-guard.js', '.codex/hooks/completion-evidence-guard.js',
+  '.codex/hooks/pre-tool-use-guard.js', '.codex/hooks/kill-by-name.js', '.codex/hooks/completion-evidence-guard.js',
   '.codex/hooks/test-hooks.js', '.codex/hooks/validate-harness.js'
 ];
 const SECRET_PATTERNS = [

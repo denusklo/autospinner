@@ -8,7 +8,7 @@ Runs, one after the other (about 7 minutes for steps 1 to 3 on an idle machine; 
   1. test_freeze_live.py with FREEZE_CACHE=update  -> fixtures/freeze-live/subprocess-cache.json (keeps the entries that hit, adds the misses)
   2. test_turn.py with TURN_CACHE_WRITE=1          -> fixtures/turn-node-cache.json
   3. test_ladder_frame.py and test_replay_52.py with FREEZE_CACHE=update (work order 78, each with its own file under fixtures/); run unsharded: a shard would keep only its own entries
-  4. phone/test-ladder.js, test-relic-61.js, test-combo-policy.js, test-have-search.js with FREEZE_CACHE=update (work order 78) -> phone/fixtures/autospin-cache/NAME.json
+  4. phone/test-ladder.js, test-relic-61.js, test-combo-policy.js, test-have-search.js, test-combo-112.js with FREEZE_CACHE=update (work order 78) -> phone/fixtures/autospin-cache/NAME.json
      (phone/autospin-cache.js: the output of every offline 'node phone/autospin.js --dry' call; a call with a positive --search-ms is never cached)
 The keys do not contain the folder of the checkout and ignore line ends, so a cache made in a builder worktree is valid in the main folder.
 The OCR cache (fixtures/ocr-cache.json) changes only with a screenshot, a crop or the model: `python ocr_cache.py --regenerate` (13 minutes).
@@ -27,7 +27,7 @@ const os = require('os');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPTS = '.agents/skills/tos-phone-tour/scripts';
-const NODE_TESTS = ['phone/test-ladder.js', 'phone/test-relic-61.js', 'phone/test-combo-policy.js', 'phone/test-have-search.js'];
+const NODE_TESTS = ['phone/test-ladder.js', 'phone/test-relic-61.js', 'phone/test-combo-policy.js', 'phone/test-have-search.js', 'phone/test-combo-112.js'];
 const STEPS = [
   [`${SCRIPTS}/test_freeze_live.py`, { FREEZE_CACHE: 'update' }],
   [`${SCRIPTS}/test_turn.py`, { TURN_CACHE_WRITE: '1', FREEZE_CACHE: '' }],

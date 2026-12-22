@@ -27,6 +27,14 @@
  *                                                # mode; overshoot rejected too)
  *   node phone/autospin.js --first-combos 7+     # at least 7 first-wave combos
  *   node phone/autospin.js --first-combos max    # highest achievable (never aborts)
+ *   node phone/autospin.js --total-combos 8+     # work order 112 (issue #7): at least 8 combos in ALL batches of the drag (the ladder first; a miss is searched again by
+ *                                                # WIDE rungs, beam 6000 then 20000, steered toward 8 first-batch combos; WIDE_RUNG / WIDE_WORK lines; 5 s more wall time than
+ *                                                # the 8 s cap unless --search-ms is given)
+ *   node phone/autospin.js --total-combos 6      # EXACTLY 6 combos in all batches, counted on the board the drag leaves and followed through every batch of the runes that are on it
+ *                                                # (no skyfall; a cascade of the plan's own runes counts). TOTAL_COMBOS_RESULT re-derives it from the original board and the route.
+ *                                                # With --first-combos 6 as well: 6 in the first batch and no combo after it. A count the colour counts rule out (at most
+ *                                                # sum of floor(runes of a colour / 3)) is refused at once: ABORT=total-combos-infeasible. --total-combos max: as before.
+ *                                                # --first-combos N (exact) that the ladder misses is searched again by the same wide rungs.
  *   node phone/autospin.js --first-attr-combos 6 # EXACTLY 6 first-wave ATTRIBUTE combos
  *                                                # (首消N屬: non-Heart groups; repeats of one
  *                                                # attribute count; Heart groups allowed but
@@ -396,7 +404,7 @@ const fs = require('fs');
 const path = require('path');
 const badgeRunes = require('./badge-runes');   // work order 85: enhanced race runes (eye badge), the one reader of the kind race_badge
 const { DissolveLaterSearch, trackMarks, stallInfo } = require('./dissolve-later.js');
-const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule } = require('../algorithm.js');
+const { Board, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, parseShieldRule, computeMaxTotalCombosBound, applyDragSwap } = require('../algorithm.js');
 const { solveDoraParallel, solveExactRunesParallel, solveClearAllParallel, solveHaveParallel, solveMaxFirstCombosParallel, solveRearrangeConvertAwareParallel, defaultWorkers } = require('./parallel.js');
 
 const COLS = [90, 270, 450, 630, 810, 990];
@@ -2223,6 +2231,11 @@ const EXACT_BEAMS = [800, 2500];
 const EXACT_PATHS = [60, 90];
 const DEFAULT_SEARCH_STATES = 4000000;
 const DEFAULT_SEARCH_MS = 8000;
+// Work order 112 (issue #7): the wide rungs after the ladder (see the comment at WIDE_RUNG). Measured on the development machine (15 workers): beam 6000 = 0.38 million states, about 2.3 s;
+// beam 20000 = 1.2 million states, about 4.2 s, so the ladder (3.5 s) and both rungs fit in 8 s + WIDE_EXTRA_MS (13 s in all; the solver timeout of turn.py is 20 s).
+const WIDE_BEAMS = [6000, 20000];
+const WIDE_MAX_PATH = 120;   // cut to --max-moves like every rung
+const WIDE_EXTRA_MS = 5000;
 
 // ---------- Work order 70: combo policy (--combo-policy=auto) ----------
 // ONE flag that spin.sh and turn.py pass for an ordinary wave. Without an explicit target (--first-combos, --first-runes,
@@ -2255,6 +2268,12 @@ const COMBO_POLICY = {
 // The highest first-batch floor the climb tries for a route limit in cells (benchmark: with 23 cells 7+ in 6 of 24 boards at 1.7 million states for each miss and 8+ never;
 // with 120 cells 8+ in 15 of 28 plain boards).
 const policyCeiling = limit => limit === null || limit >= 60 ? 9 : limit >= 40 ? 8 : 6;
+// Work order 112: replay a route on the ORIGINAL board (swap by swap, the same applyDragSwap as the solver) and resolve the result through every batch (no skyfall).
+function replayPlan(board, path, simOptions) {
+  const b = board.clone();
+  for (let i = 1; i < path.length; i++) applyDragSwap(b, path[i - 1].x, path[i - 1].y, path[i].x, path[i].y, i, null, 0);
+  return { board: b, sim: BoardSimulator.resolve(b.clone(), simOptions) };
+}
 function policyKind(args) {
   const has = name => args.some(a => a === name || a.startsWith(name + '='));
   if (has('--dissolve-later')) return 'dissolve-later';   // work order 86: its own search ranks the plans (combos, then moves); no floor climb
@@ -3076,13 +3095,19 @@ async function mainSolve() {
     // Work order 70: --total-combos N+ = at least N combos in ALL waves of the drag (what a team skill such as Pandora counts),
     // --total-combos max = as many as the search finds. Not a first-batch condition. The first search is the old one; the ladder
     // (below) widens it to the floor, and `max` spends the rest of the work budget on wider rungs that rank total combos first.
+    // Work order 112 (issue #7): --total-combos N (no plus) = EXACTLY N combos in all batches of the drag (the exact-count shield that counts the whole move). The plan is
+    // judged on the board that the drag leaves, followed through every batch of the runes that are on it (BoardSimulator: no skyfall, cleared cells stay empty), so a plan that
+    // reaches N only after a cascade of its OWN runes is counted with the cascade, and a plan whose own cascade goes past N is not exact. Skyfall adds runes that nobody knows: the
+    // first batch is decided at the release, before any rune lands, the batches after it are not (see docs/game/combo-policy.md, section Exact counts).
     const rawTotal = argValue('--total-combos');
     const maxTotalMode = rawTotal === 'max';
-    if (rawTotal !== null && !maxTotalMode && !/^[1-9][0-9]?\+$/.test(String(rawTotal))) {
-      console.log('[TOS] ABORT=total-combos use --total-combos N+ (at least N combos in all waves) or --total-combos max (no touch sent)');
+    if (rawTotal !== null && !maxTotalMode && !/^[1-9][0-9]?\+?$/.test(String(rawTotal))) {
+      console.log('[TOS] ABORT=total-combos use --total-combos N+ (at least N combos in all waves), --total-combos N (exactly N) or --total-combos max (no touch sent)');
       return;
     }
+    const exactTotalMode = rawTotal !== null && !maxTotalMode && !String(rawTotal).endsWith('+');
     const minTotalArg = rawTotal === null || maxTotalMode ? 0 : Number(String(rawTotal).replace(/\+$/, ''));
+    const totalMissed = c => exactTotalMode ? c !== minTotalArg : c < minTotalArg;
     if (rawTotal !== null && (rawExactFlag === 'max' || process.argv.includes('--rearrange'))) {
       console.log('[TOS] ABORT=total-combos-unsupported --total-combos works with the plain solver only (not --first-combos max, not --rearrange) (no touch sent)');
       return;
@@ -3407,6 +3432,18 @@ async function mainSolve() {
         return;
       }
     }
+    // Work order 112: a total-combo demand that the colour counts rule out is reported at once (no search can change it): every combo takes 3 runes of one colour
+    // (2 with --2-match), a drag adds no rune, so the colour counts give a hard upper bound (algorithm.js computeMaxTotalCombosBound). Not with --convert (it changes colours).
+    if (minTotalArg > 0 && convertType === null) {
+      const cb = computeMaxTotalCombosBound(board, { twoMatch, noSolvableTypes });
+      const perColour = cb.counts.map((c, t) => `${TYPE_NAMES[t]}:${c}`).join(' ');
+      if (exactTotalMode) console.log(`[TOS] TOTAL_COMBOS_TARGET=${minTotalArg} (exactly; the colour counts allow at most ${cb.bound} combos in all batches: ${perColour})`);
+      if (cb.bound < minTotalArg) {
+        console.log(`[TOS] NOT_FOUND by count: the colour counts allow at most ${cb.bound} combos in all batches (${perColour}; a combo takes ${twoMatch ? '2 or 3' : '3'} runes of one colour and a drag adds no rune): ${minTotalArg} is out of reach on this board (a wider search cannot change this)`);
+        console.log(`[TOS] ABORT=total-combos-infeasible at most ${cb.bound} combo(s) on this board, required ${exactTotalMode ? 'exactly ' : '>='}${minTotalArg} (no touch sent)`);
+        return;
+      }
+    }
     // --workers N: shard the beam search across worker_threads (phone/
     // parallel.js). Default = cores-1; 1 = exact sequential solve. The beam
     // is PARTITIONED per worker (beamWidth/N each), so results can differ
@@ -3454,6 +3491,9 @@ async function mainSolve() {
     if (ladderFlag) console.log(`[TOS] LADDER=on first search beam=${first0.beam} maxPath=${first0.maxPath} (given by the stage plan; the ladder widens it by itself)`);
     else if (pinned) console.log(`[TOS] LADDER=off (--beam/--max-path pin the search)`);
     if (maxMovesRaw !== null) console.log(`[TOS] MAX_MOVES=${maxMoves} (route limit in cells from the caller; the solver never returns a longer route)`);
+    // Work order 112: an EXACT total-combo demand steers and qualifies in every solver call (a floor `N+` does not: it keeps the first search and the ladder of work order 70 unchanged and
+    // is helped only by the wide rungs after them).
+    const totalDemand = exactTotalMode ? { minTotalCombos: minTotalArg, exactTotalCombos: true } : {};
     const t0 = Date.now();
     let sol, engine, rearrangeDrags = null;
     let step0Work = 0;                                   // states the first (unescalated) search used
@@ -3693,7 +3733,7 @@ async function mainSolve() {
         maxPath: capPath(Number(argValue('--max-path') ?? 30)),
         sealedColumns: sealedCols,
         flags: hasFlags ? flagGrid : null, priorityCells,
-        minFirstCombos: minFirstArg, exactFirstCombos: exactMode,
+        minFirstCombos: minFirstArg, exactFirstCombos: exactMode, ...totalDemand,
         minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
         convertType, convertCount, wantGroupType, wantGroupSize,
         startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
@@ -3799,7 +3839,7 @@ async function mainSolve() {
       if (s.moves.length > maxMoves) why.push('route-too-long');
       if (!maxMode && minFirstRunes === 0 && minFirstArg > 0 && missesTarget(s)) why.push('first-combos');
       if (attrMissesTarget(s)) why.push('first-attr-combos');
-      if (minTotalArg > 0 && s.comboCount < minTotalArg) why.push('total-combos');
+      if (minTotalArg > 0 && totalMissed(s.comboCount)) why.push('total-combos');
       if (minFirstRunes > 0 && (exactRunesMode ? s.firstRunes !== minFirstRunes : s.firstRunes < minFirstRunes)) why.push('first-runes');
       if (clearAllMissed(s)) why.push('clear-all');
       if (firstWaveNoMissed(s)) why.push('first-wave-no');
@@ -3887,6 +3927,7 @@ async function mainSolve() {
             beamWidth, maxPath,
             sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, priorityCells,
             ...(minFirstRunes > 0 ? {minFirstRunes, exactFirstRunes: exactRunesMode} : {minFirstCombos: minFirstArg, exactFirstCombos: exactMode}),
+            ...totalDemand,
             minFirstAttrCombos: minFirstAttr, exactFirstAttrCombos: exactAttrMode,
             convertType, convertCount, wantGroupType, wantGroupSize,
             startCells, endCells, avoidEndCells, fireRoute, twoMatch, clearTypes, firstWaveNoTypes, firstWaveHaveTypes, firstWaveHaveEnhancedTypes, reserveTypes, noSolvableTypes, hazardPositions, avoidClearTypes, avoidClearPenalty,
@@ -3967,10 +4008,41 @@ async function mainSolve() {
           if (!found && !stopped && Date.now() > deadline) stopped = 'time';   // the cap ended the last rung inside its step
           workUsed = used;
           console.log(`[TOS] LADDER_WORK states=${used} of ${searchStates} ms=${Date.now() - t0}${stopped ? ' stopped_by=' + stopped : ''}${found ? ' result=found' : ' result=not-found'}`);
+          // Work order 112 (issue #7): WIDE rungs after the whole ladder, only for the three demands that the ladder missed on the recorded 巴風特 and 固定6連擊盾 boards:
+          // a total floor (--total-combos N+), an exact total (--total-combos N) and an exact first batch (--first-combos N). A plan that the ladder finds is never replaced (the wide
+          // rungs run only after a miss), so every plan of work order 59 and 70 stays. The beam is 6000, then 20000 (the beam of the ladder stops at 2000: on the recorded boards 8 combos
+          // appear at 6000 to 20000). A total floor also steers the beam toward N combos in the FIRST batch (steerFirstCombos: many groups at once is the way to a high total; the total
+          // target alone steers worse). The time cap of the ladder (8 s) is not enough for the wide rungs: without an explicit --search-ms they get WIDE_EXTRA_MS more (an explicit
+          // --search-ms N is the whole wall time and is kept). The work budget (--search-states) is shared with the ladder.
+          const wideApplies = !found && minFirstRunes === 0 && !haveSearchApplies && (minTotalArg > 0 || (exactMode && minFirstArg > 0));
+          let wideRan = 0;
+          if (wideApplies) {
+            const wideDeadline = searchMs > 0 ? (searchMsRaw === null ? t0 + searchMs + WIDE_EXTRA_MS : deadline) : Infinity;
+            if (stopped === 'time' && Date.now() <= wideDeadline) stopped = null;
+            const wideDemand = exactTotalMode ? {} : minTotalArg > 0 ? { minTotalCombos: minTotalArg, steerFirstCombos: minTotalArg } : {};
+            const wideStart = Date.now(), usedBeforeWide = used;
+            for (const beam of WIDE_BEAMS) {
+              const eff = capPath(WIDE_MAX_PATH);
+              if (used >= searchStates) { stopped = 'states'; break; }
+              if (Date.now() > wideDeadline) { stopped = 'time'; break; }
+              wideRan++;
+              const usedBefore = used;
+              const dsol = await solveDoraParallel(board, {...doraOptions(beam, eff, {maxStates: searchStates - used, deadline: wideDeadline, rankCombosFirst: true}), ...wideDemand}, workers);
+              used += dsol.workStates || 0;
+              const ok = planMissed(dsol) === null;
+              reached = {beam: Math.max(reached.beam, beam), maxPath: Math.max(reached.maxPath, eff)};
+              console.log(`[TOS] WIDE_RUNG beam=${beam} maxPath=${eff} result=${ok ? 'met' : 'short'} ${planNote(dsol)} states=${used - usedBefore}`);
+              if (ok) { sol = dsol; engine = `DoraSolver(beam=${beam},maxPath=${eff},wide) after ladder`; found = true; break; }
+            }
+            if (!found && !stopped && used >= searchStates) stopped = 'states';
+            if (!found && !stopped && Date.now() > wideDeadline) stopped = 'time';
+            workUsed = used;
+            console.log(`[TOS] WIDE_WORK states=${used - usedBeforeWide} of ${searchStates} ms=${Date.now() - wideStart}${stopped ? ' stopped_by=' + stopped : ''}${found ? ' result=found' : ' result=not-found'}`);
+          }
           if (!found) {
             // Work order 59 round 2: say which limit stopped the search, so that "not found" is not read as "impossible".
             const limited = Number.isFinite(maxMoves) && maxMoves < SEARCH_LADDER[SEARCH_LADDER.length - 1][1];
-            console.log(`[TOS] NOT_FOUND after ladder to beam=${reached.beam} maxPath=${reached.maxPath} (${stopped === 'time' && ranRungs < rungs.length ? `time cap used, ${ranRungs} of ${rungs.length} rungs ran` : stopped ? 'work budget used' : 'all rungs ran, budget left'})`
+            console.log(`[TOS] NOT_FOUND after ladder${wideRan > 0 ? ' and wide rungs' : ''} to beam=${reached.beam} maxPath=${reached.maxPath} (${stopped === 'time' && ranRungs < rungs.length && wideRan === 0 ? `time cap used, ${ranRungs} of ${rungs.length} rungs ran` : stopped === 'time' && wideRan > 0 ? `time cap used, ${wideRan} of ${WIDE_BEAMS.length} wide rungs ran` : stopped ? 'work budget used' : wideRan > 0 ? 'all rungs and wide rungs ran, budget left' : 'all rungs ran, budget left'})`
               + (limited && routeRoom !== null && routeRoom > maxMoves
                 ? `; route limit ${maxMoves} moves = the max-path of the stage plan (the move time and the touch profile would allow ${routeRoom}): a plan with more moves may exist, raise max-path in a plan copy`
                 : limited ? `; route limit ${maxMoves} moves from --max-moves (move time and touch profile): a plan with more moves may exist, a faster profile or a longer move time can allow it` : ''));
@@ -4312,9 +4384,23 @@ async function mainSolve() {
       console.log(`[TOS] ABORT=first-combos first=${sol.firstCombos} required=${exactMode ? 'exactly ' : '>='}${minFirstArg} (no touch sent)`);
       return;
     }
-    if (minTotalArg > 0 && sol.comboCount < minTotalArg) {
-      console.log(`[TOS] ABORT=total-combos combos=${sol.comboCount} required>=${minTotalArg} (no touch sent; ${retryHint})`);
+    if (minTotalArg > 0 && totalMissed(sol.comboCount)) {
+      console.log(`[TOS] ABORT=total-combos combos=${sol.comboCount} required${exactTotalMode ? '=exactly ' : '>='}${minTotalArg} (no touch sent; ${retryHint})`);
       return;
+    }
+    if (minTotalArg > 0 && convertType === null && !rearrangeMode) {
+      // Work order 112: the count is re-derived from the ORIGINAL board and the route alone (not from the solver's board): the swaps of the path are replayed one by one and the result is
+      // followed through every batch by the simulator (no skyfall). An exact count is only said ok when this replay gives the same board, the same total and N.
+      const replay = replayPlan(board, sol.path, { sealedColumns: sealedCols, flags: hasFlags ? flagGrid : null, twoMatch, noSolvableTypes, hazardPositions, reserveTypes: reserveTypes.length ? reserveTypes : null });
+      const sameBoard = replay.board.grid.every((row, y) => row.every((v, x) => v === sol.board.get(x, y)));
+      const replayOk = sameBoard && replay.sim.totalCombos === sol.comboCount && !totalMissed(replay.sim.totalCombos);
+      if (exactTotalMode || !replayOk) {
+        console.log(`[TOS] TOTAL_COMBOS_RESULT=${replay.sim.totalCombos}/${exactTotalMode ? '' : '>='}${minTotalArg} replay first=${replay.sim.firstCombos} later=${replay.sim.totalCombos - replay.sim.firstCombos} in ${replay.sim.chains} batch(es) (runes on the board only; skyfall not counted: the first batch is decided at the release, the later batches depend on what falls)` + (replayOk ? ' ok' : ' MISS'));
+      }
+      if (!replayOk) {
+        console.log(`[TOS] ABORT=total-combos-replay the replay of the route gives ${replay.sim.totalCombos} combos${sameBoard ? '' : ' and another board than the solver'} (no touch sent)`);
+        return;
+      }
     }
     if (minFirstAttr > 0) {
       console.log(`[TOS] FIRST_ATTR_COMBOS_RESULT=${sol.firstAttrCombos}/${exactAttrMode ? '' : '>='}${minFirstAttr}` + (attrMissesTarget() ? ' MISS' : ' ok'));

@@ -62,7 +62,7 @@ The main folder `C:\Projects\autospinner` belongs to the live phone operator. It
 - The builder commits on its branch. After an accepted review the commander merges the branch into `master` in the main folder, runs `node docs/shared-harness/harness-check.js --full`, and removes the worktree with `git worktree remove` (without `--force`).
 - The phone operator never edits tracked files and reports any tool message it does not know.
 - **Never kill a process by image name or by a pattern that can match another agent** (no `taskkill /IM`, `pkill NAME`, `killall`, `Stop-Process -Name`, `wmic ... delete` by name). Kill only a process ID that you started in this session, after you read its command line. A hung test waits for its own time limit.
-  `run-tests.js` ends the process tree of its own run on a timeout and says so. Every work order and every delegation prompt repeats this rule. (Shared policy, section 3. 2026-12-20: one such kill ended every agent session on the machine; issue #69. The Codex hook refuses these commands; pi has no hook for it.)
+  `run-tests.js` ends the process tree of its own run on a timeout and says so. Every work order and every delegation prompt repeats this rule. (Shared policy, section 3. 2026-12-20: one such kill ended every agent session on the machine; issue #69. The Codex hook and the pi extension `no-kill-by-name` refuse these commands; the extension is a tripwire, see "What pi enforces".)
 - A worker at about 90% context writes a hand-over file ([template](.agents/skills/tos-phone-tour/OPERATOR-HANDOVER.md)) and is replaced by a fresh session. The commander hands off the same way when its session file grows large; the first act of the new commander session is `python docs/shared-harness/watchdog/watchdog.py --register` (without it the reports go nowhere).
 - The pane watchdog (`docs/shared-harness/watchdog/`, README: install) tells the commander when a worker pane stopped working, sits idle with a changed screen (a question or a result), or has been inside one command for 20 minutes.
 - The watchdog follows the commander's session (not the pane id: `watchdog.py --register` in a new commander pane) and says so in `ALERT.txt` and a herdr notification when it cannot reach the commander for 3 polls.
@@ -105,10 +105,15 @@ For harness or adapter changes, run `node docs/shared-harness/harness-check.js`.
 
 This file supplies instructions, not tool interception. The checks above run from pi. Passing them does **not** install the Codex pre-tool or completion hooks in pi. Do not claim a pi tool call was blocked by a repository hook without a live pi test. Project extensions, if approved later, belong under `.pi/extensions/`.
 
+One project extension DOES intercept a tool call: `.pi/extensions/no-kill-by-name` (work order 111, issue #76; user-approved 2026-12-22). It blocks a `bash` (or `powershell`) call whose command text matches the kill-by-name list of the Codex hook (`.codex/hooks/kill-by-name.js`, one list for both runtimes), before the call runs.
+It is a **tripwire, not a sandbox**: it reads the command text only, so a script file, `node -e` or Python that ends a process by name is not caught, and a command that only mentions these words (grep, echo, a commit message) is refused too (give such text from a file: `git commit -F FILE`, `herdr agent prompt PANE "$(cat FILE)"`). One exception: `adb [-s SERIAL] shell pkill -2 screenrecord` (the recorder on the phone). What it cannot catch is in its README.
+The rule itself stays in "Builders work in a separate copy". A pi session must be restarted or reloaded (`/reload`) to load the extension. An exception inside it fails open with a visible warning line.
+
 ## Legacy runtimes
 
 - Project extension `.pi/extensions/ask-user` (tool `ask_user`: in-pane rune/decision questions; user-approved 2026-12-09) is tracked; it never sends phone input.
 - Project extension `.pi/extensions/wait-for-file` (user-approved 2026-12-09) re-registers `read`. It waits while a bash call of the same message still writes the file, so no ENOENT. It changes no other tool.
+- Project extension `.pi/extensions/no-kill-by-name` (user-approved 2026-12-22) blocks a bash command that ends a process by image name or pattern (see "What pi enforces"). Other calls pass unchanged.
 - Codex runtime config lives in `.codex/`; Claude Code retains its own `CLAUDE.md`. Do not apply either runtime's model defaults, hook bindings or CLI commands to pi. Leave their files in place while validators depend on them.
 
 ## 13. Completion report format

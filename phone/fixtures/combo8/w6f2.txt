@@ -1,0 +1,7 @@
+# arena 2026-12-15 battle 5 wave 6, capture w6f2: the ladder finds 8 in 32 moves (the move that won)
+# rune letters only (w water, f fire, g wood, l light, d dark, h heart); no HUD, no account data
+w d f l f l
+w g w g d f
+g l d w h f
+d h w g w l
+l l f f l g

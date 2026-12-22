@@ -1,0 +1,7 @@
+# arena 2026-12-15 battle 1 wave 4 (exact 6 combo shield), capture w4a: exactly 6 first-batch combos found by the ladder
+# rune letters only (w water, f fire, g wood, l light, d dark, h heart); no HUD, no account data
+w f d d l f
+l l h h d l
+l d g g w w
+f g w f f w
+h h w f g l

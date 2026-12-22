@@ -127,6 +127,7 @@
  "docs/shared-harness/test-worktree.js": 48.5,
  "phone/test-autospin-cache.js": 1,
  "phone/test-combo-policy.js": 3,
+ "phone/test-combo-112.js": 2,
  "phone/test-dissolve-later.js": 64.7,
  "phone/test-frozen-73.js": 21,
  "phone/test-have-search.js": 12,

@@ -1,0 +1,7 @@
+# arena 2026-12-15 battle 5 wave 6, capture w6c (the same board as w6d): the ladder reaches 7
+# rune letters only (w water, f fire, g wood, l light, d dark, h heart); no HUD, no account data
+l w d g l f
+l f f d f d
+g f g l f h
+f w l l w f
+d l f g d d

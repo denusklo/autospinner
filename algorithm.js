@@ -1398,6 +1398,16 @@ class DoraSolver {
     // When true, firstRunes must equal the target exactly — overshoot is
     // penalized in steering and disqualified.
     this.exactFirstRunes = options.exactFirstRunes ?? false;
+    // Work order 112 (issue #7): target for the TOTAL combos of the whole drag (every batch of the runes that are on the board; no skyfall,
+    // see BoardSimulator). minTotalCombos N = at least N, with exactTotalCombos exactly N (overshoot by a cascade of the plan's own runes
+    // is penalized in steering and disqualified). Steered like minFirstCombos: a reward per combo up to N, adjacent pairs as partial
+    // progress while below N. 0 = off: every earlier call is unchanged.
+    this.minTotalCombos = options.minTotalCombos ?? 0;
+    this.exactTotalCombos = options.exactTotalCombos ?? false;
+    // steerFirstCombos K: steer the beam toward K first-batch combos (reward per first-batch combo up to K, adjacent pairs while below K) WITHOUT
+    // making K a demand. A plan with many groups in the first batch is the way to a high total (measured on the recorded 巴風特 boards: the total
+    // target alone steers worse than this). Qualification stays with minTotalCombos. 0 = off.
+    this.steerFirstCombos = options.steerFirstCombos ?? 0;
     // Optional start/end pinning (phone --start/--end). Coordinates are {x,y}
     // = {column, row}. startCells: the drag may only BEGIN from one of these
     // cells (default null = every pickable cell is seeded). endCells: the
@@ -1734,6 +1744,20 @@ class DoraSolver {
         steer += this.pairPotential(board) * this.tunable.pairSteer;
       }
     }
+    if (this.steerFirstCombos > 0) {
+      steer += Math.min(sim.firstCombos, this.steerFirstCombos) * this.tunable.firstComboSteer;
+      if (sim.firstCombos < this.steerFirstCombos) steer += this.pairPotential(board) * this.tunable.pairSteer;
+    }
+    // Work order 112: steer toward the TOTAL-combo target (all batches of the drag). Same shape as the first-combo target above.
+    if (this.minTotalCombos > 0) {
+      steer += Math.min(sim.totalCombos, this.minTotalCombos) * this.tunable.firstComboSteer;
+      if (this.exactTotalCombos) {
+        steer -= Math.max(0, sim.totalCombos - this.minTotalCombos) * this.tunable.firstComboSteer;
+      }
+      if (sim.totalCombos < this.minTotalCombos) {
+        steer += this.pairPotential(board) * this.tunable.pairSteer;
+      }
+    }
     // Steer toward the first-wave ATTRIBUTE-combo target (首消N屬):
     // identical shape to minFirstCombos, but only non-Heart groups
     // count and partial progress only looks at non-Heart pairs.
@@ -1974,6 +1998,9 @@ class DoraSolver {
           const qualifies = (this.minFirstCombos === 0 || (this.exactFirstCombos
               ? sc.firstCombos === this.minFirstCombos
               : sc.firstCombos >= this.minFirstCombos))
+            && (this.minTotalCombos === 0 || (this.exactTotalCombos
+              ? sc.comboCount === this.minTotalCombos
+              : sc.comboCount >= this.minTotalCombos))
             && (this.minFirstAttrCombos === 0 || (this.exactFirstAttrCombos
               ? sc.firstAttrCombos === this.minFirstAttrCombos
               : sc.firstAttrCombos >= this.minFirstAttrCombos))
@@ -1985,7 +2012,7 @@ class DoraSolver {
             && sc.firstWaveHaveOk
             && sc.firstWaveHaveEnhancedOk
             && sc.wantGroupOk;
-          if ((this.minFirstCombos > 0 || this.minFirstAttrCombos > 0 || this.minFirstRunes > 0
+          if ((this.minFirstCombos > 0 || this.minTotalCombos > 0 || this.minFirstAttrCombos > 0 || this.minFirstRunes > 0
                 || this.clearTypes.length > 0 || this.shieldClearAll || this.firstWaveNoTypes.length > 0 || this.firstWaveHaveTypes.length > 0 || this.firstWaveHaveEnhancedTypes.length > 0 || this.wantGroupType !== null)
               && qualifies && constraintsOk && endOk && better(child, bestQualified)) bestQualified = child;
           // clearTypes, firstWaveNoTypes, and firstWaveHaveTypes are all
@@ -3864,6 +3891,28 @@ function computeMaxFirstCombosBound(board, options = {}) {
   return Math.min(colorBound, Math.floor(resolvableCells / 3));
 }
 
+/**
+ * Work order 112 (issue #7): an UPPER bound on the TOTAL combos of one drag (all batches, no skyfall), from the colour counts alone.
+ * A drag only moves runes (nothing is added without skyfall), and every combo takes at least `min-run` runes of ONE colour (3, or 2 for the
+ * colours of `twoMatch`), so a colour with c runes gives at most floor(c / minRun) combos in all batches together. A colour in `noSolvableTypes`
+ * and a frozen rune give none. Sealed columns, flags and hazards are NOT used: they can only lower the true maximum, so the bound stays valid.
+ * Not valid with a rune conversion (--convert changes colours): the caller does not ask then.
+ * @returns {{bound:number, counts:number[], perColour:number[]}} bound = sum over the colours; counts = runes per colour (Water, Fire, Wood, Light, Dark, Heart)
+ */
+function computeMaxTotalCombosBound(board, options = {}) {
+  const twoMatch = options.twoMatch ?? null;
+  const noSolvableTypes = options.noSolvableTypes ?? [];
+  const counts = Array(6).fill(0);
+  for (let y = 0; y < board.height; y++) {
+    for (let x = 0; x < board.width; x++) {
+      const t = baseType(board.get(x, y));
+      if (t >= 0 && t < FROZEN) counts[t]++;
+    }
+  }
+  const perColour = counts.map((c, t) => noSolvableTypes.includes(t) ? 0 : Math.floor(c / (twoMatch !== null && twoMatch.includes(t) ? 2 : 3)));
+  return {bound: perColour.reduce((n, c) => n + c, 0), counts, perColour};
+}
+
 function solveMaxFirstCombos(board, options = {}) {
   const sealedColumns = options.sealedColumns ?? [];
   const flags = options.flags ?? null;
@@ -4313,5 +4362,5 @@ class ExactRunesSearch {
 
 // Export for use in content script
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, applyDragSwap};
+  module.exports = {Board, MatchFinder, PathFinder, RuneSolver, ComboMaximizer, BeamSearchSolver, UnlimitedSolver, BoardSimulator, DoraSolver, HaveSearch, ExactRunesSearch, TargetPlanner, RearrangeSolver, RearrangeCoveragePlanner, decomposeRearrangement, solveRearrangeConvertAware, computeMovableComponents, enumerateConversionCandidates, buildConvertedBoard, orderConversionCandidatesByBound, computeMaxFirstRunesBound, solveMaxFirstCombos, computeMaxFirstCombosBound, computeMaxTotalCombosBound, CELL_FLAGS, FROZEN, SHIELD_BASE, CURSE_BASE, ENHANCED_BASE, baseType, isEnhanced, isShielded, parseShieldRule, applyDragSwap};
 }

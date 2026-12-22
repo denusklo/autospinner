@@ -48,6 +48,25 @@ node docs/shared-harness/watch-job.js NAME -- node docs/shared-harness/harness-c
 
 `watch-job.js` runs the command without a shell, passes its output through, writes `DIR/jobs/NAME.json` (`status` running or ended, `exit`, `last_line`, a heartbeat every 20 s) and `DIR/jobs/NAME.log`, and exits with the exit code of the command. The watchdog reports `job NAME ended: exit N, last line "..."` once per run (NAME and its start time). `worktree.js merge` runs the full check of the merge this way (`merge-ORDER`): after the merges of orders 90, 91 and 92 that check ended unseen.
 
+## The watchdog itself (work order 113, issue #29)
+
+Issue #29 asked for two things: the watchdog tells the commander about a background job that ended or runs too long, and it does not die without a message.
+
+| Part | State |
+|---|---|
+| A job that ended: `job NAME ended: exit N, last line "..."`, once per run | built in order 94, live: 35 `job ... ended` reports in `log.txt` (2026-12-17 to 2026-12-23) |
+| A job whose wrapper was killed (no heartbeat for 3 min): `job NAME lost` | built in order 94, live: 3 reports. The test with a fake long job: `Jobs` and `Heartbeat.test_a_long_job_that_keeps_beating_is_quiet_and_one_that_stops_is_told` |
+| The commander is followed by its session; the user is told when it cannot be reached | built in orders 94 and 99, live (2026-12-20) |
+| A poll that raises an error does not end the watchdog | order 113: the error is written to `log.txt` (`the watchdog's poll failed ...`) and to the heartbeat, the loop goes on |
+| The end of the loop is written down | order 113: `the watchdog stopped: <reason>` in `log.txt` (STOP file, `--once`, an error that Python can see) |
+| A restart after a crash | order 113: `watchdog.sh` starts `watchdog.py` again after 5 s when it ended with a code other than 0 and no STOP file exists, and writes the restart to `log.txt`. Five ends in a row that lasted less than 30 s each stop the loop (a crash that repeats), with a log line |
+| A heartbeat, and a check from outside | order 113: every poll writes `DIR/heartbeat.json` (`pid`, `started`, `beat`, `polls`, `errors`, `last_error`, `ended`). `python watchdog.py --status [--max-age 60]` (also `watchdog.sh --status`) prints one line and exits 0 alive, 1 stale (the last poll is older than the limit: killed or hung), 2 no file or ended on purpose |
+| A job started while the watchdog does not run | order 113: `watch-job.js` prints `WATCHDOG NOT RUNNING ...` on stderr at its start when the heartbeat is missing, ended or older than `WATCHDOG_STALE_S` (default 120 s). The job still starts |
+
+What no code can do: a process that was killed cannot write a message, and a `bash` that was killed cannot restart anything. The only thing that notices a kill is a check from outside. Today that is (1) `--status` that the commander runs at the start of a session and before a long job (`docs/shared-harness/MANUAL-CHECKS.md` names it), and (2) the notice of `watch-job.js`. A scheduled check (a task of the operating system that runs `--status` every few minutes and shows a herdr notification) is NOT built: it is a change of the machine setup and needs the owner's word.
+
+Left: one live session with the new restart loop (kill the `python` child by its own process ID, read `log.txt` for `starting it again` and `--status` for exit 0 again). Replay-proven only: the tests use a fake `python` and a fake herdr.
+
 ## Install (the commander)
 
 ```bash
@@ -64,8 +83,23 @@ Noise: the text rule reports every change of the idle screen once. If a pane dra
 
 ## Test
 
-`python docs/shared-harness/watchdog/test_watchdog.py` and `test_watchdog_94.py` (the commander, the alert, the repeat, the jobs); `node docs/shared-harness/test-watch-job.js` (a fake Herdr: scripted pane lists, status and screen text; the sleeps are counted, not slept; the start script runs once with a fake `herdr`). Replay-proven only: not run against a live herdr.
+`python docs/shared-harness/watchdog/test_watchdog.py`, `test_watchdog_94.py` (the commander, the alert, the repeat, the jobs, the heartbeat, `--status`, the restart loop of `watchdog.sh` with a fake `python`) and `test_log_stats.py` (the numbers below); `node docs/shared-harness/test-watch-job.js` (a fake Herdr: scripted pane lists, status and screen text; the sleeps are counted, not slept; the start script runs once with a fake `herdr`). Replay-proven only: not run against a live herdr.
 
 ## Defaults (work order 96, issue #61)
 
-Poll 10 s, settle 10 s (before: 40 and 20): a stop reached the commander after 20 to 60 s on 2026-12-16 and the user called the time between stops expensive. The operator also sends a direct notice at every stop (LESSONS 19 of the tour skill), so the watchdog is the second way. The settle time of 10 s is the one that matters for false alarms: a pane that pauses more than 10 s between two tool calls shows as idle once, and the second look decides. Count the false alarms in `log.txt` over one session (lines `idle ... changed` that the next poll shows as working) and raise `--settle` if the count is more than a few per hour. Not measured yet: the proof that closes issue #61 is one session log with the delay between each stop and the commander's first action.
+Poll 10 s, settle 10 s (before: 40 and 20): a stop reached the commander after 20 to 60 s on 2026-12-16 and the user called the time between stops expensive. The operator also sends a direct notice at every stop (LESSONS 19 of the tour skill), so the watchdog is the second way. The settle time of 10 s is the one that matters for false alarms: a pane that pauses more than 10 s between two tool calls shows as idle once, and the second look decides. Count the false alarms in `log.txt` over one session (lines `idle ... changed` that the next poll shows as working) and raise `--settle` if the count is more than a few per hour. Measured in order 113 (issue #61), with `log_stats.py` on the real `log.txt` and `debug.txt` (2026-12-12 to 2026-12-23) and the session file of the commander (2026-12-20 to 2026-12-23):
+
+```bash
+python docs/shared-harness/watchdog/log_stats.py --since 2026-12-17          # the defaults 10 s / 10 s were installed on 2026-12-17
+python docs/shared-harness/watchdog/log_stats.py --since 2026-12-20 --session SESSION_FILE   # SESSION_FILE = `session` in commander.json
+```
+
+| Question | Result |
+|---|---|
+| Reports from 2026-12-17 | 261: 132 stopped, 47 idle with a changed screen, 2 inside one command, 42 repeats, 35 jobs ended, 3 jobs lost |
+| False alarms (a stop report, and the pane works again within 20 s: about one poll plus one settle) | 1 in 160 judged reports since 2026-12-17 (`pB`, 2026-12-17 13:33: a pause of 11 s, just over the settle time). 0 since 2026-12-20. So the settle time of 10 s is long enough: a change is needed only at more than a few per hour. Before 2026-12-17 (poll 40 s, settle 20 s) there was 0 too, but the report came 20 to 60 s later |
+| Reports that nobody answered for 10 minutes (the repeat) | 42 in 6 days, mostly panes that sat idle after a result. The repeat exists for them |
+| Delay between a report and the commander's first answer (the WATCHDOG message in the session file to the next assistant entry) | 130 messages 2026-12-20 to 2026-12-23: median 4.1 s, 90th percentile 10.6 s, longest 41.7 s, 3 above 30 s. The time that a message waits while the commander is inside a command is not in it (pi takes the message when the command ends) |
+| Wait from a report to the next `idle -> working` of the pane | median 2024 s since 2026-12-17: NOT a reaction time. A pane that finished a task is idle until the next task |
+
+Not measured: the delay from a stop to the report is the poll (10 s) plus the settle (10 s), 20 s at most; the time that a message waits behind a long command of the commander is in pi's queue, not in these files. Issue #61 is closed by these numbers and by the rules of LESSONS 19 (the direct notice, the retries). The false-alarm count is a proxy (a pane that resumed fast); read the lines that `log_stats.py --json` lists.

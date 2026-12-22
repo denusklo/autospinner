@@ -648,7 +648,7 @@ class Damage113(unittest.TestCase):
         self.assertEqual([m['move'] for m in d['moves']], [f'n{i}' for i in range(2, 14)])
         self.assertEqual([m['skill'] for m in d['moves']], [False] * 6 + [True] * 6)
         self.assertEqual(d['moves'][0]['damage'], 616695299174)
-        self.assertEqual(d['moves'][9]['damage'], 13976346149400)
+        self.assertEqual(d['moves'][8]['damage'], 13976346149400)   # n10
         self.assertIsNone(d['moves'][11]['damage'])   # n13: covered by a pop-up number, never guessed
         self.assertIn('not counted', d['moves'][11]['note'])
         self.assertIn('uncertain', d['moves'][5]['note'])   # n7

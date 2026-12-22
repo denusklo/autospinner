@@ -45,7 +45,8 @@ class Kinds(unittest.TestCase):
                 'star': (('--clear-all=w',), False),
                 # work order 80: the 25 waves of sat-1212
                 'sat_com6': (('--total-combos=6+',), False), 'sat_leaf': (('--clear-all=g',), False), 'sat_plate_dim': ((), True),
-                'sat_shield_fx': (('--first-wave-have=w,f,g,l,d',), False), 'sat_cross': (('--clear-all=l',), False), 'sat_star_l': (('--clear-all=l',), False),
+                'sat_shield_fx': (('--first-wave-have=w,f,g,l,d',), False), 'sat_cross': ((), True),   # work order 114: the gold cross is a stop (light_cross)
+                 'sat_star_l': (('--clear-all=l',), False),
                 'sat_arms': ((), False), 'sat_side_only': ((), True), 'sat_burst_side': (('--clear-all=f', '--total-combos=6+'), False),
                 'sat_flame_side': (('--clear-all=f', '--total-combos=6+'), False), 'sat_blank_fx': ((), True),
                 'sat_shield_white': (('--first-wave-have=w,f,g,l,d',), False), 'sat_arms_fx': ((), False), 'sat_ring5': (('--first-combos=5',), False),
@@ -251,7 +252,7 @@ class WorkOrder80(unittest.TestCase):
         data = json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))
         notes = {e['note'] for e in data['entries'] if e['kind'] == 'none'}
         self.assertEqual(notes, {'backdrop', 'orange orb', 'arms up'}, notes)       # the user said so for each icon; the gold cross is NOT here any more
-        self.assertEqual(next(e for e in data['entries'] if e['id'] == 'cross')['kind'], 'clear_all')
+        self.assertEqual(next(e for e in data['entries'] if e['id'] == 'cross')['kind'], 'light_cross')   # work order 114: was clear_all
         for name in LABELS:
             r = defender.read(frame(name))
             if r.kind == 'none':
@@ -278,10 +279,13 @@ class WorkOrder80(unittest.TestCase):
                 got = defender.read(img)
                 self.assertEqual((got.kind, got.stop), ('unknown', True), (colour, shape, got.line()))
 
-    def test_the_gold_cross_is_a_clear_all_light_shield(self):
+    def test_the_gold_cross_is_a_stop_because_two_rules_show_it(self):
+        """Work order 114: the gold cross was `clear_all:l` (the user's words for 全消光盾 on sat-1212). 毛倡妓 (a move-time rule, arena-1215 battles 6 to 10) shows the SAME picture, and
+        a wrong clear-all passes --clear-all=l into a move that must not clear Light: no picture feature separates them, so the icon is a stop that names both (the dialog decides)."""
         for name in ('sat_cross',):
             got = defender.read(frame(name))
-            self.assertEqual((got.kind, got.detail, got.flags), ('clear_all', 'l', ('--clear-all=l',)), got.line())
+            self.assertEqual((got.kind, got.detail, got.flags, got.stop), ('light_cross', '', (), True), got.line())
+            self.assertIn('毛倡妓', got.why)
 
     def test_an_empty_slot_needs_a_second_capture(self):
         self.assertTrue(defender.read(frame('backdrop')).confirm)
@@ -518,7 +522,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(defender_eval.agree(defender.read(frame('combo5')), ['--total-combos=max'], True, 4)[0], 'LOOSER')
         self.assertEqual(self.verdict('sat_burst_side', ['--clear-all=f']), 'LOOSER')          # the side mark asks for combos too
         self.assertEqual(self.verdict('sat_burst_side', ['--clear-all=f', '--total-combos=6+']), 'agree')
-        self.assertEqual(self.verdict('sat_cross', ['--first-combos=5+']), 'LOOSER')           # a gold cross is a clear-all Light shield, not "no shield"
+        self.assertEqual(self.verdict('sat_cross', ['--first-combos=5+']), 'stricter')          # work order 114: a gold cross is a stop (it was a clear-all Light shield: never "no shield")
         self.assertEqual(self.verdict('six', ['--first-combos=6']), 'agree')
         self.assertEqual(self.verdict('flame', ['--clear-all=f', '--first-combos=4+']), 'agree')
         self.assertEqual(self.verdict('flame', ['--first-wave-have=f']), 'LOOSER')

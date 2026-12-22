@@ -5,6 +5,7 @@ import io
 import json
 import re
 import tempfile
+import functools
 import unittest
 from pathlib import Path
 
@@ -21,6 +22,17 @@ import team_profile
 ocr_cache.install()
 HERE = Path(__file__).resolve().parent
 OUTLINE = HERE / 'fixtures' / 'wo90' / 'outline'
+
+
+def without_shape_grey_b(test):
+    """Work order 114: the greyed STRICT shape plate (木法沙) has a template now (shape_grey_b). The tests that pin the path of an UNKNOWN icon with a name read the same frames with
+    that template taken out (defender_eval.without): the path is still there for another icon that no template names."""
+    @functools.wraps(test)
+    def run(*args, **kwargs):
+        import defender_eval
+        with defender_eval.without({'shape_grey_b'}):
+            return test(*args, **kwargs)
+    return run
 
 
 def frame(name):
@@ -163,11 +175,13 @@ class IconPointers(unittest.TestCase):
             self.assertIn('--defender', lines[0])
 
     def test_a_name_decides_over_the_icon(self):
-        lines, entry, ask = dl.next_lines('clear_all:l', '毛倡妓')   # the gold cross reads clear-all; the text says move time
+        lines, entry, ask = dl.next_lines('light_cross', '毛倡妓')   # the gold cross is a stop that names both rules; the name says move time
         self.assertEqual(entry['key'], 'move-time-light')
         self.assertFalse(ask)
         self.assertTrue(any('NOT a clear-all shield' in l for l in lines))
-        self.assertTrue(any(l.startswith('  NOTE the icon points to clear-all-shield') for l in lines))
+        lines, entry, ask = dl.next_lines('first_no:d', '月讀')   # a defender entry named while the icon points to a RULE entry (work order 114: 毛倡妓 is a rule entry now)
+        self.assertEqual(entry['key'], 'tsukuyomi')
+        self.assertTrue(any(l.startswith('  NOTE the icon points to first-no-colour') for l in lines))
 
     def test_the_entry_prints_the_flags_text_ignores_and_lessons(self):
         text = '\n'.join(dl.lines(dl.lookup('米基利')))
@@ -186,6 +200,7 @@ class RecordedFrames(unittest.TestCase):
             self.assertIn('shape-loose', keys)
             self.assertIn('combo-side-mark', keys)
 
+    @without_shape_grey_b
     def test_木法沙_icon_is_unknown_so_the_tool_asks_and_the_name_answers(self):
         for name in ('b6w1', 'b7w1', 'b8w1', 'b9w1'):
             r = defender.read(frame(name))
@@ -206,6 +221,7 @@ class RecordedFrames(unittest.TestCase):
         self.assertTrue(any(l.startswith('DEFENDER_LIST shape-loose') for l in lines))
         self.assertTrue(any(l.startswith('DEFENDER_LIST combo-side-mark') for l in lines))
 
+    @without_shape_grey_b
     def test_status_with_an_unknown_icon_prints_read_defender(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -235,26 +251,30 @@ class MaoIcon(unittest.TestCase):
         out[100:470] = cv2.imread(str(HERE / 'fixtures' / 'wo90' / 'defender' / f'{name}.png'))
         return out
 
-    def test_the_icon_reader_still_reads_the_move_time_defender_as_a_clear_all_shield(self):
-        """The known misreading, pinned: the icon is the gold Light cross and the library knows that cross as 全消光盾 (the user's words of 12-13). It is NOT fixed: no picture feature
-        separates the two rules (see the report of work order 90). The defender list is what corrects it."""
+    def test_the_gold_cross_of_the_move_time_defender_is_a_stop_not_a_clear_all_shield(self):
+        """Work order 114 (was: the known misreading, pinned as clear_all:l). The icon is the gold Light cross and no picture feature separates it from the real 全消光盾 (see the report of work
+        orders 90 and 114): the reader says `light_cross`, a stop with no flag, so a tool never plans --clear-all=l on 毛倡妓. The dialog text names the rule (defender_list.read_dialog)."""
         for name in ('mao-b6w2', 'mao-b10w2'):
             r = defender.read(self.panel(name))
-            self.assertEqual((r.label, r.template), ('clear_all:l', 'cross'), name)
-            self.assertEqual(r.flags, ('--clear-all=l',), name)
+            self.assertEqual((r.label, r.stop, r.flags), ('light_cross', True, ()), name)
+            self.assertIn('毛倡妓', r.why)
 
-    def test_the_list_gives_the_right_rule_for_the_name_and_warns_on_the_icon_alone(self):
+    def test_the_list_gives_the_right_rule_for_the_name_and_both_rules_for_the_icon_alone(self):
         label = defender.read(self.panel('mao-b6w2')).label
         lines, entry, ask = dl.next_lines(label, '毛倡妓')
         self.assertEqual((entry['key'], entry['move']['flags'], ask), ('move-time-light', ['--first-wave-no=l'], False))
         self.assertTrue(any('NOT a clear-all shield' in l for l in lines))
-        self.assertTrue(any('the icon points to clear-all-shield' in l for l in lines))
-        alone, _, _ = dl.next_lines(label)   # the icon alone points to the clear-all rule: its text says to read the wave first
-        self.assertTrue(any('毛倡妓 shows the same gold cross and is NOT a clear-all shield' in l for l in alone))
+        alone, entry, ask = dl.next_lines(label)   # the icon alone points to BOTH rules: the text of the wave decides
+        self.assertFalse(ask)
+        text = '\n'.join(alone)
+        self.assertIn('DEFENDER_LIST clear-all-shield', text)
+        self.assertIn('DEFENDER_LIST move-time-light', text)
+        self.assertIn('毛倡妓 shows the SAME gold cross and is NOT a clear-all shield', text)
 
-    def test_a_real_clear_all_light_wave_of_the_same_towers_does_not_read_as_clear_all(self):
-        """The same cross on 莎塔如帕 (全消光盾, battle 2 wave 2) is `unknown` here (the icon sits a few pixels off the template): the safe answer."""
-        self.assertEqual(defender.read(self.panel('lightshield-b2w2')).kind, 'unknown')
+    def test_a_real_clear_all_light_wave_of_the_same_towers_reads_as_the_same_stop(self):
+        """The same cross on 莎塔如帕 (全消光盾, battle 2 wave 2): it was `unknown` (the icon sits a few pixels off the template of the time); now it is the same stop as 毛倡妓, with both rules named."""
+        r = defender.read(self.panel('lightshield-b2w2'))
+        self.assertEqual((r.label, r.stop), ('light_cross', True))
 
     def test_the_move_time_entry_names_battles_6_to_10(self):
         e = dl.lookup('毛倡妓')

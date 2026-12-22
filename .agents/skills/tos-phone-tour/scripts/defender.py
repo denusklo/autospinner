@@ -17,7 +17,7 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   clear_all       a plate with a flame, a water swirl, a leaf or a gold cross: clear every rune of that colour in the first batch -> --clear-all=f / w / g / l
   first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d / w; the yellow crossed swords
                   (a Light combo in the first batch heals the enemy and is countered, work order 86)  -> --first-wave-no=l
-  convert         an orb with a returning arrow: the enemy converts runes at the first turn (work order 86) -> no flag (informational)
+  convert         an orb stack with a returning arrow: the enemy converts runes at the first turn (work order 86; the colour is NOT in the icon, work order 114) -> no flag (informational)
   sticky          a green splash: runes stick at random places, a touch on one ends the move (work order 86) -> stop (the cells are not read here: --stop-cell)
   shock           a grey stone with a lightning bolt: runes are shocked each turn (work order 86) -> stop (--dissolve-later C,R with --first-wave-no)
   lock            a sword and a leaf: runes are locked (turn.py reads the lock glow on the board itself) -> no flag
@@ -25,6 +25,8 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   start_end       a whirl: start and end cell; the GO and END marks on the board (marks.py, over three captures) give --start / --end   -> no flag here;
                   turn.py stops with plan_handoff:defender_skill:start_end_marks_not_seen when the board shows no GO and END (work order 80)
   time_cut        an hourglass with a red arrow: a shorter move time                -> stop (only turn.py --time-cut-ms N goes on)
+  disguise        a rainbow orb with a red cross (虛偽符石, 黑嘉嘉): the LOOK of the runes is false -> stop with its own reason (work order 114, issue #15)
+  light_cross     the gold cross in a dark plate: the icon of 全消光盾 AND of 毛倡妓, the same picture -> stop; the dialog text decides (work order 114)
   unknown         anything else, an icon that is covered by an effect or a number, a look-alike, no CD label -> stop
 
 GREYED ICONS (work order 86). A skill that the team ignores is drawn greyed (dim, no colour; the title in the skill dialog too). A greyed icon is read by a
@@ -95,7 +97,7 @@ GREY_BOX = (8, 10, 34, 38)   # work order 86: the icon box of a slot picture (x0
 GREY_V = 30                  # ... the 90th percentile of the brightness in that box may be at most this much above the greyed template's (recorded: greyed 115-150, bright icons 220-250)
 GREY_ACCEPT = 0.75           # a greyed template is faint (its icon has little contrast), so it needs a better shape score than ACCEPT (recorded: other frames 0.18-0.42, the same icon on another backdrop 0.9+)
 GREY_VIVID = 0.06            # ... and the share of vivid pixels (saturation over 150, brightness over 120) at most this much above the template's
-KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock')   # work order 80: start_end is no stop any more (the marks of the board decide)
+KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock', 'disguise', 'light_cross')   # work order 80: start_end is no stop any more (the marks of the board decide)
 COLOURS = 'wfgldh'
 ALL_COLOURS = 'w,f,g,l,d'
 
@@ -430,7 +432,11 @@ def _plain_reading(entry, score, rival, ident):
     if kind == 'shock':
         return Reading(kind, '', (), score, rival, ident, why='runes are shocked each turn: read the shocked cell and play --dissolve-later C,R with --first-wave-no X (turn.py --dissolve-later)')
     if kind == 'convert':
-        return Reading(kind, param, (), score, rival, ident, why='the enemy converts runes at the first turn: no rule for the move')
+        return Reading(kind, param, (), score, rival, ident, why='the enemy converts runes at the first turn: no rule for the move (the colour is not in this icon: the second icon and the text say it)')
+    if kind == 'disguise':
+        return Reading(kind, '', (), score, rival, ident, why='虛偽符石: the LOOK of the runes is false (the true colour stays), so no plan on colours can be trusted: a cast (the list entry disguise-runes), not a plan')
+    if kind == 'light_cross':
+        return Reading(kind, '', (), score, rival, ident, why='the gold cross is the icon of 全消光盾 (clear all Light in the first batch) AND of 毛倡妓 (every Light rune cleared cuts the next move time): the picture cannot tell them apart, read the dialog text')
     return Reading(kind, '', (), score, rival, ident, why=entry.get('param', ''))
 
 
@@ -472,7 +478,10 @@ def read_slot(frame):
         return _from_entry(best[3], best[0], rival_score, best[2])
     shape = max(ranked, key=lambda t: t[6])
     if shape[6] >= ACCEPT and shape[0] < ACCEPT:
-        return Reading('unknown', '', (), shape[6], rival_score, shape[2], why=f'the marker of {shape[2]} but not its number (digit overlap {shape[4]:.2f}): a number that no template has')
+        # work order 114: a GREYED (faint) template with a shape score between ACCEPT and GREY_ACCEPT is lowered to DEMOTED too and has no digit overlap (it crashed here on `None`)
+        why = (f'the marker of {shape[2]} but not its number (digit overlap {shape[4]:.2f}): a number that no template has' if shape[4] is not None
+               else f'the faint template {shape[2]} (shape score {shape[6]:.2f}) is below its limit {GREY_ACCEPT}: not named')
+        return Reading('unknown', '', (), shape[6], rival_score, shape[2], why=why)
     ratio, structure, washed, warm = quiet(frame, x)
     if best[0] < NONE_MAX and ratio <= QUIET_RATIO and structure <= QUIET_MEAN and washed < WASHED and warm >= WARM_MIN:
         return Reading('none', '', (), best[0], rival_score, why='empty slot: positive test (clean backdrop, no icon, no flash)', confirm=True)
@@ -598,7 +607,7 @@ def read(frame):
         # The kind is time_cut (a stop unless the run types --time-cut-ms); the flags of the icon under the label and of the other marks stay with it.
         # Review 80 round 2 (N1): the kind `time_cut` must not hide the kind of the icon under the label. A puzzle plate stays a stop of its own (`puzzle`, with the
         # labels of the marks); start/end and lock are checked by turn.py on the KIND, so beside an hourglass mark they are refused (`unknown`): a simple strict stop.
-        if slot.kind == 'puzzle':
+        if slot.kind in ('puzzle', 'disguise', 'light_cross'):   # work order 114: the reason of the disguise (and of the gold cross) must not be replaced by the time cut
             slot.marks = tuple(label for m in marks for label in m.marks)
             slot.why = (slot.why + '; ' if slot.why else '') + 'hourglass side mark: ' + slot.marks[0]
             return slot

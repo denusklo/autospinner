@@ -1,0 +1,92 @@
+{
+ "shape_strict": {
+  "source": "phone/screenshots/arena-1215/b6/w1-e.png",
+  "key": "shape-strict"
+ },
+ "move_time": {
+  "source": "phone/screenshots/arena-1215/b6/w2-e.png",
+  "key": "move-time-light"
+ },
+ "first_no_light": {
+  "source": "phone/screenshots/arena-1215/b6/w3-e.png",
+  "key": "first-no-colour"
+ },
+ "clear_all_wood": {
+  "source": "phone/screenshots/arena-1215/b6/w4-e.png",
+  "key": "clear-all-shield"
+ },
+ "accumulate_wood": {
+  "source": "phone/screenshots/arena-1215/b6/w5-e.png",
+  "key": "n-rune-shield"
+ },
+ "accumulate_light_long_title": {
+  "source": "phone/screenshots/arena-1215/b1/w1-e.png",
+  "key": "n-rune-shield"
+ },
+ "clear_all_light": {
+  "source": "phone/screenshots/arena-1215/b1/w2-e.png",
+  "key": "clear-all-shield"
+ },
+ "shock_first_no": {
+  "source": "phone/screenshots/arena-1215/b1/w3-e.png",
+  "key": "shock-first-no"
+ },
+ "fixed_combo": {
+  "source": "phone/screenshots/arena-1215/b1/w4-e.png",
+  "key": "fixed-combo-shield"
+ },
+ "weathering": {
+  "source": "phone/screenshots/arena-1215/b1/w5-e.png",
+  "key": "weathering"
+ },
+ "side_mark": {
+  "source": "phone/screenshots/arena-1215/b3/w1-e.png",
+  "key": "combo-side-mark"
+ },
+ "shape_loose": {
+  "source": "phone/screenshots/arena-1215/b3/w2-e.png",
+  "key": "shape-loose"
+ },
+ "after_death_time": {
+  "source": "phone/screenshots/arena-1215/b3/w3-e.png",
+  "key": null
+ },
+ "fire_blocked": {
+  "source": "phone/screenshots/arena-1215/b3/w4-e.png",
+  "key": null
+ },
+ "four_colour": {
+  "source": "phone/screenshots/arena-1215/b3/w5-e.png",
+  "key": "n-colour-shield"
+ },
+ "three_runes": {
+  "source": "phone/screenshots/arena-1215/b5/w1-e.png",
+  "key": null
+ },
+ "disguise": {
+  "source": "phone/screenshots/arena-1215/b5/w5-e.png",
+  "key": "disguise-runes"
+ },
+ "tsukuyomi": {
+  "source": "phone/screenshots/arena-1215/b5/w5n-e.png",
+  "key": "tsukuyomi"
+ },
+ "combo_shield_8": {
+  "source": "phone/screenshots/arena-1215/b5/w6-e.png",
+  "key": "combo-shield-8"
+ },
+ "accumulate_light": {
+  "source": "phone/screenshots/arena-1215/b5/w2-e.png",
+  "key": "n-rune-shield"
+ },
+ "none_battle_a": {
+  "source": "phone/screenshots/arena-1215/b6/w1-x.png",
+  "key": null,
+  "panel": false
+ },
+ "none_battle_b": {
+  "source": "phone/screenshots/arena-1215/b3/w3-x.png",
+  "key": null,
+  "panel": false
+ }
+}

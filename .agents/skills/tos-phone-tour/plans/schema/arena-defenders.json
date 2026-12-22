@@ -96,6 +96,50 @@
       },
       "minItems": 0
      },
+     "dialog": {
+      "type": "object",
+      "properties": {
+       "match": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+         },
+         "minItems": 1
+        },
+        "minItems": 1
+       },
+       "not": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,399}$"
+        },
+        "minItems": 0
+       },
+       "max_chars": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 400
+       },
+       "frames": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[^\\s\\x00-\\x1f][^\\x00-\\x1f]{0,1999}$"
+        },
+        "minItems": 1
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "match",
+       "max_chars",
+       "frames"
+      ]
+     },
      "shape_variant": {
       "type": "string",
       "enum": [

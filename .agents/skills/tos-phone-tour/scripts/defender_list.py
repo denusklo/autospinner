@@ -4,6 +4,7 @@
   defender_list.py list              the keys, the names and the route of every entry
   defender_list.py show NAME         one entry as the operator instruction (NAME = a key or any name of the entry, spaces and dots ignored)
   defender_list.py icon LABEL        the entries that an icon label of defender.py (`puzzle`, `clear_all:l`, `puzzle+combo_floor:6@side`) points to
+  defender_list.py dialog IMAGE      read a saved long-press dialog (1080x2340 capture) with the OCR and name the entry (work order 114, issue #21); no device, no input
 
 `status.py`, `turn.py` and `spin.sh` print the entry of the defender they recognise as the next instruction (`--defender NAME` names it; an icon points to
 the rule entries). A defender that the list cannot name prints READ_DEFENDER: long-press the enemy, read the text, name it with --defender NAME or say
@@ -38,7 +39,11 @@ RULE_TEXT = obj(dict(text=LONG, source=TEXT, reading=READING))
 MOVE = obj(dict(route=dict(type='string', enum=ROUTES), flags=arr(FLAG), status=STATUS, instruction=LONG, evidence=arr(LONG)))
 IGNORE = obj(dict(item=TEXT, profile_key={'type': ['string', 'null'], 'pattern': '^[a-z0-9][a-z0-9-]{0,39}$'}, status=IGNORE_STATUS, evidence=arr(LONG)))
 HAND = obj(dict(case=LONG, why=LONG))
-ENTRY = obj(dict(key=KEY, kind=dict(type='string', enum=['defender', 'rule']), names=arr(TEXT, 1), rule_text=arr(RULE_TEXT, 1), icons=arr(TEXT),
+# Work order 114: how the long-press dialog text names the entry (read_dialog). `match`: alternatives; an alternative is a list of text pieces that must ALL be in the body of the dialog
+# (after ocr.normalize, edit tolerance of ocr.contains); `not`: pieces that must NOT be in it; `max_chars`: the longest body (normalized) of a recorded dialog of this entry, times 1.35: a
+# longer body holds a second rule that this entry does not explain (the dialog is then not named); `frames`: the recorded dialogs the rule was made from and checked against.
+DIALOG = obj({'match': arr(arr(TEXT, 1), 1), 'not': arr(TEXT), 'max_chars': num(10, 400), 'frames': arr(LONG, 1)}, ['match', 'max_chars', 'frames'])
+ENTRY = obj(dict(key=KEY, kind=dict(type='string', enum=['defender', 'rule']), names=arr(TEXT, 1), rule_text=arr(RULE_TEXT, 1), icons=arr(TEXT), dialog=DIALOG,
                  shape_variant=dict(type='string', enum=['loose', 'strict']), move=MOVE, ignores=arr(IGNORE), hand_off=arr(HAND), lessons=arr(LONG)),
                 ['key', 'kind', 'names', 'rule_text', 'icons', 'move', 'ignores', 'hand_off', 'lessons'])
 SCHEMA = obj(dict(version=dict(type='integer', enum=[1]), id=dict(type='string', enum=['arena-defenders']), team=string(r'[a-z0-9][a-z0-9-]{0,47}'), name=TEXT,
@@ -246,6 +251,163 @@ def ignore_of(e, key):
     return next((ig for ig in e['ignores'] if ig['profile_key'] == key), None)
 
 
+# ---- the long-press dialog (work order 114, issue #21) ------------------------------------------------------------------------------------
+# A long press on the defender opens a dark panel with the name (title), the attack and defence numbers, and the skill text. The reader below cuts the panel out of a 1080x2340 capture,
+# reads it with the OCR (ocr.read_image; the OCR cache replays a recorded crop) and names the entry of the list by the TITLE (a name of an entry) and by the TEXT (the `dialog` rule of an
+# entry). It reads only: the long press itself is an input (design review) and is not made here. A dialog that no entry explains is `unlisted` (never the nearest entry); a title and a
+# text that name different entries, or a text that is longer than the entry explains, are `ambiguous`; a picture that is no defender dialog is refused.
+DIALOG_REGION = (110, 985, 970, 1700)   # x1, y1, x2, y2 of the 1080x2340 capture: the title, the stat row and the text, 12 lines (米基利's has 8; not the top bar, not the board)
+TITLE_ROWS = 135                         # rows of the crop above this are the title (one or two lines) and the stat row; the skill text starts below (recorded: stat row at 98-104, text from 185)
+PANEL_BAND = (155, 700, 40, 820)         # rows and columns of the crop where the panel is plain dark (text pixels are few)
+PANEL_DARK = 0.65                        # share of dark pixels (brightness below 70) in that band: recorded dialogs 0.84 to 0.99, the same region of a battle frame 0.0 to 0.41
+TITLE_INK = 300                          # bright coloured pixels (saturation over 90, brightness over 170) in the title rows: the title text (recorded dialogs 1,500 to 5,000)
+NUMBER = re.compile(r'^\d{1,3}(,\d{3})+$')
+
+
+class DialogReading:
+    """What the dialog says. IS_DEFENDER: the picture is a defender dialog (dark panel, coloured title, and a stat row or a listed text). ENTRY: the entry that it names, else None.
+    BASIS: `name` (the title), `text` (the rule text), `name+text`, `unlisted` (a defender dialog that no entry explains), `ambiguous`, `partial` (the text is longer than the entry explains),
+    `refused` (no defender dialog). CANDIDATES: the keys that fit; ALSO: the rule entries that the text fits besides a named defender. TITLE and BODY: the OCR text."""
+
+    def __init__(self, is_defender, basis, title='', body='', entry=None, candidates=(), also=(), why='', numbers=False):
+        self.is_defender, self.basis, self.title, self.body, self.entry = is_defender, basis, title, body, entry
+        self.candidates, self.also, self.why, self.numbers = tuple(candidates), tuple(also), why, numbers
+
+    @property
+    def key(self):
+        return self.entry['key'] if self.entry else None
+
+    def line(self):
+        head = f'DEFENDER_DIALOG {self.key}' if self.entry else f'DEFENDER_DIALOG {self.basis}'
+        extra = (f' also: {", ".join(self.also)}' if self.also else '') + (f' candidates: {", ".join(self.candidates)}' if self.candidates and not self.entry else '')
+        return f'{head} (basis {self.basis}; title {self.title!r}){extra}' + (f' [{self.why}]' if self.why else '')
+
+    def as_dict(self):
+        return dict(is_defender=self.is_defender, basis=self.basis, key=self.key, title=self.title, candidates=list(self.candidates), also=list(self.also), why=self.why)
+
+
+def _panel_ok(crop):
+    """(dark share of the panel band, ink pixels of the title rows) of a dialog crop."""
+    import cv2
+    r0, r1, c0, c1 = PANEL_BAND
+    band = crop[r0:r1, c0:c1]
+    dark = float((band.max(axis=2) < 70).mean()) if band.size else 0.0
+    hsv = cv2.cvtColor(crop[:TITLE_ROWS], cv2.COLOR_BGR2HSV)
+    ink = int(((hsv[..., 1] > 90) & (hsv[..., 2] > 170)).sum())
+    return dark, ink
+
+
+def _rows(boxes):
+    """The boxes (text, x, y) in reading order: grouped into rows of boxes whose tops are within 22 px, each row left to right."""
+    out, row = [], []
+    for item in sorted(boxes, key=lambda b: (b[2], b[1])):
+        if row and item[2] - row[0][2] > 22:
+            out += sorted(row, key=lambda b: b[1])
+            row = []
+        row.append(item)
+    return out + sorted(row, key=lambda b: b[1])
+
+
+def _norm(text):
+    import ocr
+    return ocr.normalize(text)
+
+
+EXACT_UP_TO = 6   # a piece of this many characters or fewer must be in the text exactly: the edit tolerance of ocr.contains (one error from five characters on) read 「同時消除水、」 as 「同時消除五」
+
+
+def _found(haystack, piece):
+    import ocr
+    p = _norm(piece)
+    return p in haystack if len(p) <= EXACT_UP_TO else ocr.contains(haystack, p)
+
+
+def rule_matches(e, body):
+    """True when the `dialog` rule of entry E fits BODY (normalized text)."""
+    d = e.get('dialog')
+    if not d:
+        return False
+    if any(_norm(n) in body for n in d.get('not', [])):
+        return False
+    return any(all(_found(body, piece) for piece in alt) for alt in d['match'])
+
+
+def name_in(e, title):
+    """True when a name of entry E (two or more characters) is in TITLE (normalized, edit tolerance of ocr.contains)."""
+    return any(len(_norm(n)) >= 2 and _found(title, n) for n in [*e['names']])
+
+
+def name_dialog(title, body, numbers=False, structure=True, data=None):
+    """The pure text step: TITLE and BODY are the OCR text of the dialog (raw), NUMBERS says that a stat row was read, STRUCTURE that the pixels show a dark panel with a coloured title.
+    Returns a DialogReading. No OCR here: a test can pass the text of any recorded dialog."""
+    data = data or current()
+    t, b = _norm(title), _norm(body)
+    if not structure:
+        return DialogReading(False, 'refused', title, body, why='the picture shows no dark panel with a coloured title: not a defender dialog')
+    named = [e for e in data['entries'] if name_in(e, t)]
+    texts = [e for e in data['entries'] if rule_matches(e, b)]
+    if not numbers and not texts and not named:
+        return DialogReading(False, 'refused', title, body, why='no stat row and no entry that the title or the text names: not read as a defender dialog')
+    named_defenders = [e for e in named if e['kind'] == 'defender']
+    entry, basis, candidates, also = None, None, [], []
+    if len(named_defenders) == 1:
+        entry, basis = named_defenders[0], 'name+text' if named_defenders[0] in texts else 'name'
+        also = [e['key'] for e in texts if e is not entry]
+    elif len(named_defenders) > 1:
+        candidates = [e['key'] for e in named_defenders]
+    elif named and texts:
+        both = [e for e in named if e in texts]
+        if len(both) == 1:
+            entry, basis = both[0], 'name+text'
+        else:
+            candidates = sorted({e['key'] for e in named} | {e['key'] for e in texts})
+    elif texts:
+        if len(texts) == 1:
+            entry, basis = texts[0], 'text'
+        else:
+            candidates = [e['key'] for e in texts]
+    elif named:
+        if len(named) == 1:
+            entry, basis = named[0], 'name'
+        else:
+            candidates = [e['key'] for e in named]
+    if entry is None and candidates:
+        return DialogReading(True, 'ambiguous', title, body, candidates=candidates, numbers=numbers,
+                             why='the title and the text fit more than one entry (or different ones): the operator decides')
+    if entry is None:
+        return DialogReading(True, 'unlisted', title, body, numbers=numbers, why='no entry of the list explains this dialog: read it, play it, name it with --defender unlisted and add it to the list')
+    limit = (entry.get('dialog') or {}).get('max_chars')
+    if limit and len(b) > limit:
+        return DialogReading(True, 'partial', title, body, candidates=[entry['key']], numbers=numbers,
+                             why=f'the text has {len(b)} characters, the recorded text of {entry["key"]} at most {limit}: a second rule that the entry does not explain')
+    return DialogReading(True, basis, title, body, entry=entry, also=also, numbers=numbers)
+
+
+def read_panel(crop, data=None):
+    """Read the dialog crop (the DIALOG_REGION of a capture: a BGR array of 860x715) with the OCR and name the entry. A crop of another size is refused."""
+    import ocr
+    w, h = DIALOG_REGION[2] - DIALOG_REGION[0], DIALOG_REGION[3] - DIALOG_REGION[1]
+    if getattr(crop, 'shape', None) != (h, w, 3):
+        return DialogReading(False, 'refused', why=f'the dialog crop must be {w}x{h} pixels (BGR)')
+    dark, ink = _panel_ok(crop)
+    structure = dark >= PANEL_DARK and ink >= TITLE_INK
+    if not structure:   # no model call for a picture that has no panel
+        return DialogReading(False, 'refused', why=f'no dark panel with a coloured title (dark {dark:.2f}, title ink {ink}): not a defender dialog')
+    boxes = [(b['text'], min(p[0] for p in b['box']), min(p[1] for p in b['box'])) for b in ocr.read_image(crop)]
+    head = _rows([b for b in boxes if b[2] < TITLE_ROWS and not NUMBER.match(b[0].strip())])
+    numbers = any(b[2] < TITLE_ROWS and NUMBER.match(b[0].strip()) for b in boxes)
+    body = _rows([b for b in boxes if b[2] >= TITLE_ROWS])
+    return name_dialog(''.join(b[0] for b in head), ''.join(b[0] for b in body), numbers, True, data)
+
+
+def read_dialog(frame, data=None):
+    """Read the long-press dialog on a 1080x2340 capture (BGR array). Never raises for a picture that is not a dialog: the reading says `refused`."""
+    if getattr(frame, 'shape', None) != (2340, 1080, 3):
+        return DialogReading(False, 'refused', why='a 1080x2340 capture is needed')
+    x1, y1, x2, y2 = DIALOG_REGION
+    return read_panel(frame[y1:y2, x1:x2], data)
+
+
 def say(text):
     sys.stdout.reconfigure(encoding='utf-8')
     print(text)
@@ -253,12 +415,13 @@ def say(text):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    p.add_argument('command', nargs='?', choices=['list', 'show', 'icon'])
+    p.add_argument('command', nargs='?', choices=['list', 'show', 'icon', 'dialog'])
     p.add_argument('argument', nargs='?')
     p.add_argument('files', nargs='*', type=Path)
     p.add_argument('--schema', action='store_true', help='print the JSON Schema')
     a = p.parse_args(argv)
-    sys.stdout.reconfigure(encoding='utf-8')
+    if hasattr(sys.stdout, 'reconfigure'):   # work order 114: a test redirects stdout to a StringIO
+        sys.stdout.reconfigure(encoding='utf-8')
     if a.schema:
         print(json.dumps(dict(SCHEMA, **{'$schema': 'https://json-schema.org/draft/2020-12/schema'}), ensure_ascii=False, indent=1))
         return 0
@@ -291,6 +454,20 @@ def main(argv=None):
             return 2
         print('\n'.join(lines(e)))
         return 0
+    if a.command == 'dialog':
+        import cv2
+        import numpy as np
+        frame = cv2.imdecode(np.fromfile(a.argument, np.uint8), cv2.IMREAD_COLOR)
+        if frame is None:
+            print(f'cannot decode the image {a.argument!r}')
+            return 2
+        got = read_dialog(frame, data)
+        print(got.line())
+        if got.entry:
+            print('\n'.join(lines(got.entry)))
+        elif got.is_defender:
+            print(f'  TEXT (ocr): {got.body}')
+        return 0 if got.entry else 2
     found = by_icon(a.argument, data)
     print('\n'.join(l for e in found for l in lines(e, short=True)) if found else read_text(f'no entry of the list is found by the icon {a.argument}'))
     return 0 if found else 2

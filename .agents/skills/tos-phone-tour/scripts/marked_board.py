@@ -13,7 +13,7 @@ comparison that covers what does not animate:
      changes 2,500 to 6,000 pixels of the cell and fails the first test; one that the sparks hide in part still fails the second or the exact comparison of the far side of the cell.
   3. The two MARK CELLS are no part of the pixel comparison (the tag and the sparks are on them). They are judged by their MARKS: the live capture must show the GO tag at the planned
      GO cell and the END sparks at the planned END cell (marks.find_go, marks.find_end: the same tests as the gate), and the colour under each mark, read on the live capture with the
-     SAME reader as on the planning capture (GO: marks.base_colour with the tag, else the hue vote; END: marks.end_colour), must be the colour that the planning capture read. A rune that
+     SAME reader as on the planning capture (GO: marks.go_colour (the median hue outside the tag, the hue vote, the ring); END: marks.end_colour), must be the colour that the planning capture read. A rune that
      was swapped under a mark between the captures fails here. A mark colour that the live capture cannot read refuses: capture again.
 
 `check` returns None (the board is the same as far as this comparison can tell) or ONE line that names what differs. No device, no clock, no disk.
@@ -52,8 +52,7 @@ def go_end_only(marked, shocked=()):
 def colour_under(frame, kind, cell):
     """The colour name under the mark, read as turn.mark_info reads it on the planning capture: GO: the median hue outside the tag, else the hue vote; END: the vote with the sparks painted out, then the symbol."""
     if kind == 'go':
-        name = marks.base_colour(frame, *cell, tag=True)
-        return name if name is not None else marks.read_cell(frame, *cell)[0]
+        return marks.go_colour(frame, cell)[0]   # median hue, else hue vote, else (work order 110) the ring: the same reading as turn.mark_info
     return marks.end_colour(frame, cell)[0]
 
 

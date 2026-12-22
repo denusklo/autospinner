@@ -929,6 +929,48 @@ def soft_masks(soft):
 SPILL_DEPTH = 45        # pixels (90x90 cell): how far the burst of a GO tag and the sparks of an END mark reach into a neighbour
 SPILL_MAX = 450         # more new pixels of the spill colours than this in the strip are no spill (a real glow or a blob is not excused); recorded: 73 to 335 strong pixels in the strip, all of them in the colours of the mark
 SPILL_KINDS = ('go', 'end')
+# Work order 110 (issues #10, #9, #40): the colour mask above fails where the rune has the colour of the sparks (a Water or Wood gem under the green burst of GO, a Dark or Heart gem under the red
+# sparks of END: `theirs` then covers the whole rune and nothing is excused; 17 of 88 recorded GO/END references stopped at a neighbour for this reason). A spark is a thin SLIVER of ADDED LIGHT: a
+# connected patch of strong differences (against the exemplar of the label) in the facing strip, at most SLIVER_AREA pixels, at most SLIVER_WIDTH wide (the short side of its rotated box), whose
+# pixels are BRIGHTER than the exemplar in every channel (an overlay of light never darkens: no channel below -SLIVER_DARKER) by at least SLIVER_ADDED in one channel, and whose light is the light of
+# the mark (END: red dominates the added light, or the pixels are red, orange or yellow; GO: green dominates, or the pixels are lime, green or cyan). It does not depend on what colour the rune is. A
+# defect is no sliver: a blob, a wide patch, a patch that darkens or changes the rune, a patch outside the facing strip stays a difference; the total is capped (SPILL_MAX) and the limits of the
+# cell rule still apply to everything that is left.
+SLIVER_AREA = 260
+SLIVER_WIDTH = 12
+SLIVER_ADDED = 100
+SLIVER_DARKER = 40
+
+
+def spark_light(cell, example, body, kind):
+    """True when the pixels BODY (boolean 90x90) of CELL are the light of a spark of KIND on the EXAMPLE of the rune (see SLIVER_ADDED)."""
+    delta = (cell.astype(int) - example.astype(int))[body].mean(0)   # B, G, R
+    if delta.min() < -SLIVER_DARKER or delta.max() < SLIVER_ADDED:
+        return False
+    hue = int(np.median(cv2.cvtColor(cell, cv2.COLOR_BGR2HSV)[..., 0][body]))
+    if kind == 'go':
+        return bool(delta[1] >= max(delta[0], delta[2]) - 20 or 30 <= hue <= 100)
+    return bool(delta[2] >= max(delta[0], delta[1]) - 20 or hue <= 35 or hue >= 150)
+
+
+def spark_slivers(cell, example, strip, kind):
+    """Boolean 90x90: the spark slivers of CELL (see SLIVER_AREA) in the facing STRIP, judged against the EXAMPLE of the rune: patches of strong differences that are thin, small and the added light of KIND."""
+    strong = (cell_difference(cell, example) > CELL_STRONG) & strip
+    out = np.zeros((90, 90), bool)
+    if not strong.any():
+        return out
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(strong.astype(np.uint8), connectivity=8)
+    for i in range(1, count):
+        area = int(stats[i, cv2.CC_STAT_AREA])
+        if area > SLIVER_AREA:
+            continue
+        body = labels == i
+        ys, xs = np.nonzero(body)
+        (_, _), (rw, rh), _ = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
+        if min(rw, rh) > SLIVER_WIDTH or not spark_light(cell, example, body, kind):
+            continue
+        out |= body
+    return out
 
 
 def spill_palette(cell, kind):
@@ -940,12 +982,15 @@ def spill_palette(cell, kind):
     return (((h <= 25) | (h >= 165)) & (s >= 110) & (v >= 150)) | white
 
 
-def spill_masks(spill):
+def spill_masks(spill, left_out=None):
     """Work order 80 (the start/end shield 始終盾): {cell: mask function} for the neighbours (8 directions) of the GO and END cells. SPILL is {(x, y): `go` | `end`}.
     The GO burst and the END sparks reach over the edge into the next cell (sat-1212 battle 2 wave 5: 5,1 and 1,2; battle 3 wave 3: 1,0; battle 5 wave 5: 2,0)
     and move every frame, so a user answer for such a cell never fits twice. In the strip of the neighbour that faces the mark (SPILL_DEPTH pixels, a corner
     square for a diagonal neighbour) the pixels in the colours of that mark that the exemplar of the rune does not have at the same place are not compared:
-    the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt."""
+    the rest of the cell is judged as usual, and a strip with more than SPILL_MAX such pixels (a glow, a blob) is not excused. A GO or END cell itself is exempt.
+    Work order 110: the colour mask excuses nothing where the rune has the colour of the sparks, so the strip also leaves out the spark SLIVERS (spark_slivers: thin, small patches of added light in the
+    colour of the mark, found against the exemplar of the rune, whatever its colour), up to SPILL_MAX pixels. Everything else in the cell is judged as before.
+    LEFT_OUT (work order 110 round 2, review Low): a dict that the masks fill with {cell: sliver pixels left out} so that the caller can log which neighbour needed the new rule."""
     parts = {}
     for (sx, sy), kind in spill.items():
         for dx in (-1, 0, 1):
@@ -959,7 +1004,7 @@ def spill_masks(spill):
                     parts.setdefault((nx, ny), []).append((strip, kind))
     out = {}
     for cell, items in parts.items():
-        def make(items=items):
+        def make(items=items, where=cell):
             def fn(frame_cell, example):
                 found = np.zeros((90, 90), bool)
                 for strip, kind in items:
@@ -968,6 +1013,11 @@ def spill_masks(spill):
                     new = mine & ~theirs
                     if int(new.sum()) <= SPILL_MAX:
                         found |= new
+                    slivers = spark_slivers(frame_cell, example, strip, kind)   # work order 110: thin patches in the colours of the mark, whatever the colour of the rune
+                    if int(slivers.sum()) <= SPILL_MAX:
+                        found |= slivers
+                        if left_out is not None and int(slivers.sum()):
+                            left_out[where] = left_out.get(where, 0) + int(slivers.sum())
                 return cv2.dilate(found.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
             return fn
         out[cell] = make()
@@ -987,17 +1037,29 @@ def spill_of(marked):
     return {route[0]: 'go', route[1]: 'end'} if route else {}
 
 
-def reader_flags(framed, exempt, soft):
+def reader_flags(framed, exempt, soft, spill=None, labels=None, notes=None):
     """The cells that autospin's reader flags, without the exempt cells; a soft iced cell is not flagged for the `+` that the reader reads from ice (`Fire+`),
-    every other flag on a soft cell stays (thorn, curse, weathered ...)."""
+    every other flag on a soft cell stays (thorn, curse, weathered ...).
+    Work order 110: with SPILL (the GO and END cells, see spill_of) and LABELS (the plan's colour of each of the 30 cells) a cell next to END that the reader flags with a lone `$` (`Light$`: the
+    fire-hazard test counts the red pixels of the END sparks) is not flagged when special_cells.end_spill_explained proves that it is only the sparks (an END spark has its centre in the cell, the
+    cell has no red outside the sparks, read with the sparks painted out its colour is confident) AND that colour is the plan's colour of the cell. The order 96 rule for the solver and the gate, now
+    also for the cell check of the planning side (before, the solver played the cell as Light and this check stopped on the same flag). One line per such cell goes to NOTES."""
     import special_cells
-    out = set()
+    out, listed = set(), []
     for x, y, label in special_cells.inspect(framed) or []:
+        listed.append((x, y, label))
         if (x, y) in exempt:
             continue
         if soft.get((x, y)) in ('iced', 'both') and re.fullmatch(r'[A-Za-z]+\+', label):
             continue
         out.add((x, y))
+    end = next((c for c, kind in (spill or {}).items() if kind == 'end'), None)
+    if end is not None and labels is not None and out:
+        for cell, (colour, share) in special_cells.end_spill_explained(framed, end, [c for c in listed if (c[0], c[1]) in out]).items():
+            if labels[cell[1] * 6 + cell[0]] == colour:
+                out.discard(cell)
+                if notes is not None:
+                    notes.append(f'cell {cell[0]},{cell[1]} {colour}: the reader flag is the END sparks spilling over from {end[0]},{end[1]}; read with the sparks painted out it is {colour} (vote {share:.2f}), the plan colour')
     return out
 
 
@@ -1018,7 +1080,8 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     """
     soft = dict(soft or {})
     masks = soft_masks(soft)
-    spills = spill_masks(spill or {})   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
+    left_out = {}   # {cell: spark sliver pixels that the rule of work order 110 left out}, for the log line of rule a
+    spills = spill_masks(spill or {}, left_out)   # work order 80: the burst and the sparks of a GO / END cell over the edge of its neighbours
     cells = tiles(board)
     inexact = [i for i, (cell, label) in enumerate(zip(cells, labels, strict=True))
                if (i % 6, i // 6) not in exempt
@@ -1040,11 +1103,13 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
                 whole_board or edge_line_ok(cells[i], label, gallery, bottom=row == 4, shimmer=len(inexact) >= CELL_SHIMMER_MIN, mask=mask)):
             if flagged is None:
                 try:
-                    flagged = reader_flags(framed, exempt, soft)   # the reader misreads a mark: marks.py explained it
+                    flagged = reader_flags(framed, exempt, soft, spill, labels, notes)   # the reader misreads a mark: marks.py explained it
                 except special_cells.Refused as e:
                     raise Stop(f'unknown_or_special_cell:{where}: {e}') from e
             if (col, row) not in flagged:
-                notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)')
+                slivers = left_out.get((col, row))
+                notes.append(f'cell {where} {label}: not pixel-identical, accepted by rule a (tolerant match, reader sees an ordinary cell)'
+                             + (f'; {slivers} spark sliver pixels of the GO/END mark were left out (work order 110)' if slivers else ''))
                 continue
         if answers is None:
             import board_answers
@@ -1081,7 +1146,7 @@ def ordinary(board, labels, gallery, exempt=(), *, answers=None, now=None, revie
     # A cell that the reader flags and no answer or enhanced rule explained keeps the stop (a flagged exact cell too).
     if flagged is None:   # every inexact cell was explained by an answer or the enhanced rule: the reader still must agree
         try:
-            flagged = reader_flags(framed, exempt, soft)
+            flagged = reader_flags(framed, exempt, soft, spill, labels, notes)
         except special_cells.Refused as e:
             raise Stop(f'unknown_or_special_cell:{inexact[0]%6},{inexact[0]//6}: {e}') from e
     left = sorted(flagged - covered, key=lambda c: (c[1], c[0]))
@@ -1518,9 +1583,13 @@ def mark_info(frame, user_flags=(), more=None):
     if found.go or found.end:
         if not (found.go and found.end):
             raise Stop('go_mark_without_end_mark' if found.go else 'end_mark_without_go_mark')
-        go_name = marks.base_colour(frame, *found.go, tag=True, skull=found.go in found.skulls)
-        if go_name is None:
-            go_name = marks.read_cell(frame, *found.go)[0]   # work order 96: the hue vote of the rune around the tag (m400: Water 0.94)
+        go_name, go_how = marks.go_colour(frame, found.go, skull=found.go in found.skulls)   # the median hue outside the tag, else the hue vote of the rune around the tag (work order 96, m400: Water 0.94), else (work order 110) the ring
+        if go_how == 'ring':
+            # Work order 110: a colour that only the ring names (a pale enhanced Heart under GO) is asked on the further captures too: every one must show the GO tag at this cell and the same colour, else the
+            # colour stays unread (mark_colour_unreadable). Without further captures (more is None) nothing confirms it.
+            extra = more() if more is not None else []
+            if not extra or any(marks.find_go(other) != found.go or marks.go_colour(other, found.go)[0] != go_name for other in extra):
+                go_name = None
         put(found.go, go_name)
         put(found.end, marks.end_colour(frame, found.end, skull=found.end in found.skulls)[0])   # work order 96, round 3: the vote with the sparks painted out first (the sparks pull the median hue), then the SYMBOL of the rune. OPENED refusal: END on a pale enhanced rune no longer stops here (before round 2: mark_colour_unreadable); the symbol alone names it, no typed board and no PreTouch behind it in this loop. Phone evidence: the hand send of 12-17 (yz-1217 w4g, see REPORT 'round 3').
         flags += [f'--start={found.go[0]},{found.go[1]}', f'--end={found.end[0]},{found.end[1]}']

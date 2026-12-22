@@ -86,7 +86,7 @@ def named_defender(name):
 
 
 def start_end_marks(frame, options, adb, start_end_named=False):
-    """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾); the gate before the touch then refuses it (review 80 round 1: the boards of two captures are never identical). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
+    """Work order 80: spin.sh reads and PLANS a start/end wave (始終盾). Work order 108 replaced the exact comparison before the touch (review 80 round 1: the boards of two captures are never identical) by marked_board.check; work order 110 closed the planning stops at the neighbours of the marks and at a pale Heart under GO (replay-proven only, see replay110.py). When the frame shows a GO tag, the marks are read over three captures (turn.mark_info:
     a mark seen in any capture counts, GO and END each at least once, never in two places) and the flags --start and --end (and the cells under the marks)
     come from them. A typed --start / --end is allowed only when it names the same cells. Returns dict(options, exempt, marked): MARKED is the mark_info
     result (or None when there is no GO tag), EXEMPT the cells under the GO and END tags with the colour that was read under them."""

@@ -98,6 +98,14 @@ class GoColour(unittest.TestCase):
                 with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
                     turn.mark_info(self.A, [], more=lambda extra=extra: [self.B, extra])
 
+    def test_a_further_capture_without_the_go_tag_stops_although_the_colour_is_heart(self):
+        """Review 110 round 2 (Low, mutation (a)): the further captures must show the GO TAG at the cell, not only the same colour: a plain Heart (read as Heart by the hue) where the tag was is no confirmation."""
+        no_tag = frame('free-b28-b', lambda out: out.__setitem__(cell(0, 0), plain_rune('h')))
+        self.assertIsNone(marks.find_go(no_tag))
+        self.assertEqual(marks.go_colour(no_tag, (0, 0))[0], 'Heart')
+        with self.assertRaisesRegex(turn.Stop, 'mark_colour_unreadable:0,0'):
+            turn.mark_info(self.A, [], more=lambda: [self.B, no_tag])
+
     def test_no_other_colour_is_read_as_heart_under_the_go_plate(self):
         for letter in 'wfgld':
             donor = plain_rune(letter)

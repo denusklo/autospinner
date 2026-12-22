@@ -67,7 +67,39 @@ const REFUSED = [
   'tasklist /FO CSV | ConvertFrom-Csv | % { Stop-Process -Id $_.PID }',
   'tasklist | ForEach-Object { taskkill /PID 1 }',
   'for /f "tokens=2" %a in (\'tasklist\') do taskkill /PID %a /F',
-  "python -c \"import subprocess; subprocess.run(['taskkill','/F','/IM','node.exe'])\""
+  "python -c \"import subprocess; subprocess.run(['taskkill','/F','/IM','node.exe'])\"",
+  // work order 111 round 2 (review 111 M1): the ONE exception is the recorder stop inside adb shell; the same words on the PC, and every other part of the command, stay refused
+  'pkill -2 screenrecord',
+  'pkill -INT screenrecord',
+  'killall screenrecord',
+  'adb shell pkill -2 screenrecord; pkill node',
+  'adb shell pkill -2 screenrecord;pkill node',
+  'adb shell pkill -2 screenrecord && pkill -f node',
+  'adb -s emulator-5554 shell pkill -2 screenrecord 2>/dev/null; taskkill /F /IM node.exe',
+  'pkill node; adb shell pkill -2 screenrecord',
+  'adb shell pkill -2 screenrecord | xargs pkill',
+  'adb shell pkill -2 screenrecord\npkill node',
+  'kill $(pgrep node); adb shell pkill -2 screenrecord',
+  'adb shell "pkill -2 screenrecord; pkill node"',
+  "adb shell 'pkill -2 screenrecord'; killall node",
+  'adb shell "pkill -2 screenrecord" && Stop-Process -Name node',
+  'adb shell pkill -f madhead',
+  'adb shell pkill -f screenrecord',
+  'adb shell pkill -9 screenrecord',
+  'adb shell pkill screenrecord',
+  'adb shell pkill -2 -f screenrecord',
+  'adb shell pkill -2 screenrecord.x',
+  'adb shell pkill -2 screenrecord extra',
+  'adb shell pkill -2 screenrecord $(pkill node)',
+  'adb shell pkill -2 screenrecord `pkill node`',
+  'adb shell killall screenrecord',
+  'adb shell killall com.madhead.tos.zh',
+  'adb shell su -c "pkill -2 screenrecord"',
+  'adb shell "pkill -2 screenrecord" "pkill node"',
+  'adb shell\npkill -2 screenrecord',
+  'adb shell "pkill -2 screenrecord\npkill node"',
+  'adb shell pkill -2 screenrecord >out.txt',
+  "adb shell 'pkill -INT screenrecord; sleep 2; ps -A | grep screenrecord'"
 ];
 
 const ALLOWED = [
@@ -110,7 +142,23 @@ const ALLOWED = [
   'ps -ef | grep run-tests; kill 1234; while kill -0 1234 2>/dev/null; do sleep 1; done',
   'tasklist | grep node; echo "wait for the end"; taskkill //PID 1234 //F',
   "python -c \"import subprocess; subprocess.run(['taskkill','/PID','1234','/F'])\"",
-  'for /f %a in (pids.txt) do taskkill /PID %a /F'
+  'for /f %a in (pids.txt) do taskkill /PID %a /F',
+  // work order 111 round 2 (review 111 M1): the recorder stop ON THE DEVICE, the one exception (also with a serial, quoted, -INT and -SIGINT, a redirect to /dev/null, and in a longer command)
+  'adb shell pkill -2 screenrecord',
+  'adb shell pkill -INT screenrecord',
+  'adb shell pkill -SIGINT screenrecord',
+  'adb -s emulator-5554 shell pkill -2 screenrecord',
+  'adb -s $TOS_SERIAL shell pkill -2 screenrecord',
+  'adb -s "$TOS_SERIAL" shell pkill -INT screenrecord',
+  'adb.exe -s emulator-5554 shell pkill -2 screenrecord',
+  'adb shell "pkill -2 screenrecord"',
+  "adb shell 'pkill -INT screenrecord'",
+  'adb -s emulator-5554 shell "pkill -SIGINT screenrecord"',
+  'adb -s emulator-5554 shell pkill -2 screenrecord 2>/dev/null; sleep 8; ls *.mp4',
+  'adb shell pkill -2 screenrecord 2>&1 || true',
+  'adb shell input tap 740 1580; adb -s emulator-5554 shell pkill -2 screenrecord; sleep 5; grep -c x actions.log',
+  'adb shell pkill -2 screenrecord\nsleep 3',
+  'adb shell pkill -2 screenrecord; adb shell pkill -2 screenrecord'
 ];
 
 module.exports = { REFUSED, ALLOWED };

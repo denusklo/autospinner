@@ -34,6 +34,7 @@ const list = logic.loadList();
       assert.match(result.reason, /look first \(a list of processes is one command\), then send the kill by number as a second command, never in the same command as the list/);
       assert.match(result.reason, /write such text with the write tool, or split the word/);
       assert.match(result.reason, /did NOT run/);
+      assert.match(result.reason, /git commit -F FILE, gh issue create --body-file FILE, herdr agent prompt PANE "\$\(cat FILE\)"/);   // review 111 L3
     });
   }
   for (const command of ALLOWED) {
@@ -128,11 +129,49 @@ const list = logic.loadList();
       const notes = [];
       logic.warnVisible('hello', { hasUI: true, ui: { notify: (text, type) => notes.push([text, type]) } });
       assert.equal(notes.length, 1); assert.equal(notes[0][1], 'warning'); assert.match(notes[0][0], /WARNING hello/);
+      assert.equal(seen.length, 0, 'with a UI nothing goes raw to stderr (review 111 L4)');
       logic.warnVisible('no ui', undefined);
       logic.warnVisible('ui throws', { hasUI: true, ui: { notify() { throw new Error('x'); } } });
+      logic.warnVisible('first\nsecond line\nthird', { hasUI: false });
     } finally { process.stderr.write = realWrite; }
-    assert.equal(seen.length, 3); assert.match(seen[0], /^AUTOSPINNER_GUARD \(pi extension no-kill-by-name\): WARNING hello\n$/);
+    assert.equal(seen.length, 3); assert.match(seen[0], /^AUTOSPINNER_GUARD \(pi extension no-kill-by-name\): WARNING no ui\n$/);
+    assert.match(seen[2], /WARNING first\n$/, 'one line only (review 111 L4)');
   });
+  await test('failure: the warning of a failed list load has the first line of the error only, at most 300 characters (review 111 L4)', async () => {
+    const warnings = [];
+    const handler = logic.makeHandler(() => { throw new Error("Cannot find module 'x'\nRequire stack:\n- a\n- b"); }, text => warnings.push(text));
+    assert.strictEqual(await handler(bashEvent('echo hi'), {}), undefined);
+    assert.equal(warnings.length, 1); assert.ok(!/Require stack|\n/.test(warnings[0])); assert.match(warnings[0], /Cannot find module 'x'$/);
+    assert.ok(logic.firstLine('x'.repeat(1000)).length <= 303);
+  });
+  await test('a command with one very long line is not checked: it passes with a visible warning (review 111 L1)', async () => {
+    const warnings = [];
+    const handler = logic.makeHandler(() => list, text => warnings.push(text));
+    for (const unit of ['ps aux | grep x; ', 'wmic process where x ', 'taskkill /PID 1 /F ']) {   // the shapes that make the patterns slow on one line
+      const command = unit.repeat(Math.ceil(50000 / unit.length));
+      assert.strictEqual(await handler(bashEvent(command), {}), undefined, unit);
+    }
+    assert.equal(warnings.length, 3); assert.match(warnings[0], /did NOT check this command \(a line is longer than 8000 characters\)/);
+    // many short lines are checked as before, however long the whole text is; a refused word in a long text of short lines is still refused
+    const manyLines = 'git status --short\n'.repeat(3000) + 'taskkill /F /IM node.exe\n';
+    assert.ok(manyLines.length > logic.MAX_LINE && !logic.hasLongLine(manyLines));
+    const blocked = await handler(bashEvent(manyLines), {});
+    assert.ok(blocked && blocked.block === true);
+    assert.equal(warnings.length, 3, 'a checked command does not warn');
+    assert.equal(logic.hasLongLine('x'.repeat(logic.MAX_LINE)), false); assert.equal(logic.hasLongLine('x'.repeat(logic.MAX_LINE + 1)), true);
+    assert.equal(logic.hasLongLine('short\r\n' + 'y'.repeat(logic.MAX_LINE + 1)), true);
+  });
+  await test('review 111 M1: the recorder stop inside adb shell is the ONE exception, in the shared list and in the extension', async () => {
+    const stop = 'adb -s emulator-5554 shell pk' + 'ill -2 screen' + 'record';
+    assert.strictEqual(logic.decide('bash', { command: stop }, list), null);
+    assert.strictEqual(await logic.makeHandler(() => list, () => {})(bashEvent(stop), {}), undefined);
+    const chained = await logic.makeHandler(() => list, () => {})(bashEvent(`${stop}; pk` + 'ill node'), {});
+    assert.ok(chained && chained.block === true, 'a second command in the same line is checked');
+    assert.equal(shared.findKillByName('pk' + 'ill -2 screen' + 'record'), 'pkill or killall (they match by name or pattern)');
+    assert.equal(shared.findKillByName(stop), null);
+    assert.equal(guard.evaluate({ hook_event_name: 'PreToolUse', cwd: process.cwd(), tool_name: 'Bash', tool_input: { command: stop } }), null);   // Codex: the same
+  });
+
   await test('loadList: a missing file and a list of the wrong shape throw (so the handler fails open with a warning)', async () => {
     assert.throws(() => logic.loadList(path.join(__dirname, 'does-not-exist.js')));
     const bad = path.join(__dirname, 'logic.js');   // loads fine but has no findKillByName

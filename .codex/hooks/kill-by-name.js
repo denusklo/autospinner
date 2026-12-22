@@ -41,10 +41,22 @@ const KILL_BY_NAME = [
 ];
 const KILL_CORRECTIVE = 'kill only a process ID that you started in this session, after reading its command line (for example taskkill /PID n /T /F or kill n); look first (a list of processes is one command), then send the kill by number as a second command, never in the same command as the list; a hung test waits for its own time limit. A command that only NAMES one of these words (a grep, an echo, a commit message) is refused too: write such text with the write tool, or split the word';
 
-// The first label that matches the whole command text, or null.
+// Work order 111, round 2 (review 111 M1): ONE named exception. The phone operator stops the screen recorder ON THE DEVICE with
+//   adb [-s SERIAL] shell pkill -2 screenrecord      (also -INT and -SIGINT; also the quoted form adb shell "pkill -2 screenrecord")
+// That process runs on the phone, so it cannot be another agent of this machine. ONLY this exact argument of one adb shell call is removed from the text before the
+// patterns run; the rest of the command is checked as before. So `adb shell pkill -2 screenrecord; pkill node`, a pkill on the PC, `adb shell pkill -f x`, `adb shell
+// "pkill -2 screenrecord; pkill x"` and every other kill by name inside adb shell stay refused. Only blanks and tabs may stand between the words (a newline would make
+// pkill a command of the PC); after the recorder name only the end of the command, a separator (; & | newline) or a redirect to /dev/null or 2>&1 may follow.
+const ADB_SERIAL = '[\\w.:$\\{\\}"\'-]+';
+const ADB_RECORDER_STOP = new RegExp(
+  `(?<![\\w.-])adb(?:\\.exe)?(?:[ \\t]+-s[ \\t]+${ADB_SERIAL})?[ \\t]+shell[ \\t]+(?:pkill[ \\t]+-(?:2|INT|SIGINT)[ \\t]+screenrecord|(["'])[ \\t]*pkill[ \\t]+-(?:2|INT|SIGINT)[ \\t]+screenrecord[ \\t]*\\1)` +
+  '(?:[ \\t]+(?:2>/dev/null|>/dev/null|2>&1))*(?=[ \\t]*(?:$|[;&|\\r\\n]))', 'g');
+
+// The first label that matches the whole command text (less the one exception above), or null.
 function findKillByName(command) {
   if (typeof command !== 'string') return null;
-  for (const [label, pattern] of KILL_BY_NAME) if (pattern.test(command)) return label;
+  const text = command.replace(ADB_RECORDER_STOP, ' ');
+  for (const [label, pattern] of KILL_BY_NAME) if (pattern.test(text)) return label;
   return null;
 }
 

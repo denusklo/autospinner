@@ -148,8 +148,10 @@ class Reader(unittest.TestCase):
 
     def test_a_grey_middle_on_a_plain_border_is_no_fog(self):
         crop = PLAIN[0:90, 0:90].copy()
-        crop[10:80, 10:80] = cells('fog-cells')[0][10:80, 10:80]
-        self.assertGreater(state_kinds.fog_numbers(crop)[0], state_kinds.FOG['grey'])
+        crop[9:82, 9:82] = cells('fog-cells')[0][9:82, 9:82]   # the whole inner square: only the border limit keeps it out
+        grey, border, saturated, dark, value = state_kinds.fog_numbers(crop)
+        limit = state_kinds.FOG
+        self.assertTrue(grey >= limit['grey'] and saturated <= limit['saturated'] and dark <= limit['dark'] and value >= limit['value'] and border < 0.1, (grey, border, saturated, dark, value))
         self.assertIsNone(state_kinds.fog_look(crop))
         self.assertNotIn('Fog', node_labels([crop])[0])
 

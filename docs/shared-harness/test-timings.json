@@ -93,6 +93,8 @@
  ".agents/skills/tos-phone-tour/scripts/test_wo89_heart_run.py": 32.3,
  ".agents/skills/tos-phone-tour/scripts/test_wo89_launch.py": 31,
  ".agents/skills/tos-phone-tour/scripts/test_wo89_position.py": 43.6,
+ ".agents/skills/tos-phone-tour/scripts/test_wo114_days.py": 70.4,
+ ".agents/skills/tos-phone-tour/scripts/test_wo114_defender.py": 49,
  ".agents/skills/tos-phone-tour/scripts/test_wo90_outline.py": 48.4,
  ".agents/skills/tos-phone-tour/scripts/test_wo90_shocked.py": 83.9,
  ".agents/skills/tos-phone-tour/scripts/test_wo93_overlay.py": 48,

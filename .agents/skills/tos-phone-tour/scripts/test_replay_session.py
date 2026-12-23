@@ -7,6 +7,7 @@ real, so nothing here asserts a time: only verdicts, outcomes and facts of the p
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import replay_session as rs
 
@@ -109,7 +110,16 @@ class ArenaBattle(unittest.TestCase):
         folder = rs.resolve('arena-1209')
         battle = [t for t in turn_replay.split_battles(folder, rs.parse_actions(folder))[0] if t.name in ('t5', 't6')]
         self.assertEqual([t.name for t in battle], ['t5', 't6'])
-        with tempfile.TemporaryDirectory() as work:
+        # Work order 114: t5 is the gold-cross wave (全消光盾 by the user's word of 12-13). The icon is a stop now (light_cross: 毛倡妓 shows the same picture), but this test is about the
+        # end of the battle (the HP arrows, the dimmed attack, the banner), not about the icon: the reading of before the work order is put back for this replay.
+        import defender
+        real_read = defender.read
+
+        def old_cross(frame):
+            r = real_read(frame)
+            return defender.Reading('clear_all', 'l', ['--clear-all=l'], r.score, r.rival, r.template) if r.kind == 'light_cross' else r
+
+        with tempfile.TemporaryDirectory() as work, patch.object(defender, 'read', side_effect=old_cross):
             rows = turn_replay.play_battle('arena-1209', folder, 1, battle, rs.make_context('arena-1209', work))
         self.assertEqual(len(rows), 1, [r.line() for r in rows])
         row = rows[0]

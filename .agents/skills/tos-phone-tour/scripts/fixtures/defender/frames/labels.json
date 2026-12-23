@@ -81,7 +81,7 @@
  },
  "sat_cross": {
   "source": "sat-1212/b2/w2m3d.ref.raw",
-  "label": "clear_all:l"
+  "label": "light_cross"
  },
  "sat_star_l": {
   "source": "sat-1212/b2/w3m2b.ref.raw",
@@ -145,7 +145,7 @@
  },
  "w86_swords_l": {
   "source": "arena-1214b/b3/w1.png",
-  "label": "first_no:l"
+  "label": "first_no_colour"
  },
  "w86_burst_g": {
   "source": "arena-1214b/b2/w1b.png",
@@ -165,7 +165,7 @@
  },
  "w86_convert_crest": {
   "source": "arena-1214b/b3/w2d.png",
-  "label": "convert:w+first_no:w@slot2"
+  "label": "convert+first_no:w@slot2"
  },
  "w86_shock_crest": {
   "source": "arena-1214b/b2/w1c.png",
@@ -212,5 +212,87 @@
   "ignored": [
    "sticky:sign"
   ]
+ },
+ "w114_disguise": {
+  "source": "arena-1215/b5/w4-e.png",
+  "label": "disguise"
+ },
+ "w114_shape_grey_b": {
+  "source": "arena-1215/b9/w1-e.png",
+  "label": "puzzle",
+  "ignored": [
+   "puzzle:proven"
+  ]
+ },
+ "w114_cross_light_shield": {
+  "source": "arena-1215/b2/w2-e.png",
+  "label": "light_cross"
+ },
+ "w114_cross_move_time": {
+  "source": "arena-1215/b10/w2-e.png",
+  "label": "light_cross"
+ },
+ "w114_convert_light": {
+  "source": "arena-1215/b8/w3-e.png",
+  "label": "convert+first_no:l@slot2"
+ },
+ "w114_leaf": {
+  "source": "arena-1215/b9/w4-e.png",
+  "label": "clear_all:g"
+ },
+ "w114_burst_g": {
+  "source": "arena-1215/b9/w5-e.png",
+  "label": "accumulate:g"
+ },
+ "w114_star_l": {
+  "source": "arena-1215/b2/w1-e.png",
+  "label": "accumulate:l"
+ },
+ "w114_ring6_grey": {
+  "source": "arena-1215/b1/w4-e.png",
+  "label": "combo_exact:6",
+  "ignored": [
+   "combo_exact:6:sign"
+  ]
+ },
+ "w114_shield3_text": {
+  "source": "arena-1215/b5/w1-e.png",
+  "label": "five_colour"
+ },
+ "w114_orb_weathering": {
+  "source": "arena-1215/b1/w5-e.png",
+  "label": "none"
+ },
+ "w114_swords_unknown_dark": {
+  "source": "arena-1215/b3/w1-e.png",
+  "label": "unknown"
+ },
+ "w114_combo8": {
+  "source": "arena-1215/b5/w6-e.png",
+  "label": "combo_floor:8"
+ },
+ "w114_swords_dark": {
+  "source": "arena-1214c/b2/w3-e.png",
+  "label": "first_no_colour"
+ },
+ "w114_swords_fire": {
+  "source": "arena-1216/b1/w4t.png",
+  "label": "first_no_colour"
+ },
+ "w114_swords_light": {
+  "source": "arena-1214b/b3/w1-skill.png",
+  "label": "first_no_colour"
+ },
+ "w114_cross_light_shield_b": {
+  "source": "arena-1217/b4/w1t.png",
+  "label": "light_cross"
+ },
+ "w114_convert_dark": {
+  "source": "arena-1214c/b2/w2-e.png",
+  "label": "convert+first_no:d@slot2"
+ },
+ "w114_crest_white": {
+  "source": "sat-1212/relic/v6/t15.8.png",
+  "label": "unknown"
  }
 }

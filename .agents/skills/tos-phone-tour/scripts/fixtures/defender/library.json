@@ -75,10 +75,10 @@
   {
    "id": "cross",
    "file": "cross.png",
-   "kind": "clear_all",
-   "param": "l",
+   "kind": "light_cross",
+   "param": "",
    "source": "arena-1209/t4.ref.raw",
-   "why": "work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): \"clear all Light in the first batch\". The report of 2026-12-11 (wave 4 \"Kamen Rider Light icon\", user: no shield) was wrong or the wave was won by chance",
+   "why": "work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): \"clear all Light in the first batch\". The report of 2026-12-11 (wave 4 \"Kamen Rider Light icon\", user: no shield) was wrong or the wave was won by chance [work order 114: the same cross is the icon of 毛倡妓 (a move-time rule): the kind is light_cross, a stop; the dialog decides]",
    "glyph_box": [
     9,
     10,
@@ -101,14 +101,14 @@
    "kind": "five_colour",
    "param": "",
    "source": "arena-1209/t6.ref.raw",
-   "why": "report: wave 5 Himiko \"five-colour\"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)",
+   "why": "report: wave 5 Himiko \"five-colour\"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire) [work order 114: the dots are NOT read: the dialog of the same icon (arena-1215 b5 w1) says Water, Wood and enhanced Light]",
    "glyph_box": [
     8,
     8,
     32,
     28
    ],
-   "dots": "w,f,g"
+   "dots": ""
   },
   {
    "id": "shield_dl",
@@ -233,7 +233,13 @@
    "kind": "first_no",
    "param": "g",
    "source": "arena-t1/w1.ref.raw",
-   "why": "live --first-wave-no=g"
+   "why": "live --first-wave-no=g",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "crest_f",
@@ -241,7 +247,13 @@
    "kind": "first_no",
    "param": "f",
    "source": "arena-t1/q3.ref.raw",
-   "why": "live --first-wave-no=f"
+   "why": "live --first-wave-no=f",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "star10",
@@ -493,10 +505,10 @@
   {
    "id": "cross_b",
    "file": "cross_b.png",
-   "kind": "clear_all",
-   "param": "l",
+   "kind": "light_cross",
+   "param": "",
    "source": "sat-1212/145-cap.png",
-   "why": "sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch",
+   "why": "sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch [work order 114: the same cross is the icon of 毛倡妓 (a move-time rule): the kind is light_cross, a stop; the dialog decides]",
    "glyph_box": [
     9,
     10,
@@ -662,7 +674,13 @@
    "kind": "first_no",
    "param": "d",
    "source": "sat-1212/146-cap.png",
-   "why": "sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)"
+   "why": "sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "orb_b",
@@ -790,10 +808,10 @@
   {
    "id": "swords_l",
    "file": "swords_l.png",
-   "kind": "first_no",
-   "param": "l",
+   "kind": "first_no_colour",
+   "param": "",
    "source": "arena-1214b/b3/w1a.png",
-   "why": "arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead"
+   "why": "arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead [work order 114 round 2: the colour is NOT in this icon. The same yellow crossed swords are 志村新八 (Dark, arena-1214c b2 w3 and w4), 庸子 (Fire, arena-1216 b1 w4) and 真崎杏子 (Light, arena-1214b b3 w1): the kind is first_no_colour, a stop with no flag; the dialog text names the colour]"
   },
   {
    "id": "burst_g",
@@ -866,21 +884,19 @@
    "dots": "w,f,g,l"
   },
   {
-   "id": "convert_w",
-   "file": "convert_w.png",
-   "kind": "convert",
-   "param": "w",
-   "source": "arena-1214b/b3/w3a.png",
-   "why": "arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move"
-  },
-  {
    "id": "crest_w",
    "file": "crest_w.png",
    "kind": "first_no",
    "param": "w",
    "source": "arena-1214b/b3/w3a.png",
    "why": "arena-1214 b3 w3 (亞絲娜), SECOND icon: a round blue crest = 「首批消除水符石 ① 該回合全隊攻擊力變 0 ②…」; --first-wave-no=w: dead. The tower preview showed a water swirl: this crest, NOT the clear-all plate",
-   "slot": 1
+   "slot": 1,
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "shock_d",
@@ -1007,6 +1023,176 @@
     55
    ],
    "tint_min": 0.05
+  },
+  {
+   "id": "convert_orbs_a",
+   "file": "convert_orbs_a.png",
+   "kind": "convert",
+   "param": "",
+   "source": "arena-1214b/b3/w3a.png",
+   "why": "arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move [work order 114: the SAME picture is the conversion to Light (arena-1215 b6 to b10 w3, 魯迪烏斯) and to Dark (b5 w5, 月讀; arena-1214 b4 w4, 睡魔): the colour is not part of the icon, so the template names none]"
+  },
+  {
+   "id": "disguise",
+   "file": "disguise.png",
+   "kind": "disguise",
+   "param": "",
+   "source": "arena-1215/b5/w5-x.png",
+   "why": "arena-1215 b5 w3 (黑嘉嘉, issue #15): the rainbow orb with a red cross = 虛偽符石 「敵人會令召喚師無法看透符石的本質」: the LOOK of the runes is false; two --clear-all d moves did no damage; the list entry disguise-runes is a stop"
+  },
+  {
+   "id": "shape_grey_b",
+   "file": "shape_grey_b.png",
+   "kind": "puzzle",
+   "param": "",
+   "source": "arena-1215/b6/w1-x.png",
+   "why": "arena-1215 b6 w1 (木法沙): the STRICT shape plate GREYED (the title of the dialog greyed too) = 指定形狀盾 (不可連同形狀外旁邊的符石消除); a plain move killed it in battles 6 to 10 (the profile ignore shape-shield, proven)",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "greyed": true,
+   "ignored": "proven"
+  },
+  {
+   "id": "cross_c",
+   "file": "cross_c.png",
+   "kind": "light_cross",
+   "param": "",
+   "source": "arena-1215/b1/w2-x.png",
+   "why": "arena-1215 b1 w2 (莎塔如帕, 【全消光盾】): the gold cross. 毛倡妓 (battles 6 to 10 w2, a move-time rule) shows the SAME picture: no picture feature separates them, so the icon is a stop and the dialog decides",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    30
+   ]
+  },
+  {
+   "id": "crest_l",
+   "file": "crest_l.png",
+   "kind": "first_no",
+   "param": "l",
+   "source": "arena-1215/b6/w3-x.png",
+   "why": "arena-1215 b6 w3 (魯迪烏斯), SECOND icon: a round gold crest = 「首批消除光符石 ① 該回合全隊攻擊力變 0」; --first-wave-no=l: dead in battles 6 to 9",
+   "slot": 1,
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
+  },
+  {
+   "id": "crest_d_b",
+   "file": "crest_d_b.png",
+   "kind": "first_no",
+   "param": "d",
+   "source": "arena-1214c/b4/w4-x.png",
+   "why": "arena-1214c b4 w4 (睡魔), SECOND icon under the orb stack: a round purple crest = 「首批消除暗符石該回合全隊攻擊力變0」 and counter hits (the dialog of the wave); crest_d scored 0.55 there. Read on ANOTHER wave and backdrop too: b2 w2 (艾爾文‧史密斯, the same ban, 0.92 with colour 0.99). Cut to the disc: a crest of another colour has a colour score of 0.16 at most",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ],
+   "slot": 1
+  },
+  {
+   "id": "leaf_b",
+   "file": "leaf_b.png",
+   "kind": "clear_all",
+   "param": "g",
+   "source": "arena-1215/b6/w4-x.png",
+   "why": "arena-1215 b6 w4 (肯, 【全消木盾】): three leaves in a plate (0.59 against the template leaf before); --clear-all=g (cl.sh g): dead",
+   "glyph_box": [
+    9,
+    10,
+    27,
+    32
+   ]
+  },
+  {
+   "id": "burst_g_b",
+   "file": "burst_g_b.png",
+   "kind": "accumulate",
+   "param": "g",
+   "source": "arena-1215/b6/w5-x.png",
+   "why": "arena-1215 b6 w5 (小桃, 【木符石護盾10粒】): green burst with a counter; the plate of burst_g did not pass its glyph check on this backdrop; --clear-all=g: dead",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "star_l_c",
+   "file": "star_l_c.png",
+   "kind": "accumulate",
+   "param": "l",
+   "source": "arena-1215/b1/w1-x.png",
+   "why": "arena-1215 b1 w1 (柯內莉亞, 【光符石護盾10粒】): gold star with a counter, partly under the art of the enemy; clear-all l x2 + a plain move: dead",
+   "glyph_box": [
+    0,
+    8,
+    26,
+    40
+   ],
+   "match_box": [
+    0,
+    6,
+    26,
+    40
+   ]
+  },
+  {
+   "id": "combo8",
+   "file": "combo8.png",
+   "kind": "combo_floor",
+   "param": "8",
+   "source": "arena-1215/b5/w6-x.png",
+   "why": "arena-1215 b5 w6 (巴風特, 【≥8連擊盾·追擊】): `>=8 COM` under the label; at least 8 combos (three plain stalls, then 8 combos in 32 steps: dead); the list entry combo-shield-8",
+   "digit_box": [
+    16,
+    5,
+    30,
+    26
+   ],
+   "family": "com",
+   "digit": 8
+  },
+  {
+   "id": "ring6_grey_c",
+   "file": "ring6_grey_c.png",
+   "kind": "combo_exact",
+   "param": "6",
+   "source": "arena-1215/b1/w4-x.png",
+   "why": "arena-1215 b1 w4 (ZERO與C.C., 【固定6連盾】): the ring 6 GREYED on a bright orange backdrop; --first-combos 6: dead",
+   "match_box": [
+    3,
+    6,
+    38,
+    42
+   ],
+   "digit_box": [
+    12,
+    8,
+    25,
+    29
+   ],
+   "family": "ring_grey",
+   "digit": 6,
+   "greyed": true,
+   "ignored": "sign"
   }
  ]
 }

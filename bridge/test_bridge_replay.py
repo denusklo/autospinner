@@ -1,4 +1,4 @@
-"""Work order 120: recorded sends through the HTTP interface, as the app would send them. Needs the run folders of the main folder (skipped without them). No device, no adb.
+"""Work orders 120 and 122: recorded sends through the HTTP interface, as the app would send them. Needs the run folders of the main folder (skipped without them). No device, no adb.
 The whole table is `python bridge/replay_client.py` (about 370 sends)."""
 import os
 from pathlib import Path
@@ -53,6 +53,24 @@ class Recorded(unittest.TestCase):
             with self.subTest(name):
                 row = self.one(name)
                 self.assertEqual((row['plan'], row['confirm'], row['cells'], row['from_zero']), ('equal', 'pass', 0, True), row)
+
+    def test_the_same_answers_with_the_cuts_of_order_122(self):
+        """The readings beside the search, one reading for the same pixels, and the answer for the planning frame used again: against the plain sequence, on recorded sends (time stamps, differences)."""
+        self.few()
+        seam = self.service.bridge.seam
+        for name in ('arena-1209/t2', 'yz-1217/w1f', 'gods-night/b/m110'):   # the last one: glowing brackets, two captures are never equal
+            with self.subTest(name):
+                self.app = self.service.app(pack=True)
+                self.addCleanup(self.app.http.close)
+                cut = self.one(name)
+                self.app = self.service.app()
+                self.addCleanup(self.app.http.close)
+                with patch.object(seam, '_beside', lambda _frame: None), patch.object(type(seam.memory), '_ask', lambda _memory, _key, call: call()[0]):
+                    plain = self.one(name)
+                keep = lambda row: {k: v for k, v in row.items() if k not in ('ms', 'gate_ms', 'age', 'wire', 'same_pixels')}   # noqa: E731
+                self.assertEqual(keep(cut), keep(plain))
+                self.assertIs(plain.get('same_pixels') or False, False)
+                self.assertTrue(cut['from_zero'])
 
     def test_the_live_frame_of_another_send(self):
         _, folder, turn = self.cases['arena-1209/t2']

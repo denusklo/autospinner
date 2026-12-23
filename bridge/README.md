@@ -25,10 +25,15 @@ It needs only the packages of `requirements.txt`. The server is `http.server` of
 | `server.py` | HTTP, token, limits, the command line |
 | `core.py` | sessions, plan, ticket, confirm, result, auto-wave |
 | `seam.py` | the phone of the tools replaced by frames, the age of a frame |
+| `frames.py` | the head of a frame, packed frames, differences |
+| `gate_area.py` | the rows that the check of a live frame reads: "same pixels, same verdict" |
+| `memory.py` | the picture readers, asked once for the same pixels |
 | `rules.py` | the flags that the app can set, the HP bars as sub-waves |
 | `answers.py` | the saved answers of the user, read again only when a file changed |
 | `nodepool.py`, `warm_node.js` | `phone/autospin.js` in node processes that are ready before the request |
 | `replay_client.py` | the recorded sends and arena battles against the service, the two searches, the time table |
+| `golden_events.py`, `golden/touch-events.json` | the event lists against the packets of `drag.py`; the file for the tests of the app |
+| `reduced_table.py` | the readers and the gate on native pictures (2x2 average) against the frames of the recorder |
 | [PROTOCOL.md](PROTOCOL.md) | the calls |
 
 ## The run folder
@@ -39,4 +44,6 @@ A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes o
 
 ## Tests
 
-`test_bridge.py` needs no recordings and no text reader. `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
+`test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
+
+A change in a reader or in the check before the touch (`drag.py`, `special_cells.py`, `marks.py`, `state_kinds.py`, `autospin.js` ...) can make a check read other rows. Then `test_gate_area.py` fails and names the function: widen the table in `gate_area.py`.

@@ -4,18 +4,63 @@ HTTP/1.1, one connection that stays open. Each call is `POST /v1/NAME` with the 
 
 ## The body
 
-The first line is one JSON object (UTF-8, at most 16 KB). It ends with a line feed. The bytes of the frames follow directly, one after the other. The field `frames` lists their sizes:
+The first line is one JSON object (UTF-8, at most 16 KB). It ends with a line feed. The bytes of the frames follow directly, one after the other. The field `frames` has one entry for each frame:
 
 ```
-{"session":"...","device":{...},"frames":[1895400]}\n<1895400 bytes>
+{"session":"...","device":{...},"frames":[{"bytes":142310,"format":"recorder","stamp":81234567890123,"packed":true,"base":"f7","sha256":"..."}]}\n<142310 bytes>
 ```
+
+| Entry | Content |
+|---|---|
+| `bytes` | the size of this frame in the body |
+| `format` | `recorder`, `screencap`, `reduced` or `png`: see "Formats" |
+| `stamp` | the time stamp of the capture: see "Time stamps" |
+| `packed`, `sha256` | true: the bytes are a zlib stream (`java.util.zip.Deflater`, level 1 is enough). `sha256` is then the hash of the whole frame |
+| `base` | the packed bytes are the difference to this earlier frame: see "Differences" |
+
+A bare number in the place of an entry is the size of a whole frame, as before work order 122. Such a frame has no time stamp: the service then never uses an answer again (`same_pixels`), and an old picture with a false age is not found. **The app sends the full entry.**
 
 - `Content-Length` is necessary. A chunked body is refused.
 - A field that is not in this document is refused. No field is a path, and the service opens no path from a request.
-- Formats of a frame: 540x1170 RGB (1,895,400 bytes, as `screenrecord --output-format=raw-frames` gives it), a raw `screencap` file (10,108,816 bytes with its head of 16 bytes), or a PNG of 540x1170 or 1080x2340.
-- Use one size for the planning frame and the live frame. The phone and the PC do not make a native picture smaller in the same way.
 - Hide the overlay above the board, the enemy and the team before each capture.
 - **Each frame is a new capture.** The service refuses a frame that this session has seen before, in any call: `old_frame`, `again: fresh_frame`. The bytes and the pixels count, and a frame of a refused request counts too. To plan again on the same picture, name its ID (`frame`).
+
+### Formats
+
+| `format` | Bytes of the whole frame | `plan`, `confirm` | `result`, `session/wave` |
+|---|---|---|---|
+| `recorder` | 1,895,400: 540x1170 RGB, as `screenrecord --size 540x1170 --output-format=raw-frames` gives it | yes | yes |
+| `png` | a PNG of 540x1170 (a `recorder` frame) or of 1080x2340 | 540x1170 only | yes |
+| `screencap` | 10,108,816: a raw `screencap` file with its head of 16 bytes | **`format_refused`** | yes |
+| `reduced` | 1,895,400: made by the app, the average of 2x2 pixels | **`format_refused`** | **`format_refused`** |
+
+**Why a plan needs the frame of the recorder.** The phone does not make a picture smaller with the plain average of 2x2 pixels: most boards differ from it by 1 or 2 levels on some pixels. The cell check of the tools compares each cell with examples in the scaling of the phone. With the average, more cells are not identical to an example. From 21 such cells on, the check no longer looks for an outline or a crack on a cell. On the recorded pairs it never looked with the average, and 3 boards that the tools refuse got `go: true` (1,166 pairs of the same board). A native frame does not help: the service makes it smaller with the same average, byte for byte. `reduced_table.py` makes these tables again.
+
+### Time stamps
+
+`stamp` is the time of the **start of the capture**, in nanoseconds, on the steady clock of the phone (`elapsedRealtimeNanos`). The helper that captures the picture takes it and gives it together with the picture. The app never makes it.
+
+- Each stamp must be larger than every stamp before it in this session, also of refused frames. If not: `old_frame`.
+- After the first stamp, a frame without one is refused (`no_stamp`).
+- A repeated picture is refused also with a new stamp.
+- `confirm`: between the captures of the planning frame and of the live frame, the clock of the phone must count at least the time that the service counted from the arrival of the `plan` request to the ticket. If not, the picture is older than its ticket: `capture_too_old`, whatever `captured_ms_ago` says. The two clocks are never compared, only two durations.
+- `result`: two frames settle the screen only when their captures are 1 s apart, not only their arrivals.
+
+The service cannot find a helper that gives an old picture a new stamp.
+
+### Differences
+
+The packed bytes hold `frame XOR base`, byte for byte, in the bytes of the format (for `screencap` with the head). `base` is an ID from `frame_ids`. Only the last 4 frames that the service could read are bases, and a new session has none. Without `base`, `packed` means the frame itself.
+
+The service unpacks at most one frame, applies the base and compares the SHA-256. Then it treats the frame as if it came whole. A refusal is `base_gone` (the base is not there) or `bad_frame` (another base, another hash, broken bytes): capture again and send the whole frame. Do not send the same capture again: its stamp counts as used.
+
+| Recorded pairs | Whole | Packed alone, median | Difference, median (90 %) |
+|---|---|---|---|
+| planning frame to live frame, `recorder` | 1,895 KB | 1,167 KB | 138 KB (759) |
+| live frame to the frame after the move, `recorder` | 1,895 KB | 1,099 KB | 896 KB (1,132) |
+| two native pictures of one board, `screencap` | 10,109 KB | 2,261 KB | 210 KB (1,071) |
+
+After a move the board is new, so a difference saves little. `packed` without a base is almost as good there.
 
 `device` is what `drag.py` asks the phone before a capture. Read it on the phone each time: `{"awake": true, "game_foreground": true, "display": "1080x2340"}`.
 
@@ -30,11 +75,11 @@ The first line is one JSON object (UTF-8, at most 16 KB). It ends with a line fe
 
 **Only `"go": true` permits a touch.** Every other answer, a timeout and a broken connection mean: no touch.
 
-A refusal is `{"refused": {"code", "text", "cells", "again"}}`. Show `text` and mark `cells`. `again` says what can help: `fresh_frame` (the same plan, a new ticket and a new live frame), `new_plan` (a new planning frame) or `look` (the user reads the text first).
+A refusal is `{"refused": {"code", "phone", "text", "cells", "again"}}`. Show `phone` and mark `cells`. `text` is for the log: it comes from the tools and can name commands of the PC. `again` says what can help: `fresh_frame` (the same plan, a new ticket and a new live frame), `new_plan` (a new planning frame) or `look` (the user reads the text first).
 
 `auto` is `null` in preview. In auto-wave it is `{"may_continue", "reason"}`. The service decides it, never the app. After a stop, only a wave step starts auto-wave again. A 400 for a plan, a ticket, a confirm or a result stops it too.
 
-`frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate`, `text` (the wait for the text reading).
+`frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate` (the check before the touch, on the planning frame or on the live frame), `text` (the wait for the text reading).
 
 ## Calls
 
@@ -65,7 +110,7 @@ The answer:
 | `board` | five rows of six letters (`w f g l d h`) as the solver got them |
 | `rules` | each option of the solver with its value and its source |
 | `path` | the cells `column,row` |
-| `touch` | `profile` (`fast-hold`), `ms`, `events`: `[ms after DOWN, "d" \| "m" \| "u", x, y]` in screen pixels |
+| `touch` | `profile` (`fast-hold`), `ms`, `events` in screen pixels: `[0, "d", x, y]`, then `[ms after DOWN, "m", x, y]` for each move, and last `[ms after DOWN, "u", null, null]`. The UP always has four entries, and its x and y are `null` |
 | `first_batch`, `combos`, `moves`, `results` | what the solver expects |
 | `enemy_icon`, `enemy_hp`, `warnings` | what the user must see |
 | `search` | `speed` of the session; `ran`: `full`, `fast` or `full after fast`; `ms`; `limit_ms`; `cut_by_time`. A refusal after a search has it too |
@@ -85,14 +130,16 @@ A plan is open for 180 s, as in `spin.sh`.
 2. Capture the live frame **after** this answer.
 3. `confirm {session, plan, ticket, device, captured_ms_ago, frames}`. `captured_ms_ago` is the age of the picture at the send. Calculate it from the **time stamp of the picture itself** (the start of its capture, on the steady clock of the phone), not from the time of the call that reads the picture: a capture queue can give an old picture to a new call.
 
-With `go: true` the answer has `path`, `touch` (the finished event list) and `touch_within_ms`. The app plays exactly this list, once.
+With `go: true` the answer has `path`, `touch` (the finished event list) and `touch_within_ms`. The app plays exactly this list, once. `golden/touch-events.json` has 24 recorded plans with their event lists and the packets that `drag.py` writes for them (the format is in `golden_events.py`).
+
+`same_pixels: true` says that the live frame has the pixels of the planning frame in rows 615 to 1071 (of 1170), and that the service used its answer for these pixels again. These are all rows that this part of the check reads (`gate_area.py`; a test proves it on the code). It needs a time stamp on both frames, a planning frame that passed the same check, and no new answer of the user since then. In every other case the whole check runs. The comparison of the boards, the selection prompt, the portrait mark, the age and all wave rules always run on the live frame.
 
 **The age of the frame.** The limit is the one of `drag.py`: 3.0 s from the start of the capture to the touch-down. The service does not trust the clock of the phone:
 
 - The capture starts after the ticket. Thus the frame is never older than the time since the ticket, on the clock of the service. This time includes the capture, the upload, the wait and every check. `drag.send_once` measures it and refuses above 3.0 s.
-- `captured_ms_ago` can only refuse: a value larger than the time since the ticket means a capture before the ticket.
+- `captured_ms_ago` can only refuse: a value larger than the time since the ticket means a capture before the ticket. The time stamps can refuse too (see "Time stamps").
 - The service cannot see the way back. Thus the app starts a stopwatch when it sends the ticket request, and it does not touch when this stopwatch is above 3,000 ms at the touch-down. It also does not touch later than `touch_within_ms` after the answer came. Both are durations on one clock, so a wrong time of day on the phone changes nothing.
-- An old picture with a wrong `captured_ms_ago` is not found by a clock. The service finds it when the session has seen it before (`old_frame`), and the board comparison refuses another board. An old picture of the same board that the service never saw, with a wrong time stamp, passes: thus the time stamp must be the one of the picture.
+- An old picture with a wrong `captured_ms_ago` is found by its time stamp, or when the session has seen it before (`old_frame`). The board comparison refuses another board. What stays open: an old picture of the same board that the service never saw, with a new time stamp or without one.
 
 One GO for each plan. If the answer does not arrive, do not touch and do not repeat the confirm: send `result` with `not_sent`, then plan again. A plan takes at most 5 live frames, and only after `again: fresh_frame`.
 
@@ -102,6 +149,7 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 
 - `down_to_up_ms`: the time from DOWN to UP that the phone measured. Auto-wave goes on only when it is not shorter than the event list and not longer than the move time less 150 ms (the limit of `drag.py`). Without it, auto-wave stops.
 - Send a frame when the board stands still. The first answer is `settled: false` with `again_ms`: send another frame after that time. The screen is settled when two frames at least 1 s apart show the same board. After 30 s without that, the service decides with what it has.
+- `board_changed` (preview and auto-wave): `true` when the board is not the one of the plan any more, `false` when it is the same or nothing was played, `null` while the screen moves or when the board cannot be read. After a `sent` move, `false` means: no proof that the game took the move. Look at the game.
 - `wave`: `same`, `changed` or `unknown`. `sub_wave` (the HP bars): `same`, `ended` or `unknown`.
 - `auto.may_continue` is true only when the wave is `same`, the HP bars are `same`, the board changed, the touch was `sent`, its time was right and nothing was refused since the last wave step.
 - The text on the screen (team HP, a dialog, the end of the battle) takes seconds to read. When the pictures say `same`, this reading runs beside the next plan, and that plan is refused when the reading says stop. Otherwise the answer has it: `screen`, `battle_over`, `team_hp`. In the arena the answer always has it.

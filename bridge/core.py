@@ -1,8 +1,9 @@
-"""Work order 120: the sessions of the bridge. A frame in, a path or a named refusal out. See PROTOCOL.md.
+"""Work orders 120 and 122: the sessions of the bridge. A frame in, a path or a named refusal out. See PROTOCOL.md.
 
 Every judgement is one of the phone tools (spin_one.run for a plan, drag.execute_plan for the gate, wave_change and enemy for the result); this file keeps the
 state between the requests, names the refusals and writes the run folder. It never touches a phone: it only answers.
 """
+from collections import OrderedDict, namedtuple
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -20,6 +21,8 @@ import defender
 import defender_list
 import drag
 import enemy
+import frames as frame_heads
+import gate_area
 import replay_session
 import route_limit
 import rules
@@ -36,7 +39,13 @@ ASK_TEXT_S = 6.0           # a screen that moves for so long after a GO is also 
 GIVE_UP_S = drag.OBSERVE_MAX_SECONDS   # after a GO: a board that never settles
 TRIES = 5                 # live frames for one plan, only after a refusal for the age of the frame (tour skill, LESSONS 19 (a))
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
-NATIVE = ('screencap', 'png1080')   # frames that came in the size of the screen
+NATIVE = ('screencap', 'png1080', 'reduced')   # frames that came in the size of the screen, or that the app made smaller with the same rule as the service (the average of 2x2 pixels)
+# Work order 122: may a plan or a confirm use a frame made smaller by the average of 2x2 pixels (NATIVE: by the app or by this service)? No. The cell check of the tools (turn.ordinary) compares each cell with
+# examples that the phone made smaller itself. When 21 cells or more are not pixel-identical to an example, it no longer looks for an outline or a crack on a cell; with the 2x2 average that was so on every recorded
+# board, and 3 boards that the tools refuse got a GO (reduced_table.py; PROTOCOL.md). True needs examples in the 2x2 scaling first, and a new table.
+ACCEPT_2X2 = False
+BASES = 4                 # the frames of the session that a difference can name
+CLOCKS_S = 0.05           # two clocks over at most 180 s, and the rounding of a time stamp
 MODES = ('preview', 'auto-wave')
 # speed of a session: (options of the first search, options of a second search when the first one finds no plan, or None). `full` gives the solver no option: that is the search of spin.sh, 8 s and
 # up to 5 s more for the wide rungs of a combo floor. The replay table (REPORT, work order 120 round 2) shows what `fast` costs.
@@ -60,6 +69,21 @@ TEXTS = (
     (r'BATTLE|not in the foreground|not awake', 'phone_state', 'look'),
 )
 
+# The short text for the screen of the phone, by code. The text of the tools names commands of the PC: it is for the log. A code that is not here is a reason of the tools about marks on the board.
+PHONE = {
+    'capture_too_old': 'The picture was too old. Capturing again.', 'old_frame': 'The phone sent an old picture. Capturing again.', 'no_stamp': 'The picture has no time stamp.',
+    'bad_frame': 'The picture could not be read. Capturing again.', 'base_gone': 'The PC needs a whole picture. Capturing again.', 'format_refused': 'The PC does not accept this kind of picture.',
+    'ticket': 'The permission for this picture is gone. Capturing again.', 'busy': 'The PC is still busy.', 'plan_expired': 'The plan is too old. Plan again.', 'plan_gone': 'This plan is not open any more. Plan again.',
+    'frame_gone': 'The PC does not have this picture any more. Plan again.', 'board_changed': 'The board changed. Plan again.', 'solver_timeout': 'The search took too long. Plan again.',
+    'no_plan': 'No path meets the rules of this wave.', 'no_alternative': 'There is no other path. The last one is still open.', 'preview_only': 'Another path is possible in preview only.',
+    'same_move': 'The same move again: look at the game first.', 'phone_state': 'The game is not in front, or the screen is off.', 'unknown_rune': 'A rune is not known. Look at the red cells.',
+    'answer_missing': 'A rune state needs your answer on the PC.', 'shield_decision': 'Shielded runes: choose the shield rule of this wave.', 'shape_outline': 'The board shows a shape. Play this turn by hand.',
+    'selection_prompt': 'A skill waits for your choice. Choose first.', 'selection_prompt_maybe': 'A skill may be waiting for your choice. Look at the game.',
+    'read_defender': 'New enemy: read its text, close the dialog, then confirm the read.', 'read_not_recorded': 'The read did not count. Close the dialog, wait for the battle screen, then try again.',
+    'result_missing': 'The last move has no result yet. Look at the game.', 'wave_step': 'The wave changed. Read the enemy, then tap Next wave.', 'wave_not_same': 'The enemy may be another one. Look at the game.',
+    'enemy_bar_unreadable': 'The enemy HP bar cannot be read. Auto has stopped.', 'enemy_rule': 'The enemy has a rule that the settings do not cover. Read it.', 'auto_flags': 'Auto uses the rules of the wave only.',
+    'auto_stopped': 'Auto has stopped. Look at the game.', 'gate_refused': 'The last check refused the move. Look at the game.'}
+
 
 class Refusal(Exception):
     def __init__(self, code, text, again='look', cells=None):
@@ -68,11 +92,17 @@ class Refusal(Exception):
         self.cells = cells if cells is not None else sorted({(int(x), int(y)) for x, y in re.findall(r'(?<![\d.,])([0-5]),([0-4])(?![\d.])', text)}, key=lambda c: (c[1], c[0]))
 
     def answer(self):
-        return dict(code=self.code, text=self.text, cells=[f'{x},{y}' for x, y in self.cells], again=self.again)
+        return dict(code=self.code, phone=PHONE.get(self.code, 'The PC cannot play this board. Look at the marked runes.' if self.cells else 'The PC cannot play this board. Look at the game.'), text=self.text, cells=[f'{x},{y}' for x, y in self.cells], again=self.again)
 
 
 class BadRequest(ValueError):
     pass
+
+
+# A frame that the tools can read: raw (540x1170 RGB bytes), frame (BGR picture), kind (its format), stamp (ns on the clock of the phone, or None).
+Shot = namedtuple('Shot', 'raw frame kind stamp')
+# A frame as it arrived: sent (frames.Sent), data (its whole bytes, or None), digest (of these bytes), problem (the Refusal that _decode raises, or None).
+Arrived = namedtuple('Arrived', 'sent data digest problem')
 
 
 def named(text):
@@ -88,6 +118,8 @@ def named(text):
 class Session:
     def __init__(self, folder, team, stage, mode, flags, arena, name, floor, ignores, speed):
         self.id, self.folder, self.speed = secrets.token_hex(8), folder, speed
+        self.stamp = None          # the newest time stamp of a capture in this session (ns, the clock of the phone)
+        self.bases = OrderedDict()   # ID -> whole bytes of the last frames that could be read: a later frame can come as a difference to one of them
         self.seen = {}             # digest of the bytes and of the pixels of every frame that came in this session -> the call that brought it
         self.team, self.stage, self.arena, self.floor, self.ignores = team, stage, arena, floor, ignores
         self.mode, self.flags, self.defender, self.icon = mode, flags, name, None
@@ -96,7 +128,7 @@ class Session:
         self.need_step = None      # the wave changed: no plan before the wave step
         self.plan = self.move = None
         self.frames = 0            # frames that came in this session: their IDs are f1, f2, ...
-        self.kept = {}             # ID -> (decoded frames, time) of the frames that the next plan can name: the last planning frame, the last settled frame after a move
+        self.kept = {}             # ID -> (shots, time) of the frames that the next plan can name: the last planning frame, the last settled frame after a move
         self.offered = {}          # plan ID -> (board pixels, end cell) of the plans that the user saw for this board
         self.last = None           # the last judged frame of this wave (auto-wave compares the next planning frame with it)
         self.text = self.text_of = None   # the text reading of the last judged frame, while it runs beside the next plan
@@ -113,7 +145,7 @@ class Bridge:
         self.reader = seam.warm_up() if warm else None
         self.lock, self.session = threading.Lock(), None
         self.background = ThreadPoolExecutor(max_workers=2)
-        self.stages, self.ids, self.digests, self.searched = {}, [], [], None
+        self.stages, self.ids, self.searched = {}, [], None
 
     def close(self):
         self.background.shutdown(cancel_futures=True)
@@ -121,7 +153,7 @@ class Bridge:
 
     # ---- the request ---------------------------------------------------------------------------------------------------------------
     def call(self, name, body, frames, received=None):
-        """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the bytes of the frames. RECEIVED: when the request came (time.monotonic)."""
+        """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the frames (frames.Sent, or the bytes of a frame). RECEIVED: when the request came (time.monotonic)."""
         received = time.monotonic() if received is None else received
         handler = {'session/start': self.start, 'session/wave': self.wave, 'session/stop': self.end, 'plan': self.make_plan, 'ticket': self.ticket,
                    'confirm': self.confirm, 'result': self.result}[name]
@@ -133,7 +165,7 @@ class Bridge:
             session = None
             if name != 'session/start':
                 session = self._session(body)
-            self.digests = [(d, self._new(session, d, name)) for d in (sha256(f).digest() for f in frames)] if session else []   # before the handler: a frame of a refused request counts as seen
+            frames = [self._arrive(session, name, f if isinstance(f, frame_heads.Sent) else frame_heads.Sent(f)) for f in frames] if session else []   # before the handler: a frame of a refused request counts as seen
             try:
                 answer = handler(session, body, frames, received) if session else handler(body)
             except Refusal as refusal:
@@ -164,6 +196,39 @@ class Bridge:
         with self.lock:
             if self.session and not self.session.ended and name in ('plan', 'ticket', 'confirm', 'result'):
                 self._failed(self.session, name, error)
+
+    def _arrive(self, s, name, sent):
+        """One frame of a request: its time stamp must be newer than every one before it, a packed frame is rebuilt byte for byte, and the session remembers it. What is wrong is refused by `_decode`."""
+        began, data, digest, problem = time.perf_counter(), None if sent.packed else sent.data, None, None
+        if sent.stamp is None and s.stamp is not None:
+            problem = Refusal('no_stamp', 'The frames of this session have time stamps and this one has none. No touch.', 'fresh_frame')
+        elif sent.stamp is not None and s.stamp is not None and sent.stamp <= s.stamp:
+            problem = Refusal('old_frame', 'The time stamp of this frame is not newer than the one of an earlier frame of this session: it is no new capture. Capture again. No touch.', 'fresh_frame')
+        elif sent.stamp is not None:
+            s.stamp = sent.stamp
+        if sent.format == 'reduced' and not ACCEPT_2X2:
+            problem = problem or self._scaled()
+        if sent.packed and sent.base is not None and sent.base not in s.bases:
+            problem = problem or Refusal('base_gone', f'The service does not have the frame `{sent.base}`: capture again and send the whole frame. No touch.', 'fresh_frame')
+        elif sent.packed:
+            try:
+                data = frame_heads.unpack(sent, s.bases.get(sent.base))
+            except frame_heads.NotRebuilt as error:
+                problem = problem or Refusal('bad_frame', f'Frame refused: {error}. Capture again and send the whole frame. No touch.', 'fresh_frame')
+        if data is not None:   # also when it is refused: it counts as seen
+            digest = sha256(data).digest()
+            before = self._new(s, digest, name)
+            problem = problem or (self._old(before) if before else None)
+        self._stage('decode', began)
+        return Arrived(sent, data, digest, problem)
+
+    @staticmethod
+    def _scaled():
+        return Refusal('format_refused', 'A plan needs the frame that the recorder of the phone made smaller (`recorder`): the readers are not proven on native frames and on frames that the app made smaller. No touch.')
+
+    @staticmethod
+    def _old(before):
+        return Refusal('old_frame', f'This session has seen the same picture before (`{before}`): it is no new capture. Capture again. No touch.', 'fresh_frame')
 
     @staticmethod
     def _new(s, digest, name):
@@ -201,7 +266,7 @@ class Bridge:
         if s is None:
             return
         row = dict(time=datetime.now().astimezone().isoformat(), call=name, request={k: v for k, v in body.items() if k != 'session'},
-                   frames=[dict(bytes=len(f), sha256=d.hex()[:16]) for f, (d, _) in zip(frames, self.digests)], answer={k: v for k, v in answer.items() if k != 'session'})
+                   frames=[dict(bytes=len(f.sent.data), **{k: v for k, v in (('format', f.sent.format), ('stamp', f.sent.stamp), ('base', f.sent.base)) if v is not None}, sha256=f.digest.hex()[:16] if f.digest else None) for f in frames], answer={k: v for k, v in answer.items() if k != 'session'})
         with (s.folder / 'bridge.jsonl').open('a', encoding='utf-8') as out:
             out.write(json.dumps(row, ensure_ascii=False) + '\n')
 
@@ -282,7 +347,7 @@ class Bridge:
     def _read(self, s, body, name, data):
         """The read step of the tools, `status.py --capture --run DIR --defender NAME`: status.wave_signal decides and records it. Nothing else in the bridge records a read."""
         self._device(body)
-        _, frame, _ = self._decode(s, data)
+        frame = self._decode(s, data).frame
         found = turn.scan(frame, self._reader())
         state = seam.screen_state(frame, found)
         signal, lines = status.wave_signal(s.folder, frame, None, found, state, read=name, arena=True)
@@ -322,19 +387,25 @@ class Bridge:
         if device.get('display') != '1080x2340':
             raise Refusal('phone_state', 'Expected a current 1080x2340 primary display. No touch.')
 
-    def _decode(self, s, data, at=0):
-        """Frame number AT of this request. A frame that the session has seen before (the same bytes or the same pixels, in any call, also in a refused one) is no new capture."""
+    def _decode(self, s, arrived):
+        """The Shot of one frame of this request. A frame that the session has seen before (the same bytes or the same pixels, in any call, also in a refused one) is no new capture."""
         began = time.perf_counter()
         s.frames += 1
         self.ids.append(f'f{s.frames}')
-        digest, before = self.digests[at]
         try:
-            shot = None if before else seam.decode(data)
-            if shot:
-                before = self._new(s, b'pixels' + (digest if shot[2] == 'raw' else sha256(shot[0]).digest()), s.seen[digest])
+            if arrived.problem:
+                raise arrived.problem
+            raw, frame, kind = seam.decode(arrived.data)
+            before = self._new(s, b'pixels' + (arrived.digest if kind == 'raw' else sha256(raw).digest()), s.seen[arrived.digest])
             if before:
-                raise Refusal('old_frame', f'This session has seen the same picture before (`{before}`): it is no new capture. Capture again. No touch.', 'fresh_frame')
-            return shot
+                raise self._old(before)
+            said = arrived.sent.format
+            if said is not None and said != {'raw': said if said == 'reduced' else 'recorder', 'screencap': 'screencap'}.get(kind, 'png'):
+                raise seam.BadFrame(f'the head says {said}, the bytes are {kind}')
+            s.bases[self.ids[-1]] = arrived.data
+            while len(s.bases) > BASES:
+                s.bases.popitem(last=False)
+            return Shot(raw, frame, said if said == 'reduced' else kind, arrived.sent.stamp)
         except (seam.BadFrame, ValueError, cv2.error) as error:
             raise Refusal('bad_frame', f'Frame refused: {error}. No touch.', 'fresh_frame') from error
         finally:
@@ -356,16 +427,18 @@ class Bridge:
         if known is None:
             if not 1 <= len(frames) <= 5:
                 raise BadRequest('frames: 1 to 5 frames, or `frame`: the ID of a frame')
-            shots = [self._decode(s, f, i) for i, f in enumerate(frames)]
+            shots = [self._decode(s, f) for f in frames]
         else:
             if frames or not isinstance(known, str):
                 raise BadRequest('frame: the ID of a frame, without frames')
             if known not in s.kept or time.monotonic() - s.kept[known][1] > drag.ATTEMPT_SECONDS:
                 raise Refusal('frame_gone', f'only the last planning frame and the last settled frame after a move can be named, for {drag.ATTEMPT_SECONDS:.0f} s: send a new planning frame', 'new_plan')
             shots, received = s.kept[known]   # its own time: the live frame of the confirm must be 0.8 s younger than IT
-        if len({kind in NATIVE for _, _, kind in shots}) > 1:
+        if len({shot.kind in NATIVE for shot in shots}) > 1:
             raise Refusal('bad_frame', 'The frames of one plan must have one size. No touch.', 'fresh_frame')
-        raw, frame, kind = shots[0]
+        if shots[0].kind in NATIVE and not ACCEPT_2X2:
+            raise self._scaled()
+        frame = shots[0].frame
         s.kept = {self.ids[0] if self.ids else known: (shots, received)}   # also when the plan is refused: after the step of the user it can be named
         warnings = self._before_plan(s, frame)
         merged = rules.check_flags({**s.flags, **flags})
@@ -389,14 +462,14 @@ class Bridge:
         self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
         try:
             try:
-                answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, kind, received)
+                answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, received)
             except Refusal as refusal:
                 if refusal.code != 'no_plan' or second is None:
                     raise
                 name = f't{s.turn + 1:03d}'   # no plan inside the short search: the same frame once more with the search time of the tools
                 s.turn += 1
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
-                answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, kind, received)
+                answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, received)
         except Refusal as refusal:
             if ends and refusal.code == 'no_plan':
                 s.plan = earlier   # the plan that the user saw is still open
@@ -480,7 +553,7 @@ class Bridge:
             raise Refusal('enemy_rule', text + f', or say icon_read "{reading.label}" in a wave step')
         return [text]
 
-    def _run_plan(self, s, name, options, search, ran, merged, own, shots, kind, received):
+    def _run_plan(self, s, name, options, search, ran, merged, own, shots, received):
         pool, kept, refused = self.seam.pool, {}, None
         pool.take_calls()
         began = checked = time.perf_counter()
@@ -488,19 +561,21 @@ class Bridge:
         def on_plan(call):
             """In the place of drag.execute_plan: keep the call for the confirm and run the gate on the planning frame now, so a refusal comes with the plan."""
             nonlocal checked, refused
-            checked = time.perf_counter()
+            checked, call = time.perf_counter(), dict(call, outline=seam.special_cells.OUTLINE_IGNORED)
             early = s.folder / 'early'
             early.mkdir(exist_ok=True)
             verdict, text = self.seam.execute(call, None, time.monotonic(), time.time_ns(), run=early)
             self._stage('gate', checked)
             if verdict == 'go':
                 kept.update(call, kept=self.seam.kept)
+                # The check of a live frame, on the planning frame itself: with a GO here, a live frame with the same pixels gets this answer (`_gate`).
+                kept['passed'] = self.seam.execute(kept, shots[0].raw, time.monotonic(), time.time_ns(), run=early)[0] == 'go'
             else:
                 refused = named(text)
             return 1   # nothing was touched: spin_one takes back its mark that a touch is open (arena)
 
         try:
-            code, printed = self.seam.plan(s.folder, name, options + search, [raw for raw, _, _ in shots], on_plan)
+            code, printed = self.seam.plan(s.folder, name, options + search, [shot.raw for shot in shots], on_plan)
         except seam.FramesNeeded:
             return dict(need=dict(frames=5, gap_ms=int(turn.MORE_GAP_S * 1000), why='GO and END marks: the tools read them over several captures of the same board'), auto=self._auto(s))
         except (turn.Stop, subprocess.SubprocessError, OSError, ValueError) as error:
@@ -521,7 +596,7 @@ class Bridge:
             raise named(stop[1] if stop else (printed.strip().splitlines() or [f'the solver ended with code {code}'])[-1])
         if s.played == (self._rows(text), tuple(kept['path'])):
             raise Refusal('same_move', 'the same route on the same board as the last move that was sent: never send a move again. Look at the phone, then make a wave step')
-        return self._planned(s, name, text, kept, search, merged, own, shots[0], kind, received)
+        return self._planned(s, name, text, kept, search, merged, own, shots, received)
 
     @staticmethod
     def _log_text(s, name):
@@ -540,10 +615,10 @@ class Bridge:
         letters = {v: k for k, v in NAME.items()}
         return tuple(''.join(letters.get(re.sub(r'\W+$', '', c), '?') for c in row.split(',')) for _, row in re.findall(r'^\[TOS\] BOARD_ROW(\d)=(.*)$', text, re.M))
 
-    def _planned(self, s, name, text, call, search, merged, own, shot, kind, received):
-        facts, frame = replay_session.plan_facts(text), shot[1]
+    def _planned(self, s, name, text, call, search, merged, own, shots, received):
+        facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
-        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=kind, received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, moves=len(call['path']) - 1)
+        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=shots[-1].stamp, received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, moves=len(call['path']) - 1)
         return dict(
             plan=s.plan['id'], wave=s.wave, board=list(s.plan['rows']), rules=self._sources(s, search, merged, own),
             path=[f'{x},{y}' for x, y in call['path']],
@@ -560,7 +635,7 @@ class Bridge:
 
     @staticmethod
     def _touch(call):
-        """The finished event list [ms after DOWN, d | m | u, x, y] (u has no place), made by the code that drag.send_once uses for its packets."""
+        """The finished event list [ms after DOWN, d | m | u, x, y] (None and None for u: the UP has no place), made by the code that drag.send_once uses for its packets."""
         profile = touch_profile.named(seam.PROFILE)
         events = [list(e) for e in touch_profile.timeline(drag.checked_points(call['path'], call.get('animated', ()), profile), profile)]
         return dict(profile=profile.name, ms=events[-1][0], events=events)
@@ -609,8 +684,7 @@ class Bridge:
             self._device(body)
             if age > (time.monotonic() - ticket[1]) * 1000 + 50:
                 raise Refusal('capture_too_old', f'The frame is older than its ticket ({age:.0f} ms by the phone). Capture after the ticket. No touch.', 'fresh_frame')
-            raw, frame, kind = self._decode(s, frames[0])
-            return self._gate(s, p, ticket[1], raw, frame, kind)
+            return self._gate(s, p, ticket[1], self._decode(s, frames[0]))
         except Refusal as refusal:
             if refusal.again == 'fresh_frame' and p['tries'] < TRIES:
                 raise
@@ -620,17 +694,26 @@ class Bridge:
                 refusal.again = 'new_plan'
             raise
 
-    def _gate(self, s, p, since, raw, frame, kind):
+    def _gate(self, s, p, since, shot):
+        raw, frame, kind, stamp = shot
+        if kind in NATIVE and not ACCEPT_2X2:
+            raise self._scaled()
         if (kind in NATIVE) != (p['kind'] in NATIVE):   # the phone and the PC make a native picture smaller in different ways
             raise Refusal('bad_frame', f'The live frame is {kind}, the planning frame was {p["kind"]}: use one size. No touch.', 'fresh_frame')
+        if stamp is not None and p['stamp'] is not None and (stamp - p['stamp']) / 1e9 < since - p['received'] - CLOCKS_S:
+            # The planning frame was captured before its request came, a live frame after the ticket: between the two captures the clock of the phone must count at least what the clock of the service
+            # counted between that request and the ticket. An old picture with its true time stamp fails here, whatever `captured_ms_ago` says.
+            raise Refusal('capture_too_old', 'The time stamps say that the frame was captured before its ticket. Capture after the ticket. No touch.', 'fresh_frame')
         began = time.perf_counter()
         now = rules.bars(frame)
         if s.mode == 'auto-wave':
             self._still(s, p['frame'], frame, now)
             began = self._stage('rules', began)
+        # Same pixels, same verdict: only between two captures that both have a time stamp (`_arrive` has seen that this one is newer).
+        same = stamp is not None and p['stamp'] is not None and p['call']['passed'] and gate_area.same(p['frame'], frame)
         stamp = time.time_ns()
         try:
-            verdict, value = self.seam.execute(p['call'], raw, since, stamp)
+            verdict, value = self.seam.execute(p['call'], raw, since, stamp, same=same)
         finally:
             self._stage('gate', began)
             self.stages['node_reads'] = sum(b - a for _, a, b, _ in self.seam.pool.take_calls())
@@ -640,12 +723,12 @@ class Bridge:
                 gate.write_bytes(raw)
             raise named(value)
         s.plan = None
-        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=time.monotonic(), seen=None, plan=p, arena=p['arena'])
+        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=time.monotonic(), seen=None, seen_stamp=None, plan=p, arena=p['arena'])
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
             wave_change.mark_touch(s.folder)
         left = int(drag.MAX_CAPTURE_AGE * 1000 - value * 1000)
         self._log(s, f'{gate.name} | GO given to the app, {value:.3f} s after the ticket; the app touches within {left} ms or not at all')
-        return dict(go=True, plan=p['id'], path=[f'{x},{y}' for x, y in p['path']], touch=p['touch'], touch_within_ms=left, age_ms=round(value * 1000), auto=self._auto(s))
+        return dict(go=True, plan=p['id'], same_pixels=self.seam.reused, path=[f'{x},{y}' for x, y in p['path']], touch=p['touch'], touch_within_ms=left, age_ms=round(value * 1000), auto=self._auto(s))
 
     # ---- after the move --------------------------------------------------------------------------------------------------------------
     def _exit_line(self, s, code, why):
@@ -666,7 +749,7 @@ class Bridge:
             s.move = None
             if s.mode == 'auto-wave':
                 s.stop = s.stop or 'the app did not execute the last path'
-            return dict(wave='same', sub_wave='same', settled=True, why=['nothing was played'], auto=self._auto(s))
+            return dict(wave='same', sub_wave='same', settled=True, board_changed=False, why=['nothing was played'], auto=self._auto(s))
         if len(frames) != 1:
             raise BadRequest('frames: one frame after the move')
         took = body.get('down_to_up_ms')
@@ -680,17 +763,17 @@ class Bridge:
     def _judge(self, s, m, touch, shot, received):
         """The pictures decide first (HP bars, enemy, board: 50 ms). The text reading of the screen (team HP, dialog, result: seconds) runs beside the next plan when the pictures say
         `same`; the next plan waits for it and refuses when it says stop. In every other case the reading comes first."""
-        began, (raw, frame, _) = time.perf_counter(), shot
+        began, raw, frame = time.perf_counter(), shot.raw, shot.frame
         m['gate'].with_suffix('.post.raw').write_bytes(raw)
         board, moving = drag.board(frame), turn.arena_unsettled(frame)
         try:
             same = not moving and m['seen'] is not None and not drag.changed_cells(m['seen'][1], board)
             changed = bool(drag.changed_cells(drag.board(m['frame']), board))
         except drag.GuardRefusal:   # a flat board region: a black or white screen
-            same = changed = False
+            same, changed = False, None
         if not same:
-            m['seen'] = None if moving else (received, board)
-        settled = same and received - m['seen'][0] >= STABLE_S
+            m['seen'], m['seen_stamp'] = None if moving else (received, board), shot.stamp
+        settled = same and received - m['seen'][0] >= STABLE_S and (None in (shot.stamp, m['seen_stamp']) or (shot.stamp - m['seen_stamp']) / 1e9 >= STABLE_S)   # by the arrivals AND by the captures
         since = time.monotonic() - m['at']
         data = None
         if not settled:
@@ -702,7 +785,7 @@ class Bridge:
                     data = None
             if data is None and since <= GIVE_UP_S:
                 self._stage('judge', began)
-                return dict(wave='unknown', sub_wave='unknown', settled=False, why=['the screen has not settled'], again_ms=int(STABLE_S * 1000) + 50,
+                return dict(wave='unknown', sub_wave='unknown', settled=False, board_changed=None, why=['the screen has not settled'], again_ms=int(STABLE_S * 1000) + 50,
                             auto=self._auto(s) and dict(may_continue=False, reason='the screen has not settled: send another frame'))
         arena = m['arena'] = m['arena'] or self._arena(s, frame)
         verdict = wave_change.judge_frames(m['frame'], frame, arena=arena)
@@ -734,7 +817,7 @@ class Bridge:
             s.need_step = 'the wave changed: ' + verdict.reason
         if s.mode == 'auto-wave' and stop:
             s.stop = s.stop or stop
-        return dict(wave=wave, sub_wave=sub, settled=settled, why=[f'wave {wave}: {verdict.reason}', f'HP bar {sub}: {why_sub}'], enemy_hp=enemy.hp_text(frame), **facts, auto=self._auto(s))
+        return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {verdict.reason}', f'HP bar {sub}: {why_sub}'], enemy_hp=enemy.hp_text(frame), **facts, auto=self._auto(s))
 
     def _reader(self):
         if self.reader is None:

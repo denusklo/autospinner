@@ -1,4 +1,4 @@
-"""Work order 120: the transport of the phone tools replaced by frames that came over HTTP. No adb, no touch.
+"""Work orders 120 and 122: the transport of the phone tools replaced by frames that came over HTTP. No adb, no touch.
 
 The tools (spin_one.py, drag.py) are used as they are. This module replaces only what talks to a phone:
   a capture           the frame that the app sent (drag.capture_raw, turn.more_frames)
@@ -31,12 +31,17 @@ import board_answers  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
 import known_states  # noqa: E402
+import layout  # noqa: E402
+import marks  # noqa: E402
+import memory  # noqa: E402
 import nodepool  # noqa: E402
 import numpy as np  # noqa: E402
 import special_cells  # noqa: E402
 import selection_prompt  # noqa: E402
 import spin_one  # noqa: E402
+import state_kinds  # noqa: E402
 import status  # noqa: E402
+import symbol_runes  # noqa: E402
 import turn  # noqa: E402
 
 SERIAL = 'BRIDGE'       # no device: `phone` (the strict class) for the judge policy
@@ -160,6 +165,9 @@ class Seam:
         self.pool = nodepool.Pool(warm=warm)
         self.frames, self.gate, self.clock = [], None, None
         self.answers = answers.Store()
+        self.memory = memory.Memory()           # a reader is asked once for the same pixels
+        self.kept, self.reused = None, False    # of the last `execute`
+        self.version = None                     # of the layout: the tools read its file for every point of a route, here once for each `plan` and `execute`
         self.undo = []
         self.execute_plan = drag.execute_plan   # the real one: `plan` puts its own function in its place for the time of spin_one.run
 
@@ -205,6 +213,13 @@ class Seam:
         self._set(drag, 'device_ready', nothing)
         self._set(drag, 'maatouch_stream', lambda _adb, _attempt: _Stream())
         self._set(drag, 'write_packet', go)
+        self.memory.install(self._set)
+        read_version = layout.current_version
+
+        def current_version():
+            self.version = self.version or read_version()
+            return self.version
+        self._set(layout, 'current_version', current_version)
         self._set(turn, 'more_frames', lambda _adb: [drag.raw_frame(self._capture()) for _ in range(turn.MORE_FRAMES)])
         return self
 
@@ -232,31 +247,49 @@ class Seam:
             raise FramesNeeded
         return self.frames.pop(0)
 
+    def _beside(self, frame):
+        """The readings of the gate check that need only the planning frame, while the search runs in its own process. The check itself comes after the search, because it judges the path; it then finds
+        these answers in the memory. A fault here changes nothing: the check reads again."""
+        small = turn.embed_board(drag.board(frame))   # turn.ordinary reads the board alone
+        for call in (lambda: special_cells.inspect(frame), lambda: special_cells.inspect(small), lambda: marks.analyse(frame), lambda: marks.analyse(small), lambda: state_kinds.recognise(frame),
+                     lambda: state_kinds.blocked_cells(frame), lambda: marks.find_bloodbath(frame), lambda: symbol_runes.monochrome_board(frame)):
+            with contextlib.suppress(Exception):
+                call()
+
     # ---- the two uses of the tools -------------------------------------------------------------------------------------------------
     def plan(self, folder, name, options, frames, on_plan):
         """spin_one.run on FRAMES (raw bytes; the first is the reference, the others are further captures of the same board). ON_PLAN(call) runs in the place of
         drag.execute_plan and returns its code. Returns (exit code, printed text). turn.Stop, ValueError and FramesNeeded go to the caller."""
-        self.frames, self.gate = list(frames), None
+        self.frames, self.gate, self.version = list(frames), None, None
         out, before = io.StringIO(), (drag.execute_plan, spin_one.time)
 
         def execute_plan(adb, run, ref, plan, path, reference, **kw):
             return on_plan(dict(adb=adb, run=run, ref=ref, plan=plan, path=path, reference=reference, **kw))
         drag.execute_plan, spin_one.time = execute_plan, PlanClock()
+        self.pool.beside = lambda: self._beside(drag.raw_frame(frames[0]))
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 code = spin_one.run(folder, name, list(options))
         finally:
             drag.execute_plan, spin_one.time = before
+            self.pool.beside = None
             self.frames = []
         return code, out.getvalue()
 
-    def execute(self, call, raw, start, stamp, run=None):
+    def execute(self, call, raw, start, stamp, run=None, same=False):
         """The real drag.execute_plan of the planned CALL with the live frame RAW (None: the early check, which ends at the live capture).
         Returns ('go', age in seconds) or ('refused', text).
 
         drag.py judges the planning frame (PreTouch.preflight) BEFORE it takes the live capture, so that this time is not in the age of the capture. Here the early check has done it:
-        the confirm goes on with a copy of that PreTouch, and judges the live frame (veto). When a saved answer changed since then, the planning frame is judged again."""
+        the confirm goes on with a copy of that PreTouch, and judges the live frame (veto). When a saved answer changed since then, the planning frame is judged again.
+
+        SAME: the live frame has the pixels of the planning frame wherever PreTouch.veto reads the board (gate_area.py), and that check has passed on the planning frame. Then its answer is used again; the
+        rest of execute_plan runs on the live frame as always: the comparison of the boards, the selection prompt, the mark of a portrait start, the age, the end of the plan. `reused` says that it was so;
+        with a changed answer file it is not."""
         call = dict(call)
+        call.pop('passed', None)
+        self.reused, self.version = False, None
+        outline = call.pop('outline', None)     # of spin_one.run, which has ended at the confirm: the reader must read a board with an outline as it did for the plan
         early, kept = raw is None, call.pop('kept', None)
         if run is not None:
             call['run'] = run
@@ -267,13 +300,16 @@ class Seam:
 
         def pre_touch(*a, **kw):
             if kept is not None and kept['made'] == (a, kw) and kept['files'] == files:
-                return self._again(kept['pre'])
+                pre = self._again(kept['pre'])
+                if same:
+                    self.reused, pre.veto = True, pre._buoy
+                return pre
             pre = make(*a, **kw)
             self.kept = dict(made=(a, kw), pre=pre, files=files)
             return pre
         drag.time, special_cells.PreTouch = self.clock, pre_touch
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), special_cells.outline_scope(outline):
                 self.execute_plan(*args, **call)
         except (Go, GateReached):
             return 'go', time.monotonic() - start

@@ -34,6 +34,7 @@ wave (work order 63): the settled battle screen has no wave counter (the counter
   ?        really unknown (no counter, no --ref, no bar readable)
 enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying), `-` on a screen without enemies.
   A boss with two bars prints `ACTIVE+NEXT` (work order 117): `12%+100%` = the active upper bar has 12 percent, a full bar follows; `?+100%` = the active bar is not readable.
+  `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move.
 screen=dialog adds `dialog=<text>`, screen=result adds `result=<name>` (戰鬥結算 when its title is read, else complete).
 
 Offline use: python status.py FRAME.png [--ref BEFORE.png|BEFORE.raw] [--wave N[/TOTAL]] [--plan-log PLAN.log]

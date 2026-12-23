@@ -9,7 +9,14 @@ frame of the same battle. A field that cannot be read is None; nothing is guesse
 A boss with two HP bars (work order 117, issue #19) shows them one above the other, with the same ends. The UPPER bar is the active one: it falls,
 and it goes away when it is empty; the lower bar is full until then. `hp_bars` reads the LOWER bar only (every caller that compares two frames keeps
 that rule); `upper_bar` reads the other one, and `hp_text` prints both.
+
+A bright effect over a bar can leave only a PIECE of it for `hp_bars` (the glow looks like a cap). A percentage of a piece is wrong, and it can look
+like a dying enemy, so `hp_text` prints a number only between the two real ornaments of the bar, else `?` (review 117). One exception for the lower bar:
+a piece that is full up to the real right end is `100%`.
 """
+from functools import lru_cache
+from pathlib import Path
+
 import cv2
 import numpy as np
 
@@ -31,14 +38,23 @@ NEW_SHARE = 0.25            # at least this share of the cells changed: another 
 SAME_SHARE = 0.15           # at most this share: the same enemy
 CAP_REACH = (3, 14)         # px outside a bar end in which its ornament cap must be (review 63 M1)
 CAP_RIGHT_FREE = 450        # a bar that ends here or farther right may be hidden by the box at the right (no right cap needed)
+# Review 117: the gold ornaments at the two ends of a bar, a UI asset like the frame. fixtures/enemy/bar-caps.png holds the median of the saved frames: the upper bar
+# over the lower one, 14 px left of the bar start beside 13 px right of its end, 13 rows each; alpha 0 = a pixel that differs with the bar width (not compared).
+BAR_CAPS = Path(__file__).resolve().parent/'fixtures/enemy/bar-caps.png'
+CAP_ROWS = {'upper': 426, 'lower': 443}   # first row of the ornament window
+CAP_LEFT, CAP_HEIGHT = 14, 13
+CAP_SHIFT = 2               # px that a bar end can lie beside its ornament
+CAP_LEVEL = 40              # max channel difference of a pixel that matches
+CAP_SHARE = 0.6             # share of the compared pixels that must match
 # Work order 117: the frame of the upper bar of a two-bar boss. It is 33 native px above the lower one, an odd number, so in the 540x1170 frame its rows have other
 # colours than FRAME_ROWS. Measured on 13,590 saved frames (2,394 bars): the share of the bar's columns that match strictly is .99 to 1.00 on the 175 frames with two bars
 # and at most .02 on the others, except .29 on one picture that was saved again; that picture and frames of a lossy video are `?`
-# (loose share .83 and more); a bar alone reaches a loose share of .34 at most.
+# (loose share .83 and more). A bar alone reaches a loose share of .78 at most (review 117).
 UPPER_ROWS = ((429, (138, 138, 95)), (437, (138, 128, 83)))
 UPPER_FILL = slice(431, 435)
 UPPER_SHARE = 0.97          # strict share: the upper bar is there
-UPPER_NONE = 0.5            # loose share under this: there is no upper bar; else it is not readable (`?`)
+UPPER_NONE = 0.8            # loose share under this and no ornament of an upper bar: there is no upper bar; else it is not readable (`?`)
+UPPER_RUN = 8               # px of the strict frame of an upper bar outside the ends of the lower one: the lower one is a piece
 FRESH_PCT = 95              # a new wave starts with full bars; a bar below this is a damaged enemy, never a new one
 
 
@@ -107,18 +123,49 @@ def hp_bars(frame):
     return []
 
 
+@lru_cache(maxsize=None)
+def _ornament(bar, side):
+    """(colours, compared pixels) of the ornament at the left (SIDE -1) or right (1) end of the 'upper' or 'lower' bar."""
+    image = cv2.imread(str(BAR_CAPS), cv2.IMREAD_UNCHANGED)
+    if image is None:
+        raise FileNotFoundError(BAR_CAPS)
+    image = image[:CAP_HEIGHT] if bar == 'upper' else image[CAP_HEIGHT:]
+    image = image[:, :CAP_LEFT] if side < 0 else image[:, CAP_LEFT:]
+    return image[..., :3].astype(int), image[..., 3] > 0
+
+
+def _real_end(small, x, side, bar):
+    """True if the gold ornament of the BAR ('upper' or 'lower') is at the bar end X. A glow over the bar is not an ornament (`_cap` can take it for one)."""
+    colours, compared = _ornament(bar, side)
+    top, width = CAP_ROWS[bar], colours.shape[1]
+    start = x - width if side < 0 else x
+    for left in range(start - CAP_SHIFT, start + CAP_SHIFT + 1):
+        if left < 0 or left + width > small.shape[1]:
+            continue
+        window = small[top:top + CAP_HEIGHT, left:left + width].astype(int)
+        if (np.abs(window - colours).max(axis=2)[compared] <= CAP_LEVEL).mean() >= CAP_SHARE:
+            return True
+    return False
+
+
+def whole_bar(frame, x0, x1):
+    """True if X0 to X1 is the whole lower bar: both ornaments are there (the right one can be under the box at the right)."""
+    small = small_frame(frame)
+    return _real_end(small, x0, -1, 'lower') and (x1 >= CAP_RIGHT_FREE or _real_end(small, x1, 1, 'lower'))
+
+
 def upper_bar(frame, x0, x1):
-    """The active upper bar of a two-bar boss above the bar X0 to X1: its percentage, None when there is none, '?' when something is there that is not readable."""
+    """The active upper bar of a two-bar boss above the bar X0 to X1: its percentage, None when there is none, '?' when something is there that is not readable.
+    A number needs the whole bar: both bars have their own ornaments at the same two ends, and the frame of the upper bar does not go on outside them."""
     small = small_frame(frame)
     rgb = small[..., ::-1].astype(int)
-    share = []
-    for tolerance in TOLERANCES:
-        ok = np.ones(x1 - x0, bool)
-        for row, colour in UPPER_ROWS:
-            ok &= np.abs(rgb[row, x0:x1] - np.array(colour)).max(axis=1) <= tolerance
-        share.append(ok.mean())
-    if share[0] < UPPER_SHARE:
-        return None if share[1] < UPPER_NONE else '?'
+    strict, loose = (np.all([np.abs(rgb[row] - np.array(colour)).max(axis=1) <= tolerance for row, colour in UPPER_ROWS], axis=0) for tolerance in TOLERANCES)
+    ends = [_real_end(small, x0, -1, 'upper'), _real_end(small, x1, 1, 'upper')]
+    if strict[x0:x1].mean() < UPPER_SHARE:
+        return None if loose[x0:x1].mean() < UPPER_NONE and not any(ends) else '?'
+    outside = any(b - a >= UPPER_RUN for part in (strict[:max(0, x0 - EDGE_SHIFT)], strict[x1 + EDGE_SHIFT:]) for a, b in _runs(part))
+    if outside or not all(ends) or not whole_bar(small, x0, x1):
+        return '?'
     hsv = cv2.cvtColor(small[UPPER_FILL, x0:x1], cv2.COLOR_BGR2HSV).astype(int)
     seen = np.flatnonzero(((hsv[..., 1] > 120) & (hsv[..., 2] > 100)).mean(axis=0) > 0.6)
     return round(100 * (int(seen.max()) + 1) / (x1 - x0)) if len(seen) else 0
@@ -126,11 +173,14 @@ def upper_bar(frame, x0, x1):
 
 def hp_text(frame):
     """'100%,40%' (one entry for each enemy, left to right) or None when no bar is readable. An enemy with two bars is `ACTIVE+NEXT`:
-    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows; `?+100%` = the active bar is not readable."""
+    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows. `?` = that bar is not readable, also when only a piece of it is seen."""
+    small = small_frame(frame)
     out = []
-    for x0, x1, percent in hp_bars(frame):
-        upper = upper_bar(frame, x0, x1)
-        out.append(f'{percent}%' if upper is None else f'{upper}{"" if upper == "?" else "%"}+{percent}%')
+    for x0, x1, percent in hp_bars(small):
+        # the fill starts at the left, so a piece that is full up to the real right end proves a full bar
+        lower = f'{percent}%' if whole_bar(small, x0, x1) or (percent == 100 and _real_end(small, x1, 1, 'lower')) else '?'
+        upper = upper_bar(small, x0, x1)
+        out.append(lower if upper is None else f'{upper}{"" if upper == "?" else "%"}+{lower}')
     return ','.join(out) or None
 
 

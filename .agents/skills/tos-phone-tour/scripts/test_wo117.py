@@ -4,6 +4,8 @@ No device, no input, no recordings: the fixtures (fixtures/wo117) are cut from s
 bars-*.png        rows 424 to 457, columns 88 to 455 of a 540x1170 frame: only the HP bars. two_* = two bars, one_* = one bar; the number is the active bar.
                   two_a/one_a: sat-1212/relic (300, 320, 340, 360-1); two_b/one_b: preset-run/s4/b (q3, p2, r4, v3_5); one_c: arena-1214/cmd/b4w1-after;
                   video_a: a frame of a lossy video (sat-1212/relic/v2/e206).
+                  Round 2 (review 117): glow_right, glow_left: gods-night/pc/w9g and w9l, a glow over two full bars; one_glow22: gods-night/b/cd355-after, one bar at 22 percent
+                  under a glow; alone_*: one bar for each enemy on a background like a frame (20260711-233122_after-spin, enota6-20261203-101435/w1).
 frozen-board.png  the board of relics-20261204-1121/rank1/drag-gate-1796357708662425000.raw: eight full ice crystals.
 """
 from pathlib import Path
@@ -67,6 +69,57 @@ class TwoBars(unittest.TestCase):
         data = dict(status.UNKNOWN, warnings=[], hp=(120, 200), enemy_cd=[1], cd_complete=True)
         text = status.line(data, board='ordinary', enemy_hp=enemy.hp_text(bars_frame('two_a11')))
         self.assertIn(' enemy_hp=11%+100% ', text)
+
+
+class PiecesOfABar(unittest.TestCase):
+    """Review 117 (Medium): a glow leaves a piece of the bar, and the percentage of a piece looked like a dying enemy."""
+
+    X0, X1 = 102, 438                                        # the two bars of glow_right and glow_left; both are full
+    TRACK = (12, 13, 12)
+
+    def darkened(self, name, percent):
+        frame = bars_frame(name)
+        frame[enemy.UPPER_FILL, self.X0 + round((self.X1 - self.X0) * percent / 100):self.X1] = self.TRACK
+        return frame
+
+    @staticmethod
+    def ornament(frame, x, side, bar):
+        colours, compared = enemy._ornament(bar, side)
+        left = x - colours.shape[1] if side < 0 else x
+        frame[enemy.CAP_ROWS[bar]:enemy.CAP_ROWS[bar] + enemy.CAP_HEIGHT, left:left + colours.shape[1]][compared] = colours[compared]
+
+    def test_a_piece_never_gives_a_number_for_the_active_bar(self):
+        self.assertEqual(enemy.hp_bars(bars_frame('glow_right')), [(398, 438, 100)])      # the pieces that the gates still see
+        self.assertEqual(enemy.hp_bars(bars_frame('glow_left')), [(102, 166, 100)])
+        for percent in (100, 90, 70, 50, 20, 0):
+            with self.subTest(percent):
+                self.assertEqual(enemy.hp_text(self.darkened('glow_right', percent)), '?+100%')   # the piece is full up to the real right end: a full lower bar
+                self.assertEqual(enemy.hp_text(self.darkened('glow_left', percent)), '?+?')
+
+    def test_the_frame_of_the_upper_bar_outside_the_piece_is_enough(self):
+        frame = self.darkened('glow_right', 50)
+        for bar in ('upper', 'lower'):
+            self.ornament(frame, 398, -1, bar)               # an effect that looks like the ornaments
+        self.assertTrue(enemy.whole_bar(frame, 398, 438))
+        self.assertEqual(enemy.upper_bar(frame, 398, 438), '?')
+
+    def test_each_missing_ornament_is_enough(self):
+        self.assertEqual(enemy.hp_text(bars_frame('two_a40')), '40%+100%')
+        for bar, side, x, text in (('upper', -1, 111, '?+100%'), ('upper', 1, 429, '?+100%'), ('lower', -1, 111, '?+100%'), ('lower', 1, 429, '?+?')):
+            with self.subTest(bar=bar, side=side):
+                frame = bars_frame('two_a40')
+                top = enemy.CAP_ROWS[bar]
+                frame[top:top + enemy.CAP_HEIGHT, slice(x - 14, x - 1) if side < 0 else slice(x + 1, x + 13)] = (190, 235, 250)   # pale: the cap rule of hp_bars takes it for a cap
+                self.assertEqual(enemy.hp_text(frame), text)
+
+    def test_a_piece_of_a_single_bar(self):
+        frame = bars_frame('one_glow22')
+        self.assertEqual(enemy.hp_bars(frame), [(357, 427, 0)])
+        self.assertEqual(enemy.hp_text(frame), '?')          # it was 0% ("dying"); the bar has 22 percent
+
+    def test_a_single_bar_on_a_background_like_a_frame_is_not_two_bars(self):
+        self.assertEqual(enemy.hp_text(bars_frame('alone_25')), '25%')
+        self.assertEqual(enemy.hp_text(bars_frame('alone_pair')), '100%,100%')
 
 
 class FrozenClearAll(F.Crops180, K.Answers):

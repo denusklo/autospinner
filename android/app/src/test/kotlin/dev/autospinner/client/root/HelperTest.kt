@@ -336,6 +336,7 @@ class HelperTest {
         assertNull(run("101", bytes = 100, limitMs = 30_000, toEnd = true)) // too long
         assertEquals(5, started.size)
         assertTrue(started.all { it.waitFor(10, TimeUnit.SECONDS) })
+        assertTrue(started[0].exitValue() != 0 && started[2].exitValue() != 0) // ended by us, not by itself
     }
 
     private companion object {

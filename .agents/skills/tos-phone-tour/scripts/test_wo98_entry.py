@@ -182,44 +182,63 @@ class NoInputAroundTheRule(unittest.TestCase):
         device = src.split('class AdbDevice')[1].split('def want_header')[0]
         self.assertEqual(sorted(re.findall(r'    def (\w+)\(self', device)), sorted(['__init__', '_run', 'kind', 'capture', '_input', 'tap', 'swipe']), 'the device has no key input; a new one must be added here and go through _deliver')
 
+    INPUT_NAMES = ('tap', 'swipe', 'key', 'keyevent', 'text')
+    INPUT_RECEIVERS = ('self', 'self.p', 'self.guard', 'Guard', 'EntryGuard', 'cls')   # the Pilot (its own tap and swipe), the Pilot of an entry, and the pure guards
+
+    @classmethod
+    def input_problems(cls, source, name):
+        """The syntax tree of one source file (work order 115, review 98 round 2 finding 6): [text of each problem]. No assignment of `.dev` to a name; no call of tap, swipe, key, keyevent or text on
+        ANY object but the Pilot and the guards (INPUT_RECEIVERS): a device in a plain name (`device.tap(...)`, a parameter) is found too; `getattr` on a `.dev` only inside `_deliver`."""
+        import ast
+        tree = ast.parse(source)
+        parents = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                parents[child] = node
+
+        def inside(node, fn):
+            while node in parents:
+                node = parents[node]
+                if isinstance(node, ast.FunctionDef) and node.name == fn:
+                    return True
+            return False
+
+        def is_dev(node):
+            return isinstance(node, ast.Attribute) and node.attr == 'dev'
+        problems = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and is_dev(node.value):
+                problems.append(f'{name} line {node.lineno}: `.dev` is assigned to a name (an alias of the device)')
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in cls.INPUT_NAMES and ast.unparse(node.func.value) not in cls.INPUT_RECEIVERS:
+                problems.append(f'{name} line {node.lineno}: an input on `{ast.unparse(node.func.value)}` that does not go through the Pilot (Pilot._deliver)')
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr' and node.args and is_dev(node.args[0]):
+                reads_kind = len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'kind'   # the kind of the capture is a read, not an input
+                if not (inside(node, '_deliver') or reads_kind):
+                    problems.append(f'{name} line {node.lineno}: getattr on the device outside _deliver')
+        return problems
+
     def test_no_alias_and_no_second_delivery_in_the_source(self):
         """Review round 1 (Low): an alias (`d = self.dev; d.tap(...)`) or a second `getattr(self.dev, ...)` was not seen by the text patterns. The syntax tree: no assignment of `.dev` to a name, no call of
-        tap, swipe, key, keyevent or text on an object that is a `.dev`, and `getattr` on a `.dev` only inside `_deliver`."""
-        import ast
-        for name in ('stage_info.py', 'stage_entry.py', 'replay_stage_info.py'):
+        tap, swipe, key, keyevent or text on an object that is not the Pilot or a guard, and `getattr` on a `.dev` only inside `_deliver`."""
+        for name in ('stage_info.py', 'stage_entry.py', 'replay_stage_info.py', 'stage_reader.py'):
             path = HERE / name
             if not path.exists():
                 continue
-            tree = ast.parse(path.read_text(encoding='utf-8'))
-            parents = {}
-            for node in ast.walk(tree):
-                for child in ast.iter_child_nodes(node):
-                    parents[child] = node
-
-            def inside(node, fn):
-                while node in parents:
-                    node = parents[node]
-                    if isinstance(node, ast.FunctionDef) and node.name == fn:
-                        return True
-                return False
-
-            def is_dev(node):
-                return isinstance(node, ast.Attribute) and node.attr == 'dev'
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Assign) and is_dev(node.value):
-                    self.fail(f'{name} line {node.lineno}: `.dev` is assigned to a name (an alias of the device)')
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and is_dev(node.func.value) and node.func.attr in ('tap', 'swipe', 'key', 'keyevent', 'text'):
-                    self.fail(f'{name} line {node.lineno}: an input on the device that does not go through Pilot._deliver')
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr' and node.args and is_dev(node.args[0]):
-                    reads_kind = len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'kind'   # the kind of the capture is a read, not an input
-                    self.assertTrue(inside(node, '_deliver') or reads_kind, f'{name} line {node.lineno}: getattr on the device outside _deliver')
+            self.assertEqual(self.input_problems(path.read_text(encoding='utf-8'), name), [])
 
     def test_the_syntax_test_sees_an_alias(self):
-        """The test above is not blind: the text of an alias and of a second delivery is found."""
-        import ast
-        bad = ast.parse('class P:\n    def go(self):\n        d = self.dev\n        d.tap(1, 2)\n    def other(self):\n        getattr(self.dev, "tap")(1, 2)\n')
-        found = [n for n in ast.walk(bad) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Attribute) and n.value.attr == 'dev']
-        self.assertEqual(len(found), 1)
+        """The test above is not blind (work order 115, review 98 round 2 finding 6): it is the SAME function that runs on a bad source. An alias, a second delivery, a device in a plain name and a
+        parameter are all found; a call on the Pilot is not."""
+        bad = ('class P:\n    def go(self):\n        d = self.dev\n        d.tap(1, 2)\n    def other(self):\n        getattr(self.dev, "tap")(1, 2)\n'
+               '    def third(self, device):\n        device.swipe(1, 2, 3, 4)\n    def fourth(self):\n        phone.keyevent(4)\n')
+        problems = self.input_problems(bad, 'bad.py')
+        self.assertEqual(len(problems), 5, problems)
+        self.assertTrue(any('assigned to a name' in p for p in problems))
+        self.assertTrue(any('getattr on the device' in p for p in problems))
+        self.assertTrue(any('`device`' in p for p in problems))
+        self.assertTrue(any('`phone`' in p for p in problems))
+        good = 'class P:\n    def go(self):\n        self.p.tap("row", (1, 2))\n        self.tap(1, 2)\n        self.guard.swipe(1, 2, 3, 4)\n'
+        self.assertEqual(self.input_problems(good, 'good.py'), [])
 
     def test_every_pilot_that_sends_has_the_age_rule(self):
         self.assertIsNone(SI.Pilot.fast_check, 'stage_info: its classification is by pixels, every look is already inside 1.2 s')
@@ -331,6 +350,30 @@ class TheNameOfTheRow(unittest.TestCase):
         self.assertFalse(SE.flag_reads('承擔罪孽的擁抱夢魘級', '承擔罪孽的擁抱'), 'the level glyphs are extra glyphs when --level is not given')
         self.assertFalse(SE.flag_reads('承擔罪孽的擁抱地獄級', '承擔罪孽的擁抱', '夢魘級'), 'another level')
         self.assertFalse(SE.flag_reads('承擔罪孽擁抱夢魘級夢', '承擔罪孽的擁抱', '夢魘級'))
+
+    def test_a_flag_after_a_row_that_lost_its_last_glyph_must_show_it_also_with_a_level(self):
+        """Review 98 round 2, finding 1 (work order 115): with --level the last glyph of the name was a middle glyph of `stage + level`, so a flag that lost it too passed after a row that lost it."""
+        self.assertFalse(SE.flag_reads('書寫命運卷地獄級', '書寫命運卷軸', '地獄級', whole=True), 'the flag lost 軸 too')
+        self.assertFalse(SE.flag_reads('試煉之地獄級', '試煉之二', '地獄級', whole=True))
+        self.assertFalse(SE.flag_reads('書寫命運卷', '書寫命運卷軸', '地獄級', whole=True))
+        self.assertTrue(SE.flag_reads('書寫命運卷軸地獄級', '書寫命運卷軸', '地獄級', whole=True), 'the flag shows the glyph and the level')
+        self.assertTrue(SE.flag_reads('書寫命運卷軸', '書寫命運卷軸', '地獄級', whole=True))
+        # without WHOLE (the row showed the whole name) the rule is as before
+        self.assertTrue(SE.flag_reads('書寫命運卷地獄級', '書寫命運卷軸', '地獄級'))
+        self.assertTrue(SE.flag_reads('書寫命運卷', '書寫命運卷軸'))
+        # a repeated glyph at the end: whole means the LAST one must be kept in the reading
+        self.assertTrue(SE.flag_reads('試煉之二', '試煉之二二', whole=True), 'one of two equal glyphs at the end: the text cannot tell which one was dropped; the last one is kept in the reading')
+
+    def test_a_glyph_that_folds_to_several_characters_is_one_sign_that_is_never_dropped(self):
+        """Review 98 round 2, finding 2 (work order 115): Ⅱ Ⅲ Ⅳ and ⑩ to ⑳ fold to more than one character; they were ignored on both sides, so 試煉之塔Ⅲ was an exact read of 試煉之塔Ⅱ."""
+        for text, wanted in (('試煉之塔Ⅲ', '試煉之塔Ⅱ'), ('試煉之塔Ⅱ', '試煉之塔Ⅲ'), ('試煉之塔', '試煉之塔Ⅱ'), ('試煉之塔Ⅱ', '試煉之塔'), ('試煉之塔Ⅳ', '試煉之塔Ⅱ'), ('試煉之塔⑩', '試煉之塔⑪')):
+            self.assertIsNone(SE.stage_match(text, wanted), (text, wanted))
+            self.assertFalse(SE.flag_reads(text, wanted), (text, wanted))
+        self.assertEqual(SE.stage_match('試煉之塔Ⅲ', '試煉之塔Ⅲ')['score'], 1.0)
+        self.assertEqual(SE.stage_match('試煉之塔⑩', '試煉之塔⑩')['drops'], 0)
+        rows = [dict(name='試煉之塔Ⅱ', y=500, sta=15, fee=0, status='NEW', extras=[], fee_line=False)]
+        row, why = SE.judge_rows(rows, '試煉之塔Ⅲ')
+        self.assertIsNone(row, 'a row of the wrong numeral is another stage')
 
     def test_the_real_flag_texts_of_the_review(self):
         """The flag texts that the real OCR gave (review 98): they drop and change glyphs like the rows. A drop reads, a changed glyph is another stage."""

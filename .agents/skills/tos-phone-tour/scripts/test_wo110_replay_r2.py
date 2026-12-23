@@ -2,7 +2,7 @@
 
   1. GoColourOnTheRealCaptures (Medium 1): the real captures of the pale Heart under GO (b_goend28, 9 captures) read Heart from the ring; the recorded GO cells that the median reads (b_goend Wood,
      b_goend29 Fire) keep their colour with the ring support that go_colour now asks.
-  2. GlassRuneIsOpen (Medium 2): GO or END ON A GLASS RUNE is NOT closed (7 of the 88 references): after the decision of the wave the tool still stops at a neighbour or the gate refuses.
+  2. GlassRuneIsOpen (Medium 2): GO or END ON A GLASS RUNE was NOT closed by order 110 (7 of the 88 references). Work order 127 (issue #79) closed it in replay: the test below now pins the new result.
 Slow tier (about 60 s): the first file of this order is test_wo110_replay.py. The core tests of the order run everywhere: test_wo110_planning.py and test_wo110_gate.py.
 """
 from pathlib import Path
@@ -18,14 +18,14 @@ from test_wo110_replay import HAVE, run
 @unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')
 class GlassRuneIsOpen(unittest.TestCase):
     def test_go_or_end_on_a_glass_rune_is_not_closed_after_the_shield_decision(self):
-        """Review 110, Medium 2: 7 of the 88 references are GO/END on a glass rune. With the decision of the wave given the tool still stops at a neighbour (cd399: the Fire rune above END) or the
-        gate refuses before the touch (no SHIELD_CELLS entry for the mark cell: w3w, w3x). A change that closes this changes this test and the six texts that say it is open."""
+        """Review 110, Medium 2: 7 of the 88 references are GO/END on a glass rune. Order 110: with the decision of the wave the tool stopped at a neighbour (cd399: the Fire rune above END,
+        `unknown_or_special_cell:5,2`) or the gate refused before the touch (no SHIELD_CELLS entry for the mark cell: w3w, w3x). Work order 127 (issue #79) closed both causes (the shield mark of a mark
+        cell stays in the plan; a red END spark on a red rune is a sliver) and changed this test and the six texts: the three references are planned and pass the gate. Replay only, not the phone."""
         result = run('gods-night/b/cd399', ['--shield-rule=clear_all'])
-        self.assertEqual((result.kind, result.text), ('STOP', 'unknown_or_special_cell:5,2'))
+        self.assertEqual((result.kind, result.wrong), ('planned', []), result.text)
         for name in ('yz-1217/w3w', 'yz-1217/w3x'):
             result = run(name, ['--shield-rule=keep_one'])
-            self.assertEqual(result.kind, 'veto', (name, result.text))
-            self.assertIn('no SHIELD_CELLS= entry', result.text, name)
+            self.assertEqual((result.kind, result.wrong), ('planned', []), (name, result.text))
 
 
 @unittest.skipUnless(HAVE, 'the recordings of the main folder are not on this machine')

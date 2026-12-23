@@ -212,10 +212,10 @@ class TheToolsUseIt(unittest.TestCase):
     def test_both_vetoes_call_the_comparison_for_a_go_end_board_and_keep_the_exact_one_otherwise(self):
         spin = (HERE / 'spin_one.py').read_text(encoding='utf-8')
         turn_text = (HERE / 'turn.py').read_text(encoding='utf-8')
-        self.assertIn('marked_board.go_end_only(route_marked[\'marked\'], shocked)', spin)
+        self.assertIn('marked_board.go_end_only(route_marked[\'marked\'], animated)', spin)   # work order 127: the shocked AND the sticky cells of the move (a board with one of them keeps the tolerant compare without them, never the GO/END comparison)
         self.assertIn('marked_board.check(before, live, go_end, route_marked[\'exempt\'], labels)', spin)
         self.assertIn('elif not np.array_equal(before, drag.board(live)):', spin)
-        self.assertIn('marked_board.go_end_only(marked)', turn_text)
+        self.assertIn('marked_board.go_end_only(marked, animated.cells)', turn_text)
         self.assertIn('marked_board.check(board, live, go_end, marked[\'exempt\'], labels)', turn_text)
         self.assertIn("elif not np.array_equal(board, drag.board(live)):", turn_text)
 

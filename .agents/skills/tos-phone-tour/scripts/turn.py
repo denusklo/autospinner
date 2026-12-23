@@ -35,6 +35,9 @@ import team_profile
 import wave_change
 import wave_id
 
+if __name__ == '__main__':   # work order 127: spin_one.py (the shocked-series checks) imports `turn`; when this file runs as a script that must be THIS module (one Stop class)
+    sys.modules.setdefault('turn', sys.modules['__main__'])
+
 HERE = Path(__file__).resolve().parent
 PHONE = HERE.parents[3] / 'phone'
 NAMES = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
@@ -77,6 +80,8 @@ def options(args):
     p.add_argument('--time-cut-ms', type=int, help='Arena only (work order 72): the move time of a defender with the hourglass icon (a time cut), in ms, from 1000 to 4999, read from its skill text. The only way past that icon: a plan field or --move-time-ms is not enough. Used as the move time of that wave (the shorter of it and the move time of the run).')
     p.add_argument('--mech-read', help='Work order 75: what the operator read for ONE move of a wave with a `mechanics` field (layers=7,marked=8, flow=water, attacks=1, survives=yes). Needs --plan and --max-turns 1; without it such a wave stops with plan_handoff:<mechanic>:read.')
     p.add_argument('--dissolve-later', help='Work order 86: the shocked rune(s) of this move, cells COL,ROW or COL,ROW+COL,ROW (the enemy skill: a shocked rune that is not dissolved = no damage, and no first-batch group of its colour). The rune must dissolve in batch 2 or later; use with --first-wave-no X. The cell changes every turn, so it holds for ONE move: needs --max-turns 1 (autospin.js --dissolve-later; no stage-plan field).')
+    p.add_argument('--shocked-series', help='Work order 127 (issue #12): 4 to 8 capture files of THIS board, comma list (take them with `drag.py --capture-ref RUN/shN.raw`, one after the other, no touch, after the last move). The shocked runes (電擊) and their colour are read from the series as in spin.sh (shock_colour.py): a proven shocked cell plays as its colour and the route never enters it (--stop-cell, --no-end-cell); with --dissolve-later the series proves the named cells and checks the colour of --first-wave-no. Every stop of spin.sh applies (shocked_maybe, shocked_colour_unreadable, shocked_unnamed, shocked_series_other_board, plan_shocked_cell ...). Holds for ONE move: needs --max-turns 1. Replay-proven only.')
+    p.add_argument('--sticky', action='store_true', help='Work order 127 (issue #3): the enemy text of this wave says STICKY positions (a touch on such a rune stops the move). The cells with the glow haze are read from every capture; each plays as the colour of its gem ring and the route never enters it. Without the option a glow haze that is not close to a user-answered sticky example stops the turn (sticky_look_unnamed): one capture cannot tell a sticky rune from a shocked one. Replay-proven only.')
     p.add_argument('--team', dest='team_id', help='Work order 87: the team profile (teams/ID.json, `team_profile.py --help`): sets the route limit, the default solver flags and the move time default of the team, prints ONE TEAM line to the log. A stub, an incomplete profile (without --team-incomplete-ok) and a team with a touch rule that the solver cannot plan (hand_route) are refused. A plan may name its profile (team_profile).')
     p.add_argument('--use-team-ignores', action='store_true', help='Work order 87: relax a defender demand ONLY for the PROVEN ignores of the team profile (today: the greyed shape shield). Default: the strict demand. Needs --team or a plan with team_profile.')
     p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop or hand (黑嘉嘉, sticky cells) stops the run before the first move. A defender that the list cannot name prints READ_DEFENDER.')
@@ -169,6 +174,14 @@ def options(args):
     if a.dissolve_later is not None:   # work order 86: a per-move reading of the operator, like --mech-read: never a field of a plan (the cell changes every turn)
         if not re.fullmatch(r'[0-5],[0-4](?:\+[0-5],[0-4]){0,5}', a.dissolve_later, re.ASCII): raise ValueError('--dissolve-later takes cells COL,ROW or COL,ROW+COL,ROW (column 0 to 5, row 0 to 4).')
         if a.max_turns != 1: raise ValueError('--dissolve-later holds for one move (the shocked cell changes every turn): use --max-turns 1.')
+    a.shocked_series_paths = ()
+    if a.shocked_series is not None:   # work order 127: the same file checks as spin.sh, before any device access
+        import spin_one
+        if a.max_turns != 1: raise ValueError('--shocked-series holds for one move (the board changes every turn): use --max-turns 1.')
+        if not re.fullmatch(r'[^,\s]+(?:,[^,\s]+){3,7}', a.shocked_series): raise ValueError('--shocked-series takes 4 to 8 capture files, a comma list without blanks.')
+        a.shocked_series_paths = spin_one.take_shocked_series(['--shocked-series=' + a.shocked_series])[1]
+        if a.sticky: raise ValueError('--sticky and --shocked-series are two kinds of stop cells: no board with both was recorded. Use one.')
+    if a.sticky and a.dissolve_later is not None: raise ValueError('--sticky and --dissolve-later are two kinds of stop cells: no board with both was recorded. Use one.')
     if a.mech_read and (a.stage is None or a.max_turns != 1): raise ValueError('--mech-read holds for one move of a plan wave: use --plan and --max-turns 1.')
     if a.stage and a.wave is not None: apply_wave(a,a.wave)
     return a
@@ -948,12 +961,18 @@ SLIVER_AREA = 260
 SLIVER_WIDTH = 12
 SLIVER_ADDED = 100
 SLIVER_DARKER = 40
+# Work order 127 (issue #79): a red END spark on a red Fire rune cannot ADD 100: the channel is full. gods-night/b cd399 (END on a glass Wood at 5,3): the Fire rune above it has one patch of 66 pixels of pure
+# spark red (B 0, G 1, R 254) where the rune is (0, 1, 156): the light added 98 and the stop was `unknown_or_special_cell:5,2`. A patch whose lit channel is FULL (mean at least SLIVER_FULL) counts as added
+# light when it added at least SLIVER_ADDED_FULL; every other condition of a sliver stays (thin, small, no channel darker, the light of the mark, the cap).
+SLIVER_FULL = 250
+SLIVER_ADDED_FULL = 85
 
 
 def spark_light(cell, example, body, kind):
     """True when the pixels BODY (boolean 90x90) of CELL are the light of a spark of KIND on the EXAMPLE of the rune (see SLIVER_ADDED)."""
     delta = (cell.astype(int) - example.astype(int))[body].mean(0)   # B, G, R
-    if delta.min() < -SLIVER_DARKER or delta.max() < SLIVER_ADDED:
+    full = cell.astype(int)[body].mean(0)[int(delta.argmax())] >= SLIVER_FULL and delta.max() >= SLIVER_ADDED_FULL   # work order 127: the lit channel is full, it cannot add more
+    if delta.min() < -SLIVER_DARKER or (delta.max() < SLIVER_ADDED and not full):
         return False
     hue = int(np.median(cv2.cvtColor(cell, cv2.COLOR_BGR2HSV)[..., 0][body]))
     if kind == 'go':
@@ -1368,6 +1387,110 @@ def require_shield_decision(shields, flags):
         raise Stop(f'plan_handoff:shield_decision: shielded runes at {where}. {special_cells.SHIELD_DECISION}')
 
 
+def locked_flags(flags, marked):
+    """Work order 127 (owner decision 2 of 2026-12-22: a plan never clears a locked rune): FLAGS for a board with locked runes (MARKED: the mark_info result). The penalty of --avoid-clear counts in
+    the plain solver only; the combo policy picks its targets without it (arena-t1 v2-now through the loop: the policy plan cleared 6 locked runes, the plain solver 0). So the policy is turned off
+    for such a board; a typed target stays (the solver then says `ABORT=avoid-clear-unsupported` where it cannot count the penalty). Without locked runes the flags are unchanged."""
+    if not marked or not marked.get('locked'):
+        return flags
+    return [f for f in flags if not f.startswith('--combo-policy=')] + ['--combo-policy=off']
+
+
+def shield_under_marks(shielded, named):
+    """Work order 127 (issue #79): a glass-shield rune that ALSO carries a mark whose colour another reader named (the GO tag, the END mark, a bracket, a shock): NAMED is {(x, y): colour name}.
+    The plan must keep the shield of such a cell (`--mark-cells=x,y:d@`, so that the log has its SHIELD_CELLS entry and the rule of the wave counts it); before, the plain colour of the mark
+    replaced the shield entry in spin_one.py and the gate refused the plan (7 of the 88 recorded GO/END references). The two readers must name ONE colour (the shield reader: marks.base_colour
+    with glow; the mark reader: go_colour, end_colour ...): a difference stops the move. Returns NAMED without the shielded cells (their one entry is the shield mark)."""
+    for cell in sorted(set(shielded) & set(named), key=lambda c: (c[1], c[0])):
+        under = NAMES[shielded[cell][0]]
+        if under != named[cell]:
+            raise Stop(f'shield_colour_differs_under_mark:{cell[0]},{cell[1]}: the shield reader says {under}, the reader of the mark says {named[cell]}; look at the picture, HAND')
+    return {c: n for c, n in named.items() if c not in shielded}
+
+
+def sticky_marks(frame, declared, review=None, skip=()):
+    """Work order 127 (issue #3): the sticky cells of FRAME as solver input. Returns ({(x, y): colour name}, [log lines]); ({}, []) when no cell has the glow haze.
+
+    The picture gives the POSITIONS (marks.sticky_look: the glow haze of state_kinds). It cannot give the KIND: a shocked rune in its white phase has the same haze. So the cells are played only when
+      * DECLARED (the operator's --sticky: the enemy text of the wave says sticky), or every hazy cell is close to a sticky example that the user answered (state_kinds, the rule of work order 62);
+      * the user answered the state sticky (the handling is read as "do not touch", owner decision of 2026-12-22);
+      * no hazy cell looks shocked on this capture (the white test or lightning), at most marks.STICKY_MAX cells;
+      * the colour of each is read from the ring of the gem (marks.sticky_colour: Water, Light, Dark; Heart with a confident symbol; Fire and Wood have no recorded sample).
+    Everything else stops BY NAME before the solver: sticky_look_unnamed, sticky_answer_missing, sticky_looks_shocked, sticky_too_many, sticky_colour_unreadable.
+    The caller passes the cells as their colour with --stop-cell and --no-end-cell: the route never enters one (a touch stops the move), the rune may still dissolve in a group.
+    Only cells that the tools refused before are judged: a hazy cell counts when the cell reader flags it as a glow (`X^`) and it is no confirmed enhanced rune (enhanced_marks) and not in SKIP
+    (the shocked cells of the move). So a board that was planned before this work order is planned exactly as before."""
+    look = marks.sticky_look(frame)
+    if look:
+        sys.path.insert(0, str(PHONE / 'tools'))
+        import special_cells
+        try:
+            glow = {(x, y) for x, y, label in special_cells.inspect(frame) or [] if '^' in label}
+        except special_cells.Refused:
+            glow = set()   # the reader stopped on the frame (an outline, a dark board): the old stop of the caller follows
+        known = set(skip) | (set(enhanced_marks(frame)[0]) if glow & set(look) else set())
+        look = {c: v for c, v in look.items() if c in glow and c not in known}
+    if not look:
+        if declared:
+            return {}, ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board']
+        return {}, []
+    cells = sorted(look, key=lambda c: (c[1], c[0]))
+    where = ' '.join(f'{x},{y}' for x, y in cells)
+    sys.path.insert(0, str(PHONE / 'tools'))
+    import special_cells
+    import board_answers
+    pre = special_cells.PreTouch(None, review=review or board_answers.review_dir(), sticky={})
+    if not declared:
+        import state_kinds
+        try:
+            seen = state_kinds.recognise(frame, pre._kind_exemplars())
+        except (OSError, ValueError, KeyError, TypeError, cv2.error, special_cells.Refused) as error:
+            raise Stop(f'sticky_look_unnamed:{where}: the rune states cannot be read ({error})') from error
+        unsure = [c for c in cells if not any(s.state == 'sticky' and s.confident for s in seen.cells.get(c, []))]
+        if unsure:
+            raise Stop('sticky_look_unnamed:' + ' '.join(f'{x},{y}' for x, y in unsure) + ': a glow haze that is not close to a sticky example that the user answered. One capture cannot tell a sticky rune from a '
+                       'shocked rune in its white phase: read the enemy text. Sticky: run again with --sticky. Shocked (電擊): --dissolve-later C,R --first-wave-no X or --shocked-series. Else HAND')
+    try:
+        pre._stop_answer('sticky', cells)
+    except special_cells.Refused as error:
+        raise Stop(f'sticky_answer_missing:{where}: {str(error)[:260]}') from error
+    if len(cells) > marks.STICKY_MAX:
+        raise Stop(f'sticky_too_many:{where}: {len(cells)} cells have the glow haze, at most {marks.STICKY_MAX} are played (2 per wave were seen). HAND')
+    shocked = sorted((marks.find_shocked(frame) | set(marks.halo_cells(frame))) & set(cells), key=lambda c: (c[1], c[0]))
+    if shocked:
+        raise Stop('sticky_looks_shocked:' + ' '.join(f'{x},{y}' for x, y in shocked) + ': white with blue lightning: a shocked rune (電擊) has another rule (--dissolve-later, --shocked-series). HAND')
+    out, lines, unread = {}, [], []
+    for x, y in cells:
+        colour, why = marks.sticky_colour(frame, x, y)
+        if colour is None:
+            unread.append(f'{x},{y} ({why})')
+            continue
+        out[(x, y)] = colour
+        lines.append(f'STICKY {x},{y} {colour} ({why}; haze S {look[(x, y)][0]}, V {look[(x, y)][1]}, gradient {look[(x, y)][2]}): the route never enters it (--stop-cell, --no-end-cell); it plays as {colour}')
+    if unread:
+        raise Stop('sticky_colour_unreadable:' + '; '.join(unread) + '. The colour under a sticky glow is not guessed: HAND')
+    lines.append('STICKY_SOURCE: ' + ('the operator declared the kind (--sticky, from the enemy text)' if declared else 'every cell is close to a sticky example that the user answered') + '; the cells and colours are read from this capture')
+    return out, lines
+
+
+def sticky_flags(flags, cells):
+    """FLAGS with --stop-cell and --no-end-cell extended by the sticky CELLS (the route never starts on, passes or ends on one)."""
+    if not cells:
+        return list(flags)
+    out = [f for f in flags if not f.startswith(('--stop-cell=', '--no-end-cell='))]
+    for key in ('--stop-cell', '--no-end-cell'):
+        typed = [c for f in flags if f.startswith(key + '=') for c in f.partition('=')[2].split('+')]
+        out.append(key + '=' + '+'.join(dict.fromkeys(typed + [f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0]))])))
+    return out
+
+
+def sticky_plan_check(cells, labels, path):
+    """The plan plays each sticky cell as the colour that was read and the route never enters it (the second guard behind --stop-cell and --no-end-cell)."""
+    for cell, colour in cells.items():
+        if labels[cell[1] * 6 + cell[0]] != colour or cell in [tuple(p) for p in path]:
+            raise Stop(f'plan_sticky_cell:{cell[0]},{cell[1]}')
+
+
 POLICY_PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--combo-policy', '--l-groups', '--squares', '--colour-runes')   # work order 75 adds the last three
 
 
@@ -1607,6 +1730,19 @@ def mark_info(frame, user_flags=(), more=None):
         for cell, name in found.noentry.items():
             put(cell, name)
         colours = sorted(set(found.noentry.values()))
+        for colour in colours:   # work order 127 (issue #6): only as far as the stored answer says: the colour (Water, 2026-12-13) and "may be moved, does not dissolve"
+            where = ' '.join(f'{x},{y}' for x, y in sorted((c for c, n in found.noentry.items() if n == colour), key=lambda c: (c[1], c[0])))
+            try:
+                import board_answers
+                ok, reason = special_cells.noentry_answered(colour, board_answers.review_dir())
+            except (OSError, ValueError, KeyError, TypeError, cv2.error, special_cells.Refused) as error:
+                ok, reason = False, f'the saved user answers cannot be read ({error})'
+            if not ok:
+                raise Stop(f'no_solvable_answer_missing:{where}: a {colour} rune under a no-entry sign: {reason}. Ask the user once (phone/tools/ask_user.py, state no_solvable, handling "{special_cells.MOVABLE_HANDLING}")')
+        weak = marks.noentry_weak(frame)
+        if weak:
+            info['notes'].append('no-entry sign in its brighter phase at ' + ' '.join(f'{x},{y} (template {score})' for (x, y), score in sorted(weak.items(), key=lambda t: (t[0][1], t[0][0])))
+                                 + ': counted because every other rune of that colour carries the sign (work order 127)')
         for y in range(5):
             for x in range(6):
                 if (x, y) not in found.noentry and (x, y) not in found.locked:
@@ -1618,6 +1754,8 @@ def mark_info(frame, user_flags=(), more=None):
         for cell, name in found.locked.items():
             put(cell, name)
         flags.append('--avoid-clear=' + ','.join(sorted({LETTER[c] for c in found.locked.values()})))
+        if not any(f.partition('=')[0] == '--avoid-clear-penalty' for f in user_flags):
+            flags.append('--avoid-clear-penalty=99')   # work order 127 (owner decision 2026-12-22): a plan never clears a locked rune: the largest penalty; check_marked_plan stops a plan that clears one
         info['locked'] = sorted(found.locked)
     sym, sym_lines, sym_badges = symbol_exempt(frame)   # work order 96: cells named by their symbols (black-and-white board, dragon glow, an unsure badge cell)
     for cell, name in sym.items():
@@ -1653,16 +1791,20 @@ def drop_symbol_badges(text, cells):
     return re.sub(r'^(\[TOS\] BADGE_(?:REFUSED|UNSURE)=)(.*?)( \(the old reading of the cell stays.*)?$', fix, text, flags=re.M).strip()
 
 
-def inspect_cells(frame, gallery, timeout, more=None):
+def inspect_cells(frame, gallery, timeout, more=None, animated=None):
+    """ANIMATED (work order 127): the Animated of this capture (shocked and sticky cells with their colours): they are passed as their colour and are not compared with the gallery."""
     no_selection_prompt(frame)   # work order 118: its frame is the border of a shape shield round all 30 cells; the readers below named it a puzzle outline, a missing answer or a shield decision
     # Use the planning detector, including its puzzle veto, but do not request a route.
     marked = mark_info(frame, more=more)
     enhanced, _ = enhanced_marks(frame)   # confirmed enhanced runes that the reader calls X^ play as their base colour
     frozen, _ = frozen_marks(frame)       # work order 73: frozen runes (look + the user's answer) are passed as frozen marks
     shielded, _ = shield_marks(frame)     # work order 74: glass-shield runes (look + the user's answer); the decision of the wave is checked when the wave is planned
+    extra = animated.colours if animated is not None else {}
+    if animated is not None:
+        animated.under_mark({**enhanced, **frozen, **shielded, **marked['exempt'], **marked.get('plain', {})})
     try:
         proc = sp.run(['node', str(PHONE/'autospin.js'), '--turn-frame', '--dry', '--inspect-cells', *([outline_play.NODE_FLAG] if special_cells.OUTLINE_IGNORED is not None else []),   # work order 90
-                       *[f for f in merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}) if f.startswith('--mark-cells=')]],
+                       *[f for f in with_info_cells(merge_mark_cells(marked['flags'], {**enhanced, **frozen, **shielded}), extra) if f.startswith('--mark-cells=')]],
                       input=frame_input(frame), stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout, check=False)
     except sp.TimeoutExpired as e:
         raise Stop('solver_timeout') from e
@@ -1677,7 +1819,7 @@ def inspect_cells(frame, gallery, timeout, more=None):
     if len(labels) != 30:
         raise Stop('incomplete_cell_inspection')
     labels = [re.sub(r'#$', '', v) if (i % 6, i // 6) in frozen else re.sub(r'\+$', '', v) if (i % 6, i // 6) in shielded else v for i, v in enumerate(labels)]   # work order 73: the label of a frozen mark is its colour; the cell is not compared with the gallery (work order 74: the same for a glass shield, `Dark+`)
-    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
+    ordinary(drag.board(frame), labels, gallery, {**marked['exempt'], **extra, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
     return tuple(labels)
 
 
@@ -1760,6 +1902,8 @@ def check_marked_plan(marked, path, labels, text, record):
         if not result:
             raise Stop('plan_does_not_report_locked_runes_cleared')
         record['locked_cleared_predicted'] = int(result[1])
+        if int(result[1]) > special_cells.LOCKED_CLEAR_LIMIT:   # work order 127 (owner decision 2026-12-22, issue #16): limit 0; a board that cannot be played without it is a hand-off
+            raise Stop(f'plan_handoff:locked_runes_cleared:{result[1]}: ' + special_cells.locked_refusal(int(result[1])))
     if marked['exempt'] or marked.get('plain'):
         record['marks'] = dict(cells={f'{x},{y}': n for (x, y), n in sorted({**marked['exempt'], **marked.get('plain', {})}.items())}, flags=marked['flags'],
                                blocked=marked['blocked'], locked=[f'{x},{y}' for x, y in marked['locked']])
@@ -2251,6 +2395,94 @@ class WaveBook:
         self.last_hp=(frame[596:620].copy(),tuple(data['hp']))
 
 
+class Animated:
+    """Work order 127: the cells of one capture that animate and where a touch stops the move: shocked runes (issue #12) and sticky runes (issue #3)."""
+    def __init__(self, flags, shocked_colours=None, shocked=(), series=(), sticky=None, lines=()):
+        self.flags, self.shocked_colours, self.shocked, self.series = list(flags), dict(shocked_colours or {}), list(shocked), tuple(series)
+        self.sticky, self.lines = dict(sticky or {}), list(lines)
+        self.gate = None
+
+    @property
+    def colours(self):
+        """{cell: colour name} of every animated cell (they go to the solver as that colour)."""
+        return {**self.shocked_colours, **self.sticky}
+
+    @property
+    def cells(self):
+        return tuple(sorted(self.colours, key=lambda c: (c[1], c[0])))
+
+    def solver(self, flags):
+        """FLAGS of one planning call with the animated cells as their colours and as cells that the route never enters."""
+        return with_info_cells(sticky_flags(flags, self.sticky), self.colours)
+
+    def under_mark(self, marked):
+        """A cell that animates may not also carry a mark of another reader (review 101: no evidence for the pair): Stop."""
+        both = sorted(set(self.colours) & set(marked), key=lambda c: (c[1], c[0]))
+        if both:
+            raise Stop(('shocked' if set(both) & set(self.shocked_colours) else 'sticky') + '_under_mark: ' + ' '.join(f'{x},{y}' for x, y in both)
+                       + ' is also read as a marked rune (shield, enhanced, frozen, position, GO/END): a shocked or sticky rune under another mark is not covered by any evidence. HAND')
+
+    def check_plan(self, frame, path, labels, text):
+        """After the solver: the plan plays every animated cell as its colour and never enters it, and the picture test of the gate passes on the planning capture (the same test runs again on
+        the capture before the touch: check_live). Returns the note lines; Stop otherwise."""
+        if not self.colours:
+            return []
+        import spin_one
+        spin_one.shocked_plan_check(self.shocked_colours, labels, path)
+        sticky_plan_check(self.sticky, labels, path)
+        self.gate = special_cells.PreTouch(None, route=path, plan_text=text, shocked=tuple(self.shocked), shocked_series=self.series, sticky=self.sticky)
+        return self._judge(frame, 'the planning capture')
+
+    def check_live(self, live):
+        if self.gate is not None:
+            self._judge(live, 'the capture before the touch')
+
+    def _judge(self, frame, capture):
+        self.gate._capture = capture
+        try:
+            self.gate._shocked(frame)
+            self.gate._sticky(frame)
+        except special_cells.Refused as error:
+            raise Stop(('shocked' if self.shocked else 'sticky') + '_refused:' + str(error)[:400]) from error
+        return list(self.gate.notes)
+
+
+def animated_cells(a, frame, flags, image=None, outline=None):
+    """Work order 127 (issues #12, #3): the shocked and the sticky cells of FRAME for the fast loop, with every check that spin.sh has (spin_one.py; work orders 90, 101, 105):
+    --dissolve-later C,R with --first-wave-no X (the named cells must look shocked), --shocked-series FILES (the cells and colours from a series of captures of this run and this board), and the
+    sticky cells of --sticky or of a user-answered look. Returns an Animated; a board without such cells gives an empty one and the flags unchanged. Every refusal is a Stop before the solver."""
+    series_paths = getattr(a, 'shocked_series_paths', ())
+    named = any(f.startswith('--dissolve-later=') for f in flags)
+    out = Animated(flags)
+    if named or series_paths:
+        import spin_one
+        series = ()
+        if series_paths:
+            try:
+                drag.check_series_fresh(a.run_dir, image if image is not None else a.run_dir, series_paths)
+                moved = max([p.stat().st_mtime for p in Path(a.run_dir).glob('turn-loop-*/turn-*.gate.raw')] or [0.0])   # a gate file of this loop or an earlier one = a move was tried
+                old = [name for name in series_paths if Path(name).stat().st_mtime <= moved]
+                if old:
+                    raise ValueError(f'Shocked series: {old[0]} is older than the last move of a turn.py loop in this run. Take the series again after the last move. No touch.')
+            except ValueError as error:
+                raise Stop('shocked_series_not_fresh: ' + str(error)) from error
+            series = drag.load_series(series_paths)
+        new_flags, colours, cells, lines = spin_one.shocked_with_series(list(flags), frame, series)
+        if series:
+            spin_one.outline_series_check(outline, cells)
+            spin_one.series_on_this_board(frame, series, cells)
+        if len(cells) > special_cells.SHOCKED_MAX or (len(cells) > 6 and not series):   # more than 6 cells leave the board comparison only with the picture proof of a series
+            raise Stop(f'shocked_too_many: {len(cells)} shocked cells; at most 6 without a series and {special_cells.SHOCKED_MAX} with one. HAND')
+        out = Animated(new_flags, colours, cells, series, lines=lines)
+    sticky, lines = sticky_marks(frame, getattr(a, 'sticky', False), skip=out.shocked)
+    if sticky and out.shocked:
+        raise Stop('sticky_with_shocked: sticky cells (' + ' '.join(f'{x},{y}' for x, y in sorted(sticky)) + ') and shocked cells on one board: no such board was recorded. HAND')
+    if sticky and outline:
+        raise Stop('outline_with_sticky_rune: sticky cells on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+    out.sticky, out.lines = sticky, out.lines + lines
+    return out
+
+
 def run(a, adb, output):
     global ARENA
     ARENA = bool(a.stage and a.stage['kind'] == 'arena')
@@ -2316,6 +2548,17 @@ def defender_listing(a, reading):
     return entry if name else None   # only the entry of a NAME (an icon entry is information)
 
 
+def icon_stop_opened(a, reading):
+    """Work order 127 (issues #3, #12): the two icon stops that an option of the operator answers, or None. The icon `sticky` stops because the cells are not read from the icon: with --sticky the loop
+    reads them from every capture (sticky_marks). The icon `shock` stops with "read the shocked cell and play --dissolve-later": with --dissolve-later (the named cell) or --shocked-series (the
+    cells from a series) the loop now plays that move (animated_cells). The option alone opens nothing else: every other stop kind stays, and so does a second stop reason of the reading."""
+    if reading.kind == 'sticky' and getattr(a, 'sticky', False):
+        return 'icon sticky and --sticky: the sticky cells are read from every capture, the route never enters one'
+    if reading.kind == 'shock' and (getattr(a, 'dissolve_later', None) or getattr(a, 'shocked_series_paths', ())):
+        return 'icon shock and ' + ('--dissolve-later' if getattr(a, 'dissolve_later', None) else '--shocked-series') + ': the shocked cells of this move are named and proven by the picture, the route never enters one'
+    return None
+
+
 def defender_flags(a, frame, record, seen, adb=None):
     """Work order 72: the solver flags of the arena wave that FRAME shows. The defender's skill icon is read once per wave (defender.py, at the
     first planning step of the wave; the icon does not change inside a defender) and then decides: `none` or a kind with solver flags goes on
@@ -2362,8 +2605,14 @@ def defender_flags(a, frame, record, seen, adb=None):
                        'the icon is not the rule: play this wave with spin.sh and the flags of the entry, and KEEP every --total-combos=N+ of a side mark in the command (it is an added demand)')
         if listed is not None and defender_list.stops(listed):
             raise Stop(f'plan_handoff:defender_list:{listed["key"]}: the route of this defender is `{listed["move"]["route"]}`: ' + '; '.join(h['why'] for h in listed['hand_off']))
+    opened = icon_stop_opened(a, reading) if stop else None
+    if opened:   # work order 127: the operator named the cells or the kind for this move; the icon agrees with it; the picture checks of animated_cells follow
+        stop = False
+        record['icon_stop_opened'] = opened
+        if first: drag.emit(sys.stderr, f'DEFENDER wave {a.wave}: {opened}')
     if stop:
-        raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else ''))
+        raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else '')
+                   + (' (work order 127: or run again with --sticky: the sticky cells are then read from every capture and the route keeps out of them)' if reading.kind == 'sticky' else ''))
     try:
         flags = defender.merge_flags(a.flags, reading)
     except defender.Conflict as error:
@@ -2401,7 +2650,7 @@ def _run_turns(a, adb, output, profile, session):
             ref=initial; a.wave_ref=wave_id.library_path(a.plan,a.stage)/f'w{n}/reference.json'
         else: raise Stop('starting_scene_unverified')
         book=WaveBook(a,ref,library); book.inspect(initial,data)
-        inspect_cells(initial,gallery,a.solver_seconds,more=more)  # A later capture cannot clear a transient unsafe tile.
+        inspect_cells(initial,gallery,a.solver_seconds,more=more,animated=animated_cells(a,initial,a.flags,output/'starting-wave.png'))  # A later capture cannot clear a transient unsafe tile.
     elif a.stage and a.stage['kind']=='arena':
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'arena-start.png',initial)
         data=scan(initial,reader)
@@ -2411,7 +2660,7 @@ def _run_turns(a, adb, output, profile, session):
             first_outline, _ = outline_play.decide(a.team, True, defender.read(initial), getattr(a, 'defender', None), initial)
             wave_outline(a)[a.wave] = first_outline
             special_cells.OUTLINE_IGNORED = first_outline
-        inspect_cells(initial,gallery,a.solver_seconds,more=more)  # an unsafe tile at the start stops before any plan
+        inspect_cells(initial,gallery,a.solver_seconds,more=more,animated=animated_cells(a,initial,[*a.flags,*(['--dissolve-later='+a.dissolve_later] if a.dissolve_later else [])],output/'arena-start.png',special_cells.OUTLINE_IGNORED))  # an unsafe tile at the start stops before any plan
         ref=initial; book=None
     else:
         ref=read_ref(a.wave_ref); book=WaveBook(a,ref) if a.stage else None
@@ -2497,7 +2746,7 @@ def _run_turns(a, adb, output, profile, session):
                 if sent == a.max_turns:
                     with timed(record, 'final_cells'):
                         try:
-                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more)
+                            layout = inspect_cells(frame, gallery, a.solver_seconds, more=more, animated=Animated([], sticky=sticky_marks(frame, getattr(a, 'sticky', False))[0]))   # work order 127: the sticky cells of the wave are still there after the move; a shocked cell of the move before is not named again
                         except Stop as e:
                             raise Stop('final_board:' + str(e)) from e
                     raise Stop(UNCHANGED if layout == previous_layout else 'max_turns')
@@ -2525,6 +2774,7 @@ def _run_turns(a, adb, output, profile, session):
                     wave_flags = [f for f in wave_flags if f[2:].partition('=')[0] not in mech_turn.drop] + mech_turn.flags
                     record['flags'] = wave_flags
                 marked = mark_info(frame, wave_flags, more=more)
+                wave_flags = locked_flags(wave_flags, marked)   # work order 127: locked runes: the plain solver (the combo policy does not count the penalty of --avoid-clear)
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'start_end' and not marked['route']:
                     # Work order 80: the icon says start/end and the board shows no GO and END (a dialog, an effect, the wrong frame): never played plain.
                     raise Stop('plan_handoff:defender_skill:start_end_marks_not_seen')
@@ -2536,10 +2786,21 @@ def _run_turns(a, adb, output, profile, session):
                 if ARENA and read_waves.get(a.wave) is not None and read_waves[a.wave].kind == 'lock' and a.wave not in lock_checked and not lock_checked.add(a.wave) and not marked['locked']:   # the first planning step of the wave only: later the locks may be cleared
                     # Review 72 (low): the icon says that runes are locked; no lock glow is seen on the board. Playing on would clear locked runes (team attack -20 % each).
                     raise Stop('plan_handoff:defender_skill:lock_not_seen_on_board')
+                # work order 127: shocked runes (--dissolve-later, --shocked-series) and sticky runes (--sticky, or a user-answered look); a stop here is before the solver (no timer of its own: the keys of `seconds` are read by other tools)
+                animated = animated_cells(a, frame, wave_flags, image, special_cells.OUTLINE_IGNORED)
+                wave_flags = animated.flags
+                if animated.lines:
+                    record['animated_cells'] = animated.lines
+                    with (output/'actions.log').open('a', encoding='utf-8') as f:
+                        for line in animated.lines:
+                            print(stem, line, file=f)
+                            drag.emit(sys.stderr, line)
                 with timed(record, 'solve'):
                     enhanced, enhanced_lines = enhanced_marks(frame)
                     frozen, frozen_lines = frozen_marks(frame)   # work order 73
                     shielded, shield_lines = shield_marks(frame)   # work order 74
+                    shield_under_marks(shielded, marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark; the two readers must name one colour
+                    animated.under_mark({**enhanced, **frozen, **shielded, **marked['exempt'], **marked.get('plain', {})})
                     if shield_lines:
                         record['shield_cells'] = shield_lines
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
@@ -2565,7 +2826,7 @@ def _run_turns(a, adb, output, profile, session):
                         limit = min(limit, a.max_moves)   # work order 89: the operator's cap, never a larger room
                     record.update(max_moves=limit, ladder=a.ladder, device_sleep_ms=sleep_ms)
                     # --route-room: only for the NOT_FOUND text, so that it names the plan's max-path (not the move time) when that is the cap.
-                    path, labels = dry(frame, solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen, **shielded}, a.min_total_combos), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen or shielded else []), *([shielded] if shielded else []))   # the cells only when there are marks (a test double of dry() takes none)   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
+                    path, labels = dry(frame, animated.solver(solver_flags(wave_flags + marked['flags'], limit, room, a.ladder, {**enhanced, **frozen, **shielded}, a.min_total_combos)), a.solver_seconds, plan, a.min_total_combos, *([frozen] if frozen or shielded else []), *([shielded] if shielded else []))   # the cells only when there are marks (a test double of dry() takes none)   # the cells only when there are frozen marks (older callers and test doubles keep the old call)
                     seen_outline = outline_play.outline_seen(plan.read_text(encoding='utf-8-sig')) if special_cells.OUTLINE_IGNORED is not None and plan.is_file() else None
                     if seen_outline:   # work order 90: a border that the evidence does not cover stops before any touch; the log line names the decision
                         try: special_cells.OUTLINE_IGNORED.check(seen_outline)
@@ -2577,6 +2838,12 @@ def _run_turns(a, adb, output, profile, session):
                     chosen_policy = re.findall(r'^\[TOS\] POLICY ((?:chosen|result is below|no step)[^\n]*)$', plan.read_text(encoding='utf-8-sig'), re.M) if plan.is_file() else []
                     if chosen_policy: record['policy'] = chosen_policy   # work order 70: which step of the combo policy gave this plan (turns.jsonl)
                     if marked['exempt'] or marked.get('plain'): check_marked_plan(marked, path, labels, plan.read_text(encoding='utf-8-sig'), record)
+                    animated_notes = animated.check_plan(frame, path, labels, plan.read_text(encoding='utf-8-sig') if animated.cells else '')   # work order 127: the plan never enters a shocked or sticky cell; the picture test of the gate on this capture
+                    if animated_notes:
+                        record['animated_gate'] = animated_notes
+                        with (output/'actions.log').open('a', encoding='utf-8') as f:
+                            for line in animated_notes:
+                                print(stem, 'NOTE', line, file=f)
                     if mech_turn:   # work order 75: an independent replay of the route must show what the rule needs (plan_rule= in STATUS)
                         try: mech_turn.check(path, labels, plan.read_text(encoding='utf-8-sig'), record)
                         except mechanics.Handoff as e: raise Stop('plan_handoff:' + str(e)) from e
@@ -2602,7 +2869,7 @@ def _run_turns(a, adb, output, profile, session):
                         except special_cells.Refused as e:
                             raise Stop('shield_refused:' + str(e)[:300]) from e
                         record['shield_gate'] = shield_notes
-                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
+                    accepted = ordinary(board, labels, gallery, {**marked['exempt'], **animated.colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=marked.get('soft'), spill=spill_of(marked))
                     if accepted:
                         record['cell_rules'] = accepted
                         with (output/'actions.log').open('a', encoding='utf-8') as f:
@@ -2624,8 +2891,13 @@ def _run_turns(a, adb, output, profile, session):
                         raise Stop('enemy_cd_region_changed')
                     # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
                     same_scene(frame, live)
-                    go_end = marked_board.go_end_only(marked)
-                    if go_end:
+                    go_end = marked_board.go_end_only(marked, animated.cells)
+                    if animated.cells:
+                        # work order 127: the shocked and sticky cells flicker: they are left out of the comparison (the tolerant compare of the gate, as spin.sh); the picture test proves each of them again on THIS capture
+                        if drag.changed_cells(board, drag.board(live), animated.cells):
+                            raise Stop('board_did_not_settle')
+                        animated.check_live(live)
+                    elif go_end:
                         # work order 108: a GO/END board: the burst and the sparks animate, two captures are never equal. Equal outside the marks, the cells next to them and the colours under the marks judged.
                         problem = marked_board.check(board, live, go_end, marked['exempt'], labels)
                         if problem:
@@ -2649,7 +2921,7 @@ def _run_turns(a, adb, output, profile, session):
                     time.sleep(max(0, captured + 1 - time.monotonic()))
                     log(f'{shot.name} | {plan.name} | send at most once')
                     if ARENA: touch_state = (wave_change.load_state(a.run_dir),); wave_change.mark_touch(a.run_dir)   # work order 118: one wave signal: spin.sh in the same run folder asks for a read after a move of this loop
-                    drag.send_once(adb, path, board, output/(stem+'.gate.raw'), attempt,
+                    drag.send_once(adb, path, board, output/(stem+'.gate.raw'), attempt, *([animated.cells] if animated.cells else []),   # work order 127: the animated cells are out of the board comparison of the send, and no touch point may lie in one
                                    log=log, frame_veto=veto, post_sample=post.add, profile=profile, session=session)
                     if not attempt.confirmed:
                         raise Stop('drag_not_confirmed')

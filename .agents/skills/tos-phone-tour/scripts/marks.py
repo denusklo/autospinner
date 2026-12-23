@@ -52,6 +52,8 @@ NOENTRY_MIN = 0.9
 NOENTRY_S = (70, 125)
 NOENTRY_V = (95, 135)
 NOENTRY_CONTEXT = 8
+NOENTRY_WEAK = 0.75     # work order 127: the sign in its brighter phase (0.80 and 0.81 on the two recorded cells), accepted only with the context of find_noentry
+NOENTRY_WEAK_CONTEXT = 3
 LOCK_V = 210
 LOCK_VHI = 0.5
 LOCK_WHITE_MAX = 0.02
@@ -365,13 +367,101 @@ def find_noentry(frame):
     if bright < NOENTRY_CONTEXT:
         return {}
     scores = noentry_scores(frame)
-    found = {}
+    found, weak = {}, {}
     for (x, y), (_, s, v, _, _) in stats.items():
-        if NOENTRY_S[0] <= s <= NOENTRY_S[1] and NOENTRY_V[0] <= v <= NOENTRY_V[1] and scores[y, x] >= NOENTRY_MIN:
+        if NOENTRY_S[0] <= s <= NOENTRY_S[1] and NOENTRY_V[0] <= v <= NOENTRY_V[1] and scores[y, x] >= NOENTRY_WEAK:
             colour = base_colour(frame, x, y)
             if colour:
-                found[(x, y)] = colour
+                (found if scores[y, x] >= NOENTRY_MIN else weak)[(x, y)] = colour
+    # Work order 127 (issue #6): ONE rune of a slashed colour can be in a brighter phase of the sign (preset-run/s4 p2a 5,2 and p2b 5,3: score 0.80 and 0.81, V 134 and 129 against 109 to 116 of the
+    # other slashed Water runes of the same boards). It counts as slashed only when its dim look fits (the S and V limits above), its colour is a colour that already carries NOENTRY_WEAK_CONTEXT signs at
+    # NOENTRY_MIN on this board, it is the only weak cell of that colour, and EVERY other rune of that colour on the board carries a sign at NOENTRY_MIN. Anything else stays unread (the callers stop).
+    for cell, colour in weak.items():
+        strong = {c for c, name in found.items() if name == colour}
+        others = {(x, y) for y in range(5) for x in range(6) if (x, y) != cell and (x, y) not in strong and base_colour(frame, x, y) == colour}
+        if len(strong) >= NOENTRY_WEAK_CONTEXT and sum(1 for name in weak.values() if name == colour) == 1 and not others:
+            found[cell] = colour
     return found
+
+
+def noentry_weak(frame):
+    """{(x, y): score} of the cells that find_noentry accepts below NOENTRY_MIN (the brighter phase of the sign, work order 127): for the log line of the callers."""
+    scores = noentry_scores(frame)
+    return {cell: round(float(scores[cell[1], cell[0]]), 2) for cell in find_noentry(frame) if scores[cell[1], cell[0]] < NOENTRY_MIN}
+
+
+# Work order 127 (the open point of work order 116): a rune under a 淨化印記 mark that ALSO carries a no-entry sign. The grey sign template (noentry_scores) is the picture of a dimmed Water rune under the sign
+# and does not match the orange sign over a Light rune (gods-night/b c44-after.png, cells 3,0 4,0 2,2: score 0.24). What every recorded sign does is DIM the rune: the mean value of the central disc
+# is 95 to 135 under the grey sign and 135 to 145 under the orange one, against 196 on the 46 recorded Light runes with the mark alone (daji-yizhuan) and 170 and more on a plain rune (the "bright rune"
+# test of find_noentry). CLEAN_S and CLEAN_V are those bright limits: a rune under the mark that is below one of them is not a clean rune (a sign, a dim overlay or a pale rune): the gate refuses it by rule.
+CLEAN_S = 140
+CLEAN_V = 170
+NOENTRY_ANY = 0.6   # the grey sign template on a marked rune: the recorded signs score 0.80 to 1.00, a rune without a sign 0.57 at most on the two slashed boards
+
+
+def sign_over(frame, x, y):
+    """Why the rune at (x, y) is not a CLEAN rune (a no-entry sign or another dim overlay lies over it), or None. Used for a rune under the 淨化印記 mark (work order 127)."""
+    _, s, v, _, _ = disc_stats(frame, x, y)
+    score = float(noentry_scores(frame)[y, x])
+    if score >= NOENTRY_ANY:
+        return f'the grey no-entry sign is on it (template score {score:.2f}, limit {NOENTRY_ANY})'
+    if s < CLEAN_S or v < CLEAN_V:
+        return (f'the rune is dimmed (disc saturation {s:.0f}, value {v:.0f}; a clean rune has at least {CLEAN_S} and {CLEAN_V}): a no-entry sign or another overlay lies over it '
+                f'(the orange sign of gods-night/b c44-after.png measures value 135 to 145)')
+    return None
+
+
+# Work order 127 (issue #3): the STICKY look (a glow haze over the rune; a touch stops the move). state_kinds.hazy is the picture test (low saturation, a bright flat centre; no plain cell of 21,330
+# passes it). Measured again on the recordings: 28 views of 6 sticky cells (relic-run of 2026-12-09: Water 2,3 and Heart 1,4; arena-1214 b4w5 Water 0,2 and Light 3,3, b5w5 Dark 2,1 and Heart 3,3) are
+# all hazy and no other cell of those frames is. But a SHOCKED rune in its white phase is hazy too (arena-1214 a15b1w3 4,4, b1w4 5,0, b2w2 3,4): one capture cannot tell the two kinds, so the picture
+# gives the POSITIONS and the kind must come from somewhere else (a user-answered exemplar that is close, or the operator's --sticky from the enemy text): see turn.sticky_marks.
+# The colour under the glow: the centre is washed out (the median hue reader said Wood for a Heart on 3 of 3 views), the RING of the gem is not. sticky_colour names Water, Light or Dark when
+# STICKY_RING_MIN of the saturated ring pixels are in that hue band (recorded: 0.92 to 1.00) and no confident symbol says another colour; Heart when the Heart band has STICKY_HEART_MIN, Heart and
+# Fire band together STICKY_RING_MIN (a Heart rim reaches into the Fire band: recorded 0.87 to 1.00) AND the symbol reads Heart with confidence (a Fire rim under light can show Heart pink, so the ring
+# alone never names Heart). Fire and Wood have NO recorded sticky sample: no answer (the callers stop by name).
+STICKY_MAX = 6            # the most sticky cells a board may show (2 per wave were seen; 6 is the limit of unknown animation of drag.py --animated)
+STICKY_RING_MIN = 0.85
+STICKY_HEART_MIN = 0.25
+STICKY_SAMPLED = ('Water', 'Light', 'Dark', 'Heart')
+
+
+def sticky_look(frame):
+    """{(x, y): (S, V, gradient)} of the cells with the glow haze of a sticky rune (state_kinds.hazy), outside beam rows and glass shields. Positions only: a shocked rune in its white phase
+    looks the same on one capture."""
+    import sys
+    sys.path.insert(0, str(HERE.parents[3] / 'phone' / 'tools'))
+    import state_kinds
+    b = board(frame)
+    rows = state_kinds.shot_rows(b)
+    out = {}
+    for y in range(5):
+        for x in range(6):
+            cell = cell_of(b, x, y)
+            if y not in rows and state_kinds.hazy(cell) and state_kinds.blessed_score(cell) < state_kinds.BLESSED_MIN:
+                out[(x, y)] = tuple(round(v) for v in state_kinds.haze(cell))
+    return out
+
+
+def sticky_colour(frame, x, y):
+    """(colour name or None, text): the colour of the rune under a sticky glow, from the ring of the gem (see STICKY_RING_MIN). None = no answer, never a guess."""
+    import symbol_runes
+    shares = ring_shares(frame, x, y)
+    if shares is None:
+        return None, 'the ring of the rune has too few saturated pixels'
+    symbol, similarity, margin = symbol_runes.read_symbol(frame, x, y)
+    text = ', '.join(f'{name} {shares[name]:.2f}' for name in sorted(LETTERS, key=lambda n: -shares[n])[:2]) + f'; symbol {symbol or "not confident"} {similarity}/{margin}'
+    best = max(LETTERS, key=lambda n: shares[n])
+    if shares['Heart'] >= STICKY_HEART_MIN and shares['Heart'] + shares['Fire'] >= STICKY_RING_MIN:
+        if symbol == 'Heart':
+            return 'Heart', 'ring ' + text
+        return None, f'the ring is pink ({text}): Heart needs a confident Heart symbol, and a sticky Fire rune was never recorded'
+    if best in ('Water', 'Light', 'Dark') and shares[best] >= STICKY_RING_MIN:
+        if symbol not in (None, best):
+            return None, f'the ring says {best} and the symbol says {symbol} ({text})'
+        return best, 'ring ' + text
+    if best in ('Fire', 'Wood') and shares[best] >= STICKY_RING_MIN:
+        return None, f'the ring says {best} ({text}): no sticky {best} rune was ever recorded, so the reading is not proven'
+    return None, f'the ring names no colour ({text})'
 
 
 def position_cells(frame):

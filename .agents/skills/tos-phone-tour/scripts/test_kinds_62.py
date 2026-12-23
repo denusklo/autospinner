@@ -265,9 +265,14 @@ class Sticky(Answers):
     def test_the_answer_may_come_from_a_different_colour_and_phase(self):
         self.accepted('w2', answers=[('sticky', 'heart', DO_NOT_TOUCH, 'sticky-heart-140.png')])
 
-    def test_only_the_handling_do_not_touch_is_known(self):
-        text = self.refused('w2', answers=[('sticky', 'water', ORDINARY)])
-        self.assertIn('only knows "do not touch"', text)
+    def test_a_sticky_answer_with_the_handling_normal_is_read_as_do_not_touch(self):
+        """Work order 127 (owner decision 5 of 2026-12-22): the handling of sticky is always "do not touch". Before, such an answer refused the board ('only knows "do not touch"'); now the cells are stop
+        cells as with a "do not touch" answer: the recorded plan (its route avoids them) passes with a note, a route that enters one is refused. Every other handling still refuses."""
+        log = '\n'.join(self.accepted('w2', answers=[('sticky', 'water', ORDINARY)]).notes)
+        self.assertIn('the tools read every sticky answer as "do not touch"', log)
+        text = self.refused('w2', plan=compose('w2', path=[(2, 2), (2, 3), (3, 3)]), answers=[('sticky', 'water', ORDINARY)])
+        self.assertIn('passes through the sticky cell 2,3', text)
+        self.assertIn('different handling', self.refused('w2', answers=[('sticky', 'heart', 'must clear', 'sticky-heart-140.png')]))   # a third handling next to it: no rule, as before
 
     def test_the_handling_unknown_gives_no_rule(self):
         self.assertIn('no handling rule', self.refused('w2', answers=[('sticky', 'water', 'unknown')]))

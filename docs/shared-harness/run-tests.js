@@ -6,7 +6,8 @@ Usage: node docs/shared-harness/run-tests.js [--fast | --full | --changed [REF]]
   --full     everything, including the slow files and `verify.js --full`. This is the check before a merge (harness-check.js --full uses it).
   --changed [REF]  day-to-day run (work order 78): only the test files whose dependency closure contains a file changed against REF (default master: committed changes since the
              merge base, working-tree changes and untracked files), plus the smoke set (test-tiers.json "smoke"). The closure follows require/import, every quoted file name or
-             folder a file mentions (fixtures, boards, JSON, scripts started as subprocesses) and the files of a folder that is read as a whole. It is a static, over-careful guess:
+             folder a file mentions (fixtures, boards, JSON, scripts started as subprocesses) and the files of a folder that is read as a whole. The closure of a test file that itself changed is walked too
+             (work order 128, issue #77): a changed or new helper that only changed tests load selects those tests, not the full tier. It is a static, over-careful guess:
              when in doubt a file is run: a changed file (not a .md file) that no test closure reaches selects the FULL tier and prints UNKNOWN DEPENDENCY. It prints the changed files, every file it runs with the reason, and every file it skips. It includes the slow files (add --fast to leave them out).
              NOT the merge check: run --full once at the end of a work order.
   --jobs N   parallel files. Default: logical CPUs minus 2 (at least 1), so the machine stays usable. Env RUN_TESTS_JOBS also sets it; --jobs wins.
@@ -581,7 +582,8 @@ function repoFiles(root) {
 
 // Static graph. nodes: repository files (plus changed files that no longer exist). Edges of a code file (never of a data file):
 //  - require('./x') / import ... from './x': the exact file (x, x.js, x.json, x/index.js);
-//  - a Python import (import a.b / from a.b import c, d): any code file whose path ends with a/b.py, a/b/__init__.py, c.py or d.py (a submodule);
+//  - a Python import (import a.b / from a.b import c, d, also over several lines in brackets; import_module('a.b') and __import__('a.b')): any code file
+//    whose path ends with a/b.py, a/b/__init__.py, c.py or d.py (a submodule);
 //  - every quoted piece of text that names a file (has an extension, ${...} parts dropped): the file at that path under the file's folder or any
 //    parent folder, and every repository file with that base name; the base name match is the careful part (a path built from pieces still matches);
 //  - a quoted piece of text that names a folder (a plain word: beside the file; a path with a slash: under the file's folder or any parent folder):
@@ -640,17 +642,19 @@ function buildGraph(root, files, extraPaths = []) {
       }
     }
     if (file.endsWith('.py')) {
-      for (const m of text.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+([^\r\n#]+)|import[ \t]+([A-Za-z_][\w.]*(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*)*))/gm)) {
+      const addModule = name => {
+        const tail = name.replace(/\./g, '/');
+        for (const cand of all) if (cand.endsWith('.py') && (cand === `${tail}.py` || cand.endsWith(`/${tail}.py`) || cand.endsWith(`/${tail}/__init__.py`))) add(cand, 'load');
+      };
+      for (const m of text.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\r\n#]+)|import[ \t]+([A-Za-z_][\w.]*(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*)*))/gm)) {
         const names = [];
         if (m[1]) {
           names.push(m[1]);
-          for (const n of m[2].replace(/[()]/g, '').split(',')) { const w = n.trim().split(/\s+as\s+/)[0].trim(); if (/^[A-Za-z_]\w*$/.test(w)) names.push(`${m[1]}.${w}`); }
+          for (const n of m[2].replace(/#[^\r\n]*/g, '').replace(/[()]/g, '').split(',')) { const w = n.trim().split(/\s+as\s+/)[0].trim(); if (/^[A-Za-z_]\w*$/.test(w)) names.push(`${m[1]}.${w}`); }
         } else for (const n of m[3].split(',')) names.push(n.trim());
-        for (const name of names) {
-          const tail = name.replace(/\./g, '/');
-          for (const cand of all) if (cand.endsWith('.py') && (cand === `${tail}.py` || cand.endsWith(`/${tail}.py`) || cand.endsWith(`/${tail}/__init__.py`))) add(cand, 'load');
-        }
+        for (const name of names) addModule(name);
       }
+      for (const m of text.matchAll(/\b(?:import_module|__import__)\(\s*(["'])([A-Za-z_][\w.]*)\1/g)) addModule(m[2]);   // work order 128 (issue #77)
     }
     for (const m of text.matchAll(QUOTED)) {
       const pieces = m[2].split(/\$\{[^}]*\}|\{[^}]*\}|%[sd]/);
@@ -680,6 +684,9 @@ function buildGraph(root, files, extraPaths = []) {
 // For each test file: the first changed file its closure reaches (breadth first, so the shortest chain), or none.
 // A changed file (not prose) that NO test closure reaches is an unknown dependency (a path built from pieces, a data file read by a computed name):
 // then every test file is selected and `unknown` lists the files (work order 78 round 2, review M1).
+// Work order 128 (issue #77): the closure of a test file that itself changed is walked too. Before, its helpers were never `reached`, so a new helper that only changed tests
+// load was an UNKNOWN DEPENDENCY and started the full tier. A helper with the name of a test file is read as soon as ONE file of the chain loads it, also when another file
+// of the chain mentioned it by name first.
 function selectChanged(root, testFiles, changed, options = {}) {
   const changedSet = new Set(changed);
   const files = options.files || repoFiles(root);
@@ -692,15 +699,14 @@ function selectChanged(root, testFiles, changed, options = {}) {
   const whyOf = new Map();
   for (const test of testFiles) {
     if (globalHit) { selected.push({ file: test, why: `${globalHit} changed (can change every test file)` }); continue; }
-    let why = null;
-    if (changedSet.has(test)) why = 'the test file itself changed';
-    else {
-      const parent = new Map([[test, null]]);
-      const queue = [test];
-      while (queue.length) {
-        const node = queue.shift();
-        for (const [next, kind] of graph.edges(node)) {
-          if (parent.has(next)) continue;
+    let why = changedSet.has(test) ? 'the test file itself changed' : null;
+    const parent = new Map([[test, null]]);
+    const queued = new Set([test]);
+    const queue = [test];
+    while (queue.length) {
+      const node = queue.shift();
+      for (const [next, kind] of graph.edges(node)) {
+        if (!parent.has(next)) {
           parent.set(next, node);
           if (changedSet.has(next)) {
             reached.add(next);
@@ -710,8 +716,8 @@ function selectChanged(root, testFiles, changed, options = {}) {
               why = `${next} changed (${chain.join(' -> ')})`;
             }
           }
-          if (kind === 'load' || !TEST_FILE.test(next)) queue.push(next);   // a test file that is only mentioned by name (ocr_cache.py hashes them) is not read further
         }
+        if (!queued.has(next) && (kind === 'load' || !TEST_FILE.test(next))) { queued.add(next); queue.push(next); }   // a test file that is only mentioned by name (ocr_cache.py hashes them) is not read further
       }
     }
     if (changedSet.has(test)) reached.add(test);

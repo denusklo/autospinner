@@ -10,13 +10,20 @@ import sys
 import cv2
 import numpy as np
 
-from drag import route
+from drag import points, route
+import touch_profile
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'fixtures/freeze-archive'
 WEATHER = {'cursor': {(3, 4), (3, 3), (3, 2)}, 'w4': {(3, 3), (3, 2), (3, 1)},
            'w7': {(5, 0), (4, 0)}}  # Occluded or moved cells in the three archived pairs.
 BASE = dict(water='w', fire='f', wood='g', light='l', dark='d', heart='h')
+
+# The move-time budget of a freeze probe, calibrated from the timer bar in ten recordings (work order 119, issue #44; `--archive budget` prints the table).
+PACKET_S = 0.02        # one touch packet: 0.017 to 0.020 s measured on routes of 4 to 14 moves (the cost that freeze_live.py assumes)
+RESUME_LOSS_S = 0.7    # game time that is gone when the game runs again, and that the host clock does not see: 0.27 to 0.59 s measured
+MARGIN_S = 0.3         # on top of the largest measured loss
+BAR_FULL, BAR_EMPTY = 1027, 100   # the ends of the timer bar in a 1080 px wide frame
 
 
 def image(name, shape):
@@ -154,6 +161,52 @@ def audit_plan(name, start, *, expected_rows, blocked=(), exact=None):
     return dict(moves=len(path)-1, first_combos=actual)
 
 
+def move_time(samples):
+    """Total move time in seconds from (video time, right end of the timer bar) samples of the running game before the stop: the bar shrinks at a constant speed."""
+    t, x = np.array(samples, dtype=float).T
+    speed = -np.polyfit(t, x, 1)[0]
+    if len(t) < 5 or not np.isfinite(speed) or speed < 10:   # 10 px/s: a move time of 93 s
+        raise ValueError('The timer bar samples do not shrink: no move time.')
+    return float((BAR_FULL - BAR_EMPTY) / speed)
+
+
+def move_budget(total):
+    """The safe `--move-budget` of freeze_live.py for a team and stage with TOTAL seconds of move time."""
+    budget = total - RESUME_LOSS_S - MARGIN_S
+    if not np.isfinite(total) or budget < .1:
+        raise ValueError(f'No budget for a move time of {total} s.')
+    return budget
+
+
+def route_fits(packets, active, budget):
+    """(fits, needed, left): the rule of freeze_live.py. ACTIVE is the running game time since DOWN; the frozen time does not count."""
+    need, left = packets * PACKET_S, budget - active
+    return need < left, need, left
+
+
+def budget_cases():
+    """The recorded probes: the measured move time, the freeze, the loss at the resume, and the verdict of the rule with the old default (5 s) and with the measured time."""
+    rows = {}
+    for name, c in json.loads((FIXTURES/'budget-cases.json').read_text(encoding='utf-8')).items():
+        total = move_time(c['bar_before'])
+        speed = (BAR_FULL - BAR_EMPTY) / total
+        row = dict(move_time=round(total, 1), frozen=round(c['resume'] - c['stop'], 1), budget=round(move_budget(total), 1), sent=c['sent'])
+        if c['bar_after']:
+            t, x = np.array(c['bar_after']).T
+            used = (BAR_FULL - x) / speed
+            row['resume_loss'] = round(float(np.median(used - (t - c['resume']))) - (c['stop'] - c['bar_before'][0][0]), 2)
+        if c['path']:
+            path = [tuple(map(int, cell.split(','))) for cell in c['path'].split()]
+            row['packets'] = len(list(points(path, touch_profile.CONSERVATIVE)))
+        if 'logged' in c:
+            active = 5.0 - c['logged']['left']   # these runs had the default budget of 5 s
+            old, need, left = route_fits(row['packets'], active, 5.0)
+            new, _, new_left = route_fits(row['packets'], active, move_budget(total))
+            row.update(needed=round(need, 1), left_default=round(left, 1), fits_default=old, left_measured=round(new_left, 1), fits_measured=new)
+        rows[name] = row
+    return rows
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument('--archive', action='store_true', help='Audit saved evidence only. No touch outcome.')
@@ -161,6 +214,7 @@ def main(argv=None):
     modes.add_parser('weather').add_argument('case', choices=WEATHER)
     modes.add_parser('reveal')
     modes.add_parser('orbs').add_argument('--answer', type=Path, help='Explicit saved answer file.')
+    modes.add_parser('budget', help='The recorded probes against the move-time budget rule.')
     a = p.parse_args(argv)
     result = dict(mode=a.mode, archive_only=True, down_attempted=False, complete=False)
     try:
@@ -173,6 +227,8 @@ def main(argv=None):
                 result['plan'] = audit_plan('w7-plan.txt', (5, 0), expected_rows=saved_board('w7-board.txt'),
                                             blocked={(m['col'], m['row']) for m in marks})
             result['complete'] = True
+        elif a.mode == 'budget':
+            result.update(cases=budget_cases(), complete=True)
         elif a.mode == 'reveal':
             rows = reveal()
             result.update(rows=rows)

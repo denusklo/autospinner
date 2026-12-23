@@ -180,7 +180,7 @@ def verdicts(service, app, shots, pair):
     raw = drag.raw_frame((shots / pair['raw']).read_bytes())
     small = two_by_two(cv2.imread(str(shots / pair['native'])))
     row, images = dict(pair), dict(tools=raw, app=small, mixed=mixed(raw, small))
-    for name, image in images.items():
+    for name, image in images.items():   # each is sent with the label `recorder`: for the 2x2 pictures it is false, and the service cannot know
         data = cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
         app.start()
         if replay_client.arena(data):
@@ -188,7 +188,9 @@ def verdicts(service, app, shots, pair):
         plan = app.plan(data)
         said = dict(code=(plan.get('refused') or {}).get('code'), text=(plan.get('refused') or {}).get('text'), need='need' in plan)
         if 'plan' in plan:
-            service.bridge.session.plan['received'] -= 1   # the settle time is not the matter here
+            open_plan = service.bridge.session.plan   # the settle time is not the matter here: both clocks are moved
+            open_plan['received'] -= 1
+            open_plan['stamp'] -= 1_000_000_000
             gate = app.confirm(plan['plan'], lambda: replay_client.another(data))
             said = dict(board=plan['board'], path=plan['path'], rules=sorted(f'{r["rule"]}={r["value"]}' for r in plan['rules']), icon=plan['enemy_icon'], hp=plan['enemy_hp'], go=gate.get('go'), code=(gate.get('refused') or {}).get('code'))
         row[name] = said

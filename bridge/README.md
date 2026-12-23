@@ -25,7 +25,7 @@ It needs only the packages of `requirements.txt`. The server is `http.server` of
 | `server.py` | HTTP, token, limits, the command line |
 | `core.py` | sessions, plan, ticket, confirm, result, auto-wave |
 | `seam.py` | the phone of the tools replaced by frames, the age of a frame |
-| `frames.py` | the head of a frame, packed frames, differences |
+| `frames.py` | the head of a frame (format, time stamp), packed frames, differences |
 | `gate_area.py` | the rows that the check of a live frame reads: "same pixels, same verdict" |
 | `memory.py` | the picture readers, asked once for the same pixels |
 | `rules.py` | the flags that the app can set, the HP bars as sub-waves |
@@ -46,4 +46,4 @@ A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes o
 
 `test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
 
-A change in a reader or in the check before the touch (`drag.py`, `special_cells.py`, `marks.py`, `state_kinds.py`, `autospin.js` ...) can make a check read other rows. Then `test_gate_area.py` fails and names the function: widen the table in `gate_area.py`.
+A change in a reader or in the check before the touch (`drag.py`, `special_cells.py`, `marks.py`, `state_kinds.py`, `autospin.js` ...) can make a check read other rows. Then `test_gate_area.py` fails and names the function: widen the table in `gate_area.py`. Its fixtures have invented plans. `test_bridge_replay.py` does the same comparison on recorded frames with their real plans.

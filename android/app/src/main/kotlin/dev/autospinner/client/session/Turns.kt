@@ -173,7 +173,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         val said = try {
             bridge.wave(step, q.mode, picture) { if (q.turns) halted() else ended() } // Stop does not cut a step of its own: nobody would know if it was done
         } catch (f: Fault) {
-            if (f.kind == Fault.Kind.REFUSED || f.kind == Fault.Kind.REJECTED) {
+            if (f.kind == Fault.Kind.REFUSED || f.kind == Fault.Kind.REJECTED || f.kind == Fault.Kind.PHONE) { // PHONE: not sent
                 serviceMode = before // nothing was done
             } else if (step.next && f.kind != Fault.Kind.STOPPED) { // STOPPED here is End
                 session = false // the number of the wave is not known any more

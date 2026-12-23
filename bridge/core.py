@@ -40,7 +40,8 @@ GIVE_UP_S = drag.OBSERVE_MAX_SECONDS   # after a GO: a board that never settles
 TRIES = 5                 # live frames for one plan, only after a refusal for the age of the frame (tour skill, LESSONS 19 (a))
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
 NATIVE = ('screencap', 'png1080', 'reduced')   # frames that came in the size of the screen, or that the app made smaller with the same rule as the service (the average of 2x2 pixels)
-# Work order 122: may a plan or a confirm use a frame made smaller by the average of 2x2 pixels (NATIVE: by the app or by this service)? No. The cell check of the tools (turn.ordinary) compares each cell with
+# Work order 122: may a plan or a confirm use a frame made smaller by the average of 2x2 pixels (NATIVE: by the app or by this service)? No: only a frame with the label `recorder` (`_planable`).
+# The label is a claim of the root helper: a 2x2 frame has the same size, and nothing in it tells the two apart. The cell check of the tools (turn.ordinary) compares each cell with
 # examples that the phone made smaller itself. When 21 cells or more are not pixel-identical to an example, it no longer looks for an outline or a crack on a cell; with the 2x2 average that was so on every recorded
 # board, and 3 boards that the tools refuse got a GO (reduced_table.py; PROTOCOL.md). True needs examples in the 2x2 scaling first, and a new table.
 ACCEPT_2X2 = False
@@ -99,8 +100,8 @@ class BadRequest(ValueError):
     pass
 
 
-# A frame that the tools can read: raw (540x1170 RGB bytes), frame (BGR picture), kind (its format), stamp (ns on the clock of the phone, or None).
-Shot = namedtuple('Shot', 'raw frame kind stamp')
+# A frame that the tools can read: raw (540x1170 RGB bytes), frame (BGR picture), kind (what the bytes are), label (the format that its head says), stamp (ns on the clock of the phone); a bare size has no label and no stamp.
+Shot = namedtuple('Shot', 'raw frame kind label stamp')
 # A frame as it arrived: sent (frames.Sent), data (its whole bytes, or None), digest (of these bytes), problem (the Refusal that _decode raises, or None).
 Arrived = namedtuple('Arrived', 'sent data digest problem')
 
@@ -207,7 +208,7 @@ class Bridge:
         elif sent.stamp is not None:
             s.stamp = sent.stamp
         if sent.format == 'reduced' and not ACCEPT_2X2:
-            problem = problem or self._scaled()
+            problem = problem or self._scaled(sent.format)
         if sent.packed and sent.base is not None and sent.base not in s.bases:
             problem = problem or Refusal('base_gone', f'The service does not have the frame `{sent.base}`: capture again and send the whole frame. No touch.', 'fresh_frame')
         elif sent.packed:
@@ -223,8 +224,13 @@ class Bridge:
         return Arrived(sent, data, digest, problem)
 
     @staticmethod
-    def _scaled():
-        return Refusal('format_refused', 'A plan needs the frame that the recorder of the phone made smaller (`recorder`): the readers are not proven on native frames and on frames that the app made smaller. No touch.')
+    def _scaled(label):
+        return Refusal('format_refused', f'A plan needs a frame with the format `recorder`: the picture that the recorder of the phone made smaller. This one {"says `" + label + "`" if label else "has no format"}. The readers are not proven on native frames and on frames that the app made smaller. No touch.')
+
+    def _planable(self, shot):
+        """The frame of a plan or a confirm needs the label `recorder`. A frame without a label is never one: nobody said how it was made."""
+        if shot.label != 'recorder' and not (ACCEPT_2X2 and shot.label):
+            raise self._scaled(shot.label)
 
     @staticmethod
     def _old(before):
@@ -405,7 +411,7 @@ class Bridge:
             s.bases[self.ids[-1]] = arrived.data
             while len(s.bases) > BASES:
                 s.bases.popitem(last=False)
-            return Shot(raw, frame, said if said == 'reduced' else kind, arrived.sent.stamp)
+            return Shot(raw, frame, said if said == 'reduced' else kind, said, arrived.sent.stamp)
         except (seam.BadFrame, ValueError, cv2.error) as error:
             raise Refusal('bad_frame', f'Frame refused: {error}. No touch.', 'fresh_frame') from error
         finally:
@@ -434,10 +440,10 @@ class Bridge:
             if known not in s.kept or time.monotonic() - s.kept[known][1] > drag.ATTEMPT_SECONDS:
                 raise Refusal('frame_gone', f'only the last planning frame and the last settled frame after a move can be named, for {drag.ATTEMPT_SECONDS:.0f} s: send a new planning frame', 'new_plan')
             shots, received = s.kept[known]   # its own time: the live frame of the confirm must be 0.8 s younger than IT
+        for shot in shots:
+            self._planable(shot)
         if len({shot.kind in NATIVE for shot in shots}) > 1:
             raise Refusal('bad_frame', 'The frames of one plan must have one size. No touch.', 'fresh_frame')
-        if shots[0].kind in NATIVE and not ACCEPT_2X2:
-            raise self._scaled()
         frame = shots[0].frame
         s.kept = {self.ids[0] if self.ids else known: (shots, received)}   # also when the plan is refused: after the step of the user it can be named
         warnings = self._before_plan(s, frame)
@@ -569,7 +575,9 @@ class Bridge:
             if verdict == 'go':
                 kept.update(call, kept=self.seam.kept)
                 # The check of a live frame, on the planning frame itself: with a GO here, a live frame with the same pixels gets this answer (`_gate`).
+                again = time.perf_counter()
                 kept['passed'] = self.seam.execute(kept, shots[0].raw, time.monotonic(), time.time_ns(), run=early)[0] == 'go'
+                self._stage('gate_ahead', again)
             else:
                 refused = named(text)
             return 1   # nothing was touched: spin_one takes back its mark that a touch is open (arena)
@@ -695,12 +703,11 @@ class Bridge:
             raise
 
     def _gate(self, s, p, since, shot):
-        raw, frame, kind, stamp = shot
-        if kind in NATIVE and not ACCEPT_2X2:
-            raise self._scaled()
+        raw, frame, kind, _, stamp = shot
+        self._planable(shot)
         if (kind in NATIVE) != (p['kind'] in NATIVE):   # the phone and the PC make a native picture smaller in different ways
             raise Refusal('bad_frame', f'The live frame is {kind}, the planning frame was {p["kind"]}: use one size. No touch.', 'fresh_frame')
-        if stamp is not None and p['stamp'] is not None and (stamp - p['stamp']) / 1e9 < since - p['received'] - CLOCKS_S:
+        if (stamp - p['stamp']) / 1e9 < since - p['received'] - CLOCKS_S:
             # The planning frame was captured before its request came, a live frame after the ticket: between the two captures the clock of the phone must count at least what the clock of the service
             # counted between that request and the ticket. An old picture with its true time stamp fails here, whatever `captured_ms_ago` says.
             raise Refusal('capture_too_old', 'The time stamps say that the frame was captured before its ticket. Capture after the ticket. No touch.', 'fresh_frame')
@@ -709,8 +716,8 @@ class Bridge:
         if s.mode == 'auto-wave':
             self._still(s, p['frame'], frame, now)
             began = self._stage('rules', began)
-        # Same pixels, same verdict: only between two captures that both have a time stamp (`_arrive` has seen that this one is newer).
-        same = stamp is not None and p['stamp'] is not None and p['call']['passed'] and gate_area.same(p['frame'], frame)
+        # Same pixels, same verdict: a frame with a label has a time stamp, and `_arrive` has seen that this one is newer.
+        same = p['call']['passed'] and gate_area.same(p['frame'], frame)
         stamp = time.time_ns()
         try:
             verdict, value = self.seam.execute(p['call'], raw, since, stamp, same=same)

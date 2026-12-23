@@ -28,8 +28,8 @@ private fun rows(name: String): List<Row> = Row::class.java.getResourceAsStream(
     Row(row["call"] as String, row["request"] as Map<String, Any?>, (row["frames"] as Long).toInt(), (row["status"] as Long).toInt(), line.substringAfter(", \"answer\": ").dropLast(1))
 }
 
-/** What came in: the fields without the sizes of the frames. [connection]: 1 for the first connection, and so on. */
-class Request(val call: String, val fields: Map<String, Any?>, val frames: List<ByteArray>, val connection: Int, val token: String?)
+/** What came in: the fields without `frames`, whose entries are [heads]. [connection]: 1 for the first connection, and so on. */
+class Request(val call: String, val fields: Map<String, Any?>, val heads: List<Map<String, Any?>>, val frames: List<ByteArray>, val connection: Int, val token: String?)
 
 sealed class Act {
     class Answer(val status: Int, val body: String) : Act()
@@ -100,9 +100,11 @@ class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Re
             @Suppress("UNCHECKED_CAST")
             val fields = Json.parse(String(body, 0, end)) as Map<String, Any?>
             var at = end + 1
-            val frames = (fields["frames"] as? List<*>).orEmpty().map { size -> body.copyOfRange(at, at + (size as Long).toInt()).also { at += it.size } }
+            @Suppress("UNCHECKED_CAST")
+            val heads = (fields["frames"] as? List<Map<String, Any?>>).orEmpty()
+            val frames = heads.map { head -> body.copyOfRange(at, at + (head["bytes"] as Long).toInt()).also { at += it.size } }
             check(at == body.size)
-            val request = Request(head[0].split(' ')[1].removePrefix("/v1/"), fields - "frames", frames, connection, headers["x-bridge-token"])
+            val request = Request(head[0].split(' ')[1].removePrefix("/v1/"), fields - "frames", heads, frames, connection, headers["x-bridge-token"])
             val i = synchronized(seen) { seen.add(request); seen.size - 1 }
             val out = socket.getOutputStream()
             fun send(status: Int, text: String, part: Int = Int.MAX_VALUE) {

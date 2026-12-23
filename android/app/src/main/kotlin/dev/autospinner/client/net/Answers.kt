@@ -3,11 +3,24 @@ package dev.autospinner.client.net
 /** What the phone says about itself at a capture. */
 data class Device(val awake: Boolean, val gameForeground: Boolean, val display: String)
 
+/** How a picture was made: the word for the service (bridge/PROTOCOL.md, "Formats"). It takes only [RECORDER] for a plan and a confirm. */
+enum class Format(val label: String) {
+    /** 540x1170 RGB, made smaller by the recorder of the phone: `screenrecord --size 540x1170 --output-format=raw-frames`. */
+    RECORDER("recorder"),
+
+    /** A raw `screencap` file in the size of the screen. */
+    SCREENCAP("screencap"),
+
+    /** 540x1170 RGB, the average of 2x2 pixels. It has the size of [RECORDER], and nobody can see the difference in the bytes. */
+    REDUCED("reduced"),
+    PNG("png"),
+}
+
 /**
  * One picture. [takenMs] is the time stamp of the PICTURE (the start of its capture) on the steady clock of the phone, not the time when somebody read it.
- * [device] was read for this capture.
+ * [device] was read for this capture. [format] comes from the program that made the picture, never from a guess by its size; null: not known, and [Bridge] does not send the picture.
  */
-class Frame(val bytes: ByteArray, val takenMs: Long, val device: Device)
+class Frame(val bytes: ByteArray, val takenMs: Long, val device: Device, val format: Format?)
 
 /** A cell of the board: column 0 to 5, row 0 to 4. The centre is in screen pixels. */
 data class Cell(val column: Int, val row: Int) {

@@ -14,7 +14,7 @@ class BridgeTest {
     @get:Rule val hang: Timeout = Timeout(10, TimeUnit.MINUTES) // for a deadlock only: no test measures the time
 
     private val device = Device(true, true, "1080x2340")
-    private fun frame(mark: Int = 1) = Frame(ByteArray(50) { mark.toByte() }, 5, device)
+    private fun frame(mark: Int = 1) = Frame(ByteArray(50) { mark.toByte() }, 5, device, Format.RECORDER)
     private fun rows(call: String, scene: String = "preview") = recorded(scene).filter { it.call == call }
     private val go = rows("confirm").single()
     private val plan = rows("plan").first()
@@ -34,6 +34,23 @@ class BridgeTest {
             assertEquals(mapOf("awake" to true, "game_foreground" to true, "display" to "1080x2340"), r.fields["device"])
             assertEquals(listOf(1, 10), r.frames.map { it[0].toInt() })
             assertEquals(listOf(50, 50), r.frames.map { it.size })
+        }
+    }
+
+    @Test
+    fun `every picture goes with its size, its format and its stamp`() {
+        val calls = mapOf<String, (Bridge, Frame) -> Any?>(
+            "plan" to { b, f -> b.plan(listOf(f)) }, "confirm" to { b, f -> b.confirm("p", "t", f, 7) }, "result" to { b, f -> b.result("p", "sent", 5, f) },
+            "session/wave" to { b, f -> b.wave(WaveStep(false, defender = "unlisted"), "preview", f) },
+        )
+        for ((name, call) in calls) FakeService { _, _ -> Act.Die }.use { service ->
+            for (format in Format.entries) assertThrows(Fault::class.java) { call(service.bridge(), Frame(ByteArray(9), 81_234_567, device, format)) } // the answer is not the matter here
+            assertEquals(name, listOf("recorder", "screencap", "reduced", "png").map { mapOf("bytes" to 9L, "format" to it, "stamp" to 81_234_567_000_000L) }, service.seen.flatMap { it.heads })
+            // a picture that does not say how it was made: no request at all, also when another one of the same request does
+            val f = assertThrows(Fault::class.java) { call(service.bridge(), Frame(ByteArray(9), 81_234_568, device, null)) }
+            assertEquals(listOf(Fault.Kind.PHONE, "no_format"), listOf(f.kind, f.code))
+            assertEquals("no_format", assertThrows(Fault::class.java) { service.bridge().plan(listOf(frame(), Frame(ByteArray(9), 6, device, null))) }.code)
+            assertEquals(Format.entries.size, service.seen.size)
         }
     }
 

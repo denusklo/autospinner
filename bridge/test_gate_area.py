@@ -109,6 +109,38 @@ def first_difference(a, b):
     return None if len(a) == len(b) else ('another number of calls', len(a), len(b))
 
 
+def readers(folder, planning, live, letters, route=None):
+    """The parts of PreTouch.veto on LIVE, each by itself: one that refuses does not hide the next. With the ROUTE of a real plan the preflight on PLANNING and the whole veto run first, as in drag.py."""
+    path = folder / 'ref.png'
+    path.write_bytes(cv2.imencode('.png', planning)[1].tobytes())
+    found = marks.analyse(planning)
+    cells = route or ([found.go, found.end] if found.go and found.end else [(0, 0), (1, 0)])
+    pre = special_cells.PreTouch(path, route=cells, plan_text='\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(letters[6 * y:6 * y + 6]) for y in range(5)))
+    calls = ([pre.preflight, lambda: pre.veto(live)] if route else []) + [
+        lambda: pre._buoy(live), lambda: pre._board_state(live), lambda: pre.inspector(live), lambda: pre.known_marks(live, pre.inspector(live) or []), lambda: special_cells.badges_of(live),
+        lambda: turn.enhanced_marks(live)[0], lambda: marks.analyse(live), lambda: state_kinds.recognise(live), lambda: marks.find_shocked(live), lambda: marks.find_overlays(live), lambda: pre._symbol_boards(live, set()),
+        lambda: [special_cells.crop_png(special_cells.upscale(live), x, y) for y in range(5) for x in range(6)]]
+    out = []
+
+    def all_of_them():
+        for call in calls:
+            try:
+                out.append(call())
+            except (special_cells.Refused, turn.Stop) as error:
+                out.append(str(error))
+        return out
+    return all_of_them
+
+
+def differences(folder, planning, letters, route=None):
+    """(number of traced calls, the first difference or None) of the readers between PLANNING itself and PLANNING with noise in every row outside the table."""
+    readers(folder, planning, planning, letters, route)()   # fills the caches of the modules
+    base = traced(readers(folder, planning, planning, letters, route))
+    here = lambda notes: [n for n in notes[:-1] if n[0] not in ('marks.find_buoy', 'special_cells._buoy')]   # noqa: E731  the check that runs on every live frame: its rows have their own test
+    other = outside(planning, 'noise', keep_buoy=route is not None)   # with a buoy mark the whole veto stops at that check
+    return len(base), first_difference(here(base), here(traced(readers(folder, planning, other, letters, route))))
+
+
 class Area(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -128,35 +160,10 @@ class Area(unittest.TestCase):
         cls.pool.close()
         cls.tmp.cleanup()
 
-    def readers(self, planning, live, letters):
-        """The parts of PreTouch.veto on LIVE after the preflight on PLANNING, each by itself: one that refuses does not hide the next. The rules of a state ask for a user answer: `normal` is given."""
-        path = Path(self.tmp.name) / 'ref.png'
-        path.write_bytes(cv2.imencode('.png', planning)[1].tobytes())
-        found = marks.analyse(planning)
-        route = [found.go, found.end] if found.go and found.end else [(0, 0), (1, 0)]
-        pre = special_cells.PreTouch(path, route=route, plan_text='\n'.join(f'[TOS] BOARD_ROW{y}=' + ','.join(letters[6 * y:6 * y + 6]) for y in range(5)))
-        small = live
-        calls = [lambda: pre._buoy(live), lambda: pre._board_state(live), lambda: pre.inspector(live), lambda: pre.known_marks(live, pre.inspector(live) or []), lambda: special_cells.badges_of(live),
-                 lambda: turn.enhanced_marks(live)[0], lambda: marks.analyse(live), lambda: state_kinds.recognise(live), lambda: marks.find_shocked(small), lambda: marks.find_overlays(small), lambda: pre._symbol_boards(live, set()),
-                 lambda: [special_cells.crop_png(special_cells.upscale(live), x, y) for y in range(5) for x in range(6)]]
-        out = []
-
-        def all_of_them():
-            for call in calls:
-                try:
-                    out.append(call())
-                except (special_cells.Refused, turn.Stop) as error:
-                    out.append(str(error))
-            return out
-        return all_of_them
-
     def nothing_outside(self, name):
-        planning, letters = picture(name), [*turn.NAMES.values()] * 5
-        self.readers(planning, planning, letters)()   # fills the caches of the modules
-        base = traced(self.readers(planning, planning, letters))
-        self.assertGreater(len(base), 300)
-        here = lambda notes: [n for n in notes[:-1] if n[0] not in ('marks.find_buoy', 'special_cells._buoy')]   # noqa: E731  the check that runs on every live frame: its rows have the next test
-        self.assertIsNone(first_difference(here(base), here(traced(self.readers(planning, outside(planning, 'noise', keep_buoy=False), letters)))))
+        count, first = differences(Path(self.tmp.name), picture(name), [*turn.NAMES.values()] * 5)
+        self.assertGreater(count, 300)
+        self.assertIsNone(first)
 
     def test_the_mark_of_a_portrait_start(self):
         planning = picture('plain')

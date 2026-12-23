@@ -55,12 +55,12 @@ def taken(data, stamp=None):
 
 
 class App:
-    """What the phone app does: one connection that stays open, frames after one line of JSON. STAMPS: each frame has the time stamp of its capture and its format. PACK: a frame is sent as the difference to the
+    """What the phone app does: one connection that stays open, frames after one line of JSON. STAMPS: each frame has the time stamp of its capture and its format; without them (a bare size) the service takes no frame for a plan. PACK: a frame is sent as the difference to the
     newest frame of the same size that the service has (or packed alone)."""
 
-    def __init__(self, port, token, host='127.0.0.1', stamps=False, pack=False):
+    def __init__(self, port, token, host='127.0.0.1', stamps=True, pack=False):
         self.http, self.token, self.session, self.touch_ms = http.client.HTTPConnection(host, port, timeout=120), token, None, 0
-        self.stamps, self.pack, self.sent, self.wire = stamps or pack, pack, {}, 0   # sent: ID -> bytes of the frames that the service can have; wire: bytes of the last request
+        self.stamps, self.pack, self.sent, self.wire = stamps, pack, {}, 0   # sent: ID -> bytes of the frames that the service can have; wire: bytes of the last request
 
     def _entry(self, frame):
         """(entry of `frames`, bytes in the body) of one frame."""
@@ -217,6 +217,8 @@ def one(app, name, folder, turn, bridge=None):
     if left:
         return dict(row, plan='not asked', why='options that the app cannot set: ' + ' '.join(left))
     raw = (folder / turn.ref).read_bytes()
+    if raw.startswith(b'\x89PNG'):   # 218 planning frames of the recorder were kept as PNG: the same pixels, as the app sends them
+        raw = seam.decode(raw)[0]
     old_text = (folder / turn.plan).read_text(encoding='utf-8-sig', errors='replace') if (folder / turn.plan).is_file() else ''
     old = replay_session.plan_facts(old_text)
     app.start(**fields)
@@ -269,7 +271,7 @@ def summary(rows):
     return '\n'.join(out)
 
 
-STAGES = ('decode', 'read', 'solve', 'check', 'gate', 'text')
+STAGES = ('decode', 'read', 'solve', 'check', 'gate', 'gate_ahead')
 
 
 def times(app, boards, only=''):
@@ -300,7 +302,7 @@ def times(app, boards, only=''):
         t3 = time.perf_counter()
         if gate.get('go'):
             rows.append(dict(name=name, plan=answer['ms'], wall_plan=(t1 - t0) * 1000, confirm=gate['ms'], wall_confirm=(t3 - t2) * 1000, combos=answer['combos'], first=answer['first_batch']['combos'], same=gate.get('same_pixels')))
-            print(f'{name:<24} plan ' + ' '.join(f'{s} {answer["ms"].get(s, 0):.0f}' for s in STAGES[:5]) + f' = {(t1 - t0) * 1000:.0f} ms | confirm decode {gate["ms"]["decode"]:.0f} gate {gate["ms"]["gate"]:.0f} = {(t3 - t2) * 1000:.0f} ms'
+            print(f'{name:<24} plan ' + ' '.join(f'{s} {answer["ms"].get(s, 0):.0f}' for s in STAGES) + f' = {(t1 - t0) * 1000:.0f} ms | confirm decode {gate["ms"]["decode"]:.0f} gate {gate["ms"]["gate"]:.0f} = {(t3 - t2) * 1000:.0f} ms'
                   f' | first {rows[-1]["first"]} combos {rows[-1]["combos"]}{" | same pixels" if rows[-1]["same"] else ""}', flush=True)
     times_summary(rows)
     return rows
@@ -308,7 +310,7 @@ def times(app, boards, only=''):
 
 def times_summary(rows):
     middle = lambda values: f'{statistics.median(values):.0f} (worst {max(values):.0f})'   # noqa: E731
-    print(f'MEDIAN of {len(rows)} boards, ms (worst): plan ' + ', '.join(f'{s} {middle([r["plan"].get(s, 0) for r in rows])}' for s in STAGES[:5]) + f', on the wire {middle([r["wall_plan"] - r["plan"]["total"] for r in rows])}, WHOLE {middle([r["wall_plan"] for r in rows])}')
+    print(f'MEDIAN of {len(rows)} boards, ms (worst): plan ' + ', '.join(f'{s} {middle([r["plan"].get(s, 0) for r in rows])}' for s in STAGES) + f', on the wire {middle([r["wall_plan"] - r["plan"]["total"] for r in rows])}, WHOLE {middle([r["wall_plan"] for r in rows])}')
     print('confirm ' + ', '.join(f'{s} {middle([r["confirm"].get(s, 0) for r in rows])}' for s in ('decode', 'gate')) + f', on the wire {middle([r["wall_confirm"] - r["confirm"]["total"] for r in rows])}, WHOLE {middle([r["wall_confirm"] for r in rows])}'
           f' | mean first batch {statistics.mean(r["first"] for r in rows):.2f}, combos {statistics.mean(r["combos"] for r in rows):.2f}, same pixels {sum(bool(r["same"]) for r in rows)}')
 

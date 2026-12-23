@@ -8,7 +8,7 @@ golden/touch-events.json (UTF-8, LF), read by test_golden.py and by the JVM test
     {"format": 1, "profile": {"name", "steps", "pause_ms", "dwell", "end_hold", "end_rest_ms"},
      "plans": [{"name", "path": ["2,1", ...], "ms", "events": [[ms, "d"|"m"|"u", x, y], ...], "packets": "d 0 450 1510 100\\nc\\n..."}]}
 
-`events` is `touch.events` of a plan or a confirm answer (x and y are null for "u"). `packets` is the whole text that MaaTouch gets for this list, in order: one packet for each event.
+`events` is `touch.events` of a plan or a confirm answer: ms after the DOWN, and x and y in pixels of the 1080x2340 screen (null for "u"). The routes have 1 move or 15 to 120 moves. `packets` is the whole text that MaaTouch gets for this list, in order: one packet for each event.
 """
 import argparse
 import contextlib

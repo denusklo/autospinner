@@ -78,7 +78,7 @@ class WaveStep(val next: Boolean, val flags: Map<String, String>? = null, val ic
 
 /**
  * The client of the PC service (bridge/PROTOCOL.md). Each function is one call. It returns a checked answer or throws a [Fault].
- * It never sends a request twice. `stopped` is asked while the call waits: true cuts the call.
+ * It never sends a request twice, and never a picture without its format. `stopped` is asked while the call waits: true cuts the call.
  * Call it from a worker thread, one call at a time.
  */
 class Bridge(private val server: Server, private val limits: Limits = Limits()) {
@@ -135,6 +135,12 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         return post("result", fields, limits.result, stopped, listOfNotNull(frame), Answers::judged)
     }
 
+    /** The entry of a picture in the request. The format and the stamp are those of the capture: nothing here makes one up. */
+    private fun head(f: Frame): Map<String, Any?> {
+        val format = f.format ?: throw Fault(Fault.Kind.PHONE, "no_format", "The picture does not say how it was made")
+        return mapOf("bytes" to f.bytes.size, "format" to format.label, "stamp" to f.takenMs * NS_IN_MS)
+    }
+
     private fun device(f: Frame) = device(f.device)
 
     private fun device(d: Device) = mapOf("awake" to d.awake, "game_foreground" to d.gameForeground, "display" to d.display)
@@ -144,7 +150,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
      * After the limit the connection is cut and nobody looks at the exchange again: an answer that comes later has no reader.
      */
     private fun <T> post(call: String, fields: Map<String, Any?>, limit: Int, stopped: () -> Boolean, frames: List<Frame> = emptyList(), read: (Fields) -> T): T {
-        val line = (Json.write(if (frames.isEmpty()) fields else fields + ("frames" to frames.map { it.bytes.size })) + "\n").toByteArray()
+        val line = (Json.write(if (frames.isEmpty()) fields else fields + ("frames" to frames.map(::head))) + "\n").toByteArray()
         if (line.size > MAX_JSON) throw Fault(Fault.Kind.REJECTED, "too_long", "The text of the request is too long")
         val exchange = Exchange(call, listOf(line) + frames.map { it.bytes }, limits.connect + limit)
         val task = FutureTask { exchange.run() }
@@ -249,6 +255,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val MAX_JSON = 16_384
         const val MAX_ANSWER = 1_000_000
         const val POLL_NS = 50_000_000L
+        const val NS_IN_MS = 1_000_000L
         const val CUT_MS = 500L
         const val MAX_TEXT = 300
         const val FOR_APP = "In the app: "

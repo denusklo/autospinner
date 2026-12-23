@@ -10,8 +10,11 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import gate_area  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
+import test_gate_area as area  # noqa: E402
+import turn as turn_tools  # noqa: E402
 
 replay_session.use_main_folder_data()
 SHOTS = replay_session.data_root()
@@ -65,12 +68,29 @@ class Recorded(unittest.TestCase):
                 cut = self.one(name)
                 self.app = self.service.app()
                 self.addCleanup(self.app.http.close)
-                with patch.object(seam, '_beside', lambda _frame: None), patch.object(type(seam.memory), '_ask', lambda _memory, _key, call: call()[0]):
+                with patch.object(seam, '_beside', lambda _frame: None), patch.object(type(seam.memory), '_ask', lambda _memory, _key, call: call()[0]), patch.object(gate_area, 'same', lambda *_: False):
                     plain = self.one(name)
                 keep = lambda row: {k: v for k, v in row.items() if k not in ('ms', 'gate_ms', 'age', 'wire', 'same_pixels')}   # noqa: E731
                 self.assertEqual(keep(cut), keep(plain))
                 self.assertIs(plain.get('same_pixels') or False, False)
                 self.assertTrue(cut['from_zero'])
+
+    def test_the_gate_reads_nothing_outside_its_table_on_recorded_frames(self):
+        """Review 122: the proof of test_gate_area.py with what a fixture cannot have: the letters and the route of the real plan, the saved answers of the user, the preflight and the whole veto."""
+        self.few()
+        for name in ('arena-1209/t2', 'relic-run/w3c', 'yz-1217/w1f', 'gods-night/b/m110'):   # plain, and boards with marks
+            with self.subTest(name):
+                _, folder, turn = self.cases[name]
+                raw = (folder / turn.ref).read_bytes()
+                self.app.start(**replay_client.fields_of(turn)[0])
+                if replay_client.arena(raw):
+                    self.app.read(another(raw))
+                self.assertIn('plan', self.app.plan(raw))
+                plan = self.service.bridge.session.plan
+                with patch.object(type(self.service.bridge.seam.memory), '_ask', lambda _memory, _key, call: call()[0]):   # each reader runs each time
+                    count, first = area.differences(Path(self.tmp.name), plan['frame'], [turn_tools.NAMES[c] for c in ''.join(plan['rows'])], plan['path'])
+                self.assertGreater(count, 300)
+                self.assertIsNone(first)
 
     def test_the_live_frame_of_another_send(self):
         _, folder, turn = self.cases['arena-1209/t2']

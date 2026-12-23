@@ -26,7 +26,7 @@ class NotRebuilt(ValueError):
 
 
 def head(entry):
-    """(size in the body, Sent without its data) of one entry of the field `frames`: a number (the bytes of a frame, as in order 120) or an object."""
+    """(size in the body, Sent without its data) of one entry of the field `frames`: an object, or a number (the bytes of a frame, as in order 120: no format and no stamp, so never a frame of a plan or a confirm)."""
     if type(entry) is int:
         entry, bare = dict(bytes=entry), True
     else:

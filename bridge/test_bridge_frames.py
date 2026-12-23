@@ -36,12 +36,15 @@ def changed(data, row, column=5):
 
 
 class Stamped(base.Http):
-    """An app that sends the time stamp of each capture."""
+    """An app that sends the format and the time stamp of each capture, in a session with a rule."""
 
     def setUp(self):
         super().setUp()
-        self.app = self.service.app(stamps=True)
-        self.addCleanup(self.app.http.close)
+        self.app.start(flags=RULES)
+
+    def bare(self):
+        """The app of order 120: a frame is a number of bytes, without a format and a stamp."""
+        self.app.stamps = False
         self.app.start(flags=RULES)
 
     def code(self, answer):
@@ -72,7 +75,8 @@ class Heads(Stamped):
         self.assertEqual(self.code(self.plan_with(dict(format='screencap'), data)), 'bad_frame')
         self.assertEqual(self.code(self.plan_with(dict(format='png'), frame())), 'bad_frame')
         self.assertEqual(self.code(self.plan_with(dict(format='recorder'), png)), 'old_frame')   # the pixels came before, in a refused request
-        self.assertEqual(self.code(self.plan_with(dict(format='png'), cv2.imencode('.png', drag.raw_frame(frame()))[1].tobytes())), 'plan')
+        self.assertEqual(self.code(self.plan_with(dict(format='png'), cv2.imencode('.png', drag.raw_frame(frame()))[1].tobytes())), 'format_refused')   # readable, but not `recorder`
+        self.assertEqual(self.code(self.plan_with(dict(format='recorder'), frame())), 'plan')
 
     def native(self, data):
         image = cv2.resize(drag.raw_frame(data), (1080, 2340), interpolation=cv2.INTER_NEAREST)
@@ -83,18 +87,48 @@ class Heads(Stamped):
         ticket = self.app.post('ticket', dict(plan=plan))['ticket']
         return self.raw_post('confirm', dict(plan=plan, ticket=ticket, device=replay_client.DEVICE, captured_ms_ago=0), entry, data)
 
-    def test_no_plan_and_no_go_on_a_frame_of_the_2x2_average(self):
-        """The app made it smaller, or the service has to: the readers are not proven on it (reduced_table.py)."""
+    def test_a_plan_and_a_go_need_the_format_recorder(self):
+        """Every other frame can have the scaling of the 2x2 average: the readers are not proven on it (reduced_table.py)."""
         self.assertFalse(core.ACCEPT_2X2)
-        for entry, make in ((dict(format='reduced'), frame), (dict(format='screencap'), lambda: self.native(frame())), (dict(format='png'), lambda: cv2.imencode('.png', cv2.resize(drag.raw_frame(frame()), (1080, 2340)))[1].tobytes())):
+        png = lambda image: cv2.imencode('.png', image)[1].tobytes()   # noqa: E731
+        for entry, make in ((dict(format='reduced'), frame), (dict(format='screencap'), lambda: self.native(frame())), (dict(format='png'), lambda: png(cv2.resize(drag.raw_frame(frame()), (1080, 2340), interpolation=cv2.INTER_NEAREST))),
+                            (dict(format='png'), lambda: png(drag.raw_frame(frame())))):
             with self.subTest(entry):
                 answer = self.plan_with(entry, make())
                 self.assertEqual((self.code(answer), answer['refused']['again']), ('format_refused', 'look'))
                 answer = self.confirm_with(entry, make())
                 self.assertEqual((answer['go'], self.code(answer)), (False, 'format_refused'))
-        self.app.stamps = False   # and without a head, as in order 120
+
+    def test_a_frame_without_a_format_gets_no_plan_and_no_go(self):
+        """Review 122: a frame as a bare size, the form of order 120. Nobody says how it was made smaller."""
+        for make in (frame, lambda: self.native(frame())):
+            self.bare()
+            answer = self.app.plan(make())
+            self.assertEqual((self.code(answer), answer['refused']['again']), ('format_refused', 'look'))
+            self.assertIn('has no format', answer['refused']['text'])
+        self.assertEqual(self.code(self.app.plan(frame(), frame())), 'format_refused')
+        self.app.stamps = True
         self.app.start(flags=RULES)
-        self.assertEqual(self.code(self.app.plan(self.native(frame()))), 'format_refused')
+        plan = self.app.plan(frame())['plan']
+        self.app.stamps = False
+        self.assertEqual(self.code(self.app.confirm(plan, frame)), 'no_stamp')   # after a plan the missing time stamp is found first
+        self.session.stamp = None   # and without that rule
+        answer = self.app.confirm(plan, frame)
+        self.assertEqual((answer['go'], self.code(answer), answer['refused']['again']), (False, 'format_refused', 'look'))
+        self.app.stamps = True
+        self.assertEqual(self.code(self.app.confirm(plan, frame)), 'plan_gone')
+
+    def test_a_result_without_a_format_is_no_planning_frame(self):
+        """`result` still takes a bare size. The ID of such a frame does not make it a planning frame."""
+        plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
+        self.app.stamps, self.session.stamp = False, None
+        after = base.raw(base.filled(60), base.other_board())
+        self.assertFalse(self.app.result(plan, after)['settled'])
+        when, board = self.session.move['seen']
+        self.session.move['seen'] = when - 1.5, board
+        answer = self.app.result(plan, base.again(after))
+        self.assertEqual((answer['wave'], answer['settled']), ('same', True), answer)
+        self.assertEqual(self.code(self.app.plan(frame=answer['frame_ids'][0])), 'format_refused')
 
     def test_a_native_result_is_no_planning_frame(self):
         plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
@@ -114,6 +148,8 @@ class Heads(Stamped):
             plan = self.plan_with(dict(format='reduced'), frame())['plan']
             self.assertEqual(self.code(self.app.confirm(plan, frame)), 'bad_frame')   # this one is from the recorder
             self.assertEqual(self.code(self.app.confirm(plan, lambda: self.native(frame()))), 'go')
+            self.bare()   # a frame without a format is refused also then
+            self.assertEqual(self.code(self.app.plan(frame())), 'format_refused')
 
 
 class Stamps(Stamped):
@@ -140,8 +176,8 @@ class Stamps(Stamped):
         self.app.plan(frame())
         self.app.stamps = False
         self.assertEqual(self.code(self.app.plan(frame())), 'no_stamp')
-        self.app.start(flags=RULES)   # a session that never had one: as in order 120
-        self.assertEqual(self.code(self.app.plan(frame())), 'plan')
+        self.app.start(flags=RULES)   # a session that never had one
+        self.assertEqual(self.code(self.app.plan(frame())), 'format_refused')
 
     def test_an_old_picture_with_its_true_stamp_and_a_false_age(self):
         """Review 120 round 2, the open case: a picture from before the ticket that the session never saw, and the phone says that it is new."""
@@ -170,8 +206,6 @@ class Differences(Stamped):
         self.app.pack = True
 
     def test_a_whole_turn_with_differences(self):
-        plain = self.service.app()
-        self.addCleanup(plain.http.close)
         one, two = frame(), frame()
         answer = self.app.plan(one)
         self.assertLess(self.app.wire, len(one))
@@ -275,11 +309,6 @@ class SamePixels(Stamped):
         self.session.plan['call']['expires'] -= 200
         self.assertEqual(self.code(self.app.confirm(plan, frame)), 'plan_expired')
 
-    def test_not_without_time_stamps(self):
-        self.app.stamps = False
-        answer, judged = self.confirm(frame)
-        self.assertEqual((self.code(answer), answer['same_pixels'], judged), ('go', False, 1))
-
     def test_not_when_the_planning_frame_did_not_pass_the_same_check(self):
         answer, judged = self.confirm(frame, between=lambda: self.session.plan['call'].update(passed=False))
         self.assertEqual((self.code(answer), answer['same_pixels'], judged), ('go', False, 1))
@@ -335,6 +364,12 @@ class ForTheApp(Stamped):
         self.app.start(mode='preview', flags=RULES)
         plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
         self.assertIs(self.app.result(plan, None, touch='not_sent')['board_changed'], False)
+
+    def test_the_second_run_of_the_check_has_its_time(self):
+        """Review 122: the check of a live frame on the planning frame was in the total time and in no stage."""
+        times = self.app.plan(frame())['ms']
+        self.assertGreater(times['gate_ahead'], 0)
+        self.assertLessEqual(sum(v for k, v in times.items() if k != 'total'), times['total'] + 1)
 
     def test_the_up_event(self):
         events = self.app.plan(frame())['touch']['events']

@@ -72,6 +72,15 @@ same node run that inspect() makes, so a gate and the solver cannot disagree. A 
 per-pixel user answer (the rule is on record; the policy can ask for an answer again: user_answer_needed). PreTouch._badges still refuses: any other mark on
 the same cell (a state kind of state_kinds.py, a mark of marks.py, a reader flag), a badge whose colour is not read with confidence (named with its two candidate
 colours), a plan whose colour at the cell differs, and a change of the set of badge cells between two captures of the same gate (preflight and veto).
+
+Work order 116: a board with a cell hidden by FOG (迷霧 / 霧化, kind fogged), with a 淨化印記 mark (kind purify_mark) or with a darkened board (a story dialog, a fade, a
+page that is no board) is refused by name in PreTouch, on every capture and before any other rule. No saved user answer, plan line, route or named overlay opens it. The
+owner decided on 2026-12-22 that the tools stop on ANY fog; the rule of the mark is not proven by a live wave. Two readers look: state_kinds.blocked_cells (this frame)
+and the labels of the node reader (Fog, Fog?, PurifyMark, Dim); one of them is enough to refuse. A grey cell that is neither clearly fog nor in a hurricane column is kind unclear_fog
+(`Fog?`): refused too, never a plain colour.
+ONE override (round 2), for the 淨化印記 mark only: drag.py --allow-kind purify_mark --allow-cells C,R+C,R (never spin.sh or turn.py). It is the tracked exception rule for marks (docs/game/
+backlog.md): the commander has checked the screenshot against the enemy skill text. The cells must be EXACTLY the cells that both readers mark, on every capture. Skipped: the per-pixel answer of
+these cells. Not skipped: everything else, also on these cells (PreTouch._exception_cells: the plan letter, the reader's label under the mark and the hue of the rune must be one colour).
 """
 import re
 import sys
@@ -99,6 +108,12 @@ POSITION_SHIELD_MAX = 0.35   # work order 107: the glass-shield rim score (state
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
                  'is a plan note, not a solver constraint')
+BLOCK_LABELS = {'Fog': 'fogged', 'Fog?': 'unclear_fog', 'PurifyMark': 'purify_mark', 'Dim': 'dark'}   # work order 116: the labels of phone/autospin.js (STOP_KINDS) that no rule may explain
+BLOCK_REASONS = {
+    'fogged': 'fog (迷霧 / 霧化) hides the rune, so its colour is not known; the tools stop on any fog (owner decision 2026-12-22)',
+    'unclear_fog': 'a grey cell that is neither clearly fog nor in a hurricane column, so no rune is read; capture again',
+    'purify_mark': 'a rune with the 淨化印記 mark; no plan until a live wave shows the rule of the mark',
+    'dark': 'the board is darkened (a story dialog, a fade or a page that is no board), so no rune is read; capture again when the board is clear'}
 ASK_KIND = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame and let the user answer with the state {state} '
             'and its handling (one answer for any cell names the kind), then plan again.')
 ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame, let the user answer on the '
@@ -284,6 +299,7 @@ class outline_scope:
 
 _REAL_INSPECT = inspect   # the reader of this module (the default inspector of PreTouch); a test may patch the name `inspect`, never this one
 _ABORTS = {}   # frame digest -> 'puzzle_outline' / 'puzzle_outline_uncertain' when the node reader stopped on it (work order 89), else None
+_UNDER = {}   # frame digest -> {cell: label} that the node reader gives without the 淨化印記 mark (its line PURIFY_UNDER; work order 116 round 2)
 _BADGES = {}   # frame digest -> badge_kind.Badges of the node run that inspect() made for it (work order 85); a few entries
 
 
@@ -303,6 +319,15 @@ def remember_badges(frame, text):
     if len(_ABORTS) >= 8:
         _ABORTS.pop(next(iter(_ABORTS)))
     _ABORTS[_frame_key(frame)] = stop[1] if stop else None
+    under = re.search(r'^\[TOS\] PURIFY_UNDER=(.*)$', text, re.M)
+    if len(_UNDER) >= 8:
+        _UNDER.pop(next(iter(_UNDER)))
+    _UNDER[_frame_key(frame)] = {(int(p[0]), int(p[2])): p[4:] for p in under[1].split()} if under else {}
+
+
+def under_marks(frame):
+    """{cell: the reader's label without the 淨化印記 mark} of FRAME, from the node run that inspect() made for it; {} when it was not read or has no mark."""
+    return _UNDER.get(_frame_key(frame), {})
 
 
 def badges_of(frame):
@@ -358,7 +383,7 @@ def end_spill_explained(frame, end, cells, position_cells=()):
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None, shocked_series=()):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None, shocked_series=(), allow_marks=(), under=under_marks):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -382,6 +407,9 @@ class PreTouch:
         # Work order 96 (item 1): extra captures (one after the other, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
         # is proven shocked although a single capture may hide the lightning or the wash; it still may not be entered and the other checks of _shocked stay.
         self.shocked_series = tuple(shocked_series)
+        # Work order 116 round 2: the cells of drag.py --allow-kind purify_mark --allow-cells (the exception rule for marks); empty = every board with the mark is refused.
+        self.allow_marks = frozenset(tuple(c) for c in allow_marks)
+        self.under = under   # frame -> {cell: the reader's label without the mark}
         self.shocked_proven = None   # the cells proven by the series, read once
         self.badge_now = {}
         self.position_cells = set()   # work order 89: cells inside yellow position brackets seen in any capture of this gate (kept out of the badge comparison)
@@ -445,6 +473,7 @@ class PreTouch:
     def known_marks(self, frame, cells):
         """Drop the cells explained by a GO tag or a Pandora skull; raise Refused if the plan does not fit them."""
         import marks
+        self._refuse_blocked({(x, y): BLOCK_LABELS[label] for x, y, label in cells if label in BLOCK_LABELS})   # work order 116: the node reader names it
         found = marks.analyse(frame)
         seen = self._recognise(frame)
         self._flagged = cells
@@ -470,6 +499,7 @@ class PreTouch:
         for cell in (flagged & found.skulls) - frozen_now:
             self._colour_agrees(frame, cell, skull=True)
             known.add(cell)
+        known |= self._exception_cells(frame)   # work order 116 round 2: drag.py --allow-kind purify_mark
         known |= self._badges(frame, found, flagged, seen)   # work order 85: the eye badge (race_badge): the base colour, no per-pixel answer, nothing else on the cell
         known |= self._symbol_boards(frame, flagged)   # work order 96 (item 4): a black-and-white board and the cells under the dragon glow, read by their symbols
         known |= self._enhanced(frame, flagged)
@@ -1432,9 +1462,48 @@ class PreTouch:
         if planned is not None and planned != marks.LETTERS[seen]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {seen}. No touch.')
 
+    def _refuse_blocked(self, cells):
+        """Work order 116: raise Refused when CELLS {(x, y): kind of BLOCK_REASONS} is not empty. Nothing opens such a board, except the exception rule for the 淨化印記 mark
+        (allow_marks), and only when the cells it names are EXACTLY the marked cells of this reading."""
+        for kind in ('dark', 'fogged', 'unclear_fog', 'purify_mark'):
+            where = sorted((c for c, k in cells.items() if k == kind), key=lambda c: (c[1], c[0]))
+            if kind == 'purify_mark' and self.allow_marks:
+                if set(where) != self.allow_marks:
+                    text = lambda group: ' '.join(f'{x},{y}' for x, y in sorted(group, key=lambda c: (c[1], c[0]))) or 'none'   # noqa: E731
+                    raise Refused(f'--allow-kind purify_mark names {text(self.allow_marks)} but the reader marks {text(where)} on {self._capture} (marked and not named: {text(set(where) - self.allow_marks)}; '
+                                  f'named and not marked: {text(self.allow_marks - set(where))}). The list must be exactly the marked cells. No touch.')
+                continue
+            if where:
+                named = 'the board' if kind == 'dark' else ' '.join(f'{x},{y}' for x, y in where)
+                raise Refused(f'Rune state {kind} at {named}: {BLOCK_REASONS[kind]}. No touch.' + ('' if kind == 'dark' else ' HAND: the commander looks at the frame.'))
+
+    def _exception_cells(self, frame):
+        """Work order 116 round 2: the marked cells of drag.py --allow-kind purify_mark (both readers already marked exactly these). They need no per-pixel answer. The mark hides the other flags of
+        the node reader on the cell, so its label WITHOUT the mark must be a plain colour, and that colour, the hue of the rune (marks.base_colour) and the plan letter must be the same: a marked
+        rune with a second state, or one misread under a no-entry sign (gods-night/b c44-after.png: Fire for Light), stays refused. Returns the cells."""
+        if not self.allow_marks:
+            return set()
+        under = self.under(frame)
+        letters = {'Water': 'w', 'Fire': 'f', 'Wood': 'g', 'Light': 'l', 'Dark': 'd', 'Heart': 'h'}
+        for cell in sorted(self.allow_marks, key=lambda c: (c[1], c[0])):
+            where, label, planned = f'{cell[0]},{cell[1]}', under.get(cell), self.letters.get(cell)
+            if planned is None:
+                raise Refused(f'The marked rune at {where}: the plan has no board (BOARD_ROW lines), so its colour cannot be checked. No touch.')
+            if label not in letters:
+                raise Refused(f'The marked rune at {where} carries another mark (the reader calls it {label or "nothing"} without the 淨化印記 mark): --allow-kind purify_mark does not cover it. No touch. '
+                              'HAND: the commander looks at the frame.')
+            if letters[label] != planned:
+                raise Refused(f'The plan has {planned} at {cell} but the reader calls the marked rune {label}. No touch. HAND: the commander looks at the frame.')
+            self._colour_agrees(frame, cell)
+        self._note('exception rule for marks (purify_mark) at ' + ' '.join(f'{x},{y}' for x, y in sorted(self.allow_marks, key=lambda c: (c[1], c[0])))
+                   + ': no per-pixel user answer asked for these cells; the plan letter, the reader and the hue agree on each; every other check applies')
+        return set(self.allow_marks)
+
     def _board_state(self, frame):
         """Work order 89 (item 7): a board state that the gate NAMES and refuses (the hand-off is one line). Nothing here opens a move."""
         import marks
+        import state_kinds
+        self._refuse_blocked(state_kinds.blocked_cells(frame))   # work order 116: fog and the 淨化印記 mark
         if marks.find_bloodbath(frame):
             shares = marks.bloodbath_shares(frame)
             raise Refused(f'Board state 血浴地型 (bloodbath overlay): a dim red tint on {sum(s >= marks.BLOODBATH_CELL for s in shares)} of 30 cells hides the rune colours and the reader '

@@ -9,6 +9,9 @@ Fails when a tracked (or new, not ignored) text file holds data of a person or o
   serial    a phone serial (8 hex characters with digits and letters) next to serial words or an adb -s flag
   ip        an IPv4 address that is not loopback, a documentation range, a version number or an allow-listed example
   userpath  a user home path (Windows, Git Bash, WSL, macOS, Linux) whose user name is not a placeholder
+  localfile a file that must never be tracked, by its NAME: local.properties, keystore.properties, a key store, an Android package (work order 121)
+  signing   a line about a key store, a key alias or a password in a build file (Gradle files, *.properties); this repository signs with the debug key of the machine
+  sdkpath   an absolute path of a tool in a build file (sdk.dir, ndk.dir, org.gradle.java.home ...): the build finds the SDK through ANDROID_HOME
   ocr       the OCR fixture: an unscrubbed text (ID, own name, helper owner name, balance, stamina, soul and stone count) by ocr_scrub.pending_kinds
 
 The test holds NO real value: every rule works by shape, and the allow-lists name placeholders only. The negative controls build their bad
@@ -64,7 +67,13 @@ COUNT_RE = re.compile(r'(?i)\b(?:magic[ _]?stones?|stones?|souls?|魔法石)\w{0
 MAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}')
 SERIAL_RE = re.compile(r'(?i)(?:serial\w{0,12}|adb[\'", \[]+-s|(?<![\w-])-s|Device\()[\'"=\s:,]{1,5}([0-9a-f]{8})(?![0-9a-zA-Z])')
 IP_RE = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])')
-USERPATH_RE = re.compile(r'(?i)(?:[A-Z]:[\\/]+Users[\\/]+|[\\/]c[\\/]Users[\\/]+|[\\/]mnt[\\/]c[\\/]Users[\\/]+|/Users/|/home/|(?<=\.\./)Users/)([^\\/\s"\'`:*?<>|]+)')
+USERPATH_RE = re.compile(r'(?i)(?:[A-Z]\\?:[\\/]+Users[\\/]+|[\\/]c[\\/]Users[\\/]+|[\\/]mnt[\\/]c[\\/]Users[\\/]+|/Users/|/home/|(?<=\.\./)Users/)([^\\/\s"\'`:*?<>|]+)')
+
+# Work order 121: the Gradle project in android/. The rules hold for the whole tree.
+LOCAL_FILE_RE = re.compile(r'(?i)(?:^|/)(?:(?:local|keystore|signing|secrets?)\.properties|[^/]*\.(?:jks|keystore|p12|pfx|apk|apks|aab))(?:\.[^/]*)?$')   # also a copy such as x.jks.bak
+BUILD_FILE_RE = re.compile(r'(?i)(?:\.gradle|\.gradle\.kts|\.properties|\.versions\.toml)$')
+SIGNING_RE = re.compile(r'(?i)(?:store|key)[_.-]?(?:pass|file|alias)|passw(?:or)?d')
+SDK_PATH_RE = re.compile(r'(?i)(?:\b(?:sdk|ndk|cmake)[._]?dir|java[._]?home|android[._]?home|sdk[._]?(?:root|path))\b[^=]{0,20}(?==).*?[="\'\s(](?:[A-Z]\\?:[\\/]|/\w)')
 
 
 def is_placeholder_digits(text):
@@ -78,6 +87,9 @@ def is_round(digits):
 def scan_text(name, text):
     """All findings of one text as [(rule, line number)]. Never returns the matched text (no value in a message)."""
     found = []
+    if LOCAL_FILE_RE.search(name):
+        found.append(('localfile', 0))
+    build_file = bool(BUILD_FILE_RE.search(name))
     if name == OCR_FIXTURE:
         try:
             cache = json.loads(text)
@@ -88,6 +100,11 @@ def scan_text(name, text):
                 found.extend([('ocr', 1)] * count)
     for number, line in enumerate(text.split('\n'), 1):
         l = line.lower()
+        if build_file:
+            if SIGNING_RE.search(line):
+                found.append(('signing', number))
+            if SDK_PATH_RE.search(line):
+                found.append(('sdkpath', number))
         if 'uid' in l:
             for m in UID_RE.finditer(line):
                 if not is_placeholder_digits(m.group(1)):
@@ -153,6 +170,9 @@ def scan_tree(root):
     result = {}
     for rel in list_files(root):
         path = root / rel
+        if LOCAL_FILE_RE.search(rel):   # by name: such a file is often binary, and its text is not read below
+            result[(rel, 'localfile')] = [0]
+            continue
         if path.suffix.lower() in BINARY or not path.is_file():
             continue
         try:
@@ -226,6 +246,44 @@ class NegativeControls(unittest.TestCase):
             self.assertEqual(sorted(scan_tree(tmp)), [('new-note.txt', 'uid')])
             (Path(tmp) / '.gitignore').write_text('new-note.txt\n', encoding='utf-8')   # an ignored file is not scanned (screenshots, local data)
             self.assertEqual(scan_tree(tmp), {})
+
+    def test_a_local_or_key_file_is_refused_by_its_name(self):
+        for name in ('android/local.properties', 'local.properties', 'android/keystore.properties', 'android/app/release.jks', 'android/Debug.KeyStore', 'a/key.p12', 'key.pfx',
+                     'android/app/app-debug.apk', 'app.aab', 'android/release.jks.bak', 'android/local.properties.bak.20260101-000000'):
+            with self.subTest(name=name):
+                self.assertIn(('localfile', 0), scan_text(name, ''))
+        for name in ('android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/wrapper/gradle-wrapper.jar', 'phone/keystore.py', 'docs/apk.md'):
+            with self.subTest(name=name):
+                self.assertEqual(scan_text(name, ''), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(['git', 'init', '-q', tmp], check=True)
+            (Path(tmp) / 'app.apk').write_bytes(b'PK\0\0')   # binary: found by its name all the same
+            (Path(tmp) / 'local.properties').write_text('', encoding='utf-8')
+            self.assertEqual(sorted(scan_tree(tmp)), [('app.apk', 'localfile'), ('local.properties', 'localfile')])
+
+    def test_a_key_or_a_tool_path_in_a_build_file_is_found(self):
+        user = 'zz' + 'person'
+        bad = {
+            'signing': ['storePassword = "x"', 'keyPassword "x"', 'storeFile = file("k")', 'keyAlias=x', 'RELEASE_STORE_PASSWORD=x', 'key.alias=x', 'systemProp.http.proxyPassword=x'],
+            'sdkpath': ['sdk.dir=' + 'D\\:\\\\Android\\\\Sdk', 'ndk.dir=/opt/ndk', 'org.gradle.java.home=' + 'C:/jdk-17', 'val sdkDir = "/opt/android"'],
+            'userpath': ['x=' + 'C\\:\\\\Users\\\\' + user + '\\\\Sdk', 'x=' + 'C:/Users/' + user],
+        }
+        for rule, lines in bad.items():
+            for line in lines:
+                for name in ('android/app/build.gradle.kts', 'android/build.gradle', 'android/gradle.properties'):
+                    with self.subTest(rule=rule, line=line, name=name):
+                        self.assertIn((rule, 1), scan_text(name, line))
+        for line in ('distributionPath=wrapper/dists', 'compileSdk = 35', 'org.gradle.jvmargs=-Xmx1g', 'android.useAndroidX=false', 'distributionUrl=https\\://services.gradle.org/x.zip'):
+            with self.subTest(line=line):
+                self.assertEqual(scan_text('android/gradle.properties', line), [])
+        self.assertEqual(scan_text('docs/note.md', 'the word password in prose'), [], 'the signing rule reads build files only')
+
+    def test_the_android_folder_ignores_its_outputs_and_local_files(self):
+        ignored = ['local.properties', 'keystore.properties', 'release.jks', 'debug.keystore', 'key.p12', 'key.pfx', 'x.apk', 'x.aab', 'app/build/outputs/apk/debug/x.txt', 'build/reports/x.html',
+                   '.gradle/x.lock', '.kotlin/sessions/x', '.idea/workspace.xml', 'app/app.iml', 'captures/x']
+        kept = ['gradlew', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties', 'app/build.gradle.kts', 'app/src/main/AndroidManifest.xml']
+        done = subprocess.run(['git', '-C', str(ROOT), 'check-ignore', '--no-index', '--stdin'], input='\n'.join('android/' + n for n in ignored + kept).encode(), capture_output=True)
+        self.assertEqual(done.stdout.decode().split(), ['android/' + n for n in ignored], done.stderr)
 
     def test_ocr_fixture_check_fires_on_each_unscrubbed_kind(self):
         box = lambda text, x, y: [[[x, y], [x + 50, y], [x + 50, y + 30], [x, y + 30]], text, 0.9]

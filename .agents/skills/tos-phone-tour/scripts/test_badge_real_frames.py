@@ -209,7 +209,7 @@ class RealFrames(unittest.TestCase):
         if not path.is_file():
             self.skipTest('frame missing')
         text, badges, labels = read(png_frame(path))
-        self.assertIn('ABORT=unknown-or-special 0,2:Dark+', text)
+        self.assertIn('ABORT=unknown-or-special 0,2:Fog', text)   # work order 116: fog has its own label (before: `Dark+`)
         for x in range(6):
             self.assertNotIn((x, 2), badges.accepted)
 

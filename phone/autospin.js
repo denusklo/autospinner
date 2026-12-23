@@ -976,22 +976,29 @@ function hurricaneOverlayStats(img, cx, cy) {
 }
 
 // ---------- work order 116: cells that stop every plan ----------
-// Three looks that the colour signatures cannot read. The reader gives them a name of their own (never a colour), the frame modes stop on them BEFORE --mark-cells, and a live run stops
+// Four looks that the colour signatures cannot read. The reader gives them a name of their own (never a colour), the frame modes stop on them BEFORE --mark-cells, and a live run stops
 // after the board settled. phone/tools/state_kinds.py has the same tests for `fogged` and `purify_mark` with the same limits (test_wo116_kinds.py compares the numbers).
-// All limits: measured on the 23,943 recorded full-size frames of phone/screenshots (table in the report of work order 116).
-//   Fog         迷霧 / 霧化: a grey cloud over the whole cell. Inner square: neutral grey, no saturated and no dark pixel; the border of the cell is grey too. 872 fog cells (emulator
-//               迷霧, phone row fog of 撒達, phone enota9): grey 0.88 to 1.00, border 0.61 to 0.99, mean value 139 to 159 (no other cell of a lit board passes the grey tests with a border above 0.30). A hurricane (whirl in a whole column) passes the grey tests on 23 of
-//               50 recorded cells but is darker (mean value 106 to 120), so it stays `Hurricane`. Before: `Hurricane`, `Dark+` or, on one cell of the phone row, plain `Water`.
+// All limits: measured on the recorded full-size frames of phone/screenshots (tables in the report of work order 116, rounds 1 and 2).
+//   Fog         迷霧 / 霧化: a grey cloud over the whole cell. Inner square: neutral grey, no saturated and no dark pixel; the border of the cell is grey too. Round 2,
+//               measured with the sampling of this reader on every recorded fog board: phone (row fog of 撒達, enota9) mean value 131.1 to 165.3, emulator 迷霧 141.8 to 158.7; grey 0.86 to 1.00,
+//               border 0.61 to 0.99. A hurricane (whirl in a whole column) also passes the grey tests on many cells but is darker (mean value 101 to 120), so it stays `Hurricane`. The limit 125 is
+//               between the two: 6 below the darkest fog cell, 5 above the brightest whirl. Before: `Hurricane`, `Dark+` or, on one cell of the phone row, plain `Water`.
+//   Fog?        the same grey look, but one number is outside the limits of fog (a darker cloud, fog under the pointing hand of a selection prompt: grey 0.54 to 0.58,
+//               before read as plain `Heart`) and the cell is not in a hurricane column: unknown, a STOP, never a colour. On 9,594 recorded board frames only fog and hurricane cells look like
+//               this. The border limit keeps black-and-white boards out (grey 0.90, border at most 0.26).
 //   PurifyMark  淨化印記: a pale coin with a gold rim at the top right of the rune (陰之氣 bosses). 63 cells of two phone waves: pale disc 0.79 to 0.87, gold rim 0.57 to 0.76; no other cell of a
 //               battle board has both above 0.6 and 0.4. Before: a plain `Light` (or `Fire` under a no-entry sign): the plan did not know the mark.
 //   Dim         the whole screen is darkened: a story dialog, the fade at the end of a turn, a menu page. At least DARK_BOARD.cells cells have (almost) no pixel above half brightness. No colour is read
-//               there: the dark pixels looked like thorn (`Wood*`, `Fire*`). The playable dimmed board of a buoy move (起動浮標) is brighter (0 such cells).
+//               there: the dark pixels looked like thorn (`Wood*`, `Fire*`). The playable dimmed board of a buoy move (起動浮標) is brighter, but its Wood runes are ON the limit (share 0.046
+//               to 0.134): at most 3 such cells were recorded; a buoy board with 15 or more Wood runes could read `Dim`. A lighter dim (an enemy skill animation) is not `Dim`.
 const STOP_KINDS = {
   fogged: { label: 'Fog', line: 'FOG_CELLS', text: 'hidden by fog: the rune is not visible; the tools stop on any fog (owner decision 2026-12-22)' },
+  unclear_fog: { label: 'Fog?', line: 'UNCLEAR_FOG_CELLS', text: 'a grey cell that is not clearly fog and not in a hurricane column: no rune is read; capture again' },
   purify_mark: { label: 'PurifyMark', line: 'PURIFY_CELLS', text: 'rune with the purify mark (state purify_mark): no plan until a live wave shows its rule' },
   dark: { label: 'Dim', line: 'BOARD_DARK', text: 'the board is darkened (a story dialog, a fade or a page that is no board): no rune is read; capture again when the board is clear' },
 };
-const FOG = { grey: 0.80, border: 0.50, saturated: 0.05, dark: 0.02, value: 130 };
+const FOG = { grey: 0.80, border: 0.50, saturated: 0.05, dark: 0.02, value: 125 };
+const UNCLEAR_FOG = { grey: 0.45, border: 0.45, saturated: 0.15, dark: 0.25, value: 0 };
 const PURIFY = { pale: 0.60, gold: 0.40 };
 const DARK_BOARD = { value: 129, share: 0.05, cells: 15 };
 
@@ -1003,7 +1010,8 @@ function eachCellSample(img, cx, cy, visit) {
   }
 }
 
-function hasFog(img, cx, cy) {
+/** 'fogged', 'unclear_fog' (the grey look of a cloud, but one number is outside the limits of fog: the caller leaves out a hurricane column) or null. */
+function fogLook(img, cx, cy) {
   let inner = 0, grey = 0, saturated = 0, dark = 0, value = 0, border = 0, borderGrey = 0;
   eachCellSample(img, cx, cy, (x, y, r, g, b) => {
     const hi = Math.max(r, g, b), spread = hi - Math.min(r, g, b), mean = (r + g + b) / 3;
@@ -1018,7 +1026,8 @@ function hasFog(img, cx, cy) {
       if (isGrey) borderGrey++;
     }
   });
-  return grey / inner >= FOG.grey && borderGrey / border >= FOG.border && saturated / inner <= FOG.saturated && dark / inner <= FOG.dark && value / inner >= FOG.value;
+  const within = t => grey / inner >= t.grey && borderGrey / border >= t.border && saturated / inner <= t.saturated && dark / inner <= t.dark && value / inner >= t.value;
+  return within(FOG) ? 'fogged' : within(UNCLEAR_FOG) ? 'unclear_fog' : null;
 }
 
 function hasPurifyMark(img, cx, cy) {
@@ -1054,11 +1063,15 @@ function boardIsDark(img) {
 function applyStopKinds(img, cells) {
   const isDark = boardIsDark(img);
   for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 6; gx++) {
-    const kind = isDark ? 'dark' : hasFog(img, COLS[gx], ROWS[gy]) ? 'fogged' : hasPurifyMark(img, COLS[gx], ROWS[gy]) ? 'purify_mark' : null;
+    const cell = cells[gy][gx];
+    let kind = isDark ? 'dark' : fogLook(img, COLS[gx], ROWS[gy]);
+    if (kind === 'unclear_fog' && cell.hurricane) kind = null;   // the whirl of a hurricane column: it keeps its own name
+    if (!kind && hasPurifyMark(img, COLS[gx], ROWS[gy])) kind = 'purify_mark';
     if (!kind) continue;
-    const { rgb, darkPct } = cells[gy][gx];
+    const { rgb, darkPct } = cell;
+    const under = cellLabel(cell) + (cellUnknown(cell) ? '?' : '');   // what the reader says without the mark (PURIFY_UNDER): the gate looks for a second state there
     // dist 999 (unknown) on a dark board: waitForStableBoard waits for the dialog or the fade to go. Fog and the mark stay, so the board settles and the run stops with the reason.
-    cells[gy][gx] = { type: 0, thorn: false, electric: false, stopKind: kind, dist: kind === 'dark' ? 999 : 0, rgb, darkPct };
+    cells[gy][gx] = { type: 0, thorn: false, electric: false, stopKind: kind, dist: kind === 'dark' ? 999 : 0, rgb, darkPct, under };
   }
 }
 
@@ -1069,7 +1082,9 @@ function stopKindReport(cells) {
   const kinds = Object.keys(STOP_KINDS).filter(kind => found[kind]);
   if (!kinds.length) return null;
   const where = kind => (kind === 'dark' ? 'yes' : found[kind].join(' '));
-  return { lines: kinds.map(kind => `[TOS] ${STOP_KINDS[kind].line}=${where(kind)} (${STOP_KINDS[kind].text})`), first: `${found[kinds[0]][0]}:${STOP_KINDS[kinds[0]].label}` };
+  const lines = kinds.map(kind => `[TOS] ${STOP_KINDS[kind].line}=${where(kind)} (${STOP_KINDS[kind].text})`);
+  if (found.purify_mark) lines.push('[TOS] PURIFY_UNDER=' + found.purify_mark.map(at => { const [x, y] = at.split(','); return `${at}:${cells[y][x].under}`; }).join(' '));
+  return { lines, first: `${found[kinds[0]][0]}:${STOP_KINDS[kinds[0]].label}` };
 }
 
 function detectHurricaneColumns(img) {
@@ -1078,7 +1093,7 @@ function detectHurricaneColumns(img) {
     let hits = 0;
     for (let gy = 0; gy < 5; gy++) {
       const s = hurricaneOverlayStats(img, COLS[gx], ROWS[gy]);
-      if (s.grayPct > 0.20 && s.saturatedPct < 0.10 && !hasFog(img, COLS[gx], ROWS[gy])) hits++;   // work order 116: three fog cells in a column are no hurricane
+      if (s.grayPct > 0.20 && s.saturatedPct < 0.10 && fogLook(img, COLS[gx], ROWS[gy]) !== 'fogged') hits++;   // work order 116: three fog cells in a column are no hurricane
     }
     if (hits >= 3) columns.add(gx);
   }
@@ -2623,7 +2638,7 @@ async function mainSolve() {
         const hurricane = detectHurricaneColumns(img);
         return Array.from({ length: 30 }, (_, k) => {
           const c = classifyBoardCell(img, k % 6, Math.floor(k / 6), 2, false, hurricane);
-          if (cellUnknown(c) || hasFog(img, COLS[k % 6], ROWS[Math.floor(k / 6)]) || hasPurifyMark(img, COLS[k % 6], ROWS[Math.floor(k / 6)]) || ['go','electric','iced','frozen','thorn','shield','curse','briar','hurricane','noSolvable','edgeNoClear'].some(key => c[key])) {
+          if (cellUnknown(c) || fogLook(img, COLS[k % 6], ROWS[Math.floor(k / 6)]) || hasPurifyMark(img, COLS[k % 6], ROWS[Math.floor(k / 6)]) || ['go','electric','iced','frozen','thorn','shield','curse','briar','hurricane','noSolvable','edgeNoClear'].some(key => c[key])) {
             throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} (no touch)`);
           }
           return c.type;

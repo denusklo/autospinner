@@ -52,14 +52,17 @@ fitted to the single best sample.
   shot     13 beam frames: band lines 38-51 and 397-412 (fraction 0.99); no other board has a line above 0.66.
            Limit BEAM_FRACTION = 0.90.
 
-Work order 116: two kinds that STOP every plan (BLOCK_KINDS). No user answer opens them: special_cells.PreTouch refuses the board and names the cells.
+Work order 116: three kinds that STOP every plan (BLOCK_KINDS). No user answer opens them: special_cells.PreTouch refuses the board and names the cells
+(one named override for purify_mark: drag.py --allow-kind).
   fogged       (迷霧 / 霧化) a grey cloud over the whole cell; the rune is not visible. Owner decision 2026-12-22: the tools stop on any fog until samples
                of the handling exist. Cell level: neutral grey share of the inner square (`grey`), of the border (`border`), share of saturated and of dark
-               pixels, mean value. 872 fog cells (emulator 迷霧, the phone row fog of 撒達, phone enota9): grey 0.88-1.00, border 0.61-0.99, value 139-159. A
-               hurricane passes the grey tests on 23 of 50 recorded cells but its value is 106-120 (limit 130).
+               pixels, mean value. Measured with the sampling of the node reader (round 2): phone fog (撒達 row fog, enota9) value 131.1-165.3, emulator 迷霧
+               141.8-158.7, grey 0.86-1.00, border 0.61-0.99. A hurricane passes the grey tests on many cells but its value is 101-120 (limit 125).
+  unclear_fog  the same grey look with one number outside the limits of fog (UNCLEAR_FOG) and not in a hurricane column (hurricane_columns): no rune is read. Real cells: fog
+               under the pointing hand of a selection prompt (grey 0.54-0.58). Black-and-white boards stay out (border at most 0.26).
   purify_mark  (淨化印記, bosses with 陰之氣) a pale coin with a gold rim at the top right of a rune. 63 cells of two phone waves: pale disc 0.79-0.87,
                gold rim 0.57-0.76. No other cell of a battle board has both above the limits. Only the mark on Light was seen; the test does not use the colour of the rune.
-phone/autospin.js has the same tests with the same limits (FOG, PURIFY); test_wo116_kinds.py compares the numbers and the readings.
+phone/autospin.js has the same tests with the same limits (FOG, UNCLEAR_FOG, PURIFY); test_wo116_kinds.py compares the numbers and the readings.
 
 Anything that stays below a limit is "unknown look": the caller refuses and asks the user.
 """
@@ -73,7 +76,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'fixtures' / 'state-kinds'
 KINDS = ('sticky', 'blessed', 'shot', 'frozen')   # the kinds with exemplar crops; `iced` (work order 77) is read by numbers only, like `frozen`
-BLOCK_KINDS = ('fogged', 'purify_mark')   # work order 116: no plan on a board with such a cell, whatever an answer says
+BLOCK_KINDS = ('fogged', 'unclear_fog', 'purify_mark')   # work order 116: no plan on a board with such a cell, whatever an answer says
 RECOGNISED_STATES = KINDS + ('iced',) + BLOCK_KINDS   # work order 84: every state name that recognise() can report as a confident kind (the tests take the list from here)
 STOP_KINDS = ('sticky', 'shot')        # a touch stops the move: the route must not pass through the cell
 CELL = 90                              # a cell of the 540x1170 frame
@@ -94,8 +97,9 @@ ICED_MID = (slice(20, 31), slice(10, 80))   # rows 20-30: an iced rune shows its
 ICED_MID_MAX = 0.22
 ICED_COLOUR_MIN = 0.40                 # share of rune-colour pixels (S >= 100, V >= 100, not ice, not blue shards; plus the pale pink of a Heart, see ICED_PALE) in the top region. Work order 79 (review 77 M2), measured on 79 real iced cells (t2.png and its relatives, the post frame, p0.png, fz01.png) and the 13 crops: iced Heart 0.51-0.58, Water 0.45-0.49 (the lowest), Light 0.61-0.63, Dark 0.64-0.67, Wood 0.69-0.71, Fire 0.84-0.89; the six crystals 0.14-0.39. Every iced base colour is at least 12 % above the limit
 ICED_PALE = (157, 176, 70, 240)        # work order 79: the pale pink of a Heart (hue 157-176, S 70-99, V >= 240; real iced Hearts: 15 % of the top region, V 249-255) counts as rune colour. With S >= 100 only, the real iced Hearts measured 0.38-0.42 = ON the limit and two read unclear_ice. A plain S >= 70 would move the blend boundary (a crystal with 20 % iced rune reads iced); this gate does not (35 %, as before). No crystal has such a pixel
-# Work order 116: the limits of fogged and purify_mark (the same numbers as FOG and PURIFY in phone/autospin.js).
-FOG = dict(grey=0.80, border=0.50, saturated=0.05, dark=0.02, value=130)
+# Work order 116: the limits of fogged and purify_mark (the same numbers as FOG, UNCLEAR_FOG and PURIFY in phone/autospin.js).
+FOG = dict(grey=0.80, border=0.50, saturated=0.05, dark=0.02, value=125)
+UNCLEAR_FOG = dict(grey=0.45, border=0.45, saturated=0.15, dark=0.25, value=0)
 PURIFY = dict(pale=0.60, gold=0.40)
 RIM_RADIUS = 28                        # the rim is looked for outside the central symbol
 
@@ -322,9 +326,28 @@ def fog_numbers(cell):
     return (float(grey[_INNER].mean()), float(grey[_BORDER].mean()), float((spread > 80)[_INNER].mean()), float((mean < 40)[_INNER].mean()), float(high[_INNER].mean()))
 
 
+def fog_look(cell, numbers=None):
+    """'fogged', 'unclear_fog' (the grey look, one number outside the limits of fog; blocked_cells leaves out a hurricane column) or None. NUMBERS: fog_numbers(cell) when known."""
+    grey, border, saturated, dark, value = numbers or fog_numbers(cell)
+    for name, limit in (('fogged', FOG), ('unclear_fog', UNCLEAR_FOG)):
+        if grey >= limit['grey'] and border >= limit['border'] and saturated <= limit['saturated'] and dark <= limit['dark'] and value >= limit['value']:
+            return name
+    return None
+
+
 def is_fogged(cell):
-    grey, border, saturated, dark, value = fog_numbers(cell)
-    return (grey >= FOG['grey'] and border >= FOG['border'] and saturated <= FOG['saturated'] and dark <= FOG['dark'] and value >= FOG['value'])
+    return fog_look(cell) == 'fogged'
+
+
+def hurricane_columns(board, numbers=None):
+    """The columns that phone/autospin.js names as a hurricane (detectHurricaneColumns): a grey whirl on at least 3 of the 5 cells, fog cells not counted."""
+    numbers = numbers or board_fog_numbers(board)
+    whirl = {cell for cell, n in numbers.items() if n[0] > 0.20 and n[2] < 0.10 and fog_look(None, n) != 'fogged'}
+    return {x for x in range(BOARD_COLS) if sum((x, y) in whirl for y in range(BOARD_ROWS)) >= 3}
+
+
+def board_fog_numbers(board):
+    return {(x, y): fog_numbers(tile(board, x, y)) for y in range(BOARD_ROWS) for x in range(BOARD_COLS)}
 
 
 def purify_numbers(cell):
@@ -340,14 +363,17 @@ def has_purify_mark(cell):
 
 
 def blocked_cells(frame):
-    """{(x, y): 'fogged' or 'purify_mark'}: the cells of FRAME that stop every plan."""
+    """{(x, y): 'fogged', 'unclear_fog' or 'purify_mark'}: the cells of FRAME that stop every plan."""
     board = to_board(frame)
+    numbers = board_fog_numbers(board)
+    whirl = hurricane_columns(board, numbers)
     out = {}
     for y in range(BOARD_ROWS):
         for x in range(BOARD_COLS):
             cell = tile(board, x, y)
-            if is_fogged(cell):
-                out[(x, y)] = 'fogged'
+            look = fog_look(cell, numbers[(x, y)])
+            if look and not (look == 'unclear_fog' and x in whirl):
+                out[(x, y)] = look
             elif has_purify_mark(cell):
                 out[(x, y)] = 'purify_mark'
     return out
@@ -419,8 +445,8 @@ def recognise(frame, exemplars=None):
         for x in range(BOARD_COLS):
             cell = tile(board, x, y)
             seen = []
-            if blocked.get((x, y)) == 'fogged':   # work order 116: nothing else can be read under the cloud
-                cells[(x, y)] = [Seen('fogged', 1.0, True, 'fog: grey %.2f, border %.2f, saturated %.2f, dark %.2f, value %.0f' % fog_numbers(cell))]
+            if blocked.get((x, y)) in ('fogged', 'unclear_fog'):   # work order 116: nothing else can be read under the cloud
+                cells[(x, y)] = [Seen(blocked[(x, y)], 1.0, True, 'fog: grey %.2f, border %.2f, saturated %.2f, dark %.2f, value %.0f' % fog_numbers(cell))]
                 continue
             if blocked.get((x, y)) == 'purify_mark':
                 seen.append(Seen('purify_mark', 1.0, True, 'purify mark: pale coin %.2f, gold rim %.2f' % purify_numbers(cell)))

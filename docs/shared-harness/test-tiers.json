@@ -2,6 +2,8 @@
   "slow": [
     "bridge/test_bridge.py",
     "bridge/test_bridge_replay.py",
+    "bridge/test_bridge_frames.py",
+    "bridge/test_gate_area.py",
     ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo95_entry.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo97_stage_info.py",
@@ -41,6 +43,9 @@
   ],
   "shards": {
     "bridge/test_bridge.py": 5,
+    "bridge/test_bridge_replay.py": 2,
+    "bridge/test_bridge_frames.py": 3,
+    "bridge/test_gate_area.py": 3,
     "phone/tools/test_judge.py": 3,
     "phone/tools/test_judge_79_phone.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,

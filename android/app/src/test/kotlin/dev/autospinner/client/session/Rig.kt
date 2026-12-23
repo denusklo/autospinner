@@ -3,6 +3,7 @@ package dev.autospinner.client.session
 import dev.autospinner.client.net.Act
 import dev.autospinner.client.net.Device
 import dev.autospinner.client.net.FakeService
+import dev.autospinner.client.net.Format
 import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.Limits
 import dev.autospinner.client.net.Request
@@ -37,7 +38,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     var phone = Device(true, true, "1080x2340")
 
     /** Made anew for each capture; the default is a good picture that takes 130 ms. */
-    var picture: (Int) -> Frame = { i -> Frame(byteArrayOf(0, 0, 0, 0, 0, 0, 0, i.toByte()), clock.now(), phone).also { clock.pass(130) } }
+    var picture: (Int) -> Frame = { i -> Frame(byteArrayOf(0, 0, 0, 0, 0, 0, 0, i.toByte()), clock.now(), phone, Format.RECORDER).also { clock.pass(130) } }
     var captures = 0
 
     private val frames = object : FrameSource {

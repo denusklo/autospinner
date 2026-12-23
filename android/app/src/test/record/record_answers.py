@@ -4,7 +4,7 @@
     .venv\\Scripts\\python android/app/src/test/record/record_answers.py --live DIR  a service for LiveServiceTest: frames and settings in DIR, until DIR/stop exists
 
 The service, the planner and the gate are the real ones over HTTP, with the made-up frames of bridge/test_bridge.py (no recording of the owner, no device). The text reader is a stand-in, as in
-that test. One line for each call: the request as the app must send it (without the sizes of the frames), the number of frames, the status and the whole answer.
+that test. One line for each call: the request as the app must send it (without the entries of the frames: each has its size, the format `recorder` and a time stamp), the number of frames, the status and the whole answer.
 Run it again after a change of bridge/PROTOCOL.md: the tests compare every request of the app with these requests.
 """
 import json
@@ -30,7 +30,7 @@ class Talk:
     def say(self, call, frames=(), **fields):
         if call != 'session/start':
             fields = dict(session=self.session, **fields)
-        body = dict(fields, frames=[len(f) for f in frames]) if frames else fields
+        body = dict(fields, frames=[dict(bytes=len(f), format='recorder', stamp=time.perf_counter_ns()) for f in frames]) if frames else fields
         self.http.request('POST', '/v1/' + call, json.dumps(body).encode() + b'\n' + b''.join(frames), {'X-Bridge-Token': self.token})
         reply = self.http.getresponse()
         answer = json.loads(reply.read())
@@ -59,8 +59,9 @@ class Talk:
         took = {} if touch != 'sent' else dict(down_to_up_ms=plan['touch']['ms'])
         for i, picture in enumerate(pictures):
             if i:
-                when, board = self.bridge.session.move['seen']
-                self.bridge.session.move['seen'] = when - 1.5, board
+                move = self.bridge.session.move
+                when, board = move['seen']
+                move.update(seen=(when - 1.5, board), seen_stamp=move['seen_stamp'] - 1_500_000_000)
             answer = self.say('result', [picture], plan=plan['plan'], touch=touch, **took)
         return answer
 

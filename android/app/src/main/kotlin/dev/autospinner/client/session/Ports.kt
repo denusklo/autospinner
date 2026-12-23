@@ -23,6 +23,9 @@ interface FrameSource {
     /**
      * A NEW picture, taken during this call. [Frame.takenMs] is the time stamp of the picture itself on [Clock]. For a program that makes the picture (`screencap`): the time directly
      * before its start. For a buffer of a queue: the stamp of the buffer; empty the queue first. [Turns] refuses a stamp from outside this call.
+     *
+     * [Frame.format] names the command that made THIS picture. The service cannot check it: a picture of the 2x2 average with the name RECORDER got a GO on boards that the tools refuse
+     * (bridge/PROTOCOL.md, "The label is a claim"). So the helper captures with the scaling of the recorder and nothing else, and it alone sets the format. Not known: null, and nothing is sent.
      */
     fun capture(): Frame
 

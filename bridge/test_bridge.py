@@ -129,9 +129,13 @@ class Http(unittest.TestCase):
         """The two settled frames after a move; the clock of the second one is moved instead of a wait."""
         first = self.app.result(plan, picture)
         self.assertFalse(first['settled'], first)
-        when, board = self.session.move['seen']
-        self.session.move['seen'] = (when - 1.5, board)
+        self.earlier()
         return self.app.result(plan, again(picture))
+
+    def earlier(self):
+        """The first frame after the move came 1.5 s earlier, on both clocks."""
+        when, board = self.session.move['seen']
+        self.session.move.update(seen=(when - 1.5, board), seen_stamp=self.session.move['seen_stamp'] - 1_500_000_000)
 
 
 class Transport(Http):
@@ -620,8 +624,7 @@ class AutoWave(Http):
         self.auto()
         plan = self.go(raw(filled(80)), raw(filled(80)))
         self.app.result(plan, raw(filled(60), other_board()), touch='uncertain')
-        when, board = self.session.move['seen']
-        self.session.move['seen'] = (when - 1.5, board)
+        self.earlier()
         self.assertIn('not sure', self.app.result(plan, raw(filled(60), other_board()), touch='uncertain')['auto']['reason'])
 
     def test_the_measured_time_of_the_move(self):
@@ -698,7 +701,7 @@ class OldFrames(Http):
         plan = self.go(raw(filled(80)), raw(filled(80)))
         after = raw(filled(60), other_board())
         self.assertFalse(self.app.result(plan, after)['settled'])
-        self.session.move['seen'] = (self.session.move['seen'][0] - 1.5, self.session.move['seen'][1])
+        self.earlier()
         answer = self.app.result(plan, after)
         self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('old_frame', False))
         answer = self.app.result(plan, again(after))   # a real second capture is judged, and auto-wave stays stopped until the step of the user

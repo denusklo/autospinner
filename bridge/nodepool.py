@@ -1,4 +1,4 @@
-"""Work order 120: node processes that are ready before they are needed, for the `node phone/autospin.js ...` calls of the tools.
+"""Work orders 120 and 122: node processes that are ready before they are needed, for the `node phone/autospin.js ...` calls of the tools.
 
 `Pool.run` answers such a call of subprocess.run: the same arguments, stdin bytes and output; autospin.js runs unchanged (warm_node.js).
   search   (`--spin-frame`) a process that has already loaded the solver files does this ONE job and ends; the next one is started at once.
@@ -8,6 +8,7 @@ A reading of the SAME bytes with the SAME arguments comes from the last few resu
 device, no state), and the tools read one frame up to three times for one plan. A search never comes from memory.
 """
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from hashlib import sha256
 import json
@@ -40,6 +41,7 @@ class Pool:
         self.reader = self.solver = None
         self.memory = OrderedDict()
         self.calls = []          # (kind, start, end, how) of the calls since take_calls(): the time table
+        self.beside = None       # a function that runs in the thread of the caller while a search runs in its process (seam.py: the readings of the gate check)
         self.last_search = None  # the arguments of the last search: the rules that the solver really got
         if warm:
             self._ready()
@@ -64,7 +66,7 @@ class Pool:
 
     def run(self, cmd, input=b'', stdout=None, timeout=None, check=False, **_):
         """subprocess.run of an autospin.js command (stderr goes into stdout, as every caller in the tools asks)."""
-        args, started = [str(a) for a in cmd[2:]], time.perf_counter()
+        args, started, ended = [str(a) for a in cmd[2:]], time.perf_counter(), None
         reading = '--inspect-cells' in args
         key = (tuple(args), sha256(input).digest()) if reading else None
         found, how = self.memory.get(key) if reading else None, 'memory'
@@ -74,12 +76,14 @@ class Pool:
             data = _job(cmd, args, input)
             found = self._read(data, timeout) if reading and self.warm else None
             how = 'warm' if found or self.warm else 'cold'
+            if found is None and not reading and self.beside is not None:
+                found, ended = self._with_beside(cmd, data, timeout)
             found = found or self._once(cmd, data, timeout, take=not reading)
             if reading:
                 self.memory[key] = found
                 while len(self.memory) > MEMORY:
                     self.memory.popitem(last=False)
-        self.calls.append(('read' if reading else 'solve', started, time.perf_counter(), how))
+        self.calls.append(('read' if reading else 'solve', started, ended or time.perf_counter(), how))   # the end of the search itself, also when `beside` took longer
         code, out = found
         if check and code:
             raise subprocess.CalledProcessError(code, cmd, out)
@@ -88,6 +92,15 @@ class Pool:
             stdout.flush()
             out = None
         return subprocess.CompletedProcess(cmd, code, out)
+
+    def _with_beside(self, cmd, data, timeout):
+        """(result, end) of a search in a thread that only waits for its process; `beside` runs in this thread, so the tools never run in two threads."""
+        def search():
+            return self._once(cmd, data, timeout, take=True), time.perf_counter()
+        with ThreadPoolExecutor(max_workers=1) as waiting:
+            found = waiting.submit(search)
+            self.beside()
+            return found.result()
 
     def _read(self, data, timeout):
         """(0, output) of the hot reader, or None: the caller then starts a new process for the job."""

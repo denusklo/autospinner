@@ -1,4 +1,4 @@
-"""Work order 120: the PC service ("bridge") for the phone app: HTTP on one private address, with a token. See README.md and PROTOCOL.md.
+"""Work orders 120 and 122: the PC service ("bridge") for the phone app: HTTP on one private address, with a token. See README.md and PROTOCOL.md.
 
     python bridge/server.py [--host ADDRESS] [--port 8765] [--token-file FILE] [--speed full|fast]
 
@@ -18,6 +18,8 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import frames as frame_heads  # noqa: E402
+
 RUNS = HERE.parent / 'phone' / 'screenshots' / 'bridge'
 TOKEN_ENV, TOKEN_HEADER = 'TOS_BRIDGE_TOKEN', 'X-Bridge-Token'
 MAX_JSON = 16_384
@@ -58,7 +60,7 @@ def read_token(path):
 
 
 def parse(name, data):
-    """(JSON object, frames) of a request body: one line of JSON, then the bytes of the frames; `frames` in the JSON lists their sizes."""
+    """(JSON object, [frames.Sent]) of a request body: one line of JSON, then the bytes of the frames; `frames` in the JSON has one entry for each (frames.head)."""
     line, _, rest = data.partition(b'\n')
     if len(line) > MAX_JSON:
         raise ValueError('the JSON line is too long')
@@ -68,13 +70,16 @@ def parse(name, data):
     unknown = set(body) - FIELDS[name] or (set(body.get('wave_step') or ()) - WAVE_STEP if name == 'plan' else set())
     if unknown:
         raise ValueError('unknown field: ' + ', '.join(sorted(str(k)[:40] for k in unknown)))
-    sizes = body.pop('frames', [])
-    if not isinstance(sizes, list) or not all(type(n) is int and n > 0 for n in sizes) or sum(sizes) != len(rest):
+    entries = body.pop('frames', [])
+    if not isinstance(entries, list):
+        raise ValueError('frames: a list')
+    heads = [frame_heads.head(entry) for entry in entries]
+    if sum(size for size, _ in heads) != len(rest):
         raise ValueError('frames: the sizes in bytes of the frames that follow the JSON line')
     frames, at = [], 0
-    for n in sizes:
-        frames.append(rest[at:at + n])
-        at += n
+    for size, sent in heads:
+        frames.append(sent._replace(data=rest[at:at + size]))
+        at += size
     return body, frames
 
 

@@ -338,10 +338,11 @@ class TurnsTest {
     @Test
     fun `a slow way back of the GO, and the smaller limit of the service`() {
         val at = index("preview", "confirm")
-        val within = recorded("preview")[at].fields.int("touch_within_ms")
+        val said = recorded("preview")[at].fields.int("touch_within_ms")
+        val within = 2_000 // smaller than the time that the ticket leaves: the recorded number depends on the speed of the PC
         // (time in the confirm, time until the overlay says MOVING, plays, limit for the DOWN after the ticket)
         for ((confirmMs, showMs, plays) in listOf(Triple(300L, 0L, 1), Triple(2_870L, 0L, 1), Triple(2_871L, 0L, 0), Triple(0L, within.toLong(), 1), Triple(0L, within + 1L, 0), Triple(2_800L, 71L, 0))) {
-            val rows = recorded("preview")
+            val rows = recorded("preview").mapIndexed { i, row -> if (i == at) row.replace("\"touch_within_ms\": $said", "\"touch_within_ms\": $within") else row }
             lateinit var rig: Rig
             rig = Rig { i, r ->
                 if (i == at) rig.clock.pass(confirmMs)
@@ -376,13 +377,38 @@ class TurnsTest {
         for (shift in listOf(-1L, -4_000L, 131L)) for (phase in listOf(Phase.PLANNING, Phase.CHECKING)) {
             Rig { i, _ -> Act.Answer(200, recorded("not_sent")[i].answer) }.use { rig ->
                 val good = rig.picture
-                rig.picture = { i -> good(i).let { if (rig.views.last().phase == phase) Frame(it.bytes, it.takenMs + shift, it.device) else it } }
+                rig.picture = { i -> good(i).let { if (rig.views.last().phase == phase) Frame(it.bytes, it.takenMs + shift, it.device, it.format) else it } }
                 rig.run(*listOf(start(), plan, go).take(if (phase == Phase.PLANNING) 2 else 3).toTypedArray())
                 rig.noTouch()
                 assertEquals("old_picture", rig.last.code)
                 assertFalse((if (phase == Phase.PLANNING) "plan" else "confirm") in rig.service.calls)
             }
         }
+    }
+
+    @Test
+    fun `a picture without a format never leaves the phone`() {
+        for (phase in listOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING)) {
+            Rig { i, r -> Act.Answer(200, if (r.call == "result") GONE else recorded("not_sent")[i].answer) }.use { rig ->
+                val good = rig.picture
+                rig.picture = { i -> good(i).let { if (rig.views.last().phase == phase) Frame(it.bytes, it.takenMs, it.device, null) else it } }
+                rig.run(*listOf(start(), plan, go).take(if (phase == Phase.PLANNING) 2 else 3).toTypedArray())
+                assertEquals(listOf(if (phase == Phase.WATCHING) Phase.UNSURE else Phase.IDLE, "no_format"), listOf(rig.last.phase, rig.last.code))
+                assertEquals(if (phase == Phase.WATCHING) 1 else 0, rig.plays.size)
+                assertTrue(rig.service.seen.flatMap { it.heads }.all { it["format"] == "recorder" })
+                assertFalse(mapOf(Phase.PLANNING to "plan", Phase.CHECKING to "confirm", Phase.WATCHING to "sent")[phase]!! in rig.service.seen.map { it.fields["touch"] ?: it.call })
+            }
+        }
+        // the read step of the arena: nothing was sent, so the session and the number of the wave stay
+        val rig = script("session/start" to START, "plan" to PLAN, "session/stop" to "{}") {
+            val good = picture
+            picture = { i -> good(i).let { if (i == 1) Frame(it.bytes, it.takenMs, it.device, null) else it } }
+            run(start(), wave(WaveStep(next = true, defender = "unlisted")), yes, { v ->
+                assertEquals(listOf(Phase.IDLE, "no_format", 1), listOf(v.phase, v.code, v.wave))
+                Tap.Plan
+            })
+        }
+        assertEquals(Phase.READY, rig.last.phase)
     }
 
     @Test

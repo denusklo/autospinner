@@ -53,6 +53,7 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | CHECKING | the GO comes after the time-out | nothing: it has no reader | `a GO that comes after the time-out is not played, ...`, B `a late GO has no reader, ...` |
 | CHECKING | more than 3.0 s since the ticket, before the send | IDLE; the picture is not sent | `the clock runs from the request of the ticket` |
 | CHECKING, MOVING | too late for the DOWN | `not_sent`, IDLE | `a slow way back of the GO, and the smaller limit of the service` |
+| PLANNING, CHECKING, STEPPING, WATCHING | a picture that does not say its format | IDLE (WATCHING: UNSURE); the picture is not sent, after a ticket the service hears `not_sent` | `a picture without a format never leaves the phone` |
 | PLANNING, CHECKING, WATCHING | a picture with a wrong stamp, or a phone that does not show the game | IDLE (WATCHING: UNSURE); the picture is not sent | `a picture with a stamp from outside its capture ...`, `a phone that does not show the game sends no picture` |
 | CHECKING, MOVING | the overlay cannot show the phase | IDLE, no capture or no touch | `an overlay that cannot hide its path stops the turn` |
 | MOVING | Stop before the DOWN | `not_sent`, IDLE | `Stop in each busy phase` |

@@ -2,6 +2,7 @@ package dev.autospinner.client.session
 
 import dev.autospinner.client.net.Bridge
 import dev.autospinner.client.net.Device
+import dev.autospinner.client.net.Format
 import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.Server
 import dev.autospinner.client.net.Settings
@@ -37,7 +38,7 @@ class LiveServiceTest {
                 captures++
                 bytes[0] = captures.toByte() // two captures are never the same bytes
                 bytes[1] = 77
-                return Frame(bytes, taken, device)
+                return Frame(bytes, taken, device, Format.RECORDER)
             }
 
             override fun device() = device

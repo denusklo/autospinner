@@ -5,6 +5,10 @@ enemy is an HP bar under the sprite. Its frame (three rows, in the 540x1170 fram
 seen so far (relic stages, arena), so it is found by that frame; the fill (saturated, left aligned) against the dark track
 gives the percentage. The bars (count, place, width) and the enemy picture tell whether the enemy changed since an earlier
 frame of the same battle. A field that cannot be read is None; nothing is guessed.
+
+A boss with two HP bars (work order 117, issue #19) shows them one above the other, with the same ends. The UPPER bar is the active one: it falls,
+and it goes away when it is empty; the lower bar is full until then. `hp_bars` reads the LOWER bar only (every caller that compares two frames keeps
+that rule); `upper_bar` reads the other one, and `hp_text` prints both.
 """
 import cv2
 import numpy as np
@@ -27,6 +31,14 @@ NEW_SHARE = 0.25            # at least this share of the cells changed: another 
 SAME_SHARE = 0.15           # at most this share: the same enemy
 CAP_REACH = (3, 14)         # px outside a bar end in which its ornament cap must be (review 63 M1)
 CAP_RIGHT_FREE = 450        # a bar that ends here or farther right may be hidden by the box at the right (no right cap needed)
+# Work order 117: the frame of the upper bar of a two-bar boss. It is 33 native px above the lower one, an odd number, so in the 540x1170 frame its rows have other
+# colours than FRAME_ROWS. Measured on 13,590 saved frames (2,394 bars): the share of the bar's columns that match strictly is .99 to 1.00 on the 175 frames with two bars
+# and at most .02 on the others, except .29 on one picture that was saved again; that picture and frames of a lossy video are `?`
+# (loose share .83 and more); a bar alone reaches a loose share of .34 at most.
+UPPER_ROWS = ((429, (138, 138, 95)), (437, (138, 128, 83)))
+UPPER_FILL = slice(431, 435)
+UPPER_SHARE = 0.97          # strict share: the upper bar is there
+UPPER_NONE = 0.5            # loose share under this: there is no upper bar; else it is not readable (`?`)
 FRESH_PCT = 95              # a new wave starts with full bars; a bar below this is a damaged enemy, never a new one
 
 
@@ -95,10 +107,31 @@ def hp_bars(frame):
     return []
 
 
+def upper_bar(frame, x0, x1):
+    """The active upper bar of a two-bar boss above the bar X0 to X1: its percentage, None when there is none, '?' when something is there that is not readable."""
+    small = small_frame(frame)
+    rgb = small[..., ::-1].astype(int)
+    share = []
+    for tolerance in TOLERANCES:
+        ok = np.ones(x1 - x0, bool)
+        for row, colour in UPPER_ROWS:
+            ok &= np.abs(rgb[row, x0:x1] - np.array(colour)).max(axis=1) <= tolerance
+        share.append(ok.mean())
+    if share[0] < UPPER_SHARE:
+        return None if share[1] < UPPER_NONE else '?'
+    hsv = cv2.cvtColor(small[UPPER_FILL, x0:x1], cv2.COLOR_BGR2HSV).astype(int)
+    seen = np.flatnonzero(((hsv[..., 1] > 120) & (hsv[..., 2] > 100)).mean(axis=0) > 0.6)
+    return round(100 * (int(seen.max()) + 1) / (x1 - x0)) if len(seen) else 0
+
+
 def hp_text(frame):
-    """'100%,40%' (left to right) or None when no bar is readable."""
-    bars = hp_bars(frame)
-    return ','.join(f'{p}%' for _, _, p in bars) if bars else None
+    """'100%,40%' (one entry for each enemy, left to right) or None when no bar is readable. An enemy with two bars is `ACTIVE+NEXT`:
+    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows; `?+100%` = the active bar is not readable."""
+    out = []
+    for x0, x1, percent in hp_bars(frame):
+        upper = upper_bar(frame, x0, x1)
+        out.append(f'{percent}%' if upper is None else f'{upper}{"" if upper == "?" else "%"}+{percent}%')
+    return ','.join(out) or None
 
 
 def _art(frame):

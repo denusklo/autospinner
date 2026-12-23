@@ -47,6 +47,12 @@ PORT = r'(?:6553[0-5]|655[0-2]\d|65[0-4]\d{2}|6[0-4]\d{3}|[1-5]\d{4}|[1-9]\d{0,3
 WIFI_SERIAL = re.compile(rf'(?:{OCTET}\.){{3}}{OCTET}:{PORT}')
 BANNER_STEP, BANNER_MAX = 1, 30  # seconds: bounded wait for the chat ticker banner to go, capture only
 RECOVER_SLOT, RECOVER_RUN = 1, 3  # chat-room recoveries (one X tap each) allowed per slot and per run
+SLOT_FILE = re.compile(r's(\d{5})-(?:grid|detail)\.png')   # the two captures of one opened slot
+# Work order 117 (issue #34): the left card frame of some portraits scores just under the .75 limit of detect_grid at every frame of one scroll position, so the cell was
+# never pressed (live 2026-12-13: slot 508). Measured on 2,789 usable rows of two real scans: 16 rows miss exactly ONE cell; its score at the lattice position is .701 to .749, 0 to
+# 2 px from the place. A cell is recovered only when it is the one missing cell of a full usable row, so its place and its slot number are fixed by its four neighbours.
+WEAK_EDGE, WEAK_EDGE_PX = .68, 4
+STALE_DIR = 'stale'   # work order 117 (issue #34): captures of an earlier run that no checkpoint row owns are moved here, never deleted
 
 
 def utf8_console():
@@ -315,6 +321,17 @@ def detect_grid(frame):
     return rows
 
 
+def edge_at(frame, top, col):
+    """(score, centre x) of the left card frame within WEAK_EDGE_PX of the lattice position of column COL in the row whose top edge is TOP."""
+    band = cv2.cvtColor(frame[top + 25:top + 95], cv2.COLOR_BGR2GRAY)
+    scores = cv2.matchTemplate(band, _edge('edge_left'), cv2.TM_CCOEFF_NORMED).max(axis=0)
+    x = CENTERS[col] - GEO['centre_dx']
+    lo = max(0, x - WEAK_EDGE_PX)
+    window = scores[lo:x + WEAK_EDGE_PX + 1]
+    best = int(window.argmax())
+    return float(window[best]), lo + best + GEO['centre_dx']
+
+
 def measure_shift(prev, new, forward, limit=1000):
     """How far the list moved between two grid frames. Positive = content moved up (forward scroll).
 
@@ -423,6 +440,7 @@ class Scanner:
         self.jobs, self.worker_error, self.worker, self.refused_streak = queue.Queue(), None, None, 0
         self.results = {}
         self.last_frame = None
+        self.stale, self.undetected, self.stale_dir = {}, {}, None
 
     # --- logging
     def _say(self, text):
@@ -464,6 +482,43 @@ class Scanner:
             cv2.imwrite(str(self.run / name), self.last_frame)
         raise ScanStop(f'{message} (frame {name})')
 
+    def refusal_handled(self, slot, job, exc):
+        """True when the refusal of one opened slot has a decision of its own (only the update scan has one). Runs in the worker thread."""
+        return False
+
+    # --- stale captures of an earlier run (work order 117, issue #34)
+    def find_stale(self, rows):
+        """{slot: [file names]} of slot captures in the run directory that no checkpoint row owns: the captures of a slot that
+        an earlier run opened but did not record (refused, or the run ended first). Read only."""
+        owned = {row.get(field) for row in rows.values() for field in ('grid', 'detail')}
+        found = {}
+        for path in sorted(self.run.iterdir()):
+            m = SLOT_FILE.fullmatch(path.name)
+            if m and path.is_file() and path.name not in owned and int(m.group(1)) not in rows:
+                found.setdefault(int(m.group(1)), []).append(path.name)
+        return found
+
+    def retire_stale(self, slot):
+        """Before the slot is opened again: move its stale captures of an earlier run into stale/STAMP/ (a rename: the evidence stays,
+        nothing is deleted or replaced). Only files that find_stale listed at the start of THIS run move; any other existing file
+        still stops the run (a capture never replaces a saved frame, work order 62)."""
+        names = self.stale.pop(slot, [])
+        if not names:
+            return
+        if self.stale_dir is None:   # one folder per run; a folder of an earlier run is never reused
+            base, stem, n = self.run / STALE_DIR, f'{datetime.now():%Y%m%d-%H%M%S}', 0
+            while (base / (stem if not n else f'{stem}-{n}')).exists():
+                n += 1
+            self.stale_dir = base / (stem if not n else f'{stem}-{n}')
+            self.stale_dir.mkdir(parents=True)
+        dest = self.stale_dir
+        for name in names:
+            if (dest / name).exists():
+                raise ScanStop(f'File already exists: {dest / name}')
+            os.replace(self.run / name, dest / name)
+        self.say(f'slot {slot}: {len(names)} capture(s) of an earlier run have no record; moved to {STALE_DIR}/{dest.name}/ (kept), the slot is opened again')
+        self.action('grid', 'grid', f'stale captures of slot {slot} moved to {STALE_DIR}/{dest.name}/ (no input)')
+
     def check_worker(self):
         if self.worker_error:
             raise ScanStop(f'Recording failed: {self.worker_error}')
@@ -486,6 +541,9 @@ class Scanner:
                     self.results[slot] = result
                     self.refused_streak = 0
                 except (ValueError, OSError) as exc:  # a refused pair is an unrecorded slot, not a crash
+                    if self.refusal_handled(slot, job, exc):   # work order 117: a decided refusal (see UpdateScanner) is no refusal
+                        self.refused_streak = 0
+                        continue
                     self.refused.append(slot)
                     self.results[slot] = None
                     self.say(f'slot {slot} refused by record: {exc}')
@@ -550,6 +608,10 @@ class Scanner:
                 self.stop_with(f'The backpack changed since the checkpoint: now {anchor[:2]}, saved {old[:2]}. Start a new run directory')
         rows = {int(k): v for k, v in saved['rows'].items()}
         self.recorded = rows
+        self.stale = self.find_stale(rows)
+        if self.stale:
+            self.say(f'{len(self.stale)} slot(s) have captures of an earlier run but no record (first {min(self.stale)}); '
+                     f'each is moved to {STALE_DIR}/ when its slot is opened again')
         free = self.free_space(self.run)
         if free < 6 * 2 ** 30:
             raise ScanStop(f'Only {free // 2 ** 20} MB free; a full scan keeps about 3.5 GB of frames.')
@@ -624,10 +686,30 @@ class Scanner:
                 continue
             if r['usable'] and len(r['cells']) < min(expected, 4):
                 self.stop_with(f"Row {k + 1}: found {len(r['cells'])} portraits, expected {expected}")
+            if r['usable']:
+                r = self.weak_cell(frame, r, k, expected)
             out.append(dict(r, abs=int(k)))
         if offset == 0 and (not out or abs(out[0]['top'] - GEO['top_edge']) > 4):
             self.stop_with('The first row is not at the top edge of the list')
         return out
+
+    def weak_cell(self, frame, row, k, expected):
+        """Work order 117: ROW with its one missing cell added when a weaker card frame is at the lattice position (see WEAK_EDGE). A cell that stays missing is not
+        pressed; its slot is remembered in self.undetected and the frame is kept, so that the stop at the end of the list can name it."""
+        missing = [col for col in range(expected) if col not in row['cells']]
+        if len(missing) == 1 and expected == 5:
+            score, cx = edge_at(frame, row['top'], missing[0])
+            if score >= WEAK_EDGE:
+                self.undetected.pop(5 * k + missing[0] + 1, None)
+                return dict(row, cells=dict(sorted({**row['cells'], missing[0]: cx}.items())))
+        for col in missing:
+            slot = 5 * k + col + 1
+            if slot not in self.undetected:
+                name = f'cell-{slot:05d}.png'
+                self.undetected[slot] = name
+                if not (self.run / name).exists():
+                    cv2.imwrite(str(self.run / name), frame)
+        return row
 
     def verify_overlap(self, frame, rows):
         """Recorded slots that are visible again must show their saved portraits at the expected cells.
@@ -686,6 +768,7 @@ class Scanner:
         self.expect_grid(frame)  # no press unless the frame it is computed from passed the grid gate
         n = f's{slot:05d}'
         grid_name, detail_name = f'{n}-grid.png', f'{n}-detail.png'
+        self.retire_stale(slot)   # work order 117: an unrecorded slot of an earlier run is opened again; its old captures are kept aside
         self.write_new(grid_name, data)   # work order 62 round 2: a capture never replaces a saved frame
         self.crops[slot] = portraits.portrait(frame, col, row_index, cy)
         self.action(grid_name, detail_name, f'input swipe {cx} {cy} {cx} {cy} {GEO["press_ms"]} (long press slot {slot})')
@@ -810,6 +893,15 @@ class Scanner:
                 return ('grid' if is_grid(got[0]) else 'detail'), got[0], got[1]
         self.stop_with(f'Slot {slot}: neither the detail page nor the grid after the chat room X (no second tap)')
 
+    def end_of_list_stop(self, missing, what):
+        """The list ended and the slots MISSING have no decision. Name the cells that the grid detection never found (work order 117, issue #34)."""
+        hidden = [slot for slot in missing if slot in self.undetected]
+        why = ''
+        if hidden:
+            why = (f'. The grid detection did not find the cell of slot(s) {hidden[:8]}, so they were never pressed: '
+                   f'look at {", ".join(self.undetected[slot] for slot in hidden[:8])}')
+        self.stop_with(f'End of the list but {len(missing)} slots {what} (first {missing[0] if missing else "?"}){why}')
+
     # --- scroll
     def scroll(self, frame, offset):
         self.check_worker()
@@ -833,7 +925,8 @@ class Scanner:
         self.t0, self.new_count = t0, 0
         try:
             return self._scan(t0)
-        except ScanStop:
+        except ScanStop as stop:
+            self.say(f'STOP: {stop}')   # work order 117: the log of the live run of 2026-12-13 did not say why it stopped
             self.report_early_stop(t0)
             raise
 
@@ -887,7 +980,7 @@ class Scanner:
                 frame, data, shift = self.scroll(frame, offset)
                 if shift <= 2:
                     missing = [s for s in range(1, self.total + 1) if s not in self.attempted and s not in self.recorded]
-                    self.stop_with(f'End of the list but {len(missing)} slots are unscanned (first {missing[0]})')
+                    self.end_of_list_stop(missing, 'are unscanned')
                 if shift < 500:
                     # A short move is legal only at the end of the list: the next swipe must not move.
                     frame, data, more = self.scroll(frame, offset + shift)

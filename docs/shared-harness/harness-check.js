@@ -4,12 +4,17 @@ Purpose: One command for every harness and test check (replaces the command list
 Usage: node docs/shared-harness/harness-check.js            harness validators, then every test file in the fast tier (about 40-60 s; ends with the 10 slowest files), stop at the first failure
        node docs/shared-harness/harness-check.js --full     the same, then the full tier (slow files and `verify.js --full`; about 3 minutes)
        node docs/shared-harness/harness-check.js --app      syntax checks of the application JS, then the fast tier only (no validators)
+       node docs/shared-harness/harness-check.js --android  the phone app in android/ only: its Gradle unit tests and the debug APK (work order 121, issue #82)
        node docs/shared-harness/harness-check.js --preflight  verify repository root, print branch and status (no writes)
 Work order 109: a PASS of the test step still prints the `TEMP:` line of the runner and every `WARNING` line (also from the other steps); tests of this file: test-harness-check.js.
+Option --android: a separate step. No other option runs it, so the fast tier, the full tier and the merge check need no Android SDK and no Gradle cache. It works in a builder worktree too, because it writes
+ignored files below android/ only. It runs Gradle with --offline: the first build on a machine needs the internet (android/README.md). It needs JAVA_HOME (JDK 17). A run without a test result is a failure.
+Run it for each change in android/ and at each merge that touches android/: node docs/shared-harness/watch-job.js NAME -- node docs/shared-harness/harness-check.js --android
 Tests are discovered and run in parallel by docs/shared-harness/run-tests.js (tiers in test-tiers.json). Work order 99: a test class that starts after unittest.main() is an error in the validators here and at the start of every run-tests.js run (check_test_classes.py).
 */
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { pythonCommand } = require('./run-tests.js');
@@ -78,17 +83,52 @@ function all(checks, deps = {}) {
       return 1;
     }
   }
+  if (deps.last && !deps.last()) return 1;   // work order 121: a last condition after all steps, before the PASS line
   console.log('HARNESS_CHECK PASS');
   return 0;
+}
+
+// Work order 121: the Gradle step of the phone app. Java starts the wrapper directly (as gradlew does), so no shell is necessary for gradlew.bat.
+function androidStep(env = process.env) {
+  if (!env.JAVA_HOME) return null;   // the java on the PATH can be an old version: never a fallback
+  const java = path.join(env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+  return ['android (Gradle unit tests and debug APK)', java, ['-classpath', 'android/gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
+    '-p', 'android', '--offline', '--no-daemon', '--console=plain', 'testDebugUnitTest', 'assembleDebug']];
+}
+
+// The number of tests in the result files of Gradle. Gradle passes when a project has no test at all, so the step counts them.
+function countAndroidTests(dir) {
+  let names = [];
+  try { names = fs.readdirSync(dir).filter(name => name.endsWith('.xml')); } catch (_) { return 0; }
+  return names.reduce((sum, name) => {
+    const suite = /<testsuite\b[^>]*?\stests="(\d+)"[^>]*?\sskipped="(\d+)"/.exec(fs.readFileSync(path.join(dir, name), 'utf8'));
+    return sum + (suite ? Number(suite[1]) - Number(suite[2]) : 0);
+  }, 0);
+}
+
+// deps (tests only): { env, run, results }.
+function android(deps = {}) {
+  const step = androidStep(deps.env || process.env);
+  if (!step) {
+    console.error('HARNESS_CHECK FAIL android: JAVA_HOME is not set (JDK 17, see android/README.md)');
+    return 1;
+  }
+  return all([step], { run: deps.run, ok: () => true, last: () => {
+    const count = countAndroidTests(deps.results || path.join(ROOT, 'android', 'app', 'build', 'test-results', 'testDebugUnitTest'));
+    if (count) console.log(`ANDROID TESTS: ${count} passed`);
+    else console.error('HARNESS_CHECK FAIL android: Gradle ended without an error, but there is no test result');
+    return count > 0;
+  } });
 }
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
   let code;
   if (argv.includes('--preflight')) code = preflight();
+  else if (argv.includes('--android')) code = android();
   else if (argv.includes('--app')) code = all([...SYNTAX, FAST_TESTS]);
   else if (argv.includes('--full')) code = all([...VALIDATORS, ...SYNTAX, FULL_TESTS]);
   else code = all([...VALIDATORS, ...SYNTAX, FAST_TESTS]);
   process.exit(code);
 }
-module.exports = { VALIDATORS, rootOk, all, summaryLines, TEST_SUMMARY };
+module.exports = { VALIDATORS, rootOk, all, android, androidStep, countAndroidTests, summaryLines, TEST_SUMMARY };

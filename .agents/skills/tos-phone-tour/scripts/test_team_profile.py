@@ -17,6 +17,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+import cv2
+
 import defender
 import spin_one
 import stage_plan
@@ -436,15 +438,19 @@ class Relax(unittest.TestCase):
                                       ('second icon, a greyed plate too', (), ('puzzle:proven', 'puzzle:proven')),
                                       ('plain second ignored sign', (), ('puzzle:proven', 'combo_exact:6:sign'))):
             with self.subTest(label):
-                r = defender.Reading('puzzle', '', (), 0.95, 0.1, 'tpl', marks=marks, ignored=ignored)
+                side = label == 'combo floor side mark'
+                r = defender.Reading('puzzle', '', ('--total-combos=6+',) if side else (), 0.95, 0.1, 'tpl', marks=marks, ignored=ignored)
                 self.assertIsNone(tp.relax(p, r, True))
                 with patch.object(defender, 'read', return_value=r), redirect_stderr(io.StringIO()):
-                    if label == 'combo floor side mark':
+                    if side:
                         # work order 90: the greyed plate WITH a combo side mark is the 洛基 wave of battles 3 and 4 (2026-12-15): the profile's outline_play has the phone evidence
                         # (a plain move with 6 combos, the wave died), so the OUTLINE decision covers exactly this compound; relax() above still refuses it, and without the flag it stops
-                        turn.defender_flags(self.args(True), None, {}, {})
-                        with self.assertRaises(turn.Stop):
-                            turn.defender_flags(self.args(False), None, {}, {})
+                        # work order 118 (review 90): the flag of the side mark binds (without it the c1w5 move of 6 combos did nothing under the mark of 7), and no decision is made without the frame
+                        frame = cv2.resize(cv2.imread(str(HERE / 'fixtures' / 'wo90' / 'outline' / 'b3w2.png')), (540, 1170), interpolation=cv2.INTER_AREA)
+                        self.assertIn('--total-combos=6+', turn.defender_flags(self.args(True), frame, {}, {}))
+                        for use, picture in ((False, frame), (True, None)):
+                            with self.assertRaises(turn.Stop):
+                                turn.defender_flags(self.args(use), picture, {}, {})
                         continue
                     with self.assertRaises(turn.Stop):
                         turn.defender_flags(self.args(True), None, {}, {})

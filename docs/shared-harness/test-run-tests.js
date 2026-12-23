@@ -773,6 +773,40 @@ test('review M1: a changed file that no test reaches selects the FULL tier; pros
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('work order 121: a file under android/ that no test reaches is named in one line and selects nothing; one that a test reads selects that test', () => {
+  const dir = makeRepo();
+  put(dir, 'test-golden.js', "require('fs').readFileSync('android/app/src/test/golden.txt');\n");
+  const tests = [...TESTS, 'test-golden.js'];
+  const select = changed => runner.selectChanged(dir, tests, changed, {});
+  const alone = select(['android/app/build.gradle.kts', 'android/README.md']);
+  assert.deepStrictEqual(alone.selected, []);
+  assert.deepStrictEqual(alone.unknown, []);
+  assert.deepStrictEqual(alone.android, ['android/app/build.gradle.kts']);
+  const golden = select(['android/app/src/test/golden.txt']);
+  assert.deepStrictEqual(golden.selected.map(s => s.file), ['test-golden.js']);
+  assert.deepStrictEqual(golden.android, ['android/app/src/test/golden.txt']);
+  assert.deepStrictEqual(select(['tools/android/x.bin']).unknown, ['tools/android/x.bin'], 'only the top-level folder');
+  assert.strictEqual(select(['android/a.kt', 'odd/loaded-by-computed-name.json']).selected.length, tests.length, 'another unknown file still selects everything');
+  const printed = [];
+  const log = console.log;
+  console.log = text => { printed.push(text); };
+  try { runner.printChanged(['android/a.kt', 'android/b.kt'], 'master', select(['android/a.kt', 'android/b.kt']), tests.length); } finally { console.log = log; }
+  const lines = printed.filter(line => line.startsWith('ANDROID:'));
+  assert.strictEqual(lines.length, 1);
+  assert.match(lines[0], /^ANDROID: 2 changed file\(s\) .*harness-check\.js --android$/);
+  assert.ok(!printed.some(line => /UNKNOWN DEPENDENCY/.test(line)));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('work order 121: the discovery does not enter the output folders of Gradle', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'run-tests.js'), 'utf8');
+  const line = source.split(/\r?\n/).find(text => text.startsWith('const SKIP_DIRS'));
+  for (const name of ['build', '.gradle']) assert.ok(line.includes(`'${name}'`), name);
+  const hidden = spawnSync('git', ['-C', path.join(__dirname, '..', '..'), 'ls-files', '*/build/*', '*/.gradle/*'], { encoding: 'utf8' });
+  assert.strictEqual(hidden.status, 0, hidden.stderr);
+  assert.strictEqual(hidden.stdout, '', 'no tracked file is in a folder that the discovery skips');
+});
+
 test('review M1: the runner, the tiers file and the CPU wrapper are global triggers', () => {
   const dir = makeRepo();
   for (const file of ['docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py', 'requirements.txt']) {

@@ -321,7 +321,7 @@ def capture_reference(adb, out, deadline=None):
         dest.write(raw)
 
 
-USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--shocked-series "REF REF ..."] [--overlay frost|burn|grid] [--start-portrait N]   one guarded drag, sent at most once
+USAGE = '''usage: drag.py RUN_DIR FAST_REF PLAN [--animated "c,r ..."] [--shocked "c,r ..."] [--shocked-series "REF REF ..."] [--overlay frost|burn|grid] [--start-portrait N] [--allow-kind purify_mark --allow-cells C,R+C,R]   one guarded drag, sent at most once
        drag.py --capture-ref OUT.png|OUT.raw                   save the 540x1170 gate reference (no touch)
        drag.py --plan-test PLAN [--animated ...]               check a dry solver log (no input)
        drag.py --gate-test REF LIVE_FRAME [--animated ...]     compare two saved boards (no input)
@@ -465,6 +465,34 @@ def start_portrait_plan(text, slot, path):
     held = [tuple(c) for c in (path[0], path[-1]) if tuple(c) in batch]
     if held:
         raise GuardRefusal(f'The start cell or the cell where the held rune lands {held[0]} is in the first batch (FIRST_WAVE_CLEARED). No touch.')
+
+
+ALLOW_KINDS = ('purify_mark',)   # work order 116 round 2: the one blocked state that the exception rule for marks may open for a typed plan (never fog, never a dark board)
+
+
+def take_allow_option(args):
+    """--allow-kind purify_mark --allow-cells C,R+C,R (work order 116 round 2): the commander's exception rule for marks (docs/game/backlog.md) for the 淨化印記 mark, for ONE typed plan.
+    Both options or none. The cells must be exactly the cells that the reader marks on the reference and on the live frame (special_cells.PreTouch). Returns (args without them, cells)."""
+    found = {}
+    for name in ('--allow-kind', '--allow-cells'):
+        if name in args:
+            i = args.index(name)
+            if args.count(name) != 1 or i + 1 == len(args):
+                raise ValueError(f'Use {name} once with one value. No touch.')
+            found[name] = str(args[i + 1])
+            args = args[:i] + args[i + 2:]
+    if not found:
+        return args, ()
+    if len(found) != 2:
+        raise ValueError('Use --allow-kind and --allow-cells together. No touch.')
+    if found['--allow-kind'] not in ALLOW_KINDS:
+        raise ValueError(f'--allow-kind {found["--allow-kind"]!r} is not allowed. Known: ' + ', '.join(ALLOW_KINDS) + '. No touch.')
+    if not re.fullmatch(r'[0-5],[0-4](\+[0-5],[0-4]){0,29}', found['--allow-cells']):
+        raise ValueError('--allow-cells needs the marked cells as C,R+C,R (column 0 to 5, row 0 to 4). No touch.')
+    cells = tuple(tuple(map(int, token.split(','))) for token in found['--allow-cells'].split('+'))
+    if len(set(cells)) != len(cells):
+        raise ValueError('Duplicate cell in --allow-cells. No touch.')
+    return args, cells
 
 
 OVERLAY_NAMES = ('frost', 'burn', 'grid')
@@ -1452,6 +1480,11 @@ def main(args):
         raise ValueError('--shocked-series proves the cells of --shocked: name them. No touch.')
     args, overlay = take_overlay_option(args)
     args, start_portrait = take_start_portrait_option(args)
+    args, allow_marks = take_allow_option(args)
+    if allow_marks and args[:1] and args[0].startswith('--'):
+        raise ValueError('--allow-kind belongs to the live drag only (RUN FAST_REF PLAN); a dry mode would ignore it. No touch.')
+    if allow_marks and (overlay or start_portrait or set(allow_marks) & set(animated + shocked)):
+        raise ValueError('--allow-kind does not go with --overlay or --start-portrait, and a cell of --allow-cells is not --animated or --shocked (no such board was recorded). No touch.')
     if (overlay or start_portrait or series_paths) and args[:1] in (['--tap-test'], ['--gate-test'], ['--route-timing'], ['--plan-test'], ['--pacer-test'], ['--capture-ref']):
         raise ValueError('--overlay, --start-portrait and --shocked-series belong to the live drag only (RUN FAST_REF PLAN); this dry mode would ignore them. No touch.')   # review 93 round 1 (L)
     if animated and shocked:
@@ -1533,7 +1566,7 @@ def main(args):
     if series_paths:
         check_series_fresh(run, ref, series_paths)
 
-    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else ())
+    return execute_plan(adb, run, ref, plan, path, reference, animated, taps=taps, shocked=shocked, overlay=overlay, start_portrait=start_portrait, shocked_series=load_series(series_paths) if series_paths else (), allow_marks=allow_marks)
 
 
 def touch_route_fits_move_time(adb, path, profile=None):
@@ -1548,7 +1581,7 @@ def touch_route_fits_move_time(adb, path, profile=None):
                            'schedule of the touch profile: plan again with a smaller --touch-steps. No touch.') from error
 
 
-def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None, shocked_series=()):
+def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_veto=None, expires=None, taps=None, shocked=(), overlay=None, start_portrait=None, shocked_series=(), allow_marks=()):
     def log(message):
         with (run / 'actions.log').open('a', encoding='utf-8') as out:
             print(datetime.now().astimezone().isoformat(), '|', message, file=out)
@@ -1556,6 +1589,9 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
     gate = run / f"drag-gate-{time.time_ns()}.raw"
     listed = ' '.join(f'{x},{y}' for x, y in animated) or 'none'
     record(log, f"{gate.name} | {ref.name} | {plan.name} | animated={listed} | guard one drag from {path[0]}, {len(path)-1} moves")
+    excepted = '+'.join(f'{x},{y}' for x, y in sorted(allow_marks, key=lambda c: (c[1], c[0])))
+    if excepted:   # work order 116 round 2: every use is logged, also one that the gate then refuses (the exit line follows)
+        record(log, f'{gate.name} | exception move | purify_mark | {excepted}')
     attempt = Attempt()
     detail = ''
     try:
@@ -1575,7 +1611,7 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
             start_portrait_plan(plan_text, start_portrait, path)   # before any frame is read: the plan must be a portrait-start plan
             record(log, f'{gate.name} | start on the portrait of slot {start_portrait}: touch-down at x={PORTRAIT_X(start_portrait)}, straight down into {tuple(path[0])}, then the plan path')
         keep = overlay_compare_cells(plan_text, path) if overlay else None
-        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep, shocked_series=shocked_series)
+        pre = special_cells.PreTouch(ref, route=path, plan_text=plan_text, shocked=shocked, start_portrait=start_portrait, overlay=overlay if keep else None, overlay_keep=keep, shocked_series=shocked_series, allow_marks=allow_marks)
         try:
             pre.preflight()
         except special_cells.Refused as refusal:
@@ -1632,6 +1668,8 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
         state, detail = f'The move was played: {ended}. The board did not settle because the screen went on.', ''
     launched = tap_tools.launch_text(attempt.launch)
     note = f' LAUNCH{launched} (portrait glow picture test, not the tap stream; no retry by the tool)' if launched else ''
+    if excepted and attempt.down:
+        note += f' EXCEPTION MOVE purify_mark at {excepted}: tell the user.'
     message = f'{state}{detail}{note} Inspect the phone. Never resend. screen_confirmed={attempt.confirmed}'
     record(log, f'{gate.name} | exit={code} | {message}')
     issue = emit(sys.stderr if code else sys.stdout, message)

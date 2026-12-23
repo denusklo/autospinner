@@ -1,5 +1,7 @@
 """Work order 90, review round 1 (REVIEW-90-FINDINGS-r1.md): regression tests of the High and Medium findings. No device."""
+import contextlib
 import copy
+import io
 import os
 import shutil
 import subprocess as sp
@@ -187,8 +189,10 @@ class M3TheReadIsAStepOfItsOwn(unittest.TestCase):
     def test_the_read_step_clears_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             wc.save_state(tmp, dict(wave_seen=3, pending_read=True, defender=None, fp=None, last='x'))
-            out = status.main([str(FX / 'outline' / 'b6w1.png'), '--run', tmp, '--defender', '木法沙']) if False else None
-            wc.acknowledge(tmp, '木法沙')
+            with contextlib.redirect_stdout(io.StringIO()) as out:   # work order 118: the real read step (this line was dead code)
+                self.assertEqual(status.main([str(FX / 'outline' / 'b6w1.png'), '--run', tmp, '--defender', '木法沙']), 0)
+            self.assertNotIn('READ_NOT_RECORDED', out.getvalue())
+            self.assertEqual(wc.load_state(tmp)['defender'], '木法沙')
             spin_one.read_pending(Path(tmp), dict(defender=None, arena=True, use_ignores=False))   # allowed now
 
 

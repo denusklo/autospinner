@@ -16,6 +16,7 @@ import fnmatch
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import stage_plan
@@ -143,9 +144,17 @@ def entry(data, key):
     return next((e for e in data['entries'] if e['key'] == key), None)
 
 
+def bad_characters(text):
+    """Work order 118 (review 90): the code points in TEXT that no name has and that can forge a line of a log or hide text in it: control characters (line feed, escape, DEL, 0x80 to 0x9F), line and
+    paragraph separators, direction and other format characters, surrogates."""
+    return sorted({f'U+{ord(c):04X}' for c in text or '' if unicodedata.category(c) in ('Cc', 'Cf', 'Cs', 'Zl', 'Zp')})
+
+
 def lookup(name, data=None):
     """The entry that NAME names (a key, or a name of the entry; spaces and dots ignored; a part of a name counts when it is two or more characters and names ONE entry).
     Returns the entry, or None. Raises ListError when the name fits several entries."""
+    if bad_characters(name):
+        raise ListError('the name of the defender holds control characters (' + ' '.join(bad_characters(name)) + '): type the name again')
     data = data or current()
     want = normal(name)
     if not want:
@@ -209,6 +218,8 @@ def next_lines(label, name=None, data=None):
     """What a tool prints as the next instruction. LABEL is the icon label of the reading (or None when the screen gave none), NAME the defender that
     the operator named (--defender). Returns (lines, entry or None, read_defender: bool). A name that no entry has raises ListError."""
     data = data or current()
+    if bad_characters(name):   # also for `unlisted` (normal() drops a line feed): the name goes into logs
+        raise ListError('--defender holds control characters (' + ' '.join(bad_characters(name)) + '): type the name again')
     if name and normal(name) == UNLISTED:
         return [f'DEFENDER_READ: the operator read the text and says the list has no entry for it (--defender {UNLISTED}); the icon reading stays what it says'], None, False
     if name:
@@ -238,12 +249,24 @@ TARGET_FLAGS = ('--clear-all', '--first-wave-no', '--first-wave-have', '--first-
 
 
 def contradicts(e, icon_flags):
-    """The flags of an icon reading that a NAMED entry does not have: the entry says what the move must do, and an icon flag of another kind of demand (毛倡妓: the icon
-    adds --clear-all=l, the entry says --first-wave-no=l) would plan the opposite. [] when the entry has no flags (it says nothing about the target) or they agree. Review 90 round 1 (M)."""
-    names = {f.partition('=')[0] for f in e['move']['flags']}
-    if not names:
+    """The flags of an icon reading that disagree with a NAMED entry: the entry says what the move must do, and an icon flag of another kind of demand (毛倡妓: the icon
+    adds --clear-all=l, the entry says --first-wave-no=l) would plan the opposite. [] when the entry has no flags (it says nothing about the target) or they agree. Review 90 round 1 (M).
+    Work order 118 (review 90 round 2): the same flag with ANOTHER VALUE is a clash too (月讀 says --first-wave-no=d, the icon reads --first-wave-no=l). A placeholder of the entry (X, N, N+) names no
+    value and never clashes."""
+    said = {}
+    for f in e['move']['flags']:
+        name, _, value = f.partition('=')
+        said.setdefault(name, set()).add(value)
+    if not said:
         return []
-    return [f for f in icon_flags if f.partition('=')[0] in TARGET_FLAGS and f.partition('=')[0] not in names]
+    out = []
+    for f in icon_flags:
+        name, _, value = f.partition('=')
+        if name not in TARGET_FLAGS:
+            continue
+        if name not in said or not any(re.search(r'\b[XN]\b', v) or set(v.split(',')) == set(value.split(',')) for v in said[name]):
+            out.append(f)
+    return out
 
 
 def stops(e):

@@ -15,7 +15,7 @@ import turn
 ocr_cache.install()   # work order 60: OCR model output replayed from fixtures/ocr-cache.json (97 model runs took 16 s)
 
 SHOTS = Path(os.environ.get('TOS_SHOTS') or turn.PHONE/'screenshots')
-FIELDS = ('wave', 'hp', 'enemy_cd', 'board', 'screen', 'changed', 'combos_seen')
+FIELDS = ('wave_changed', 'hp', 'enemy_cd', 'board', 'screen', 'changed', 'combos_seen')
 _reader = None
 
 
@@ -43,7 +43,9 @@ class Format(unittest.TestCase):
 
     def test_unknown_fields_print_a_question_mark(self):
         f = fields(status.line(status.UNKNOWN))
-        self.assertEqual((f['wave'], f['hp'], f['enemy_cd'], f['board'], f['screen'], f['changed']), ('?',) * 6)
+        self.assertEqual((f['hp'], f['enemy_cd'], f['board'], f['screen'], f['changed']), ('?',) * 5)
+        self.assertEqual(f['wave_changed'], 'unsure')   # work order 118: one wave signal: a line without a judged frame never says `no`
+        self.assertNotIn('wave', f)   # wave= is a number or it is not there
         # an incomplete CD reading is not a list
         f = fields(status.line(dict(self.DATA, cd_complete=False), board='ordinary'))
         self.assertEqual(f['enemy_cd'], '?')
@@ -159,7 +161,7 @@ class PreMoveFrame(unittest.TestCase):
 
     def test_a_move_that_touched_down_shows_no_stale_hp_cd_or_wave(self):
         text = self.line(True)
-        self.assertIn('hp=?', text); self.assertIn('enemy_cd=?', text); self.assertIn('wave=?', text)
+        self.assertIn('hp=?', text); self.assertIn('enemy_cd=?', text); self.assertNotIn(' wave=', text); self.assertIn('wave_changed=unsure', text)
         self.assertIn('changed=?', text); self.assertIn('screen=battle', text)
 
     def test_a_move_that_never_touched_down_still_shows_the_frame_it_read(self):

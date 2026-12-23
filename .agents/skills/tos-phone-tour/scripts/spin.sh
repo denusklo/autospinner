@@ -9,6 +9,13 @@ shopt -u nocasematch
 [[ $name =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || die 'Invalid spin name. Use 1 to 32 lowercase letters, digits, underscores, or hyphens. Start with a letter or digit.'
 [[ -d $d ]] || die 'Use an existing run directory.'
 
+# Work order 118 (review 90): no option may hold a control character. The options go into actions.log, and a line feed (also the UTF-8 forms U+0085, U+2028 and U+2029) would forge a line there.
+# Checked by byte, because [[:cntrl:]] matches the bytes of a Chinese name under LC_ALL=C.
+for arg in "$@"; do
+  case $arg in
+    *[$'\001'-$'\037'$'\177']*|*$'\302'[$'\200'-$'\237']*|*$'\342\200'[$'\250'$'\251']*) die 'An option holds a control character. Type the command again.' ;;
+  esac
+done
 options=()
 declare -A seen=()
 target='(0?[1-9]|[1-9][0-9])[+]?'
@@ -18,7 +25,7 @@ while (( $# )); do
   arg=$1; shift
   key=${arg%%=*}
   case $key in
-    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
+    --no-final|--dry|--team-incomplete-ok|--arena|--use-team-ignores) [[ $arg == "$key" ]] || die "Unsupported spin option: $arg"; pattern='' ;;   # work order 90: --arena (an arena battle: the defender list and READ_DEFENDER apply; work order 118: seen on the capture too, so the option is not necessary), --use-team-ignores (the PROVEN ignores of --team, as turn.py)
     --defender) pattern='^[^=]{1,240}$' ;;   # review 90 round 1: [[:cntrl:]] matches the bytes of a Chinese name under LC_ALL=C   # work order 90: the defender the operator read: a name or key of defender_list.py list, or unlisted
     --team) pattern='^[a-z0-9][a-z0-9-]{0,47}$' ;;   # work order 87: the team profile (teams/ID.json): route limit cap, default flags, move time default; one TEAM line
     --first-combos) pattern="^($target|max)$" ;;
@@ -96,18 +103,17 @@ else
 fi
 # Work order 56: ONE STATUS line read by code from a fresh native frame, so the model need not open a picture on an ordinary
 # turn. It only reads (no touch), and it never changes the exit code. Failure to read it prints a STATUS line of `?`.
-# Work order 63: TOS_WAVE=N[/TOTAL] names the wave of this move; wave= then shows n/total while the enemy is the one of the reference
-# frame, and `new` when the enemy changed (a new wave). Without it wave= is `same`, `new` or `?` (no counter on a settled screen).
+# Work order 63: TOS_WAVE=N[/TOTAL] names the wave of this move; wave=n/total is then printed while wave_changed=no (work order 118: wave= is only a number, wave_changed= is the one wave signal).
 wave_args=()
 [[ ${TOS_WAVE:-} =~ ^[0-9]{1,2}(/[0-9]{1,2})?$ ]] && wave_args=(--wave "$TOS_WAVE")
-# Work order 90: --run adds wave_changed= and wave_seen= (wave_change.py; the state is kept in the run folder); --arena (or --defender) adds the entry of the defender list,
-# or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
+# Work order 90: --run keeps the wave state in the run folder (wave_change.py) and adds wave_seen=; an arena battle (--arena, --defender, or the arena mark that status.py sees on the frame: work order 118)
+# adds the entry of the defender list, or READ_DEFENDER, above the STATUS line. The STATUS line is always the LAST line.
 arena_args=()
 [[ ${seen[--arena]+x} || ${seen[--defender]+x} ]] && arena_args=(--arena)
 status_out=$("$py" -B "$tools/status.py" --capture --ref "$d/$name.ref.raw" --plan-log "$d/$name.log" --run "$d" ${arena_args[@]+"${arena_args[@]}"} ${wave_args[@]+"${wave_args[@]}"} 2>/dev/null) || true
 status=$(printf '%s\n' "$status_out" | grep '^STATUS' | tail -n 1) || true
 printf '%s\n' "$status_out" | grep -v '^STATUS' || true
-[[ $status == STATUS* ]] || status='STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'
+[[ $status == STATUS* ]] || status='STATUS wave_changed=unsure hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error=status_unreadable'
 printf '%s\n' "$status"
 record "$d" "$name | $status" || true
 exit "$rc"

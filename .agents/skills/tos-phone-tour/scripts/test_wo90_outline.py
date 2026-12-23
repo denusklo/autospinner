@@ -142,7 +142,7 @@ class Decision(unittest.TestCase):
         d, why = op.decide(thin, True, defender.read(frame('b6w1')), '木法沙', frame('b6w1'))
         self.assertIsNone(d)
         self.assertIn('no phone evidence for the variant strict', why)
-        self.assertIsNotNone(op.decide(thin, True, defender.read(frame('b3w2')), '洛基')[0])
+        self.assertIsNotNone(op.decide(thin, True, defender.read(frame('b3w2')), '洛基', frame('b3w2'))[0])
 
     def test_an_ignore_that_is_not_proven_is_not_played(self):
         weak = copy.deepcopy(PROFILE)
@@ -172,7 +172,7 @@ class Decision(unittest.TestCase):
         self.assertIn('not the greyed shape plate', op.decide(PROFILE, True, bright, None)[1])
 
     def test_a_partial_border_passes_only_for_a_variant_with_a_partial_case(self):
-        loose, _ = op.decide(PROFILE, True, defender.read(frame('b3w2')), '洛基')
+        loose, _ = op.decide(PROFILE, True, defender.read(frame('b3w2')), '洛基', frame('b3w2'))
         strict, _ = op.decide(PROFILE, True, defender.read(frame('b6w1')), '木法沙', frame('b6w1'))
         loose.check('complete')
         strict.check('complete')
@@ -201,12 +201,13 @@ class Profile(unittest.TestCase):
     def test_the_shipped_evidence_is_the_seven_sends(self):
         play = PROFILE['outline_play']
         self.assertEqual(play['ignore_key'], 'shape-shield')
-        ev = {v['id']: [(c['where'].split(' (')[0], c['outline']) for c in v['evidence']] for v in play['variants']}
+        shipped = {v['id']: [c for c in v['evidence'] if c['date'] == '2026-12-15'] for v in play['variants']}   # the waves of 2026-12-14: test_wo119_outline.py
+        ev = {k: [(c['where'].split(' (')[0], c['outline']) for c in cases] for k, cases in shipped.items()}
         self.assertEqual(ev['loose'], [('arena battle 3 wave 2', 'complete'), ('arena battle 4 wave 2', 'complete')])
         self.assertEqual([e[0] for e in ev['strict']], [f'arena battle {n} wave 1' for n in (6, 7, 8, 9, 10)])
         self.assertEqual([e[1] for e in ev['strict']], ['partial', 'complete', 'partial', 'partial', 'partial'])
-        for v in play['variants']:
-            for c in v['evidence']:
+        for cases in shipped.values():
+            for c in cases:
                 self.assertTrue(all(f.startswith('phone/screenshots/arena-1215/') for f in c['frames']), c)
 
     def test_the_ignore_key_must_be_proven(self):

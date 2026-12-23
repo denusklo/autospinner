@@ -193,9 +193,13 @@ class StatusLine(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIsNotNone(wc.pending(tmp))
 
-    def test_without_run_the_status_line_is_the_old_one(self):
+    def test_without_run_and_without_a_reference_the_signal_is_unsure(self):
+        """Work order 118: one wave signal on every line; nothing to compare with is `unsure`, never `no`."""
         code, lines = self.run_status(FX / 'outline' / 'b3w2.png')
-        self.assertNotIn('wave_changed', lines[-1])
+        self.assertTrue(lines[-1].startswith('STATUS wave_changed=unsure hp='), lines[-1])
+        self.assertNotIn('wave_seen', lines[-1])
+        code, lines = self.run_status(FX / 'outline' / 'b3w2.png', '--ref', FX / 'outline' / 'b3w2.png')
+        self.assertTrue(lines[-1].startswith('STATUS wave_changed=no hp='), lines[-1])
 
 
 class SpinGate(unittest.TestCase):

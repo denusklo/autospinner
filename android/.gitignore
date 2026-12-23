@@ -1,0 +1,19 @@
+# Build outputs and caches
+build/
+.gradle/
+.kotlin/
+captures/
+*.apk
+*.aab
+
+# IDE files
+.idea/
+*.iml
+
+# Local paths and signing keys: never in this public repository
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx

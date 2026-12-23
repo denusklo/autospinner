@@ -1,6 +1,6 @@
 """One STATUS line per move, read by code from the frame after the move (work order 56).
 
-STATUS wave=<n/total|new|same|done|?> hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
+STATUS wave_changed=<yes|no|unsure> [bar_changed=yes] [wave_seen=<n>] [wave=<n/total>] hp=<cur>/<max> (<pct>%) enemy_hp=<pct%,..|-|?> enemy_cd=<list or ?>
        board=ordinary|special:<cells; a frozen rune is frozen@c,r, a partly iced rune iced@c,r, a glass shield shield@c,r, enhanced race runes (eye badge) badge:N or badge@c,r, a badge with an unsure colour badge?@c,r>|not-a-board screen=battle|dialog|result|other changed=<yes/no> combos_seen=<n or ?>
        [defender=<kind>] [judge_used=<n>]
 
@@ -20,18 +20,17 @@ appended when the plan log of the move is known. `marks=skull:5,0` is appended w
 is the only special thing on the board. `marks=position:0,4+5,4` (work order 77) lists the cells inside yellow position brackets
 (符石轉光, information only: the rune inside plays as its colour; the line says nothing about a plan); several marks are joined with `;`.
 
-wave_changed=yes|no|unsure wave_seen=N [bar_changed=yes] (work order 90, only with --run DIR; spin.sh passes it): the frame against the state before the move (--ref, else the state of the run folder:
-wave-state.json), from the enemy bars, the enemy picture, a bar back at full, the counter and a banner (wave_change.py, which has the rules). `unsure` is the answer whenever a signal cannot decide:
-a missed change is the dangerous error. After yes or unsure the lines WAVE_CHANGED and READ_DEFENDER come above the STATUS line, and the next arena move (spin.sh --arena or --defender) is refused until
-the operator names the defender in a step of its own: `status.py --capture --run DIR --defender NAME` (or unlisted) for the screen in front of you. wave_seen counts the changes seen (starts at 1).
+wave_changed=yes|no|unsure [bar_changed=yes] (work orders 90 and 118) is the ONE wave signal and is on EVERY line: the frame against the frame before the move (--ref, else the state of the run folder:
+wave-state.json), from the enemy bars, the enemy picture, a bar back at full, the counter and a banner (wave_change.py, which has the rules). `unsure` is the answer whenever a signal cannot decide (no frame
+to compare with, a dialog, a banner, an error): a missed change is the dangerous error. `no` on the result screen: the battle is over. wave_seen=N (only with --run DIR; spin.sh passes it) counts the
+changes seen (starts at 1). With --run, after yes or unsure, the lines WAVE_CHANGED and READ_DEFENDER come above the STATUS line, and the next arena move is refused until the operator names the defender in a
+step of its own: `status.py --capture --run DIR --defender NAME` (or unlisted) for the screen in front of you. The FIRST wave of an arena battle needs that step too (work order 118: the default; the arena
+is seen on the frame, --arena is not necessary). A read on a dialog, a banner, a result screen or without --run is not recorded: the line READ_NOT_RECORDED says why.
 
-wave (work order 63): the settled battle screen has no wave counter (the counter is a banner at the start of a wave), so
-  n/total  the counter is on the frame; or the caller identified the wave on this frame (turn.py: wave book); or the wave was
-           given (--wave N[/TOTAL]) and the enemy bars and picture are the same as in --ref
-  new      the enemy line-up is not the one of --ref (another bar layout or picture, all bars full): a new wave
-  same     no wave number is known but the enemy is the one of --ref
-  done     the result screen
-  ?        really unknown (no counter, no --ref, no bar readable)
+wave=n/total is only the NUMBER of the wave, never a signal of a change; it is left out when it is not known (the settled battle screen has no wave counter: that is a banner at the start of a wave). It is
+printed when the counter is on the frame, when the caller identified the wave on this frame (turn.py: wave book), or when the wave was given (--wave N[/TOTAL]) and wave_changed=no.
+
+board=special:selection_prompt (work order 118): the game waits for the choice of a skill, not for a move (selection_prompt.py). The line SELECTION_PROMPT above the STATUS line says what to do; plan nothing.
 enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying), `-` on a screen without enemies.
   A boss with two bars prints `ACTIVE+NEXT` (work order 117): `12%+100%` = the active upper bar has 12 percent, a full bar follows; `?+100%` = the active bar is not readable.
   `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move.
@@ -54,6 +53,7 @@ sys.path.insert(0, str(HERE))
 
 DIM_LIMIT = 60.0      # mean V of the board (normal 145, falling runes 72, VICTORY banner 12)
 SPECIAL_LIMIT = 15    # this many special cells or more: board=? (animation or overlay)
+PROMPT_BOARD = 'special:selection_prompt'
 CELL_CHANGE = 30.0   # mean colour change (max channel) of a board cell that counts as a changed cell
 
 
@@ -102,20 +102,17 @@ def parse_wave(text):
     return int(m[1]), int(m[2]) if m[2] else None
 
 
-def wave_text(state, counter, wave, total, enemy, verified):
-    """The wave= value. COUNTER: (n, total) read from the frame. WAVE/TOTAL: given by the caller (VERIFIED: the caller
-    identified it on this frame; otherwise it is only the wave of the move before, shown while the enemy is the one of the
-    frame before the move: review 56 refused to show a wave that is only the command line). ENEMY: enemy.changed() against
-    the frame before the move ('new', 'same' or None)."""
+def wave_text(state, counter, wave, total, changed, verified):
+    """The NUMBER of the wave for wave=, or None when it is not known (work order 118: a number only, never a change signal). COUNTER: (n, total) read from the frame. WAVE/TOTAL: given by the
+    caller (VERIFIED: the caller identified it on this frame; otherwise it is only the wave of the move before, shown while the enemy is the one of the frame before the move: review 56 refused
+    to show a wave that is only the command line). CHANGED: the one wave signal (wave_change: yes, no or unsure)."""
     if state == 'result':
-        return 'done'
+        return None
     if counter:
         return f'{counter[0]}/{counter[1]}'
-    if wave is not None and (verified or enemy == 'same'):   # a wave the caller only declares needs the enemy of the earlier frame
+    if wave is not None and (verified or changed == 'no'):   # a wave the caller only declares needs the enemy of the earlier frame
         return f'{wave}/{total}' if total else str(wave)
-    if enemy == 'new':
-        return 'new'
-    return 'same' if enemy == 'same' else '?'
+    return None
 
 
 def _frozen_cells(frame):
@@ -154,10 +151,13 @@ def _shield_cells(frame):
 def read_board(frame):
     """(board text, marks text or None) from a native 540x1170 frame. '?' when a reader refuses."""
     import marks
+    import selection_prompt
     import special_cells
     import turn
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'phone' / 'tools'))
     import badge_kind
+    if selection_prompt.read(frame).state:   # work order 118: before any cell reader: with chosen columns the readers called such a board `ordinary` (phone-heart s4, s5)
+        return PROMPT_BOARD, None
     try:
         flagged = special_cells.inspect(frame, detail=True)
         found = marks.analyse(frame)
@@ -261,10 +261,14 @@ def defender_info(frame):
         return ''
 
 
-def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None, enemy=None,
+NO_SIGNAL = 'wave_changed=unsure'   # work order 118: a line without a judged frame never says that the wave is the same
+UNREADABLE = f'STATUS {NO_SIGNAL} hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=?'   # the line of an error (spin.sh and turn.py print the same)
+
+
+def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, state=None, total=None,
          enemy_hp=None, verified=False, combos=None, defender=None, judge=None, defender_note=None, charged=None, wave_info=None, charged_unknown=None):   # CHARGED only for a team with 心動值 (status.py --charged): another team has red hair and red frames
     """Format the STATUS line. DATA is a turn.scan() result; BOARD is already judged (ordinary, special:.., not-a-board, ?).
-    WAVE/TOTAL/VERIFIED: see wave_text. ENEMY: 'new', 'same' or None against the frame before the move. ENEMY_HP: enemy.hp_text().
+    WAVE/TOTAL/VERIFIED: see wave_text. WAVE_INFO: the one wave signal as text (`wave_changed=yes wave_seen=2`, wave_change.py); without it `wave_changed=unsure`. ENEMY_HP: enemy.hp_text().
     COMBOS: the highest counter number on the post-drag frames (combo.seen), or None.
     JUDGE: the number of PROVISIONAL judge answers that this turn used (work order 79); `judge_used=N` is appended only when N > 0."""
     state = state or screen_state(data)
@@ -273,15 +277,15 @@ def line(data, *, board='?', marks=None, changed='?', wave=None, planned=None, s
     if state in ('dialog', 'result', 'other') and board == '?':
         board = 'not-a-board'
     shown_hp = enemy_hp if battle and enemy_hp else ('-' if state in ('dialog', 'result', 'other') else '?')
-    parts = [f'STATUS wave={wave_text(state, counter_of(data), wave, total, enemy, verified)}', f'hp={hp_text(data)}',
+    signal = wave_info or ('wave_changed=no' if state == 'result' else NO_SIGNAL)
+    number = wave_text(state, counter_of(data), wave, total, signal.split()[0].partition('=')[2], verified)
+    parts = ['STATUS ' + signal, *([f'wave={number}'] if number else []), f'hp={hp_text(data)}',
              f'enemy_hp={shown_hp}', f'enemy_cd={",".join(map(str, cd)) if cd else "?"}', f'board={board}', f'screen={state}',
              f'changed={changed}', f'combos_seen={combos if combos is not None else "?"}']
     if planned is not None:
         parts.append(f'combos_planned={planned}')
     if marks:
         parts.append(f'marks={marks}')
-    if wave_info:
-        parts.append(wave_info)   # work order 90: wave_changed=yes|no|unsure [bar_changed=yes] wave_seen=N (wave_change.py; only with --run DIR)
     named = screen_names(data, state)
     if named:
         parts.append(named)
@@ -321,51 +325,66 @@ def charged_unknown(small):
         return []
 
 
-def wave_signal(run_dir, small, before, data, state, read=None):
-    """Work order 90: (the `wave_changed=... wave_seen=N` text, the lines to print before the STATUS line) for a frame of the run folder RUN_DIR; (None, []) when the screen
-    is no battle screen that can be judged. A result screen is `wave_changed=no` (the battle is over: there is no next wave); a banner or loading screen is `unsure`;
-    a dialog or another screen is not judged and does not touch the state."""
+def not_recorded(why):
+    """Work order 118 (review 90): the line for a --defender that did not count as a read."""
+    return (f'READ_NOT_RECORDED: {why}. The next arena move stays refused. Close the dialog, wait for the settled battle screen of the defender that you read, then run '
+            '`status.py --capture --run RUN_DIR --defender NAME` again.')
+
+
+def wave_signal(run_dir, small, before, data, state, read=None, arena=False):
+    """Work order 90: (the `wave_changed=... wave_seen=N` text, the lines to print before the STATUS line) for a frame of the run folder RUN_DIR. A result screen is `no` and closes the battle: the
+    next arena battle in this folder starts unread (work order 118); a banner or a loading screen is `unsure` and leaves a pending read; a dialog or another screen is `unsure` and does not touch the
+    state. READ: the operator read the defender of THIS screen (--defender NAME). It counts on a settled battle screen only; anywhere else the line READ_NOT_RECORDED says why."""
     import wave_change
+    seen = lambda: (wave_change.load_state(run_dir) or {}).get('wave_seen', 1)   # noqa: E731
     if state == 'battle':
-        verdict, saved = wave_change.update(run_dir, small, before=before, banner=bool(data.get('transition')))
-    elif state == 'result':
-        wave_change.clear_touch(run_dir)   # the battle is over: no next wave to read
-        return 'wave_changed=no wave_seen=' + str((wave_change.load_state(run_dir) or {}).get('wave_seen', 1)), []
-    elif data.get('transition'):
-        verdict, saved = wave_change.Verdict('unsure', 'the banner or the loading screen of the next defender is on the screen'), wave_change.load_state(run_dir) or dict(wave_seen=1, defender=None, fp=None, last='')
+        verdict, saved = wave_change.update(run_dir, small, before=before, banner=bool(data.get('transition')), arena=arena)
+        if read and not data.get('transition'):   # no READ_DEFENDER now, the next move may go on
+            wave_change.acknowledge(run_dir, read)
+            return f'{verdict.text()} wave_seen={saved["wave_seen"]}', []
+        lines = [not_recorded('a banner or a loading screen is on the frame')] if read else []
+        return f'{verdict.text()} wave_seen={saved["wave_seen"]}', lines + wave_change.read_lines(verdict, saved)
+    if state == 'result':
+        count = seen()
+        wave_change.battle_over(run_dir)   # no next wave to read; the next battle has a first wave
+        return f'wave_changed=no wave_seen={count}', [not_recorded('the result screen is on the frame: the battle is over')] if read else []
+    if data.get('transition'):
+        verdict, saved = wave_change.Verdict('unsure', 'the banner or the loading screen of the next defender is on the screen'), wave_change.load_state(run_dir) or wave_change.new_state()
         saved['pending_read'] = True   # also for a folder without a state (review 90 round 1, Low)
         saved['touch_pending'] = False
         wave_change.save_state(run_dir, saved)
-    else:
-        return None, []
-    if read:   # the operator read the defender of THIS screen (--defender NAME): no READ_DEFENDER now, the next move may go on
-        wave_change.acknowledge(run_dir, read)
-        return f'{verdict.text()} wave_seen={saved["wave_seen"]}', []
-    return f'{verdict.text()} wave_seen={saved["wave_seen"]}', wave_change.read_lines(verdict, saved)
+        lines = [not_recorded('a banner or a loading screen is on the frame: the text of the next defender cannot be read there')] if read else []
+        return f'{verdict.text()} wave_seen={saved["wave_seen"]}', lines + wave_change.read_lines(verdict, saved)
+    return f'{NO_SIGNAL} wave_seen={seen()}', [not_recorded(f'the screen is `{state}`, not a settled battle screen')] if read else []
 
 
-def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=(), charged_on=False, run_dir=None, notes=None, read=None):
+def build(frame, reader, *, before=None, wave=None, total=None, plan_text=None, also=(), charged_on=False, run_dir=None, notes=None, read=None, arena=False):
     """The whole STATUS line for one frame (offline or a fresh capture). ALSO: more frames of the post-drag sequence (for combos_seen)."""
     import combo
     import enemy
+    import selection_prompt
     import turn
     small = small_frame(frame)
     data = turn.scan(small, reader)
     state = screen_state(data)
-    if state == 'battle' and board_dim(small):
-        state = 'other'   # a banner (VICTORY, DEFEAT) dims the board: not a board to play
+    if state == 'battle' and board_dim(small) and not selection_prompt.read(small).state:
+        state = 'other'   # a banner (VICTORY, DEFEAT) dims the board: not a board to play (a selection prompt over barred runes is dark too: gods-night/pc/w7e)
     board, marks = read_board(small) if state == 'battle' else ('not-a-board' if state in ('dialog', 'result', 'other') else '?', None)
     if state == 'battle' and board.startswith('special:') and board.count('+') + 1 >= SPECIAL_LIMIT:
         board = '?'   # most cells special: an animation or an overlay, not a judgement
     changed = board_changed(before, small) if before is not None else '?'
     battle = state == 'battle'
-    change = enemy.changed(before, small) if battle and before is not None else None
+    if notes is not None and board == PROMPT_BOARD:
+        notes.append('SELECTION_PROMPT ' + selection_prompt.problem(small))
     wave_info = None
     if run_dir is not None:
-        wave_info, extra = wave_signal(run_dir, small, small_frame(before) if before is not None else None, data, state, read)
+        wave_info, extra = wave_signal(run_dir, small, small_frame(before) if before is not None else None, data, state, read, arena)
         if notes is not None:
             notes.extend(extra)
-    return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total, enemy=change,
+    elif battle and before is not None:   # work order 118: the same signal without a run folder
+        import wave_change
+        wave_info = wave_change.judge_frames(small_frame(before), small, banner=bool(data.get('transition')), arena=arena).text()
+    return line(data, board=board, marks=marks, changed=changed, wave=wave, total=total,
                 enemy_hp=enemy.hp_text(small) if battle else None,
                 planned=planned_combos(plan_text) if plan_text else None, state=state, combos=combo.seen([small, *also]),
                 defender=defender_text(small) if battle else None, defender_note=defender_info(small) if battle else None,
@@ -395,11 +414,11 @@ def main(argv=None):
     p.add_argument('--charged', action='store_true', help='Work order 89: add charged=SLOTS (the attacker portraits that glow). Only for a 心動值 team (1-29): another team gives false readings.')
     p.add_argument('--capture', action='store_true', help='Capture a native frame (read only, like drag.py) instead of reading FRAME.')
     p.add_argument('--ref', type=Path, help='Frame before the move (for changed=).')
-    p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave= above).')
+    p.add_argument('--wave', type=parse_wave_arg, metavar='N[/TOTAL]', help='The wave of the move before (see wave=n/total above).')
     p.add_argument('--plan-log', type=Path, help='Solver log of the move (for combos_planned=).')
     p.add_argument('--also', type=Path, nargs='*', default=[], help='More frames of the post-drag sequence (for combos_seen=).')
-    p.add_argument('--run', type=Path, metavar='DIR', help='Work order 90: the run folder. Adds wave_changed=yes|no|unsure and wave_seen=N to the line (wave_change.py: the frame against --ref, else the state of the folder, wave-state.json) and prints WAVE_CHANGED and READ_DEFENDER above it after a change.')
-    p.add_argument('--arena', action='store_true', help='Work order 90: an arena battle: print the entry of the defender list (defender_list.py) that the icon points to, or READ_DEFENDER, above the STATUS line.')
+    p.add_argument('--run', type=Path, metavar='DIR', help='Work order 90: the run folder. wave_changed= compares with --ref, else with the state of the folder (wave-state.json); adds wave_seen=N and prints WAVE_CHANGED and READ_DEFENDER above the line after a change, and on the first wave of an arena battle.')
+    p.add_argument('--arena', action='store_true', help='Work order 90: an arena battle: print the entry of the defender list (defender_list.py) that the icon points to, or READ_DEFENDER, above the STATUS line. With --run the arena is also seen on the frame (work order 118).')
     p.add_argument('--defender', metavar='NAME', help='Work order 90: the defender the operator read (a name or key of defender_list.py list, or unlisted): its entry is printed above the STATUS line.')
     a = p.parse_args(argv)
     if a.capture == (a.frame is not None):
@@ -418,9 +437,11 @@ def main(argv=None):
         except defender_list.ListError as error:
             print(error, file=sys.stderr)
             return 2
+    import wave_change
+    arena = bool(a.arena or a.defender or (a.run and wave_change.arena_seen(small_frame(frame))))   # work order 118: in an arena battle the wave gate is the default
     status_line = build(frame, screen.engine(), before=before, wave=wave, total=total, plan_text=text,
-                        also=[small_frame(load(path)) for path in a.also], charged_on=a.charged, run_dir=a.run, notes=notes, read=a.defender)
-    if a.arena or a.defender:   # work order 90: the defender list prints the next instruction; READ_DEFENDER when it cannot name the defender
+                        also=[small_frame(load(path)) for path in a.also], charged_on=a.charged, run_dir=a.run, notes=notes, read=a.defender, arena=arena)
+    if arena:   # work order 90: the defender list prints the next instruction; READ_DEFENDER when it cannot name the defender
         import defender_list
         label = re.search(r' defender=(\S+)', status_line)
         try:
@@ -431,6 +452,11 @@ def main(argv=None):
         if ask and any(n.startswith('READ_DEFENDER') for n in notes):
             listed = []   # the wave signal already says it
         notes.extend(listed)
+        unread = wave_change.unread(a.run) if a.run and ' screen=battle ' in status_line else None
+        if unread and not any(n.startswith('READ_DEFENDER') for n in notes):   # work order 118: the first wave of the battle (or a pending read of an earlier line)
+            notes.append(wave_change.unread_line(unread))
+    if a.defender and not a.run:
+        notes.append(not_recorded('no --run RUN_DIR was given, so there is no run folder to record it in'))
     for note in notes:
         print(note)
     print(status_line)   # the STATUS line stays the LAST line (spin.sh reads it with tail -n 1)
@@ -444,5 +470,5 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except Exception as error:   # a status line must never block the caller: say what failed
-        print(f'STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}', file=sys.stderr)
+        print(f'{UNREADABLE} error={type(error).__name__}', file=sys.stderr)
         sys.exit(1)

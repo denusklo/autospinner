@@ -31,7 +31,9 @@ TOS_SHOTS / TOS_CELLS_DATA default to the main folder's phone/screenshots and ph
 FREEZE_CACHE=strict: a stale subprocess cache FAILS with a clear message instead of starting the real solver (slow, and a wall-clock search
 budget that fails under load). Regenerate with `node docs/shared-harness/regen-test-caches.js`.
 Tier data: docs/shared-harness/test-tiers.json ({"slow": [relative paths], "skip": [files that match the name pattern but are not tests], "shards": {relative path of a unittest file: number of parallel shards}, "needsMainFolder": [files that cannot pass in a builder worktree], "smoke": [files that --changed always runs]}). A file that is not listed is fast; keep each fast file under about 5 s.
-Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, *.bak*), plus verify.js.
+Discovery: test_*.py, test-*.js under the repository (not .git, node_modules, .venv, phone/screenshots, build, .gradle, *.bak*), plus verify.js.
+The phone app (work order 121, issue #82): the Gradle tests of android/ are in NO tier here (they need the Android SDK and a filled Gradle cache). Run them with `node docs/shared-harness/harness-check.js --android`.
+In --changed a changed file under android/ that no test file reaches does not select the full tier; one `ANDROID: ...` line names the number of these files and the command.
 Tests of the runner itself: node docs/shared-harness/test-run-tests.js
 */
 'use strict';
@@ -42,7 +44,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'screenshots', '__pycache__', 'portfolio-assets']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'screenshots', '__pycache__', 'portfolio-assets', 'build', '.gradle']);   // build, .gradle: outputs of the Gradle project in android/ (work order 121)
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -547,6 +549,7 @@ const TEST_FILE = /(^|\/)(test[_-][^/]*\.(py|js)|verify\.js)$/;
 const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\r\n]){1,240})\1/g;
 // A change here can change every test file (the runner sets the environment of every test, test-tiers.json decides what runs and how it is sharded).
 const GLOBAL_TRIGGERS = ['requirements.txt', 'docs/shared-harness/shard_unittest.py', 'docs/shared-harness/run-tests.js', 'docs/shared-harness/test-tiers.json', 'docs/shared-harness/cpu_run.py'];
+const ANDROID_ONLY = /^android\//;   // work order 121: the Gradle project; its own tests run with harness-check.js --android, not in these tiers
 const INERT = /\.md$/i;   // prose: a changed file of this kind that no test reaches selects nothing; any other unreached file selects the full tier
 
 // Comments and docstrings only talk about files, they do not read them: a name in prose must not make an edge (it would link unrelated tests).
@@ -715,18 +718,20 @@ function selectChanged(root, testFiles, changed, options = {}) {
     if (!why && smoke.has(test)) why = 'smoke set (always runs)';
     if (why) selected.push({ file: test, why }); else skipped.push({ file: test, why: 'no changed file in its dependency closure' });
   }
-  const unknown = globalHit ? [] : changed.filter(f => !reached.has(f) && !INERT.test(f));
+  const unreached = globalHit ? [] : changed.filter(f => !reached.has(f) && !INERT.test(f));
+  const unknown = unreached.filter(f => !ANDROID_ONLY.test(f));
   if (unknown.length && testFiles.length) {
     const why = `UNKNOWN DEPENDENCY: ${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ` and ${unknown.length - 3} more` : ''} (no test closure reaches it: full tier)`;
     for (const x of skipped) selected.push({ file: x.file, why });
     skipped.length = 0;
   }
-  return { selected, skipped, unknown };
+  return { selected, skipped, unknown, android: changed.filter(f => ANDROID_ONLY.test(f) && !INERT.test(f)) };
 }
 
 function printChanged(changed, ref, result, total) {
   console.log(`CHANGED against ${ref}: ${changed.length} file(s)${changed.length ? '\n  ' + changed.slice(0, 40).join('\n  ') + (changed.length > 40 ? `\n  ... ${changed.length - 40} more` : '') : ''}`);
   for (const file of result.unknown || []) console.log(`UNKNOWN DEPENDENCY: ${file} (full tier)`);
+  if ((result.android || []).length) console.log(`ANDROID: ${result.android.length} changed file(s) under android/; the Gradle tests are not in these tiers: run node docs/shared-harness/harness-check.js --android`);
   console.log(`RUN ${result.selected.length} of ${total} test files:`);
   for (const s of result.selected) console.log(`  run  ${s.file}: ${s.why}`);
   console.log(`SKIPPED ${result.skipped.length} test files (${result.skipped.length ? result.skipped[0].why : 'none'}):`);
@@ -816,5 +821,5 @@ async function main() {
 if (require.main === module) main().then(code => process.exit(code), error => { console.error(error); process.exit(1); });
 module.exports = {
   discover, plan, loadTiers, schedule, pythonCommand, testEnv, runOne, runAll, retryTimeouts, table, statusOf,
-  priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, recheckRoots, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, loadFactor, busyBetween, LOAD_STEPS, checkTestClasses, changedFiles, buildGraph, selectChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
+  priorityLevel, setPriority, defaultJobs, REMOVE_TRIES, RM_OPTIONS, tempState, resetTempState, interruptCleanup, installInterruptCleanup, makeTempRoot, isOwnRoot, measureTree, removeRoot, retryPending, recheckRoots, tempLine, TEMP_PREFIX, retryable, fileLimitSec, missingTimings, killTree, loadFactor, busyBetween, LOAD_STEPS, checkTestClasses, changedFiles, buildGraph, selectChanged, printChanged, repoFiles, GLOBAL_TRIGGERS, finalVerdict,
 };

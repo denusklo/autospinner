@@ -1,11 +1,15 @@
 /*
 Status: COMPLETE
 Purpose: Tests of harness-check.js (work order 109): a PASS of a step still prints the `TEMP:` line and every `WARNING` line of the runner. The steps are faked (no process starts).
+         Work order 121: the --android step (Gradle offline, its own option, a run without a test result is a failure). No Gradle starts here.
 Usage: node docs/shared-harness/test-harness-check.js
 */
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const check = require('./harness-check.js');
 const runner = require('./run-tests.js');
 
@@ -88,6 +92,59 @@ test('the filter matches the lines that run-tests.js really prints (the temp lin
   assert.ok(check.TEST_SUMMARY.test('WARNING temp root run-tests-x of f.py could not be removed'));
   assert.deepStrictEqual(check.summaryLines('tests (full tier)', ['x', 'TEMP: t', 'WARNING w']), ['TEMP: t', 'WARNING w']);
   assert.deepStrictEqual(check.summaryLines('git diff --check', ['x', 'TEMP: t', 'WARNING w']), ['WARNING w']);
+});
+
+function withResults(files, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-check-'));
+  try {
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+    return fn(dir);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const suite = (tests, skipped) => `<?xml version="1.0"?>\n<testsuite name="a.B" tests="${tests}" skipped="${skipped}" failures="0" errors="0">\n</testsuite>\n`;
+
+test('work order 121: --android runs the wrapper with the JDK of JAVA_HOME, offline and without a daemon', async () => {
+  const calls = [];
+  const run = (command, args) => { calls.push([command, args]); return { status: 0, stdout: 'WARNING: a text of Gradle\nBUILD SUCCESSFUL in 9s', stderr: '' }; };
+  const { code, printed } = await capture(() => withResults({ 'TEST-a.xml': suite(3, 1), 'TEST-b.xml': suite(2, 0), 'other.txt': suite(9, 0) }, results => check.android({ env: { JAVA_HOME: 'jdk' }, run, results })));
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls.length, 1);
+  const [command, args] = calls[0];
+  assert.match(command.replace(/\\/g, '/'), /^jdk\/bin\/java(\.exe)?$/);
+  for (const word of ['--offline', '--no-daemon', 'testDebugUnitTest', 'assembleDebug']) assert.ok(args.includes(word), word);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', '..', args[args.indexOf('-classpath') + 1])), 'the wrapper is in the repository');
+  assert.match(printed.join('\n'), /^ANDROID TESTS: 4 passed$/m);
+  assert.strictEqual(printed[printed.length - 1], 'HARNESS_CHECK PASS');
+});
+
+test('work order 121: --android is red without a test result, after a Gradle error and without JAVA_HOME', async () => {
+  const good = () => ({ status: 0, stdout: 'BUILD SUCCESSFUL in 9s', stderr: '' });
+  const env = { JAVA_HOME: 'jdk' };
+  const never = () => { throw new Error('nothing may start'); };
+  for (const [name, action, message] of [
+    ['no result file', () => withResults({}, results => check.android({ env, run: good, results })), /no test result/],
+    ['no result folder', () => check.android({ env, run: good, results: path.join(__dirname, 'no-such-folder') }), /no test result/],
+    ['all tests skipped', () => withResults({ 'TEST-a.xml': suite(2, 2) }, results => check.android({ env, run: good, results })), /no test result/],
+    ['Gradle error', () => withResults({ 'TEST-a.xml': suite(2, 0) }, results => check.android({ env, run: () => ({ status: 1, stdout: 'BUILD FAILED', stderr: '' }), results })), /BUILD FAILED/],
+    ['no JAVA_HOME', () => check.android({ env: {}, run: never }), /JAVA_HOME is not set/],
+  ]) {
+    const errors = [];
+    const saved = console.error;
+    console.error = text => { errors.push(text); };
+    let result;
+    try { result = await capture(action); } finally { console.error = saved; }
+    assert.strictEqual(result.code, 1, name);
+    assert.match([...errors, ...result.errors].join('\n'), message, name);
+    assert.ok(!result.printed.includes('HARNESS_CHECK PASS'), name);
+  }
+});
+
+test('work order 121: no other option starts Gradle (the merge check needs no internet and no Android SDK)', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'harness-check.js'), 'utf8');
+  const main = source.slice(source.indexOf('if (require.main === module)'));
+  assert.strictEqual(main.split('android()').length - 1, 1);
+  assert.match(main, /--android'\)\) code = android\(\);/);
+  assert.doesNotMatch(JSON.stringify(check.VALIDATORS), /gradle/i);
 });
 
 (async () => {

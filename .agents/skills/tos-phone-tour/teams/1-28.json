@@ -576,7 +576,7 @@
  ],
  "outline_play": {
   "ignore_key": "shape-shield",
-  "note": "Work order 90. These are the seven outline boards that the commander played by hand on 2026-12-15 (battles 3 and 4 in the afternoon, battles 6 to 10 in the evening: the evening five are the 'five sends' of the work order): the plan was made from the board rows that the commander typed (cmd/NAME.board), the move was sent with the exception tool, the shape was NOT followed, and the wave died (actions.log of arena-1215). The outline column is what phone/puzzle-outline.js reads on the reference frame: complete = a closed outline, partial = it stops with puzzle_outline_uncertain. turn.py and spin.sh play such a board as an ordinary board ONLY with --team 1-28 --use-team-ignores and a defender that is the shape rule (the greyed icon, or --defender NAME with a variant listed here); a partial outline passes only for a variant that has a partial case here. Replay-proven, NOT phone-proven for the new code. b10w1 is the case with the badge cell of unsure colour (Badge?Heart/Light at 3,2; the commander typed it by eye): the tool refused it until work order 96; now the symbol in the middle of the rune decides it (a heart: Heart, similarity 1.00, margin 0.77) and the gate passes it with a note; the ignore itself is proven by the move that landed.",
+  "note": "Work order 90. These are the seven outline boards that the commander played by hand on 2026-12-15 (battles 3 and 4 in the afternoon, battles 6 to 10 in the evening: the evening five are the 'five sends' of the work order): the plan was made from the board rows that the commander typed (cmd/NAME.board), the move was sent with the exception tool, the shape was NOT followed, and the wave died (actions.log of arena-1215). The outline column is what phone/puzzle-outline.js reads on the reference frame: complete = a closed outline, partial = it stops with puzzle_outline_uncertain. turn.py and spin.sh play such a board as an ordinary board ONLY with --team 1-28 --use-team-ignores and a defender that is the shape rule (the greyed icon, or --defender NAME with a variant listed here); a partial outline passes only for a variant that has a partial case here. Replay-proven, NOT phone-proven for the new code. b10w1 is the case with the badge cell of unsure colour (Badge?Heart/Light at 3,2; the commander typed it by eye): the tool refused it until work order 96; now the symbol in the middle of the rune decides it (a heart: Heart, similarity 1.00, margin 0.77) and the gate passes it with a note; the ignore itself is proven by the move that landed. Work order 119 added the six outline waves of 2026-12-14 (replay: test_wo119_outline.py). They open no board that was refused before. 林黛玉 has no entry in the defender list, and 雲陽 and 姬臣 are refused because the tools cannot read the side mark of 7 combos next to the plate: the commander plays these three.",
   "variants": [
    {
     "id": "loose",
@@ -607,6 +607,54 @@
        "phone/screenshots/arena-1215/cmd/b4w2-after.png (frame after the move)"
       ],
       "move": "plain 28-step move, 6 combos (first batch 1), the shape was not followed; the wave died (B4 W2 dead by commander HAND)",
+      "outline": "complete"
+     },
+     {
+      "date": "2026-12-14",
+      "where": "arena night battle 1 wave 1 (紅顏敕令 ‧ 林黛玉, Fire shape)",
+      "frames": [
+       "phone/screenshots/arena-1214/cmd/b1w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1214/cmd/b1w1.txt (plan of the move)",
+       "phone/screenshots/arena-1214/b1c/d1.png (skill text)",
+       "phone/screenshots/arena-1214/cmd/b1w1-after.png (frame after the move)"
+      ],
+      "move": "plain 29-step move, 7 combos (first batch 5), the shape was not followed; the wave died (the next wave is on the frame after the move)",
+      "outline": "complete"
+     },
+     {
+      "date": "2026-12-14",
+      "where": "arena night battle 4 wave 1 (罪愆篡改 ‧ 洛基, Light shape)",
+      "frames": [
+       "phone/screenshots/arena-1214/cmd/b4w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1214/cmd/b4w1.txt (plan of the move)",
+       "phone/screenshots/arena-1214b/b4/w1-skill.png (skill text)",
+       "phone/screenshots/arena-1214/cmd/b4w1-after.png (frame after the move)"
+      ],
+      "move": "plain 26-step move, 8 combos (first batch 6), the shape was not followed; the wave died (the next wave is on the frame after the move)",
+      "outline": "complete"
+     },
+     {
+      "date": "2026-12-14",
+      "where": "arena night battle 5 wave 1 (罪愆篡改 ‧ 洛基, Light shape)",
+      "frames": [
+       "phone/screenshots/arena-1214/cmd/b5w1.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1214/cmd/b5w1.txt (plan of the move)",
+       "phone/screenshots/arena-1214b/b5/w1-skill.png (skill text)",
+       "phone/screenshots/arena-1214/cmd/b5w1-after.png (frame after the move)"
+      ],
+      "move": "plain 29-step move, 7 combos (first batch 7), the shape was not followed; the wave died (the next wave is on the frame after the move)",
+      "outline": "complete"
+     },
+     {
+      "date": "2026-12-14",
+      "where": "arena afternoon battle 3 wave 3 (渡我被身子, Dark shape)",
+      "frames": [
+       "phone/screenshots/arena-1214/cmd/c3w3.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1214/cmd/c3w3.txt (plan of the move)",
+       "phone/screenshots/arena-1214c/b3/w3-e.png (skill text)",
+       "phone/screenshots/arena-1214/cmd/c3w3-after.png (frame after the move)"
+      ],
+      "move": "plain 26-step move, 7 combos (first batch 6), the shape was not followed; the wave died (the next wave is on the frame after the move)",
       "outline": "complete"
      }
     ]
@@ -676,6 +724,30 @@
        "phone/screenshots/arena-1215/cmd/b10w1-after.png (frame after the move)"
       ],
       "move": "plain 27-step move, 6 combos (first batch 1), the shape was not followed; the wave died (B10 W1 dead by commander HAND)",
+      "outline": "partial"
+     },
+     {
+      "date": "2026-12-14",
+      "where": "arena afternoon battle 1 wave 5 (弦力熊貓 ‧ 雲陽, Wood shape, side mark of 7 combos)",
+      "frames": [
+       "phone/screenshots/arena-1214/cmd/c1w5c.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1214/cmd/c1w5c.txt (plan of the move)",
+       "phone/screenshots/arena-1214c/b1/w5-e.png (skill text)",
+       "phone/screenshots/arena-1214/cmd/c1w5c-after.png (frame after the move)"
+      ],
+      "move": "plain 28-step move, 7 combos (first batch 3), the shape was not followed; the wave died and the battle was won. The move before it (c1w5b, 6 combos under the mark of 7) did no damage",
+      "outline": "partial"
+     },
+     {
+      "date": "2026-12-14",
+      "where": "arena afternoon battle 5 wave 5 (姬臣, Light shape 「相應數量的光符石 (不可連同形狀外旁邊的符石消除)」, side mark of 7 combos)",
+      "frames": [
+       "phone/screenshots/arena-1214/cmd/c5w5.ref.raw (reference frame of the move)",
+       "phone/screenshots/arena-1214/cmd/c5w5.txt (plan of the move)",
+       "phone/screenshots/arena-1214c/b5/w5-e.png (skill text)",
+       "phone/screenshots/arena-1214/cmd/c5w5-after.png (frame after the move)"
+      ],
+      "move": "plain 31-step move, 7 combos (first batch 4), the shape was not followed; the wave died and the battle was won",
       "outline": "partial"
      }
     ]

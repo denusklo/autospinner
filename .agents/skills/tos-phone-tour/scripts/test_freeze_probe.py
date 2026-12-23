@@ -27,7 +27,7 @@ class ArchiveTests(unittest.TestCase):
         return code, result
 
     def test_no_implicit_archive_success(self):
-        for args in [('weather', 'w7'), ('reveal',), ('orbs',)]:
+        for args in [('weather', 'w7'), ('reveal',), ('orbs',), ('budget',)]:
             with self.subTest(args=args), patch.object(Path, 'read_bytes', side_effect=AssertionError('unexpected read')):
                 code, result = self.cli(*args, archive=False)
                 self.assertEqual(code, 1)
@@ -168,6 +168,60 @@ class ArchiveTests(unittest.TestCase):
                 code, result = self.cli('orbs', '--answer', str(path))
                 self.assertEqual((code, result['count']), (int(expected is None), expected))
                 self.assertEqual(result.get('plan', {}).get('first_combos'), expected)
+
+
+class MoveTimeBudget(unittest.TestCase):
+    """Work order 119, issue #44: the budget rule on the ten recorded probes (numbers read from the timer bar in the videos and from the logs)."""
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = probe.budget_cases()
+        cls.raw = json.loads((probe.FIXTURES/'budget-cases.json').read_text(encoding='utf-8'))
+
+    def test_the_rule_gives_the_numbers_of_the_three_logged_refusals(self):
+        refused = {n: c for n, c in self.cases.items() if 'needed' in c}
+        self.assertEqual(sorted(refused), ['204-refused', '285-refused', 'high2-refused'])
+        for name, c in refused.items():
+            logged = self.raw[name]['logged']
+            self.assertEqual((c['needed'], c['left_default'], c['fits_default']), (logged['need'], logged['left'], False), name)
+
+    def test_the_measured_move_time_passes_two_good_routes_and_still_refuses_the_long_one(self):
+        self.assertEqual({n: c['fits_measured'] for n, c in self.cases.items() if 'needed' in c},
+                         {'204-refused': True, 'high2-refused': True, '285-refused': False})
+
+    def test_the_move_time_from_the_bar(self):
+        for name, c in self.cases.items():
+            low, high = (6.7, 7.1) if name.startswith('285') else (9.5, 10.1)
+            self.assertTrue(low <= c['move_time'] <= high, (name, c['move_time']))
+        for bad in ([(t / 10, 900) for t in range(8)], [(t / 10, 800 + t) for t in range(8)], [(0, 1000), (.1, 990)]):
+            with self.assertRaisesRegex(ValueError, 'do not shrink'):
+                probe.move_time(bad)
+
+    def test_the_loss_at_the_resume_and_the_packet_cost_cover_every_sent_route(self):
+        sent = {n: c for n, c in self.cases.items() if c['sent']}
+        self.assertEqual(len(sent), 6)
+        for name, c in sent.items():
+            self.assertTrue(0 < c['resume_loss'] < probe.RESUME_LOSS_S, (name, c['resume_loss']))
+            # from the confirmed CONT to the release: the check before the route (0.16 to 0.30 s in the logs) and the packets
+            self.assertLessEqual(self.raw[name]['cont_to_up_s'], c['packets'] * probe.PACKET_S + (.45 if name == '204-demo-2' else .30), name)
+
+    def test_the_boundary_and_values_that_are_not_a_time(self):
+        self.assertEqual(probe.move_budget(10), 9.0)
+        self.assertFalse(probe.route_fits(100, 3.0, 5.0)[0])   # needs exactly what is left
+        self.assertTrue(probe.route_fits(99, 3.0, 5.0)[0])
+        for bad in (1.0, 0, -5, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                probe.move_budget(bad)
+
+    def test_the_live_tool_uses_the_same_packet_cost_and_every_freeze_ended_long_before_its_limit(self):
+        import freeze_live
+        self.assertEqual(freeze_live.PACKET_COST, probe.PACKET_S)
+        for name, c in self.cases.items():
+            limit = freeze_live.FREEZE_LIMIT + (freeze_live.ORB_WAIT if name.startswith('703') else 0)
+            self.assertLess(c['frozen'], limit / 2, name)
+
+    def test_the_command_prints_the_cases(self):
+        code, result = ArchiveTests.cli(self, 'budget')
+        self.assertEqual((code, result['cases']), (0, self.cases))
 
 
 if __name__ == '__main__':

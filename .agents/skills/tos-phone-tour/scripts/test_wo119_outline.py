@@ -25,7 +25,10 @@ SENDS = json.loads((FX / 'manifest.json').read_text(encoding='utf-8'))
 LETTER = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 PROFILE = team_profile.load(team_profile.path_of('1-28'))
 # the decision with the defender named; None = refused, with the reason
-DECISION = dict(b1w1=(None, 'names no entry'), b4w1=('loose', ''), b5w1=('loose', ''), c3w3=('loose', ''),
+# c3w3: the real send of 2026-12-14 on this board went through before order 118; since order 118 the washed-out icon is refused and the wave is a stop until the icon is read
+# with confidence (issue #11)
+WASHED_OUT = 'the icon is unknown and the place of a second icon is not quiet (structure 18.8, share 0.27)'
+DECISION = dict(b1w1=(None, 'names no entry'), b4w1=('loose', ''), b5w1=('loose', ''), c3w3=(None, WASHED_OUT),
                 c1w5b=(None, 'side mark'), c1w5c=(None, 'side mark'), c5w5=(None, 'side mark'))
 
 
@@ -123,6 +126,11 @@ class Decision(unittest.TestCase):
                     with self.assertRaisesRegex(op.Refusal, 'no partial case'):
                         d.check('uncertain')
 
+    def test_the_icon_of_c3w3_is_washed_out(self):
+        reading = defender.read(frame('c3w3'))
+        self.assertEqual(reading.kind, 'unknown')
+        self.assertIn('washed out', reading.why)
+
     def test_only_the_greyed_plate_of_洛基_decides_without_a_name(self):
         self.assertEqual([n for n in SENDS if decide(n, named=False)[0]], ['b4w1', 'b5w1'])
 
@@ -136,7 +144,7 @@ class Decision(unittest.TestCase):
                 self.assertEqual((a is None, why_a, a and a.partial_ok), (b is None, why_b, b and b.partial_ok), name)
 
     def test_the_gate_passes_the_sent_plan_and_refuses_a_wrong_letter(self):
-        for name in ('b4w1', 'b5w1', 'c3w3'):
+        for name in ('b4w1', 'b5w1'):   # c3w3 has no decision since order 118 (see DECISION): no gate to pass
             d, _ = decide(name)
             text = plan_text(name)
             first = cells(name)[0]

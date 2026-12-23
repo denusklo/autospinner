@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess as sp
 import tempfile
+import functools
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,17 @@ FX = HERE / 'fixtures' / 'wo90'
 PROFILE = team_profile.load(team_profile.path_of('1-28'))
 
 
+def without_shape_grey_b(test):
+    """Work order 114: the greyed STRICT shape plate (木法沙) has a template now (shape_grey_b). The tests that pin the path of an UNKNOWN icon with a name read the same frames with
+    that template taken out (defender_eval.without): the path is still there for another icon that no template names."""
+    @functools.wraps(test)
+    def run(*args, **kwargs):
+        import defender_eval
+        with defender_eval.without({'shape_grey_b'}):
+            return test(*args, **kwargs)
+    return run
+
+
 def outline(name):
     return cv2.imread(str(FX / 'outline' / f'{name}.png'))
 
@@ -33,6 +45,7 @@ def outline(name):
 class H1UnknownIconWithAName(unittest.TestCase):
     """High 1: the name path lifted the whole `unknown` stop, also for a side strip with a mark of 7 combos (c1w5, 12-14 afternoon battle 1 wave 5)."""
 
+    @without_shape_grey_b
     def test_the_recorded_frame_with_a_side_mark_is_refused_with_the_name(self):
         frame = cv2.imread(str(FX / 'review' / 'c1w5.png'))
         reading = defender.read(frame)
@@ -41,11 +54,13 @@ class H1UnknownIconWithAName(unittest.TestCase):
         self.assertIsNone(d)
         self.assertIn('strip at the left edge is not quiet', why)
 
+    @without_shape_grey_b
     def test_an_unknown_icon_needs_the_frame(self):
         reading = defender.read(outline('b6w1'))
         self.assertIsNone(op.decide(PROFILE, True, reading, '木法沙', None)[0])
         self.assertIsNotNone(op.decide(PROFILE, True, reading, '木法沙', outline('b6w1'))[0])   # the recorded 木法沙 frames still pass
 
+    @without_shape_grey_b
     def test_two_cd_labels_a_second_icon_and_a_mark_conflict_are_refused(self):
         frame = outline('b6w1')
         for why in ('two CD labels', 'no single CD label', 'plate_a and the second icon sticky@slot2 cannot both hold: x', 'the icon plate_a with an hourglass side mark (time cut)'):
@@ -59,6 +74,7 @@ class H1UnknownIconWithAName(unittest.TestCase):
         with patch.object(defender, 'locate_cd', return_value=(None, 0.2)):
             self.assertIsNone(op.decide(PROFILE, True, reading, '木法沙', frame)[0])
 
+    @without_shape_grey_b
     def test_a_side_mark_that_was_read_is_refused_on_the_unknown_path(self):
         frame = outline('b6w1')
         mark = defender.Reading('combo_floor', '7', ('--total-combos=7+',), 1.0, 0.1, 'x')

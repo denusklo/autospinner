@@ -8,8 +8,8 @@ judge_used=<n> (work order 79, only when n > 0): the turn used n PROVISIONAL jud
 review/provisional-use.jsonl; `python phone/tools/judge.py pending` lists the answers for the user to confirm, `judge.py flagged` the moves to look at after a `wrong`.
 
 defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
-colour_shield:d,l, five_colour, clear_all:f, first_no:g, convert:w, sticky, shock, lock:g, puzzle, start_end, time_cut, unknown. `unknown` is never `none`: it is an icon
-that is covered by an effect or a number, not known, or a look-alike. Read the picture when it says puzzle, start_end, time_cut, sticky, shock or unknown.
+colour_shield:d,l, five_colour, clear_all:f, first_no:g, first_no_colour (the crossed swords: a stop, the colour is in the dialog), convert (with its crest), convert_unread (a conversion whose crest was not read: a stop), sticky, shock, lock:g, puzzle, start_end, time_cut, disguise, light_cross, unknown. `unknown` is never `none`: it is an icon
+that is covered by an effect or a number, not known, or a look-alike. Read the picture when it says puzzle, start_end, time_cut, sticky, shock, disguise, light_cross or unknown.
 
 Every field comes from an existing reader (turn.scan: HUD, HP, CD, wave counter, result, dialog; special_cells and marks:
 the board; enemy.py: the enemy HP bars and the enemy picture). A field that no reader gives is `?`; nothing is guessed.
@@ -33,6 +33,8 @@ wave (work order 63): the settled battle screen has no wave counter (the counter
   done     the result screen
   ?        really unknown (no counter, no --ref, no bar readable)
 enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying), `-` on a screen without enemies.
+  A boss with two bars prints `ACTIVE+NEXT` (work order 117): `12%+100%` = the active upper bar has 12 percent, a full bar follows; `?+100%` = the active bar is not readable.
+  `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move.
 screen=dialog adds `dialog=<text>`, screen=result adds `result=<name>` (戰鬥結算 when its title is read, else complete).
 
 Offline use: python status.py FRAME.png [--ref BEFORE.png|BEFORE.raw] [--wave N[/TOTAL]] [--plan-log PLAN.log]

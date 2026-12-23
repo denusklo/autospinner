@@ -48,6 +48,9 @@ def bar(base, x0, x1, pct=100):
         out[row, x0:x1] = rgb[::-1]
     out[445:454, x0 - 8:x0 - 5] = (160, 168, 150)   # the ornament caps (review 63 M1)
     out[445:454, x1 + 5:x1 + 8] = (160, 168, 150)
+    for x, side in ((x0 - enemy.CAP_LEFT, -1), (x1, 1)):   # the real ornaments (review 117)
+        colours, compared = enemy._ornament('lower', side)
+        out[enemy.CAP_ROWS['lower']:enemy.CAP_ROWS['lower'] + enemy.CAP_HEIGHT, x:x + colours.shape[1]][compared] = colours[compared]
     cut = x0 + (x1 - x0) * pct // 100
     out[447:451, x0:cut] = (58, 230, 58)[::-1]
     out[447:451, cut:x1] = (8, 12, 14)
@@ -94,7 +97,9 @@ class Bars(unittest.TestCase):
     def test_saved_partial_bars(self):
         for rel in ('enota10-20261203-115402/w1.png', 'ep9-battle-20261201-135337/turn1.png'):
             self.assertEqual(enemy.hp_text(frame(SHOTS/rel)), '50%', rel)
-        self.assertEqual(enemy.hp_text(frame(SHOTS/'demo703-20261206-125309/w8-posthit.png')), '0%')
+        posthit = frame(SHOTS/'demo703-20261206-125309/w8-posthit.png')
+        self.assertEqual([p for _, _, p in enemy.hp_bars(posthit)], [0])
+        self.assertEqual(enemy.hp_text(posthit), '?')        # review 117: the damage banner hides the left 43 percent of this bar (was 0%)
 
     def test_saved_arena_defenders(self):
         self.assertEqual(enemy.changed(frame(ARENA/'c2a.ref.raw'), frame(ARENA/'c2b.ref.raw')), 'same')

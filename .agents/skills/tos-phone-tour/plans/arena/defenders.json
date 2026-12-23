@@ -20,6 +20,7 @@
     {"text": "需以指定的形狀消除相應數量的光符石 (可連同形狀外旁邊的符石消除) 才會對敵人造成攻擊傷害", "source": "phone/screenshots/arena-1215/b3/w2-e.png (罪愆篡改 ‧ 洛基)", "reading": "frame"}
    ],
    "icons": ["puzzle", "puzzle+*"],
+   "dialog": {"match": [["指定的形狀", "可連同"]], "not": ["不可連同"], "max_chars": 53, "frames": ["phone/screenshots/arena-1215/b3/w2-e.png", "phone/screenshots/arena-1214b/b4/w1-skill.png", "phone/screenshots/arena-1214c/b3/w3-e.png"]},
    "shape_variant": "loose",
    "move": {
     "route": "tool",
@@ -48,12 +49,13 @@
     {"text": "需以與敵人相同屬性的符石，以指定的形狀消除 (不可連同形狀外旁邊的符石消除) 才會對敵人造成攻擊傷害", "source": "phone/screenshots/arena-1215/b6/w1-e.png (獅吼震森 ‧ 木法沙)", "reading": "frame"}
    ],
    "icons": ["puzzle", "puzzle+*"],
+   "dialog": {"match": [["指定的形狀", "不可連同"]], "max_chars": 57, "frames": ["phone/screenshots/arena-1215/b6/w1-e.png", "phone/screenshots/arena-1214c/b1/w5-e.png", "phone/screenshots/arena-1214c/b5/w5-e.png"]},
    "shape_variant": "strict",
    "move": {
     "route": "tool",
     "flags": [],
     "status": "phone-proven",
-    "instruction": "Plain move, as shape-loose. The greyed icon of this variant (木法沙) reads unknown in defender.py (no template, score 0.46): name the defender with --defender 木法沙 so the tools know it is the shape rule. Playing the outline board needs its own evidence in the profile (outline_play variant strict).",
+    "instruction": "Plain move, as shape-loose. The greyed icon of this variant (木法沙) is read as the greyed shape plate `puzzle` (ignored puzzle:proven) since work order 114 (template shape_grey_b, arena-1215 battles 6 to 10 wave 1; before: unknown, score 0.46); naming the defender (--defender 木法沙) is still allowed and the only way past a partial outline. Playing the outline board needs its own evidence in the profile (outline_play variant strict).",
     "evidence": [
      "phone/screenshots/arena-1215/cmd/b6w1.txt, b7w1.txt, b8w1.txt, b9w1.txt, b10w1.txt: battles 6 to 10 wave 1 (木法沙, Wood shape): plain move sent by hand, dead each time",
      "phone/screenshots/arena-task/ARENA-1214-REPORT.md afternoon battle 1 wave 5 (弦力熊 ‧ 雲陽) and battle 5 wave 5 (姬臣, Light): plain 7-combo move, dead"
@@ -75,6 +77,7 @@
     {"text": "首批消除暗符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消暗符石組數 ⇒ 額外追打相應次數攻擊 / 每回合移動符石前，敵人會電擊 1 粒暗符石；如有符石被電擊而未被消除時，該回合無法對敵人造成攻擊傷害。被電擊的符石一經觸碰，即時停止移動符石", "source": "phone/screenshots/arena-1215/b1/w3-e.png (渴望成鋼 ‧ 米基利); the Light twin is 波羅斯 (ARENA-1214-REPORT.md battle 1 wave 4)", "reading": "frame"}
    ],
    "icons": ["shock", "shock+*", "first_no:*+shock"],
+   "dialog": {"match": [["移動符石前", "會電"], ["移動符石前", "會雷"]], "max_chars": 129, "frames": ["phone/screenshots/arena-1215/b1/w3-e.png", "phone/screenshots/arena-1214b/b2/w2-skill.png", "phone/screenshots/arena-1214c/b3/w4-e.png"]},
    "move": {
     "route": "tool+hand",
     "flags": ["--dissolve-later=C,R", "--first-wave-no=X"],
@@ -106,6 +109,7 @@
     {"text": "召喚師需累積消除 10 粒光符石，才會對敵人造成攻擊傷害 (the counter is shown next to the colour icon on the enemy)", "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md battle 1 wave 3 (愛蜜莉雅與帕克)", "reading": "summary"}
    ],
    "icons": ["accumulate:*"],
+   "dialog": {"match": [["累消除", "符石"], ["符石護盾", "累"]], "max_chars": 44, "frames": ["phone/screenshots/arena-1215/b1/w1-e.png", "phone/screenshots/arena-1215/b6/w5-e.png", "phone/screenshots/arena-1214b/b2/w1-skill.png", "phone/screenshots/arena-1214c/b5/w1-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--clear-all=X"],
@@ -127,12 +131,13 @@
    "rule_text": [
     {"text": "首批消除場上所有木符石 ⇒ 才能對敵人造成攻擊傷害 ⇒ 否則敵人承受傷害變為 1 (需消除木符石)", "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md battle 2 wave 3 (可露)", "reading": "summary"}
    ],
-   "icons": ["clear_all:*"],
+   "icons": ["clear_all:*", "light_cross"],
+   "dialog": {"match": [["全消", "首批消除場上所有"]], "not": ["看透符石"], "max_chars": 56, "frames": ["phone/screenshots/arena-1215/b1/w2-e.png", "phone/screenshots/arena-1215/b6/w4-e.png", "phone/screenshots/arena-1214b/b2/w3-skill.png"]},
    "move": {
     "route": "tool",
     "flags": ["--clear-all=X"],
     "status": "phone-proven",
-    "instruction": "--clear-all X: every X rune in the first batch. If the colour has fewer than 3 runes or the tool says clear-all-infeasible, a plain move is the fallback (one stall, then check). Read the text first: 毛倡妓 shows the same gold cross and is NOT a clear-all shield; a 全消暗盾 with the text 「敵人會令召喚師無法看透符石的本質」 is 黑嘉嘉 (the look of the runes is false: STOP, name her with --defender 黑嘉嘉).",
+    "instruction": "--clear-all X: every X rune in the first batch. If the colour has fewer than 3 runes or the tool says clear-all-infeasible, a plain move is the fallback (one stall, then check). Read the text first: 毛倡妓 shows the SAME gold cross and is NOT a clear-all shield (since work order 114 defender.py reads the gold cross as `light_cross`, a stop: the picture cannot tell the two apart; `defender_list.py dialog IMAGE` reads the dialog text and names the right entry); a 全消暗盾 with the text 「敵人會令召喚師無法看透符石的本質」 is 黑嘉嘉 (the look of the runes is false: STOP, name her with --defender 黑嘉嘉).",
     "evidence": [
      "12-15 battle 6 wave 4 and battle 7 wave 4 (肯, 全消木盾: cl.sh g, dead); battle 2 wave 2 (全消光盾)",
      "12-14 night battle 2 wave 3 (可露): --clear-all g, dead in one move"
@@ -140,7 +145,7 @@
    },
    "ignores": [],
    "hand_off": [],
-   "lessons": ["The icon alone is not the rule: the same plate on 毛倡妓 is a move-time rule (see that entry)."]
+   "lessons": ["The icon alone is not the rule: the same plate on 毛倡妓 is a move-time rule (see that entry); the dialog text decides (work order 114)."]
   },
   {
    "key": "fixed-combo-shield",
@@ -150,6 +155,7 @@
     {"text": "首批消除 6 連擊 (Combo) 才能對敵人造成傷害，否則敵人承受傷害變為 1。", "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md battle 3 wave 5 (讀心超能．安妮亞)", "reading": "summary"}
    ],
    "icons": ["combo_exact:*"],
+   "dialog": {"match": [["固定", "首批消除", "連"]], "max_chars": 49, "frames": ["phone/screenshots/arena-1215/b1/w4-e.png", "phone/screenshots/arena-1214b/b3/w5-skill.png", "phone/screenshots/arena-1214c/b4/w1-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--first-combos=N"],
@@ -174,6 +180,7 @@
     {"text": "5 回合內，達成 6 連擊 (Combo) 或以上才會發動攻擊和回復 (shown as the side mark of at least 6 COM and the turns left at the left edge; it runs through the next waves)", "source": "phone/screenshots/arena-1215/b3/w1-e.png (鐵拐李); arena-task/ARENA-1214-REPORT.md afternoon battle 1 wave 2 (鈴子, 7 combos)", "reading": "summary"}
    ],
    "icons": ["combo_floor:*", "*+combo_floor:*@side"],
+   "dialog": {"match": [["回合內", "或以上", "回復"]], "not": ["首批消除"], "max_chars": 41, "frames": ["phone/screenshots/arena-1215/b3/w1-e.png", "phone/screenshots/arena-1214c/b1/w2-e.png", "phone/screenshots/arena-1214c/b5/w4-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--total-combos=N+"],
@@ -195,6 +202,7 @@
     {"text": "同時消除指定 4 種屬性符石 ⇒ 才能對敵人造成傷害 ⇒ 否則敵人承受傷害變為 1 (the text names no colour; the five-colour text is 同時消除五屬符石)", "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md battle 1 wave 5 (愛蜜莉雅)", "reading": "summary"}
    ],
    "icons": ["five_colour", "colour_shield:*"],
+   "dialog": {"match": [["同時消除指定"], ["同時消除五"]], "max_chars": 44, "frames": ["phone/screenshots/arena-1215/b3/w5-e.png", "phone/screenshots/arena-1214b/b2/w4-skill.png", "phone/screenshots/arena-1214b/b3/w4-skill.png", "phone/screenshots/arena-1214c/b1/w4-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--first-wave-have=w,f,g,l,d"],
@@ -219,12 +227,13 @@
    "rule_text": [
     {"text": "首批消除光符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊", "source": "phone/screenshots/arena-1215/actions.log battle 6 wave 3 (魯迪烏斯, Light)", "reading": "summary"}
    ],
-   "icons": ["first_no:*"],
+   "icons": ["first_no:*", "first_no_colour"],
+   "dialog": {"match": [["首批消除", "根據首消"], ["首批消除", "追打"], ["首批消除", "力變"]], "not": ["會電", "會雷"], "max_chars": 83, "frames": ["phone/screenshots/arena-1215/b6/w3-e.png", "phone/screenshots/arena-1214b/b3/w3-skill.png", "phone/screenshots/arena-1214c/b1/w3-e.png", "phone/screenshots/arena-1214c/b4/w4-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--first-wave-no=X"],
     "status": "phone-proven",
-    "instruction": "No X in the first batch: --first-wave-no X. A group of X in the first batch also adds counter hits (14,250 each) and the team attack is 0.",
+    "instruction": "No X in the first batch: --first-wave-no X. A group of X in the first batch also adds counter hits (14,250 each) and the team attack is 0. The crossed swords (icon first_no_colour) are another text with the same flag: a combo of X in the first batch heals the enemy and is countered, and the recorded texts also ask for the start and end cell (GO and END on the board: --start, --end).",
     "evidence": [
      "12-15 battles 6, 7, 8, 9 wave 3 (魯迪烏斯): --first-wave-no l",
      "12-14 afternoon battle 2 wave 1 and wave 2, battle 4 wave 3 and wave 4"
@@ -242,6 +251,7 @@
     {"text": "首批消除暗符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消暗符石組數 ⇒ 額外追打相應次數攻擊 (Dark: attack 0 and counter hits per Dark group)", "source": "phone/screenshots/arena-1215/actions.log battle 5, frame b5/w5n-e (the defender after 黑嘉嘉, wave 4 of 5)", "reading": "summary"}
    ],
    "icons": ["first_no:*"],
+   "dialog": {"match": [["轉換成暗屬性", "轉化為暗符石"]], "name_required": true, "max_chars": 81, "frames": ["phone/screenshots/arena-1215/b5/w5n-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--first-wave-no=d"],
@@ -255,24 +265,25 @@
   },
   {
    "key": "move-time-light",
-   "kind": "defender",
+   "kind": "rule",
    "names": ["毛倡妓", "噬靈血妖 ‧ 毛倡妓"],
    "rule_text": [
     {"text": "每回合隨機將 1 種符石轉換為光符石，每消除 1 粒光符石，減少下回合移動符石時間 0.2 秒；消除 1 粒光強化符石，減少下回合移動符石時間 1 秒，每回合移動符石時間最多減至 1 秒", "source": "phone/screenshots/arena-1215/b6/w2-e.png", "reading": "frame"}
    ],
-   "icons": ["clear_all:l"],
+   "icons": ["light_cross"],
+   "dialog": {"match": [["移動符石時間", "光符石"]], "max_chars": 102, "frames": ["phone/screenshots/arena-1215/b6/w2-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--first-wave-no=l"],
     "status": "phone-proven",
-    "instruction": "NOT a clear-all shield, although the icon (gold cross) reads clear_all:l. There is no demand on this move; every Light rune dissolved shortens the NEXT move time. The live operator played --first-wave-no l (fewer Light dissolved, a longer next move).",
+    "instruction": "NOT a clear-all shield, although the icon (the gold cross, read as `light_cross`, a stop) is the icon of 全消光盾 too. There is no demand on this move; every Light rune dissolved shortens the NEXT move time. The live operator played --first-wave-no l (fewer Light dissolved, a longer next move).",
     "evidence": [
      "phone/screenshots/arena-1215/actions.log: 12-15 battles 6, 7, 8, 9, 10 wave 2: --first-wave-no l, dead (the commander's section 2026-12-15 evening of ARENA.md says the same)"
     ]
    },
    "ignores": [],
    "hand_off": [],
-   "lessons": ["12-15 evening battles 6 to 10: status.py and defender.py read this icon as defender=clear_all:l (template `cross`, score 0.74) although the rule is a move-time cut, not a clear-all shield. The icon is the gold Light cross in a dark plate and looks the same as the one of a real 全消光盾; the two cannot be told apart by the picture (see the report of work order 90). Name the defender (--defender 毛倡妓) so this entry is printed, and read the text of every gold-cross wave before you send --clear-all l."]
+   "lessons": ["12-15 evening battles 6 to 10: status.py and defender.py read this icon as defender=clear_all:l (template `cross`, score 0.74) although the rule is a move-time cut, not a clear-all shield. The icon is the gold Light cross in a dark plate and is the same picture as the one of a real 全消光盾 (work order 114 compared the two windows: no feature separates them). Since work order 114 the reader says `light_cross` (a stop) for both; the dialog text decides (`defender_list.py dialog IMAGE`). Name the defender (--defender 毛倡妓) so this entry is printed, and read the text of every gold-cross wave before you send --clear-all l."]
   },
   {
    "key": "start-end",
@@ -282,6 +293,7 @@
     {"text": "每回合以指定位置 (綠色漩渦) 的符石開始轉珠及在指定位置 (紅色漩渦) 結束轉珠，才會發動攻擊和回復。(達成條件前，無法進行回復)", "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md battle 2 wave 5 (依蓮尼亞)", "reading": "summary"}
    ],
    "icons": ["start_end"],
+   "dialog": {"match": [["轉珠", "指定位置"]], "not": ["回復相等於"], "max_chars": 76, "frames": ["phone/screenshots/arena-1214b/b2/w5-skill.png", "phone/screenshots/arena-1214b/b4/w2-skill.png"]},
    "move": {
     "route": "tool+hand",
     "flags": ["--start=C,R", "--end=C,R"],
@@ -308,6 +320,7 @@
     {"text": "敵人會隨機黏附 2 個位置，該位置的符石一經觸碰，即時停止移動符石", "source": "phone/screenshots/arena-task/ARENA-1214-REPORT.md battle 4 wave 5", "reading": "summary"}
    ],
    "icons": ["sticky"],
+   "dialog": {"match": [["黏附", "停止移動符石"]], "max_chars": 37, "frames": ["phone/screenshots/arena-1214b/b4/w5-skill.png", "phone/screenshots/arena-1214b/b5/w5-skill.png"]},
    "move": {
     "route": "hand",
     "flags": ["--stop-cell=C,R"],
@@ -325,17 +338,18 @@
   },
   {
    "key": "disguise-runes",
-   "kind": "defender",
+   "kind": "rule",
    "names": ["黑嘉嘉", "情定棋局 ‧ 黑嘉嘉", "虛偽符石"],
    "rule_text": [
     {"text": "敵人會令召喚師無法看透符石的本質。 / 首批消除場上所有暗符石 ⇒ 才能對敵人造成攻擊傷害 ⇒ 否則敵人承受傷害變為 1 (需消除暗符石)", "source": "phone/screenshots/arena-1215/b5/w5-e.png", "reading": "frame"}
    ],
-   "icons": ["unknown"],
+   "icons": ["disguise"],
+   "dialog": {"match": [["看透符石"]], "max_chars": 68, "frames": ["phone/screenshots/arena-1215/b5/w5-e.png"]},
    "move": {
     "route": "stop",
     "flags": [],
     "status": "phone-proven",
-    "instruction": "STOP and tell the commander. The LOOK of the runes is false (the true colour stays; the shield counts the TRUE Dark runes): no plan on colours can work (two --clear-all d moves did no damage). The only fix known is the leader's 絕色幻陣 (ACT II, CD 5 or 6): 「首批符石：所有符石 1 粒即可發動消除」, then a short plain move kills it. Cost 50 戰力點 (1450 to 1400) in the arena: the commander decides; a tool never casts.",
+    "instruction": "STOP and tell the commander (defender.py reads the icon, a rainbow orb with a red cross, as `disguise` since work order 114: the tools stop with plan_handoff:defender_skill:disguise before any touch). The LOOK of the runes is false (the true colour stays; the shield counts the TRUE Dark runes): no plan on colours can work (two --clear-all d moves did no damage). The only fix known is the leader's 絕色幻陣 (ACT II, CD 5 or 6): 「首批符石：所有符石 1 粒即可發動消除」, then a short plain move kills it. Cost 50 戰力點 (1450 to 1400) in the arena: the commander decides; a tool never casts.",
     "evidence": [
      "phone/screenshots/arena-1215/b5/ (12-15 battle 5, frame b5/w5-e, wave 3 of 5): two --clear-all d moves (5 combos, column 5 Dark 3 of 3 dissolved) did no damage; after the cast (frames k0 to k2) a 12-step plain move killed it"
     ]
@@ -357,6 +371,7 @@
     {"text": "A shield of at least 8 combos with counter hits (the defender hits once for each combo, 14,250 each)", "source": "phone/screenshots/arena-1215/actions.log battle 5, frame b5/w6-e (巴風特, wave 5 of 5)", "reading": "summary"}
    ],
    "icons": ["combo_floor:*"],
+   "dialog": {"match": [["或以上會對", "多寡"]], "numbers": ["8"], "max_chars": 81, "frames": ["phone/screenshots/arena-1215/b5/w6-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--total-combos=8+"],
@@ -375,7 +390,8 @@
    "rule_text": [
     {"text": "每回合移動符石時隨機將 1 粒符石風化 (a touch on it stops the move, 9000 damage)", "source": "phone/screenshots/arena-1215/actions.log battle 1 wave 5", "reading": "summary"}
    ],
-   "icons": ["unknown"],
+   "icons": ["none"],
+   "dialog": {"match": [["風化", "9000"]], "max_chars": 63, "frames": ["phone/screenshots/arena-1215/b1/w5-e.png"]},
    "move": {
     "route": "tool",
     "flags": [],
@@ -385,7 +401,7 @@
    },
    "ignores": [],
    "hand_off": [],
-   "lessons": ["Text only: the weathering was never seen on a board."]
+   "lessons": ["Text only: the weathering was never seen on a board.", "Its icon is the orange orb (arena-1215 battle 1 wave 5), which defender.py reads as `none` (a known icon that is no shield): the icon never says weathering, only the dialog text does (defender_list.py dialog IMAGE)."]
   }
  ]
 }

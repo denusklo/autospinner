@@ -12,6 +12,11 @@ grouped by card number (rows without one: alone); a group that has more matches 
 leaves old rows without a partner. A leftover old row is `removed` unless a newly opened card of the same number covers
 it (portrait changed: `reread`). Which copy of a group was added or removed is not known (`copy_not_identified`).
 
+A card that was opened and has the SAME detail page and the SAME portrait as an earlier opened card of this run is a copy of
+it (work order 117, issue #34): the record refuses a second slot with a byte-equal detail capture, so the walk decides it
+as kind `copy` (identity copied from the opened card, status `copy`, NOT confirmed) instead of a refusal. A detail page that
+is equal but a portrait that is not stays refused.
+
 Nothing in RUN_OLD is changed. `update.json` and `update_walk.json` are written in RUN_NEW. The export
 (`export_merged`, `inventory.csv` with the columns update, old_slot, note) merges old and new rows and marks removed rows
 with status `removed` (never counted as owned by `identified`).
@@ -33,6 +38,8 @@ PLAN = 'update.json'
 THUMB = 10          # side of the coarse thumbnail used to rank old crops
 MAX_FAILS = 4       # verified non-matching candidates before a portrait counts as new
 UPDATE_FIELDS = inv.FIELDS + ('update', 'old_slot', 'note')
+DUPLICATE_REFUSAL = 'already belongs to another slot'   # the text of inventory.record for a detail capture that another slot owns
+DECIDED = ('matched', 'copy')   # walk kinds that need no press
 
 
 def thumb(crop):
@@ -112,7 +119,7 @@ def plan_update(old_rows, walk, new_rows, total):
     for slot, d in sorted(walk.items()):
         if d['kind'] == 'matched':
             walked.setdefault(group_key(old_rows[d['old_slot']]), []).append(slot)
-    kept, copies, leftover = [], [], {}
+    kept, copies, leftover, new_copies = [], [], {}, []
     for key, old_slots in groups.items():
         free, slots = list(old_slots), walked.get(key, [])
         pairs, rest = [], []
@@ -134,6 +141,13 @@ def plan_update(old_rows, walk, new_rows, total):
     for key in walked:
         if key not in groups:                   # cannot happen: a match always names an old row
             problems.append(f'walk names a card {key} that is not in the old run')
+    for slot, d in sorted(walk.items()):         # a copy of a card that this run opened (same detail page, same portrait)
+        if d['kind'] == 'copy':
+            like = int(d.get('like') or 0)
+            if like in new_rows and like != slot and walk.get(like, {}).get('kind') == 'new':
+                new_copies.append(dict(slot=slot, like=like))
+            else:
+                problems.append(f'slot {slot} is a copy of slot {like}, which is not an opened and recorded card of this run')
     new, reread, removed = [], [], []
     opened = {s: new_rows.get(s) for s, d in walk.items() if d['kind'] == 'new'}
     for slot, row in sorted(opened.items()):
@@ -148,13 +162,13 @@ def plan_update(old_rows, walk, new_rows, total):
     for key, olds in leftover.items():
         for old in olds:
             removed.append(dict(old_slot=old, key=key, group_size=len(groups[key])))
-    accounted = len(kept) + len(copies) + len(new) + len(reread)
+    accounted = len(kept) + len(copies) + len(new) + len(reread) + len(new_copies)
     if accounted != len(walk):
         problems.append(f'accounted {accounted} slots but the walk has {len(walk)}')
     old_accounted = len(kept) + len(reread) + len(removed)
     if old_accounted != len(old_rows):
         problems.append(f'accounted {old_accounted} old rows but the old run has {len(old_rows)}')
-    return dict(kept=kept, copies=copies, new=new, reread=reread, removed=removed, problems=problems,
+    return dict(kept=kept, copies=copies, new_copies=new_copies, new=new, reread=reread, removed=removed, problems=problems,
                 complete=not undecided and not problems, total=total, old_total=len(old_rows),
                 unresolved_new=sorted(s for s, r in opened.items() if r is not None and not identified(r)))
 
@@ -166,6 +180,8 @@ def describe(plan, old_rows, new_rows):
     return dict(
         complete=plan['complete'], problems=plan['problems'], new_total=plan['total'], old_total=plan['old_total'],
         matched=len(plan['kept']) + len(plan['copies']),
+        copies_of_new=[dict(slot=e['slot'], like_slot=e['like'], copy_not_identified=True, **name(new_rows[e['like']]))
+                       for e in plan['new_copies']],
         new=[dict(slot=e['slot'], status=new_rows[e['slot']]['status'], **name(new_rows[e['slot']])) for e in plan['new']],
         reread=[dict(slot=e['slot'], old_slot=e['old_slot'], **name(new_rows[e['slot']])) for e in plan['reread']],
         copies_added=[dict(slot=e['slot'], like_old_slot=e['like'], copy_not_identified=True, **name(old_rows[e['like']]))
@@ -182,6 +198,7 @@ class UpdateScanner(sb.Scanner):
         super().__init__(device, run, reader, **kw)
         self.index, self.allow_sort_change = index, allow_sort_change
         self.walk, self.complete = {}, False
+        self.copies = {}    # {slot: slot of the opened card it copies}; set by the worker thread, merged into the walk by save_walk
 
     # --- checkpoint of the walk
     def load_walk(self):
@@ -194,6 +211,8 @@ class UpdateScanner(sb.Scanner):
         self.walk = {int(s): d for s, d in data['walk'].items()}
 
     def save_walk(self):
+        for slot, like in dict(self.copies).items():
+            self.walk[slot] = dict(kind='copy', like=like)
         data = dict(old_run=str(self.index.run), old_scan_id=self.index.scan_id, total=self.total, walk=self.walk)
         atomic(self.run / WALK, (json.dumps(data, indent=1, ensure_ascii=False) + '\n').encode())
 
@@ -256,7 +275,7 @@ class UpdateScanner(sb.Scanner):
                         if slot > self.total or slot in self.attempted:
                             continue
                         known = self.walk.get(slot)
-                        if known and known['kind'] == 'matched':
+                        if known and known['kind'] in DECIDED:
                             continue
                         if known and known['kind'] == 'new' and slot in self.recorded:
                             continue
@@ -277,13 +296,13 @@ class UpdateScanner(sb.Scanner):
                     self.save_state(total=self.total, last_slot=slot, offset=offset, attempted=len(self.attempted),
                                     refused=self.refused, serial=self.dev.serial, walked=len(self.walk),
                                     transport='wifi' if getattr(self.dev, 'allow_wifi', False) else 'usb')
-                if all(s in self.walk and (self.walk[s]['kind'] == 'matched' or s in self.attempted or s in self.recorded)
+                if all(s in self.walk and (self.walk[s]['kind'] in DECIDED or s in self.attempted or s in self.recorded)
                        for s in range(1, self.total + 1)):
                     return self.finish(t0, self.new_count, 'all slots decided')
                 frame, data, shift = self.scroll(frame, offset)
                 if shift <= 2:
                     missing = [s for s in range(1, self.total + 1) if s not in self.walk]
-                    self.stop_with(f'End of the list but {len(missing)} slots have no decision (first {missing[0] if missing else "?"})')
+                    self.end_of_list_stop(missing, 'have no decision')
                 if shift < 500:
                     frame, data, more = self.scroll(frame, offset + shift)
                     if more > 2:
@@ -293,16 +312,51 @@ class UpdateScanner(sb.Scanner):
         finally:
             self.finish_worker()
 
+    def report_early_stop(self, t0):
+        super().report_early_stop(t0)      # joins the worker first: its copy decisions are final
+        if self.copies:                    # a stopped run keeps them, so the resume does not open those slots again
+            self.save_walk()               # (only then: a run that stopped in start() has not read the saved walk and must not replace it)
+
+    # --- a refused slot that is a copy of an opened card
+    def refusal_handled(self, slot, job, exc):
+        """Worker thread. The record refused slot `slot` because its detail capture is byte-equal to the one of another recorded
+        slot. That is a copy of one card (copies show the same page) only when the PORTRAIT also matches that slot's saved portrait
+        (the tolerant compare of the walk); then the slot is a decided copy. Anything else stays a refusal."""
+        if DUPLICATE_REFUSAL not in str(exc):
+            return False
+        try:
+            like = self.copy_of(slot, job)
+        except (OSError, ValueError, KeyError):
+            return False
+        if like is None:
+            return False
+        self.copies[slot] = like
+        self.results[slot] = dict(status='copy', like=like)
+        self.say(f'slot {slot}: same detail page and same portrait as slot {like} (opened in this run): decided as a copy, not a refusal')
+        return True
+
+    def copy_of(self, slot, job):
+        digest = inv.digest((self.run / job['detail']).read_bytes())
+        rows = inv.load(self.run)['rows']
+        owners = [int(k) for k, r in rows.items() if r.get('detail_sha256') == digest and int(k) != slot]
+        if len(owners) != 1:
+            return None
+        row = rows[str(owners[0])]
+        saved, frame = cv2.imread(str(self.run / row['crop'])), cv2.imread(str(self.run / job['grid']))
+        if saved is None or frame is None or not sb.crop_ok(sb.crop_score(frame, job['col'], job['cy'], saved)):
+            return None
+        return owners[0]
+
     # --- end
     def finish(self, t0, count, reason):
         result = super().finish(t0, count, reason)
         self.complete = reason == 'all slots decided'
         self.save_walk()
         plan = write_plan(self.run, self.index)
-        self.say(f'UPDATE: matched {plan["matched"]}, new {len(plan["new"])}, reread {len(plan["reread"])}, copies added '
+        self.say(f'UPDATE: matched {plan["matched"]}, new {len(plan["new"])}, copies of a new card {len(plan["copies_of_new"])}, reread {len(plan["reread"])}, copies added '
                  f'{len(plan["copies_added"])}, removed {len(plan["removed"])}; complete {plan["complete"]}')
         return dict(result, update=dict(matched=plan['matched'], new=len(plan['new']), reread=len(plan['reread']),
-                                        copies_added=len(plan['copies_added']), removed=len(plan['removed']),
+                                        copies_of_new=len(plan['copies_of_new']), copies_added=len(plan['copies_added']), removed=len(plan['removed']),
                                         complete=plan['complete'], problems=plan['problems']))
 
 
@@ -353,6 +407,13 @@ def merged_rows(old_run, new_run, *, allow_pending_old=False):
         out.append((e['slot'], r, old_run))
     for e in plan['new']:
         r = dict(new_rows[e['slot']], update='new', old_slot='', note='')
+        out.append((e['slot'], r, new_run))
+    for e in plan['new_copies']:
+        like = new_rows[e['like']]
+        r = {k: like.get(k, '') for k in ('snapshot', 'scan_id', 'name', 'card_id', 'attribute', 'race', 'rarity', 'crop')}
+        r.update(slot=str(e['slot']), status='copy', update='copy', old_slot='', source='',
+                 note=f'copy added by count: same detail page and same portrait as the card opened at slot {e["like"]}; not recorded of its own; '
+                      'level, skill and stats unknown')
         out.append((e['slot'], r, new_run))
     for e in plan['reread']:
         old = index.rows[e['old_slot']]

@@ -1,0 +1,264 @@
+package dev.autospinner.client.net
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
+
+/**
+ * Why there is no touch: every failure is one of these. The message is the text for the status line.
+ * [again] is the hint of the service: `fresh_frame`, `new_plan` or `look`.
+ */
+class Fault(val kind: Kind, val code: String, val text: String, val again: String = "look", val cells: List<Cell> = emptyList()) : Exception(text) {
+    enum class Kind {
+        /** The service judged and said no. */
+        REFUSED,
+
+        /** The service did not take the request (4xx): nothing was done. */
+        REJECTED,
+
+        /** No usable answer: nobody on the phone knows what the service did. */
+        LOST,
+
+        /** The user stopped the call. The service can have done it. */
+        STOPPED,
+
+        /** The phone itself refused. */
+        PHONE,
+    }
+}
+
+/**
+ * Where the service is. The owner types both; the app has no address and no token inside. The token goes over plain HTTP, so [host] is a literal IPv4 address that is loopback, private or
+ * 100.64/10, as the service itself wants it (bridge/server.py, `address`): never a name and never a public address.
+ */
+class Server(val host: String, val port: Int, val token: String) {
+    init {
+        require(near(host) && port in 1..65535) { "the address of the PC is not a private IPv4 address with a port" }
+        require(TOKEN.matches(token)) { "the token has 24 to 128 letters, digits, - or _" }
+    }
+
+    override fun toString() = "$host:$port" // never the token
+
+    private companion object {
+        val TOKEN = Regex("[A-Za-z0-9_-]{24,128}")
+        val NUMBER = Regex("0|[1-9][0-9]{0,2}")
+
+        fun near(host: String): Boolean {
+            val parts = host.split('.')
+            if (parts.size != 4 || !parts.all(NUMBER::matches)) return false
+            val n = parts.map(String::toInt)
+            return n.all { it <= 255 } && (n[0] == 127 || n[0] == 10 || (n[0] == 172 && n[1] in 16..31) || (n[0] == 192 && n[1] == 168) || (n[0] == 100 && n[1] in 64..127))
+        }
+    }
+}
+
+/** Milliseconds: the time to connect, and the time for the whole call after that (sending, waiting, reading). */
+class Limits(val connect: Int = 1_000, val session: Int = 5_000, val plan: Int = 40_000, val ticket: Int = 2_500, val confirm: Int = 2_500, val result: Int = 10_000)
+
+/** The fields of `session/start` that the settings hold. The mode is not here: every session starts in preview. */
+class Settings(
+    val team: String? = null, val stage: String = "", val flags: Map<String, String> = emptyMap(), val arena: Boolean = false, val useTeamIgnores: Boolean = false,
+    val hpFloor: Int? = null, val speed: String? = null,
+)
+
+/**
+ * The step of the user: another wave ([next]) or still this one. [flags] null keeps the flags of this wave (a next wave then has none).
+ * [defender]: the name that the user READ on the screen; it goes with a new frame. [iconRead]: the label of the enemy icon that the user read.
+ */
+class WaveStep(val next: Boolean, val flags: Map<String, String>? = null, val iconRead: String? = null, val defender: String? = null)
+
+/**
+ * The client of the PC service (bridge/PROTOCOL.md). Each function is one call. It returns a checked answer or throws a [Fault].
+ * It never sends a request twice. `stopped` is asked while the call waits: true cuts the call.
+ * Call it from a worker thread, one call at a time.
+ */
+class Bridge(private val server: Server, private val limits: Limits = Limits()) {
+    @Volatile private var session = ""
+
+    fun start(s: Settings, stopped: () -> Boolean = NEVER): Started {
+        val fields = linkedMapOf<String, Any?>("mode" to "preview", "stage" to s.stage, "flags" to s.flags, "arena" to s.arena, "use_team_ignores" to s.useTeamIgnores)
+        s.team?.let { fields["team"] = it }
+        s.hpFloor?.let { fields["hp_floor"] = it }
+        s.speed?.let { fields["speed"] = it }
+        return post("session/start", fields, limits.session, stopped, read = Answers::started).also { session = it.session }
+    }
+
+    fun stop() = post("session/stop", mapOf("session" to session), limits.session, NEVER) { }
+
+    fun wave(step: WaveStep, mode: String, frame: Frame?, stopped: () -> Boolean = NEVER): Stepped {
+        val fields = linkedMapOf<String, Any?>("session" to session, "step" to if (step.next) "next" else "same", "mode" to mode)
+        step.flags?.let { fields["flags"] = it }
+        step.iconRead?.let { fields["icon_read"] = it }
+        step.defender?.let { fields["defender"] = it }
+        frame?.let { fields["device"] = device(it) }
+        return post("session/wave", fields, limits.session, stopped, listOfNotNull(frame), Answers::stepped)
+    }
+
+    /** A plan on new [frames], or the wish of the service for more frames. Exactly one of the two is not null. */
+    fun plan(frames: List<Frame>, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> = plan(mapOf("session" to session, "device" to device(frames.last())), frames, null, stopped)
+
+    /** A plan on the frame [named] that the service has. [exclude]: the plans that the user refused on this board. */
+    fun plan(named: String, device: Device, exclude: List<String>, stopped: () -> Boolean = NEVER): Pair<Plan?, Need?> {
+        val fields = linkedMapOf<String, Any?>("session" to session, "device" to device(device), "frame" to named)
+        if (exclude.isNotEmpty()) fields["exclude"] = exclude
+        return plan(fields, emptyList(), named, stopped)
+    }
+
+    private fun plan(fields: Map<String, Any?>, frames: List<Frame>, named: String?, stopped: () -> Boolean): Pair<Plan?, Need?> =
+        post("plan", fields, limits.plan, stopped, frames) { a ->
+            val need = Answers.need(a)
+            (if (need == null) Answers.plan(a, named) else null) to need
+        }
+
+    fun ticket(plan: String, stopped: () -> Boolean = NEVER): String =
+        post("ticket", mapOf("session" to session, "plan" to plan), limits.ticket, stopped) { it.text("ticket").ifBlank { throw Broken("`ticket` is empty") } }
+
+    /** Returns only for `go: true`. */
+    fun confirm(plan: String, ticket: String, frame: Frame, capturedMsAgo: Long, stopped: () -> Boolean = NEVER): Go {
+        val fields = mapOf("session" to session, "plan" to plan, "ticket" to ticket, "device" to device(frame), "captured_ms_ago" to capturedMsAgo)
+        return post("confirm", fields, limits.confirm, stopped, listOf(frame), Answers::go)
+    }
+
+    /** [touch]: `sent`, `not_sent` (no event was injected; no frame) or `uncertain`. */
+    fun result(plan: String, touch: String, downToUpMs: Long?, frame: Frame?, stopped: () -> Boolean = NEVER): Judged {
+        val fields = linkedMapOf<String, Any?>("session" to session, "plan" to plan, "touch" to touch)
+        downToUpMs?.let { fields["down_to_up_ms"] = it }
+        return post("result", fields, limits.result, stopped, listOfNotNull(frame), Answers::judged)
+    }
+
+    private fun device(f: Frame) = device(f.device)
+
+    private fun device(d: Device) = mapOf("awake" to d.awake, "game_foreground" to d.gameForeground, "display" to d.display)
+
+    /**
+     * One request. The exchange runs on its own thread, and this thread waits for it with a limit for the WHOLE call: the time-outs of the platform count for each read only, and a write has none.
+     * After the limit the connection is cut and nobody looks at the exchange again: an answer that comes later has no reader.
+     */
+    private fun <T> post(call: String, fields: Map<String, Any?>, limit: Int, stopped: () -> Boolean, frames: List<Frame> = emptyList(), read: (Fields) -> T): T {
+        val line = (Json.write(if (frames.isEmpty()) fields else fields + ("frames" to frames.map { it.bytes.size })) + "\n").toByteArray()
+        if (line.size > MAX_JSON) throw Fault(Fault.Kind.REJECTED, "too_long", "The text of the request is too long")
+        val exchange = Exchange(call, listOf(line) + frames.map { it.bytes }, limits.connect + limit)
+        val task = FutureTask { exchange.run() }
+        val until = System.nanoTime() + (limits.connect + limit) * 1_000_000L
+        thread(isDaemon = true, name = "bridge $call") { task.run() }
+        try {
+            while (true) {
+                if (stopped()) throw Fault(Fault.Kind.STOPPED, "stopped", "Stopped")
+                val left = until - System.nanoTime()
+                if (left <= 0) throw silent(call)
+                try {
+                    return answer(task.get(minOf(left, POLL_NS), TimeUnit.NANOSECONDS), read)
+                } catch (_: TimeoutException) {
+                    // still waiting
+                }
+            }
+        } catch (e: ExecutionException) {
+            if (e.cause is Broken) throw broken(e.cause!!.message)
+            if (e.cause is SocketTimeoutException) throw silent(call) // no connection in time
+            throw Fault(Fault.Kind.LOST, "no_connection", "No connection to the PC ($call)")
+        } finally {
+            if (!task.isDone) exchange.cut()
+        }
+    }
+
+    private fun silent(call: String) = Fault(Fault.Kind.LOST, "timeout", "The PC does not answer ($call)")
+
+    private fun broken(why: String?) = Fault(Fault.Kind.LOST, "broken_answer", "The answer of the PC is not valid: $why")
+
+    private fun <T> answer(reply: Reply, read: (Fields) -> T): T {
+        try {
+            if (reply.status == 401) throw Fault(Fault.Kind.REJECTED, "token", "The PC refuses the token")
+            val text = try {
+                Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(reply.body)).toString()
+            } catch (_: CharacterCodingException) {
+                throw Broken("no UTF-8")
+            }
+            val a = Fields.of(Json.parse(text), "answer")
+            if (reply.status != 200) {
+                val said = short(a.textOrNull("error") ?: "status ${reply.status}")
+                throw if (reply.status in 400..499) Fault(Fault.Kind.REJECTED, "status_${reply.status}", said) else Fault(Fault.Kind.LOST, "status_${reply.status}", said)
+            }
+            a.fieldsOrNull("refused")?.let { r ->
+                throw Fault(Fault.Kind.REFUSED, r.text("code"), short(r.text("text")), r.text("again"), r.texts("cells").map(Cell::of))
+            }
+            return read(a)
+        } catch (e: Broken) {
+            throw broken(e.message)
+        }
+    }
+
+    private class Reply(val status: Int, val body: ByteArray)
+
+    private inner class Exchange(private val call: String, private val parts: List<ByteArray>, private val limit: Int) {
+        @Volatile private var connection: HttpURLConnection? = null
+        @Volatile private var cut = false
+
+        /** On its own thread: when the head of the answer came and the body stops, `disconnect` waits behind the reader (seen on the JVM). Nobody reads the exchange after this. */
+        fun cut() {
+            cut = true
+            thread(isDaemon = true, name = "bridge cut") { connection?.disconnect() }.join(CUT_MS)
+        }
+
+        fun run(): Reply {
+            val c = URL("http", server.host, server.port, "/v1/$call").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+            connection = c
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.useCaches = false
+            c.instanceFollowRedirects = false
+            c.connectTimeout = limits.connect
+            c.readTimeout = 2 * limit // for each read; `post` counts the whole call and cuts first
+            c.setRequestProperty("X-Bridge-Token", server.token)
+            c.setRequestProperty("Content-Type", "application/octet-stream")
+            c.setFixedLengthStreamingMode(parts.sumOf { it.size.toLong() }) // also: the platform cannot send such a request a second time by itself
+            c.connect()
+            if (cut) throw IOException("cut")
+            c.outputStream.use { out -> parts.forEach(out::write) }
+            val status = c.responseCode
+            val stream = (if (status < 400) c.inputStream else c.errorStream) ?: return Reply(status, ByteArray(0)) // the JVM keeps the body of a 401
+            val body = stream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val part = ByteArray(16_384)
+                while (true) {
+                    val n = input.read(part)
+                    if (n < 0) break
+                    out.write(part, 0, n)
+                    if (out.size() > MAX_ANSWER) {
+                        c.disconnect()
+                        throw Broken("it is too long")
+                    }
+                }
+                out.toByteArray()
+            }
+            if (c.contentLengthLong != body.size.toLong()) throw Broken("it is not complete")
+            return Reply(status, body)
+        }
+    }
+
+    private companion object {
+        val NEVER = { false }
+        const val MAX_JSON = 16_384
+        const val MAX_ANSWER = 1_000_000
+        const val POLL_NS = 50_000_000L
+        const val CUT_MS = 500L
+        const val MAX_TEXT = 300
+        const val FOR_APP = "In the app: "
+
+        /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */
+        fun short(text: String): String {
+            val all = text.trim()
+            if (all.length <= MAX_TEXT) return all
+            val at = all.indexOf(FOR_APP)
+            return (if (at < 0) all else all.substring(at) + " " + all.take(at)).take(MAX_TEXT - 1) + "…"
+        }
+    }
+}

@@ -72,6 +72,11 @@ same node run that inspect() makes, so a gate and the solver cannot disagree. A 
 per-pixel user answer (the rule is on record; the policy can ask for an answer again: user_answer_needed). PreTouch._badges still refuses: any other mark on
 the same cell (a state kind of state_kinds.py, a mark of marks.py, a reader flag), a badge whose colour is not read with confidence (named with its two candidate
 colours), a plan whose colour at the cell differs, and a change of the set of badge cells between two captures of the same gate (preflight and veto).
+
+Work order 116: a board with a cell hidden by FOG (迷霧 / 霧化, kind fogged), with a 淨化印記 mark (kind purify_mark) or with a darkened board (a story dialog, a fade, a
+page that is no board) is refused by name in PreTouch, on every capture and before any other rule. No saved user answer, plan line, route or named overlay opens it. The
+owner decided on 2026-12-22 that the tools stop on ANY fog; the rule of the mark is not proven by a live wave. Two readers look: state_kinds.blocked_cells (this frame)
+and the labels of the node reader (Fog, PurifyMark, Dim); one of them is enough to refuse.
 """
 import re
 import sys
@@ -99,6 +104,11 @@ POSITION_SHIELD_MAX = 0.35   # work order 107: the glass-shield rim score (state
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
                  '(the skill of the wave that names them, for example 符石轉光: at the end of the turn every rune of the same kind as the runes at the marked positions becomes Light) '
                  'is a plan note, not a solver constraint')
+BLOCK_LABELS = {'Fog': 'fogged', 'PurifyMark': 'purify_mark', 'Dim': 'dark'}   # work order 116: the labels of phone/autospin.js (STOP_KINDS) that no rule may explain
+BLOCK_REASONS = {
+    'fogged': 'fog (迷霧 / 霧化) hides the rune, so its colour is not known; the tools stop on any fog (owner decision 2026-12-22)',
+    'purify_mark': 'a rune with the 淨化印記 mark; no plan until a live wave shows the rule of the mark',
+    'dark': 'the board is darkened (a story dialog, a fade or a page that is no board), so no rune is read; capture again when the board is clear'}
 ASK_KIND = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame and let the user answer with the state {state} '
             'and its handling (one answer for any cell names the kind), then plan again.')
 ASK = ('Run phone/tools/ask_user.py RUN {cells} --image FRAME.png on this frame, let the user answer on the '
@@ -445,6 +455,7 @@ class PreTouch:
     def known_marks(self, frame, cells):
         """Drop the cells explained by a GO tag or a Pandora skull; raise Refused if the plan does not fit them."""
         import marks
+        self._refuse_blocked({(x, y): BLOCK_LABELS[label] for x, y, label in cells if label in BLOCK_LABELS})   # work order 116: the node reader names it
         found = marks.analyse(frame)
         seen = self._recognise(frame)
         self._flagged = cells
@@ -1432,9 +1443,19 @@ class PreTouch:
         if planned is not None and planned != marks.LETTERS[seen]:
             raise Refused(f'The plan has {planned} at {cell} but the rune under the mark is {seen}. No touch.')
 
+    def _refuse_blocked(self, cells):
+        """Work order 116: raise Refused when CELLS {(x, y): 'fogged' | 'purify_mark' | 'dark'} is not empty. Nothing opens such a board."""
+        for kind in ('dark', 'fogged', 'purify_mark'):
+            where = sorted((c for c, k in cells.items() if k == kind), key=lambda c: (c[1], c[0]))
+            if where:
+                named = 'the board' if kind == 'dark' else ' '.join(f'{x},{y}' for x, y in where)
+                raise Refused(f'Rune state {kind} at {named}: {BLOCK_REASONS[kind]}. No touch.' + ('' if kind == 'dark' else ' HAND: the commander looks at the frame.'))
+
     def _board_state(self, frame):
         """Work order 89 (item 7): a board state that the gate NAMES and refuses (the hand-off is one line). Nothing here opens a move."""
         import marks
+        import state_kinds
+        self._refuse_blocked(state_kinds.blocked_cells(frame))   # work order 116: fog and the 淨化印記 mark
         if marks.find_bloodbath(frame):
             shares = marks.bloodbath_shares(frame)
             raise Refused(f'Board state 血浴地型 (bloodbath overlay): a dim red tint on {sum(s >= marks.BLOODBATH_CELL for s in shares)} of 30 cells hides the rune colours and the reader '

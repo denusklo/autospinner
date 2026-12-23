@@ -844,7 +844,8 @@ const cellUnknown = c => c.dist > (c.edgeNoClear ? MAX_EDGE_HAZARD_DIST : c.bria
 const distStr = c => c.edgeNoClear ? c.dist.toFixed(4) : c.briar ? c.dist.toFixed(1) : c.dist.toFixed(0);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const cellLabel = c => c.hurricane ? 'Hurricane'
+const cellLabel = c => c.stopKind ? STOP_KINDS[c.stopKind].label   // work order 116: a cell that no plan may use (fog, 淨化印記, a dark board)
+  : c.hurricane ? 'Hurricane'
   : c.badgeRefused ? 'Badge?' + c.badgeRefused.map(t => TYPE_NAMES[t]).join('/')   // (no candidates: `Badge?`)   // work order 85: an eye badge whose colour is not read with confidence: kind and the two candidates
   : (c.unknownBase ? 'Shock?' : TYPE_NAMES[c.type] + (c.electric ? '^' : '') + (c.iced ? '~' : '') + (c.frozen ? '#' : '') + (c.noSolvable ? '%' : '') + (c.edgeNoClear ? '$' : '') + (c.shield ? '+' : '') + (c.curse ? '&' : '') + (c.briar ? '!' : '')) + (c.thorn ? '*' : '') + (c.go ? '@' : '');
 
@@ -974,13 +975,110 @@ function hurricaneOverlayStats(img, cx, cy) {
   return { grayPct: gray / n, saturatedPct: saturated / n };
 }
 
+// ---------- work order 116: cells that stop every plan ----------
+// Three looks that the colour signatures cannot read. The reader gives them a name of their own (never a colour), the frame modes stop on them BEFORE --mark-cells, and a live run stops
+// after the board settled. phone/tools/state_kinds.py has the same tests for `fogged` and `purify_mark` with the same limits (test_wo116_kinds.py compares the numbers).
+// All limits: measured on the 23,943 recorded full-size frames of phone/screenshots (table in the report of work order 116).
+//   Fog         迷霧 / 霧化: a grey cloud over the whole cell. Inner square: neutral grey, no saturated and no dark pixel; the border of the cell is grey too. 872 fog cells (emulator
+//               迷霧, phone row fog of 撒達, phone enota9): grey 0.88 to 1.00, border 0.61 to 0.99, mean value 139 to 159 (no other cell of a lit board passes the grey tests with a border above 0.30). A hurricane (whirl in a whole column) passes the grey tests on 23 of
+//               50 recorded cells but is darker (mean value 106 to 120), so it stays `Hurricane`. Before: `Hurricane`, `Dark+` or, on one cell of the phone row, plain `Water`.
+//   PurifyMark  淨化印記: a pale coin with a gold rim at the top right of the rune (陰之氣 bosses). 63 cells of two phone waves: pale disc 0.79 to 0.87, gold rim 0.57 to 0.76; no other cell of a
+//               battle board has both above 0.6 and 0.4. Before: a plain `Light` (or `Fire` under a no-entry sign): the plan did not know the mark.
+//   Dim         the whole screen is darkened: a story dialog, the fade at the end of a turn, a menu page. At least DARK_BOARD.cells cells have (almost) no pixel above half brightness. No colour is read
+//               there: the dark pixels looked like thorn (`Wood*`, `Fire*`). The playable dimmed board of a buoy move (起動浮標) is brighter (0 such cells).
+const STOP_KINDS = {
+  fogged: { label: 'Fog', line: 'FOG_CELLS', text: 'hidden by fog: the rune is not visible; the tools stop on any fog (owner decision 2026-12-22)' },
+  purify_mark: { label: 'PurifyMark', line: 'PURIFY_CELLS', text: 'rune with the purify mark (state purify_mark): no plan until a live wave shows its rule' },
+  dark: { label: 'Dim', line: 'BOARD_DARK', text: 'the board is darkened (a story dialog, a fade or a page that is no board): no rune is read; capture again when the board is clear' },
+};
+const FOG = { grey: 0.80, border: 0.50, saturated: 0.05, dark: 0.02, value: 130 };
+const PURIFY = { pale: 0.60, gold: 0.40 };
+const DARK_BOARD = { value: 129, share: 0.05, cells: 15 };
+
+// Every second pixel of the 180x180 cell: the 90x90 cell of a 540x1170 frame. visit(x, y, r, g, b) with x, y in 0..89.
+function eachCellSample(img, cx, cy, visit) {
+  for (let y = 0; y < 90; y++) {
+    let i = img.off + ((cy - 90 + 2 * y) * img.w + cx - 90) * 4;
+    for (let x = 0; x < 90; x++, i += 8) visit(x, y, img.buf[i], img.buf[i + 1], img.buf[i + 2]);
+  }
+}
+
+function hasFog(img, cx, cy) {
+  let inner = 0, grey = 0, saturated = 0, dark = 0, value = 0, border = 0, borderGrey = 0;
+  eachCellSample(img, cx, cy, (x, y, r, g, b) => {
+    const hi = Math.max(r, g, b), spread = hi - Math.min(r, g, b), mean = (r + g + b) / 3;
+    const isGrey = spread < 28 && mean > 85 && mean < 230;
+    if (Math.abs(x - 45) <= 35 && Math.abs(y - 45) <= 35) {
+      inner++; value += hi;
+      if (isGrey) grey++;
+      if (spread > 80) saturated++;
+      if (mean < 40) dark++;
+    } else if (Math.abs(x - 45) > 36 || Math.abs(y - 45) > 36) {
+      border++;
+      if (isGrey) borderGrey++;
+    }
+  });
+  return grey / inner >= FOG.grey && borderGrey / border >= FOG.border && saturated / inner <= FOG.saturated && dark / inner <= FOG.dark && value / inner >= FOG.value;
+}
+
+function hasPurifyMark(img, cx, cy) {
+  let disc = 0, pale = 0, rim = 0, gold = 0;
+  eachCellSample(img, cx, cy, (x, y, r, g, b) => {
+    const d = Math.hypot(x - 75, y - 22);
+    if (d > 14) return;
+    const hi = Math.max(r, g, b), spread = hi - Math.min(r, g, b), s = hi ? 255 * spread / hi : 0;
+    if (d <= 9) { disc++; if (hi >= 185 && s <= 80) pale++; }
+    if (d >= 10) {
+      rim++;
+      const hue = !spread ? -1 : hi === r ? 60 * (g - b) / spread : hi === g ? 120 + 60 * (b - r) / spread : 240;   // degrees; only 20 to 72 matters
+      if (hue >= 20 && hue <= 72 && s >= 70 && hi >= 110) gold++;
+    }
+  });
+  return pale / disc >= PURIFY.pale && gold / rim >= PURIFY.gold;
+}
+
+function boardIsDark(img) {
+  let darkCells = 0;
+  for (const cy of ROWS) for (const cx of COLS) {
+    let n = 0, bright = 0;
+    eachCellSample(img, cx, cy, (x, y, r, g, b) => {
+      if (Math.abs(x - 45) > 35 || Math.abs(y - 45) > 35) return;
+      n++;
+      if (Math.max(r, g, b) > DARK_BOARD.value) bright++;
+    });
+    if (bright / n <= DARK_BOARD.share) darkCells++;
+  }
+  return darkCells >= DARK_BOARD.cells;
+}
+
+function applyStopKinds(img, cells) {
+  const isDark = boardIsDark(img);
+  for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 6; gx++) {
+    const kind = isDark ? 'dark' : hasFog(img, COLS[gx], ROWS[gy]) ? 'fogged' : hasPurifyMark(img, COLS[gx], ROWS[gy]) ? 'purify_mark' : null;
+    if (!kind) continue;
+    const { rgb, darkPct } = cells[gy][gx];
+    // dist 999 (unknown) on a dark board: waitForStableBoard waits for the dialog or the fade to go. Fog and the mark stay, so the board settles and the run stops with the reason.
+    cells[gy][gx] = { type: 0, thorn: false, electric: false, stopKind: kind, dist: kind === 'dark' ? 999 : 0, rgb, darkPct };
+  }
+}
+
+/** The log lines of the cells that stop every plan and the first of them, or null when the board has none. */
+function stopKindReport(cells) {
+  const found = {};
+  cells.forEach((row, gy) => row.forEach((c, gx) => { if (c.stopKind) (found[c.stopKind] = found[c.stopKind] || []).push(`${gx},${gy}`); }));
+  const kinds = Object.keys(STOP_KINDS).filter(kind => found[kind]);
+  if (!kinds.length) return null;
+  const where = kind => (kind === 'dark' ? 'yes' : found[kind].join(' '));
+  return { lines: kinds.map(kind => `[TOS] ${STOP_KINDS[kind].line}=${where(kind)} (${STOP_KINDS[kind].text})`), first: `${found[kinds[0]][0]}:${STOP_KINDS[kinds[0]].label}` };
+}
+
 function detectHurricaneColumns(img) {
   const columns = new Set();
   for (let gx = 0; gx < 6; gx++) {
     let hits = 0;
     for (let gy = 0; gy < 5; gy++) {
       const s = hurricaneOverlayStats(img, COLS[gx], ROWS[gy]);
-      if (s.grayPct > 0.20 && s.saturatedPct < 0.10) hits++;
+      if (s.grayPct > 0.20 && s.saturatedPct < 0.10 && !hasFog(img, COLS[gx], ROWS[gy])) hits++;   // work order 116: three fog cells in a column are no hurricane
     }
     if (hits >= 3) columns.add(gx);
   }
@@ -1665,6 +1763,7 @@ function readBoardFromScreen(quick = false, img = captureRaw()) {
     }
   }
   applyBadgeKind(img, cells, hurricaneColumns);
+  applyStopKinds(img, cells);
   if (process.argv.includes('--debug-briar')) {
     const debug = [];
     cells.forEach((row, gy) => row.forEach((c, gx) => {
@@ -2465,6 +2564,20 @@ async function mainSolve() {
     }
     turnCells = readBoardFromScreen(true, {buf, w:1080, h:2340, off:0});
     for (const line of badgeLines(turnCells)) console.log(line);   // work order 85: before every ABORT or answer of this mode, so a caller reads the kind
+    // Only with --inspect-cells --cell-rgb (freeze_live): the label and mean colour of every cell,
+    // so a caller can judge an enhanced rune that a single frame reads as an electric candidate.
+    const logCellRgb = () => {
+      if (!args.includes('--inspect-cells') || !args.includes('--cell-rgb')) return;
+      console.log('[TOS] CELL_RGB=' + turnCells.flat().map(k => `${cellLabel(k)}:${(k.rgb || []).map(Math.round).join('.')}:${cellUnknown(k) ? 1 : 0}`).join(','));
+    };
+    // Work order 116: fog, 淨化印記 or a dark board stops here, before --mark-cells, so that no caller can put a colour on such a cell.
+    const stop = stopKindReport(turnCells);
+    if (stop) {
+      stop.lines.forEach(line => console.log(line));
+      logCellRgb();
+      console.log(`[TOS] ABORT=unknown-or-special ${stop.first}`);
+      return;
+    }
     // --mark-cells=x,y:c+x,y:c : turn.py found a known mark (marks.py) on these cells and read the rune colour under
     // it itself; the reader's own label there (Water^, Fire#, Wood+ ...) is a misreading of the mark.
     const markArg = args.find(s => s.startsWith('--mark-cells='));
@@ -2485,11 +2598,7 @@ async function mainSolve() {
     }
     for (const [y, row] of turnCells.entries()) for (const [x, c] of row.entries()) {
       if (!c.frozenMarked && !c.shieldMarked && (cellUnknown(c) || !TYPE_NAMES.includes(cellLabel(c)))) {   // work order 73: a frozen mark of turn.py is the one label with a `#`; work order 74: a shield mark has `+`
-        // Only with --inspect-cells --cell-rgb (freeze_live): the label and mean colour of every cell,
-        // so a caller can judge an enhanced rune that a single frame reads as an electric candidate.
-        if (args.includes('--inspect-cells') && args.includes('--cell-rgb')) {
-          console.log('[TOS] CELL_RGB=' + turnCells.flat().map(k => `${cellLabel(k)}:${(k.rgb || []).map(Math.round).join('.')}:${cellUnknown(k) ? 1 : 0}`).join(','));
-        }
+        logCellRgb();
         console.log(`[TOS] ABORT=unknown-or-special ${x},${y}:${cellLabel(c)}`);
         return;
       }
@@ -2514,7 +2623,7 @@ async function mainSolve() {
         const hurricane = detectHurricaneColumns(img);
         return Array.from({ length: 30 }, (_, k) => {
           const c = classifyBoardCell(img, k % 6, Math.floor(k / 6), 2, false, hurricane);
-          if (cellUnknown(c) || ['go','electric','iced','frozen','thorn','shield','curse','briar','hurricane','noSolvable','edgeNoClear'].some(key => c[key])) {
+          if (cellUnknown(c) || hasFog(img, COLS[k % 6], ROWS[Math.floor(k / 6)]) || hasPurifyMark(img, COLS[k % 6], ROWS[Math.floor(k / 6)]) || ['go','electric','iced','frozen','thorn','shield','curse','briar','hurricane','noSolvable','edgeNoClear'].some(key => c[key])) {
             throw Error(`Uncertain or modified puzzle cell ${k % 6},${Math.floor(k / 6)} (no touch)`);
           }
           return c.type;
@@ -2546,6 +2655,14 @@ async function mainSolve() {
 
     const cells = turnCells ?? (boardFile ? readBoardFromFile(boardFile)
       : await waitForStableBoard(30000, !!argValue('--shock-bases')));
+    // Work order 116: a live board with fog or 淨化印記 settles (the names do not flicker), is printed and stops; --check ends here too.
+    const liveStop = turnCells || boardFile ? null : stopKindReport(cells);
+    if (liveStop) {
+      logBoard('BOARD — DETECTED', cells.map(row => row.map(cellLabel)), 'BOARD_ROW');
+      liveStop.lines.forEach(line => console.log(line));
+      console.log(`[TOS] ABORT=unknown-or-special ${liveStop.first}`);
+      return;
+    }
 
     // --shock-bases override: bright shocks (esp. Light) defeat pixel base
     // detection. Supply the base elements for the detected electric

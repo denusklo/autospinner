@@ -102,7 +102,7 @@ GREY_MATCH = (3, 6, 38, 42)   # a greyed template is cut to the icon (x0, y0, x1
 # five-dot shield is the superset that the live operator played (five_colour).
 SHIELD_DOTS = {'shield3': '', 'shield4': 'w,f,g,l', 'shield5_a': 'w,f,g,l', 'shield5_fx': 'w,f,g,l', 'shield5_white': 'w,f,g,l', 'shield5_red': 'w,f,g,l'}
 NEW_1214 = {
-    'swords_l': dict(rel='arena-1214b/b3/w1a.png', kind='first_no', param='l',
+    'swords_l': dict(rel='arena-1214b/b3/w1a.png', kind='first_no_colour', param='',   # work order 114 round 2: the colour is in the dialog text, not in the icon
                      why='arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead'),
     'burst_g': dict(rel='arena-1214b/b2/w1a.png', kind='accumulate', param='g', glyph_box=(0, 8, 26, 40), match_box=(0, 6, 26, 40),
                     why='arena-1214 b2 w1 (達貢): green burst with a counter 10 = 【木符石護盾 10 粒】; --clear-all=g twice (counter 10 to 2, then dead)'),
@@ -322,7 +322,7 @@ TEST_FRAMES = {
 }
 # Work order 86: the battles of arena-1214 (another capture of the same wave than the template where there is one). name -> (frame, label, ignored)
 TEST_FRAMES_86 = {
-    'w86_swords_l': ('arena-1214b/b3/w1.png', 'first_no:l', ()),
+    'w86_swords_l': ('arena-1214b/b3/w1.png', 'first_no_colour', ()),
     'w86_burst_g': ('arena-1214b/b2/w1b.png', 'accumulate:g', ()),
     'w86_star_l': ('arena-1214b/b3/w2c.png', 'accumulate:l', ()),
     'w86_shield5': ('arena-1214b/b3/w3b.png', 'five_colour', ()),

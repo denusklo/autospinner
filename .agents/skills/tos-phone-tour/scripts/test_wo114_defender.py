@@ -31,11 +31,42 @@ def library():
     return {e['id']: e for e in json.loads((defender.FIXTURES / 'library.json').read_text(encoding='utf-8'))['entries']}
 
 
-def recolour(image, shift):
-    """The slot strip with every hue turned by SHIFT (a look-alike with other colours)."""
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    hsv[..., 0] = (hsv[..., 0].astype(int) + shift) % 180
-    return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+def slot_rows(image, dy=0):
+    """(top, bottom, left, right) of the slot window WITH its context (what the matcher looks at), below the red `CD` label: the label is not in it. DY: the second icon."""
+    x, _ = defender.locate_cd(image)
+    pad = defender.MARGIN + defender.SHIFT
+    left = max(0, x + defender.SLOT_LEFT - pad)
+    top = defender.SLOT_TOP if not dy else defender.SLOT_TOP + dy - pad
+    return top, defender.SLOT_TOP + dy + defender.SLOT_H + pad, left, left + defender.SLOT_W + 2 * pad
+
+
+def in_slot(image, change, part=None, dy=0):
+    """A copy of IMAGE in which ONLY the slot window changed (review 114 round 2: a change of the whole strip also hit the red `CD` label, so the label was not found and every negative test
+    said `no single CD label`, whatever the checks did). PART = (row0, row1, col0, col1) relative to the slot cuts the change down to a part of the icon (one dot of a shield)."""
+    out = image.copy()
+    top, bottom, left, right = slot_rows(image, dy)
+    x, _ = defender.locate_cd(image)
+    if part:
+        top, bottom, left, right = defender.SLOT_TOP + part[0], defender.SLOT_TOP + part[1], x + defender.SLOT_LEFT + part[2], x + defender.SLOT_LEFT + part[3]
+    out[top:bottom, left:right] = change(out[top:bottom, left:right])
+    assert defender.locate_cd(out)[0] == x and np.array_equal(out[:defender.SLOT_TOP], image[:defender.SLOT_TOP]), 'the label must stay as it was'
+    return out
+
+
+def hue_shift(shift):
+    def change(piece):
+        hsv = cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)
+        hsv[..., 0] = (hsv[..., 0].astype(int) + shift) % 180
+        return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    return change
+
+
+def gain(factor):
+    return lambda piece: np.clip(piece.astype(np.float32) * factor, 0, 255).astype(np.uint8)
+
+
+def blur(sigma):
+    return lambda piece: cv2.GaussianBlur(piece, (0, 0), sigma)
 
 
 class NewIcons(unittest.TestCase):
@@ -59,16 +90,68 @@ class NewIcons(unittest.TestCase):
         self.assertEqual((r.kind, r.ignored, r.stop), ('puzzle', ('puzzle:proven',), True))   # still a stop: the profile relaxes it only with --use-team-ignores (team_profile.relax)
 
     def test_a_bright_plate_of_the_same_shape_is_not_the_greyed_one(self):
-        """Negative: the greyed template needs a DIM icon box (the game says that the team ignores the skill). The same strip made bright must not carry the proven sign."""
-        image = frame('w114_shape_grey_b').astype(np.float32)
-        bright = np.clip(image * 2.2 + 40, 0, 255).astype(np.uint8)
-        r = defender.read(bright)
-        self.assertNotEqual(r.ignored, ('puzzle:proven',), r.line())
+        """Negative (the grey check): the greyed template needs a DIM icon box (the game says that the team ignores the skill). ONLY the slot of the same strip is made bright (the label stays): it
+        must not carry the proven sign. With the grey check off the same picture is named `puzzle:proven` (so the check, nothing else, is what refuses it)."""
+        image = frame('w114_shape_grey_b')
+        for factor in (1.3, 1.6, 2.2):
+            bright = in_slot(image, gain(factor))
+            r = defender.read(bright)
+            self.assertNotEqual(r.ignored, ('puzzle:proven',), (factor, r.line()))
+            self.assertEqual(r.kind, 'unknown', (factor, r.line()))
+            self.assertNotIn('no single CD label', r.why)
+            with unittest.mock.patch.object(defender, 'GREY_V', 255), unittest.mock.patch.object(defender, 'GREY_VIVID', 1.0):
+                self.assertEqual(defender.read(bright).ignored, ('puzzle:proven',), factor)   # mutation: the grey check off names it
+        self.assertEqual(defender.read(in_slot(image, gain(1.0))).ignored, ('puzzle:proven',))    # the untouched slot is still the greyed plate
 
     def test_a_look_alike_with_other_colours_is_not_named(self):
-        for name in ('w114_disguise', 'w114_leaf', 'w114_burst_g', 'w114_star_l', 'w114_cross_move_time'):
-            r = defender.read(recolour(frame(name), 60))
+        """Negative (the colour check): ONLY the slot gets other hues. The templates without a glyph box (the digit marker, the swords, the disguise orb) are refused by the colour check alone;
+        with COLOUR_MIN = 0 the same pictures are named."""
+        for name, shift, label in (('w114_combo8', 60, 'combo_floor:8'), ('w114_swords_dark', 60, 'first_no_colour'), ('w114_swords_light', 90, 'first_no_colour'), ('w114_disguise', 20, 'disguise')):
+            image = in_slot(frame(name), hue_shift(shift))
+            r = defender.read(image)
             self.assertEqual(r.kind, 'unknown', (name, r.line()))
+            self.assertNotIn('no single CD label', r.why, (name, r.line()))   # the label was found: it is the icon that was refused
+            self.assertIn('not its colours', r.why, (name, r.line()))
+            with unittest.mock.patch.object(defender, 'COLOUR_MIN', 0.0):
+                self.assertEqual(defender.read(image).label, label, name)   # mutation: the colour check off
+
+    def test_a_shield_or_plate_with_one_part_of_another_colour_is_not_named(self):
+        """Negative (the glyph check): the upper left part of the icon (one dot, a leaf, a ray) gets another hue, the rest stays. The colour share is still high, so ONLY the glyph check
+        refuses it; with GLYPH_MIN = 0 the same pictures are named."""
+        part = (6, 20, 6, 20)
+        for name, label in (('w86_shield5', 'five_colour'), ('w114_leaf', 'clear_all:g'), ('w114_burst_g', 'accumulate:g'), ('w114_star_l', 'accumulate:l')):   # not the gold cross: its older template `cross` stands in (StandIn) and the kind is a stop with no flag anyway
+            image = in_slot(frame(name), hue_shift(60), part)
+            r = defender.read(image)
+            self.assertEqual(r.kind, 'unknown', (name, r.line()))
+            self.assertIn('not its glyph', r.why, (name, r.line()))
+            with unittest.mock.patch.object(defender, 'COLOUR_MIN', 0.0):
+                self.assertEqual(defender.read(image).kind, 'unknown', name)       # the colour check alone does not catch it
+            with unittest.mock.patch.object(defender, 'GLYPH_MIN', 0.0):
+                self.assertEqual(defender.read(image).label, label, name)           # mutation: the glyph check off
+
+    def test_a_blurred_icon_below_the_accept_score_is_not_named(self):
+        """Negative (ACCEPT): ONLY the slot is blurred; the shape score falls between 0.40 and 0.60. With ACCEPT = 0.40 the pictures are named."""
+        for name, sigma, label in (('w114_swords_fire', 1.0, 'first_no_colour'), ('w114_star_l', 2.0, 'accumulate:l')):
+            image = in_slot(frame(name), blur(sigma))
+            r = defender.read(image)
+            self.assertEqual(r.kind, 'unknown', (name, r.line()))
+            self.assertTrue(defender.ACCEPT - 0.2 <= r.score < defender.ACCEPT, (name, r.line()))
+            with unittest.mock.patch.object(defender, 'ACCEPT', 0.40):
+                self.assertEqual(defender.read(image).label, label, name)   # mutation: ACCEPT lowered
+
+    def test_two_templates_of_different_kinds_that_both_fit_are_too_close_to_name(self):
+        """Negative (RIVAL): a second template of ANOTHER kind that is the same picture. The reading is `unknown`; with RIVAL = 0 the first one is named."""
+        lib = defender.library()
+        source = next(t for t in lib if t[0] == 'disguise')
+        clone = dict(source[1], kind='sticky', id='clone')
+        extra = ('clone', clone, source[2], source[3])
+        image = frame('w114_disguise')
+        with unittest.mock.patch.object(defender, '_LIBRARY', lib + [extra]):
+            r = defender.read(image)
+            self.assertEqual(r.kind, 'unknown', r.line())
+            self.assertIn('too close', r.why)
+            with unittest.mock.patch.object(defender, 'RIVAL', 0.0):
+                self.assertIn(defender.read(image).kind, ('disguise', 'sticky'))   # mutation: the rival check off names one of them
 
     def test_an_unknown_icon_is_not_named(self):
         """Negative: the strips of icons that no template names stay unknown (the swords of 鐵拐李's wave under an effect), and a strip with the slot erased is no icon at all."""
@@ -79,6 +162,27 @@ class NewIcons(unittest.TestCase):
         left, top = x + defender.SLOT_LEFT, defender.SLOT_TOP
         blank[top:top + defender.SLOT_H + 30, left:left + defender.SLOT_W] = 45
         self.assertNotEqual(defender.read(blank).kind, 'disguise')
+
+
+class StandIn(unittest.TestCase):
+    """Review 114 round 2 (Low): when the best SHAPE fails the colour or glyph check, a template of the same kind and parameter that passes may stand in; a template of another kind never does."""
+
+    def rows(self, other_kind):
+        lib = library()
+        best = dict(lib['cross_c'], glyph_mask=None)
+        same = dict(lib['cross'])
+        other = dict(lib['flame'])
+        return [(0.80, 1.0, 'cross_c', best, None, 0.5, 0.80), (0.70, 1.0, 'flame' if other_kind else 'cross', other if other_kind else same, None, 1.0, 0.70)]
+
+    def test_the_same_kind_stands_in_and_another_kind_does_not(self):
+        image = frame('w114_cross_move_time')
+        with unittest.mock.patch.object(defender, 'scores', return_value=self.rows(False)):
+            r = defender.read_slot(image)
+        self.assertEqual((r.kind, r.template), ('light_cross', 'cross'), r.line())
+        with unittest.mock.patch.object(defender, 'scores', return_value=self.rows(True)):
+            r = defender.read_slot(image)
+        self.assertEqual(r.kind, 'unknown', r.line())   # a clear-all flame must never be read because the cross failed its glyph check
+        self.assertNotEqual(r.template, 'flame')
 
 
 class FaintTemplate(unittest.TestCase):
@@ -138,7 +242,8 @@ class GoldCross(unittest.TestCase):
 
     def test_both_defenders_read_as_the_same_stop_with_no_flag(self):
         a, b = defender.read(frame('w114_cross_light_shield')), defender.read(frame('w114_cross_move_time'))
-        for r in (a, b):
+        c = defender.read(frame('w114_cross_light_shield_b'))   # 全消光盾 of a second day: the newer template cross_c wins on shape and fails its glyph check; the older `cross` passes (review 114, Low)
+        for r in (a, b, c):
             self.assertEqual((r.label, r.flags, r.stop), ('light_cross', (), True), r.line())
             self.assertIn('毛倡妓', r.why)
             self.assertIn('全消光盾', r.why)
@@ -172,6 +277,95 @@ class GoldCross(unittest.TestCase):
                             stage=dict(waves=[1, 2, 3, 4, 5]), wave_outline={})
         with self.assertRaisesRegex(turn.Stop, 'plan_handoff:defender_skill:light_cross: the gold cross is the icon of'):
             turn.defender_flags(a, frame('w114_cross_move_time'), {}, {}, None)
+
+
+class CrossedSwords(unittest.TestCase):
+    """Review 114 round 2 (High): the yellow crossed swords are ONE picture for three colours. The colour is in the dialog text (志村新八 Dark, 庸子 Fire, 真崎杏子 Light), not in the icon:
+    the icon names the KIND (`first_no_colour`), gives no flag and the tools stop. Before this round the picture read `first_no:l` with `--first-wave-no=l` on all three."""
+
+    STRIPS = (('w114_swords_dark', 'Dark'), ('w114_swords_fire', 'Fire'), ('w114_swords_light', 'Light'), ('w86_swords_l', 'Light'))
+
+    def test_the_same_picture_of_three_colours_reads_as_the_kind_with_no_colour_and_no_flag(self):
+        for name, colour in self.STRIPS:
+            r = defender.read(frame(name))
+            self.assertEqual((r.label, r.flags, r.stop), ('first_no_colour', (), True), (name, colour, r.line()))
+            self.assertNotIn('--first-wave-no', r.line().split(' flags:')[1].split('[')[0])
+            self.assertIn('dialog text', r.why)
+            self.assertEqual(defender.merge_flags([], r), [])   # nothing is added to a plan
+
+    def test_no_library_template_names_a_colour_for_the_swords(self):
+        swords = [e for e in library().values() if e['id'].startswith('swords')]
+        self.assertTrue(swords)
+        for e in swords:
+            self.assertEqual((e['kind'], e['param']), ('first_no_colour', ''), e['id'])
+        self.assertIn('first_no_colour', defender.KINDS_STOP)
+
+    def test_the_tool_stops_before_any_touch_and_names_the_dialog_as_the_way_on(self):
+        import turn
+        for name, colour in self.STRIPS:
+            a = SimpleNamespace(wave=1, team=None, use_team_ignores=False, defender_pending=None, flags=[], move_time=None, time_cut_ms=None, wave_move_time=None,
+                                stage=dict(waves=[1, 2, 3, 4, 5]), wave_outline={})
+            with self.assertRaisesRegex(turn.Stop, r'plan_handoff:defender_skill:first_no_colour: .*colour is in the dialog text'):
+                turn.defender_flags(a, frame(name), {}, {}, None)
+            self.assertEqual(a.flags, [], name)
+
+    def test_the_list_points_the_icon_to_the_first_no_rule_and_the_text_gives_the_colour(self):
+        self.assertEqual([e['key'] for e in dl.by_icon('first_no_colour')], ['first-no-colour'])
+        # the three dialogs of the three defenders (the OCR text of the recorded dialogs, the colour glyph of each): the colour comes from the text
+        for colour, letter in (('暗', 'd'), ('火', 'f'), ('光', 'l')):
+            body = f'首批消除{colour}屬性的連擊(Combo)及對敵人發動攻擊，敵人會回復相等於該回合召喚師所造成傷害的血量及反擊自身100%攻擊傷害。'
+            self.assertEqual(dl.DialogReading(True, 'unlisted', '某某', body).colours, letter)
+
+    def test_a_crest_of_another_colour_is_never_named_with_the_colour_of_a_template(self):
+        """The crests (the colour IS in the picture: a coloured disc): ONLY the slot is turned to other hues; the label never reads another colour (a hue shift of 10 is inside the tolerance)."""
+        for name, dy in (('crest_f', 0), ('crest_g', 0), ('sat_crest_d', 0), ('w86_convert_crest', defender.SLOT2_DY), ('w114_convert_light', defender.SLOT2_DY), ('w86_shock_crest', defender.SLOT2_DY)):
+            image = cv2.imread(str(FRAMES / f'{name}.png'))
+            base = defender.read(image).label
+            colour = [p for p in base.split('+') if p.startswith('first_no:')]
+            self.assertEqual(len(colour), 1, base)
+            for shift in range(30, 151, 10):
+                got = defender.read(in_slot(image, hue_shift(shift), dy=dy)).label
+                self.assertFalse([p for p in got.split('+') if p.startswith('first_no:')], (name, shift, got))   # no colour is named at all
+
+
+class WhatTheIconShows(unittest.TestCase):
+    """The audit of review 114 round 2 (High): a flag may carry a colour or a number only when the icon SHOWS it in the part that the reader checks."""
+
+    COLOUR_KINDS = ('first_no', 'clear_all', 'accumulate', 'colour_shield')
+    SHOWS = {'first_no': 'the colour of the crest disc (hue check of the whole template)', 'clear_all': 'the flame, swirl or leaf (glyph box)', 'accumulate': 'the symbol of the burst or star (glyph box)',
+             'colour_shield': 'the dots (glyph box)'}
+
+    def test_every_template_with_a_colour_flag_checks_the_hue_of_what_shows_it(self):
+        for ident, e in library().items():
+            if e['kind'] not in self.COLOUR_KINDS or e.get('where') == 'side':
+                continue
+            self.assertTrue(e['param'], ident)
+            if e['kind'] in ('clear_all', 'accumulate', 'colour_shield'):
+                self.assertTrue(e.get('glyph_box'), (ident, self.SHOWS[e['kind']]))   # every part of the symbol must have the hue of the template
+            else:
+                self.assertIn(e['kind'], ('first_no',), ident)
+
+    def test_a_kind_whose_colour_is_not_in_the_icon_has_no_colour_parameter(self):
+        for ident, e in library().items():
+            if e['kind'] in ('first_no_colour', 'convert', 'light_cross', 'disguise', 'five_colour', 'sticky', 'shock', 'puzzle', 'start_end', 'time_cut'):
+                self.assertEqual(e['param'] if e['kind'] != 'puzzle' else '', '', (ident, e['kind']))
+        # a reading of such a kind carries no colour flag, whatever template made it
+        for name in ('w114_swords_dark', 'w114_cross_move_time', 'w114_disguise', 'w114_shield3_text', 'w114_convert_light'):
+            r = defender.read(frame(name))
+            self.assertFalse([f for f in r.flags if f.partition('=')[0] in ('--clear-all', '--first-wave-no') and r.kind != 'convert'], (name, r.line()))
+
+    def test_a_number_flag_is_read_by_the_digit_reader_from_the_marker(self):
+        for ident, e in library().items():
+            if e['kind'] in ('combo_floor', 'combo_exact'):
+                self.assertTrue(e.get('digit_box') and e.get('family'), ident)   # the number of the flag is the digit in the digit box, checked against the other digits of its family
+
+    def test_the_turn_counter_of_a_side_mark_and_the_counter_of_a_burst_carry_no_flag(self):
+        """The turn number of a side mark (`>=6 COM`, 5 turns left) and the counter of a burst or star (10 runes left) are NOT read; no flag uses them."""
+        for ident, e in library().items():
+            if e['kind'] == 'accumulate':
+                self.assertTrue(e.get('match_box'), ident)   # the counter is cut off the compared part
+        r = defender.read(frame('w114_star_l'))
+        self.assertEqual(r.flags, ('--clear-all=l',))
 
 
 class Convert(unittest.TestCase):

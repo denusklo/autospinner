@@ -15,8 +15,9 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
                   of its dots (Water, Fire, Wood / Fire, Wood, Light, Water = 四屬盾 / all five = 五屬盾) are read as INFORMATION (`Reading.dots`): not proven as the demand,
                   the tools never play a shield with fewer colours than the superset.
   clear_all       a plate with a flame, a water swirl, a leaf or a gold cross: clear every rune of that colour in the first batch -> --clear-all=f / w / g / l
-  first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d / w; the yellow crossed swords
-                  (a Light combo in the first batch heals the enemy and is countered, work order 86)  -> --first-wave-no=l
+  first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d / w / l (the colour is the colour of the crest)
+  first_no_colour the yellow crossed swords (a combo of ONE colour in the first batch heals the enemy and is countered, work order 86): the colour is in the dialog TEXT, not in the icon
+                  (志村新八 says Dark, 庸子 says Fire, 真崎杏子 says Light; the swords are yellow for all three) -> stop, no flag (work order 114 round 2): the tools never name the colour
   convert         an orb stack with a returning arrow: the enemy converts runes at the first turn (work order 86; the colour is NOT in the icon, work order 114) -> no flag (informational)
   sticky          a green splash: runes stick at random places, a touch on one ends the move (work order 86) -> stop (the cells are not read here: --stop-cell)
   shock           a grey stone with a lightning bolt: runes are shocked each turn (work order 86) -> stop (--dissolve-later C,R with --first-wave-no)
@@ -25,7 +26,8 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   start_end       a whirl: start and end cell; the GO and END marks on the board (marks.py, over three captures) give --start / --end   -> no flag here;
                   turn.py stops with plan_handoff:defender_skill:start_end_marks_not_seen when the board shows no GO and END (work order 80)
   time_cut        an hourglass with a red arrow: a shorter move time                -> stop (only turn.py --time-cut-ms N goes on)
-  disguise        a rainbow orb with a red cross (虛偽符石, 黑嘉嘉): the LOOK of the runes is false -> stop with its own reason (work order 114, issue #15)
+  disguise        a rainbow orb with a red cross (虛偽符石, 黑嘉嘉): the LOOK of the runes is false -> stop with its own reason (work order 114, issue #15); the same picture is also the first
+                  icon of wave 5 of the relic stage 淪喪於光芒 (sat-1212/relic), where nobody has read what the skill says (owner question): a stop with no flag there too
   light_cross     the gold cross in a dark plate: the icon of 全消光盾 AND of 毛倡妓, the same picture -> stop; the dialog text decides (work order 114)
   unknown         anything else, an icon that is covered by an effect or a number, a look-alike, no CD label -> stop
 
@@ -97,7 +99,7 @@ GREY_BOX = (8, 10, 34, 38)   # work order 86: the icon box of a slot picture (x0
 GREY_V = 30                  # ... the 90th percentile of the brightness in that box may be at most this much above the greyed template's (recorded: greyed 115-150, bright icons 220-250)
 GREY_ACCEPT = 0.75           # a greyed template is faint (its icon has little contrast), so it needs a better shape score than ACCEPT (recorded: other frames 0.18-0.42, the same icon on another backdrop 0.9+)
 GREY_VIVID = 0.06            # ... and the share of vivid pixels (saturation over 150, brightness over 120) at most this much above the template's
-KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock', 'disguise', 'light_cross')   # work order 80: start_end is no stop any more (the marks of the board decide)
+KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock', 'disguise', 'light_cross', 'first_no_colour')   # work order 80: start_end is no stop any more (the marks of the board decide)
 COLOURS = 'wfgldh'
 ALL_COLOURS = 'w,f,g,l,d'
 
@@ -433,8 +435,10 @@ def _plain_reading(entry, score, rival, ident):
         return Reading(kind, '', (), score, rival, ident, why='runes are shocked each turn: read the shocked cell and play --dissolve-later C,R with --first-wave-no X (turn.py --dissolve-later)')
     if kind == 'convert':
         return Reading(kind, param, (), score, rival, ident, why='the enemy converts runes at the first turn: no rule for the move (the colour is not in this icon: the second icon and the text say it)')
+    if kind == 'first_no_colour':
+        return Reading(kind, '', (), score, rival, ident, why='the crossed swords: a combo of ONE colour in the first batch heals the enemy and is countered, but the colour is in the dialog text, not in the icon (志村新八 Dark, 庸子 Fire, 真崎杏子 Light): read the dialog, then play with spin.sh and --first-wave-no=X')
     if kind == 'disguise':
-        return Reading(kind, '', (), score, rival, ident, why='虛偽符石: the LOOK of the runes is false (the true colour stays), so no plan on colours can be trusted: a cast (the list entry disguise-runes), not a plan')
+        return Reading(kind, '', (), score, rival, ident, why='the rainbow orb with a red cross = 虛偽符石 (黑嘉嘉): the LOOK of the runes is false (the true colour stays), so no plan on colours can be trusted: a cast (the list entry disguise-runes), not a plan (the same picture on wave 5 of the relic stage 淪喪於光芒 is not read yet: also a stop, no flag)')
     if kind == 'light_cross':
         return Reading(kind, '', (), score, rival, ident, why='the gold cross is the icon of 全消光盾 (clear all Light in the first batch) AND of 毛倡妓 (every Light rune cleared cuts the next move time): the picture cannot tell them apart, read the dialog text')
     return Reading(kind, '', (), score, rival, ident, why=entry.get('param', ''))
@@ -464,6 +468,12 @@ def read_slot(frame):
         return Reading('unknown', '', (), cd, 0.0, why='no single CD label' if cd < CD_MIN else 'two CD labels')
     ranked = scores(frame, x)
     best = ranked[0]
+    if best[0] >= ACCEPT and (best[1] < COLOUR_MIN or best[5] < GLYPH_MIN):
+        # round 2 (review 114, Low): a newer template of the SAME kind and parameter (cross_c) must not hide an older one that passes the checks (cross, on the 全消光盾 of arena-1217: the
+        # shape of cross_c is the better one but fails its glyph check). Only the same kind and parameter stands in: another kind never does.
+        same = (best[3]['kind'], best[3].get('param'))
+        stand_in = next((t for t in ranked[1:] if (t[3]['kind'], t[3].get('param')) == same and t[0] >= ACCEPT and t[1] >= COLOUR_MIN and t[5] >= GLYPH_MIN), None)
+        best = stand_in or best
     # work order 86: a rival is a template of ANOTHER kind that could be the icon too: its colours and its glyph (the dots) must hold. A look-alike whose dots
     # are not the frame's dots (a four-dot shield beside the five-dot one) is no rival.
     rival = next((t for t in ranked if (t[3]['kind'], t[3].get('param')) != (best[3]['kind'], best[3].get('param')) and t[1] >= COLOUR_MIN and t[5] >= GLYPH_MIN), None)

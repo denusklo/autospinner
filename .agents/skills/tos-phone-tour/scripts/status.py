@@ -8,7 +8,7 @@ judge_used=<n> (work order 79, only when n > 0): the turn used n PROVISIONAL jud
 review/provisional-use.jsonl; `python phone/tools/judge.py pending` lists the answers for the user to confirm, `judge.py flagged` the moves to look at after a `wrong`.
 
 defender=<kind> (work order 72, only on a battle screen): the skill icon next to the enemy (defender.py): none, combo_floor:N, combo_exact:N,
-colour_shield:d,l, five_colour, clear_all:f, first_no:g, convert, sticky, shock, lock:g, puzzle, start_end, time_cut, disguise, light_cross, unknown. `unknown` is never `none`: it is an icon
+colour_shield:d,l, five_colour, clear_all:f, first_no:g, first_no_colour (the crossed swords: a stop, the colour is in the dialog), convert, sticky, shock, lock:g, puzzle, start_end, time_cut, disguise, light_cross, unknown. `unknown` is never `none`: it is an icon
 that is covered by an effect or a number, not known, or a look-alike. Read the picture when it says puzzle, start_end, time_cut, sticky, shock, disguise, light_cross or unknown.
 
 Every field comes from an existing reader (turn.scan: HUD, HP, CD, wave counter, result, dialog; special_cells and marks:

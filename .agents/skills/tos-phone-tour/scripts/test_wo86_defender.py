@@ -37,7 +37,7 @@ class Readings(unittest.TestCase):
 
     def test_flags_and_stops(self):
         want = {
-            'w86_swords_l': (('--first-wave-no=l',), False),                 # the crossed swords: a Light combo in the first batch heals and counters
+            'w86_swords_l': ((), True),                                      # the crossed swords: a combo of ONE colour in the first batch heals and counters; the colour is in the dialog text, so no flag and a stop (work order 114 round 2)
             'w86_burst_g': (('--clear-all=g',), False),                      # 木符石護盾 10 粒: a counter rule, every move clears the colour
             'w86_star_l': (('--clear-all=l',), False),                       # 光符石護盾 10 粒
             'w86_shield5': (('--first-wave-have=w,f,g,l,d',), False),        # 五屬盾: five dots
@@ -181,7 +181,7 @@ class WholeFrames(unittest.TestCase):
 
     WANT = {
         'b2/w1a': 'accumulate:g', 'b2/w2a': 'shock+first_no:d', 'b2/w3a': 'clear_all:g', 'b2/w4a': 'five_colour', 'b2/w5a': 'start_end',
-        'b3/w1a': 'first_no:l', 'b3/w2a': 'accumulate:l', 'b3/w3a': 'convert+first_no:w@slot2', 'b3/w4a': 'five_colour', 'b3/w5a': 'combo_exact:6',
+        'b3/w1a': 'first_no_colour', 'b3/w2a': 'accumulate:l', 'b3/w3a': 'convert+first_no:w@slot2', 'b3/w4a': 'five_colour', 'b3/w5a': 'combo_exact:6',
         'b4/w1a': 'puzzle', 'b4/w2a': 'start_end', 'b4/w3a': 'five_colour', 'b4/w4a': 'combo_exact:6', 'b4/w5a': 'sticky',
         'b5/w1a': 'puzzle', 'b5/w2a': 'start_end', 'b5/w3a': 'five_colour', 'b5/w4a': 'combo_exact:6', 'b5/w5a': 'sticky',
     }

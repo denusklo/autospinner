@@ -145,7 +145,7 @@
  },
  "w86_swords_l": {
   "source": "arena-1214b/b3/w1.png",
-  "label": "first_no:l"
+  "label": "first_no_colour"
  },
  "w86_burst_g": {
   "source": "arena-1214b/b2/w1b.png",
@@ -270,5 +270,21 @@
  "w114_combo8": {
   "source": "arena-1215/b5/w6-e.png",
   "label": "combo_floor:8"
+ },
+ "w114_swords_dark": {
+  "source": "arena-1214c/b2/w3-e.png",
+  "label": "first_no_colour"
+ },
+ "w114_swords_fire": {
+  "source": "arena-1216/b1/w4t.png",
+  "label": "first_no_colour"
+ },
+ "w114_swords_light": {
+  "source": "arena-1214b/b3/w1-skill.png",
+  "label": "first_no_colour"
+ },
+ "w114_cross_light_shield_b": {
+  "source": "arena-1217/b4/w1t.png",
+  "label": "light_cross"
  }
 }

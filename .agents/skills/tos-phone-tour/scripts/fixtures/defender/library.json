@@ -790,10 +790,10 @@
   {
    "id": "swords_l",
    "file": "swords_l.png",
-   "kind": "first_no",
-   "param": "l",
+   "kind": "first_no_colour",
+   "param": "",
    "source": "arena-1214b/b3/w1a.png",
-   "why": "arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead"
+   "why": "arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead [work order 114 round 2: the colour is NOT in this icon. The same yellow crossed swords are 志村新八 (Dark, arena-1214c b2 w3 and w4), 庸子 (Fire, arena-1216 b1 w4) and 真崎杏子 (Light, arena-1214b b3 w1): the kind is first_no_colour, a stop with no flag; the dialog text names the colour]"
   },
   {
    "id": "burst_g",

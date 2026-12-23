@@ -70,6 +70,11 @@ STRIPS = {
     'w114_shield3_text': (A + 'b5/w1-e.png', 'five_colour', ()),
     'w114_orb_weathering': (A + 'b1/w5-e.png', 'none', ()),
     'w114_swords_unknown_dark': (A + 'b3/w1-e.png', 'unknown', ()),
+    # round 2 (review 114, High): the SAME crossed swords on three defenders of three colours; the dialog of each says the colour. Paths relative to phone/screenshots.
+    'w114_cross_light_shield_b': ('arena-1217/b4/w1t.png', 'light_cross', ()),   # 全消光盾 of a second day (公爵奈寶尼): cross_c wins on shape and fails its glyph check, `cross` passes
+    'w114_swords_dark': ('arena-1214c/b2/w3-e.png', 'first_no_colour', ()),     # 志村新八: 「首批消除暗屬性的連擊…」
+    'w114_swords_fire': ('arena-1216/b1/w4t.png', 'first_no_colour', ()),       # 庸子: 「首批消除火屬性的連擊…」
+    'w114_swords_light': ('arena-1214b/b3/w1-skill.png', 'first_no_colour', ()),  # 真崎杏子: 「首批消除光屬性的連擊…」
 }
 # one dialog per defender text: name -> (recorded frame, the key that it names or None)
 DIALOG_FRAMES = {name: (A + f'{b}/{w}-e.png', key) for name, b, w, key in [
@@ -131,6 +136,20 @@ def cut_templates(root):
     print(f'{len(kept)} templates')
 
 
+SWORDS_WHY = (' [work order 114 round 2: the colour is NOT in this icon. The same yellow crossed swords are 志村新八 (Dark, arena-1214c b2 w3 and w4), 庸子 (Fire, arena-1216 b1 w4) and 真崎杏子 (Light, '
+              'arena-1214b b3 w1): the kind is first_no_colour, a stop with no flag; the dialog text names the colour]')
+
+
+def relabel_library():
+    """Round 2 (review 114, High): the crossed swords name the KIND of the rule only (first_no_colour), never a colour. Idempotent; edits library.json in place (no recording needed)."""
+    data = load_library()
+    for e in data['entries']:
+        if e['id'] == 'swords_l' and e['kind'] != 'first_no_colour':
+            e['kind'], e['param'] = 'first_no_colour', ''
+            e['why'] = e['why'] + SWORDS_WHY
+    LIB.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding='utf-8')
+
+
 def cut_strips(root):
     labels = json.loads((FRAMES / 'labels.json').read_text(encoding='utf-8'))
     for name, (rel, label, ignored) in STRIPS.items():
@@ -158,16 +177,24 @@ def cut_dialogs(root):
     # the same region of a battle frame after the dialog closed: no panel (negative)
     for name, rel in (('none_battle_a', A + 'b6/w1-x.png'), ('none_battle_b', A + 'b3/w3-x.png')):
         crop = replay114.frame_of(root / rel)[y1:y2, x1:x2]
-        cv2.imwrite(str(DIALOGS / f'{name}.jpg'), crop, [cv2.IMWRITE_JPEG_QUALITY, 85])   # a board and art: lossy keeps it small; the test needs only that there is no dark panel
+        # round 2 (review 114, Low): the upper rows of the region show the team row and the HP bar with its number (HUD): only the BOARD rows are kept (rows 260 to the end) and stacked
+        # to the size of a dialog crop. A board is what a battle frame shows under the long press; the test needs only that there is no dark panel with a coloured title.
+        board = crop[260:]
+        crop = np.vstack([board, board[:crop.shape[0] - board.shape[0]]])
+        cv2.imwrite(str(DIALOGS / f'{name}.jpg'), crop, [cv2.IMWRITE_JPEG_QUALITY, 85])   # a board: lossy keeps it small
         manifest[name] = dict(source='phone/screenshots/' + rel, key=None, panel=False)
     (DIALOGS / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding='utf-8')
     print(f'{len(manifest)} dialog crops')
 
 
 def main():
+    if '--relabel-only' in sys.argv:
+        relabel_library()
+        return
     root = replay114.shots().parent
     if '--strips-only' not in sys.argv:
         cut_templates(root)
+    relabel_library()
     cut_strips(root)
     cut_dialogs(root)
 

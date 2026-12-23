@@ -42,7 +42,11 @@ HAND = obj(dict(case=LONG, why=LONG))
 # Work order 114: how the long-press dialog text names the entry (read_dialog). `match`: alternatives; an alternative is a list of text pieces that must ALL be in the body of the dialog
 # (after ocr.normalize, edit tolerance of ocr.contains); `not`: pieces that must NOT be in it; `max_chars`: the longest body (normalized) of a recorded dialog of this entry, times 1.35: a
 # longer body holds a second rule that this entry does not explain (the dialog is then not named); `frames`: the recorded dialogs the rule was made from and checked against.
-DIALOG = obj({'match': arr(arr(TEXT, 1), 1), 'not': arr(TEXT), 'max_chars': num(10, 400), 'frames': arr(LONG, 1)}, ['match', 'max_chars', 'frames'])
+# Round 2 (review 114): `numbers`: whole numbers (digit runs) that the body must hold, for an entry whose flag has a FIXED number (`--total-combos=8+`: the text of the same skill with a
+# 10 must not name it); `name_required`: the text is a skill that other defenders have too (the Dark conversion of 月讀 is the first-no-colour rule with a colour), so this entry is named only
+# when the title names it AND the text fits (a text alone names the general rule entry).
+DIALOG = obj({'match': arr(arr(TEXT, 1), 1), 'not': arr(TEXT), 'numbers': arr(string(r'[0-9]{1,5}')), 'name_required': dict(type='boolean'), 'max_chars': num(10, 400), 'frames': arr(LONG, 1)},
+             ['match', 'max_chars', 'frames'])
 ENTRY = obj(dict(key=KEY, kind=dict(type='string', enum=['defender', 'rule']), names=arr(TEXT, 1), rule_text=arr(RULE_TEXT, 1), icons=arr(TEXT), dialog=DIALOG,
                  shape_variant=dict(type='string', enum=['loose', 'strict']), move=MOVE, ignores=arr(IGNORE), hand_off=arr(HAND), lessons=arr(LONG)),
                 ['key', 'kind', 'names', 'rule_text', 'icons', 'move', 'ignores', 'hand_off', 'lessons'])
@@ -253,25 +257,31 @@ def ignore_of(e, key):
 
 # ---- the long-press dialog (work order 114, issue #21) ------------------------------------------------------------------------------------
 # A long press on the defender opens a dark panel with the name (title), the attack and defence numbers, and the skill text. The reader below cuts the panel out of a 1080x2340 capture,
-# reads it with the OCR (ocr.read_image; the OCR cache replays a recorded crop) and names the entry of the list by the TITLE (a name of an entry) and by the TEXT (the `dialog` rule of an
-# entry). It reads only: the long press itself is an input (design review) and is not made here. A dialog that no entry explains is `unlisted` (never the nearest entry); a title and a
-# text that name different entries, or a text that is longer than the entry explains, are `ambiguous`; a picture that is no defender dialog is refused.
+# reads it with the OCR (ocr.read_image; the OCR cache replays a recorded crop) and names the entry of the list by the TEXT (the `dialog` rule of an entry); the TITLE (a name of an entry)
+# only AGREES with it (round 2, review 114: a name alone names nothing: one character has several cards with different skills, and the names are short). It reads only: the long press
+# itself is an input (design review) and is not made here. A dialog that no entry explains is `unlisted` (never the nearest entry; a title that names an entry whose text does not fit is
+# `unlisted` too); a title and a text that name different entries, or a text that is longer than the entry explains, are `ambiguous`; a picture that is no defender dialog is refused.
 DIALOG_REGION = (110, 985, 970, 1700)   # x1, y1, x2, y2 of the 1080x2340 capture: the title, the stat row and the text, 12 lines (米基利's has 8; not the top bar, not the board)
 TITLE_ROWS = 135                         # rows of the crop above this are the title (one or two lines) and the stat row; the skill text starts below (recorded: stat row at 98-104, text from 185)
 PANEL_BAND = (155, 700, 40, 820)         # rows and columns of the crop where the panel is plain dark (text pixels are few)
 PANEL_DARK = 0.65                        # share of dark pixels (brightness below 70) in that band: recorded dialogs 0.84 to 0.99, the same region of a battle frame 0.0 to 0.41
 TITLE_INK = 300                          # bright coloured pixels (saturation over 90, brightness over 170) in the title rows: the title text (recorded dialogs 1,500 to 5,000)
 NUMBER = re.compile(r'^\d{1,3}(,\d{3})+$')
+COLOUR = {'火': 'f', '水': 'w', '木': 'g', '光': 'l', '暗': 'd', '心': 'h'}   # the OCR text is normalized to simplified Chinese: the same glyphs
 
 
 class DialogReading:
     """What the dialog says. IS_DEFENDER: the picture is a defender dialog (dark panel, coloured title, and a stat row or a listed text). ENTRY: the entry that it names, else None.
     BASIS: `name` (the title), `text` (the rule text), `name+text`, `unlisted` (a defender dialog that no entry explains), `ambiguous`, `partial` (the text is longer than the entry explains),
-    `refused` (no defender dialog). CANDIDATES: the keys that fit; ALSO: the rule entries that the text fits besides a named defender. TITLE and BODY: the OCR text."""
+    `refused` (no defender dialog). CANDIDATES: the keys that fit; ALSO: the rule entries that the text fits besides a named defender. TITLE and BODY: the OCR text. COLOURS and
+    COUNTS: what the TEXT says (colour letters named before 屬性 / 符石 / 盾, the whole numbers of the body): the values for the X and N of a named rule entry; information, never a flag."""
 
     def __init__(self, is_defender, basis, title='', body='', entry=None, candidates=(), also=(), why='', numbers=False):
         self.is_defender, self.basis, self.title, self.body, self.entry = is_defender, basis, title, body, entry
         self.candidates, self.also, self.why, self.numbers = tuple(candidates), tuple(also), why, numbers
+        text = _norm(body)
+        self.colours = ''.join(dict.fromkeys(COLOUR[m] for m in re.findall(r'([火水木光暗心])(?:属性|符石|盾)', text)))
+        self.counts = tuple(dict.fromkeys(re.findall(r'(?<!\d)\d+(?!\d)', text)))
 
     @property
     def key(self):
@@ -283,7 +293,8 @@ class DialogReading:
         return f'{head} (basis {self.basis}; title {self.title!r}){extra}' + (f' [{self.why}]' if self.why else '')
 
     def as_dict(self):
-        return dict(is_defender=self.is_defender, basis=self.basis, key=self.key, title=self.title, candidates=list(self.candidates), also=list(self.also), why=self.why)
+        return dict(is_defender=self.is_defender, basis=self.basis, key=self.key, title=self.title, candidates=list(self.candidates), also=list(self.also), why=self.why,
+                    colours=self.colours, counts=list(self.counts))
 
 
 def _panel_ok(crop):
@@ -329,6 +340,8 @@ def rule_matches(e, body):
         return False
     if any(_norm(n) in body for n in d.get('not', [])):
         return False
+    if any(not re.search(rf'(?<!\d){re.escape(n)}(?!\d)', body) for n in d.get('numbers', [])):   # review 114 round 2: a fixed number comes from the TEXT (a 10 is not an 8)
+        return False
     return any(all(_found(body, piece) for piece in alt) for alt in d['match'])
 
 
@@ -345,32 +358,27 @@ def name_dialog(title, body, numbers=False, structure=True, data=None):
     if not structure:
         return DialogReading(False, 'refused', title, body, why='the picture shows no dark panel with a coloured title: not a defender dialog')
     named = [e for e in data['entries'] if name_in(e, t)]
-    texts = [e for e in data['entries'] if rule_matches(e, b)]
+    # a text that fits an entry names it; an entry with `name_required` (a skill that other defenders have too) counts only when the title names it as well
+    texts = [e for e in data['entries'] if rule_matches(e, b) and (not (e.get('dialog') or {}).get('name_required') or e in named)]
     if not numbers and not texts and not named:
         return DialogReading(False, 'refused', title, body, why='no stat row and no entry that the title or the text names: not read as a defender dialog')
-    named_defenders = [e for e in named if e['kind'] == 'defender']
+    both = [e for e in named if e in texts]    # round 2: a name needs the agreement of the text rule
     entry, basis, candidates, also = None, None, [], []
-    if len(named_defenders) == 1:
-        entry, basis = named_defenders[0], 'name+text' if named_defenders[0] in texts else 'name'
+    if len(both) == 1:
+        entry, basis = both[0], 'name+text'
         also = [e['key'] for e in texts if e is not entry]
-    elif len(named_defenders) > 1:
-        candidates = [e['key'] for e in named_defenders]
-    elif named and texts:
-        both = [e for e in named if e in texts]
-        if len(both) == 1:
-            entry, basis = both[0], 'name+text'
-        else:
-            candidates = sorted({e['key'] for e in named} | {e['key'] for e in texts})
+    elif len(both) > 1:
+        candidates = [e['key'] for e in both]
+    elif texts and named:    # the title names one entry, the text another: not decided here
+        candidates = sorted({e['key'] for e in named} | {e['key'] for e in texts})
     elif texts:
         if len(texts) == 1:
             entry, basis = texts[0], 'text'
         else:
             candidates = [e['key'] for e in texts]
-    elif named:
-        if len(named) == 1:
-            entry, basis = named[0], 'name'
-        else:
-            candidates = [e['key'] for e in named]
+    elif named:              # a title alone names nothing (one character has several cards with different skills)
+        return DialogReading(True, 'unlisted', title, body, candidates=[e['key'] for e in named], numbers=numbers,
+                             why='the title names ' + ', '.join(e['key'] for e in named) + ' but the text does not fit its rule: a name alone names nothing; read it, play it, name it with --defender NAME or --defender unlisted')
     if entry is None and candidates:
         return DialogReading(True, 'ambiguous', title, body, candidates=candidates, numbers=numbers,
                              why='the title and the text fit more than one entry (or different ones): the operator decides')
@@ -465,6 +473,8 @@ def main(argv=None):
         print(got.line())
         if got.entry:
             print('\n'.join(lines(got.entry)))
+            # round 2 (review 114, Low): the entry holds X and N as placeholders: what the text says is printed here (information, not a flag)
+            print(f'  TEXT SAYS (ocr): colours {",".join(got.colours) or "none named"}; numbers {", ".join(got.counts) or "none"}: use these for the X and N of the flags above')
         elif got.is_defender:
             print(f'  TEXT (ocr): {got.body}')
         return 0 if got.entry else 2

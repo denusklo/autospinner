@@ -119,6 +119,17 @@
         },
         "minItems": 0
        },
+       "numbers": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[0-9]{1,5}$"
+        },
+        "minItems": 0
+       },
+       "name_required": {
+        "type": "boolean"
+       },
        "max_chars": {
         "type": "integer",
         "minimum": 10,

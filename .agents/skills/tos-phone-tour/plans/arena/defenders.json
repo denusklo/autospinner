@@ -180,7 +180,7 @@
     {"text": "5 回合內，達成 6 連擊 (Combo) 或以上才會發動攻擊和回復 (shown as the side mark of at least 6 COM and the turns left at the left edge; it runs through the next waves)", "source": "phone/screenshots/arena-1215/b3/w1-e.png (鐵拐李); arena-task/ARENA-1214-REPORT.md afternoon battle 1 wave 2 (鈴子, 7 combos)", "reading": "summary"}
    ],
    "icons": ["combo_floor:*", "*+combo_floor:*@side"],
-   "dialog": {"match": [["或以上", "回復"]], "max_chars": 41, "frames": ["phone/screenshots/arena-1215/b3/w1-e.png", "phone/screenshots/arena-1214c/b1/w2-e.png", "phone/screenshots/arena-1214c/b5/w4-e.png"]},
+   "dialog": {"match": [["回合內", "或以上", "回復"]], "not": ["首批消除"], "max_chars": 41, "frames": ["phone/screenshots/arena-1215/b3/w1-e.png", "phone/screenshots/arena-1214c/b1/w2-e.png", "phone/screenshots/arena-1214c/b5/w4-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--total-combos=N+"],
@@ -227,7 +227,7 @@
    "rule_text": [
     {"text": "首批消除光符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消光符石組數 ⇒ 額外追打相應次數攻擊", "source": "phone/screenshots/arena-1215/actions.log battle 6 wave 3 (魯迪烏斯, Light)", "reading": "summary"}
    ],
-   "icons": ["first_no:*"],
+   "icons": ["first_no:*", "first_no_colour"],
    "dialog": {"match": [["首批消除", "根據首消"], ["首批消除", "追打"], ["首批消除", "力變"]], "not": ["會電", "會雷"], "max_chars": 83, "frames": ["phone/screenshots/arena-1215/b6/w3-e.png", "phone/screenshots/arena-1214b/b3/w3-skill.png", "phone/screenshots/arena-1214c/b1/w3-e.png", "phone/screenshots/arena-1214c/b4/w4-e.png"]},
    "move": {
     "route": "tool",
@@ -251,6 +251,7 @@
     {"text": "首批消除暗符石 ① 該回合全隊攻擊力變 0 ② 敵人根據首消暗符石組數 ⇒ 額外追打相應次數攻擊 (Dark: attack 0 and counter hits per Dark group)", "source": "phone/screenshots/arena-1215/actions.log battle 5, frame b5/w5n-e (the defender after 黑嘉嘉, wave 4 of 5)", "reading": "summary"}
    ],
    "icons": ["first_no:*"],
+   "dialog": {"match": [["轉換成暗屬性", "轉化為暗符石"]], "name_required": true, "max_chars": 81, "frames": ["phone/screenshots/arena-1215/b5/w5n-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--first-wave-no=d"],
@@ -370,7 +371,7 @@
     {"text": "A shield of at least 8 combos with counter hits (the defender hits once for each combo, 14,250 each)", "source": "phone/screenshots/arena-1215/actions.log battle 5, frame b5/w6-e (巴風特, wave 5 of 5)", "reading": "summary"}
    ],
    "icons": ["combo_floor:*"],
-   "dialog": {"match": [["或以上會對", "多寡"]], "max_chars": 81, "frames": ["phone/screenshots/arena-1215/b5/w6-e.png"]},
+   "dialog": {"match": [["或以上會對", "多寡"]], "numbers": ["8"], "max_chars": 81, "frames": ["phone/screenshots/arena-1215/b5/w6-e.png"]},
    "move": {
     "route": "tool",
     "flags": ["--total-combos=8+"],

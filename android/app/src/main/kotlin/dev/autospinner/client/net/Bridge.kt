@@ -36,10 +36,13 @@ class Fault(val kind: Kind, val code: String, val text: String, val again: Strin
     }
 }
 
-/** Where the service is. The owner types both; the app has no address and no token inside. */
+/**
+ * Where the service is. The owner types both; the app has no address and no token inside. The token goes over plain HTTP, so [host] is a literal IPv4 address that is loopback, private or
+ * 100.64/10, as the service itself wants it (bridge/server.py, `address`): never a name and never a public address.
+ */
 class Server(val host: String, val port: Int, val token: String) {
     init {
-        require(host.isNotBlank() && port in 1..65535) { "the address of the PC is not valid" }
+        require(near(host) && port in 1..65535) { "the address of the PC is not a private IPv4 address with a port" }
         require(TOKEN.matches(token)) { "the token has 24 to 128 letters, digits, - or _" }
     }
 
@@ -47,6 +50,14 @@ class Server(val host: String, val port: Int, val token: String) {
 
     private companion object {
         val TOKEN = Regex("[A-Za-z0-9_-]{24,128}")
+        val NUMBER = Regex("0|[1-9][0-9]{0,2}")
+
+        fun near(host: String): Boolean {
+            val parts = host.split('.')
+            if (parts.size != 4 || !parts.all(NUMBER::matches)) return false
+            val n = parts.map(String::toInt)
+            return n.all { it <= 255 } && (n[0] == 127 || n[0] == 10 || (n[0] == 172 && n[1] in 16..31) || (n[0] == 192 && n[1] == 168) || (n[0] == 100 && n[1] in 64..127))
+        }
     }
 }
 
@@ -191,9 +202,10 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         @Volatile private var connection: HttpURLConnection? = null
         @Volatile private var cut = false
 
+        /** On its own thread: when the head of the answer came and the body stops, `disconnect` waits behind the reader (seen on the JVM). Nobody reads the exchange after this. */
         fun cut() {
             cut = true
-            connection?.disconnect()
+            thread(isDaemon = true, name = "bridge cut") { connection?.disconnect() }.join(CUT_MS)
         }
 
         fun run(): Reply {
@@ -237,8 +249,16 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         const val MAX_JSON = 16_384
         const val MAX_ANSWER = 1_000_000
         const val POLL_NS = 50_000_000L
+        const val CUT_MS = 500L
         const val MAX_TEXT = 300
+        const val FOR_APP = "In the app: "
 
-        fun short(text: String) = text.trim().let { if (it.length <= MAX_TEXT) it else it.take(MAX_TEXT - 1) + "…" }
+        /** A long text starts with its part for the app, when it has one: the service puts it last, behind the commands of the PC. */
+        fun short(text: String): String {
+            val all = text.trim()
+            if (all.length <= MAX_TEXT) return all
+            val at = all.indexOf(FOR_APP)
+            return (if (at < 0) all else all.substring(at) + " " + all.take(at)).take(MAX_TEXT - 1) + "…"
+        }
     }
 }

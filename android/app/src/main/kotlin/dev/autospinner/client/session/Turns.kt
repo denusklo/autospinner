@@ -19,7 +19,8 @@ import kotlin.concurrent.withLock
  * - There is one call of [TouchPlayer.play], in [move]. It needs a `go: true` that names this plan, its path and its events, in the answer to this confirm with this picture.
  * - The time runs on the clock of the phone from the request of the ticket, which is before the capture. Above the limit there is no DOWN.
  * - A plan is taken out before its first use. After a DOWN nothing is sent again.
- * - Every [Fault] and every exception ends in [rest]: no plan, auto off, a text.
+ * - From the DOWN until the service has said `same` or `changed`, the wave is not known ([unsure]). The step `same` is only ever the answer of the user to "Still wave N?": there is one call of [Bridge.wave], in [step].
+ * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
     // shared with tap()
@@ -38,14 +39,18 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     private var serviceMode: String? = null // null: not known
     private var auto = false
     private var changed = false // the service said: another wave
+    private var unsure = false // a move was played, and nobody said if it is still this wave
     private var icon: String? = null // the enemy icon that the user read in this wave
     private var plan: Plan? = null
     private var refused = emptyList<String>() // the plans that the user refused on this board
-    private var question: WaveStep? = null
+    private var question: Question? = null
     private var owed: Report? = null
 
     /** What the service must still hear about a plan that got a GO, or perhaps got one. */
     private class Report(val plan: String, val touch: String, val downToUpMs: Long? = null)
+
+    /** A wave step that waits for Yes. [turns]: the user tapped Plan or Auto, and the turns follow the step. */
+    private class Question(val step: WaveStep, val mode: String, val turns: Boolean)
 
     /** Go on with a plan: on the frame that the service has, or (null) on a new one. */
     private class Next(val frame: String?)
@@ -69,22 +74,24 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
     fun run() {
         show(Phase.OFF, "Not connected")
         while (true) {
-            val tap = next()
-            if (tap == Tap.End) break
             try {
+                val tap = next()
+                if (tap == Tap.End) break
                 handle(tap)
             } catch (f: Fault) {
                 if (f.code == "wave_step") changed = true
                 if (f.kind == Fault.Kind.REJECTED && f.text.startsWith("session:")) session = false // the service has another session, or none
                 rest(f.text, f, look = f.kind == Fault.Kind.LOST || (f.kind == Fault.Kind.REFUSED && f.again == "look"))
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // also an Error: a worker that dies in silence leaves a dead Stop
+                if (e is InterruptedException) tap(Tap.End)
                 rest("Fault in the app: ${e.javaClass.simpleName}", look = true)
             }
         }
+        Thread.interrupted() // it would cut the last call
         if (session) {
             try {
                 bridge.stop()
-            } catch (_: Fault) {
+            } catch (_: Throwable) {
                 // the service ends an old session by itself when a new one starts
             }
         }
@@ -101,19 +108,16 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     private fun handle(tap: Tap) = when (tap) {
         is Tap.Start -> start(tap.settings)
-        Tap.Plan -> begin(false)
-        is Tap.Auto -> {
-            tap.iconRead?.let { icon = it }
-            begin(true)
-        }
+        Tap.Plan -> if (unsure || serviceMode != PREVIEW) stillThisWave(PREVIEW, null) else begin()
+        is Tap.Auto -> stillThisWave(AUTO, tap.iconRead) // the service starts auto only with a wave step
         is Tap.Go -> move()?.let(::turns) ?: Unit
         is Tap.Replan -> replan()
         is Tap.Wave -> {
-            question = tap.step
+            question = Question(tap.step, PREVIEW, turns = false) // the auto mode is for one wave: such a step ends in preview
             show(Phase.ASKING, (if (tap.step.next) "Wave ${wave + 1}?" else "Still wave $wave?") + (tap.step.defender?.let { " Read: $it" } ?: ""))
         }
         Tap.Yes -> step(question!!)
-        Tap.No -> if (plan != null) ready() else rest("Wave $wave")
+        Tap.No -> if (plan != null) ready() else rest(if (unsure) "Look at the game: is it still wave $wave?" else "Wave $wave")
         Tap.Stop -> rest("Stopped")
         Tap.End -> Unit
     }
@@ -124,6 +128,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         session = false
         owed = null
         changed = false
+        unsure = false
         icon = null
         serviceMode = null
         plan = null
@@ -136,39 +141,37 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         rest("Wave $wave")
     }
 
-    /** Plan (preview) or Auto, from rest or over an open plan. */
-    private fun begin(wantAuto: Boolean) {
+    /** Plan in preview, when the wave and the mode of the service are known. */
+    private fun begin() {
         plan = null
         show(Phase.PLANNING, "Planning")
-        if (owed != null) settle()?.let { if (closed(it)) return }
-        auto = wantAuto
-        // Auto is a word of the user for this wave: the service wants it as a wave step, also after a stop. A plan in preview needs the step only to leave auto-wave.
-        if (wantAuto || serviceMode != PREVIEW) same(if (wantAuto) AUTO else PREVIEW)
+        if (owed != null) settle() // a `not_sent` that was lost: after a move that was played the wave is not known, and the way is over the question
         turns(Next(null))
     }
 
-    private fun same(mode: String) {
-        serviceMode = null
-        val said = bridge.wave(WaveStep(next = false, iconRead = icon), mode, null, ::halted)
-        if (said.wave != wave || said.mode != mode) throw otherSession()
-        serviceMode = mode
-        if (mode == AUTO && said.auto?.mayContinue != true) throw refusal("auto_stopped", said.auto?.reason ?: "The PC does not permit auto")
+    /** Plan or Auto needs the word of the user that the wave is the same. An icon that he read before a move with an unknown result does not count any more. */
+    private fun stillThisWave(mode: String, iconRead: String?) {
+        question = Question(WaveStep(next = false, iconRead = iconRead ?: if (unsure) null else icon), mode, turns = true)
+        show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan")
     }
 
-    /** The step after the question. The auto mode is for one wave: a step always ends in preview. */
-    private fun step(step: WaveStep) {
+    /** The step after Yes, and the only call of `session/wave`. */
+    private fun step(q: Question) {
+        val step = q.step
         plan = null
         show(Phase.STEPPING, "Wave step")
         if (owed != null) {
-            settle()?.let { changed = changed || it.wave == "changed" }
-            if (changed && !step.next) return rest("The wave has changed")
+            settle()?.let { said ->
+                if (said.wave == "changed") changed = true
+                if ((q.turns || (changed && !step.next)) && closed(said)) return
+            }
             show(Phase.STEPPING, "Wave step")
         }
         val picture = step.defender?.let { capture() }
         val before = serviceMode
         serviceMode = null
         val said = try {
-            bridge.wave(step, PREVIEW, picture) { ended() } // Stop does not cut it: nobody would know if it was done
+            bridge.wave(step, q.mode, picture) { if (q.turns) halted() else ended() } // Stop does not cut a step of its own: nobody would know if it was done
         } catch (f: Fault) {
             if (f.kind == Fault.Kind.REFUSED || f.kind == Fault.Kind.REJECTED) {
                 serviceMode = before // nothing was done
@@ -178,12 +181,16 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             }
             throw f
         }
-        if (said.wave != wave + (if (step.next) 1 else 0) || said.mode != PREVIEW) throw otherSession()
-        serviceMode = PREVIEW
+        if (said.wave != wave + (if (step.next) 1 else 0) || said.mode != q.mode) throw otherSession()
+        serviceMode = q.mode
         wave = said.wave
+        icon = step.iconRead ?: if (step.next || unsure) null else icon
         changed = false
-        icon = step.iconRead ?: if (step.next) null else icon
-        rest("Wave $wave")
+        unsure = false
+        if (!q.turns) return rest("Wave $wave")
+        if (q.mode == AUTO && said.auto?.mayContinue != true) throw refusal("auto_stopped", said.auto?.reason ?: "The PC does not permit auto")
+        auto = q.mode == AUTO
+        turns(Next(null))
     }
 
     // ---- the turn
@@ -279,6 +286,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         if (halted()) notSent(stopped())
         // From here on a Stop waits for the UP.
         owed = Report(p.id, "uncertain")
+        unsure = true // until `watch` hears the wave
         val played = try {
             player.play(p.events, downBefore)
         } catch (e: Throwable) {
@@ -286,6 +294,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         }
         if (played is Played.NotSent) {
             owed = Report(p.id, "not_sent")
+            unsure = false
             notSent(Fault(Fault.Kind.PHONE, "not_sent", played.why))
         }
         val sure = played is Played.Sent && played.downMs in asked..downBefore && played.upMs >= played.downMs
@@ -341,6 +350,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
             }
             if (said.againMs == null) {
                 owed = null
+                unsure = said.wave != "changed" && (!said.settled || said.wave != "same" || said.battleOver)
                 return said
             }
             if (clock.now() > until) throw Fault(Fault.Kind.LOST, "not_judged", "The PC did not judge the move. Look at the game")
@@ -403,11 +413,11 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         auto = false
         plan = null
         question = null
-        show(if (!session) Phase.OFF else if (changed) Phase.CHANGED else Phase.IDLE, text, why, look || (owed != null && owed?.touch != "not_sent"))
+        show(if (!session) Phase.OFF else if (changed) Phase.CHANGED else if (unsure) Phase.UNSURE else Phase.IDLE, text, why, look || unsure)
     }
 
     private fun show(next: Phase, text: String, why: Fault? = null, look: Boolean = false) {
-        val still = next == Phase.OFF || next == Phase.IDLE || next == Phase.CHANGED
+        val still = next == Phase.OFF || next == Phase.IDLE || next == Phase.UNSURE || next == Phase.CHANGED
         val view = View(next, text, why?.code, why?.cells.orEmpty(), look, wave, auto, plan)
         lock.withLock {
             phase = next
@@ -417,7 +427,7 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         }
         try {
             screen.show(view)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             if (!still) throw e // the path can still be on the screen: no picture and no touch
         }
     }

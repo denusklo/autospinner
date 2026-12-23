@@ -15,7 +15,12 @@ import org.junit.Assert.assertTrue
 /** Everything around [Turns], without a phone: a clock that only the test moves, pictures of 8 bytes, a finger that writes down what it plays, a user with a list of taps. */
 class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : AutoCloseable {
     val clock = FakeClock()
-    val service = FakeService(dieBeforeBody) { i, r -> act(i, r) }
+    val service = FakeService(dieBeforeBody) { i, r ->
+        if (r.call == "session/wave" && ++steps > answers) wrong += "a wave step without the answer of the user"
+        act(i, r)
+    }
+    @Volatile private var steps = 0
+    @Volatile private var answers = 0 // how often the user said Yes
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
     val last get() = views[views.size - 2] // the last one is CLOSED
@@ -36,10 +41,10 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     var captures = 0
 
     private val frames = object : FrameSource {
-        override fun capture(): Frame {
+        override fun capture(): Frame = fails {
             assertTrue("a capture in ${views.last().phase}", views.last().phase in setOf(Phase.PLANNING, Phase.CHECKING, Phase.WATCHING, Phase.STEPPING))
             assertNull(views.last().path)
-            return picture(++captures)
+            picture(++captures)
         }
 
         override fun device() = phone
@@ -48,7 +53,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     class Play(val events: List<TouchEvent>, val downBeforeMs: Long, val atMs: Long)
 
     val plays = ArrayList<Play>()
-    private val wrong = ArrayList<String>() // Turns catches everything that comes out of the player
+    private val wrong = java.util.Collections.synchronizedList(ArrayList<String>()) // Turns catches everything that comes out of the player
     var played: (Play) -> Played = { p ->
         clock.pass(p.events.last().ms.toLong())
         Played.Sent(p.atMs, clock.now())
@@ -64,18 +69,36 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     /** Called for each view before the next tap of the list. */
     var onView: (View) -> Unit = {}
     private var taps = ArrayDeque<(View) -> Tap>()
-    val turns: Turns = Turns(service.bridge(limits), frames, player, clock) { view ->
+    val turns: Turns = Turns(service.bridge(limits), frames, player, clock) { view -> fails { show(view) } }
+
+    private fun show(view: View) {
         views += view
         onView(view)
         // one tap of the list for each view that waits for the user; End when the list is empty
         if (view.phase in WAITING) taps.removeFirstOrNull().let { tap -> tap?.invoke(view)?.let { turnsTap(it) } ?: turnsTap(Tap.End) }
     }
 
-    private fun turnsTap(tap: Tap) = assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
+    /** [Turns] goes on after everything that a part throws. So a failed check in a part is kept here, and it ends the run. */
+    private fun <T> fails(part: () -> T): T = try {
+        part()
+    } catch (e: Throwable) {
+        if (e is AssertionError || e is NullPointerException) { // the second one: a tap on a plan that is not there
+            failure = failure ?: e
+            turns.tap(Tap.End)
+        }
+        throw e
+    }
+    private var failure: Throwable? = null
+
+    private fun turnsTap(tap: Tap) {
+        if (tap == Tap.Yes) answers++
+        assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
+    }
 
     fun run(vararg user: (View) -> Tap): Rig {
         taps.addAll(user)
         turns.run()
+        failure?.let { throw it }
         assertEquals(emptyList<String>(), wrong)
         assertEquals("taps that nobody could do", 0, taps.size)
         assertEquals(Phase.CLOSED, views.last().phase)
@@ -85,7 +108,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     override fun close() = service.close()
 
     companion object {
-        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.CHANGED, Phase.READY, Phase.ASKING)
+        val WAITING = setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY, Phase.ASKING)
 
         /** Answers with the rows in their order. A request that is not the recorded one is an error of the app. */
         fun follow(rows: List<Row>, errors: MutableList<String>, change: (Int, Row) -> Act = { _, row -> Act.Answer(row.status, row.answer) }): (Int, Request) -> Act = { i, r ->

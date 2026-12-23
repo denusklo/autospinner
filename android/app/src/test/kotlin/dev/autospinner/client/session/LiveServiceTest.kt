@@ -61,7 +61,8 @@ class LiveServiceTest {
                 Phase.OFF -> turns.tap(if (views.size == 1) Tap.Start(Settings()) else Tap.End)
                 Phase.IDLE -> turns.tap(if (v.code == null && plays == 0) Tap.Plan else Tap.End)
                 Phase.READY -> turns.tap(if (plays == 0) Tap.Auto(v.plan!!.enemyIcon) else Tap.End)
-                Phase.CHANGED -> turns.tap(Tap.End)
+                Phase.ASKING -> turns.tap(Tap.Yes)
+                Phase.CHANGED, Phase.UNSURE -> turns.tap(Tap.End)
                 else -> Unit
             }
         }

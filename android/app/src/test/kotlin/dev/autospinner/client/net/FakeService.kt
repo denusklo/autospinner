@@ -45,6 +45,9 @@ sealed class Act {
 
     /** The service dies in the middle of its answer. */
     class DieInAnswer(val body: String) : Act()
+
+    /** The head and half of the body come, then nothing more. [sent] opens after that half. */
+    class StopInAnswer(val body: String, val sent: CountDownLatch) : Act()
 }
 
 /**
@@ -118,6 +121,11 @@ class FakeService(private val dieBeforeBody: Int = -1, private val act: (Int, Re
                 }
                 Act.Silence -> CountDownLatch(1).await()
                 Act.Die -> return
+                is Act.StopInAnswer -> {
+                    send(200, what.body, what.body.length / 2)
+                    what.sent.countDown()
+                    CountDownLatch(1).await()
+                }
                 is Act.DieInAnswer -> return send(200, what.body, what.body.length / 2)
             }
         }

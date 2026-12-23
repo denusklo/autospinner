@@ -177,6 +177,25 @@ class BridgeTest {
     }
 
     @Test
+    fun `stop cuts an answer that stops in the middle`() {
+        val sent = CountDownLatch(1)
+        FakeService { _, _ -> Act.StopInAnswer(go.answer, sent) }.use { service ->
+            var polls = 0
+            // The limit is hours: only the cut can end this call. Some polls after the half body the reader is inside its read.
+            val f = assertThrows(Fault::class.java) { service.bridge(Limits(20_000, confirm = 20_000_000)).confirm("p", "t", frame(), 7) { sent.count == 0L && ++polls > 4 } }
+            assertEquals(Fault.Kind.STOPPED, f.kind)
+        }
+    }
+
+    @Test
+    fun `a long refusal starts with its part for the app`() {
+        val row = rows("plan", "arena").first()
+        val f = fault(Act.Answer(200, row.answer)) { it.plan(listOf(frame())) }
+        assertTrue(f.text, f.text.startsWith("In the app: close the dialog of the enemy, then make the wave step") && "settled battle screen. read_defender" in f.text && f.text.length == 300)
+        assertEquals("x".repeat(299) + "…", fault(Act.Answer(400, "{\"error\":\"${"x".repeat(400)}\"}")) { it.stop() }.text)
+    }
+
+    @Test
     fun `a request that is too long is not sent`() {
         FakeService { _, _ -> Act.Die }.use { service ->
             assertEquals("too_long", assertThrows(Fault::class.java) { service.bridge().start(Settings(stage = "x".repeat(17_000))) }.code)
@@ -186,7 +205,11 @@ class BridgeTest {
 
     @Test
     fun `the server settings are checked and do not show the token`() {
-        for (bad in listOf<() -> Any>({ Server("", 1, TOKEN) }, { Server("h", 0, TOKEN) }, { Server("h", 1, "short") }, { Server("h", 1, "$TOKEN\r\nX: y") })) assertThrows(IllegalArgumentException::class.java) { bad() }
-        assertFalse(Server("h", 1, TOKEN).toString().contains(TOKEN))
+        for (bad in listOf<() -> Any>({ Server("", 1, TOKEN) }, { Server("10.0.0.1", 0, TOKEN) }, { Server("10.0.0.1", 1, "short") }, { Server("10.0.0.1", 1, "$TOKEN\r\nX: y") })) assertThrows(IllegalArgumentException::class.java) { bad() }
+        assertFalse(Server("10.0.0.1", 1, TOKEN).toString().contains(TOKEN))
+        // the token goes only to this machine or to a private network
+        for (good in listOf("127.0.0.1", "10.0.0.1", "192.168.1.5") + listOf("172.16", "172.31", "100.64", "100.127").map { "$it.0.1" }) Server(good, 1, TOKEN)
+        for (bad in listOf("8.8.8.8", "0.0.0.0", "localhost", "pc.example.com", "10.0.0", "10.0.0.1.example.com", "10.0.0.1/x", "user@10.0.0.1", "10.0.0.1 ", "010.0.0.1", "::1") + listOf("172.15", "172.32", "100.63", "100.128", "192.169", "10.256").map { "$it.0.1" })
+            assertThrows(bad, IllegalArgumentException::class.java) { Server(bad, 1, TOKEN) }
     }
 }

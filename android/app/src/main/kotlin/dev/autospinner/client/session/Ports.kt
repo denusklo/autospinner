@@ -68,10 +68,10 @@ sealed class Tap(val button: Button) {
     class Go(val plan: String) : Tap(Button.GO)
     class Replan(val plan: String) : Tap(Button.REPLAN)
 
-    /** Auto for this wave. [iconRead]: the label of the enemy icon, when the user has read it. */
+    /** Asks "Still wave N?"; [Yes] starts auto for this wave. [iconRead]: the label of the enemy icon, when the user has read it. */
     class Auto(val iconRead: String? = null) : Tap(Button.AUTO)
 
-    /** Asks for a wave step; [Yes] does it. */
+    /** Asks for a wave step; [Yes] does it. Only a real tap of the user on the question may send [Yes]. */
     class Wave(val step: dev.autospinner.client.net.WaveStep) : Tap(Button.WAVE)
     object Yes : Tap(Button.YES)
     object No : Tap(Button.NO)
@@ -94,6 +94,12 @@ enum class Phase(val buttons: Set<Button>) {
     /** A session, no plan. */
     IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END)),
 
+    /**
+     * After a move whose result is not known: nobody can say if the wave has changed. Closed as [CHANGED], but the user can also say that it is still this wave: Plan and Auto only ask
+     * "Still wave N?" here. The user must look at the game.
+     */
+    UNSURE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END)),
+
     /** As [IDLE], but the wave has changed: only the step to the next wave opens the way. */
     CHANGED(setOf(Button.START, Button.WAVE, Button.END)),
     PLANNING(BUSY),
@@ -110,7 +116,7 @@ enum class Phase(val buttons: Set<Button>) {
     /** After the UP, until the service has judged the board. */
     WATCHING(BUSY),
 
-    /** The question before a wave step. */
+    /** The question before a wave step, also before Auto. */
     ASKING(setOf(Button.YES, Button.NO, Button.STOP, Button.END)),
     STEPPING(BUSY),
     CLOSED(emptySet()),

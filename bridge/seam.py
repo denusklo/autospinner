@@ -34,7 +34,9 @@ import known_states  # noqa: E402
 import nodepool  # noqa: E402
 import numpy as np  # noqa: E402
 import special_cells  # noqa: E402
+import selection_prompt  # noqa: E402
 import spin_one  # noqa: E402
+import status  # noqa: E402
 import turn  # noqa: E402
 
 SERIAL = 'BRIDGE'       # no device: `phone` (the strict class) for the judge policy
@@ -92,6 +94,12 @@ def decode(data):
     if not np.any(board != board[0, 0]):
         raise BadFrame('the board area of the frame is one flat colour')
     return raw, frame, kind
+
+
+def screen_state(frame, data):
+    """The screen of FRAME as status.build names it (DATA: turn.scan): battle, dialog, result, other or ?. status.py has these lines inside `build` only."""
+    state = status.screen_state(data)
+    return 'other' if state == 'battle' and status.board_dim(frame) and not selection_prompt.read(frame).state else state
 
 
 class FrameClock:

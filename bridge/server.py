@@ -1,6 +1,6 @@
 """Work order 120: the PC service ("bridge") for the phone app: HTTP on one private address, with a token. See README.md and PROTOCOL.md.
 
-    python bridge/server.py [--host ADDRESS] [--port 8765] [--token-file FILE] [--search-ms N]
+    python bridge/server.py [--host ADDRESS] [--port 8765] [--token-file FILE] [--speed full|fast]
 
 Standard library only. It answers; it never opens a connection, starts adb or sends a touch.
 """
@@ -24,14 +24,14 @@ MAX_JSON = 16_384
 MAX_BODY = 5 * 10_108_816 + MAX_JSON   # five raw `screencap` files (GO and END marks); one plan has one frame
 IDLE_S = 120               # an idle connection stays open this long
 FIELDS = {
-    'session/start': {'team', 'stage', 'mode', 'flags', 'arena', 'defender', 'use_team_ignores', 'hp_floor'},
-    'session/wave': {'session', 'step', 'mode', 'flags', 'defender', 'icon_read'},
+    'session/start': {'team', 'stage', 'mode', 'flags', 'arena', 'defender', 'use_team_ignores', 'hp_floor', 'speed'},
+    'session/wave': {'session', 'step', 'mode', 'flags', 'icon_read', 'defender', 'device', 'frames'},
     'session/stop': {'session'},
     'plan': {'session', 'device', 'flags', 'wave_step', 'frame', 'exclude', 'frames'},
     'ticket': {'session', 'plan'},
     'confirm': {'session', 'plan', 'ticket', 'device', 'captured_ms_ago', 'frames'},
-    'result': {'session', 'plan', 'touch', 'frames'}}
-WAVE_STEP = FIELDS['session/wave'] - {'session'}
+    'result': {'session', 'plan', 'touch', 'down_to_up_ms', 'frames'}}
+WAVE_STEP = FIELDS['session/wave'] - {'session', 'device', 'frames'}
 SHARED = ipaddress.IPv4Network((100 << 24 | 64 << 16, 10))   # the shared range that private overlay networks (VPN) use
 
 
@@ -86,7 +86,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass                        # the run folder has the log; a request line could hold what a caller typed
 
+    def version_string(self):
+        return 'bridge'             # the `Server` header: no version of Python
+
+    def send_error(self, code, message=None, explain=None):
+        """What http.server refuses before do_GET and do_POST: another method (501) or bytes that are no request. Not its HTML page: another method needs the token too, a broken request gets no detail."""
+        if code == 501:
+            return self.reply(*((405, dict(error='no such call')) if self.allowed() else (401, dict(error='token'))), close=True)
+        self.headers, self.request_version = {}, self.protocol_version   # the head of this request was not read; an earlier request of the connection says nothing about it
+        return self.reply(400, dict(error='no valid request'), close=True)
+
     def reply(self, code, answer, close=False):
+        if self.request_version == 'HTTP/0.9':   # an answer without a head: send_response would make none
+            self.close_connection = True
+            return
         data = json.dumps(answer, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         self.send_response(code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -130,7 +143,11 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return None
         try:
-            body, frames = parse(name, data)
+            try:
+                body, frames = parse(name, data)
+            except (ValueError, TypeError, RecursionError) as error:
+                self.server.bridge.not_valid(name, error)
+                raise
             answer = self.server.bridge.call(name, body, frames, came)
         except (ValueError, TypeError, RecursionError) as error:
             return self.reply(400, dict(error=str(error)[:300]))
@@ -160,13 +177,11 @@ def main(argv=None):
     p.add_argument('--port', type=int, default=8765)
     p.add_argument('--token-file', type=Path, default=RUNS / 'token.txt', help=f'the token (made when it does not exist); the environment variable {TOKEN_ENV} wins')
     p.add_argument('--runs', type=Path, default=RUNS, help='where the run folders go')
-    p.add_argument('--search-ms', type=int, metavar='N', default=2000, help='the time of the solver for one plan, 500 to 20000 ms (default 2000; the tools use 8000). When it finds no plan, a second search gets 8000 ms')
+    p.add_argument('--speed', choices=['full', 'fast'], default='full', help='the search of a session that names no speed: full = as the tools (8 s, more for a combo floor), fast = 2 s, then the full search when it finds no plan')
     a = p.parse_args(argv)
-    if not 500 <= a.search_ms <= 20000:
-        p.error('--search-ms: 500 to 20000')
     token = read_token(a.token_file)
     import core   # after the arguments: the tools take a second to load
-    bridge = core.Bridge(a.runs, search=[f'--search-ms={a.search_ms}'], full=['--search-ms=8000'] if a.search_ms < 8000 else None)
+    bridge = core.Bridge(a.runs, speed=a.speed)
     try:
         with Server(a.host, a.port, token, bridge) as server:
             print(f'bridge: {a.host} port {server.server_port}; token: {TOKEN_ENV if os.environ.get(TOKEN_ENV) else a.token_file}', flush=True)

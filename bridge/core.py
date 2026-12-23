@@ -21,7 +21,9 @@ import defender_list
 import drag
 import enemy
 import replay_session
+import route_limit
 import rules
+import spin_one
 import status
 import team_profile
 import touch_profile
@@ -36,11 +38,17 @@ TRIES = 5                 # live frames for one plan, only after a refusal for t
 HP_FLOOR, HIT_LIMIT = 35, 40   # percent of the team HP (LESSONS 4)
 NATIVE = ('screencap', 'png1080')   # frames that came in the size of the screen
 MODES = ('preview', 'auto-wave')
+# speed of a session: (options of the first search, options of a second search when the first one finds no plan, or None). `full` gives the solver no option: that is the search of spin.sh, 8 s and
+# up to 5 s more for the wide rungs of a combo floor. The replay table (REPORT, work order 120 round 2) shows what `fast` costs.
+SPEEDS = {'full': ((), None), 'fast': (('--search-ms=2000',), ())}
+SPEED = 'full'
+READ_HINT = ' In the app: close the dialog of the enemy, then make the wave step with the name of the defender and a new frame of the settled battle screen.'
 NAME = {'w': 'Water', 'f': 'Fire', 'g': 'Wood', 'l': 'Light', 'd': 'Dark', 'h': 'Heart'}
 
 # text of a tool -> (code, what the app can do): fresh_frame = the same plan with a new live frame; new_plan = a new planning frame; look = the user reads the text first
 TEXTS = (
     (r'Capture age', 'capture_too_old', 'fresh_frame'),
+    (r'read_defender', 'read_defender', 'look'),
     (r'Live attempt expired|Insufficient time|outside the allowed interval', 'plan_expired', 'new_plan'),
     (r'shield_decision', 'shield_decision', 'look'),
     (r'without a user answer|answer_missing', 'answer_missing', 'look'),
@@ -72,14 +80,15 @@ def named(text):
     text = re.sub(r'^(?:GuardRefusal|Refused|Stop|ValueError): ', '', text.strip())
     for pattern, code, again in TEXTS:
         if re.search(pattern, text):
-            return Refusal(code, text, again)
+            return Refusal(code, text + (READ_HINT if code == 'read_defender' else ''), again, **({'cells': []} if code == 'read_defender' else {}))
     m = re.match(r'(?:plan_handoff:)?([a-z][a-z_]{3,40})(?::|$)', text)
     return Refusal(m[1] if m else 'gate_refused', text)
 
 
 class Session:
-    def __init__(self, folder, team, stage, mode, flags, arena, name, floor, ignores):
-        self.id, self.folder = secrets.token_hex(8), folder
+    def __init__(self, folder, team, stage, mode, flags, arena, name, floor, ignores, speed):
+        self.id, self.folder, self.speed = secrets.token_hex(8), folder, speed
+        self.seen = {}             # digest of the bytes and of the pixels of every frame that came in this session -> the call that brought it
         self.team, self.stage, self.arena, self.floor, self.ignores = team, stage, arena, floor, ignores
         self.mode, self.flags, self.defender, self.icon = mode, flags, name, None
         self.wave, self.turn, self.ended = 1, 0, False
@@ -97,14 +106,14 @@ class Session:
 
 
 class Bridge:
-    def __init__(self, runs, *, warm=True, search=(), full=None):
-        """RUNS: the folder of the run folders. SEARCH: options of the solver budget (--search-ms, --search-states). FULL: the budget of a second search when the first one finds no plan."""
-        self.runs, self.search, self.full = Path(runs), list(search), full
+    def __init__(self, runs, *, warm=True, speed=SPEED, speeds=None):
+        """RUNS: the folder of the run folders. SPEED: the search of a session that names none. SPEEDS: other solver budgets in the place of SPEEDS (tests and replays: a fixed number of states)."""
+        self.runs, self.speeds, self.speed = Path(runs), dict(SPEEDS, **speeds or {}), speed
         self.seam = seam.Seam(warm=warm).install()
         self.reader = seam.warm_up() if warm else None
         self.lock, self.session = threading.Lock(), None
         self.background = ThreadPoolExecutor(max_workers=2)
-        self.stages, self.ids = {}, []
+        self.stages, self.ids, self.digests, self.searched = {}, [], [], None
 
     def close(self):
         self.background.shutdown(cancel_futures=True)
@@ -120,29 +129,48 @@ class Bridge:
             return dict(refused=Refusal('busy', 'another request of this service is still running', 'fresh_frame').answer())
         try:
             began = time.perf_counter()
-            self.stages, self.ids = {}, []
+            self.stages, self.ids, self.searched = {}, [], None
             session = None
             if name != 'session/start':
                 session = self._session(body)
+            self.digests = [(d, self._new(session, d, name)) for d in (sha256(f).digest() for f in frames)] if session else []   # before the handler: a frame of a refused request counts as seen
             try:
                 answer = handler(session, body, frames, received) if session else handler(body)
             except Refusal as refusal:
                 answer = self._refused(session, name, refusal)
             except Exception as error:   # a request that is not valid, or a fault of the service: never a GO, and auto-wave stops
                 if session:
-                    session.plan = None
-                    session.stop = session.stop or f'{name} failed: {type(error).__name__}'
-                    self._log(session, f'bridge | {name} failed: {type(error).__name__}: {error}')
+                    self._failed(session, name, error)
                 raise
             session = session or self.session
             if self.ids:
                 answer['frame_ids'] = self.ids
+            if self.searched:
+                answer['search'] = self.searched
             if name in ('plan', 'confirm', 'result'):
                 answer['ms'] = {**{k: round(v * 1000, 1) for k, v in self.stages.items()}, 'total': round((time.perf_counter() - began) * 1000, 1)}
             self._journal(session, name, body, frames, answer)
             return answer
         finally:
             self.lock.release()
+
+    def _failed(self, s, name, error):
+        s.plan = None
+        s.stop = s.stop or f'{name} failed: {type(error).__name__}'
+        self._log(s, f'bridge | {name} failed: {type(error).__name__}: {error}')
+
+    def not_valid(self, name, error):
+        """A request with the token that server.py could not read (a broken line, an unknown field, a wrong size): it never came to `call`. Auto-wave stops, as after every other 400."""
+        with self.lock:
+            if self.session and not self.session.ended and name in ('plan', 'ticket', 'confirm', 'result'):
+                self._failed(self.session, name, error)
+
+    @staticmethod
+    def _new(s, digest, name):
+        """None when the session sees this DIGEST for the first time, else the call that brought it before."""
+        before = s.seen.get(digest)
+        s.seen.setdefault(digest, name)
+        return before
 
     def _session(self, body):
         s = self.session
@@ -173,7 +201,7 @@ class Bridge:
         if s is None:
             return
         row = dict(time=datetime.now().astimezone().isoformat(), call=name, request={k: v for k, v in body.items() if k != 'session'},
-                   frames=[dict(bytes=len(f), sha256=sha256(f).hexdigest()[:16]) for f in frames], answer={k: v for k, v in answer.items() if k != 'session'})
+                   frames=[dict(bytes=len(f), sha256=d.hex()[:16]) for f, (d, _) in zip(frames, self.digests)], answer={k: v for k, v in answer.items() if k != 'session'})
         with (s.folder / 'bridge.jsonl').open('a', encoding='utf-8') as out:
             out.write(json.dumps(row, ensure_ascii=False) + '\n')
 
@@ -187,7 +215,7 @@ class Bridge:
         cells = [f for f in rules.ONE_BOARD if f in flags]
         if mode == 'auto-wave' and cells:
             raise BadRequest(f'flags: {cells[0]} names cells of one board: not a rule of a wave in auto-wave')
-        name = body.get('defender')
+        name = body.get('defender', old.defender if old and body.get('step') == 'same' else None)
         if name is not None:
             if not isinstance(name, str) or not 1 <= len(name) <= 80 or '=' in name:
                 raise BadRequest('defender: a name of the defender list, or unlisted')
@@ -210,36 +238,65 @@ class Bridge:
         floor = body.get('hp_floor', HP_FLOOR)
         if type(floor) is not int or not HP_FLOOR <= floor <= 100:
             raise BadRequest(f'hp_floor: {HP_FLOOR} to 100 percent')
+        speed = body.get('speed', self.speed)
+        if speed not in tuple(self.speeds):
+            raise BadRequest('speed: ' + ' or '.join(self.speeds))
         if team:
             try:
                 team_profile.for_tools(team, False)
             except ValueError as error:
-                raise BadRequest(f'team: {error}') from error
+                raise BadRequest('team: ' + re.sub(r'\s*\([^()]*[\\/][^()]*\)', '', str(error))) from error   # without the path of the file
         folder = self.runs / f'{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}'
         folder.mkdir(parents=True)
         if self.session:
             self._finish(self.session)
-        s = self.session = Session(folder, team, stage, mode, flags, arena, name, floor, ignores)
-        self._log(s, f'bridge | session start | mode={mode} team={team or "-"} arena={arena} stage={json.dumps(stage, ensure_ascii=False)}')
-        return dict(session=s.id, wave=s.wave, mode=mode, auto=self._auto(s), limits=dict(capture_age_ms=int(drag.MAX_CAPTURE_AGE * 1000), settle_ms=int(SETTLE_S * 1000)))
+        s = self.session = Session(folder, team, stage, mode, flags, arena, name, floor, ignores, speed)
+        self._log(s, f'bridge | session start | mode={mode} speed={speed} team={team or "-"} arena={arena} stage={json.dumps(stage, ensure_ascii=False)}')
+        return dict(session=s.id, wave=s.wave, mode=mode, speed=speed, auto=self._auto(s), limits=dict(capture_age_ms=int(drag.MAX_CAPTURE_AGE * 1000), settle_ms=int(SETTLE_S * 1000)))
 
-    def wave(self, s, body, _frames, _received):
-        """The step that the user makes: `next` (another wave, its own rules) or `same` (the user looked: it is still this wave)."""
+    def wave(self, s, body, frames, _received):
+        """The step that the user makes: `next` (another wave, its own rules) or `same` (the user looked: it is still this wave). With `defender` it is also the read step of the arena."""
         step = body.get('step')
         if step not in ('next', 'same'):
             raise BadRequest('step: next or same')
         icon = body.get('icon_read')
         if icon is not None and (not isinstance(icon, str) or len(icon) > 80):
             raise BadRequest('icon_read: the label of the enemy icon that a plan answer named')
-        s.mode, s.flags, s.defender = self._wave_rules(body, s)
-        s.icon = icon
+        mode, flags, name = self._wave_rules(body, s)
+        named_now = body.get('defender') is not None
+        if len(frames) > 1 or (frames and not named_now):
+            raise BadRequest('frames: one frame, only with the defender that was read')
+        if named_now and not frames:
+            raise Refusal('read_not_recorded', 'a defender is recorded on a frame of its settled battle screen only, and the step has no frame.' + READ_HINT, 'fresh_frame')
+        read = self._read(s, body, name, frames[0]) if frames else None   # a read that is not recorded changes nothing below
+        s.mode, s.flags, s.defender, s.icon = mode, flags, name, icon
         s.wave += step == 'next'
         if s.move:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
-        wave_change.acknowledge(s.folder, s.defender or 'user')
+        if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
+            s.kept, s.last = {}, read.pop('frame')
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"}')
-        return dict(wave=s.wave, mode=s.mode, flags=s.flags, auto=self._auto(s))
+        return dict(wave=s.wave, mode=s.mode, flags=s.flags, **({'read': read} if read else {}), auto=self._auto(s))
+
+    def _read(self, s, body, name, data):
+        """The read step of the tools, `status.py --capture --run DIR --defender NAME`: status.wave_signal decides and records it. Nothing else in the bridge records a read."""
+        self._device(body)
+        _, frame, _ = self._decode(s, data)
+        found = turn.scan(frame, self._reader())
+        state = seam.screen_state(frame, found)
+        signal, lines = status.wave_signal(s.folder, frame, None, found, state, read=name, arena=True)
+        label = defender.read(frame).label if state == 'battle' else None
+        self._log(s, 'bridge | ' + status.line(found, state=state, enemy_hp=enemy.hp_text(frame) if state == 'battle' else None, wave_info=signal, defender=label))
+        missed = next((text for text in lines if text.startswith('READ_NOT_RECORDED')), None)
+        if missed:
+            raise Refusal('read_not_recorded', missed + READ_HINT, 'fresh_frame', cells=[])
+        return dict(defender=name, signal=signal, icon=label, lines=lines + defender_list.next_lines(label, name)[0], frame=frame)
+
+    @staticmethod
+    def _arena(s, frame):
+        """The arena rule of the tools: --arena or --defender was given, or FRAME shows the mark of the arena."""
+        return s.arena or bool(s.defender) or wave_change.arena_seen(frame)
 
     def _finish(self, s):
         if s.move:
@@ -265,12 +322,19 @@ class Bridge:
         if device.get('display') != '1080x2340':
             raise Refusal('phone_state', 'Expected a current 1080x2340 primary display. No touch.')
 
-    def _decode(self, s, data):
+    def _decode(self, s, data, at=0):
+        """Frame number AT of this request. A frame that the session has seen before (the same bytes or the same pixels, in any call, also in a refused one) is no new capture."""
         began = time.perf_counter()
         s.frames += 1
         self.ids.append(f'f{s.frames}')
+        digest, before = self.digests[at]
         try:
-            return seam.decode(data)
+            shot = None if before else seam.decode(data)
+            if shot:
+                before = self._new(s, b'pixels' + (digest if shot[2] == 'raw' else sha256(shot[0]).digest()), s.seen[digest])
+            if before:
+                raise Refusal('old_frame', f'This session has seen the same picture before (`{before}`): it is no new capture. Capture again. No touch.', 'fresh_frame')
+            return shot
         except (seam.BadFrame, ValueError, cv2.error) as error:
             raise Refusal('bad_frame', f'Frame refused: {error}. No touch.', 'fresh_frame') from error
         finally:
@@ -281,6 +345,8 @@ class Bridge:
         if body.get('wave_step') is not None:
             if not isinstance(body['wave_step'], dict):
                 raise BadRequest('wave_step: an object')
+            if 'defender' in body['wave_step']:   # as a --defender on a move of spin.sh: an app that always sends it would pass every wave
+                raise BadRequest('wave_step: the read of a defender is a step of its own: session/wave with its frame')
             self.wave(s, body['wave_step'], (), received)
         flags = rules.check_flags(body.get('flags', {}))
         if s.mode == 'auto-wave' and flags:
@@ -290,16 +356,17 @@ class Bridge:
         if known is None:
             if not 1 <= len(frames) <= 5:
                 raise BadRequest('frames: 1 to 5 frames, or `frame`: the ID of a frame')
-            shots = [self._decode(s, f) for f in frames]
+            shots = [self._decode(s, f, i) for i, f in enumerate(frames)]
         else:
             if frames or not isinstance(known, str):
                 raise BadRequest('frame: the ID of a frame, without frames')
-            if known not in s.kept:
-                raise Refusal('frame_gone', 'only the last planning frame and the last settled frame after a move can be named: send a new planning frame', 'new_plan')
+            if known not in s.kept or time.monotonic() - s.kept[known][1] > drag.ATTEMPT_SECONDS:
+                raise Refusal('frame_gone', f'only the last planning frame and the last settled frame after a move can be named, for {drag.ATTEMPT_SECONDS:.0f} s: send a new planning frame', 'new_plan')
             shots, received = s.kept[known]   # its own time: the live frame of the confirm must be 0.8 s younger than IT
         if len({kind in NATIVE for _, _, kind in shots}) > 1:
             raise Refusal('bad_frame', 'The frames of one plan must have one size. No touch.', 'fresh_frame')
         raw, frame, kind = shots[0]
+        s.kept = {self.ids[0] if self.ids else known: (shots, received)}   # also when the plan is refused: after the step of the user it can be named
         warnings = self._before_plan(s, frame)
         merged = rules.check_flags({**s.flags, **flags})
         try:
@@ -307,7 +374,6 @@ class Bridge:
         except Refusal as refusal:
             s.plan = earlier if refusal.code == 'no_alternative' else None
             raise
-        s.kept = {self.ids[0] if self.ids else known: (shots, received)}
         icon = self.background.submit(defender.read, frame)   # beside the readings of the board
         name = f't{s.turn + 1:03d}'
         s.turn += 1
@@ -318,19 +384,19 @@ class Bridge:
             options.append('--combo-policy=auto')      # the default of spin.sh and turn.py
         if s.team:
             options += [f'--team={s.team}'] + (['--use-team-ignores'] if s.ignores else [])
-        if s.arena:
-            options += ['--arena'] + ([f'--defender={s.defender}'] if s.defender else [])
+        options += (['--arena'] if s.arena else []) + ([f'--defender={s.defender}'] if s.defender else [])
+        search, second = map(lambda o: o if o is None else list(o), self.speeds[s.speed])
         self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
         try:
             try:
-                answer = self._run_plan(s, name, options, self.search, merged, flags, shots, kind, received)
+                answer = self._run_plan(s, name, options, search, s.speed, merged, flags, shots, kind, received)
             except Refusal as refusal:
-                if refusal.code != 'no_plan' or self.full is None:
+                if refusal.code != 'no_plan' or second is None:
                     raise
                 name = f't{s.turn + 1:03d}'   # no plan inside the short search: the same frame once more with the search time of the tools
                 s.turn += 1
                 self._log(s, f'{name} | guarded spin {" ".join(options)} | {name}.log')
-                answer = self._run_plan(s, name, options, self.full, merged, flags, shots, kind, received)
+                answer = self._run_plan(s, name, options, second, f'full after {s.speed}', merged, flags, shots, kind, received)
         except Refusal as refusal:
             if ends and refusal.code == 'no_plan':
                 s.plan = earlier   # the plan that the user saw is still open
@@ -367,10 +433,10 @@ class Bridge:
     def _before_plan(self, s, frame):
         """The state of the wave decides first. Returns warnings (preview)."""
         out = []
-        if s.move and s.mode == 'auto-wave':
+        if s.move and (s.mode == 'auto-wave' or s.move['arena'] or self._arena(s, frame)):   # the arena: spin.sh refuses the next move too until a frame after the last one was judged
             raise Refusal('result_missing', 'the last move was sent and no settled frame after it was judged: send result until it is settled, or make a wave step')
         if s.move:   # preview without a result: this frame is the frame after the move
-            verdict, _ = wave_change.update(s.folder, frame, before=s.move['frame'])
+            verdict, _ = wave_change.update(s.folder, frame, before=s.move['frame'])   # a stage (the arena was refused above)
             sub = rules.sub_wave(s.move['bars'], rules.bars(frame))
             self._exit_line(s, 3, 'no settled frame after the move; the next planning frame was judged')
             s.move = None
@@ -379,7 +445,7 @@ class Bridge:
             elif verdict.changed == 'unsure' or sub[0] != 'same':
                 out.append(f'wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]}')
         if s.need_step:
-            raise Refusal('wave_step', f'{s.need_step}. Read the enemy, then make the wave step (its own flags)')
+            raise Refusal('wave_step', f'{s.need_step}. Read the enemy, then make the wave step (its own flags' + (', the name of the defender and a new frame)' if self._arena(s, frame) else ')'))
         if s.mode != 'auto-wave':
             return out
         if s.stop:
@@ -388,13 +454,12 @@ class Bridge:
         if not rules.readable(now):
             raise Refusal('enemy_bar_unreadable', 'an enemy HP bar cannot be read on the planning frame: auto-wave does not play what it cannot see end')
         if s.last is not None:
-            self._still(s.last, frame, now)
+            self._still(s, s.last, frame, now)
         return out
 
-    @staticmethod
-    def _still(before, frame, now):
+    def _still(self, s, before, frame, now):
         """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two)."""
-        verdict = wave_change.judge_frames(before, frame)
+        verdict = wave_change.judge_frames(before, frame, arena=self._arena(s, frame))
         sub = rules.sub_wave(rules.bars(before), now, moved=False)
         if verdict.changed != 'no' or verdict.bar_changed or sub[0] != 'same':
             raise Refusal('wave_not_same', f'the enemy is not surely the one of the last frame (wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]})')
@@ -408,14 +473,14 @@ class Bridge:
             covered = not reading.stop and plain(defender.merge_flags(listed, reading)) == plain(listed)
         except defender.Conflict:
             covered = False
-        if covered or s.icon == reading.label or (s.defender and s.arena):
+        if covered or s.icon == reading.label or s.defender:   # a named defender: its text was read
             return []
         text = f'the enemy icon reads `{reading.label}`' + (f' (its rule: {" ".join(reading.flags)})' if reading.flags else '') + ' and the flags of this wave do not cover it: read the enemy text and set the flags'
         if s.mode == 'auto-wave':
             raise Refusal('enemy_rule', text + f', or say icon_read "{reading.label}" in a wave step')
         return [text]
 
-    def _run_plan(self, s, name, options, search, merged, own, shots, kind, received):
+    def _run_plan(self, s, name, options, search, ran, merged, own, shots, kind, received):
         pool, kept, refused = self.seam.pool, {}, None
         pool.take_calls()
         began = checked = time.perf_counter()
@@ -444,13 +509,13 @@ class Bridge:
             calls = pool.take_calls()
             found = next(((a, b) for what, a, b, _ in calls if what == 'solve'), None)
             if found:   # read: every reading and picture test before the search; check: every cell of the plan against the frame after it
+                self.searched = dict(speed=s.speed, ran=ran, **self._cut(self._log_text(s, name), search, found[1] - found[0]))
                 self.stages.update(read=found[0] - began, solve=found[1] - found[0], check=max(0.0, checked - found[1]))
             else:
                 self.stages['read'] = time.perf_counter() - began
         if refused:
             raise refused
-        log = s.folder / f'{name}.log'
-        text = log.read_text(encoding='utf-8-sig', errors='replace') if log.is_file() else ''
+        text = self._log_text(s, name)
         if not kept:
             stop = re.search(r'^\[TOS\] ((?:ABORT=|NOT_FOUND|ERROR=|.*(?:MISS|INFEASIBLE)).*)$', text, re.M)
             raise named(stop[1] if stop else (printed.strip().splitlines() or [f'the solver ended with code {code}'])[-1])
@@ -459,14 +524,26 @@ class Bridge:
         return self._planned(s, name, text, kept, search, merged, own, shots[0], kind, received)
 
     @staticmethod
+    def _log_text(s, name):
+        log = s.folder / f'{name}.log'
+        return log.read_text(encoding='utf-8-sig', errors='replace') if log.is_file() else ''
+
+    @staticmethod
+    def _cut(text, search, seconds):
+        """Was the search ended by its time? By the words of the solver log, or because the whole call took as long as its budget (the combo policy does not say when a step that met its target was
+        cut: a `false` is what the log can show, not a proof)."""
+        limit = next((int(o.partition('=')[2]) for o in search if o.startswith('--search-ms=')), 8000)   # DEFAULT_SEARCH_MS of autospin.js
+        return dict(limit_ms=limit, ms=round(seconds * 1000), cut_by_time=bool(re.search('stopped_by=time|time cap used', text)) or 0 < limit <= seconds * 1000)
+
+    @staticmethod
     def _rows(text):
         letters = {v: k for k, v in NAME.items()}
         return tuple(''.join(letters.get(re.sub(r'\W+$', '', c), '?') for c in row.split(',')) for _, row in re.findall(r'^\[TOS\] BOARD_ROW(\d)=(.*)$', text, re.M))
 
     def _planned(self, s, name, text, call, search, merged, own, shot, kind, received):
-        facts, raw, frame = replay_session.plan_facts(text), *shot[:2]
+        facts, frame = replay_session.plan_facts(text), shot[1]
         solve = facts['solve']
-        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, raw=raw, frame=frame, kind=kind, received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), ticket=None, tries=0, moves=len(call['path']) - 1)
+        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=kind, received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, moves=len(call['path']) - 1)
         return dict(
             plan=s.plan['id'], wave=s.wave, board=list(s.plan['rows']), rules=self._sources(s, search, merged, own),
             path=[f'{x},{y}' for x, y in call['path']],
@@ -474,6 +551,12 @@ class Bridge:
             first_batch=dict(combos=int(solve.get('first', 0)), cells=[f'{x},{y}' for x, y in facts['cleared'] or []]), combos=int(solve.get('combos', 0)), moves=len(call['path']) - 1,
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
             enemy_hp=enemy.hp_text(frame), auto=self._auto(s))
+
+    @staticmethod
+    def _move_limit(s, merged):
+        """The longest DOWN to UP that the game does not cut (route_limit.limit_ms: the move time less 150 ms), as drag.py judges it before a tap."""
+        options = [f'{k}={v}' for k, v in merged.items()] + ([f'--team={s.team}'] if s.team else [])
+        return route_limit.limit_ms(spin_one.move_time_of(spin_one.apply_team(options)[0]))
 
     @staticmethod
     def _touch(call):
@@ -491,7 +574,7 @@ class Bridge:
             if key in ('--spin-frame', '--dry', '--raw-board-log'):
                 continue
             source = ('the user, this turn' if key in own else 'the user, this wave' if key in merged else f'team profile {s.team}' if key.lstrip('-') in team else
-                      'service start' if option in search else 'default of spin.sh' if key == '--combo-policy' else 'move time and touch profile' if key == '--max-moves' else 'read from the frame')
+                      f'speed {s.speed}' if option in search else 'default of spin.sh' if key == '--combo-policy' else 'move time and touch profile' if key == '--max-moves' else 'read from the frame')
             out.append(dict(rule=key, value=value, source=source))
         return out
 
@@ -518,7 +601,7 @@ class Bridge:
             raise Refusal('ticket', 'no open ticket for this frame: ask for a ticket, then capture', 'fresh_frame')
         age = body.get('captured_ms_ago')
         if type(age) not in (int, float) or not 0 <= age < 1e9:
-            raise BadRequest('captured_ms_ago: milliseconds from the start of the capture to the send, on the stopwatch of the phone')
+            raise BadRequest('captured_ms_ago: the age of the picture in milliseconds, from the time stamp of the picture itself')
         if len(frames) != 1:
             raise BadRequest('frames: one live frame')
         p['tries'] += 1
@@ -540,12 +623,10 @@ class Bridge:
     def _gate(self, s, p, since, raw, frame, kind):
         if (kind in NATIVE) != (p['kind'] in NATIVE):   # the phone and the PC make a native picture smaller in different ways
             raise Refusal('bad_frame', f'The live frame is {kind}, the planning frame was {p["kind"]}: use one size. No touch.', 'fresh_frame')
-        if raw == p['raw']:   # 0 of the 152 recorded pairs of a planning frame and a gate frame have the same bytes (the enemy and the HUD move)
-            raise Refusal('capture_too_old', 'The live frame has the same bytes as the planning frame: it is no new capture. No touch.', 'fresh_frame')
         began = time.perf_counter()
         now = rules.bars(frame)
         if s.mode == 'auto-wave':
-            self._still(p['frame'], frame, now)
+            self._still(s, p['frame'], frame, now)
             began = self._stage('rules', began)
         stamp = time.time_ns()
         try:
@@ -559,8 +640,9 @@ class Bridge:
                 gate.write_bytes(raw)
             raise named(value)
         s.plan = None
-        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=time.monotonic(), seen=None, plan=p)
-        wave_change.mark_touch(s.folder)
+        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=time.monotonic(), seen=None, plan=p, arena=p['arena'])
+        if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
+            wave_change.mark_touch(s.folder)
         left = int(drag.MAX_CAPTURE_AGE * 1000 - value * 1000)
         self._log(s, f'{gate.name} | GO given to the app, {value:.3f} s after the ticket; the app touches within {left} ms or not at all')
         return dict(go=True, plan=p['id'], path=[f'{x},{y}' for x, y in p['path']], touch=p['touch'], touch_within_ms=left, age_ms=round(value * 1000), auto=self._auto(s))
@@ -579,13 +661,18 @@ class Bridge:
             raise BadRequest('touch: sent, not_sent or uncertain')
         if touch == 'not_sent':   # nothing was played: the board is the one of the plan
             self._exit_line(s, 1, 'Refused before touch. The app did not touch.')
-            wave_change.clear_touch(s.folder)
+            if m['arena']:
+                wave_change.clear_touch(s.folder)
             s.move = None
             if s.mode == 'auto-wave':
                 s.stop = s.stop or 'the app did not execute the last path'
             return dict(wave='same', sub_wave='same', settled=True, why=['nothing was played'], auto=self._auto(s))
         if len(frames) != 1:
             raise BadRequest('frames: one frame after the move')
+        took = body.get('down_to_up_ms')
+        if took is not None and (type(took) not in (int, float) or not 0 <= took < 1e6):
+            raise BadRequest('down_to_up_ms: the measured time from DOWN to UP')
+        m['took'] = took
         s.played, s.kept, s.offered = (m['rows'], m['path']), {}, {}
         shot = self._decode(s, frames[0])
         return self._judge(s, m, touch, shot, received)
@@ -617,28 +704,30 @@ class Bridge:
                 self._stage('judge', began)
                 return dict(wave='unknown', sub_wave='unknown', settled=False, why=['the screen has not settled'], again_ms=int(STABLE_S * 1000) + 50,
                             auto=self._auto(s) and dict(may_continue=False, reason='the screen has not settled: send another frame'))
-        verdict = wave_change.judge_frames(m['frame'], frame)
+        arena = m['arena'] = m['arena'] or self._arena(s, frame)
+        verdict = wave_change.judge_frames(m['frame'], frame, arena=arena)
         wave = {'no': 'same', 'yes': 'changed', 'unsure': 'unknown'}[verdict.changed]
         sub, why_sub = rules.sub_wave(m['bars'], rules.bars(frame))
+        plan, took = m['plan'], m['took']
         stop = next((text for wrong, text in (
             (not settled, 'the board did not settle'), (touch != 'sent', 'the app is not sure of its touch'), (wave != 'same', f'the wave is {wave}: {verdict.reason}'),
-            (sub != 'same', f'the enemy HP bar is {sub}: {why_sub}'), (not changed, 'the board did not change: no proof that the move was played')) if wrong), None)
-        s.text, reading = None, dict(m, after=frame, changed=changed, settled=settled)
-        if stop is None:
+            (sub != 'same', f'the enemy HP bar is {sub}: {why_sub}'), (not changed, 'the board did not change: no proof that the move was played'),
+            (took is None, 'the app did not say how long the move took (down_to_up_ms)'),
+            (took is not None and not plan['touch']['ms'] - 1 <= took <= plan['limit_ms'], f'the move took {took} ms: the list has {plan["touch"]["ms"]} ms and the game can end a move after {plan["limit_ms"]} ms')) if wrong), None)
+        s.text, reading = None, dict(m, after=frame, changed=changed)
+        if stop is None and not arena:
             s.text, s.text_of = self.background.submit(turn.scan, frame, self._reader()), reading
-            text_stop, facts = None, {}
-        else:
-            data = data or turn.scan(frame, self._reader())
-            text_stop, facts = self._text(s, reading, data)
+            facts = dict(signal=verdict.text())
+        else:   # in the arena always here: what the tools say after the move (status.py) decides if the next move needs a read
+            text_stop, facts = self._text(s, reading, data or turn.scan(frame, self._reader()))
             if facts['screen'] != 'battle':
                 wave = sub = 'unknown'
                 stop = text_stop
+            stop = stop or text_stop
+            if arena:
+                facts['read_defender'] = wave_change.unread(s.folder) is not None
         self._stage('judge', began)
-        self._exit_line(s, 0 if settled and changed and touch == 'sent' else 3, f'The app reports: {touch}. settled={settled} board_changed={changed}')
-        if facts.get('screen', 'battle') == 'battle':
-            wave_change.update(s.folder, frame, before=m['frame'])
-        elif facts['battle_over']:
-            wave_change.clear_touch(s.folder)
+        self._exit_line(s, 0 if settled and changed and touch == 'sent' else 3, f'The app reports: {touch}. settled={settled} board_changed={changed} down_to_up_ms={took}')
         s.move, s.last = None, frame
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         if wave == 'changed':
@@ -653,10 +742,10 @@ class Bridge:
         return self.reader
 
     def _text(self, s, m, data):
-        """(why auto-wave must stop, or None; facts for the answer) from the text reading of the frame after a move. Writes the STATUS line of the tools."""
-        state = status.screen_state(data)
-        if state == 'battle' and status.board_dim(m['after']):
-            state = 'other'
+        """(why auto-wave must stop, or None; facts for the answer) from the text reading of the frame after a move. It is the STATUS step of spin.sh: the wave state of the run folder comes from
+        status.wave_signal (a dialog leaves the touch open, a banner asks for a read, the result screen ends the battle), and the STATUS line goes into actions.log."""
+        state = seam.screen_state(m['after'], data)
+        signal, lines = status.wave_signal(s.folder, m['after'], m['frame'], data, state, arena=m['arena'])
         over = bool(data.get('result') or data.get('victory') or data.get('settling'))
         hp, old = data.get('hp') if state == 'battle' else None, s.last_hp
         good = bool(hp) and 0 <= hp[0] <= hp[1] and hp[1] > 0
@@ -665,9 +754,11 @@ class Bridge:
             (good and 100 * hp[0] < s.floor * hp[1], f'the team HP is below {s.floor} percent'),
             (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], f'the last hit took more than {HIT_LIMIT} percent of the team HP')) if wrong), None)
         s.last_hp = hp if good else old
-        self._log(s, f'{m["name"]} | ' + status.line(data, state=state, changed='yes' if m['changed'] else 'no', enemy_hp=enemy.hp_text(m['after']) if state == 'battle' else None))
+        self._log(s, f'{m["name"]} | ' + status.line(data, state=state, changed='yes' if m['changed'] else 'no', enemy_hp=enemy.hp_text(m['after']) if state == 'battle' else None, wave_info=signal))
+        for text in lines:
+            self._log(s, 'bridge | ' + text)
         cv2.imwrite(str(s.folder / f'{m["name"]}.png'), m['after'], [cv2.IMWRITE_PNG_COMPRESSION, 1])
-        return stop, dict(screen=state, battle_over=over, team_hp=list(hp) if good else None)
+        return stop, dict(signal=signal, screen=state, battle_over=over, team_hp=list(hp) if good else None)
 
     def _join_text(self, s):
         """The text reading that ran beside this plan. auto-wave stops when it says so; preview gets the text. Returns warnings."""

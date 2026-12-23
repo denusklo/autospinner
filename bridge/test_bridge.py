@@ -2,9 +2,12 @@
 picture. The planner, the gate (drag.execute_plan) and the wave rules are the real ones; only the text reading of the screen (turn.scan, OCR) is a stand-in, because no fixture has a HUD."""
 import contextlib
 import http.client
+import io
+import itertools
 import json
 from pathlib import Path
 import re
+import socket
 import struct
 import subprocess
 import sys
@@ -28,12 +31,15 @@ import replay_client  # noqa: E402
 import replay_session  # noqa: E402
 import rules  # noqa: E402
 import server  # noqa: E402
+import status  # noqa: E402
 import touch_profile  # noqa: E402
 import turn  # noqa: E402
+import wave_change  # noqa: E402
 
 FIX = seam.SCRIPTS / 'fixtures'
 PLAIN = cv2.imread(str(FIX / 'turn-plain.png'))
 SCREEN = dict(warnings=[], result=False, dialog=[], buttons=[], transition=False, hp=(900, 1000), enemy_cd=None, cd_complete=False)
+FEW = ('--search-ms=0', '--search-states=20000')
 OPENED, WATCH = [], [False]
 sys.addaudithook(lambda event, args: OPENED.append(str(args[0])) if WATCH[0] and event in ('open', 'os.listdir', 'os.scandir') and args else None)
 
@@ -43,39 +49,43 @@ def other_board(shift=1):
     return np.roll(PLAIN, 90 * shift, axis=0)
 
 
-def frame(board=PLAIN, bars='one_b5', mark=0, art=45):
-    """Raw bytes of a frame: BOARD, the HP bars of the fixture BARS (None: no bar), MARK = a value in the HUD that makes the bytes of two captures differ, ART = the enemy picture."""
+COUNT = itertools.count(1)
+again = replay_client.another   # the same screen in a second capture
+
+
+def raw(image, board=None):
+    """Raw bytes of IMAGE as a new capture: a running number in the first pixel, because two captures of a phone are never the same bytes."""
+    image = image.copy()
+    if board is not None:
+        image[620:1070] = board
+    image[0, 0] = tuple(next(COUNT).to_bytes(3, 'little'))
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
+
+
+def frame(board=PLAIN, bars='one_b5', art=45, arena=False):
+    """Raw bytes of a frame: BOARD, the HP bars of the fixture BARS (None: no bar), ART = the enemy picture, ARENA = the mark of the arena."""
     out = np.full((1170, 540, 3), 45, np.uint8)
     out[150:420] = art
     if bars:
         out[424:458, 88:456] = cv2.imread(str(FIX / 'wo117' / f'bars-{bars}.png'))
-    out[0, 0] = mark
-    out[620:1070] = board
-    return cv2.cvtColor(out, cv2.COLOR_BGR2RGB).tobytes()
+    if arena:
+        out[wave_change.ARENA_AT] = cv2.imread(str(wave_change.ARENA_MARK))
+    return raw(out, board)
 
 
-def filled(percent):
-    """Raw bytes of a frame with one HP bar at PERCENT (the full bar of the fixture with its right part empty)."""
-    out = drag.raw_frame(frame(bars='one_a100', mark=percent)).copy()
+def filled(percent, arena=False):
+    """A frame with one HP bar at PERCENT (the full bar of the fixture with its right part empty)."""
+    out = drag.raw_frame(frame(bars='one_a100', arena=arena)).copy()
     (x0, x1, _), = enemy.hp_bars(out)
     out[447:451, x0 + round((x1 - x0) * percent / 100):x1] = (12, 13, 12)
     return out
-
-
-def raw(image, board=None, mark=None):
-    image = image.copy()
-    if board is not None:
-        image[620:1070] = board
-    if mark is not None:
-        image[0, 0] = mark
-    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
 
 
 class Http(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.service = replay_client.Service(Path(cls.tmp.name), warm=False, search=('--search-ms=0', '--search-states=20000'))
+        cls.service = replay_client.Service(Path(cls.tmp.name), warm=False, speeds=dict(full=(FEW, None)))
         cls.service.bridge.seam.pool = nodepool.Pool()   # the node processes of the service, without the OCR engine
         cls.service.bridge.reader = object()
         cls.scan = patch.object(turn, 'scan', lambda *_: dict(SCREEN, **cls.screen))
@@ -121,7 +131,7 @@ class Http(unittest.TestCase):
         self.assertFalse(first['settled'], first)
         when, board = self.session.move['seen']
         self.session.move['seen'] = (when - 1.5, board)
-        return self.app.result(plan, picture)
+        return self.app.result(plan, again(picture))
 
 
 class Transport(Http):
@@ -199,6 +209,53 @@ class Transport(Http):
             subprocess.run(['node', str(turn.PHONE / 'autospin.js'), '--legacy-live'])
 
 
+class Broken(Http):
+    """Requests that http.server answered by itself in round 1."""
+
+    def wire(self, data):
+        with socket.create_connection(('127.0.0.1', self.service.server.server_port), timeout=20) as line:
+            line.sendall(data)
+            line.shutdown(socket.SHUT_WR)
+            out = b''
+            with contextlib.suppress(ConnectionError):
+                while part := line.recv(65536):
+                    out += part
+            return out
+
+    def test_another_method_needs_the_token_and_says_nothing(self):
+        for method in ('PUT', 'DELETE', 'HEAD', 'OPTIONS', 'PATCH', 'TRACE', 'CONNECT', 'NONSENSE'):
+            for token, code in ((b'', b'401'), (b'X-Bridge-Token: ' + self.service.token.encode() + b'\r\n', b'405')):
+                answer = self.wire(method.encode() + b' /v1/health HTTP/1.1\r\nHost: x\r\n' + token + b'\r\n')
+                self.assertEqual(answer.split()[1], code, (method, answer))
+                self.assertNotIn(b'<html', answer.lower())
+                self.assertNotIn(b'Python', answer)
+
+    def test_bytes_that_are_no_request(self):
+        for data in (b'\x00\xff\r\n\r\n', b'GET\r\n\r\n', b'POST /v1/plan HTTP/9.9\r\n\r\n', b'GET /' + b'x' * 70000 + b' HTTP/1.1\r\n\r\n', b'GET /v1/health HTTP/1.1\r\n' + b'a: b\r\n' * 200 + b'\r\n'):
+            answer = self.wire(data)
+            if len(data) < 65536 or answer:   # the end of a very long line is not read: the reset of the connection can overtake the answer
+                self.assertEqual(answer.split()[1:2], [b'400'], (data[:30], answer[:200]))
+            self.assertNotIn(b'<html', answer.lower())
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(self.wire(b'GET /v1/health\r\n\r\n'), b'')   # HTTP/0.9
+        self.assertEqual(said.getvalue(), '')
+        self.app.start()   # the service still answers
+
+    def test_a_request_that_cannot_be_read_stops_auto_wave(self):
+        for body in (dict(nonsense=1), dict(frames=[7])):
+            self.auto()
+            with self.assertRaisesRegex(ValueError, '^400 '):
+                self.app.post('plan', body)
+            self.assertEqual(self.app.plan(raw(filled(80)))['refused']['code'], 'auto_stopped')
+
+    def test_the_text_of_an_error_has_no_path(self):
+        with self.assertRaises(ValueError) as caught:
+            self.app.start(team='no-such-team')
+        self.assertIn('no-such-team', str(caught.exception))
+        self.assertNotIn('teams', str(caught.exception))
+        self.assertNotIn(str(seam.ROOT.name), str(caught.exception))
+
+
 class Frames(Http):
     def refused(self, *frames, **fields):
         self.app.start()
@@ -219,12 +276,13 @@ class Frames(Http):
                 self.assertEqual(self.refused(data)['code'], 'bad_frame')
 
     def test_the_formats_give_the_same_pixels(self):
-        small = drag.raw_frame(frame())
+        one = frame()
+        small = drag.raw_frame(one)
         native = cv2.resize(small, (1080, 2340), interpolation=cv2.INTER_NEAREST)
         shot = seam.SCREENCAP + cv2.cvtColor(native, cv2.COLOR_BGR2RGBA).tobytes()
-        for kind, data in (('raw', frame()), ('png540', self.png(small)), ('png1080', self.png(native)), ('screencap', shot)):
+        for kind, data in (('raw', one), ('png540', self.png(small)), ('png1080', self.png(native)), ('screencap', shot)):
             pixels, image, found = seam.decode(data)
-            self.assertEqual((found, pixels == frame(), np.array_equal(image, small)), (kind, True, True))
+            self.assertEqual((found, pixels == one, np.array_equal(image, small)), (kind, True, True))
 
     def test_the_state_of_the_phone(self):
         for change in (dict(awake=False), dict(game_foreground=False), dict(display='1080x2220')):
@@ -246,12 +304,12 @@ class Gate(Http):
         self.assertEqual(rows['--first-combos'], ('3+', 'the user, this wave'))
         self.assertEqual(rows['--max-moves'], ('40', 'the user, this turn'))
         self.assertNotIn('--combo-policy', rows)
-        answer = self.app.confirm(plan['plan'], lambda: frame(mark=9))
+        answer = self.app.confirm(plan['plan'], lambda: frame())
         self.assertTrue(answer['go'])
         self.assertEqual((answer['path'], answer['touch']), (plan['path'], plan['touch']))
         self.assertEqual(plan['touch']['profile'], 'fast-hold')
         self.assertTrue(0 < answer['touch_within_ms'] <= 3000 and abs(answer['touch_within_ms'] + answer['age_ms'] - 3000) <= 2)
-        self.assertEqual(self.app.confirm(plan['plan'], lambda: frame(mark=9))['refused']['code'], 'plan_gone')   # one GO for each plan
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: frame())['refused']['code'], 'plan_gone')   # one GO for each plan
 
     def test_the_default_is_the_combo_policy_of_spin_sh(self):
         self.app.start()
@@ -267,7 +325,7 @@ class Gate(Http):
 
     def test_a_frame_of_another_board(self):
         plan = self.refuse(frame(other_board()), 'board_changed', 'new_plan')
-        self.assertEqual(self.app.confirm(plan, lambda: frame(mark=9))['refused']['code'], 'plan_gone')
+        self.assertEqual(self.app.confirm(plan, lambda: frame())['refused']['code'], 'plan_gone')
 
     def test_one_other_pixel_on_the_board(self):
         board = PLAIN.copy()
@@ -284,7 +342,10 @@ class Gate(Http):
         return self.app.plan(frame())['plan']
 
     def test_the_planning_frame_again_is_no_live_frame(self):
-        self.refuse(frame(), 'capture_too_old', 'fresh_frame')
+        self.app.start(flags={'--first-combos': '3+'})
+        one = frame()
+        answer = self.app.confirm(self.app.plan(one)['plan'], lambda: one)
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
 
     def test_a_stale_frame_by_the_clock_of_the_service(self):
         """The real limit of drag.send_once with the time since the ticket: the ticket is made 3 s older."""
@@ -293,26 +354,26 @@ class Gate(Http):
         def late():
             ticket, when = self.session.plan['ticket']
             self.session.plan['ticket'] = ticket, when - 3.0
-            return frame(mark=9)
+            return frame()
         for _ in range(core.TRIES - 1):
             answer = self.app.confirm(plan, late)
             self.assertEqual((answer['refused']['code'], answer['refused']['again']), ('capture_too_old', 'fresh_frame'))
             self.assertRegex(answer['refused']['text'], 'exceeds 3.0 s')
         self.assertEqual(self.app.confirm(plan, late)['refused']['again'], 'new_plan')   # the fifth live frame is the last one
-        self.assertEqual(self.app.confirm(plan, lambda: frame(mark=9))['refused']['code'], 'plan_gone')
+        self.assertEqual(self.app.confirm(plan, lambda: frame())['refused']['code'], 'plan_gone')
 
     def test_a_late_frame_does_not_end_the_plan(self):
         plan = self.start_plan()
-        self.assertEqual(self.app.confirm(plan, lambda: frame(mark=9), captured_ms_ago=60000)['refused']['code'], 'capture_too_old')   # older than its ticket, by the stopwatch of the phone
-        self.assertTrue(self.app.confirm(plan, lambda: frame(mark=9))['go'])
+        self.assertEqual(self.app.confirm(plan, lambda: frame(), captured_ms_ago=60000)['refused']['code'], 'capture_too_old')   # older than its ticket, by the stopwatch of the phone
+        self.assertTrue(self.app.confirm(plan, lambda: frame())['go'])
 
     def test_the_ticket(self):
         plan = self.start_plan()
         body = dict(plan=plan, device=replay_client.DEVICE, captured_ms_ago=0)
-        self.assertEqual(self.app.post('confirm', dict(body, ticket='0' * 16), [frame(mark=9)])['refused']['code'], 'ticket')
+        self.assertEqual(self.app.post('confirm', dict(body, ticket='0' * 16), [frame()])['refused']['code'], 'ticket')
         ticket = self.app.post('ticket', dict(plan=plan))['ticket']
         self.app.post('ticket', dict(plan=plan))   # a newer one: the old one is dead
-        self.assertEqual(self.app.post('confirm', dict(body, ticket=ticket), [frame(mark=9)])['refused']['code'], 'ticket')
+        self.assertEqual(self.app.post('confirm', dict(body, ticket=ticket), [frame()])['refused']['code'], 'ticket')
 
     def test_the_ticket_keeps_the_settle_time(self):
         plan = self.start_plan()
@@ -324,19 +385,19 @@ class Gate(Http):
     def test_a_plan_expires(self):
         plan = self.start_plan()
         self.session.plan['call']['expires'] -= 200
-        self.assertEqual(self.app.confirm(plan, lambda: frame(mark=9))['refused']['code'], 'plan_expired')
+        self.assertEqual(self.app.confirm(plan, lambda: frame())['refused']['code'], 'plan_expired')
 
     def test_go_and_end_marks(self):
         board = lambda name: cv2.imread(str(seam.ROOT / 'phone/tools/fixtures/goend-108' / f'{name}.png'))   # noqa: E731
         a, b = board('free-b28-a'), board('free-b28-b')
         self.app.start()
         self.assertEqual(self.app.plan(frame(a))['need']['frames'], 5)
-        plan = self.app.plan(*(frame(x, mark=i) for i, x in enumerate((a, b, a, b, a))))
+        plan = self.app.plan(*(frame(x) for x in (a, b, a, b, a)))
         self.assertEqual((plan['path'][0], plan['path'][-1]), ('0,0', '5,4'))
         self.assertIn(dict(rule='--start', value='0,0', source='read from the frame'), plan['rules'])
-        self.assertTrue(self.app.confirm(plan['plan'], lambda: frame(b, mark=9))['go'])
-        plan = self.app.plan(*(frame(x, mark=i) for i, x in enumerate((a, b, a, b, a))), wave_step=dict(step='same'))
-        self.assertEqual(self.app.confirm(plan['plan'], lambda: frame(PLAIN, mark=9))['refused']['code'], 'board_changed')
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: frame(b))['go'])
+        plan = self.app.plan(*(frame(x) for x in (a, b, a, b, a)), wave_step=dict(step='same'))
+        self.assertEqual(self.app.confirm(plan['plan'], lambda: frame(PLAIN))['refused']['code'], 'board_changed')
 
     def test_another_plan_for_the_same_board(self):
         self.app.start(flags={'--first-combos': '3+'})
@@ -347,14 +408,14 @@ class Gate(Http):
             self.assertGreaterEqual(plans[-1]['first_batch']['combos'], 3)
         self.assertEqual(len({p['path'][-1] for p in plans}), 4)
         self.assertIn(dict(rule='--no-end-cell', value='+'.join(p['path'][-1] for p in plans[:3]), source='another plan: not the end cell of an earlier one'), plans[3]['rules'])
-        self.assertTrue(self.app.confirm(plans[-1]['plan'], lambda: frame(mark=9))['go'])   # the gate is the same
+        self.assertTrue(self.app.confirm(plans[-1]['plan'], lambda: frame())['go'])   # the gate is the same
 
     def test_no_other_plan_keeps_the_earlier_one(self):
         self.app.start(flags={'--first-combos': '3+', '--end': '0,0'})
         plan = self.app.plan(frame())
         self.assertIn('plan', plan, plan)
         self.assertEqual(self.app.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])['refused']['code'], 'no_alternative')
-        self.assertTrue(self.app.confirm(plan['plan'], lambda: frame(mark=9))['go'])
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: frame())['go'])
 
     def test_another_plan_needs_an_earlier_one_of_this_board(self):
         self.app.start(flags={'--first-combos': '3+'})
@@ -365,15 +426,42 @@ class Gate(Http):
         plan = self.app.plan(raw(filled(80)))['plan']
         self.assertEqual(self.app.plan(raw(filled(80)), exclude=[plan])['refused']['code'], 'preview_only')
 
-    def test_a_second_search_when_the_short_one_finds_nothing(self):
-        self.app.start(flags={'--first-combos': '9+'})
-        with patch.object(self.bridge, 'search', ['--search-ms=0', '--search-states=1']), patch.object(self.bridge, 'full', ['--search-ms=0', '--search-states=2']):
-            self.assertEqual(self.app.plan(frame())['refused']['code'], 'no_plan')
+    def test_the_two_speeds(self):
+        with patch.dict(self.bridge.speeds, core.SPEEDS):   # what server.py starts: `full` gives the solver no search option, as spin.sh
+            for fields, ran, wanted in (({}, 'full', []), (dict(speed='fast'), 'fast', ['--search-ms=2000'])):
+                self.assertEqual(self.app.start(flags={'--first-combos': '3+'}, **fields), None)
+                search = self.app.plan(frame())['search']
+                self.assertEqual((search['speed'], search['ran'], search['cut_by_time'], search['limit_ms']), (ran, ran, False, 2000 if wanted else 8000), search)
+                self.assertEqual([o for o in self.bridge.seam.pool.last_search if o.startswith('--search')], wanted)
+        with self.assertRaisesRegex(ValueError, '^400 '):
+            self.app.start(speed='slow')
+
+    def test_a_second_search_when_the_fast_one_finds_nothing(self):
+        with patch.dict(self.bridge.speeds, fast=(('--search-ms=0', '--search-states=1'), ('--search-ms=0', '--search-states=2'))):
+            self.app.start(flags={'--first-combos': '9+'}, speed='fast')
+            answer = self.app.plan(frame())
+        self.assertEqual((answer['refused']['code'], answer['search']['ran']), ('no_plan', 'full after fast'))
         self.assertTrue((self.session.folder / 't002.log').is_file())
         self.assertIn('--search-states=2', self.bridge.seam.pool.last_search)
 
+    def test_a_search_that_its_time_ended(self):
+        cut = lambda text, ms, seconds: core.Bridge._cut(text, [f'--search-ms={ms}'] if ms is not None else [], seconds)['cut_by_time']   # noqa: E731
+        self.assertTrue(cut('[TOS] LADDER_WORK states=1 of 9 ms=8001 stopped_by=time result=found', 9000, 1))
+        self.assertTrue(cut('reason=NOT_FOUND after ladder to beam=300 maxPath=60 (time cap used, 0 of 7 rungs ran)', 9000, 1))
+        self.assertTrue(cut('', 2000, 2.1) and cut('', None, 8.1))
+        self.assertFalse(cut('', 2000, 1.9) or cut('', None, 7.9) or cut('', 0, 30) or cut('stopped_by=states', 2000, 1))
+
+    def test_a_kept_frame_has_an_age_limit(self):
+        self.app.start(flags={'--first-combos': '3+'})
+        name = self.app.plan(frame())['frame_ids'][0]
+        shots, when = self.session.kept[name]
+        self.session.kept[name] = shots, when - 120
+        self.assertIn('plan', self.app.plan(frame=name))
+        self.session.kept[name] = shots, when - 181
+        self.assertEqual(self.app.plan(frame=name)['refused']['code'], 'frame_gone')
+
     def test_the_run_folder_can_be_replayed_and_has_no_token(self):
-        plan = self.go(frame(), frame(mark=9)) if self.app.start(flags={'--first-combos': '3+'}) is None else None
+        plan = self.go(frame(), frame()) if self.app.start(flags={'--first-combos': '3+'}) is None else None
         self.app.result(plan, None, touch='not_sent')
         folder = self.session.folder
         self.app.post('session/stop', {})
@@ -419,7 +507,7 @@ class Answers(Http):
         ran = []
         real = seam.special_cells.PreTouch.preflight
         with patch.object(seam.special_cells.PreTouch, 'preflight', lambda pre: ran.append(1) or real(pre)):
-            self.assertTrue(self.app.confirm(plan, lambda: frame(mark=9))['go'])
+            self.assertTrue(self.app.confirm(plan, lambda: frame())['go'])
         return len(ran)
 
     def test_the_planning_frame_is_judged_once_and_again_after_a_new_answer(self):
@@ -434,22 +522,22 @@ class Answers(Http):
         self.bridge.seam._again(kept).notes.append('x')
         self.bridge.seam._again(kept).position_colours[0, 0] = {'w'}
         self.assertEqual({k: repr(v) for k, v in vars(kept).items() if isinstance(v, (set, dict, list))}, before)
-        self.assertTrue(self.app.confirm(plan, lambda: frame(mark=9))['go'])
+        self.assertTrue(self.app.confirm(plan, lambda: frame())['go'])
 
 
 class AutoWave(Http):
     def played(self, after):
         self.auto()
-        plan = self.go(raw(filled(80)), raw(filled(80), mark=9))
+        plan = self.go(raw(filled(80)), raw(filled(80)))
         return plan, self.after(plan, after)
 
     def test_same_wave_and_a_lower_bar_go_on_with_the_result_frame(self):
-        plan, answer = self.played(raw(filled(60), other_board()))
+        plan, answer = self.played(after := raw(filled(60), other_board()))
         self.assertEqual((answer['wave'], answer['sub_wave'], answer['settled'], answer['auto']), ('same', 'same', True, dict(may_continue=True, reason=None)), answer)
         following = self.app.plan(frame=answer['frame_ids'][0])
         self.assertIn('plan', following, following)
         self.assertNotEqual(following['plan'], plan)
-        self.assertEqual(self.app.confirm(following['plan'], lambda: raw(filled(60), other_board()))['refused']['code'], 'capture_too_old')   # the same bytes: no fresh frame
+        self.assertEqual(self.app.confirm(following['plan'], lambda: after)['refused']['code'], 'old_frame')
 
     def stopped(self, answer):
         self.assertFalse(answer['auto']['may_continue'], answer)
@@ -459,7 +547,7 @@ class AutoWave(Http):
 
     def test_a_changed_wave_stops(self):
         self.auto()
-        plan = self.go(raw(filled(80)), raw(filled(80), mark=9))
+        plan = self.go(raw(filled(80)), raw(filled(80)))
         answer = self.after(plan, frame(other_board(), bars='one_a100', art=200))
         self.assertEqual(answer['wave'], 'changed')
         self.assertIn('the wave is changed', answer['auto']['reason'])
@@ -484,10 +572,10 @@ class AutoWave(Http):
             with self.subTest(why):
                 type(self).screen = {}
                 self.auto()
-                plan = self.go(raw(filled(80)), raw(filled(80), mark=9))
+                plan = self.go(raw(filled(80)), raw(filled(80)))
                 type(self).screen = screen
                 self.assertTrue(self.after(plan, raw(filled(60), other_board()))['auto']['may_continue'])
-                refused = self.app.plan(raw(filled(60), other_board(), mark=3))['refused']
+                refused = self.app.plan(raw(filled(60), other_board()))['refused']
                 self.assertEqual(refused['code'], 'auto_stopped')
                 self.assertIn(why, refused['text'])
                 self.assertIsNone(self.session.plan)
@@ -510,11 +598,11 @@ class AutoWave(Http):
     def test_the_wave_can_change_before_the_confirm(self):
         self.auto()
         plan = self.app.plan(raw(filled(80)))['plan']
-        self.assertEqual(self.app.confirm(plan, lambda: raw(filled(95), mark=9))['refused']['code'], 'wave_not_same')
+        self.assertEqual(self.app.confirm(plan, lambda: raw(filled(95)))['refused']['code'], 'wave_not_same')
 
     def test_no_plan_before_the_result(self):
         self.auto()
-        self.go(raw(filled(80)), raw(filled(80), mark=9))
+        self.go(raw(filled(80)), raw(filled(80)))
         self.assertEqual(self.app.plan(raw(filled(60), other_board()))['refused']['code'], 'result_missing')
 
     def test_an_icon_that_the_flags_do_not_cover_stops(self):
@@ -527,55 +615,245 @@ class AutoWave(Http):
 
     def test_not_sent_and_uncertain(self):
         self.auto()
-        plan = self.go(raw(filled(80)), raw(filled(80), mark=9))
+        plan = self.go(raw(filled(80)), raw(filled(80)))
         self.assertFalse(self.app.result(plan, None, touch='not_sent')['auto']['may_continue'])
         self.auto()
-        plan = self.go(raw(filled(80)), raw(filled(80), mark=9))
+        plan = self.go(raw(filled(80)), raw(filled(80)))
         self.app.result(plan, raw(filled(60), other_board()), touch='uncertain')
         when, board = self.session.move['seen']
         self.session.move['seen'] = (when - 1.5, board)
         self.assertIn('not sure', self.app.result(plan, raw(filled(60), other_board()), touch='uncertain')['auto']['reason'])
+
+    def test_the_measured_time_of_the_move(self):
+        for took, may in ((lambda ms: None, False), (lambda ms: ms, True), (lambda ms: ms + 100, True), (lambda ms: ms - 30, False), (lambda ms: 4851, False)):
+            self.auto()
+            plan = self.go(raw(filled(80)), raw(filled(80)))
+            self.assertEqual(self.session.move['plan']['limit_ms'], 4850)   # 5 s of move time less 150 ms (route_limit)
+            self.app.touch_ms = took(self.session.move['plan']['touch']['ms'])
+            answer = self.after(plan, raw(filled(60), other_board()))
+            self.assertEqual(answer['auto']['may_continue'], may, answer)
+            if not may:
+                self.assertRegex(answer['auto']['reason'], 'how long the move took|the move took')
 
     def test_a_fault_of_the_service_is_no_go(self):
         self.auto()
         plan = self.app.plan(raw(filled(80)))['plan']
         with patch.object(self.bridge.seam, 'execute', side_effect=RuntimeError('fault')), contextlib.redirect_stderr(None):
             with self.assertRaisesRegex(ValueError, '^500 '):
-                self.app.confirm(plan, lambda: raw(filled(80), mark=9))
+                self.app.confirm(plan, lambda: raw(filled(80)))
         self.assertEqual(self.app.plan(raw(filled(80)))['refused']['code'], 'auto_stopped')
 
 
 class Preview(Http):
     def test_a_plan_without_a_result_judges_its_own_frame(self):
         self.app.start()
-        self.go(raw(filled(80)), raw(filled(80), mark=9))
+        self.go(raw(filled(80)), raw(filled(80)))
         self.assertEqual(self.app.plan(frame(other_board(), bars='one_a100', art=200))['refused']['code'], 'wave_step')
         self.assertIn('plan', self.app.plan(frame(other_board(), bars='one_a100', art=200), wave_step=dict(step='next')))
         self.assertEqual(self.session.wave, 2)
 
-    def test_the_arena_rule_that_a_new_defender_is_read(self):
-        """spin_one refuses an arena move after a wave change until the operator named the defender; a plan alone never counts as a move."""
-        self.app.start(arena=True, defender='unlisted', flags={'--first-combos': '3+'})
-        for _ in range(2):
-            plan = self.app.plan(raw(filled(80)))
-            self.assertIn('plan', plan, plan)
-        self.assertTrue(self.app.confirm(plan['plan'], lambda: raw(filled(80), mark=9))['go'])
-        self.after(plan['plan'], raw(filled(60), other_board()))
-        self.assertIn('plan', self.app.plan(raw(filled(60), other_board())))
-        plan = self.go(raw(filled(60), other_board()), raw(filled(60), other_board(), mark=9))
-        self.assertEqual(self.after(plan, frame(bars=None))['wave'], 'unknown')
-        self.assertEqual(self.app.plan(frame(bars=None))['refused']['code'], 'read_defender')
-        self.assertIn('plan', self.app.plan(frame(bars=None), wave_step=dict(step='next', defender='unlisted')))
-
     def test_never_the_same_move_again(self):
         self.app.start(flags={'--first-combos': '3+'})
-        plan = self.go(raw(filled(80)), raw(filled(80), mark=9))
+        plan = self.go(raw(filled(80)), raw(filled(80)))
         self.after(plan, raw(filled(80)))
         self.assertEqual(self.app.plan(raw(filled(80)))['refused']['code'], 'same_move')
 
     def test_only_the_last_settled_frame_has_a_name(self):
         self.app.start()
         self.assertEqual(self.app.plan(frame='f1')['refused']['code'], 'frame_gone')
+
+
+class OldFrames(Http):
+    """Review 120 round 1: an old picture never counts as a new capture."""
+
+    def start_plan(self):
+        self.app.start(flags={'--first-combos': '3+'})
+        return self.app.plan(frame())['plan']
+
+    def test_a_live_frame_that_was_too_old_is_not_fresh_with_a_new_ticket(self):
+        plan, live = self.start_plan(), frame()
+
+        def late():
+            ticket, when = self.session.plan['ticket']
+            self.session.plan['ticket'] = ticket, when - 3.2
+            return live
+        self.assertEqual(self.app.confirm(plan, late)['refused']['code'], 'capture_too_old')
+        answer = self.app.confirm(plan, lambda: live)
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
+        self.assertIn('`confirm`', answer['refused']['text'])
+        self.assertTrue(self.app.confirm(plan, frame)['go'])
+
+    def test_a_frame_from_before_the_ticket(self):
+        """The age comes from the time stamp of the picture: 4 s then. A picture that came before is found also when the phone says 0."""
+        plan = self.start_plan()
+        self.assertEqual(self.app.confirm(plan, frame, captured_ms_ago=4000)['refused']['code'], 'capture_too_old')
+        asleep = frame()
+        with self.assertRaisesRegex(ValueError, '^400 '):   # a request that is not valid counts too
+            self.app.post('plan', dict(device='x'), [asleep])
+        plan = self.app.plan(frame())['plan']
+        self.assertEqual(self.app.confirm(plan, lambda: asleep, captured_ms_ago=0)['refused']['code'], 'old_frame')
+
+    def test_the_same_result_picture_twice_never_settles(self):
+        self.auto()
+        plan = self.go(raw(filled(80)), raw(filled(80)))
+        after = raw(filled(60), other_board())
+        self.assertFalse(self.app.result(plan, after)['settled'])
+        self.session.move['seen'] = (self.session.move['seen'][0] - 1.5, self.session.move['seen'][1])
+        answer = self.app.result(plan, after)
+        self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('old_frame', False))
+        answer = self.app.result(plan, again(after))   # a real second capture is judged, and auto-wave stays stopped until the step of the user
+        self.assertEqual((answer['settled'], answer['wave'], answer['auto']['may_continue']), (True, 'same', False))
+
+    def test_every_call_and_every_format(self):
+        self.app.start(flags={'--first-combos': '3+'})
+        one = frame()
+        plan = self.app.plan(one)
+        png = cv2.imencode('.png', drag.raw_frame(one))[1].tobytes()
+        self.assertEqual(self.app.plan(one)['refused']['code'], 'old_frame')
+        self.assertEqual(self.app.plan(png)['refused']['code'], 'old_frame')   # the same pixels in other bytes
+        self.assertEqual(self.app.read(one)['refused']['code'], 'old_frame')
+        plan = self.go(frame(), live := frame())
+        self.assertEqual(self.app.result(plan, live)['refused']['code'], 'old_frame')
+        self.app.start(flags={'--first-combos': '3+'})   # another session has its own memory
+        self.assertIn('plan', self.app.plan(one))
+        two = frame()
+        self.assertEqual(self.app.plan(two, two)['refused']['code'], 'old_frame')   # twice in one request
+
+
+class Arena(Http):
+    """The read of a defender with the rules of the tools (spin_one.read_pending, status.wave_signal). The frames show the mark of the arena; the session never says `arena`."""
+
+    def shot(self, percent=80, board=PLAIN):
+        return raw(filled(percent, arena=True), board)
+
+    def other(self):
+        return frame(other_board(), bars='one_a100', art=200, arena=True)
+
+    def code(self, answer):
+        return (answer.get('refused') or {}).get('code', 'plan')
+
+    def begin(self, **fields):
+        self.app.start(**dict(dict(flags={'--first-combos': '3+'}), **fields))
+
+    def play(self, before, after):
+        """One move from the screen BEFORE; the answer of `result` for the screen AFTER."""
+        return self.after(self.go(before, again(before)), after)
+
+    def test_the_first_wave_needs_a_read_on_its_frame(self):
+        for fields in ({}, dict(defender='unlisted'), dict(arena=True)):   # a name at the start of the session is a --defender on the command: no read
+            self.begin(**fields)
+            answer = self.app.plan(self.shot())
+            self.assertEqual(self.code(answer), 'read_defender', fields)
+            self.assertIn('the first wave of this battle was not read', answer['refused']['text'])
+        self.app.post('session/wave', dict(step='same'))
+        self.assertEqual(self.code(self.app.plan(self.shot())), 'read_defender')   # a step without a read
+        self.assertEqual(self.code(self.app.post('session/wave', dict(step='next', defender='unlisted'))), 'read_not_recorded')   # a name without a frame
+        self.assertEqual(self.session.wave, 1)
+        with self.assertRaisesRegex(ValueError, '^400 .*step of its own'):
+            self.app.plan(self.shot(), wave_step=dict(step='same', defender='unlisted'))
+        self.assertEqual(self.code(self.app.plan(self.shot())), 'read_defender')
+        read = self.app.read(self.shot())['read']
+        self.assertEqual((read['defender'], read['signal']), ('unlisted', 'wave_changed=no wave_seen=1'))
+        for _ in range(2):   # a plan alone is no move
+            plan = self.app.plan(self.shot())
+            self.assertEqual(self.code(plan), 'plan', plan)
+        self.assertTrue(self.app.confirm(plan['plan'], self.shot)['go'])
+
+    def test_a_read_counts_on_a_settled_battle_screen_only(self):
+        for screen in (dict(dialog=['ok']), dict(transition=True), dict(result=True), dict(hp=None)):
+            with self.subTest(screen):
+                type(self).screen = {}
+                self.begin()
+                type(self).screen = screen
+                answer = self.app.read(self.shot(), step='next')
+                self.assertEqual(self.code(answer), 'read_not_recorded')
+                self.assertIn('READ_NOT_RECORDED: ', answer['refused']['text'])
+                type(self).screen = {}
+                self.assertEqual((self.session.wave, self.session.defender), (1, None))
+                self.assertEqual(self.code(self.app.plan(self.shot())), 'read_defender')
+        with self.assertRaisesRegex(ValueError, '^400 '):
+            self.app.read(self.shot(), 'no such defender')
+
+    def test_the_same_wave_goes_on_and_a_new_wave_needs_a_read(self):
+        self.begin()
+        self.app.read(self.shot())
+        answer = self.play(self.shot(), self.shot(60, other_board()))
+        self.assertEqual((answer['wave'], answer['signal'], answer['read_defender']), ('same', 'wave_changed=no wave_seen=1', False))
+        answer = self.play(self.shot(60, other_board()), self.other())
+        self.assertEqual((answer['wave'], answer['read_defender']), ('changed', True))
+        self.assertEqual(self.code(self.app.plan(self.other())), 'wave_step')
+        self.app.post('session/wave', dict(step='next'))   # the step without the read opens nothing
+        self.assertEqual(self.code(self.app.plan(self.other())), 'read_defender')
+        self.app.read(self.other())
+        self.assertEqual(self.code(self.app.plan(self.other())), 'plan')
+
+    def test_a_refilled_bar_asks_for_a_read_in_the_arena_only(self):
+        self.begin()
+        self.app.read(self.shot())
+        answer = self.play(self.shot(), self.shot(100, other_board()))
+        self.assertEqual((answer['wave'], answer['signal'], answer['read_defender']), ('unknown', 'wave_changed=unsure bar_changed=yes wave_seen=1', True))
+        self.assertEqual(self.code(self.app.plan(self.shot(100, other_board()))), 'read_defender')
+        self.begin()   # a stage: the second bar of one enemy
+        answer = self.play(raw(filled(80)), raw(filled(100), other_board()))
+        self.assertEqual((answer['wave'], answer['signal']), ('same', 'wave_changed=no bar_changed=yes wave_seen=1'))
+        self.assertEqual(self.code(self.app.plan(raw(filled(100), other_board()))), 'plan')
+
+    def test_auto_wave_in_the_arena(self):
+        self.begin(mode='auto-wave')
+        self.assertEqual(self.code(self.app.plan(self.shot())), 'read_defender')
+        self.assertTrue(self.app.read(self.shot())['auto']['may_continue'])
+        answer = self.play(self.shot(), self.shot(60, other_board()))
+        self.assertTrue(answer['auto']['may_continue'], answer)
+        answer = self.play(self.shot(60, other_board()), self.shot(100))
+        self.assertIn('the wave is unknown', answer['auto']['reason'])
+        self.assertEqual(self.code(self.app.plan(self.shot(100))), 'auto_stopped')
+        self.app.read(self.shot(100))
+        self.assertEqual(self.code(self.app.plan(self.other())), 'wave_not_same')   # another enemy than the one that was read
+
+    def test_the_text_of_the_screen_decides_as_in_status(self):
+        """The pictures say `same`; the text says dialog, banner or result. The state of the run folder and the next plan are those of the tools."""
+        for screen, why in ((dict(dialog=['ok']), 'a move was sent and no frame after it was judged'), (dict(transition=True), 'the move before ended with'), (dict(result=True), 'ended on its result screen')):
+            with self.subTest(why):
+                type(self).screen = {}
+                self.begin()
+                self.app.read(self.shot())
+                plan = self.go(self.shot(), self.shot())
+                after = self.shot(60, other_board())
+                with tempfile.TemporaryDirectory() as tmp:   # what status.py makes of the same frame
+                    wave_change.save_state(tmp, wave_change.load_state(self.session.folder))
+                    status.wave_signal(tmp, drag.raw_frame(after), self.session.move['frame'], dict(SCREEN, **screen), seam.screen_state(drag.raw_frame(after), dict(SCREEN, **screen)), arena=True)
+                    wanted = wave_change.unread(tmp)
+                type(self).screen = screen
+                answer = self.after(plan, after)
+                self.assertEqual((answer['wave'], answer['read_defender']), ('unknown', True))
+                self.assertIn(why, wanted)
+                self.assertEqual(wave_change.unread(self.session.folder), wanted)
+                type(self).screen = {}
+                self.assertEqual(self.code(self.app.plan(self.shot(60, other_board()))), 'read_defender')
+        self.app.read(self.other(), step='next')   # the first wave of the next battle in the same session
+        self.assertEqual(self.code(self.app.plan(self.other())), 'plan')
+
+    def test_a_move_without_a_judged_frame_leaves_the_next_one_refused(self):
+        self.begin()
+        self.app.read(self.shot())
+        plan = self.go(self.shot(), self.shot())
+        self.assertEqual(self.code(self.app.plan(self.shot(60, other_board()))), 'result_missing')
+        self.app.post('session/wave', dict(step='same'))
+        self.assertEqual(self.code(self.app.plan(self.shot(60, other_board()))), 'read_defender')
+        self.begin()
+        self.app.read(self.shot())
+        plan = self.go(self.shot(), self.shot())
+        self.app.result(plan, None, touch='not_sent')   # refused before the touch: the read stays
+        self.assertEqual(self.code(self.app.plan(self.shot())), 'plan')
+
+    def test_the_screen_has_the_name_that_status_gives_it(self):
+        dark = drag.raw_frame(frame(PLAIN // 4, arena=True))
+        for picture in (drag.raw_frame(self.shot()), dark):
+            for screen in ({}, dict(dialog=['ok']), dict(transition=True), dict(result=True), dict(hp=None), dict(warnings=None)):
+                data = dict(SCREEN, **screen)
+                with patch.object(turn, 'scan', return_value=data):
+                    line = status.build(picture, None)
+                self.assertIn(f' screen={seam.screen_state(picture, data)} ', line)
 
 
 class Rules(unittest.TestCase):

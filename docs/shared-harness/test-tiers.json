@@ -40,7 +40,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
-    "bridge/test_bridge.py": 3,
+    "bridge/test_bridge.py": 5,
     "phone/tools/test_judge.py": 3,
     "phone/tools/test_judge_79_phone.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,

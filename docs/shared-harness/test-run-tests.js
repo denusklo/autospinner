@@ -773,6 +773,46 @@ test('review M1: a changed file that no test reaches selects the FULL tier; pros
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('issue 77: a helper that two test files load selects both, also when one of them (or both) changed; a new helper of changed tests is no unknown dependency', () => {
+  const dir = makeRepo();
+  put(dir, 'cases.js', 'module.exports = [];\n');
+  put(dir, 'list.js', "module.exports = () => require('./cases.js');\n");
+  put(dir, 'test-one.js', "require('./cases');\n");
+  put(dir, 'test-two.js', "require('./list.js')();\n");
+  put(dir, 'test_three.py', 'from tools_py import (\n    first,   # a comment, with a comma\n    case_table,\n)\n');
+  put(dir, 'tools_py/case_table.py', 'X = 1\n');
+  put(dir, 'test_four.py', "import importlib\nmodule = importlib.import_module('test_three')\n");
+  put(dir, 'test_five.py', "table = __import__('case_table')\n");
+  const tests = [...TESTS, 'test-one.js', 'test-two.js', 'test_three.py', 'test_four.py', 'test_five.py'];
+  const select = changed => runner.selectChanged(dir, tests, changed, {});
+  const names = changed => select(changed).selected.map(s => s.file).sort();
+  assert.deepStrictEqual(names(['cases.js']), ['test-one.js', 'test-two.js'], 'directly and through a list module');
+  for (const changed of [['cases.js', 'test-one.js'], ['cases.js', 'test-two.js'], ['cases.js', 'test-one.js', 'test-two.js']]) {
+    const result = select(changed);
+    assert.deepStrictEqual(result.unknown, [], changed.join(' '));
+    assert.deepStrictEqual(result.selected.map(s => s.file).sort(), ['test-one.js', 'test-two.js'], changed.join(' '));
+    for (const s of result.selected) assert.match(s.why, changed.includes(s.file) ? /^the test file itself changed$/ : /^cases\.js changed \(/);
+  }
+  assert.deepStrictEqual(names(['tools_py/case_table.py']), ['test_five.py', 'test_four.py', 'test_three.py'], 'an import over several lines, import_module of a test module, __import__');
+  // a file that really nobody reaches still selects everything, also next to a changed test
+  assert.strictEqual(select(['test-one.js', 'odd/loaded-by-computed-name.json']).selected.length, tests.length);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('issue 77: a helper named like a test file is followed when one file loads it, also when another file named it first; a name alone is still not followed', () => {
+  const dir = makeRepo();
+  put(dir, 'deep-table.js', 'module.exports = 1;\n');
+  put(dir, 'test-shared.js', "module.exports = require('./deep-table');\n");
+  put(dir, 'uses-shared.js', "require('./test-shared');\n");
+  put(dir, 'test-user.js', "const names = ['test-shared.js'];\nrequire('./uses-shared');\n");   // the name comes first, the load one step later
+  put(dir, 'test-names.js', "const names = ['test-shared.js'];\n");
+  const tests = [...TESTS, 'test-shared.js', 'test-user.js', 'test-names.js'];
+  const result = runner.selectChanged(dir, tests, ['deep-table.js'], {});
+  assert.deepStrictEqual(result.selected.map(s => s.file).sort(), ['test-shared.js', 'test-user.js']);
+  assert.deepStrictEqual(result.unknown, []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('work order 121: a file under android/ that no test reaches is named in one line and selects nothing; one that a test reads selects that test', () => {
   const dir = makeRepo();
   put(dir, 'test-golden.js', "require('fs').readFileSync('android/app/src/test/golden.txt');\n");

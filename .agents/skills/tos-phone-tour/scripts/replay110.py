@@ -106,6 +106,7 @@ def run_case(case, options=(), states=1000000):
     import fake_device
     import spin_one
     import turn
+    import wave_change
     scene = fake_device.Scene(case.name, pre=[str(p) for p in case.pre], gate=str(case.gate) if case.gate else None, post=None)
     dev = fake_device.FakeDevice([scene], advance_on_drag=False)
     flags = ['--search-ms=0', f'--search-states={states}', *options] + ([] if case.gate else ['--dry'])
@@ -113,6 +114,8 @@ def run_case(case, options=(), states=1000000):
     kind, text = 'planned', ''
     with tempfile.TemporaryDirectory(dir=os.environ.get('TEMP')) as tmp:
         tmp = Path(tmp)
+        if hasattr(wave_change, 'mark_read'):
+            wave_change.mark_read(tmp, 'replay')   # work order 118: the first wave of an arena recording counts as read here: this table is about the planning and the gate, not about the read step
         with dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = spin_one.run(tmp, 'x', flags)

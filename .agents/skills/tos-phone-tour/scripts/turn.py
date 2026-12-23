@@ -26,8 +26,10 @@ import route_limit
 import screen
 import stage_plan
 import status
+from status import UNREADABLE   # `status` is a local name in the turn loop
 import defender_list
 import outline_play
+import selection_prompt
 import special_cells
 import team_profile
 import wave_change
@@ -267,6 +269,12 @@ def scan(frame, reader):
     data['combo_text'] = any(re.search(r'c[eo]mbo', t, re.I) and y > 1900 for t, x, y in labels)
     data.update(wave_id.observations(full))
     return data
+
+
+def no_selection_prompt(frame, refusal=Stop):
+    """Work order 118 (issue #13): raise REFUSAL when FRAME shows a selection prompt (selection_prompt.py): the game waits for the choice of a skill. Before any plan and before any touch."""
+    why = selection_prompt.problem(frame)
+    if why: raise refusal(why)
 
 
 def require_hp_floor(hp, floor):
@@ -1646,6 +1654,7 @@ def drop_symbol_badges(text, cells):
 
 
 def inspect_cells(frame, gallery, timeout, more=None):
+    no_selection_prompt(frame)   # work order 118: its frame is the border of a shape shield round all 30 cells; the readers below named it a puzzle outline, a missing answer or a shield decision
     # Use the planning detector, including its puzzle veto, but do not request a route.
     marked = mark_info(frame, more=more)
     enhanced, _ = enhanced_marks(frame)   # confirmed enhanced runes that the reader calls X^ play as their base colour
@@ -1840,12 +1849,12 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
     """Work order 56: the ONE STATUS line of this turn (status.py), from the post-move sample when there is one, else from the
     frame that was read before the move. Reads only what the turn already read; a field without a reader is `?`.
     Work order 63: WAVE/TOTAL is the wave of the plan (VERIFIED: the wave book identified it on the post-move frame); enemy_hp
-    and the new-wave mark (enemy.changed against BEFORE_FRAME, the frame before the move) come from the post-move frame."""
+    and wave_changed= (wave_change.judge_frames against BEFORE_FRAME, the frame before the move) come from the post-move frame."""
     if post.final is not None and post.final[0] is not None:
         data, state = post.final
         shown = {'battle': 'battle', 'banner': 'other', 'finished': 'result'}.get(state) or status.screen_state(data)
         frame = post.final_frame if shown == 'battle' else None
-        change = enemy.changed(before_frame, frame) if frame is not None and before_frame is not None else None
+        signal = wave_change.judge_frames(before_frame, frame, arena=ARENA).text() if frame is not None and before_frame is not None else None   # the one wave signal (work orders 90 and 118)
         if state == 'battle' and data.get('layout') is not None:
             board = 'ordinary'   # inspect_cells accepted all 30 cells under the ordinary-cell rules
         else:
@@ -1853,11 +1862,10 @@ def turn_status(post, pre, attempt, record, before_layout, wave, *, total=None, 
         after = record.get('post_layout')
         changed = 'yes' if after is not None and before_layout is not None and after != before_layout else (
             'no' if after is not None and before_layout is not None else '?')
-        return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, enemy=change,
+        return status.line(data, board=board, changed=changed, wave=wave, total=total, state=shown, wave_info=signal,
                            enemy_hp=enemy.hp_text(frame) if frame is not None else None, verified=verified,
                            combos=post.combos_seen(), defender=defender.label_of(record.get('defender')) if ARENA else None, judge=judge_uses_this_turn(),
-                           defender_note=defender.note_of(record.get('defender')) if ARENA else None,
-                           wave_info=wave_change.judge_frames(before_frame, frame).text() if ARENA and frame is not None and before_frame is not None else None)   # work order 90: wave_changed=yes|no|unsure
+                           defender_note=defender.note_of(record.get('defender')) if ARENA else None)
     if pre is not None:
         shown = status.screen_state(pre)
         if attempt.down:   # review 56 L: PRE is the frame from BEFORE the move; its HP, CD and wave counter are not the state after it
@@ -1929,13 +1937,13 @@ def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
     """Work order 63 (backlog A4): the arena wave (defender) that FRAME shows when it is the next one of the plan, else None.
 
     Every condition must hold: the plan has a next wave; the enemy line-up is not the one of REF and all its bars are full
-    (enemy.changed); the header and the bottom frame are pixel-identical to REF; the party panel is the same team (same
+    (wave_change.judge_frames says `yes`: the one wave signal, work order 118); the header and the bottom frame are pixel-identical to REF; the party panel is the same team (same
     edge rule as inside a defender); the HP strip has the same maximum and a readable value. A change in anything else
     (dialog, result screen, another team, no bars) is not a next wave and the loop stops as before.
 
     Work order 68 (BANNER): the move before showed the banner of the next defender (arena_banner), so the old defender is dead. Then a
     frame whose enemy panel is another picture (the edge rule of arena_panel_unchanged) is the next defender even when its bars cannot
-    be read (a red or glowing bar: arena-1209 y4 to y7 read no bar, so enemy.changed said nothing), provided that no bar of FRAME is
+    be read (a red or glowing bar: arena-1209 y4 to y7 read no bar, so the signal says `unsure`), provided that no bar of FRAME is
     readable and damaged (a damaged enemy is never a new one)."""
     if not a.stage or a.stage['kind'] != 'arena' or a.wave is None or a.wave >= len(a.stage['waves']):
         return None
@@ -1949,10 +1957,10 @@ def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
             return None
     if not arena_panel_unchanged('party', ref[503:596], frame[503:596]):
         return None
-    seen = enemy.changed(ref, frame)
-    if seen == 'new':
+    seen = wave_change.judge_frames(ref, frame, arena=True)
+    if seen.changed == 'yes':
         return a.wave + 1
-    if banner and seen is None and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503]) and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)):
+    if banner and seen.changed == 'unsure' and seen.code in ('bars', 'place', 'picture', 'between') and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503]) and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)):
         return a.wave + 1
     return None
 
@@ -2380,6 +2388,7 @@ def _run_turns(a, adb, output, profile, session):
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'starting-wave.png',initial)
         data=scan(initial,reader)
         if hud_state(dict(data,transition=False),a,defer_floor=True)!='battle': raise Stop('not_a_settled_start')
+        no_selection_prompt(initial)
         n,signals=library.identify(initial,data)
         if data['transition']:
             if n and a.stage['waves'][n-1]['mode']!='ordinary': raise Stop(stage_plan.handoff(a.stage,a.stage['waves'][n-1]))
@@ -2397,6 +2406,7 @@ def _run_turns(a, adb, output, profile, session):
         drag.capture_ready(adb); initial=drag.raw_frame(drag.capture_raw(adb)); save_png(output/'arena-start.png',initial)
         data=scan(initial,reader)
         if hud_state(dict(data,transition=False),a,defer_floor=False)!='battle': raise Stop('not_a_settled_start')
+        no_selection_prompt(initial)
         if getattr(a, 'use_team_ignores', False) and getattr(a, 'team', None):   # work order 90: the first wave may carry the outline of a shape shield that the team ignores (the name of --defender, or the greyed plate)
             first_outline, _ = outline_play.decide(a.team, True, defender.read(initial), getattr(a, 'defender', None), initial)
             wave_outline(a)[a.wave] = first_outline
@@ -2423,6 +2433,7 @@ def _run_turns(a, adb, output, profile, session):
         attempt = drag.Attempt()
         post = PostSamples()
         observation_complete = False
+        touch_state = None   # work order 118: (the wave state of the run folder before the touch mark,) once it is set
         audit_issue = None
         expired = False
         wave_at_start = wave_of_move = a.wave
@@ -2448,6 +2459,7 @@ def _run_turns(a, adb, output, profile, session):
                 if shot != image:
                     record['settled_image'] = shot.name   # review 68 L4: the frame that is judged (the first capture is `image`)
                 state = book.screen_state(frame,data) if book else hud_state(data,a)
+                if state not in ('finished', 'ended'): no_selection_prompt(frame)   # work order 118: before the wave check, the defender, the mechanics and the solver
             if state == 'finished':
                 code, reason = 0, 'stage_finished'
             elif state == 'ended':
@@ -2607,6 +2619,7 @@ def _run_turns(a, adb, output, profile, session):
 
                 def veto(live):
                     # This is the same fresh capture used by the injector. No intervening I/O.
+                    no_selection_prompt(live)
                     if a.stop_cd is not None and not np.array_equal(frame[225:250], live[225:250]):
                         raise Stop('enemy_cd_region_changed')
                     # Use the same reviewed phases before touch. No OCR or disk reads inside this gate.
@@ -2635,6 +2648,7 @@ def _run_turns(a, adb, output, profile, session):
                 with timed(record, 'drag_and_settle'):
                     time.sleep(max(0, captured + 1 - time.monotonic()))
                     log(f'{shot.name} | {plan.name} | send at most once')
+                    if ARENA: touch_state = (wave_change.load_state(a.run_dir),); wave_change.mark_touch(a.run_dir)   # work order 118: one wave signal: spin.sh in the same run folder asks for a read after a move of this loop
                     drag.send_once(adb, path, board, output/(stem+'.gate.raw'), attempt,
                                    log=log, frame_veto=veto, post_sample=post.add, profile=profile, session=session)
                     if not attempt.confirmed:
@@ -2649,6 +2663,8 @@ def _run_turns(a, adb, output, profile, session):
             code, reason = 2, str(e)
         except (Exception, KeyboardInterrupt) as e:
             code, reason = 1, f'{type(e).__name__}: {e}'
+        if touch_state and not attempt.down:
+            wave_change.undo_touch(a.run_dir, touch_state[0])   # refused before the touch: nothing happened
         if attempt.down:
             used.add(move)  # A partial touch counts. A refusal before touch does not.
             previous_layout = layout
@@ -2705,7 +2721,7 @@ def _run_turns(a, adb, output, profile, session):
         try:
             # Work order 63: with a plan the wave book identified the wave on the post-move frame (counter, enemy art, name, badge:
             # a disagreement stops the turn), so its number is verified; an arena plan (no book) shows the defender the operator
-            # declared, and `new` as soon as the enemy bars or picture differ from the frame before the move.
+            # declared, and only while wave_changed=no (work order 118: a change is said by wave_changed= alone).
             wave_now = total = None; verified = False
             if a.stage:
                 total = len(a.stage['waves'])
@@ -2717,7 +2733,7 @@ def _run_turns(a, adb, output, profile, session):
             record['status_line'] = status['status_line']
             drag.emit(sys.stderr, status['status_line'])
         except Exception as error:   # a status line never changes the outcome of the turn
-            status['status_line'] = f'STATUS wave=? hp=? enemy_hp=? enemy_cd=? board=? screen=? changed=? combos_seen=? error={type(error).__name__}'
+            status['status_line'] = f'{UNREADABLE} error={type(error).__name__}'
         for text in status.get('wave_lines', ()):   # after the STATUS line of the move that ended the wave
             drag.emit(sys.stderr, text)
         record.update(status, total_s=round(time.monotonic()-start, 3))
@@ -2735,9 +2751,18 @@ def _run_turns(a, adb, output, profile, session):
         after_banner = post.banner
 
 
+def require_first_read(a):
+    """Work order 118 (issue #39; owner decision 14): in an arena run the wave gate holds from the FIRST wave: the run starts only when the operator says which defender stands there (--defender NAME) or
+    that every defender of the tower was read in the preview (--waves-read). Before any device access; the wave of a hand-off mode stopped earlier (options)."""
+    if a.stage and a.stage['kind'] == 'arena' and not (a.defender or a.waves_read):
+        raise Stop(f'read_defender: nobody said which defender stands in wave {a.wave}: long-press the enemy (540,620), read its text, close the dialog, then run again with --defender NAME (a name of '
+                   'defender_list.py list, or unlisted), or with --waves-read when you read the text of EVERY defender of this tower in the preview')
+
+
 def main(args):
     try:
         a = options(args)
+        require_first_read(a)
         adb = drag.adb_command()
         output = a.run_dir / ('turn-loop-' + uuid4().hex)
         output.mkdir()

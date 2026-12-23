@@ -94,6 +94,7 @@
  ".agents/skills/tos-phone-tour/scripts/test_wo89_launch.py": 31,
  ".agents/skills/tos-phone-tour/scripts/test_wo89_position.py": 43.6,
  ".agents/skills/tos-phone-tour/scripts/test_wo114_days.py": 70.4,
+ ".agents/skills/tos-phone-tour/scripts/test_wo118.py": 23.8,
  ".agents/skills/tos-phone-tour/scripts/test_wo116_kinds.py": 31,
  ".agents/skills/tos-phone-tour/scripts/test_wo114_defender.py": 49,
  ".agents/skills/tos-phone-tour/scripts/test_wo119_outline.py": 20.1,

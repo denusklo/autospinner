@@ -484,6 +484,8 @@ def run_pipeline(t, folder, ctx, profile, states=WORK_STATES):
                 try:
                     # The solver's wall-clock cap (autospin.js --search-ms, default 8000) makes a result depend on the machine; the state
                     # budget does not. The replay runs without the time cap (review 65 H1).
+                    import wave_change
+                    wave_change.mark_read(tmp, 'replay')   # work order 118: the gate of the first arena wave asks the operator for a read; the live operator of the recording had made it
                     code = spin_one.run(tmp, t.name, solver_options(t.options, states))
                 except (OSError, ValueError, turn_mod.Stop, subprocess.SubprocessError) as error:
                     code, reason = 1, str(error)

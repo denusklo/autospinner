@@ -117,7 +117,7 @@ KEY_OPTIONS = {
     'ask_user.py': ['--wait', '--card', 'RUNE STATES'], 'known_states.py': ['--crop', '--disguise-ruled-out'],
     'build_portrait_dataset.py': ['--pairs'], 'match_portrait.py': ['--cell'], 'layout.py': ['status', 'RE-TOUR', 'crop'], 'learn.py': ['answer', 'Which reader learns'],
     'inventory.py': ['capture', 'record', 'export'], 'teams.py': ['candidate'], 'glossary.py': ['--fetch'],
-    'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes', '--update', '--sort-check'],
+    'archive_sample.py': ['parent'], 'status.py': ['--capture', 'STATUS wave_changed='], 'scan_backpack.py': ['--max-slots', '--check', 'Exit codes', '--update', '--sort-check'],
     'update_scan.py': ['export', 'plan'], 'growth_read.py': ['--json', '--save-crop'], 'growth_plan.py': ['--goal', '--reserve', '--target-level'],
     'dismantle_candidates.py': ['--cache', '--out'], 'combo_video.py': ['--plan-log', '--box', 'COMBO_MAX'], 'rec_loop.py': ['--bit-rate', '--max-pieces', '--min-free-mb'],   # work order 94
     'combo.py': ['COMBO value=', 'seen(frames)'],

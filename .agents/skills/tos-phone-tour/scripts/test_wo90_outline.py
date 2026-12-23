@@ -142,7 +142,7 @@ class Decision(unittest.TestCase):
         d, why = op.decide(thin, True, defender.read(frame('b6w1')), '木法沙', frame('b6w1'))
         self.assertIsNone(d)
         self.assertIn('no phone evidence for the variant strict', why)
-        self.assertIsNotNone(op.decide(thin, True, defender.read(frame('b3w2')), '洛基')[0])
+        self.assertIsNotNone(op.decide(thin, True, defender.read(frame('b3w2')), '洛基', frame('b3w2'))[0])
 
     def test_an_ignore_that_is_not_proven_is_not_played(self):
         weak = copy.deepcopy(PROFILE)
@@ -172,7 +172,7 @@ class Decision(unittest.TestCase):
         self.assertIn('not the greyed shape plate', op.decide(PROFILE, True, bright, None)[1])
 
     def test_a_partial_border_passes_only_for_a_variant_with_a_partial_case(self):
-        loose, _ = op.decide(PROFILE, True, defender.read(frame('b3w2')), '洛基')
+        loose, _ = op.decide(PROFILE, True, defender.read(frame('b3w2')), '洛基', frame('b3w2'))
         strict, _ = op.decide(PROFILE, True, defender.read(frame('b6w1')), '木法沙', frame('b6w1'))
         loose.check('complete')
         strict.check('complete')

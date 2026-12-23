@@ -188,16 +188,16 @@ class StatusFields(unittest.TestCase):
 
     def test_wave_values(self):
         W = status.wave_text
-        self.assertEqual(W('battle', (3, 6), 2, 6, 'new', False), '3/6')            # the counter is on the frame
-        self.assertEqual(W('battle', None, 2, 6, 'same', False), '2/6')             # declared, enemy unchanged
-        self.assertEqual(W('battle', None, 2, 6, 'new', False), 'new')              # declared, enemy changed: the number is stale
-        self.assertEqual(W('battle', None, 2, 6, None, False), '?')                 # declared only: not shown (review 56)
-        self.assertEqual(W('battle', None, 3, 6, 'new', True), '3/6')               # the wave book identified it on this frame
-        self.assertEqual(W('battle', None, 3, None, 'same', True), '3')
-        self.assertEqual(W('battle', None, None, None, 'new', False), 'new')
-        self.assertEqual(W('battle', None, None, None, 'same', False), 'same')
-        self.assertEqual(W('battle', None, None, None, None, False), '?')
-        self.assertEqual(W('result', None, 2, 6, 'same', True), 'done')
+        # work order 118 (issue #30): wave= is only a NUMBER; the change is said by wave_changed= alone (yes, no, unsure of wave_change.py)
+        self.assertEqual(W('battle', (3, 6), 2, 6, 'yes', False), '3/6')            # the counter is on the frame
+        self.assertEqual(W('battle', None, 2, 6, 'no', False), '2/6')               # declared, enemy unchanged
+        self.assertIsNone(W('battle', None, 2, 6, 'yes', False))                    # declared, enemy changed: the number is stale
+        self.assertIsNone(W('battle', None, 2, 6, 'unsure', False))                 # declared only: not shown (review 56)
+        self.assertEqual(W('battle', None, 3, 6, 'yes', True), '3/6')               # the wave book identified it on this frame
+        self.assertEqual(W('battle', None, 3, None, 'no', True), '3')
+        for changed in ('yes', 'no', 'unsure'):
+            self.assertIsNone(W('battle', None, None, None, changed, False))
+        self.assertIsNone(W('result', None, 2, 6, 'no', True))
         self.assertEqual(status.parse_wave('2/6'), (2, 6))
         self.assertEqual(status.parse_wave('2'), (2, None))
         for bad in ('0', '7/6', 'x', '2/', '100'):
@@ -205,12 +205,12 @@ class StatusFields(unittest.TestCase):
                 status.parse_wave(bad)
 
     def test_line_fields(self):
-        text = status.line(self.DATA, board='ordinary', changed='yes', wave=2, total=6, enemy='same', enemy_hp='100%,40%')
-        self.assertTrue(text.startswith('STATUS wave=2/6 hp=120/200 (60%) enemy_hp=100%,40% enemy_cd=2 board=ordinary screen=battle'), text)
+        text = status.line(self.DATA, board='ordinary', changed='yes', wave=2, total=6, wave_info='wave_changed=no wave_seen=2', enemy_hp='100%,40%')
+        self.assertTrue(text.startswith('STATUS wave_changed=no wave_seen=2 wave=2/6 hp=120/200 (60%) enemy_hp=100%,40% enemy_cd=2 board=ordinary screen=battle'), text)
         self.assertIn('enemy_hp=?', status.line(self.DATA, board='ordinary'))
         self.assertIn('enemy_hp=-', status.line(status.UNKNOWN, state='other'))
         done = status.line(dict(self.DATA, result=True, hp=None, buttons=['返回選單'], result_title=True))
-        self.assertIn('wave=done', done)
+        self.assertTrue(done.startswith('STATUS wave_changed=no hp='), done)
         self.assertTrue(done.endswith('screen=result changed=? combos_seen=? result=戰鬥結算'), done)
         dialog = status.line(dict(self.DATA, dialog=['確定', '取消'], buttons=['確定', '取消']))
         self.assertIn('screen=dialog', dialog)
@@ -240,7 +240,8 @@ class SavedStatus(unittest.TestCase):
 
     def test_relic_wave_change_is_new_and_the_cd_is_read(self):
         f, text = self.line(RELIC/'w1d.png', ref=RELIC/'w1d.ref.raw')
-        self.assertEqual((f['wave'], f['enemy_hp'], f['enemy_cd'], f['screen']), ('new', '100%', '2', 'battle'), text)   # was wave=? enemy_cd=?
+        self.assertEqual((f['wave_changed'], f['enemy_hp'], f['enemy_cd'], f['screen']), ('yes', '100%', '2', 'battle'), text)
+        self.assertNotIn('wave', f)
 
     def test_relic_same_wave_with_a_declared_number(self):
         f, text = self.line(RELIC/'w3b.png', ref=RELIC/'w3a.ref.raw', wave=3, total=6)
@@ -248,7 +249,7 @@ class SavedStatus(unittest.TestCase):
 
     def test_result_screens_are_named(self):
         f, text = self.line(ARENA/'u4after.png')
-        self.assertEqual((f['screen'], f['wave'], f['enemy_hp'], f['result']), ('result', 'done', '-', '戰鬥結算'), text)
+        self.assertEqual((f['screen'], f['wave_changed'], f['enemy_hp'], f['result']), ('result', 'no', '-', '戰鬥結算'), text)
 
 
 @unittest.skipUnless(SHOTS.is_dir(), 'saved local frames not available')

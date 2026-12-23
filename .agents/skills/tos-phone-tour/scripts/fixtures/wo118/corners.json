@@ -1,0 +1,33 @@
+{
+"open": [
+"gods-night/sd1.png",
+"gods-night/sd5.png",
+"phone-heart/s5.png",
+"relic9/G5/b/c2.png",
+"gods-night/pc/w7e.png",
+"gods-night/pc/w9g.png",
+"gods-night/pc/k06.png",
+"preset-run/s3/shido/07-before.png",
+"preset-run/s3/shido/08-before.png",
+"sat-1212/344-after.png",
+"sat-1212/352-before.png",
+"diva/h6/b03.png",
+"emulator/heart/k5.png"
+],
+"not": [
+"gods-night/sd6.png",
+"relic9/G8/b/g5.png",
+"relic9/G8/b/z3.png",
+"sat-1212/352-after.png",
+"emulator/heart/c12.png",
+"arena-1217/b4/w2.png",
+"arena-1217/b5/w2.png",
+"arena-1214/b1c/s0.png",
+"arena-1215/b6/w1a.ref.raw",
+"arena-1215/b3/w2a.ref.raw",
+"sat-1212/097-cap.png",
+"yz-1217/a1.png",
+"relic-run/013.png",
+"relic9/S7/b/d4.png"
+]
+}

@@ -33,7 +33,7 @@ object Helper {
             // root and the shell user may do it; without it the helper only waits less exactly
         }
         try {
-            Loop(PhoneTicker, AndroidInjector(), RealPrograms(), FileInputStream(FileDescriptor.`in`), out).run(Process.myUid())
+            Loop(PhoneTicker, AndroidInjector(), RealPrograms(), AndroidDisplay(), Place::here, FileInputStream(FileDescriptor.`in`).buffered(1 shl 16), out).run(Process.myUid())
         } catch (_: IOException) {
             // the app has gone
         }
@@ -44,9 +44,9 @@ object Helper {
 /**
  * One text line for each command, one for each answer. README.md has the table. A command that has no line feed at its end did not arrive: it is not done.
  */
-class Loop(private val ticker: Ticker, injector: Injector, programs: Programs, private val input: InputStream, output: OutputStream) {
+class Loop(private val ticker: Ticker, injector: Injector, programs: Programs, display: Display, private val place: () -> Place, private val input: InputStream, output: OutputStream) {
     private val out = DataOutputStream(output.buffered(1 shl 16))
-    private val player = Player(ticker, injector)
+    private val player = Player(ticker, injector, display)
     private val recorder = Recorder(ticker, programs)
     private val state = PhoneState(programs)
 
@@ -57,7 +57,8 @@ class Loop(private val ticker: Ticker, injector: Injector, programs: Programs, p
             when {
                 words == listOf("quit") -> return
                 words == listOf("check") -> say("state ${text(state.read())}")
-                words[0] == "capture" && words.size == 2 -> capture(words[1].toLongOrNull())
+                words == listOf("where") -> say("where ${place().words()}")
+                words[0] == "capture" && words.size == 2 -> capture(Wire.number(words[1]))
                 words[0] == "play" && words.size == 7 -> play(words)
                 else -> say("error not a command")
             }
@@ -77,13 +78,16 @@ class Loop(private val ticker: Ticker, injector: Injector, programs: Programs, p
     }
 
     private fun play(words: List<String>) {
-        val numbers = words.subList(1, 6).map { it.toLongOrNull() ?: return say("not the command is broken") }
+        val numbers = words.subList(1, 6).map { Wire.number(it) ?: return say("not the command is broken") }
+        // The area is not a wish of the caller. It only shows that both ends were built with the same board; the points are compared with the constant.
+        if (numbers.drop(1) != RootHelper.BOARD.run { listOf(left, top, right, bottom) }.map(Int::toLong)) return say("not the area is not the board of this app")
         val events = words[6].split(',').map { Wire.event(it) ?: return say("not the list is broken") }
-        val (left, top, right, bottom) = numbers.drop(1).map { it.toInt() }
-        when (val played = player.play(events, Area(left, top, right, bottom), numbers[0])) {
-            is Played.Sent -> player.gapsUs.sorted().let { say("sent ${played.downMs} ${played.upMs} ${it.first()} ${it[it.size / 2]} ${it.last()}") }
-            is Played.NotSent -> say("not ${played.why}")
-            is Played.Uncertain -> say("fault ${played.why}")
+        val played = player.play(events, numbers[0])
+        val timing = player.timing
+        when {
+            played is Played.NotSent -> say("not ${played.why}")
+            timing == null -> say("fault ${(played as Played.Uncertain).why}")
+            else -> say("${if (played is Played.Sent) "sent" else Timing.LATE} ${timing.words()}")
         }
     }
 
@@ -97,7 +101,7 @@ class Loop(private val ticker: Ticker, injector: Injector, programs: Programs, p
     private fun line() = Wire.line(input)
 
     companion object {
-        const val HELLO = "autospinner-helper 1 uid"
+        const val HELLO = "autospinner-helper 2 uid"
         const val LONGEST_CAPTURE_MS = 10_000L
     }
 }
@@ -105,7 +109,7 @@ class Loop(private val ticker: Ticker, injector: Injector, programs: Programs, p
 /** The text forms that both ends use. */
 internal object Wire {
     private const val LONGEST_LINE = 1 shl 16
-    private val EVENT = Regex("""(\d{1,5}) (?:([dm]) (\d{1,5}) (\d{1,5})|u)""")
+    private val EVENT = Regex("""([0-9]{1,5}) (?:([dm]) ([0-9]{1,5}) ([0-9]{1,5})|u)""")
 
     fun text(e: TouchEvent) = if (e.kind == 'u') "${e.ms} u" else "${e.ms} ${e.kind} ${e.x} ${e.y}"
 
@@ -113,6 +117,9 @@ internal object Wire {
         val (ms, kind, x, y) = EVENT.matchEntire(text)?.destructured ?: return null
         return if (kind.isEmpty()) TouchEvent(ms.toInt(), 'u') else TouchEvent(ms.toInt(), kind[0], x.toInt(), y.toInt())
     }
+
+    /** A whole number without a sign, in the digits 0 to 9 only. Null: another text, or a number that is too large for a Long. */
+    fun number(text: String): Long? = if (text.length in 1..19 && text.all { it in '0'..'9' }) text.toLongOrNull() else null
 
     /** A line without its line feed. Null: the input has ended, also in the middle of a line. */
     fun line(input: InputStream): String? {
@@ -130,11 +137,55 @@ internal object Wire {
 internal object PhoneTicker : Ticker {
     override fun nanos() = SystemClock.elapsedRealtimeNanos()
 
-    /** `Thread.sleep` wakes up to 2 ms late (measured on the emulator), so the last millisecond is a busy wait. Never shorter than [ms]. */
-    override fun sleep(ms: Long) {
-        val until = nanos() + ms * Player.NS_IN_MS
-        if (ms > 1) Thread.sleep(ms - 1)
-        while (nanos() < until) Unit
+    /** `Thread.sleep` wakes late (on the emulator about 0.7 ms each time, sometimes 2 ms and more), so the last [BUSY_MS] are a busy wait. Never back before [ns]. */
+    override fun until(ns: Long) {
+        val sleep = (ns - nanos()) / Player.NS_IN_MS - BUSY_MS
+        if (sleep > 0) Thread.sleep(sleep)
+        while (nanos() < ns) Unit
+    }
+
+    private const val BUSY_MS = 3
+}
+
+/** Where the helper process is: its parent, and the lines of its control groups. `am force-stop` ends every process in the group of the app, without a signal that a process can catch. */
+class Place(val parent: Int, val groups: String) {
+    fun words() = "$parent ${groups.ifBlank { UNKNOWN }}"
+
+    /** Why a force stop of the app [uid], [pid] can end this helper in the middle of a touch, or null. Not known counts as yes. */
+    fun unsafeFor(uid: Int, pid: Int): String? = when {
+        parent == pid -> "it is a child of the app"
+        groups == UNKNOWN || groups.isBlank() -> "its control groups cannot be read"
+        Regex("""(^|[/:;])uid_$uid([/;]|$)""").containsMatchIn(groups) -> "it is in a control group of the app"
+        else -> null
+    }
+
+    companion object {
+        const val UNKNOWN = "unknown"
+
+        /** `/proc/self/cgroup` has one line for each hierarchy (`4:cpuacct:/uid_10123/pid_4567`). Here the lines stand in one word, with `;` between them. */
+        fun here() = Place(android.system.Os.getppid(), try {
+            java.io.File("/proc/self/cgroup").readLines().filter { it.isNotBlank() }.joinToString(";") { it.trim().replace(' ', '_') }
+        } catch (_: IOException) {
+            UNKNOWN
+        })
+
+        fun of(words: List<String>) = words.takeIf { it.size == 2 }?.let { (parent, groups) -> Wire.number(parent)?.takeIf { it <= Int.MAX_VALUE }?.let { Place(it.toInt(), groups) } }
+    }
+}
+
+/** The size of the primary display, with its rotation, from the display service of Android (the class that `Display` itself asks). */
+internal class AndroidDisplay : Display {
+    // Not at the start of the helper: on a phone without these names the captures still work, and each play is refused ("the size of the screen cannot be read").
+    private val global by lazy { Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null)!! }
+    private val info by lazy { global.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType) }
+
+    override fun size(): Size? {
+        val now = info.invoke(global, PRIMARY) ?: return null
+        return Size(now.javaClass.getField("logicalWidth").getInt(now), now.javaClass.getField("logicalHeight").getInt(now))
+    }
+
+    private companion object {
+        const val PRIMARY = 0
     }
 }
 

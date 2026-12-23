@@ -67,6 +67,8 @@ class Recorder(private val ticker: Ticker, private val programs: Programs) {
         const val WIDTH = 540
         const val HEIGHT = 1170
         const val BYTES = WIDTH * HEIGHT * 3
-        val COMMAND = listOf("screenrecord", "--size", "${WIDTH}x$HEIGHT", "--output-format=raw-frames", "--time-limit", "1", "-")
+        /** Where Android keeps its own programs. The root process starts them by their full path: a file with the same name earlier in the `PATH` that `su` gives can not take their place. */
+        const val SYSTEM = "/system/bin/"
+        val COMMAND = listOf(SYSTEM + "screenrecord", "--size", "${WIDTH}x$HEIGHT", "--output-format=raw-frames", "--time-limit", "1", "-")
     }
 }

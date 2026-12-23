@@ -14,13 +14,13 @@ object Probe {
     fun main(args: Array<String>) {
         val (apk, mode, runs, list) = args
         val events = list.split(',').map { it.split(' ') }.map { if (it.size == 2) TouchEvent(it[0].toInt(), 'u') else TouchEvent(it[0].toInt(), it[1][0], it[2].toInt(), it[3].toInt()) }
-        val first = "autospinner-helper 1 uid"
+        val first = dev.autospinner.client.root.Loop.HELLO
         var begin = System.nanoTime()
         val helper = try {
-            RootHelper.start(apk) { command ->
+            RootHelper.start(apk, launch = { command ->
                 val line = if (mode == "no-root") command else "echo '$first 0'; ( $command ) | tail -c +${"$first ${android.os.Process.myUid()}\n".length + 1}"
                 ProcessBuilder("sh", "-c", line).start()
-            }
+            })
         } catch (e: NoHelper) {
             return println("refused: ${e.message}")
         }
@@ -46,7 +46,7 @@ object Probe {
         }
         println("captures, ms: $times")
         val played = helper.play(events, android.os.SystemClock.elapsedRealtime() + 1_000)
-        println("${played.javaClass.simpleName} ${(played as? dev.autospinner.client.session.Played.Sent)?.let { it.upMs - it.downMs }} ms for ${events.last().ms} ms, gaps in us ${helper.lastGapsUs}")
+        println("${played.javaClass.simpleName} ${(played as? dev.autospinner.client.session.Played.Sent)?.let { it.upMs - it.downMs }} ms for ${events.last().ms} ms, ${helper.lastTiming}, ${helper.place?.words()}")
         println("too late: ${helper.play(events, android.os.SystemClock.elapsedRealtime() - 1).javaClass.simpleName}")
         helper.close()
         Thread.sleep(300)

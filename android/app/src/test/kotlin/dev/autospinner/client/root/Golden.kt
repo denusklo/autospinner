@@ -21,15 +21,16 @@ object Golden {
     }
 }
 
-/** A clock that only sleeps (and [pass]) move. */
+/** A clock that only waits (and [pass]) move. */
 class FakeTicker(@Volatile var now: Long = 5_000_000_000L) : Ticker {
-    val sleeps = ArrayList<Long>()
-    var late: (Int) -> Long = { 0 } // extra nanoseconds of the n-th sleep
+    /** The deadlines that were asked for. */
+    val waits = ArrayList<Long>()
+    var late: (Int) -> Long = { 0 } // the n-th wait comes back this many nanoseconds after its deadline
 
     override fun nanos() = now
-    override fun sleep(ms: Long) {
-        now += ms * 1_000_000 + late(sleeps.size)
-        sleeps += ms
+    override fun until(ns: Long) {
+        now = maxOf(now, ns) + late(waits.size)
+        waits += ns
     }
 
     fun pass(ms: Long) {

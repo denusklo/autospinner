@@ -3,9 +3,11 @@
     python android/recorder/e3.py touch   --serial emulator-5570 --maatouch FILE [--plans 24] [--rounds 1] [--out DIR]
     python android/recorder/e3.py capture --serial emulator-5570 [--runs 10]
     python android/recorder/e3.py app     --serial emulator-5570 [--runs 10]
+    python android/recorder/e3.py group   --serial emulator-5570
 
-touch: every field of every event must be equal; the times between the events are given as a distribution. capture: the frame of the helper against the shell line of drag.py on a still screen, byte for byte, and the
-time of both. app: the app side (RootHelper) in a process of its own starts the helper, captures and plays; then this process dies in the middle of a touch, and the finger must still go up. The emulator needs Android 10, 1080x2340, and both debug APKs (this script installs them). The helper runs as the shell user here, which may inject and record as root may; the start with `su` is not tested.
+touch: every field of every event must be equal, and the down time of every event is the time of the DOWN; the times are a table for each list (planned, helper, tool) and a distribution of the gaps, with the mean and the sum. capture: the frame of the helper against the shell line of drag.py on a still screen, byte for byte, and the
+time of both. app: the app side (RootHelper) in a process of its own starts the helper, captures and plays; then this process dies in the middle of a touch, and the finger must still go up (this proves the UP for a
+CLOSED PIPE only: the helper is not in a group of an app here). group: the recorder app starts the helper as its own child; the check of RootHelper must refuse it, and a force stop must end every child of the app. The emulator needs Android 10, 1080x2340, and both debug APKs (this script installs them). The helper runs as the shell user here, which may inject and record as root may; the start with `su` is not tested.
 A serial that is not `emulator-N` is refused before the first adb command.
 """
 import argparse
@@ -26,7 +28,7 @@ sys.path.insert(0, str(ROOT / '.agents' / 'skills' / 'tos-phone-tour' / 'scripts
 APP, SCREEN = 'dev.autospinner.client', 'dev.autospinner.recorder'
 FILES = f'/sdcard/Android/data/{SCREEN}/files'
 AREA = '90 1330 990 2050'
-OWN = ('kind', 'time', 'since_down')   # the time, and `h`: Android gave this event to the screen together with the next one
+OWN = ('kind', 'time', 'since_down')   # the time, and `h`: Android gave this event to the screen together with the next one. `down_time` checks the two times by themselves.
 
 
 def fine_timer(port):
@@ -67,6 +69,9 @@ class Emulator:
     def install(self):
         for name, apk in (('app', 'app-debug.apk'), ('recorder', 'recorder-debug.apk')):
             self.run('install', '-r', str(ANDROID / name / 'build' / 'outputs' / 'apk' / 'debug' / apk))
+        # A new emulator shows "Viewing full screen" above the first full screen app. That window sets flag 1 (window is obscured) in every touch event of both sides.
+        self.shell('settings put secure immersive_mode_confirmations confirmed')
+        self.shell(f'am force-stop {SCREEN}')
 
     def screen(self, name, moving=False):
         self.shell(f'am start -W -n {SCREEN}/.RecorderActivity -e name {name} --ez moving {str(moving).lower()}')
@@ -117,6 +122,7 @@ class Helper:
         return answer, stamp, number, self.read(size)
 
     def play(self, events):
+        """The answer line: `sent` or `late` with DOWN_MS UP_MS PLANNED_MS REAL_US LATEST_US SHORTEST_US LONGEST_US, or `not WHY`, or `fault WHY`."""
         now_ms = 10 ** 12   # no limit for the DOWN here
         return self.ask(f'play {now_ms} {AREA} ' + ','.join(f'{ms} u' if kind == 'u' else f'{ms} {kind} {x} {y}' for ms, kind, x, y in events))
 
@@ -164,7 +170,18 @@ def recorded(emulator, name, play):
 
 def spread(values):
     v = sorted(values)
-    return f'n {len(v)}, min {v[0]:.2f}, median {statistics.median(v):.2f}, mean {statistics.mean(v):.2f}, 90 % {v[int(len(v) * .9)]:.2f}, 99 % {v[int(len(v) * .99)]:.2f}, max {v[-1]:.2f}'
+    return (f'n {len(v)}, min {v[0]:.2f}, median {statistics.median(v):.2f}, mean {statistics.mean(v):.2f}, sum {sum(v):.0f}, 90 % {v[int(len(v) * .9)]:.2f}, 99 % {v[int(len(v) * .99)]:.2f}, '
+            f'max {v[-1]:.2f}')
+
+
+def down_time(rows):
+    """Why the down time of these events is wrong, or None: the DOWN has its own time as its down time, and every later event has the same down time."""
+    if not rows:
+        return 'no events'
+    if rows[0]['since_down'] != '0':
+        return f"the DOWN is {rows[0]['since_down']} ms after its down time"
+    downs = {int(r['time']) - int(r['since_down']) for r in rows}
+    return None if len(downs) == 1 else f'{len(downs)} down times in one touch'
 
 
 def touch(a):
@@ -178,7 +195,7 @@ def touch(a):
     bad, events, seen = set(), 0, {}
     gaps = dict(tool=[], helper=[])
     longer = dict(tool=[], helper=[])
-    inside = []
+    inside, table, answers = [], [], {}
     for turn in range(a.rounds):
         for i, plan in enumerate(plans):
             both = {}
@@ -189,15 +206,25 @@ def touch(a):
                 when = [int(r['time']) for r in rows]
                 gaps[who] += [q - p for p, q in zip(when[:-1], when[1:-1])]   # without the UP: it follows the last MOVE at once
                 longer[who].append((when[-1] - when[0] - plan['ms']) / (len(plan['events']) - 2) if when else float('nan'))
+                wrong = down_time(rows)
+                if wrong:
+                    bad.add((turn, plan['name']))
+                    print(plan['name'], who, 'DOWN TIME:', wrong)
                 if who == 'helper':
-                    if not answer.startswith('sent '):
+                    said = answer
+                    word = answer.split()[0]
+                    answers[word] = answers.get(word, 0) + 1
+                    if word not in ('sent', 'late'):   # late: the whole list went in, but not on time (a busy PC): the events are compared, and the table says it
                         bad.add((turn, plan['name']))
                         print('helper:', answer)
                     else:
-                        inside.append([int(n) for n in answer.split()[3:]])
+                        inside.append([int(n) for n in answer.split()[1:]])
                 if a.out:
                     Path(a.out).mkdir(parents=True, exist_ok=True)
                     (Path(a.out) / f'{who}-{turn}-{i}.json').write_text(json.dumps(rows), encoding='utf-8')
+            real = {who: int(rows[-1]['time']) - int(rows[0]['time']) if rows else -1 for who, rows in both.items()}
+            mine = inside[-1] if said.split()[0] in ('sent', 'late') else None
+            table.append((plan['name'], len(plan['events']), plan['ms'], mine[3] / 1000 if mine else float('nan'), real['helper'], real['tool'], mine[4] / 1000 if mine else float('nan'), said.split()[0]))
             events += len(plan['events'])
             wanted = [({'d': '0', 'm': '2', 'u': '1'}[k], x, y) for _, k, x, y in plan['events']]
             for who, rows in both.items():
@@ -221,8 +248,14 @@ def touch(a):
     for who in gaps:
         print(f'gap before a MOVE, ms, {who}: {spread(gaps[who])}; more than planned for each event: {spread(longer[who])}')
         print('  whole ms:', dict(sorted((g, gaps[who].count(g)) for g in set(gaps[who]))))
+    print('helper answers:', answers)
+    print('| List | Events | Planned ms | Helper ms (its clock, before the DOWN to after the UP) | Helper ms (event times) | Tool ms (event times) | Helper: latest event, ms | Helper says |\n|---|---|---|---|---|---|---|---|')
+    for name, count, planned, own, helper_ms, tool_ms, latest, word in table:
+        print(f'| {name} | {count} | {planned} | {own:.1f} | {helper_ms} | {tool_ms} | {latest:.2f} | {word} |')
+    print(f'| SUM | {sum(t[1] for t in table)} | {sum(t[2] for t in table)} | {sum(t[3] for t in table):.1f} | {sum(t[4] for t in table)} | {sum(t[5] for t in table)} | max {max(t[6] for t in table):.2f} | |')
     if inside:
-        print('helper, its own clock, us: shortest', min(n[0] for n in inside), 'median of medians', statistics.median(n[1] for n in inside), 'longest', max(n[2] for n in inside))
+        print('helper, its own clock: real minus planned for each list, ms:', spread([n[3] / 1000 - n[2] for n in inside]), '| latest event, ms:', spread([n[4] / 1000 for n in inside]),
+              '| shortest gap of a list, ms:', spread([n[5] / 1000 for n in inside]), '| longest gap of a list, ms:', spread([n[6] / 1000 for n in inside]))
     print('helper ended with', helper.quit())
     return 1 if bad else 0
 
@@ -302,6 +335,8 @@ def app(a):
             return emulator.shell(f"CLASSPATH='{probe}' app_process / {SCREEN}.Probe '{helper}' {mode} {a.runs} '{events}' 2>&1; true")
         rows, answer = recorded(emulator, f'app-{mode}', play)
         print(f'--- {mode}\n{answer}')
+        if mode == 'die':
+            print('(the app side ended itself: for the helper this is a closed pipe. It is NOT a force stop: the helper is a child of the shell here, outside every group of an app)')
         points = [(int(r['action']), float(r['x']), float(r['y'])) for r in rows]
         if mode == 'no-root':
             good = not rows
@@ -314,9 +349,37 @@ def app(a):
     return 1 if bad else 0
 
 
+def group(a):
+    """What a force stop does to a helper that is a child of the app. Only the recorder app is stopped by force; no helper touches here."""
+    emulator = Emulator(a.serial)
+    emulator.install()
+    helper = emulator.shell(f'pm path {APP}').removeprefix('package:')
+    emulator.shell(f'rm -f {FILES}/group.txt')
+    emulator.shell(f"am start -W -n {SCREEN}/.RecorderActivity -e name group -e group '{helper}'")
+    for _ in range(100):
+        text = emulator.shell(f'cat {FILES}/group.txt 2>/dev/null || true')
+        if text:
+            break
+        time.sleep(0.2)
+    print(text or 'NO ANSWER of the recorder app')
+    find = "ps -A -o PID,PPID,USER,ARGS | grep -E 'sleep 600|app_process / dev.autospinner' | grep -v grep || true"
+    before = emulator.shell(find)
+    print('children of the app before the force stop:\n' + (before or 'none'))
+    emulator.shell(f'am force-stop {SCREEN}')
+    time.sleep(0.5)
+    after = emulator.shell(find)
+    print('0.5 s after `am force-stop`:', after or 'none')
+    outside = Helper(emulator)
+    print('for comparison, the helper as a child of the adb shell:', outside.hello, '|', outside.ask('where'))
+    outside.quit()
+    good = 'the check for that child: it is a child of the app; by its groups alone: it is in a control group of the app' in text and 'sleep 600' in before and not after
+    print('RIGHT' if good else 'WRONG')
+    return 0 if good else 1
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('test', choices=('touch', 'capture', 'app'))
+    p.add_argument('test', choices=('touch', 'capture', 'app', 'group'))
     p.add_argument('--serial', required=True)
     p.add_argument('--maatouch')
     p.add_argument('--plans', type=int, default=24)

@@ -8,6 +8,11 @@ import android.graphics.Paint
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import dev.autospinner.client.root.Loop
+import dev.autospinner.client.root.Me
+import dev.autospinner.client.root.NoHelper
+import dev.autospinner.client.root.Place
+import dev.autospinner.client.root.RootHelper
 import java.io.File
 import java.util.Random
 
@@ -34,6 +39,30 @@ class RecorderActivity : Activity() {
         moving = intent.getBooleanExtra("moving", false)
         lines.clear()
         window.decorView.invalidate()
+        intent.getStringExtra("group")?.let { apk -> kotlin.concurrent.thread { group(apk) } }
+    }
+
+    /**
+     * `e3.py group`: this app starts the helper as its own child, as a `su` does that only changes the user of the calling process. Such a helper is in the control group of the app, and a force stop ends it
+     * without a signal that it can catch. `files/group.txt` says where the child is and what the real check of [RootHelper.start] says to it. One more child (`sleep`) needs no pipe: the force stop must end it too.
+     */
+    private fun group(apk: String) {
+        val said = ArrayList<String>()
+        val me = Me.here()
+        said += "app: uid ${me.uid} pid ${me.pid} groups ${File("/proc/self/cgroup").readLines().joinToString(";")}"
+        val child = ProcessBuilder("sh", "-c", "echo \$PPID; cat /proc/self/cgroup").start().inputStream.bufferedReader().readLines()
+        val place = Place(child.first().toInt(), child.drop(1).joinToString(";"))
+        said += "a child of the app: ${place.words()}"
+        said += "the check for that child: ${place.unsafeFor(me.uid, me.pid) ?: "TAKEN"}; by its groups alone: ${Place(1, place.groups).unsafeFor(me.uid, me.pid) ?: "TAKEN"}"
+        said += try {
+            val hello = "${Loop.HELLO} ${me.uid}\n".length + 1 // this image has no root: the first line says `uid 0`, as in Probe
+            val helper = RootHelper.start(apk, launch = { command -> ProcessBuilder("sh", "-c", "echo '${Loop.HELLO} 0'; ( $command ) | tail -c +$hello").start() })
+            "the real helper as a child of the app: TAKEN ${helper.place?.words()}".also { helper.close() }
+        } catch (e: NoHelper) {
+            "the real helper as a child of the app: ${e.message}"
+        }
+        ProcessBuilder("sh", "-c", "exec sleep 600 </dev/null >/dev/null 2>&1").start()
+        File(getExternalFilesDir(null), "group.part").run { writeText(said.joinToString("\n", postfix = "\n")); renameTo(File(getExternalFilesDir(null), "group.txt")) }
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {

@@ -19,9 +19,18 @@ import kotlin.concurrent.thread
 /** No helper, or no answer from it. The text is for the user. */
 class NoHelper(text: String) : IOException(text)
 
+/** The app process: the helper must not be its child and must not be in its control group. */
+class Me(val uid: Int, val pid: Int) {
+    companion object {
+        fun here() = Me(android.os.Process.myUid(), android.os.Process.myPid())
+    }
+}
+
 /**
  * The app side of the helper process. [start] runs `su` one time (at Start, not for each turn) and blocks until root is granted: never on the main thread.
+ * [capture], [device], [play] and [close] wait for the helper too (a touch: 6 s at most, a capture: 8 s at most): never on the main thread.
  * After a time-out, a broken answer or the end of the process the helper counts as gone. Nothing starts it again by itself: each later call fails with the same text, and nothing is touched. The user taps Start.
+ * Only one helper at a time: [start] refuses while another one of this process is in use. Call [close] first.
  */
 class RootHelper private constructor(private val process: Process, private val limits: Limits) : FrameSource, TouchPlayer, AutoCloseable {
     /**
@@ -37,8 +46,12 @@ class RootHelper private constructor(private val process: Process, private val l
     private var number = 0
     private var stampNs = 0L
 
-    /** The shortest, the median and the longest time between two events of the last touch, in microseconds: for the log. */
-    @Volatile var lastGapsUs: List<Long> = emptyList()
+    /** The times of the last touch that was injected completely (sent, or late), as the helper measured them: for the log. Null: the last touch has none. */
+    @Volatile var lastTiming: Timing? = null
+        private set
+
+    /** Where the helper runs, as it said at the start: for the log. */
+    @Volatile var place: Place? = null
         private set
 
     private val errors = thread(isDaemon = true, name = "helper-errors") {
@@ -81,19 +94,20 @@ class RootHelper private constructor(private val process: Process, private val l
 
     @Synchronized
     override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
-        lastGapsUs = emptyList()
+        lastTiming = null
         gone?.let { return Played.NotSent(it) }
-        Player.whyNot(events, BOARD)?.let { return Played.NotSent(it) }
+        Player.whyNot(events)?.let { return Played.NotSent(it) }
         val list = "play $downBeforeMs ${BOARD.left} ${BOARD.top} ${BOARD.right} ${BOARD.bottom} ${events.joinToString(",", transform = Wire::text)}"
         return try {
             ask(list, Player.LAST_MS + Player.LONGEST_GAP_MS + limits.slack) { answer ->
                 val (word, rest) = answer.split(' ', limit = 2).takeIf { it.size == 2 } ?: throw IOException("another answer")
                 when (word) {
-                    "sent" -> {
-                        val n = rest.split(' ').map { it.toLong() }
-                        if (n.size != 5) throw IOException("another answer")
-                        lastGapsUs = n.drop(2)
-                        Played.Sent(n[0], n[1])
+                    "sent", Timing.LATE -> {
+                        val times = Timing.of(rest.split(' ').map { Wire.number(it) ?: throw IOException("another answer") }) ?: throw IOException("another answer")
+                        lastTiming = times
+                        // The helper said which one it is. The app asks the same rule again, and the worse answer counts.
+                        val late = times.late() ?: "the helper says so".takeIf { word == Timing.LATE }
+                        if (late == null) Played.Sent(times.downMs, times.upMs) else Played.Uncertain("${Timing.LATE}: $late. The whole list was played, and the finger is up")
                     }
                     "not" -> Played.NotSent(rest)
                     "fault" -> Played.Uncertain(rest)
@@ -153,10 +167,14 @@ class RootHelper private constructor(private val process: Process, private val l
     }
 
     companion object {
-        /** From the centre of the first cell to the centre of the last one. */
+        /** From the centre of the first cell to the centre of the last one. The helper process touches no point outside it, whatever it is told. */
         val BOARD = Area(Cell(0, 0).x, Cell(0, 0).y, Cell(5, 4).x, Cell(5, 4).y)
+
+        /** The screen that [BOARD] belongs to (the one phone). On another size, or turned, the helper touches nothing. */
+        val SCREEN = Size(1080, 2340)
+        private var inUse: RootHelper? = null
         private const val DEVICE_MS = 3 * PhoneState.LIMIT_MS
-        private const val LAST_WAIT_MS = Player.LONGEST_MS + 5_000L
+        private const val LAST_WAIT_MS = Player.LAST_MS + 5_000L
 
         /** The command for the root shell. [apk] is `applicationInfo.sourceDir`. */
         fun command(apk: String): String {
@@ -164,8 +182,14 @@ class RootHelper private constructor(private val process: Process, private val l
             return "CLASSPATH='$apk' exec app_process / ${Helper::class.java.name}"
         }
 
-        /** Starts the helper with root. [NoHelper] says why not: no `su`, denied, or no answer. */
-        fun start(apk: String, limits: Limits = Limits(), launch: (String) -> Process = { ProcessBuilder("su", "-c", it).start() }): RootHelper {
+        /**
+         * Starts the helper with root. [NoHelper] says why not: no `su`, denied, no answer, another helper in use, or a helper that a force stop of the app would end in the middle of a touch.
+         * [me]: the app process (the default reads it from Android).
+         */
+        @Synchronized
+        fun start(apk: String, limits: Limits = Limits(), launch: (String) -> Process = { ProcessBuilder("su", "-c", it).start() }, me: Me? = null): RootHelper {
+            if (inUse?.gone == null && inUse != null) throw NoHelper("A root helper is in use already. Close it before a new start")
+            val self = me ?: Me.here()
             val process = try {
                 launch(command(apk))
             } catch (_: IOException) {
@@ -182,6 +206,17 @@ class RootHelper private constructor(private val process: Process, private val l
                 helper.close()
                 throw NoHelper("No root: the helper runs as user $uid")
             }
+            val place = try {
+                helper.ask("where", limits.start) { answer -> answer.split(' ').takeIf { it[0] == "where" }?.let { Place.of(it.drop(1)) } ?: throw IOException("another answer") }
+            } catch (e: NoHelper) {
+                throw NoHelper("No root helper: it did not say where it runs (${e.message})")
+            }
+            place.unsafeFor(self.uid, self.pid)?.let {
+                helper.close()
+                throw NoHelper("No safe root helper: $it (parent ${place.parent}, groups ${place.groups.take(300)}). A force stop of the app would end it in the middle of a touch, with the finger down")
+            }
+            helper.place = place
+            inUse = helper
             return helper
         }
 

@@ -10,10 +10,11 @@ class PhoneState(private val programs: Programs) {
         display = display(dump("window", "displays")),
     )
 
-    private fun dump(vararg what: String) = programs.output(listOf("dumpsys", *what), MOST_BYTES, LIMIT_MS, toEnd = true)?.decodeToString().orEmpty()
+    private fun dump(vararg what: String) = programs.output(listOf(DUMPSYS, *what), MOST_BYTES, LIMIT_MS, toEnd = true)?.decodeToString().orEmpty()
 
     companion object {
         const val LIMIT_MS = 1_500L
+        const val DUMPSYS = Recorder.SYSTEM + "dumpsys"
         private const val MOST_BYTES = 4 shl 20
         private val AWAKE = Regex("""\bmWakefulness=Awake\b""")
         private val GAME = Regex("""\scom\.madhead\.tos\.zh/""")

@@ -36,6 +36,7 @@ DevTools resizes the viewport and the simulator's canvas may blank out on resize
 | `content.js` | Browser side: board reading, drag execution, control panel |
 | `popup.html` / `popup.js` | Extension popup |
 | `verify.js` | Regression suite: `node verify.js` (must pass before shipping algorithm changes) |
+| `bridge/README.md` | The PC service for the phone app: a frame in, a path or a refusal out |
 | `docs/autodora-algorithm-spec.md` | Algorithm reference (beam search spec the solver was ported from) |
 | `test-algorithm.html` | Manual in-browser algorithm playground |
 

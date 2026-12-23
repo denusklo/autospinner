@@ -1,0 +1,42 @@
+# The bridge: the PC service for the phone app
+
+The app on the phone sends a frame. The bridge answers with a path or with a named refusal (issue #82, part 1). The calculation is the one of the phone tools: `spin_one.py` plans, `drag.py` decides before the touch. Only the transport is new. The bridge never starts adb, never sends a touch, and makes no network connection.
+
+Replay-proven only. No phone has used it.
+
+## Start
+
+```
+.venv\Scripts\python bridge\server.py --host ADDRESS --port 8765
+```
+
+- **Address.** `--host` is ONE loopback or private address of this PC. The default is `127.0.0.1` (this PC only). For the phone, give the address of this PC in the private network. `0.0.0.0`, public addresses and names are refused.
+- **Token.** The first start writes a random token into `phone/screenshots/bridge/token.txt` (Git ignores this folder). Type it into the app. `--token-file FILE` names another file, and the environment variable `TOS_BRIDGE_TOKEN` wins. A request without the token gets 401.
+- **HTTP is not encrypted.** Use it in a private VPN or on a network that you trust.
+- **Search.** Each session names its `speed`: `full` is the search of `spin.sh`, `fast` is 2 s and then the full search when it finds no plan. `--speed fast` changes the default for sessions that name none. `python bridge/replay_client.py --speeds` compares the two on the recorded boards.
+- Stop it with Ctrl+C.
+
+It needs only the packages of `requirements.txt`. The server is `http.server` of the standard library: one phone, one request at a time, no new dependency.
+
+## Files
+
+| File | Content |
+|---|---|
+| `server.py` | HTTP, token, limits, the command line |
+| `core.py` | sessions, plan, ticket, confirm, result, auto-wave |
+| `seam.py` | the phone of the tools replaced by frames, the age of a frame |
+| `rules.py` | the flags that the app can set, the HP bars as sub-waves |
+| `answers.py` | the saved answers of the user, read again only when a file changed |
+| `nodepool.py`, `warm_node.js` | `phone/autospin.js` in node processes that are ready before the request |
+| `replay_client.py` | the recorded sends and arena battles against the service, the two searches, the time table |
+| [PROTOCOL.md](PROTOCOL.md) | the calls |
+
+## The run folder
+
+Each session writes `phone/screenshots/bridge/DATE-TIME-ID/` in the form of a `spin.sh` run: `tNNN.ref.raw`, `tNNN.log`, `drag-gate-*.raw`, `drag-gate-*.post.raw`, `tNNN.png`, `actions.log`. `bridge.jsonl` has every request and answer, without the token and with a hash in place of each frame. `replay_session.py FOLDER` and `replay_client.py --session FOLDER` replay it. Frames show the account: never publish this folder.
+
+A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes old run folders: a long evening can fill some GB. Delete them by hand when you do not need the evidence.
+
+## Tests
+
+`test_bridge.py` needs no recordings and no text reader. `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.

@@ -1,5 +1,7 @@
 {
   "slow": [
+    "bridge/test_bridge.py",
+    "bridge/test_bridge_replay.py",
     ".agents/skills/tos-phone-tour/scripts/test_freeze_live.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo95_entry.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo97_stage_info.py",
@@ -36,6 +38,7 @@
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
   ],
   "shards": {
+    "bridge/test_bridge.py": 3,
     "phone/tools/test_judge.py": 3,
     "phone/tools/test_judge_79_phone.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_turn.py": 6,

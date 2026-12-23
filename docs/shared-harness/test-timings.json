@@ -1,4 +1,8 @@
 {
+ "bridge/test_bridge.py#1/3": 97.8,
+ "bridge/test_bridge.py#2/3": 81.9,
+ "bridge/test_bridge.py#3/3": 64.6,
+ "bridge/test_bridge_replay.py": 86.9,
  ".agents/skills/tos-phone-tour/scripts/test_wo117.py": 13.2,
  "phone/tools/test_withdraw_117.py": 5.7,
  ".agents/skills/tos-backpack/scripts/test_dismantle.py": 14,

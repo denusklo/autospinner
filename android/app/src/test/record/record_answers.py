@@ -1,0 +1,252 @@
+"""Work order 123: records real conversations with the PC service for the JVM tests of the phone client (../resources/bridge/NAME.jsonl).
+
+    .venv\\Scripts\\python android/app/src/test/record/record_answers.py [NAME...]  writes all files, or these
+    .venv\\Scripts\\python android/app/src/test/record/record_answers.py --live DIR  a service for LiveServiceTest: frames and settings in DIR, until DIR/stop exists
+
+The service, the planner and the gate are the real ones over HTTP, with the made-up frames of bridge/test_bridge.py (no recording of the owner, no device). The text reader is a stand-in, as in
+that test. One line for each call: the request as the app must send it (without the sizes of the frames), the number of frames, the status and the whole answer.
+Run it again after a change of bridge/PROTOCOL.md: the tests compare every request of the app with these requests.
+"""
+import json
+from pathlib import Path
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[4]
+sys.path.insert(0, str(ROOT / 'bridge'))
+import test_bridge as fixtures  # noqa: E402
+
+OUT = HERE.parent / 'resources' / 'bridge'
+DEVICE = fixtures.replay_client.DEVICE
+frame, raw, filled, other = fixtures.frame, fixtures.raw, fixtures.filled, fixtures.other_board
+NEW_WAVE = dict(bars='one_a100', art=200)
+
+
+class Talk:
+    def __init__(self, http, bridge, token):
+        self.http, self.bridge, self.token, self.rows, self.session = http, bridge, token, [], None
+
+    def say(self, call, frames=(), **fields):
+        if call != 'session/start':
+            fields = dict(session=self.session, **fields)
+        body = dict(fields, frames=[len(f) for f in frames]) if frames else fields
+        self.http.request('POST', '/v1/' + call, json.dumps(body).encode() + b'\n' + b''.join(frames), {'X-Bridge-Token': self.token})
+        reply = self.http.getresponse()
+        answer = json.loads(reply.read())
+        self.session = answer.get('session', self.session)
+        self.rows.append(dict(call=call, request=fields, frames=len(frames), status=reply.status, answer=answer))
+        return answer
+
+    def start(self, **fields):
+        return self.say('session/start', mode='preview', stage='', flags=fields.pop('flags', {'--first-combos': '3+'}), arena=False, use_team_ignores=False, **fields)
+
+    def plan(self, *frames, **fields):
+        return self.say('plan', frames, device=DEVICE, **fields)
+
+    def step(self, step, mode='preview', frames=(), **fields):
+        return self.say('session/wave', frames, step=step, mode=mode, **fields)
+
+    def confirm(self, plan, live, late=0):
+        ticket = self.say('ticket', plan=plan['plan'])['ticket']
+        if late:   # the clock of the service, as in test_bridge
+            name, when = self.bridge.session.plan['ticket']
+            self.bridge.session.plan['ticket'] = name, when - late
+        return self.say('confirm', [live], plan=plan['plan'], ticket=ticket, device=DEVICE, captured_ms_ago=0)
+
+    def result(self, plan, *pictures, touch='sent'):
+        """Two pictures: the first is never settled; the clock of the second one is moved."""
+        took = {} if touch != 'sent' else dict(down_to_up_ms=plan['touch']['ms'])
+        for i, picture in enumerate(pictures):
+            if i:
+                when, board = self.bridge.session.move['seen']
+                self.bridge.session.move['seen'] = when - 1.5, board
+            answer = self.say('result', [picture], plan=plan['plan'], touch=touch, **took)
+        return answer
+
+    def move(self, plan, live, after, **more):
+        assert self.confirm(plan, live)['go']
+        return self.result(plan, after, fixtures.again(after), **more)
+
+    def auto(self, flags=None):
+        self.start(flags=flags or {})
+        icon = self.plan(raw(filled(80)))['enemy_icon']
+        self.step('same', 'auto-wave', icon_read=icon)
+        return icon
+
+
+def preview(t):
+    t.start()
+    first = t.plan(raw(filled(80)))
+    second = t.plan(frame=first['frame_ids'][0], exclude=[first['plan']])
+    assert second['path'] != first['path']
+    said = t.move(second, raw(filled(80)), raw(filled(60), other()))
+    assert (said['wave'], said['sub_wave']) == ('same', 'same')
+    assert 'plan' in t.plan(frame=said['frame_ids'][-1])
+    t.say('session/stop')
+
+
+def auto(t):
+    t.auto()
+    plan = t.plan(raw(filled(80)))
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['auto']['may_continue']
+    plan = t.plan(frame=said['frame_ids'][-1])
+    said = t.move(plan, raw(filled(60), other()), frame(other(2), **NEW_WAVE))
+    assert said['wave'] == 'changed'
+    t.step('next')
+    assert 'plan' in t.plan(frame(other(2), **NEW_WAVE))
+    t.say('session/stop')
+
+
+def auto_end(after):
+    def scene(t):
+        t.auto()
+        said = t.move(t.plan(raw(filled(80))), raw(filled(80)), after())
+        assert not said['auto']['may_continue']
+        t.say('session/stop')
+    return scene
+
+
+def auto_text(t):
+    """The pictures say `same`; the text reading beside the next plan says stop."""
+    icon = t.auto()
+    plan = t.plan(raw(filled(80)))
+    fixtures.Http.screen = dict(hp=(300, 1000))
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert t.plan(frame=said['frame_ids'][-1])['refused']['code'] == 'auto_stopped'
+    fixtures.Http.screen = {}
+    t.step('same', icon_read=icon)   # Plan after auto-wave: the step back to preview
+    assert 'plan' in t.plan(raw(filled(60), other()))
+    t.say('session/stop')
+
+
+def auto_refused(t):
+    """Auto without a word about the enemy icon: the service refuses the plan."""
+    t.start(flags={})
+    t.step('same', 'auto-wave')
+    assert t.plan(raw(filled(80)))['refused']['code'] == 'enemy_rule'
+    t.say('session/stop')
+
+
+def board_changed(t):
+    t.start()
+    assert t.confirm(t.plan(raw(filled(80))), raw(filled(80), other()))['refused']['again'] == 'new_plan'
+    t.say('session/stop')
+
+
+def too_old(t):
+    """The first picture is too old for the service; the second Go of the user has a new ticket and a new picture."""
+    t.start()
+    plan = t.plan(raw(filled(80)))
+    assert t.confirm(plan, raw(filled(80)), late=3.0)['refused']['again'] == 'fresh_frame'
+    said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
+    assert said['settled']
+    t.plan(frame=said['frame_ids'][-1])
+    t.say('session/stop')
+
+
+def not_sent(t):
+    t.start()
+    plan = t.plan(raw(filled(80)))
+    assert t.confirm(plan, raw(filled(80)))['go']
+    t.say('result', plan=plan['plan'], touch='not_sent')
+    t.say('session/stop')
+
+
+def uncertain(t):
+    t.start()
+    t.move(t.plan(raw(filled(80))), raw(filled(80)), raw(filled(60), other()), touch='uncertain')
+    t.say('session/stop')
+
+
+def full_bar(t):
+    """A bar that was full before and after: the result frame is not kept for the next plan."""
+    t.start()
+    said = t.move(t.plan(raw(filled(100))), raw(filled(100)), raw(filled(100), other()))
+    assert (said['wave'], said['sub_wave']) == ('same', 'unknown')
+    assert 'plan' in t.plan(raw(filled(100), other()))
+    t.say('session/stop')
+
+
+def no_alternative(t):
+    t.start(flags={'--first-combos': '3+', '--end': '0,0'})
+    plan = t.plan(raw(filled(80)))
+    assert t.plan(frame=plan['frame_ids'][0], exclude=[plan['plan']])['refused']['code'] == 'no_alternative'
+    assert t.confirm(plan, raw(filled(80)))['go']
+    t.say('result', plan=plan['plan'], touch='not_sent')
+    t.say('session/stop')
+
+
+def marks(t):
+    """GO and END marks: the service asks for five pictures."""
+    board = lambda name: fixtures.cv2.imread(str(ROOT / 'phone/tools/fixtures/goend-108' / f'{name}.png'))   # noqa: E731
+    a, b = board('free-b28-a'), board('free-b28-b')
+    t.start(flags={})
+    assert t.plan(frame(a))['need']['frames'] == 5
+    assert 'plan' in t.plan(*(frame(x) for x in (a, b, a, b, a)))
+    t.say('session/stop')
+
+
+def arena(t):
+    shot = lambda: raw(filled(80, arena=True))   # noqa: E731
+    t.start()
+    assert t.plan(shot())['refused']['code'] == 'read_defender'
+    assert t.step('same', frames=[shot()], defender='unlisted', device=DEVICE)['read']
+    plan = t.plan(shot())
+    said = t.move(plan, shot(), frame(other(), arena=True, **NEW_WAVE))
+    assert said['read_defender']
+    t.step('next', frames=[frame(other(), arena=True, **NEW_WAVE)], defender='unlisted', device=DEVICE)
+    assert 'plan' in t.plan(frame(other(), arena=True, **NEW_WAVE))
+    t.say('session/stop')
+
+
+def rejected(t):
+    """A flag that the service does not know (400), and a session that another start has ended."""
+    t.start(flags={'--dry': ''})
+    t.start()
+    t.step('next', flags={'--dry': ''})
+    old = t.session
+    rows = len(t.rows)
+    t.start()
+    del t.rows[rows:]
+    t.session = old
+    assert t.plan(raw(filled(80)))['error'].startswith('session:')
+
+
+SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
+              auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
+              full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected)
+
+
+def live(folder):
+    """What LiveServiceTest needs: the service with its real clock, and the pictures of one auto turn and one preview turn."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, picture in dict(before=raw(filled(80)), after=raw(filled(60), other()), wave2=frame(other(2), **NEW_WAVE)).items():
+        (folder / f'{name}.raw').write_bytes(picture)
+    (folder / 'service.txt').write_text(f'{fixtures.Http.service.server.server_port}\n{fixtures.Http.service.token}\n', encoding='ascii')
+    print('live', flush=True)
+    until = time.monotonic() + 170
+    while not (folder / 'stop').exists() and time.monotonic() < until:
+        time.sleep(0.2)
+
+
+def main():
+    fixtures.Http.setUpClass()
+    try:
+        if sys.argv[1:2] == ['--live']:
+            return live(Path(sys.argv[2]))
+        for name, scene in ((n, SCENES[n]) for n in sys.argv[1:] or SCENES):
+            fixtures.Http.screen = {}
+            app = fixtures.Http.service.app()
+            talk = Talk(app.http, fixtures.Http.service.bridge, fixtures.Http.service.token)
+            scene(talk)
+            app.http.close()
+            (OUT / f'{name}.jsonl').write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in talk.rows), encoding='utf-8', newline='\n')
+            print(name, len(talk.rows), 'calls', flush=True)
+    finally:
+        fixtures.Http.tearDownClass()
+
+
+if __name__ == '__main__':
+    main()

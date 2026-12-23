@@ -1,0 +1,146 @@
+package dev.autospinner.client.net
+
+/** What the phone says about itself at a capture. */
+data class Device(val awake: Boolean, val gameForeground: Boolean, val display: String)
+
+/**
+ * One picture. [takenMs] is the time stamp of the PICTURE (the start of its capture) on the steady clock of the phone, not the time when somebody read it.
+ * [device] was read for this capture.
+ */
+class Frame(val bytes: ByteArray, val takenMs: Long, val device: Device)
+
+/** A cell of the board: column 0 to 5, row 0 to 4. The centre is in screen pixels. */
+data class Cell(val column: Int, val row: Int) {
+    val x get() = X0 + SIZE * column
+    val y get() = Y0 + SIZE * row
+
+    companion object {
+        const val X0 = 90
+        const val Y0 = 1330
+        const val SIZE = 180
+        private val FORM = Regex("([0-5]),([0-4])")
+
+        fun of(text: String): Cell = FORM.matchEntire(text)?.destructured?.let { (c, r) -> Cell(c.toInt(), r.toInt()) } ?: throw Broken("`$text` is no cell")
+    }
+}
+
+/** One event: [kind] is 'd', 'm' or 'u'; [ms] after the DOWN. An UP has no place ([x] and [y] are -1). */
+data class TouchEvent(val ms: Int, val kind: Char, val x: Int = -1, val y: Int = -1)
+
+/** auto-wave: what the service says about the next turn. `null` in preview. */
+data class Auto(val mayContinue: Boolean, val reason: String?)
+
+class Started(val session: String, val wave: Int, val captureAgeMs: Int)
+
+class Stepped(val wave: Int, val mode: String, val auto: Auto?)
+
+/** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks). */
+class Need(val frames: Int, val gapMs: Int)
+
+/** A plan. [frame] is the ID of its planning frame. [events] was checked: it plays exactly [path] and does not leave the board. */
+class Plan(
+    val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
+    val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?,
+)
+
+/** `go: true`. The caller compares it with its own plan. */
+class Go(val plan: String, val path: List<Cell>, val events: List<TouchEvent>, val touchWithinMs: Int)
+
+/** The judgement after a move. [againMs]: not judged yet, send another frame after this time. */
+class Judged(
+    val settled: Boolean, val againMs: Int?, val wave: String, val subWave: String, val why: List<String>, val frame: String?, val auto: Auto?,
+    val battleOver: Boolean, val readDefender: Boolean,
+) {
+    val same get() = settled && wave == "same" && subWave == "same"
+}
+
+/** The answers of bridge/PROTOCOL.md, field by field. Everything that is not as written there is [Broken]. */
+internal object Answers {
+    private const val LONGEST_MS = 5_000 // the move time of the game: no list can be longer
+    private val STATES = setOf("same", "changed", "unknown")
+    private val SUB_STATES = setOf("same", "ended", "unknown")
+
+    fun started(a: Fields): Started {
+        if (a.text("mode") != "preview") throw Broken("the session is not in preview")
+        return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"))
+    }
+
+    fun stepped(a: Fields) = Stepped(a.int("wave"), a.text("mode"), auto(a))
+
+    fun need(a: Fields): Need? = a.fieldsOrNull("need")?.let {
+        val need = Need(it.int("frames"), it.int("gap_ms"))
+        if (need.frames !in 2..5 || need.gapMs !in 0..2_000) throw Broken("`need` is out of range")
+        need
+    }
+
+    fun plan(a: Fields, named: String?): Plan {
+        val path = path(a)
+        if (a.int("moves") != path.size - 1) throw Broken("`moves` is not the length of the path")
+        return Plan(
+            id(a, "plan"), a.int("wave"), a.textsOrNull("frame_ids")?.firstOrNull() ?: named ?: throw Broken("the planning frame has no ID"), path, events(a, path),
+            a.fields("first_batch").int("combos"), a.int("combos"), a.textsOrNull("warnings").orEmpty(), a.textOrNull("enemy_hp"), a.textOrNull("enemy_icon"), auto(a),
+        )
+    }
+
+    fun go(a: Fields): Go {
+        if (!a.flag("go")) throw Broken("no GO and no refusal")
+        val path = path(a)
+        return Go(id(a, "plan"), path, events(a, path), positive(a, "touch_within_ms"))
+    }
+
+    fun judged(a: Fields): Judged {
+        val wave = a.text("wave")
+        val sub = a.text("sub_wave")
+        if (wave !in STATES || sub !in SUB_STATES) throw Broken("`wave` or `sub_wave` has another value")
+        val settled = a.flag("settled")
+        val again = if (settled) null else a.intOrNull("again_ms")
+        if (again != null && again !in 0..5_000) throw Broken("`again_ms` is out of range")
+        return Judged(
+            settled, again, wave, sub, a.textsOrNull("why").orEmpty(), a.textsOrNull("frame_ids")?.lastOrNull(), auto(a),
+            a.flagOrNull("battle_over") ?: false, a.flagOrNull("read_defender") ?: false,
+        )
+    }
+
+    private fun id(a: Fields, name: String) = a.text(name).ifBlank { throw Broken("`$name` is empty") }
+
+    private fun positive(a: Fields, name: String) = a.int(name).also { if (it <= 0) throw Broken("`$name` is not positive") }
+
+    private fun auto(a: Fields): Auto? = a.fieldsOrNull("auto")?.let { Auto(it.flag("may_continue"), it.textOrNull("reason")) }
+
+    private fun path(a: Fields): List<Cell> {
+        val path = a.texts("path").map(Cell::of)
+        val steps = path.zipWithNext { p, q -> Math.abs(p.column - q.column) + Math.abs(p.row - q.row) }
+        if (path.size < 2 || steps.any { it != 1 }) throw Broken("`path` is no route over neighbours")
+        return path
+    }
+
+    /** One DOWN first, one UP last, the time never goes back, every point between two cell centres of the board, and the centres in their order are the path that the user sees. */
+    private fun events(a: Fields, path: List<Cell>): List<TouchEvent> {
+        val touch = a.fields("touch")
+        val events = touch.list("events").map { event(it) }
+        val centres = ArrayList<Cell>()
+        for (e in events.dropLast(1)) {
+            if (e.x !in Cell(0, 0).x..Cell(5, 0).x || e.y !in Cell(0, 0).y..Cell(0, 4).y) throw Broken("a point of the touch is not on the board")
+            val x = e.x - Cell.X0
+            val y = e.y - Cell.Y0
+            if (x % Cell.SIZE != 0 && y % Cell.SIZE != 0) throw Broken("a point of the touch is on no line between two cells")
+            if (x % Cell.SIZE == 0 && y % Cell.SIZE == 0) Cell(x / Cell.SIZE, y / Cell.SIZE).let { if (centres.lastOrNull() != it) centres += it }
+        }
+        val good = events.size >= 3 && events.first().kind == 'd' && events.first().ms == 0 && events.last().kind == 'u' &&
+            events.subList(1, events.size - 1).all { it.kind == 'm' } && events.zipWithNext().all { (p, q) -> p.ms <= q.ms }
+        if (!good) throw Broken("the touch is not one DOWN, the moves and one UP")
+        if (events.last().ms != touch.int("ms") || events.last().ms > LONGEST_MS) throw Broken("the time of the touch is wrong")
+        if (centres != path) throw Broken("the touch does not play the path")
+        return events
+    }
+
+    private fun event(value: Any?): TouchEvent {
+        val e = value as? List<*> ?: throw Broken("an event is no list")
+        fun number(i: Int) = (e[i] as? Long)?.takeIf { it in 0..10_000 }?.toInt() ?: throw Broken("an event has a wrong number")
+        return when {
+            e.size == 4 && (e[1] == "d" || e[1] == "m") -> TouchEvent(number(0), (e[1] as String)[0], number(2), number(3))
+            e.size in 2..4 && e[1] == "u" && e.drop(2).all { it == null } -> TouchEvent(number(0), 'u')
+            else -> throw Broken("an event has another form")
+        }
+    }
+}

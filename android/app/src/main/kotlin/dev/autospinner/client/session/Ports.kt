@@ -1,0 +1,129 @@
+package dev.autospinner.client.session
+
+import android.os.SystemClock
+import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Device
+import dev.autospinner.client.net.Frame
+import dev.autospinner.client.net.Plan
+import dev.autospinner.client.net.TouchEvent
+
+/** The one clock of the app: milliseconds since the start of the phone, with the time asleep. The root helper must use the same one (`SystemClock.elapsedRealtime`). */
+interface Clock {
+    fun now(): Long
+    fun sleep(ms: Long)
+}
+
+object PhoneClock : Clock {
+    override fun now() = SystemClock.elapsedRealtime()
+    override fun sleep(ms: Long) = SystemClock.sleep(ms)
+}
+
+/** The capture (a later order: the root helper). Both functions block. An exception means: no picture. */
+interface FrameSource {
+    /**
+     * A NEW picture, taken during this call. [Frame.takenMs] is the time stamp of the picture itself on [Clock]. For a program that makes the picture (`screencap`): the time directly
+     * before its start. For a buffer of a queue: the stamp of the buffer; empty the queue first. [Turns] refuses a stamp from outside this call.
+     */
+    fun capture(): Frame
+
+    /** The state of the phone now, without a picture. */
+    fun device(): Device
+}
+
+/** The finger (a later order: the root helper). */
+interface TouchPlayer {
+    /**
+     * Plays the finished list one time and blocks until the UP. No DOWN after [downBeforeMs] (on [Clock]): then the answer is [Played.NotSent].
+     * A list that has started always runs to its UP. An exception counts as [Played.Uncertain].
+     */
+    fun play(events: List<TouchEvent>, downBeforeMs: Long): Played
+}
+
+sealed class Played {
+    /** Only when NO event was injected. */
+    class NotSent(val why: String) : Played()
+
+    /** The whole list was injected; the measured times of the DOWN and the UP on [Clock]. */
+    class Sent(val downMs: Long, val upMs: Long) : Played()
+
+    /** Everything else. */
+    class Uncertain(val why: String) : Played()
+}
+
+/** The overlay (a later order). */
+fun interface Screen {
+    /**
+     * Called on the worker thread for each change. It must return only when the display shows [view]: a capture or the touch can follow at once.
+     * Without [View.path] nothing of the app may be above the enemy, the team or the board.
+     */
+    fun show(view: View)
+}
+
+enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, YES, NO, STOP, END }
+
+/** What the user taps. A tap that belongs to a plan names it, so a late tap never counts for a newer plan. */
+sealed class Tap(val button: Button) {
+    class Start(val settings: dev.autospinner.client.net.Settings) : Tap(Button.START)
+    object Plan : Tap(Button.PLAN)
+    class Go(val plan: String) : Tap(Button.GO)
+    class Replan(val plan: String) : Tap(Button.REPLAN)
+
+    /** Asks "Still wave N?"; [Yes] starts auto for this wave. [iconRead]: the label of the enemy icon, when the user has read it. */
+    class Auto(val iconRead: String? = null) : Tap(Button.AUTO)
+
+    /** Asks for a wave step; [Yes] does it. Only a real tap of the user on the question may send [Yes]. */
+    class Wave(val step: dev.autospinner.client.net.WaveStep) : Tap(Button.WAVE)
+    object Yes : Tap(Button.YES)
+    object No : Tap(Button.NO)
+
+    /** Back to rest. A move that has started runs to its UP and is judged. */
+    object Stop : Tap(Button.STOP)
+
+    /** Ends the session and [Turns.run]. */
+    object End : Tap(Button.END)
+}
+
+private val BUSY = setOf(Button.STOP, Button.END)
+
+/** [buttons]: the taps that count in this phase. [Turns] drops every other tap. */
+enum class Phase(val buttons: Set<Button>) {
+    /** No session. */
+    OFF(setOf(Button.START, Button.END)),
+    STARTING(BUSY),
+
+    /** A session, no plan. */
+    IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END)),
+
+    /**
+     * After a move whose result is not known: nobody can say if the wave has changed. Closed as [CHANGED], but the user can also say that it is still this wave: Plan and Auto only ask
+     * "Still wave N?" here. The user must look at the game.
+     */
+    UNSURE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END)),
+
+    /** As [IDLE], but the wave has changed: only the step to the next wave opens the way. */
+    CHANGED(setOf(Button.START, Button.WAVE, Button.END)),
+    PLANNING(BUSY),
+
+    /** Preview: the path is on the screen and waits for Go. */
+    READY(setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.STOP, Button.END)),
+
+    /** Ticket, live picture, confirm. */
+    CHECKING(BUSY),
+
+    /** The finger is down: hands off. */
+    MOVING(BUSY),
+
+    /** After the UP, until the service has judged the board. */
+    WATCHING(BUSY),
+
+    /** The question before a wave step, also before Auto. */
+    ASKING(setOf(Button.YES, Button.NO, Button.STOP, Button.END)),
+    STEPPING(BUSY),
+    CLOSED(emptySet()),
+}
+
+/** What the overlay shows. [look]: the user must look at the game before the next tap. [cells]: the cells that a refusal names. */
+class View(val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?) {
+    /** The path to draw, in [Phase.READY] only. */
+    val path: List<Cell>? get() = if (phase == Phase.READY) plan?.path else null
+}

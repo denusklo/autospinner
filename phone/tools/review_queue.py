@@ -343,6 +343,28 @@ def human_label(review,key,form,source='user'):   # form may carry 'extra': {'fr
     return answer
 
 
+WITHDRAWN='withdrawn'   # who= of a decision answer that does not count (work order 117): every reader counts who='user' only
+
+
+def withdraw(review,key,when,reason):
+    """Withdraw the saved free-text decision KEY that the user did not give (issue #25). WHEN is the time of the saved answer, so that a newer answer is never withdrawn.
+    The row keeps its words and its time; only who= changes and the reason is added to the remarks. The sheet is copied first (labels.csv.bak.STAMP). A rune or card
+    answer is refused: it can be trained and imported, and learn-hold.json is its way. A new answer on the page or in the pane replaces a withdrawn row."""
+    reason=reason.strip()
+    if not reason or len(reason)>500: raise ValueError('Give a reason of 1 to 500 characters.')
+    if not QuestionIndex(review).prompt(key,item(review,key)): raise ValueError('Only a free-text decision can be withdrawn; use learn-hold.json for a rune or card answer.')
+    now=datetime.now(timezone.utc)
+    def update(rows):
+        row=rows.get(key)
+        if not row or row.get('who')!='user' or not row.get('answer'): raise ValueError('This item has no user decision to withdraw.')
+        if row.get('time')!=when: raise ValueError('The saved answer has another time. Read it again.')
+        with (review/f'labels.csv.bak.{now:%Y%m%d-%H%M%S}').open('xb') as backup: backup.write((review/'labels.csv').read_bytes())
+        note=f'WITHDRAWN {now.isoformat()}: {reason}'
+        rows[key]=dict(row,who=WITHDRAWN,remarks=f"{row['remarks']} | {note}" if row.get('remarks') else note)
+        return rows[key]
+    return change(review,update)
+
+
 def ordered(review,rows=None):
     # Keep the order stable across Save and Back. Questions come first.
     pairs=[(k,item(review,k)) for k in (sheet(review) if rows is None else rows)]

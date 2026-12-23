@@ -6,6 +6,7 @@
   pane_answer.py judge --key ID [--model M] [--serial S]                the judge model answers the queued rune: a PROVISIONAL answer (work order 76)
   pane_answer.py pending                                   the provisional answers the user has not confirmed yet
   pane_answer.py confirm --key ID --verdict correct|wrong  the user confirms (a user answer, trains now) or rejects a provisional answer
+  pane_answer.py withdraw --key ID --time TIME --reason TEXT  a saved free-text decision that the user did NOT give stops counting (work order 117)
 
 Both print one JSON document. The answer is stored by review_queue.human_label with source 'user', the same
 code path as the review page; no other writer exists. prepare/save never send phone input.
@@ -239,7 +240,11 @@ def main(argv=None, out=None):
     c_.add_argument('--no-learn', action='store_true')
     c_.add_argument('--stamp', help='the time of the judge record that the user saw (from `pending`); a changed record is refused')
     c_.add_argument('--channel', choices=judge_store_channels(), help='where the USER confirmed (pane, page, terminal); needed for correct')
-    for sp in (a_, s_, j_, p_, c_):
+    w_ = sub.add_parser('withdraw')
+    w_.add_argument('--key', required=True)
+    w_.add_argument('--time', required=True, help='the time of the saved answer; another time is refused')
+    w_.add_argument('--reason', required=True)
+    for sp in (a_, s_, j_, p_, c_, w_):
         sp.add_argument('--review', type=Path, default=q.REVIEW)
         sp.add_argument('--datasets', type=Path, default=DATASETS)
     a = p.parse_args(argv)
@@ -252,6 +257,9 @@ def main(argv=None, out=None):
             result = judge_mode(a.serial)
         elif a.cmd == 'pending':
             result = pending(a.review)
+        elif a.cmd == 'withdraw':
+            row = q.withdraw(a.review, a.key, a.time, a.reason)
+            result = dict(status='withdrawn', key=a.key, who=row['who'], answer=row['answer'], remarks=row['remarks'])
         elif a.cmd == 'confirm':
             result = confirm(a.key, a.verdict, a.review, a.datasets, not a.no_learn, a.stamp, a.channel)
         else:

@@ -216,11 +216,15 @@ def plan_facts(text):
         facts['results'][key] = value.strip()
     m = re.search(r'^\[TOS\] CLEAR_ALL=(.*)$', text, re.M)
     facts['clear_all'] = m[1].strip() if m else None
-    facts['stopped_by_time'] = bool(re.search(r'LADDER_WORK .*stopped_by=time', text))
+    # Work order 128 (issue #78): the wide rungs of the solver (work order 112) run after the ladder and have a line of their own, WIDE_WORK. The time cap can end either.
+    facts['cut_by_time'] = [name for name in ('LADDER_WORK', 'WIDE_WORK') if re.search(rf'{name} .*stopped_by=time', text)]
+    facts['stopped_by_time'] = bool(facts['cut_by_time'])
     m = re.search(r'^\[TOS\] LADDER_WORK states=(\d+) of (\d+) ms=(\d+)(?: stopped_by=(\w+))?', text, re.M)
     m2 = re.search(r'^\[TOS\] WORKERS=(\d+)', text, re.M)
     facts['workers'] = int(m2[1]) if m2 else None
     facts['ladder'] = dict(states=int(m[1]), budget=int(m[2]), ms=int(m[3]), stopped_by=m[4]) if m else None
+    m = re.search(r'^\[TOS\] WIDE_WORK states=(\d+) of (\d+) ms=(\d+)(?: stopped_by=(\w+))?', text, re.M)
+    facts['wide'] = dict(states=int(m[1]), budget=int(m[2]), ms=int(m[3]), stopped_by=m[4]) if m else None
     m = re.search(r'^\[TOS\] FIRST_WAVE_CLEARED=(.*)$', text, re.M)
     if m:
         facts['cleared'] = [tuple(map(int, c.split(','))) for c in m[1].split()]
@@ -228,6 +232,22 @@ def plan_facts(text):
     if len(rows) == 5:
         facts['rows'] = [r.split(',') for _, r in rows]
     return facts
+
+
+def search_work(facts):
+    """The work of the whole search of a plan log: the ladder plus the wide rungs that ran after it (they share the work budget, so the states add up), or None without
+    a ladder. `stopped_by` is that of the LAST part that ran: a budget that ended a wide rung is not in the LADDER_WORK line (work order 128)."""
+    ladder, wide = facts['ladder'], facts['wide']
+    if not ladder or not wide:
+        return ladder
+    return dict(states=ladder['states'] + wide['states'], budget=wide['budget'], ms=ladder['ms'] + wide['ms'], stopped_by=wide['stopped_by'])
+
+
+def unstable_note(cut):
+    """Text for a row whose solver was ended by its time cap. CUT: the names of the work lines that say so."""
+    where = ' and '.join(f'{name} stopped_by=time' for name in cut)
+    return (f'unstable: the solver stopped at its time cap ({where}{"; the cap ended the wide rungs" if "WIDE_WORK" in cut else ""}); '
+            'the result depends on the machine')
 
 
 def target(value):
@@ -614,14 +634,15 @@ def replay_turn(t, folder, turns, index, ctx):
         code, reason, dev, tmp, notes, plan_text, text = run_pipeline(t, folder, ctx, profile)
         more_work = full_failed = None
         first_facts = plan_facts(plan_text) if plan_text else None
-        if t.kind == 'spin' and code == 1 and first_facts and first_facts['ladder'] and first_facts['ladder']['stopped_by'] == 'states':
+        first_work = search_work(first_facts) if first_facts else None
+        if t.kind == 'spin' and code == 1 and first_work and first_work['stopped_by'] == 'states':
             # The work budget ended the search. The live tool would have stopped at its time cap too; with the full budget the plan may exist.
             again = run_pipeline(t, folder, ctx, profile, states=None)
             if again[0] in (0, 3, 'accepted'):
-                more_work = first_facts['ladder']
+                more_work = first_work
                 code, reason, dev, tmp, notes, plan_text, text = again
             else:
-                full_failed = plan_facts(again[5])['ladder']
+                full_failed = search_work(plan_facts(again[5]))
     except Exception as error:
         row.now, row.verdict, row.detail = '-', CANNOT, [f'{type(error).__name__}: {error}']
         return row
@@ -646,9 +667,10 @@ def replay_turn(t, folder, turns, index, ctx):
     ok_now = now in ('played', 'dry-ok', 'uncertain', 'accepted')
     detail = row.detail
     detail.append(getattr(dev, 'transport', '?'))
-    if facts_now and facts_now['ladder']:
-        ladder = facts_now['ladder']
-        detail.append(f'solver states={ladder["states"]} of {ladder["budget"]} ({ladder["ms"]} ms here, workers={facts_now["workers"]})')
+    work_now = search_work(facts_now) if facts_now else None
+    if work_now:
+        detail.append(f'solver states={work_now["states"]} of {work_now["budget"]} ({work_now["ms"]} ms here, workers={facts_now["workers"]})'
+                      + (' with the wide rungs' if facts_now['wide'] else ''))
     if facts_now:
         row.workers = facts_now['workers']
     if notes:
@@ -689,7 +711,7 @@ def replay_turn(t, folder, turns, index, ctx):
     # verdict
     if facts_now and facts_now.get('stopped_by_time'):
         row.verdict = CANNOT
-        detail.append('unstable: the solver stopped at its time cap (LADDER_WORK stopped_by=time); the result depends on the machine')
+        detail.append(unstable_note(facts_now['cut_by_time']))
     elif broken:
         row.verdict = WORSE
         detail.append('CONSTRAINT BROKEN: ' + '; '.join(broken))
@@ -735,9 +757,9 @@ def replay_turn(t, folder, turns, index, ctx):
         detail.append(full_failed_note(full_failed))
     if more_work and row.verdict in (SAME, BETTER):
         row.verdict = LATER
-        used = facts_now['ladder']['states'] if facts_now and facts_now['ladder'] else '?'
+        used = work_now['states'] if work_now else '?'
         detail.append(f'found only with more work than the live tool does in its 8 s cap: {more_work["states"]} states ran out the work budget of '
-                      f'{more_work["budget"]}, the full run needed {used} states and {facts_now["ladder"]["ms"] if facts_now and facts_now["ladder"] else "?"} ms here (not '
+                      f'{more_work["budget"]}, the full run needed {used} states and {work_now["ms"] if work_now else "?"} ms here (not '
                       'counted as better). The live tool finds it if its 8 s cap allows that much work on its machine; add --search-ms=0 to the spin options to be sure')
     row.seconds = round(time.time() - started, 1)
     return row

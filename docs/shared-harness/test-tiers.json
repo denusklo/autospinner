@@ -20,6 +20,7 @@
     ".agents/skills/tos-team-glossary/scripts/test_scan_backpack_scroll.py",
     ".agents/skills/tos-team-glossary/scripts/test_update_scan.py",
     ".agents/skills/tos-team-glossary/scripts/test_update_resume_117.py",
+    ".agents/skills/tos-team-glossary/scripts/test_copy_128.py",
     "phone/test-have-search.js",
     "phone/test-ladder.js",
     "phone/test-relic-61.js",

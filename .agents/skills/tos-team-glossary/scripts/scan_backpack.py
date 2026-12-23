@@ -52,6 +52,7 @@ SLOT_FILE = re.compile(r's(\d{5})-(?:grid|detail)\.png')   # the two captures of
 # never pressed (live 2026-12-13: slot 508). Measured on 2,789 usable rows of two real scans: 16 rows miss exactly ONE cell; its score at the lattice position is .701 to .749, 0 to
 # 2 px from the place. A cell is recovered only when it is the one missing cell of a full usable row, so its place and its slot number are fixed by its four neighbours.
 WEAK_EDGE, WEAK_EDGE_PX = .68, 4
+COPY_REFUSAL = 'already belongs to another slot'   # the text of inventory.record for a detail capture that another slot owns (work order 128, issue #81)
 STALE_DIR = 'stale'   # work order 117 (issue #34): captures of an earlier run that no checkpoint row owns are moved here, never deleted
 
 
@@ -441,6 +442,7 @@ class Scanner:
         self.results = {}
         self.last_frame = None
         self.stale, self.undetected, self.stale_dir = {}, {}, None
+        self.copies = {}   # {slot: slot of the recorded card that it copies}; set by the worker thread
 
     # --- logging
     def _say(self, text):
@@ -483,8 +485,54 @@ class Scanner:
         raise ScanStop(f'{message} (frame {name})')
 
     def refusal_handled(self, slot, job, exc):
-        """True when the refusal of one opened slot has a decision of its own (only the update scan has one). Runs in the worker thread."""
-        return False
+        """True when the refusal of one opened slot has a decision of its own. Runs in the worker thread. Work order 128 (issue #81): a second copy
+        of a card can show the same detail page byte for byte; inventory.record refuses it, and the full scan records it as a row of its own slot
+        (record_copy). Every other refusal, and an equal page without the equal portrait, stays a refusal. The update scan has its own decision."""
+        if COPY_REFUSAL not in str(exc):
+            return False
+        try:
+            row = self.record_copy(slot, job)
+        except (OSError, ValueError, KeyError) as why:
+            self.say(f'slot {slot}: same detail page as another slot, but not recorded as a copy: {why}')
+            return False
+        like = int(row['copy_of'])
+        self.copies[slot] = like
+        self.results[slot] = row
+        self.say(f'slot {slot}: same detail page and same portrait as slot {like}: recorded as a copy with its own row')
+        return True
+
+    def record_copy(self, slot, job):
+        """Write the row of a copy: the row that inventory.record makes, read from the slot's OWN captures, plus `copy_of`. Every check of record before the
+        refusal has passed (column, free cell, count and sort of the list). The portrait must match the saved portrait of the one recorded card with this
+        page (the tolerant compare of the overlap check), and the evidence of that card must be unchanged. Raises ValueError otherwise; sends no input."""
+        key, grid, detail = str(slot), self.run / job['grid'], self.run / job['detail']
+        hashes = [inv.digest(p.read_bytes()) for p in (grid, detail)]
+        state = inv.load(self.run)
+        rows = state['rows']
+        owners = [r for k, r in rows.items() if r.get('detail_sha256') == hashes[1] and not r.get('copy_of')]
+        if key in rows or len(owners) != 1:
+            raise ValueError(f'{len(owners)} recorded cards have this page' if key not in rows else 'the slot already has a row')
+        like = owners[0]
+        saved = cv2.imdecode(np.frombuffer(inv.evidence(self.run, like), np.uint8), cv2.IMREAD_COLOR)
+        frame = inv.screen.read_frame(grid)
+        if saved is None or not crop_ok(crop_score(frame, job['col'], job['cy'], saved)):
+            raise ValueError(f'the portrait differs from slot {like["slot"]}')
+        values = inv.details(self.reader, inv.screen.read_frame(detail), 'detail')
+        accepted, reason = inv.identify(values, inv.NUMBER_CACHE, False)
+        ok, png = cv2.imencode('.png', portraits.portrait(frame, job['col'], job['row'], job['cy']))
+        if not ok:
+            raise ValueError('Cannot encode portrait.')
+        crop = f'crops/{inv.digest(png.tobytes())}.png'
+        inv.atomic(self.run / crop, png.tobytes())
+        row = dict(snapshot=state['snapshot'], slot=key, grid=job['grid'], detail=job['detail'], col=job['col'], row=job['row'], center_y=job['cy'],
+                   layout='detail', grid_sha256=hashes[0], detail_sha256=hashes[1], crop=crop,
+                   key=[*hashes, job['col'], job['row'], job['cy'], 'detail'], **values, portrait_name='', distance=None, name='', status='pending',
+                   source='', reason=reason, copy_of=like['slot']) | accepted
+        if [inv.digest(p.read_bytes()) for p in (grid, detail)] != hashes:
+            raise ValueError('Capture changed during inspection.')
+        rows[key] = row
+        inv.store(self.run, state)
+        return row
 
     # --- stale captures of an earlier run (work order 117, issue #34)
     def find_stale(self, rows):
@@ -541,7 +589,7 @@ class Scanner:
                     self.results[slot] = result
                     self.refused_streak = 0
                 except (ValueError, OSError) as exc:  # a refused pair is an unrecorded slot, not a crash
-                    if self.refusal_handled(slot, job, exc):   # work order 117: a decided refusal (see UpdateScanner) is no refusal
+                    if self.refusal_handled(slot, job, exc):   # work orders 117 and 128: a decided refusal (a copy) is no refusal
                         self.refused_streak = 0
                         continue
                     self.refused.append(slot)
@@ -1006,7 +1054,8 @@ class Scanner:
         done = [s for s, r in self.results.items() if r]
         pending = [s for s in done if self.results[s].get('status') == 'pending']
         self.say(f'DONE ({reason}): {count} new slots in {elapsed:.0f} s = {elapsed / max(count, 1):.1f} s per card; '
-                 f'recorded {len(done)}, pending identity {len(pending)}, refused {len(self.refused)}')
+                 f'recorded {len(done)}, pending identity {len(pending)}, refused {len(self.refused)}'
+                 + (f', copies with the same detail page {len(self.copies)}' if self.copies else ''))
         self.save_state(total=self.total, finished=reason, refused=self.refused, seconds_per_card=round(elapsed / max(count, 1), 2))
         return dict(new=count, recorded=len(done), pending=len(pending), refused=list(self.refused),
                     seconds_per_card=round(elapsed / max(count, 1), 2), reason=reason)

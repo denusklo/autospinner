@@ -4,6 +4,9 @@ import dev.autospinner.client.net.Device
 import dev.autospinner.client.net.Format
 import dev.autospinner.client.net.Frame
 import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.root.Me
+import dev.autospinner.client.root.RootHelper
+import dev.autospinner.client.root.Timing
 import dev.autospinner.client.session.FrameSource
 import dev.autospinner.client.session.Played
 import dev.autospinner.client.session.Rig
@@ -154,5 +157,14 @@ class HiddenFramesTest {
         assertEquals("No root", assertThrows(IOException::class.java) { HelperFactory.open("/no", Stand::class.java.name) }.message)
         assertEquals("This APK has no root helper", assertThrows(IllegalStateException::class.java) { HelperFactory.open("/apk", "dev.autospinner.client.root.Nobody") }.message)
         assertEquals("dev.autospinner.client.root.RootHelper", HelperFactory.NAME)
+    }
+
+    @Test
+    fun `the factory reaches the start of the real root helper with all defaults`() {
+        // On the JVM `start` ends where it asks Android for the user ID of the app (the default of `me`), before it runs `su`.
+        val e = assertThrows(RuntimeException::class.java) { HelperFactory.open("/apk") }
+        assertTrue("$e", e.stackTrace.any { it.className == RootHelper::class.java.name + "\$Companion" && it.methodName == "start" })
+        assertTrue("$e", e.stackTrace.any { it.className == Me::class.java.name + "\$Companion" && it.methodName == "here" })
+        assertEquals(Timing.LATE, Moves.LATE)
     }
 }

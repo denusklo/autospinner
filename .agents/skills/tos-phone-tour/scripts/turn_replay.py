@@ -277,13 +277,29 @@ def defender_readings(work):
 
 
 def work_budget_used(work):
-    """True when a plan log that turn.py wrote in WORK says `LADDER_WORK ... stopped_by=states`: the replay's work budget ended the search
-    (not a proof that no plan exists; review 65 round 3, L3)."""
+    """True when a plan log that turn.py wrote in WORK says that the work budget ended the search (`stopped_by=states` of the ladder, or of the wide
+    rungs after it: work order 128): not a proof that no plan exists (review 65 round 3, L3)."""
     for log in sorted(work.glob('turn-loop-*/turn-*.log')):
-        facts = rs.plan_facts(log.read_text(encoding='utf-8-sig', errors='replace'))
-        if facts['ladder'] and facts['ladder']['stopped_by'] == 'states':
+        used = rs.search_work(rs.plan_facts(log.read_text(encoding='utf-8-sig', errors='replace')))
+        if used and used['stopped_by'] == 'states':
             return True
     return False
+
+
+def mark_unstable(row, work):
+    """Work order 128 (issue #78): a plan log in WORK whose solver was ended by its TIME cap (in the ladder or in a wide rung) makes the row
+    cannot-replay, with the log named: another machine, or the same one when it is busy, gives another result. A WORSE row keeps its verdict (the
+    note is still added). Returns True when a log was cut."""
+    cut = []
+    for log in sorted(work.glob('turn-loop-*/turn-*.log')):
+        names = rs.plan_facts(log.read_text(encoding='utf-8-sig', errors='replace'))['cut_by_time']
+        if names:
+            cut.append(f'{log.name}: {rs.unstable_note(names)}')
+    if cut:
+        row.detail += cut
+        if row.verdict != rs.WORSE:
+            row.verdict = rs.CANNOT
+    return bool(cut)
 
 
 def play_battle(session, folder, number, battle, ctx, live_options=False):
@@ -371,6 +387,7 @@ def play_battle(session, folder, number, battle, ctx, live_options=False):
             if broken:
                 row.verdict = rs.WORSE
                 row.detail.append('CONSTRAINT BROKEN: ' + '; '.join(broken))
+            mark_unstable(row, work)
             row.seconds = round(time.time() - started, 1)
             rows.append(row)
             # continue after the stop: at the scene that turn.py did not play (the operator takes over there)
@@ -427,6 +444,7 @@ def live_loops(session, folder, ctx):
         else:
             row.verdict = rs.SAME
             row.detail = [f'live stopped at {live_reason}; today it stops at {reason[:120]}']
+        mark_unstable(row, work)
         row.seconds = round(time.time() - started, 1)
         rows.append(row)
     return rows

@@ -1,0 +1,141 @@
+package dev.autospinner.client.ui
+
+import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Plan
+import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.Phase
+import dev.autospinner.client.session.Tap
+import dev.autospinner.client.session.View
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+class PresenterTest {
+    private var now = 5_000L
+    private val presenter = Presenter(object : Clock {
+        override fun now() = now
+        override fun sleep(ms: Long) = Unit
+    })
+    private val route = listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(0, 1), Cell(0, 0))
+    private val plan = Plan("p1", 2, "f1", route, emptyList(), 5, 7, emptyList(), null, null, null)
+
+    private fun view(phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false) =
+        View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null)
+
+    private fun bar(v: View) = presenter.bar(v, Form())
+    private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
+
+    @Test
+    fun `the keys that are alive in each phase`() {
+        val table = mapOf(
+            Phase.OFF to listOf("Start"), Phase.IDLE to listOf("Plan", "Auto", "Next wave"), Phase.UNSURE to listOf("Plan", "Auto", "Next wave"), Phase.CHANGED to listOf("Next wave"),
+            Phase.READY to listOf("Go", "Re-plan", "Auto", "Next wave", "Stop"), Phase.ASKING to listOf("Yes", "No", "Stop"), Phase.CLOSED to emptyList(), Phase.MOVING to emptyList(),
+        )
+        for (phase in Phase.entries) assertEquals("$phase", table[phase] ?: listOf("Stop"), alive(view(phase)))
+    }
+
+    @Test
+    fun `each tap is one that the state machine takes in this phase, and Go names the plan on the screen`() {
+        for (phase in Phase.entries) for (key in bar(view(phase)).keys) key.tap?.let { assertTrue("${key.label} in $phase", it.button in phase.buttons) }
+        val keys = bar(view(Phase.READY)).keys.associateBy { it.label }
+        assertEquals("p1", (keys["Go"]!!.tap as Tap.Go).plan)
+        assertEquals("p1", (keys["Re-plan"]!!.tap as Tap.Replan).plan)
+        assertTrue((keys["Next wave"]!!.tap as Tap.Wave).step.let { it.next && it.iconRead == null && it.defender == null })
+        assertNull("the user read no icon", (keys["Auto"]!!.tap as Tap.Auto).iconRead)
+        val start = bar(view(Phase.OFF)).keys[0].tap as Tap.Start
+        assertEquals("fast", start.settings.speed)
+    }
+
+    @Test
+    fun `Yes and No are never in the place of a key that asks the question, and Stop never moves`() {
+        val asking = bar(view(Phase.ASKING)).keys
+        for (phase in Phase.entries) {
+            val keys = bar(view(phase)).keys
+            assertEquals(6, keys.size)
+            assertEquals("Stop", keys[5].label)
+            for (i in keys.indices) if (asking[i].label in setOf("Yes", "No")) assertFalse("$phase", keys[i].label in setOf("Plan", "Auto", "Next wave", "Start"))
+        }
+        assertEquals(listOf(Phase.ASKING), Phase.entries.filter { p -> bar(view(p)).keys.any { it.tap == Tap.Yes } })
+    }
+
+    @Test
+    fun `the status line`() {
+        assertEquals("Not connected", bar(view(Phase.OFF, "Not connected", wave = 0)).status)
+        assertEquals("Wave 2", bar(view(Phase.IDLE, "Wave 2")).status)
+        bar(view(Phase.PLANNING, "Planning"))
+        now += 1_960
+        assertEquals("W2 | 7 combos, first 5 | 1.9 s", bar(view(Phase.READY, "7 combos, first 5")).status)
+        now += 60_000 // the user looks at the path: this is no plan time
+        assertEquals("W2 | Checking: 7 combos, first 5 | 1.9 s", bar(view(Phase.CHECKING, "Checking: 7 combos, first 5")).status)
+        assertEquals("MOVING: hands off", bar(view(Phase.MOVING, "MOVING: hands off")).status)
+        assertEquals("W2 | Watching the board", bar(view(Phase.WATCHING, "Watching the board")).status)
+    }
+
+    @Test
+    fun `a refusal - the short text of the service, else the text of the app with its code`() {
+        assertEquals("W2 | The board changed. Plan again.", bar(view(Phase.IDLE, "Board comparison refused: `spin.sh` ...", "board_changed")).status)
+        assertEquals("W2 | Too slow [too_late]", bar(view(Phase.IDLE, "Too slow", "too_late")).status)
+        assertEquals("W2 | Look at the game. No connection to the PC (result) [no_connection]", bar(view(Phase.UNSURE, "No connection to the PC (result)", "no_connection", look = true)).status)
+        assertEquals("W2 | A skill may be waiting for your choice. Look at the game.", bar(view(Phase.IDLE, "x", "selection_prompt_maybe", look = true)).status)
+        assertEquals("W2 | There is no other path. The last one is still open. 7 combos, first 5", bar(view(Phase.READY, "x. 7 combos, first 5", "no_alternative")).status)
+    }
+
+    @Test
+    fun `the question of UNSURE does not look like the question of Next wave`() {
+        val usual = bar(view(Phase.ASKING, "Wave 3?"))
+        val unsure = bar(view(Phase.ASKING, "Still wave 2? Yes starts auto", look = true))
+        assertEquals(listOf(Tone.NORMAL, "Wave 3?"), listOf(usual.tone, usual.status))
+        assertEquals(listOf(Tone.LOOK, "W2 | Look at the game. Still wave 2? Yes starts auto"), listOf(unsure.tone, unsure.status))
+        assertEquals(Tone.MOVING, bar(view(Phase.MOVING)).tone)
+    }
+
+    @Test
+    fun `the route only while it waits for Go, the red cells only while the app rests`() {
+        val red = listOf(Cell(3, 2))
+        for (phase in Phase.entries) {
+            val d = Presenter.drawing(view(phase, cells = red))
+            if (phase in setOf(Phase.OFF, Phase.IDLE, Phase.UNSURE, Phase.CHANGED, Phase.READY)) assertEquals(red, d!!.red) else assertNull("$phase", d)
+            assertEquals(phase == Phase.READY, d?.route == route)
+            assertEquals(phase == Phase.READY, Presenter.drawing(view(phase)) != null)
+        }
+    }
+
+    @Test
+    fun `the switch for the speed`() {
+        for (phase in Phase.entries) assertEquals("$phase", phase == Phase.OFF || phase == Phase.IDLE, bar(view(phase)).speedFree)
+        assertFalse("a new session forgets what must be looked at", bar(view(Phase.IDLE, look = true)).speedFree)
+        assertFalse(presenter.bar(view(Phase.IDLE), Form(fast = false)).fast)
+    }
+
+    @Test
+    fun `a cell that comes twice has two places in the line, and all are near their cell`() {
+        val points = Lane.points(route)
+        assertTrue(points.first().x != points.last().x && points.first().y != points.last().y)
+        route.zip(points).forEach { (c, p) -> assertTrue(Math.abs(p.x - c.x) <= 30 && Math.abs(p.y + Place.BOARD_TOP - c.y) <= 30) }
+        assertEquals(0, Lane.points(emptyList()).size)
+    }
+
+    @Test
+    fun `the bar is below every board pixel that the service reads`() {
+        assertTrue(Place.BAR_TOP / 2 >= 1072) // READ in bridge/gate_area.py: the first row after it
+        assertEquals(2340, Place.BAR_TOP + Place.BAR_HEIGHT)
+        assertEquals(Cell(0, 0).y - Cell.SIZE / 2, Place.BOARD_TOP)
+        assertEquals(Cell(0, 4).y + Cell.SIZE / 2, Place.BOARD_TOP + Place.BOARD_HEIGHT)
+    }
+
+    /** Needs the whole repository: it skips in a copy of `android/` alone. */
+    @Test
+    fun `the short texts are those of the service`() {
+        val core = File("../../bridge/core.py")
+        assumeTrue(core.exists())
+        val table = core.readText().substringAfter("\nPHONE = {").substringBefore("'}")
+        val found = Regex("'([a-z_]+)': '([^']*)").findAll(table).associate { it.groupValues[1] to it.groupValues[2] }
+        assertNotNull(found["board_changed"])
+        assertEquals(found, Words.TABLE)
+    }
+}

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Autospinner</string>
+    <string name="overlay_on">The overlay is on. Open the game.</string>
+    <string name="no_permission">Give the overlay permission first.</string>
 </resources>

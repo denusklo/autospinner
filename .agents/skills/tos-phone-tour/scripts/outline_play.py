@@ -9,7 +9,9 @@ The decision (`decide`) is made when ALL of this holds:
   3. the defender of this wave is the shape rule: the operator NAMED it (`--defender NAME`, an entry of the defender list that has a `shape_variant`) and the profile has phone evidence
      for that variant (variant text, date, frames, the move that was sent), or the icon is the GREYED shape plate with the library mark `proven` (defender.py: `puzzle:proven`; only side
      marks of combo floors may stand next to it). The icon cannot tell the loose variant from the strict one, so on the icon path EVERY variant of the profile needs the evidence;
-  4. nothing contradicts it: an icon that reads sticky, shock or time cut is another rule (stop), and a named shape defender needs an icon that reads `puzzle` or `unknown`.
+  4. nothing contradicts it: an icon that reads sticky, shock or time cut is another rule (stop), and a named shape defender needs an icon that reads `puzzle` or `unknown`;
+  5. (work order 118) the place of a SECOND icon is quiet: an icon there that no template has is a second rule that nobody read; and the frame shows no selection prompt, whose gold frame
+     round every cell is the same picture as the border of a shape (selection_prompt.py): the decision would lift the only stop that board had.
 What the decision does NOT do: it lifts no other refusal. The node reader (`--outline-ignored`) reads the cells of the board under the border; every cell must pass its OWN check as on any
 other board (a cell that is unknown, shocked, refused as a badge of unsure colour or flagged by the reader stops the move as before: the outline border must not hide a rune). A partial or
 ambiguous border (`puzzle_outline_uncertain`) passes only when the variant has a partial case in the profile; its cells must read with confidence like those of a complete outline. The
@@ -18,6 +20,7 @@ other side rules of the wave still bind: the flags of the icon reading (a side m
 import re
 
 import defender_list
+import selection_prompt
 import team_profile
 
 ALLOWED_MARKS = re.compile(r'combo_floor:[0-9]+@side')   # the only marks that may stand next to the greyed plate
@@ -68,8 +71,30 @@ def plain_unknown(frame):
     marks, issue = defender.read_side(frame)
     if issue or marks:
         return False, 'the strip at the left edge is not quiet or holds a side mark (' + (issue or marks[0].marks[0]) + ')'
+    return second_quiet(frame)
+
+
+SECOND_MEAN, SECOND_SHARE = 10.5, 0.11   # structure of the window of the second icon: 7.1 to 8.8 / 0.03 to 0.08 on the 16 recorded captures of a greyed shape plate, 13.9 to 24.9 / 0.15 to 0.34 on the recorded captures with a second icon that the library knows
+
+
+def second_quiet(frame):
+    """(True, '') when nothing stands at the place of a second icon. Review 90 round 2 (Low): defender.read_second says None for an icon that no template has, so an unknown second icon passed as `no second
+    icon`. Here the window itself must be quiet (defender.SLOT2_DY below the first icon): a bright effect or a sprite behind it is refused too (stricter)."""
+    import cv2
+    import defender
+    import numpy as np
+    if frame is None:
+        return False, 'no frame: the place of a second icon and a selection prompt cannot be judged'
+    x, _ = defender.locate_cd(frame)
+    if x is None:
+        return False, 'no single CD label on the frame'
     if defender.read_second(frame) is not None:
         return False, 'a second icon is under the first one'
+    gray = cv2.cvtColor(defender.crop(defender.small(frame), x, 12, defender.SLOT2_DY), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    lines = np.abs(gray - cv2.GaussianBlur(gray, (0, 0), 2.5))[12:12 + defender.SLOT_H - 4, 12:12 + defender.SLOT_W - 3]
+    mean, share = float(lines.mean()), float((lines > 25).mean())
+    if mean > SECOND_MEAN or share > SECOND_SHARE:
+        return False, f'the place of a second icon is not quiet (structure {mean:.1f}, share {share:.2f}): a second skill that the library does not know, or an effect'
     return True, ''
 
 
@@ -83,6 +108,9 @@ def decide(profile, use_ignores, reading=None, name=None, frame=None):
     if play['ignore_key'] not in [e['key'] for e in profile['ignores']['proven']]:
         return None, f'the ignore {play["ignore_key"]} is not proven in the profile {profile["id"]}'
     variants = team_profile.outline_variants(profile)
+    prompt = selection_prompt.problem(frame) if frame is not None else None   # work order 118; without a frame nothing is granted (second_quiet)
+    if prompt:
+        return None, prompt
     if reading is not None and reading.kind in CONTRADICTING:
         return None, f'the icon reads {reading.kind}: another rule than the shape'
     if name and defender_list.normal(name) != defender_list.UNLISTED:
@@ -102,8 +130,12 @@ def decide(profile, use_ignores, reading=None, name=None, frame=None):
             return None, 'the plate is not greyed with the mark proven: the game does not say that the team ignores it (a bright plate or a weaker sign)'   # review 90 r1 (M)
         if reading is not None and reading.kind == 'unknown':
             ok, why = plain_unknown(frame)
-            if not ok or not str(reading.why).startswith('best '):
+            if not ok or not str(reading.why).startswith('best ') or 'washed out' in str(reading.why):   # work order 118: under a flash nothing can be seen (b1w4, c3w3 of 12-14)
                 return None, 'the icon is unknown and ' + (why or f'not a plate without a template ({str(reading.why)[:80]})')
+        elif reading is not None:
+            ok, why = second_quiet(frame)
+            if not ok:
+                return None, why
         return Decision(profile['id'], [variants[variant]], 'name', entry, name, reading.flags if reading is not None else ()), ''
     if reading is None:
         return None, 'no icon reading and no --defender'
@@ -111,6 +143,9 @@ def decide(profile, use_ignores, reading=None, name=None, frame=None):
         return None, f'the icon is {reading.label}, not the greyed shape plate (name the defender with --defender NAME if it is a shape rule)'
     if not all(ALLOWED_MARKS.fullmatch(m) for m in reading.marks):
         return None, 'the plate shows other marks than a combo side mark'
+    ok, why = second_quiet(frame)
+    if not ok:
+        return None, why
     return Decision(profile['id'], list(variants.values()), 'icon', flags=reading.flags), ''
 
 

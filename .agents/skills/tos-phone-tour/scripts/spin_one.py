@@ -307,15 +307,25 @@ def shocked_mark_conflicts(cells, marked):
 
 
 def read_pending(folder, arena):
-    """Work order 90 (item 2): in an arena run (--arena or --defender) a move after a wave change (wave_changed=yes or unsure in the STATUS line of the move before) needs the
-    operator's reading of the defender: `--defender NAME` (or unlisted). Without it the tool refuses BEFORE any device access and prints READ_DEFENDER. With it the state of the
-    run folder is cleared. The state is only checked in arena mode: the same folder may hold other runs."""
+    """Work order 90 (item 2): in an arena run a move needs the operator's reading of the defender that is on the screen: after a wave change (wave_changed=yes or unsure), after a touch whose frame
+    was not judged, and (work order 118, the default) on the FIRST wave of the battle. The read is a step of its own: `status.py --capture --run DIR --defender NAME` (or unlisted). A --defender on the
+    move itself never clears it (review 90 round 1: a fixed command line would pass every wave). Without the read the tool stops with `read_defender` before the solver and before any touch. The state
+    is only checked in arena mode: the same folder may hold other runs. Arena mode: --arena, --defender, or the arena mark on the captured frame (arena_default)."""
     if not arena['arena']:
         return
-    state = wave_change.pending(folder)
-    if state:   # review 90 round 1 (M): a --defender on the move itself never clears it (a fixed command line would pass every wave); the read is a step of its own
-        raise turn.Stop('read_defender: ' + ' '.join(wave_change.read_lines(wave_change.Verdict('unsure', state.get('last', '')), state)[1:])
-                        + f' (the move before ended with: {state.get("last", "")})')
+    why = wave_change.unread(folder)
+    if why:
+        raise turn.Stop('read_defender: ' + wave_change.unread_line(why))
+
+
+def arena_default(folder, arena, frame):
+    """Work order 118 (issue #39, owner decision 14): the wave gate is the default in the arena, not an option. When neither --arena nor --defender was typed and FRAME shows the arena mark, the
+    run is an arena run from here on: the same check as with --arena, on the capture and before the solver."""
+    if arena['arena'] or not wave_change.arena_seen(frame):
+        return
+    arena['arena'] = True
+    print('ARENA seen on the capture: the wave gate applies (the default; --arena is not necessary)', flush=True)
+    read_pending(folder, arena)
 
 
 def run(folder, name, flags):
@@ -352,6 +362,8 @@ def _run(folder, name, flags):
         drag.capture_reference(adb, ref, expires)
         settled_at = time.monotonic() + SETTLE_SECONDS
         frame = drag.raw_frame(ref.read_bytes())
+        turn.no_selection_prompt(frame)   # work order 118 (issue #13): the game waits for the choice of a skill: before any reader, any decision and any plan
+        arena_default(folder, arena, frame)
         outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
         special_cells.OUTLINE_IGNORED = outline
         options = outline_options(options, outline)
@@ -417,6 +429,7 @@ def _run(folder, name, flags):
     go_end = marked_board.go_end_only(route_marked['marked'], shocked)   # work order 108: a board with GO and END and nothing else special
 
     def veto(live):
+        turn.no_selection_prompt(live, drag.GuardRefusal)   # work order 118: the comparisons below leave cells out on some boards; the prompt is refused on every one
         # Only the exact board pixels already accepted by the solver and ordinary() can authorize DOWN.
         if go_end:   # work order 108: the GO burst and the END sparks animate (two captures are never equal): equal outside the marks, the cells next to them and the colours under the marks judged (marked_board.py)
             problem = marked_board.check(before, live, go_end, route_marked['exempt'], labels)

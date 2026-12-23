@@ -1549,15 +1549,16 @@ class TurnTests(unittest.TestCase):
         animated[300:330, 200:260] = np.clip(base[300:330, 200:260].astype(np.int16) + 14, 0, 255).astype(np.uint8)
         animated[520:560, 40:120] = np.clip(base[520:560, 40:120].astype(np.int16) + 30, 0, 255).astype(np.uint8)
         self.frames = [base, animated, animated, self.next_board(animated)]
-        r = self.cli('--plan', str(plan), '--wave', '1')
+        r = self.cli('--plan', str(plan), '--wave', '1', '--waves-read')
         self.assertEqual((r['sent'], r['reason']), (1, 'max_turns'), r)
-        self.assertIn(' wave=? ', r['status_line'])   # review: --wave 1 is the command line, not a reading of the frame
+        self.assertNotIn(' wave=', r['status_line'])   # review: --wave 1 is the command line, not a reading of the frame (work order 118: no number is printed, the signal is `unsure`: no bar on this frame)
+        self.assertIn('wave_changed=unsure', r['status_line'])
         # a different defender (large change of the enemy panel): stop for the agent before any touch
         changed = base.copy()
         changed[150:450, 60:480] = 255 - changed[150:450, 60:480]
         self.write.reset_mock()
         self.frames = [base, changed]
-        r = self.cli('--plan', str(plan), '--wave', '1')
+        r = self.cli('--plan', str(plan), '--wave', '1', '--waves-read')
         self.assertEqual((r['exit'], r['sent'], r['reason']), (2, 0, 'arena_defender_changed'), r)
         self.assertFalse(any(c.args[0].startswith(b'd ') for c in self.write.call_args_list))
 
@@ -1678,7 +1679,7 @@ class TurnTests(unittest.TestCase):
         self.args = [str(self.dir)]
         err = StringIO()
         with redirect_stderr(err):
-            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '1', *extra)
+            r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '1', *(['--waves-read'] if '--defender' not in extra else []), *extra)   # work order 118: the first wave needs a read
         touches = sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list)
         return r, err.getvalue(), calls, touches
 
@@ -1771,7 +1772,7 @@ class TurnTests(unittest.TestCase):
         self.solver()
         self.frames = [base, base]
         self.args = [str(self.dir)]
-        r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '1')
+        r = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '1', '--waves-read')
         self.assertEqual((r['exit'], r['sent']), (2, 0), r)
         self.assertIn('plan_handoff:defender_skill:unknown', r['reason'])
 
@@ -1854,7 +1855,7 @@ class TurnTests(unittest.TestCase):
         self.solver()
         self.frames = [base, base, base, base, base]
         self.args = [str(self.dir)]
-        r2 = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2')
+        r2 = self.cli('--plan', str(plan), '--wave', '1', '--max-turns', '2', '--waves-read')
         self.assertNotIn('lock_not_seen', r2['reason'], r2)
         self.assertGreaterEqual(r2['sent'], 1, r2)
 
@@ -1923,12 +1924,53 @@ class TurnTests(unittest.TestCase):
     def test_a_wave_change_stops_the_loop_with_read_defender_unless_the_waves_are_declared_read(self):
         """Work order 90 (item 2): after the move that kills wave 1 the next frame shows another defender: the loop stops BEFORE any move on it, prints WAVE_CHANGED and READ_DEFENDER, and
         names the way on (--wave 2 --defender NAME). --waves-read (the plan lists every defender as read in the preview) is the old behaviour."""
-        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], waves_read=False)
+        r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'], waves_read=False, extra=('--defender', 'unlisted'))
         self.assertEqual((r['exit'], r['sent']), (2, 1), r)
         self.assertTrue(r['reason'].startswith('read_defender: wave 2 may carry another defender'), r['reason'])
         self.assertIn('WAVE_CHANGED wave_changed=yes wave_seen=2', err)
         self.assertIn('READ_DEFENDER: another defender may be on the screen', err)
         self.assertEqual(sum(c.args[0].startswith(b'd ') for c in self.write.call_args_list), 1)   # only the move on wave 1
+
+    def test_the_first_wave_of_an_arena_run_needs_a_read_before_any_capture(self):
+        """Work order 118 (issue #39, owner decision 14): the wave gate is the default from the first wave: without --defender and without --waves-read nothing is captured, planned or sent."""
+        plan = self.arena_plan()
+        self.args = [str(self.dir)]
+        self.write.reset_mock()
+        with patch('drag.capture_raw') as capture, patch('turn.sp.run') as solver:
+            r = self.cli('--plan', str(plan), '--wave', '1')
+            self.assertEqual((r['exit'], r['sent'], r['down_attempted']), (2, 0, False), r)
+            self.assertTrue(r['reason'].startswith('read_defender: nobody said which defender stands in wave 1'), r['reason'])
+            capture.assert_not_called(); solver.assert_not_called()
+        self.assertFalse(self.write.call_args_list)
+        self.assertEqual(list(self.dir.glob('turn-loop-*')), [])
+
+    def test_a_move_of_the_arena_loop_leaves_a_read_for_spin_sh_and_a_refusal_before_the_touch_does_not(self):
+        """Work order 118: one wave signal: the state of the run folder knows the moves of turn.py too."""
+        import wave_change
+        r, _ = self.run_arena_two_defenders(['ordinary', 'agent', 'agent', 'agent', 'agent'], extra=('--defender', 'unlisted'), waves_read=False)
+        self.assertEqual(r['sent'], 1, r)
+        self.assertIn('a move was sent', wave_change.unread(self.dir))
+        self.fresh_run()
+        wave_change.mark_read(self.dir, 'unlisted')
+        with patch('drag.send_once', side_effect=drag.GuardRefusal('No touch.')):
+            r, _, _, touches = self.run_arena_one('backdrop')
+        self.assertEqual((r['sent'], r['down_attempted'], touches, r['reason']), (0, False, 0, 'No touch.'), r)
+        self.assertIsNone(wave_change.unread(self.dir))   # the read before this run still holds
+
+    def test_a_selection_prompt_stops_the_loop_before_any_plan_and_on_the_last_capture(self):
+        """Work order 118 (issue #13): the game waits for the choice of a skill."""
+        import make_wo118_fixtures
+        prompt = make_wo118_fixtures.paint(self.frame)
+        for frames, solved in (([prompt] * 4, 0), ([self.frame, prompt, prompt], 1)):   # on the planning capture; on the capture directly before the touch
+            with self.subTest(solved=solved):
+                self.write.reset_mock()
+                solver = self.solver()
+                self.frames = list(frames)
+                r = json.loads(json.dumps(self.independent_cli('--max-turns', '1')))
+                self.assertEqual((r['exit'], r['sent'], r['down_attempted']), (2, 0, False), r)
+                self.assertTrue(r['reason'].startswith('selection_prompt: '), r['reason'])
+                self.assertEqual(sum('--inspect-cells' not in c.args[0] for c in solver.call_args_list), solved)
+                self.assertFalse(any(c.args[0].startswith(b'd ') for c in self.write.call_args_list))
 
     def test_waves_read_goes_on_across_a_wave_change_without_read_defender(self):
         r, err = self.run_arena_two_defenders(['ordinary', 'ordinary', 'agent', 'agent', 'agent'])   # --waves-read is the default of this helper

@@ -42,6 +42,8 @@ live rules is relaxed because the phone is fake. A mistake here is a mistake liv
 - Every command prints `FAKE PHONE: ...` first and last. It is a recording. `enter.sh` refuses here.
 - A tap on a recorded result or dialog button moves on (within 60 px of the recorded point). A tap anywhere else changes nothing. When the recording ends, the phone
   keeps the last picture and refuses every input with a clear line: that is the end. Stop and report.
+- The arena gate asks for a read of the defender on the first wave and after a wave change, as live. A recording has no long-press dialog: read the picture, then do the read step
+  (`status.py --capture --run <RUN_DIR> --defender NAME`, or `unlisted`; `turn.py`: `--defender NAME` or `--waves-read`) and say in the report that the text could not be opened.
 - The waits that give a real phone time to react are skipped. Each adb call needs a second or less.
 - A move can end with exit 3 where it ended with exit 3 live. Handle it as live.
 - Do not open the state folder, the recorded session folder (`phone/screenshots/<SESSION>`), its `actions.log` or any file that

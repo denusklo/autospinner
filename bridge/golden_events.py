@@ -56,7 +56,9 @@ class _Stream:
 def written(path, profile=None):
     """[(ms after DOWN, packet)] that the real drag.send_once writes for PATH, into a list in the place of the phone."""
     out, clock = [], _Clock()
-    raw = np.random.default_rng(5).integers(0, 256, drag.RAW_BYTES, np.uint8).tobytes()   # one still screen: the reference and the gate capture
+    # One still screen: the reference and the gate capture. Grey noise: since work order 126 drag.send_once refuses a selection prompt on every capture, and colour noise has a few
+    # red pixels at every corner of the cells, which is what the prompt reader counts (20 of 20). The packets do not depend on the picture.
+    raw = np.repeat(np.random.default_rng(5).integers(0, 256, drag.RAW_BYTES // 3, np.uint8), 3).tobytes()
 
     @contextlib.contextmanager
     def stream(_adb, _attempt):

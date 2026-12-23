@@ -1944,7 +1944,8 @@ def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
     Work order 68 (BANNER): the move before showed the banner of the next defender (arena_banner), so the old defender is dead. Then a
     frame whose enemy panel is another picture (the edge rule of arena_panel_unchanged) is the next defender even when its bars cannot
     be read (a red or glowing bar: arena-1209 y4 to y7 read no bar, so the signal says `unsure`), provided that no bar of FRAME is
-    readable and damaged (a damaged enemy is never a new one)."""
+    readable and damaged (a damaged enemy is never a new one; work order 126: the old test of the lower bars stays, and EVERY bar is tested too, the upper bar of a two-bar enemy: damaged_bar). The signal reads every bar too: `yes` needs
+    every bar full and readable, and the arena answer `unsure` for the same picture with an unreadable bar (code `unread`) opens nothing here."""
     if not a.stage or a.stage['kind'] != 'arena' or a.wave is None or a.wave >= len(a.stage['waves']):
         return None
     hp = data.get('hp')
@@ -1960,9 +1961,14 @@ def arena_next_wave(a, ref, frame, data, ref_hp, banner=False):
     seen = wave_change.judge_frames(ref, frame, arena=True)
     if seen.changed == 'yes':
         return a.wave + 1
-    if banner and seen.changed == 'unsure' and seen.code in ('bars', 'place', 'picture', 'between') and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503]) and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)):
+    if banner and seen.changed == 'unsure' and seen.code in ('bars', 'place', 'picture', 'between') and not arena_panel_unchanged('enemy', ref[120:503], frame[120:503]) and all(percent >= enemy.FRESH_PCT for _, _, percent in enemy.hp_bars(frame)) and not damaged_bar(frame):
         return a.wave + 1
     return None
+
+
+def damaged_bar(frame):
+    """Work order 126 (issue #80): True when a bar of FRAME is readable and damaged, the upper bar of a two-bar enemy too (enemy.hp_stack). A bar that is not readable (`?`) is not damaged."""
+    return any(value != '?' and value < enemy.FRESH_PCT for _, _, lower, upper in enemy.hp_stack(frame) for value in ((lower,) if upper is None else (lower, upper)))
 
 
 BATTLE_ENDED = ('BATTLE ENDED: the screen shows the loading screen (正在結算戰利品...), the VICTORY banner or the result: the battle is over. '

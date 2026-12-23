@@ -303,6 +303,30 @@ def read_board(path, archive=False):
     return board(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR), archive)
 
 
+def reference_frame(path):
+    """The whole 540x1170 frame of a reference file: a raw RGB capture or a lossless PNG (what read_board accepts)."""
+    import cv2
+    import numpy as np
+    path = Path(path)
+    data = path.read_bytes()
+    if path.suffix.lower() == '.raw':
+        return raw_frame(data)
+    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data.startswith(b'\x89PNG\r\n\x1a\n') else None
+    if frame is None or frame.shape != (RAW_HEIGHT, RAW_WIDTH, 3):
+        raise ValueError('Expected a raw RGB capture or lossless PNG.')
+    return frame
+
+
+def no_selection_prompt(frame):
+    """Work order 126 (issue #13, the open hole of review 118): GuardRefusal when FRAME shows a selection prompt (selection_prompt.py: the game waits for the choice of a skill, not for a
+    move), with the reason of work order 118 (`selection_prompt: ...` or `selection_prompt_maybe: ...`). Every send goes through it: the reference of a plan (execute_plan: also a typed
+    plan of `drag.py RUN REF PLAN`, which no other tool has checked) and every capture before the touch (send_once), before the board comparison. Reads one frame; no touch."""
+    import selection_prompt
+    why = selection_prompt.problem(frame)
+    if why:
+        raise GuardRefusal(why)
+
+
 def capture_reference(adb, out, deadline=None):
     import cv2
     if out.suffix.lower() not in ('.raw', '.png'):
@@ -928,13 +952,14 @@ def end_reason(before_raw, after_raw, reader=None):
 
     Evidence is only: the result screen (Complete, title 戰鬥結算), the loading screen 正在結算戰利品 (work order 68), the VICTORY banner, the counter banner of a new wave
     (`Battle n/m`), or a battle screen whose enemy line-up is not the one of the frame before the move and whose bars are
-    all full (a new wave; enemy.changed). A dialog, a warning, a dimmed screen without text or a screen that cannot be read is
+    all full (a new wave: `wave_changed=yes` of wave_change.judge_frames, the ONE wave signal of the tools; work order 126: before, enemy.changed, which read the lower bar
+    of a two-bar enemy only). A dialog, a warning, a dimmed screen without text or a screen that cannot be read is
     no evidence. BEFORE_RAW is the gate frame (the full frame before the touch), AFTER_RAW the last frame after the release.
     Both are raw frames of the recorder. Reads only."""
-    import enemy
     import screen
     import status
     import turn
+    import wave_change
     after = raw_frame(after_raw)
     data = turn.scan(after, reader or screen.engine())
     state = status.screen_state(data)
@@ -948,7 +973,7 @@ def end_reason(before_raw, after_raw, reader=None):
         return 'VICTORY banner after the release'
     if data.get('transition') and status.counter_of(data):
         return 'new wave banner after the release (Battle %d/%d)' % status.counter_of(data)
-    if state == 'battle' and enemy.changed(raw_frame(before_raw), after) == 'new':
+    if state == 'battle' and wave_change.judge_frames(raw_frame(before_raw), after).changed == 'yes':
         return 'a new enemy line-up after the release (new wave)'
     return None
 
@@ -1299,6 +1324,7 @@ def send_once(adb, path, reference, gate, attempt, animated=(), log=print, frame
                     raw = capture_raw(adb, limit)
                     captured_at = time.monotonic()
                     frame = raw_frame(raw)
+                    no_selection_prompt(frame)   # work order 126: before the comparison, so that the refusal names the prompt (a hand that moved made the comparison refuse first)
                     before = board(frame)
                     # Work order 93: IGNORE = cells that a recognised overlay animates; only the pre-touch comparison leaves them out (the route never enters one of them).
                     bad, detail = compare_boards(reference, before, (*animated, *ignore))
@@ -1595,6 +1621,14 @@ def execute_plan(adb, run, ref, plan, path, reference, animated=(), *, frame_vet
     attempt = Attempt()
     detail = ''
     try:
+        # Work order 126: before any reader. A typed plan on an open prompt was sent (4 starts on 2026-12-13; only the moved hand stopped them).
+        # A reference file that cannot be read is not judged here: the reader below (PreTouch) reads the same file and refuses it, and send_once checks every capture before the touch.
+        try:
+            seen = reference_frame(ref)
+        except (OSError, ValueError):
+            seen = None
+        if seen is not None:
+            no_selection_prompt(seen)
         # Unknown or special runes need the user's answer; a hand-written board cannot replace it.
         try:
             plan_text = plan.read_text(encoding='utf-8-sig')

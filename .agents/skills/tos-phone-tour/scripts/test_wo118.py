@@ -373,7 +373,8 @@ class OneSignal(unittest.TestCase):
         for before, art, after, art2 in cases:
             (f1, b1), (f2, b2) = frame(before, art), frame(after, art2)
             read = lambda f: b1 if (enemy.small_frame(f)[200, 200] == art).all() and f is f1 or f is f1 else b2   # noqa: E731
-            with patch.object(enemy, 'hp_bars', side_effect=read), patch.object(turn, 'arena_panel_unchanged', side_effect=lambda name, *_: name == 'party'):
+            stack = lambda f: [(x0, x1, p, None) for x0, x1, p in read(f)]   # noqa: E731  work order 126: the signal reads every bar; here each enemy has the one readable bar of the case
+            with patch.object(enemy, 'hp_bars', side_effect=read), patch.object(enemy, 'hp_stack', side_effect=stack), patch.object(turn, 'arena_panel_unchanged', side_effect=lambda name, *_: name == 'party'):
                 old = enemy.changed(f1, f2)
                 fresh = all(p >= enemy.FRESH_PCT for _, _, p in b2)
                 for banner in (False, True):
@@ -386,8 +387,8 @@ class OneSignal(unittest.TestCase):
     def test_a_refilled_bar_in_the_arena_is_unsure(self):
         """Two equal defenders in a row (review 90): the damaged first one is replaced by a full one with the same picture."""
         fp = lambda pct: dict(bars=[[100, 440, pct]], art=np.full((14, 27, 3), 20).tolist(), counter=np.full((9, 48), 0).tolist())   # noqa: E731
-        self.assertEqual(wc.judge(fp(40), fp(100)).text(), 'wave_changed=no bar_changed=yes')   # a stage: the second bar of the same enemy
-        self.assertEqual(wc.judge(fp(40), fp(100), arena=True).text(), 'wave_changed=unsure bar_changed=yes')
+        self.assertEqual(wc.judge(fp(40), fp(100)).text(), 'wave_changed=no bar_changed=yes sub_wave=ended')   # a stage: the second bar of the same enemy (work order 126: the HP-bar answer is on the line)
+        self.assertEqual(wc.judge(fp(40), fp(100), arena=True).text(), 'wave_changed=unsure bar_changed=yes sub_wave=ended')
         self.assertEqual(wc.judge(fp(100), fp(100), arena=True).changed, 'no')   # the LIMIT: killed from a full bar, the frames are equal (said in the module text)
         self.assertIn('LIMIT', wc.__doc__)
 

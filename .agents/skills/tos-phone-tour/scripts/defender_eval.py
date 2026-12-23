@@ -34,7 +34,7 @@ LABELS = {
     'combo5_glow': ('arena-1209', 'q7', 'combo_floor', '5', 'battle 4 wave 3 ">=5 combo", fire glow behind the marker; live 6+/7+'),
     'combo5_purple': ('arena-t1', 't3', 'combo_floor', '5', 'tower 1 wave 2 ">=5 combo" on a purple effect; live --first-combos=5+'),
     'puzzle': ('arena-1209', 'b1w3', 'puzzle', '', 'report: wave 3 puzzle shape; played by hand with --puzzle'),
-    'cross': ('arena-1209', 't4', 'clear_all', 'l', 'work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): "clear all Light in the first batch". '
+    'cross': ('arena-1209', 't4', 'light_cross', '', 'work order 114: the gold cross is the icon of 全消光盾 AND of 毛倡妓: a stop (light_cross). Work order 80: the user (2026-12-13, sat-1212 battle 2 wave 2 and battle 5 wave 3): "clear all Light in the first batch". '
               'The report of 2026-12-11 (wave 4 "Kamen Rider Light icon", user: no shield) was wrong or the wave was won by chance'),
     'orb': ('arena-1209', 'z7', 'none', 'orange orb', 'report: battle 4 wave 2 "orange orb icon", user: no shield; live 7+'),
     'shield3': ('arena-1209', 't6', 'five_colour', '', 'report: wave 5 Himiko "five-colour"; live --first-wave-have=w,f,g,l,d (a superset). WO86: the icon has THREE dots (blue, green, red = Water, Wood, Fire)'),
@@ -80,7 +80,7 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
     'shield5_fx': ('sat-1212/082-cap.png', 'five_colour', '', 'sat-1212 b2 w1: the same four-dot shield under an ice effect; played --first-wave-have=w,f,g,l,d'),
     'shield5_white': ('sat-1212/126-cap.png', 'five_colour', '', 'sat-1212 b4 w2: the same four-dot shield on a white cloud'),
     'shield5_red': ('sat-1212/144-cap.png', 'five_colour', '', 'sat-1212 b5 w2: the same four-dot shield on a red backdrop'),
-    'cross_b': ('sat-1212/145-cap.png', 'clear_all', 'l', 'sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch'),
+    'cross_b': ('sat-1212/145-cap.png', 'light_cross', '', 'work order 114: light_cross (see cross). sat-1212 b5 w3: the gold cross; the user (b2 w2): clear all Light in the first batch'),
     'star_l': ('sat-1212/089-cap.png', 'accumulate', 'l', 'sat-1212 b2 w3: gold star with 10 = accumulate Light: --clear-all=l cleared 9 (counter 10 to 1), then --first-wave-have=l'),
     'whirl_b': ('sat-1212/095-cap.png', 'start_end', '', 'sat-1212 b2 w5: the whirl = start and end cell (GO and END marks)'),
     'whirl_c': ('sat-1212/111-cap.png', 'start_end', '', 'sat-1212 b3 w3: the whirl'),
@@ -100,9 +100,9 @@ EXTRA = {   # frames with no actions.log entry: id -> (path under the recordings
 GREY_MATCH = (3, 6, 38, 42)   # a greyed template is cut to the icon (x0, y0, x1, y1 of the slot): the backdrop around it is not part of what is matched
 # Work order 86 round 3: the dots of a shield icon are INFORMATION (read from the picture, not proven as the demand); the demand of every three-, four- and
 # five-dot shield is the superset that the live operator played (five_colour).
-SHIELD_DOTS = {'shield3': 'w,f,g', 'shield4': 'w,f,g,l', 'shield5_a': 'w,f,g,l', 'shield5_fx': 'w,f,g,l', 'shield5_white': 'w,f,g,l', 'shield5_red': 'w,f,g,l'}
+SHIELD_DOTS = {'shield3': '', 'shield4': 'w,f,g,l', 'shield5_a': 'w,f,g,l', 'shield5_fx': 'w,f,g,l', 'shield5_white': 'w,f,g,l', 'shield5_red': 'w,f,g,l'}
 NEW_1214 = {
-    'swords_l': dict(rel='arena-1214b/b3/w1a.png', kind='first_no', param='l',
+    'swords_l': dict(rel='arena-1214b/b3/w1a.png', kind='first_no_colour', param='',   # work order 114 round 2: the colour is in the dialog text, not in the icon
                      why='arena-1214 b3 w1 (真崎杏子＆黑魔導女孩): yellow crossed swords; 「首批消除光屬性的連擊…敵人會回復…及反擊」 = a Light combo in the first batch heals and counters; --first-wave-no=l (no Light in the first batch, 5 combos): dead'),
     'burst_g': dict(rel='arena-1214b/b2/w1a.png', kind='accumulate', param='g', glyph_box=(0, 8, 26, 40), match_box=(0, 6, 26, 40),
                     why='arena-1214 b2 w1 (達貢): green burst with a counter 10 = 【木符石護盾 10 粒】; --clear-all=g twice (counter 10 to 2, then dead)'),
@@ -112,7 +112,7 @@ NEW_1214 = {
                          why='arena-1214 b3 w4 (銀髮天使 ‧ 愛蜜莉雅): FIVE dots (Fire, Wood, Water, Light, Dark) = 【五屬盾】 「同時消除五屬符石」; the icon is NOT greyed; one plain move killed it (2 Light on the board)'),
     'shield4_dots': dict(rel='arena-1214b/b2/w4a.png', kind='five_colour', param='', dots='w,f,g,l', glyph_box=(8, 8, 32, 28),
                          why='arena-1214 b2 w4 (羅莎莉雅): FOUR dots (Fire, Wood, Light, Water) = 【四屬盾】 「同時消除指定 4 種屬性符石」; the icon is NOT greyed; a plain move killed it (2 Light on the board)'),
-    'convert_w': dict(rel='arena-1214b/b3/w3a.png', kind='convert', param='w',
+    'convert_orbs_a': dict(rel='arena-1214b/b3/w3a.png', kind='convert', param='',
                       why='arena-1214 b3 w3 (亞絲娜): an orb with a returning arrow = 「首回合敵人會轉換成水屬性，並將隨機 1 種符石轉化為水符石」; no rule for the move'),
     'crest_w': dict(rel='arena-1214b/b3/w3a.png', slot=1, kind='first_no', param='w',
                     why='arena-1214 b3 w3 (亞絲娜), SECOND icon: a round blue crest = 「首批消除水符石 ① 該回合全隊攻擊力變 0 ②…」; --first-wave-no=w: dead. The tower preview showed a water swirl: this crest, NOT the clear-all plate'),
@@ -303,7 +303,7 @@ TEST_FRAMES = {
     'sat_leaf': ('sat-1212/b1/w2m3d.ref.raw', 'clear_all:g'),
     'sat_plate_dim': ('sat-1212/b2/w4-ref.raw', 'puzzle'),
     'sat_shield_fx': ('sat-1212/b2/w1m2.ref.raw', 'five_colour'),
-    'sat_cross': ('sat-1212/b2/w2m3d.ref.raw', 'clear_all:l'),
+    'sat_cross': ('sat-1212/b2/w2m3d.ref.raw', 'light_cross'),   # work order 114: was clear_all:l
     'sat_star_l': ('sat-1212/b2/w3m2b.ref.raw', 'accumulate:l'),
     'sat_arms': ('sat-1212/b3/w1m1.ref.raw', 'none'),
     'sat_side_only': ('sat-1212/b3/w2m1.ref.raw', 'unknown'),
@@ -322,12 +322,12 @@ TEST_FRAMES = {
 }
 # Work order 86: the battles of arena-1214 (another capture of the same wave than the template where there is one). name -> (frame, label, ignored)
 TEST_FRAMES_86 = {
-    'w86_swords_l': ('arena-1214b/b3/w1.png', 'first_no:l', ()),
+    'w86_swords_l': ('arena-1214b/b3/w1.png', 'first_no_colour', ()),
     'w86_burst_g': ('arena-1214b/b2/w1b.png', 'accumulate:g', ()),
     'w86_star_l': ('arena-1214b/b3/w2c.png', 'accumulate:l', ()),
     'w86_shield5': ('arena-1214b/b3/w3b.png', 'five_colour', ()),
     'w86_shield4': ('arena-1214b/b4/w2b.png', 'five_colour', ()),
-    'w86_convert_crest': ('arena-1214b/b3/w2d.png', 'convert:w+first_no:w@slot2', ()),
+    'w86_convert_crest': ('arena-1214b/b3/w2d.png', 'convert+first_no:w@slot2', ()),   # work order 114: was convert:w
     'w86_shock_crest': ('arena-1214b/b2/w1c.png', 'shock+first_no:d', ()),
     'w86_ring6_grey': ('arena-1214b/b3/w4b.png', 'combo_exact:6', ('combo_exact:6:sign',)),
     'w86_ring6_grey_b': ('arena-1214b/b5/w3b.png', 'combo_exact:6', ('combo_exact:6:sign',)),
@@ -579,9 +579,11 @@ def verdict_of(reading, truth, with_marks):
     want = truth if with_marks else primary(truth)
     if got == want:
         return 'same'
+    if reading.kind == 'light_cross' and truth.split('+')[0] == 'clear_all:l':
+        return 'unknown (safe)'   # work order 114: the gold cross is a stop (全消光盾 and 毛倡妓 show the same picture): not a wrong name, not a play
     if reading.kind == 'none' and reading.confirm:
         return 'unknown (safe)'   # an empty slot is only trusted after a second capture (turn.confirm_empty): an icon that is still fading in shows up there
-    return 'unknown (safe)' if reading.kind == 'unknown' else 'WRONG'
+    return 'unknown (safe)' if reading.kind in ('unknown', 'convert_unread') else 'WRONG'   # work order 114 round 3: a conversion whose crest was not read is a stop with no flag
 
 
 def loo_items(root):

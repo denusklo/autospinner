@@ -5,6 +5,7 @@ import json
 import re
 import subprocess as sp
 import tempfile
+import functools
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,17 @@ NAMES = ['b3w2', 'b4w2', 'b6w1', 'b7w1', 'b8w1', 'b9w1']
 SEEN = dict(b3w2='complete', b4w2='complete', b6w1='uncertain', b7w1='complete', b8w1='uncertain', b9w1='uncertain')
 LETTER = dict(w='Water', f='Fire', g='Wood', l='Light', d='Dark', h='Heart')
 PROFILE = team_profile.load(team_profile.path_of('1-28'))
+
+
+def without_shape_grey_b(test):
+    """Work order 114: the greyed STRICT shape plate (木法沙) has a template now (shape_grey_b). The tests that pin the path of an UNKNOWN icon with a name read the same frames with
+    that template taken out (defender_eval.without): the path is still there for another icon that no template names."""
+    @functools.wraps(test)
+    def run(*args, **kwargs):
+        import defender_eval
+        with defender_eval.without({'shape_grey_b'}):
+            return test(*args, **kwargs)
+    return run
 
 
 def frame(name):
@@ -100,6 +112,7 @@ class Decision(unittest.TestCase):
             self.assertEqual((d.via, d.team_id, sorted(v['id'] for v in d.variants)), ('icon', '1-28', ['loose', 'strict']))
             self.assertFalse(d.partial_ok)   # the loose variant has no partial case: the icon path covers only a complete outline
 
+    @without_shape_grey_b
     def test_木法沙_needs_its_name_because_its_icon_reads_unknown(self):
         for name in ('b6w1', 'b7w1', 'b8w1', 'b9w1'):
             d, why = decision(name)
@@ -138,6 +151,7 @@ class Decision(unittest.TestCase):
         self.assertIsNone(d)
         self.assertIn('is not proven', why)
 
+    @without_shape_grey_b
     def test_a_name_that_is_no_shape_rule_or_has_no_entry_is_not_played(self):
         reading = defender.read(frame('b6w1'))
         self.assertIn('not a shape rule', op.decide(PROFILE, True, reading, '黑嘉嘉', frame('b6w1'))[1])
@@ -343,6 +357,7 @@ class Tools(unittest.TestCase):
                 self.flags(a, 'b3w2')
             self.assertIsNone(a.wave_outline[2])
 
+    @without_shape_grey_b
     def test_turn_木法沙_needs_the_name_unknown_icon_stops_without_it(self):
         a = self.options('b6w1')
         with self.assertRaisesRegex(turn.Stop, 'plan_handoff:defender_skill:unknown'):
@@ -352,6 +367,7 @@ class Tools(unittest.TestCase):
         self.assertEqual(record['outline_play'], 'name')
         self.assertIsNone(a.defender_pending)   # the name was used for this wave only
 
+    @without_shape_grey_b
     def test_turn_another_unknown_defender_is_still_a_stop_with_the_decision_of_a_non_shape_name(self):
         a = self.options('b6w1', '米基利')
         with self.assertRaisesRegex(turn.Stop, 'plan_handoff:defender_skill:unknown'):
@@ -375,6 +391,7 @@ class Tools(unittest.TestCase):
             labels = turn.inspect_cells(frame('b3w2'), turn.atlas(), 60)
         self.assertEqual(list(labels), board_of('b3w2'))
 
+    @without_shape_grey_b
     def test_spin_one_decides_from_the_frame_and_needs_a_team(self):
         arena = lambda **kw: dict(dict(defender=None, arena=True, use_ignores=True), **kw)   # noqa: E731
         self.assertIsNotNone(spin_one.outline_decision(PROFILE, arena(), frame('b3w2')))

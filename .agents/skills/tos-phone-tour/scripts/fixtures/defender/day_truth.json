@@ -1,0 +1,1491 @@
+{
+ "arena-1214": {},
+ "arena-1214b": {
+  "b2/w1": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w2": [
+   {
+    "key": "shock-first-no",
+    "colours": "d",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w3": [
+   {
+    "key": "clear-all-shield",
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w4": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "4"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w5": [
+   {
+    "key": "start-end",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b3/w1": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "100"
+    ],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:l",
+     "first_no:l",
+     "start_end:",
+     "start_end:l"
+    ]
+   }
+  ],
+  "b3/w2": [
+   {
+    "key": "n-rune-shield",
+    "colours": "l",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "w",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w4": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w5": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w1": [
+   {
+    "key": "shape-loose",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b4/w2": [
+   {
+    "key": "start-end",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b4/w3": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "4"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w4": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w5": [
+   {
+    "key": "sticky",
+    "colours": "",
+    "numbers": [
+     "2"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w1": [
+   {
+    "key": "shape-loose",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b5/w2": [
+   {
+    "key": "start-end",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b5/w3": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "4"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w4": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w5": [
+   {
+    "key": "sticky",
+    "colours": "",
+    "numbers": [
+     "2"
+    ],
+    "text": []
+   }
+  ]
+ },
+ "arena-1214c": {
+  "b1/w1": [
+   {
+    "key": "n-rune-shield",
+    "colours": "d",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w2": [
+   {
+    "key": "combo-side-mark",
+    "colours": "",
+    "numbers": [
+     "5",
+     "7"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "g",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w4": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w5": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b2/w1": [
+   {
+    "key": null,
+    "colours": "g",
+    "numbers": [],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:g",
+     "first_no:g",
+     "accumulate:g"
+    ]
+   }
+  ],
+  "b2/w2": [
+   {
+    "key": "first-no-colour",
+    "colours": "d",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w3": [
+   {
+    "key": null,
+    "colours": "d",
+    "numbers": [
+     "100"
+    ],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:d",
+     "first_no:d",
+     "start_end:",
+     "start_end:d"
+    ]
+   }
+  ],
+  "b2/w4": [
+   {
+    "key": null,
+    "colours": "d",
+    "numbers": [
+     "100"
+    ],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:d",
+     "first_no:d",
+     "start_end:",
+     "start_end:d"
+    ]
+   },
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w5": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w1": [
+   {
+    "key": null,
+    "colours": "h",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": [
+     "accumulate:h"
+    ]
+   }
+  ],
+  "b3/w2": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "4"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w3": [
+   {
+    "key": "shape-loose",
+    "colours": "d",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b3/w4": [
+   {
+    "key": "shock-first-no",
+    "colours": "d",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w5": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w1": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w2": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w3": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:l",
+     "first_no:l",
+     "accumulate:l"
+    ]
+   }
+  ],
+  "b4/w4": [
+   {
+    "key": "first-no-colour",
+    "colours": "d",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w5": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [],
+    "text": [
+     "none:"
+    ]
+   }
+  ],
+  "b5/w1": [
+   {
+    "key": "n-rune-shield",
+    "colours": "d",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w2": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "100"
+    ],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:l",
+     "first_no:l",
+     "start_end:",
+     "start_end:l"
+    ]
+   }
+  ],
+  "b5/w3": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "1",
+     "20"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b5/w4": [
+   {
+    "key": "combo-side-mark",
+    "colours": "",
+    "numbers": [
+     "5",
+     "7"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w5": [
+   {
+    "key": "shape-strict",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ]
+ },
+ "arena-1215": {
+  "b1/w1": [
+   {
+    "key": "n-rune-shield",
+    "colours": "l",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w2": [
+   {
+    "key": "clear-all-shield",
+    "colours": "l",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w3": [
+   {
+    "key": "shock-first-no",
+    "colours": "d",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w4": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w5": [
+   {
+    "key": "weathering",
+    "colours": "",
+    "numbers": [
+     "1",
+     "9000"
+    ],
+    "text": []
+   }
+  ],
+  "b10/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b10/w2": [
+   {
+    "key": "move-time-light",
+    "colours": "l",
+    "numbers": [
+     "02",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b10/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "l",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b10/w4": [
+   {
+    "key": "clear-all-shield",
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b10/w5": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w1": [
+   {
+    "key": "n-rune-shield",
+    "colours": "l",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w2": [
+   {
+    "key": "clear-all-shield",
+    "colours": "l",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w1": [
+   {
+    "key": "combo-side-mark",
+    "colours": "",
+    "numbers": [
+     "26",
+     "5",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w2": [
+   {
+    "key": "shape-loose",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b3/w3": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "4"
+    ],
+    "text": [
+     "none:"
+    ]
+   }
+  ],
+  "b3/w4": [
+   {
+    "key": null,
+    "colours": "f",
+    "numbers": [
+     "1"
+    ],
+    "text": [
+     "none:",
+     "none:f"
+    ]
+   }
+  ],
+  "b3/w5": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "4"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w1": [
+   {
+    "key": null,
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": [
+     "five_colour:",
+     "five_colour:g",
+     "colour_shield:",
+     "colour_shield:g"
+    ]
+   }
+  ],
+  "b5/w2": [
+   {
+    "key": "n-rune-shield",
+    "colours": "l",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w4": [
+   {
+    "key": "disguise-runes",
+    "colours": "d",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w5": [
+   {
+    "key": "disguise-runes",
+    "colours": "d",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   },
+   {
+    "key": "tsukuyomi",
+    "colours": "d",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w6": [
+   {
+    "key": "combo-shield-8",
+    "colours": "",
+    "numbers": [
+     "8"
+    ],
+    "text": []
+   }
+  ],
+  "b6/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b6/w2": [
+   {
+    "key": "move-time-light",
+    "colours": "l",
+    "numbers": [
+     "02",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b6/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "l",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b6/w4": [
+   {
+    "key": "clear-all-shield",
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b6/w5": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b7/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b7/w2": [
+   {
+    "key": "move-time-light",
+    "colours": "l",
+    "numbers": [
+     "02",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b7/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "l",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b7/w4": [
+   {
+    "key": "clear-all-shield",
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b7/w5": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b8/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b8/w2": [
+   {
+    "key": "move-time-light",
+    "colours": "l",
+    "numbers": [
+     "02",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b8/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "l",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b8/w4": [
+   {
+    "key": "clear-all-shield",
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b8/w5": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b9/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b9/w2": [
+   {
+    "key": "move-time-light",
+    "colours": "l",
+    "numbers": [
+     "02",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b9/w3": [
+   {
+    "key": "first-no-colour",
+    "colours": "l",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b9/w4": [
+   {
+    "key": "clear-all-shield",
+    "colours": "g",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b9/w5": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ]
+ },
+ "arena-1216": {
+  "b1/w1": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w2": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "3000"
+    ],
+    "text": [
+     "clear_all:",
+     "none:"
+    ]
+   }
+  ],
+  "b1/w3": [
+   {
+    "key": "n-rune-shield",
+    "colours": "l",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w4": [
+   {
+    "key": null,
+    "colours": "f",
+    "numbers": [
+     "100"
+    ],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:f",
+     "first_no:f",
+     "start_end:",
+     "start_end:f"
+    ]
+   }
+  ],
+  "b1/w5": [
+   {
+    "key": "combo-shield-8",
+    "colours": "",
+    "numbers": [
+     "8"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w1": [
+   {
+    "key": null,
+    "colours": "f",
+    "numbers": [
+     "1"
+    ],
+    "text": [
+     "none:",
+     "none:f"
+    ]
+   }
+  ],
+  "b2/w2": [
+   {
+    "key": "first-no-colour",
+    "colours": "f",
+    "numbers": [
+     "0",
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w3": [
+   {
+    "key": null,
+    "colours": "f",
+    "numbers": [],
+    "text": [
+     "first_no_colour:",
+     "first_no_colour:f",
+     "first_no:f",
+     "accumulate:f"
+    ]
+   }
+  ],
+  "b2/w4": [
+   {
+    "key": "shape-strict",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b2/w5": [
+   {
+    "key": null,
+    "colours": "h",
+    "numbers": [],
+    "text": [
+     "clear_all:",
+     "clear_all:h",
+     "none:",
+     "none:h"
+    ]
+   }
+  ],
+  "b3/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "g",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b3/w2": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "5"
+    ],
+    "text": [
+     "none:"
+    ]
+   }
+  ],
+  "b3/w3": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w4": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "1",
+     "10"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b3/w5": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "g",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b4/w2": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "5"
+    ],
+    "text": [
+     "none:"
+    ]
+   }
+  ],
+  "b4/w3": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w4": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "1",
+     "10"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b4/w5": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w1": [
+   {
+    "key": "shape-strict",
+    "colours": "g",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b5/w2": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "5"
+    ],
+    "text": [
+     "none:"
+    ]
+   }
+  ],
+  "b5/w3": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w4": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "1",
+     "10"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b5/w5": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ]
+ },
+ "arena-1217": {
+  "b1/w1": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w2": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "0",
+     "3"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b1/w3": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w4": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b1/w5": [
+   {
+    "key": "shape-strict",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b2/w2": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "0",
+     "3"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b2/w3": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w4": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b2/w5": [
+   {
+    "key": "shape-strict",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b3/w1": [
+   {
+    "key": "fixed-combo-shield",
+    "colours": "",
+    "numbers": [
+     "1",
+     "6"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w2": [
+   {
+    "key": null,
+    "colours": "l",
+    "numbers": [
+     "0",
+     "3"
+    ],
+    "text": [
+     "none:",
+     "none:l"
+    ]
+   }
+  ],
+  "b3/w3": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w4": [
+   {
+    "key": "n-rune-shield",
+    "colours": "g",
+    "numbers": [
+     "10"
+    ],
+    "text": []
+   }
+  ],
+  "b3/w5": [
+   {
+    "key": "shape-strict",
+    "colours": "l",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b4/w1": [
+   {
+    "key": "clear-all-shield",
+    "colours": "l",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w2": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "3000"
+    ],
+    "text": [
+     "clear_all:",
+     "none:"
+    ]
+   }
+  ],
+  "b4/w3": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b4/w4": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b4/w5": [
+   {
+    "key": "combo-shield-8",
+    "colours": "",
+    "numbers": [
+     "8"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w1": [
+   {
+    "key": "clear-all-shield",
+    "colours": "l",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w2": [
+   {
+    "key": null,
+    "colours": "",
+    "numbers": [
+     "2",
+     "3000"
+    ],
+    "text": [
+     "clear_all:",
+     "none:"
+    ]
+   }
+  ],
+  "b5/w3": [
+   {
+    "key": "shape-strict",
+    "colours": "",
+    "numbers": [],
+    "text": []
+   }
+  ],
+  "b5/w4": [
+   {
+    "key": "n-colour-shield",
+    "colours": "",
+    "numbers": [
+     "1"
+    ],
+    "text": []
+   }
+  ],
+  "b5/w5": [
+   {
+    "key": "combo-shield-8",
+    "colours": "",
+    "numbers": [
+     "8"
+    ],
+    "text": []
+   }
+  ]
+ }
+}

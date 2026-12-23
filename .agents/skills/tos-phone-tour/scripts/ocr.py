@@ -73,6 +73,12 @@ def read_boxes(path, region):
     frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
     if frame is None:
         raise ValueError(f'Cannot decode image: {path}')
+    return read_image(frame, region)
+
+
+def read_image(frame, region=None):
+    """The boxes of a decoded BGR image (work order 114: the defender dialog reader has the frame in memory). Same result as read_boxes: text, score, box in the
+    coordinates of FRAME. REGION (x1, y1, x2, y2) needs a full 1080x2340 image. With the OCR cache installed (ocr_cache.install) the model does not run for a recorded crop."""
     x1 = y1 = 0
     if region:
         if frame.shape[:2] != (2340, 1080):

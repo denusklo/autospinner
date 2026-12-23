@@ -204,6 +204,12 @@ class FixedNumbers(unittest.TestCase):
             self.assertEqual(name('', body).basis, 'unlisted', other)   # no title either
             self.assertTrue(dl.rule_matches(dl.entry(dl.current(), 'combo-shield-8'), dl._norm(body)) is False, other)
 
+    def test_an_8_that_is_no_combo_count_does_not_name_the_entry(self):
+        """Review 114 round 2 (Low): a 10-combo text that holds another 8 was named with --total-combos=8+."""
+        ten = COMBO_8.replace('8', '10')
+        for body in ('8回合內，' + ten, ten + ' 8', ten.replace('。', '，造成8點傷害。', 1), COMBO_8.replace('8連擊(', '10連擊('), COMBO_8.replace('8', '')):
+            self.assertEqual((name('', body).basis, name('惡魔巴風特', body).entry), ('unlisted', None), body)
+
     def test_the_recorded_dialog_of_the_entry_reads_8_from_its_own_text(self):
         got = dl.read_panel(crop('combo_shield_8'))
         self.assertEqual((got.key, got.basis), ('combo-shield-8', 'name+text'))
@@ -274,6 +280,8 @@ class Tools(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn('DEFENDER_DIALOG unlisted', out.getvalue())
             self.assertIn('TEXT (ocr):', out.getvalue())
+            self.assertIn('TEXT SAYS (ocr): colours', out.getvalue())   # round 3 (Low): the dialogs of the crossed swords are unlisted and the stop reason points to this line
+            self.assertIn('it can hold two rules', out.getvalue())
 
     def test_the_reading_has_a_dict_for_the_log(self):
         d = dl.read_panel(crop('weathering')).as_dict()

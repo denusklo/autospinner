@@ -1,10 +1,11 @@
 """Work order 114 round 2: replay the defender ICON on EVERY recorded arena day, with the long-press dialog of the same wave as the truth (review 114 round 1, High).
 
-No device, no adb. Reads the recordings of the main folder (read only). One line per frame that has a `CD` label; the table per day is  right / unknown / WRONG / CHECK / no dialog:
+No device, no adb. Reads the recordings of the main folder (read only). One line per frame that has a `CD` label; the table per day is  right / stop / WRONG / CHECK / no dialog:
 
   right      every part of the icon label is what the dialog says (the kind of the defender entry, the colour or the number that the dialog TEXT names)
-  unknown    the safe stop (`unknown`)
-  WRONG      a part that the dialog contradicts: another kind, a colour that is not in the text, a number that is not in the text
+  stop       the safe stops: the reading does not say the rule (`unknown`; `convert_unread`: a conversion whose crest was not read, round 3). Never counted as right
+  WRONG      a part that the dialog contradicts: another kind, a colour that is not in the text, a number that is not in the text; and (round 3) a label that GOES ON with no first_no
+             flag on a dialog that bans a colour in the first batch (`NO BAN`: before round 3 a bare `convert` was counted as right)
   CHECK      a named label on a dialog that the defender list does not explain (the list has no entry) and that does not name the kind: a dialog lists some skills by their icon only (the third
              icon row), so the text neither says nor contradicts it; read by a person
   loose      a frame with NO wave number in its name (a drag gate, a move picture `mN`, `wNa`): it is judged against ALL dialogs of its battle folder (a file time is no proof of the wave: a frame of
@@ -53,7 +54,7 @@ FITS = {
     'n-rune-shield': lambda k, d, c, n: k == 'accumulate' and d in c,
     'clear-all-shield': lambda k, d, c, n: (k == 'clear_all' and d in c) or (k == 'light_cross' and 'l' in c),
     'shock-first-no': lambda k, d, c, n: k == 'shock' or (k == 'first_no' and d in c) or k == 'first_no_colour',
-    'first-no-colour': lambda k, d, c, n: k in ('convert', 'first_no_colour') or (k == 'first_no' and d in c),
+    'first-no-colour': lambda k, d, c, n: k in ('convert', 'first_no_colour') or (k == 'first_no' and d in c),   # a bare `convert` that goes on is caught by `no_ban`
     'fixed-combo-shield': lambda k, d, c, n: k == 'combo_exact' and d in n,
     'combo-side-mark': lambda k, d, c, n: k == 'combo_floor' and d in n,
     'n-colour-shield': lambda k, d, c, n: k == 'five_colour' or (k == 'colour_shield' and set(d.split(',')) <= c),
@@ -65,7 +66,7 @@ FITS = {
     'move-time-light': lambda k, d, c, n: k == 'light_cross',
     'combo-shield-8': lambda k, d, c, n: k == 'combo_floor' and d == '8',
     'weathering': lambda k, d, c, n: k == 'none',
-    'tsukuyomi': lambda k, d, c, n: k in ('convert', 'first_no', 'first_no_colour'),
+    'tsukuyomi': lambda k, d, c, n: k in ('convert', 'first_no_colour') or (k == 'first_no' and d in c),   # round 3: a crest of ANY colour was right here
 }
 
 
@@ -140,15 +141,26 @@ def truth_of(key, body):
     return dict(key=key, colours=''.join(sorted(colours)), numbers=numbers, text=text)
 
 
+SAFE_STOPS = ('unknown', 'convert_unread')   # the stops that say `the rule was not read`: safe, not right
+BAN_KEYS = ('first-no-colour', 'tsukuyomi')   # a conversion or a crest: the dialog bans one colour in the first batch (attack 0 and counter hits)
+
+
+def no_ban(parts, truth):
+    """True when the label GOES ON (no part of a stop kind) without a first_no part on a dialog that bans a colour in the first batch."""
+    bans = truth['key'] in BAN_KEYS or (truth['key'] is None and any(t.startswith('first_no') for t in truth['text']))
+    kinds = {kind for kind, _, _ in parts}
+    return bans and not kinds & {'first_no', *defender.KINDS_STOP}
+
+
 def judge(label, truths):
     """(verdict, why). TRUTHS: [truth_of(...)] of the dialogs of the wave. A label is right when every part fits ONE dialog of the wave (a wave can show two defenders one after the other)."""
-    if label == 'unknown':
-        return 'unknown', ''
     parts = parts_of(label)
+    if parts[0][0] in SAFE_STOPS:
+        return 'stop', ''
     reasons = []
     for truth in truths:
         key, colours, numbers = truth['key'], set(truth['colours']), set(truth['numbers'])
-        bad = []
+        bad = [f'NO BAN: {label} goes on, the dialog bans {sorted(colours)} in the first batch'] if no_ban(parts, truth) else []
         for kind, detail, where in parts:
             if kind == 'time_cut' or (kind == 'combo_floor' and where == 'side'):
                 continue
@@ -164,7 +176,7 @@ def judge(label, truths):
         if not bad:
             return 'right', ''
         reasons.append(bad)
-    if all(t['key'] is None for t in truths) and all(any('CHECK' in x for x in bad) and not any('contradicts' in x for x in bad) for bad in reasons):
+    if all(t['key'] is None for t in truths) and all(any('CHECK' in x for x in bad) and not any('contradicts' in x or 'NO BAN' in x for x in bad) for bad in reasons):
         return 'CHECK', '; '.join(reasons[0])
     return 'WRONG', ' | '.join('; '.join(b) for b in reasons)
 
@@ -283,8 +295,8 @@ def rows(day, truth, exact_only=False):
             everything = days_all
             if everything:
                 v2, why2 = judge(r.label, everything)
-                if v2 in ('right', 'unknown'):
-                    verdict, why = ('day right' if v2 == 'right' else 'unknown'), ''
+                if v2 in ('right', 'stop'):
+                    verdict, why = ('day right' if v2 == 'right' else 'stop'), ''
                 elif found:
                     verdict, why = 'loose WRONG', why
                 else:
@@ -305,7 +317,7 @@ def save_store(store):
 
 
 def summary(table):
-    count = {v: 0 for v in ('right', 'loose right', 'day right', 'unknown', 'WRONG', 'loose WRONG', 'CHECK', 'no dialog')}
+    count = {v: 0 for v in ('right', 'loose right', 'day right', 'stop', 'WRONG', 'loose WRONG', 'CHECK', 'no dialog')}
     for r in table:
         count[r[5]] += 1
     return count

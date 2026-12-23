@@ -233,7 +233,13 @@
    "kind": "first_no",
    "param": "g",
    "source": "arena-t1/w1.ref.raw",
-   "why": "live --first-wave-no=g"
+   "why": "live --first-wave-no=g",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "crest_f",
@@ -241,7 +247,13 @@
    "kind": "first_no",
    "param": "f",
    "source": "arena-t1/q3.ref.raw",
-   "why": "live --first-wave-no=f"
+   "why": "live --first-wave-no=f",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "star10",
@@ -662,7 +674,13 @@
    "kind": "first_no",
    "param": "d",
    "source": "sat-1212/146-cap.png",
-   "why": "sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)"
+   "why": "sat-1212 b5 w4: purple round crest; --first-wave-no=d cleared it (--clear-all=d was wrong: no damage, HP -19,000)",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "orb_b",
@@ -872,7 +890,13 @@
    "param": "w",
    "source": "arena-1214b/b3/w3a.png",
    "why": "arena-1214 b3 w3 (亞絲娜), SECOND icon: a round blue crest = 「首批消除水符石 ① 該回合全隊攻擊力變 0 ②…」; --first-wave-no=w: dead. The tower preview showed a water swirl: this crest, NOT the clear-all plate",
-   "slot": 1
+   "slot": 1,
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
   },
   {
    "id": "shock_d",
@@ -1053,6 +1077,27 @@
    "param": "l",
    "source": "arena-1215/b6/w3-x.png",
    "why": "arena-1215 b6 w3 (魯迪烏斯), SECOND icon: a round gold crest = 「首批消除光符石 ① 該回合全隊攻擊力變 0」; --first-wave-no=l: dead in battles 6 to 9",
+   "slot": 1,
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ]
+  },
+  {
+   "id": "crest_d_b",
+   "file": "crest_d_b.png",
+   "kind": "first_no",
+   "param": "d",
+   "source": "arena-1214c/b4/w4-x.png",
+   "why": "arena-1214c b4 w4 (睡魔), SECOND icon under the orb stack: a round purple crest = 「首批消除暗符石該回合全隊攻擊力變0」 and counter hits (the dialog of the wave); crest_d scored 0.55 there. Read on ANOTHER wave and backdrop too: b2 w2 (艾爾文‧史密斯, the same ban, 0.92 with colour 0.99). Cut to the disc: a crest of another colour has a colour score of 0.16 at most",
+   "match_box": [
+    6,
+    8,
+    32,
+    36
+   ],
    "slot": 1
   },
   {

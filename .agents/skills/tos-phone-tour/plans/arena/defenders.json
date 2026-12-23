@@ -233,7 +233,7 @@
     "route": "tool",
     "flags": ["--first-wave-no=X"],
     "status": "phone-proven",
-    "instruction": "No X in the first batch: --first-wave-no X. A group of X in the first batch also adds counter hits (14,250 each) and the team attack is 0.",
+    "instruction": "No X in the first batch: --first-wave-no X. A group of X in the first batch also adds counter hits (14,250 each) and the team attack is 0. The crossed swords (icon first_no_colour) are another text with the same flag: a combo of X in the first batch heals the enemy and is countered, and the recorded texts also ask for the start and end cell (GO and END on the board: --start, --end).",
     "evidence": [
      "12-15 battles 6, 7, 8, 9 wave 3 (魯迪烏斯): --first-wave-no l",
      "12-14 afternoon battle 2 wave 1 and wave 2, battle 4 wave 3 and wave 4"

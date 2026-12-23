@@ -110,9 +110,11 @@ def frames(battles=None):
 
 def verdict(name, label):
     """right: every part of the label (the plus-separated parts, ignoring the `x` of a greyed or other mark) is allowed for the defender; unknown: the safe answer; WRONG: any other label."""
-    if label == 'unknown':
-        return 'unknown'
     parts = label.split('+')
+    if parts[0] in ('unknown', 'convert_unread'):   # the safe stops: the rule was not read
+        return 'unknown'
+    if parts == ['convert']:                         # round 3: a conversion that goes on without the ban of its crest
+        return 'WRONG'
     allowed = TRUTH[name][1]
     return 'right' if all(p in allowed for p in parts) else 'WRONG'
 

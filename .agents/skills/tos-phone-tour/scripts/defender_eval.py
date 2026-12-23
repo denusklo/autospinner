@@ -583,7 +583,7 @@ def verdict_of(reading, truth, with_marks):
         return 'unknown (safe)'   # work order 114: the gold cross is a stop (全消光盾 and 毛倡妓 show the same picture): not a wrong name, not a play
     if reading.kind == 'none' and reading.confirm:
         return 'unknown (safe)'   # an empty slot is only trusted after a second capture (turn.confirm_empty): an icon that is still fading in shows up there
-    return 'unknown (safe)' if reading.kind == 'unknown' else 'WRONG'
+    return 'unknown (safe)' if reading.kind in ('unknown', 'convert_unread') else 'WRONG'   # work order 114 round 3: a conversion whose crest was not read is a stop with no flag
 
 
 def loo_items(root):

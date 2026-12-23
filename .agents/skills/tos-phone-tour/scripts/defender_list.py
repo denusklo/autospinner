@@ -42,8 +42,8 @@ HAND = obj(dict(case=LONG, why=LONG))
 # Work order 114: how the long-press dialog text names the entry (read_dialog). `match`: alternatives; an alternative is a list of text pieces that must ALL be in the body of the dialog
 # (after ocr.normalize, edit tolerance of ocr.contains); `not`: pieces that must NOT be in it; `max_chars`: the longest body (normalized) of a recorded dialog of this entry, times 1.35: a
 # longer body holds a second rule that this entry does not explain (the dialog is then not named); `frames`: the recorded dialogs the rule was made from and checked against.
-# Round 2 (review 114): `numbers`: whole numbers (digit runs) that the body must hold, for an entry whose flag has a FIXED number (`--total-combos=8+`: the text of the same skill with a
-# 10 must not name it); `name_required`: the text is a skill that other defenders have too (the Dark conversion of 月讀 is the first-no-colour rule with a colour), so this entry is named only
+# Round 2 (review 114): `numbers`: the combo count that the body must state, for an entry whose flag has a FIXED number (`--total-combos=8+`: the text of the same skill with a 10 must not
+# name it). Round 3: only a number directly before 連 or COM is a combo count, and no other combo count may be in the text (a lone 8 elsewhere in a 10-combo text named the entry before); `name_required`: the text is a skill that other defenders have too (the Dark conversion of 月讀 is the first-no-colour rule with a colour), so this entry is named only
 # when the title names it AND the text fits (a text alone names the general rule entry).
 DIALOG = obj({'match': arr(arr(TEXT, 1), 1), 'not': arr(TEXT), 'numbers': arr(string(r'[0-9]{1,5}')), 'name_required': dict(type='boolean'), 'max_chars': num(10, 400), 'frames': arr(LONG, 1)},
              ['match', 'max_chars', 'frames'])
@@ -340,7 +340,7 @@ def rule_matches(e, body):
         return False
     if any(_norm(n) in body for n in d.get('not', [])):
         return False
-    if any(not re.search(rf'(?<!\d){re.escape(n)}(?!\d)', body) for n in d.get('numbers', [])):   # review 114 round 2: a fixed number comes from the TEXT (a 10 is not an 8)
+    if d.get('numbers') and set(re.findall(r'\d+(?=连|com)', body)) != set(d['numbers']):   # review 114 rounds 2 and 3: a fixed combo count comes from the TEXT (a 10 is not an 8, and 8 turns are no 8 combos)
         return False
     return any(all(_found(body, piece) for piece in alt) for alt in d['match'])
 
@@ -471,12 +471,14 @@ def main(argv=None):
             return 2
         got = read_dialog(frame, data)
         print(got.line())
+        says = f'  TEXT SAYS (ocr): colours {",".join(got.colours) or "none named"}; numbers {", ".join(got.counts) or "none"}: '
         if got.entry:
             print('\n'.join(lines(got.entry)))
             # round 2 (review 114, Low): the entry holds X and N as placeholders: what the text says is printed here (information, not a flag)
-            print(f'  TEXT SAYS (ocr): colours {",".join(got.colours) or "none named"}; numbers {", ".join(got.counts) or "none"}: use these for the X and N of the flags above')
+            print(says + 'use these for the X and N of the flags above')
         elif got.is_defender:
             print(f'  TEXT (ocr): {got.body}')
+            print(says + 'no entry explains this text, so read ALL of it (it can hold two rules) before you choose a flag')   # round 3 (Low): the crossed swords dialogs are unlisted
         return 0 if got.entry else 2
     found = by_icon(a.argument, data)
     print('\n'.join(l for e in found for l in lines(e, short=True)) if found else read_text(f'no entry of the list is found by the icon {a.argument}'))

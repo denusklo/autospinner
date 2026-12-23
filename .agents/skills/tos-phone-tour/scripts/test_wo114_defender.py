@@ -237,6 +237,73 @@ class Disguise(unittest.TestCase):
         self.assertIn('time_cut@side', r.label)
 
 
+def turn_args(time_cut_ms=None):
+    return SimpleNamespace(wave=1, team=None, use_team_ignores=False, defender_pending=None, flags=[], move_time=None, time_cut_ms=time_cut_ms, wave_move_time=None,
+                           stage=dict(waves=[1, 2, 3, 4, 5]), wave_outline={})
+
+
+def beside_hourglass(image):
+    """IMAGE with the recorded hourglass side mark (1 turn left) at the left edge. Only columns 0 to 60: the icon slot and its context start at column 66, they stay as they were."""
+    out = image.copy()
+    out[270:430, 0:60] = cv2.imread(str(FRAMES / 'hourglass_side.png'))[270:430, 0:60]
+    return out
+
+
+class StopKinds(unittest.TestCase):
+    """Review 114 round 2 (Medium 1): the crossed swords beside an hourglass side mark became `time_cut`, and --time-cut-ms then went on with no ban and no stop (sticky and shock too). The rule
+    comes from ONE list, defender.KINDS_STOP: every kind of it except the time cut keeps its stop and its reason beside any mark. A new stop kind without a strip here fails the first test."""
+
+    # stop kind -> (strip, templates taken out of the library)
+    STRIPS = {'puzzle': ('puzzle', ()), 'sticky': ('w86_splash_grey', ()), 'shock': ('w86_shock_crest', ()), 'disguise': ('w114_disguise', ()), 'light_cross': ('w114_cross_light_shield', ()),
+              'first_no_colour': ('w114_swords_dark', ()), 'convert_unread': ('w114_convert_dark', ('crest_d', 'crest_d_b')), 'unknown': ('w114_swords_unknown_dark', ())}
+
+    def test_the_strips_cover_the_whole_list_of_stop_kinds(self):
+        self.assertEqual(set(self.STRIPS) | {'time_cut'}, set(defender.KINDS_STOP))
+        self.assertEqual(set(defender.KINDS_FIRM), set(defender.KINDS_STOP) - {'time_cut'})   # the time cut is the only stop that an option opens
+
+    def test_every_stop_kind_stops_with_its_own_reason_alone_and_beside_the_hourglass(self):
+        import turn
+        for kind, (name, out) in self.STRIPS.items():
+            for image, marked in ((frame(name), False), (beside_hourglass(frame(name)), True)):
+                with defender_eval.without(set(out)):
+                    r = defender.read(image)
+                    self.assertEqual((r.kind, r.stop), (kind, True), (name, marked, r.line()))
+                    self.assertEqual('time_cut@side' in r.label or 'time_cut@side' in r.why, marked, (name, r.line()))
+                    for ms in (None, 3000):   # 3000: the option that opens an hourglass
+                        with self.assertRaisesRegex(turn.Stop, f'^plan_handoff:defender_skill:{kind}(:|$)', msg=(name, marked, ms)):
+                            turn.defender_flags(turn_args(ms), image, {}, {}, None)
+
+    def test_the_swords_of_all_three_colours_stop_beside_the_hourglass(self):
+        for name in ('w114_swords_dark', 'w114_swords_fire', 'w114_swords_light'):
+            r = defender.read(beside_hourglass(frame(name)))
+            self.assertEqual((r.label, r.flags, r.stop), ('first_no_colour+time_cut@side', (), True), (name, r.line()))
+            self.assertIn('crossed swords', r.why)
+
+    def test_the_other_marks_of_the_reading_stay_beside_the_hourglass(self):
+        r = defender.read(beside_hourglass(frame('w86_shock_crest')))
+        self.assertEqual(r.label, 'shock+first_no:d+time_cut@side')
+
+    def test_only_the_time_cut_is_opened_by_its_option(self):
+        """Positive: a skill that does not stop still becomes a time cut beside the mark, keeps its flags, and --time-cut-ms opens it (and nothing else does)."""
+        import turn
+        image = beside_hourglass(frame('w114_convert_dark'))
+        r = defender.read(image)
+        self.assertEqual((r.kind, r.flags), ('time_cut', ('--first-wave-no=d',)), r.line())
+        with self.assertRaisesRegex(turn.Stop, 'plan_handoff:defender_skill:time_cut'):
+            turn.defender_flags(turn_args(), image, {}, {}, None)
+        self.assertEqual(turn.defender_flags(turn_args(3000), image, {}, {}, None), ['--first-wave-no=d'])
+
+    def test_a_second_icon_of_a_firm_stop_takes_the_place_of_a_time_cut_and_never_the_other_way(self):
+        image = frame('w114_disguise')   # the readings are mocked: only the label is needed
+        for kind in defender.KINDS_FIRM:
+            if kind == 'unknown':
+                continue   # an unknown second icon is not read (read_second gives None)
+            for first, second in ((kind, 'time_cut'), ('time_cut', kind), ('combo_floor', kind)):
+                with unittest.mock.patch.object(defender, 'read_second', return_value=defender.Reading(second, '', (), why=second)):
+                    r = defender.add_second_icon(image, defender.Reading(first, '', (), why=first))
+                self.assertEqual((r.kind, r.stop), (kind, True), (first, second, r.line()))
+
+
 class GoldCross(unittest.TestCase):
     """The two gold-cross defenders show the SAME picture (全消光盾 and 毛倡妓): a picture rule cannot separate them, so the icon is a stop and the dialog decides."""
 
@@ -316,16 +383,26 @@ class CrossedSwords(unittest.TestCase):
             body = f'首批消除{colour}屬性的連擊(Combo)及對敵人發動攻擊，敵人會回復相等於該回合召喚師所造成傷害的血量及反擊自身100%攻擊傷害。'
             self.assertEqual(dl.DialogReading(True, 'unlisted', '某某', body).colours, letter)
 
-    def test_a_crest_of_another_colour_is_never_named_with_the_colour_of_a_template(self):
-        """The crests (the colour IS in the picture: a coloured disc): ONLY the slot is turned to other hues; the label never reads another colour (a hue shift of 10 is inside the tolerance)."""
-        for name, dy in (('crest_f', 0), ('crest_g', 0), ('sat_crest_d', 0), ('w86_convert_crest', defender.SLOT2_DY), ('w114_convert_light', defender.SLOT2_DY), ('w86_shock_crest', defender.SLOT2_DY)):
+    HUES = {'f': 15, 'l': 25, 'g': 63, 'w': 110, 'd': 146}   # the hue of the disc of each crest template (OpenCV, 0 to 179)
+
+    def test_a_crest_is_named_with_the_colour_of_its_disc_or_not_at_all(self):
+        """The crests (the colour IS in the picture: a coloured disc): ONLY the slot is turned to other hues. The label never keeps the old colour, and a colour that it names is the colour that the
+        disc shows now (a red disc turned to blue IS the blue crest: the templates are cut to the disc since round 3, so the backdrop does not hide that)."""
+        named = 0
+        for name, dy in (('crest_f', 0), ('crest_g', 0), ('sat_crest_d', 0), ('w86_convert_crest', defender.SLOT2_DY), ('w114_convert_light', defender.SLOT2_DY), ('w114_convert_dark', defender.SLOT2_DY), ('w86_shock_crest', 0)):
             image = cv2.imread(str(FRAMES / f'{name}.png'))
-            base = defender.read(image).label
-            colour = [p for p in base.split('+') if p.startswith('first_no:')]
-            self.assertEqual(len(colour), 1, base)
+            base = [p for p in defender.read(image).label.split('+') if p.startswith('first_no:')]
+            self.assertEqual(len(base), 1, name)
+            old = base[0][len('first_no:')]
             for shift in range(30, 151, 10):
-                got = defender.read(in_slot(image, hue_shift(shift), dy=dy)).label
-                self.assertFalse([p for p in got.split('+') if p.startswith('first_no:')], (name, shift, got))   # no colour is named at all
+                got = [p[len('first_no:')] for p in defender.read(in_slot(image, hue_shift(shift), dy=dy)).label.split('+') if p.startswith('first_no:')]
+                hue = (self.HUES[old] + shift) % 180
+                for letter in got:
+                    named += 1
+                    self.assertNotEqual(letter, old, (name, shift))
+                    away = abs(self.HUES[letter] - hue)
+                    self.assertLessEqual(min(away, 180 - away), 14, (name, shift, letter, hue))
+        self.assertGreater(named, 0)   # the check above has cases
 
 
 class WhatTheIconShows(unittest.TestCase):
@@ -347,7 +424,7 @@ class WhatTheIconShows(unittest.TestCase):
 
     def test_a_kind_whose_colour_is_not_in_the_icon_has_no_colour_parameter(self):
         for ident, e in library().items():
-            if e['kind'] in ('first_no_colour', 'convert', 'light_cross', 'disguise', 'five_colour', 'sticky', 'shock', 'puzzle', 'start_end', 'time_cut'):
+            if e['kind'] in ('first_no_colour', 'convert', 'convert_unread', 'light_cross', 'disguise', 'five_colour', 'sticky', 'shock', 'puzzle', 'start_end', 'time_cut'):
                 self.assertEqual(e['param'] if e['kind'] != 'puzzle' else '', '', (ident, e['kind']))
         # a reading of such a kind carries no colour flag, whatever template made it
         for name in ('w114_swords_dark', 'w114_cross_move_time', 'w114_disguise', 'w114_shield3_text', 'w114_convert_light'):
@@ -366,6 +443,75 @@ class WhatTheIconShows(unittest.TestCase):
                 self.assertTrue(e.get('match_box'), ident)   # the counter is cut off the compared part
         r = defender.read(frame('w114_star_l'))
         self.assertEqual(r.flags, ('--clear-all=l',))
+
+
+class ConvertUnread(unittest.TestCase):
+    """Review 114 round 2 (Medium 2): a conversion went on with NO ban when its crest was not read (艾爾文‧史密斯 and 睡魔, Dark). No crest = a stop with its own reason."""
+
+    def test_a_conversion_without_its_crest_stops_with_its_own_reason_and_no_flag(self):
+        import turn
+        for name, crests in (('w114_convert_dark', {'crest_d', 'crest_d_b'}), ('w114_convert_light', {'crest_l'}), ('w86_convert_crest', {'crest_w'})):
+            with defender_eval.without(crests):   # no template names the crest: what every recorded Dark conversion was before
+                r = defender.read(frame(name))
+                self.assertEqual((r.label, r.flags, r.stop), ('convert_unread', (), True), (name, r.line()))
+                a = turn_args()
+                with self.assertRaisesRegex(turn.Stop, '^plan_handoff:defender_skill:convert_unread: .*crest under the orb stack was not read.*read the dialog'):
+                    turn.defender_flags(a, frame(name), {}, {}, None)
+                self.assertEqual(a.flags, [])
+
+    def test_the_operator_is_told_to_open_the_dialog(self):
+        lines, entry, ask = dl.next_lines('convert_unread')
+        self.assertEqual((entry, ask), (None, True))
+        self.assertTrue(lines[0].startswith(dl.READ), lines)
+
+    def test_a_crest_that_is_covered_or_has_another_hue_is_a_stop_and_no_wrong_colour(self):
+        image = frame('w114_convert_dark')
+        below = (defender.SLOT2_DY + 6, defender.SLOT2_DY + 38, 0, 38)   # the rows of the crest, under the orb stack
+        for change in (lambda piece: np.full_like(piece, 45), blur(4.0), hue_shift(30), hue_shift(120)):   # the turned hues (177 and 87) are the hue of no crest
+            r = defender.read(in_slot(image, change, part=below))
+            self.assertEqual((r.kind, r.flags, r.stop), ('convert_unread', (), True), r.line())
+
+    def test_only_a_crest_lets_a_conversion_go_on(self):
+        image = frame('w114_convert_dark')
+        stack = defender.Reading('convert', '', ())
+        for second, flags in (('combo_floor', ('--total-combos=6+',)), ('five_colour', ('--first-wave-have=w,f,g,l,d',)), ('lock', ())):
+            with unittest.mock.patch.object(defender, 'read_second', return_value=defender.Reading(second, '', flags)):
+                self.assertEqual(defender.add_second_icon(image, stack).kind, 'convert_unread', second)
+        with unittest.mock.patch.object(defender, 'read_second', return_value=defender.Reading('convert', '', ())):   # a conversion as the second icon: its crest has no place
+            r = defender.add_second_icon(image, defender.Reading('five_colour', '', ()))
+        self.assertEqual((r.kind, r.stop, r.marks), ('convert_unread', True, ('five_colour',)))
+
+
+class Crests(unittest.TestCase):
+    """Round 3: the crests are compared on their disc only. The colour score of a crest of another colour is far below the limit (before: 0.46 for the gold template on a purple crest)."""
+
+    STRIPS = {'w114_convert_dark': 'd', 'w114_convert_light': 'l', 'w86_convert_crest': 'w'}
+
+    def test_the_dark_crest_is_read_on_another_wave_than_its_template(self):
+        r = defender.read(frame('w114_convert_dark'))
+        self.assertEqual((r.label, r.flags, r.stop), ('convert+first_no:d@slot2', ('--first-wave-no=d',), False))
+        self.assertNotEqual(LABELS['w114_convert_dark']['source'].split('/')[1], library()['crest_d_b']['source'].split('/')[1])
+
+    def test_a_crest_template_of_another_colour_is_far_below_the_colour_limit(self):
+        for name, colour in self.STRIPS.items():
+            image = frame(name)
+            rows = {t[2]: t for t in defender.scores(image, defender.locate_cd(image)[0], defender.SLOT2_DY) if t[3]['kind'] == 'first_no'}
+            self.assertGreaterEqual(len(rows), 6)
+            for ident, t in rows.items():
+                if t[3]['param'] != colour:
+                    self.assertLess(t[1], defender.COLOUR_MIN / 2, (name, ident, t[:2]))
+            self.assertGreater(max(t[1] for t in rows.values() if t[3]['param'] == colour), 0.9, name)
+
+    def test_a_white_crest_is_not_named_by_its_faint_tint(self):
+        """Recorded (relic stage): a WHITE round crest with a blue tint. By hue alone the blue crest scored 0.49 on it, over COLOUR_MIN; only the rival margin refused the name."""
+        image = frame('w114_crest_white')
+        r = defender.read(image)
+        self.assertEqual((r.kind, r.flags, r.stop), ('unknown', (), True), r.line())
+        others = {i for i, e in library().items() if e['kind'] == 'first_no' and e['param'] != 'w'}
+        with defender_eval.without(others):   # no rival crest: the colour check alone must refuse it
+            self.assertEqual(defender.read(image).kind, 'unknown')
+            with unittest.mock.patch.object(defender, 'CREST_SAT', -1):   # the check off: the wrong name is there
+                self.assertEqual(defender.read(image).flags, ('--first-wave-no=w',))
 
 
 class Convert(unittest.TestCase):

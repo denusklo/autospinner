@@ -18,7 +18,10 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
   first_no        a round crest of one colour: no rune of that colour in the first batch  -> --first-wave-no=g / f / d / w / l (the colour is the colour of the crest)
   first_no_colour the yellow crossed swords (a combo of ONE colour in the first batch heals the enemy and is countered, work order 86): the colour is in the dialog TEXT, not in the icon
                   (志村新八 says Dark, 庸子 says Fire, 真崎杏子 says Light; the swords are yellow for all three) -> stop, no flag (work order 114 round 2): the tools never name the colour
-  convert         an orb stack with a returning arrow: the enemy converts runes at the first turn (work order 86; the colour is NOT in the icon, work order 114) -> no flag (informational)
+  convert         an orb stack with a returning arrow: the enemy converts runes at the first turn (work order 86; the colour is NOT in the icon, work order 114) -> no flag of its own; named
+                  only when the SECOND icon is read as a crest (`convert+first_no:X@slot2`), which gives --first-wave-no=X
+  convert_unread  the same orb stack and NO crest read under it (work order 114 round 3) -> stop, no flag: every recorded conversion defender bans one colour in the first batch (attack 0 and
+                  counter hits), so a conversion without its ban is a rule that was not read, never `no rule`: the dialog text says the colour
   sticky          a green splash: runes stick at random places, a touch on one ends the move (work order 86) -> stop (the cells are not read here: --stop-cell)
   shock           a grey stone with a lightning bolt: runes are shocked each turn (work order 86) -> stop (--dissolve-later C,R with --first-wave-no)
   lock            a sword and a leaf: runes are locked (turn.py reads the lock glow on the board itself) -> no flag
@@ -39,7 +42,10 @@ of the same shape is NOT read as greyed. A greyed icon that no template has stay
 
 TWO ICONS (work order 86). A defender with two skills shows two icons one under the other (SLOT2_DY px apart). The slot under the label is read as before; the second
 window is read with the same templates and ADDS its flags and a mark (`first_no:w@slot2`) when it reads as a known icon with the usual checks. An unknown second icon is
-not read (said in defender-icons.md). A second icon of a stop kind (shock, sticky, puzzle, time_cut) makes the reading that stop kind.
+not read (said in defender-icons.md). A second icon of a stop kind makes the reading that stop kind.
+
+THE STOPS (work order 114 round 3). KINDS_STOP is the ONE list of the kinds that stop. `time_cut` is the only one that an option opens (--time-cut-ms), so it never takes the place of
+another stop: a kind of KINDS_FIRM (the list without time_cut) keeps its name, its reason and its stop beside any side mark and beside a second icon (`firm`).
 
 The reading is TEMPLATE based. The templates are cut from recorded frames (fixtures/defender/, built by defender_eval.py) and every
 kind is labelled with what the live operator did on that wave. A frame is compared with each template after a high pass filter
@@ -83,6 +89,7 @@ QUIET_RATIO, QUIET_MEAN = 1.05, 11.5   # ... and the slot is quiet: structure in
 WASHED = 0.05                # share of near white pixels (gray over 215) in the slot above which the frame is a flash (an icon can be gone in it)
 WARM_MIN = 0.90              # `none`: this share of the slot is the warm brown / gold of the arena backdrop or grey (a pink or blue flash, a number in colour is not); recorded none 0.95 to 1.0
 COLOUR_MIN = 0.45            # a look-alike with other colours: this share of the template's saturated pixels must have the same hue (+-12 of 180); recorded: the same icon on another backdrop 0.60 to 1.0, hue rotated by 20 or more 0.0
+CREST_SAT = 60               # work order 114 round 3: a round crest IS its colour (--first-wave-no=X), so its disc must be saturated in the frame too: the WHITE crest of the relic stage (sat-1212/relic/v6) has a faint blue tint and scored 0.49 on the blue crest by hue alone (0.00 now); every recorded coloured crest keeps its score
 GLYPH_MIN = 0.80            # shields and clear-all plates: this share of the glyph pixels of EVERY part of the template's glyph (each dot, the flame, each part of the swirl) must have the same vivid hue in the frame (review 72 H1, H2); recorded: the same icon on another backdrop 0.9 to 1.0, one dot or the symbol changed 0.0 to 0.6
 DIGIT_IOU = {'com': 0.65, 'com_side': 0.65, 'ring': 0.85, 'ring_grey': 0.75}   # the digit reader (work order 80): overlap of the glyph pixels of the frame's digit with the known digit's mask (recorded: the white digit of `>=N COM` on other backdrops 0.71 to 1.0, 5 against 6 0.29 to 0.33; the gold digit in the ring 1.0 on every backdrop, 5 against 6 0.68)
 DIGIT_MARGIN = 0.15          # ... and it must lead the mask of every other digit of the same marker by this much
@@ -99,7 +106,9 @@ GREY_BOX = (8, 10, 34, 38)   # work order 86: the icon box of a slot picture (x0
 GREY_V = 30                  # ... the 90th percentile of the brightness in that box may be at most this much above the greyed template's (recorded: greyed 115-150, bright icons 220-250)
 GREY_ACCEPT = 0.75           # a greyed template is faint (its icon has little contrast), so it needs a better shape score than ACCEPT (recorded: other frames 0.18-0.42, the same icon on another backdrop 0.9+)
 GREY_VIVID = 0.06            # ... and the share of vivid pixels (saturation over 150, brightness over 120) at most this much above the template's
-KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock', 'disguise', 'light_cross', 'first_no_colour')   # work order 80: start_end is no stop any more (the marks of the board decide)
+KINDS_STOP = ('puzzle', 'time_cut', 'unknown', 'sticky', 'shock', 'disguise', 'light_cross', 'first_no_colour', 'convert_unread')   # work order 80: start_end is no stop any more (the marks of the board decide)
+KIND_OPENED = 'time_cut'     # the only stop that an option opens (turn.py --time-cut-ms N)
+KINDS_FIRM = tuple(k for k in KINDS_STOP if k != KIND_OPENED)   # work order 114 round 3: the stops that nothing beside them may replace (never a second hand-written list)
 COLOURS = 'wfgldh'
 ALL_COLOURS = 'w,f,g,l,d'
 
@@ -286,16 +295,16 @@ def glyph_match(found, tpl, mask, box=None):
     return score
 
 
-def hue_match(found, tpl):
+def hue_match(found, tpl, sat_min=-1):
     """Share of the saturated, bright pixels of TPL (the dots of a shield, the flame, the digit of a ring) whose hue in FOUND is the same (+-12 of
     180, round the circle). The high pass filter sees the shape and hardly the colour: a shield with other dots has the same shape. 1.0 when the
-    template has too few such pixels (a grey plate) for the colour to mean anything."""
+    template has too few such pixels (a grey plate) for the colour to mean anything. SAT_MIN: such a pixel counts only when FOUND is saturated above it too (CREST_SAT)."""
     t, f = cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV), cv2.cvtColor(found, cv2.COLOR_BGR2HSV)
     mask = (t[..., 1] > 120) & (t[..., 2] > 90)
     if int(mask.sum()) < 12:
         return 1.0
     d = np.abs(t[..., 0].astype(int) - f[..., 0].astype(int))
-    return float((np.minimum(d, 180 - d)[mask] <= 12).mean())
+    return float(((np.minimum(d, 180 - d) <= 12) & (f[..., 1] > sat_min))[mask].mean())
 
 
 def match_entry(hp, plain, entry, tpl_hp, tpl):
@@ -305,7 +314,7 @@ def match_entry(hp, plain, entry, tpl_hp, tpl):
     h, w = tpl.shape[:2]
     found = plain[loc[1]:loc[1] + h, loc[0]:loc[0] + w]
     whole = found.shape == tpl.shape
-    colour = hue_match(found, tpl) if whole else -1.0
+    colour = hue_match(found, tpl, CREST_SAT if entry['kind'] == 'first_no' else -1) if whole else -1.0
     if whole and entry.get('greyed'):
         colour = 1.0 if grey_ok(found, entry) else 0.0   # the colour of a greyed template means nothing: the brightness decides (a bright icon of this shape is not this template)
     glyph = glyph_match(found, tpl, entry['glyph_mask'], entry['glyph_box']) if 'glyph_mask' in entry and whole else 1.0
@@ -435,8 +444,10 @@ def _plain_reading(entry, score, rival, ident):
         return Reading(kind, '', (), score, rival, ident, why='runes are shocked each turn: read the shocked cell and play --dissolve-later C,R with --first-wave-no X (turn.py --dissolve-later)')
     if kind == 'convert':
         return Reading(kind, param, (), score, rival, ident, why='the enemy converts runes at the first turn: no rule for the move (the colour is not in this icon: the second icon and the text say it)')
+    if kind == 'convert_unread':
+        return Reading(kind, '', (), score, rival, ident, why='the enemy converts runes at the first turn and the round crest under the orb stack was not read: every recorded conversion defender bans ONE colour in the first batch (attack 0 and counter hits), the colour is in the dialog text: read the dialog, then play with spin.sh and --first-wave-no=X')
     if kind == 'first_no_colour':
-        return Reading(kind, '', (), score, rival, ident, why='the crossed swords: a combo of ONE colour in the first batch heals the enemy and is countered, but the colour is in the dialog text, not in the icon (志村新八 Dark, 庸子 Fire, 真崎杏子 Light): read the dialog, then play with spin.sh and --first-wave-no=X')
+        return Reading(kind, '', (), score, rival, ident, why='the crossed swords: a combo of ONE colour in the first batch heals the enemy and is countered, but the colour is in the dialog text, not in the icon (志村新八 Dark, 庸子 Fire, 真崎杏子 Light): read the dialog, then play with spin.sh and --first-wave-no=X; the recorded texts hold a SECOND rule too, the start and end cell (GO and END on the board: --start, --end)')
     if kind == 'disguise':
         return Reading(kind, '', (), score, rival, ident, why='the rainbow orb with a red cross = 虛偽符石 (黑嘉嘉): the LOOK of the runes is false (the true colour stays), so no plan on colours can be trusted: a cast (the list entry disguise-runes), not a plan (the same picture on wave 5 of the relic stage 淪喪於光芒 is not read yet: also a stop, no flag)')
     if kind == 'light_cross':
@@ -519,21 +530,36 @@ def read_second(frame):
     return _from_entry(best[3], best[0], rival_score, best[2])
 
 
+def firm(kind):
+    """True for a stop that no option opens: neither a side mark nor a second icon may take its place (work order 114 round 3)."""
+    return kind in KINDS_FIRM
+
+
+def without_crest(reading):
+    """Work order 114 round 3: a conversion whose crest was not read is the stop `convert_unread` (all recorded conversion defenders ban a colour in the first batch)."""
+    return _plain_reading(dict(kind='convert_unread'), reading.score, reading.rival, reading.template)
+
+
 def add_second_icon(frame, slot):
     """SLOT (the reading of the icon under the label) with the second icon added: its flags (merged), a mark `kind@slot2`, its greyed signs. A second icon of a
-    stop kind (shock, sticky, puzzle, time_cut) makes the reading that kind (the first icon stays as a mark). An unknown first icon stays unknown."""
+    stop kind makes the reading that kind (the first icon stays as a mark); a hard stop also takes the place of a time cut, which an option opens. An unknown first icon stays unknown.
+    A conversion goes on only with the crest of its ban: with no second icon, or another one, it is `convert_unread`; a conversion as the SECOND icon has no place for a crest."""
     if slot.kind == 'unknown':
         return slot
     second = read_second(frame)
+    if slot.kind == 'convert' and (second is None or second.kind != 'first_no'):
+        slot = without_crest(slot)
     if second is None:
         return slot
+    if second.kind == 'convert':
+        second = without_crest(second)
     label = f'{second.kind}{":" + second.detail if second.detail else ""}@slot2'
     try:
         flags = merge_flags(list(slot.flags), Reading('slot2', '', second.flags))
     except Conflict as error:
         return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'{slot.label} and the second icon {label} cannot both hold: {error}')
     ignored = slot.ignored + second.ignored
-    if slot.kind == 'none' or (second.kind in KINDS_STOP and slot.kind not in KINDS_STOP):
+    if slot.kind == 'none' or (second.kind in KINDS_STOP and slot.kind not in KINDS_STOP) or (firm(second.kind) and not firm(slot.kind)):
         marks = ([] if slot.kind == 'none' else [slot.label]) + list(slot.marks)
         return Reading(second.kind, second.detail, flags, second.score, second.rival, second.template, floor=second.floor,
                        why=(second.why + '; ' if second.why else '') + f'second icon (first: {slot.label})', marks=marks, ignored=ignored, dots=second.dots or slot.dots)
@@ -615,11 +641,13 @@ def read(frame):
     if timed:
         # Work order 80: the hourglass as a timed mark at the left edge (arena-1209: wave 2 of three battles, `1` turn left): the move time is cut for the turns left.
         # The kind is time_cut (a stop unless the run types --time-cut-ms); the flags of the icon under the label and of the other marks stay with it.
-        # Review 80 round 2 (N1): the kind `time_cut` must not hide the kind of the icon under the label. A puzzle plate stays a stop of its own (`puzzle`, with the
-        # labels of the marks); start/end and lock are checked by turn.py on the KIND, so beside an hourglass mark they are refused (`unknown`): a simple strict stop.
-        if slot.kind in ('puzzle', 'disguise', 'light_cross'):   # work order 114: the reason of the disguise (and of the gold cross) must not be replaced by the time cut
-            slot.marks = tuple(label for m in marks for label in m.marks)
-            slot.why = (slot.why + '; ' if slot.why else '') + 'hourglass side mark: ' + slot.marks[0]
+        # Review 80 round 2 (N1): the kind `time_cut` must not hide the kind of the icon under the label. Work order 114 round 3: EVERY firm stop (KINDS_FIRM) stays a stop of its own with its
+        # own reason (before: a hand-written list, so the crossed swords, sticky and shock became a time cut that --time-cut-ms opened). start/end and lock are checked by turn.py on
+        # the KIND, so beside an hourglass mark they are refused (`unknown`): a simple strict stop.
+        if firm(slot.kind):
+            sides = tuple(label for m in marks for label in m.marks)
+            slot.marks += sides
+            slot.why = (slot.why + '; ' if slot.why else '') + 'hourglass side mark: ' + sides[0]
             return slot
         if slot.kind in ('start_end', 'lock'):
             return Reading('unknown', '', (), slot.score, slot.rival, slot.template, why=f'the icon {slot.label} with an hourglass side mark (time cut): not played, read the picture')

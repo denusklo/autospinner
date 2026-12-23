@@ -31,6 +31,7 @@ FRAMES = defender.FIXTURES / 'frames'
 DIALOGS = defender.FIXTURES / 'dialog'
 A = 'arena-1215/'
 GREY_MATCH = [3, 6, 38, 42]
+CREST_BOX = [6, 8, 32, 36]   # round 3 (review 114 round 2): the disc of a round crest without the backdrop around it (x0, y0, x1, y1 of the slot)
 CONVERT_WHY = ' [work order 114: the SAME picture is the conversion to Light (arena-1215 b6 to b10 w3, 魯迪烏斯) and to Dark (b5 w5, 月讀; arena-1214 b4 w4, 睡魔): the colour is not part of the icon, so the template names none]'
 REMOVED = ('convert_orbs',)   # a second template of the orb stack (arena-1215 b6 w3) scored 0.75 on a Dark conversion (arena-1214 b4 w4) with a colour score of 0.42 and made the frame unknown: the first template alone reads it
 
@@ -44,6 +45,9 @@ NEW = {
                     why='arena-1215 b1 w2 (莎塔如帕, 【全消光盾】): the gold cross. 毛倡妓 (battles 6 to 10 w2, a move-time rule) shows the SAME picture: no picture feature separates them, so the icon is a stop and the dialog decides'),
     'crest_l': dict(rel=A + 'b6/w3-x.png', slot=1, kind='first_no', param='l',
                     why='arena-1215 b6 w3 (魯迪烏斯), SECOND icon: a round gold crest = 「首批消除光符石 ① 該回合全隊攻擊力變 0」; --first-wave-no=l: dead in battles 6 to 9'),
+    'crest_d_b': dict(rel='arena-1214c/b4/w4-x.png', slot=1, kind='first_no', param='d', match_box=CREST_BOX,
+                      why='arena-1214c b4 w4 (睡魔), SECOND icon under the orb stack: a round purple crest = 「首批消除暗符石該回合全隊攻擊力變0」 and counter hits (the dialog of the wave); crest_d scored 0.55 there. '
+                          'Read on ANOTHER wave and backdrop too: b2 w2 (艾爾文‧史密斯, the same ban, 0.92 with colour 0.99). Cut to the disc: a crest of another colour has a colour score of 0.16 at most'),
     'leaf_b': dict(rel=A + 'b6/w4-x.png', kind='clear_all', param='g', glyph_box=(9, 10, 27, 32),
                    why='arena-1215 b6 w4 (肯, 【全消木盾】): three leaves in a plate (0.59 against the template leaf before); --clear-all=g (cl.sh g): dead'),
     'burst_g_b': dict(rel=A + 'b6/w5-x.png', kind='accumulate', param='g', glyph_box=(0, 8, 26, 40), match_box=(0, 6, 26, 40),
@@ -62,6 +66,8 @@ STRIPS = {
     'w114_cross_light_shield': (A + 'b2/w2-e.png', 'light_cross', ()),
     'w114_cross_move_time': (A + 'b10/w2-e.png', 'light_cross', ()),
     'w114_convert_light': (A + 'b8/w3-e.png', 'convert+first_no:l@slot2', ()),
+    'w114_convert_dark': ('arena-1214c/b2/w2-e.png', 'convert+first_no:d@slot2', ()),   # round 3: 艾爾文‧史密斯, another wave than the template crest_d_b
+    'w114_crest_white': ('sat-1212/relic/v6/t15.8.png', 'unknown', ()),   # round 3: a white crest (another rule, nobody has read it): the hue of its faint tint is the blue crest's
     'w114_leaf': (A + 'b9/w4-e.png', 'clear_all:g', ()),
     'w114_burst_g': (A + 'b9/w5-e.png', 'accumulate:g', ()),
     'w114_star_l': (A + 'b2/w1-e.png', 'accumulate:l', ()),
@@ -147,6 +153,8 @@ def relabel_library():
         if e['id'] == 'swords_l' and e['kind'] != 'first_no_colour':
             e['kind'], e['param'] = 'first_no_colour', ''
             e['why'] = e['why'] + SWORDS_WHY
+        if e['kind'] == 'first_no' and not e.get('match_box'):   # round 3 (Low): only the disc is compared: with the backdrop in the window crest_l had a colour score of 0.46 on a purple crest
+            e['match_box'] = CREST_BOX
     LIB.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding='utf-8')
 
 

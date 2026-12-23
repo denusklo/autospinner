@@ -10,11 +10,14 @@ import dev.autospinner.client.session.View
 
 /**
  * Ties the state machine to the overlay, the root helper and the service on the PC. [run] is the worker thread: it captures, calls the PC, waits for the display and touches. All other functions are for the main
- * thread and never block. [log] gets times, phases and codes only: no text, no address, no token.
+ * thread and never block. [log] gets times, phases, codes and the reason of the helper for a move that was not sent or is not sure: no text of the service, no address, no token.
+ *
+ * The finger is [Moves]: the windows go away for each move, a real finger on the bar stops it, and with NO TOUCH ([Form.noTouch]) nothing is ever played.
  */
-class Client(private val bridge: Bridge, @Volatile private var form: Form, private val windows: Windows, private val helpers: Helpers, clock: Clock, private val log: (String) -> Unit = {}) {
+class Client(private val bridge: Bridge, @Volatile private var form: Form, private val windows: Windows, private val helpers: Helpers, clock: Clock, fingers: Fingers = Fingers(clock), private val log: (String) -> Unit = {}) {
     private val presenter = Presenter(clock)
-    private val turns = Turns(bridge, HiddenFrames(windows, helpers, clock, log), helpers, clock, ::show)
+    private val moves = Moves(windows, fingers, helpers, clock, { form.noTouch }, log)
+    private val turns = Turns(bridge, HiddenFrames(windows, helpers, clock, log), moves, clock, ::show)
     private var started = false
     @Volatile private var speedFree = false
 
@@ -33,12 +36,16 @@ class Client(private val bridge: Bridge, @Volatile private var form: Form, priva
         return counts
     }
 
-    /** The switch fast/full. The speed belongs to the session, so the switch starts a new one. Returns the new choice, or null when it is not free now. */
+    /** The switch fast/full. The speed belongs to the session, so the switch is a Start with the other speed. Returns the new choice, or null when it is not free now or the tap did not count. */
     fun speed(): Boolean? {
         if (!speedFree) return null
+        val old = form
+        form = old.withSpeed(!old.fast)
+        if (!turns.tap(Tap.Start(form.settings()))) {
+            form = old
+            return null
+        }
         speedFree = false
-        form = form.withSpeed(!form.fast)
-        turns.tap(Tap.Start(form.settings()))
         return form.fast
     }
 
@@ -52,7 +59,9 @@ class Client(private val bridge: Bridge, @Volatile private var form: Form, priva
         if (view.phase == Phase.CLOSED) return // the last view: the windows have gone, or go now
         speedFree = Presenter.speedFree(view)
         log("${view.phase} wave ${view.wave} ${view.plan?.id ?: ""} ${view.code ?: ""}")
-        windows.show(presenter.bar(view, form), Presenter.drawing(view))
+        if (view.phase == Phase.MOVING) return moves.ready() // the bar stays as it is, with Stop, until the move itself takes both windows away
+        if (view.phase in NEW_STEP) moves.forget()
+        windows.show(presenter.bar(view, form, moves.doubt), Presenter.drawing(view))
         if (view.phase == Phase.STARTING) {
             try {
                 helpers.renew()
@@ -68,5 +77,6 @@ class Client(private val bridge: Bridge, @Volatile private var form: Form, priva
 
     private companion object {
         val ONE = Any()
+        val NEW_STEP = setOf(Phase.STARTING, Phase.PLANNING, Phase.STEPPING)
     }
 }

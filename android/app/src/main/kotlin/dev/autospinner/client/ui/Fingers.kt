@@ -1,0 +1,121 @@
+package dev.autospinner.client.ui
+
+import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.Tap
+
+/**
+ * The real fingers that the windows of the app saw: each DOWN and UP on the bar, and each DOWN somewhere else on the screen (Android tells a window that asks for it: one event for each new touch,
+ * with the device that made it, without the place and without the UP). The main thread writes, the worker asks.
+ *
+ * During a move the bar is away, and the small window outside the screen (`Overlay`) still gets these events. The finger of the root helper is device [HELPER_DEVICE], which no touch screen has:
+ * its own DOWN is counted apart ([own]), and each other DOWN in that time is a real finger.
+ */
+class Fingers(private val clock: Clock) {
+    private var onBar = false
+    private var lastMs: Long? = null
+    private var count = 0L
+    private var moving = false
+    private var own = 0
+
+    @Synchronized
+    fun down() {
+        onBar = true
+        note()
+    }
+
+    /** Also when Android takes the touch away from the bar. */
+    @Synchronized
+    fun up() {
+        onBar = false
+        note()
+    }
+
+    /** A touch began outside the window that tells it. [device]: `MotionEvent.getDeviceId`. */
+    @Synchronized
+    fun outside(device: Int) {
+        if (moving && device == HELPER_DEVICE) own++ else note()
+    }
+
+    /** The helper plays from now on ([on]), or has played. */
+    @Synchronized
+    fun moving(on: Boolean) {
+        moving = on
+        if (on) own = 0
+    }
+
+    /** How many touches of the helper's device began in the last move. One is right; none: the app did not see that move at all. */
+    @Synchronized
+    fun own() = own
+
+    /** The bar left the screen: a finger that is on it has no window any more, and its UP never comes. */
+    @Synchronized
+    fun barGone() {
+        onBar = false
+    }
+
+    private fun note() {
+        lastMs = clock.now()
+        count++
+    }
+
+    /** A number that is another one after each touch that was seen. */
+    @Synchronized
+    fun seen() = count
+
+    /**
+     * Waits until no finger is on the bar and the last touch that was seen is [QUIET_MS] old: then it returns [seen] of that moment.
+     * Null: that did not come in [limitMs], or cannot come in it.
+     */
+    fun quiet(limitMs: Long): Long? {
+        val until = clock.now() + limitMs
+        while (true) {
+            val wait = synchronized(this) {
+                val now = clock.now()
+                val rest = lastMs?.let { it + QUIET_MS - now } ?: 0
+                when {
+                    onBar -> if (now >= until) return null else STEP_MS
+                    rest <= 0 -> return count
+                    now + rest > until -> return null
+                    else -> minOf(rest, STEP_MS)
+                }
+            }
+            clock.sleep(wait)
+        }
+    }
+
+    companion object {
+        /** No move begins sooner than this after a touch that the bar saw: a tap whose finger is still near the glass, a second tap, a touch of the game whose UP the bar cannot see. */
+        const val QUIET_MS = 500L
+
+        /** The device of the events that the root helper injects (`root/Helper.kt`, as the touch tool of the PC). Android gives 0 to no touch screen. */
+        const val HELPER_DEVICE = 0
+        private const val STEP_MS = 10L
+    }
+}
+
+/**
+ * A key takes no tap in the first [DEAD_MS] after it came alive or got another label: a second tap on the same place ("did my tap count?") must not answer a key that the user did not read,
+ * such as Go in the place of Yes. Stop is free of this rule: it starts nothing, and it must always count. Main thread only.
+ */
+class KeyRest(private val clock: Clock) {
+    private var shown = emptyList<Key>()
+    private var since = emptyList<Long>()
+
+    fun set(keys: List<Key>) {
+        val now = clock.now()
+        since = keys.mapIndexed { i, key ->
+            val old = shown.getOrNull(i)
+            if (old != null && old.tap != null && old.label == key.label) since[i] else now
+        }
+        shown = keys
+    }
+
+    fun takes(i: Int): Boolean {
+        val key = shown.getOrNull(i) ?: return false
+        return key.tap != null && (key.tap == Tap.Stop || clock.now() - since[i] >= DEAD_MS)
+    }
+
+    companion object {
+        const val DEAD_MS = 500L
+    }
+}

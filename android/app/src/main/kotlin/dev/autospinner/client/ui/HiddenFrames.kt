@@ -14,8 +14,14 @@ interface Windows {
     /** Returns when no pixel of the app is on the display. An exception as in [show]. */
     fun hide()
 
-    /** Shows the bar again. It does not wait. */
+    /** Shows the bar again, after [hide] and after [away]. It does not wait. */
     fun unhide()
+
+    /**
+     * For a move: takes BOTH windows off the screen, so that no window of the app covers a part of the game and no tap can land on the bar. Returns after the display had the frames to follow.
+     * Android has no call that says "the input system has forgotten the window": see `Overlay`. An exception as in [show]. [unhide] or the next [show] brings the bar back.
+     */
+    fun away()
 }
 
 /** The capture without our own windows: hide, capture, show again. When the windows cannot be hidden, there is no picture. */

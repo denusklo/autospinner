@@ -30,6 +30,10 @@ class HiddenFramesTest {
         override fun unhide() {
             log += "unhide"
         }
+
+        override fun away() {
+            log += "away"
+        }
     }
 
     private fun source(give: () -> Frame) = object : FrameSource {

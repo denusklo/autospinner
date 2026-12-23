@@ -12,6 +12,7 @@ import android.util.Log
 import dev.autospinner.client.net.Bridge
 import dev.autospinner.client.session.PhoneClock
 import dev.autospinner.client.ui.Client
+import dev.autospinner.client.ui.Fingers
 import dev.autospinner.client.ui.HelperFactory
 import dev.autospinner.client.ui.Helpers
 import dev.autospinner.client.ui.Overlay
@@ -32,8 +33,9 @@ class OverlayService : Service() {
         val form = store.read()
         if (form.problem() != null || !android.provider.Settings.canDrawOverlays(this)) return stopSelf()
         lateinit var c: Client
-        val o = Overlay(this, onTap = { c.tap(it) }, onSpeed = { c.speed()?.let { fast -> store.write(store.read().withSpeed(fast)) } })
-        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock) { Log.i("autospinner", it) }
+        val fingers = Fingers(PhoneClock)
+        val o = Overlay(this, fingers, onTap = { c.tap(it) }, onSpeed = { c.speed()?.let { fast -> store.write(store.read().withSpeed(fast)) } })
+        c = Client(Bridge(form.server()), form, o, Helpers { HelperFactory.open(applicationInfo.sourceDir) }, PhoneClock, fingers) { Log.i("autospinner", it) }
         client = c
         overlay = o
         running = true

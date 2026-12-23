@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var team: EditText
     private lateinit var stage: EditText
     private lateinit var fast: CheckBox
+    private lateinit var noTouch: CheckBox
     private lateinit var root: TextView
     private lateinit var permission: TextView
     private lateinit var said: TextView
@@ -46,6 +47,7 @@ class MainActivity : Activity() {
         team = field("Team (ID of the team profile, or empty)", f.team, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         stage = field("Stage (free text)", f.stage, InputType.TYPE_CLASS_TEXT)
         fast = CheckBox(this).apply { text = "Fast search (off: full search)"; isChecked = f.fast }.also(page::addView)
+        noTouch = CheckBox(this).apply { text = "NO TOUCH: the app plans and checks, and never moves a rune. Switch it off only for a supervised move"; isChecked = f.noTouch }.also(page::addView)
         button("Test connection") { valid()?.let { form -> later("Connecting") { Health.check(form.server()) } } }
         root = label("Root: " + if (Root.isThere()) "su is there, not asked yet" else "su is missing")
         button("Ask for root") { later("Allow root when the phone asks") { Root.ask().also { answer -> runOnUiThread { root.text = "Root: $answer" } } } }
@@ -64,10 +66,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        Store(this).write(form())
+        val store = Store(this)
+        store.write(if (OverlayService.running) form().withSwitchesOf(store.read()) else form()) // the two boxes are grey while the overlay runs, and can be old
     }
 
-    private fun form() = Form(host.typed(), port.typed(), token.typed(), team.typed(), stage.typed(), fast.isChecked)
+    private fun form() = Form(host.typed(), port.typed(), token.typed(), team.typed(), stage.typed(), fast.isChecked, noTouch.isChecked)
 
     private fun EditText.typed() = text.toString().trim()
 
@@ -84,7 +87,7 @@ class MainActivity : Activity() {
         if (!Settings.canDrawOverlays(this)) return said.setText(R.string.no_permission)
         Store(this).write(form)
         startForegroundService(Intent(this, OverlayService::class.java))
-        said.setText(R.string.overlay_on)
+        said.setText(if (form.noTouch) R.string.overlay_on_no_touch else R.string.overlay_on)
         name(true)
     }
 
@@ -96,8 +99,9 @@ class MainActivity : Activity() {
 
     private fun name(running: Boolean) {
         overlay.text = if (running) "Close overlay" else "Start overlay"
-        fast.isEnabled = !running // the bar has the switch then
-        if (running) fast.isChecked = Store(this).read().fast
+        fast.isEnabled = !running // they belong to the overlay that runs: close it to change them
+        noTouch.isEnabled = !running
+        if (running) Store(this).read().let { fast.isChecked = it.fast; noTouch.isChecked = it.noTouch }
     }
 
     private fun later(first: String, work: () -> String) {

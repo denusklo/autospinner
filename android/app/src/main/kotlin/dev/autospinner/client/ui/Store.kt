@@ -8,8 +8,8 @@ class Store(context: Context) {
 
     fun read() = Form().let { d ->
         fun text(name: String, other: String) = saved.getString(name, null) ?: other
-        Form(text("host", d.host), text("port", d.port), text("token", d.token), text("team", d.team), text("stage", d.stage), saved.getBoolean("fast", d.fast))
+        Form(text("host", d.host), text("port", d.port), text("token", d.token), text("team", d.team), text("stage", d.stage), saved.getBoolean("fast", d.fast), saved.getBoolean("no_touch", d.noTouch))
     }
 
-    fun write(f: Form) = saved.edit().putString("host", f.host).putString("port", f.port).putString("token", f.token).putString("team", f.team).putString("stage", f.stage).putBoolean("fast", f.fast).apply()
+    fun write(f: Form) = saved.edit().putString("host", f.host).putString("port", f.port).putString("token", f.token).putString("team", f.team).putString("stage", f.stage).putBoolean("fast", f.fast).putBoolean("no_touch", f.noTouch).apply()
 }

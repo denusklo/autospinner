@@ -48,6 +48,17 @@ class FormTest {
         assertEquals("a", form(team = "a").withSpeed(false).settings().team)
     }
 
+    @Test
+    fun `NO TOUCH is on until the user switches it off, and the switches of a running overlay are kept`() {
+        assertTrue("a fresh install", Form().noTouch)
+        assertTrue(Form("10.0.0.1", "1", TOKEN).noTouch)
+        val armed = Form("10.0.0.1", "1", TOKEN, fast = false, noTouch = false)
+        assertFalse(armed.withSpeed(true).noTouch)
+        assertTrue(Form().withSpeed(false).noTouch)
+        val typed = Form("192.168.1.5", "2", TOKEN, "t", "s", fast = true, noTouch = true).withSwitchesOf(armed)
+        assertEquals(listOf("192.168.1.5", "2", "t", "s", false, false), listOf(typed.host, typed.port, typed.team, typed.stage, typed.fast, typed.noTouch))
+    }
+
     /** One answer of a small HTTP server, and the request that it got. */
     private fun health(answer: String): Pair<String, String> {
         ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->

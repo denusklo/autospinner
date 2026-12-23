@@ -13,7 +13,9 @@ class Hand(val frames: FrameSource, val player: TouchPlayer, val close: () -> Un
 
 /**
  * The helper of the present session, for the worker thread. [open] starts one with root and blocks until the user has answered the question for root.
- * A helper that failed is examined, and when it is gone a new one starts: with Start, or with the first capture after the next tap (each failure ends the turn, so this is never inside a turn).
+ * A helper that failed is examined before the next capture, and when it is gone a new one starts there: with Start, with the first capture after the next tap, and also with the pictures that
+ * watch the board after a touch that was not sure (the same turn). [play] never starts one. So a new helper never touches without a new picture and a new GO of the service.
+ * (`root/RootHelper.kt` says "nothing starts it again by itself": true for that class; this one does it.)
  */
 class Helpers(private val open: () -> Hand) : FrameSource, TouchPlayer {
     private var hand: Hand? = null

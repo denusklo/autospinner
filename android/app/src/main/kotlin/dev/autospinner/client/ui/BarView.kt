@@ -4,14 +4,17 @@ import android.content.Context
 import android.graphics.Color
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Tap
 
-/** The bar: the lamp and the status line, and below them the keys. All sizes are pixels of the one screen, 1080x2340. */
-class BarView(context: Context, private val onTap: (Tap) -> Unit, private val onSpeed: () -> Unit) : FrameLayout(context) {
+/** The bar: the lamp and the status line, and below them the keys. All sizes are pixels of the one screen, 1080x2340. It tells [fingers] each touch that its window gets. */
+class BarView(context: Context, private val fingers: Fingers, clock: Clock, private val onTap: (Tap) -> Unit, private val onSpeed: () -> Unit) : FrameLayout(context) {
+    private val rest = KeyRest(clock)
     val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val status = text(0f).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -34,8 +37,19 @@ class BarView(context: Context, private val onTap: (Tap) -> Unit, private val on
     fun set(bar: Bar) {
         content.setBackgroundColor(when (bar.tone) { Tone.NORMAL -> 0xFF101820.toInt(); Tone.LOOK -> 0xFF7A3E00.toInt(); Tone.MOVING -> 0xFF8E0000.toInt() })
         status.text = bar.status
-        bar.keys.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { onTap(tap) } }) }
+        rest.set(bar.keys)
+        bar.keys.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { if (rest.takes(i)) onTap(tap) } }) }
         set(keys[KEYS], if (bar.fast) "Fast" else "Full", if (bar.speedFree) onSpeed else null)
+    }
+
+    /** Before a key gets it. A DOWN outside the bar comes as `ACTION_OUTSIDE`, one time, without its place. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> fingers.down()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingers.up()
+            MotionEvent.ACTION_OUTSIDE -> fingers.outside(e.deviceId)
+        }
+        return super.dispatchTouchEvent(e)
     }
 
     private fun set(view: TextView, label: String, click: (() -> Unit)?) {

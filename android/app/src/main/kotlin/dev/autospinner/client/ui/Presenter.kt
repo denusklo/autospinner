@@ -24,18 +24,21 @@ class Presenter(private val clock: Clock) {
     private var began: Long? = null
     private var planMs: Long? = null
 
-    /** Called for each view in its order: it also measures the plan time, from the first picture to the plan. */
-    fun bar(view: View, form: Form): Bar {
+    /**
+     * Called for each view in its order: it also measures the plan time, from the first picture to the plan. [doubt]: one word that says why the last touch is not sure ([Moves.doubt]).
+     * The bar of MOVING is not on the screen: both windows are away while the finger moves.
+     */
+    fun bar(view: View, form: Form, doubt: String? = null): Bar {
         when (view.phase) {
             Phase.PLANNING -> began = clock.now()
             Phase.READY, Phase.CHECKING -> began?.let { planMs = clock.now() - it }.also { began = null }
             else -> began = null
         }
         val tone = if (view.phase == Phase.MOVING) Tone.MOVING else if (view.look) Tone.LOOK else Tone.NORMAL
-        return Bar(status(view), tone, keys(view, form), form.fast, speedFree(view))
+        return Bar((if (form.noTouch) "NO TOUCH | " else "") + status(view, doubt), tone, keys(view, form), form.fast, speedFree(view))
     }
 
-    private fun status(v: View): String {
+    private fun status(v: View, doubt: String?): String {
         if (v.phase == Phase.MOVING) return "MOVING: hands off"
         val short = Words.of(v.code)
         var text = when {
@@ -46,6 +49,7 @@ class Presenter(private val clock: Clock) {
             else -> v.text
         }
         if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
+        if (v.look && doubt != null) text += " (touch: $doubt)"
         val time = planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
         return (if (v.wave > 0 && v.phase != Phase.OFF && !text.startsWith("Wave ")) "W${v.wave} | " else "") + text + time
     }
@@ -66,8 +70,8 @@ class Presenter(private val clock: Clock) {
     }
 
     companion object {
-        /** The service takes the speed only with a new session. So the switch is free without a session, and at rest when nothing must be looked at: a new session forgets what was not sure. */
-        fun speedFree(v: View) = v.phase == Phase.OFF || (v.phase == Phase.IDLE && !v.look)
+        /** The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed. */
+        fun speedFree(v: View) = v.phase == Phase.OFF
 
         /** Null: nothing of the app may be above the board. The red cells stay only while the app rests. */
         fun drawing(v: View): Drawing? {

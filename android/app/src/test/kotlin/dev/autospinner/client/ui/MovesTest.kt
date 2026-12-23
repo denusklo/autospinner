@@ -1,0 +1,305 @@
+package dev.autospinner.client.ui
+
+import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.session.Clock
+import dev.autospinner.client.session.Played
+import dev.autospinner.client.session.Tap
+import dev.autospinner.client.session.TouchPlayer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.TreeMap
+
+/** The finger of the app with fakes: a display, a helper, real fingers at chosen times. No Android. */
+class MovesTest {
+    /** A clock that only the test moves. [at]: what a real finger does at a time, while somebody waits. */
+    private class Hours : Clock {
+        var time = 50_000L
+        val at = TreeMap<Long, () -> Unit>()
+        override fun now() = time
+        override fun sleep(ms: Long) = pass(ms)
+        fun pass(ms: Long) {
+            val end = time + ms
+            while (at.isNotEmpty() && at.firstKey() <= end) {
+                time = at.firstKey()
+                at.remove(time)!!()
+            }
+            time = end
+        }
+    }
+
+    private val clock = Hours()
+    private val fingers = Fingers(clock)
+    private val log = ArrayList<String>()
+    private val lines = ArrayList<String>()
+    private var noTouch = false
+    private var onAway: () -> Unit = {}
+    private var sees = true // the window outside the screen gets the DOWN of the helper
+    private var helper: () -> Played = {
+        val down = clock.now()
+        if (sees) fingers.outside(Fingers.HELPER_DEVICE)
+        clock.pass(800)
+        Played.Sent(down, clock.now())
+    }
+
+    private val windows = object : Windows {
+        override fun show(bar: Bar, drawing: Drawing?) {
+            log += "show"
+        }
+
+        override fun hide() {
+            log += "hide"
+        }
+
+        override fun unhide() {
+            log += "unhide"
+        }
+
+        override fun away() {
+            log += "away"
+            clock.pass(50)
+            onAway()
+        }
+    }
+
+    private val moves = Moves(windows, fingers, object : TouchPlayer {
+        override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
+            log += "play $downBeforeMs at ${clock.now() - START}"
+            return helper()
+        }
+    }, clock, { noTouch }) { lines += it }
+
+    private fun move(): Played {
+        moves.ready()
+        return moves.play(emptyList(), 77)
+    }
+
+    private fun notSent(played: Played) = (played as Played.NotSent).why
+    private fun uncertain(played: Played) = (played as Played.Uncertain).why
+
+    @Test
+    fun `both windows leave the screen before the helper plays, and the bar comes back after the UP`() {
+        val played = move() as Played.Sent
+        assertEquals(listOf("away", "play 77 at 50", "unhide"), log)
+        assertEquals(listOf(START + 50, START + 850), listOf(played.downMs, played.upMs))
+        assertNull(moves.doubt)
+        assertEquals(
+            listOf("move: waited 0 ms for the fingers", "move: the windows are away 50 ms after MOVING", "move: the app saw no real finger and 1 DOWN of the helper", "move: sent, DOWN 50 ms after MOVING, DOWN to UP 800 ms"),
+            lines,
+        )
+    }
+
+    @Test
+    fun `a finger on the bar delays the move until it is up and the bar was quiet for the stated time`() {
+        fingers.down() // Stop or Go itself, not yet lifted
+        clock.at[START + 200] = { fingers.up() }
+        assertTrue(move() is Played.Sent)
+        assertEquals(listOf("away", "play 77 at ${200 + Fingers.QUIET_MS + 50}", "unhide"), log)
+        assertEquals("move: waited ${200 + Fingers.QUIET_MS} ms for the fingers", lines.first())
+    }
+
+    @Test
+    fun `a tap or a touch of the game a moment before delays the move - the bar cannot see that finger lift`() {
+        for (touch in listOf<() -> Unit>({ fingers.down(); fingers.up() }, { fingers.outside(FINGER) }, { fingers.outside(Fingers.HELPER_DEVICE) })) { // the last one: a tool of the PC, not this app
+            log.clear()
+            touch()
+            clock.pass(Fingers.QUIET_MS - 120)
+            val from = clock.now()
+            assertTrue(move() is Played.Sent)
+            assertEquals("the helper is asked ${120 + 50} ms later", "play 77 at ${from - START + 120 + 50}", log[1])
+            clock.pass(Fingers.QUIET_MS)
+        }
+        log.clear()
+        assertTrue(move() is Played.Sent)
+        assertEquals("an old touch delays nothing", listOf("away", "play 77 at ${clock.now() - 800 - START}", "unhide"), log)
+    }
+
+    @Test
+    fun `a finger that stays on the bar - the move does not start, the helper is not asked, and the bar stays`() {
+        fingers.down()
+        val from = clock.now()
+        assertEquals(Moves.FINGER, notSent(move()))
+        assertEquals(emptyList<String>(), log)
+        assertEquals("it waits, but not for ever", Moves.WAIT_MS, clock.now() - from)
+        assertTrue(lines.last().startsWith("move: not sent"))
+    }
+
+    @Test
+    fun `a finger that lifts too late, or fingers that never rest - not sent`() {
+        fingers.down()
+        clock.at[START + Moves.WAIT_MS - Fingers.QUIET_MS + 1] = { fingers.up() }
+        assertEquals(Moves.FINGER, notSent(move()))
+        assertTrue("it does not wait for what cannot come in time", clock.now() - START < Moves.WAIT_MS - Fingers.QUIET_MS + 20)
+        clock.pass(Fingers.QUIET_MS)
+        val from = clock.now()
+        fingers.outside(FINGER)
+        for (ms in 300..Moves.WAIT_MS step 300) clock.at[from + ms] = { fingers.outside(FINGER) }
+        assertEquals(Moves.FINGER, notSent(move()))
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test
+    fun `a finger that comes while the bar goes away - not sent, the helper is not asked, the bar comes back`() {
+        for (touch in listOf<() -> Unit>({ fingers.down() }, { fingers.outside(FINGER) }, { fingers.outside(Fingers.HELPER_DEVICE) }, { fingers.down(); fingers.barGone() })) {
+            log.clear()
+            onAway = touch
+            assertEquals(Moves.CAME, notSent(move()))
+            assertEquals(listOf("away", "unhide"), log)
+            onAway = {}
+            fingers.up()
+            clock.pass(Fingers.QUIET_MS)
+        }
+    }
+
+    @Test
+    fun `a real finger that the windows saw during a sent move makes it uncertain, by name`() {
+        val sent = helper
+        helper = { sent().also { fingers.outside(FINGER) } }
+        val why = uncertain(move())
+        assertTrue(why, why.startsWith("touched: "))
+        assertEquals("touched", moves.doubt)
+        assertEquals(listOf("away", "play 77 at 50", "unhide"), log)
+        assertEquals(listOf("move: the app saw a real finger and 1 DOWN of the helper", "move: uncertain (touched): $why"), lines.takeLast(2))
+        moves.forget()
+        assertNull(moves.doubt)
+    }
+
+    @Test
+    fun `the DOWN of the helper itself is no real finger, but a second touch of its device during the move is one`() {
+        assertTrue(move() is Played.Sent)
+        assertEquals(1, fingers.own())
+        val sent = helper
+        helper = { sent().also { fingers.outside(Fingers.HELPER_DEVICE) } } // a tool of the PC touches at the same time
+        assertTrue(uncertain(move()).startsWith("touched: "))
+        assertEquals(2, fingers.own())
+        helper = sent
+        assertTrue("each move counts from zero", move() is Played.Sent)
+        assertEquals(1, fingers.own())
+    }
+
+    @Test
+    fun `a move that the app did not see stays sent, and the log says that the app was blind`() {
+        sees = false
+        assertTrue(move() is Played.Sent)
+        assertNull(moves.doubt)
+        assertTrue(lines.toString(), "move: the app saw no real finger and 0 DOWN of the helper (BLIND: it cannot see a finger during a move)" in lines)
+        helper = { Played.NotSent("too late for the DOWN") }
+        lines.clear()
+        move()
+        assertFalse("nothing was injected: nothing to see", lines.any { "BLIND" in it })
+    }
+
+    @Test
+    fun `what the helper says when it is not sent stays what it is - not sent, a fault, late by its name, an exception`() {
+        val no = Played.NotSent("too late for the DOWN")
+        helper = { no }
+        assertSame(no, move())
+        assertNull("nothing was injected: nothing to look at", moves.doubt)
+        val fault = Played.Uncertain("Android did not take the MOVE 7. The finger is up")
+        helper = { fault }
+        assertSame(fault, move())
+        assertEquals("fault", moves.doubt)
+        val late = Played.Uncertain("late: one event was 31.200 ms late (the limit is 20 ms). The whole list was played, and the finger is up")
+        helper = { late.also { fingers.outside(FINGER) } }
+        assertSame("the reason of the helper stays", late, move())
+        assertEquals("late", moves.doubt)
+        clock.pass(Fingers.QUIET_MS)
+        helper = { throw IllegalStateException("x") }
+        assertEquals("IllegalStateException", uncertain(move()))
+        assertEquals("fault", moves.doubt)
+        assertEquals("the bar comes back each time", 4, log.count { it == "unhide" })
+        assertNull("the next move begins without the old doubt", moves.also { helper = { no } }.also { move() }.doubt)
+    }
+
+    @Test
+    fun `NO TOUCH - not sent, the helper is never asked to play, and the windows stay`() {
+        noTouch = true
+        fingers.down() // it does not wait for a finger either
+        val from = clock.now()
+        assertEquals(Moves.NO_TOUCH, notSent(move()))
+        assertEquals(emptyList<String>(), log)
+        assertEquals(from, clock.now())
+        noTouch = false
+        fingers.up()
+        clock.pass(Fingers.QUIET_MS)
+        assertTrue("the switch counts for each move", move() is Played.Sent)
+    }
+
+    @Test
+    fun `windows that do not go away - not sent`() {
+        onAway = { throw IllegalStateException("The display does not follow the overlay") }
+        assertEquals("The windows of the app did not go away", notSent(move()))
+        assertEquals(listOf("away", "unhide"), log)
+    }
+
+    @Test
+    fun `no move without the look at the fingers, and one look is for one move`() {
+        assertTrue(moves.play(emptyList(), 77) is Played.NotSent)
+        assertTrue(move() is Played.Sent)
+        assertTrue(moves.play(emptyList(), 77) is Played.NotSent)
+        assertEquals(1, log.count { it.startsWith("play") })
+    }
+
+    // ---- the fingers
+
+    @Test
+    fun `the fingers - quiet at once when nothing was seen, and the number changes with each touch`() {
+        assertEquals(0L, fingers.quiet(0))
+        fingers.down()
+        assertNull(fingers.quiet(0))
+        fingers.up()
+        fingers.outside(FINGER)
+        assertEquals(3L, fingers.seen())
+        assertNull("it cannot be quiet in this time", fingers.quiet(Fingers.QUIET_MS - 1))
+        assertEquals(3L, fingers.quiet(Fingers.QUIET_MS))
+        assertEquals(START + Fingers.QUIET_MS, clock.now())
+        fingers.down()
+        fingers.barGone() // its UP never comes
+        assertEquals(4L, fingers.quiet(Fingers.QUIET_MS))
+        fingers.outside(Fingers.HELPER_DEVICE)
+        assertEquals("the helper does not play now: this is a touch like each other", "5 0", "${fingers.seen()} ${fingers.own()}")
+        fingers.moving(true)
+        fingers.outside(Fingers.HELPER_DEVICE)
+        fingers.outside(FINGER)
+        fingers.moving(false)
+        assertEquals("6 1", "${fingers.seen()} ${fingers.own()}")
+    }
+
+    // ---- the keys
+
+    /** Three keys of a bar. A label with `-` at its front is grey. */
+    private fun keys(vararg labels: String) = labels.map { Key(it.removePrefix("-"), if (it.startsWith("-")) null else if (it == "Stop") Tap.Stop else Tap.Plan) }
+
+    @Test
+    fun `a key takes no tap in the first half second after it came alive or changed - Stop always does`() {
+        val rest = KeyRest(clock)
+        assertFalse(rest.takes(0))
+        rest.set(keys("Yes", "-No", "Stop"))
+        assertEquals(listOf(false, false, true), (0..2).map(rest::takes))
+        clock.pass(KeyRest.DEAD_MS)
+        assertEquals(listOf(true, false, true), (0..2).map(rest::takes))
+        rest.set(keys("Yes", "-No", "Stop")) // the same keys again
+        assertTrue(rest.takes(0))
+        rest.set(keys("Go", "No", "Stop")) // Go in the place of Yes, and No came alive
+        clock.pass(KeyRest.DEAD_MS - 1)
+        assertEquals(listOf(false, false, true), (0..2).map(rest::takes))
+        clock.pass(1)
+        assertEquals(listOf(true, true, true), (0..2).map(rest::takes))
+        rest.set(keys("-Go", "No", "-Stop")) // Go is grey while the app works
+        clock.pass(5_000)
+        assertEquals(listOf(false, true, false), (0..2).map(rest::takes))
+        rest.set(keys("Go", "No", "Stop")) // and alive again, for another plan: the same name, but nobody has read this path
+        assertEquals(listOf(false, true, true), (0..2).map(rest::takes))
+        clock.pass(KeyRest.DEAD_MS)
+        assertTrue(rest.takes(0))
+        assertFalse(rest.takes(3))
+    }
+
+    private companion object {
+        const val START = 50_000L
+        const val FINGER = 4 // the device number of a touch screen
+    }
+}

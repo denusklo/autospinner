@@ -27,7 +27,7 @@ class PresenterTest {
     private fun view(phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false) =
         View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null)
 
-    private fun bar(v: View) = presenter.bar(v, Form())
+    private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
 
     @Test
@@ -106,10 +106,27 @@ class PresenterTest {
     }
 
     @Test
-    fun `the switch for the speed`() {
-        for (phase in Phase.entries) assertEquals("$phase", phase == Phase.OFF || phase == Phase.IDLE, bar(view(phase)).speedFree)
-        assertFalse("a new session forgets what must be looked at", bar(view(Phase.IDLE, look = true)).speedFree)
+    fun `the switch for the speed is free only without a session - in a session it would begin again at wave 1`() {
+        for (phase in Phase.entries) assertEquals("$phase", phase == Phase.OFF, bar(view(phase)).speedFree)
         assertFalse(presenter.bar(view(Phase.IDLE), Form(fast = false)).fast)
+    }
+
+    @Test
+    fun `NO TOUCH is at the front of the status line in each phase, and only when the switch is on`() {
+        for (phase in Phase.entries) {
+            assertTrue("$phase", presenter.bar(view(phase), Form()).status.startsWith("NO TOUCH | "))
+            assertFalse("$phase", "NO TOUCH" in bar(view(phase)).status)
+        }
+        assertEquals("NO TOUCH | Wave 2", presenter.bar(view(Phase.IDLE, "Wave 2"), Form()).status)
+        assertEquals("NO TOUCH | W2 | Too slow [too_late]", presenter.bar(view(Phase.IDLE, "Too slow", "too_late"), Form()).status)
+        assertEquals("the keys are the same: all steps before the touch are done", alive(view(Phase.READY)), presenter.bar(view(Phase.READY), Form()).keys.filter { it.tap != null }.map { it.label })
+    }
+
+    @Test
+    fun `a touch that is not sure - the bar is brown and names the reason in one word`() {
+        val unsure = presenter.bar(view(Phase.UNSURE, "Look at the game: the touch is not sure", look = true), Form(noTouch = false), "touched")
+        assertEquals(listOf(Tone.LOOK, "W2 | Look at the game: the touch is not sure (touch: touched)"), listOf(unsure.tone, unsure.status))
+        assertEquals("W2 | Watching the board", presenter.bar(view(Phase.WATCHING, "Watching the board"), Form(noTouch = false), "late").status)
     }
 
     @Test

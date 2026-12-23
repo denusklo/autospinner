@@ -3,8 +3,11 @@ package dev.autospinner.client.ui
 import dev.autospinner.client.net.Server
 import dev.autospinner.client.net.Settings
 
-/** What the user types on the settings screen, as text. [toString] never shows the address or the token. */
-class Form(val host: String = "", val port: String = "8765", val token: String = "", val team: String = "", val stage: String = "", val fast: Boolean = true) {
+/**
+ * What the user types on the settings screen, as text. [toString] never shows the address or the token.
+ * [noTouch]: the app does everything except the touch. It is ON until the user switches it off: a fresh install never moves a rune.
+ */
+class Form(val host: String = "", val port: String = "8765", val token: String = "", val team: String = "", val stage: String = "", val fast: Boolean = true, val noTouch: Boolean = true) {
     /** The first thing that is wrong, for the user, or null. No text repeats what was typed. */
     fun problem(): String? = when {
         !near() -> "The PC address must be $RANGES, with a port from 1 to 65535"
@@ -26,7 +29,10 @@ class Form(val host: String = "", val port: String = "8765", val token: String =
 
     fun settings() = Settings(team = team.ifEmpty { null }, stage = stage, speed = if (fast) "fast" else "full")
 
-    fun withSpeed(fast: Boolean) = Form(host, port, token, team, stage, fast)
+    fun withSpeed(fast: Boolean) = Form(host, port, token, team, stage, fast, noTouch)
+
+    /** The typed texts of this form with the two switches of [other]: while the overlay runs, the switches belong to it. */
+    fun withSwitchesOf(other: Form) = Form(host, port, token, team, stage, other.fast, other.noTouch)
 
     override fun toString() = "Form"
 

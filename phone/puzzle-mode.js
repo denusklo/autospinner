@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { detectOutline, detectBrackets } = require('./puzzle-outline');
-const { planPuzzle, verifyPuzzle, planCross, runeCounts } = require('./puzzle-route');
+const { planPuzzle, verifyPuzzle, planCross, runeCounts, planPinned, verifyPinned, pinnedFeasibility } = require('./puzzle-route');
 
 const DEFAULT_FLOOR = 5;
 const LADDER_TOTAL_MS = 20000;   // whole ladder, shared by its steps (--time-ms replaces it)
@@ -28,11 +28,16 @@ function parse(args) {
     const key = args[i];
     if (values.has(key)) throw Error(`Duplicate option: ${key}`);
     if (key === '--dry') { values.set(key, true); continue; }
-    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--min-total-combos', '--beam', '--max-path', '--max-moves', '--time-ms', '--combo-policy'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
+    // Work order 131 (issue #4): --board FILE --start c,r --end c,r = a TYPED board with the GO and END cells of 起結有序 (all three together, see `pin` below).
+    if (!['--puzzle', '--puzzle-type', '--puzzle-image', '--first-combos', '--min-total-combos', '--beam', '--max-path', '--max-moves', '--time-ms', '--combo-policy', '--board', '--start', '--end'].includes(key)) throw Error(`Unsupported puzzle option: ${key}`);
     const value = args[++i];
     if (!value || value.startsWith('--')) throw Error(`Missing value for ${key}`);
     values.set(key, value);
   }
+  // Work order 131: --board, --start and --end come together or not at all. One or two of them is refused here, where an unknown option was refused before (so `--board FILE`
+  // alone ends as it always did: "Unsupported puzzle option").
+  const pinKeys = ['--board', '--start', '--end'].filter(key => values.has(key));
+  if (pinKeys.length > 0 && pinKeys.length !== 3) throw Error(`Unsupported puzzle option: ${pinKeys[0]} without ${['--board', '--start', '--end'].filter(key => !values.has(key)).join(' and ')} (a typed board is planned only as a shape with the start and end cells: give --board FILE --start c,r --end c,r)`);
   const integer = (key, def, min, max) => {
     const raw = values.get(key) ?? String(def);
     if (!/^\d+$/.test(raw) || +raw < min || +raw > max) throw Error(`Invalid ${key} (expected ${min}..${max})`);
@@ -65,9 +70,18 @@ function parse(args) {
   const image = values.get('--puzzle-image'), dry = values.has('--dry');
   if (image && !dry) throw Error('--puzzle-image requires --dry; archived images cannot drive the phone');
   if (!dry) throw Error('Puzzle mode requires --dry until live input readiness is verified (no touch)');
+  // Work order 131 (issue #4): the shape together with the start and end cells. Only on a typed board, and only with both cells: the reader of this mode refuses a GO or END
+  // cell (it is not a plain rune), and a typed board without the marks was never an option of this mode.
+  let pin = null;
+  if (pinKeys.length === 3) {
+    if (cross) throw Error('Unsupported puzzle option: --start and --end with --puzzle cross (a cross has no fixed cells; give the cells of the shape)');
+    if (raw === 'auto' && !image) throw Error('A typed board has no outline: give the cells of the shape (--puzzle "c,r;c,r;...") or the capture that shows it (--puzzle-image PNG)');
+    const cell = key => { const m = /^([0-5]),([0-4])$/.exec(values.get(key)); if (!m) throw Error(`Invalid ${key} (expected col,row with col 0-5 and row 0-4)`); return { x: +m[1], y: +m[2] }; };
+    pin = { board: values.get('--board'), start: cell('--start'), end: cell('--end') };
+  }
   const limitGiven = values.has('--max-moves'), limit = integer('--max-moves', 30, 1, 999);
   const pinned = values.has('--beam') || values.has('--max-path');
-  return { manual, cross, image, type, floors, pinned, limit, policyOn, team, topFloors,
+  return { manual, cross, image, type, floors, pinned, limit, policyOn, team, topFloors, pin,
      beam:integer('--beam',700,1,4000), maxMoves:Math.min(integer('--max-path',30,1,60), limitGiven ? limit : 999), limitGiven,
     timeLimitMs:values.has('--time-ms') ? integer('--time-ms',0,1,60000) : undefined };
 }
@@ -82,8 +96,16 @@ function archivedImage(file) {
 
 async function runPuzzle(args, io) {
   const opt = parse(args);
-  if (!opt.image && !process.env.ANDROID_SERIAL) throw Error('Set ANDROID_SERIAL to the verified game phone');
+  if (!opt.image && !opt.pin && !process.env.ANDROID_SERIAL) throw Error('Set ANDROID_SERIAL to the verified game phone');
   function observe() {
+    if (opt.pin) {
+      // Work order 131: the colours are TYPED (io.board refuses a token that is not a plain rune). The capture, when given, is read for the outline only.
+      const types = io.board(opt.pin.board);
+      if (opt.manual) return { mask: opt.manual, types };
+      const shown = archivedImage(opt.image);
+      const at = (x, y) => { const i = shown.off + (y * shown.w + x) * 4; return [shown.buf[i], shown.buf[i + 1], shown.buf[i + 2]]; };
+      return { mask: detectOutline(at, { brackets: detectBrackets(at) }), types };
+    }
     const im = opt.image ? archivedImage(opt.image) : io.capture();
     if (im.w!==1080 || im.h!==2340) throw Error('Unsupported puzzle screen geometry');
     const mask = opt.cross ? null : opt.manual ?? (()=>{const at=(x,y)=>{const i=im.off+(y*im.w+x)*4;return [im.buf[i],im.buf[i+1],im.buf[i+2]];};return detectOutline(at,{brackets:detectBrackets(at)});})();   // work order 77: position brackets are no outline
@@ -96,12 +118,28 @@ async function runPuzzle(args, io) {
   if (opt.limitGiven) console.log(`[TOS] MAX_MOVES=${opt.limit} (route limit in cells from the caller; the solver never returns a longer route)`);
   let reached = rungs[0];
   const allFloors = [...opt.topFloors, ...opt.floors];
+  const cellText = c => `${c.x},${c.y}`;
+  if (opt.pin) {
+    // Work order 131: what counting says about the shape with this start and end, before any search. A reason of this kind is a proof (more search time cannot change it).
+    console.log(`[TOS] PUZZLE_PIN=start:${cellText(opt.pin.start)} end:${cellText(opt.pin.end)} (typed GO and END cells: the route starts on the start cell and the held rune is released on the end cell)`);
+    const feasible = pinnedFeasibility(start.types, start.mask, { type: opt.type, start: opt.pin.start, end: opt.pin.end, maxMoves: Math.max(...rungs.map(([, moves]) => moves)) });
+    if (feasible.fatal || feasible.types.length === 0) {
+      const reason = feasible.fatal || feasible.reasons.join('; ');
+      console.log(`[TOS] PUZZLE_MASK=${start.mask.map(k => `${k % 6},${Math.floor(k / 6)}`).join(';')} source=${opt.manual ? 'manual' : 'detected'}`);
+      console.log(`[TOS] PUZZLE_CANNOT=by-count ${reason} (a proof by counting: no search can change it)`);
+      throw Error(`Cannot plan the shape together with the start and end cells: ${reason} (no touch)`);
+    }
+    if (feasible.reasons.length) console.log(`[TOS] PUZZLE_PIN_COLOURS=${feasible.types.map(t => names[t]).join(',')} can make the shape; ruled out by counting: ${feasible.reasons.join('; ')}`);
+  }
   if (opt.policyOn) console.log(`[TOS] POLICY puzzle floors=${allFloors.map(n => n + '+').join(',')} (plan floor ${opt.team}+; the floors above it are tried first, one or two rungs each; a floor that is not met steps down)`);
   const attempt = (f, beam, moves, rungMs) => {
     const tried = {...opt, beam, maxMoves: moves, minCombos: f, timeLimitMs: rungMs};
-    const found = opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
+    // (the time limit of the search must be a whole number: the first rung of a floor gets a share that is not one, and the old search then does not run at all;
+    // that is left as it is for the old options, see the report of work order 131; the pinned search rounds it down)
+    const pinOptions = opt.pin ? { ...tried, start: opt.pin.start, end: opt.pin.end, timeLimitMs: rungMs === undefined ? undefined : Math.max(1, Math.floor(rungMs)) } : null;
+    const found = opt.pin ? planPinned(start.types, start.mask, pinOptions) : opt.cross ? planCross(start.types, tried) : planPuzzle(start.types, start.mask, tried);
     const m = opt.cross ? found?.mask : start.mask;
-    const ok = found && verifyPuzzle(start.types, m, found.path, tried);
+    const ok = found && (opt.pin ? verifyPinned(start.types, m, found.path, pinOptions) : verifyPuzzle(start.types, m, found.path, tried));
     if (!opt.pinned) console.log(`[TOS] ESCALATE beam=${beam} maxPath=${moves} result=${ok ? 'met' : 'short'} floor=${f}+ time_share_ms=${rungMs}`);
     reached = [beam, moves];
     mask = m ?? mask;
@@ -138,6 +176,10 @@ async function runPuzzle(args, io) {
     console.log(opt.pinned
       ? `[TOS] NOT_FOUND with pinned beam=${reached[0]} maxPath=${reached[1]} (--beam/--max-path pin the search: no ladder ran, so this is not a proof)`
       : `[TOS] NOT_FOUND after ladder to beam=${reached[0]} maxPath=${reached[1]} (work budget used)`);
+    if (opt.pin) {
+      console.log(`[TOS] PUZZLE_CANNOT=not-found no route of at most ${reached[1]} moves from the start ${cellText(opt.pin.start)} to the end ${cellText(opt.pin.end)} that makes the shape was found inside the time budget (NOT a proof that none exists; counting does not rule it out)`);
+      throw Error('Cannot plan the shape together with the start and end cells: no verified route within budget (no touch)');
+    }
     throw Error('No verified exact first-batch puzzle route within budget (no touch)');
   }
   console.log(`[TOS] PUZZLE_FLOOR=${floor === 1 && allFloors.length > 1 ? 'shape-only(1+)' : floor + '+'} tried=${allFloors.slice(0, allFloors.indexOf(floor) + 1).map(n => n + '+').join(',')}${allFloors.length > 1 && floor < Math.max(...allFloors) ? ' stepped_down=yes' : ''}`);

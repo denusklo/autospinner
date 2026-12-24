@@ -22,6 +22,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import seam  # noqa: E402  (the import path of the tools)
+import clock as clocks  # noqa: E402
 import core  # noqa: E402
 import drag  # noqa: E402
 import numpy as np  # noqa: E402
@@ -31,18 +32,9 @@ FILE = HERE / 'golden' / 'touch-events.json'
 CHOICE = 24
 
 
-class _Clock:
+class _Clock(clocks.Hand):
     """The clock of drag.py without waiting: a sleep moves it."""
-
-    def __init__(self):
-        self.now = 100.0
-        self.time_ns = time.time_ns
-
-    def monotonic(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
+    time_ns = staticmethod(time.time_ns)
 
 
 class _Stream:
@@ -55,7 +47,7 @@ class _Stream:
 
 def written(path, profile=None):
     """[(ms after DOWN, packet)] that the real drag.send_once writes for PATH, into a list in the place of the phone."""
-    out, clock = [], _Clock()
+    out, clock = [], _Clock(100.0)
     # One still screen: the reference and the gate capture. Grey noise: since work order 126 drag.send_once refuses a selection prompt on every capture, and colour noise has a few
     # red pixels at every corner of the cells, which is what the prompt reader counts (20 of 20). The packets do not depend on the picture.
     raw = np.repeat(np.random.default_rng(5).integers(0, 256, drag.RAW_BYTES // 3, np.uint8), 3).tobytes()

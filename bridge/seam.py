@@ -3,7 +3,7 @@
 The tools (spin_one.py, drag.py) are used as they are. This module replaces only what talks to a phone:
   a capture           the frame that the app sent (drag.capture_raw, turn.more_frames)
   the touch stream    nothing: the first packet that drag.send_once would write raises `Go`, so `Go` means that every check has passed
-  the clock of drag   the real clock plus the age of the frame, so the 3 s limit of drag.send_once judges the real age (FrameClock)
+  the clock of drag   the clock of the service (clock.py) plus the age of the frame, so the 3 s limit of drag.send_once judges the real age (FrameClock)
   node                nodepool.Pool (the same script, arguments and output)
   adb                 refused: no code in this process can start it
 `device_ready` and `capture_ready` are answered by the app (it reads the same facts on the phone); core.py refuses before the tools run
@@ -28,6 +28,7 @@ for _p in (ROOT / 'phone' / 'tools', SCRIPTS, Path(__file__).resolve().parent):
 import adb_seam  # noqa: E402
 import answers  # noqa: E402
 import board_answers  # noqa: E402
+import clock as clocks  # noqa: E402
 import cv2  # noqa: E402
 import drag  # noqa: E402
 import known_states  # noqa: E402
@@ -108,17 +109,17 @@ def screen_state(frame, data):
 
 
 class FrameClock:
-    """`drag.time` for one call. START: the service time (time.monotonic) before which the frame cannot have been taken. The clock jumps by the age of the frame at the
+    """`drag.time` for one call. START: the time of the service (CLOCK, clock.py) before which the frame cannot have been taken. The clock jumps by the age of the frame at the
     capture, so drag.send_once measures: age of the frame when it is asked for, plus every check after it."""
 
-    def __init__(self, start, stamp):
-        self.start, self.stamp, self.offset = start, stamp, 0.0
+    def __init__(self, start, stamp, clock):
+        self.start, self.stamp, self.clock, self.offset = start, stamp, clock, 0.0
 
     def __getattr__(self, name):
         return getattr(time, name)
 
     def monotonic(self):
-        return time.monotonic() + self.offset
+        return self.clock.monotonic() + self.offset
 
     def time_ns(self):
         return self.stamp        # the name of the gate file is known to the caller
@@ -127,19 +128,20 @@ class FrameClock:
         pass
 
     def captured(self):
-        self.offset = max(0.0, time.monotonic() - self.start)
+        self.offset = max(0.0, self.clock.monotonic() - self.start)
 
 
 class PlanClock:
-    """`spin_one.time`: the wait of 0.8 s between the planning capture and the gate capture is kept by the ticket of the confirm (core.py), so it is not slept here."""
-    def __init__(self):
-        self.offset = 0.0
+    """`spin_one.time` and `drag.time` for one plan: the clock of the service. The wait of 0.8 s between the planning capture and the gate capture is kept by the ticket of the confirm (core.py), so it is
+    not slept here."""
+    def __init__(self, clock):
+        self.clock, self.offset = clock, 0.0
 
     def __getattr__(self, name):
         return getattr(time, name)
 
     def monotonic(self):
-        return time.monotonic() + self.offset
+        return self.clock.monotonic() + self.offset
 
     def sleep(self, seconds):
         self.offset += max(0.0, seconds)
@@ -159,10 +161,11 @@ class _Stream:
 
 
 class Seam:
-    def __init__(self, warm=True):
+    def __init__(self, warm=True, clock=None):
         if adb_seam.active():
             raise RuntimeError('TOS_FAKE_SESSION is set: the limits of the tools are wider then. Start the bridge without it.')
         self.pool = nodepool.Pool(warm=warm)
+        self.service_clock = clock or clocks.Steady()   # the clock of the service: every rule about an age or a time limit
         self.frames, self.gate, self.clock = [], None, None
         self.answers = answers.Store()
         self.memory = memory.Memory()           # a reader is asked once for the same pixels
@@ -261,17 +264,18 @@ class Seam:
         """spin_one.run on FRAMES (raw bytes; the first is the reference, the others are further captures of the same board). ON_PLAN(call) runs in the place of
         drag.execute_plan and returns its code. Returns (exit code, printed text). turn.Stop, ValueError and FramesNeeded go to the caller."""
         self.frames, self.gate, self.version = list(frames), None, None
-        out, before = io.StringIO(), (drag.execute_plan, spin_one.time)
+        out, before = io.StringIO(), (drag.execute_plan, spin_one.time, drag.time)
 
         def execute_plan(adb, run, ref, plan, path, reference, **kw):
             return on_plan(dict(adb=adb, run=run, ref=ref, plan=plan, path=path, reference=reference, **kw))
-        drag.execute_plan, spin_one.time = execute_plan, PlanClock()
+        drag.execute_plan = execute_plan
+        spin_one.time = drag.time = PlanClock(self.service_clock)   # one clock: spin_one sets the end of the plan, drag counts the time that is left
         self.pool.beside = lambda: self._beside(drag.raw_frame(frames[0]))
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 code = spin_one.run(folder, name, list(options))
         finally:
-            drag.execute_plan, spin_one.time = before
+            drag.execute_plan, spin_one.time, drag.time = before
             self.pool.beside = None
             self.frames = []
         return code, out.getvalue()
@@ -293,7 +297,7 @@ class Seam:
         early, kept = raw is None, call.pop('kept', None)
         if run is not None:
             call['run'] = run
-        self.gate, self.clock = 'early' if early else raw, FrameClock(start, stamp)
+        self.gate, self.clock = 'early' if early else raw, FrameClock(start, stamp, self.service_clock)
         args = [call.pop(k) for k in ('adb', 'run', 'ref', 'plan', 'path', 'reference')]
         out, before, make = io.StringIO(), drag.time, special_cells.PreTouch
         self.kept, files = None, self.answers.files(Path(known_states.REVIEW)) if early or kept else None   # before the check: a change during it counts
@@ -312,7 +316,7 @@ class Seam:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), special_cells.outline_scope(outline):
                 self.execute_plan(*args, **call)
         except (Go, GateReached):
-            return 'go', time.monotonic() - start
+            return 'go', self.service_clock.monotonic() - start
         finally:
             drag.time, special_cells.PreTouch, self.gate = before, make, None
         text = out.getvalue().strip()

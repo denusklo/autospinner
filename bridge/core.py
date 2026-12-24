@@ -1,4 +1,4 @@
-"""Work orders 120 and 122: the sessions of the bridge. A frame in, a path or a named refusal out. See PROTOCOL.md.
+"""Work orders 120, 122 and 130: the sessions of the bridge. A frame in, a path or a named refusal out. See PROTOCOL.md.
 
 Every judgement is one of the phone tools (spin_one.run for a plan, drag.execute_plan for the gate, wave_change and enemy for the result); this file keeps the
 state between the requests, names the refusals and writes the run folder. It never touches a phone: it only answers.
@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 import time
 
 import seam  # first: it sets the import path of the tools
+import clock as clocks
 import cv2
 import defender
 import defender_list
@@ -24,6 +25,7 @@ import enemy
 import first_live
 import frames as frame_heads
 import gate_area
+import phone_texts
 import replay_session
 import route_limit
 import rules
@@ -33,6 +35,8 @@ import team_profile
 import touch_profile
 import turn
 import wave_change
+import wave_look
+from phone_texts import Why
 
 SETTLE_S = 0.8            # spin_one.SETTLE_SECONDS: the least time between the planning frame and the live frame
 STABLE_S = drag.STABLE_SECONDS
@@ -71,7 +75,8 @@ TEXTS = (
     (r'BATTLE|not in the foreground|not awake', 'phone_state', 'look'),
 )
 
-# The short text for the screen of the phone, by code. The text of the tools names commands of the PC: it is for the log. A code that is not here is a reason of the tools about marks on the board.
+# The short text for the screen of the phone, by code. The text of the tools names commands of the PC: it is for the log. This table has the refusals of the service; phone_texts.py has the reasons of the
+# tools and the reasons why auto-wave stops. The app keeps a copy of THIS table (android/.../ui/Words.kt).
 PHONE = {
     'capture_too_old': 'The picture was too old. Capturing again.', 'old_frame': 'The phone sent an old picture. Capturing again.', 'no_stamp': 'The picture has no time stamp.',
     'bad_frame': 'The picture could not be read. Capturing again.', 'base_gone': 'The PC needs a whole picture. Capturing again.', 'format_refused': 'The PC does not accept this kind of picture.',
@@ -92,14 +97,21 @@ PHONE = {
     'defender_list': 'The PC does not play this defender from the app. Play this wave by hand.'}
 
 
+def phone_text(code, cells=()):
+    """The short text for the phone of a refusal, a stop or a wish for another capture. A code that no table knows (a new reason of a tool): a general text; test_phone_texts.py fails for it."""
+    known = PHONE.get(code) or phone_texts.STOPS.get(code) or phone_texts.TOOLS.get(code) or wave_look.AGAIN.get(code, (None, None, None))[2]
+    return known or ('The PC cannot play this board. Look at the marked runes.' if cells else 'The PC cannot play this board. Look at the game.')
+
+
 class Refusal(Exception):
-    def __init__(self, code, text, again='look', cells=None):
+    """LOOK (work order 130): a code of wave_look.AGAIN, when another capture of the same screen can clear this refusal. WHY: the reason of the stop that this refusal repeats (its text goes to the phone)."""
+    def __init__(self, code, text, again='look', cells=None, look=None, why=None):
         super().__init__(text)
-        self.code, self.text, self.again = code, text, again
+        self.code, self.text, self.again, self.look, self.why = code, text, again, look, why
         self.cells = cells if cells is not None else sorted({(int(x), int(y)) for x, y in re.findall(r'(?<![\d.,])([0-5]),([0-4])(?![\d.])', text)}, key=lambda c: (c[1], c[0]))
 
     def answer(self):
-        phone = PHONE.get(self.code, 'The PC cannot play this board. Look at the marked runes.' if self.cells else 'The PC cannot play this board. Look at the game.')
+        phone = phone_text(self.why.code if self.why else self.code, self.cells)
         # work order 127 round 2: the app shows `text`. What tells the user to run an option that the app cannot set is cut there; the whole text of the tools stays in actions.log (_refused).
         return dict(code=self.code, phone=phone, text=rules.app_text(self.text, self.code, phone), cells=[f'{x},{y}' for x, y in self.cells], again=self.again)
 
@@ -133,8 +145,9 @@ class Session:
         self.team, self.stage, self.arena, self.floor, self.ignores = team, stage, arena, floor, ignores
         self.mode, self.flags, self.defender, self.icon = mode, flags, name, None
         self.wave, self.turn, self.ended = 1, 0, False
-        self.stop = None           # why auto-wave stopped (auto mode only)
-        self.need_step = None      # the wave changed: no plan before the wave step
+        self.stop = None           # why auto-wave stopped (auto mode only; a phone_texts.Why)
+        self.need_step = None      # the wave changed: no plan before the wave step (a Why)
+        self.looks = 0             # how often the next plan has asked for more captures of a hidden enemy
         self.plan = self.move = None
         self.frames = 0            # frames that came in this session: their IDs are f1, f2, ...
         self.kept = {}             # ID -> (shots, time) of the frames that the next plan can name: the last planning frame, the last settled frame after a move
@@ -147,10 +160,11 @@ class Session:
 
 
 class Bridge:
-    def __init__(self, runs, *, warm=True, speed=SPEED, speeds=None):
-        """RUNS: the folder of the run folders. SPEED: the search of a session that names none. SPEEDS: other solver budgets in the place of SPEEDS (tests and replays: a fixed number of states)."""
-        self.runs, self.speeds, self.speed = Path(runs), dict(SPEEDS, **speeds or {}), speed
-        self.seam = seam.Seam(warm=warm).install()
+    def __init__(self, runs, *, warm=True, speed=SPEED, speeds=None, clock=None):
+        """RUNS: the folder of the run folders. SPEED: the search of a session that names none. SPEEDS: other solver budgets in the place of SPEEDS (tests and replays: a fixed number of states).
+        CLOCK: the clock of every age and time rule (clock.py): the steady clock of this PC, or a clock that a test moves."""
+        self.runs, self.speeds, self.speed, self.clock = Path(runs), dict(SPEEDS, **speeds or {}), speed, clock or clocks.Steady()
+        self.seam = seam.Seam(warm=warm, clock=self.clock).install()
         self.reader = seam.warm_up() if warm else None
         self.lock, self.session = threading.Lock(), None
         self.background = ThreadPoolExecutor(max_workers=2)
@@ -162,8 +176,8 @@ class Bridge:
 
     # ---- the request ---------------------------------------------------------------------------------------------------------------
     def call(self, name, body, frames, received=None):
-        """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the frames (frames.Sent, or the bytes of a frame). RECEIVED: when the request came (time.monotonic)."""
-        received = time.monotonic() if received is None else received
+        """The answer (a dict) of one request. BODY: the JSON object; FRAMES: the frames (frames.Sent, or the bytes of a frame). RECEIVED: when the request came (self.clock)."""
+        received = self.clock.monotonic() if received is None else received
         handler = {'session/start': self.start, 'session/wave': self.wave, 'session/stop': self.end, 'plan': self.make_plan, 'ticket': self.ticket,
                    'confirm': self.confirm, 'result': self.result}[name]
         if not self.lock.acquire(timeout=1.0):
@@ -197,7 +211,7 @@ class Bridge:
 
     def _failed(self, s, name, error):
         s.plan = None
-        s.stop = s.stop or f'{name} failed: {type(error).__name__}'
+        s.stop = s.stop or Why('fault', f'{name} failed: {type(error).__name__}')
         self._log(s, f'bridge | {name} failed: {type(error).__name__}: {error}')
 
     def not_valid(self, name, error):
@@ -260,12 +274,26 @@ class Bridge:
     def _refused(self, s, name, refusal):
         self._log(s, f'{s.plan["name"] if s.plan else "bridge"} | {name} refused {refusal.code}: {refusal.text}')
         if s.mode == 'auto-wave' and s.stop is None:
-            s.stop = f'{name} was refused: {refusal.code}'
+            s.stop = Why(refusal.code, f'{name} was refused: {refusal.code}')
+        if name != 'confirm' and s.plan:   # another refused call came between two live frames: the stop stays
+            s.plan['held'] = None
         answer = dict(refused=refusal.answer(), auto=self._auto(s))
+        if name == 'confirm' and s.plan and s.plan['held']:   # the plan stays open for one more live frame, and only that one can clear the stop
+            answer['again'] = self._again(s.plan['held'], s.plan['tries'], TRIES)
         return dict(go=False, **answer) if name == 'confirm' else answer
 
-    def _auto(self, s):
-        return None if s.mode != 'auto-wave' else dict(may_continue=s.stop is None and s.move is None and s.need_step is None, reason=s.stop or s.need_step)
+    def _auto(self, s, why=None):
+        """The word of the service about the next turn of auto-wave (None in preview). After a stop with its code and its short text. WHY: a reason to wait that is no stop."""
+        if s.mode != 'auto-wave':
+            return None
+        why = s.stop or s.need_step or why
+        return dict(may_continue=why is None and s.move is None, reason=why, **(dict(code=why.code, phone=phone_text(why.code)) if why else {}))
+
+    @staticmethod
+    def _again(code, n=None, of=None):
+        """The answer `again` (work order 130): the service wants another capture of the same screen, and why. N of OF: which one this is; without them there is no fixed number."""
+        wait, _, phone = wave_look.AGAIN[code]
+        return dict(code=code, phone=phone, after_ms=wait, **({'try': n, 'of': of} if of else {}))
 
     def _stage(self, name, started):
         now = time.perf_counter()
@@ -353,6 +381,7 @@ class Bridge:
         if s.move:
             self._exit_line(s, 3, 'no judged frame after the move: the user made a wave step')
         s.stop = s.need_step = s.plan = s.move = s.last = s.played = s.text = None
+        s.looks = 0
         if read:   # as with spin.sh, the next move has its own capture after the read; auto-wave compares it with the frame that was read
             s.kept, s.last = {}, read.pop('frame')
         self._log(s, f'bridge | wave step {step} | wave={s.wave} mode={s.mode} flags={json.dumps(s.flags)} defender={s.defender or "-"}')
@@ -445,16 +474,25 @@ class Bridge:
         else:
             if frames or not isinstance(known, str):
                 raise BadRequest('frame: the ID of a frame, without frames')
-            if known not in s.kept or time.monotonic() - s.kept[known][1] > drag.ATTEMPT_SECONDS:
+            if known not in s.kept or self.clock.monotonic() - s.kept[known][1] > drag.ATTEMPT_SECONDS:
                 raise Refusal('frame_gone', f'only the last planning frame and the last settled frame after a move can be named, for {drag.ATTEMPT_SECONDS:.0f} s: send a new planning frame', 'new_plan')
             shots, received = s.kept[known]   # its own time: the live frame of the confirm must be 0.8 s younger than IT
         for shot in shots:
             self._planable(shot)
         if len({shot.kind in NATIVE for shot in shots}) > 1:
             raise Refusal('bad_frame', 'The frames of one plan must have one size. No touch.', 'fresh_frame')
-        frame = shots[0].frame
         s.kept = {self.ids[0] if self.ids else known: (shots, received)}   # also when the plan is refused: after the step of the user it can be named
-        warnings = self._before_plan(s, frame)
+        try:
+            warnings, shots = self._before_plan(s, shots)
+        except Refusal as refusal:
+            if not refusal.look or len(shots) > 1 or s.looks:
+                raise
+            s.looks += 1   # once for each plan: more captures of the same screen in one request, as for GO and END marks
+            self._log(s, f'bridge | plan looks again: {refusal.look}: {refusal.text}')
+            wait, most, phone = wave_look.AGAIN[refusal.look]
+            return dict(need=dict(frames=most, gap_ms=wait, code=refusal.look, phone=phone, why=refusal.text), auto=self._auto(s))
+        s.looks, frame = 0, shots[0].frame
+        s.kept = {name: (shots, received) for name in s.kept}
         merged = rules.check_flags({**s.flags, **flags})
         try:
             ends = self._ends(s, body.get('exclude'), merged, frame)
@@ -517,9 +555,9 @@ class Bridge:
             raise Refusal('no_alternative', 'the rules of this wave fix the end cell or the search: there is no way to ask the solver for another plan')
         return [s.offered[p][1] for p in exclude]
 
-    def _before_plan(self, s, frame):
-        """The state of the wave decides first. Returns warnings (preview)."""
-        out = []
+    def _before_plan(self, s, shots):
+        """The state of the wave decides first. Returns (warnings for preview, SHOTS): in auto-wave the first capture that shows every enemy HP bar (and the enemy of the last judged frame) comes to the front."""
+        out, frame = [], shots[0].frame
         if s.move and (s.mode == 'auto-wave' or s.move['arena'] or self._arena(s, frame)):   # the arena: spin.sh refuses the next move too until a frame after the last one was judged
             raise Refusal('result_missing', 'the last move was sent and no settled frame after it was judged: send result until it is settled, or make a wave step')
         if s.move:   # preview without a result: this frame is the frame after the move
@@ -528,28 +566,43 @@ class Bridge:
             self._exit_line(s, 3, 'no settled frame after the move; the next planning frame was judged')
             s.move = None
             if verdict.changed == 'yes':
-                s.need_step = 'the wave changed: ' + verdict.reason
+                s.need_step = Why('wave_step', 'the wave changed: ' + verdict.reason)
             elif verdict.changed == 'unsure' or sub[0] != 'same':
                 out.append(f'wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]}')
         if s.need_step:
             raise Refusal('wave_step', f'{s.need_step}. Read the enemy, then make the wave step (its own flags' + (', the name of the defender and a new frame)' if self._arena(s, frame) else ')'))
         if s.mode != 'auto-wave':
-            return out
+            return out, shots
         if s.stop:
-            raise Refusal('auto_stopped', f'auto-wave has stopped: {s.stop}. Make a wave step to go on')
-        now = rules.bars(frame)
-        if not rules.readable(now):
-            raise Refusal('enemy_bar_unreadable', 'an enemy HP bar cannot be read on the planning frame: auto-wave does not play what it cannot see end')
-        if s.last is not None:
-            self._still(s, s.last, frame, now)
-        return out
+            raise Refusal('auto_stopped', f'auto-wave has stopped: {s.stop}. Make a wave step to go on', why=s.stop)
+        first = None
+        for n, shot in enumerate(shots):
+            try:
+                now = rules.bars(shot.frame, self._arena(s, shot.frame))
+                if not rules.readable(now):
+                    raise Refusal('enemy_bar_unreadable', 'an enemy HP bar cannot be read on the planning frame: auto-wave does not play what it cannot see end', look='bar_hidden')
+                if s.last is not None:
+                    self._still(s, s.last, shot.frame, now)
+                return out, [shot, *shots[:n], *shots[n + 1:]]
+            except Refusal as refusal:
+                if not refusal.look:   # another enemy, a bar that ended: no other capture is asked after that
+                    raise
+                first = first or refusal
+        raise first
 
     def _still(self, s, before, frame, now):
-        """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two)."""
-        verdict = wave_change.judge_frames(before, frame, arena=self._arena(s, frame), moved=False)   # NOW was read from FRAME by the same reader (rules.bars: enemy.hp_stack)
-        sub = verdict.sub_wave, verdict.sub_reason
-        if verdict.changed != 'no' or verdict.bar_changed or sub[0] != 'same':
-            raise Refusal('wave_not_same', f'the enemy is not surely the one of the last frame (wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]})')
+        """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two). NOW: the bars of FRAME (rules.bars)."""
+        arena = self._arena(s, frame)
+        verdict = wave_look.judge_frames(before, frame, arena=arena, moved=False)
+        if not wave_look.is_same(verdict):
+            self._note(s, 'bridge', verdict)
+            raise Refusal('wave_not_same', f'the enemy is not surely the one of the last frame (wave {verdict.changed}: {verdict.reason}; HP bar {verdict.sub_wave}: {verdict.sub_reason})',
+                          look=wave_look.again(rules.stack(rules.bars(before, arena)), rules.stack(now), verdict))
+
+    def _note(self, s, name, verdict):
+        """Review 130: the digits of the two counts decide nothing. The log keeps what they said beside an answer that is not `the same wave`, so that the two frames can be looked at afterwards."""
+        if verdict.note:
+            self._log(s, f'{name} | a reading that decides nothing: `{verdict.note}`: the digits of the chest and coin count are the same, and the rule says: wave {verdict.changed}: {verdict.reason}')
 
     def _icon(self, s, reading, merged):
         """The skill icon beside the enemy (READING of defender.py) against the flags. auto-wave refuses what the flags do not cover; preview says it."""
@@ -578,13 +631,13 @@ class Bridge:
             checked, call = time.perf_counter(), dict(call, outline=seam.special_cells.OUTLINE_IGNORED)
             early = s.folder / 'early'
             early.mkdir(exist_ok=True)
-            verdict, text = self.seam.execute(call, None, time.monotonic(), time.time_ns(), run=early)
+            verdict, text = self.seam.execute(call, None, self.clock.monotonic(), time.time_ns(), run=early)
             self._stage('gate', checked)
             if verdict == 'go':
                 kept.update(call, kept=self.seam.kept)
                 # The check of a live frame, on the planning frame itself: with a GO here, a live frame with the same pixels gets this answer (`_gate`).
                 again = time.perf_counter()
-                kept['passed'] = self.seam.execute(kept, shots[0].raw, time.monotonic(), time.time_ns(), run=early)[0] == 'go'
+                kept['passed'] = self.seam.execute(kept, shots[0].raw, self.clock.monotonic(), time.time_ns(), run=early)[0] == 'go'
                 self._stage('gate_ahead', again)
             else:
                 refused = named(text)
@@ -634,21 +687,21 @@ class Bridge:
     def _planned(self, s, name, text, call, search, merged, own, shots, received):
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
-        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=shots[-1].stamp, received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, moves=len(call['path']) - 1)
+        s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=max(shot.stamp for shot in shots), received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, held=None, moves=len(call['path']) - 1)
         # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
         # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
         held = s.plan['first_live'] = first_live.kinds(call, self.seam.pool.last_search or (), text)
         if held:
             self._log(s, f'{name} | first_live_kind: {first_live.label(held)} | ' + ('auto-wave holds this turn' if s.mode == 'auto-wave' else 'preview: the user decides'))
             if s.mode == 'auto-wave':
-                s.stop = s.stop or first_live.reason(held)
+                s.stop = s.stop or Why('first_live_kind', first_live.reason(held))
         return dict(
             plan=s.plan['id'], wave=s.wave, board=list(s.plan['rows']), rules=self._sources(s, search, merged, own),
             path=[f'{x},{y}' for x, y in call['path']],
             touch=s.plan['touch'],
             first_batch=dict(combos=int(solve.get('first', 0)), cells=[f'{x},{y}' for x, y in facts['cleared'] or []]), combos=int(solve.get('combos', 0)), moves=len(call['path']) - 1,
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
-            enemy_hp=enemy.hp_text(frame), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
+            enemy_hp=rules.hp_text(rules.bars(frame, s.plan['arena'])), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
 
     @staticmethod
     def _move_limit(s, merged):
@@ -686,15 +739,18 @@ class Bridge:
     def ticket(self, s, body, _frames, _received):
         """The start of a confirm. The live frame must be captured AFTER this answer: its age is then never more than the time since the ticket, on the clock of the service."""
         p = self._plan_of(s, body)
-        time.sleep(max(0.0, p['received'] + SETTLE_S - time.monotonic()))   # the settle time of spin_one between the two captures
-        p['ticket'] = (secrets.token_hex(8), time.monotonic())
+        self.clock.sleep(max(0.0, p['received'] + SETTLE_S - self.clock.monotonic()))   # the settle time of spin_one between the two captures
+        p['ticket'] = (secrets.token_hex(8), self.clock.monotonic())
         return dict(ticket=p['ticket'][0])
 
     def confirm(self, s, body, frames, _received):
         p = self._plan_of(s, body)
         ticket, p['ticket'] = p['ticket'], None
+        held, p['held'] = p['held'], None
         if s.mode == 'auto-wave' and s.stop:
-            raise Refusal('auto_stopped', f'auto-wave has stopped: {s.stop}')
+            if not held:
+                raise Refusal('auto_stopped', f'auto-wave has stopped: {s.stop}', why=s.stop)
+            s.stop = None   # work order 130: the last live frame of THIS plan did not show the enemy clearly, or it came too late, and the service asked for this one. Whatever is wrong with it stops auto-wave again
         if ticket is None or not isinstance(body.get('ticket'), str) or not secrets.compare_digest(body['ticket'].encode(), ticket[0].encode()):
             raise Refusal('ticket', 'no open ticket for this frame: ask for a ticket, then capture', 'fresh_frame')
         age = body.get('captured_ms_ago')
@@ -705,11 +761,12 @@ class Bridge:
         p['tries'] += 1
         try:
             self._device(body)
-            if age > (time.monotonic() - ticket[1]) * 1000 + 50:
+            if age > (self.clock.monotonic() - ticket[1]) * 1000 + 50:
                 raise Refusal('capture_too_old', f'The frame is older than its ticket ({age:.0f} ms by the phone). Capture after the ticket. No touch.', 'fresh_frame')
             return self._gate(s, p, ticket[1], self._decode(s, frames[0]))
         except Refusal as refusal:
             if refusal.again == 'fresh_frame' and p['tries'] < TRIES:
+                p['held'] = refusal.look
                 raise
             s.plan = None
             self._log(s, f'{p["name"]} | guarded spin exit 1 | do not retry automatically')
@@ -727,9 +784,13 @@ class Bridge:
             # counted between that request and the ticket. An old picture with its true time stamp fails here, whatever `captured_ms_ago` says.
             raise Refusal('capture_too_old', 'The time stamps say that the frame was captured before its ticket. Capture after the ticket. No touch.', 'fresh_frame')
         began = time.perf_counter()
-        now = rules.bars(frame)
+        now = rules.bars(frame, p['arena'])
         if s.mode == 'auto-wave':
-            self._still(s, p['frame'], frame, now)
+            try:
+                self._still(s, p['frame'], frame, now)
+            except Refusal as refusal:
+                refusal.again = 'fresh_frame' if refusal.look else refusal.again
+                raise
             began = self._stage('rules', began)
         # Same pixels, same verdict: a frame with a label has a time stamp, and `_arrive` has seen that this one is newer.
         same = p['call']['passed'] and gate_area.same(p['frame'], frame)
@@ -743,9 +804,12 @@ class Bridge:
         if verdict != 'go':
             if not gate.is_file():
                 gate.write_bytes(raw)
-            raise named(value)
+            refusal = named(value)
+            if s.mode == 'auto-wave' and refusal.code == 'capture_too_old':   # the checks ended more than 3.0 s after the ticket (a busy PC, a slow network): this says nothing about the game
+                refusal.look = 'too_old'
+            raise refusal
         s.plan = None
-        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=time.monotonic(), seen=None, seen_stamp=None, plan=p, arena=p['arena'])
+        s.move = dict(id=p['id'], name=p['name'], frame=frame, bars=now, gate=gate, rows=p['rows'], path=p['path'], at=self.clock.monotonic(), seen=None, seen_stamp=None, looks=0, plan=p, arena=p['arena'])
         if p['arena']:   # spin_one: until a frame after it is judged, the next arena move is refused
             wave_change.mark_touch(s.folder)
         left = int(drag.MAX_CAPTURE_AGE * 1000 - value * 1000)
@@ -770,7 +834,7 @@ class Bridge:
                 wave_change.clear_touch(s.folder)
             s.move = None
             if s.mode == 'auto-wave':
-                s.stop = s.stop or 'the app did not execute the last path'
+                s.stop = s.stop or Why('not_played', 'the app did not execute the last path')
             return dict(wave='same', sub_wave='same', settled=True, board_changed=False, why=['nothing was played'], auto=self._auto(s))
         if len(frames) != 1:
             raise BadRequest('frames: one frame after the move')
@@ -796,7 +860,7 @@ class Bridge:
         if not same:
             m['seen'], m['seen_stamp'] = None if moving else (received, board), shot.stamp
         settled = same and received - m['seen'][0] >= STABLE_S and (None in (shot.stamp, m['seen_stamp']) or (shot.stamp - m['seen_stamp']) / 1e9 >= STABLE_S)   # by the arrivals AND by the captures
-        since = time.monotonic() - m['at']
+        since = self.clock.monotonic() - m['at']
         data = None
         if not settled:
             if since > ASK_TEXT_S and s.text is None:
@@ -807,18 +871,27 @@ class Bridge:
                     data = None
             if data is None and since <= GIVE_UP_S:
                 self._stage('judge', began)
-                return dict(wave='unknown', sub_wave='unknown', settled=False, board_changed=None, why=['the screen has not settled'], again_ms=int(STABLE_S * 1000) + 50,
-                            auto=self._auto(s) and dict(may_continue=False, reason='the screen has not settled: send another frame'))
+                return self._not_yet(s, 'the screen has not settled', self._again('board_moves'))
         arena = m['arena'] = m['arena'] or self._arena(s, frame)
-        verdict = wave_change.judge_frames(m['frame'], frame, arena=arena)
+        verdict, seen = wave_look.judge_frames(m['frame'], frame, arena=arena), rules.bars(frame, arena)   # work order 126: one signal, one reading of every HP bar
+        bars = rules.stack(m['bars']), rules.stack(seen)
+        look = wave_look.again(*bars, verdict) if settled and changed and since <= GIVE_UP_S else None
+        if look and m['looks'] < wave_look.AGAIN[look][1]:   # work order 130: the board is still, the enemy is not clear: the next capture is judged from zero
+            m['looks'] += 1
+            self._log(s, f'{m["name"]} | looks again ({m["looks"]}): {look}: {verdict.reason}; HP bar {verdict.sub_wave}: {verdict.sub_reason}')
+            self._stage('judge', began)
+            return self._not_yet(s, f'the enemy is not clear: {verdict.reason}', self._again(look, m['looks'], wave_look.AGAIN[look][1]))
+        self._note(s, m['name'], verdict)
         wave = {'no': 'same', 'yes': 'changed', 'unsure': 'unknown'}[verdict.changed]
-        sub, why_sub = verdict.sub_wave, verdict.sub_reason   # work order 126: one signal, one reading of every HP bar (m['bars'] is the reading of m['frame'])
+        sub, why_sub = verdict.sub_wave, verdict.sub_reason
         plan, took = m['plan'], m['took']
-        stop = next((text for wrong, text in (
-            (not settled, 'the board did not settle'), (touch != 'sent', 'the app is not sure of its touch'), (wave != 'same', f'the wave is {wave}: {verdict.reason}'),
-            (sub != 'same', f'the enemy HP bar is {sub}: {why_sub}'), (not changed, 'the board did not change: no proof that the move was played'),
-            (took is None, 'the app did not say how long the move took (down_to_up_ms)'),
-            (took is not None and not plan['touch']['ms'] - 1 <= took <= plan['limit_ms'], f'the move took {took} ms: the list has {plan["touch"]["ms"]} ms and the game can end a move after {plan["limit_ms"]} ms')) if wrong), None)
+        stop = next((Why(code, text) for wrong, code, text in (
+            (not settled, 'board_unsettled', 'the board did not settle'), (touch != 'sent', 'touch_unsure', 'the app is not sure of its touch'),
+            (wave != 'same', self._enemy_code(verdict, bars), f'the wave is {wave}: {verdict.reason}'), (sub != 'same', self._enemy_code(verdict, bars), f'the enemy HP bar is {sub}: {why_sub}'),
+            (not changed, 'board_same', 'the board did not change: no proof that the move was played'),
+            (took is None, 'time_unknown', 'the app did not say how long the move took (down_to_up_ms)'),
+            (took is not None and not plan['touch']['ms'] - 1 <= took <= plan['limit_ms'], 'time_wrong',
+             f'the move took {took} ms: the list has {plan["touch"]["ms"]} ms and the game can end a move after {plan["limit_ms"]} ms')) if wrong), None)
         s.text, reading = None, dict(m, after=frame, changed=changed)
         if stop is None and not arena:
             s.text, s.text_of = self.background.submit(turn.scan, frame, self._reader()), reading
@@ -836,10 +909,32 @@ class Bridge:
         s.move, s.last = None, frame
         s.kept = {self.ids[-1]: ([shot], received)} if settled and stop is None else {}
         if wave == 'changed':
-            s.need_step = 'the wave changed: ' + verdict.reason
+            s.need_step = Why('wave_step', 'the wave changed: ' + verdict.reason)
         if s.mode == 'auto-wave' and stop:
             s.stop = s.stop or stop
-        return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {verdict.reason}', f'HP bar {sub}: {why_sub}'], enemy_hp=enemy.hp_text(frame), **facts, auto=self._auto(s))
+        return dict(wave=wave, sub_wave=sub, settled=settled, board_changed=changed, why=[f'wave {wave}: {verdict.reason}', f'HP bar {sub}: {why_sub}'], enemy_hp=rules.hp_text(seen), **facts, auto=self._auto(s))
+
+    def _not_yet(self, s, why, again):
+        """The answer of `result` when the move is not judged yet: `again_ms` and `again` ask for the next frame."""
+        return dict(wave='unknown', sub_wave='unknown', settled=False, board_changed=None, why=[why], again_ms=again['after_ms'], again=again, auto=self._auto(s, Why(again['code'], f'{why}: send another frame')))
+
+    @staticmethod
+    def _enemy_code(verdict, bars):
+        """The code (phone_texts.STOPS) of a wave or HP-bar answer that stops auto-wave. BARS: every bar before and after the move."""
+        if verdict.changed == 'yes':
+            return 'wave_changed'
+        if not all(map(wave_change.readable, bars)):
+            return 'bar_unreadable'
+        if verdict.sub_wave == 'ended':
+            return 'bar_ended'
+        if verdict.code == 'counter':
+            return 'count_scene' if verdict.note == 'counter' else 'count_stepped'   # the same digits: the text for the phone must not say that an enemy died
+        if verdict.code in ('between', 'picture'):
+            return 'picture_moved'
+        if verdict.sub_wave == 'unknown':
+            before, after = ([enemy.active(lower, upper) for _, _, lower, upper in stack] for stack in bars)
+            return 'no_damage' if any(a >= enemy.FRESH_PCT and b >= enemy.FRESH_PCT for a, b in zip(before, after)) else 'bar_unclear'
+        return 'wave_unknown'
 
     def _reader(self):
         if self.reader is None:
@@ -854,10 +949,11 @@ class Bridge:
         over = bool(data.get('result') or data.get('victory') or data.get('settling'))
         hp, old = data.get('hp') if state == 'battle' else None, s.last_hp
         good = bool(hp) and 0 <= hp[0] <= hp[1] and hp[1] > 0
-        stop = next((text for wrong, text in (
-            (over, 'the battle is over'), (state != 'battle', f'the screen is no battle screen ({state})'), (data.get('transition'), 'the banner of a wave is on the screen'), (not good, 'the team HP cannot be read'),
-            (good and 100 * hp[0] < s.floor * hp[1], f'the team HP is below {s.floor} percent'),
-            (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], f'the last hit took more than {HIT_LIMIT} percent of the team HP')) if wrong), None)
+        stop = next((Why(code, text) for wrong, code, text in (
+            (over, 'battle_over', 'the battle is over'), (state != 'battle', 'no_battle_screen', f'the screen is no battle screen ({state})'),
+            (data.get('transition'), 'wave_banner', 'the banner of a wave is on the screen'), (not good, 'team_hp_unread', 'the team HP cannot be read'),
+            (good and 100 * hp[0] < s.floor * hp[1], 'team_hp_low', f'the team HP is below {s.floor} percent'),
+            (good and old and 100 * (old[0] - hp[0]) > HIT_LIMIT * hp[1], 'hard_hit', f'the last hit took more than {HIT_LIMIT} percent of the team HP')) if wrong), None)
         s.last_hp = hp if good else old
         self._log(s, f'{m["name"]} | ' + status.line(data, state=state, changed='yes' if m['changed'] else 'no', enemy_hp=enemy.hp_text(m['after']) if state == 'battle' else None, wave_info=signal))
         for text in lines:
@@ -874,5 +970,5 @@ class Bridge:
         stop, _ = self._text(s, s.text_of, reading.result())
         self._stage('text', began)
         if stop and s.mode == 'auto-wave':
-            raise Refusal('auto_stopped', f'after the last move: {stop}')
+            raise Refusal('auto_stopped', f'after the last move: {stop}', why=stop)
         return ['after the last move: ' + stop] if stop else []

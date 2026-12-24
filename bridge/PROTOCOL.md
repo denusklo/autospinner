@@ -88,13 +88,40 @@ After a move the board is new, so a difference saves little. `packed` without a 
 
 A refusal is `{"refused": {"code", "phone", "text", "cells", "again"}}`. Show `phone` and mark `cells`. `text` is for the log: it comes from the tools and can name commands of the PC. `again` says what can help: `fresh_frame` (the same plan, a new ticket and a new live frame), `new_plan` (a new planning frame) or `look` (the user reads the text first).
 
-`auto` is `null` in preview. In auto-wave it is `{"may_continue", "reason"}`. The service decides it, never the app. After a stop, only a wave step starts auto-wave again. A 400 for a plan, a ticket, a confirm or a result stops it too.
+`auto` is `null` in preview. In auto-wave it is `{"may_continue", "reason"}`, and after a stop also `code` and `phone`. The service decides it, never the app. After a stop, only a wave step starts auto-wave again (one exception: "Another capture", `confirm`). A 400 for a plan, a ticket, a confirm or a result stops it too.
+
+**The short texts.** Every refusal, every stop and every wish for another capture comes with `phone`: at most 90 characters, no command of the PC. Show this text and keep no table of your own. The tables are `core.PHONE`, `phone_texts.py` and `wave_look.AGAIN`; a test fails when a code has no text.
 
 **A first live kind stops auto-wave (work order 127 round 2).** A plan with `first_live_kind` comes in auto-wave with `may_continue: false` and the reason `first_live_kind: NAME: ...`, and its confirm is refused (`auto_stopped`). The tools play such a board in replay only. The user changes to preview with a wave step (`step: same`, `mode: preview`), looks at the path and taps Go. Each such turn is held again in auto-wave. The list of the kinds is `first_live.py`; a kind leaves it only after a supervised live wave.
 
 A refusal `text` that the tools wrote for the PC can name an option that the app cannot set (`--sticky`, `--shocked-series`). The service cuts such a sentence and ends the text with `In the app: ` and the `phone` text. The whole text is in `actions.log`.
 
 `frame_ids` gives the ID of each frame of the request (`f1`, `f2`, ...). `ms` gives the time of each stage: `decode`, `read` (every reading before the search), `solve`, `check` (every cell of the plan against the frame), `gate` (the check before the touch, on the planning frame or on the live frame), `gate_ahead` (in a plan: the check of a live frame, done on the planning frame for `same_pixels`), `text` (the wait for the text reading).
+
+## Another capture (work order 130)
+
+A spark, a heart or a hit effect hides an enemy HP bar for 0.1 to 0.4 s, and some enemy pictures move. Then the service cannot say `same` from this one picture, although nothing has changed. Or the checks of a live frame took too long. In such a case the service asks for another capture of the same screen, with a fixed number of tries. **Each capture is judged from zero, by the same rule.** The first picture that shows a new wave, a bar that ended or a bar that rose ends it.
+
+```
+"again": {"code": "bar_hidden", "phone": "...", "after_ms": 400, "try": 1, "of": 3}
+```
+
+| Code | What the service saw |
+|---|---|
+| `bar_hidden` | an enemy HP bar cannot be read, or only a piece of it, and it was readable before |
+| `picture_moves` | every bar is readable and none is higher, but the enemy picture changed too much for one look |
+| `board_moves` | (`result` only) the board is not still. It has no `try` and no `of`: 30 s after the move the service decides |
+| `too_old` | (`confirm` only) the checks ended more than 3.0 s after the ticket: a busy PC or a slow network. This says nothing about the game |
+
+| Call | How the service asks | What the app does |
+|---|---|---|
+| `result` | `settled: false` with `again_ms` and `again`; at most 3 tries for one move | wait `again_ms`, capture, send `result` again. This is the loop that the app has for a board that moves |
+| `plan`, auto-wave | `need` with `code` and `phone`: 3 captures, 400 ms apart, once for each plan | send the captures in one request, as for GO and END marks. The first one that shows every bar is the planning frame |
+| `confirm`, auto-wave | a refusal `wave_not_same` or `capture_too_old` with `refused.again: fresh_frame`, and `again` beside `refused`; at most 5 live frames for one plan | wait `after_ms`, ask for a new ticket, capture, confirm again. **An app that does not do this stops, as before** |
+
+After such a `confirm`, `auto.may_continue` is false: auto-wave is stopped. Only the next live frame of the SAME plan can open it again, when it passes every check. Another call, another fault of that frame or an old ticket leaves it stopped.
+
+There is no wish when another capture cannot help: the bar was hidden before the move too, a bar was full before and after the move, the board did not change, or the count of the coins stepped. A live frame from before its ticket gives no wish either: the capture is at fault.
 
 ## Calls
 
@@ -113,7 +140,7 @@ A refusal `text` that the tools wrote for the PC can name an option that the app
 
 `{session, device, frames | frame, flags?, wave_step?, exclude?}`
 
-- `frames`: 1 frame. For GO and END marks the answer can be `{"need": {"frames": 5, "gap_ms": 150}}`: send 5 captures of the same board in one request.
+- `frames`: 1 frame. For GO and END marks the answer can be `{"need": {"frames": 5, "gap_ms": 150}}`: send 5 captures of the same board in one request. In auto-wave `need` can have a `code`: see "Another capture".
 - `frame`: the ID of a frame that the service has, in place of a frame: the last settled result frame, or the last planning frame, for 180 s. No second upload is necessary.
 - `flags`: for this turn only (preview). `wave_step`: `step`, `mode`, `flags` and `icon_read` of `session/wave`, done before the plan. A `defender` is not permitted here.
 
@@ -164,14 +191,25 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 `{session, plan, touch, down_to_up_ms?, frames?}` with `touch`: `sent`, `not_sent` (no frame) or `uncertain`. Never send a move again.
 
 - `down_to_up_ms`: the time from DOWN to UP that the phone measured. Auto-wave goes on only when it is not shorter than the event list and not longer than the move time less 150 ms (the limit of `drag.py`). Without it, auto-wave stops.
-- Send a frame when the board stands still. The first answer is `settled: false` with `again_ms`: send another frame after that time. The screen is settled when two frames at least 1 s apart show the same board. After 30 s without that, the service decides with what it has.
+- Send a frame when the board stands still. The first answer is `settled: false` with `again_ms`: send another frame after that time. `settled: false` with `again_ms` always means: not judged yet. `again` names the reason ("Another capture"). The screen is settled when two frames at least 1 s apart show the same board. After 30 s without that, the service decides with what it has.
 - `board_changed` (preview and auto-wave): `true` when the board is not the one of the plan any more, `false` when it is the same or nothing was played, `null` while the screen moves or when the board cannot be read. After a `sent` move, `false` means: no proof that the game took the move. Look at the game.
 - `wave`: `same`, `changed` or `unknown`. `sub_wave` (the HP bars): `same`, `ended` or `unknown`. Both come from ONE function of the tools (`wave_change.judge`, work order 126): it reads every HP bar of every enemy (one bar or two; the upper one is the active one). `changed` needs every bar full and readable. `ended`: one enemy less, the upper bar of a two-bar enemy gone, a bar empty, or a bar full again. `unknown`: a bar that cannot be read on one of the two frames (never `same`), bars at other places, a bar that rose.
 - `auto.may_continue` is true only when the wave is `same`, the HP bars are `same`, the board changed, the touch was `sent`, its time was right and nothing was refused since the last wave step.
 - The text on the screen (team HP, a dialog, the end of the battle) takes seconds to read. When the pictures say `same`, this reading runs beside the next plan, and that plan is refused when the reading says stop. Otherwise the answer has it: `screen`, `battle_over`, `team_hp`. In the arena the answer always has it.
 - `signal` is the wave signal of `status.py` for this frame (`wave_changed=no wave_seen=1`; with `bar_changed=yes` and `sub_wave=ended` or `sub_wave=unknown` when the HP bars say so). In the arena, `read_defender` is true when the next move needs a read.
 
-An HP bar that was full before and after the move is `unknown`: a move without damage and a bar that ended with the next full bar behind it look the same.
+An HP bar that was full before and after the move is `unknown`: a move without damage and a bar that ended with the next full bar behind it look the same. This is not only a thought: an enemy with THREE bars is recorded (`gods-night/b`, m43), and the tools read the two lower ones only.
+
+**One better reading (work order 130).** The rule is the one of the tools (`wave_change.judge`). In a stage the service gives it the HP bars as the service reads them (`bar_ends.py`). A shield ring or a glow in front of a bar hides it from the reader of the tools for the whole wave, and an effect at one end makes them read a piece of the bar as a bar at another place. The service then reads the bar from its two gold ends. An edge of the fill that something hides, an end without its partner, or a third bar gives no reading. `enemy_hp` of a plan and of a result is this reading. With these bars the rule still needs the same enemy picture for `same`.
+
+The bars of the service never make `unknown` out of a `changed` of the tools. An enemy with three HP bars has no readable active bar (`?`): auto-wave does not play it.
+
+**No second reading decides (review 130).** `wave: same` is the answer of the rule, from its two witnesses: the HP bars and the enemy picture. Nothing else turns an `unknown` or a `changed` into `same`: not the digits of the chest and coin counts, and not the skill icon beside the enemy. The first version of this order let the digits decide, and a new enemy with a full bar passed as the old one between two captures without a move when the counts still showed the old digits. Now such a frame stops auto-wave, or the service asks for another capture, which is judged from zero.
+
+- The service still reads the digits of the two counts (`counter.py`), as a note only. When the rule does not say `same`, every HP bar is at its place and not higher, and the digits are the same, `actions.log` gets a line `a reading that decides nothing` with `counter` (the rule saw a step of a count: the scene behind the numbers moved) or `coins` (the enemy picture changed). After a session, look at the two frames of each line: this is the evidence that is needed before a count may ever decide.
+- A stop after a move has the code `count_scene` in the place of `count_stepped` when the digits are the same: the text for the phone does not say that an enemy died.
+
+In the arena the service has the bars of the tools, so its wave answer is theirs, because the run state of the tools opens the next move there. The `signal` of an answer with the text of the screen (a stop, the arena) is the line of `status.py`.
 
 ### `session/wave` and `session/stop`
 

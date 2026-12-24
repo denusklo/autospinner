@@ -1,6 +1,7 @@
 """Work order 120: the bridge through its HTTP interface. No recordings, no device, no adb: the frames are the fixtures of the tools (a gallery board, HP bars, two GO/END boards) on a grey
 picture. The planner, the gate (drag.execute_plan) and the wave rules are the real ones; only the text reading of the screen (turn.scan, OCR) is a stand-in, because no fixture has a HUD."""
 import contextlib
+import copy
 import http.client
 import io
 import itertools
@@ -21,12 +22,16 @@ import zlib
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import seam  # noqa: E402
+import bar_ends  # noqa: E402
+import clock as clocks  # noqa: E402
 import core  # noqa: E402
 import cv2  # noqa: E402
+import defender  # noqa: E402
 import drag  # noqa: E402
 import enemy  # noqa: E402
 import nodepool  # noqa: E402
 import numpy as np  # noqa: E402
+import phone_texts  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
 import rules  # noqa: E402
@@ -35,6 +40,7 @@ import status  # noqa: E402
 import touch_profile  # noqa: E402
 import turn  # noqa: E402
 import wave_change  # noqa: E402
+import wave_look  # noqa: E402
 
 FIX = seam.SCRIPTS / 'fixtures'
 PLAIN = cv2.imread(str(FIX / 'turn-plain.png'))
@@ -62,10 +68,34 @@ def raw(image, board=None):
     return cv2.cvtColor(image, cv2.COLOR_BGR2RGB).tobytes()
 
 
-def frame(board=PLAIN, bars='one_b5', art=45, arena=False):
-    """Raw bytes of a frame: BOARD, the HP bars of the fixture BARS (None: no bar), ART = the enemy picture, ARENA = the mark of the arena."""
+STROKES = dict(a=(0, 3, 0, 9), b=(0, 9, 6, 9), c=(7, 16, 6, 9), d=(13, 16, 0, 9), e=(7, 16, 0, 3), f=(0, 9, 0, 3), g=(6, 9, 0, 9), h=(0, 3, 3, 9))   # rows and columns of the strokes of a digit
+DIGITS = ('abcdef', 'hbc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg')
+
+
+def counts(out, chests, coins):
+    """The two counts of a stage drawn on the frame OUT: digits of straight strokes at the place, in the size and in the two colours of the real ones (no picture of a real number is in the repository)."""
+    for left, value, colour in ((41, chests, (235, 235, 235)), (101, coins, (40, 215, 250))):
+        for n, digit in enumerate(str(value)):
+            x = left + 13 * n
+            out[107:127, x - 2:x + 11] = 20
+            for stroke in DIGITS[int(digit)]:
+                top, bottom, first, last = STROKES[stroke]
+                out[109 + top:109 + bottom, x + first:x + last] = colour
+    return out
+
+
+def scene(out, shade):
+    """Another scene behind the two counts: the part of it that the wave signal of the tools compares, right of the numbers."""
+    out[100:135, 150:190] = shade
+    return out
+
+
+def frame(board=PLAIN, bars='one_b5', art=45, arena=False, count=None, sky=45):
+    """Raw bytes of a frame: BOARD, the HP bars of the fixture BARS (None: no bar), ART = the enemy picture, ARENA = the mark of the arena, COUNT = the chest and the coin count, SKY = the scene behind them."""
     out = np.full((1170, 540, 3), 45, np.uint8)
     out[150:420] = art
+    if count:
+        counts(scene(out, sky), *count)
     if bars:
         out[424:458, 88:456] = cv2.imread(str(FIX / 'wo117' / f'bars-{bars}.png'))
     if arena:
@@ -73,19 +103,40 @@ def frame(board=PLAIN, bars='one_b5', art=45, arena=False):
     return raw(out, board)
 
 
-def filled(percent, arena=False):
+def filled(percent, arena=False, **look):
     """A frame with one HP bar at PERCENT (the full bar of the fixture with its right part empty)."""
-    out = drag.raw_frame(frame(bars='one_a100', arena=arena)).copy()
+    out = drag.raw_frame(frame(bars='one_a100', arena=arena, **look)).copy()
     (x0, x1, _), = enemy.hp_bars(out)
     out[447:451, x0 + round((x1 - x0) * percent / 100):x1] = (12, 13, 12)
     return out
 
 
+def veil(frame, first=180, last=380, strength=0.35, colour=(255, 255, 255), rows=slice(420, 460)):
+    """FRAME with a translucent ring in front of the columns FIRST to LAST of the bars, as a shield effect draws it."""
+    out = frame.copy()
+    part = out[rows, first:last].astype(float)
+    out[rows, first:last] = (part * (1 - strength) + np.array(colour) * strength).round().astype(np.uint8)
+    return out
+
+
+def three_bars(**look):
+    """A frame with a crop of a recorded enemy that has three full HP bars (gods-night/b m43). The tools read the two lower ones."""
+    out = drag.raw_frame(frame(bars=None, **look)).copy()
+    out[408:458, 88:456] = cv2.imread(str(HERE / 'golden' / 'three-bars.png'))
+    return out
+
+
 class Http(unittest.TestCase):
+    """A service and an app that share a clock which only the test moves (work order 130, issue #84): how long the machine really takes changes no verdict. The real clock jumps by one hour at
+    each look here, so a rule of the service or of the tools that asks it fails these tests at once, and not only on a busy machine."""
     @classmethod
     def setUpClass(cls):
+        hours = itertools.count(10_000, 3600)
+        cls.jumps = patch.object(time, 'monotonic', lambda: float(next(hours)))
+        cls.jumps.start()
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.service = replay_client.Service(Path(cls.tmp.name), warm=False, speeds=dict(full=(FEW, None)))
+        cls.clock = clocks.Hand()
+        cls.service = replay_client.Service(Path(cls.tmp.name), warm=False, speeds=dict(full=(FEW, None)), clock=cls.clock)
         cls.service.bridge.seam.pool = nodepool.Pool()   # the node processes of the service, without the OCR engine
         cls.service.bridge.reader = object()
         cls.scan = patch.object(turn, 'scan', lambda *_: dict(SCREEN, **cls.screen))
@@ -97,6 +148,7 @@ class Http(unittest.TestCase):
         cls.scan.stop()
         cls.service.__exit__()
         cls.tmp.cleanup()
+        cls.jumps.stop()
 
     def setUp(self):
         type(self).screen = {}
@@ -112,9 +164,8 @@ class Http(unittest.TestCase):
         return self.bridge.session
 
     def auto(self, first=None):
-        """An auto-wave session (the icon of the fixture picture is said to be read)."""
-        self.app.start(mode='preview')
-        label = self.app.plan(first or raw(filled(80)))['enemy_icon']
+        """An auto-wave session (the icon of the fixture picture is said to be read: the label that a plan gives as `enemy_icon`)."""
+        label = defender.read(drag.raw_frame(first or raw(filled(80)))).label
         self.app.start(mode='auto-wave')
         self.app.post('session/wave', dict(step='same', icon_read=label))
 
@@ -126,16 +177,20 @@ class Http(unittest.TestCase):
         return plan['plan']
 
     def after(self, plan, picture):
-        """The two settled frames after a move; the clock of the second one is moved instead of a wait."""
+        """The two settled frames after a move, 1.5 s apart."""
         first = self.app.result(plan, picture)
         self.assertFalse(first['settled'], first)
-        self.earlier()
+        self.clock.forward(1.5)
         return self.app.result(plan, again(picture))
 
-    def earlier(self):
-        """The first frame after the move came 1.5 s earlier, on both clocks."""
-        when, board = self.session.move['seen']
-        self.session.move.update(seen=(when - 1.5, board), seen_stamp=self.session.move['seen_stamp'] - 1_500_000_000)
+    def judged(self, plan, picture):
+        """The last word about the screen PICTURE: a new capture of it as long as the service asks for one."""
+        answer, n = self.after(plan, picture), 2
+        while 'again_ms' in answer:
+            self.assertLess(n, 10, answer)
+            self.clock.forward(answer['again_ms'] / 1000)
+            answer, n = self.app.result(plan, again(picture, n)), n + 1
+        return answer
 
 
 class Transport(Http):
@@ -352,12 +407,11 @@ class Gate(Http):
         self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'old_frame', 'fresh_frame'))
 
     def test_a_stale_frame_by_the_clock_of_the_service(self):
-        """The real limit of drag.send_once with the time since the ticket: the ticket is made 3 s older."""
+        """The real limit of drag.send_once with the time since the ticket."""
         plan = self.start_plan()
 
         def late():
-            ticket, when = self.session.plan['ticket']
-            self.session.plan['ticket'] = ticket, when - 3.0
+            self.clock.forward(3.01)
             return frame()
         for _ in range(core.TRIES - 1):
             answer = self.app.confirm(plan, late)
@@ -365,6 +419,28 @@ class Gate(Http):
             self.assertRegex(answer['refused']['text'], 'exceeds 3.0 s')
         self.assertEqual(self.app.confirm(plan, late)['refused']['again'], 'new_plan')   # the fifth live frame is the last one
         self.assertEqual(self.app.confirm(plan, lambda: frame())['refused']['code'], 'plan_gone')
+
+    def test_the_limit_of_the_age(self):
+        """3.0 s, counted from the ticket to the end of the checks: the time that a check takes counts too."""
+        for before, during, go in ((2.9, 0.0, True), (3.01, 0.0, False), (0.5, 2.4, True), (0.5, 2.6, False)):
+            with self.subTest((before, during)):
+                plan, check = self.start_plan(), seam.special_cells.PreTouch.known_marks
+
+                def slow(pre, *a):
+                    self.clock.forward(during)   # noqa: B023  (called at once)
+                    return check(pre, *a)
+
+                def live():
+                    self.clock.forward(before)   # noqa: B023
+                    out = bytearray(frame())
+                    out[540 * 615 * 3] ^= 1      # a pixel that the check reads outside the board (gate_area.py): the whole check runs
+                    return bytes(out)
+                with patch.object(seam.special_cells.PreTouch, 'known_marks', slow):
+                    answer = self.app.confirm(plan, live)
+                self.assertEqual((answer['go'], (answer.get('refused') or {}).get('code')), (go, None if go else 'capture_too_old'), answer)
+                if go:
+                    self.assertEqual(answer['age_ms'], round((before + during) * 1000))
+                    self.assertLessEqual(answer['touch_within_ms'] + answer['age_ms'], 3000)   # rounded down: never more than the limit
 
     def test_a_late_frame_does_not_end_the_plan(self):
         plan = self.start_plan()
@@ -380,16 +456,21 @@ class Gate(Http):
         self.assertEqual(self.app.post('confirm', dict(body, ticket=ticket), [frame()])['refused']['code'], 'ticket')
 
     def test_the_ticket_keeps_the_settle_time(self):
-        plan = self.start_plan()
-        self.session.plan['received'] = time.monotonic() - 0.5
-        began = time.monotonic()
-        self.app.post('ticket', dict(plan=plan))
-        self.assertGreaterEqual(time.monotonic() - began, 0.25)
+        for passed, waits in ((0.0, 0.8), (0.5, 0.3), (0.8, 0.0), (5.0, 0.0)):
+            plan = self.start_plan()
+            self.clock.forward(passed)
+            before = self.clock.slept
+            self.app.post('ticket', dict(plan=plan))
+            self.assertAlmostEqual(self.clock.slept - before, waits)
 
     def test_a_plan_expires(self):
-        plan = self.start_plan()
-        self.session.plan['call']['expires'] -= 200
-        self.assertEqual(self.app.confirm(plan, lambda: frame())['refused']['code'], 'plan_expired')
+        """180 s from the planning frame, less the time that drag.py keeps for the start of the touch stream."""
+        last = drag.ATTEMPT_SECONDS - drag.HEADER_TIMEOUT
+        for passed, go in ((last - 0.1, True), (last + 0.1, False), (drag.ATTEMPT_SECONDS + 1, False)):
+            plan = self.start_plan()
+            self.clock.forward(passed)
+            answer = self.app.confirm(plan, lambda: frame())
+            self.assertEqual((answer['go'], (answer.get('refused') or {}).get('code')), (go, None if go else 'plan_expired'), passed)
 
     def test_go_and_end_marks(self):
         board = lambda name: cv2.imread(str(seam.ROOT / 'phone/tools/fixtures/goend-108' / f'{name}.png'))   # noqa: E731
@@ -431,11 +512,15 @@ class Gate(Http):
         self.assertEqual(self.app.plan(raw(filled(80)), exclude=[plan])['refused']['code'], 'preview_only')
 
     def test_the_two_speeds(self):
-        with patch.dict(self.bridge.speeds, core.SPEEDS):   # what server.py starts: `full` gives the solver no search option, as spin.sh
+        job = nodepool._job
+
+        def few(cmd, args, data):   # the solver gets a fixed number of states in the place of its seconds: the plan is the same on a busy machine
+            return job(cmd, [a for a in args if not a.startswith('--search-ms=')] + list(FEW) if '--spin-frame' in args else args, data)
+        with patch.dict(self.bridge.speeds, core.SPEEDS), patch.object(nodepool, '_job', few):   # what server.py starts: `full` gives the solver no search option, as spin.sh
             for fields, ran, wanted in (({}, 'full', []), (dict(speed='fast'), 'fast', ['--search-ms=2000'])):
                 self.assertEqual(self.app.start(flags={'--first-combos': '3+'}, **fields), None)
-                search = self.app.plan(frame())['search']
-                self.assertEqual((search['speed'], search['ran'], search['cut_by_time'], search['limit_ms']), (ran, ran, False, 2000 if wanted else 8000), search)
+                search = self.app.plan(frame())['search']   # `cut_by_time` compares the seconds of the real search: test_a_search_that_its_time_ended has it
+                self.assertEqual((search['speed'], search['ran'], search['limit_ms']), (ran, ran, 2000 if wanted else 8000), search)
                 self.assertEqual([o for o in self.bridge.seam.pool.last_search if o.startswith('--search')], wanted)
         with self.assertRaisesRegex(ValueError, '^400 '):
             self.app.start(speed='slow')
@@ -458,10 +543,9 @@ class Gate(Http):
     def test_a_kept_frame_has_an_age_limit(self):
         self.app.start(flags={'--first-combos': '3+'})
         name = self.app.plan(frame())['frame_ids'][0]
-        shots, when = self.session.kept[name]
-        self.session.kept[name] = shots, when - 120
+        self.clock.forward(120)
         self.assertIn('plan', self.app.plan(frame=name))
-        self.session.kept[name] = shots, when - 181
+        self.clock.forward(61)
         self.assertEqual(self.app.plan(frame=name)['refused']['code'], 'frame_gone')
 
     def test_the_run_folder_can_be_replayed_and_has_no_token(self):
@@ -477,6 +561,46 @@ class Gate(Http):
                 self.assertNotIn(self.service.token.encode(), path.read_bytes(), path.name)
         with self.assertRaisesRegex(ValueError, '^400 '):
             self.app.plan(frame())   # the session has ended
+
+
+class SlowMachine(Http):
+    """Work order 130 (issue #84): Gate.test_another_plan_for_the_same_board failed once at 83 percent load: its real checks took longer than the 3.0 s of the real clock."""
+
+    def slow(self, seconds):
+        """Each search of the solver takes SECONDS on the clock of the service."""
+        real = nodepool.Pool._once
+
+        def once(pool, cmd, data, timeout, take):
+            if take:
+                self.clock.forward(seconds)
+            return real(pool, cmd, data, timeout, take)
+        return patch.object(nodepool.Pool, '_once', once)
+
+    def test_another_plan_for_the_same_board(self):
+        began = self.clock.now
+        with self.slow(20):
+            Gate.test_another_plan_for_the_same_board(self)
+        self.assertGreaterEqual(self.clock.now - began, 80)   # four searches
+
+    def test_the_time_of_the_searches_counts_for_the_planning_frame(self):
+        """The other side: with a slower solver the frame of the first plan is too old for a fourth one (180 s), however fast the test ran."""
+        self.app.start(flags={'--first-combos': '3+'})
+        with self.slow(61):
+            plans = [self.app.plan(frame())]
+            for _ in range(2):
+                plans.append(self.app.plan(frame=plans[0]['frame_ids'][0], exclude=[p['plan'] for p in plans]))
+                self.assertIn('plan', plans[-1], plans[-1])
+            self.assertEqual(self.app.plan(frame=plans[0]['frame_ids'][0], exclude=[p['plan'] for p in plans])['refused']['code'], 'frame_gone')
+
+    def test_the_service_that_runs_has_the_steady_clock(self):
+        """server.py names no clock, so its Bridge has the real one; and a rule cannot ask another one (test_clock.py reads the source)."""
+        with patch.object(seam.Seam, 'install', lambda s: s), patch.object(nodepool, 'Pool'):
+            bridge = core.Bridge(self.tmp.name, warm=False)
+        self.assertIsInstance(bridge.clock, clocks.Steady)
+        self.assertIs(bridge.seam.service_clock, bridge.clock)
+        self.assertIsNot(clocks.Steady.monotonic, time.monotonic)   # the clock of this test class jumps
+        a, b = bridge.clock.monotonic(), bridge.clock.monotonic()
+        self.assertTrue(0 <= b - a < 60)
 
 
 class Answers(Http):
@@ -533,7 +657,7 @@ class AutoWave(Http):
     def played(self, after):
         self.auto()
         plan = self.go(raw(filled(80)), raw(filled(80)))
-        return plan, self.after(plan, after)
+        return plan, self.judged(plan, after)
 
     def test_same_wave_and_a_lower_bar_go_on_with_the_result_frame(self):
         plan, answer = self.played(after := raw(filled(60), other_board()))
@@ -572,7 +696,7 @@ class AutoWave(Http):
         def played(before, after, **look):
             self.auto()
             plan = self.go(frame(bars=before), frame(bars=before))
-            return self.after(plan, frame(other_board(), bars=after, **look))
+            return self.judged(plan, frame(other_board(), bars=after, **look))
         answer = played('two_a81', 'two_a40')
         self.assertEqual((answer['wave'], answer['sub_wave'], answer['enemy_hp'], answer['auto']['may_continue']), ('same', 'same', '40%+100%', True), answer)
         answer = played('two_a11', 'one_a100')
@@ -581,7 +705,7 @@ class AutoWave(Http):
         answer = played('two_a81', 'two_a40', art=200)   # an effect round the boss: the lower bar is full, the old signal said `changed`
         self.assertEqual((answer['wave'], answer['sub_wave']), ('unknown', 'same'), answer)
         self.assertIn('a bar is damaged', answer['auto']['reason'])
-        for hidden in ('video_a', 'glow_right'):
+        for hidden in (None, 'glow_right'):   # no bar on the frame; two bars at other places behind a glow
             answer = played('two_a81', hidden)
             self.assertEqual(answer['sub_wave'], 'unknown', answer)
             self.assertFalse(answer['auto']['may_continue'])
@@ -607,7 +731,8 @@ class AutoWave(Http):
 
     def test_the_first_plan_needs_a_bar_that_can_be_read(self):
         self.auto()
-        self.assertEqual(self.app.plan(frame(bars=None))['refused']['code'], 'enemy_bar_unreadable')
+        self.assertEqual(self.app.plan(frame(bars=None))['need']['code'], 'bar_hidden')
+        self.assertEqual(self.app.plan(*(frame(bars=None) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
 
     def test_any_refusal_stops(self):
         self.auto()
@@ -660,7 +785,7 @@ class AutoWave(Http):
         self.auto()
         plan = self.go(raw(filled(80)), raw(filled(80)))
         self.app.result(plan, raw(filled(60), other_board()), touch='uncertain')
-        self.earlier()
+        self.clock.forward(1.5)
         self.assertIn('not sure', self.app.result(plan, raw(filled(60), other_board()), touch='uncertain')['auto']['reason'])
 
     def test_the_measured_time_of_the_move(self):
@@ -681,6 +806,348 @@ class AutoWave(Http):
             with self.assertRaisesRegex(ValueError, '^500 '):
                 self.app.confirm(plan, lambda: raw(filled(80)))
         self.assertEqual(self.app.plan(raw(filled(80)))['refused']['code'], 'auto_stopped')
+
+
+class Looks(Http):
+    """Work order 130 (issue #82): what stopped auto-wave although the enemy was the same. Another capture where something hides the enemy, with a bound; the HP bars behind a shield ring; and every
+    real change still stops. Review 130 round 1: no second reading (the digits of the counts, the skill icon) makes `the same wave` out of another answer of the rule."""
+
+    def shot(self, percent, board=PLAIN, **look):
+        return raw(filled(percent, **look), board)
+
+    def move(self, before=80, **look):
+        """An auto-wave session in which one move was sent."""
+        first = self.shot(before, **look)
+        self.auto(first)
+        return self.go(self.shot(before, **look), self.shot(before, **look))
+
+    def hidden(self, board=None):
+        return frame(other_board() if board is None else board, bars=None)
+
+    def log(self):
+        return (self.session.folder / 'actions.log').read_text(encoding='utf-8')
+
+    # ---- result
+    def test_a_bar_that_is_hidden_on_one_capture(self):
+        plan = self.move()
+        answer = self.after(plan, self.hidden())
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer['board_changed'], answer['again_ms']), (False, 'unknown', 'unknown', None, 400), answer)
+        self.assertEqual({k: answer['again'][k] for k in ('code', 'after_ms', 'try', 'of')}, dict(code='bar_hidden', after_ms=400, of=3, **{'try': 1}))
+        self.assertEqual((answer['auto']['may_continue'], answer['auto']['code'], answer['auto']['phone']), (False, 'bar_hidden', answer['again']['phone']))
+        self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'result_missing')   # the move is not judged: no plan
+        plan = self.move()
+        self.after(plan, self.hidden())
+        self.clock.forward(0.4)
+        answer = self.app.result(plan, self.shot(60, other_board()))
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer['auto']), (True, 'same', 'same', dict(may_continue=True, reason=None)), answer)
+        self.assertIn('looks again (1): bar_hidden', self.log())
+        self.assertIn('plan', self.app.plan(frame=answer['frame_ids'][-1]))
+
+    def test_three_more_captures_and_no_more(self):
+        plan, seen = self.move(), []
+        answer = self.after(plan, self.hidden())
+        while 'again' in answer:
+            seen.append((answer['again']['try'], answer['again']['of']))
+            self.clock.forward(0.4)
+            answer = self.app.result(plan, self.hidden())
+        self.assertEqual(seen, [(1, 3), (2, 3), (3, 3)])
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer['auto']['code']), (True, 'unknown', 'unknown', 'bar_unreadable'), answer)
+        self.assertEqual(self.app.plan(self.shot(60, other_board()))['refused']['code'], 'auto_stopped')
+
+    def test_a_real_change_behind_a_hidden_capture_still_stops(self):
+        for after, wave, sub, code in ((lambda: frame(other_board(), bars='one_a100', art=200), 'changed', 'ended', 'wave_changed'), (lambda: self.shot(99, other_board()), 'same', 'ended', 'bar_ended'),
+                                       (lambda: self.shot(80, other_board(), art=200), 'unknown', 'same', 'picture_moved')):
+            with self.subTest(code):
+                plan = self.move()
+                self.assertEqual(self.after(plan, self.hidden())['again']['code'], 'bar_hidden')
+                for _ in range(4):   # an enemy picture that moves is looked at again too
+                    self.clock.forward(0.4)
+                    answer = self.app.result(plan, after())
+                    if 'again' not in answer:
+                        break
+                self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue'], answer['auto']['code']), (wave, sub, False, code), answer)
+
+    def test_a_board_that_moves_between_two_captures_starts_the_settling_again(self):
+        plan = self.move()
+        self.assertEqual(self.after(plan, self.hidden())['again']['try'], 1)
+        self.clock.forward(0.4)
+        answer = self.app.result(plan, self.shot(60, other_board(2)))   # the enemy turned some runes: readable, but the board is not still
+        self.assertEqual((answer['settled'], answer['again']), (False, dict(code='board_moves', phone=wave_look.AGAIN['board_moves'][2], after_ms=1050)), answer)
+        self.clock.forward(1.05)
+        answer = self.app.result(plan, self.hidden(other_board(2)))
+        self.assertEqual(answer['again']['try'], 2)   # the number of tries goes on
+        self.clock.forward(0.4)
+        self.assertTrue(self.app.result(plan, self.shot(60, other_board(2)))['auto']['may_continue'])
+
+    def test_no_look_that_cannot_help(self):
+        self.app.start()   # preview: the bar was hidden before the move too, so nothing that comes later can be compared with it
+        plan = self.go(self.hidden(PLAIN), self.hidden(PLAIN))
+        answer = self.after(plan, self.shot(60, other_board()))
+        self.assertEqual((answer['settled'], answer['sub_wave'], answer.get('again')), (True, 'unknown', None), answer)
+        plan = self.move()   # the board did not change: no proof that the move was played, whatever the enemy shows
+        answer = self.after(plan, self.hidden(PLAIN))
+        self.assertEqual((answer['settled'], answer['board_changed'], answer.get('again')), (True, False, None), answer)
+        plan = self.move(100)   # a full bar before and after the move: a move without damage and the next bar look the same on every capture
+        answer = self.after(plan, self.shot(100, other_board()))
+        self.assertEqual((answer.get('again'), answer['sub_wave'], answer['auto']['code']), (None, 'unknown', 'no_damage'), answer)
+        plan = self.move()   # 30 s after the move the service decides with what it has
+        self.assertFalse(self.app.result(plan, self.hidden())['settled'])
+        self.clock.forward(31)
+        answer = self.app.result(plan, self.hidden())
+        self.assertEqual((answer['settled'], answer.get('again')), (True, None), answer)
+
+    def test_one_of_two_bars_is_hidden(self):
+        """A heart in front of one enemy reads as `one enemy less` (preset-run/s4/b x3): the captures that follow decide."""
+        def two(first, second):
+            out = drag.raw_frame(frame(bars=None)).copy()
+            bar = cv2.imread(str(FIX / 'wo117' / 'bars-one_a100.png'))
+            x0, x1, _ = enemy.hp_bars(filled(100))[0]
+            for left, percent in ((60, first), (300, second)):
+                if percent is None:
+                    continue
+                piece = np.hstack([bar[:, :x0 - 88 + 60], bar[:, x1 - 88 - 60:]])   # the two ends of the real bar with 120 columns between them
+                piece[23:27, x0 - 88 + round(120 * percent / 100):x0 - 88 + 120] = (12, 13, 12)
+                out[424:458, left - 40:left - 40 + piece.shape[1]] = piece
+            return out
+        self.assertEqual([p for _, _, p in enemy.hp_bars(two(50, 80))], [50, 80])
+        for after, wanted in ((two(50, 60), 'same'), (two(None, 60), 'ended')):
+            self.auto(raw(two(50, 80)))
+            plan = self.go(raw(two(50, 80)), raw(two(50, 80)))
+            answer = self.after(plan, raw(two(None, 60), other_board()))
+            self.assertEqual(answer['again']['code'], 'bar_hidden', answer)
+            while 'again' in answer:
+                self.clock.forward(0.4)
+                answer = self.app.result(plan, raw(after, other_board()))
+            self.assertEqual((answer['sub_wave'], answer['auto']['may_continue']), (wanted, wanted == 'same'), answer)
+
+    # ---- plan
+    def test_the_first_capture_that_shows_the_bar_is_the_planning_frame(self):
+        self.auto()
+        need = self.app.plan(self.hidden(PLAIN))
+        self.assertEqual((need['need']['frames'], need['need']['gap_ms'], need['need']['code'], need['auto']['may_continue']), (3, 400, 'bar_hidden', True), need)
+        self.assertEqual(need['need']['phone'], wave_look.AGAIN['bar_hidden'][2])
+        plan = self.app.plan(self.hidden(PLAIN), self.shot(80), self.hidden(PLAIN))
+        self.assertIn('plan', plan, plan)
+        self.assertEqual(plan['enemy_hp'], '80%')
+        newest = max(shot.stamp for shot in next(iter(self.session.kept.values()))[0])
+        self.assertEqual(self.session.plan['stamp'], newest)   # the live frame must be younger than the newest of the three
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: self.shot(80))['go'])
+
+    def test_one_round_of_captures_for_each_plan(self):
+        self.auto()
+        self.assertIn('need', self.app.plan(self.hidden(PLAIN)))
+        self.assertEqual(self.app.plan(self.hidden(PLAIN))['refused']['code'], 'enemy_bar_unreadable')   # an app that sends one frame again and again gets no second round
+        self.auto()
+        self.assertIn('need', self.app.plan(self.hidden(PLAIN)))
+        self.assertIn('plan', self.app.plan(self.shot(80)))
+        self.assertIn('need', self.app.plan(self.hidden(PLAIN)))   # the next plan has its own round
+
+    def test_another_enemy_among_the_captures_is_refused(self):
+        self.auto()
+        plan = self.go(self.shot(80), self.shot(80))
+        self.assertTrue(self.after(plan, self.shot(60, other_board()))['auto']['may_continue'])
+        self.assertIn('need', self.app.plan(self.hidden()))
+        answer = self.app.plan(self.hidden(), frame(other_board(), bars='one_a100', art=200), self.shot(60, other_board()))   # the last one would pass by itself
+        self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('wave_not_same', False), answer)
+
+    # ---- confirm
+    def test_another_live_frame_when_the_enemy_is_hidden(self):
+        self.auto()
+        plan = self.app.plan(self.shot(80))['plan']
+        answer = self.app.confirm(plan, lambda: self.hidden(PLAIN))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again']), (False, 'wave_not_same', 'fresh_frame'), answer)
+        self.assertEqual({k: answer['again'][k] for k in ('code', 'after_ms', 'try', 'of')}, dict(code='bar_hidden', after_ms=400, of=core.TRIES, **{'try': 1}))
+        self.assertFalse(answer['auto']['may_continue'])
+        answer = self.app.confirm(plan, lambda: self.shot(80))
+        self.assertTrue(answer['go'], answer)
+        answer = self.after(plan, self.shot(60, other_board()))
+        self.assertEqual(answer['auto'], dict(may_continue=True, reason=None), answer)
+
+    def test_only_the_next_live_frame_of_the_same_plan_opens_auto_again(self):
+        self.auto()
+        old = self.app.plan(self.shot(80))['plan']
+        self.app.confirm(old, lambda: self.hidden(PLAIN))
+        self.assertEqual(self.app.plan(self.shot(80))['refused']['code'], 'auto_stopped')   # every other way is closed, as after each refusal
+        self.assertEqual(self.app.confirm(old, lambda: self.shot(80))['refused']['code'], 'plan_gone')
+        for wrong in (dict(device=dict(replay_client.DEVICE, awake=False)), dict(ticket='0' * 16)):   # the live frame that was asked for has another fault: auto stays closed
+            self.auto()
+            plan = self.app.plan(self.shot(80))['plan']
+            self.app.confirm(plan, lambda: self.hidden(PLAIN))
+            answer = self.app.confirm(plan, lambda: self.shot(80), **wrong)
+            self.assertEqual((answer['go'], answer.get('again')), (False, None), answer)
+            self.assertIn(self.app.confirm(plan, lambda: self.shot(80))['refused']['code'], ('auto_stopped', 'plan_gone'))
+        self.auto()   # another call is refused between the two live frames
+        plan = self.app.plan(self.shot(80))['plan']
+        self.assertIn('again', self.app.confirm(plan, lambda: self.hidden(PLAIN)))
+        self.assertEqual(self.app.result('0' * 16, self.shot(60, other_board()))['refused']['code'], 'plan_gone')
+        self.assertEqual(self.app.confirm(plan, lambda: self.shot(80))['refused']['code'], 'auto_stopped')
+
+    def test_five_live_frames_and_no_more(self):
+        self.auto()
+        plan = self.app.plan(self.shot(80))['plan']
+        for n in range(1, core.TRIES):
+            self.assertEqual(self.app.confirm(plan, lambda: self.hidden(PLAIN))['again']['try'], n)
+        answer = self.app.confirm(plan, lambda: self.hidden(PLAIN))
+        self.assertEqual((answer['refused']['again'], answer.get('again'), answer['auto']['may_continue']), ('new_plan', None, False), answer)
+        self.assertEqual(self.app.confirm(plan, lambda: self.shot(80))['refused']['code'], 'plan_gone')
+
+    def test_a_live_frame_with_another_enemy_ends_the_plan(self):
+        for live in (lambda: frame(bars='one_a100', art=200), lambda: self.shot(95)):
+            self.auto()
+            plan = self.app.plan(self.shot(80))['plan']
+            answer = self.app.confirm(plan, live)
+            self.assertEqual((answer['refused']['code'], answer['refused']['again'], answer.get('again')), ('wave_not_same', 'look', None), answer)
+            self.assertEqual(self.app.confirm(plan, lambda: self.shot(80))['refused']['code'], 'plan_gone')
+
+    def test_the_age_rule_holds_for_every_live_frame(self):
+        """A live frame that is more than 3.0 s old when its checks end gets no GO, also in the place of a hidden one. The delay of the PC says nothing about the game: the next live frame, with its own
+        ticket, may still open auto-wave. A picture from before its ticket is another thing: something is wrong with the capture, and auto-wave stops."""
+        def late():
+            self.clock.forward(3.01)
+            return self.shot(80)
+        self.auto()
+        plan = self.app.plan(self.shot(80))['plan']
+        self.app.confirm(plan, lambda: self.hidden(PLAIN))
+        answer = self.app.confirm(plan, late)
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again'], answer['auto']['may_continue']), (False, 'capture_too_old', 'fresh_frame', False), answer)
+        self.assertEqual({k: answer['again'][k] for k in ('code', 'after_ms', 'try', 'of')}, dict(code='too_old', after_ms=400, of=core.TRIES, **{'try': 2}))
+        self.assertEqual(self.app.confirm(plan, lambda: self.hidden(PLAIN))['again']['code'], 'bar_hidden')   # the checks start from zero
+        answer = self.app.confirm(plan, lambda: self.shot(80))
+        self.assertEqual((answer['go'], answer['age_ms']), (True, 0), answer)
+        for wrong in (dict(captured_ms_ago=5000), {}):   # older than its ticket by the phone, or by its time stamp
+            self.auto()
+            plan, old = self.app.plan(self.shot(80))['plan'], replay_client.taken(self.shot(80), self.clock.stamp())
+            self.clock.forward(0.9)
+            answer = self.app.confirm(plan, lambda: self.shot(80) if wrong else old, **wrong)   # noqa: B023
+            self.assertEqual((answer['refused']['code'], answer.get('again')), ('capture_too_old', None), answer)
+            self.assertEqual(self.app.confirm(plan, lambda: self.shot(80))['refused']['code'], 'auto_stopped')
+
+    # ---- the better readings
+    def test_an_enemy_behind_a_shield_ring(self):
+        """117 of 793 recorded moves had no readable bar before the touch, most of them because a translucent ring stands in front of it for the whole wave: auto-wave never played such an enemy."""
+        ring = lambda percent, board=PLAIN, **look: raw(veil(filled(percent, **look)), board)   # noqa: E731
+        self.assertIsNone(enemy.hp_text(veil(filled(80))))
+        self.auto(ring(80))
+        plan = self.app.plan(ring(80))
+        self.assertEqual(plan['enemy_hp'], '80%')
+        self.assertTrue(self.app.confirm(plan['plan'], lambda: ring(80))['go'])
+        answer = self.after(plan['plan'], ring(60, other_board()))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['enemy_hp'], answer['auto']), ('same', 'same', '60%', dict(may_continue=True, reason=None)), answer)
+        self.assertIn('plan', self.app.plan(frame=answer['frame_ids'][-1]))
+        for after, wave, code in ((ring(100, other_board()), 'same', 'bar_ended'), (ring(100, other_board(), art=200), 'changed', 'wave_changed'), (ring(0, other_board()), 'same', 'bar_ended'), (ring(95, other_board()), 'same', 'bar_ended')):
+            with self.subTest((wave, code)):
+                self.auto(ring(80))
+                plan = self.go(ring(80), ring(80))
+                answer = self.after(plan, after)
+                self.assertEqual((answer['wave'], answer['auto']['may_continue'], answer['auto']['code']), (wave, False, code), answer)
+        self.app.start(mode='auto-wave')   # the arena: the tools must read the bar too, because their run state opens the next move
+        self.app.read(raw(veil(filled(80, arena=True))))
+        self.assertEqual(self.app.plan(raw(veil(filled(80, arena=True))))['need']['code'], 'bar_hidden')
+
+    def test_a_new_enemy_with_three_bars_is_a_change(self):
+        """gods-night/b m42: the tools see two full bars and another enemy, and the service cannot read the third bar. That takes nothing away: the wave changed, and no plan comes before the wave step.
+        In auto-wave the service does not play such an enemy: nobody sees the active bar end."""
+        three = lambda board=None: raw(three_bars(art=200), other_board() if board is None else board)   # noqa: E731
+        self.app.start()   # preview
+        answer = self.after(self.go(self.shot(100), self.shot(100)), three())
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer.get('again')), (True, 'changed', 'unknown', None), answer)
+        self.assertEqual(self.app.plan(three())['refused']['code'], 'wave_step')
+        self.auto(three(PLAIN))
+        self.assertEqual(self.app.plan(three(PLAIN))['need']['code'], 'bar_hidden')
+        self.assertEqual(self.app.plan(*(three(PLAIN) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
+
+    # ---- review 130 round 1 (High): no second reading decides
+    def test_another_enemy_with_the_same_counts_gets_no_go(self):
+        """The High row of review 130. The planning frame shows an enemy with a full bar; the live frame shows ANOTHER enemy with a full bar at the same place (a kill without a move of the service),
+        and the two counts still show the old digits. Round 1 took the same digits as the proof of the same wave: GO, and auto-wave played on. Now the answer is the one of the rule, with any digits."""
+        look = dict(count=(1, 250))
+        for live in (dict(art=200, **look), dict(art=200, count=(1, 375)), dict(art=200)):   # the old digits; the digits of the next wave; no counts (the two controls of the review)
+            with self.subTest(live):
+                self.auto(self.shot(100, **look))
+                plan = self.app.plan(self.shot(100, **look))['plan']
+                answer = self.app.confirm(plan, lambda: self.shot(100, **live))   # noqa: B023
+                self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', 'look', None, False), answer)
+                self.assertIn('wave yes: the same bar places, every bar full and another enemy picture', answer['refused']['text'])
+                self.assertEqual(self.app.confirm(plan, lambda: self.shot(100, **look))['refused']['code'], 'plan_gone')   # no second live frame opens it
+                self.assertIsNone(self.session.move)   # no move is open: the result with the new enemy at 60 percent, which round 1 called `same` with `may_continue`, has nothing to judge
+                self.assertEqual(self.app.result(plan, self.shot(60, other_board(), **live))['refused']['code'], 'plan_gone')
+                self.assertEqual(self.app.plan(self.shot(100, **look))['refused']['code'], 'auto_stopped')
+        self.assertNotIn('a reading that decides nothing', self.log())   # a `yes` of the rule has no note
+        self.auto(self.shot(100, **look))   # the control: the same enemy
+        self.assertTrue(self.app.confirm(self.app.plan(self.shot(100, **look))['plan'], lambda: self.shot(100, **look))['go'])
+
+    def test_another_enemy_on_the_next_planning_frame(self):
+        """The same between a result and the next plan (the other caller of the rule without a move): the frame after the move against the next planning frame."""
+        look = dict(count=(1, 250))
+        for percent, wave in ((60, 'unsure'), (100, 'yes')):   # the row `not rated` of the review: another picture behind the same damaged bar (round 1: a plan); and a full bar behind another picture
+            with self.subTest(percent):
+                plan = self.move(80, **look)
+                self.assertTrue(self.after(plan, self.shot(60, other_board(), **look))['auto']['may_continue'])
+                answer = self.app.plan(self.shot(percent, other_board(), art=200, **look))
+                if 'need' in answer:   # a picture that moved is looked at again, once: three more captures of the same enemy change nothing
+                    self.assertEqual((percent, answer['need']['code']), (60, 'picture_moves'), answer)
+                    answer = self.app.plan(*(self.shot(percent, other_board(), art=200, **look) for _ in range(3)))
+                self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('wave_not_same', False), answer)
+                self.assertIn(f'wave {wave}: ', answer['refused']['text'])
+                self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
+
+    def test_the_scene_behind_the_counts_stops(self):
+        """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the rule says `the chest or coin counter stepped`. Round 1 let the digits decide (the same
+        digits: the same wave). They decide nothing now: auto-wave stops, with a text that does not say that an enemy died, and the log keeps what the digits said."""
+        still, moved = dict(count=(1, 250), sky=45), dict(count=(1, 250), sky=230)
+        one, two = (filled(80, **look) for look in (still, moved))
+        self.assertEqual(wave_change.judge_frames(one, two, moved=False).code, 'counter')
+        self.auto(raw(one))
+        plan = self.app.plan(raw(one))['plan']
+        answer = self.app.confirm(plan, lambda: raw(two))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', None, False), answer)
+        self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
+        self.assertIn('bridge | a reading that decides nothing: `counter`', self.log())
+        plan = self.move(80, **still)
+        answer = self.after(plan, self.shot(60, other_board(), **moved))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer.get('again')), ('unknown', 'same', None), answer)
+        self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
+        self.assertIn('a reading that decides nothing: `counter`', self.log())
+        self.assertEqual(self.app.plan(self.shot(60, other_board(), **still))['refused']['code'], 'auto_stopped')
+
+    def test_a_real_step_of_a_count_stops(self):
+        """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
+        for count in ((1, 375), (2, 250), (1, 251)):
+            with self.subTest(count):
+                plan = self.move(80, count=(1, 250))
+                answer = self.after(plan, self.shot(60, other_board(), count=count, sky=230))
+                self.assertEqual((answer['wave'], answer['auto']['may_continue'], answer['auto']['code'], answer.get('again')), ('unknown', False, 'count_stepped', None), answer)
+                self.auto(self.shot(80, count=(1, 250)))
+                plan = self.app.plan(self.shot(80, count=(1, 250)))['plan']
+                self.assertEqual(self.app.confirm(plan, lambda: self.shot(80, count=count, sky=230))['refused']['code'], 'wave_not_same')   # noqa: B023
+
+    def test_a_moving_picture_with_the_same_counts_stops(self):
+        """Plates that turn, a glow, a frozen enemy: the picture is another one, the bar is lower at its place and the digits of the counts are the same. Round 1 went on by the digits. Now the service
+        looks again (three more captures), and stops when the picture stays another one."""
+        look = dict(count=(1, 250))
+        for after, note in ((dict(art=200, **look), True), (dict(art=200, count=(1, 375)), False), (dict(art=200), False)):   # the same digits; an enemy died; no count is there
+            with self.subTest(after):
+                plan = self.move(80, **look)
+                answer = self.after(plan, self.shot(60, other_board(), **after))
+                self.assertEqual({k: answer['again'][k] for k in ('code', 'try', 'of')}, dict(code='picture_moves', of=3, **{'try': 1}), answer)
+                answer = self.judged(plan, self.shot(60, other_board(), **after))
+                self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue'], answer['auto']['code']), ('unknown', 'same', False, 'picture_moved'), answer)
+                self.assertEqual('a reading that decides nothing: `coins`' in self.log(), note)
+                self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
+        plan = self.move(80, **look)   # a bar that is full again ends a sub-wave, whatever the counts say
+        answer = self.judged(plan, self.shot(100, other_board(), art=200, **look))
+        self.assertEqual((answer['auto']['may_continue'], answer['sub_wave']), (False, 'ended'), answer)
+
+    def test_a_picture_that_is_back_on_the_next_capture(self):
+        """The way on for a picture that moves: the next capture is judged from zero, by the rule. With the picture of before the touch on it, the rule itself says `the same wave`."""
+        look = dict(count=(1, 250))
+        plan = self.move(80, **look)
+        self.assertEqual(self.after(plan, self.shot(60, other_board(), art=200, **look))['again']['code'], 'picture_moves')
+        self.clock.forward(0.4)
+        answer = self.app.result(plan, self.shot(60, other_board(), **look))
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer['auto']), (True, 'same', 'same', dict(may_continue=True, reason=None)), answer)
+        self.assertIn('looks again (1): picture_moves', self.log())
+        self.assertNotIn('a reading that decides nothing', self.log())   # the note belongs to the answer that was given
 
 
 class Preview(Http):
@@ -713,8 +1180,7 @@ class OldFrames(Http):
         plan, live = self.start_plan(), frame()
 
         def late():
-            ticket, when = self.session.plan['ticket']
-            self.session.plan['ticket'] = ticket, when - 3.2
+            self.clock.forward(3.2)
             return live
         self.assertEqual(self.app.confirm(plan, late)['refused']['code'], 'capture_too_old')
         answer = self.app.confirm(plan, lambda: live)
@@ -737,7 +1203,7 @@ class OldFrames(Http):
         plan = self.go(raw(filled(80)), raw(filled(80)))
         after = raw(filled(60), other_board())
         self.assertFalse(self.app.result(plan, after)['settled'])
-        self.earlier()
+        self.clock.forward(1.5)
         answer = self.app.result(plan, after)
         self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('old_frame', False))
         answer = self.app.result(plan, again(after))   # a real second capture is judged, and auto-wave stays stopped until the step of the user
@@ -889,6 +1355,21 @@ class Arena(Http):
         self.app.read(self.shot(100))
         self.assertEqual(self.code(self.app.plan(self.other())), 'wave_not_same')   # another enemy than the one that was read
 
+    def test_the_skill_icon_is_no_witness_in_auto_wave(self):
+        """Review 130 (the decision of the commander): round 1 took a known and equal skill icon as the proof of the same defender when the picture of the live frame had moved by a share between the
+        two limits. No second reading decides now: the live frame is refused with any icon, the service asks for another one, and the picture of the planning frame gets the GO."""
+        moved = drag.raw_frame(self.shot(100)).copy()
+        moved[150:212] = 230   # 3 of the 14 rows of the enemy picture
+        self.assertEqual(wave_change.judge_frames(drag.raw_frame(self.shot(100)), moved, arena=True, moved=False).code, 'between')
+        self.begin(mode='auto-wave')
+        self.app.read(self.shot(100))
+        plan = self.app.plan(self.shot(100))['plan']
+        with patch.object(wave_change, 'icon_of', return_value='shock'):
+            answer = self.app.confirm(plan, lambda: raw(moved))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['again']['code'], answer['auto']['may_continue']), (False, 'wave_not_same', 'picture_moves', False), answer)
+        self.assertIn('between the idle limit', answer['refused']['text'])
+        self.assertTrue(self.app.confirm(plan, lambda: self.shot(100))['go'])
+
     def test_the_text_of_the_screen_decides_as_in_status(self):
         """The pictures say `same`; the text says dialog, banner or result. The state of the run folder and the next plan are those of the tools."""
         for screen, why in ((dict(dialog=['ok']), 'a move was sent and no frame after it was judged'), (dict(transition=True), 'the move before ended with'), (dict(result=True), 'ended on its result screen')):
@@ -935,6 +1416,17 @@ class Arena(Http):
                 self.assertIn(f' screen={seam.screen_state(picture, data)} ', line)
 
 
+def once(real):
+    """REAL(frame, ...) that reads each frame object only once: for a test that compares every pair of a few frames."""
+    known = {}
+
+    def read(frame, *a):
+        if (id(frame), *a) not in known:
+            known[(id(frame), *a)] = real(frame, *a)
+        return copy.deepcopy(known[(id(frame), *a)])
+    return read
+
+
 class Rules(unittest.TestCase):
     def test_the_flags_are_those_of_spin_sh(self):
         text = (seam.SCRIPTS / 'spin.sh').read_text(encoding='utf-8')
@@ -974,22 +1466,30 @@ class Rules(unittest.TestCase):
     def test_the_service_and_the_tools_have_one_rule(self):
         """Work order 126: the HP-bar answer of the service is the one of the wave signal of the tools, for the same two frames."""
         names = ('two_a81', 'two_a40', 'two_a11', 'one_a100', 'one_b5', 'one_c100', 'video_a', 'glow_left', 'glow_right', 'alone_pair', None)
-        shots = {name: drag.raw_frame(frame(bars=name)) for name in names}
+        shots = {**{name: drag.raw_frame(frame(bars=name)) for name in names}, 'three': three_bars(), 'other': three_bars(art=200), 'one': filled(100, art=200)}
+        names = (*names, 'three', 'other', 'one')
+        for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'read')):
+            self.enterContext(patch.object(module, name, once(getattr(module, name))))
         for before in names:
             for after in names:
                 for moved in (True, False):
                     verdict = wave_change.judge_frames(shots[before], shots[after], moved=moved)
-                    self.assertEqual((verdict.sub_wave, verdict.sub_reason), rules.sub_wave(rules.bars(shots[before]), rules.bars(shots[after]), moved=moved), (before, after, moved))
+                    tools = lambda name: rules.bars(shots[name], arena=True)   # noqa: E731  the reading of the tools alone
+                    self.assertEqual((verdict.sub_wave, verdict.sub_reason), rules.sub_wave(tools(before), tools(after), moved=moved), (before, after, moved))
+                    own = wave_look.judge_frames(shots[before], shots[after], moved=moved)   # work order 130: the same answer wherever the tools can read every bar
+                    self.assertFalse(verdict.changed == 'yes' and own.changed == 'unsure', (before, after, moved))   # only a proof of the same wave replaces `another wave`
+                    if not any(name in ('video_a', 'glow_left', 'glow_right', 'three', 'other') for name in (before, after)):
+                        self.assertEqual((own.changed, own.sub_wave, own.sub_reason), (verdict.changed, verdict.sub_wave, verdict.sub_reason), (before, after, moved))
         self.assertIs(rules.sub_wave.__globals__['wave_change'], wave_change)
-        source = (Path(core.__file__)).read_text(encoding='utf-8')
-        self.assertNotIn('rules.sub_wave(', source)   # core.py reads Verdict.sub_wave of wave_change.judge_frames and wave_change.update
-        self.assertEqual(source.count('verdict.sub_wave, verdict.sub_reason'), 3)
+        for module in (core, wave_look):
+            self.assertNotIn('rules.sub_wave(', Path(module.__file__).read_text(encoding='utf-8'))   # they read Verdict.sub_wave of wave_change
 
     def test_the_bars_of_real_pictures(self):
         read = lambda name: rules.bars(drag.raw_frame(frame(bars=name)))   # noqa: E731
         self.assertEqual([(b['upper'], b['lower']) for b in read('two_a40')], [(40, 100)])
         self.assertEqual([(b['upper'], b['lower']) for b in read('one_b5')], [(None, 5)])
-        self.assertFalse(rules.readable(read('video_a')))
+        self.assertEqual([(b['upper'], b['lower']) for b in read('video_a')], [(81, 100)])   # the tools say `?`: the two ends of each bar (bar_ends.py) say more
+        self.assertFalse(rules.readable(rules.bars(drag.raw_frame(frame(bars='video_a')), arena=True)))
         self.assertEqual(rules.sub_wave(read('two_a81'), read('two_a40'))[0], 'same')
         self.assertEqual(rules.sub_wave(read('two_a11'), read('one_a100'))[0], 'ended')
 

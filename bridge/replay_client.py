@@ -29,6 +29,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import seam  # noqa: E402  (the import path of the tools)
+import clock as clocks  # noqa: E402
 import frames as frame_heads  # noqa: E402
 import replay_session  # noqa: E402
 
@@ -48,18 +49,19 @@ class Taken(bytes):
     stamp = None
 
 
-def taken(data, stamp=None):
+def taken(data, stamp):
     out = Taken(data)
-    out.stamp = stamp or getattr(data, 'stamp', None) or time.perf_counter_ns()
+    out.stamp = stamp
     return out
 
 
 class App:
     """What the phone app does: one connection that stays open, frames after one line of JSON. STAMPS: each frame has the time stamp of its capture and its format; without them (a bare size) the service takes no frame for a plan. PACK: a frame is sent as the difference to the
-    newest frame of the same size that the service has (or packed alone)."""
+    newest frame of the same size that the service has (or packed alone). CLOCK: the steady clock of the phone (clock.py): the time stamps and the age of a picture come from it."""
 
-    def __init__(self, port, token, host='127.0.0.1', stamps=True, pack=False):
+    def __init__(self, port, token, host='127.0.0.1', stamps=True, pack=False, clock=None):
         self.http, self.token, self.session, self.touch_ms = http.client.HTTPConnection(host, port, timeout=120), token, None, 0
+        self.clock = clock or clocks.Steady()
         self.stamps, self.pack, self.sent, self.wire = stamps, pack, {}, 0   # sent: ID -> bytes of the frames that the service can have; wire: bytes of the last request
 
     def _entry(self, frame):
@@ -67,7 +69,7 @@ class App:
         if not self.stamps:
             return len(frame), frame
         kind = {540 * 1170 * 3: 'recorder', 16 + 1080 * 2340 * 4: 'screencap'}.get(len(frame), 'png')
-        entry, data = dict(stamp=taken(frame).stamp, format=kind), frame
+        entry, data = dict(stamp=getattr(frame, 'stamp', None) or self.clock.stamp(), format=kind), frame
         if self.pack and kind != 'png':
             base = next((name for name in reversed(self.sent) if len(self.sent[name]) == len(frame)), None)
             data = frame_heads.pack(frame, self.sent.get(base))
@@ -112,10 +114,10 @@ class App:
         ticket = self.post('ticket', dict(plan=plan))
         if 'refused' in ticket:
             return ticket
-        began, stamp = time.monotonic(), time.perf_counter_ns()
+        began, stamp = self.clock.monotonic(), self.clock.stamp()
         frame = capture()
         frame = taken(frame, getattr(frame, 'stamp', None) or stamp) if self.stamps else frame
-        answer = self.post('confirm', dict(dict(plan=plan, ticket=ticket['ticket'], device=DEVICE, captured_ms_ago=round((time.monotonic() - began) * 1000)), **fields), [frame])
+        answer = self.post('confirm', dict(dict(plan=plan, ticket=ticket['ticket'], device=DEVICE, captured_ms_ago=round((self.clock.monotonic() - began) * 1000)), **fields), [frame])
         self.touch_ms = answer['touch']['ms'] + 40 if answer.get('go') else 0   # the drags over USB took about 45 ms more than their list
         return answer
 
@@ -124,7 +126,7 @@ class App:
 
 
 class Service:
-    """A service in this process, on a free port of 127.0.0.1, with its run folders in RUNS."""
+    """A service in this process, on a free port of 127.0.0.1, with its run folders in RUNS. With clock=clock.Hand() the service and its apps share a clock that the caller moves."""
 
     def __init__(self, runs, **options):
         import core
@@ -135,7 +137,7 @@ class Service:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def app(self, **options):
-        return App(self.server.server_port, self.token, **options)
+        return App(self.server.server_port, self.token, **dict(dict(clock=self.bridge.clock), **options))
 
     def __enter__(self):
         return self
@@ -206,7 +208,7 @@ def from_zero(bridge, live):
     raw = seam.decode(live)[0]
     said = []
     for call in (plan['call'], {k: v for k, v in plan['call'].items() if k != 'kept'}):
-        verdict, text = bridge.seam.execute(call, raw, time.monotonic(), time.time_ns(), run=bridge.session.folder / 'early')
+        verdict, text = bridge.seam.execute(call, raw, bridge.clock.monotonic(), time.time_ns(), run=bridge.session.folder / 'early')
         said.append((verdict, None if verdict == 'go' else text))
     return said[0] == said[1] or (said[1][1] or '').startswith('GuardRefusal: Capture age')   # from zero the check of the planning frame is in the age
 
@@ -340,7 +342,7 @@ def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4
                 print(f'{run}/{t.name}: no GO: {(go.get("refused") or go)}')
                 continue
             app.result(plan['plan'], image.read_bytes())
-            time.sleep(1.05)
+            app.clock.sleep(1.05)
             said = app.result(plan['plan'], another(image.read_bytes()))
             truth = 'the name has no wave' if not named else 'same wave' if following == wave else f'next move is in wave {following}'
             rows.append((said['wave'], said['sub_wave'], truth))
@@ -508,7 +510,7 @@ def waves(service, app, battles):
                         row['why_by_hand'] = None if go.get('go') else ((go or answer).get('refused') or dict(code='no live frame or 5 frames wanted'))['code']
                         if not go.get('go'):
                             plan, app.touch_ms = 'by-hand', 1000
-                            s.plan, s.move = None, dict(id=plan, name=t.name, frame=ref, bars=rules.bars(ref), gate=s.folder / f'drag-gate-{n}.raw', rows=(), path=(), at=time.monotonic(), seen=None,
+                            s.plan, s.move = None, dict(id=plan, name=t.name, frame=ref, bars=rules.bars(ref, True), gate=s.folder / f'drag-gate-{n}.raw', rows=(), path=(), at=service.bridge.clock.monotonic(), seen=None, looks=0,
                                                         plan=dict(touch=dict(ms=1000), limit_ms=4850), arena=True)
                             wave_change.mark_touch(s.folder)
                         image = folder / f'{t.name}.png'

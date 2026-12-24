@@ -14,16 +14,28 @@
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:usesCleartextTraffic="true">
 
+        <!-- Not resizeable (work order 129, round 2): the settings screen is the root of the task, and Android 10 takes from the ROOT if a task can go into a split screen or a
+             free-form window. With the test screen alone marked, Android 10 showed the test screen as a smaller picture with the numbers of a whole screen (emulator). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="false"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The test screen of the root helper (work order 129): not exported, no intent filter. Only the key of the settings screen opens it (test/Trial.kt, `Ways`).
+             Not resizeable, as the settings screen below it in the task: no split screen and no free-form window by the rules of Android 10. The Android skin of a phone can
+             show it in a floating window all the same, so the screen itself asks before each play if it is the whole screen (test/Whole.kt). -->
+        <activity
+            android:name=".test.TestActivity"
+            android:exported="false"
+            android:resizeableActivity="false"
+            android:screenOrientation="portrait" />
 
         <service
             android:name=".OverlayService"

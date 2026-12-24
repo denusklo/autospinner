@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -15,10 +16,19 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import dev.autospinner.client.session.PhoneClock
+import dev.autospinner.client.test.KeyTap
+import dev.autospinner.client.test.TestActivity
+import dev.autospinner.client.test.TestLog
+import dev.autospinner.client.test.Ways
+import dev.autospinner.client.test.WindowReader
 import dev.autospinner.client.ui.Form
 import dev.autospinner.client.ui.Health
+import dev.autospinner.client.ui.KeyRefused
 import dev.autospinner.client.ui.Root
 import dev.autospinner.client.ui.Store
+import java.io.File
+import java.io.IOException
 import kotlin.concurrent.thread
 
 /** The settings screen, and the start and the end of the overlay. */
@@ -35,6 +45,8 @@ class MainActivity : Activity() {
     private lateinit var permission: TextView
     private lateinit var said: TextView
     private lateinit var overlay: Button
+    private lateinit var test: Button
+    private lateinit var testTap: () -> KeyTap?
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +66,8 @@ class MainActivity : Activity() {
         permission = label("")
         button("Overlay permission") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         overlay = button("") { if (OverlayService.running) stopOverlay() else startOverlay() }
+        test = button("") { openTest() }
+        testTap = WindowReader.taps(test)
         said = TextView(this).apply { setPadding(40, 24, 40, 24); minLines = 2; setTextColor(Color.YELLOW) } // above the page: the keyboard never hides it
         setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(said); addView(ScrollView(context).apply { addView(page) }) })
     }
@@ -61,6 +75,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         permission.text = "Overlay permission: " + if (Settings.canDrawOverlays(this)) "given" else "missing"
+        Ways.app.lapse()
         name(OverlayService.running)
     }
 
@@ -82,7 +97,36 @@ class MainActivity : Activity() {
         return null
     }
 
+    /**
+     * The test screen of the root helper (`test/TestActivity`): only from this key, never while the overlay runs, and only when THIS screen is the whole screen and the tap on the key came at
+     * the place where the key is drawn (`test/Whole.kt`). In a floating window or a split screen the key opens nothing.
+     */
+    private fun openTest() {
+        val tap = testTap() // taken one time and before each judgement: the log has it also when another sign says no first
+        if (!Settings.canDrawOverlays(this)) return refused(getString(R.string.no_permission), tap)
+        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(tap))?.let { return refused(it, tap) }
+        startActivity(Intent(this, TestActivity::class.java))
+    }
+
+    /** The key opened nothing: the first reason on the screen, and one line with EVERY sign in the private log of the test screen (`files/test-screen.log`) and in logcat. Android is read again for the line. */
+    private fun refused(why: String, tap: KeyTap?) {
+        said.text = why
+        val looks = try {
+            WindowReader.looks(this)
+        } catch (_: Throwable) {
+            null
+        }
+        val line = "settings: " + KeyRefused.line(why, Settings.canDrawOverlays(this), OverlayService.running, looks, tap)
+        Log.i("autospinner", line)
+        try {
+            KeyRefused.write(File(filesDir, TestLog.NAME), "${PhoneClock.now()} $line")
+        } catch (_: IOException) {
+            // logcat has the line
+        }
+    }
+
     private fun startOverlay() {
+        Ways.app.whyNoOverlay()?.let { return said.setText(it) } // never while the test screen is open
         val form = valid() ?: return
         if (!Settings.canDrawOverlays(this)) return said.setText(R.string.no_permission)
         Store(this).write(form)
@@ -101,6 +145,8 @@ class MainActivity : Activity() {
         overlay.text = if (running) "Close overlay" else "Start overlay"
         fast.isEnabled = !running // they belong to the overlay that runs: close it to change them
         noTouch.isEnabled = !running
+        test.isEnabled = !running
+        test.text = if (running) "Test screen: close the overlay first" else "Test screen of the root helper (no game, no PC)"
         if (running) Store(this).read().let { fast.isChecked = it.fast; noTouch.isChecked = it.noTouch }
     }
 

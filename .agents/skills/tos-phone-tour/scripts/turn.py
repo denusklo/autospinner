@@ -270,8 +270,14 @@ def scan(frame, reader):
         data['buttons'] = list(dict.fromkeys(data['buttons'] + veto['buttons']))
     words = tuple(map(screen.normalize,('確定', '取消', '是否', '繼續', '復活', '關閉', '離開', '確認', '重試',
                                         'LEVEL UP', '獲得召喚師', '領取')))
-    data['dialog'] = [t for text,s,_,_ in veto_rows if s >= .75 for t in [screen.normalize(text)]
+    # Work order 133: on the free custom stage (召喚師自設關卡) the key 離開預覽 stands at the top left of the battle screen, and OCR reads 離開 there (36 of 55 recorded frames were a `dialog`). The
+    # label of that key is no dialog word: the picture of the key at its place says it, never the text alone. Every other label counts as before, also the same words at another place.
+    key = screen.preview_key(frame)
+    data['dialog'] = [t for text,s,x,y in veto_rows if s >= .75 and not (key and screen.preview_label(text,x,y)) for t in [screen.normalize(text)]
                       if any(w in t for w in words) or t in ('ok','yes','no','confirm','cancel','retry')]
+    # A dim key: the game takes no move (a skill dialog, a popup, the choice of a skill, the dissolve). `busy` is never a battle screen (hud_state, status.screen_state), whatever OCR reads.
+    # The choice of a skill has a stop of its own with a better text (selection_prompt.py), so it is named here.
+    data['preview'] = None if key is None else 'ready' if key == 'lit' else 'prompt' if selection_prompt.read(frame).state else 'busy'
     # Battle itself is sufficient for refusal. OCR punctuation and digits are not reliable.
     data['transition'] = any('battle' in screen.normalize(t) for t,_,_,_ in veto_rows)
     # OCR reads the first characters of the title 戰鬥結算 badly (b3res: `門結算` at .77), so only `結算` (settlement) is required.
@@ -295,6 +301,10 @@ def no_selection_prompt(frame, refusal=Stop):
     if why: raise refusal(why)
 
 
+PREVIEW_BUSY = ('preview_busy: the key 離開預覽 of the free stage is dim: the game takes no move now (a dialog or popup without a button text, the banner of a wave, or a move that still plays). '
+                'Look at the screen; capture again when the key is bright')   # work order 133
+
+
 def require_hp_floor(hp, floor):
     if 100 * hp[0] < floor * hp[1]: raise Stop('low_team_hp')
 
@@ -311,6 +321,8 @@ def hud_state(data, a, *, defer_floor=False):
         raise Stop('wave_transition')
     if result:
         return 'finished'
+    if data.get('preview') == 'busy':
+        raise Stop(PREVIEW_BUSY)
     if not data['hp'] or data['hp'][0] > data['hp'][1]:
         raise Stop('unknown_team_hp')
     if not defer_floor: require_hp_floor(data['hp'],a.min_hp_percent)

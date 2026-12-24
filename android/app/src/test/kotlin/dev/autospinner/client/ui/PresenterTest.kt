@@ -2,6 +2,7 @@ package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Cell
 import dev.autospinner.client.net.Plan
+import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
@@ -24,8 +25,9 @@ class PresenterTest {
     private val route = listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(0, 1), Cell(0, 0))
     private val plan = Plan("p1", 2, "f1", route, emptyList(), 5, 7, emptyList(), null, null, null)
 
-    private fun view(phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false) =
-        View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null)
+    private fun view(
+        phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -40,13 +42,18 @@ class PresenterTest {
     }
 
     @Test
+    fun `the bar of the overlay has its six keys in each phase - only the test screen has a bar without keys`() {
+        for (phase in Phase.entries) assertEquals("$phase", 6, bar(view(phase)).keys.size) // `BarView` hides the row of the keys for a bar that has none
+    }
+
+    @Test
     fun `each tap is one that the state machine takes in this phase, and Go names the plan on the screen`() {
         for (phase in Phase.entries) for (key in bar(view(phase)).keys) key.tap?.let { assertTrue("${key.label} in $phase", it.button in phase.buttons) }
         val keys = bar(view(Phase.READY)).keys.associateBy { it.label }
         assertEquals("p1", (keys["Go"]!!.tap as Tap.Go).plan)
         assertEquals("p1", (keys["Re-plan"]!!.tap as Tap.Replan).plan)
         assertTrue((keys["Next wave"]!!.tap as Tap.Wave).step.let { it.next && it.iconRead == null && it.defender == null })
-        assertNull("the user read no icon", (keys["Auto"]!!.tap as Tap.Auto).iconRead)
+        assertEquals("the tap on Auto carries nothing: it cannot say a word about the enemy", Tap.Auto, keys["Auto"]!!.tap)
         val start = bar(view(Phase.OFF)).keys[0].tap as Tap.Start
         assertEquals("fast", start.settings.speed)
     }
@@ -61,6 +68,59 @@ class PresenterTest {
             for (i in keys.indices) if (asking[i].label in setOf("Yes", "No")) assertFalse("$phase", keys[i].label in setOf("Plan", "Auto", "Next wave", "Start"))
         }
         assertEquals(listOf(Phase.ASKING), Phase.entries.filter { p -> bar(view(p)).keys.any { it.tap == Tap.Yes } })
+    }
+
+    private val noRule = WaveStep(next = false, iconRead = "unknown")
+    private val rule = WaveStep(next = false, flags = mapOf("--total-combos" to "5+"))
+    private val textRead = WaveStep(next = false, defender = "unlisted")
+
+    @Test
+    fun `Enemy read - alive only while the app has an answer and the machine takes the tap, in the place of the switch for the speed`() {
+        for (phase in Phase.entries) for (read in listOf(null, noRule, rule, textRead)) {
+            val bar = bar(view(phase, read = read))
+            if (read != null && phase in setOf(Phase.IDLE, Phase.READY)) {
+                assertEquals(listOf("Enemy read", Tap.Enemy), listOf(bar.enemy!!.label, bar.enemy!!.tap))
+                assertFalse("the switch is dead then: it loses nothing", bar.speedFree)
+            } else assertNull("$phase", bar.enemy)
+            assertEquals("the six keys keep their places", 6, bar.keys.size)
+            assertTrue(bar.keys.none { it.tap == Tap.Enemy })
+            if (phase != Phase.ASKING) assertEquals("$phase", alive(view(phase)), alive(view(phase, read = read)))
+        }
+    }
+
+    @Test
+    fun `the question about the enemy - its keys say the answer, and a second tap on the place of Enemy read answers nothing`() {
+        for ((read, word) in listOf(noRule to "No rule", rule to "Use rule", textRead to "No rule")) {
+            val bar = bar(view(Phase.ASKING, "Look at the game. $word: I read the enemy text", look = true, read = read))
+            assertEquals(listOf(word, "Back", "Stop"), bar.keys.filter { it.tap != null }.map { it.label })
+            assertEquals(listOf(Tap.Yes, Tap.No), listOf(bar.keys[1].tap, bar.keys[2].tap)) // the places of Yes and No in each question
+            assertNull(bar.enemy)
+            assertEquals(listOf(Tone.LOOK, "W2 | Look at the game. $word: I read the enemy text"), listOf(bar.tone, bar.status))
+        }
+        assertEquals("the usual questions", listOf("Yes", "No", "Stop"), alive(view(Phase.ASKING)))
+    }
+
+    @Test
+    fun `an enemy with a rule that the app cannot answer - the status line says it, and there is no key`() {
+        val short = "The enemy has a rule that the settings do not cover. Read it."
+        assertEquals("W2 | Look at the game. $short ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = rule)).status)
+        // review 132, Low: the PC only cannot name the icon, and the answer of the app is "No rule". The bar does not say "has a rule" then
+        assertEquals("W2 | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = noRule)).status)
+        assertEquals("W2 | Look at the game. New enemy: read its text, close the dialog, then confirm the read. ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "read_defender", look = true, read = textRead)).status)
+        val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
+        assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
+        assertNull(shut.enemy)
+        assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
+    }
+
+    @Test
+    fun `the word about the enemy is gone - the status line says it in front of each text, one line for a refusal with a short text and for a text of the app`() {
+        val gone = "Enemy read is gone: read the enemy again."
+        assertEquals(gone, Presenter.UNREAD)
+        assertEquals("W2 | $gone The enemy may be another one. Look at the game.", bar(view(Phase.IDLE, "the enemy is not surely ...", "wave_not_same", look = true, dropped = true)).status)
+        assertEquals("W2 | Look at the game. $gone Auto stopped: the enemy HP bar is ended", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is ended", look = true, dropped = true)).status)
+        assertEquals("W2 | $gone The wave has changed. x", bar(view(Phase.CHANGED, "The wave has changed. x", dropped = true)).status)
+        assertFalse(gone in bar(view(Phase.IDLE, "Auto stopped: x", look = true)).status)
     }
 
     @Test

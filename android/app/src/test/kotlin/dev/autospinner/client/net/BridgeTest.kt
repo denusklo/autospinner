@@ -2,6 +2,7 @@ package dev.autospinner.client.net
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -102,7 +103,7 @@ class BridgeTest {
 
     @Test
     fun `every recorded answer is read`() {
-        val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena")
+        val names = listOf("preview", "auto", "auto_bar_ended", "auto_bar_unreadable", "auto_board_same", "auto_text", "auto_refused", "board_changed", "too_old", "not_sent", "uncertain", "full_bar", "no_alternative", "marks", "arena", "enemy_read", "enemy_offer", "enemy_stop_icon", "enemy_text", "enemy_text_icon")
         for (row in names.flatMap(::recorded)) {
             val a = row.fields
             if (a.has("refused")) continue
@@ -123,6 +124,9 @@ class BridgeTest {
             "session/stop" to (Limits(900, session = 100) to { it.stop() }), "plan" to (Limits(900, plan = 100) to { it.plan(listOf(frame())) }), "ticket" to (Limits(900, ticket = 100) to { it.ticket("p") }),
             "confirm" to (Limits(900, confirm = 100) to ::confirm), "result" to (Limits(900, result = 100) to { it.result("p", "sent", 1, frame()) }),
         )
+        // With a picture the limit is 1 s, and 1 s has 20 polls of Stop at most. The limit for a wave step without a picture is hours here: with that one the polls end the call.
+        var polls = 0
+        assertEquals("timeout", fault(Act.Silence, limits = Limits(900, session = 20_000_000, read = 100)) { it.wave(WaveStep(false, defender = "unlisted"), "preview", frame()) { ++polls > 100 } }.code)
         for ((name, c) in calls) {
             val f = fault(Act.Silence, limits = c.first, call = c.second)
             assertEquals(name, listOf(Fault.Kind.LOST, "timeout", "The PC does not answer ($name)"), listOf(f.kind, f.code, f.text))
@@ -133,6 +137,7 @@ class BridgeTest {
     fun `the time-outs are those of the design`() {
         val l = Limits()
         assertEquals(listOf(1_000, 5_000, 40_000, 2_500, 10_000), listOf(l.connect, l.session, l.plan, l.confirm, l.result))
+        assertEquals("the read of the arena: the service reads the text of the screen first", 15_000, l.read)
     }
 
     @Test
@@ -210,6 +215,43 @@ class BridgeTest {
         val f = fault(Act.Answer(200, row.answer)) { it.plan(listOf(frame())) }
         assertTrue(f.text, f.text.startsWith("In the app: close the dialog of the enemy, then make the wave step") && "settled battle screen. read_defender" in f.text && f.text.length == 300)
         assertEquals("x".repeat(299) + "…", fault(Act.Answer(400, "{\"error\":\"${"x".repeat(400)}\"}")) { it.stop() }.text)
+    }
+
+    @Test
+    fun `what the service does not know about the enemy - its words of today, in the refusal and in the warning of a plan`() {
+        fun said(scene: String) = recorded(scene).filter { it.call == "plan" }.map { row ->
+            val f = FakeService { _, _ -> Act.Answer(200, row.answer) }.use { service -> runCatching { service.bridge().plan(listOf(frame())) } }
+            f.fold({ it.first!!.enemy }, { (it as Fault).enemy })
+        }.map { e -> e?.let { it.label to it.rule } }
+        val unnamed = "unknown" to emptyMap<String, String>()
+        assertEquals(listOf(unnamed, null, unnamed), said("enemy_read"))
+        assertEquals(listOf("combo_floor:5" to mapOf("--total-combos" to "5+"), null, "combo_floor:5" to mapOf("--total-combos" to "5+")), said("enemy_offer"))
+        assertEquals(List(2) { "time_cut+combo_floor:6@side" to mapOf("--total-combos" to "6+") }, said("enemy_stop_icon"))
+        assertEquals("the arena: no label, the text must be read", listOf(null to emptyMap<String, String>(), null, null to emptyMap(), null), said("enemy_text"))
+        assertEquals("a refusal for another reason asks nothing, and the plan after the step back to preview asks again", listOf(null, unnamed), said("auto_text").takeLast(2))
+    }
+
+    @Test
+    fun `other words about the enemy are no offer`() {
+        val good = "the enemy icon reads `clear_all:w+combo_floor:6@side` (its rule: --clear-all=w --total-combos=6+) and the flags of this wave do not cover it: read the enemy text and set the flags"
+        Answers.icon(good)!!.let { assertEquals("clear_all:w+combo_floor:6@side" to mapOf("--clear-all" to "w", "--total-combos" to "6+"), it.label to it.rule) }
+        for ((old, new) in listOf(
+            "the enemy icon reads" to "The enemy icon reads", "the enemy" to "x the enemy", "`clear_all" to "clear_all", "do not cover it" to "cover it", "--clear-all=w" to "--clear-all", "--clear-all=w" to "clear-all=w",
+            "--clear-all=w" to "--clear-all=w=f", "--clear-all=w" to "--total-combos=5+", "(its rule: " to "(its rules: ",
+        )) assertNull("$old > $new", Answers.icon(good.replace(old, new)))
+        assertNull(Answers.enemy("auto_stopped", good))
+        // the text for the screen is cut, with its part for the app first: the offer comes from the whole text
+        val long = "$good. ${"y".repeat(300)} In the app: look"
+        val f = fault(Act.Answer(200, """{"refused":{"code":"enemy_rule","text":"$long","cells":[],"again":"look"},"auto":null}""")) { it.plan(listOf(frame())) }
+        assertTrue(f.text, f.text.startsWith("In the app: look the enemy icon reads") && f.text.length == 300)
+        assertEquals("clear_all:w+combo_floor:6@side", f.enemy!!.label)
+    }
+
+    @Test
+    fun `the answer of a wave step has the rules of the wave`() {
+        val row = recorded("enemy_offer").first { it.call == "session/wave" }
+        FakeService { _, _ -> Act.Answer(200, row.answer) }.use { assertEquals(mapOf("--total-combos" to "5+"), it.bridge().wave(WaveStep(false), "preview", null).flags) }
+        for ((old, new) in listOf("\"flags\": {" to "\"x\": {", "\"5+\"" to "5", "{\"--total-combos\": \"5+\"}" to "null")) assertEquals(new, "broken_answer", fault(Act.Answer(200, row.replace(old, new).answer)) { it.wave(WaveStep(false), "preview", null) }.code)
     }
 
     @Test

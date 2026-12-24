@@ -4,12 +4,12 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import clock as clocks  # noqa: E402
 import gate_area  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
@@ -30,7 +30,8 @@ class Recorded(unittest.TestCase):
         review = Path(os.environ.get('TOS_REVIEW') or SHOTS.parent / 'datasets' / 'review')
         cls.before, known_states.REVIEW = known_states.REVIEW, review
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.service = replay_client.Service(Path(cls.tmp.name), speeds=dict(full=(('--search-ms=0', f'--search-states={replay_session.WORK_STATES}'), None)))
+        cls.clock = clocks.Hand()   # the service and the app: it stands still until a test moves it
+        cls.service = replay_client.Service(Path(cls.tmp.name), clock=cls.clock, speeds=dict(full=(('--search-ms=0', f'--search-states={replay_session.WORK_STATES}'), None)))
         cls.cases = {c[0]: c for c in replay_client.cases()}
 
     @classmethod
@@ -118,8 +119,7 @@ class Recorded(unittest.TestCase):
         self.assertTrue(self.app.confirm(plan['plan'], lambda: (folder / turn.gate['id']).read_bytes())['go'])
         after = (folder / f'{turn.name}.png').read_bytes()
         self.assertFalse(self.app.result(plan['plan'], after)['settled'])
-        time.sleep(1.05)
-        self.service.bridge.session.move['at'] -= 40   # the animation of a result screen never settles: the service then decides after 30 s
+        self.clock.forward(40)   # the animation of a result screen never settles: the service then decides after 30 s
         return self.app.result(plan['plan'], another(after))
 
     def test_the_arena_days_ask_for_a_read_where_spin_sh_asks(self):

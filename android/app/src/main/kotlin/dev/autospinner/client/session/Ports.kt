@@ -62,7 +62,7 @@ fun interface Screen {
     fun show(view: View)
 }
 
-enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, YES, NO, STOP, END }
+enum class Button { START, PLAN, GO, REPLAN, AUTO, WAVE, ENEMY, YES, NO, STOP, END }
 
 /** What the user taps. A tap that belongs to a plan names it, so a late tap never counts for a newer plan. */
 sealed class Tap(val button: Button) {
@@ -71,11 +71,20 @@ sealed class Tap(val button: Button) {
     class Go(val plan: String) : Tap(Button.GO)
     class Replan(val plan: String) : Tap(Button.REPLAN)
 
-    /** Starts auto for this wave. In [Phase.UNSURE], or when the mode of the service is not known, it asks "Still wave N?" first, and [Yes] starts it. [iconRead]: the label of the enemy icon, when the user has read it. */
-    class Auto(val iconRead: String? = null) : Tap(Button.AUTO)
+    /**
+     * Starts auto for this wave. In [Phase.UNSURE], or when the mode of the service is not known, it asks "Still wave N?" first, and [Yes] starts it. It carries nothing: this tap is the word of the user
+     * for the wave, never for the enemy. What he read about the enemy he says with [Enemy].
+     */
+    object Auto : Tap(Button.AUTO)
 
-    /** Asks for a wave step; [Yes] does it. Only a real tap of the user on the question may send [Yes]. */
+    /** Asks for a wave step; [Yes] does it. Only a real tap of the user on the question may send [Yes]. A step that names an icon (`iconRead`) is dropped: [Enemy] is the one way to say "no rule". */
     class Wave(val step: dev.autospinner.client.net.WaveStep) : Tap(Button.WAVE)
+
+    /**
+     * "Enemy read": the user looked at the enemy, and he can answer the question of the service. It counts only while [View.read] has an answer, and it only asks: [Yes] says it to the service, for this
+     * wave. It carries nothing: [Turns] itself has the words of the service, so the screen cannot send another icon or another rule.
+     */
+    object Enemy : Tap(Button.ENEMY)
     object Yes : Tap(Button.YES)
     object No : Tap(Button.NO)
 
@@ -86,6 +95,9 @@ sealed class Tap(val button: Button) {
     object End : Tap(Button.END)
 }
 
+/** The label of the key that says this answer about the enemy ([View.read]). The question has the same words. */
+val dev.autospinner.client.net.WaveStep.word: String get() = if (flags != null) "Use rule" else "No rule"
+
 private val BUSY = setOf(Button.STOP, Button.END)
 
 /** [buttons]: the taps that count in this phase. [Turns] drops every other tap. */
@@ -95,7 +107,7 @@ enum class Phase(val buttons: Set<Button>) {
     STARTING(BUSY),
 
     /** A session, no plan. */
-    IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.END)),
+    IDLE(setOf(Button.START, Button.PLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.END)),
 
     /**
      * After a move whose result is not known: nobody can say if the wave has changed. Closed as [CHANGED], but the user can also say that it is still this wave: Plan and Auto only ask
@@ -108,7 +120,7 @@ enum class Phase(val buttons: Set<Button>) {
     PLANNING(BUSY),
 
     /** Preview: the path is on the screen and waits for Go. */
-    READY(setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.STOP, Button.END)),
+    READY(setOf(Button.GO, Button.REPLAN, Button.AUTO, Button.WAVE, Button.ENEMY, Button.STOP, Button.END)),
 
     /** Ticket, live picture, confirm. */
     CHECKING(BUSY),
@@ -119,14 +131,21 @@ enum class Phase(val buttons: Set<Button>) {
     /** After the UP, until the service has judged the board. */
     WATCHING(BUSY),
 
-    /** The question before a step to the next wave, and "Still wave N?" when nobody knows it. */
+    /** The question before a step to the next wave, "Still wave N?" when nobody knows it, and the question about the enemy. */
     ASKING(setOf(Button.YES, Button.NO, Button.STOP, Button.END)),
     STEPPING(BUSY),
     CLOSED(emptySet()),
 }
 
-/** What the overlay shows. [look]: the user must look at the game before the next tap. [cells]: the cells that a refusal names. */
-class View(val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?) {
+/**
+ * What the overlay shows. [look]: the user must look at the game before the next tap. [cells]: the cells that a refusal names. [read]: the one answer about the enemy of this wave that the app can give to
+ * the service: in [Phase.IDLE] and [Phase.READY] the key "Enemy read" asks for it, and in [Phase.ASKING] it is what [Tap.Yes] says. Null: the service asks nothing, or no answer of the app fits.
+ * [dropped]: with this view the "no rule" of the user does not count any more, because the enemy may be another one or in another phase. The app does not say it again; the service asks again.
+ */
+class View(
+    val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
+    val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false,
+) {
     /** The path to draw, in [Phase.READY] only. */
     val path: List<Cell>? get() = if (phase == Phase.READY) plan?.path else null
 }

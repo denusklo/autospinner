@@ -14,7 +14,6 @@ import re
 import secrets
 import socket
 import sys
-import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -132,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, dict(service='bridge', protocol=1)) if self.path == '/v1/health' else self.reply(404, dict(error='no such call'))
 
     def do_POST(self):
-        came = time.monotonic()     # before the body: the time that the frame needs to come over the network counts
+        came = self.server.bridge.clock.monotonic()   # before the body: the time that the frame needs to come over the network counts
         if not self.allowed():
             return self.reply(401, dict(error='token'), close=True)
         name = self.path.removeprefix('/v1/')

@@ -9,6 +9,7 @@ The phone client of the autospinner (issue #82): one settings screen, and an ove
 | `session/` | the state machine (`STATES.md` has each state) |
 | `net/` | the client of the PC service (`bridge/PROTOCOL.md`) |
 | `root/` | the root helper: capture and touch (work order 124) |
+| `test/` | the test screen of the root helper: two fixed lists into our own screen, no game and no PC (work order 129) |
 
 ## Toolchain
 
@@ -36,7 +37,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The APK is `android/app/build/outputs/apk/debug/app-debug.apk` (about 330 KB after a clean build; a build that changes an old APK can leave unused space in it). Android signs it with the debug key of the machine. There is no release build, because a release needs a private key.
+The APK is `android/app/build/outputs/apk/debug/app-debug.apk` (424 KB after a clean build of work order 132; a build that changes an old APK can leave unused space in it). Android signs it with the debug key of the machine. There is no release build, because a release needs a private key.
 
 **First build on a machine:** it needs the internet. Gradle downloads the plugins, the Kotlin compiler and JUnit to `.gradle/caches` in the user folder, and Gradle itself to `.gradle/wrapper/dists`. Run `./gradlew assembleDebug test` one time. After that, `--offline` works for both commands.
 
@@ -58,6 +59,10 @@ node docs/shared-harness/harness-check.js --android
 ```
 
 The fast tier, the full tier and the merge check do not start Gradle. The commander runs this step at each merge that touches `android/`.
+
+**`PHONE` in `bridge/core.py` and `Words.TABLE` in the app change together: run `node docs/shared-harness/harness-check.js --android` after every change of either.**
+
+`LiveServiceTest` skips in these runs. It plays three short sessions against the real service on 127.0.0.1, with made-up pictures. Its header tells how to start it.
 
 ## The root helper
 
@@ -157,6 +162,7 @@ The owner is present. The commander does these steps, not a builder. Captures fi
 5. 30 captures in a row: no `screenrecord` left, no display with the name `ScreenRecorder` in `dumpsys SurfaceFlinger`, the game still runs.
 
 **3. Injected touches into the harmless screen (the game is NOT in front). Hands off the screen, except in 3.6 and 3.7**
+On the phone, the tool for these steps is the test screen of the app. Do them as part B of "The first phone test of the app" says: its text replaces the text of 3.2 to 3.7 here (two fixed lists in place of the golden lists; in step 3.5 the trail is not the proof).
 1. `dumpsys input`: no touched display, no touching pointer.
 2. The shortest golden list (`gods-night/b/m41`, 12 events, 80 ms), DOWN limit now plus 1,000 ms: `sent`; the trail is on the planned line; `P: 0 / 1`; `dumpsys input` as in 3.1. Write down the time from the write of `play` to `DOWN_MS`.
 3. The same list with a DOWN limit in the past: `not too late for the DOWN`, no trail.
@@ -209,6 +215,8 @@ The app has three permissions: `INTERNET` (the PC service), `SYSTEM_ALERT_WINDOW
 
 To end: open Autospinner (the notification opens it too) and tap **Close overlay**. A move that has started still runs to its end.
 
+The two screens of the app are "not resizeable": Android 10 does not put them into a split screen or a free-form window (emulator). **Do not open the app as a floating window of MIUI.** What MIUI does with such an app is not proven on the phone.
+
 ### NO TOUCH
 
 The box **NO TOUCH** on the settings screen is on after a fresh install. With it the app does each step of a turn except the touch: plan, path, ticket, new picture and the check of the PC. Then it tells the PC `not_sent`, and the bar says "Nothing was played: the switch on the settings screen is on". The root helper is never asked to play. Auto stops after its first turn for the same reason.
@@ -245,6 +253,7 @@ The settings are in the private storage of the app, and no backup takes them. Th
 | Auto | plays turn after turn in this wave, without Go. It stops at each doubt |
 | Next wave | asks "Wave N?" one time |
 | Stop | ends what is under way. It cannot stop a move that has started |
+| Enemy read | comes in the place of Fast / Full while the PC asks about the enemy. It opens one question. See "Enemy read" below |
 | Fast / Full | shows the search of the PC. The speed belongs to the session, and a new session counts from wave 1. So the key is a switch only while there is no session (it then starts one with the other speed). In a session: Close overlay, change the box on the settings screen, Start overlay |
 
 - **Brown bar: look at the game before the next tap.** "Still wave N?" comes only when the app does not know it. After a touch that is not sure the bar names the reason in one word: `touched` (the app saw a real finger), `late` (the whole path was played, but not on time), `fault`.
@@ -271,18 +280,51 @@ A finger that was on the game before the move began and stays there makes no new
 
 **Log for measurements:** `adb -s "$SERIAL" logcat -s autospinner`. It has each phase, the refusal codes, the times of each picture (`hide`, `stamp after`, `picture after`) and of each move (`move: waited ... for the fingers`, `the windows are away ... after MOVING`, `the app saw ...`, `sent, DOWN ... ms after MOVING, DOWN to UP ...`), and the reason of the helper for a move that is not sent or not sure. It never has the token, the address or a text of the PC.
 
+### Enemy read: the PC does not know what the enemy wants
+
+The PC reads the skill icon of the enemy. The examples of this reader come from the arena, so on a stage it can almost never name the icon (460 of 473 recorded planning pictures). Then Auto does not start. The bar says "The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read." (For an icon that the PC names: "The enemy has a rule that the settings do not cover. Read it. ...") In the arena, Plan does not start either before the user has read each new enemy.
+
+1. In the game: hold the finger on the enemy, read its text, close the dialog.
+2. Tap **Enemy read**. The bar is brown and has one question. The first key gives the answer that the question has in words. **Back** says nothing.
+3. Tap the answer only when each word of it is true. It starts nothing: the bar says "Wave N. Enemy read: ...". Then tap Auto or Plan.
+
+| The PC | The key | What the app tells the PC |
+|---|---|---|
+| cannot name the icon (`unknown`) | No rule | the user read the text, and it has no rule for this wave (`icon_read`) |
+| names the icon and its rule | Use rule | the rule is one more rule of this wave. The question shows it, for example `--total-combos=5+` |
+| names an icon for which the app has no answer (a puzzle, sticky runes, a time cut and others) | there is no key | nothing. The bar says "No answer of the app fits: play this wave by hand." |
+| sees a new enemy in the arena | No rule | the read of the arena, with a new picture. With the dialog open: "The read did not count" |
+
+- **The enemy has a rule, and the key says "No rule": tap Back and play this wave by hand.** The app cannot type a rule or the name of an enemy.
+- **"No rule" is for ONE enemy and for ONE of its HP bars.** The next bar of the same enemy can have another skill. The app drops your "no rule" at each sign that the enemy may be another one or has another bar. The bar then says **"Enemy read is gone: read the enemy again."** Read the enemy text again. The next Auto does not play: the PC asks again, and Enemy read is back.
+  - It is gone after: a move after which the HP bar ended, or was full before and after; "The enemy may be another one"; "The enemy HP bar cannot be read"; each stop of auto after a move; a touch that is not sure; a brown "Still wave N?"; "The board changed"; a rune that the PC does not know, or another mark of an enemy skill; "No path meets the rules"; a skill that waits for your choice; a lost connection; Next wave.
+  - It stays after a stop that says nothing about the enemy: Stop, "The picture was too old", "Too slow", "Nothing was played" (NO TOUCH), "The search took too long". The next tap on Auto then says the same "no rule" to the PC again, because the PC forgets it at each start of auto. The tap on Auto itself never makes a "no rule".
+  - The list for each text of the PC, with the reason: `app/src/main/kotlin/dev/autospinner/client/session/STATES.md`.
+- A rule that you took with **Use rule** stays until Next wave. It is one more rule for each path.
+- **You played with your own hand (a move, or a skill): the app does not see it.** The enemy is another one now: tap Next wave before you do anything else. The same enemy has another HP bar now: Close overlay, then Start overlay. If you do not, the answer for the old enemy or the old bar counts for the new one.
+- You tapped a wrong answer: Close overlay, then Start overlay. The new session does not have it.
+- The arena, after "No rule": the PC does not compare the icon any more, so the app does. When the PC names the icon, preview asks "does the path obey its rule?", and auto stops with `[icon_rule]` before the touch.
+
 ## The first phone test of the app
 
 The owner is present, on a free stage. The commander does these steps, not a builder. Every adb line names the serial of the phone. **Stop at the first line that is not as written.** Keep `adb -s "$SERIAL" logcat -s autospinner` open in one pane.
 
-The root helper has its own steps ("The first phone test of the helper", work order 124), with the numbers 0.1 to 3.7. The app with NO TOUCH is the tool for the steps of that list that need a start or a capture. Its steps 3.1 to 3.7 (a touch into a harmless screen) come before any move in the game, and **no tool can do them yet** (part B).
+The root helper has its own steps ("The first phone test of the helper", work order 124), with the numbers 0.1 to 3.7. The app with NO TOUCH is the tool for the steps of that list that need a start or a capture. Its steps 3.1 to 3.7 (a touch into a harmless screen) come before any move in the game. The test screen of the app does them (part B).
 
 **Part 0: before**
-1. Install `app-debug.apk` only (the repository check also builds `recorder-debug.apk`: never install it). `pm list packages | grep autospinner` shows `dev.autospinner.client` and nothing else.
-2. `sha256sum /data/local/tmp/maatouch` (read-only): it starts with `4ea8590cd0349ce9`. If not: stop.
-3. The owner switches on "Pointer location" in the developer options.
-4. Start the PC service in its own pane. "PC off" in this list always means: end THIS process on the PC (Ctrl+C in its pane). Never switch off Wi-Fi on the phone, and never touch the phone to do it.
-5. "First run" above. **NO TOUCH stays on.** Give root in Magisk for all time: else the question of Magisk comes again while the bar is above the game.
+1. **Build a new APK from the commit of this session. Never install one that was there before.** Git does not know the APK, so an old one can stay in the folder for days (on 2026-12-24 the one there had no test screen).
+   ```
+   git log -1 --oneline && git status --short
+   node docs/shared-harness/harness-check.js --android
+   cd android && ./gradlew --offline clean assembleDebug && cd ..
+   ls -l android/app/build/outputs/apk/debug/app-debug.apk
+   ```
+   `git status` prints nothing, the check passes, and the file has the time of now and more than 400 KB (work order 132 round 2: 426 KB). Else: stop.
+2. Install `app-debug.apk` only (the repository check also builds `recorder-debug.apk`: never install it). `pm list packages | grep autospinner` shows `dev.autospinner.client` and nothing else.
+3. `sha256sum /data/local/tmp/maatouch` (read-only): it starts with `4ea8590cd0349ce9`. If not: stop.
+4. "Pointer location" in the developer options is OFF. It draws into the captures. Only part B has it on.
+5. Start the PC service in its own pane. "PC off" in this list always means: end THIS process on the PC (Ctrl+C in its pane). Never switch off Wi-Fi on the phone, and never touch the phone to do it.
+6. "First run" above. **NO TOUCH stays on.** Give root in Magisk for all time: else the question of Magisk comes again while the bar is above the game.
 
 **Part A: with NO TOUCH on. Go and Auto are safe: the helper is never asked to play**
 
@@ -301,18 +343,112 @@ Step 1, no touch:
 Step 2, preview only, 3 boards:
 1. Plan: compare the path and the board by eye. Re-plan gives another path. Stop during a plan.
 2. Go: nothing moves. The bar says "Nothing was played: the switch on the settings screen is on [not_sent]", and the log of the PC has `not_sent`. All steps before the touch were done: write down the times of the picture.
-3. Auto: one turn, the same text, and auto is off.
-4. Next wave with No. The key Fast/Full only shows the speed here.
-- Stop when a path does not fit the board, or when anything moves.
+3. Auto, on an enemy without a skill: nothing moves. The bar says "The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", and the last key is Enemy read. "The enemy HP bar cannot be read. Auto has stopped.": tap Auto again.
+4. Hold the finger on the enemy, read its text, close the dialog. Tap Enemy read: the bar is brown, and the keys are No rule and Back. Tap Back, then Enemy read again, then No rule: nothing moves, and the bar says "Wave 1. Enemy read: no rule".
+5. Auto: one turn, "Nothing was played: ..." as in 2, and auto is off. Auto again: the PC does not ask about the enemy any more ("Nothing was played" says nothing about the enemy, so the app says your "no rule" again). "The enemy may be another one" or "The enemy HP bar cannot be read" (the PC did not read the HP bar in the same way on two pictures): the bar also says "Enemy read is gone: read the enemy again." Then: look at the enemy, Auto (the PC asks again), Enemy read, No rule, Auto.
+6. Next wave with Yes, then Auto: the bar says "W2", and the PC asks about the enemy again.
+7. Next wave with No. The key Fast/Full only shows the speed here.
+- Stop when a path does not fit the board, when anything moves, or when auto starts a turn on a wave without your answer.
 
 Step 3, the PC off, then Go:
 1. Plan. When the path is there, end the PC service on the PC.
 2. Go: nothing moves, and the bar says that the PC does not answer. Start the service again, then Start on the bar.
 
-**Part B: the first touches of the helper, into a harmless screen. NOT POSSIBLE with this build.**
-Steps 3.1 to 3.7 of the helper list need a list that the helper of the APP plays into our own screen: the trail and the times, the force stop 1 s after the DOWN (3.5), a real finger during the drag (3.6) and before it (3.7). The app plays only what the PC permits for a board of the game, so it has no such key. **Do not go on to part C before a tool for these steps exists and steps 3.4 and 3.5 have passed.**
+**Part B: the first touches of the helper, into the test screen of the app (work order 129). NO TOUCH stays on. The game is CLOSED**
 
-**Part C: moves in the game. NO TOUCH off: Close overlay, switch the box off, Start overlay**
+The test screen is a harmless place for the helper steps 3.1 to 3.7: our own screen, with a pad that draws each touch and that no touch can change. It is a second way to a touch, so it is closed in these ways:
+
+- **Only as the whole screen. Never open the app as a floating or split window; the test screen says `FULL SCREEN: yes` in its first line before any play.** The root helper touches places of the real display. In a floating window the test screen is a smaller picture at another place, and a list would go into whatever is at the real place (the game). `FULL SCREEN: NO: WHY` in red: STOP, nothing is played, write down the line.
+- **How it opens.** Only the key "Test screen of the root helper (no game, no PC)" at the end of the settings screen opens it. The key is grey while the overlay runs: Close overlay first. "Start overlay" does nothing while the test screen is open: go Back first. The screen is not exported, and a start by another way ends at once. So no session, no plan and no GO exist while it is open. The key opens nothing when the settings screen is not the whole screen (a floating window, a split screen, the keyboard on the screen): the yellow line says why.
+- **What it plays.** Two lists that are constants of the APK, inside the board rectangle of the helper (90 1330 990 2050). "Short L": 128 events, 1,008 ms, from cell 2,2 to the right to 3,2 and down to 3,3. "Long L": 548 events, 4,368 ms, along the top row and down the right column. Each pause is 8 ms, and the finger moves with the first event. No list comes from the PC: the screen has no network call and no token.
+- **One question before each play.** Tap a list, read the question, tap "Yes, play it one time". Yes takes no tap in the first half second. A Yes does not wait: when the screen is paused after it (HOME, the root question, the screen off), that Yes does not count any more.
+- **The guard, in code.** Directly before the helper gets the list, the app asks again: the overlay does not run, the test screen is resumed, its window has the focus (no dialog, no shade), Android names our app as the app in front, the window is the whole screen, and the pad covers the whole rectangle. Before that the root helper says that the screen is on, that the game is NOT in front and that the screen is 1080x2340. One "no": nothing is played, and the screen says why.
+- **"The whole screen", in code.** Three things that do not depend on each other. (1) The manifest: both screens are "not resizeable". (2) At each look the guard reads Android again: not multi-window, not picture-in-picture; the real display is 1080x2340; the bounds of the window are 0,0 to 1080,2340 and its mode is `fullscreen`; the size and the density that the app gets are those of the display; the root view of the window is at 0,0 with 1080x2340 and is not scaled; the visible part of the window has the whole width and reaches to the system bars. (3) The touch itself: the tap on a list, the tap on Yes and the tap on the key of the settings screen must come at the place of the screen where the key is drawn in a whole screen (2 pixels at most beside it). In a window that is moved or shown smaller the finger is at another place of the screen: nothing is asked and nothing is played.
+  Emulator, Android 10, with only the test screen marked "not resizeable": in a split screen and in a free-form window the test screen kept the layout of a whole screen and Android showed it as a smaller picture. It was resumed, it had the focus, and Android named the app as the app in front. Sign (2) said no (multi-window; the root view at 587,2404), and a tap on "Short L" at 410,1343 of the screen came as 856,2805 where the key is drawn at 269,401: no question. With both screens marked, Android 10 kept the task in the full screen.
+  **NOT proven on the phone: what the floating window of MIUI reports.** If MIUI says the numbers of a whole screen for a smaller picture, only the tap is left, and the tap does not see a smaller picture whose corner is exactly at 0,0 of the screen. So the rule above stays a rule for the hands.
+- **The way of the touch is the way of a real move:** the same code waits for the fingers, removes the windows, waits three frames, asks the helper and puts the bar back. The bar here has no key. It says "TEST". The watcher is there too.
+- **NO TOUCH:** the test screen does not read the box and does not change it. Leave it on.
+
+What the screen shows, and what it writes to its log:
+
+| Line | Content |
+|---|---|
+| `touch DOWN 450,1690 device 0 flags 0x0 +0 ms` | one line for each touch event that the window of the screen gets, also for your own taps: the action, the place, the device number (the helper is device 0), the flags (0x2: a window covers a part of this one), the time from the DOWN |
+| `touch of device 0: DOWN 1, MOVE 126, UP 1, CANCEL 0, 128 events in 1008 ms, flags 0x0 x128, all 128 events of the list SHORT, each at its place` | one line for each touch that ended: the counts, and if the places are those of a list |
+| `FULL SCREEN: yes \| multi-window false, picture-in-picture false, display 1080x2340, app 1080x2208, density 2.75 of 2.75, decor 0,0 to 1080,2340, visible 0,66 to 1080,2208, scale 1.0x1.0, winConfig={ mBounds=Rect(0, 0 - 1080, 2340) ... mWindowingMode=fullscreen ...}` | what Android says about the window of the screen: one line when the screen opens and one for each change. The first part is the first line of the screen. `app` and `visible` depend on the system bars of the phone |
+| `question: SHORT \| the tap was 0.0 px from the place of its key`, `yes: SHORT \| ...` | the two taps before a play, and how far each was from the place where its key is drawn. `tap: no proof: ...`: the tap did not count |
+| `move: waited ...`, `the windows are away ...`, `the app saw ...` | the lines of a real move (see "Log for measurements") |
+| `settings: the key of the test screen opened nothing: WHY \| overlay permission true, overlay runs false \| window: ... \| tap: ... \| multi-window ...` | from the settings screen: one line for each tap on its key that opened nothing. `window` has EVERY sign that says no, and `tap` has the distance in pixels also when another sign was the reason. The numbers of the window follow |
+| `play SHORT: sent \| helper: planned 1008 ms, real 1008.6 ms, largest lateness 1.9 ms, gaps ..., DOWN to UP 1009 ms \| at the end: the test screen is still in front` | the answer of the helper with its times. Other answers: `uncertain (late)`, `uncertain (touched)`, `uncertain (fault)`, `nothing was played: WHY` |
+
+The pad shows the trail: green dots for device 0, red dots for each other device, a yellow ring for flags that are not 0. The log is a file in the private storage of the app. Each line is written at once, so the lines before a force stop stay. To get it (the app can be stopped):
+
+```
+adb -s "$SERIAL" exec-out run-as dev.autospinner.client cat files/test-screen.log > test-screen.log
+```
+
+`adb -s "$SERIAL" logcat -s autospinner` has the same lines with `test:` in front (`settings:` for the settings screen), without the single events. A file above 2 MB becomes `test-screen.log.old` when the screen opens.
+
+Step B0, before the first list:
+1. **Close the game.** The owner swipes it out of the recent apps. `adb -s "$SERIAL" shell "dumpsys activity recents | grep -c com.madhead.tos.zh"` says 0, and `adb -s "$SERIAL" shell pidof com.madhead.tos.zh` prints nothing [both commands are not tested on the phone]. **Not 0, or a process ID: STOP.** Reason: the test screen cannot know that the game runs. After the force stop of step B7 Android shows the task below ours. With the game closed that is the launcher. With the game below, the rest of the list would be a move in the game without a plan and without a GO.
+   **Nothing is above the screen:** no floating window, no split screen, no bubble of another app, no small video (picture-in-picture), no quick ball. The app cannot see a window of another app that is above its pad and takes no focus: a touch at that place goes to that window.
+2. Close overlay. The owner switches ON "Pointer location" in the developer options. Open Autospinner from its icon, as the whole screen: **never as a floating or split window.** The key of the test screen is white. Tap it. "The test screen opens only from a settings screen that is the whole screen ...": close the keyboard or the floating window, and tap again. The second time: STOP, and write down the lines `settings: the key of the test screen opened nothing: ...` of the log.
+3. **The first line of the screen says `FULL SCREEN: yes` in green. `FULL SCREEN: NO: ...` in red: STOP**, and write down the line `FULL SCREEN: NO ... | ...` of the log (it has each number that the phone reports). Below it the screen says "Ready: the root helper answers. Choose a list", and the bar below says TEST and has no key. "No root: ..." or "No safe root helper: ...": STOP.
+4. The log has `helper: started. parent P, groups G`. P is not the process ID of the app, and G has no `uid_N` of the app (step A1.2, said by the app itself).
+5. `dumpsys input | grep -E "autospinner (bar|watcher)"`: the bar at `[0,2145][1080,2340]`, the watcher at `[1080,0][1081,1]`. `dumpsys input | grep -A2 TouchStates`: no display is touched (helper step 3.1).
+
+Step B1, your own finger, the bar is on the screen:
+1. Tap the pad two times. Each tap makes red dots and two or more lines `touch ... device N flags F`.
+2. Write down N, the device number of the touch screen. **N = 0: STOP.** The app cannot tell a finger from the helper then.
+3. Write down F. Emulator: `0x2`, because the bar TEST covers a part of the screen. If F is `0x0` with the bar on the screen, this phone does not mark a window of the same app, and the flags of step B2 prove nothing about the game: write it down and go on.
+
+Step B2, the short list (helper step 3.2). Hands off from the tap on Yes until the bar is back:
+1. Tap "Short L", then Yes. The bar goes away, a green L comes on the blue line, the bar comes back.
+2. The log: `touch of device 0: DOWN 1, MOVE 126, UP 1, CANCEL 0, 128 events ..., flags 0x0 x128, all 128 events of the list SHORT, each at its place`; `move: the app saw no real finger and 1 DOWN of the helper`; `play SHORT: sent | ...`.
+3. Write down `the windows are away N ms after MOVING`, and the line `play SHORT`.
+4. `dumpsys input | grep -A2 TouchStates`: no display is touched.
+- **Flags of device 0 that are not `0x0`:** three frames are not sufficient on this phone: the touch of the app has the mark that the touch of the tools does not have. No danger. Tell the commander before part C.
+- **`0 DOWN of the helper ... BLIND`:** the watcher does not work on this phone. Tell the commander before part C: no auto.
+- **Places that are not the list, `uncertain (fault)`, or a touch that stays down: STOP.**
+- **`FULL SCREEN: yes` in green, and `tap: no proof` or a distance that is not `0.0 px`: STOP, also in each later step of part B.** The app plays nothing at `tap: no proof`. Do not tap again: a finger that slides gives 0.0 px too, so this phone says "whole screen" for a window that is at another place. No other line shows that. Write down both lines (`FULL SCREEN: ...` and `tap: no proof: ...`, or `question: ...`) and tell the commander. No list and no game move before a builder has seen them.
+- **`play SHORT: uncertain (late)` at this first list:** write the line down and play one more short list. The first list of a new helper can be late for no reason of the phone (emulator, review 124: 1 of 3).
+- **`nothing was played: too late for the DOWN`:** the phone needed more than 0.3 s from the moment when the fingers were quiet to the DOWN (emulator: 46 to 64 ms in 9 plays). No danger: nothing was touched. Write down `the windows are away N ms after MOVING` and `waited N ms`, and tell the commander: the limit is a constant of the APK (`Trial.DOWN_WITHIN_MS`).
+- Helper step 3.3 (a DOWN limit in the past) is not possible on this screen: its limit is always 0.3 s after the fingers were quiet. The refusal is proven on the JVM only.
+
+Step B3, the times (helper step 3.4):
+1. "Short L" five times, then "Long L" five times. A new question each time. Write down each line `play ...`.
+2. **Stop rule: one answer that is not `sent`. Then no game move before a builder has seen the numbers.** `uncertain (late)` names the bound: one event more than 8 ms after its time in the list, or the real time more than 8 ms above the planned time.
+3. Read two numbers of each line: `largest lateness`, and the SECOND number of `gaps A to B` (the longest gap). With a lateness of more than 8 ms the move counts as not sure, and auto stops. The first number of `gaps` means nothing here: it is the gap before the UP, which each list has at the time of its last MOVE (0.4 to 0.7 ms on the emulator), not the shortest gap before a MOVE.
+4. **A pass here is a pass for a phone that does nothing else.** The game is closed in part B, so these numbers do not say how late the helper is beside the game. That comes only from the supervised moves of part C, and the app writes no times for a game move yet (issue: one line of times for each game move). Do not decide about auto from this step alone. Emulator (fine timer, PC about 45 % busy): 1.2 to 6.9 ms when the answer was `sent`; 4 of 12 short lists and 3 of 8 long lists were `late` (8.2 to 17.7 ms).
+
+Step B4, a finger during a list (helper step 3.6):
+1. "Long L", Yes. About 1 s after the bar went away, the owner puts one finger on the pad and lifts it.
+2. Expected: the log has `touch of device 0: ... CANCEL 1 ... the first N of the 548 events of the list LONG, then another thing` (Android cancelled the touch of the helper), the lines of the finger with `flags 0x0` (the bar is away), `move: the app saw a real finger and 1 DOWN of the helper`, and `play LONG: uncertain (touched)` (or `uncertain (late)` when the helper itself was late).
+3. After the bar is back: `dumpsys input | grep -A2 TouchStates` shows no touch, and a tap on the pad makes a red dot.
+- **`play LONG: sent` and `the app saw no real finger`, although the finger was on the screen:** the app does not see a finger during a move on this phone. Tell the commander before part C: no auto.
+
+Step B5, a finger before a list (helper step 3.7):
+1. "Short L", Yes, and at once put a finger on the bar TEST and hold it for 2 s. Expected: no list, `play SHORT: nothing was played: A finger is on the bar, or the screen was touched a moment ago: no move`.
+2. "Short L". Put one finger on the pad and hold it. With another finger tap Yes. Lift the first finger after the bar is back. The app cannot see a finger that rests (README, "Real fingers and a move"), so the list is played. Write down the lines `touch ...` of both devices and the line `play SHORT`. After it: no touch in `dumpsys input`, and a tap makes a red dot.
+
+Step B6, the end of the pipe: go Back. After 7 s `ps -A -o PID,PPID,USER,ARGS | grep -E "autospinner|app_process"` shows only the app.
+
+Step B7, the force stop in the middle of a list (helper step 3.5). **Do step B0.1 again first: the game is closed.**
+1. Open the test screen. `adb -s "$SERIAL" shell "ps -A -o PID,PPID,USER,ARGS | grep root.Helper"`: write down the process ID of the helper, HELPER.
+2. Make this line ready in a pane, with the number in the place of HELPER:
+   ```
+   adb -s "$SERIAL" shell "am force-stop dev.autospinner.client; sleep 0.5; ps -p HELPER; sleep 1.5; ps -p HELPER; dumpsys input | grep -A2 TouchStates; sleep 4; ps -p HELPER; dumpsys input | grep -A2 TouchStates"
+   ```
+3. The owner taps "Long L", then Yes, and says "now" when the bar goes away. Start the line at "now". `am` needs some tenths of a second to start, so the stop comes in the first half of the list.
+4. Expected: the launcher is in front. The first two `ps` show the helper (it lives 0.5 s and 2 s after the stop). The first `dumpsys` can show a touch of device 0 that is down with no window (emulator: `0: down=true, split=true, deviceId=0`, `Windows: <none>`): the helper still plays, and no window gets it. The last `ps` shows no helper, and the last `dumpsys` says `TouchStates: <no displays touched>`. A tap of the owner on the launcher works.
+5. Get the log: its last `touch MOVE` line before the stop has the time of the stop (`+N ms`). **The trail is not the proof in this step:** the window that was touched died with the app.
+- **The helper is gone at the first `ps`:** Android ended it with the app, in the middle of a touch, without an UP. **STOP.** If the last `dumpsys` shows a touch that is down: send nothing more, start the phone again (the rule of `drag.py`), and no game move with this helper.
+
+**Do not go on to part C before steps B3 and B7 have passed.** B1 to B5 have no effect outside our own screen. In B7 the rest of the list can reach the launcher: the list moves from its first event, so it is a slow swipe at most.
+
+**Part C: moves in the game. "Pointer location" OFF. NO TOUCH off: Close overlay, switch the box off, Start overlay**
+
+**Before the first picture of this part the owner switches "Pointer location" OFF again.** It can draw the line of the last touch on the screen, also into the capture [general Android knowledge, not tested on the phone]. The PC then reads other runes, or refuses the board. Make sure: move a finger over the board, then make one capture. It shows no line.
 
 Step 4, one move with Go, nobody touches the screen:
 1. The app cannot ask for a short path. Use Re-plan until the path is short, or accept the first one.
@@ -327,7 +463,13 @@ Step 4, one move with Go, nobody touches the screen:
 Step 5, five moves with Go, then one wave with Auto:
 1. Each board against its plan. Stop at the first difference.
 2. Tap Stop only while the bar is on the screen. A tap on its place while it is away lands on the game and cancels the move.
-3. Auto ends at the wave change and at each doubt.
+3. **For Auto the HP bar of the enemy must fall with each move, and below 95 % with the first one.** The PC takes a bar at 95 % or more as full. The base enemy of the free stage has 9,000,000,000,000,000,000 HP. Its bar stays at 100 %, and auto stops after each turn: "an enemy HP bar was full before and after the move". In the editor give it 10,000,000,000,000 HP, attack 1 and no skill (one move of team 1-29 did 0.24 to 3.1 x 10^12 on 2026-12-18). Then Close overlay and Start overlay. The weakest of these moves takes only 2.4 % of that bar: after such a first move auto stops one or two times more with the same text. This is no fault. Each of these stops also takes your "no rule" away (step 5).
+4. Auto, Enemy read, No rule, Auto, as in steps A2.3 to A2.5. The first turn starts after the second Auto, never before it.
+5. Auto plays turn after turn. It ends at the wave change, at the end of the battle and at each doubt. A stop with a text is no fault. **After each stop look at the enemy first.** Another enemy is on the screen: tap Next wave, not Auto. The same enemy: tap Auto again. When the bar says "Enemy read is gone: read the enemy again." (after each stop that has to do with the enemy, its HP bar or the move), read the enemy text again; Auto then does not play, the PC asks again: Enemy read, No rule, Auto. Expect some stops: on 13 recorded turns of this stage auto stopped 6 times before the touch, each time because the PC did not read an HP bar. The PC can also take the key 離開預覽 of this stage for a dialog: "the screen is no battle screen (dialog)".
+6. After "Still wave N?" with Yes the PC asks about the enemy again. This is right.
+- Stop when auto goes on after the wave has changed, when it starts a wave without your answer about the enemy, or when it plays a turn after "Enemy read is gone" without a new answer.
+
+At the end of part C: Close overlay, and switch NO TOUCH on again. The box stays as you leave it, also after a restart of the phone.
 
 ## What stays out of the repository
 

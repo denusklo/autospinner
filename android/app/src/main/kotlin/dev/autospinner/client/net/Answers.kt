@@ -45,7 +45,14 @@ data class Auto(val mayContinue: Boolean, val reason: String?)
 
 class Started(val session: String, val wave: Int, val captureAgeMs: Int)
 
-class Stepped(val wave: Int, val mode: String, val auto: Auto?)
+/** [flags]: the rules of the wave, as the service has them after the step. */
+class Stepped(val wave: Int, val mode: String, val flags: Map<String, String>, val auto: Auto?)
+
+/**
+ * What the service does not know about the enemy of this wave: a person must read its text. [label]: how the PC reads the skill icon (`unknown`: it cannot name it); null: the arena, where the service first
+ * wants to hear that the user read the text. [rule]: the solver options that this icon asks for, as the service offers them.
+ */
+class Enemy(val label: String?, val rule: Map<String, String> = emptyMap())
 
 /** The service wants [frames] captures of the same board, [gapMs] apart (GO and END marks). */
 class Need(val frames: Int, val gapMs: Int)
@@ -54,7 +61,10 @@ class Need(val frames: Int, val gapMs: Int)
 class Plan(
     val id: String, val wave: Int, val frame: String, val path: List<Cell>, val events: List<TouchEvent>, val firstCombos: Int, val combos: Int,
     val warnings: List<String>, val enemyHp: String?, val enemyIcon: String?, val auto: Auto?,
-)
+) {
+    /** Preview: the service made the path, and it says that the rules of this wave do not cover the icon of the enemy. */
+    val enemy: Enemy? = warnings.firstNotNullOfOrNull(Answers::icon)
+}
 
 /** `go: true`. The caller compares it with its own plan. */
 class Go(val plan: String, val path: List<Cell>, val events: List<TouchEvent>, val touchWithinMs: Int)
@@ -72,13 +82,29 @@ internal object Answers {
     private const val LONGEST_MS = 5_000 // the move time of the game: no list can be longer
     private val STATES = setOf("same", "changed", "unknown")
     private val SUB_STATES = setOf("same", "ended", "unknown")
+    private val ICON = Regex("the enemy icon reads `([^`]{1,80})`(?: \\(its rule: ([^()]*)\\))? and the flags of this wave do not cover it")
+    private val OPTION = Regex("(--[a-z-]+)=([^=]+)")
 
     fun started(a: Fields): Started {
         if (a.text("mode") != "preview") throw Broken("the session is not in preview")
         return Started(id(a, "session"), a.int("wave"), positive(a.fields("limits"), "capture_age_ms"))
     }
 
-    fun stepped(a: Fields) = Stepped(a.int("wave"), a.text("mode"), auto(a))
+    fun stepped(a: Fields) = Stepped(a.int("wave"), a.text("mode"), a.fields("flags").all(), auto(a))
+
+    /** The question of the service about the enemy, in the refusal [code] with its whole [text]. */
+    fun enemy(code: String, text: String): Enemy? = if (code == "read_defender") Enemy(null) else if (code == "enemy_rule") icon(text) else null
+
+    /**
+     * The words of `_icon` in bridge/core.py: the refusal `enemy_rule` and the warning of a preview plan begin with them. The service has no field for the label and the rule.
+     * Null: other words. Then the app offers no answer, and the wave stays closed for auto.
+     */
+    fun icon(text: String): Enemy? {
+        val (label, rule) = ICON.matchAt(text, 0)?.destructured ?: return null
+        val options = rule.split(' ').filter(String::isNotEmpty).map { OPTION.matchEntire(it)?.destructured ?: return null }
+        val flags = options.associate { (name, value) -> name to value }
+        return if (flags.size == options.size) Enemy(label, flags) else null
+    }
 
     fun need(a: Fields): Need? = a.fieldsOrNull("need")?.let {
         val need = Need(it.int("frames"), it.int("gap_ms"))

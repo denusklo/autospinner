@@ -1,0 +1,159 @@
+"""Work order 130: every refusal, every stop of auto-wave and every wish for another capture has a short text for the phone. No service, no recording, no device: the codes come from the source of the
+service and of the tools that run inside it (each `raise` of them goes through core.named, as in the running service)."""
+import ast
+import itertools
+from pathlib import Path
+import re
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import seam  # noqa: E402  (the import path of the tools)
+import core  # noqa: E402
+import first_live  # noqa: E402
+import phone_texts  # noqa: E402
+import wave_look  # noqa: E402
+
+TABLES = dict(PHONE=core.PHONE, TOOLS=phone_texts.TOOLS, STOPS=phone_texts.STOPS, AGAIN={code: text for code, (_, _, text) in wave_look.AGAIN.items()})
+CORE = ast.parse(Path(core.__file__).read_text(encoding='utf-8'))
+# A `raise` whose code is made of a part that the source does not show: file, start of the text -> every end that it can have (read in the tool).
+OPEN = {('spin_one.py', 'typed_'): ('start_differs_from_the_mark', 'end_differs_from_the_mark')}
+
+
+def known(code):
+    return any(code in table for table in TABLES.values())
+
+
+def called(node):
+    return node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, 'attr', '')
+
+
+def starts(node):
+    """[(text, whole)] of the texts that an expression can start with; WHOLE is false when more follows that the source does not show."""
+    if isinstance(node, ast.Constant):
+        return [(node.value, True)] if isinstance(node.value, str) else []
+    if isinstance(node, ast.JoinedStr):
+        first = node.values[0] if node.values else ast.Constant('')
+        return [(first.value, len(node.values) == 1)] if isinstance(first, ast.Constant) else []
+    if isinstance(node, ast.IfExp):
+        return starts(node.body) + starts(node.orelse)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = starts(node.left)
+        right = starts(node.right) or [('', False)]
+        return [(a + (b if whole else ''), whole and end) for (a, whole), (b, end) in itertools.product(left, right)]
+    if isinstance(node, ast.BinOp):   # 'text %s' % value
+        return [(text.partition('%')[0], False) for text, _ in starts(node.left)]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'format':
+        return [(text.partition('{')[0], False) for text, _ in starts(node.func.value)]
+    return []
+
+
+def tools():
+    """The files of the tools that a running service has loaded."""
+    folders = (seam.SCRIPTS, seam.ROOT / 'phone' / 'tools')
+    return sorted({Path(m.__file__).resolve() for m in list(sys.modules.values()) if getattr(m, '__file__', None) and Path(m.__file__).resolve().parent in folders and not Path(m.__file__).name.startswith('test_')})
+
+
+class Service(unittest.TestCase):
+    def codes(self, name):
+        """The first argument of every call of NAME(...) in core.py."""
+        return {node.args[0].value for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == name and node.args and isinstance(node.args[0], ast.Constant)}
+
+    def test_every_refusal_of_the_service(self):
+        codes = self.codes('Refusal') | {code for _, code, _ in core.TEXTS} | {'gate_refused'}
+        self.assertGreaterEqual(len(codes), 30)
+        self.assertEqual({c for c in codes if c not in core.PHONE}, set())
+        # every other way to make a Refusal names its code by a variable: only `named` does
+        dynamic = [ast.unparse(node.args[0]) for node in ast.walk(CORE) if isinstance(node, ast.Call) and called(node) == 'Refusal' and node.args and not isinstance(node.args[0], ast.Constant)]
+        self.assertEqual(set(dynamic), {'code', "m[1] if m else 'gate_refused'"})
+
+    def test_every_stop_of_auto_wave(self):
+        """Why('code', ...), the rows (wrong, 'code', text) of the two lists of reasons, and what _enemy_code returns. A plain text as a stop is not possible: _auto reads its code."""
+        rows = set()
+        for node in ast.walk(CORE):
+            if isinstance(node, ast.GeneratorExp) and isinstance(node.elt, ast.Call) and called(node.elt) == 'Why':
+                rows |= {part.value for row in node.generators[0].iter.elts for part in row.elts[1:2] if isinstance(part, ast.Constant)}
+        found, = [node for node in ast.walk(CORE) if isinstance(node, ast.FunctionDef) and node.name == '_enemy_code']
+        enemy = {part.value for node in ast.walk(found) if isinstance(node, ast.Return) for part in ast.walk(node.value) if isinstance(part, ast.Constant) and isinstance(part.value, str) and '_' in part.value}
+        self.assertTrue({'board_unsettled', 'time_wrong', 'battle_over', 'hard_hit'} <= rows, rows)
+        self.assertTrue({'wave_changed', 'no_damage', 'bar_unreadable'} <= enemy, enemy)
+        stops = self.codes('Why') | rows | enemy
+        self.assertEqual({c for c in stops if not known(c)}, set())
+        self.assertEqual(set(phone_texts.STOPS) - stops, set(), 'a text that no stop has')
+        for node in ast.walk(CORE):   # every value of `stop` and `need_step` is a Why, None, or another one of them
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr in ('stop', 'need_step') for t in node.targets):
+                self.assertRegex(ast.unparse(node.value), r"^(None|Why\(.*\)|s\.stop or (Why\(.*\)|stop))$")
+        self.assertIsInstance(phone_texts.Why('fault', 'x'), str)
+        self.assertEqual(phone_texts.Why('fault', 'x').code, 'fault')
+
+    def test_every_wish_for_another_capture(self):
+        """The codes that wave_look.again can return, the one of a board that moves, and the one of a live frame that was too old when its checks ended."""
+        source = ast.parse(Path(wave_look.__file__).read_text(encoding='utf-8'))
+        again, = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == 'again']
+        codes = {node.value.value for node in ast.walk(again) if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant)} - {None}
+        self.assertEqual(codes | {'board_moves', 'too_old'}, set(wave_look.AGAIN))
+
+
+class Tools(unittest.TestCase):
+    def test_every_reason_of_the_tools(self):
+        """The service sends the name in front of a reason as its code (core.named). A new reason of a tool without a text for the phone fails here."""
+        names, missing, dynamic = set(), {}, set()
+        files = tools()
+        self.assertTrue({'spin_one.py', 'drag.py', 'turn.py', 'special_cells.py', 'marks.py', 'defender_list.py', 'team_profile.py'} <= {p.name for p in files})
+        for path in files:
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if not (isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args):
+                    continue
+                for text, whole in starts(node.exc.args[0]):
+                    if not whole and re.fullmatch(r'(?:plan_handoff:)?[a-z_]+', text) and not text.endswith(':'):
+                        dynamic.add((path.name, text))
+                        texts = [text + end for end in OPEN.get((path.name, text), ('',))]
+                    else:
+                        texts = [text + ('' if whole else 'x')]
+                    for full in texts:
+                        code = core.named(full).code
+                        names.add(code)
+                        if not known(code):
+                            missing.setdefault(code, set()).add(f'{path.name}:{node.lineno}')
+        self.assertEqual(missing, {})
+        self.assertEqual(dynamic, set(OPEN))
+        self.assertGreater(len(names), 90)
+
+    def test_the_names_that_no_raise_shows(self):
+        """Reasons that come from another function as a text: the stop of the defender list, a refused prompt, an answer of the user that is not there, the reasons of the cell reader and the solver."""
+        for text, code in (('plan_handoff:defender_list:sticky: the route of this defender is hand', 'defender_list'), ('selection_prompt: the game waits', 'selection_prompt'),
+                           ('selection_prompt_maybe: the game may wait', 'selection_prompt_maybe'), ('iced_answer_missing:0,0: x', 'answer_missing'), ('ABORT=unknown-or-special 1,1', 'unknown_rune'),
+                           ('solver_refused:[TOS] ABORT=first-combos first=1', 'no_plan'), ('ABORT=puzzle_outline', 'shape_outline'), ('GuardRefusal: Capture age 3.2 s exceeds 3.0 s. No touch.', 'capture_too_old'),
+                           ('Rune state frozen at 1,1', 'gate_refused')):
+            self.assertEqual(core.named(text).code, code)
+            self.assertIn(code, core.PHONE)
+
+
+class Texts(unittest.TestCase):
+    def test_the_texts_are_for_the_phone(self):
+        for name, table in TABLES.items():
+            for code, text in table.items():
+                with self.subTest((name, code)):
+                    self.assertLessEqual(len(text), 90)
+                    self.assertRegex(text, r'^[A-Z].*[.?]$')
+                    self.assertNotRegex(text, r'\.py|\.sh|--|RUN|HAND\b|[_{}`\n]')   # no command, no option and no name of the PC
+        for code in ('a_new_reason', 'gate_refused'):
+            self.assertLessEqual(len(core.phone_text(code, [(1, 1)])), 90)
+
+    def test_no_code_is_in_two_tables(self):
+        for one, two in itertools.combinations(TABLES, 2):
+            self.assertEqual(set(TABLES[one]) & set(TABLES[two]), set(), (one, two))
+
+    def test_the_answers_carry_the_text(self):
+        answer = core.Refusal('go_mark_without_end_mark', 'go_mark_without_end_mark').answer()
+        self.assertEqual(answer['phone'], phone_texts.TOOLS['go_mark_without_end_mark'])
+        repeats = core.Refusal('auto_stopped', 'auto-wave has stopped: x', why=phone_texts.Why('team_hp_low', 'x')).answer()
+        self.assertEqual((repeats['code'], repeats['phone']), ('auto_stopped', phone_texts.STOPS['team_hp_low']))   # the phone says why, not only that it stopped
+        self.assertEqual(core.phone_text('bar_hidden'), TABLES['AGAIN']['bar_hidden'])
+        self.assertIn(core.phone_text('a_new_reason', [(1, 1)]), ('The PC cannot play this board. Look at the marked runes.',))
+        self.assertTrue(first_live.reason(['sticky']))
+
+
+if __name__ == '__main__':
+    unittest.main()

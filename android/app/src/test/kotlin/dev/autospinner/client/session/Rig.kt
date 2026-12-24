@@ -9,6 +9,7 @@ import dev.autospinner.client.net.Limits
 import dev.autospinner.client.net.Request
 import dev.autospinner.client.net.Row
 import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.net.WaveStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,15 +18,33 @@ import org.junit.Assert.assertTrue
 class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : AutoCloseable {
     val clock = FakeClock()
     val service = FakeService(dieBeforeBody) { i, r ->
+        if (r.call == "session/start") {
+            noRule = null
+            held = false
+        }
         if (r.call == "session/wave") {
             if (!word) wrong += "a wave step without the word of the user"
             word = false
             auto = r.fields["mode"] == "auto-wave"
+            // Work order 132 round 2: "no rule" comes from the key of the question about the enemy. Another step can only say that same word again, in the same wave, and only as long as no step
+            // between left it out: a word that the app dropped once never comes back by itself.
+            val icon = r.fields["icon_read"]
+            if (r.fields["step"] == "next" || (answer == null && icon == null)) noRule = null
+            if (answer != null) noRule = icon as String?
+            if (icon != noRule) wrong += "a wave step says `$icon` about the enemy icon, and the word of the user is `$noRule`"
+            if (answer == null && ("defender" in r.fields || "flags" in r.fields) && !asked) wrong += "a wave step with a read or a rule, without the question for it"
+            answer = null
+            asked = false
+            held = icon != null
         }
         act(i, r)
     }
-    @Volatile private var word = false // the last tap permits ONE wave step: Yes, or Auto (or Plan, to leave auto) while the wave is known
+    @Volatile private var word = false // the last tap permits ONE wave step: Yes, or Auto (or Plan, to leave auto, or to make the service forget a word about the enemy) while the wave is known
     @Volatile private var auto = false // the service is in auto
+    @Volatile private var held = false // the service has a word about the enemy icon: the last wave step said one
+    @Volatile private var noRule: String? = null // what the user said about the icon of this wave, with the key of the question about the enemy
+    @Volatile private var answer: WaveStep? = null // the last tap was that key: this is what its step says
+    @Volatile private var asked = false // the last tap was Yes on a question that the test made with a wave step of its own (Tap.Wave)
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
     val last get() = views[views.size - 2] // the last one is CLOSED
@@ -96,7 +115,9 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     private var failure: Throwable? = null
 
     private fun turnsTap(tap: Tap) {
-        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap is Tap.Auto || (tap == Tap.Plan && auto)))
+        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap == Tap.Auto || (tap == Tap.Plan && (auto || held))))
+        answer = if (tap == Tap.Yes) views.last().read else null
+        asked = tap == Tap.Yes && views.last().read == null
         assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
     }
 

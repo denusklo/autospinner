@@ -251,7 +251,7 @@ class ClientTest {
     // ---- the move: real fingers, NO TOUCH
 
     private var last: Bar? = null
-    private val auto = recorded("auto").filterIndexed { i, _ -> i != 1 } // start, wave step to auto, plan, ticket, confirm, result (again), result (same, auto may continue), plan, ...
+    private val auto = recorded("auto").filterIndexed { i, _ -> i != 1 && i != 2 } // without the first plan and the word about the enemy: start, wave step to auto, plan, ticket, confirm, result (again), result (same, auto may continue), plan, ...
 
     /** A user who taps [first] at "Wave 1", then Go one time if [go], and closes the overlay when the app waits for him again: [last] is that bar. So no test hangs when the app does another thing. */
     private fun user(first: String, go: Boolean, atGo: () -> Unit = {}): Client.(Bar, Drawing?) -> Unit {
@@ -391,6 +391,43 @@ class ClientTest {
         assertEquals(listOf("session/start", "session/wave", "plan", "ticket", "confirm", "result", "session/stop"), service.calls)
         assertEquals(listOf("not_sent"), told(service))
         assertEquals(listOf("Plan", "Auto", "Next wave"), alive(last!!))
+    }
+
+    @Test
+    fun `Enemy read on the bar - Auto is refused, the user says no rule, Auto plays the wave, and the next wave asks again`() {
+        val rows = recorded("enemy_read")
+        val taps = ArrayList<String>()
+        val asked = ArrayList<Bar>()
+        val (c, _, service) = client({ i, r -> Act.Answer(200, rows[i].answer).also { check(rows[i].call == r.call) { "call $i: ${r.call}" } } }) { bar, _ ->
+            fun tap(label: String) { // no assertion here: the machine would go on after it and wait for a tap that never comes
+                taps += label
+                if (!(if (label == "Enemy read") tap(bar.enemy!!.tap!!) else key(bar, label))) close().also { taps += "this tap did not count" }
+            }
+            val alive = alive(bar)
+            when {
+                taps.size > 10 -> close() // the app does another thing: the test must not go on for ever
+                "No rule" in alive -> {
+                    asked += bar
+                    tap("No rule")
+                }
+                "Yes" in alive -> tap("Yes")
+                bar.enemy != null -> if (bar.status.startsWith("W1")) tap("Enemy read") else close().also { last = bar }
+                "Next wave" in alive && "Auto" !in alive -> tap("Next wave")
+                "Auto" in alive -> tap("Auto")
+                alive.any { it != "Stop" } && bar.status != "Not connected" -> close().also { taps += "not expected: ${bar.status}" } // the overlay starts by itself
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf("Auto", "Enemy read", "No rule", "Auto", "Next wave", "Yes", "Auto"), taps)
+        assertEquals(rows.map { it.call }, service.calls)
+        assertEquals("the read says preview: it starts nothing", listOf("auto-wave" to null, "preview" to "unknown", "auto-wave" to "unknown", "preview" to null, "auto-wave" to null), service.seen.filter { it.call == "session/wave" }.map { it.fields["mode"] to it.fields["icon_read"] })
+        assertEquals(1, touches())
+        val question = asked.single()
+        assertEquals(listOf(Tone.LOOK, "W1 | Look at the game. No rule: I read the enemy text, and it has no rule for this wave (the PC cannot name the icon)"), listOf(question.tone, question.status))
+        assertNull("the place of the key that asked is dead in the question", question.enemy)
+        assertEquals(listOf("W2 | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", "Enemy read"), listOf(last!!.status, last!!.enemy!!.label))
+        assertTrue("the wave changed: the bar said that the word about the enemy is gone", said.any { it.startsWith("W1 | ${Presenter.UNREAD} The wave has changed") })
+        assertTrue(said.toString(), "Wave 1. Enemy read: no rule" in said)
     }
 
     @Test

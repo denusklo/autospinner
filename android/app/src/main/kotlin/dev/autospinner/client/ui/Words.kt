@@ -2,7 +2,7 @@ package dev.autospinner.client.ui
 
 /**
  * The short texts of the service for its refusals, by code: the table `PHONE` of bridge/core.py. The service also sends them (`refused.phone`), but the client in `net/` keeps only `text`, which names
- * commands of the PC. When `net/` gives the short text, delete this file. `WordsTest` compares the two tables.
+ * commands of the PC. When `net/` gives the short text, delete this file. `PresenterTest` compares the two tables ("the short texts are those of the service").
  */
 object Words {
     /** Null for a reason of the app itself, or one that this table does not know. */
@@ -43,5 +43,11 @@ object Words {
         "auto_flags" to "Auto uses the rules of the wave only.",
         "auto_stopped" to "Auto has stopped. Look at the game.",
         "gate_refused" to "The last check refused the move. Look at the game.",
+        "sticky_look_unnamed" to "A rune glows and the PC cannot tell why. Read the enemy, then play this turn by hand.",
+        "sticky_colour_unreadable" to "The colour of a sticky rune cannot be read. Play this turn by hand.",
+        "sticky_looks_shocked" to "A glowing rune looks shocked. Play this turn by hand.",
+        "sticky_too_many" to "Too many glowing runes. Play this turn by hand.",
+        "locked_runes_cleared" to "No path keeps every locked rune. Play this turn by hand.",
+        "defender_list" to "The PC does not play this defender from the app. Play this wave by hand.",
     )
 }

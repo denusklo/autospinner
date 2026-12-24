@@ -34,7 +34,7 @@ ROOT = HERE.parents[3]
 MAIN = Path(os.environ.get('TOS_SHOTS') or ROOT / 'phone' / 'screenshots')
 if not MAIN.is_dir():   # a builder worktree has no local data: the main folder holds it, read only
     MAIN = Path(subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True).stdout.strip() or '.').parent / 'phone' / 'screenshots'
-EXPECTED = ['1-1', '1-28', '1-29', 'preset-holyfruit', 'preset-kurumi', 'preset-newbie', 'preset-tohka']
+EXPECTED = ['1-1', '1-28', '1-29', '1-30', 'preset-holyfruit', 'preset-kurumi', 'preset-newbie', 'preset-tohka']
 
 
 REAL = HERE.parent / 'teams'
@@ -83,7 +83,7 @@ class Schema(unittest.TestCase):
         self.assertFalse(p['1-29']['read']['text_complete'])
         self.assertEqual((p['1-29']['leader']['card'], p['1-29']['leader']['skill']), (11328, '輕柔化厄'))
         self.assertEqual(p['1-29']['board_rules']['badge']['status'], 'phone-proven')   # played 2026-12-15 (work order 89): the eye badge after 士道
-        for t in ('preset-tohka', 'preset-kurumi', 'preset-holyfruit', '1-1', '1-29'):
+        for t in ('preset-tohka', 'preset-kurumi', 'preset-holyfruit', '1-1', '1-29', '1-30'):
             self.assertTrue(p[t]['read']['gaps'], t)
         self.assertEqual(p['1-28']['leader']['card'], 2962)
         self.assertEqual([m['card'] for m in p['1-28']['members']], [2185, 2860, 2005, 2381])
@@ -110,6 +110,30 @@ class Schema(unittest.TestCase):
         self.assertEqual(p['1-1']['board_rules']['combo_bonuses'][1]['status'], 'guess')   # the 潘朵拉盒子 bonus is from a web page, not read on the screen
         names28 = [a['name'] for a in p['1-28']['text']['actives']]
         self.assertTrue(any(n.startswith('絕望的詛咒') for n in names28))
+
+    def test_the_profile_of_1_30_holds_what_was_recorded_and_nothing_else(self):
+        """Work order 133: the profile was written from recorded frames only (the leader tab of 戰鬥準備, the first boards of the free stage). What no frame shows is `unread`, null or a gap."""
+        p = tp.load(tp.path_of('1-30'))
+        self.assertEqual((p['stub'], p['read']['text_complete']), (False, False))
+        self.assertEqual((p['leader']['skill'], p['leader']['card']), ('蝕時之城', None))   # no recorded page shows the number of the leader
+        self.assertEqual((p['text']['ally'], p['text']['team_skill'], p['text']['actives'], p['actives']), ([], [], [], []))   # the two other tabs were never opened
+        rules = p['board_rules']
+        self.assertEqual({n for n in rules if n != 'combo_bonuses' and rules[n]['status'] != 'unread'}, {'badge'})
+        self.assertEqual((rules['badge']['status'], rules['badge']['emblem'], rules['badge']['count']), ('phone-proven', 'eye', 30))
+        self.assertEqual((p['defaults']['move_time_ms'], p['defaults']['route_limit'], p['defaults']['solver']), (None, None, {}))
+        self.assertEqual(([e['key'] for e in p['ignores']['greyed_only']], p['ignores']['proven']), (['start-end'], []))   # the icon of 起結有序 is greyed with this team: a sign, no proof
+        with self.assertRaisesRegex(tp.TeamError, 'incomplete'):   # the tools take it only with the decision of the commander
+            tp.for_tools('1-30')
+        self.assertEqual(tp.for_tools('1-30', True)['id'], '1-30')
+        self.assertIn('turn_end_conversion UNREAD (never read: do not assume none)', tp.team_line(p))
+
+    def test_the_pre_entry_check_of_1_30_reads_what_ocr_reads(self):
+        """OCR drops 蝕 on both recorded frames of the slot (`時之城`)."""
+        p = tp.load(tp.path_of('1-30'))
+        for text in ('時之城', '蝕時之城'):
+            self.assertTrue(tp.compare_prep(p, '1-30', [], [text], [], [])['ok'], text)
+        for label, text in (('1-29', '時之城'), ('1-30', '輕柔化厄'), (None, '時之城')):
+            self.assertFalse(tp.compare_prep(p, label, [], [text], [], [])['ok'], (label, text))
 
     def test_the_five_column_taps_and_the_leader_swap_are_in_the_profiles(self):
         # moved here from docs/game/preset-teams.md (the page is an index now)

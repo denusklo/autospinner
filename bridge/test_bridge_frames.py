@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import re
 import sys
-import time
 import unittest
 from unittest.mock import patch
 import zlib
@@ -25,7 +24,7 @@ import special_cells  # noqa: E402
 import test_gate_area as area  # noqa: E402
 
 RULES = {'--first-combos': '3+'}
-frame, taken = base.frame, replay_client.taken
+frame, taken = base.frame, replay_client.taken   # taken(data, stamp): a capture with its own time stamp
 
 
 def changed(data, row, column=5):
@@ -52,7 +51,7 @@ class Stamped(base.Http):
 
     def raw_post(self, name, body, entry, data):
         """A request with a hand-made head of its one frame."""
-        return self.app.send(name, dict(body, session=self.app.session, frames=[dict(dict(bytes=len(data), format='recorder', stamp=time.perf_counter_ns()), **entry)]), [data])
+        return self.app.send(name, dict(body, session=self.app.session, frames=[dict(dict(bytes=len(data), format='recorder', stamp=self.clock.stamp()), **entry)]), [data])
 
     def plan_with(self, entry, data):
         return self.raw_post('plan', dict(device=replay_client.DEVICE), entry, data)
@@ -124,8 +123,7 @@ class Heads(Stamped):
         self.app.stamps, self.session.stamp = False, None
         after = base.raw(base.filled(60), base.other_board())
         self.assertFalse(self.app.result(plan, after)['settled'])
-        when, board = self.session.move['seen']
-        self.session.move['seen'] = when - 1.5, board
+        self.clock.forward(1.5)
         answer = self.app.result(plan, base.again(after))
         self.assertEqual((answer['wave'], answer['settled']), ('same', True), answer)
         self.assertEqual(self.code(self.app.plan(frame=answer['frame_ids'][0])), 'format_refused')
@@ -139,8 +137,7 @@ class Heads(Stamped):
     def after_native(self, plan):
         first = self.app.result(plan, self.native(base.raw(base.filled(60), base.other_board())))
         self.assertFalse(first['settled'], first)
-        when, board = self.session.move['seen']
-        self.session.move['seen'], self.session.move['seen_stamp'] = (when - 1.5, board), 1
+        self.clock.forward(1.5)
         return self.app.result(plan, self.native(base.raw(base.filled(60), base.other_board())))
 
     def test_the_switch(self):
@@ -154,7 +151,7 @@ class Heads(Stamped):
 
 class Stamps(Stamped):
     def test_a_time_stamp_counts_once_and_never_goes_back(self):
-        one = taken(frame())
+        one = taken(frame(), self.clock.stamp())
         self.assertEqual(self.code(self.app.plan(one)), 'plan')
         for stamp in (one.stamp, one.stamp - 1, 1):   # another picture with the stamp of an earlier capture, or an older one
             self.assertEqual(self.code(self.app.plan(taken(frame(), stamp))), 'old_frame')
@@ -165,10 +162,10 @@ class Stamps(Stamped):
     def test_the_same_picture_with_a_new_stamp_is_still_an_old_frame(self):
         one = frame()
         self.app.plan(one)
-        self.assertEqual(self.code(self.app.plan(taken(one, time.perf_counter_ns()))), 'old_frame')
+        self.assertEqual(self.code(self.app.plan(taken(one, self.clock.stamp()))), 'old_frame')
 
     def test_a_stamp_of_a_refused_frame_counts(self):
-        stamp = time.perf_counter_ns()
+        stamp = self.clock.stamp()
         self.assertEqual(self.code(self.app.plan(taken(b'no frame', stamp))), 'bad_frame')
         self.assertEqual(self.code(self.app.plan(taken(frame(), stamp))), 'old_frame')
 
@@ -182,8 +179,8 @@ class Stamps(Stamped):
     def test_an_old_picture_with_its_true_stamp_and_a_false_age(self):
         """Review 120 round 2, the open case: a picture from before the ticket that the session never saw, and the phone says that it is new."""
         plan = self.app.plan(frame())['plan']
-        old = taken(frame())   # captured now, 0.8 s and more before the ticket comes
-        time.sleep(0.9)
+        old = taken(frame(), self.clock.stamp())   # captured now, 0.8 s and more before the ticket comes
+        self.clock.forward(0.9)
         answer = self.app.confirm(plan, lambda: old, captured_ms_ago=0)
         self.assertEqual((answer['go'], self.code(answer), answer['refused']['again']), (False, 'capture_too_old', 'fresh_frame'))
         self.assertIn('before its ticket', answer['refused']['text'])
@@ -191,10 +188,9 @@ class Stamps(Stamped):
 
     def test_a_result_settles_by_the_captures_too(self):
         plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
-        after = [taken(base.raw(base.filled(60), base.other_board())) for _ in range(2)]   # two captures from the same moment, sent one second apart
+        after = [taken(base.raw(base.filled(60), base.other_board()), self.clock.stamp()) for _ in range(2)]   # two captures from the same moment, sent one second apart
         self.assertFalse(self.app.result(plan, after[0])['settled'])
-        when, board = self.session.move['seen']
-        self.session.move['seen'] = (when - 1.5, board)
+        self.clock.forward(1.5)
         self.assertFalse(self.app.result(plan, after[1])['settled'])
         late = taken(base.raw(base.filled(60), base.other_board()), after[1].stamp + 2_000_000_000)
         self.assertTrue(self.app.result(plan, late)['settled'])
@@ -300,13 +296,12 @@ class SamePixels(Stamped):
         plan = self.app.plan(frame())['plan']
 
         def late():
-            ticket, when = self.session.plan['ticket']
-            self.session.plan['ticket'] = ticket, when - 3.0
-            self.session.plan['received'] -= 3.0   # the stamps are not the matter here
-            return frame()
-        self.assertEqual(self.code(self.app.confirm(plan, late)), 'capture_too_old')
-        self.session.plan['received'] += 3.0
-        self.session.plan['call']['expires'] -= 200
+            self.clock.forward(3.01)
+            return taken(frame(), self.clock.stamp())   # its time stamp is not the matter here
+        answer = self.app.confirm(plan, late)
+        self.assertEqual(self.code(answer), 'capture_too_old')
+        self.assertRegex(answer['refused']['text'], 'exceeds 3.0 s')
+        self.clock.forward(180)
         self.assertEqual(self.code(self.app.confirm(plan, frame)), 'plan_expired')
 
     def test_not_when_the_planning_frame_did_not_pass_the_same_check(self):
@@ -357,8 +352,7 @@ class ForTheApp(Stamped):
             self.app.start(mode='preview', flags=RULES)
             plan = self.go(base.raw(base.filled(80)), base.raw(base.filled(80)))
             self.assertIsNone(self.app.result(plan, after)['board_changed'])
-            when, board = self.session.move['seen']
-            self.session.move['seen'], self.session.move['seen_stamp'] = (when - 1.5, board), 1
+            self.clock.forward(1.5)
             answer = self.app.result(plan, base.again(after))
             self.assertEqual((answer['settled'], answer['board_changed'], answer['auto']), (True, wanted, None), answer)
         self.app.start(mode='preview', flags=RULES)

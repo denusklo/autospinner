@@ -15,9 +15,9 @@ import kotlin.concurrent.thread
 
 /**
  * Why there is no touch: every failure is one of these. The message is the text for the status line.
- * [again] is the hint of the service: `fresh_frame`, `new_plan` or `look`.
+ * [again] is the hint of the service: `fresh_frame`, `new_plan` or `look`. [enemy]: the service refused because it wants to hear something about the enemy.
  */
-class Fault(val kind: Kind, val code: String, val text: String, val again: String = "look", val cells: List<Cell> = emptyList()) : Exception(text) {
+class Fault(val kind: Kind, val code: String, val text: String, val again: String = "look", val cells: List<Cell> = emptyList(), val enemy: Enemy? = null) : Exception(text) {
     enum class Kind {
         /** The service judged and said no. */
         REFUSED,
@@ -61,8 +61,11 @@ class Server(val host: String, val port: Int, val token: String) {
     }
 }
 
-/** Milliseconds: the time to connect, and the time for the whole call after that (sending, waiting, reading). */
-class Limits(val connect: Int = 1_000, val session: Int = 5_000, val plan: Int = 40_000, val ticket: Int = 2_500, val confirm: Int = 2_500, val result: Int = 10_000)
+/**
+ * Milliseconds: the time to connect, and the time for the whole call after that (sending, waiting, reading). [read]: a wave step with a picture, the read of the arena. There the service reads the text
+ * of the whole screen before it answers: 4.0 to 5.7 s on the PC (18 recorded arena screens, work order 132), and the picture must come over the network first.
+ */
+class Limits(val connect: Int = 1_000, val session: Int = 5_000, val plan: Int = 40_000, val ticket: Int = 2_500, val confirm: Int = 2_500, val result: Int = 10_000, val read: Int = 15_000)
 
 /** The fields of `session/start` that the settings hold. The mode is not here: every session starts in preview. */
 class Settings(
@@ -100,7 +103,7 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
         step.iconRead?.let { fields["icon_read"] = it }
         step.defender?.let { fields["defender"] = it }
         frame?.let { fields["device"] = device(it) }
-        return post("session/wave", fields, limits.session, stopped, listOfNotNull(frame), Answers::stepped)
+        return post("session/wave", fields, if (frame == null) limits.session else limits.read, stopped, listOfNotNull(frame), Answers::stepped)
     }
 
     /** A plan on new [frames], or the wish of the service for more frames. Exactly one of the two is not null. */
@@ -194,7 +197,8 @@ class Bridge(private val server: Server, private val limits: Limits = Limits()) 
                 throw if (reply.status in 400..499) Fault(Fault.Kind.REJECTED, "status_${reply.status}", said) else Fault(Fault.Kind.LOST, "status_${reply.status}", said)
             }
             a.fieldsOrNull("refused")?.let { r ->
-                throw Fault(Fault.Kind.REFUSED, r.text("code"), short(r.text("text")), r.text("again"), r.texts("cells").map(Cell::of))
+                val text = r.text("text")
+                throw Fault(Fault.Kind.REFUSED, r.text("code"), short(text), r.text("again"), r.texts("cells").map(Cell::of), Answers.enemy(r.text("code"), text))
             }
             return read(a)
         } catch (e: Broken) {

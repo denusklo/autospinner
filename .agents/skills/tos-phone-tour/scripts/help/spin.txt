@@ -6,7 +6,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--no-end-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
        [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky]
-       [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID]
+       [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID [--team-incomplete-ok]]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
 move. Inspect NAME.log and actions.log. Unknown or special runes need the user's answer (ask_user.py --help).
@@ -40,7 +40,7 @@ MATCH THE SKILL TO THE SOLVER SETTING
 | 泡沫符石 (6951) | Mark each bubble `x!` in the board file; use the bubble procedure in `drag.py --help` before a guarded drag. |
 | 電擊 N 顆 | Board file with `^` on each shocked cell; avoid them on the route and clear them with a match. |
 | 碎裂 | Board file with `x!` on each shattered cell; do not touch or dissolve them; expect fewer first-batch combos. |
-| 始終盾 / 指定起點終點 | `spin.sh` reads the marks (work order 80) and plans the wave, but does not send it (see LIMIT): the green **GO** tag marks the START cell, the cell with **red spikes** the END cell; they are read over up to three captures (a mark seen in any counts, each at least once, never in two places) and `--start c,r --end c,r` are added. A typed `--start` / `--end` must name the same cells, else the run stops (`typed_start_differs_from_the_mark`). The burst of the GO tag and the sparks of the END mark over the edge of the neighbour cells are not compared. The marks move each turn: they are read from a fresh frame every turn. LIMIT (review 80 round 1): the tool READS and PLANS the wave but does NOT send it: the check directly before the touch compares the board of the gate capture with the planning capture pixel for pixel, and a board with GO and END marks is never identical (the burst and the sparks move in every capture; 12,000 to 15,000 board pixels differ on the three recorded waves). So the move is refused before the touch (`Refused before touch ... board changed after planning` in spin.sh, `board_did_not_settle` or `hp_hud_changed` in turn.py). The commander sends such a wave with `drag.py` and the plan of the dry run, as on 2026-12-13. A gate for a board with a route is not built (it needs its own review). |
+| 始終盾 / 指定起點終點 | `spin.sh` reads the marks (work order 80), plans the wave from GO to END and sends it (work orders 108 and 110; replay-proven, NOT phone-proven: the first live wave is supervised): the green **GO** tag marks the START cell, the cell with **red spikes** the END cell; they are read over up to three captures (a mark seen in any counts, each at least once, never in two places) and `--start c,r --end c,r` are added. A typed `--start` / `--end` must name the same cells, else the run stops (`typed_start_differs_from_the_mark`). The burst of the GO tag and the sparks of the END mark over the edge of the neighbour cells are not compared. The marks move each turn: they are read from a fresh frame every turn. The check directly before the touch compares the two captures outside the marks and judges the marks and the colours under them. A refusal that names the ring, a mark colour or a neighbour of a mark: stop, keep the capture, report (LESSONS.md lesson 24). With `--defender 起結有序` the read step comes first (ARENA DEFENDER LIST below); the exact lines for each team are under FREE CUSTOM STAGE. |
 
 Rune state **Iced** (skill 491, wave 3 of 瘋拆禮物夜, user-confirmed 2026-12-04): on the first turn all 30 runes can match, so use base colors in the dry plan and clear as many iced runes as possible; each iced rune left cannot match for the next three turns. Do not apply the first-turn rule to a later turn without examining the new board: since work order 77 the code does it for you on EVERY frame (work order 79, review 77 M1: the look of frozen levels 2 and 1 was never captured, so read the picture first when `iced@` shows on a turn after `frozen@` was seen in the same wave): a rune is handed to the solver as its base colour only when its look on the CURRENT frame is clearly iced (the rune shows on top); a rune that was iced and not dissolved is frozen (冰封) from the next turn, and a look between iced and frozen refuses (`ice_look_unclear`, STATUS `ice?@c,r`; ask the user). See ICED RUNES AND POSITION BRACKETS below. The purple skull at `(5,0)` is the Pandora team's 災害 position mark: a marked rune counts as its normal color and the skull does not prevent contact or a match. If ice or another effect is also present, apply that rule separately.
 
@@ -96,9 +96,28 @@ ARENA DEFENDER LIST (work order 90)
 -----------------------------------
 `--defender NAME` (a name or key of `defender_list.py list`, or `unlisted`) says which defender the operator READ for this move (long-press the enemy). The entry of the arena defender list
 (`plans/arena/defenders.json`, validated by `defender_list.py`) is printed as the next instruction: the rule text as read, the icon, what the move must do with team 1-28 (flags), what the team
-ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. An entry with the route `stop` (黑嘉嘉: the look of the runes is false)
+ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. It switches the arena rule on, on every stage: the move stops with `read_defender` until the read step `status.py --capture --run RUN_DIR --defender NAME` was made in this run
+folder (WAVE CHANGE below). An entry with the route `stop` (黑嘉嘉: the look of the runes is false)
 stops spin.sh before the capture. So does the sticky entry (夸父; route `tool+hand`, flag `--sticky`) by its name alone; `--defender NAME --sticky` plays the move (work order 127 round 2). A name that no entry has is refused (exit 1), and so is an option with a control character (a line feed would forge a line of the log). An arena battle without a name prints, above the STATUS line, the rule entries that the icon of the frame after the
 move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
+
+FREE CUSTOM STAGE (召喚師自設關卡, preview; work order 133; replay-proven, NOT phone-proven)
+------------------------------------------------------------------------------------------
+The battle screen has the key 離開預覽 at the top left. STATUS and turn.py know it by its picture:
+- bright key: the game waits for your move: `screen=battle`, and the board and the enemy are read as on any stage (before, 36 of 55 recorded frames said `screen=dialog dialog=离开预`).
+- dim key: the game takes no move. A dialog with a button text is `screen=dialog`. Everything else (a popup without a button, the banner of a wave, the drag, the dissolve, GAME OVER) is
+  `screen=other board=not-a-board ... other=preview_busy`: look at the screen, wait, capture again. The choice of a skill keeps `board=special:selection_prompt`.
+No arena mark is on this screen: without `--defender` and `--arena` no read step is necessary. GO/END wave (起結有序), one run folder for each team, no typed `--start` or `--end`
+(S=.agents/skills/tos-phone-tour/scripts, P=.venv/Scripts/python.exe, RUN=an existing run folder):
+  bash $S/spin.sh $RUN g1 --dry                                                               # every team
+  $P $S/status.py --capture --run $RUN --defender 起結有序                                     # the read step, before a line with the name (the key must be bright)
+  bash $S/spin.sh $RUN g1 --dry --defender 起結有序 --team 1-29 --team-incomplete-ok           # team 1-29
+  bash $S/spin.sh $RUN g1 --dry --defender 起結有序 --team 1-30 --team-incomplete-ok           # team 1-30
+  bash $S/spin.sh $RUN g1 --dry --defender 起結有序 --team 1-28                                # team 1-28
+A new NAME without `--dry` sends. The name adds one stop: `start_end_marks_not_seen` when no GO tag is read. `--team-incomplete-ok` is the commander's decision (a part of the text of 1-29 and 1-30 was
+never read). Only team 1-29 has the icon of 起結有序 lit; with 1-28 and 1-30 it is greyed (the team ignores the rule), so a pass there proves the tool and not the rule of the game.
+The pause sign on the key glows. The wave signal can take the glow for a step of the coin counter (22 of 616 recorded pairs of captures, all with one team and board): `read_defender ... the chest or
+coin counter stepped`. Nothing was sent: make the read step again, or leave `--defender` out. turn.py plans on this stage but sends nothing (`turn.py --help`, FREE CUSTOM STAGE).
 
 OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
 ---------------------------------------------------------------

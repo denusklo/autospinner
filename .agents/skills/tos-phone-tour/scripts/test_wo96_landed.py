@@ -140,19 +140,29 @@ class NotEvidence(unittest.TestCase):
         black = cv2.cvtColor(np.zeros((1170, 540, 3), np.uint8), cv2.COLOR_BGR2RGB).tobytes()
         self.assertIsNone(drag.dissolve_reason(self.before, black, attempt(), reader=reader()))
 
+    def pair(self, before, after):
+        """(gate bytes, post bytes) of two recorded frames as raw captures, with enough changed cells for the rule."""
+        import cv2
+        import status
+        if not ((SHOTS / before).is_file() and (SHOTS / after).is_file()):
+            self.skipTest(f'recorded frame missing: {before} or {after}')
+        raws = [cv2.cvtColor(status.small_frame(status.load(SHOTS / name)), cv2.COLOR_BGR2RGB).tobytes() for name in (before, after)]
+        self.assertGreaterEqual(len(drag.changed_cells(*(drag.board(drag.raw_frame(raw)) for raw in raws))), drag.DISSOLVE_MIN_CELLS, after)
+        return raws
+
     def test_recorded_dialogs_and_other_screens_with_many_changed_cells_are_no_evidence(self):
-        """Post frames of gods-night/b that differ from their gate frame in 12 to 30 cells and are NOT a battle screen (a dialog with 確定 or 取消, a result or loading screen): the board
-        changed but the screen is not a battle screen, so the rule says nothing (the evidence of work order 63 covers the result screens)."""
-        names = ('1797304565450606100', '1797311490902582100', '1797314300883314500', '1797272264552525900')
-        base = SHOTS / 'gods-night/b'
-        for name in names:
-            gate, post = base / f'drag-gate-{name}.raw', base / f'drag-gate-{name}.post.raw'
-            if not (gate.is_file() and post.is_file()):
-                self.skipTest('recorded frame missing: ' + name)
-            with self.subTest(name):
-                n = len(drag.changed_cells(drag.board(drag.raw_frame(gate.read_bytes())), drag.board(drag.raw_frame(post.read_bytes()))))
-                self.assertGreaterEqual(n, drag.DISSOLVE_MIN_CELLS)
-                self.assertIsNone(drag.dissolve_reason(gate.read_bytes(), post.read_bytes(), attempt(), reader=reader()))
+        """The board changed but the screen is no battle screen, so the rule says nothing: a skill dialog of the free stage, 背包上限已滿, and the frame after a killing move of the free stage with the
+        banner of the next wave (its key 離開預覽 is dim). The evidence of work order 63 covers the result screens."""
+        gate = 'gods-night/b/drag-gate-1797314300883314500'
+        for after in ('phone-heart/s0.png', 'stone-run/r2b/p0.png', gate + '.post.raw'):
+            with self.subTest(after):
+                self.assertIsNone(drag.dissolve_reason(*self.pair(gate + '.raw', after), attempt(), reader=reader()))
+
+    def test_a_board_of_the_free_stage_after_a_played_move_is_a_battle_screen(self):
+        """Work order 133. This frame (and two more of gods-night/b) stood in the list above as `a dialog with 確定 or 取消`. It shows no dialog: a new board of the free stage with the bright key 離開預覽,
+        whose label read as a dialog. Live the move had landed (exit 0, a stable changed board), so the evidence is right."""
+        gate = 'gods-night/b/drag-gate-1797311490902582100'
+        self.assertIn('22 of 30 cells', drag.dissolve_reason(*self.pair(gate + '.raw', gate + '.post.raw'), attempt(), reader=reader()) or '')
 
 
 @SKIP

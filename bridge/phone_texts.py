@@ -1,0 +1,83 @@
+"""Work order 130: the short texts for the screen of the phone, by code: every refusal, every reason why auto-wave stops, every wish for another picture. No command of the PC, at most 90 characters.
+
+Three tables, no code in two of them (test_phone_texts.py; it also reads the source of the service and of the tools, so that a new reason without a text fails there):
+  core.PHONE   the refusals of the service itself. The app keeps a copy of this table (android/.../ui/Words.kt, with a test that compares the two), so its place and its form stay.
+  TOOLS        the reasons that a tool gives (`name:` at the start of the text of a stop): the service sends the name as the code.
+  STOPS        why auto-wave stops (`auto.code`), when the reason is no refusal.
+wave_look.AGAIN has the texts of the wishes. The answers carry the text (`refused.phone`, `auto.phone`, `again.phone`): an app that shows it needs no table of its own.
+"""
+
+
+def _by_code(texts):
+    """{code: text} of {text: 'code code ...'}."""
+    return {code: text for text, codes in texts.items() for code in codes.split()}
+
+
+TOOLS = _by_code({
+    'A rune is not known. Look at the red cells. Play this turn by hand.':
+        'unknown_or_special_cell unknown_or_special_solver_cell cells_refused incomplete_cell_inspection incomplete_recognition',
+    'The colour of a marked rune is not clear. Play this turn by hand.':
+        'mark_colour_unreadable mark_colour_conflict mark_flag_conflict plan_colour_differs_under_mark shield_colour_unreadable shield_colour_differs_under_mark position_cells_differ position_other_mark',
+    'An iced or a frozen rune is not clear. Play this turn by hand.': 'ice_look_unclear iced_other_mark frozen_refused',
+    'A shielded rune is not clear. Play this turn by hand.': 'shield_refused',
+    'A shocked rune is on the board. Play this turn by hand.':
+        'shocked shocked_maybe shocked_not_seen shocked_unnamed shocked_colour shocked_colour_unreadable shocked_colour_differs shocked_too_many shocked_under_mark shocked_series_other_board '
+        'shocked_series_not_fresh shocked_refused plan_shocked_cell',
+    'Sticky runes are on the board. Play this turn by hand.': 'sticky_declared_not_seen sticky_under_mark sticky_with_shocked sticky_refused plan_sticky_cell',
+    'A shape and a special rune are on one board. Play this turn by hand.': 'outline_with_shocked_rune outline_with_sticky_rune',
+    'The shape on the board is not clear. Play this turn by hand.': 'outline_ignored_refused',
+    'The start or the end mark is not clear. Look at the game, then plan again.':
+        'go_mark_without_end_mark end_mark_without_go_mark start_end_marks_not_seen start_end_marks_moved typed_start_differs_from_the_mark typed_end_differs_from_the_mark plan_not_go_to_end',
+    'Some runes have the no-entry sign, and no path is safe. Play this turn by hand.':
+        'no_entry_sign_on_some_runes_only plan_does_not_block_marked_colour plan_clears_blocked_colour_in_first_batch',
+    'Locked runes are on the board, and the plan does not say what it clears. Play by hand.': 'plan_does_not_report_locked_runes_cleared',
+    'The enemy has a rule that the PC does not play. Play this wave by hand.':
+        'defender_skill defender_skill_conflict defender_list_conflict',
+    'The PC cannot plan for this team. Choose another team, or play by hand.': 'team team_profile hand_route',
+    'A list on the PC has a fault. Play this wave by hand.': 'defenders',
+    'The path is too long for the move time. Plan again.': 'route_too_slow max_moves_exceeded max_path_exceeded',
+    'The answer of the search is not complete. Plan again.': 'missing_final_dry_marker missing_or_ambiguous_total_combos total_combos_below_minimum',
+    # The loop of turn.py: the service does not run it. They have a text all the same, because they are names of the same tool.
+    'The game is not on a still battle screen. Look at the game.':
+        'warning_or_unreadable_scan dialog_or_menu wave_transition arena_unsettled board_did_not_settle not_a_settled_start starting_scene_unverified starting_wave_unverified wave_stage_or_dialog_changed '
+        'unsettled_wave_transition final_board post_release incomplete_post_observation drag_not_confirmed',
+    'The enemy may be another one. Look at the game before the next move.':
+        'arena_defender_changed next_wave_identity_unverified unconfirmed_wave_change unverified_wave_banner enemy_cd_limit enemy_cd_region_changed unknown_enemy_cd',
+    'The HP of the team is low, or it cannot be read. Look at the game.': 'low_team_hp unknown_team_hp hp_hud_changed hp_reading_changed_without_pixels',
+    'The plan of this stage needs you. Play this wave by hand.': 'plan_handoff max_turns skill_rules aura spirit flow mech_read_not_needed mech_read_without_mechanics',
+})
+
+STOPS = {
+    'fault': 'The PC could not do the last request. Auto has stopped.',
+    'not_played': 'The last path was not played. Auto has stopped.',
+    'first_live_kind': 'A rare kind of board. Look at the path and tap Go yourself.',
+    'board_unsettled': 'The board did not come to rest. Look at the game.',
+    'touch_unsure': 'The phone is not sure of the last touch. Look at the game.',
+    'board_same': 'The board did not change. Was the move played? Look at the game.',
+    'time_unknown': 'The phone did not measure the last move. Look at the game.',
+    'time_wrong': 'The last move was too short or too long. Look at the game.',
+    'wave_changed': 'The wave changed. Read the enemy, then tap Next wave.',
+    'wave_unknown': 'It is not clear if this is still the same enemy. Look at the game.',
+    'bar_ended': 'An enemy HP bar ended. Look at the enemy, then start Auto again.',
+    'bar_unreadable': 'An effect hides an enemy HP bar. Auto cannot see it end.',
+    'bar_unclear': 'An enemy HP bar is not where it was, or it rose. Look at the game.',
+    'no_damage': 'The enemy HP bar is still full. Did the move do damage? Look at the game.',
+    'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
+    'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
+    'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
+    'battle_over': 'The battle is over.',
+    'no_battle_screen': 'The game does not show the battle. Look at the game.',
+    'wave_banner': 'The next wave comes. Read the enemy, then tap Next wave.',
+    'team_hp_unread': 'The HP of the team cannot be read. Look at the game.',
+    'team_hp_low': 'The HP of the team is low. Auto has stopped.',
+    'hard_hit': 'The last hit was hard. Auto has stopped.',
+}
+
+
+class Why(str):
+    """The reason of a stop: the text for the log and the answer, with its code."""
+
+    def __new__(cls, code, text):
+        out = super().__new__(cls, text)
+        out.code = code
+        return out

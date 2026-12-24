@@ -2,6 +2,7 @@
 import argparse
 import helptext
 import json
+from functools import lru_cache
 from pathlib import Path
 import re
 import sys
@@ -22,6 +23,45 @@ WARNING_KEYS = tuple(map(normalize, WARN))
 _LAYOUT = layout.load()   # HUD regions of the game version in layouts/CURRENT (geometry.json)
 HUD = _LAYOUT.region
 CROPS = {'bar': HUD('crop_bar'), 'battle': HUD('crop_battle')}
+
+# Work order 133: the key 離開預覽 (leave the preview) at the top left of the battle screen of the free custom stage (召喚師自設關卡, preview). OCR reads `離開预` there, and 離開 is also a word of a dialog.
+# Measured on the 23,983 recorded full-size frames (`replay133.py keys`): 1,415 show the key, always at the same pixels (correlation with the saved picture 0.986 or more; every other frame 0.290 or less). It
+# has two looks:
+#   lit  (1,115 frames; mean gray 93 on 1,112 of them): the game waits for the input of the player. The HP number is visible on all of them, no selection prompt is open on any, and OCR reads no word of a
+#        dialog on the 648 that it was asked about.
+#   dim  (300 frames; mean 47, half as bright, on 290 of them): the game does NOT take a move: a skill dialog, the choice of a skill, the loading panel, the banner of a wave, the drag and the dissolve,
+#        GAME OVER; the 10 others are the fade between the two looks and a dimmed screen.
+PREVIEW_KEY = Path(__file__).resolve().parent / 'fixtures' / 'wo133' / 'preview-key.png'
+PREVIEW_AT = (48, 113, 114, 133)       # x1, y1, x2, y2 of its four characters in the 540x1170 frame
+PREVIEW_MATCH = 0.95                   # correlation (it does not see the brightness)
+PREVIEW_LIT = (0.96, 1.04), (0.94, 1.06)   # mean and contrast against the lit key (recorded: 0.98 to 1.00 and 1.00 to 1.04; the fade 0.94, the dim key 0.50)
+PREVIEW_LABEL = (130, 230, 195, 260)   # the centre of its OCR label in the 1080x2340 frame (recorded: 161 to 162, 245)
+
+
+@lru_cache(maxsize=1)
+def _preview_picture():
+    picture = cv2.imread(str(PREVIEW_KEY), cv2.IMREAD_GRAYSCALE)
+    if picture is None:
+        raise ValueError(f'The picture {PREVIEW_KEY.name} is missing or unreadable.')
+    return picture
+
+
+def preview_key(frame):
+    """The key 離開預覽 on FRAME (540x1170 or 1080x2340): `lit`, `dim` or None (not there, moved, covered or blurred). Reads pixels at ONE place; no text, no input."""
+    small = frame if frame.shape[:2] == (1170, 540) else cv2.resize(frame, (540, 1170), interpolation=cv2.INTER_AREA)
+    x1, y1, x2, y2 = PREVIEW_AT
+    key, seen = _preview_picture(), cv2.cvtColor(small[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    if float(seen.std()) < 1 or float(cv2.matchTemplate(seen, key, cv2.TM_CCOEFF_NORMED)[0, 0]) < PREVIEW_MATCH:
+        return None
+    share = float(seen.mean() / key.mean()), float(seen.std() / key.std())
+    return 'lit' if all(low <= s <= high for s, (low, high) in zip(share, PREVIEW_LIT)) else 'dim'
+
+
+def preview_label(text, x, y):
+    """True for the OCR label of the key itself: its first characters and its place (X, Y: the centre in the 1080x2340 frame). A label with more text, or anywhere else, is not the key."""
+    x1, y1, x2, y2 = PREVIEW_LABEL
+    text = normalize(text)
+    return x1 <= x <= x2 and y1 <= y <= y2 and text.startswith(normalize('離開預')) and len(text) <= 4
 
 
 def engine():

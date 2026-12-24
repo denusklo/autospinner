@@ -3,8 +3,9 @@ Team profiles (team_profile.py, work order 87)
 
 One tracked JSON file per team under `.agents/skills/tos-phone-tour/teams/ID.json` (next to `plans/`: a stage plan names a profile with `team_profile`). Schema: `plans/schema/team-profile.json`.
 A profile holds what was READ on the phone and what happened there, each fact with its source and a status: phone-proven, text only (read, effect not seen), guess, unread. It is information
-first: the tools take a few fields from it (below) and the default stays the STRICT demand. Profiles: 1-28, 1-1, 1-29 (read by OCR, incomplete), preset-newbie, preset-tohka, preset-kurumi, preset-holyfruit
-(index and human notes: docs/game/preset-teams.md).
+first: the tools take a few fields from it (below) and the default stays the STRICT demand. Profiles: 1-28, 1-1, 1-29, 1-30, preset-newbie, preset-tohka, preset-kurumi, preset-holyfruit
+(index and human notes: docs/game/preset-teams.md). Only 1-28 has a complete text: every other profile needs `--team-incomplete-ok` in the tools. 1-30 (work order 133) holds the leader skill and the first
+board of the free stage only; its other rules are `unread`.
 
 FIELDS (all required; unknown fields are refused)
   id, name, kind (slot | preset | forced), slot, stub (true = never read: the tools refuse it)

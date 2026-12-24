@@ -3,8 +3,8 @@
 A rule that counts seconds asks the clock of its Bridge, and nothing else:
   the age of a live frame (3.0 s, drag.send_once), the settle time before a ticket (0.8 s), the time that a plan and a kept frame stay open (180 s), the time stamps against the ticket, the two
   settled frames after a move (1 s), the text of a screen that moves for long (6 s) and the end of the wait after a move (30 s).
-drag.py and spin_one.py run inside the service; seam.py puts this clock in the place of their `time`. The running service has `Steady`, the steady clock of this PC. The tests and the replays have
-`Hand`: it stands still until they move it. So a busy machine cannot change a verdict (Gate.test_another_plan_for_the_same_board failed at 83 percent load: its checks took longer than 3.0 s).
+drag.py and spin_one.py run inside the service; seam.py puts this clock in the place of their `time`. The running service has `Steady`, the steady clock of this PC, and so have the
+tables of replay_client.py and reduced_table.py. The tests and auto_stops.py have `Hand`: it stands still until they move it. So a busy machine cannot change a verdict (Gate.test_another_plan_for_the_same_board failed at 83 percent load: its checks took longer than 3.0 s).
 
 REAL names every call of `time`, `datetime` and every time limit of a process or a thread that stays on the real clock, and why. No rule reads one of them. test_clock.py fails when the bridge
 calls the real clock anywhere else.

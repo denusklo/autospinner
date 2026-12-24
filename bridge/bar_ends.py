@@ -6,8 +6,8 @@ the bar. They are pictures of the game that never change (enemy.BAR_CAPS holds t
 its own, and the empty part is dark (`_percent`).
 
 Strict: an ornament without its partner, an edge of the fill that something hides, one ornament of an upper bar without the other: no reading. Measured on 3,518 recorded captures (REPORT, work order 130):
-the same bars as the tools on all 2,554 on which they read whole bars. On 23 more the tools had only a piece of a bar, or one of two bars, and this reader has the whole ones; on 510 the tools had no bar or
-a `?`, and this reader has every bar. Two bosses behind a ring over 24 and 25 moves: 100, 91, 85, 80 ... 8 percent and 100, 95, 79, 74 ... 1 percent, never higher.
+on the 2,554 on which the tools read whole bars it has the same ones, except on 3 that show the enemy with three bars (`?` here). On 23 more the tools had only a piece of a bar, or one of two bars, and
+this reader has the whole ones; on 510 the tools had no bar or a `?`, and this reader has every bar. Two bosses behind a ring over 24 and 25 moves: 100, 91, 85, 80 ... 8 percent and 100, 95, 79, 74 ... 1 percent, never higher.
 The place of this reader is enemy.hp_bars (new issue of work order 130): when the tools read so, this file goes.
 """
 import cv2
@@ -18,7 +18,7 @@ import enemy
 FOUND = 0.75                    # share of the pixels of an ornament that match: 0.89 to 1.00 on the recorded bars; next to one it falls below 0.6 within 3 columns
 COLOURED = 45                   # difference between the strongest and the weakest colour channel: the fill has more, also under a white ring; grey and black have less
 EDGE = 3                        # columns on each side of the edge of the fill that must be clear
-THIRD_TOP = enemy.CAP_ROWS['lower'] - 33   # an enemy with three bars (gods-night/b, m43): the ornaments of the third one. The bars are 33 rows of the screen apart, 16.5 of this frame
+THIRD_TOP = enemy.CAP_ROWS['lower'] - 33   # an enemy with three bars (gods-night/b, m43): the third one has the ornaments of an upper bar here. The bars are 33 rows of the screen apart, 16.5 of this frame
 
 
 def _shares(strip, side, bar):
@@ -78,7 +78,7 @@ def _percent(small, x0, x1, rows):
 def _upper(small, x0, x1):
     """The upper bar above the bar X0 to X1 as enemy.upper_bar says it (None: there is none), and where that is `?`: its percentage from its own two ornaments."""
     ends = lambda bar, top: [_has_end(small, x, side, bar, top) for x, side in ((x0, -1), (x1, 1))]   # noqa: E731
-    if any(ends('lower', THIRD_TOP)):
+    if any(ends('upper', THIRD_TOP) + ends('lower', THIRD_TOP)):
         return '?'          # a third bar is the active one, and nothing here reads it
     said = enemy.upper_bar(small, x0, x1)
     return _percent(small, x0, x1, enemy.UPPER_FILL) if said == '?' and all(ends('upper', enemy.CAP_ROWS['upper'])) else said

@@ -51,7 +51,7 @@ A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes o
 
 `test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py`, `test_first_live.py`, `test_wave_look.py`, `test_clock.py`, `test_phone_texts.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them; three tests of `test_first_live.py` skip without the local cell model). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
 
-**The clock.** The tests and the replays give the service a clock that they move (`clock.Hand`). A test never waits and never moves a time inside a session. In `test_bridge.py` the real clock jumps one hour at each look: a rule that asks it fails at once. `test_clock.py` reads the source: a call of the real clock that `clock.REAL` does not name fails.
+**The clock.** The tests and `auto_stops.py` give the service a clock that they move (`clock.Hand`). A test never waits and never moves a time inside a session. In `test_bridge.py` the real clock jumps one hour at each look: a rule that asks it fails at once. `test_clock.py` reads the source: a call of the real clock that `clock.REAL` does not name fails.
 
 **A new refusal or stop** needs a short text for the phone. `test_phone_texts.py` reads the source of the service and of the tools and names each code without one.
 

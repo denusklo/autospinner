@@ -1,6 +1,7 @@
 """Work order 120: the bridge through its HTTP interface. No recordings, no device, no adb: the frames are the fixtures of the tools (a gallery board, HP bars, two GO/END boards) on a grey
 picture. The planner, the gate (drag.execute_plan) and the wave rules are the real ones; only the text reading of the screen (turn.scan, OCR) is a stand-in, because no fixture has a HUD."""
 import contextlib
+import copy
 import http.client
 import io
 import itertools
@@ -21,9 +22,11 @@ import zlib
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import seam  # noqa: E402
+import bar_ends  # noqa: E402
 import clock as clocks  # noqa: E402
 import core  # noqa: E402
 import cv2  # noqa: E402
+import defender  # noqa: E402
 import drag  # noqa: E402
 import enemy  # noqa: E402
 import nodepool  # noqa: E402
@@ -115,6 +118,13 @@ def veil(frame, first=180, last=380, strength=0.35, colour=(255, 255, 255), rows
     return out
 
 
+def three_bars(**look):
+    """A frame with a crop of a recorded enemy that has three full HP bars (gods-night/b m43). The tools read the two lower ones."""
+    out = drag.raw_frame(frame(bars=None, **look)).copy()
+    out[408:458, 88:456] = cv2.imread(str(HERE / 'golden' / 'three-bars.png'))
+    return out
+
+
 class Http(unittest.TestCase):
     """A service and an app that share a clock which only the test moves (work order 130, issue #84): how long the machine really takes changes no verdict. The real clock jumps by one hour at
     each look here, so a rule of the service or of the tools that asks it fails these tests at once, and not only on a busy machine."""
@@ -153,9 +163,8 @@ class Http(unittest.TestCase):
         return self.bridge.session
 
     def auto(self, first=None):
-        """An auto-wave session (the icon of the fixture picture is said to be read)."""
-        self.app.start(mode='preview')
-        label = self.app.plan(first or raw(filled(80)))['enemy_icon']
+        """An auto-wave session (the icon of the fixture picture is said to be read: the label that a plan gives as `enemy_icon`)."""
+        label = defender.read(drag.raw_frame(first or raw(filled(80)))).label
         self.app.start(mode='auto-wave')
         self.app.post('session/wave', dict(step='same', icon_read=label))
 
@@ -1034,6 +1043,18 @@ class Looks(Http):
         self.app.read(raw(veil(filled(80, arena=True))))
         self.assertEqual(self.app.plan(raw(veil(filled(80, arena=True))))['need']['code'], 'bar_hidden')
 
+    def test_a_new_enemy_with_three_bars_is_a_change(self):
+        """gods-night/b m42: the tools see two full bars and another enemy, and the service cannot read the third bar. That takes nothing away: the wave changed, and no plan comes before the wave step.
+        In auto-wave the service does not play such an enemy: nobody sees the active bar end."""
+        three = lambda board=None: raw(three_bars(art=200), other_board() if board is None else board)   # noqa: E731
+        self.app.start()   # preview
+        answer = self.after(self.go(self.shot(100), self.shot(100)), three())
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer.get('again')), (True, 'changed', 'unknown', None), answer)
+        self.assertEqual(self.app.plan(three())['refused']['code'], 'wave_step')
+        self.auto(three(PLAIN))
+        self.assertEqual(self.app.plan(three(PLAIN))['need']['code'], 'bar_hidden')
+        self.assertEqual(self.app.plan(*(three(PLAIN) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
+
     def test_the_scene_behind_the_counts_is_no_step(self):
         """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the tools say `the chest or coin counter stepped`."""
         still, moved = dict(count=(1, 250), sky=45), dict(count=(1, 250), sky=230)
@@ -1324,6 +1345,17 @@ class Arena(Http):
                 self.assertIn(f' screen={seam.screen_state(picture, data)} ', line)
 
 
+def once(real):
+    """REAL(frame, ...) that reads each frame object only once: for a test that compares every pair of a few frames."""
+    known = {}
+
+    def read(frame, *a):
+        if (id(frame), *a) not in known:
+            known[(id(frame), *a)] = real(frame, *a)
+        return copy.deepcopy(known[(id(frame), *a)])
+    return read
+
+
 class Rules(unittest.TestCase):
     def test_the_flags_are_those_of_spin_sh(self):
         text = (seam.SCRIPTS / 'spin.sh').read_text(encoding='utf-8')
@@ -1363,7 +1395,10 @@ class Rules(unittest.TestCase):
     def test_the_service_and_the_tools_have_one_rule(self):
         """Work order 126: the HP-bar answer of the service is the one of the wave signal of the tools, for the same two frames."""
         names = ('two_a81', 'two_a40', 'two_a11', 'one_a100', 'one_b5', 'one_c100', 'video_a', 'glow_left', 'glow_right', 'alone_pair', None)
-        shots = {name: drag.raw_frame(frame(bars=name)) for name in names}
+        shots = {**{name: drag.raw_frame(frame(bars=name)) for name in names}, 'three': three_bars(), 'other': three_bars(art=200), 'one': filled(100, art=200)}
+        names = (*names, 'three', 'other', 'one')
+        for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'read')):
+            self.enterContext(patch.object(module, name, once(getattr(module, name))))
         for before in names:
             for after in names:
                 for moved in (True, False):
@@ -1371,7 +1406,8 @@ class Rules(unittest.TestCase):
                     tools = lambda name: rules.bars(shots[name], arena=True)   # noqa: E731  the reading of the tools alone
                     self.assertEqual((verdict.sub_wave, verdict.sub_reason), rules.sub_wave(tools(before), tools(after), moved=moved), (before, after, moved))
                     own = wave_look.judge_frames(shots[before], shots[after], moved=moved)   # work order 130: the same answer wherever the tools can read every bar
-                    if not any(name in ('video_a', 'glow_left', 'glow_right') for name in (before, after)):
+                    self.assertFalse(verdict.changed == 'yes' and own.changed == 'unsure', (before, after, moved))   # only a proof of the same wave replaces `another wave`
+                    if not any(name in ('video_a', 'glow_left', 'glow_right', 'three', 'other') for name in (before, after)):
                         self.assertEqual((own.changed, own.sub_wave, own.sub_reason), (verdict.changed, verdict.sub_wave, verdict.sub_reason), (before, after, moved))
         self.assertIs(rules.sub_wave.__globals__['wave_change'], wave_change)
         for module in (core, wave_look):

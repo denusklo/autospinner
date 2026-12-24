@@ -15,6 +15,8 @@ READING of the same two frames. None of them decides about a bar: the HP-bar ans
              equal: the second witness of wave_change.capture_check, with its rule (work order 126).
 
 A move that killed an enemy, a bar that ended, a bar that cannot be read and a bar that was full before and after a move are never `same` here: the HP-bar answer is the one of the rule.
+And the readings take nothing away from the tools: where these say `another wave`, the service either has a proof of the same wave (on 37 recorded pairs of frames: a piece of a bar, or a moving picture
+with the same coins), or it says so too. It never turns their `yes` into `unsure`, because only `yes` holds the next plan until the wave step (judge_frames).
 
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
 """
@@ -35,10 +37,10 @@ AGAIN = {
 }
 
 
-def _fingerprint(frame, arena):
-    """wave_change.fingerprint with the HP bars as the service reads them."""
-    seen = bar_ends.read(frame, arena)
-    return dict(wave_change.fingerprint(frame), bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _ in seen], stack=[[lower, upper] for _, _, lower, upper in seen])
+def _fingerprints(frame, arena):
+    """wave_change.fingerprint as the tools make it, and the same with the HP bars as the service reads them."""
+    plain, seen = wave_change.fingerprint(frame), bar_ends.read(frame, arena)
+    return plain, dict(plain, bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _ in seen], stack=[[lower, upper] for _, _, lower, upper in seen])
 
 
 def _own(verdict, how, reason):
@@ -50,7 +52,18 @@ def _own(verdict, how, reason):
 
 def judge_frames(before, after, arena=False, moved=True):
     """wave_change.Verdict of two frames, with `own`: '' for the plain answer of the rule, else the reading of the service that decided (counter, coins, icon). ARENA and MOVED as in wave_change.judge."""
-    old, now = _fingerprint(before, arena), _fingerprint(after, arena)
+    (plain_old, old), (plain_now, now) = _fingerprints(before, arena), _fingerprints(after, arena)
+    verdict = _judge(before, after, old, now, arena, moved)
+    if verdict.changed == 'unsure':   # a bar that only the service calls unreadable (a third one: gods-night/b m42) must not hide that the tools see another wave
+        tools = wave_change.judge(plain_old, plain_now, arena=arena, moved=moved)
+        if tools.changed == 'yes':
+            tools.own = ''
+            return tools
+    return verdict
+
+
+def _judge(before, after, old, now, arena, moved):
+    """The rule on the fingerprints OLD and NOW of the service, and the three readings."""
     verdict = wave_change.judge(old, now, arena=arena, moved=moved)
     verdict.own = ''
     if verdict.code == 'counter' and counter.same(before, after):
@@ -80,11 +93,13 @@ def again(before, after, verdict):
     frame BEFORE stays unknown whatever comes later, and what the frame shows clearly (another enemy, a refilled bar, an upper bar that is gone, a full bar without damage, a stepped count) is final."""
     if is_same(verdict) or not wave_change.readable(before):
         return None
+    if _pieces(before, after):   # also when the rule calls a piece of a bar `another line-up`
+        return 'bar_hidden'
+    if verdict.changed == 'yes':
+        return None
     if not wave_change.readable(after):
         return 'bar_hidden'
-    if _pieces(before, after):
-        return 'bar_hidden'
-    if verdict.changed == 'unsure' and verdict.code in ('between', 'picture') and verdict.sub_wave == 'same':
+    if verdict.code in ('between', 'picture') and verdict.sub_wave == 'same':
         return 'picture_moves'
     return None
 

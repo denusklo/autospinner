@@ -206,6 +206,8 @@ An HP bar that was full before and after the move is `unknown`: a move without d
 2. *The chest and coin counts* (`counter.py`). Clouds and rays move behind the numbers, and the rule sees a step of a count. The service compares the digits.
 3. *The coins as a witness* (`wave_look.py`). The enemy picture can change without a new enemy (plates that turn, a frozen enemy). In a stage every killed enemy steps the coin count. So with every HP bar readable and at its place, none higher, and the same digits in both counts, it is the same wave.
 
+These readings never make `unknown` out of a `changed` of the tools. The service proves `same`, or it says `changed`. An enemy with three HP bars has no readable active bar (`?`): auto-wave does not play it.
+
 In the arena only the readings of the tools count, because the run state of the tools opens the next move there. Between two captures without a move the skill icon is a second witness for a moving picture, as in `spin.sh`. `why` and `actions.log` say when a reading of the service decided. The `signal` of an answer with the text of the screen (a stop, the arena) is the line of `status.py`: it can say `unsure` where `wave` says `same`.
 
 ### `session/wave` and `session/stop`

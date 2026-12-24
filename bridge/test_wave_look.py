@@ -150,11 +150,13 @@ class Ends(unittest.TestCase):
         self.assertTrue(ends is None or [bar[:2] for bar in ends] != [bar[:2] for bar in tools])
 
     def test_a_third_bar(self):
-        """gods-night/b m43: three bars. The tools read the two lower ones as whole bars: here the active one is not readable, so auto-wave stops with the right reason."""
-        frame = self.fixture('two_b100')
-        self.assertEqual(bar_ends.stack(frame)[0][3], 100)
-        frame[bar_ends.THIRD_TOP:bar_ends.THIRD_TOP + 13] = frame[443:456]
-        self.assertEqual(bar_ends.stack(frame)[0][3], '?')
+        """golden/three-bars.png is a crop of a recorded enemy with three full bars (gods-night/b m43). The tools read the two lower ones as whole bars: a move that ends the third one and damages the
+        next one would say `same`. Here the active bar is not readable, so auto-wave stops with the right reason."""
+        frame = base.three_bars()
+        self.assertEqual([bar[2:] for bar in enemy.hp_stack(frame)], [(100, 100)])
+        self.assertEqual([bar[2:] for bar in bar_ends.read(frame)], [(100, '?')])
+        frame[408:425, 88:456] = 45   # without the third bar: two bars
+        self.assertEqual([bar[2:] for bar in bar_ends.read(frame)], [(100, 100)])
 
     def test_the_arena_has_the_reading_of_the_tools(self):
         hidden = veil(shot(80, arena=True))
@@ -207,6 +209,16 @@ class Judge(unittest.TestCase):
         self.assertEqual((verdict.changed, wave_look.is_same(verdict)), ('yes', False))
         one, two = (veil(shot(p, arena=True)) for p in (80, 60))
         self.assertFalse(wave_look.is_same(self.judge(one, two, arena=True)))   # the arena: the tools cannot read it, so nobody says `same`
+
+    def test_a_yes_of_the_tools_stays(self):
+        """A bar that only the service calls unreadable (the third one) must not turn `another wave` into `unsure`."""
+        one, three = shot(100), base.three_bars(art=200)
+        self.assertEqual(wave_change.judge_frames(one, three).changed, 'yes')
+        verdict = self.judge(one, three)
+        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('yes', 'unknown', '', False))
+        self.assertIsNone(wave_look.again(*(rules.stack(rules.bars(f)) for f in (one, three)), verdict))
+        verdict = self.judge(base.three_bars(), base.three_bars(), moved=False)   # the same picture: the tools say `same`, the service cannot see the active bar
+        self.assertEqual((verdict.changed, verdict.sub_wave, wave_look.is_same(verdict)), ('no', 'unknown', False))
 
     def test_the_counts_say_nothing_about_a_bar(self):
         for before, after in ((60, 100), (60, 75), (100, 100)):   # full again, risen, full before and after

@@ -17,11 +17,15 @@ import org.junit.Assert.assertTrue
 class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1, private val act: (Int, Request) -> Act) : AutoCloseable {
     val clock = FakeClock()
     val service = FakeService(dieBeforeBody) { i, r ->
-        if (r.call == "session/wave" && ++steps > answers) wrong += "a wave step without the answer of the user"
+        if (r.call == "session/wave") {
+            if (!word) wrong += "a wave step without the word of the user"
+            word = false
+            auto = r.fields["mode"] == "auto-wave"
+        }
         act(i, r)
     }
-    @Volatile private var steps = 0
-    @Volatile private var answers = 0 // how often the user said Yes
+    @Volatile private var word = false // the last tap permits ONE wave step: Yes, or Auto (or Plan, to leave auto) while the wave is known
+    @Volatile private var auto = false // the service is in auto
     val views = ArrayList<View>()
     val phases get() = views.map { it.phase }.let { all -> all.filterIndexed { i, p -> i == 0 || p != all[i - 1] } } // a phase that is shown again counts once
     val last get() = views[views.size - 2] // the last one is CLOSED
@@ -92,7 +96,7 @@ class Rig(private val limits: Limits = FakeService.SLOW, dieBeforeBody: Int = -1
     private var failure: Throwable? = null
 
     private fun turnsTap(tap: Tap) {
-        if (tap == Tap.Yes) answers++
+        word = tap == Tap.Yes || (views.last().phase != Phase.UNSURE && (tap is Tap.Auto || (tap == Tap.Plan && auto)))
         assertTrue("${tap.button} in ${views.last().phase}: ${views.last().text}", turns.tap(tap))
     }
 

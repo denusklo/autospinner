@@ -1,14 +1,129 @@
 package dev.autospinner.client
 
 import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import dev.autospinner.client.ui.Form
+import dev.autospinner.client.ui.Health
+import dev.autospinner.client.ui.Root
+import dev.autospinner.client.ui.Store
+import kotlin.concurrent.thread
 
-/** The empty start screen: one text line. */
+/** The settings screen, and the start and the end of the overlay. */
 class MainActivity : Activity() {
+    private lateinit var page: LinearLayout
+    private lateinit var host: EditText
+    private lateinit var port: EditText
+    private lateinit var token: EditText
+    private lateinit var team: EditText
+    private lateinit var stage: EditText
+    private lateinit var fast: CheckBox
+    private lateinit var noTouch: CheckBox
+    private lateinit var root: TextView
+    private lateinit var permission: TextView
+    private lateinit var said: TextView
+    private lateinit var overlay: Button
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val version = packageManager.getPackageInfo(packageName, 0).versionName
-        setContentView(TextView(this).apply { text = startLine(getString(R.string.app_name), version) })
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+        page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 0, 40, 40) }
+        val f = Store(this).read()
+        host = field("PC address (private or VPN)", f.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        port = field("Port", f.port, InputType.TYPE_CLASS_NUMBER)
+        token = field("Token", f.token, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        team = field("Team (ID of the team profile, or empty)", f.team, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        stage = field("Stage (free text)", f.stage, InputType.TYPE_CLASS_TEXT)
+        fast = CheckBox(this).apply { text = "Fast search (off: full search)"; isChecked = f.fast }.also(page::addView)
+        noTouch = CheckBox(this).apply { text = "NO TOUCH: the app plans and checks, and never moves a rune. Switch it off only for a supervised move"; isChecked = f.noTouch }.also(page::addView)
+        button("Test connection") { valid()?.let { form -> later("Connecting") { Health.check(form.server()) } } }
+        root = label("Root: " + if (Root.isThere()) "su is there, not asked yet" else "su is missing")
+        button("Ask for root") { later("Allow root when the phone asks") { Root.ask().also { answer -> runOnUiThread { root.text = "Root: $answer" } } } }
+        permission = label("")
+        button("Overlay permission") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        overlay = button("") { if (OverlayService.running) stopOverlay() else startOverlay() }
+        said = TextView(this).apply { setPadding(40, 24, 40, 24); minLines = 2; setTextColor(Color.YELLOW) } // above the page: the keyboard never hides it
+        setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(said); addView(ScrollView(context).apply { addView(page) }) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        permission.text = "Overlay permission: " + if (Settings.canDrawOverlays(this)) "given" else "missing"
+        name(OverlayService.running)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        val store = Store(this)
+        store.write(if (OverlayService.running) form().withSwitchesOf(store.read()) else form()) // the two boxes are grey while the overlay runs, and can be old
+    }
+
+    private fun form() = Form(host.typed(), port.typed(), token.typed(), team.typed(), stage.typed(), fast.isChecked, noTouch.isChecked)
+
+    private fun EditText.typed() = text.toString().trim()
+
+    /** The typed settings, or null and the reason on the screen. */
+    private fun valid(): Form? {
+        val form = form()
+        val problem = form.problem() ?: return form
+        said.text = problem
+        return null
+    }
+
+    private fun startOverlay() {
+        val form = valid() ?: return
+        if (!Settings.canDrawOverlays(this)) return said.setText(R.string.no_permission)
+        Store(this).write(form)
+        startForegroundService(Intent(this, OverlayService::class.java))
+        said.setText(if (form.noTouch) R.string.overlay_on_no_touch else R.string.overlay_on)
+        name(true)
+    }
+
+    private fun stopOverlay() {
+        stopService(Intent(this, OverlayService::class.java))
+        said.text = ""
+        name(false)
+    }
+
+    private fun name(running: Boolean) {
+        overlay.text = if (running) "Close overlay" else "Start overlay"
+        fast.isEnabled = !running // they belong to the overlay that runs: close it to change them
+        noTouch.isEnabled = !running
+        if (running) Store(this).read().let { fast.isChecked = it.fast; noTouch.isChecked = it.noTouch }
+    }
+
+    private fun later(first: String, work: () -> String) {
+        said.text = first
+        thread {
+            val text = work()
+            runOnUiThread { said.text = text }
+        }
+    }
+
+    private fun label(text: String) = TextView(this).apply { this.text = text; setPadding(0, 24, 0, 0) }.also(page::addView)
+
+    private fun button(text: String, click: () -> Unit) = Button(this).apply { this.text = text; setOnClickListener { click() } }.also(page::addView)
+
+    private fun field(name: String, value: String, type: Int): EditText {
+        label(name)
+        return EditText(this).apply {
+            inputType = type // also: one line, and the token as dots
+            isSaveEnabled = false // the token is not in the saved state of the screen
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            contentDescription = name
+            setText(value)
+        }.also(page::addView)
     }
 }

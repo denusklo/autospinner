@@ -2,7 +2,12 @@
 
 `Turns.kt` is the machine, `Ports.kt` has its phases, taps and the four interfaces. The service is in `../net/Bridge.kt` (the protocol: `bridge/PROTOCOL.md`). Tests: `TurnsTest` (T), `BridgeTest` (B).
 
-**The word of the user.** `session/wave` has one call, in `Turns.step`, and only Yes on a question reaches it. A tap on Plan or Auto never sends the step `same` by itself: it asks "Still wave N?". The test rig checks this in each test of T.
+**The word of the user.** `session/wave` has one call, in `Turns.step`. Only a tap of the user reaches it:
+
+- Yes on a question, or
+- the tap on Auto (and on Plan, when the service is still in auto) while the app knows the wave and the mode of the service. The step `same` then follows at once.
+
+The question "Still wave N?" comes only in UNSURE and when the mode of the service is not known after a lost step. It has `look` set, so it does not look like the usual question. The test rig checks in each test of T that each wave step has its own tap.
 
 A tap that is not in the second column is dropped. It is never kept for later (T `the taps that count in each phase`, `a tap at the wrong time is dropped and changes nothing`).
 
@@ -18,7 +23,7 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | CHECKING | Stop, End | the path is hidden; `ticket`, capture, `confirm` |
 | MOVING | Stop, End | the finger; a Stop waits for the UP |
 | WATCHING | Stop, End | capture and `result` until the service has judged |
-| ASKING | Yes, No, Stop, End | the question before each wave step: "Wave N+1?" or "Still wave N?" |
+| ASKING | Yes, No, Stop, End | the question "Wave N+1?" before each step to the next wave, and "Still wave N?" when nobody knows it |
 | STEPPING | Stop, End | `session/wave`; after Plan or Auto the turns follow |
 | CLOSED | none | the end of `run` |
 
@@ -30,9 +35,10 @@ A tap that is not in the second column is dropped. It is never kept for later (T
 | STARTING | any fault, Stop | OFF | `whatever breaks at whatever call of ...`, `a time-out at each call` |
 | IDLE, UNSURE, CHANGED | Start | STARTING; the old session is forgotten | `a new start forgets everything of the old session` |
 | IDLE | Plan, the service is in preview | PLANNING, READY | `preview - ...` |
-| IDLE | Plan, the service is still in auto, or its mode is not known | ASKING "Still wave N?" | `auto stops - the service refuses the next plan, and Plan goes back to preview`, `a wave step without an answer` |
-| IDLE, READY | Auto | ASKING "Still wave N?" | `auto - turn after turn without a Go ...`, `Plan and Auto never send the step same without Yes` |
-| UNSURE | Plan or Auto | ASKING "Still wave N?"; nothing is sent | `an unknown result closes the wave - ...` |
+| IDLE | Plan, the service is still in auto | STEPPING (`same`, preview) at once, then PLANNING | `auto stops - the service refuses the next plan, and Plan goes back to preview` |
+| IDLE | Plan or Auto, the mode of the service is not known after a lost step | ASKING "Still wave N?" with `look` | `a wave step without an answer` |
+| IDLE, READY | Auto, the mode of the service is known | STEPPING (`same`, auto) at once, then PLANNING | `auto - turn after turn without a Go ...`, `the wave is known - Auto starts at once from IDLE and from READY` |
+| UNSURE | Plan or Auto | ASKING "Still wave N?" with `look`; nothing is sent | `an unknown result closes the wave - ...` |
 | IDLE | Plan after a lost `not_sent` (nothing was played: the wave is known) | says it, then PLANNING | `a lost not_sent is said before the next plan` |
 | PLANNING | the service asks for 5 pictures | PLANNING, one time | `GO and END marks need five new pictures`, `five pictures are asked for one time only, ...` |
 | PLANNING | `frame_gone` in preview after a move | PLANNING with a new picture, one time | `preview takes one new picture when the service did not keep the frame` |

@@ -255,6 +255,43 @@ test('cannot, each with its own reason and no plan: what the recordings do not c
   assert.match(small.stdout, /\[TOS\] CONVERT_WORK states=\d+ of 5 rungs=1 stopped_by=states/, small.stdout);
 });
 
+test('the replay gate: a solver answer that is not the replay of its own route is refused (ABORT=convert-replay) and never printed as a plan', () => {
+  // The planner in this process, with the solver's answer changed on its way back (the solver itself is not changed: DoraSolver.prototype.solve is wrapped and restored).
+  const { DoraSolver } = require('../algorithm.js');
+  const rows = plain(move('preset-run/s2/c2').before);
+  const io = { readBoard: () => rows.map(r => r.split(' ').map(c => ({ type: 'wfgldh'.indexOf(c), flags: 0 }))), cellLabel: c => C.NAMES[c.type], logBoard: () => {} };
+  const real = DoraSolver.prototype.solve;
+  const runWith = tamper => {
+    const lines = [], log = console.log;
+    DoraSolver.prototype.solve = function () { return tamper(real.call(this)); };
+    console.log = (...a) => lines.push(a.join(' '));
+    try { return { result: C.run(['--board', 'typed', '--dry', '--convert', 'start:10', '--convert-link', 'usb', '--max-moves', '20'], io), text: lines.join('\n') }; }
+    finally { console.log = log; DoraSolver.prototype.solve = real; }
+  };
+  const control = runWith(s => s);
+  assert(control.result && /\[TOS\] DRY_RUN=1/.test(control.text), control.text);
+  const refused = (tamper, pattern) => {
+    const { result, text } = runWith(tamper);
+    assert.equal(result, null);
+    assert.match(text, pattern, text);
+    assert.doesNotMatch(text, /DRY_RUN|\[TOS\] PATH=|\[TOS\] SOLVE /, 'no plan line');
+  };
+  // one cell of the solver board is another colour than the route gives
+  refused(s => { s.board.set(0, 0, (s.board.get(0, 0) + 1) % 6); return s; }, /ABORT=convert-replay the plan failed its own replay: the board after the drag differs from the solver board/);
+  // the solver claims one rune more in the first batch than its board has
+  refused(s => ({ ...s, firstRunes: s.firstRunes + 1 }), /ABORT=convert-replay .*the counts of the plan differ from the replay/);
+  // the route lost its last move: the board is not the board of that route
+  refused(s => ({ ...s, path: s.path.slice(0, -1), moves: s.moves.slice(0, -1) }), /ABORT=convert-replay .*the board after the drag differs from the solver board/);
+  // the route starts one cell away, on a rune of another colour: the start colour is not the planned one
+  refused(s => {
+    const first = s.path[0], second = s.path[1];
+    const other = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: second.x + dx, y: second.y + dy }))
+      .find(p => p.x >= 0 && p.x < 6 && p.y >= 0 && p.y < 5 && (p.x !== first.x || p.y !== first.y) && rows[p.y].split(' ')[p.x] !== rows[first.y].split(' ')[first.x]);
+    return other ? { ...s, path: [other, ...s.path.slice(1)] } : { ...s, firstRunes: s.firstRunes + 1 };
+  }, /ABORT=convert-replay /);
+  assert.equal(DoraSolver.prototype.solve, real, 'the solver is restored');
+});
+
 test('the ordinary --convert TYPE:N is not this mode', () => {
   assert.equal(C.requested(['--board', 'b', '--convert', 'start:10']), true);
   assert.equal(C.requested(['--convert=start:10']), true);

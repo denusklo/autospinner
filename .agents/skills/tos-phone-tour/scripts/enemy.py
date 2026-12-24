@@ -7,8 +7,9 @@ gives the percentage. The bars (count, place, width) and the enemy picture tell 
 frame of the same battle. A field that cannot be read is None; nothing is guessed.
 
 A boss with two HP bars (work order 117, issue #19) shows them one above the other, with the same ends. The UPPER bar is the active one: it falls,
-and it goes away when it is empty; the lower bar is full until then. `hp_bars` reads the LOWER bar only (every caller that compares two frames keeps
-that rule); `upper_bar` reads the other one, and `hp_text` prints both.
+and it goes away when it is empty; the lower bar is full until then. `hp_bars` reads the LOWER bar only (it gives the place of an enemy);
+`upper_bar` reads the other one. `hp_stack` (work order 126, issue #80) gives EVERY bar of every enemy: the wave signal (wave_change.py) and `hp_text` read it.
+More than two bars for one enemy were never recorded: how the game draws a third one is not known.
 
 A bright effect over a bar can leave only a PIECE of it for `hp_bars` (the glow looks like a cap). A percentage of a piece is wrong, and it can look
 like a dying enemy, so `hp_text` prints a number only between the two real ornaments of the bar, else `?` (review 117). One exception for the lower bar:
@@ -171,17 +172,29 @@ def upper_bar(frame, x0, x1):
     return round(100 * (int(seen.max()) + 1) / (x1 - x0)) if len(seen) else 0
 
 
-def hp_text(frame):
-    """'100%,40%' (one entry for each enemy, left to right) or None when no bar is readable. An enemy with two bars is `ACTIVE+NEXT`:
-    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows. `?` = that bar is not readable, also when only a piece of it is seen."""
+def hp_stack(frame):
+    """Work order 126: every HP bar of every enemy, left to right: [(x0, x1, lower, upper)]. X0, X1: the ends of the lower bar (hp_bars). LOWER: its percentage, or '?' when only a
+    piece of it is seen (an effect over the bar). UPPER: None when the enemy has ONE bar; else the percentage of the active upper bar, or '?' when something is there that is not readable.
+    [] when no bar is found. The number of bars of an enemy is 1 (UPPER is None) or 2."""
     small = small_frame(frame)
     out = []
     for x0, x1, percent in hp_bars(small):
         # the fill starts at the left, so a piece that is full up to the real right end proves a full bar
-        lower = f'{percent}%' if whole_bar(small, x0, x1) or (percent == 100 and _real_end(small, x1, 1, 'lower')) else '?'
-        upper = upper_bar(small, x0, x1)
-        out.append(lower if upper is None else f'{upper}{"" if upper == "?" else "%"}+{lower}')
-    return ','.join(out) or None
+        lower = percent if whole_bar(small, x0, x1) or (percent == 100 and _real_end(small, x1, 1, 'lower')) else '?'
+        out.append((x0, x1, lower, upper_bar(small, x0, x1)))
+    return out
+
+
+def active(lower, upper):
+    """The bar of one enemy that falls now: the upper one when there is one (a number or '?'), else the lower one."""
+    return lower if upper is None else upper
+
+
+def hp_text(frame):
+    """'100%,40%' (one entry for each enemy, left to right) or None when no bar is readable. An enemy with two bars is `ACTIVE+NEXT`:
+    `12%+100%` = the active (upper) bar has 12 percent and a full bar follows. `?` = that bar is not readable, also when only a piece of it is seen."""
+    show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
+    return ','.join(show(lower) if upper is None else f'{show(upper)}+{show(lower)}' for _, _, lower, upper in hp_stack(frame)) or None
 
 
 def _art(frame):
@@ -195,6 +208,9 @@ def picture_change(before, after):
 
 def changed(before, after):
     """'new' (another enemy line-up than in BEFORE), 'same' or None (unknown: a bar is not readable).
+
+    NO TOOL READS THIS ANY MORE (work order 126): the one wave signal is wave_change.judge, which reads every bar (this function reads the lower bar of a two-bar enemy only, so a damaged
+    two-bar boss behind an effect is `new` here). It stays for the tests that compare the two answers.
 
     new   a bar of AFTER has no bar of BEFORE at its place, or the same bars show a clearly different picture; and every
           bar of AFTER is full (a damaged enemy is never a new one)

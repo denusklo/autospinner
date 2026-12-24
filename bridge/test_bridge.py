@@ -567,6 +567,27 @@ class AutoWave(Http):
         self.assertEqual((answer['wave'], answer['sub_wave']), ('same', 'ended'))
         self.stopped(answer)
 
+    def test_every_bar_of_a_two_bar_enemy(self):
+        """Work order 126 (issue #80): the upper bar is the active one. It may fall; when it is gone a sub-wave ended; a damaged upper bar is never a new wave; a bar that is not readable is unknown."""
+        def played(before, after, **look):
+            self.auto()
+            plan = self.go(frame(bars=before), frame(bars=before))
+            return self.after(plan, frame(other_board(), bars=after, **look))
+        answer = played('two_a81', 'two_a40')
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['enemy_hp'], answer['auto']['may_continue']), ('same', 'same', '40%+100%', True), answer)
+        answer = played('two_a11', 'one_a100')
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['signal']), ('same', 'ended', 'wave_changed=no bar_changed=yes sub_wave=ended wave_seen=1'), answer)
+        self.assertIn('the upper bar of a two-bar enemy is gone', answer['auto']['reason'])
+        answer = played('two_a81', 'two_a40', art=200)   # an effect round the boss: the lower bar is full, the old signal said `changed`
+        self.assertEqual((answer['wave'], answer['sub_wave']), ('unknown', 'same'), answer)
+        self.assertIn('a bar is damaged', answer['auto']['reason'])
+        for hidden in ('video_a', 'glow_right'):
+            answer = played('two_a81', hidden)
+            self.assertEqual(answer['sub_wave'], 'unknown', answer)
+            self.assertFalse(answer['auto']['may_continue'])
+        answer = played('two_a81', 'two_b100', art=200)   # two full bars and another picture
+        self.assertEqual(answer['wave'], 'changed', answer)
+
     def test_a_board_that_did_not_change_stops(self):
         _, answer = self.played(raw(filled(60)))
         self.assertIn('did not change', answer['auto']['reason'])
@@ -603,6 +624,21 @@ class AutoWave(Http):
         self.auto()
         plan = self.app.plan(raw(filled(80)))['plan']
         self.assertEqual(self.app.confirm(plan, lambda: raw(filled(95)))['refused']['code'], 'wave_not_same')
+
+    def test_a_bar_that_rose_between_two_captures_stops(self):
+        """Review 126 (Low): core._still reads the HP-bar answer of two captures with no move between. A bar that rose without being full is no new wave and no next bar for the wave
+        signal (`no`, bar_changed false): only the HP-bar answer `unknown` refuses it, before the confirm and before the next plan."""
+        self.auto()
+        plan = self.app.plan(raw(filled(60)))['plan']
+        refused = self.app.confirm(plan, lambda: raw(filled(75)))['refused']
+        self.assertEqual(refused['code'], 'wave_not_same', refused)
+        self.assertIn('wave no: ', refused['text'])
+        self.assertIn('HP bar unknown: an enemy HP bar rose', refused['text'])
+        _, answer = self.played(raw(filled(60), other_board()))
+        self.assertTrue(answer['auto']['may_continue'], answer)
+        refused = self.app.plan(raw(filled(75), other_board()))['refused']   # the planning frame against the settled frame after the move
+        self.assertEqual(refused['code'], 'wave_not_same', refused)
+        self.assertIn('HP bar unknown: an enemy HP bar rose', refused['text'])
 
     def test_no_plan_before_the_result(self):
         self.auto()
@@ -790,15 +826,55 @@ class Arena(Http):
         self.app.read(self.other())
         self.assertEqual(self.code(self.app.plan(self.other())), 'plan')
 
+    def test_a_wave_that_ended_outside_the_service_needs_a_read(self):
+        """Work order 126 (issue #83): the state of the run folder has no mark of a kill by hand. The planning frame is compared with the last judged frame, as spin.sh does it."""
+        self.begin()
+        self.app.read(self.shot())
+        answer = self.app.plan(self.other())   # another enemy than the one that was read: no result of the service lies between
+        self.assertEqual(self.code(answer), 'read_defender', answer)
+        self.assertIn('the planning capture does not show the enemy of the last judged frame', answer['refused']['text'])
+        self.assertEqual(self.code(self.app.plan(self.other())), 'read_defender')   # every planning frame, until the read
+        self.assertEqual(self.code(self.app.plan(self.shot())), 'plan')            # the enemy that was read: nothing was written by the stop
+        self.app.read(self.other())
+        self.assertEqual(self.code(self.app.plan(self.other())), 'plan')
+        answer = self.play(self.other(), frame(other_board(2), bars='one_a100', art=200, arena=True))   # a move without damage: the result frame is the last judged one
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer['read_defender']), ('same', 'unknown', False), answer)
+        self.assertEqual(self.code(self.app.plan(self.shot())), 'read_defender')
+
+    def test_a_defender_without_a_readable_bar_goes_on_with_the_same_picture_only(self):
+        """Review 126 (Medium): no HP bar is found on the frame of the read and none on the planning frame (a defender behind a shield effect). Between the two picture limits a known
+        and equal icon let the plan pass (two different defenders behind the same shield: sat-1212/b2 wave 2 and sat-1212/b5 wave 3). Now only the same picture passes."""
+        def hidden(rows=0, board=PLAIN):
+            out = drag.raw_frame(frame(bars=None, arena=True)).copy()
+            out[150:150 + round(rows * 290 / 14)] = 230   # the first ROWS of the 14 grid rows of the enemy picture show something else
+            return raw(out, board)
+        self.begin()
+        self.app.read(hidden())
+        state = wave_change.load_state(self.session.folder)
+        self.assertEqual((state['fp']['bars'], state['icon']), ([], 'unknown'))
+        wave_change.save_state(self.session.folder, dict(state, icon='light_cross'))   # the grey fixture picture has no icon: the label of the read is said to be known
+        with patch.object(wave_change, 'icon_of', return_value='light_cross'):
+            self.assertEqual(self.code(self.app.plan(hidden())), 'plan')
+            self.assertEqual(self.code(self.app.plan(hidden(2))), 'plan')        # an idle animation: a share of SAME_SHARE or less
+            answer = self.app.plan(hidden(3))                                    # between the limits, the same known icon
+            self.assertEqual(self.code(answer), 'read_defender', answer)
+            self.assertIn('no HP bar is found on either frame', answer['refused']['text'])
+            self.assertRegex(answer['refused']['text'], r'picture share 0\.2\d\d; skill icon `light_cross`, before `light_cross`')
+            self.assertEqual(self.code(self.app.plan(hidden())), 'plan')         # nothing was written by the stop
+            self.app.read(hidden(3))                                             # the read step makes that frame the last judged one
+            wave_change.save_state(self.session.folder, dict(wave_change.load_state(self.session.folder), icon='light_cross'))
+            self.assertEqual(self.code(self.app.plan(hidden(3))), 'plan')
+            self.assertEqual(self.code(self.app.plan(hidden())), 'read_defender')
+
     def test_a_refilled_bar_asks_for_a_read_in_the_arena_only(self):
         self.begin()
         self.app.read(self.shot())
         answer = self.play(self.shot(), self.shot(100, other_board()))
-        self.assertEqual((answer['wave'], answer['signal'], answer['read_defender']), ('unknown', 'wave_changed=unsure bar_changed=yes wave_seen=1', True))
+        self.assertEqual((answer['wave'], answer['signal'], answer['read_defender']), ('unknown', 'wave_changed=unsure bar_changed=yes sub_wave=ended wave_seen=1', True))   # work order 126: the HP-bar answer is on the line of the tools
         self.assertEqual(self.code(self.app.plan(self.shot(100, other_board()))), 'read_defender')
         self.begin()   # a stage: the second bar of one enemy
         answer = self.play(raw(filled(80)), raw(filled(100), other_board()))
-        self.assertEqual((answer['wave'], answer['signal']), ('same', 'wave_changed=no bar_changed=yes wave_seen=1'))
+        self.assertEqual((answer['wave'], answer['signal']), ('same', 'wave_changed=no bar_changed=yes sub_wave=ended wave_seen=1'))
         self.assertEqual(self.code(self.app.plan(raw(filled(100), other_board()))), 'plan')
 
     def test_auto_wave_in_the_arena(self):
@@ -894,6 +970,20 @@ class Rules(unittest.TestCase):
                 ([], [b(60)], 'unknown'), ([b(60)], [], 'unknown'), ([b(60)], [b(60), b(60)], 'unknown'), ([b(60)], [b(50, x0=150)], 'unknown'), ([b(60)], [b(60, 90)], 'unknown'), ([b(100, 50)], [b(40, 50)], 'unknown')):
             self.assertEqual(rules.sub_wave(before, after)[0], said, (before, after))
         self.assertEqual(rules.sub_wave([b(100)], [b(100)], moved=False)[0], 'same')
+
+    def test_the_service_and_the_tools_have_one_rule(self):
+        """Work order 126: the HP-bar answer of the service is the one of the wave signal of the tools, for the same two frames."""
+        names = ('two_a81', 'two_a40', 'two_a11', 'one_a100', 'one_b5', 'one_c100', 'video_a', 'glow_left', 'glow_right', 'alone_pair', None)
+        shots = {name: drag.raw_frame(frame(bars=name)) for name in names}
+        for before in names:
+            for after in names:
+                for moved in (True, False):
+                    verdict = wave_change.judge_frames(shots[before], shots[after], moved=moved)
+                    self.assertEqual((verdict.sub_wave, verdict.sub_reason), rules.sub_wave(rules.bars(shots[before]), rules.bars(shots[after]), moved=moved), (before, after, moved))
+        self.assertIs(rules.sub_wave.__globals__['wave_change'], wave_change)
+        source = (Path(core.__file__)).read_text(encoding='utf-8')
+        self.assertNotIn('rules.sub_wave(', source)   # core.py reads Verdict.sub_wave of wave_change.judge_frames and wave_change.update
+        self.assertEqual(source.count('verdict.sub_wave, verdict.sub_reason'), 3)
 
     def test_the_bars_of_real_pictures(self):
         read = lambda name: rules.bars(drag.raw_frame(frame(bars=name)))   # noqa: E731

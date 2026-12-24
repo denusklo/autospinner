@@ -161,10 +161,10 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 - `down_to_up_ms`: the time from DOWN to UP that the phone measured. Auto-wave goes on only when it is not shorter than the event list and not longer than the move time less 150 ms (the limit of `drag.py`). Without it, auto-wave stops.
 - Send a frame when the board stands still. The first answer is `settled: false` with `again_ms`: send another frame after that time. The screen is settled when two frames at least 1 s apart show the same board. After 30 s without that, the service decides with what it has.
 - `board_changed` (preview and auto-wave): `true` when the board is not the one of the plan any more, `false` when it is the same or nothing was played, `null` while the screen moves or when the board cannot be read. After a `sent` move, `false` means: no proof that the game took the move. Look at the game.
-- `wave`: `same`, `changed` or `unknown`. `sub_wave` (the HP bars): `same`, `ended` or `unknown`.
+- `wave`: `same`, `changed` or `unknown`. `sub_wave` (the HP bars): `same`, `ended` or `unknown`. Both come from ONE function of the tools (`wave_change.judge`, work order 126): it reads every HP bar of every enemy (one bar or two; the upper one is the active one). `changed` needs every bar full and readable. `ended`: one enemy less, the upper bar of a two-bar enemy gone, a bar empty, or a bar full again. `unknown`: a bar that cannot be read on one of the two frames (never `same`), bars at other places, a bar that rose.
 - `auto.may_continue` is true only when the wave is `same`, the HP bars are `same`, the board changed, the touch was `sent`, its time was right and nothing was refused since the last wave step.
 - The text on the screen (team HP, a dialog, the end of the battle) takes seconds to read. When the pictures say `same`, this reading runs beside the next plan, and that plan is refused when the reading says stop. Otherwise the answer has it: `screen`, `battle_over`, `team_hp`. In the arena the answer always has it.
-- `signal` is the wave signal of `status.py` for this frame (`wave_changed=no wave_seen=1`). In the arena, `read_defender` is true when the next move needs a read.
+- `signal` is the wave signal of `status.py` for this frame (`wave_changed=no wave_seen=1`; with `bar_changed=yes` and `sub_wave=ended` or `sub_wave=unknown` when the HP bars say so). In the arena, `read_defender` is true when the next move needs a read.
 
 An HP bar that was full before and after the move is `unknown`: a move without damage and a bar that ended with the next full bar behind it look the same.
 
@@ -179,7 +179,8 @@ An HP bar that was full before and after the move is `unknown`: a move without d
 The rules are those of `spin.sh`. The next move needs a read of the defender (`read_defender`):
 
 - on the first wave of each battle, also after a result screen in the same session;
-- after a wave change, and after a frame that cannot decide it. In the arena, an HP bar that is full again is such a frame;
+- after a wave change, and after a frame that cannot decide it. In the arena, an HP bar that is full again, an upper bar that is gone and an HP bar that cannot be read are such frames;
+- when the planning frame does not show the enemy of the last judged frame of the session (work order 126: the HP bars, the enemy picture, the counter and the skill icon are compared; a wave that ended outside the app, for example by a hand move, is seen here). When no HP bar is found on either frame (an enemy behind a shield effect), only the same picture passes (a share of 0.15 or less): such an enemy can be refused more than once while its effect moves. The same enemy behind an effect: send a new planning frame, or make the read;
 - after a move without a judged frame.
 
 The read is a step of its own. The user reads the text of the enemy and closes the dialog. Then the app captures a new frame and sends `session/wave` with `defender` (a name of the defender list, or `unlisted`), `device` and this one frame. The service records the read with the code of `status.py`, on a settled battle screen only. The answer has `read`: the name, the signal and the lines of the defender list. In every other case the answer is `read_not_recorded` and nothing changes.

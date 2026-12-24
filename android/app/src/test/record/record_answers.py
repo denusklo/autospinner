@@ -16,11 +16,28 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
 sys.path.insert(0, str(ROOT / 'bridge'))
 import test_bridge as fixtures  # noqa: E402
+import cv2  # noqa: E402
+import defender  # noqa: E402  (the reader of the enemy icon: the tracked pictures of the icons are its examples)
+import numpy as np  # noqa: E402
 
 OUT = HERE.parent / 'resources' / 'bridge'
 DEVICE = fixtures.replay_client.DEVICE
 frame, raw, filled, other = fixtures.frame, fixtures.raw, fixtures.filled, fixtures.other_board
 NEW_WAVE = dict(bars='one_a100', art=200)
+
+
+def with_icon(picture, name, side=None):
+    """PICTURE (540x1170) with the skill icon NAME of the tracked examples under a `CD` label, and with the timed mark SIDE at the left edge: the service names it as on a recorded frame."""
+    folder, x = fixtures.FIX / 'defender', 88
+    label = cv2.imread(str(folder / 'cd.png'), cv2.IMREAD_GRAYSCALE)   # how red each pixel of the label is
+    spot = picture[226:226 + label.shape[0], x:x + label.shape[1]]
+    spot[:] = 45
+    spot[..., 2] = np.minimum(45 + label.astype(int), 255)
+    marks = [(defender.SLOT_TOP - defender.MARGIN, x + defender.SLOT_LEFT - defender.MARGIN, name)] + ([(313, 2, side)] if side else [])
+    for top, left, file in marks:
+        icon = cv2.imread(str(folder / f'{file}.png'))
+        picture[top:top + icon.shape[0], left:left + icon.shape[1]] = icon
+    return picture
 
 
 class Talk:
@@ -202,6 +219,79 @@ def arena(t):
     t.say('session/stop')
 
 
+def enemy_read(t):
+    """Order 132, a stage: the service cannot name the enemy icon and refuses auto. The user says `no rule`: a step of its own. Then auto plays the wave, and in the next wave the service asks again."""
+    t.start(flags={})
+    t.step('same', 'auto-wave')
+    assert t.plan(raw(filled(80)))['refused']['code'] == 'enemy_rule'
+    t.step('same', icon_read='unknown')
+    t.step('same', 'auto-wave', icon_read='unknown')
+    said = t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))
+    assert said['wave'] == 'changed'
+    t.step('next')
+    t.step('same', 'auto-wave')
+    assert t.plan(frame(other(), **NEW_WAVE))['refused']['code'] == 'enemy_rule'
+    t.say('session/stop')
+
+
+def enemy_offer(t):
+    """Order 132, a stage: the service names the icon and its rule in the warning of a preview plan. The user takes this rule, auto plays the wave with it, and the next wave does not have it."""
+    now, then = (lambda: raw(with_icon(filled(80), 'combo5'))), (lambda: raw(with_icon(fixtures.drag.raw_frame(frame(other(), **NEW_WAVE)).copy(), 'combo5')))
+    t.start(flags={})
+    assert t.plan(now())['warnings'][0].startswith('the enemy icon reads `combo_floor:5` (its rule: --total-combos=5+) ')
+    assert t.step('same', flags={'--total-combos': '5+'})['flags'] == {'--total-combos': '5+'}
+    assert t.step('same', 'auto-wave')['flags'] == {'--total-combos': '5+'}
+    plan = t.plan(now())
+    assert plan['combos'] >= 5 and not plan['warnings'], plan
+    assert t.move(plan, now(), then())['wave'] == 'changed'
+    assert t.step('next')['flags'] == {}
+    assert t.plan(then())['warnings']
+    t.say('session/stop')
+
+
+def enemy_stop_icon(t):
+    """Order 132, a stage: an icon for which the PC always stops, with a side mark that has a rule. The rule alone does not open auto."""
+    shot = lambda: raw(with_icon(filled(80), 'hourglass', 'side_com6'))   # noqa: E731
+    t.start(flags={})
+    t.step('same', 'auto-wave')
+    assert t.plan(shot())['refused']['text'].startswith('the enemy icon reads `time_cut+combo_floor:6@side` (its rule: --total-combos=6+) ')
+    t.step('same', flags={'--total-combos': '6+'})
+    t.step('same', 'auto-wave')
+    assert t.plan(shot())['refused']['code'] == 'enemy_rule'
+    t.say('session/stop')
+
+
+def enemy_text(t):
+    """Order 132, the arena through the key: the first read comes while the dialog is still open and does not count. After the wave change the step to the next wave opens nothing: the service asks again."""
+    now, then = (lambda: raw(filled(80, arena=True))), (lambda: frame(other(), arena=True, **NEW_WAVE))
+    t.start(flags={})
+    assert t.plan(now())['refused']['code'] == 'read_defender'
+    fixtures.Http.screen = dict(dialog=['ok'])
+    assert t.step('same', frames=[now()], defender='unlisted', device=DEVICE)['refused']['code'] == 'read_not_recorded'
+    fixtures.Http.screen = {}
+    assert t.step('same', frames=[now()], defender='unlisted', device=DEVICE)['read']
+    assert t.move(t.plan(now()), now(), then())['read_defender']
+    t.step('next')
+    assert t.plan(then())['refused']['code'] == 'read_defender'
+    assert t.step('same', frames=[then()], defender='unlisted', device=DEVICE)['read']
+    assert 'plan' in t.plan(then())
+    t.say('session/stop')
+
+
+def enemy_text_icon(t):
+    """Order 132, the arena: the user said `no rule`, and the PC reads the icon as a rule. The service goes on in auto-wave without this rule (core._icon: a named defender). The app must stop there."""
+    shot = lambda: raw(with_icon(filled(80, arena=True), 'combo5'))   # noqa: E731
+    t.start(flags={})
+    assert t.plan(shot())['refused']['code'] == 'read_defender'
+    assert t.step('same', frames=[shot()], defender='unlisted', device=DEVICE)['read']['icon'] == 'combo_floor:5'
+    plan = t.plan(shot())
+    assert (plan['enemy_icon'], plan['warnings']) == ('combo_floor:5', []), plan
+    t.step('same', 'auto-wave')
+    plan = t.plan(shot())
+    assert plan['auto']['may_continue'] and plan['enemy_icon'] == 'combo_floor:5', plan
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -217,13 +307,14 @@ def rejected(t):
 
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
-              full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected)
+              full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
+              enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon)
 
 
 def live(folder):
-    """What LiveServiceTest needs: the service with its real clock, and the pictures of one auto turn and one preview turn."""
+    """What LiveServiceTest needs: the service with its real clock, the pictures of an auto wave of two turns, and one arena screen."""
     folder.mkdir(parents=True, exist_ok=True)
-    for name, picture in dict(before=raw(filled(80)), after=raw(filled(60), other()), wave2=frame(other(2), **NEW_WAVE)).items():
+    for name, picture in dict(before=raw(filled(80)), after=raw(filled(60), other()), wave2=frame(other(2), **NEW_WAVE), arena=raw(filled(80, arena=True))).items():
         (folder / f'{name}.raw').write_bytes(picture)
     (folder / 'service.txt').write_text(f'{fixtures.Http.service.server.server_port}\n{fixtures.Http.service.token}\n', encoding='ascii')
     print('live', flush=True)

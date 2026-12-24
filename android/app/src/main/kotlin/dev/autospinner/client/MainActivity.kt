@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -15,14 +16,19 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import dev.autospinner.client.session.PhoneClock
 import dev.autospinner.client.test.KeyTap
 import dev.autospinner.client.test.TestActivity
+import dev.autospinner.client.test.TestLog
 import dev.autospinner.client.test.Ways
 import dev.autospinner.client.test.WindowReader
 import dev.autospinner.client.ui.Form
 import dev.autospinner.client.ui.Health
+import dev.autospinner.client.ui.KeyRefused
 import dev.autospinner.client.ui.Root
 import dev.autospinner.client.ui.Store
+import java.io.File
+import java.io.IOException
 import kotlin.concurrent.thread
 
 /** The settings screen, and the start and the end of the overlay. */
@@ -96,9 +102,27 @@ class MainActivity : Activity() {
      * the place where the key is drawn (`test/Whole.kt`). In a floating window or a split screen the key opens nothing.
      */
     private fun openTest() {
-        if (!Settings.canDrawOverlays(this)) return said.setText(R.string.no_permission)
-        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(testTap()))?.let { return said.setText(it) }
+        val tap = testTap() // taken one time and before each judgement: the log has it also when another sign says no first
+        if (!Settings.canDrawOverlays(this)) return refused(getString(R.string.no_permission), tap)
+        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(tap))?.let { return refused(it, tap) }
         startActivity(Intent(this, TestActivity::class.java))
+    }
+
+    /** The key opened nothing: the first reason on the screen, and one line with EVERY sign in the private log of the test screen (`files/test-screen.log`) and in logcat. Android is read again for the line. */
+    private fun refused(why: String, tap: KeyTap?) {
+        said.text = why
+        val looks = try {
+            WindowReader.looks(this)
+        } catch (_: Throwable) {
+            null
+        }
+        val line = "settings: " + KeyRefused.line(why, Settings.canDrawOverlays(this), OverlayService.running, looks, tap)
+        Log.i("autospinner", line)
+        try {
+            File(filesDir, TestLog.NAME).appendText("${PhoneClock.now()} $line\n")
+        } catch (_: IOException) {
+            // logcat has the line
+        }
     }
 
     private fun startOverlay() {

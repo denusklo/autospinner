@@ -47,4 +47,6 @@ A plan with its confirm and its result frames needs 4 to 8 MB. Nothing deletes o
 
 `test_bridge.py`, `test_bridge_frames.py`, `test_gate_area.py`, `test_first_live.py` and `test_golden.py` need no recordings and no text reader (one test of `test_golden.py` skips without them; three tests of `test_first_live.py` skip without the local cell model). `test_bridge_replay.py` uses the recorded sends of the main folder and skips without them.
 
+**`PHONE` in `bridge/core.py` and `Words.TABLE` in the app change together: run `node docs/shared-harness/harness-check.js --android` after every change of either.**
+
 A change in a reader or in the check before the touch (`drag.py`, `special_cells.py`, `marks.py`, `state_kinds.py`, `autospin.js` ...) can make a check read other rows. Then `test_gate_area.py` fails and names the function: widen the table in `gate_area.py`. Its fixtures have invented plans. `test_bridge_replay.py` does the same comparison on recorded frames with their real plans.

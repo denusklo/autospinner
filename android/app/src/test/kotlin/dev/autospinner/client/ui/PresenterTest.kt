@@ -2,6 +2,7 @@ package dev.autospinner.client.ui
 
 import dev.autospinner.client.net.Cell
 import dev.autospinner.client.net.Plan
+import dev.autospinner.client.net.WaveStep
 import dev.autospinner.client.session.Clock
 import dev.autospinner.client.session.Phase
 import dev.autospinner.client.session.Tap
@@ -24,8 +25,8 @@ class PresenterTest {
     private val route = listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(0, 1), Cell(0, 0))
     private val plan = Plan("p1", 2, "f1", route, emptyList(), 5, 7, emptyList(), null, null, null)
 
-    private fun view(phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false) =
-        View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null)
+    private fun view(phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null) =
+        View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -66,6 +67,47 @@ class PresenterTest {
             for (i in keys.indices) if (asking[i].label in setOf("Yes", "No")) assertFalse("$phase", keys[i].label in setOf("Plan", "Auto", "Next wave", "Start"))
         }
         assertEquals(listOf(Phase.ASKING), Phase.entries.filter { p -> bar(view(p)).keys.any { it.tap == Tap.Yes } })
+    }
+
+    private val noRule = WaveStep(next = false, iconRead = "unknown")
+    private val rule = WaveStep(next = false, flags = mapOf("--total-combos" to "5+"))
+    private val textRead = WaveStep(next = false, defender = "unlisted")
+
+    @Test
+    fun `Enemy read - alive only while the app has an answer and the machine takes the tap, in the place of the switch for the speed`() {
+        for (phase in Phase.entries) for (read in listOf(null, noRule, rule, textRead)) {
+            val bar = bar(view(phase, read = read))
+            if (read != null && phase in setOf(Phase.IDLE, Phase.READY)) {
+                assertEquals(listOf("Enemy read", Tap.Enemy), listOf(bar.enemy!!.label, bar.enemy!!.tap))
+                assertFalse("the switch is dead then: it loses nothing", bar.speedFree)
+            } else assertNull("$phase", bar.enemy)
+            assertEquals("the six keys keep their places", 6, bar.keys.size)
+            assertTrue(bar.keys.none { it.tap == Tap.Enemy })
+            if (phase != Phase.ASKING) assertEquals("$phase", alive(view(phase)), alive(view(phase, read = read)))
+        }
+    }
+
+    @Test
+    fun `the question about the enemy - its keys say the answer, and a second tap on the place of Enemy read answers nothing`() {
+        for ((read, word) in listOf(noRule to "No rule", rule to "Use rule", textRead to "No rule")) {
+            val bar = bar(view(Phase.ASKING, "Look at the game. $word: I read the enemy text", look = true, read = read))
+            assertEquals(listOf(word, "Back", "Stop"), bar.keys.filter { it.tap != null }.map { it.label })
+            assertEquals(listOf(Tap.Yes, Tap.No), listOf(bar.keys[1].tap, bar.keys[2].tap)) // the places of Yes and No in each question
+            assertNull(bar.enemy)
+            assertEquals(listOf(Tone.LOOK, "W2 | Look at the game. $word: I read the enemy text"), listOf(bar.tone, bar.status))
+        }
+        assertEquals("the usual questions", listOf("Yes", "No", "Stop"), alive(view(Phase.ASKING)))
+    }
+
+    @Test
+    fun `an enemy with a rule that the app cannot answer - the status line says it, and there is no key`() {
+        val short = "The enemy has a rule that the settings do not cover. Read it."
+        assertEquals("W2 | Look at the game. $short ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = noRule)).status)
+        assertEquals("W2 | Look at the game. New enemy: read its text, close the dialog, then confirm the read. ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "read_defender", look = true, read = textRead)).status)
+        val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
+        assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
+        assertNull(shut.enemy)
+        assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
     }
 
     @Test

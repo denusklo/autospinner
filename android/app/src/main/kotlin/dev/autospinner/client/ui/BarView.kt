@@ -21,7 +21,13 @@ class BarView(context: Context, private val fingers: Fingers, clock: Clock, priv
         maxLines = 2
         setAutoSizeTextTypeUniformWithConfiguration(20, 36, 1, TypedValue.COMPLEX_UNIT_PX)
     }
-    private val keys = List(KEYS + 1) { text(28f).apply { gravity = Gravity.CENTER; maxLines = 1 } }
+    private val keys = List(KEYS + 1) {
+        text(0f).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(20, 28, 1, TypedValue.COMPLEX_UNIT_PX) // "Enemy read" fills its key: a font that is wider must not cut it
+        }
+    }
     private val row = LinearLayout(context)
 
     init {
@@ -38,9 +44,10 @@ class BarView(context: Context, private val fingers: Fingers, clock: Clock, priv
         content.setBackgroundColor(when (bar.tone) { Tone.NORMAL -> 0xFF101820.toInt(); Tone.LOOK -> 0xFF7A3E00.toInt(); Tone.MOVING -> 0xFF8E0000.toInt() })
         status.text = bar.status
         row.visibility = if (bar.keys.isEmpty()) View.INVISIBLE else View.VISIBLE // a bar without keys (the test screen, work order 129): only the status line. The overlay always gives six keys
-        rest.set(bar.keys)
-        bar.keys.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { if (rest.takes(i)) onTap(tap) } }) }
-        set(keys[KEYS], if (bar.fast) "Fast" else "Full", if (bar.speedFree) onSpeed else null)
+        val all = bar.keys + listOfNotNull(bar.enemy) // the seventh place: the key "Enemy read", or the switch for the speed
+        rest.set(all)
+        all.forEachIndexed { i, key -> set(keys[i], key.label, key.tap?.let { tap -> { if (rest.takes(i)) onTap(tap) } }) }
+        if (bar.enemy == null) set(keys[KEYS], if (bar.fast) "Fast" else "Full", if (bar.speedFree) onSpeed else null)
     }
 
     /** Before a key gets it. A DOWN outside the bar comes as `ACTION_OUTSIDE`, one time, without its place. */

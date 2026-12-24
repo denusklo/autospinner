@@ -394,6 +394,42 @@ class ClientTest {
     }
 
     @Test
+    fun `Enemy read on the bar - Auto is refused, the user says no rule, Auto plays the wave, and the next wave asks again`() {
+        val rows = recorded("enemy_read")
+        val taps = ArrayList<String>()
+        val asked = ArrayList<Bar>()
+        val (c, _, service) = client({ i, r -> Act.Answer(200, rows[i].answer).also { check(rows[i].call == r.call) { "call $i: ${r.call}" } } }) { bar, _ ->
+            fun tap(label: String) { // no assertion here: the machine would go on after it and wait for a tap that never comes
+                taps += label
+                if (!(if (label == "Enemy read") tap(bar.enemy!!.tap!!) else key(bar, label))) close().also { taps += "this tap did not count" }
+            }
+            val alive = alive(bar)
+            when {
+                taps.size > 10 -> close() // the app does another thing: the test must not go on for ever
+                "No rule" in alive -> {
+                    asked += bar
+                    tap("No rule")
+                }
+                "Yes" in alive -> tap("Yes")
+                bar.enemy != null -> if (bar.status.startsWith("W1")) tap("Enemy read") else close().also { last = bar }
+                "Next wave" in alive && "Auto" !in alive -> tap("Next wave")
+                "Auto" in alive -> tap("Auto")
+                alive.any { it != "Stop" } && bar.status != "Not connected" -> close().also { taps += "not expected: ${bar.status}" } // the overlay starts by itself
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf("Auto", "Enemy read", "No rule", "Auto", "Next wave", "Yes", "Auto"), taps)
+        assertEquals(rows.map { it.call }, service.calls)
+        assertEquals("the read says preview: it starts nothing", listOf("auto-wave" to null, "preview" to "unknown", "auto-wave" to "unknown", "preview" to null, "auto-wave" to null), service.seen.filter { it.call == "session/wave" }.map { it.fields["mode"] to it.fields["icon_read"] })
+        assertEquals(1, touches())
+        val question = asked.single()
+        assertEquals(listOf(Tone.LOOK, "W1 | Look at the game. No rule: I read the enemy text, and it has no rule for this wave (the PC cannot name the icon)"), listOf(question.tone, question.status))
+        assertNull("the place of the key that asked is dead in the question", question.enemy)
+        assertEquals(listOf("W2 | Look at the game. The enemy has a rule that the settings do not cover. Read it. Then tap Enemy read.", "Enemy read"), listOf(last!!.status, last!!.enemy!!.label))
+        assertTrue(said.toString(), "Wave 1. Enemy read: no rule" in said)
+    }
+
+    @Test
     fun `a user who does nothing - after the Start of the overlay nothing begins by itself`() {
         val idle = CountDownLatch(1)
         val (c, _, service) = client({ i, _ -> Act.Answer(200, if (i == 0) rows[0].answer else "{}") }) { bar, _ -> if (bar.status == "Wave 1") idle.countDown() }

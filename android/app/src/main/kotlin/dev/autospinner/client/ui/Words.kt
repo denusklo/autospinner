@@ -43,5 +43,11 @@ object Words {
         "auto_flags" to "Auto uses the rules of the wave only.",
         "auto_stopped" to "Auto has stopped. Look at the game.",
         "gate_refused" to "The last check refused the move. Look at the game.",
+        "sticky_look_unnamed" to "A rune glows and the PC cannot tell why. Read the enemy, then play this turn by hand.",
+        "sticky_colour_unreadable" to "The colour of a sticky rune cannot be read. Play this turn by hand.",
+        "sticky_looks_shocked" to "A glowing rune looks shocked. Play this turn by hand.",
+        "sticky_too_many" to "Too many glowing runes. Play this turn by hand.",
+        "locked_runes_cleared" to "No path keeps every locked rune. Play this turn by hand.",
+        "defender_list" to "The PC does not play this defender from the app. Play this wave by hand.",
     )
 }

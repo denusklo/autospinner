@@ -33,7 +33,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 - Text, 恩莉兒 bar 1: 「每回合以指定 (火符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠」. Text, 撒達 bar 2: 「每回合以指定 (暗符石優先) 位置 (綠色漩渦) 開始轉珠及在指定位置 (紅色漩渦) 結束轉珠，才會發動攻擊和回復。(達成條件前，無法進行回復)」. (SAT; wiki 3372, 3720: [relic-dark-plan.md](relic-dark-plan.md))
 - It blocks our attack **and** our recovery until the move starts on GO and ends on END. (SAT)
 - **Phone-proven**: one hand move GO 2,0 to END 0,4, 16 cells, first batch 2 combos, killed bar 2.
-- Ignored by: 華生 生命之觸 (members' damage ignores 起結有序); the P2 and P3 teams ([preset-teams.md](preset-teams.md)).
+- Ignored by: 華生 生命之觸 (members' damage ignores 起結有序); the P2 and P3 teams ([preset-teams.md](preset-teams.md)). On the free stage the icon of the skill (the whirl) is greyed with teams 1-28 and 1-30 and lit with 1-29 (`phone/screenshots/free-1218/b_goend28`, `b_goend`, `b_goend29`): a sign, no move was played. A GO/END test that must show the rule of the game needs team 1-29.
 - Flags: `--start x,y --end x,y`. Built (marks, orders 42 and 44). Gap: `--puzzle` refuses a board with GO/END, so shape plus start/end is not plannable (SAT; GitHub issue #4).
 
 ### 指定形狀 with 龍族強化符石

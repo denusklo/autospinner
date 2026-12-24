@@ -1,0 +1,192 @@
+{
+ "version": 1,
+ "id": "1-30",
+ "name": "Team slot 1-30: 夢魘 ‧ 時崎狂三 leader, three 四糸乃, 士道 (DATE A LIVE collab; recorded on the free stage and on 戰鬥準備 only, 2026-12-19 to 2026-12-24: no move was ever recorded with it)",
+ "kind": "slot",
+ "slot": "1-30",
+ "stub": false,
+ "leader": {
+  "name": "夢魘 ‧ 時崎狂三",
+  "card": null,
+  "skill": "蝕時之城"
+ },
+ "members": [
+  {
+   "slot": 2,
+   "name": "隱居者 ‧ 四糸乃 (EP 4 on the strip)",
+   "card": 11328
+  },
+  {
+   "slot": 3,
+   "name": "隱居者 ‧ 四糸乃 (second copy, EP 4)",
+   "card": 11328
+  },
+  {
+   "slot": 4,
+   "name": "隱居者 ‧ 四糸乃 (third copy; EP 8 on the strip of 2026-12-20, EP 4 on 2026-12-24)",
+   "card": 11328
+  },
+  {
+   "slot": 5,
+   "name": "五河士道 (CD 5 on the strip)",
+   "card": 11325
+  }
+ ],
+ "helper": {
+  "mode": "choose",
+  "card": 11327,
+  "name": "公主 ‧ 夜刀神十香",
+  "accept": [
+   11327
+  ],
+  "rule": "The helper dialog name decides, never the portrait (work order 86).",
+  "note": "Free stage only: the own 十香 (card 11327, EP 10, IV All Max) as the helper, helper item X (none): phone/screenshots/free-1218/LABELS.md, phone/screenshots/cap-1224/actions.log. No helper was ever chosen for this slot on a real stage."
+ },
+ "battle_hp": [
+  {
+   "value": 2139960,
+   "where": "battle HP in the free stage preview with the own 十香",
+   "source": "phone/screenshots/cap-1224/23-board.png; phone/screenshots/free-1218/b_goend/s1.png"
+  },
+  {
+   "value": 25767,
+   "where": "戰鬥準備 of the free stage with the own 十香 (RCV 3,043; ATK Water 5,595, Wood 1,687, Dark 5,264, Fire 0, Light 0; space 104/195)",
+   "source": "phone/screenshots/cap-1224/21-prep2.png"
+  },
+  {
+   "value": 21113,
+   "where": "戰鬥準備 without a helper (RCV 2,307; ATK Dark 2,632)",
+   "source": "phone/screenshots/cap-1224/18-prep.png; phone/screenshots/si-1218/b1.png"
+  }
+ ],
+ "read": {
+  "date": "2026-12-24",
+  "frames": [
+   "phone/screenshots/cap-1224/18-prep.png",
+   "phone/screenshots/cap-1224/21-prep2.png"
+  ],
+  "text_complete": false,
+  "gaps": [
+   "Only the leader skill is read. The tabs 戰友技能 and 隊伍技能 of 戰鬥準備 were never opened for this slot (68 recorded frames show its label), and the battle menu was not opened.",
+   "The team skill of the SAME leader skill with an [X] ally was read on another team, the forced team P3 (teams/preset-kurumi.json): 移動符石時間 必延 3 秒; members ignore 起結有序 and 燃燒, 黏腐, 瘴氣地型; every rune becomes race-enhanced at entry and at each turn end; +3 combos for each group.",
+   "Of these lines of P3 two were SEEN on this slot: 30 of 30 eye badges at entry, the greyed icon of 起結有序. The others were not checked here.",
+   "The actives were not read for this slot. The same cards: 四糸乃 冰結傀儡 and 士道 聖潔約會 in teams/1-29.json; 狂三 刻刻帝 only in phone/screenshots/preset-run/s3/TEAM-TEXT.md.",
+   "The name of the leader is the one of P3 (the same leader skill, EP 3): no recorded page of this slot shows the name or the card number. The members were named by their portraits: equal to slots 2 and 5 of 1-29 on phone/screenshots/free-1218/b_goend29/t2b.png."
+  ]
+ },
+ "text": {
+  "leader": [
+   {
+    "title": "蝕時之城 (leader skill), line 1",
+    "text": "[暗]暗屬性，[神族]及[X]成員 ① 攻擊力 100 倍 ② 生命力及回復力 3 倍 ③ 無視[⑥]固定連擊盾 ④ 無視敵人防禦力",
+    "source": "phone/screenshots/cap-1224/21-prep2.png (戰鬥準備 of the free stage, tab 隊長技能, 2026-12-24; the same text on phone/screenshots/cap-1224/18-prep.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "蝕時之城 (leader skill), line 2 (three portraits of 狂三)",
+    "text": "[狂三][狂三][狂三]攻擊力，生命力及回復力 3 倍",
+    "source": "phone/screenshots/cap-1224/21-prep2.png (戰鬥準備 of the free stage, tab 隊長技能, 2026-12-24; the same text on phone/screenshots/cap-1224/18-prep.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "蝕時之城 (leader skill), line 3",
+    "text": "消除[暗]或[心]或種族符石：[暗]暗屬性，[神族]及[X]成員攻擊力 3 倍",
+    "source": "phone/screenshots/cap-1224/21-prep2.png (戰鬥準備 of the free stage, tab 隊長技能, 2026-12-24; the same text on phone/screenshots/cap-1224/18-prep.png)",
+    "reading": "frame"
+   },
+   {
+    "title": "蝕時之城 (leader skill), line 4",
+    "text": "每消除[暗]或[心]或種族符石時：當前生命力變為 100%",
+    "source": "phone/screenshots/cap-1224/21-prep2.png (戰鬥準備 of the free stage, tab 隊長技能, 2026-12-24; the same text on phone/screenshots/cap-1224/18-prep.png)",
+    "reading": "frame"
+   }
+  ],
+  "ally": [],
+  "team_skill": [],
+  "actives": []
+ },
+ "board_rules": {
+  "move_time_bonus_s": {
+   "status": "unread",
+   "source": "the tab 隊伍技能 of this slot was never opened",
+   "value": 0
+  },
+  "touch_conversion": {
+   "status": "unread",
+   "source": "the tab 隊伍技能 of this slot was never opened; no move is recorded",
+   "first_touched_to_start_type": 0,
+   "touched_to_enhanced": false,
+   "touched_to_race": null,
+   "note": "not read, and no frame after a move exists"
+  },
+  "turn_end_conversion": {
+   "status": "unread",
+   "source": "the tab 隊伍技能 of this slot was never opened; no move is recorded",
+   "mode": "none",
+   "when": "never",
+   "result": "Not known. At ENTRY every rune carries the eye badge (see badge); no frame after a move exists. P3, with the same leader skill, had 30 of 30 on every board."
+  },
+  "badge": {
+   "status": "phone-proven",
+   "source": "phone/screenshots/cap-1224/23-board.png (STATUS badge:30); phone/screenshots/free-1218/a_*/s1 to s8.png and b_goend/s1 to s8.png (every rune that is not shocked, GO or END)",
+   "expected": true,
+   "emblem": "eye",
+   "count": 30,
+   "note": "Seen at the first board of the free stage only (seven entries). Every cell is an enhanced race rune with the eye badge; the tools read it as its base colour (work order 85). Compare the first three turns cell by cell (LESSONS 7)."
+  },
+  "runes_carry_all_effects": {
+   "status": "unread",
+   "source": "the tab 隊伍技能 of this slot was never opened",
+   "percent": null,
+   "scope": "not read"
+  },
+  "combo_bonuses": []
+ },
+ "ignores": {
+  "proven": [],
+  "greyed_only": [
+   {
+    "key": "start-end",
+    "item": "起結有序 (greyed icon)",
+    "evidence": [
+     "phone/screenshots/free-1218/b_goend/s1.png to s8.png (free stage, GO 0,0 and END 5,4): the whirl icon beside the enemy is greyed; with team 1-29 (phone/screenshots/free-1218/b_goend29) the same icon is lit"
+    ],
+    "note": "A sign only: no move was played. The GO and END marks are read by the tools as before."
+   }
+  ],
+  "proven_not": [],
+  "note": "Only what the recorded boards show. The leader skill says 無視 固定連擊盾 and 無視敵人防禦力 (text only, never tested). The ignores of the team skill were read on P3, not here."
+ },
+ "prep": {
+  "label": "1-30",
+  "markers": [],
+  "leader_skill": "時之城",
+  "leader_cards": [],
+  "helper_cards": [
+   11327
+  ]
+ },
+ "defaults": {
+  "move_time_ms": null,
+  "route_limit": null,
+  "combo_policy": "auto",
+  "solver": {},
+  "note": "No default: nothing that was read here changes what the tools do. prep.leader_skill is 時之城 on purpose: OCR drops 蝕 on both recorded frames, and the pre-entry check compares that text."
+ },
+ "actives": [],
+ "never": [
+  {
+   "rule": "Do not take a GO/END pass with this team as a proof that the game accepts the route.",
+   "why": "the icon of 起結有序 is greyed with this team: the game may take any route. Only team 1-29 has the icon lit.",
+   "source": "phone/screenshots/free-1218/b_goend/s1.png against phone/screenshots/free-1218/b_goend29/s1.png"
+  }
+ ],
+ "results": [
+  {
+   "where": "free stage 召喚師自設關卡 slot 01 (folder free-1218, night to 2026-12-20; 2026-12-24)",
+   "outcome": "unplayed",
+   "note": "Captures only: shocked runes of five colours, GO/END, a plain board.",
+   "source": "phone/screenshots/free-1218/LABELS.md; phone/screenshots/cap-1224/actions.log"
+  }
+ ]
+}

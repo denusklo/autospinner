@@ -44,6 +44,8 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_gate.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_glass.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_turn.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo133.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo133_commands.py",
     "bridge/test_first_live.py"
   ],
   "skip": [

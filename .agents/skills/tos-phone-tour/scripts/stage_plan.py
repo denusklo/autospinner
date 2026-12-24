@@ -74,7 +74,7 @@ RULES = ['locked', 'no_solvable', 'start_end', 'shield']
 SKILL_RULE = obj(dict(pattern=TEXT, rule=dict(type='string', enum=RULES), action=TEXT))
 DEFAULT_RULES = [
     dict(pattern=r'鎖定.*符石|locks? .*runes?|locked rune', rule='locked',
-         action='Lock glow on every rune of the colour (state locked). turn.py reads it and sets --avoid-clear=COLOUR (soft, every batch); read AVOID_CLEAR_RESULT: each locked rune cleared = team attack -20%.'),
+         action='Lock glow on every rune of the colour (state locked). turn.py and spin.sh read it and set --avoid-clear=COLOUR with the largest penalty and the combo policy off; a plan never clears a locked rune (limit 0, owner decision of 2026-12-22: plan_handoff:locked_runes_cleared:N is a HAND). In the game each locked rune cleared = team attack -20%.'),
     dict(pattern=r'不能消除|無法消除|cannot be cleared|can.?t be cleared', rule='no_solvable',
          action='Grey no-entry sign on every rune of the colour (state no_solvable), it moves WITH the rune. turn.py reads it and sets --no-solvable=COLOUR (never cleared in any batch). Do not type the board with x tokens (cell based, wrong).'),
     dict(pattern=r'指定起點|始終盾|起點.*終點|start.*end', rule='start_end',

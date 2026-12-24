@@ -81,10 +81,10 @@ def options(args):
     p.add_argument('--mech-read', help='Work order 75: what the operator read for ONE move of a wave with a `mechanics` field (layers=7,marked=8, flow=water, attacks=1, survives=yes). Needs --plan and --max-turns 1; without it such a wave stops with plan_handoff:<mechanic>:read.')
     p.add_argument('--dissolve-later', help='Work order 86: the shocked rune(s) of this move, cells COL,ROW or COL,ROW+COL,ROW (the enemy skill: a shocked rune that is not dissolved = no damage, and no first-batch group of its colour). The rune must dissolve in batch 2 or later; use with --first-wave-no X. The cell changes every turn, so it holds for ONE move: needs --max-turns 1 (autospin.js --dissolve-later; no stage-plan field).')
     p.add_argument('--shocked-series', help='Work order 127 (issue #12): 4 to 8 capture files of THIS board, comma list (take them with `drag.py --capture-ref RUN/shN.raw`, one after the other, no touch, after the last move). The shocked runes (電擊) and their colour are read from the series as in spin.sh (shock_colour.py): a proven shocked cell plays as its colour and the route never enters it (--stop-cell, --no-end-cell); with --dissolve-later the series proves the named cells and checks the colour of --first-wave-no. Every stop of spin.sh applies (shocked_maybe, shocked_colour_unreadable, shocked_unnamed, shocked_series_other_board, plan_shocked_cell ...). Holds for ONE move: needs --max-turns 1. Replay-proven only.')
-    p.add_argument('--sticky', action='store_true', help='Work order 127 (issue #3): the enemy text of this wave says STICKY positions (a touch on such a rune stops the move). The cells with the glow haze are read from every capture; each plays as the colour of its gem ring and the route never enters it. Without the option a glow haze that is not close to a user-answered sticky example stops the turn (sticky_look_unnamed): one capture cannot tell a sticky rune from a shocked one. Replay-proven only.')
+    p.add_argument('--sticky', action='store_true', help='Work order 127 (issue #3): the enemy text of this wave says STICKY positions (a touch on such a rune stops the move). The cells with the glow haze are read from every capture; each plays as the colour of its gem ring and the route never enters it. Without the option a glow haze that is not close to a user-answered sticky example stops the turn (sticky_look_unnamed): one capture cannot tell a sticky rune from a shocked one. Round 2: the option is for the wave where the run STARTS (after a wave change it has ended: read the next enemy), and the first capture of the run must show at least one cell with the haze (sticky_declared_not_seen). Replay-proven only.')
     p.add_argument('--team', dest='team_id', help='Work order 87: the team profile (teams/ID.json, `team_profile.py --help`): sets the route limit, the default solver flags and the move time default of the team, prints ONE TEAM line to the log. A stub, an incomplete profile (without --team-incomplete-ok) and a team with a touch rule that the solver cannot plan (hand_route) are refused. A plan may name its profile (team_profile).')
     p.add_argument('--use-team-ignores', action='store_true', help='Work order 87: relax a defender demand ONLY for the PROVEN ignores of the team profile (today: the greyed shape shield). Default: the strict demand. Needs --team or a plan with team_profile.')
-    p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop or hand (黑嘉嘉, sticky cells) stops the run before the first move. A defender that the list cannot name prints READ_DEFENDER.')
+    p.add_argument('--defender', help='Work order 90 (arena plan only): the defender the operator read (a name or key of `defender_list.py list`, or unlisted). Its entry of the defender list is printed as the next instruction for the FIRST wave of this run; the name never adds a flag. An entry with the route stop (黑嘉嘉) stops the run before the first move; the sticky entry (夸父) stops by its name alone and goes on with --defender NAME --sticky (work order 127 round 2). A defender that the list cannot name prints READ_DEFENDER.')
     p.add_argument('--waves-read', action='store_true', help='Work order 90 (arena plan only): the operator read the skill text of EVERY defender of this tower in the preview (the plan lists them as ordinary): go on across a wave change. Default: the loop stops at every wave change (wave_changed=yes or unsure) with READ_DEFENDER, and the next run needs --defender NAME for the new wave.')
     p.add_argument('--team-incomplete-ok', action='store_true', help='Work order 87: accept a team profile whose text_complete is false (unread rules may apply).')
     for name in FLAGS:
@@ -193,6 +193,11 @@ def reference_path(a,n): return a.wave_refs / f"{a.stage['id']}-w{n}.png"
 def apply_wave(a,n):
     w=a.stage['waves'][n-1]
     a.wave=n  # Record the identified wave even when it requires a handoff.
+    if getattr(a,'sticky',False):   # work order 127 round 2 (review 127, Low): --sticky is the enemy text of ONE wave, the wave where the run starts; another wave has another enemy and needs its own read
+        if getattr(a,'sticky_wave',None) is None: a.sticky_wave=n
+        elif a.sticky_wave!=n:
+            a.sticky=False
+            drag.emit(sys.stderr,f'STICKY the declaration --sticky was for wave {a.sticky_wave} and has ended: wave {n} is played without it (a sticky icon or a glow haze stops there; read the enemy text, then run again with --wave {n} --sticky)')
     if w['mode']!='ordinary': raise Stop(stage_plan.handoff(a.stage,w))
     plan_flags=a.stage['defaults'] | w['solver']
     flags=(team_profile.merge_flags(a.team,plan_flags) if getattr(a,'team',None) else {}) | plan_flags   # work order 87: the team profile is the lowest priority (and adds no second target)
@@ -1408,8 +1413,10 @@ def shield_under_marks(shielded, named):
     return {c: n for c, n in named.items() if c not in shielded}
 
 
-def sticky_marks(frame, declared, review=None, skip=()):
+def sticky_marks(frame, declared, review=None, skip=(), must=False):
     """Work order 127 (issue #3): the sticky cells of FRAME as solver input. Returns ({(x, y): colour name}, [log lines]); ({}, []) when no cell has the glow haze.
+    MUST (round 2, review 127): the operator typed --sticky for THIS capture (spin.sh: every move; turn.py: the first capture of the run). Then a capture without any hazy cell stops
+    (`sticky_declared_not_seen`): a sticky rune that one capture shows without its haze would be planned as a plain rune. The NUMBER of cells is not compared with the enemy text (the operator does).
 
     The picture gives the POSITIONS (marks.sticky_look: the glow haze of state_kinds). It cannot give the KIND: a shocked rune in its white phase has the same haze. So the cells are played only when
       * DECLARED (the operator's --sticky: the enemy text of the wave says sticky), or every hazy cell is close to a sticky example that the user answered (state_kinds, the rule of work order 62);
@@ -1431,6 +1438,9 @@ def sticky_marks(frame, declared, review=None, skip=()):
         known = set(skip) | (set(enhanced_marks(frame)[0]) if glow & set(look) else set())
         look = {c: v for c, v in look.items() if c in glow and c not in known}
     if not look:
+        if declared and must:
+            raise Stop('sticky_declared_not_seen: sticky positions were declared for this board (--sticky) and no cell of this capture has the glow haze. A sticky rune that a capture shows without its haze '
+                       'would be played as a plain rune: no move was sent. Look at the screen: when it shows a glowing rune, capture again (run the same command again); when it shows none, run without --sticky')
         if declared:
             return {}, ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board']
         return {}, []
@@ -1448,8 +1458,10 @@ def sticky_marks(frame, declared, review=None, skip=()):
             raise Stop(f'sticky_look_unnamed:{where}: the rune states cannot be read ({error})') from error
         unsure = [c for c in cells if not any(s.state == 'sticky' and s.confident for s in seen.cells.get(c, []))]
         if unsure:
-            raise Stop('sticky_look_unnamed:' + ' '.join(f'{x},{y}' for x, y in unsure) + ': a glow haze that is not close to a sticky example that the user answered. One capture cannot tell a sticky rune from a '
-                       'shocked rune in its white phase: read the enemy text. Sticky: run again with --sticky. Shocked (電擊): --dissolve-later C,R --first-wave-no X or --shocked-series. Else HAND')
+            raise Stop('sticky_look_unnamed:' + ' '.join(f'{x},{y}' for x, y in unsure) + ': a glow haze of a kind that the picture cannot name (not close to a sticky example that the user answered). '
+                       'It can be a sticky rune, a shocked rune in its white phase, or another glow (a dragon glow, a skill effect): read the enemy text. '
+                       'ONLY when the text says sticky positions (黏附): run again with --sticky. When it says 電擊: --dissolve-later C,R --first-wave-no X or --shocked-series. '
+                       'Every other glow is the stop for an unknown special cell, as before work order 127: HAND')
     try:
         pre._stop_answer('sticky', cells)
     except special_cells.Refused as error:
@@ -2474,7 +2486,10 @@ def animated_cells(a, frame, flags, image=None, outline=None):
         if len(cells) > special_cells.SHOCKED_MAX or (len(cells) > 6 and not series):   # more than 6 cells leave the board comparison only with the picture proof of a series
             raise Stop(f'shocked_too_many: {len(cells)} shocked cells; at most 6 without a series and {special_cells.SHOCKED_MAX} with one. HAND')
         out = Animated(new_flags, colours, cells, series, lines=lines)
-    sticky, lines = sticky_marks(frame, getattr(a, 'sticky', False), skip=out.shocked)
+    declared = getattr(a, 'sticky', False)
+    sticky, lines = sticky_marks(frame, declared, skip=out.shocked, must=declared and not getattr(a, 'sticky_seen', False))   # round 2: --sticky is typed for the board on the screen: the first capture of the run must show a hazy cell
+    if declared and sticky:
+        a.sticky_seen = True
     if sticky and out.shocked:
         raise Stop('sticky_with_shocked: sticky cells (' + ' '.join(f'{x},{y}' for x, y in sorted(sticky)) + ') and shocked cells on one board: no such board was recorded. HAND')
     if sticky and outline:
@@ -2603,16 +2618,16 @@ def defender_flags(a, frame, record, seen, adb=None):
         if clash:   # review 90 round 1 (M): the name and the icon ask for different demands (毛倡妓: clear-all by the icon, first-wave-no by the text)
             raise Stop(f'plan_handoff:defender_list_conflict:{listed["key"]}: the entry says {" ".join(listed["move"]["flags"])} and the icon reading adds {" ".join(clash)}; '
                        'the icon is not the rule: play this wave with spin.sh and the flags of the entry, and KEEP every --total-combos=N+ of a side mark in the command (it is an added demand)')
-        if listed is not None and defender_list.stops(listed):
-            raise Stop(f'plan_handoff:defender_list:{listed["key"]}: the route of this defender is `{listed["move"]["route"]}`: ' + '; '.join(h['why'] for h in listed['hand_off']))
+        listed_stop = defender_list.stop_text(listed, ('--sticky',) if getattr(a, 'sticky', False) else ()) if listed is not None else None   # work order 127 round 2: the sticky entry goes on only with --sticky
+        if listed_stop:
+            raise Stop(listed_stop)
     opened = icon_stop_opened(a, reading) if stop else None
     if opened:   # work order 127: the operator named the cells or the kind for this move; the icon agrees with it; the picture checks of animated_cells follow
         stop = False
         record['icon_stop_opened'] = opened
         if first: drag.emit(sys.stderr, f'DEFENDER wave {a.wave}: {opened}')
     if stop:
-        raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else '')
-                   + (' (work order 127: or run again with --sticky: the sticky cells are then read from every capture and the route keeps out of them)' if reading.kind == 'sticky' else ''))
+        raise Stop(f'plan_handoff:defender_skill:{reading.kind}' + (f': {reading.why}' if reading.why else ''))   # the reason of the icon `sticky` names --sticky itself (defender.py, round 2 of work order 127)
     try:
         flags = defender.merge_flags(a.flags, reading)
     except defender.Conflict as error:

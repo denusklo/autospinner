@@ -78,15 +78,17 @@ def take_sticky(flags):
     return [s for s in flags if s != '--sticky'], '--sticky' in flags
 
 
-def named_defender(name):
+def named_defender(name, typed=()):
     """Work order 90: the entry of the defender list for the NAME the operator typed (printed as the next instruction). A name that no entry has is a ValueError
-    (before any device access); an entry with the route `stop` or `hand` stops the tool (turn.Stop) with its reason. Returns the entry, or None for `unlisted`."""
+    (before any device access); an entry with the route `stop` or `hand` stops the tool (turn.Stop) with its reason. Work order 127 round 2: so does an entry that lists an option of the
+    tools (the sticky defender: `--sticky`) that is not in TYPED, the options of this move. Returns the entry, or None for `unlisted`."""
     import defender_list
     lines, entry, _ = defender_list.next_lines(None, name)
     for text in lines:
         print(text, flush=True)
-    if defender_list.stops(entry):
-        raise turn.Stop(f'plan_handoff:defender_list:{entry["key"]}: the route of this defender is `{entry["move"]["route"]}`: ' + '; '.join(h['why'] for h in entry['hand_off']))
+    stop = defender_list.stop_text(entry, typed)
+    if stop:
+        raise turn.Stop(stop)
     return entry
 
 
@@ -354,7 +356,7 @@ def _run(folder, name, flags):
     flags, sticky_declared = take_sticky(flags)   # work order 127: before any device access
     if sticky_declared and (series_paths or any(s.startswith('--dissolve-later=') for s in flags)):
         raise ValueError('--sticky and --dissolve-later / --shocked-series are two kinds of stop cells: no board with both was recorded. Use one.')
-    entry = named_defender(arena['defender']) if arena['defender'] else None
+    entry = named_defender(arena['defender'], ('--sticky',) if sticky_declared else ()) if arena['defender'] else None
     read_pending(folder, arena)
     flags, team, team_cap, team_line = apply_team(flags)   # work order 87: before any device access
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
@@ -398,7 +400,7 @@ def _run(folder, name, flags):
             shocked_mark_conflicts(shocked, {**enhanced, **frozen, **shielded, **route_marked['exempt']})
             series_on_this_board(frame, series, shocked)
         # Work order 127 (issue #3): sticky cells (the glow haze; --sticky from the enemy text, or a look that the user answered): each plays as the colour of its gem ring and the route never enters it
-        sticky, sticky_lines = turn.sticky_marks(frame, sticky_declared, skip=shocked)
+        sticky, sticky_lines = turn.sticky_marks(frame, sticky_declared, skip=shocked, must=True)   # round 2: --sticky is typed for this one move: a capture without a hazy cell stops (sticky_declared_not_seen)
         if sticky:
             if shocked:
                 raise turn.Stop('sticky_with_shocked: sticky cells (' + _cells_text(sticky) + ') and shocked cells on one board: no such board was recorded. HAND')

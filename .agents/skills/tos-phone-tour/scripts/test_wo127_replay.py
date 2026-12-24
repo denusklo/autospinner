@@ -1,5 +1,5 @@
 """Work order 127: the recorded cases of issues #3, #6, #16 and #79 through spin.sh (spin_one.run) with the fake phone (replay127.py). Needs the recordings of the main folder
-(phone/screenshots, local): without them every test skips (5 tests). The gate rows are in test_wo127_replay_gate.py, the loop cases (turn.py) and the series in test_wo127_replay_turn.py."""
+(phone/screenshots, local): without them every test skips (7 tests). The gate rows are in test_wo127_replay_gate.py, the loop cases (turn.py) and the series in test_wo127_replay_turn.py."""
 import unittest
 
 import replay127
@@ -29,6 +29,24 @@ class Sticky(unittest.TestCase):
         got = run('arena-1214/cmd/b4w5 spin no option')   # b5w5 stops the same way (the table of replay127.py); one run keeps this file short
         self.assertEqual(got.kind, 'STOP')
         self.assertIn('sticky_look_unnamed:0,2 3,3', got.text)
+
+    def test_the_true_name_of_the_defender_with_the_option_plays_the_move_of_the_option_alone(self):
+        """Round 2 (review 127, Medium 1): `--defender NAME --sticky` with the name of the entry `sticky` of the defender list. Before, the name stopped the tool before --sticky could act."""
+        name = replay127.STICKY_DEFENDER
+        alone = run('arena-1214/cmd/b4w5 spin --sticky')
+        got = run(f'arena-1214/cmd/b4w5 spin --defender {name} --sticky')
+        self.assertEqual((got.kind, got.wrong), ('planned', []), got.text)
+        self.assertEqual((got.path, got.letters), (alone.path, alone.letters))
+        self.assertFalse({(0, 2), (3, 3)} & set(cells(got.path)))
+        got = run(f'arena-1214/cmd/b4w5 spin --defender {name} no --sticky')   # the name alone: still the stop, before the capture
+        self.assertEqual((got.kind, got.path), ('STOP', ''))
+        self.assertIn('plan_handoff:defender_list:sticky: the route of this defender is `tool+hand` and the tools play it only with --sticky', got.text)
+
+    def test_the_option_on_a_board_without_a_sticky_rune_stops(self):
+        """Round 2 (review 127, Low): a capture that shows no hazy cell is not planned as an ordinary board when --sticky was typed for it."""
+        got = run('preset-run/s4/p2b spin --sticky (no sticky rune on the board)')
+        self.assertEqual((got.kind, got.path), ('STOP', ''))
+        self.assertIn('sticky_declared_not_seen', got.text)
 
     def test_the_answered_look_of_2026_12_09_needs_no_option_and_an_unread_colour_stops(self):
         got = run('relic-run/w2a spin no option (answered look)')

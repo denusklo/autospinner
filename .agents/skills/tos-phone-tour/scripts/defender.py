@@ -22,7 +22,7 @@ the marker `>=5 COM`). This module reads that icon from one battle frame and nam
                   only when the SECOND icon is read as a crest (`convert+first_no:X@slot2`), which gives --first-wave-no=X
   convert_unread  the same orb stack and NO crest read under it (work order 114 round 3) -> stop, no flag: every recorded conversion defender bans one colour in the first batch (attack 0 and
                   counter hits), so a conversion without its ban is a rule that was not read, never `no rule`: the dialog text says the colour
-  sticky          a green splash: runes stick at random places, a touch on one ends the move (work order 86) -> stop (the cells are not read here: --stop-cell)
+  sticky          a green splash: runes stick at random places, a touch on one ends the move (work order 86) -> stop (the icon does not give the cells; work order 127: with --sticky the tools read the glowing cells from every capture)
   shock           a grey stone with a lightning bolt: runes are shocked each turn (work order 86) -> stop (--dissolve-later C,R with --first-wave-no)
   lock            a sword and a leaf: runes are locked (turn.py reads the lock glow on the board itself) -> no flag
   puzzle          a plate with a shape (the first batch must fill a shape)          -> stop
@@ -439,7 +439,7 @@ def _plain_reading(entry, score, rival, ident):
     if kind == 'start_end':
         return Reading(kind, '', (), score, rival, ident, why='the GO and END marks of the board give --start and --end (turn.mark_info)')
     if kind == 'sticky':
-        return Reading(kind, '', (), score, rival, ident, why='runes stick at random places and a touch on one ends the move: the cells are not read here, give --stop-cell C,R+C,R')
+        return Reading(kind, '', (), score, rival, ident, why='runes stick at random places and a touch on one ends the move: the icon does not give the cells. Read the enemy text; when it says sticky positions the tools read the glowing cells from every capture with --sticky (work order 127), else HAND')
     if kind == 'shock':
         return Reading(kind, '', (), score, rival, ident, why='runes are shocked each turn: read the shocked cell and play --dissolve-later C,R with --first-wave-no X (turn.py --dissolve-later)')
     if kind == 'convert':

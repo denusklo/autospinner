@@ -95,8 +95,9 @@ TEAM PROFILE (work order 87; `team_profile.py --help`)
 ARENA DEFENDER LIST (work order 90; `defender_list.py --help`)
 `--defender NAME` (arena plan only; a name or key of `defender_list.py list`, or `unlisted`) says which defender the operator read. At the first planning step of the first wave the loop prints the entry of
 the list (`plans/arena/defenders.json`): rule text, flags the move must do, the ignores of team 1-28 with their evidence, hand-off cases and lessons. For every other wave it prints the rule entries that the
-icon points to, or `READ_DEFENDER` when the icon is unknown or the list has none. The list adds no flag: only the icon reader (defender.py) and the plan decide the flags. An entry with the route `stop` or
-`hand` (黑嘉嘉, sticky cells) stops the run with `plan_handoff:defender_list:KEY` before the first move.
+icon points to, or `READ_DEFENDER` when the icon is unknown or the list has none. The list adds no flag: only the icon reader (defender.py) and the plan decide the flags. An entry with the route `stop`
+(黑嘉嘉) stops the run with `plan_handoff:defender_list:KEY` before the first move. So does the sticky entry (夸父; route `tool+hand`, flag `--sticky`) by its name alone; with `--defender NAME --sticky`
+the run goes on and plays what `--waves-read --sticky` plays (work order 127 round 2).
 
 OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
 With `--team 1-28 --use-team-ignores` (arena plan) the loop plays a board that carries the outline of a 指定形狀盾 as an ordinary board when the defender is the shape rule: the greyed shape plate of the
@@ -123,11 +124,15 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
   `--sticky` when the enemy text of the wave says sticky positions (arena: 逐日旅程 夸父). The tool then reads the hazy cells from every capture, plays each as the colour of its gem RING (Water, Light,
   Dark; Heart only with a confident symbol; a sticky Fire or Wood rune was never recorded) and passes `--stop-cell` and `--no-end-cell`: the route never starts on, passes or ends on one. The rune may
   still dissolve in a group. Without `--sticky` the cells are played only when each is close to a sticky example that the user answered (the plain-rune look of 2026-12-09). Stops, all before the solver:
-  `sticky_look_unnamed:C,R` (a haze of an unknown kind: read the enemy text, then `--sticky`, or `--dissolve-later` for 電擊), `sticky_answer_missing`, `sticky_looks_shocked`, `sticky_too_many` (more
+  `sticky_look_unnamed:C,R` (a haze of a kind that the picture cannot name: read the enemy text; ONLY when it says sticky positions `--sticky`, `--dissolve-later` for 電擊, and any other glow, a dragon
+  glow or a skill effect, is the old stop for an unknown special cell: HAND), `sticky_answer_missing`, `sticky_looks_shocked`, `sticky_too_many` (more
   than 6), `sticky_colour_unreadable`, `sticky_under_mark`, `sticky_with_shocked`, `outline_with_sticky_rune`; after the solver `plan_sticky_cell:C,R`. Before the touch the same picture test runs on
   the fresh capture (the cells still hazy and no other, none shocked, the ring colours unchanged). The handling of sticky is always "do not touch" (owner decision of 2026-12-22): a stored answer that
   calls a rune sticky with the handling normal never opens the cell as a normal rune. `--sticky` does not go with `--dissolve-later` or `--shocked-series`. A beam over a row (shot cells) is not
   planned by this rule: name the rows with `--stop-rows` as before.
+  Round 2: `--sticky` is the enemy text of ONE wave, the wave where the run starts. At a wave change the loop prints `STICKY the declaration ... has ended` and plays the next wave without it (a sticky
+  icon or a glow then stops: read that enemy, run again with `--wave N --sticky`). The first capture of the run must show at least one hazy cell, else `sticky_declared_not_seen` (no move: a sticky
+  rune that a capture shows without its haze would be played as a plain rune). The NUMBER of cells is not compared with the enemy text: compare the `STICKY C,R` lines with it yourself (夸父: 2).
 - **No-entry sign (消水禁咒).** The colour under the sign goes to the solver as "never dissolves" (`--no-solvable=X` and the cells as that colour) only when (1) the user answered the state no_solvable
   for THAT colour with the handling "may be moved, does not dissolve" (the stored answer names Water; else `no_solvable_answer_missing:C,R`), and (2) every rune of the colour carries the sign (else
   `no_entry_sign_on_some_runes_only`). One rune of the colour may show the sign in its brighter phase (the note line names it). The gate wants `NO_SOLVABLE=` and `NO_SOLVABLE_RESULT=X:0 ok` in the plan.

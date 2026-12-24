@@ -8,7 +8,8 @@
 
 `status.py`, `turn.py` and `spin.sh` print the entry of the defender they recognise as the next instruction (`--defender NAME` names it; an icon points to
 the rule entries). A defender that the list cannot name prints READ_DEFENDER: long-press the enemy, read the text, name it with --defender NAME or say
-`--defender unlisted` (the read text then belongs in this list). The list never adds a flag to a move; only an entry with the route `stop` or `hand` stops a tool.
+`--defender unlisted` (the read text then belongs in this list). The list never adds a flag to a move; only an entry with the route `stop` or `hand` stops a tool, and an entry that lists an
+option of the tools (`--sticky`: work order 127 round 2) stops it until the operator types that option for the wave.
 Unknown or unproven facts carry the status `text only` or `unproven` (never written as proven).
 """
 import argparse
@@ -35,6 +36,9 @@ IGNORE_STATUS = dict(type='string', enum=['proven', 'greyed_only', 'proven_not',
 FLAG = string(r'--[a-z][a-z0-9-]*(?:=[A-Za-z0-9:,.+_-]+)?')
 ROUTES = ['tool', 'tool+hand', 'hand', 'stop']
 ALL_FLAGS = dict(FLAGS, **{'total-combos': r'(?:0?[1-9]|[1-9][0-9])\+|max'})   # spin.sh and turn.py also take --total-combos (a stage plan does not)
+# Work order 127 round 2 (review 127, Medium 1): options of spin.sh and turn.py that are no solver flag and that only the operator can give (the list never adds a flag). An entry that lists one
+# is played by the tools ONLY when the operator typed that option for the move (`stops`): `--sticky` says that he read sticky positions in the enemy text of THIS wave.
+TOOL_OPTIONS = ('--sticky',)
 
 RULE_TEXT = obj(dict(text=LONG, source=TEXT, reading=READING))
 MOVE = obj(dict(route=dict(type='string', enum=ROUTES), flags=arr(FLAG), status=STATUS, instruction=LONG, evidence=arr(LONG)))
@@ -80,6 +84,10 @@ def load(path=PATH):
             seen[normal(n)] = e['key']
         move = e['move']
         for flag in move['flags']:   # the same flags a stage plan may carry (C,R a cell, X a colour, N a number)
+            if flag in TOOL_OPTIONS:   # work order 127 round 2: the tool part of the route needs this option of the operator; without it the entry stops (the hand part)
+                if move['route'] != 'tool+hand':
+                    raise ListError(f'{e["key"]}: the option {flag} is typed by the operator for one wave: the route of such an entry is tool+hand (without the option the tools stop)')
+                continue
             name, _, value = flag[2:].partition('=')
             if name in ('dissolve-later', 'stop-cell', 'start', 'end'):
                 if not re.fullmatch(r'(?:C,R|[0-5],[0-4])(?:\+(?:C,R|[0-5],[0-4]))*', value):
@@ -269,9 +277,24 @@ def contradicts(e, icon_flags):
     return out
 
 
-def stops(e):
-    """True when the entry of a NAMED defender stops a tool before the move (the route stop or hand)."""
-    return bool(e and e['move']['route'] in ('stop', 'hand'))
+def needs(e):
+    """The options of the tools (TOOL_OPTIONS) that the entry lists: the tools play this defender only when the operator typed them."""
+    return [f for f in e['move']['flags'] if f in TOOL_OPTIONS] if e else []
+
+
+def stops(e, typed=()):
+    """True when the entry of a NAMED defender stops a tool before the move: the route stop or hand, or (work order 127 round 2) an entry that lists an option of the tools (`--sticky`)
+    that is not in TYPED, the options that the operator gave for this move. Without TYPED such an entry always stops (as the route hand did before)."""
+    return bool(e and (e['move']['route'] in ('stop', 'hand') or set(needs(e)) - set(typed)))
+
+
+def stop_text(e, typed=()):
+    """The stop of spin.sh and turn.py for the entry E of a named defender (`plan_handoff:defender_list:KEY: ...`), or None when the entry does not stop (stops)."""
+    if not stops(e, typed):
+        return None
+    missing = [f for f in needs(e) if f not in typed]
+    how = f' and the tools play it only with {" ".join(missing)} (read the enemy text of THIS wave; run again with the option when it says so)' if missing and e['move']['route'] not in ('stop', 'hand') else ''
+    return f'plan_handoff:defender_list:{e["key"]}: the route of this defender is `{e["move"]["route"]}`{how}: ' + '; '.join(h['why'] for h in e['hand_off'])
 
 
 def ignore_of(e, key):

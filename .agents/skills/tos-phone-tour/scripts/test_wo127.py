@@ -9,6 +9,7 @@ Every newly accepted case has its negative tests here:
   shocked cells in the fast loop                              TurnShock
   a glass rune under GO or END, the spark on a red rune       Glass
   a no-entry sign over a 淨化印記 rune                          SignTest
+Round 2 (review 127): the sticky defender by its name (Medium 1)   StickyDefender; the Low rows that were closed   Round2
 """
 from pathlib import Path
 import re
@@ -670,6 +671,157 @@ class SignTest(unittest.TestCase):
         with patch.object(marks, 'CLEAN_V', 100), patch.object(marks, 'CLEAN_S', 100):   # the limits are what refuse
             pre = special_cells.PreTouch(None, plan_text=rows, allow_marks=[(0, 0)], under=lambda frame: {(0, 0): 'Light'}, sticky={})
             self.assertEqual(pre._exception_cells(f), {(0, 0)})
+
+
+class StickyDefender(unittest.TestCase):
+    """Round 2 (review 127, Medium 1): the sticky defender by its TRUE name. Its entry of the defender list lists `--sticky` (route tool+hand): with the option the name goes on as `--waves-read
+    --sticky` does, without it the name stops as before. The recorded wave (arena-1214/cmd/b4w5) through both tools: test_wo127_replay.py and test_wo127_replay_turn.py."""
+    NAME = '夸父'
+
+    def loop(self, name, sticky):
+        return SimpleNamespace(wave=5, team=None, use_team_ignores=False, defender_pending=name, flags=['--beam=800'], move_time=None, time_cut_ms=None, wave_move_time=None,
+                               stage=dict(waves=[1, 2, 3, 4, 5]), wave_outline={}, sticky=sticky)
+
+    def icon(self):
+        import defender
+        return cv2.imread(str(defender.FIXTURES / 'frames' / 'w86_splash_grey.png'))   # the greyed sticky icon of the recorded waves (work order 86)
+
+    def test_the_entry_stops_by_its_name_alone_and_goes_on_with_the_option(self):
+        import defender_list as dl
+        e = dl.lookup(self.NAME)
+        self.assertEqual((e['key'], e['move']['route'], e['move']['flags']), ('sticky', 'tool+hand', ['--sticky']))
+        self.assertTrue(dl.stops(e))                        # the name alone: still the stop
+        self.assertFalse(dl.stops(e, ('--sticky',)))
+        self.assertIsNone(dl.stop_text(e, ('--sticky',)))
+        self.assertRegex(dl.stop_text(e), r'^plan_handoff:defender_list:sticky: the route of this defender is `tool\+hand` and the tools play it only with --sticky .*still a stop')
+        other = dl.lookup('黑嘉嘉')                           # a route `stop` is not opened by any option
+        self.assertTrue(dl.stops(other, ('--sticky',)))
+        self.assertRegex(dl.stop_text(other, ('--sticky',)), r'^plan_handoff:defender_list:disguise-runes: the route of this defender is `stop`: ')
+        entries = dl.current()['entries']
+        self.assertEqual([x['key'] for x in entries if dl.needs(x)], ['sticky'])                      # no other entry lists an option of the tools
+        self.assertEqual([x['key'] for x in entries if dl.stops(x)], ['sticky', 'disguise-runes'])   # the same two entries that stopped before round 2
+
+    def test_the_list_takes_the_option_only_with_the_route_tool_and_hand(self):
+        import defender_list as dl
+        import json
+        for route in ('tool', 'hand'):
+            data = json.loads(dl.PATH.read_text(encoding='utf-8-sig'))
+            dl.entry(data, 'sticky')['move']['route'] = route
+            path = Path(tempfile.mkdtemp()) / 'defenders.json'
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'the route of such an entry is tool\+hand'):
+                dl.load(path)
+
+    def test_spin_sh_stops_on_the_name_alone_and_hands_its_option_to_the_list(self):
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(Stop, 'plan_handoff:defender_list:sticky: .*only with --sticky'):
+                spin_one.named_defender(self.NAME)
+            self.assertEqual(spin_one.named_defender(self.NAME, ('--sticky',))['key'], 'sticky')
+        seen = []
+
+        def named(name, typed=()):
+            seen.append((name, typed))
+            raise Stop('seen')
+        with patch.object(spin_one, 'named_defender', named):
+            for flags in (['--defender=' + self.NAME, '--sticky'], ['--defender=' + self.NAME]):
+                with self.assertRaisesRegex(Stop, 'seen'):
+                    spin_one._run(Path(tempfile.mkdtemp()), 'x', flags)
+        self.assertEqual(seen, [(self.NAME, ('--sticky',)), (self.NAME, ())])
+
+    def test_the_fast_loop_stops_on_the_name_alone_and_plays_the_name_with_the_option_as_it_plays_the_icon(self):
+        import contextlib
+        import io
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(Stop, r'plan_handoff:defender_list:sticky: .*only with --sticky'):
+                turn.defender_flags(self.loop(self.NAME, False), self.icon(), {}, {}, None)
+            named, read = {}, {}
+            self.assertEqual(turn.defender_flags(self.loop(self.NAME, True), self.icon(), named, {}, None), ['--beam=800'])   # no flag is added: the cells come from every capture
+            self.assertEqual(turn.defender_flags(self.loop(None, True), self.icon(), read, {}, None), ['--beam=800'])         # --waves-read --sticky: the same
+            self.assertIn('icon sticky and --sticky', named['icon_stop_opened'])
+            self.assertEqual(named['icon_stop_opened'], read['icon_stop_opened'])
+            with self.assertRaisesRegex(Stop, r'plan_handoff:defender_skill:sticky: .*--sticky'):
+                turn.defender_flags(self.loop(None, False), self.icon(), {}, {}, None)   # the icon alone still stops, and its reason names the option
+
+
+class Round2(unittest.TestCase):
+    """Review 127, the Low rows that round 2 closed."""
+    def test_a_declared_board_without_a_hazy_cell_stops_where_the_option_is_for_this_capture(self):
+        planning = StickyPlanning()
+        with self.assertRaisesRegex(Stop, 'sticky_declared_not_seen: .*no cell of this capture has the glow haze'):
+            planning.marks_of('glass-cd399', True, [], must=True)
+        with patch.object(special_cells, 'inspect', glow([(0, 2), (3, 3)])), patch.object(turn, 'enhanced_marks', lambda f: ({(0, 2): 'w', (3, 3): 'l'}, [])):
+            with self.assertRaisesRegex(Stop, 'sticky_declared_not_seen'):   # the only hazy cells are confirmed enhanced runes: no sticky cell is seen
+                turn.sticky_marks(frame('sticky-b4w5'), True, must=True)
+        self.assertEqual(planning.marks_of('glass-cd399', False, [], must=True), ({}, []))   # not declared: nothing changes
+        self.assertEqual(planning.marks_of('sticky-b4w5', True, [(0, 2), (3, 3)], must=True)[0], {(0, 2): 'Water', (3, 3): 'Light'})
+        self.assertEqual(planning.marks_of('glass-cd399', True, [])[1], ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board'])
+        import inspect
+        self.assertIn('turn.sticky_marks(frame, sticky_declared, skip=shocked, must=True)', inspect.getsource(spin_one._run))   # spin.sh: every move (the replay row: test_wo127_replay.py)
+
+    def test_the_first_capture_of_a_loop_run_must_show_a_sticky_cell_and_later_ones_need_not(self):
+        answered = Rules({('water', 'sticky'): DO_NOT_TOUCH})
+        a = SimpleNamespace(run_dir=Path(tempfile.mkdtemp()), shocked_series_paths=(), sticky=True)
+        with patch.object(turn, 'enhanced_marks', lambda f: ({}, [])), patch.object(special_cells.PreTouch, '_rules', lambda self: answered):
+            with patch.object(special_cells, 'inspect', glow([])):
+                with self.assertRaisesRegex(Stop, 'sticky_declared_not_seen'):
+                    turn.animated_cells(a, frame('glass-cd399'), [])
+            self.assertFalse(getattr(a, 'sticky_seen', False))
+            with patch.object(special_cells, 'inspect', glow([(0, 2), (3, 3)])):
+                self.assertEqual(turn.animated_cells(a, frame('sticky-b4w5'), []).sticky, {(0, 2): 'Water', (3, 3): 'Light'})
+            self.assertTrue(a.sticky_seen)
+            with patch.object(special_cells, 'inspect', glow([])):   # a later turn of the same wave without a sticky rune: the log line, as before
+                self.assertEqual(turn.animated_cells(a, frame('glass-cd399'), []).lines, ['STICKY declared (--sticky) but no cell of this capture has the glow haze: planned as an ordinary board'])
+            b = SimpleNamespace(run_dir=a.run_dir, shocked_series_paths=(), sticky=False)
+            with patch.object(special_cells, 'inspect', glow([])):
+                self.assertEqual(turn.animated_cells(b, frame('glass-cd399'), []).cells, ())   # no declaration: nothing changes
+
+    def test_the_declaration_ends_at_a_wave_change(self):
+        import contextlib
+        import io
+        stage = dict(id='t', kind='arena', defaults={}, waves=[dict(mode='ordinary', solver={}, min_hp_percent=1)] * 3)
+        a = SimpleNamespace(stage=stage, team=None, cli_hp_floor=1, mech_read={}, wave_refs=None, sticky=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            turn.apply_wave(a, 2)
+            turn.apply_wave(a, 2)
+            self.assertEqual((a.sticky, a.sticky_wave), (True, 2))
+            turn.apply_wave(a, 3)
+        self.assertFalse(a.sticky)
+        self.assertIn('STICKY the declaration --sticky was for wave 2 and has ended: wave 3 is played without it', err.getvalue())
+        b = SimpleNamespace(stage=stage, team=None, cli_hp_floor=1, mech_read={}, wave_refs=None, sticky=False)
+        turn.apply_wave(b, 1)
+        turn.apply_wave(b, 2)
+        self.assertFalse(hasattr(b, 'sticky_wave'))   # a run without the option is untouched
+
+    def test_a_locked_board_turns_the_combo_policy_off(self):
+        """A mutation that survived review 127: locked_flags that keeps the combo policy (the policy does not count the penalty and cleared 6 locked runes on arena-t1/v2-now)."""
+        marked = turn.mark_info(old('v2'))
+        self.assertEqual(len(marked['locked']), 8)
+        self.assertEqual(turn.locked_flags(['--combo-policy=auto', '--beam=300'], marked), ['--beam=300', '--combo-policy=off'])
+        self.assertEqual(turn.locked_flags(['--beam=300'], marked), ['--beam=300', '--combo-policy=off'])
+        for plain in (None, {}, dict(locked=[]), turn.mark_info(frame('slash-p2a'))):
+            self.assertEqual(turn.locked_flags(['--combo-policy=auto', '--beam=300'], plain), ['--combo-policy=auto', '--beam=300'])
+
+    def test_the_loop_itself_refuses_a_series_of_another_board(self):
+        """A mutation that survived review 127: the loop without its own call of series_on_this_board (only the gate had the check then)."""
+        a = SimpleNamespace(run_dir=Path(tempfile.mkdtemp()), shocked_series_paths=(), sticky=False)
+        files = []
+        for i in range(4):
+            files.append(str(a.run_dir / f'sh{i}.raw'))
+            Path(files[-1]).write_bytes(bytes([i]) * 16)
+        a.shocked_series_paths = tuple(files)
+        shot = cv2.imread(str(HERE / 'fixtures' / 'wo90' / 'shocked' / 'a15b1w3-gate.png'))
+        other = shot.copy()
+        other[620:1070] = np.roll(shot[620:1070], 90, axis=1)   # every rune one cell to the right: another board
+        named = lambda flags, f, series: (flags, {(4, 4): 'Dark'}, [(4, 4)], [])   # noqa: E731
+        with patch.object(drag, 'check_series_fresh', lambda *args: None), patch.object(spin_one, 'shocked_with_series', named), patch.object(turn, 'sticky_marks', lambda *args, **kw: ({}, [])):
+            with patch.object(drag, 'load_series', lambda paths: [other] * 4):
+                with self.assertRaisesRegex(Stop, 'shocked_series_other_board: capture 1 of 4 differs from the reference'):
+                    turn.animated_cells(a, shot, [])
+            with patch.object(drag, 'load_series', lambda paths: [shot] * 4):
+                self.assertEqual(turn.animated_cells(a, shot, []).shocked, [(4, 4)])
 
 
 class Help(unittest.TestCase):

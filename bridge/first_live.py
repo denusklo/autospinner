@@ -1,0 +1,64 @@
+"""Work order 127 round 2 (review 127, Medium 2; the commander's decision): the kinds of board that the tools plan and that NO live wave has proven.
+
+Work order 127 opened four kinds in spin_one.run, and so in this service, with no option: a board with the no-entry sign, a board with the lock glow, a board with sticky runes, and a GO or
+END mark on a glass rune. They are replay-proven only. The shocked-rune paths are replay-proven only too. In auto-wave nobody looks at a plan before the touch, so:
+
+  * a plan that rests on one of the kinds of HELD says so in its answer: `first_live_kind` (the name; several names are joined with `+`), and a line in `warnings`;
+  * in auto-wave the service stops for such a turn: `auto.may_continue` is false with the reason `first_live_kind: NAME ...`, and a confirm of that plan is refused (`auto_stopped`).
+    The user changes to preview (a wave step), looks at the path and taps Go himself.
+
+HELD is the ONE place that names the kinds. An entry is removed ONLY after its live proof: one supervised live wave of that kind that the tools played without a wrong move, recorded in
+REPORT.md with its run folder. A replay, a fixture or a test is never a reason to remove an entry. The ordinary board is in no entry: it is not marked.
+"""
+import re
+
+# name -> (how the kind is found in a plan, the text for the screen of the phone). The order is the order of the names in `first_live_kind`.
+HELD = {
+    'no_entry_sign': ('the solver got --no-solvable: every rune of one colour carries the no-entry sign (the slashed-Water path, 消水禁咒; work order 127, issue #6 and decision 1 of 2026-12-22)',
+                      'runes with the no-entry sign'),
+    'lock_glow': ('the solver got --avoid-clear: runes with the lock glow, the plan may clear none (work order 127, decision 2 of 2026-12-22)', 'locked runes'),
+    'sticky': ('the plan has sticky cells: the route keeps out of them (work order 127, issue #3)', 'sticky runes'),
+    'glass_under_go_end': ('the GO or the END cell of the plan is a glass-shield cell (SHIELD_CELLS; work order 127, issue #79)', 'a GO or END mark on a glass rune'),
+    'shocked_series': ('the shocked cells of the plan come from a series of captures (work orders 101 and 105; no series comes over HTTP today: the entry holds the path for the day it does)',
+                       'shocked runes read from a series'),
+    'shocked_cell': ('the plan has a named shocked cell, --dissolve-later (work order 90; replay-proven only as the others. It names a cell, so it can come in preview only: the entry marks it)',
+                     'a shocked rune'),
+}
+
+
+def _value(options, name):
+    return next((o.partition('=')[2] for o in options if o.partition('=')[0] == name), None)
+
+
+def kinds(call, options, log):
+    """The names of HELD that this plan rests on, in the order of HELD; [] for every other plan. CALL: the arguments of drag.execute_plan as spin_one.run made them (animated = the shocked and
+    the sticky cells, shocked, shocked_series). OPTIONS: the options that the solver got. LOG: the text of the plan log."""
+    names = {o.partition('=')[0] for o in options}
+    shocked = {tuple(c) for c in call.get('shocked') or ()}
+    shields = re.search(r'^\[TOS\] SHIELD_CELLS=((?:[0-5],[0-4] ?)+)', log or '', re.M)
+    ends = {_value(options, '--start'), _value(options, '--end')} - {None}
+    found = {
+        'no_entry_sign': '--no-solvable' in names,
+        'lock_glow': bool(names & {'--avoid-clear', '--avoid-clear-penalty'}),
+        'sticky': bool({tuple(c) for c in call.get('animated') or ()} - shocked),
+        'glass_under_go_end': bool(shields and ends & set(shields[1].split())),
+        'shocked_series': bool(call.get('shocked_series')),
+        'shocked_cell': bool(shocked) and not call.get('shocked_series'),
+    }
+    return [name for name in HELD if found[name]]
+
+
+def label(names):
+    """The value of `first_live_kind` in a plan answer."""
+    return '+'.join(names)
+
+
+def reason(names):
+    """Why auto-wave stops for this turn. It goes to the screen of the phone: no command of the PC in it."""
+    return (f'first_live_kind: {label(names)}: this board has {" and ".join(HELD[n][1] for n in names)}. No live wave has proven how the PC plays that. '
+            'Auto holds this turn: change to preview, look at the path and tap Go yourself')
+
+
+def warning(names):
+    """The line for `warnings` (the app shows them beside a plan in preview)."""
+    return f'first live use ({label(names)}): this board has {" and ".join(HELD[n][1] for n in names)}. No live wave has proven how the PC plays that: look at the path before Go'

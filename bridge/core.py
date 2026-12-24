@@ -21,6 +21,7 @@ import defender
 import defender_list
 import drag
 import enemy
+import first_live
 import frames as frame_heads
 import gate_area
 import replay_session
@@ -83,7 +84,12 @@ PHONE = {
     'read_defender': 'New enemy: read its text, close the dialog, then confirm the read.', 'read_not_recorded': 'The read did not count. Close the dialog, wait for the battle screen, then try again.',
     'result_missing': 'The last move has no result yet. Look at the game.', 'wave_step': 'The wave changed. Read the enemy, then tap Next wave.', 'wave_not_same': 'The enemy may be another one. Look at the game.',
     'enemy_bar_unreadable': 'The enemy HP bar cannot be read. Auto has stopped.', 'enemy_rule': 'The enemy has a rule that the settings do not cover. Read it.', 'auto_flags': 'Auto uses the rules of the wave only.',
-    'auto_stopped': 'Auto has stopped. Look at the game.', 'gate_refused': 'The last check refused the move. Look at the game.'}
+    'auto_stopped': 'Auto has stopped. Look at the game.', 'gate_refused': 'The last check refused the move. Look at the game.',
+    # work order 127 round 2: the stops of the kinds that work order 127 opened. The text of the tools tells the operator to run options of the PC that this service does not take (rules.app_text cuts them).
+    'sticky_look_unnamed': 'A rune glows and the PC cannot tell why. Read the enemy, then play this turn by hand.',
+    'sticky_colour_unreadable': 'The colour of a sticky rune cannot be read. Play this turn by hand.', 'sticky_looks_shocked': 'A glowing rune looks shocked. Play this turn by hand.',
+    'sticky_too_many': 'Too many glowing runes. Play this turn by hand.', 'locked_runes_cleared': 'No path keeps every locked rune. Play this turn by hand.',
+    'defender_list': 'The PC does not play this defender from the app. Play this wave by hand.'}
 
 
 class Refusal(Exception):
@@ -93,7 +99,9 @@ class Refusal(Exception):
         self.cells = cells if cells is not None else sorted({(int(x), int(y)) for x, y in re.findall(r'(?<![\d.,])([0-5]),([0-4])(?![\d.])', text)}, key=lambda c: (c[1], c[0]))
 
     def answer(self):
-        return dict(code=self.code, phone=PHONE.get(self.code, 'The PC cannot play this board. Look at the marked runes.' if self.cells else 'The PC cannot play this board. Look at the game.'), text=self.text, cells=[f'{x},{y}' for x, y in self.cells], again=self.again)
+        phone = PHONE.get(self.code, 'The PC cannot play this board. Look at the marked runes.' if self.cells else 'The PC cannot play this board. Look at the game.')
+        # work order 127 round 2: the app shows `text`. What tells the user to run an option that the app cannot set is cut there; the whole text of the tools stays in actions.log (_refused).
+        return dict(code=self.code, phone=phone, text=rules.app_text(self.text, self.code, phone), cells=[f'{x},{y}' for x, y in self.cells], again=self.again)
 
 
 class BadRequest(ValueError):
@@ -486,7 +494,7 @@ class Bridge:
             if ends:
                 next(r for r in answer['rules'] if r['rule'] == '--no-end-cell')['source'] = 'another plan: not the end cell of an earlier one'
             try:
-                answer['warnings'] = warnings + self._icon(s, icon.result(), merged) + self._join_text(s)
+                answer['warnings'] = ([first_live.warning(s.plan['first_live'])] if s.plan['first_live'] else []) + warnings + self._icon(s, icon.result(), merged) + self._join_text(s)
             except Refusal:
                 s.plan = None
                 raise
@@ -627,13 +635,20 @@ class Bridge:
         facts, frame = replay_session.plan_facts(text), shots[0].frame
         solve = facts['solve']
         s.plan = dict(id=secrets.token_hex(8), name=name, call=call, frame=frame, kind=shots[0].kind, stamp=shots[-1].stamp, received=received, rows=self._rows(text), path=tuple(call['path']), touch=self._touch(call), arena=self._arena(s, frame), limit_ms=self._move_limit(s, merged), ticket=None, tries=0, moves=len(call['path']) - 1)
+        # Work order 127 round 2 (review 127, Medium 2): a plan that rests on a kind of board that no live wave has proven (first_live.HELD) says so, and auto-wave stops for this turn: the
+        # confirm of an auto-wave session with a stop is refused (`auto_stopped`), so no GO goes out for it. In preview the user sees the path and taps Go himself.
+        held = s.plan['first_live'] = first_live.kinds(call, self.seam.pool.last_search or (), text)
+        if held:
+            self._log(s, f'{name} | first_live_kind: {first_live.label(held)} | ' + ('auto-wave holds this turn' if s.mode == 'auto-wave' else 'preview: the user decides'))
+            if s.mode == 'auto-wave':
+                s.stop = s.stop or first_live.reason(held)
         return dict(
             plan=s.plan['id'], wave=s.wave, board=list(s.plan['rows']), rules=self._sources(s, search, merged, own),
             path=[f'{x},{y}' for x, y in call['path']],
             touch=s.plan['touch'],
             first_batch=dict(combos=int(solve.get('first', 0)), cells=[f'{x},{y}' for x, y in facts['cleared'] or []]), combos=int(solve.get('combos', 0)), moves=len(call['path']) - 1,
             results={**facts['results'], **({'CLEAR_ALL': facts['clear_all']} if facts['clear_all'] else {})},
-            enemy_hp=enemy.hp_text(frame), auto=self._auto(s))
+            enemy_hp=enemy.hp_text(frame), **({'first_live_kind': first_live.label(held)} if held else {}), auto=self._auto(s))
 
     @staticmethod
     def _move_limit(s, merged):

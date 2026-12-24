@@ -22,6 +22,27 @@ ONE_BOARD = ('--stop-cell', '--enhanced-cell', '--no-end-cell', '--dissolve-late
 MECHANIC = ('--l-groups', '--squares', '--colour-runes')
 PINS = ('--first-combos', '--first-attr-combos', '--first-runes', '--total-combos', '--beam', '--max-path', *MECHANIC)
 WITH_MECHANIC = ('--move-time-ms', '--max-moves', '--shield-rule')
+SESSION = ('--team', '--arena', '--defender', '--use-team-ignores')   # options of spin.sh that are fields of a session here
+ALWAYS = ('--dry', '--no-final', '--team-incomplete-ok')                  # options of spin.sh that the service decides itself (it is always dry; it takes a complete team profile only)
+# Work order 127 round 2: the options of spin.sh that open a kind of board and that the app cannot set. A stop of the tools tells the operator to run them ("run again with --sticky"); the
+# text for the app never does (app_text). Every option of spin.sh is in FLAGS, SESSION, ALWAYS or here (test_first_live.py compares them).
+NOT_HERE = ('--sticky', '--shocked-series')
+
+
+def pc_only(text):
+    """The options of NOT_HERE that TEXT names."""
+    return [o for o in NOT_HERE if re.search(rf'(?<![\w-]){o}(?![\w-])', text)]
+
+
+def app_text(text, code, phone):
+    """Work order 127 round 2 (review 127, Medium 2): TEXT of a tool as the app may show it. A sentence that tells the user to run an option of spin.sh that the app cannot set (NOT_HERE:
+    `--sticky`, `--shocked-series`) is cut, and PHONE, the short text of the refusal CODE, says what the user can do. When the first sentence (it names the stop) is such a sentence, only CODE
+    stays of the text. A text without such an option is not changed (it can still name a command of the PC: it is for the log, PROTOCOL.md)."""
+    if not pc_only(text):
+        return text
+    parts = re.split(r'(?<=\.)\s+', text)
+    kept = code if pc_only(parts[0]) else ' '.join(part for part in parts if not pc_only(part))
+    return f'{kept}{"" if kept.endswith(".") else "."} In the app: {phone}'
 
 
 def check_flags(flags):

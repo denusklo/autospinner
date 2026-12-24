@@ -94,7 +94,7 @@
    ],
    "hand_off": [
     {"case": "spin.sh says shocked_not_seen (the sparks of this capture are too dim: white below 0.26)", "why": "capture again: run the same command again, no move was sent; after a few dim captures in a row the commander plays the move by hand"},
-    {"case": "turn.py (the fast loop) meets a shocked rune, or the solver finds no route (DISSOLVE_LATER_STALL)", "why": "only spin.sh plans and sends a shocked-rune move (work order 90 item 4); turn.py still refuses the cell; for a stall play --first-wave-no X --stop-cell C,R --no-end-cell C,R (spin.sh; work order 105: without the second flag the route may END on the shocked rune), or the commander's cascade search"}
+    {"case": "turn.py (the fast loop) meets a shocked rune, or the solver finds no route (DISSOLVE_LATER_STALL)", "why": "spin.sh plans and sends a shocked-rune move (work order 90 item 4); turn.py does it only with --max-turns 1 and --dissolve-later C,R (or --shocked-series) since work order 127 (replay-proven on a15b1w3 and a15b2w3, NOT proven on the phone) and stops on the icon `shock` without them; for a stall play --first-wave-no X --stop-cell C,R --no-end-cell C,R (spin.sh; work order 105: without the second flag the route may END on the shocked rune), or the commander's cascade search"}
    ],
    "lessons": [
     "The first batch must have no X group, so the shocked X can only dissolve in a cascade.",
@@ -322,19 +322,19 @@
    "icons": ["sticky"],
    "dialog": {"match": [["黏附", "停止移動符石"]], "max_chars": 37, "frames": ["phone/screenshots/arena-1214b/b4/w5-skill.png", "phone/screenshots/arena-1214b/b5/w5-skill.png"]},
    "move": {
-    "route": "hand",
-    "flags": ["--stop-cell=C,R"],
+    "route": "tool+hand",
+    "flags": ["--sticky"],
     "status": "phone-proven",
-    "instruction": "Two sticky cells (a white glow with green specks): the route avoids both. The tools stop on a sticky cell: tell the commander (hand move).",
+    "instruction": "Two sticky cells (a white glow with green specks): the route never enters one (a touch on such a rune stops the move). phone-proven is the RULE: both recorded waves were hand routes. The tool part is work order 127 (replay-proven on these two waves, NOT proven on the phone: the first live wave is supervised): read the enemy text of THIS wave; when it says sticky positions, give --sticky with the name (spin.sh RUN NAME --defender NAME --sticky; turn.py ... --wave N --defender NAME --sticky). The tool then reads the glowing cells from every capture (one STICKY line for each: compare their number with the text, 2 positions, and each colour with the screen), plays each as the colour of its gem ring and passes --stop-cell and --no-end-cell for them. Without --sticky the tools stop on this defender as before (plan_handoff:defender_list:sticky): tell the commander (hand move).",
     "evidence": ["12-14 night battle 4 wave 5 and battle 5 wave 5: routes avoided the sticky cells, dead"]
    },
    "ignores": [
     {"item": "黏腐 / 黏附", "profile_key": "sticky", "status": "greyed_only", "evidence": ["night b4w5, b5w5: two cells stuck, the routes avoided them"]}
    ],
    "hand_off": [
-    {"case": "any sticky wave", "why": "the tools stop on a sticky cell (still a stop)"}
+    {"case": "a sticky wave without --sticky, and every stop of the tool with it (sticky_colour_unreadable: a sticky Fire or Wood rune or a Heart without its symbol; sticky_looks_shocked; sticky_too_many; sticky_under_mark; a refusal before the touch)", "why": "without --sticky the tools stop on a sticky cell (still a stop); with it they play only what the picture proves on every capture: no sticky Fire or Wood rune was ever recorded, and no live wave has proven the tool part"}
    ],
-   "lessons": ["Whether the team ignores sticky cells was never tested: the routes avoided them."]
+   "lessons": ["Whether the team ignores sticky cells was never tested: the routes avoided them.", "Review 127 (Medium 1): with the route `hand` the true name stopped both tools before --sticky could act; the entry lists --sticky since round 2, and the name alone still stops."]
   },
   {
    "key": "disguise-runes",

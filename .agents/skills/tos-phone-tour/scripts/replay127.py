@@ -47,6 +47,7 @@ import replay110  # noqa: E402
 
 SHOTS = replay93.SHOTS
 NEW_OPTIONS = ('--sticky', '--shocked-series')   # what master does not know
+STICKY_DEFENDER = '夸父'   # a name of the entry `sticky` of plans/arena/defenders.json (the defender of arena-1214 b4w5 and b5w5)
 Case = namedtuple('Case', 'name group tool pre gate options truth keep_out series', defaults=((),))
 Result = namedtuple('Result', 'kind text letters wrong path dropped')
 
@@ -67,6 +68,9 @@ def cases():
             truth = _letters(cmd / f'{name}.txt')
             out.append(Case(f'arena-1214/cmd/{name} {tool} no option', 'sticky', tool, [cmd / f'{name}.ref.raw'], cmd / gate, [], truth, cells))
             out.append(Case(f'arena-1214/cmd/{name} {tool} --sticky', 'sticky', tool, [cmd / f'{name}.ref.raw'], cmd / gate, ['--sticky'], truth, cells))
+            if name == 'b4w5':   # round 2 (review 127, Medium 1): the same wave with the TRUE name of its defender (the entry `sticky` of the defender list), as the next live session types it
+                out.append(Case(f'arena-1214/cmd/{name} {tool} --defender {STICKY_DEFENDER} --sticky', 'sticky', tool, [cmd / f'{name}.ref.raw'], cmd / gate, [f'--defender={STICKY_DEFENDER}', '--sticky'], truth, cells))
+                out.append(Case(f'arena-1214/cmd/{name} {tool} --defender {STICKY_DEFENDER} no --sticky', 'sticky', tool, [cmd / f'{name}.ref.raw'], cmd / gate, [f'--defender={STICKY_DEFENDER}'], truth, cells))
         relic = SHOTS / 'relic-run'
         for name in ('w2a', 'w2b'):
             out.append(Case(f'relic-run/{name} {tool} no option (answered look)', 'sticky', tool, [relic / f'{name}.ref.raw'], None, [], {(2, 3): 'w', (1, 4): 'h'}, [(2, 3), (1, 4)]))
@@ -88,6 +92,8 @@ def cases():
         out.append(Case(f'series {name} spin --shocked-series ({len(frames)} captures, {len(truth)} shocked)', 'shock', 'spin', [frames[0]], frames[-1], ['--max-moves=32'], truth, list(truth), tuple(frames)))   # spin.sh on the same series: the same checks
         out.append(Case(f'series {name} path of the loop without the screen check ({len(frames)} captures, {len(truth)} shocked)', 'shock', 'path', [frames[0]], frames[-1], ['--max-moves=32'], truth, list(truth), tuple(frames)))
     s4 = SHOTS / 'preset-run' / 's4'
+    # round 2 (review 127, Low): --sticky typed for a board that shows no sticky rune (a board of 消水禁咒): spin.sh stops, no plan
+    out.append(Case('preset-run/s4/p2b spin --sticky (no sticky rune on the board)', 'sticky', 'spin', [s4 / 'p2b.ref.raw'], s4 / 'drag-gate-1797174095378377800.raw', ['--sticky'], {}, []))
     for tool in ('spin', 'turn'):   # ---- slash: the two boards of 消水禁咒 (every Water rune under the sign; one of them in the brighter phase)
         out.append(Case(f'preset-run/s4/p2a {tool}', 'slash', tool, [s4 / 'p2a.ref.raw'], s4 / 'drag-gate-1797173863918026800.raw', ['--first-attr-combos=5+'], _letters(s4 / 'p2a.txt'), []))
         out.append(Case(f'preset-run/s4/p2b {tool}', 'slash', tool, [s4 / 'p2b.ref.raw'], s4 / 'drag-gate-1797174095378377800.raw', [], _letters(s4 / 'p2b.txt'), []))
@@ -172,7 +178,7 @@ def run_spin(case, states=1000000):
 def run_turn(case, states=1000000):
     """Result of one case through turn.main (the fast loop). A recording of the ARENA runs as the next live session runs it: `turn.py RUN --plan PLAN --wave 1 --waves-read --max-turns 1` with a
     copy of plans/arena.json whose waves are `ordinary` (as turn_replay.py makes it; the solver flags of the case are the solver field of the wave), so the arena rules of the loop judge the two
-    captures. Every other recording: `turn.py RUN --wave-ref REF --max-turns 1 FLAGS`, the wave reference is the planning capture itself. A case without a capture before the touch cannot be
+    captures. A case with `--defender=NAME` runs with the name in the place of `--waves-read` (round 2). Every other recording: `turn.py RUN --wave-ref REF --max-turns 1 FLAGS`, the wave reference is the planning capture itself. A case without a capture before the touch cannot be
     played by the loop (it has no dry mode): the planning capture is served again."""
     import cv2
     import fake_device
@@ -203,7 +209,8 @@ def run_turn(case, states=1000000):
             plan = tmp / 'arena-replay.json'
             plan.write_text(json.dumps(base, ensure_ascii=False, indent=1), encoding='utf-8')
             stage_plan.load(plan)
-            args = [str(tmp), '--plan', str(plan), '--wave', '1', '--waves-read', '--max-turns', '1', '--min-hp-percent', '1', *[o for o in options if o[2:].partition('=')[0] not in stage_plan.FLAGS]]
+            read = [] if any(o.startswith('--defender=') for o in options) else ['--waves-read']   # round 2: a case that names the defender runs as `--wave N --defender NAME` (the name is the read of that wave)
+            args = [str(tmp), '--plan', str(plan), '--wave', '1', *read, '--max-turns', '1', '--min-hp-percent', '1', *[o for o in options if o[2:].partition('=')[0] not in stage_plan.FLAGS]]
         if case.series and not BEFORE:
             args.append('--shocked-series=' + ','.join(_series(case, tmp)))
         with dev.installed(), fake_device.environment('FAKE0001'), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \

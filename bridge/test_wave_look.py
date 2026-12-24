@@ -1,0 +1,289 @@
+"""Work order 130: the better readings of the wave answer (bar_ends.py, counter.py, wave_look.py) and the question if another capture can help. The bars are the small crops of the tools (fixtures/wo117),
+the rest is drawn here. No service, no recording, no device. Through HTTP: test_bridge.py, class Looks. On every recorded move: `auto_stops.py --pictures`."""
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import test_bridge as base  # noqa: E402  (the frames of the bridge tests)
+import bar_ends  # noqa: E402
+import counter  # noqa: E402
+import drag  # noqa: E402
+import enemy  # noqa: E402
+import numpy as np  # noqa: E402
+import rules  # noqa: E402
+import wave_change  # noqa: E402
+import wave_look  # noqa: E402
+
+COUNT = (1, 250)
+veil = base.veil
+
+
+def shot(percent=80, **look):
+    return base.filled(percent, **look)
+
+
+class Counter(unittest.TestCase):
+    def same(self, one, two):
+        said = {counter.same(one, two), counter.same(two, one)}
+        self.assertEqual(len(said), 1)
+        return said.pop()
+
+    def test_the_scene_behind_the_numbers(self):
+        for sky in (0, 90, 160, 230, 255):
+            self.assertIs(self.same(shot(count=COUNT), shot(count=COUNT, sky=sky)), True, sky)
+
+    def test_every_digit_against_every_other(self):
+        """One digit of three is another one, in the coins and in the chests."""
+        for frames in ([shot(count=(1, 200 + n)) for n in range(10)], [shot(count=(n, 250)) for n in range(10)]):
+            for a in range(10):
+                for b in range(a):
+                    self.assertIs(counter.same(frames[a], frames[b]), False, (a, b))
+        self.assertIs(self.same(shot(count=(1, 250)), shot(count=(1, 2500))), False)   # one digit more
+
+    def test_no_number_is_no_answer(self):
+        """The arena, a practice stage, a dark screen, a frame without the counts: nobody can say that no enemy died."""
+        one = shot(count=COUNT)
+        for other in (shot(), shot(arena=True), (one // 3).astype(np.uint8), np.full_like(one, 255)):
+            self.assertIsNone(self.same(one, other))
+            self.assertIsNone(self.same(other, other))
+        chests = one.copy()
+        chests[100:135, 90:190] = 45   # only one of the two numbers
+        self.assertIsNone(self.same(chests, chests))
+
+    def test_a_cloud_in_the_colour_of_the_digits(self):
+        """White and yellow parts beside the numbers have another box than a digit: they are not compared."""
+        one, two = (shot(count=COUNT) for _ in range(2))
+        two[100:135, 145:189] = (40, 215, 250)
+        two[100:107, 34:60] = 255
+        self.assertIs(self.same(one, two), True)
+        three = shot(count=(1, 375))
+        three[100:135, 145:189] = (40, 215, 250)
+        self.assertIs(self.same(one, three), False)
+
+
+class Ends(unittest.TestCase):
+    """bar_ends.py: a bar is read from its two gold ends when something translucent is in front of its middle."""
+
+    def fixture(self, name):
+        return drag.raw_frame(base.frame(bars=name))
+
+    def test_whole_bars_are_the_reading_of_the_tools(self):
+        for name in ('alone_25', 'alone_pair', 'one_a100', 'one_b100', 'one_b5', 'one_c100', 'two_a11', 'two_a40', 'two_a81', 'two_b100', 'two_b67'):
+            tools = enemy.hp_stack(self.fixture(name))
+            self.assertTrue(wave_change.readable(tools), name)
+            for found in (bar_ends.read(self.fixture(name)), bar_ends.stack(self.fixture(name))):
+                self.assertEqual(len(found), len(tools), name)
+                for a, b in zip(found, tools):
+                    self.assertTrue(abs(a[0] - b[0]) <= 3 and abs(a[1] - b[1]) <= 3 and abs(a[2] - b[2]) <= 1 and a[3] == b[3], (name, a, b))
+        for percent in (0, 1, 50, 99, 100):
+            plain = shot(percent)
+            self.assertEqual(bar_ends.read(plain), enemy.hp_stack(plain))
+
+    def test_a_ring_in_front_of_the_bar(self):
+        """The number behind the ring, or none. Behind a thin ring the tools say `100%` for every bar: two numbers for one bar are no reading."""
+        for percent in (0, 3, 50, 97, 100):
+            plain = shot(percent)
+            (a, b, wanted, _), = enemy.hp_stack(plain)
+            for strength in (0.1, 0.2, 0.35):   # the recorded rings: 0.2 to 0.35
+                hidden = veil(plain, strength=strength)
+                (x0, x1, lower, upper), = bar_ends.stack(hidden)
+                self.assertTrue(abs(x0 - a) <= 1 and abs(x1 - b) <= 1 and abs(lower - wanted) <= 1 and upper is None, (strength, percent, lower))
+                tools = [bar[2] for bar in enemy.hp_stack(hidden) if abs(bar[0] - a) <= enemy.CAP_SHIFT and abs(bar[1] - b) <= enemy.CAP_SHIFT and bar[2] != '?']
+                self.assertEqual([bar[2] for bar in bar_ends.read(hidden)], ['?' if tools and abs(tools[0] - lower) > 1 else tools[0] if tools else lower], (strength, percent, tools))
+        self.assertEqual([bar[2] for bar in enemy.hp_stack(veil(shot(50), strength=0.1))], [100])   # the fault of the tools that this rule catches
+        self.assertEqual([bar[2] for bar in bar_ends.read(veil(shot(50), strength=0.1))], ['?'])
+
+    def test_two_readers_and_one_bar(self):
+        for said, own, wanted in ((80, 80, 80), (80, 79, 80), (80, 78, '?'), ('?', 80, 80), ('?', '?', '?'), (80, '?', '?'), (None, None, None), (None, 100, '?'), (100, None, '?'), ('?', None, None)):
+            self.assertEqual(bar_ends._agreed(said, own), wanted, (said, own))
+
+    def test_two_bars_behind_a_ring(self):
+        for name, wanted in (('two_a40', (100, 40)), ('two_a81', (100, 81)), ('two_a11', (100, 11)), ('two_b67', (100, 67))):
+            hidden = veil(self.fixture(name))
+            self.assertFalse(wave_change.readable(enemy.hp_stack(hidden)))
+            (lower, active), = [bar[2:] for bar in bar_ends.read(hidden)]
+            self.assertTrue(lower == wanted[0] and abs(active - wanted[1]) <= 1, (name, lower, active))
+            for side in (slice(90, 112), slice(428, 446)):   # one end of the upper bar is hidden: nobody can say how far it goes
+                covered = hidden.copy()
+                covered[424:440, side] = 128
+                self.assertFalse(wave_change.readable(bar_ends.read(covered)), name)
+
+    def test_the_recorded_glows(self):
+        """The four crops of work order 117 on which the tools say `?`. What the bars really show is in its test: two full bars behind a glow (gods-night/pc/w9g, w9l), one bar at 22 percent, a frame of a lossy video."""
+        for name, wanted in (('glow_left', (100, 100)), ('glow_right', (100, 100)), ('one_glow22', (22, None)), ('video_a', (100, 81))):
+            self.assertFalse(wave_change.readable(enemy.hp_stack(self.fixture(name))), name)
+            (lower, upper), = [bar[2:] for bar in bar_ends.read(self.fixture(name))]
+            self.assertTrue(abs(lower - wanted[0]) <= 1 and upper == wanted[1], (name, lower, upper))
+
+    def test_what_looks_wrong_is_no_reading(self):
+        plain, (left, right) = shot(50), enemy.hp_stack(shot(50))[0][:2]
+        middle, own = (left + right) // 2, tuple(int(v) for v in np.median(plain[447:451, left + 5:left + 40], axis=(0, 1)))
+        for what, frame in (('something dark in front of the fill', veil(plain, left + 30, left + 60, 1.0, (10, 10, 10))), ('something in front of the edge of the fill', veil(plain, middle - 20, middle + 20, 1.0)),
+                            ('a circle in the colour of the fill at its edge', veil(plain, middle - 5, middle + 60, 0.6, own)), ('something in front of the left end of the fill', veil(plain, left, left + 30, 0.7, (200, 40, 200)))):
+            self.assertEqual([bar[2] for bar in bar_ends.stack(frame)], ['?'], what)
+        for what, frame in (('a flash in front of the fill', veil(plain, left + 30, left + 60, 1.0)), ('a coloured circle in front of the empty part', veil(plain, middle + 40, middle + 90, 0.4, (200, 40, 200))),
+                            ('a coloured circle in front of the fill', veil(plain, left + 40, left + 90, 0.5, (200, 40, 200))), ('a circle in the colour of the fill, behind its edge', veil(plain, middle + 40, middle + 90, 0.4, own))):
+            self.assertEqual([bar[2] for bar in bar_ends.stack(frame)], [50], what)   # the edge itself is clear
+        for end in (slice(left - 14, left), slice(right, right + 13)):   # an end without its partner: the reading of the tools stays
+            covered = veil(plain)
+            covered[443:456, end] = 90
+            self.assertIsNone(bar_ends.stack(covered))
+            self.assertEqual(bar_ends.read(covered), enemy.hp_stack(covered))
+
+    def test_no_bar_is_invented(self):
+        rng = np.random.default_rng(4)
+        for frame in (drag.raw_frame(base.frame(bars=None)), rng.integers(0, 256, (1170, 540, 3), np.uint8), np.zeros((1170, 540, 3), np.uint8), np.full((1170, 540, 3), 255, np.uint8)):
+            self.assertEqual((bar_ends.stack(frame), bar_ends.read(frame)), ([], []))
+
+    def test_a_piece_is_completed(self):
+        """A heart in front of the left end of the frame rows: the tools call the rest a whole bar at another place (gods-night/b m153, dmg-1218 n6). The ends say the whole bar."""
+        frame = drag.raw_frame(base.frame(bars='one_c100'))
+        frame[445:447, 118:138] = (180, 120, 255)
+        frame[443:456, 124:138] = frame[443:456, 88:102]   # and the heart looks like an end to `enemy._cap`
+        tools = enemy.hp_stack(frame)
+        self.assertNotEqual([bar[:2] for bar in tools], [(102, 438)])
+        ends = bar_ends.stack(frame)
+        self.assertTrue(ends is None or [bar[:2] for bar in ends] != [bar[:2] for bar in tools])
+
+    def test_a_third_bar(self):
+        """gods-night/b m43: three bars. The tools read the two lower ones as whole bars: here the active one is not readable, so auto-wave stops with the right reason."""
+        frame = self.fixture('two_b100')
+        self.assertEqual(bar_ends.stack(frame)[0][3], 100)
+        frame[bar_ends.THIRD_TOP:bar_ends.THIRD_TOP + 13] = frame[443:456]
+        self.assertEqual(bar_ends.stack(frame)[0][3], '?')
+
+    def test_the_arena_has_the_reading_of_the_tools(self):
+        hidden = veil(shot(80, arena=True))
+        self.assertTrue(wave_change.readable(bar_ends.read(hidden)))
+        self.assertEqual(bar_ends.read(hidden, arena=True), enemy.hp_stack(hidden))
+        self.assertEqual(rules.bars(hidden, arena=True), rules.bars(hidden, True))
+        self.assertEqual((rules.hp_text(rules.bars(hidden)), rules.hp_text(rules.bars(hidden, True))), ('80%', enemy.hp_text(hidden)))
+
+
+class Judge(unittest.TestCase):
+    def judge(self, before, after, **kw):
+        return wave_look.judge_frames(before, after, **kw)
+
+    def test_a_step_of_the_counter_that_is_only_the_scene(self):
+        one, two = shot(80, count=COUNT), shot(60, count=COUNT, sky=230)
+        self.assertEqual((wave_change.judge_frames(one, two).changed, wave_change.judge_frames(one, two).code), ('unsure', 'counter'))
+        verdict = self.judge(one, two)
+        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('no', 'same', 'counter', True))
+        for other in (dict(count=(1, 375)), dict(count=(2, 250)), dict()):   # a real step of one of the two, and a number that is not there
+            verdict = self.judge(one, shot(60, sky=230, **other)) if other else self.judge(base.scene(shot(80), 45), base.scene(shot(60), 230))
+            self.assertEqual((verdict.changed, verdict.code, verdict.own, wave_look.is_same(verdict)), ('unsure', 'counter', '', False), other)
+
+    def test_the_rest_of_the_rule_still_decides(self):
+        """The counter is taken out of the comparison, nothing else: a bar that is full again is still the next bar."""
+        verdict = self.judge(shot(60, count=COUNT), shot(100, count=COUNT, sky=230))
+        self.assertEqual((verdict.changed, verdict.bar_changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('no', True, 'ended', 'counter', False))
+        verdict = self.judge(shot(100, count=COUNT), shot(100, count=COUNT, sky=230))
+        self.assertEqual((verdict.changed, verdict.sub_wave, wave_look.is_same(verdict)), ('no', 'unknown', False))   # a full bar before and after a move
+
+    def test_a_moving_picture(self):
+        for art, code in ((200, 'picture'), (None, 'between')):
+            one, two = shot(80, count=COUNT), shot(60, count=COUNT, art=200)
+            if art is None:   # the share between the two limits: 3 of the 14 rows of the enemy picture
+                two = shot(60, count=COUNT)
+                two[150:212] = 230
+            self.assertEqual(wave_change.judge_frames(one, two).code, code)
+            verdict = self.judge(one, two)
+            self.assertEqual((verdict.changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('no', 'same', 'coins', True), code)
+            for change in (lambda f: base.counts(f, 1, 375), lambda f: base.counts(f, 1, 251)):
+                self.assertFalse(wave_look.is_same(self.judge(one, change(two.copy()))), code)
+            bare = two.copy()
+            bare[100:135, 34:190] = 45
+            self.assertFalse(wave_look.is_same(self.judge(one, bare)), code)   # no counts: the answer of the tools
+
+    def test_a_bar_behind_a_ring_is_judged_as_any_other(self):
+        for before, after, same, sub in ((80, 60, True, 'same'), (80, 80, True, 'same'), (60, 100, False, 'ended'), (100, 100, False, 'unknown'), (60, 75, False, 'unknown'), (60, 0, False, 'ended')):
+            verdict = self.judge(veil(shot(before)), veil(shot(after)))
+            self.assertEqual((wave_look.is_same(verdict), verdict.sub_wave), (same, sub), (before, after))
+        verdict = self.judge(veil(shot(100)), veil(shot(100, art=200)))   # another enemy behind the same ring
+        self.assertEqual((verdict.changed, wave_look.is_same(verdict)), ('yes', False))
+        one, two = (veil(shot(p, arena=True)) for p in (80, 60))
+        self.assertFalse(wave_look.is_same(self.judge(one, two, arena=True)))   # the arena: the tools cannot read it, so nobody says `same`
+
+    def test_the_counts_say_nothing_about_a_bar(self):
+        for before, after in ((60, 100), (60, 75), (100, 100)):   # full again, risen, full before and after
+            verdict = self.judge(shot(before, count=COUNT), shot(after, count=COUNT, art=200))
+            self.assertEqual((verdict.own, wave_look.is_same(verdict)), ('', False), (before, after))
+        hidden = drag.raw_frame(base.frame(bars=None, count=COUNT))
+        self.assertFalse(wave_look.is_same(self.judge(shot(80, count=COUNT), hidden)))
+
+    def test_another_known_icon_is_another_enemy(self):
+        one, two = shot(80, count=COUNT), shot(60, count=COUNT, art=200)
+        for icons, same in ((('shock', 'time_cut'), False), (('shock', 'shock'), True), (('shock', 'unknown'), True), ((None, 'shock'), True)):
+            with patch.object(wave_change, 'icon_of', side_effect=icons):
+                self.assertEqual(wave_look.is_same(self.judge(one, two)), same, icons)
+
+    def test_the_arena_has_the_rule_of_the_tools(self):
+        """wave_change.capture_check: between the two picture limits a known and equal icon is the second witness, for two captures without a move. Everything else keeps the answer of the tools."""
+        one, two, other = shot(100, arena=True), shot(100, arena=True), shot(100, arena=True, art=200)
+        two[150:212] = 230
+        for pair, icons, moved, same in (((one, two), ('shock', 'shock'), False, True), ((one, two), ('shock', 'time_cut'), False, False), ((one, two), ('unknown', 'unknown'), False, False),
+                                         ((one, other), ('shock', 'shock'), False, False), ((shot(80, arena=True), np.where(two == 230, two, shot(60, arena=True))), ('shock', 'shock'), True, False)):
+            with patch.object(wave_change, 'icon_of', side_effect=icons):
+                verdict = self.judge(*pair, arena=True, moved=moved)
+                self.assertEqual((wave_look.is_same(verdict), verdict.own), (same, 'icon' if same else ''), (icons, moved))
+        with_counts = shot(60, arena=True, count=COUNT, art=200)   # an arena frame never uses the counts
+        self.assertFalse(wave_look.is_same(self.judge(shot(80, arena=True, count=COUNT), with_counts, arena=True)))
+
+
+class Again(unittest.TestCase):
+    def ask(self, before, after, **kw):
+        bars = [rules.stack(rules.bars(f)) for f in (before, after)]
+        return wave_look.again(*bars, wave_look.judge_frames(before, after, **kw))
+
+    def bars(self, *found, share=0.0, moved=True):
+        """`again` for made-up bars [(x0, x1, percent)] before and after."""
+        before, after = ([(x0, x1, lower, None) for x0, x1, lower in side] for side in found)
+        grid = lambda value: np.full((14, 27, 3), value).tolist()   # noqa: E731
+        fp = lambda side, value: dict(bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _ in side], stack=[[lower, upper] for _, _, lower, upper in side], art=grid(value), counter=[[0]])   # noqa: E731
+        verdict = wave_change.judge(fp(before, 0), fp(after, 200 if share else 0), moved=moved)
+        return wave_look.again(before, after, verdict)
+
+    def test_what_another_capture_can_clear(self):
+        hidden = drag.raw_frame(base.frame(bars=None))
+        self.assertEqual(self.ask(shot(80), hidden), 'bar_hidden')
+        self.assertEqual(self.ask(shot(80), shot(60, art=200)), 'picture_moves')
+        one, two = (100, 440, 80), (30, 90, 60)
+        for after in ([(100, 440, '?')], [(100, 300, '?')], [(100, 300, 100)], [(250, 440, 100)]):   # a `?`, a piece at the left, a piece that looks like a whole bar at either end
+            self.assertEqual(self.bars([one], after), 'bar_hidden', after)
+        self.assertEqual(self.bars([two, one], [one]), 'bar_hidden')   # one enemy less: killed, or behind a heart
+
+    def test_what_no_capture_can_clear(self):
+        hidden = drag.raw_frame(base.frame(bars=None))
+        for before, after in ((hidden, shot(60)), (hidden, hidden), (shot(80), shot(60)), (shot(100), shot(100)), (shot(60), shot(100)), (shot(60), shot(75)), (shot(80, count=COUNT), shot(60, count=(1, 375), sky=230))):
+            self.assertIsNone(self.ask(before, after))
+        one = (100, 440, 80)
+        for after in ([(60, 400, 100)], [(100, 440, 80), (30, 90, 60)], [(20, 60, 100)], [(100, 440, 0)]):   # another place, one enemy more, an empty bar
+            self.assertIsNone(self.bars([one], after), after)
+        self.assertIsNone(self.bars([one], [(100, 440, 100)], share=1.0))   # another enemy with a full bar: `changed`
+        self.assertIsNone(self.ask(shot(100), shot(100, art=200), moved=False))   # the same between two captures without a move
+
+    def test_every_wish_has_a_bound(self):
+        for code, (wait, most, _) in wave_look.AGAIN.items():
+            self.assertTrue(200 <= wait <= 5000, code)
+            self.assertTrue(most is None if code in ('board_moves', 'too_old') else 1 <= most <= 5, code)   # these two: 30 s after the move, and the live frames of one plan
+
+
+class Moves(unittest.TestCase):
+    def test_the_list_of_the_recorded_moves(self):
+        """golden/auto-moves.json: names of files and what happened, nothing else."""
+        data = json.loads((HERE / 'golden' / 'auto-moves.json').read_text(encoding='utf-8'))
+        rows = [row for rows in data['moves'].values() for row in rows]
+        self.assertGreater(len(rows), 600)
+        self.assertEqual({row[-1] for row in rows}, {'same', 'ended', 'changed'})
+        for name, ref, gate, after, next_ref, next_gate, _ in rows:
+            self.assertRegex(name + ref + next_ref, r'\A[\w.#+-]+\Z')
+            self.assertRegex(gate + 'x' + next_gate, r'\A\d{19}x(\d{19})?\Z')
+            self.assertIn(after, ('', 'p', 's', 'a', 'ps', 'pa'))
+
+
+if __name__ == '__main__':
+    unittest.main()

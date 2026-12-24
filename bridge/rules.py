@@ -1,7 +1,7 @@
 """Work order 120: the solver flags that the app may send, and the reading of the enemy HP bars as sub-waves."""
 import re
 import seam  # noqa: F401  (the import path of the tools)
-import enemy
+import bar_ends
 import wave_change
 
 CELL = r'[0-5],[0-4]'
@@ -63,11 +63,16 @@ def check_flags(flags):
     return dict(flags)
 
 
-def bars(frame):
-    """The enemy HP bars of FRAME, left to right: [dict(x0, x1, text, upper, lower)]; upper is None without a second bar; '?' is a bar that cannot be read. Every bar of every enemy:
-    enemy.hp_stack, the reading of the wave signal of the tools (work order 126)."""
+def bars(frame, arena=False):
+    """The enemy HP bars of FRAME, left to right: [dict(x0, x1, text, upper, lower)]; upper is None without a second bar; '?' is a bar that cannot be read. Every bar of every enemy, as the wave
+    answer of the service sees them (bar_ends.read: the reading of the tools, and in a stage the two ends of a bar that an effect hides)."""
     show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
-    return [dict(x0=int(x0), x1=int(x1), text=show(lower) if upper is None else f'{show(upper)}+{show(lower)}', upper=upper, lower=lower) for x0, x1, lower, upper in enemy.hp_stack(frame)]
+    return [dict(x0=x0, x1=x1, text=show(lower) if upper is None else f'{show(upper)}+{show(lower)}', upper=upper, lower=lower) for x0, x1, lower, upper in bar_ends.read(frame, arena)]
+
+
+def hp_text(found):
+    """The bars of `bars` as enemy.hp_text writes them: `100%,40%`, an enemy with two bars `ACTIVE+NEXT`; None without a bar."""
+    return ','.join(b['text'] for b in found) or None
 
 
 def stack(found):

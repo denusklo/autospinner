@@ -9,13 +9,15 @@ import copy
 from functools import wraps
 from hashlib import sha256
 
+import bar_ends
 import marks
 import numpy as np
 import state_kinds
 import symbol_runes
 
 KEPT = 48
-READERS = ((marks, 'analyse'), (marks, 'find_bloodbath'), (marks, 'find_shocked'), (marks, 'position_cells'), (state_kinds, 'blocked_cells'), (symbol_runes, 'monochrome_board'))
+READERS = ((marks, 'analyse'), (marks, 'find_bloodbath'), (marks, 'find_shocked'), (marks, 'position_cells'), (state_kinds, 'blocked_cells'), (symbol_runes, 'monochrome_board'),
+           (bar_ends, 'read'))   # work order 130: the HP bars of the planning frame are asked again for every live frame, and those of a result frame by the next plan
 
 
 def key_of(value):

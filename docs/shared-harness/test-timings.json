@@ -122,6 +122,8 @@
  ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_turn.py#2/4": 73,
  ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_turn.py#3/4": 102,
  ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_turn.py#4/4": 110,
+ ".agents/skills/tos-phone-tour/scripts/test_wo133.py": 10,
+ ".agents/skills/tos-phone-tour/scripts/test_wo133_commands.py": 54,
  ".agents/skills/tos-phone-tour/scripts/test_wo114_defender.py": 49,
  ".agents/skills/tos-phone-tour/scripts/test_wo119_outline.py": 20.1,
  ".agents/skills/tos-phone-tour/scripts/test_wo90_outline.py": 48.4,

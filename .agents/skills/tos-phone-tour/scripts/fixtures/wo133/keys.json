@@ -1,0 +1,87 @@
+[
+ {
+  "frame": "dmg-1218/n2.ref.raw",
+  "key": "lit",
+  "shows": "a capture of the tools, the board waits"
+ },
+ {
+  "frame": "free-1218/b_goend/s1.png",
+  "key": "lit",
+  "shows": "the GO/END board of team 1-30"
+ },
+ {
+  "frame": "free-1218/b_goend28/s1.png",
+  "key": "lit",
+  "shows": "the GO/END board of team 1-28"
+ },
+ {
+  "frame": "diva/hl/p08.png",
+  "key": "lit",
+  "shows": "another background"
+ },
+ {
+  "frame": "gods-night/sd6.png",
+  "key": "lit",
+  "shows": "after the last tap of a skill choice"
+ },
+ {
+  "frame": "emulator/heart/c12.png",
+  "key": "lit",
+  "shows": "the emulator draws the characters a little differently"
+ },
+ {
+  "frame": "phone-heart/s0.png",
+  "key": "dim",
+  "shows": "a skill dialog"
+ },
+ {
+  "frame": "phone-heart/s1.png",
+  "key": "dim",
+  "shows": "the choice of a column"
+ },
+ {
+  "frame": "phone-heart/e0.png",
+  "key": "dim",
+  "shows": "the banner of the first wave"
+ },
+ {
+  "frame": "dmg-1218/b4/f12.png",
+  "key": "dim",
+  "shows": "the dissolve"
+ },
+ {
+  "frame": "emulator/tour3/c29.png",
+  "key": "dim",
+  "shows": "the loading panel"
+ },
+ {
+  "frame": "gods-night/b/drag-gate-1797305185155155900.post.raw",
+  "key": "dim",
+  "shows": "GAME OVER, the whole screen is dark"
+ },
+ {
+  "frame": "emulator/heart/wt/sim900_03_191713-label.png",
+  "key": "dim",
+  "shows": "a skill dialog opens: the key fades"
+ },
+ {
+  "frame": "emulator/heart/wt/sim500_01_191630-label.png",
+  "key": "dim",
+  "shows": "the attack ends: the key fades in"
+ },
+ {
+  "frame": "dmg-1218/b11/f09.png",
+  "key": "dim",
+  "shows": "a drag starts: the key fades out"
+ },
+ {
+  "frame": "phone-heart/x2.png",
+  "key": null,
+  "shows": "the editor: the key 進入預覽 at the same place"
+ },
+ {
+  "frame": "cap-1224/25-left.png",
+  "key": null,
+  "shows": "the editor again"
+ }
+]

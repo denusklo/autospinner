@@ -44,6 +44,11 @@ enemy_hp: the fill of each enemy HP bar left to right (`100%,40%`; `0%` = dying)
   `?` for one bar: an effect or a banner hides a part of it, so the percentage is not known: read the picture before you decide about the kill move.
 screen=dialog adds `dialog=<text>`, screen=result adds `result=<name>` (戰鬥結算 when its title is read, else complete).
 
+The free custom stage (召喚師自設關卡, preview; work order 133) has the key 離開預覽 at the top left of the battle screen. The picture of the key at its place is read (screen.preview_key), never its text alone.
+Bright: the game waits for a move; the label of the key is no dialog word, every other dialog word still gives screen=dialog. Dim: the game takes no move, so the screen is never `battle`: a dialog with a button
+text is screen=dialog, all else (a popup without a button, the banner of a wave, the drag, the dissolve, GAME OVER) is `screen=other board=not-a-board ... other=preview_busy`: wait and capture again. The choice
+of a skill keeps board=special:selection_prompt. A read step counts on the bright key only.
+
 Offline use: python status.py FRAME.png [--ref BEFORE.png|BEFORE.raw] [--wave N[/TOTAL]] [--plan-log PLAN.log]
 Live use (read-only capture, no touch): python status.py --capture [--ref BEFORE.raw] ...
 spin.sh passes the env TOS_WAVE=N[/TOTAL] as --wave.
@@ -84,7 +89,7 @@ def screen_state(data):
         return 'dialog' if data['dialog'] or data['warnings'] or set(data['buttons']) - {'返回選單', '戰鬥準備'} else 'result'
     if data['warnings'] or data['dialog'] or data['buttons']:
         return 'dialog'
-    if data['transition']:
+    if data['transition'] or data.get('preview') == 'busy':   # work order 133: on the free stage a dim key 離開預覽 says that the game takes no move: never a battle screen
         return 'other'
     return 'battle' if data['hp'] and data['hp'][0] <= data['hp'][1] else 'other'
 
@@ -238,11 +243,13 @@ def hp_text(data):
 
 
 def screen_names(data, state):
-    """`dialog=..` / `result=..` of the screen (no spaces, no `=` inside), or None."""
+    """`dialog=..` / `result=..` / `other=..` of the screen (no spaces, no `=` inside), or None."""
     def word(text):
         return re.sub(r'[\s=]+', '', text)[:20]
     if state == 'result':
         return 'result=' + ('戰鬥結算' if data.get('result_title') else 'complete')
+    if state == 'other' and data.get('preview') == 'busy':
+        return 'other=preview_busy'
     if state == 'dialog':
         found = [*(data.get('dialog') or []), *(data.get('warnings') or []), *(data.get('buttons') or [])]
         names = list(dict.fromkeys(word(t) for t in found if word(t)))

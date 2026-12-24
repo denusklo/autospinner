@@ -189,6 +189,10 @@ class TurnTests(unittest.TestCase):
         # Work order 72: the synthetic frames of this file have no skill icon and no CD label; an arena plan would stop on `unknown`. The reading of the
         # defender's icon is tested in test_defender.py and in ArenaDefenderTests below with real strips.
         self.defender = self.mock('defender.read', return_value=defender.Reading('none', '', (), 1.0, 0.0, why='stub'))
+        # Work order 126: the wave signal reads every HP bar, and a bar counts as readable only between its two REAL gold ornaments (enemy.whole_bar, review 117). The synthetic bar of
+        # this file (with_bar) has the simple caps of review 63, and its frames are the keys of the turn node cache, so the picture stays as it is: the test bar counts as a whole bar.
+        # The ornament test itself runs on crops of real bars in test_wo117.py and test_wo126.py.
+        self.mock('enemy.whole_bar', return_value=True)
         self.scan = self.mock('turn.scan', return_value=self.hud)
         self.shadow = self.mock('turn.shadow')
         self.mock('time.sleep')

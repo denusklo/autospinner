@@ -19,7 +19,7 @@ import kotlin.concurrent.withLock
  * - There is one call of [TouchPlayer.play], in [move]. It needs a `go: true` that names this plan, its path and its events, in the answer to this confirm with this picture.
  * - The time runs on the clock of the phone from the request of the ticket, which is before the capture. Above the limit there is no DOWN.
  * - A plan is taken out before its first use. After a DOWN nothing is sent again.
- * - From the DOWN until the service has said `same` or `changed`, the wave is not known ([unsure]). The step `same` is only ever the answer of the user to "Still wave N?": there is one call of [Bridge.wave], in [step].
+ * - From the DOWN until the service has said `same` or `changed`, the wave is not known ([unsure]). The step `same` is only ever the word of the user: his tap on Plan or Auto while the wave is known, else his Yes to "Still wave N?". There is one call of [Bridge.wave], in [step].
  * - Every [Fault] and everything that is thrown ends in [rest]: no plan, auto off, a text.
  */
 class Turns(private val bridge: Bridge, private val frames: FrameSource, private val player: TouchPlayer, private val clock: Clock, private val screen: Screen) {
@@ -108,8 +108,8 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
 
     private fun handle(tap: Tap) = when (tap) {
         is Tap.Start -> start(tap.settings)
-        Tap.Plan -> if (unsure || serviceMode != PREVIEW) stillThisWave(PREVIEW, null) else begin()
-        is Tap.Auto -> stillThisWave(AUTO, tap.iconRead) // the service starts auto only with a wave step
+        Tap.Plan -> if (!unsure && serviceMode == PREVIEW) begin() else thisWave(PREVIEW, null)
+        is Tap.Auto -> thisWave(AUTO, tap.iconRead) // the service starts auto only with a wave step
         is Tap.Go -> move()?.let(::turns) ?: Unit
         is Tap.Replan -> replan()
         is Tap.Wave -> {
@@ -149,13 +149,18 @@ class Turns(private val bridge: Bridge, private val frames: FrameSource, private
         turns(Next(null))
     }
 
-    /** Plan or Auto needs the word of the user that the wave is the same. An icon that he read before a move with an unknown result does not count any more. */
-    private fun stillThisWave(mode: String, iconRead: String?) {
-        question = Question(WaveStep(next = false, iconRead = iconRead ?: if (unsure) null else icon), mode, turns = true)
-        show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan")
+    /**
+     * Plan or Auto with the step `same`. The tap itself is the word of the user while the app knows the wave and the mode of the service. If not, it asks first, and only Yes goes on.
+     * An icon that he read before a move with an unknown result does not count any more.
+     */
+    private fun thisWave(mode: String, iconRead: String?) {
+        val q = Question(WaveStep(next = false, iconRead = iconRead ?: if (unsure) null else icon), mode, turns = true)
+        if (!unsure && serviceMode != null) return step(q)
+        question = q
+        show(Phase.ASKING, "Still wave $wave? " + if (mode == AUTO) "Yes starts auto" else "Yes makes a plan", look = true)
     }
 
-    /** The step after Yes, and the only call of `session/wave`. */
+    /** The step after the word of the user, and the only call of `session/wave`. */
     private fun step(q: Question) {
         val step = q.step
         plan = null

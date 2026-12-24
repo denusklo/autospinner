@@ -524,7 +524,7 @@ class Bridge:
             raise Refusal('result_missing', 'the last move was sent and no settled frame after it was judged: send result until it is settled, or make a wave step')
         if s.move:   # preview without a result: this frame is the frame after the move
             verdict, _ = wave_change.update(s.folder, frame, before=s.move['frame'])   # a stage (the arena was refused above)
-            sub = rules.sub_wave(s.move['bars'], rules.bars(frame))
+            sub = verdict.sub_wave, verdict.sub_reason   # work order 126: the HP-bar answer is part of the one wave signal of the tools
             self._exit_line(s, 3, 'no settled frame after the move; the next planning frame was judged')
             s.move = None
             if verdict.changed == 'yes':
@@ -546,8 +546,8 @@ class Bridge:
 
     def _still(self, s, before, frame, now):
         """auto-wave: the enemy is the one of the frame BEFORE and no bar rose (nothing was played between the two)."""
-        verdict = wave_change.judge_frames(before, frame, arena=self._arena(s, frame))
-        sub = rules.sub_wave(rules.bars(before), now, moved=False)
+        verdict = wave_change.judge_frames(before, frame, arena=self._arena(s, frame), moved=False)   # NOW was read from FRAME by the same reader (rules.bars: enemy.hp_stack)
+        sub = verdict.sub_wave, verdict.sub_reason
         if verdict.changed != 'no' or verdict.bar_changed or sub[0] != 'same':
             raise Refusal('wave_not_same', f'the enemy is not surely the one of the last frame (wave {verdict.changed}: {verdict.reason}; HP bar {sub[0]}: {sub[1]})')
 
@@ -812,7 +812,7 @@ class Bridge:
         arena = m['arena'] = m['arena'] or self._arena(s, frame)
         verdict = wave_change.judge_frames(m['frame'], frame, arena=arena)
         wave = {'no': 'same', 'yes': 'changed', 'unsure': 'unknown'}[verdict.changed]
-        sub, why_sub = rules.sub_wave(m['bars'], rules.bars(frame))
+        sub, why_sub = verdict.sub_wave, verdict.sub_reason   # work order 126: one signal, one reading of every HP bar (m['bars'] is the reading of m['frame'])
         plan, took = m['plan'], m['took']
         stop = next((text for wrong, text in (
             (not settled, 'the board did not settle'), (touch != 'sent', 'the app is not sure of its touch'), (wave != 'same', f'the wave is {wave}: {verdict.reason}'),

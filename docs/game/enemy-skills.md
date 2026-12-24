@@ -25,7 +25,7 @@ Source key: SAT = `phone/screenshots/arena-task/SAT-REPORT.md`; FOG = `phone/scr
 ### 每回合攻擊最多 20% (damage cap) and 4 s move time
 - Text (same skill): 「移動符石時間變為 4 秒 (「界限突破及排珠類」以外的時間技能失效)。每回合攻擊最多只能造成敵人生命力 20% 的傷害 (主動技除外)。」 (SAT)
 - **Phone-proven**: about 20 percent of the bar per turn at most (a move with damage far above the cap took 20 percent). Five moves were needed for bar 1. Damage per turn depended on the colours cleared, not on the cap.
-- Tool: `status.py` prints a two-bar boss as `enemy_hp=12%+100%`: the active upper bar first, then the bar that follows (replay-proven on the saved frames of 撒達 and 崇宮真那, GitHub issue #19).
+- Tool: `status.py` prints a two-bar boss as `enemy_hp=12%+100%`: the active upper bar first, then the bar that follows (replay-proven on the saved frames of 撒達 and 崇宮真那, GitHub issue #19). Since work order 126 (issue #80) the wave signal reads both bars: `wave_changed=yes` needs every bar full, and the end of the upper bar is `sub_wave=ended bar_changed=yes` (replay-proven on `preset-run/s4/b`; not phone-proven). More than two bars for one enemy were never recorded.
 
 ## Start, end, shape
 

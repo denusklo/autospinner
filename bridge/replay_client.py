@@ -316,13 +316,17 @@ def times_summary(rows):
 
 
 def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4', 'sat-1212/b5')):
-    """What `result` says on the kept frame about 9 s after each sent move (NAME.png), in auto-wave, against the wave of the NEXT sent move of the run (the names say it: w2m1)."""
+    """What `result` says on the kept frame about 9 s after each sent move (NAME.png), against the wave of the NEXT sent move of the run (the names say it: w2m1).
+    The session is a PREVIEW session (App.start gives `mode='preview'`; review 126: an older text said auto-wave): the wave answer and the HP-bar answer are the same in both modes,
+    but `auto` is null in preview, so `may_continue` prints None on every line. The stop of auto-wave is not replayed here (test_bridge.py AutoWave has it on fixture frames).
+    Work order 126: `--runs A,B` names other run folders (a boss with two HP bars: preset-run/s4/b); a move whose name has no wave is replayed too, and the line shows the HP bars."""
     rows = []
     for run in runs:
         folder = replay_session.resolve(run)
-        sent = [t for t in replay_session.parse_actions(folder) if t.gate and not t.dry and replay_session.live_state(t) in ('played', 'uncertain') and re.match(r'w\d', t.name)]
+        named = all(re.match(r'w\d', t.name) for t in replay_session.parse_actions(folder) if t.kind == 'spin')
+        sent = [t for t in replay_session.parse_actions(folder) if t.gate and not t.dry and replay_session.live_state(t) in ('played', 'uncertain') and (re.match(r'w\d', t.name) or (not named and t.kind == 'spin'))]
         for t, after in zip(sent, sent[1:] + [None]):
-            wave, following = re.match(r'w(\d+)', t.name)[1], re.match(r'w(\d+)', after.name)[1] if after else 'end'
+            wave, following = (re.match(r'w(\d+)', t.name)[1], re.match(r'w(\d+)', after.name)[1] if after else 'end') if named else ('?', '?')
             image, fields = folder / f'{t.name}.png', fields_of(t)[0]
             if not image.is_file():
                 continue
@@ -338,9 +342,9 @@ def results(app, runs=('sat-1212/b1', 'sat-1212/b2', 'sat-1212/b3', 'sat-1212/b4
             app.result(plan['plan'], image.read_bytes())
             time.sleep(1.05)
             said = app.result(plan['plan'], another(image.read_bytes()))
-            truth = 'same wave' if following == wave else f'next move is in wave {following}'
+            truth = 'the name has no wave' if not named else 'same wave' if following == wave else f'next move is in wave {following}'
             rows.append((said['wave'], said['sub_wave'], truth))
-            print(f'{run}/{t.name:<6} wave {said["wave"]:<8} sub-wave {said["sub_wave"]:<8} settled {said["settled"]} | {truth} | {"; ".join(said["why"])}', flush=True)
+            print(f'{run}/{t.name:<6} wave {said["wave"]:<8} sub-wave {said["sub_wave"]:<8} settled {said["settled"]} | {truth} | HP bars {plan.get("enemy_hp")} -> {said.get("enemy_hp")} | may_continue {(said.get("auto") or {}).get("may_continue")} | {"; ".join(said["why"])}', flush=True)
     print(Counter(rows))
     return rows
 
@@ -448,7 +452,7 @@ BATTLES = [*(f'arena-1215/b{i}' for i in range(1, 11)), *(f'arena-1216/b{i}' for
 def waves(service, app, battles):
     """The arena battles of review 118 whose moves name their wave (w3m1): each spin.sh move in turn, in the tools and in the service, each with its own run folder.
 
-    The tools: spin_one.arena_default (the gate of spin.sh, no option typed) on the planning capture; status.build with the run folder on the frame after a move (the call at the end of spin.sh, after exit 0 only);
+    The tools: spin_one.capture_gate (the gate of spin.sh, no option typed: the arena default and, work order 126, the capture against the last judged frame) on the planning capture; status.build with the run folder on the frame after a move (the call at the end of spin.sh, after exit 0 only);
     the read step is the same status call with a name. The service: the HTTP calls of the app. A move that the service cannot plan or confirm today (a special rune, a typed plan) is put into the session by hand, so
     that its frame after the move is still judged; the column `move` says so."""
     import rules
@@ -480,7 +484,7 @@ def waves(service, app, battles):
                     def gate():
                         try:
                             with contextlib.redirect_stdout(None):
-                                spin_one.arena_default(tools, dict(defender=None, arena=False, use_ignores=False), ref)
+                                spin_one.capture_gate(tools, dict(defender=None, arena=False, use_ignores=False), ref)   # work order 126: the arena default, then the capture against the last judged frame
                             return 'open'
                         except turn.Stop:
                             return 'read'
@@ -560,6 +564,7 @@ def main(argv=None):
     p.add_argument('--waves', action='store_true')
     p.add_argument('--sizes', action='store_true')
     p.add_argument('--results', action='store_true', help='the wave and HP bar answers on the kept frames after a move')
+    p.add_argument('--runs', metavar='A,B', help='with --results: these run folders in the place of the five battles of sat-1212')
     p.add_argument('--session', type=Path, metavar='FOLDER')
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -588,7 +593,7 @@ def main(argv=None):
                 a.json.write_text(json.dumps(rows), encoding='utf-8')
             return 0
         if a.results:
-            results(app)
+            results(app, *([tuple(a.runs.split(','))] if a.runs else []))
             return 0
         if a.session:
             own_session(app, a.session)

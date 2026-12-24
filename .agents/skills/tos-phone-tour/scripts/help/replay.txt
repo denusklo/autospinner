@@ -44,7 +44,8 @@ WHAT IS FAKED (everything else is today's real code)
     finds such a plan inside its 8 s (x7: 1.36 million states, 4.7 s); on a busy host it may not. Add `--search-ms=0` to the spin
     options to be sure. If the full run finds nothing either, the row says so. Every row with a ladder prints `solver states=N of BUDGET
     (S ms here, workers=W)`. Read a replay `same` or `better` as "inside the work budget", and a live run as "inside 8 s on its machine".
-    A plan log with `stopped_by=time` makes the row cannot-replay (unstable). Turn mode uses the work budget only (no second run) with
+    A plan log with `stopped_by=time` (in `LADDER_WORK`, or in `WIDE_WORK`: the wide rungs after the ladder) makes the row cannot-replay
+    (unstable), in spin mode and in turn mode. The states of the wide rungs count in the work budget of the row. Turn mode uses the work budget only (no second run) with
     `--solver-seconds 120` as a hang guard: a `solver_refused` stop whose plan log says `stopped_by=states` and a `solver_timeout` stop
     are cannot-replay (not a proof that no plan exists).
   - the transport: `--transport usb` (default): a USB serial, the recorded profile and schedule. `--transport wifi`: a Wi-Fi serial,

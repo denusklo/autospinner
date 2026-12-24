@@ -321,7 +321,8 @@ def read_pending(folder, arena):
     """Work order 90 (item 2): in an arena run a move needs the operator's reading of the defender that is on the screen: after a wave change (wave_changed=yes or unsure), after a touch whose frame
     was not judged, and (work order 118, the default) on the FIRST wave of the battle. The read is a step of its own: `status.py --capture --run DIR --defender NAME` (or unlisted). A --defender on the
     move itself never clears it (review 90 round 1: a fixed command line would pass every wave). Without the read the tool stops with `read_defender` before the solver and before any touch. The state
-    is only checked in arena mode: the same folder may hold other runs. Arena mode: --arena, --defender, or the arena mark on the captured frame (arena_default)."""
+    is only checked in arena mode: the same folder may hold other runs. Arena mode: --arena, --defender, or the arena mark on the captured frame (arena_default). The state file is not the
+    only witness: capture_gate compares the planning capture with the last judged frame of the folder (work order 126)."""
     if not arena['arena']:
         return
     why = wave_change.unread(folder)
@@ -337,6 +338,18 @@ def arena_default(folder, arena, frame):
     arena['arena'] = True
     print('ARENA seen on the capture: the wave gate applies (the default; --arena is not necessary)', flush=True)
     read_pending(folder, arena)
+
+
+def capture_gate(folder, arena, frame):
+    """The wave gate on the planning capture FRAME, before any reader and before the solver. First arena_default (the arena is seen on the frame). Then, in an arena run, work order 126
+    (issue #83): the capture against the last judged frame of the run folder (wave_change.capture_check). The state file knows only the moves of spin.sh and turn.py; a wave that was
+    ended by a typed plan through drag.py or by hand is seen here, on the picture, and the move stops with `read_defender` (11 of 92 recorded wave changes passed before)."""
+    arena_default(folder, arena, frame)
+    if not arena['arena']:
+        return
+    why = wave_change.capture_check(folder, frame)
+    if why:
+        raise turn.Stop('read_defender: ' + wave_change.capture_line(why))
 
 
 def run(folder, name, flags):
@@ -378,7 +391,7 @@ def _run(folder, name, flags):
         settled_at = time.monotonic() + SETTLE_SECONDS
         frame = drag.raw_frame(ref.read_bytes())
         turn.no_selection_prompt(frame)   # work order 118 (issue #13): the game waits for the choice of a skill: before any reader, any decision and any plan
-        arena_default(folder, arena, frame)
+        capture_gate(folder, arena, frame)   # work orders 118 and 126: the arena default, then the capture against the last judged frame
         outline = outline_decision(team, arena, frame)   # work order 90: before the reader runs
         special_cells.OUTLINE_IGNORED = outline
         options = outline_options(options, outline)

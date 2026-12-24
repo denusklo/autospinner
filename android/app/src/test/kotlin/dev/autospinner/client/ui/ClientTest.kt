@@ -1,0 +1,448 @@
+package dev.autospinner.client.ui
+
+import dev.autospinner.client.net.Act
+import dev.autospinner.client.net.Cell
+import dev.autospinner.client.net.Device
+import dev.autospinner.client.net.FakeService
+import dev.autospinner.client.net.Format
+import dev.autospinner.client.net.Frame
+import dev.autospinner.client.net.Request
+import dev.autospinner.client.net.TouchEvent
+import dev.autospinner.client.net.recorded
+import dev.autospinner.client.session.FrameSource
+import dev.autospinner.client.session.Played
+import dev.autospinner.client.session.Rig
+import dev.autospinner.client.session.Tap
+import dev.autospinner.client.session.TouchPlayer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.Timeout
+import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/** The whole app without Android: the real state machine and HTTP client, a fake service, a fake display and a fake helper. One log for all of them. */
+class ClientTest {
+    @get:Rule val hang: Timeout = Timeout(5, TimeUnit.MINUTES) // for a deadlock only
+
+    private val log: MutableList<String> = Collections.synchronizedList(ArrayList())
+    private val lines: MutableList<String> = Collections.synchronizedList(ArrayList()) // the log of the phone
+    private val clock = Rig.FakeClock()
+    private val fingers = Fingers(clock)
+    private var noTouch = false
+    private var number = 0
+    private var open: () -> Hand = { hand }
+
+    private val hand = Hand(object : FrameSource {
+        override fun capture(): Frame {
+            log += "capture"
+            return Frame(byteArrayOf(9, (++number).toByte()), clock.now(), device(), Format.RECORDER).also { clock.pass(100) }
+        }
+
+        override fun device() = Device(true, true, "1080x2340")
+    }, object : TouchPlayer {
+        override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
+            onPlay()
+            val down = clock.now()
+            clock.pass(events.last().ms.toLong())
+            log += "UP"
+            return Played.Sent(down, clock.now())
+        }
+    }) { log += "helper closed" }
+    private var onPlay: () -> Unit = {}
+
+    private inner class Display(private val user: (Bar, Drawing?) -> Unit) : Windows {
+        @Volatile var closed = false
+        override fun show(bar: Bar, drawing: Drawing?) {
+            if (closed) throw IllegalStateException("closed")
+            log += bar.status + (if (drawing != null) " +path" else "")
+            user(bar, drawing)
+        }
+
+        override fun hide() {
+            if (closed) throw IllegalStateException("closed")
+            log += "hide"
+        }
+
+        override fun unhide() {
+            log += "unhide"
+        }
+
+        override fun away() {
+            if (closed) throw IllegalStateException("closed")
+            log += "away"
+        }
+    }
+
+    /** What the bar said, without the other lines of the log. */
+    private val said get() = log.toList().filter { it !in setOf("capture", "hide", "unhide", "away", "UP", "helper closed") }
+
+    private fun client(act: (Int, Request) -> Act, user: Client.(Bar, Drawing?) -> Unit): Triple<Client, Display, FakeService> {
+        lateinit var c: Client
+        val display = Display { bar, drawing -> c.user(bar, drawing) }
+        val service = FakeService(act = act)
+        c = Client(service.bridge(), Form("127.0.0.1", "1", "x".repeat(24), noTouch = noTouch), display, Helpers { open() }, clock, fingers) { lines += it }
+        return Triple(c, display, service)
+    }
+
+    private val rows = recorded("not_sent") // start, plan, ticket, confirm, result
+    private fun Client.key(bar: Bar, label: String) = bar.keys.single { it.label == label }.tap.let { it != null && tap(it) }
+
+    @Test
+    fun `one overlay from start to end - Start by itself, each picture between hide and show, no window of the app on the screen at the touch, one touch`() {
+        var ready = 0
+        val same = recorded("preview").last { it.call == "result" }.answer
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "result") same else if (r.call == "session/stop") "{}" else rows[if (r.call == "plan") 1 else i].answer) }) { bar, _ ->
+            when {
+                bar.status == "Wave 1" -> assertTrue(key(bar, "Plan"))
+                bar.keys[1].tap is Tap.Go && ++ready == 1 -> assertTrue(key(bar, "Go"))
+                ready == 2 -> close()
+            }
+        }
+        service.use { c.run() }
+        assertEquals("session/start", service.calls.first())
+        assertEquals("fast", service.seen.first().fields["speed"])
+        val all = log.toList()
+        all.indices.filter { all[it] == "capture" }.let { shots ->
+            assertTrue(shots.size >= 3)
+            for (i in shots) assertEquals(listOf("hide", "capture", "unhide"), all.subList(i - 1, i + 2))
+        }
+        assertEquals("one Go is one touch", 1, all.count { it == "UP" })
+        assertEquals("both windows are away from before the DOWN until after the UP", listOf("away", "UP", "unhide"), all.subList(all.indexOf("UP") - 1, all.indexOf("UP") + 2))
+        assertEquals(1, all.count { it == "away" })
+        assertFalse("the bar of MOVING is never on the screen", all.any { "MOVING" in it })
+        assertTrue(all.any { it.endsWith("+path") })
+        assertEquals("helper closed", all.last())
+        assertTrue(lines.toString(), "hide 0 ms, stamp after 0 ms, picture after 100 ms" in lines && lines.any { it.startsWith("MOVING wave 1") })
+        assertTrue("the time from MOVING to the DOWN is in the log", lines.any { it.startsWith("move: sent, DOWN 0 ms after MOVING, DOWN to UP ") })
+        assertFalse(lines.any { "xxxx" in it || "127.0" in it })
+    }
+
+    @Test
+    fun `no root - a text, no call to the PC, and Start tries again`() {
+        val rights = ArrayDeque(listOf(false, true))
+        open = { if (rights.removeFirst()) hand else throw IOException("No root: denied") }
+        var tries = 0
+        val (c, _, service) = client({ i, _ -> Act.Answer(200, if (i == 0) rows[0].answer else "{}") }) { bar, _ ->
+            if (bar.status.startsWith("No root")) {
+                tries++
+                assertTrue(key(bar, "Start"))
+            }
+            if (bar.status == "Wave 1") close()
+        }
+        service.use { c.run() }
+        assertEquals(1, tries)
+        assertEquals(listOf("session/start", "session/stop"), service.calls)
+        assertTrue(log.toString(), "No root: denied [no_helper]" in log)
+    }
+
+    @Test
+    fun `the overlay is closed while the finger moves - the UP comes, then the session and the helper end`() {
+        lateinit var display: Display
+        lateinit var c: Client
+        onPlay = { // the main thread: OverlayService.onDestroy
+            c.close()
+            display.closed = true
+        }
+        val (client, windows, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[i].answer) }) { bar, _ -> if (bar.status == "Wave 1") key(bar, "Plan") else if (bar.keys[1].tap is Tap.Go) key(bar, "Go") }
+        c = client
+        display = windows
+        service.use { c.run() }
+        assertEquals(listOf("away", "UP", "unhide", "helper closed"), log.takeLast(4))
+        assertEquals(listOf("confirm", "session/stop"), service.calls.takeLast(2))
+    }
+
+    @Test
+    fun `the overlay is closed while the phone asks for root - the worker does not wait for the answer`() {
+        val asks = CountDownLatch(1)
+        open = {
+            asks.countDown()
+            CountDownLatch(1).await() // the user never answers
+            hand
+        }
+        val (c, display, service) = client({ _, _ -> Act.Die }) { _, _ -> }
+        service.use {
+            val worker = thread { c.run() }
+            asks.await()
+            c.close()
+            display.closed = true
+            worker.join()
+        }
+        assertEquals(emptyList<String>(), service.calls)
+    }
+
+    @Test
+    fun `Stop while the phone asks for root - back to rest, and the overlay lives`() {
+        val asks = CountDownLatch(1)
+        var tries = 0
+        open = {
+            if (++tries == 1) {
+                asks.countDown()
+                try {
+                    CountDownLatch(1).await()
+                } catch (_: InterruptedException) { // as RootHelper does it: a text, and the flag is set again
+                    Thread.currentThread().interrupt()
+                    throw IOException("No root: interrupted")
+                }
+            }
+            hand
+        }
+        val (c, _, service) = client({ i, _ -> Act.Answer(200, if (i == 0) rows[0].answer else "{}") }) { bar, _ ->
+            if (bar.status.startsWith("No root")) assertTrue(key(bar, "Start"))
+            if (bar.status == "Wave 1") close()
+        }
+        service.use {
+            val worker = thread { c.run() }
+            asks.await()
+            assertTrue(c.tap(Tap.Stop))
+            worker.join()
+        }
+        assertEquals(2, tries)
+        assertEquals(listOf("session/start", "session/stop"), service.calls)
+    }
+
+    @Test
+    fun `the switch for the speed is a Start with the other speed, and only while there is no session`() {
+        val said = ArrayList<Boolean?>()
+        val (c, _, service) = client({ _, r -> Act.Answer(200, if (r.call == "session/start") rows[0].answer else "{}") }) { bar, _ ->
+            when {
+                bar.status == "Not connected" && said.isEmpty() -> {
+                    assertTrue(bar.speedFree)
+                    said += speed()
+                    said += speed()
+                }
+                bar.status == "Wave 1" -> {
+                    assertFalse(bar.fast)
+                    assertFalse("in a session it would begin again at wave 1", bar.speedFree)
+                    said += speed()
+                    close()
+                }
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf(false, null, null), said)
+        assertEquals(listOf("full"), service.seen.filter { it.call == "session/start" }.map { it.fields["speed"] })
+    }
+
+    @Test
+    fun `a tap on the switch that does not count changes no speed`() {
+        var answer: Boolean? = true
+        val (c, _, service) = client({ _, r -> Act.Answer(200, if (r.call == "session/start") rows[0].answer else "{}") }) { bar, _ ->
+            if (bar.status == "Not connected") {
+                assertTrue(key(bar, "Start")) // the state machine keeps one tap
+                answer = speed()
+            }
+            if (bar.status == "Wave 1") {
+                assertTrue(bar.fast)
+                close()
+            }
+        }
+        service.use { c.run() }
+        assertNull(answer)
+        assertEquals(listOf("fast"), service.seen.filter { it.call == "session/start" }.map { it.fields["speed"] })
+    }
+
+    // ---- the move: real fingers, NO TOUCH
+
+    private var last: Bar? = null
+    private val auto = recorded("auto").filterIndexed { i, _ -> i != 1 } // start, wave step to auto, plan, ticket, confirm, result (again), result (same, auto may continue), plan, ...
+
+    /** A user who taps [first] at "Wave 1", then Go one time if [go], and closes the overlay when the app waits for him again: [last] is that bar. So no test hangs when the app does another thing. */
+    private fun user(first: String, go: Boolean, atGo: () -> Unit = {}): Client.(Bar, Drawing?) -> Unit {
+        var step = 0
+        return { bar, _ ->
+            when {
+                step == 0 && bar.status.endsWith("Wave 1") -> {
+                    step = 1
+                    assertTrue(key(bar, first))
+                }
+                step == 1 && go && bar.keys[1].tap is Tap.Go -> {
+                    step = 2
+                    assertTrue(key(bar, "Go"))
+                    atGo()
+                }
+                step >= 1 && bar.keys.any { it.tap != null && it.label != "Stop" } -> {
+                    last = bar
+                    close()
+                }
+            }
+        }
+    }
+
+    private fun alive(bar: Bar) = bar.keys.filter { it.tap != null }.map { it.label }
+    private fun touches() = log.count { it == "UP" }
+    private fun told(service: FakeService) = service.seen.filter { it.call == "result" }.map { it.fields["touch"] }
+
+    @Test
+    fun `a finger that stays on the bar when the move comes - no touch, and the service hears not_sent at once`() {
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[i].answer) }, user("Plan", go = true) { fingers.down() }) // a second finger, or a thumb that rests on the bar
+        service.use { c.run() }
+        assertEquals(0, touches())
+        assertFalse("the bar stays, with Stop", "away" in log)
+        assertEquals(listOf("session/start", "plan", "ticket", "confirm", "result", "session/stop"), service.calls)
+        assertEquals(listOf("not_sent"), told(service))
+        assertEquals("W1 | ${Moves.FINGER} [not_sent]", last!!.status)
+    }
+
+    @Test
+    fun `the tap on Go that is not lifted yet delays the move, and then it is played`() {
+        val same = recorded("preview").last { it.call == "result" }.answer
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "result") same else if (r.call == "session/stop") "{}" else rows[if (r.call == "plan") 1 else i].answer) }, user("Plan", go = true) {
+            fingers.down()
+            fingers.up() // the click comes with the UP
+        })
+        service.use { c.run() }
+        assertEquals(1, touches())
+        assertEquals(listOf("sent"), told(service))
+        assertTrue(lines.toString(), "move: waited ${Fingers.QUIET_MS - 100} ms for the fingers" in lines) // the picture took 100 ms
+    }
+
+    @Test
+    fun `a real finger during a move in auto - the service hears uncertain, auto stops although the service would go on, and the bar is brown with the reason`() {
+        assertTrue(auto[6].answer, "\"may_continue\": true" in auto[6].answer && "\"wave\": \"same\"" in auto[6].answer)
+        onPlay = { fingers.outside(FINGER) } // the bar is away then: the window outside the screen tells it
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else auto[i].answer) }, user("Auto", go = false))
+        service.use { c.run() }
+        assertEquals(listOf("session/start", "session/wave", "plan", "ticket", "confirm", "result", "result", "session/stop"), service.calls)
+        assertEquals(listOf("uncertain", "uncertain"), told(service))
+        assertEquals(1, touches())
+        assertEquals(listOf(Tone.LOOK, "W1 | Look at the game: the touch is not sure (touch: touched)"), listOf(last!!.tone, last!!.status))
+        assertEquals(listOf("Plan", "Auto", "Next wave"), alive(last!!))
+        assertTrue(lines.toString(), lines.any { it.startsWith("move: uncertain (touched)") })
+    }
+
+    @Test
+    fun `the reason of a touch that was not sure is on the bar until the next step, and not on a later refusal`() {
+        val unsure = recorded("uncertain") // start, plan, ticket, confirm, result (again), result (same)
+        val refused = """{"refused":{"code":"unknown_rune","text":"ABORT=unknown-or-special at 3,2","cells":["3,2"],"again":"look"},"auto":null}"""
+        onPlay = { fingers.outside(FINGER) }
+        val brown = ArrayList<String>()
+        var step = 0
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else if (i >= 6) refused else unsure[i].answer) }) { bar, _ ->
+            when {
+                step == 0 && bar.status == "Wave 1" -> key(bar, "Plan").also { step = 1 }
+                step == 1 && bar.keys[1].tap is Tap.Go -> key(bar, "Go").also { step = 2 }
+                step >= 2 && bar.tone == Tone.LOOK -> {
+                    brown += bar.status
+                    if (step++ == 2) assertTrue(key(bar, "Plan")) else close()
+                }
+                step >= 2 && bar.keys.any { it.tap != null && it.label != "Stop" } -> close()
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf("W1 | Look at the game: the touch is not sure (touch: touched)", "W1 | Look at the game. A rune is not known. Look at the red cells."), brown)
+        assertEquals(1, touches())
+    }
+
+    @Test
+    fun `a move of the helper that was late - uncertain by its name, and auto stops`() {
+        open = {
+            Hand(hand.frames, object : TouchPlayer {
+                override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
+                    log += "UP"
+                    return Played.Uncertain("late: the touch took 1200.000 ms for a list of 1136 ms (the limit is 40 ms more). The whole list was played, and the finger is up")
+                }
+            }, hand.close)
+        }
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else auto[i].answer) }, user("Auto", go = false))
+        service.use { c.run() }
+        assertEquals(listOf("uncertain", "uncertain"), told(service))
+        assertEquals(listOf(1, 1), listOf(touches(), service.calls.count { it == "plan" }))
+        assertEquals(listOf(Tone.LOOK, "W1 | Look at the game: the touch is not sure (touch: late)"), listOf(last!!.tone, last!!.status))
+    }
+
+    @Test
+    fun `auto without a doubt goes on - the same service, the same user, no finger`() {
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else auto[i].answer) }, user("Auto", go = false))
+        service.use { c.run() }
+        assertEquals(2, touches())
+        assertEquals(listOf("sent", "sent", "sent", "sent"), told(service))
+        assertEquals("the windows go and come for each move", listOf(2, 2), listOf(log.count { it == "away" }, log.indices.count { log[it] == "UP" && log[it - 1] == "away" && log[it + 1] == "unhide" }))
+        assertTrue(last!!.status, last!!.status.startsWith("W1 | The wave has changed"))
+    }
+
+    @Test
+    fun `NO TOUCH - plan, ticket, picture and confirm as always, then not_sent - the helper never plays, and the bar says NO TOUCH in each line`() {
+        noTouch = true
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[i].answer) }, user("Plan", go = true))
+        service.use { c.run() }
+        assertEquals("the helper was asked to play", 0, touches())
+        assertFalse("away" in log)
+        assertEquals(listOf("session/start", "plan", "ticket", "confirm", "result", "session/stop"), service.calls)
+        assertEquals(listOf("not_sent"), told(service))
+        assertTrue(said.toString(), said.size >= 6 && said.all { it.startsWith("NO TOUCH | ") })
+        assertEquals("NO TOUCH | W1 | ${Moves.NO_TOUCH} [not_sent]", last!!.status)
+        assertEquals("the pictures are those of a real turn", 2, log.count { it == "capture" })
+    }
+
+    @Test
+    fun `NO TOUCH in auto - the first turn ends auto`() {
+        noTouch = true
+        val no = rows.last { it.call == "result" }.answer
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else if (r.call == "result") no else auto[i].answer) }, user("Auto", go = false))
+        service.use { c.run() }
+        assertEquals(0, touches())
+        assertEquals(listOf("session/start", "session/wave", "plan", "ticket", "confirm", "result", "session/stop"), service.calls)
+        assertEquals(listOf("not_sent"), told(service))
+        assertEquals(listOf("Plan", "Auto", "Next wave"), alive(last!!))
+    }
+
+    @Test
+    fun `a user who does nothing - after the Start of the overlay nothing begins by itself`() {
+        val idle = CountDownLatch(1)
+        val (c, _, service) = client({ i, _ -> Act.Answer(200, if (i == 0) rows[0].answer else "{}") }) { bar, _ -> if (bar.status == "Wave 1") idle.countDown() }
+        service.use {
+            val worker = thread { c.run() }
+            idle.await()
+            while (worker.state != Thread.State.WAITING) Thread.yield() // it waits for a tap
+            c.close()
+            worker.join()
+        }
+        assertEquals(listOf("session/start", "session/stop"), service.calls)
+        assertEquals(listOf("Not connected", "Starting. Allow root when the phone asks", "Wave 1"), said)
+    }
+
+    @Test
+    fun `a display that does not follow gives no picture and no touch`() {
+        lateinit var display: Display
+        val (c, windows, service) = client({ i, r -> Act.Answer(200, if (r.call == "session/stop") "{}" else rows[i].answer) }) { bar, _ ->
+            if (bar.status == "Wave 1") key(bar, "Plan")
+            if (bar.keys[1].tap is Tap.Go) {
+                key(bar, "Go")
+                display.closed = true // from now on no change is seen
+                thread { while (!tap(Tap.End)) Thread.yield() }
+            }
+        }
+        display = windows
+        service.use { c.run() }
+        assertEquals(1, log.count { it == "capture" })
+        assertFalse("UP" in log)
+    }
+
+    @Test
+    fun `a refusal with cells draws them, and the next step takes them away`() {
+        var red: Drawing? = null
+        val refused = """{"refused":{"code":"unknown_rune","text":"ABORT=unknown-or-special at 3,2","cells":["3,2"],"again":"look"},"auto":null}"""
+        val (c, _, service) = client({ i, r -> Act.Answer(200, if (r.call == "plan") refused else if (i == 0) rows[0].answer else "{}") }) { bar, drawing ->
+            if (bar.status == "Wave 1") key(bar, "Plan")
+            if (drawing != null) {
+                red = drawing
+                assertEquals("W1 | Look at the game. A rune is not known. Look at the red cells.", bar.status)
+                close()
+            }
+        }
+        service.use { c.run() }
+        assertEquals(listOf(Cell(3, 2)), red!!.red)
+        assertNull(red!!.route.firstOrNull())
+    }
+
+    private companion object {
+        const val FINGER = 4 // the device number of a touch screen
+    }
+}

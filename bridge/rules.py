@@ -2,6 +2,7 @@
 import re
 import seam  # noqa: F401  (the import path of the tools)
 import enemy
+import wave_change
 
 CELL = r'[0-5],[0-4]'
 TARGET = r'(0?[1-9]|[1-9][0-9])[+]?'
@@ -63,42 +64,24 @@ def check_flags(flags):
 
 
 def bars(frame):
-    """The enemy HP bars of FRAME, left to right: [dict(x0, x1, text, upper, lower)]; upper is None without a second bar; '?' is a bar that cannot be read."""
-    found, text = enemy.hp_bars(frame), enemy.hp_text(frame)
-    out = []
-    for (x0, x1, _), part in zip(found, text.split(',') if text else []):
-        upper, _, lower = part.rpartition('+')
-        number = lambda t: '?' if t == '?' else int(t.rstrip('%'))   # noqa: E731
-        out.append(dict(x0=int(x0), x1=int(x1), text=part, upper=number(upper) if upper else None, lower=number(lower)))
-    return out
+    """The enemy HP bars of FRAME, left to right: [dict(x0, x1, text, upper, lower)]; upper is None without a second bar; '?' is a bar that cannot be read. Every bar of every enemy:
+    enemy.hp_stack, the reading of the wave signal of the tools (work order 126)."""
+    show = lambda value: '?' if value == '?' else f'{value}%'   # noqa: E731
+    return [dict(x0=int(x0), x1=int(x1), text=show(lower) if upper is None else f'{show(upper)}+{show(lower)}', upper=upper, lower=lower) for x0, x1, lower, upper in enemy.hp_stack(frame)]
+
+
+def stack(found):
+    """The bars of `bars` as wave_change reads them: [(x0, x1, lower, upper)]."""
+    return [(b['x0'], b['x1'], b['lower'], b['upper']) for b in found]
 
 
 def readable(found):
-    return bool(found) and all('?' not in (b['upper'], b['lower']) for b in found)
+    return wave_change.readable(stack(found))
 
 
 def sub_wave(before, after, moved=True):
-    """('same' | 'ended' | 'unknown', reason). Each HP bar is a sub-wave: `same` only when every bar of BEFORE is still there and did not rise.
+    """('same' | 'ended' | 'unknown', reason). Each HP bar is a sub-wave: `same` only when every bar of BEFORE is still there and did not rise. The rule is wave_change.sub_wave, the ONE
+    rule of the tools and the service (work order 126): the wave signal of the tools gives the same answer for the same two frames (`Verdict.sub_wave`).
 
     A bar that was full and is full after a move (MOVED) is `unknown`: no damage, or a bar that ended in one move with a full one behind it look the same."""
-    if not readable(before) or not readable(after):
-        return 'unknown', 'an enemy HP bar cannot be read ' + ('before' if not readable(before) else 'after') + ' the move'
-    if len(after) < len(before):
-        return 'ended', 'one enemy HP bar less than before'
-    if len(after) > len(before) or any(abs(a[k] - b[k]) > enemy.EDGE_SHIFT for a, b in zip(after, before) for k in ('x0', 'x1')):
-        return 'unknown', 'the enemy HP bars are at other places than before'
-    for a, b in zip(after, before):
-        if b['upper'] is not None and a['upper'] is None:
-            return 'ended', 'the upper bar of a two-bar enemy is gone'
-        if b['upper'] is None and a['upper'] is not None:
-            return 'unknown', 'a second bar is above the bar that was read before'
-        old, new = (b['upper'], a['upper']) if b['upper'] is not None else (b['lower'], a['lower'])
-        if b['upper'] is not None and a['lower'] < b['lower'] - 1:
-            return 'unknown', 'the lower bar fell while the upper one is there'
-        if new == 0:
-            return 'ended', 'an enemy HP bar is empty'
-        if new > old + 1:
-            return ('ended', 'an enemy HP bar is full again') if new >= enemy.FRESH_PCT else ('unknown', 'an enemy HP bar rose')
-        if moved and old >= enemy.FRESH_PCT and new >= enemy.FRESH_PCT:
-            return 'unknown', 'an enemy HP bar was full before and after the move: no damage, or the next bar'
-    return 'same', 'the same bars, none higher than before'
+    return wave_change.sub_wave(stack(before), stack(after), moved)

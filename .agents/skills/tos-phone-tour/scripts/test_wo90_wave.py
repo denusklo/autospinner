@@ -85,7 +85,7 @@ class Rules(unittest.TestCase):
         v = wc.judge(self.fp([(100, 440, 100)], 20), self.fp([(100, 440, 100)], 22))
         self.assertEqual((v.changed, v.bar_changed), ('no', False))
         v = wc.judge(self.fp([(100, 440, 10)], 20), self.fp([(100, 440, 100)], 20))   # a bar that was at 10 percent is full again and the enemy is the same
-        self.assertEqual((v.changed, v.bar_changed, v.text()), ('no', True, 'wave_changed=no bar_changed=yes'))
+        self.assertEqual((v.changed, v.bar_changed, v.text()), ('no', True, 'wave_changed=no bar_changed=yes sub_wave=ended'))   # work order 126: the HP-bar answer is on the same line
         v = wc.judge(self.fp([(100, 440, 10)], 20), self.fp([(100, 440, 100)], 200))   # ... with another picture it is a new wave
         self.assertEqual((v.changed, v.bar_changed), ('yes', False))
 

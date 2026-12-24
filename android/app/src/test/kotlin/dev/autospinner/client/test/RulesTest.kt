@@ -52,7 +52,9 @@ class RulesTest {
         assertEquals(1, Regex("""TestActivity::class""").findAll(settings).count())
         assertTrue(
             "the key: the lock first (the overlay, the whole screen, the tap as its proof), then the start",
-            "        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(testTap()))?.let { return said.setText(it) }\n" +
+            "        val tap = testTap() // taken one time and before each judgement: the log has it also when another sign says no first\n" +
+                "        if (!Settings.canDrawOverlays(this)) return refused(getString(R.string.no_permission), tap)\n" +
+                "        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(tap))?.let { return refused(it, tap) }\n" +
                 "        startActivity(Intent(this, TestActivity::class.java))\n" in settings,
         )
         assertTrue("the tap of the proof is the tap on this key", "        test = button(\"\") { openTest() }\n        testTap = WindowReader.taps(test)\n" in settings)

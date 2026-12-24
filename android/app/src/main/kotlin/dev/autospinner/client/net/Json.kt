@@ -178,6 +178,9 @@ class Fields(private val map: Map<String, Any?>) {
     fun texts(name: String): List<String> = list(name).map { it as? String ?: throw Broken("`$name` holds no texts") }
     fun fields(name: String): Fields = of(map[name], name)
 
+    /** Every field of the object. Each one must be a text. */
+    fun all(): Map<String, String> = map.mapValues { (name, value) -> value as? String ?: throw Broken("`$name` is no text") }
+
     fun textOrNull(name: String) = maybe(name, ::text)
     fun intOrNull(name: String) = maybe(name, ::int)
     fun flagOrNull(name: String) = maybe(name, ::flag)

@@ -194,7 +194,9 @@ CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 1
   for THAT colour with the handling "may be moved, does not dissolve" (the stored answer names Water; else `no_solvable_answer_missing:C,R`), and (2) every rune of the colour carries the sign (else
   `no_entry_sign_on_some_runes_only`). One rune of the colour may show the sign in its brighter phase (the note line names it). The gate wants `NO_SOLVABLE=` and `NO_SOLVABLE_RESULT=X:0 ok` in the plan.
 - **Locked runes.** A plan never clears a locked rune: the tool plans with `--avoid-clear-penalty=99` and stops with `plan_handoff:locked_runes_cleared:N` when the plan still clears one; the gate
-  refuses the same plan. A board that cannot be played without clearing one is a hand-off. The arena route cap stays `max-path 16`.
+  refuses the same plan. A board that cannot be played without clearing one is a hand-off. The route of an arena wave has no `max-path` (`plans/arena.json` has had none since work order 70): its cap is
+  the move time with the touch profile (`route_limit.max_moves`), then the route limit of the team profile (team 1-28: 32 cells), then a typed `--max-moves` (owner decision 3 named a `max-path 16`
+  that no longer exists; nothing was changed).
 - **A glass rune under GO or END** keeps its shield mark in the plan (`SHIELD_CELLS` lists the mark cell, so `--shield-rule` counts it). The shield reader and the mark reader must name one colour,
   else `shield_colour_differs_under_mark:C,R`.
 - spin.sh now reads the no-entry sign and the lock glow on a board WITHOUT a GO tag too (before, only turn.py passed them to the solver and spin.sh stopped on the reader label `Fire#`).

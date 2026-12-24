@@ -9,6 +9,7 @@ The phone client of the autospinner (issue #82): one settings screen, and an ove
 | `session/` | the state machine (`STATES.md` has each state) |
 | `net/` | the client of the PC service (`bridge/PROTOCOL.md`) |
 | `root/` | the root helper: capture and touch (work order 124) |
+| `test/` | the test screen of the root helper: two fixed lists into our own screen, no game and no PC (work order 129) |
 
 ## Toolchain
 
@@ -36,7 +37,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-The APK is `android/app/build/outputs/apk/debug/app-debug.apk` (about 330 KB after a clean build; a build that changes an old APK can leave unused space in it). Android signs it with the debug key of the machine. There is no release build, because a release needs a private key.
+The APK is `android/app/build/outputs/apk/debug/app-debug.apk` (about 390 KB after a clean build; a build that changes an old APK can leave unused space in it). Android signs it with the debug key of the machine. There is no release build, because a release needs a private key.
 
 **First build on a machine:** it needs the internet. Gradle downloads the plugins, the Kotlin compiler and JUnit to `.gradle/caches` in the user folder, and Gradle itself to `.gradle/wrapper/dists`. Run `./gradlew assembleDebug test` one time. After that, `--offline` works for both commands.
 
@@ -157,6 +158,7 @@ The owner is present. The commander does these steps, not a builder. Captures fi
 5. 30 captures in a row: no `screenrecord` left, no display with the name `ScreenRecorder` in `dumpsys SurfaceFlinger`, the game still runs.
 
 **3. Injected touches into the harmless screen (the game is NOT in front). Hands off the screen, except in 3.6 and 3.7**
+On the phone, the tool for these steps is the test screen of the app. Do them as part B of "The first phone test of the app" says: its text replaces the text of 3.2 to 3.7 here (two fixed lists in place of the golden lists; in step 3.5 the trail is not the proof).
 1. `dumpsys input`: no touched display, no touching pointer.
 2. The shortest golden list (`gods-night/b/m41`, 12 events, 80 ms), DOWN limit now plus 1,000 ms: `sent`; the trail is on the planned line; `P: 0 / 1`; `dumpsys input` as in 3.1. Write down the time from the write of `play` to `DOWN_MS`.
 3. The same list with a DOWN limit in the past: `not too late for the DOWN`, no trail.
@@ -208,6 +210,8 @@ The app has three permissions: `INTERNET` (the PC service), `SYSTEM_ALERT_WINDOW
 6. Leave **NO TOUCH** on for the first tests (below). Tap **Start overlay**, then open the game. The bar below the board says "NO TOUCH | Wave 1" when the PC and the root helper are ready.
 
 To end: open Autospinner (the notification opens it too) and tap **Close overlay**. A move that has started still runs to its end.
+
+The two screens of the app are "not resizeable": Android 10 does not put them into a split screen or a free-form window (emulator). **Do not open the app as a floating window of MIUI.** What MIUI does with such an app is not proven on the phone.
 
 ### NO TOUCH
 
@@ -275,7 +279,7 @@ A finger that was on the game before the move began and stays there makes no new
 
 The owner is present, on a free stage. The commander does these steps, not a builder. Every adb line names the serial of the phone. **Stop at the first line that is not as written.** Keep `adb -s "$SERIAL" logcat -s autospinner` open in one pane.
 
-The root helper has its own steps ("The first phone test of the helper", work order 124), with the numbers 0.1 to 3.7. The app with NO TOUCH is the tool for the steps of that list that need a start or a capture. Its steps 3.1 to 3.7 (a touch into a harmless screen) come before any move in the game, and **no tool can do them yet** (part B).
+The root helper has its own steps ("The first phone test of the helper", work order 124), with the numbers 0.1 to 3.7. The app with NO TOUCH is the tool for the steps of that list that need a start or a capture. Its steps 3.1 to 3.7 (a touch into a harmless screen) come before any move in the game. The test screen of the app does them (part B).
 
 **Part 0: before**
 1. Install `app-debug.apk` only (the repository check also builds `recorder-debug.apk`: never install it). `pm list packages | grep autospinner` shows `dev.autospinner.client` and nothing else.
@@ -309,8 +313,95 @@ Step 3, the PC off, then Go:
 1. Plan. When the path is there, end the PC service on the PC.
 2. Go: nothing moves, and the bar says that the PC does not answer. Start the service again, then Start on the bar.
 
-**Part B: the first touches of the helper, into a harmless screen. NOT POSSIBLE with this build.**
-Steps 3.1 to 3.7 of the helper list need a list that the helper of the APP plays into our own screen: the trail and the times, the force stop 1 s after the DOWN (3.5), a real finger during the drag (3.6) and before it (3.7). The app plays only what the PC permits for a board of the game, so it has no such key. **Do not go on to part C before a tool for these steps exists and steps 3.4 and 3.5 have passed.**
+**Part B: the first touches of the helper, into the test screen of the app (work order 129). NO TOUCH stays on. The game is CLOSED**
+
+The test screen is a harmless place for the helper steps 3.1 to 3.7: our own screen, with a pad that draws each touch and that no touch can change. It is a second way to a touch, so it is closed in these ways:
+
+- **Only as the whole screen. Never open the app as a floating or split window; the test screen says `FULL SCREEN: yes` in its first line before any play.** The root helper touches places of the real display. In a floating window the test screen is a smaller picture at another place, and a list would go into whatever is at the real place (the game). `FULL SCREEN: NO: WHY` in red: STOP, nothing is played, write down the line.
+- **How it opens.** Only the key "Test screen of the root helper (no game, no PC)" at the end of the settings screen opens it. The key is grey while the overlay runs: Close overlay first. "Start overlay" does nothing while the test screen is open: go Back first. The screen is not exported, and a start by another way ends at once. So no session, no plan and no GO exist while it is open. The key opens nothing when the settings screen is not the whole screen (a floating window, a split screen, the keyboard on the screen): the yellow line says why.
+- **What it plays.** Two lists that are constants of the APK, inside the board rectangle of the helper (90 1330 990 2050). "Short L": 128 events, 1,008 ms, from cell 2,2 to the right to 3,2 and down to 3,3. "Long L": 548 events, 4,368 ms, along the top row and down the right column. Each pause is 8 ms, and the finger moves with the first event. No list comes from the PC: the screen has no network call and no token.
+- **One question before each play.** Tap a list, read the question, tap "Yes, play it one time". Yes takes no tap in the first half second. A Yes does not wait: when the screen is paused after it (HOME, the root question, the screen off), that Yes does not count any more.
+- **The guard, in code.** Directly before the helper gets the list, the app asks again: the overlay does not run, the test screen is resumed, its window has the focus (no dialog, no shade), Android names our app as the app in front, the window is the whole screen, and the pad covers the whole rectangle. Before that the root helper says that the screen is on, that the game is NOT in front and that the screen is 1080x2340. One "no": nothing is played, and the screen says why.
+- **"The whole screen", in code.** Three things that do not depend on each other. (1) The manifest: both screens are "not resizeable". (2) At each look the guard reads Android again: not multi-window, not picture-in-picture; the real display is 1080x2340; the bounds of the window are 0,0 to 1080,2340 and its mode is `fullscreen`; the size and the density that the app gets are those of the display; the root view of the window is at 0,0 with 1080x2340 and is not scaled; the visible part of the window has the whole width and reaches to the system bars. (3) The touch itself: the tap on a list, the tap on Yes and the tap on the key of the settings screen must come at the place of the screen where the key is drawn in a whole screen (2 pixels at most beside it). In a window that is moved or shown smaller the finger is at another place of the screen: nothing is asked and nothing is played.
+  Emulator, Android 10, with only the test screen marked "not resizeable": in a split screen and in a free-form window the test screen kept the layout of a whole screen and Android showed it as a smaller picture. It was resumed, it had the focus, and Android named the app as the app in front. Sign (2) said no (multi-window; the root view at 587,2404), and a tap on "Short L" at 410,1343 of the screen came as 856,2805 where the key is drawn at 269,401: no question. With both screens marked, Android 10 kept the task in the full screen.
+  **NOT proven on the phone: what the floating window of MIUI reports.** If MIUI says the numbers of a whole screen for a smaller picture, only the tap is left, and the tap does not see a smaller picture whose corner is exactly at 0,0 of the screen. So the rule above stays a rule for the hands.
+- **The way of the touch is the way of a real move:** the same code waits for the fingers, removes the windows, waits three frames, asks the helper and puts the bar back. The bar here has no key. It says "TEST". The watcher is there too.
+- **NO TOUCH:** the test screen does not read the box and does not change it. Leave it on.
+
+What the screen shows, and what it writes to its log:
+
+| Line | Content |
+|---|---|
+| `touch DOWN 450,1690 device 0 flags 0x0 +0 ms` | one line for each touch event that the window of the screen gets, also for your own taps: the action, the place, the device number (the helper is device 0), the flags (0x2: a window covers a part of this one), the time from the DOWN |
+| `touch of device 0: DOWN 1, MOVE 126, UP 1, CANCEL 0, 128 events in 1008 ms, flags 0x0 x128, all 128 events of the list SHORT, each at its place` | one line for each touch that ended: the counts, and if the places are those of a list |
+| `FULL SCREEN: yes \| multi-window false, picture-in-picture false, display 1080x2340, app 1080x2208, density 2.75 of 2.75, decor 0,0 to 1080,2340, visible 0,66 to 1080,2208, scale 1.0x1.0, winConfig={ mBounds=Rect(0, 0 - 1080, 2340) ... mWindowingMode=fullscreen ...}` | what Android says about the window of the screen: one line when the screen opens and one for each change. The first part is the first line of the screen. `app` and `visible` depend on the system bars of the phone |
+| `question: SHORT \| the tap was 0.0 px from the place of its key`, `yes: SHORT \| ...` | the two taps before a play, and how far each was from the place where its key is drawn. `tap: no proof: ...`: the tap did not count |
+| `move: waited ...`, `the windows are away ...`, `the app saw ...` | the lines of a real move (see "Log for measurements") |
+| `play SHORT: sent \| helper: planned 1008 ms, real 1008.6 ms, largest lateness 1.9 ms, gaps ..., DOWN to UP 1009 ms \| at the end: the test screen is still in front` | the answer of the helper with its times. Other answers: `uncertain (late)`, `uncertain (touched)`, `uncertain (fault)`, `nothing was played: WHY` |
+
+The pad shows the trail: green dots for device 0, red dots for each other device, a yellow ring for flags that are not 0. The log is a file in the private storage of the app. Each line is written at once, so the lines before a force stop stay. To get it (the app can be stopped):
+
+```
+adb -s "$SERIAL" exec-out run-as dev.autospinner.client cat files/test-screen.log > test-screen.log
+```
+
+`adb -s "$SERIAL" logcat -s autospinner` has the same lines with `test:` in front, without the single events. A file above 2 MB becomes `test-screen.log.old` when the screen opens.
+
+Step B0, before the first list:
+1. **Close the game.** The owner swipes it out of the recent apps. `adb -s "$SERIAL" shell "dumpsys activity recents | grep -c com.madhead.tos.zh"` says 0, and `adb -s "$SERIAL" shell pidof com.madhead.tos.zh` prints nothing [both commands are not tested on the phone]. **Not 0, or a process ID: STOP.** Reason: the test screen cannot know that the game runs. After the force stop of step B7 Android shows the task below ours. With the game closed that is the launcher. With the game below, the rest of the list would be a move in the game without a plan and without a GO.
+   **Nothing is above the screen:** no floating window, no split screen, no bubble of another app, no small video (picture-in-picture), no quick ball. The app cannot see a window of another app that is above its pad and takes no focus: a touch at that place goes to that window.
+2. Close overlay. Open Autospinner from its icon, as the whole screen: **never as a floating or split window.** The key of the test screen is white. Tap it. "The test screen opens only from a settings screen that is the whole screen ...": close the keyboard or the floating window, and tap again.
+3. **The first line of the screen says `FULL SCREEN: yes` in green. `FULL SCREEN: NO: ...` in red: STOP**, and write down the line `FULL SCREEN: NO ... | ...` of the log (it has each number that the phone reports). Below it the screen says "Ready: the root helper answers. Choose a list", and the bar below says TEST and has no key. "No root: ..." or "No safe root helper: ...": STOP.
+4. The log has `helper: started. parent P, groups G`. P is not the process ID of the app, and G has no `uid_N` of the app (step A1.2, said by the app itself).
+5. `dumpsys input | grep -E "autospinner (bar|watcher)"`: the bar at `[0,2145][1080,2340]`, the watcher at `[1080,0][1081,1]`. `dumpsys input | grep -A2 TouchStates`: no display is touched (helper step 3.1).
+
+Step B1, your own finger, the bar is on the screen:
+1. Tap the pad two times. Each tap makes red dots and two or more lines `touch ... device N flags F`.
+2. Write down N, the device number of the touch screen. **N = 0: STOP.** The app cannot tell a finger from the helper then.
+3. Write down F. Emulator: `0x2`, because the bar TEST covers a part of the screen. If F is `0x0` with the bar on the screen, this phone does not mark a window of the same app, and the flags of step B2 prove nothing about the game: write it down and go on.
+
+Step B2, the short list (helper step 3.2). Hands off from the tap on Yes until the bar is back:
+1. Tap "Short L", then Yes. The bar goes away, a green L comes on the blue line, the bar comes back.
+2. The log: `touch of device 0: DOWN 1, MOVE 126, UP 1, CANCEL 0, 128 events ..., flags 0x0 x128, all 128 events of the list SHORT, each at its place`; `move: the app saw no real finger and 1 DOWN of the helper`; `play SHORT: sent | ...`.
+3. Write down `the windows are away N ms after MOVING`, and the line `play SHORT`.
+4. `dumpsys input | grep -A2 TouchStates`: no display is touched.
+- **Flags of device 0 that are not `0x0`:** three frames are not sufficient on this phone: the touch of the app has the mark that the touch of the tools does not have. No danger. Tell the commander before part C.
+- **`0 DOWN of the helper ... BLIND`:** the watcher does not work on this phone. Tell the commander before part C: no auto.
+- **Places that are not the list, `uncertain (fault)`, or a touch that stays down: STOP.**
+- **`play SHORT: uncertain (late)` at this first list:** write the line down and play one more short list. The first list of a new helper can be late for no reason of the phone (emulator, review 124: 1 of 3).
+- **`nothing was played: too late for the DOWN`:** the phone needed more than 0.3 s from the moment when the fingers were quiet to the DOWN (emulator: 46 to 64 ms in 9 plays). No danger: nothing was touched. Write down `the windows are away N ms after MOVING` and `waited N ms`, and tell the commander: the limit is a constant of the APK (`Trial.DOWN_WITHIN_MS`).
+- Helper step 3.3 (a DOWN limit in the past) is not possible on this screen: its limit is always 0.3 s after the fingers were quiet. The refusal is proven on the JVM only.
+
+Step B3, the times (helper step 3.4):
+1. "Short L" five times, then "Long L" five times. A new question each time. Write down each line `play ...`.
+2. **Stop rule: one answer that is not `sent`. Then no game move before a builder has seen the numbers.** `uncertain (late)` names the bound: one event more than 8 ms after its time in the list, or the real time more than 8 ms above the planned time.
+3. Read two numbers of each line: `largest lateness`, and the SECOND number of `gaps A to B` (the longest gap). With a lateness of more than 8 ms the move counts as not sure, and auto stops. The first number of `gaps` means nothing here: it is the gap before the UP, which each list has at the time of its last MOVE (0.4 to 0.7 ms on the emulator), not the shortest gap before a MOVE.
+4. **A pass here is a pass for a phone that does nothing else.** The game is closed in part B, so these numbers do not say how late the helper is beside the game. That comes only from the supervised moves of part C, and the app writes no times for a game move yet (issue: one line of times for each game move). Do not decide about auto from this step alone. Emulator (fine timer, PC about 45 % busy): 1.2 to 6.9 ms when the answer was `sent`; 4 of 12 short lists and 3 of 8 long lists were `late` (8.2 to 17.7 ms).
+
+Step B4, a finger during a list (helper step 3.6):
+1. "Long L", Yes. About 1 s after the bar went away, the owner puts one finger on the pad and lifts it.
+2. Expected: the log has `touch of device 0: ... CANCEL 1 ... the first N of the 548 events of the list LONG, then another thing` (Android cancelled the touch of the helper), the lines of the finger with `flags 0x0` (the bar is away), `move: the app saw a real finger and 1 DOWN of the helper`, and `play LONG: uncertain (touched)` (or `uncertain (late)` when the helper itself was late).
+3. After the bar is back: `dumpsys input | grep -A2 TouchStates` shows no touch, and a tap on the pad makes a red dot.
+- **`play LONG: sent` and `the app saw no real finger`, although the finger was on the screen:** the app does not see a finger during a move on this phone. Tell the commander before part C: no auto.
+
+Step B5, a finger before a list (helper step 3.7):
+1. "Short L", Yes, and at once put a finger on the bar TEST and hold it for 2 s. Expected: no list, `play SHORT: nothing was played: A finger is on the bar, or the screen was touched a moment ago: no move`.
+2. "Short L". Put one finger on the pad and hold it. With another finger tap Yes. Lift the first finger after the bar is back. The app cannot see a finger that rests (README, "Real fingers and a move"), so the list is played. Write down the lines `touch ...` of both devices and the line `play SHORT`. After it: no touch in `dumpsys input`, and a tap makes a red dot.
+
+Step B6, the end of the pipe: go Back. After 7 s `ps -A -o PID,PPID,USER,ARGS | grep -E "autospinner|app_process"` shows only the app.
+
+Step B7, the force stop in the middle of a list (helper step 3.5). **Do step B0.1 again first: the game is closed.**
+1. Open the test screen. `adb -s "$SERIAL" shell "ps -A -o PID,PPID,USER,ARGS | grep root.Helper"`: write down the process ID of the helper, HELPER.
+2. Make this line ready in a pane, with the number in the place of HELPER:
+   ```
+   adb -s "$SERIAL" shell "am force-stop dev.autospinner.client; sleep 0.5; ps -p HELPER; sleep 1.5; ps -p HELPER; dumpsys input | grep -A2 TouchStates; sleep 4; ps -p HELPER; dumpsys input | grep -A2 TouchStates"
+   ```
+3. The owner taps "Long L", then Yes, and says "now" when the bar goes away. Start the line at "now". `am` needs some tenths of a second to start, so the stop comes in the first half of the list.
+4. Expected: the launcher is in front. The first two `ps` show the helper (it lives 0.5 s and 2 s after the stop). The first `dumpsys` can show a touch of device 0 that is down with no window (emulator: `0: down=true, split=true, deviceId=0`, `Windows: <none>`): the helper still plays, and no window gets it. The last `ps` shows no helper, and the last `dumpsys` says `TouchStates: <no displays touched>`. A tap of the owner on the launcher works.
+5. Get the log: its last `touch MOVE` line before the stop has the time of the stop (`+N ms`). **The trail is not the proof in this step:** the window that was touched died with the app.
+- **The helper is gone at the first `ps`:** Android ended it with the app, in the middle of a touch, without an UP. **STOP.** If the last `dumpsys` shows a touch that is down: send nothing more, start the phone again (the rule of `drag.py`), and no game move with this helper.
+
+**Do not go on to part C before steps B3 and B7 have passed.** B1 to B5 have no effect outside our own screen. In B7 the rest of the list can reach the launcher: the list moves from its first event, so it is a slow swipe at most.
 
 **Part C: moves in the game. NO TOUCH off: Close overlay, switch the box off, Start overlay**
 

@@ -25,8 +25,9 @@ class PresenterTest {
     private val route = listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(0, 1), Cell(0, 0))
     private val plan = Plan("p1", 2, "f1", route, emptyList(), 5, 7, emptyList(), null, null, null)
 
-    private fun view(phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null) =
-        View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read)
+    private fun view(
+        phase: Phase, text: String = "x", code: String? = null, look: Boolean = false, cells: List<Cell> = emptyList(), wave: Int = 2, auto: Boolean = false, read: WaveStep? = null, dropped: Boolean = false,
+    ) = View(phase, text, code, cells, look, wave, auto, if (phase == Phase.READY) plan else null, read, dropped)
 
     private fun bar(v: View) = presenter.bar(v, Form(noTouch = false))
     private fun alive(v: View) = bar(v).keys.filter { it.tap != null }.map { it.label }
@@ -52,7 +53,7 @@ class PresenterTest {
         assertEquals("p1", (keys["Go"]!!.tap as Tap.Go).plan)
         assertEquals("p1", (keys["Re-plan"]!!.tap as Tap.Replan).plan)
         assertTrue((keys["Next wave"]!!.tap as Tap.Wave).step.let { it.next && it.iconRead == null && it.defender == null })
-        assertNull("the user read no icon", (keys["Auto"]!!.tap as Tap.Auto).iconRead)
+        assertEquals("the tap on Auto carries nothing: it cannot say a word about the enemy", Tap.Auto, keys["Auto"]!!.tap)
         val start = bar(view(Phase.OFF)).keys[0].tap as Tap.Start
         assertEquals("fast", start.settings.speed)
     }
@@ -102,12 +103,24 @@ class PresenterTest {
     @Test
     fun `an enemy with a rule that the app cannot answer - the status line says it, and there is no key`() {
         val short = "The enemy has a rule that the settings do not cover. Read it."
-        assertEquals("W2 | Look at the game. $short ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = noRule)).status)
+        assertEquals("W2 | Look at the game. $short ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = rule)).status)
+        // review 132, Low: the PC only cannot name the icon, and the answer of the app is "No rule". The bar does not say "has a rule" then
+        assertEquals("W2 | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", bar(view(Phase.IDLE, "x", "enemy_rule", look = true, read = noRule)).status)
         assertEquals("W2 | Look at the game. New enemy: read its text, close the dialog, then confirm the read. ${Presenter.THEN_TAP}", bar(view(Phase.IDLE, "x", "read_defender", look = true, read = textRead)).status)
         val shut = bar(view(Phase.IDLE, "x", "enemy_rule", look = true))
         assertEquals("W2 | Look at the game. $short ${Presenter.BY_HAND}", shut.status)
         assertNull(shut.enemy)
         assertEquals("W2 | Look at the game. The enemy icon reads `x` [icon_rule]", bar(view(Phase.IDLE, "The enemy icon reads `x`", "icon_rule", look = true)).status)
+    }
+
+    @Test
+    fun `the word about the enemy is gone - the status line says it in front of each text, one line for a refusal with a short text and for a text of the app`() {
+        val gone = "Enemy read is gone: read the enemy again."
+        assertEquals(gone, Presenter.UNREAD)
+        assertEquals("W2 | $gone The enemy may be another one. Look at the game.", bar(view(Phase.IDLE, "the enemy is not surely ...", "wave_not_same", look = true, dropped = true)).status)
+        assertEquals("W2 | Look at the game. $gone Auto stopped: the enemy HP bar is ended", bar(view(Phase.IDLE, "Auto stopped: the enemy HP bar is ended", look = true, dropped = true)).status)
+        assertEquals("W2 | $gone The wave has changed. x", bar(view(Phase.CHANGED, "The wave has changed. x", dropped = true)).status)
+        assertFalse(gone in bar(view(Phase.IDLE, "Auto stopped: x", look = true)).status)
     }
 
     @Test

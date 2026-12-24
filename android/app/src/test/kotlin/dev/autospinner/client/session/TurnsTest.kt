@@ -35,8 +35,7 @@ class TurnsTest {
     private val plan = { _: View -> Tap.Plan }
     private val go = { v: View -> Tap.Go(v.plan!!.id) }
     private val replan = { v: View -> Tap.Replan(v.plan!!.id) }
-    private val auto = { v: View -> Tap.Auto(v.plan?.enemyIcon) }
-    private val autoKey = { _: View -> Tap.Auto() } // as the key of the bar: it names no icon
+    private val autoKey = { _: View -> Tap.Auto } // the key of the bar: it says nothing about the enemy
     private val stop = { _: View -> Tap.Stop }
     private val yes = { _: View -> Tap.Yes }
     private val no = { _: View -> Tap.No }
@@ -48,6 +47,12 @@ class TurnsTest {
         assertNotNull("${v.phase} ${v.text}", v.read)
         Tap.Enemy
     }
+
+    /** Into auto on an enemy whose icon the PC cannot name, as the bar does it: Enemy read, the key with the answer (No rule), then Auto. The word of the user is a step of its own. */
+    private val auto = arrayOf(enemy, yes, autoKey)
+
+    /** What each wave step said about the enemy icon (`icon_read`), in the order of the steps. */
+    private fun Rig.said() = service.seen.filter { it.call == "session/wave" }.map { it.fields["icon_read"] }
 
     /** The recorded conversation [scene] with the taps [user]: every request must be the recorded one, to the last. */
     private fun play(scene: String, vararg user: (View) -> Tap, set: Rig.() -> Unit = {}): Rig {
@@ -102,18 +107,21 @@ class TurnsTest {
 
     @Test
     fun `auto - turn after turn without a Go until the wave changes, then only the next wave`() {
-        val rig = play("auto", start(emptyMap()), plan, auto, { v ->
+        val rig = play("auto", start(emptyMap()), plan, *auto, { v ->
             assertEquals(Phase.CHANGED, v.phase)
             assertFalse(v.auto || v.look)
+            assertTrue("another wave: the word about the enemy is gone, and the bar says so", v.dropped)
             assertTrue(v.text, v.text.startsWith("The wave has changed"))
             Tap.Wave(WaveStep(next = true))
         }, yes, plan)
         assertEquals(2, rig.plays.size)
         val turn = listOf(Phase.PLANNING, Phase.CHECKING, Phase.MOVING, Phase.WATCHING)
         assertEquals(
-            listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.STEPPING) + turn + turn + listOf(Phase.CHANGED, Phase.ASKING, Phase.STEPPING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.CLOSED), rig.phases,
+            listOf(Phase.OFF, Phase.STARTING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.ASKING, Phase.STEPPING, Phase.IDLE, Phase.STEPPING) + turn + turn +
+                listOf(Phase.CHANGED, Phase.ASKING, Phase.STEPPING, Phase.IDLE, Phase.PLANNING, Phase.READY, Phase.CLOSED), rig.phases,
         )
-        assertEquals(listOf("Wave 2?"), rig.views.filter { it.phase == Phase.ASKING }.map { it.text })
+        assertEquals(listOf("Wave 2?"), rig.views.filter { it.phase == Phase.ASKING }.map { it.text }.drop(1))
+        assertEquals("the word, the same word again with Auto, and nothing in the next wave", listOf("unknown", "unknown", null), rig.said())
         assertEquals(2, rig.last.wave)
         assertFalse(rig.last.auto)
     }
@@ -121,30 +129,33 @@ class TurnsTest {
     @Test
     fun `auto stops - an HP bar that ended, a bar that cannot be read, a board that did not change`() {
         for ((scene, why) in listOf("auto_bar_ended" to "Auto stopped: the enemy HP bar is ended", "auto_bar_unreadable" to "Look at the game. ", "auto_board_same" to "Auto stopped: the board did not change")) {
-            val rig = play(scene, start(emptyMap()), plan, auto)
+            val rig = play(scene, start(emptyMap()), plan, *auto)
             assertEquals(1, rig.plays.size)
             assertEquals(if (scene == "auto_bar_unreadable") Phase.UNSURE else Phase.IDLE, rig.last.phase)
             assertTrue(rig.last.text, rig.last.text.startsWith(why))
             assertTrue(rig.last.look)
+            assertTrue("$scene: the word about the enemy does not count any more", rig.last.dropped)
             assertFalse(rig.last.auto)
         }
     }
 
     @Test
     fun `auto stops - the service refuses the next plan, and Plan goes back to preview`() {
-        val rig = play("auto_text", start(emptyMap()), plan, auto, { v ->
+        val rig = play("auto_text", start(emptyMap()), plan, *auto, { v ->
             assertEquals("auto_stopped", v.code)
+            assertTrue("the reason is a free text of the service: the word about the enemy is gone", v.dropped)
             assertTrue(v.text, v.text.contains("below 35 percent"))
             Tap.Plan // the way out of auto is a wave step too, and the wave is known: no question
         })
-        assertFalse(Phase.ASKING in rig.phases)
+        assertEquals("the one question is the one about the enemy, before auto", 1, rig.phases.count { it == Phase.ASKING })
         assertEquals(1, rig.plays.size)
         assertEquals(Phase.READY, rig.last.phase) // and waits for Go again
+        assertEquals("the step back to preview does not say the word again, so the plan has the question again", listOf(listOf("unknown", "unknown", null), "unknown"), listOf(rig.said(), rig.last.read?.iconRead))
     }
 
     @Test
     fun `auto stops - the service refuses the first plan`() {
-        val rig = play("auto_refused", start(emptyMap()), auto)
+        val rig = play("auto_refused", start(emptyMap()), autoKey)
         rig.noTouch()
         assertEquals(listOf(Phase.IDLE, "enemy_rule", true), listOf(rig.last.phase, rig.last.code, rig.last.look))
     }
@@ -153,16 +164,16 @@ class TurnsTest {
     fun `auto needs the word of the service in every answer`() {
         val stops = "\"may_continue\": false"
         val goes = "\"may_continue\": true"
-        for ((call, number) in listOf("session/wave" to 0, "plan" to 1)) {
+        for ((call, number) in listOf("session/wave" to 1, "plan" to 1)) { // the step and the plan of Auto; the step before it is the word about the enemy
             val changes = listOf<(Row) -> Row>({ it.replace(goes, stops) }, { it.replace(goes, "\"may_continue\": null") }, { it.replace(goes, "\"x\": true") }, { it.replace("\"auto\": {", "\"auto\": null, \"y\": {") })
             for (change in changes) {
-                val rig = hurt("auto", index("auto", call, number), { Act.Answer(200, change(it).answer) }, start(emptyMap()), plan, auto)
+                val rig = hurt("auto", index("auto", call, number), { Act.Answer(200, change(it).answer) }, start(emptyMap()), plan, *auto)
                 rig.noTouch()
                 assertEquals(listOf(call, "session/stop"), rig.service.calls.takeLast(2)) // no plan, no ticket
             }
         }
         for (change in listOf<(Row) -> Row>({ it.replace(goes, stops) }, { it.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") }, { it.replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\"") }, { it.replace("\"settled\": true", "\"settled\": false") })) {
-            val rig = hurt("auto", index("auto", "result", 1), { Act.Answer(200, change(it).answer) }, start(emptyMap()), plan, auto)
+            val rig = hurt("auto", index("auto", "result", 1), { Act.Answer(200, change(it).answer) }, start(emptyMap()), plan, *auto)
             assertEquals("no second turn", 1, rig.plays.size)
             assertEquals("and no plan for one", listOf("result", "session/stop"), rig.service.calls.takeLast(2))
             assertTrue(rig.last.phase in setOf(Phase.IDLE, Phase.UNSURE))
@@ -191,7 +202,7 @@ class TurnsTest {
 
     @Test
     fun `auto does not try a second picture`() {
-        val rig = hurt("auto", index("auto", "confirm"), { Act.Answer(200, REFUSED) }, start(emptyMap()), plan, auto)
+        val rig = hurt("auto", index("auto", "confirm"), { Act.Answer(200, REFUSED) }, start(emptyMap()), plan, *auto)
         rig.noTouch()
         assertEquals(listOf(Phase.IDLE, "capture_too_old"), listOf(rig.last.phase, rig.last.code))
         assertEquals("session/stop", rig.service.calls.last())
@@ -240,9 +251,9 @@ class TurnsTest {
     @Test
     fun `whatever breaks at whatever call of a preview turn, there is no touch without the whole GO`() = breakAll("preview", listOf(start(), plan, replan, go), 0..7)
 
-    /** The calls that are not the same as in preview: into auto, both turns, the step to the next wave. */
+    /** The calls that are not the same as in preview: the word about the enemy, into auto, both turns, the step to the next wave. */
     @Test
-    fun `whatever breaks at whatever call of an auto wave, there is no touch without the whole GO`() = breakAll("auto", listOf(start(emptyMap()), plan, auto, next, yes, plan), listOf(2, 3, 5, 7, 8, 10, 13))
+    fun `whatever breaks at whatever call of an auto wave, there is no touch without the whole GO`() = breakAll("auto", listOf(start(emptyMap()), plan, *auto, next, yes, plan), listOf(2, 3, 4, 6, 8, 9, 11, 14))
 
     private fun breakAll(scene: String, user: List<(View) -> Tap>, calls: Iterable<Int>) {
         val rows = recorded(scene)
@@ -277,18 +288,18 @@ class TurnsTest {
     }
 
     /** How many taps of the user come before call number [at] ends. */
-    private fun taps(scene: String, at: Int) = if (scene == "preview") listOf(1, 2, 3, 4, 4, 4, 4, 4)[at] else listOf(1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 6)[at]
+    private fun taps(scene: String, at: Int) = if (scene == "preview") listOf(1, 2, 3, 4, 4, 4, 4, 4)[at] else listOf(1, 2, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 7, 8)[at]
 
     @Test
     fun `a time-out at each call`() {
         val rows = recorded("auto")
-        for ((at, phase) in mapOf(0 to Phase.OFF, 1 to Phase.IDLE, 2 to Phase.IDLE, 4 to Phase.IDLE, 5 to Phase.IDLE, 6 to Phase.UNSURE)) {
+        for ((at, phase) in mapOf(0 to Phase.OFF, 1 to Phase.IDLE, 2 to Phase.IDLE, 3 to Phase.IDLE, 5 to Phase.IDLE, 6 to Phase.IDLE, 7 to Phase.UNSURE)) {
             // Only the silent call has a short limit (connect + answer = 1 s).
             fun ms(call: String) = if (rows[at].call == call) 100 else 20_000
             val limits = Limits(900, ms("session/start").coerceAtMost(ms("session/wave")), ms("plan"), ms("ticket"), ms("confirm"), ms("result"))
-            val rig = hurt("auto", at, { Act.Silence }, *listOf(start(emptyMap()), plan, auto).take(if (at < 2) at + 1 else 3).toTypedArray(), limits = limits)
+            val rig = hurt("auto", at, { Act.Silence }, *listOf(start(emptyMap()), plan, *auto).take(listOf(1, 2, 4).getOrElse(at) { 5 }).toTypedArray(), limits = limits)
             assertEquals(rows[at].call, listOf(phase, "timeout", true), listOf(rig.last.phase, rig.last.code, rig.last.look))
-            assertEquals(rows[at].call, if (at == 6) 1 else 0, rig.plays.size)
+            assertEquals(rows[at].call, if (at == 7) 1 else 0, rig.plays.size)
         }
     }
 
@@ -460,7 +471,7 @@ class TurnsTest {
                     auto = auto || it.auto
                     if (auto && it.phase == phase) assertTrue(rig.turns.tap(Tap.Stop))
                 }
-                rig.run(start(emptyMap()), plan, this.auto)
+                rig.run(start(emptyMap()), plan, *this.auto)
                 assertEquals("$phase", plays, rig.plays.size)
                 assertEquals("$phase", listOf(Phase.IDLE, "Stopped", false), listOf(rig.last.phase, rig.last.text, rig.last.auto))
                 if (phase == Phase.MOVING) assertEquals("not_sent", rig.service.seen.single { it.call == "result" }.fields["touch"])
@@ -475,10 +486,10 @@ class TurnsTest {
             val good = rig.played
             rig.played = { rig.turns.tap(Tap.Stop); good(it) }
             rig.onView = { if (it.text == "Stopped") rig.service.close() }
-            rig.run(start(emptyMap()), plan, auto)
+            rig.run(start(emptyMap()), plan, *auto)
             assertEquals(1, rig.plays.size)
             assertEquals(emptyList<String>(), errors)
-            assertEquals(rows.take(8).map { it.call }, rig.service.calls)
+            assertEquals(rows.take(9).map { it.call }, rig.service.calls)
             assertEquals("Stopped", rig.last.text)
         }
     }
@@ -509,10 +520,11 @@ class TurnsTest {
             Rig { i, r -> if (i < rows.size && rows[i].call == r.call) Act.Answer(200, rows[i].answer) else Act.Answer(200, if (r.call == "result") GONE else "{}") }.use { rig ->
                 var ended = false
                 rig.onView = { if (it.phase == phase && !ended) ended = rig.turns.tap(Tap.End) }
-                val user = listOf(start(emptyMap()), plan, auto, next, yes)
-                rig.run(*user.take(mapOf(Phase.STARTING to 1, Phase.PLANNING to 2, Phase.READY to 3, Phase.CHANGED to 4, Phase.ASKING to 4, Phase.STEPPING to 3)[phase] ?: 3).toTypedArray())
+                val user = listOf(start(emptyMap()), plan, *auto, next, yes)
+                // the first view of each phase: ASKING is the question about the enemy, STEPPING its step
+                rig.run(*user.take(mapOf(Phase.STARTING to 1, Phase.PLANNING to 2, Phase.READY to 3, Phase.ASKING to 3, Phase.STEPPING to 4, Phase.CHANGED to 6)[phase] ?: 5).toTypedArray())
                 assertTrue("$phase", ended)
-                val plays = mapOf(Phase.WATCHING to 1, Phase.CHANGED to 2, Phase.ASKING to 2)
+                val plays = mapOf(Phase.WATCHING to 1, Phase.CHANGED to 2)
                 assertEquals("$phase", plays[phase] ?: 0, rig.plays.size)
                 assertEquals("$phase", if (phase == Phase.STARTING) null else "session/stop", rig.service.calls.lastOrNull()) // End came before the start went out
             }
@@ -535,9 +547,9 @@ class TurnsTest {
     @Test
     fun `a tap at the wrong time is dropped and changes nothing`() {
         val all = { v: View ->
-            listOf(Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Go("old"), Tap.Replan(v.plan?.id ?: ""), Tap.Replan("old"), Tap.Auto(), Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop)
+            listOf(Tap.Start(Settings()), Tap.Plan, Tap.Go(v.plan?.id ?: ""), Tap.Go("old"), Tap.Replan(v.plan?.id ?: ""), Tap.Replan("old"), Tap.Auto, Tap.Wave(WaveStep(true)), Tap.Wave(WaveStep(false)), Tap.Enemy, Tap.Yes, Tap.No, Tap.Stop)
         }
-        play("auto", start(emptyMap()), plan, auto, next, yes, plan) {
+        play("auto", start(emptyMap()), plan, *auto, next, yes, plan) {
             onView = { v ->
                 for (tap in all(v)) {
                     val old = (tap is Tap.Go && tap.plan == "old") || (tap is Tap.Replan && tap.plan == "old")
@@ -545,6 +557,8 @@ class TurnsTest {
                     val nothing = tap == Tap.Enemy && v.read == null // the service asks nothing
                     if (tap.button !in v.phase.buttons || old || same || nothing) assertFalse("${tap.button} in ${v.phase}", turns.tap(tap))
                 }
+                // "no rule" has one way: no wave step of a tap can name an icon, in no phase
+                for (next in listOf(true, false)) assertFalse("${v.phase}", turns.tap(Tap.Wave(WaveStep(next, iconRead = "unknown"))))
             }
         }
     }
@@ -640,10 +654,10 @@ class TurnsTest {
             Tap.Yes
         }, { v ->
             assertEquals("it starts nothing", listOf(Phase.IDLE, "Wave 1. Enemy read: no rule", false, false, null), listOf(v.phase, v.text, v.look, v.auto, v.read))
-            Tap.Auto()
+            Tap.Auto
         }, next, yes, { v ->
             assertEquals(listOf(Phase.IDLE, "Wave 2", null), listOf(v.phase, v.text, v.read))
-            Tap.Auto()
+            Tap.Auto
         })
         assertEquals(1, rig.plays.size)
         assertEquals("the next wave: the service asks again", listOf(Phase.IDLE, "enemy_rule", 2, "unknown"), listOf(rig.last.phase, rig.last.code, rig.last.wave, rig.last.read?.iconRead))
@@ -663,7 +677,7 @@ class TurnsTest {
             Tap.Yes
         }, { v ->
             assertEquals(listOf(Phase.IDLE, "Wave 1. Enemy read: its rule is --total-combos=5+", null), listOf(v.phase, v.text, v.read))
-            Tap.Auto()
+            Tap.Auto
         }, next, yes, plan)
         assertEquals(1, rig.plays.size)
         assertEquals(listOf(Phase.READY, 2, rule), listOf(rig.last.phase, rig.last.wave, rig.last.read?.flags))
@@ -708,7 +722,7 @@ class TurnsTest {
         val rig = play("enemy_text_icon", start(emptyMap()), plan, enemy, yes, plan, { v ->
             assertEquals(Phase.READY, v.phase)
             assertTrue(v.text, v.text.endsWith(". ${said}does the path obey its rule?"))
-            Tap.Auto()
+            Tap.Auto
         })
         rig.noTouch()
         assertEquals(listOf(Phase.IDLE, "icon_rule", true, false, null), listOf(rig.last.phase, rig.last.code, rig.last.look, rig.last.auto, rig.last.read))
@@ -741,7 +755,7 @@ class TurnsTest {
                 }, yes, { v ->
                     assertEquals(Phase.READY, v.phase)
                     assertTrue(v.text, "The enemy icon reads `clear_all:f`: does the path obey its rule?" in v.text)
-                    Tap.Auto()
+                    Tap.Auto
                 })
                 assertEquals(how, listOf(Phase.IDLE, "icon_rule"), listOf(rig.last.phase, rig.last.code))
                 assertEquals(how, listOf("session/start", "plan", "session/wave", "session/wave", "plan", "session/wave", "plan", "session/stop"), rig.service.calls)
@@ -869,21 +883,284 @@ class TurnsTest {
         }
     }
 
+    // ---- "no rule" is the word about ONE enemy in ONE phase: each doubt takes it away (work order 132 round 2, review 132: the Medium)
+
+    @Test
+    fun `the next HP bar of the same enemy - no rule does not count any more, Auto says nothing about the enemy, and the service asks again`() {
+        // review 132, case (a), with the real service: `wave: same` with `sub_wave: ended` (the next bar) and `unknown` (a bar that was full before and after)
+        for ((scene, why) in listOf("enemy_bar_ended" to "the enemy HP bar is ended", "enemy_bar_unknown" to "the enemy HP bar is unknown")) {
+            val rig = play(scene, start(emptyMap()), plan, *auto, { v ->
+                assertEquals(scene, listOf(Phase.IDLE, true, true, null), listOf(v.phase, v.dropped, v.look, v.read))
+                assertTrue(v.text, v.text.startsWith("Auto stopped: $why"))
+                Tap.Auto
+            }) {
+                onView = { if (it.dropped) assertFalse("nothing to answer before the service asks", turns.tap(Tap.Enemy)) }
+            }
+            assertEquals(scene, listOf("unknown", "unknown", null), rig.said())
+            assertEquals(scene, 1, rig.plays.size)
+            assertEquals("$scene: the question comes again", listOf(Phase.IDLE, "enemy_rule", "unknown", false), listOf(rig.last.phase, rig.last.code, rig.last.read?.iconRead, rig.last.dropped))
+        }
+    }
+
+    @Test
+    fun `the enemy may be another one - no rule does not count any more, and auto plays only after the new answer of the user`() {
+        // review 132, case (b), with the real service: the refusal `wave_not_same`
+        val rig = play("enemy_not_same", start(emptyMap()), plan, *auto, { v ->
+            assertEquals(listOf(Phase.IDLE, "wave_not_same", true, true, null), listOf(v.phase, v.code, v.dropped, v.look, v.read))
+            Tap.Auto
+        }, { v ->
+            assertEquals(listOf(Phase.IDLE, "enemy_rule", "unknown", false), listOf(v.phase, v.code, v.read?.iconRead, v.dropped))
+            Tap.Enemy
+        }, yes, autoKey)
+        assertEquals("a step says the word only after the key with the answer", listOf("unknown", "unknown", null, "unknown", "unknown"), rig.said())
+        assertEquals(listOf(1, Phase.CHANGED), listOf(rig.plays.size, rig.last.phase))
+        assertEquals("no touch before the new answer", "confirm", rig.service.calls[rig.service.calls.lastIndexOf("result") - 2])
+    }
+
+    @Test
+    fun `a picture that was too old says nothing about the enemy - the word still counts, and the step of the next Auto says it again`() {
+        val rig = play("enemy_kept", start(emptyMap()), plan, *auto, { v ->
+            assertEquals(listOf(Phase.IDLE, "capture_too_old", false, null), listOf(v.phase, v.code, v.dropped, v.read))
+            Tap.Auto
+        })
+        assertEquals(listOf("unknown", "unknown", "unknown"), rig.said())
+        assertEquals(listOf(1, Phase.CHANGED, true), listOf(rig.plays.size, rig.last.phase, rig.last.dropped))
+    }
+
+    /**
+     * Each refusal code of the service (the table `PHONE` of bridge/core.py, which `Words.TABLE` mirrors). true: the code says nothing about the enemy, the wave or the game, and nothing was played:
+     * the word still counts. STATES.md has the reason for each row. A code that is not here drops the word.
+     */
+    private val codes = mapOf(
+        // the picture, its age and its way to the PC
+        "capture_too_old" to true, "old_frame" to true, "no_stamp" to true, "bad_frame" to true, "base_gone" to true, "format_refused" to true,
+        // the plan and its ticket, the time of the search, no other path
+        "ticket" to true, "busy" to true, "plan_expired" to true, "plan_gone" to true, "frame_gone" to true, "solver_timeout" to true, "no_alternative" to true,
+        // the read step itself was refused: nothing was recorded
+        "read_not_recorded" to true,
+        // the wave or the enemy
+        "wave_step" to false, "wave_not_same" to false, "enemy_bar_unreadable" to false, "enemy_rule" to false, "read_defender" to false, "defender_list" to false, "result_missing" to false,
+        // the game is not what the plan saw, or the app did not see it
+        "board_changed" to false, "same_move" to false, "phone_state" to false, "selection_prompt" to false, "selection_prompt_maybe" to false,
+        // a mark on the board that an enemy skill makes, or a turn for the hand
+        "no_plan" to false, "unknown_rune" to false, "answer_missing" to false, "shield_decision" to false, "shape_outline" to false, "sticky_look_unnamed" to false, "sticky_colour_unreadable" to false,
+        "sticky_looks_shocked" to false, "sticky_too_many" to false, "locked_runes_cleared" to false,
+        // a free text, or a request that this app does not make
+        "auto_stopped" to false, "gate_refused" to false, "auto_flags" to false, "preview_only" to false,
+    )
+
+    @Test
+    fun `each refusal code of the service - the word about the enemy stays only after a code that says nothing about the enemy`() {
+        assertEquals("each code of the table PHONE has its row", dev.autospinner.client.ui.Words.TABLE.keys, codes.keys)
+        fun refused(code: String) = """{"refused":{"code":"$code","text":"x","cells":[],"again":"look"},"auto":{"may_continue":false,"reason":"x"}}"""
+        for ((code, kept) in codes + ("a_code_of_a_tool_that_the_app_does_not_know" to false)) for (call in listOf("plan", "confirm")) {
+            val refusal = if (call == "plan") arrayOf("plan" to refused(code)) else arrayOf("plan" to PLANNED, "ticket" to TICKET, "confirm" to refused(code).replaceFirst("{", "{\"go\":false,"))
+            val changed = code == "wave_step" // only the step to the next wave is open then
+            val then = if (changed) arrayOf("session/wave" to WAVE.replace("\"wave\": 1", "\"wave\": 2")) else arrayOf("session/wave" to STEPPED, "plan" to GONE)
+            val rig = script(*word, "session/wave" to STEPPED, *refusal, *then, "session/stop" to "{}") {
+                run(start(), plan, *auto, { v ->
+                    assertEquals("$code at $call", listOf(if (changed) Phase.CHANGED else Phase.IDLE, code, !kept), listOf(v.phase, v.code, v.dropped))
+                    if (changed) Tap.Wave(WaveStep(next = true)) else Tap.Auto
+                }, *(if (changed) arrayOf(yes) else emptyArray()))
+            }
+            assertEquals("$code at $call", listOf("unknown", "unknown", if (kept) "unknown" else null), rig.said())
+            rig.noTouch()
+        }
+    }
+
+    @Test
+    fun `each result of a move in auto - the word about the enemy stays only when the touch is sure and the service judged the move whole and goes on`() {
+        val goes = SAME.replace("\"auto\": null", GOES)
+        fun stops(why: String) = SAME.replace("\"auto\": null", "\"auto\": {\"may_continue\": false, \"reason\": \"$why\"}")
+        val turn = arrayOf(*word, "session/wave" to STEPPED, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON)
+        val again = arrayOf("session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}")
+        // the one result after which the word still counts. Auto goes on, and here the next plan ends it with a reason that says nothing about the enemy
+        val kept = script(*turn, "result" to goes, "plan" to GONE, *again) {
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "plan_gone", false), listOf(v.phase, v.code, v.dropped))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", "unknown", "unknown"), kept.said())
+        // each other result: the same wave by the pictures, but something is not whole
+        val doubts = mapOf(
+            "the next HP bar" to stops("the enemy HP bar is ended: x").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"ended\""),
+            "a bar that says nothing" to stops("the enemy HP bar is unknown: x").replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"unknown\""),
+            "the service goes on, and the bar ended" to goes.replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"ended\""),
+            "a stop with a free text: it can be the banner of a wave" to stops("the banner of a wave is on the screen"),
+            "no word of the service to go on" to SAME,
+            "an enemy that must be read" to goes.replace("\"battle_over\": false", "\"battle_over\": false, \"read_defender\": true"),
+        )
+        for ((what, result) in doubts) {
+            val rig = script(*turn, "result" to result, *again) {
+                run(start(), plan, *auto, { v ->
+                    assertEquals(what, listOf(Phase.IDLE, true, true), listOf(v.phase, v.dropped, v.look))
+                    Tap.Auto
+                })
+            }
+            assertEquals(what, listOf("unknown", "unknown", null), rig.said())
+            assertEquals(what, 1, rig.plays.size)
+        }
+        // a touch that is not sure, although the service would go on
+        val touch = script(*turn, "result" to goes, *again) {
+            played = { Played.Uncertain("x") }
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "Look at the game: the touch is not sure", true), listOf(v.phase, v.text, v.dropped))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", "unknown", null), touch.said())
+        // UNSURE (the wave is not known, the board never settled, the battle is over): the question "Still wave 1?" comes first, and the step after Yes says nothing about the enemy
+        for (result in listOf(goes.replace("\"wave\": \"same\"", "\"wave\": \"unknown\""), goes.replace("\"settled\": true", "\"settled\": false"), goes.replace("\"battle_over\": false", "\"battle_over\": true"))) {
+            val rig = script(*turn, "result" to result, *again) {
+                run(start(), plan, *auto, { v ->
+                    assertEquals(listOf(Phase.UNSURE, true), listOf(v.phase, v.dropped))
+                    Tap.Auto
+                }, yes)
+            }
+            assertEquals(listOf("unknown", "unknown", null), rig.said())
+        }
+        // CHANGED: only the step to the next wave, and the first Auto of that wave says nothing
+        val next = script(*turn, "result" to CHANGED, "session/wave" to WAVE.replace("\"wave\": 1", "\"wave\": 2"), "session/wave" to STEPPED.replace("\"wave\": 1", "\"wave\": 2"), "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, *auto, { v ->
+                assertEquals(listOf(Phase.CHANGED, true), listOf(v.phase, v.dropped))
+                Tap.Wave(WaveStep(next = true))
+            }, yes, autoKey)
+        }
+        assertEquals(listOf("unknown", "unknown", null, null), next.said())
+    }
+
+    @Test
+    fun `preview - after a move that ends the HP bar the word is gone, no plan comes by itself, and the tap on Plan makes the service forget the word first`() {
+        val ended = SAME.replace("\"sub_wave\": \"same\"", "\"sub_wave\": \"ended\"")
+        // the word, then preview: Plan needs no step, and a move that the service judges whole keeps the word. The next plan comes by itself, and Auto says the word again
+        val kept = script(*word, "plan" to CALM, "ticket" to TICKET, "confirm" to GO_ON, "result" to SAME, "plan" to CALM, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(), plan, enemy, yes, plan, go, { v ->
+                assertEquals(listOf(Phase.READY, false), listOf(v.phase, v.dropped))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", "unknown"), kept.said())
+        // the bar ended: IDLE with the reason. The service still has the word, so the tap on Plan is a wave step (`same`, preview, no `icon_read`), and the plan after it has the question again
+        val rig = script(*word, "plan" to CALM, "ticket" to TICKET, "confirm" to GO_ON, "result" to ended, "session/wave" to WAVE, "plan" to PLAN, "plan" to PLAN, "session/stop" to "{}") {
+            run(start(), plan, enemy, yes, plan, go, { v ->
+                assertEquals(listOf(Phase.IDLE, true, true, null), listOf(v.phase, v.dropped, v.look, v.read))
+                assertTrue(v.text, v.text.startsWith("Look at the game. ") && "HP bar" in v.text)
+                Tap.Plan
+            }, stop, plan) // the service has forgotten the word: the second Plan is a plan only, without a step
+        }
+        assertEquals(listOf("unknown", null), rig.said())
+        assertEquals(listOf("same", "preview"), rig.service.seen.last { it.call == "session/wave" }.fields.let { listOf(it["step"], it["mode"]) })
+        assertEquals("the question again", listOf(Phase.READY, "unknown", false), listOf(rig.last.phase, rig.last.read?.iconRead, rig.last.dropped))
+        assertFalse(Phase.ASKING in rig.phases.drop(rig.phases.lastIndexOf(Phase.MOVING)))
+        // without a word of the user nothing changes: the next plan comes by itself, as before
+        val none = script(*opening, "result" to ended, "plan" to PLAN, "session/stop" to "{}") { run(start(), plan, go) }
+        assertEquals(listOf(Phase.READY, false), listOf(none.last.phase, none.views.any { it.dropped }))
+    }
+
+    @Test
+    fun `the PC names the icon now - a plan that asks about the enemy takes the older no rule away, and the answer with the rule does not say it`() {
+        val asks = PLAN.replace("the enemy icon reads `unknown`", "the enemy icon reads `x` (its rule: --total-combos=6+)").also { check(it != PLAN) }
+        val ruled = WAVE.replace("\"flags\": {}", "\"flags\": {\"--total-combos\": \"6+\"}").also { check(it != WAVE) }
+        val rig = script(*word, "plan" to asks, "session/wave" to ruled, "session/wave" to STEPPED.replace("\"flags\": {}", "\"flags\": {\"--total-combos\": \"6+\"}"), "plan" to GONE, "session/stop" to "{}") {
+            run(start(emptyMap()), plan, enemy, yes, plan, { v ->
+                assertEquals(listOf(Phase.READY, true, mapOf("--total-combos" to "6+"), null), listOf(v.phase, v.dropped, v.read?.flags, v.read?.iconRead))
+                Tap.Enemy
+            }, yes, autoKey)
+        }
+        assertEquals(listOf("unknown", null, null), rig.said())
+        // the same in auto. The service of today refuses there (`enemy_rule`); if it ever only warns, auto still does not play a plan for which the service asks
+        val inAuto = script(*word, "session/wave" to STEPPED, "plan" to asks.replace("\"auto\": null", GOES), "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+            run(start(emptyMap()), plan, *auto, { v ->
+                assertEquals(listOf(Phase.IDLE, "icon_rule", true, false, mapOf("--total-combos" to "6+")), listOf(v.phase, v.code, v.dropped, v.auto, v.read?.flags))
+                Tap.Auto
+            })
+        }
+        assertEquals(listOf("unknown", "unknown", null), inAuto.said())
+        inAuto.noTouch()
+    }
+
+    @Test
+    fun `the reasons of the app itself - Stop, too slow, no event and no picture keep the word, and everything that the app did not see takes it away`() {
+        fun own(what: String, kept: Boolean, vararg answers: Pair<String, String>, set: Rig.() -> Unit = {}) {
+            val rig = script(*word, "session/wave" to STEPPED, *answers, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") {
+                set()
+                run(start(), plan, *auto, { v ->
+                    assertEquals("$what: ${v.text}", listOf(Phase.IDLE, !kept), listOf(v.phase, v.dropped))
+                    Tap.Auto
+                })
+            }
+            assertEquals(what, listOf("unknown", "unknown", if (kept) "unknown" else null), rig.said())
+        }
+        val go = arrayOf("plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON)
+        own("no event was injected (NO TOUCH)", true, *go, "result" to NOT_SENT) { played = { Played.NotSent("x") } }
+        own("too slow", true, "plan" to PLANNED, "ticket" to TICKET) {
+            val good = picture
+            picture = { i -> if (views.last().phase == Phase.CHECKING) clock.pass(60_000); good(i) }
+        }
+        own("no picture", true) {
+            val good = picture
+            picture = { i -> if (i == 2) throw java.io.IOException("the helper is gone") else good(i) }
+        }
+        own("Stop while the plan waits", true, "plan" to "...")
+        own("the phone does not show the game", false) {
+            val good = phone
+            var first = true
+            onView = { phone = if (it.phase == Phase.PLANNING && it.auto && first) Device(true, false, "1080x2340").also { first = false } else good }
+        }
+        own("the PC does not answer", false, "plan" to "!")
+        own("the PC does not take the request", false, "plan" to "400{\"error\":\"no\"}")
+        own("an answer that is not valid", false, "plan" to "{}")
+        own("a fault in the app", false, "plan" to PLANNED) {
+            var first = true
+            onView = { if (it.phase == Phase.CHECKING && first) throw IllegalStateException().also { first = false } }
+        }
+    }
+
+    @Test
+    fun `a new session has no word about the enemy - its first Auto says nothing, and the old word never comes back`() {
+        // review 132, Low: the code was right, and no test failed without it
+        val rig = script(*word, "session/start" to START, "session/wave" to STEPPED, "plan" to GONE, "session/stop" to "{}") { run(start(), plan, enemy, yes, start(), autoKey) }
+        assertEquals(listOf("unknown", null), rig.said())
+        assertFalse("a new session is no doubt: there is nothing to say", rig.views.any { it.dropped })
+    }
+
+    @Test
+    fun `Next wave from rest - the user ended the wave by hand, and the first Auto of the next wave says nothing about the enemy`() {
+        // the wave did not change by a move of the app, so nothing took the word away before the step
+        val second = { text: String -> text.replace("\"wave\": 1", "\"wave\": 2").also { check(it != text) } }
+        val rig = script(*word, "session/wave" to second(WAVE), "session/wave" to second(STEPPED), "plan" to GONE, "session/stop" to "{}") { run(start(), plan, enemy, yes, next, yes, autoKey) }
+        assertEquals(listOf("unknown", null, null), rig.said())
+        assertEquals(2, rig.last.wave)
+    }
+
     // ---- what the service must still hear (a result that did not arrive), and the wave steps
 
-    /** A service that gives these answers in this order, and no other call may come. "!" = it dies. */
-    private fun script(vararg answers: Pair<String, String>, use: Rig.() -> Unit): Rig = Rig { i, r ->
-        val (call, body) = answers.getOrElse(i) { "nothing" to "!" }
-        if (call != r.call) errors += "call $i: ${r.call}, not $call"
-        if (body == "!") Act.Die else if (body.startsWith("400")) Act.Answer(400, body.drop(3)) else Act.Answer(200, body)
-    }.use { rig ->
-        rig.use()
-        assertEquals(emptyList<String>(), errors)
-        assertEquals(answers.map { it.first }, rig.service.calls)
-        rig
+    /** A service that gives these answers in this order, and no other call may come. "!" = it dies. "..." = it never answers, and the user taps Stop when the call has come. */
+    private fun script(vararg answers: Pair<String, String>, use: Rig.() -> Unit): Rig {
+        lateinit var made: Rig
+        made = Rig { i, r ->
+            val (call, body) = answers.getOrElse(i) { "nothing" to "!" }
+            if (call != r.call) errors += "call $i: ${r.call}, not $call"
+            when {
+                body == "!" -> Act.Die
+                body == "..." -> Act.Silence.also { made.turns.tap(Tap.Stop) }
+                body.startsWith("400") -> Act.Answer(400, body.drop(3))
+                else -> Act.Answer(200, body)
+            }
+        }
+        return made.use { rig ->
+            rig.use()
+            assertEquals(emptyList<String>(), errors)
+            assertEquals(answers.map { it.first }, rig.service.calls)
+            rig
+        }
     }
 
     private val opening = arrayOf("session/start" to START, "plan" to PLAN, "ticket" to TICKET, "confirm" to GO_ON)
+
+    /** The answers to [start], [plan], Enemy read and its key: after them the user has said "no rule" for the icon of wave 1, and the service is in preview. The taps: `start(), plan, enemy, yes`. */
+    private val word = arrayOf("session/start" to START, "plan" to PLAN, "session/wave" to WAVE)
     private fun Rig.touches() = service.seen.filter { it.call == "result" }.map { it.fields["touch"] }
 
     @Test
@@ -902,7 +1179,7 @@ class TurnsTest {
 
     @Test
     fun `a lost result - what the late judgement closes stays closed`() {
-        for ((said, phase) in listOf(CHANGED to Phase.CHANGED, SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") to Phase.UNSURE, OVER to Phase.UNSURE, READ to Phase.IDLE, GONE to Phase.UNSURE)) for (tap in listOf(plan, auto)) {
+        for ((said, phase) in listOf(CHANGED to Phase.CHANGED, SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"") to Phase.UNSURE, OVER to Phase.UNSURE, READ to Phase.IDLE, GONE to Phase.UNSURE)) for (tap in listOf(plan, autoKey)) {
             val rig = script(*opening, "result" to "!", "result" to said, "session/stop" to "{}") { run(start(), plan, go, tap, yes) }
             assertEquals(1, rig.plays.size)
             assertEquals(phase, rig.last.phase)
@@ -922,13 +1199,13 @@ class TurnsTest {
 
     /** Every way to lose the result of a move that was played: what the service said, and the taps until nobody can judge it any more. */
     private val lost = listOf(
-        listOf("result" to "!", "result" to GONE) to listOf(plan, yes), listOf("result" to "!", "result" to GONE) to listOf(auto, yes), listOf("result" to GONE) to emptyList(),
+        listOf("result" to "!", "result" to GONE) to listOf(plan, yes), listOf("result" to "!", "result" to GONE) to listOf(autoKey, yes), listOf("result" to GONE) to emptyList(),
         listOf("result" to SAME.replace("\"wave\": \"same\"", "\"wave\": \"unknown\"")) to emptyList(), listOf("result" to SAME.replace("\"settled\": true", "\"settled\": false")) to emptyList(), listOf("result" to OVER) to emptyList(),
     )
 
     @Test
     fun `an unknown result closes the wave - Plan and Auto only ask, and No, Stop and a second tap send nothing`() {
-        for ((answers, before) in lost) for (tap in listOf(plan, auto)) for (answer in listOf(no, stop)) {
+        for ((answers, before) in lost) for (tap in listOf(plan, autoKey)) for (answer in listOf(no, stop)) {
             val rig = script(*opening, *answers.toTypedArray(), "session/stop" to "{}") { run(start(), plan, go, *before.toTypedArray(), tap, answer, tap, answer) }
             assertEquals(1, rig.plays.size)
             val end = rig.views.dropLast(1).takeLast(5)
@@ -940,12 +1217,11 @@ class TurnsTest {
 
     @Test
     fun `an unknown result - the step after Yes does not carry the icon of the move before, and a plan follows only the step`() {
-        val stepped = WAVE.replace("\"mode\": \"preview\"", "\"mode\": \"auto-wave\"").replace("\"auto\": null", "\"auto\": {\"may_continue\": true, \"reason\": null}")
-        val planned = PLAN.replace("\"auto\": null", "\"auto\": {\"may_continue\": true, \"reason\": null}")
-        // auto with a read icon, one move, the result is lost and the service has judged it
-        val first = arrayOf("session/start" to START, "session/wave" to stepped, "plan" to planned, "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "result" to GONE)
-        val user = arrayOf(start(), { _: View -> Tap.Auto("old icon") }, { _: View -> Tap.Auto() }, yes)
-        for ((tap, mode, icon) in listOf(Triple({ _: View -> Tap.Auto() }, "auto-wave", null), Triple({ _: View -> Tap.Auto("new icon") }, "auto-wave", "new icon"), Triple(plan, "preview", null))) {
+        val stepped = STEPPED
+        // the user said "no rule", auto, one move, the result is lost and the service has judged it
+        val first = arrayOf(*word, "session/wave" to stepped, "plan" to PLANNED, "ticket" to TICKET, "confirm" to GO_ON, "result" to "!", "result" to GONE)
+        val user = arrayOf(start(), plan, *auto, autoKey, yes)
+        for ((tap, mode) in listOf(autoKey to "auto-wave", plan to "preview")) {
             // the next step dies on its way: nothing after it, and the wave is still not known
             val dead = script(*first, "session/wave" to "!", "session/stop" to "{}") { run(*user, tap, yes) }
             assertEquals(Phase.UNSURE, dead.last.phase)
@@ -953,9 +1229,10 @@ class TurnsTest {
             // it arrives: one plan, for the wave that the user has just looked at
             val rig = script(*first, "session/wave" to if (mode == "preview") WAVE else stepped, "plan" to if (mode == "preview") PLAN else GONE, "session/stop" to "{}") { run(*user, tap, yes) }
             val steps = rig.service.seen.filter { it.call == "session/wave" }.map { it.fields }
-            assertEquals(listOf("old icon", icon), steps.map { it["icon_read"] })
-            assertEquals(listOf("same", mode), listOf(steps[1]["step"], steps[1]["mode"]))
-            assertFalse("flags" in steps[1])
+            assertEquals("the word, the same word with Auto, and no word after the unknown result", listOf("unknown", "unknown", null), rig.said())
+            assertEquals(listOf("same", mode), listOf(steps[2]["step"], steps[2]["mode"]))
+            assertFalse("flags" in steps[2])
+            assertTrue("the bar said that the word is gone, one time", rig.views.count { it.dropped } == 1 && rig.views.first { it.dropped }.phase == Phase.UNSURE)
             assertEquals(1, rig.plays.size)
             assertEquals(if (mode == "preview") Phase.READY else Phase.IDLE, rig.last.phase)
         }
@@ -970,7 +1247,7 @@ class TurnsTest {
     fun `the wave is known - Auto starts at once from IDLE and from READY`() {
         val stepped = WAVE.replace("\"mode\": \"preview\"", "\"mode\": \"auto-wave\"").replace("\"auto\": null", "\"auto\": {\"may_continue\": true, \"reason\": null}")
         for (before in listOf(emptyList(), listOf(plan))) {
-            val rig = script("session/start" to START, *before.map { "plan" to PLAN }.toTypedArray(), "session/wave" to stepped, "plan" to GONE, "session/stop" to "{}") { run(start(), *before.toTypedArray(), auto) }
+            val rig = script("session/start" to START, *before.map { "plan" to PLAN }.toTypedArray(), "session/wave" to stepped, "plan" to GONE, "session/stop" to "{}") { run(start(), *before.toTypedArray(), autoKey) }
             assertFalse(Phase.ASKING in rig.phases)
             assertEquals(listOf("same", "auto-wave"), rig.service.seen.single { it.call == "session/wave" }.fields.let { listOf(it["step"], it["mode"]) })
             rig.noTouch()
@@ -1050,7 +1327,7 @@ class TurnsTest {
     fun `a plan that the service refuses because the wave changed opens only the next wave`() {
         val rig = script("session/start" to START, "plan" to GONE.replace("plan_gone", "wave_step"), "session/stop" to "{}") {
             run(start(), plan, { v ->
-                for (tap in listOf(Tap.Plan, Tap.Auto(), Tap.Wave(WaveStep(false)))) assertFalse(turns.tap(tap))
+                for (tap in listOf(Tap.Plan, Tap.Auto, Tap.Wave(WaveStep(false)))) assertFalse(turns.tap(tap))
                 Tap.End
             })
         }
@@ -1062,7 +1339,7 @@ class TurnsTest {
         // the next wave: nobody knows the number of the wave now
         assertEquals(Phase.OFF, script("session/start" to START, "session/wave" to "!") { run(start(), next, yes) }.last.phase)
         // the step into auto: it stays off, and the next plan first makes sure of preview
-        val rig = script("session/start" to START, "session/wave" to "!", "session/wave" to WAVE, "plan" to PLAN, "session/stop" to "{}") { run(start(), auto, { v -> assertEquals(Phase.IDLE, v.phase); Tap.Plan }, { v ->
+        val rig = script("session/start" to START, "session/wave" to "!", "session/wave" to WAVE, "plan" to PLAN, "session/stop" to "{}") { run(start(), autoKey, { v -> assertEquals(Phase.IDLE, v.phase); Tap.Plan }, { v ->
             assertEquals(listOf(Phase.ASKING, "Still wave 1? Yes makes a plan", true), listOf(v.phase, v.text, v.look))
             Tap.Yes
         }) }
@@ -1130,6 +1407,10 @@ private val OVER = TURN[5].replace("\"battle_over\": false", "\"battle_over\": t
 private val READ = TURN[5].replace("\"battle_over\": false", "\"battle_over\": false, \"read_defender\": true").answer
 private val WAVE = recorded("auto_text").last { it.call == "session/wave" }.answer
 private val MORE = recorded("marks")[1].answer
+private val CALM = PLAN.replace(Regex("\"warnings\": \\[.*?]"), "\"warnings\": []").also { check(it != PLAN) } // a plan that asks nothing about the enemy icon
+private const val GOES = "\"auto\": {\"may_continue\": true, \"reason\": null}"
+private val STEPPED = WAVE.replace("\"mode\": \"preview\"", "\"mode\": \"auto-wave\"").replace("\"auto\": null", GOES).also { check(GOES in it) } // the step into auto
+private val PLANNED = CALM.replace("\"auto\": null", GOES).also { check(GOES in it) } // a plan in auto
 
 private const val GONE = """{"refused":{"code":"plan_gone","text":"no open move with this plan","cells":[],"again":"new_plan"},"auto":null}"""
 private const val NOT_SENT = """{"wave":"same","sub_wave":"same","settled":true,"why":["nothing was played"],"auto":null}"""

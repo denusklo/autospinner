@@ -251,7 +251,7 @@ class ClientTest {
     // ---- the move: real fingers, NO TOUCH
 
     private var last: Bar? = null
-    private val auto = recorded("auto").filterIndexed { i, _ -> i != 1 } // start, wave step to auto, plan, ticket, confirm, result (again), result (same, auto may continue), plan, ...
+    private val auto = recorded("auto").filterIndexed { i, _ -> i != 1 && i != 2 } // without the first plan and the word about the enemy: start, wave step to auto, plan, ticket, confirm, result (again), result (same, auto may continue), plan, ...
 
     /** A user who taps [first] at "Wave 1", then Go one time if [go], and closes the overlay when the app waits for him again: [last] is that bar. So no test hangs when the app does another thing. */
     private fun user(first: String, go: Boolean, atGo: () -> Unit = {}): Client.(Bar, Drawing?) -> Unit {
@@ -425,7 +425,8 @@ class ClientTest {
         val question = asked.single()
         assertEquals(listOf(Tone.LOOK, "W1 | Look at the game. No rule: I read the enemy text, and it has no rule for this wave (the PC cannot name the icon)"), listOf(question.tone, question.status))
         assertNull("the place of the key that asked is dead in the question", question.enemy)
-        assertEquals(listOf("W2 | Look at the game. The enemy has a rule that the settings do not cover. Read it. Then tap Enemy read.", "Enemy read"), listOf(last!!.status, last!!.enemy!!.label))
+        assertEquals(listOf("W2 | Look at the game. The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", "Enemy read"), listOf(last!!.status, last!!.enemy!!.label))
+        assertTrue("the wave changed: the bar said that the word about the enemy is gone", said.any { it.startsWith("W1 | ${Presenter.UNREAD} The wave has changed") })
         assertTrue(said.toString(), "Wave 1. Enemy read: no rule" in said)
     }
 

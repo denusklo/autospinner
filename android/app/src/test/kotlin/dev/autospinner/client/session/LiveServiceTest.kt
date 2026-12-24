@@ -75,8 +75,8 @@ class LiveServiceTest {
     fun `an auto wave of two moves until the wave changes`() {
         val run = live(listOf("before", "after", "wave2")) { v, plays ->
             when (v.phase) {
-                Phase.IDLE -> if (v.code == null && plays == 0) Tap.Plan else null
-                Phase.READY -> if (plays == 0) Tap.Auto(v.plan!!.enemyIcon) else null
+                Phase.IDLE -> if (v.code != null || plays > 0) null else if (v.text == "Wave 1") Tap.Plan else Tap.Auto // after the answer: "Wave 1. Enemy read: no rule"
+                Phase.READY -> if (plays == 0) Tap.Enemy else null
                 Phase.ASKING -> Tap.Yes
                 else -> null
             }
@@ -84,6 +84,7 @@ class LiveServiceTest {
         assertEquals(2, run.plays)
         assertEquals(Phase.CHANGED, run.last.phase)
         assertTrue(run.views.none { it.code != null })
+        assertTrue("another wave: the word about the enemy is gone", run.last.dropped)
     }
 
     /** Work order 132: the keys of the bar only, on a stage. The service of today refuses auto, hears the word of the user, plays the wave, and asks again in the next one. */
@@ -91,7 +92,7 @@ class LiveServiceTest {
     fun `Enemy read on a stage - refused, no rule, an auto wave of two moves, and the next wave asks again`() {
         val run = live(listOf("before", "after", "wave2")) { v, _ ->
             when (v.phase) {
-                Phase.IDLE -> if (v.read == null) Tap.Auto() else if (v.wave == 1) Tap.Enemy else null
+                Phase.IDLE -> if (v.read == null) Tap.Auto else if (v.wave == 1) Tap.Enemy else null
                 Phase.ASKING -> Tap.Yes
                 Phase.CHANGED -> Tap.Wave(WaveStep(next = true))
                 else -> null

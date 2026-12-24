@@ -4,8 +4,10 @@ import dev.autospinner.client.root.RootHelper
 import dev.autospinner.client.test.Box
 import dev.autospinner.client.test.KeyTap
 import dev.autospinner.client.test.Looks
+import dev.autospinner.client.test.TestLog
 import dev.autospinner.client.test.Touch
 import dev.autospinner.client.test.Whole
+import java.io.File
 
 /**
  * The log line for a tap on the key of the test screen that opened nothing. The settings screen shows ONE reason, the first one. The log needs each sign, also those behind the first "no": what a floating
@@ -40,6 +42,19 @@ object KeyRefused {
         val (width, height) = RootHelper.SCREEN.let { it.width to it.height }
         val all = Box(0, 0, width, height)
         return Looks(false, false, width, height, width, height, density, density, true, all, all, 1f, 1f, "winConfig={ mBounds=Rect(0, 0 - $width, $height) mWindowingMode=fullscreen }")
+    }
+
+    /**
+     * One line more in the log of the test screen. The size rule of [TestLog] counts here too: a file above [TestLog.MOST_BYTES] becomes the one old file first. Else a phone on which the key always
+     * refuses, so that the test screen never opens, would never turn the file. It throws what the file system throws.
+     */
+    fun write(file: File, line: String) {
+        if (file.length() > TestLog.MOST_BYTES) {
+            val old = File(file.path + ".old")
+            old.delete()
+            file.renameTo(old)
+        }
+        file.appendText(line.replace('\n', ' ') + "\n")
     }
 
     private fun place(t: Touch) = "at ${t.rawX},${t.rawY} of the screen, drawn at ${t.drawnX},${t.drawnY}"

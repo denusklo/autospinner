@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         val line = "settings: " + KeyRefused.line(why, Settings.canDrawOverlays(this), OverlayService.running, looks, tap)
         Log.i("autospinner", line)
         try {
-            File(filesDir, TestLog.NAME).appendText("${PhoneClock.now()} $line\n")
+            KeyRefused.write(File(filesDir, TestLog.NAME), "${PhoneClock.now()} $line")
         } catch (_: IOException) {
             // logcat has the line
         }

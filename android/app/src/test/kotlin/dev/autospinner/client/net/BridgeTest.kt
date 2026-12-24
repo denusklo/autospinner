@@ -228,7 +228,7 @@ class BridgeTest {
         assertEquals(listOf("combo_floor:5" to mapOf("--total-combos" to "5+"), null, "combo_floor:5" to mapOf("--total-combos" to "5+")), said("enemy_offer"))
         assertEquals(List(2) { "time_cut+combo_floor:6@side" to mapOf("--total-combos" to "6+") }, said("enemy_stop_icon"))
         assertEquals("the arena: no label, the text must be read", listOf(null to emptyMap<String, String>(), null, null to emptyMap(), null), said("enemy_text"))
-        assertEquals("a refusal for another reason asks nothing", listOf(null, null), said("auto_text").takeLast(2))
+        assertEquals("a refusal for another reason asks nothing, and the plan after the step back to preview asks again", listOf(null, unnamed), said("auto_text").takeLast(2))
     }
 
     @Test

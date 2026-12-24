@@ -71,10 +71,13 @@ sealed class Tap(val button: Button) {
     class Go(val plan: String) : Tap(Button.GO)
     class Replan(val plan: String) : Tap(Button.REPLAN)
 
-    /** Starts auto for this wave. In [Phase.UNSURE], or when the mode of the service is not known, it asks "Still wave N?" first, and [Yes] starts it. [iconRead]: the label of the enemy icon, when the user has read it. */
-    class Auto(val iconRead: String? = null) : Tap(Button.AUTO)
+    /**
+     * Starts auto for this wave. In [Phase.UNSURE], or when the mode of the service is not known, it asks "Still wave N?" first, and [Yes] starts it. It carries nothing: this tap is the word of the user
+     * for the wave, never for the enemy. What he read about the enemy he says with [Enemy].
+     */
+    object Auto : Tap(Button.AUTO)
 
-    /** Asks for a wave step; [Yes] does it. Only a real tap of the user on the question may send [Yes]. */
+    /** Asks for a wave step; [Yes] does it. Only a real tap of the user on the question may send [Yes]. A step that names an icon (`iconRead`) is dropped: [Enemy] is the one way to say "no rule". */
     class Wave(val step: dev.autospinner.client.net.WaveStep) : Tap(Button.WAVE)
 
     /**
@@ -137,10 +140,11 @@ enum class Phase(val buttons: Set<Button>) {
 /**
  * What the overlay shows. [look]: the user must look at the game before the next tap. [cells]: the cells that a refusal names. [read]: the one answer about the enemy of this wave that the app can give to
  * the service: in [Phase.IDLE] and [Phase.READY] the key "Enemy read" asks for it, and in [Phase.ASKING] it is what [Tap.Yes] says. Null: the service asks nothing, or no answer of the app fits.
+ * [dropped]: with this view the "no rule" of the user does not count any more, because the enemy may be another one or in another phase. The app does not say it again; the service asks again.
  */
 class View(
     val phase: Phase, val text: String, val code: String?, val cells: List<Cell>, val look: Boolean, val wave: Int, val auto: Boolean, val plan: Plan?,
-    val read: dev.autospinner.client.net.WaveStep? = null,
+    val read: dev.autospinner.client.net.WaveStep? = null, val dropped: Boolean = false,
 ) {
     /** The path to draw, in [Phase.READY] only. */
     val path: List<Cell>? get() = if (phase == Phase.READY) plan?.path else null

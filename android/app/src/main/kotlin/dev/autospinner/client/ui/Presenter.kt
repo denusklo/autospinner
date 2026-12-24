@@ -50,11 +50,14 @@ class Presenter(private val clock: Clock) {
         var text = when {
             v.phase == Phase.STARTING -> "Starting. Allow root when the phone asks"
             short != null && v.phase == Phase.READY -> "$short ${v.plan!!.combos} combos, first ${v.plan.firstCombos}"
+            // The short text of `enemy_rule` says "has a rule" also when the PC only cannot name the icon. Then the answer of the app is "No rule", and the bar must not say the opposite.
+            v.code == "enemy_rule" && v.read?.iconRead != null -> "$UNNAMED $THEN_TAP"
             v.code in ENEMY -> "$short ${if (v.read == null) BY_HAND else THEN_TAP}"
             short != null -> short
             v.code != null -> "${v.text} [${v.code}]"
             else -> v.text
         }
+        if (v.dropped) text = "$UNREAD $text" // in front: the end of a long text can be cut
         if (v.look && !text.contains("look at the game", ignoreCase = true)) text = "Look at the game. $text"
         if (v.look && doubt != null) text += " (touch: $doubt)"
         val time = planMs?.takeIf { v.phase == Phase.READY || v.phase == Phase.CHECKING }?.let { " | %d.%d s".format(it / 1000, it % 1000 / 100) }.orEmpty()
@@ -71,7 +74,7 @@ class Presenter(private val clock: Clock) {
             // In the question about the enemy they have other names, so that nobody answers it as one of the usual questions.
             if (asking) key(v.read?.word ?: "Yes", Tap.Yes) else key("Go", v.path?.let { Tap.Go(v.plan!!.id) }),
             if (asking) key(if (v.read == null) "No" else "Back", Tap.No) else key("Re-plan", v.path?.let { Tap.Replan(v.plan!!.id) }),
-            key("Auto", Tap.Auto()),
+            key("Auto", Tap.Auto),
             key("Next wave", Tap.Wave(WaveStep(next = true))),
             key("Stop", Tap.Stop),
         )
@@ -82,6 +85,10 @@ class Presenter(private val clock: Clock) {
         private val ENEMY = setOf("enemy_rule", "read_defender")
         const val THEN_TAP = "Then tap Enemy read."
         const val BY_HAND = "No answer of the app fits: play this wave by hand."
+        const val UNNAMED = "The PC cannot name the enemy icon. Read the enemy text."
+
+        /** [View.dropped]: the "no rule" of the user does not count any more. The next Auto asks again. */
+        const val UNREAD = "Enemy read is gone: read the enemy again."
 
         /** The service takes the speed only with a new session, and a new session counts from wave 1. So the switch is free only while there is no session; in a session the key shows the speed. */
         fun speedFree(v: View) = v.phase == Phase.OFF

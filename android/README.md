@@ -282,7 +282,7 @@ A finger that was on the game before the move began and stays there makes no new
 
 ### Enemy read: the PC does not know what the enemy wants
 
-The PC reads the skill icon of the enemy. The examples of this reader come from the arena, so on a stage it can almost never name the icon (460 of 473 recorded planning pictures). Then Auto does not start. The bar says "The enemy has a rule that the settings do not cover. Read it. Then tap Enemy read." In the arena, Plan does not start either before the user has read each new enemy.
+The PC reads the skill icon of the enemy. The examples of this reader come from the arena, so on a stage it can almost never name the icon (460 of 473 recorded planning pictures). Then Auto does not start. The bar says "The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read." (For an icon that the PC names: "The enemy has a rule that the settings do not cover. Read it. ...") In the arena, Plan does not start either before the user has read each new enemy.
 
 1. In the game: hold the finger on the enemy, read its text, close the dialog.
 2. Tap **Enemy read**. The bar is brown and has one question. The first key gives the answer that the question has in words. **Back** says nothing.
@@ -296,8 +296,12 @@ The PC reads the skill icon of the enemy. The examples of this reader come from 
 | sees a new enemy in the arena | No rule | the read of the arena, with a new picture. With the dialog open: "The read did not count" |
 
 - **The enemy has a rule, and the key says "No rule": tap Back and play this wave by hand.** The app cannot type a rule or the name of an enemy.
-- The answer is for this wave. After Next wave, and after a result that nobody knows, the PC asks again.
-- **You ended a wave with your own hand: tap Next wave before you do anything else.** If you do not, the answer for the old enemy counts for the new one.
+- **"No rule" is for ONE enemy and for ONE of its HP bars.** The next bar of the same enemy can have another skill. The app drops your "no rule" at each sign that the enemy may be another one or has another bar. The bar then says **"Enemy read is gone: read the enemy again."** Read the enemy text again. The next Auto does not play: the PC asks again, and Enemy read is back.
+  - It is gone after: a move after which the HP bar ended, or was full before and after; "The enemy may be another one"; "The enemy HP bar cannot be read"; each stop of auto after a move; a touch that is not sure; a brown "Still wave N?"; "The board changed"; a rune that the PC does not know, or another mark of an enemy skill; "No path meets the rules"; a skill that waits for your choice; a lost connection; Next wave.
+  - It stays after a stop that says nothing about the enemy: Stop, "The picture was too old", "Too slow", "Nothing was played" (NO TOUCH), "The search took too long". The next tap on Auto then says the same "no rule" to the PC again, because the PC forgets it at each start of auto. The tap on Auto itself never makes a "no rule".
+  - The list for each text of the PC, with the reason: `app/src/main/kotlin/dev/autospinner/client/session/STATES.md`.
+- A rule that you took with **Use rule** stays until Next wave. It is one more rule for each path.
+- **You played with your own hand (a move, or a skill): the app does not see it.** The enemy is another one now: tap Next wave before you do anything else. The same enemy has another HP bar now: Close overlay, then Start overlay. If you do not, the answer for the old enemy or the old bar counts for the new one.
 - You tapped a wrong answer: Close overlay, then Start overlay. The new session does not have it.
 - The arena, after "No rule": the PC does not compare the icon any more, so the app does. When the PC names the icon, preview asks "does the path obey its rule?", and auto stops with `[icon_rule]` before the touch.
 
@@ -315,7 +319,7 @@ The root helper has its own steps ("The first phone test of the helper", work or
    cd android && ./gradlew --offline clean assembleDebug && cd ..
    ls -l android/app/build/outputs/apk/debug/app-debug.apk
    ```
-   `git status` prints nothing, the check passes, and the file has the time of now and more than 400 KB (work order 132: 424 KB). Else: stop.
+   `git status` prints nothing, the check passes, and the file has the time of now and more than 400 KB (work order 132 round 2: 426 KB). Else: stop.
 2. Install `app-debug.apk` only (the repository check also builds `recorder-debug.apk`: never install it). `pm list packages | grep autospinner` shows `dev.autospinner.client` and nothing else.
 3. `sha256sum /data/local/tmp/maatouch` (read-only): it starts with `4ea8590cd0349ce9`. If not: stop.
 4. "Pointer location" in the developer options is OFF. It draws into the captures. Only part B has it on.
@@ -339,9 +343,9 @@ Step 1, no touch:
 Step 2, preview only, 3 boards:
 1. Plan: compare the path and the board by eye. Re-plan gives another path. Stop during a plan.
 2. Go: nothing moves. The bar says "Nothing was played: the switch on the settings screen is on [not_sent]", and the log of the PC has `not_sent`. All steps before the touch were done: write down the times of the picture.
-3. Auto, on an enemy without a skill: nothing moves. The bar says "The enemy has a rule that the settings do not cover. Read it. Then tap Enemy read.", and the last key is Enemy read. "The enemy HP bar cannot be read. Auto has stopped.": tap Auto again.
+3. Auto, on an enemy without a skill: nothing moves. The bar says "The PC cannot name the enemy icon. Read the enemy text. Then tap Enemy read.", and the last key is Enemy read. "The enemy HP bar cannot be read. Auto has stopped.": tap Auto again.
 4. Hold the finger on the enemy, read its text, close the dialog. Tap Enemy read: the bar is brown, and the keys are No rule and Back. Tap Back, then Enemy read again, then No rule: nothing moves, and the bar says "Wave 1. Enemy read: no rule".
-5. Auto: one turn, "Nothing was played: ..." as in 2, and auto is off. Auto again: the PC does not ask about the enemy any more. ("The enemy may be another one": the PC did not read the HP bar in the same way on two pictures. Tap Auto again.)
+5. Auto: one turn, "Nothing was played: ..." as in 2, and auto is off. Auto again: the PC does not ask about the enemy any more ("Nothing was played" says nothing about the enemy, so the app says your "no rule" again). "The enemy may be another one" or "The enemy HP bar cannot be read" (the PC did not read the HP bar in the same way on two pictures): the bar also says "Enemy read is gone: read the enemy again." Then: look at the enemy, Auto (the PC asks again), Enemy read, No rule, Auto.
 6. Next wave with Yes, then Auto: the bar says "W2", and the PC asks about the enemy again.
 7. Next wave with No. The key Fast/Full only shows the speed here.
 - Stop when a path does not fit the board, when anything moves, or when auto starts a turn on a wave without your answer.
@@ -459,11 +463,11 @@ Step 4, one move with Go, nobody touches the screen:
 Step 5, five moves with Go, then one wave with Auto:
 1. Each board against its plan. Stop at the first difference.
 2. Tap Stop only while the bar is on the screen. A tap on its place while it is away lands on the game and cancels the move.
-3. **For Auto the HP bar of the enemy must fall with each move.** The base enemy of the free stage has 9,000,000,000,000,000,000 HP. Its bar stays at 100 %, and auto stops after each turn: "an enemy HP bar was full before and after the move". In the editor give it 10,000,000,000,000 HP, attack 1 and no skill (one move of team 1-29 did 0.24 to 3.1 x 10^12 on 2026-12-18). Then Close overlay and Start overlay.
+3. **For Auto the HP bar of the enemy must fall with each move, and below 95 % with the first one.** The PC takes a bar at 95 % or more as full. The base enemy of the free stage has 9,000,000,000,000,000,000 HP. Its bar stays at 100 %, and auto stops after each turn: "an enemy HP bar was full before and after the move". In the editor give it 10,000,000,000,000 HP, attack 1 and no skill (one move of team 1-29 did 0.24 to 3.1 x 10^12 on 2026-12-18). Then Close overlay and Start overlay. The weakest of these moves takes only 2.4 % of that bar: after such a first move auto stops one or two times more with the same text. This is no fault. Each of these stops also takes your "no rule" away (step 5).
 4. Auto, Enemy read, No rule, Auto, as in steps A2.3 to A2.5. The first turn starts after the second Auto, never before it.
-5. Auto plays turn after turn. It ends at the wave change, at the end of the battle and at each doubt. A stop with a text is no fault. Look at the game, then tap Auto again. Expect some: on 13 recorded turns of this stage auto stopped 6 times before the touch, each time because the PC did not read an HP bar. The PC can also take the key 離開預覽 of this stage for a dialog: "the screen is no battle screen (dialog)".
+5. Auto plays turn after turn. It ends at the wave change, at the end of the battle and at each doubt. A stop with a text is no fault. **After each stop look at the enemy first.** Another enemy is on the screen: tap Next wave, not Auto. The same enemy: tap Auto again. When the bar says "Enemy read is gone: read the enemy again." (after each stop that has to do with the enemy, its HP bar or the move), read the enemy text again; Auto then does not play, the PC asks again: Enemy read, No rule, Auto. Expect some stops: on 13 recorded turns of this stage auto stopped 6 times before the touch, each time because the PC did not read an HP bar. The PC can also take the key 離開預覽 of this stage for a dialog: "the screen is no battle screen (dialog)".
 6. After "Still wave N?" with Yes the PC asks about the enemy again. This is right.
-- Stop when auto goes on after the wave has changed, or when it starts a wave without your answer about the enemy.
+- Stop when auto goes on after the wave has changed, when it starts a wave without your answer about the enemy, or when it plays a turn after "Enemy read is gone" without a new answer.
 
 At the end of part C: Close overlay, and switch NO TOUCH on again. The box stays as you leave it, also after a restart of the phone.
 

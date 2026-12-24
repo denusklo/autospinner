@@ -3,6 +3,7 @@ package dev.autospinner.client.ui
 import dev.autospinner.client.test.Box
 import dev.autospinner.client.test.KeyTap
 import dev.autospinner.client.test.Looks
+import dev.autospinner.client.test.TestLog
 import dev.autospinner.client.test.Touch
 import dev.autospinner.client.test.Ways
 import dev.autospinner.client.test.Whole
@@ -22,6 +23,26 @@ class KeyRefusedTest {
     private val split = whole.copy(multiWindow = true, decor = Box(587, 2404, 1667, 4744), visible = Box(587, 2470, 1667, 4612))
     private fun tap(rawX: Float, rawY: Float, x: Float, y: Float) = Touch(rawX, rawY, x, y).let { KeyTap(it, it) }
     private val good = tap(540f, 2000f, 540f, 2000f)
+
+    @Test
+    fun `the line goes into the log of the test screen with its size rule - a file that is too large becomes the one old file first`() {
+        // review 132, Low: the settings screen wrote beside the rule, so a phone on which the key always refuses never turned the file
+        val folder = File("build/tmp/key-refused-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val file = File(folder, TestLog.NAME)
+            KeyRefused.write(file, "1 settings: a")
+            KeyRefused.write(file, "2 settings: two\nlines")
+            assertEquals(listOf("1 settings: a", "2 settings: two lines"), file.readLines())
+            assertFalse(File(file.path + ".old").exists())
+            file.writeBytes(ByteArray(TestLog.MOST_BYTES.toInt() + 1) { 'x'.code.toByte() })
+            File(file.path + ".old").writeText("older")
+            KeyRefused.write(file, "3 settings: c")
+            assertEquals(TestLog.MOST_BYTES + 1, File(file.path + ".old").length())
+            assertEquals(listOf("3 settings: c"), file.readLines())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
 
     @Test
     fun `each sign that says no is in the line, not only the first one`() {
@@ -67,7 +88,7 @@ class KeyRefusedTest {
         assertEquals("each way out but the start", Regex("return ").findAll(open).count(), Regex("return refused\\(").findAll(open).count())
         assertEquals(2, Regex("return refused\\(").findAll(open).count())
         val refused = main.substringAfter("    private fun refused(why: String, tap: KeyTap?) {\n").substringBefore("\n    }\n")
-        for (part in listOf("said.text = why", "WindowReader.looks(this)", "KeyRefused.line(why, Settings.canDrawOverlays(this), OverlayService.running, looks, tap)", "File(filesDir, TestLog.NAME).appendText(")) assertTrue(part, part in refused)
+        for (part in listOf("said.text = why", "WindowReader.looks(this)", "KeyRefused.line(why, Settings.canDrawOverlays(this), OverlayService.running, looks, tap)", "KeyRefused.write(File(filesDir, TestLog.NAME), ")) assertTrue(part, part in refused)
         assertFalse(Regex("startActivity|invite|startForegroundService").containsMatchIn(refused))
     }
 }

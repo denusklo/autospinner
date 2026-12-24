@@ -89,8 +89,11 @@ class Talk:
         return self.result(plan, after, fixtures.again(after), **more)
 
     def auto(self, flags=None):
+        """Into auto-wave as the app does it (order 132 round 2): `no rule` for the icon is a step of its own (Enemy read), and the step of Auto says it again, because the service takes `icon_read`
+        from each step alone."""
         self.start(flags=flags or {})
         icon = self.plan(raw(filled(80)))['enemy_icon']
+        self.step('same', icon_read=icon)
         self.step('same', 'auto-wave', icon_read=icon)
         return icon
 
@@ -130,13 +133,13 @@ def auto_end(after):
 
 def auto_text(t):
     """The pictures say `same`; the text reading beside the next plan says stop."""
-    icon = t.auto()
+    t.auto()
     plan = t.plan(raw(filled(80)))
     fixtures.Http.screen = dict(hp=(300, 1000))
     said = t.move(plan, raw(filled(80)), raw(filled(60), other()))
     assert t.plan(frame=said['frame_ids'][-1])['refused']['code'] == 'auto_stopped'
     fixtures.Http.screen = {}
-    t.step('same', icon_read=icon)   # Plan after auto-wave: the step back to preview
+    t.step('same')   # Plan after auto-wave: the step back to preview. The reason of `auto_stopped` is a free text, so the app does not say `no rule` again
     assert 'plan' in t.plan(raw(filled(60), other()))
     t.say('session/stop')
 
@@ -294,6 +297,41 @@ def enemy_text_icon(t):
     t.say('session/stop')
 
 
+def enemy_bar(before, after, sub):
+    """Order 132 round 2: `no rule` is the word about ONE HP bar of the enemy. A move after which the bar is SUB (`ended`: the next bar; `unknown`: full before and after) ends auto. The next step into
+    auto-wave does not say the word again, and the service asks again."""
+    def scene(t):
+        t.auto()
+        said = t.move(t.plan(raw(filled(before))), raw(filled(before)), raw(filled(after), other()))
+        assert (said['wave'], said['sub_wave'], said['auto']['may_continue']) == ('same', sub, False), said
+        t.step('same', 'auto-wave')
+        assert t.plan(raw(filled(after), other()))['refused']['code'] == 'enemy_rule'
+        t.say('session/stop')
+    return scene
+
+
+def enemy_not_same(t):
+    """Order 132 round 2: the HP bar is higher on the live picture of a confirm than on the planning picture, and no move was played (`wave_not_same`: the enemy may be another one). The word is gone: the next step into auto-wave does
+    not say it, the service asks again, the user reads again, and then auto plays."""
+    t.auto()
+    assert t.confirm(t.plan(raw(filled(60))), raw(filled(80)))['refused']['code'] == 'wave_not_same'   # the bar rose without a move
+    t.step('same', 'auto-wave')
+    assert t.plan(raw(filled(80)))['refused']['code'] == 'enemy_rule'
+    t.step('same', icon_read='unknown')
+    t.step('same', 'auto-wave', icon_read='unknown')
+    assert t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
+def enemy_kept(t):
+    """Order 132 round 2: a refusal that says nothing about the enemy (the live picture was too old). The word still counts: the next step into auto-wave says it again, and the service plans."""
+    t.auto()
+    assert t.confirm(t.plan(raw(filled(80))), raw(filled(80)), late=3.0)['refused']['code'] == 'capture_too_old'
+    t.step('same', 'auto-wave', icon_read='unknown')
+    assert t.move(t.plan(raw(filled(80))), raw(filled(80)), frame(other(), **NEW_WAVE))['wave'] == 'changed'
+    t.say('session/stop')
+
+
 def rejected(t):
     """A flag that the service does not know (400), and a session that another start has ended."""
     t.start(flags={'--dry': ''})
@@ -310,7 +348,8 @@ def rejected(t):
 SCENES = dict(preview=preview, auto=auto, auto_bar_ended=auto_end(lambda: raw(filled(99), other())), auto_bar_unreadable=auto_end(lambda: frame(other(), bars=None)),
               auto_board_same=auto_end(lambda: raw(filled(60))), auto_text=auto_text, auto_refused=auto_refused, board_changed=board_changed, too_old=too_old, not_sent=not_sent, uncertain=uncertain,
               full_bar=full_bar, no_alternative=no_alternative, marks=marks, arena=arena, rejected=rejected,
-              enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon)
+              enemy_read=enemy_read, enemy_offer=enemy_offer, enemy_stop_icon=enemy_stop_icon, enemy_text=enemy_text, enemy_text_icon=enemy_text_icon,
+              enemy_bar_ended=enemy_bar(80, 99, 'ended'), enemy_bar_unknown=enemy_bar(100, 100, 'unknown'), enemy_not_same=enemy_not_same, enemy_kept=enemy_kept)
 
 
 def live(folder):

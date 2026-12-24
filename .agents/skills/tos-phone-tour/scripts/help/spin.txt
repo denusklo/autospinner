@@ -5,7 +5,7 @@ Usage: spin.sh RUN_DIR NAME [--dry] [--no-final] [--first-combos N|N+|max] [--fi
        [--total-combos N+|max] [--combo-policy auto|off]
        [--first-wave-no X] [--first-wave-have X] [--clear-all X] [--start c,r] [--end c,r] [--beam N] [--max-path N]
        [--shock-bases X] [--move-time-ms N] [--stop-rows R,R] [--stop-cell C,R+C,R] [--no-end-cell C,R+C,R] [--first-wave-have-enhanced X] [--enhanced-cell C,R+C,R]
-       [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R]
+       [--shield-rule clear_all|keep_one|keep:N|clear_none] [--dissolve-later C,R+C,R] [--sticky]
        [--arena] [--defender NAME|unlisted] [--use-team-ignores] [--team ID]
 Plays ONE approved ordinary turn: saves NAME.ref.raw, runs the dry solver on it, then sends the route once through
 the guarded executor (drag.py). --dry stops before touch. Requires TOS_SERIAL. Exit 3 = uncertain: never repeat the
@@ -96,8 +96,8 @@ ARENA DEFENDER LIST (work order 90)
 -----------------------------------
 `--defender NAME` (a name or key of `defender_list.py list`, or `unlisted`) says which defender the operator READ for this move (long-press the enemy). The entry of the arena defender list
 (`plans/arena/defenders.json`, validated by `defender_list.py`) is printed as the next instruction: the rule text as read, the icon, what the move must do with team 1-28 (flags), what the team
-ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. An entry with the route `stop` or `hand` (黑嘉嘉: the look of the runes is false;
-sticky cells) stops spin.sh before the capture. A name that no entry has is refused (exit 1), and so is an option with a control character (a line feed would forge a line of the log). An arena battle without a name prints, above the STATUS line, the rule entries that the icon of the frame after the
+ignores (with the profile key and the evidence), the hand-off cases and the lessons. The name never adds a flag. An entry with the route `stop` (黑嘉嘉: the look of the runes is false)
+stops spin.sh before the capture. So does the sticky entry (夸父; route `tool+hand`, flag `--sticky`) by its name alone; `--defender NAME --sticky` plays the move (work order 127 round 2). A name that no entry has is refused (exit 1), and so is an option with a control character (a line feed would forge a line of the log). An arena battle without a name prints, above the STATUS line, the rule entries that the icon of the frame after the
 move points to, or `READ_DEFENDER` when the icon is unknown or none of the list: read the text, then name the defender. The STATUS line is always the last line. `defender_list.py show NAME` prints one entry.
 
 OUTLINE OF A SHAPE SHIELD THAT THE TEAM IGNORES (work order 90)
@@ -175,3 +175,28 @@ The stop `plan_shocked_cell:C,R` stays as the second guard: a route that touches
 Replay-proven (the labelled boards), NOT proven on the phone.
 The gate then needs the SAME series to prove the cells again and compares it with the board (PreTouch); a dry run compares it too (`shocked_series_other_board`). Read a series by hand first:
 `python shock_colour.py --look F1 F2 ...`.
+
+CELLS THE ROUTE KEEPS OUT OF, AND THE GATE DECISIONS OF 2026-12-22 (work order 127; replay-proven only, NOT proven on the phone)
+-----------------------------------------------------------------------------------------------------------------------------
+- **Sticky cells (`--sticky`).** A sticky rune has a glow haze; a touch on it stops the move. The picture gives the CELLS, not the kind: a shocked rune in its white phase has the same haze. So say
+  `--sticky` when the enemy text of the wave says sticky positions (arena: 逐日旅程 夸父). The tool then reads the hazy cells from every capture, plays each as the colour of its gem RING (Water, Light,
+  Dark; Heart only with a confident symbol; a sticky Fire or Wood rune was never recorded) and passes `--stop-cell` and `--no-end-cell`: the route never starts on, passes or ends on one. The rune may
+  still dissolve in a group. Without `--sticky` the cells are played only when each is close to a sticky example that the user answered (the plain-rune look of 2026-12-09). Stops, all before the solver:
+  `sticky_look_unnamed:C,R` (a haze of a kind that the picture cannot name: read the enemy text; ONLY when it says sticky positions `--sticky`, `--dissolve-later` for 電擊, and any other glow, a dragon
+  glow or a skill effect, is the old stop for an unknown special cell: HAND), `sticky_answer_missing`, `sticky_looks_shocked`, `sticky_too_many` (more
+  than 6), `sticky_colour_unreadable`, `sticky_under_mark`, `sticky_with_shocked`, `outline_with_sticky_rune`; after the solver `plan_sticky_cell:C,R`. Before the touch the same picture test runs on
+  the fresh capture (the cells still hazy and no other, none shocked, the ring colours unchanged). The handling of sticky is always "do not touch" (owner decision of 2026-12-22): a stored answer that
+  calls a rune sticky with the handling normal never opens the cell as a normal rune. `--sticky` does not go with `--dissolve-later` or `--shocked-series`. A beam over a row (shot cells) is not
+  planned by this rule: name the rows with `--stop-rows` as before.
+  Round 2: `--sticky` is typed for THIS move: a capture without any hazy cell stops with `sticky_declared_not_seen` (no move: a sticky rune that a capture shows without its haze would be played as a
+  plain rune). The NUMBER of cells is not compared with the enemy text: compare the `STICKY C,R` lines with it yourself (夸父: 2).
+- **No-entry sign (消水禁咒).** The colour under the sign goes to the solver as "never dissolves" (`--no-solvable=X` and the cells as that colour) only when (1) the user answered the state no_solvable
+  for THAT colour with the handling "may be moved, does not dissolve" (the stored answer names Water; else `no_solvable_answer_missing:C,R`), and (2) every rune of the colour carries the sign (else
+  `no_entry_sign_on_some_runes_only`). One rune of the colour may show the sign in its brighter phase (the note line names it). The gate wants `NO_SOLVABLE=` and `NO_SOLVABLE_RESULT=X:0 ok` in the plan.
+- **Locked runes.** A plan never clears a locked rune: the tool plans with `--avoid-clear-penalty=99` and stops with `plan_handoff:locked_runes_cleared:N` when the plan still clears one; the gate
+  refuses the same plan. A board that cannot be played without clearing one is a hand-off. The route of an arena wave has no `max-path` (`plans/arena.json` has had none since work order 70): its cap is
+  the move time with the touch profile (`route_limit.max_moves`), then the route limit of the team profile (team 1-28: 32 cells), then a typed `--max-moves` (owner decision 3 named a `max-path 16`
+  that no longer exists; nothing was changed).
+- **A glass rune under GO or END** keeps its shield mark in the plan (`SHIELD_CELLS` lists the mark cell, so `--shield-rule` counts it). The shield reader and the mark reader must name one colour,
+  else `shield_colour_differs_under_mark:C,R`.
+- spin.sh now reads the no-entry sign and the lock glow on a board WITHOUT a GO tag too (before, only turn.py passed them to the solver and spin.sh stopped on the reader label `Fire#`).

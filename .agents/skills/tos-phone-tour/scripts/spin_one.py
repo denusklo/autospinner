@@ -73,15 +73,22 @@ def take_arena(flags):
     return rest, dict(defender=names[0] if names else None, arena='--arena' in flags or bool(names), use_ignores='--use-team-ignores' in flags)
 
 
-def named_defender(name):
+def take_sticky(flags):
+    """Work order 127 (issue #3): `--sticky` taken out of FLAGS (it is no solver flag): the operator read in the enemy text that the wave has STICKY positions. Returns (rest, True | False)."""
+    return [s for s in flags if s != '--sticky'], '--sticky' in flags
+
+
+def named_defender(name, typed=()):
     """Work order 90: the entry of the defender list for the NAME the operator typed (printed as the next instruction). A name that no entry has is a ValueError
-    (before any device access); an entry with the route `stop` or `hand` stops the tool (turn.Stop) with its reason. Returns the entry, or None for `unlisted`."""
+    (before any device access); an entry with the route `stop` or `hand` stops the tool (turn.Stop) with its reason. Work order 127 round 2: so does an entry that lists an option of the
+    tools (the sticky defender: `--sticky`) that is not in TYPED, the options of this move. Returns the entry, or None for `unlisted`."""
     import defender_list
     lines, entry, _ = defender_list.next_lines(None, name)
     for text in lines:
         print(text, flush=True)
-    if defender_list.stops(entry):
-        raise turn.Stop(f'plan_handoff:defender_list:{entry["key"]}: the route of this defender is `{entry["move"]["route"]}`: ' + '; '.join(h['why'] for h in entry['hand_off']))
+    stop = defender_list.stop_text(entry, typed)
+    if stop:
+        raise turn.Stop(stop)
     return entry
 
 
@@ -94,9 +101,13 @@ def start_end_marks(frame, options, adb, start_end_named=False):
     if marks.find_go(frame) is None:
         if start_end_named:   # work order 108: the operator named the defender 起結有序 (its text demands start on GO and end on END) and no capture shows a GO tag: never planned as an ordinary board
             raise turn.Stop('start_end_marks_not_seen: the defender text is 起結有序 (start on GO, end on END) but the board shows no GO tag; look at the frame (a dialog, an effect) and capture again, or HAND')
-        if any(o.startswith(('--start=', '--end=')) for o in options):
-            return dict(options=options, exempt={}, marked=None)   # typed marks on a board that shows none: the solver decides (as before)
-        return dict(options=options, exempt={}, marked=None)
+        if not (marks.find_noentry(frame) or marks.find_locked(frame)):
+            return dict(options=options, exempt={}, marked=None)   # no mark; typed --start / --end on a board that shows none: the solver decides (as before)
+        # Work order 127 (issue #6): a no-entry sign (消水禁咒) or a lock glow without a GO tag: spin.sh passes the marks to the solver as turn.py does (turn.mark_info: --no-solvable for the colour under
+        # the sign, only with the user's answer for that colour and only when every rune of the colour carries the sign; --avoid-clear for locked runes). Before, only GO and END boards did.
+        marked = turn.mark_info(frame, [o for o in options if not (o.startswith('--combo-policy=') and marks.find_locked(frame))])
+        flags = [f for f in marked['flags'] if not f.startswith('--mark-cells=')]
+        return dict(options=turn.locked_flags(options, marked) + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
     typed = {o.partition('=')[0]: o.partition('=')[2] for o in options if o.startswith(('--start=', '--end='))}
     rest = [o for o in options if o not in [f'{k}={v}' for k, v in typed.items()]]
     marked = turn.mark_info(frame, rest, more=lambda: turn.more_frames(adb))
@@ -107,7 +118,7 @@ def start_end_marks(frame, options, adb, start_end_named=False):
         if key in typed and typed[key] != want:
             raise turn.Stop(f'typed_{key[2:]}_differs_from_the_mark:{typed[key]} typed, {want} on the screen')
     flags = [f for f in marked['flags'] if not f.startswith('--mark-cells=')]
-    return dict(options=rest + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
+    return dict(options=turn.locked_flags(rest, marked) + flags, exempt={c: n for c, n in marked['exempt'].items()}, marked=marked)
 
 
 def outline_decision(team, arena, frame):
@@ -342,11 +353,12 @@ def capture_gate(folder, arena, frame):
 
 
 def run(folder, name, flags):
-    """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move."""
+    """Plan and send ONE move (see _run). Work order 90: the outline scope of special_cells ends with the move (work order 127: the declared sticky cells too)."""
     try:
         return _run(folder, name, flags)
     finally:
         special_cells.OUTLINE_IGNORED = None
+        special_cells.STICKY_DECLARED = None
 
 
 def _run(folder, name, flags):
@@ -354,7 +366,10 @@ def _run(folder, name, flags):
         raise ValueError('Expected a run directory and a simple spin name.')
     flags, arena = take_arena(flags)   # work order 90: before any device access
     flags, series_paths = take_shocked_series(flags)   # work order 101: before any device access
-    entry = named_defender(arena['defender']) if arena['defender'] else None
+    flags, sticky_declared = take_sticky(flags)   # work order 127: before any device access
+    if sticky_declared and (series_paths or any(s.startswith('--dissolve-later=') for s in flags)):
+        raise ValueError('--sticky and --dissolve-later / --shocked-series are two kinds of stop cells: no board with both was recorded. Use one.')
+    entry = named_defender(arena['defender'], ('--sticky',) if sticky_declared else ()) if arena['defender'] else None
     read_pending(folder, arena)
     flags, team, team_cap, team_line = apply_team(flags)   # work order 87: before any device access
     drag.touch_profile.selected()  # Refuse an invalid profile before device access.
@@ -397,16 +412,32 @@ def _run(folder, name, flags):
             outline_series_check(outline, shocked)
             shocked_mark_conflicts(shocked, {**enhanced, **frozen, **shielded, **route_marked['exempt']})
             series_on_this_board(frame, series, shocked)
+        # Work order 127 (issue #3): sticky cells (the glow haze; --sticky from the enemy text, or a look that the user answered): each plays as the colour of its gem ring and the route never enters it
+        sticky, sticky_lines = turn.sticky_marks(frame, sticky_declared, skip=shocked, must=True)   # round 2: --sticky is typed for this one move: a capture without a hazy cell stops (sticky_declared_not_seen)
+        if sticky:
+            if shocked:
+                raise turn.Stop('sticky_with_shocked: sticky cells (' + _cells_text(sticky) + ') and shocked cells on one board: no such board was recorded. HAND')
+            if outline:
+                raise turn.Stop('outline_with_sticky_rune: sticky cells (' + _cells_text(sticky) + ') on a board with an outline: the outline must be the ONLY special thing; the commander plays this wave')
+            both = sorted(set(sticky) & set({**enhanced, **frozen, **shielded, **route_marked['exempt']}), key=lambda c: (c[1], c[0]))
+            if both:
+                raise turn.Stop('sticky_under_mark: ' + _cells_text(both) + ' is also read as a marked rune (shield, enhanced, frozen, GO/END): a sticky rune under another mark is not covered by any evidence. HAND')
+            options = turn.sticky_flags(options, sticky)
+            special_cells.STICKY_DECLARED = dict(sticky)   # the gate of the send (PreTouch._sticky) judges exactly these cells on every capture; run() clears it
+        shock_lines = shock_lines + sticky_lines
         for line in shock_lines:
             print(line, flush=True)
         info, info_lines, info_kinds = turn.info_marks(frame)   # work order 77: partly iced runes and runes inside position brackets play as their colour (the user's answers are needed)
         if series:
             shocked_mark_conflicts(shocked, info)   # review 101: a cell that the series names keeps no mark of another reader
+        if set(sticky) & set(info):
+            raise turn.Stop('sticky_under_mark: ' + _cells_text(set(sticky) & set(info)) + ' is also an iced rune or inside position brackets: not covered by any evidence. HAND')
+        under_marks = turn.shield_under_marks(shielded, route_marked['exempt'])   # work order 127 (issue #79): a glass rune under GO or END keeps its shield mark (`g@`): the plan then lists it in SHIELD_CELLS
         with (folder/'actions.log').open('a', encoding='utf-8') as note:
             for line in enhanced_lines + frozen_lines + shield_lines + shock_lines + ['NOTE ' + n for n in info_lines]:
                 print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=note)
         cmd = ['node', str(turn.PHONE/'autospin.js'), '--spin-frame', '--dry', '--raw-board-log', *([outline_play.NODE_FLAG] if outline else []),
-               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**route_marked['exempt'], **info, **shocked_colours})]
+               *turn.with_info_cells(turn.merge_mark_cells(options, {**enhanced, **frozen, **shielded}), {**under_marks, **info, **shocked_colours, **sticky})]
         result = subprocess.run(cmd, input=turn.frame_input(frame), stdout=out, stderr=subprocess.STDOUT,
                                 timeout=drag.timeout_for(drag.ATTEMPT_SECONDS, expires))
     if result.returncode:
@@ -431,15 +462,17 @@ def _run(folder, name, flags):
         if labels[cell[1] * 6 + cell[0]] != colour:
             raise turn.Stop(f'plan_colour_differs_under_mark:{cell[0]},{cell[1]}')
     shocked_plan_check(shocked_colours, labels, path)
+    turn.sticky_plan_check(sticky, labels, path)   # work order 127: the second guard behind --stop-cell and --no-end-cell
     before = drag.board(frame)
-    accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
+    accepted = turn.ordinary(before, labels, turn.atlas(), {**route_marked['exempt'], **shocked_colours, **sticky, **{c: 'frozen' for c in frozen}, **{c: 'blessed' for c in shielded}}, soft=info_kinds,
                              spill=turn.spill_of(route_marked['marked']))   # a frozen or shielded cell is judged by drag.execute_plan (PreTouch: answer + plan)
     with (folder/'actions.log').open('a', encoding='utf-8') as out:
         for line in accepted:   # one line per cell that was not pixel-identical, with the rule that accepted it
             print(datetime.now().astimezone().isoformat(), '|', name, '|', line, file=out)
     if dry:
         return 0
-    go_end = marked_board.go_end_only(route_marked['marked'], shocked)   # work order 108: a board with GO and END and nothing else special
+    animated = tuple(shocked) + tuple(sorted(sticky, key=lambda c: (c[1], c[0])))   # work order 127: the sticky cells flicker like the shocked ones
+    go_end = marked_board.go_end_only(route_marked['marked'], animated)   # work order 108: a board with GO and END and nothing else special
 
     def veto(live):
         turn.no_selection_prompt(live, drag.GuardRefusal)   # work order 118: the comparisons below leave cells out on some boards; the prompt is refused on every one
@@ -448,8 +481,8 @@ def _run(folder, name, flags):
             problem = marked_board.check(before, live, go_end, route_marked['exempt'], labels)
             if problem:
                 raise drag.GuardRefusal(f'The GO/END board changed after planning: {problem}. No touch.')
-        elif shocked:   # the shocked cells flicker: they are left out of the comparison (PreTouch.shocked proves that they look shocked and that the route avoids them)
-            if drag.changed_cells(before, drag.board(live), shocked):
+        elif animated:   # the shocked and the sticky cells flicker: they are left out of the comparison (PreTouch._shocked and PreTouch._sticky prove the look again and that the route avoids them)
+            if drag.changed_cells(before, drag.board(live), animated):
                 raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
         elif not np.array_equal(before, drag.board(live)):
             raise drag.GuardRefusal('The ordinary board changed after planning. No touch.')
@@ -464,7 +497,7 @@ def _run(folder, name, flags):
         raise drag.GuardRefusal('Final capture is outside the allowed interval. No touch.')
     if arena['arena']:   # review 90 round 1 (High): from here on the wave may change; only a frame after the move that is judged `no` (status.py) clears it
         wave_change.mark_touch(folder)
-    code = drag.execute_plan(adb, folder, ref, plan, path, before, animated=tuple(shocked), frame_veto=veto, expires=expires, shocked=tuple(shocked), shocked_series=series)
+    code = drag.execute_plan(adb, folder, ref, plan, path, before, animated=animated, frame_veto=veto, expires=expires, shocked=tuple(shocked), shocked_series=series)
     if arena['arena'] and code == 1:   # refused before the touch: nothing happened
         wave_change.clear_touch(folder)
     return code

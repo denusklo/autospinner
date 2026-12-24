@@ -38,7 +38,13 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo110_replay.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo110_replay_r2.py",
     ".agents/skills/tos-phone-tour/scripts/test_wo110_gate.py",
-    ".agents/skills/tos-phone-tour/scripts/test_wo116_kinds.py"
+    ".agents/skills/tos-phone-tour/scripts/test_wo116_kinds.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo127.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo127_replay.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_gate.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_glass.py",
+    ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_turn.py",
+    "bridge/test_first_live.py"
   ],
   "skip": [
     ".agents/skills/tos-phone-tour/scripts/test_guards.py"
@@ -62,7 +68,9 @@
     ".agents/skills/tos-phone-tour/scripts/test_wo80_rig.py": 3,
     ".agents/skills/tos-phone-tour/scripts/test_fake_session.py": 3,
     ".agents/skills/tos-backpack/scripts/test_growth_tap.py": 3,
-    ".agents/skills/tos-backpack/scripts/test_growth_82.py": 2
+    ".agents/skills/tos-backpack/scripts/test_growth_82.py": 2,
+    ".agents/skills/tos-phone-tour/scripts/test_wo127_replay.py": 3,
+    ".agents/skills/tos-phone-tour/scripts/test_wo127_replay_turn.py": 4
   },
   "needsMainFolder": [
     ".codex/hooks/test-hooks.js"

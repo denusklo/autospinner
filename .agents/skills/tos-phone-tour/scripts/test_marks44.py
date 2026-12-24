@@ -156,8 +156,10 @@ class PreTouch(unittest.TestCase):
         ref = Path(tempfile.mkdtemp()) / 'ref.png'
         cv2.imwrite(str(ref), f)
         pre = special_cells.PreTouch(ref, review=Path(tempfile.mkdtemp()) / 'review', route=route, plan_text=text)
-        pre.preflight()
-        pre.veto(f)
+        from unittest.mock import patch
+        with patch.object(special_cells, 'noentry_answered', lambda colour, *a, **k: (True, '')):   # work order 127: the answer for the colour under the sign is a check of its own (test_wo127.NoEntryRule); this review folder is empty
+            pre.preflight()
+            pre.veto(f)
 
     def raw_plan(self, name, flags):
         f = frame(name)
@@ -172,9 +174,12 @@ class PreTouch(unittest.TestCase):
         path, text = self.raw_plan('r-u1', ['--no-solvable=w'])
         self.run_pre('r-u1', text, path)
 
-    def test_first_batch_only_plan_is_accepted_when_the_first_batch_is_clean(self):
+    def test_first_batch_only_plan_is_refused_since_work_order_127(self):
+        """Owner decision of 2026-12-22 (issue #16): FIRST_WAVE_NO= alone no longer proves the rule of the sign: a group of the blocked colour could form in a later batch."""
+        import special_cells
         path, text = self.raw_plan('r-u1', ['--first-wave-no=w'])
-        self.run_pre('r-u1', text, path)
+        with self.assertRaisesRegex(special_cells.Refused, 'FIRST_WAVE_NO= alone is not enough'):
+            self.run_pre('r-u1', text, path)
 
     def test_a_plan_without_the_rule_is_refused(self):
         import special_cells

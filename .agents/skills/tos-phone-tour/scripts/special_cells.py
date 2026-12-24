@@ -81,6 +81,17 @@ and the labels of the node reader (Fog, Fog?, PurifyMark, Dim); one of them is e
 ONE override (round 2), for the 淨化印記 mark only: drag.py --allow-kind purify_mark --allow-cells C,R+C,R (never spin.sh or turn.py). It is the tracked exception rule for marks (docs/game/
 backlog.md): the commander has checked the screenshot against the enemy skill text. The cells must be EXACTLY the cells that both readers mark, on every capture. Skipped: the per-pixel answer of
 these cells. Not skipped: everything else, also on these cells (PreTouch._exception_cells: the plan letter, the reader's label under the mark and the hue of the rune must be one colour).
+
+Work order 127 (owner decisions of 2026-12-22, issues #16, #6, #3, #79):
+  no-entry sign (state no_solvable): the rule of work order 44 accepted FIRST_WAVE_NO= alone. Now the plan must carry NO_SOLVABLE= for the colour and NO_SOLVABLE_RESULT=colour:0 ok: the colour never
+  dissolves in ANY batch of the plan, so the plan does not count on a cascade of it. A plan with FIRST_WAVE_NO= only is refused (a later batch could hold a group of the blocked colour). And the colour
+  under the sign needs the user's answer for THAT colour with the handling "may be moved, does not dissolve" (the stored answer of 2026-12-13 names Water; another colour under a sign is refused and asked).
+  locked runes: a plan never clears one. AVOID_CLEAR_RESULT must say locked_cleared=0 (LOCKED_CLEAR_LIMIT); else refused, the board is a hand-off.
+  sticky: (a) the handling of the state sticky is always "do not touch": a stored answer that names sticky with the handling normal (the three answers of 2026-12-09) never opens a cell as a normal rune;
+  a cell whose pixels have such an answer is a stop cell. (b) STICKY_DECLARED (spin_one.py and turn.py with --sticky: the operator read the enemy text; the cells come from the picture, marks.sticky_look)
+  names cells that are judged by PreTouch._sticky: each has the glow haze on this capture, no other cell has it, none looks shocked, the ring colour of each is the plan's colour, the user answered
+  sticky, and the route never enters one (no start, no pass, no end).
+  淨化印記 under --allow-kind purify_mark: the rune under the mark must be a CLEAN rune (marks.sign_over): a no-entry sign over it refuses by rule (gods-night/b c44-after.png).
 """
 import re
 import sys
@@ -103,6 +114,7 @@ ICED_NOTE = ('iced (凍結): it plays as its base colour and dissolves normally;
 BADGE_FLAG = r'Badge\?[A-Za-z]+(?:/[A-Za-z]+)*'   # the reader's label of an eye badge whose colour vote is not sure (phone/badge-runes.js)
 BADGE_BOARD_MIN = 20   # work order 89: a board with this many accepted eye-badge cells is a badge board (the ones seen had 28 of 30)
 END_SPILL_RED = 0.03   # work order 96: the share of a neighbour of END that may be red outside the END sparks (the fire hazard has 0.06 and more)
+LOCKED_CLEAR_LIMIT = 0   # work order 127 (owner decision 2026-12-22, issue #16): the most locked runes a plan may clear in all batches: none, until a live wave shows the real cost
 SHOCKED_MAX = 12   # work order 89: 8 shocked cells were seen (諸神 W2); the limit has headroom
 POSITION_SHIELD_MAX = 0.35   # work order 107: the glass-shield rim score (state_kinds.blessed_score) up to which a `+` inside position brackets is the glow of the bracket (19 W1 captures: 0.07 to 0.20; real shields 0.54 to 1.00)
 POSITION_NOTE = ('yellow position brackets: information only, the rune inside plays as its colour; the wave rule that uses the positions '
@@ -275,6 +287,7 @@ def inspect(frame, timeout=10, detail=False):
     return special
 
 
+STICKY_DECLARED = None   # work order 127: {(x, y): colour name} of the sticky cells of the move that spin_one.py plays with --sticky (set for one move, like OUTLINE_IGNORED); None = no declared sticky cell
 OUTLINE_IGNORED = None   # work order 90: a Decision of outline_play.py while a tool plays the outline board of a shape shield that the team ignores (see outline_scope)
 
 
@@ -383,7 +396,7 @@ def end_spill_explained(frame, end, cells, position_cells=()):
 class PreTouch:
     """Preflight on the reference frame (before the touch session), then a cheap check of the live frame."""
 
-    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None, shocked_series=(), allow_marks=(), under=under_marks):
+    def __init__(self, reference_path, review=None, inspector=inspect, route=None, plan_text='', serial=None, badger=None, shocked=(), start_portrait=None, overlay=None, overlay_keep=None, shocked_series=(), allow_marks=(), under=under_marks, sticky=None):
         self.path = Path(reference_path) if reference_path is not None else None
         self.serial = serial   # work order 76 round 2: the serial of the device that gets the input (None: TOS_SERIAL); it decides the device class of a provisional judge answer
         self.review, self.inspector = review, inspector
@@ -407,6 +420,8 @@ class PreTouch:
         # Work order 96 (item 1): extra captures (one after the other, `drag.py --shocked-series`) of the same board. A named cell that passes the picture test on at least half of them (and two)
         # is proven shocked although a single capture may hide the lightning or the wash; it still may not be entered and the other checks of _shocked stay.
         self.shocked_series = tuple(shocked_series)
+        self.sticky = dict(sticky if sticky is not None else (STICKY_DECLARED or {}))   # work order 127: {(x, y): colour name} of the declared sticky cells (--sticky); judged by _sticky
+        self._sticky_worded = None   # pixel hashes of the stored answers that call a rune sticky in free text (read once)
         # Work order 116 round 2: the cells of drag.py --allow-kind purify_mark --allow-cells (the exception rule for marks); empty = every board with the mark is refused.
         self.allow_marks = frozenset(tuple(c) for c in allow_marks)
         self.under = under   # frame -> {cell: the reader's label without the mark}
@@ -506,6 +521,8 @@ class PreTouch:
         known |= self._frozen(seen, flagged)
         known |= self._iced(frame, seen, flagged, found)  # work order 77: partly iced runes (凍結) play as their base colour
         known |= self._shocked(frame)   # work order 89: named shocked cells, proven by the picture
+        known |= self._sticky(frame)   # work order 127: declared sticky cells (--sticky), proven by the picture
+        self._sticky_by_answer(frame)   # work order 127: a cell whose pixels a stored answer calls sticky is a stop cell
         known |= self._position(frame, found, flagged, seen)  # work order 77: yellow position brackets are information only
         replaced = flagged & self.replaced
         if replaced:
@@ -753,10 +770,20 @@ class PreTouch:
         if found.noentry and flagged & set(found.noentry):
             colours = sorted(set(found.noentry.values()))
             text = self.plan_text or ''
-            marker = re.search(r'^\[TOS\] (?:NO_SOLVABLE|FIRST_WAVE_NO)=(\S+)', text, re.M)
+            for colour in colours:   # work order 127 (issue #6): only as far as the stored answer says (the colour and the handling)
+                ok, reason = noentry_answered(colour, rules=self._rules())
+                if not ok:
+                    where = ' '.join(f'{x},{y}' for x, y in sorted((c for c, n in found.noentry.items() if n == colour), key=lambda c: (c[1], c[0])))
+                    raise Refused(f'A {colour} rune under a no-entry sign at {where}: {reason}. No touch. ' + ASK_KIND.format(cells=where.split(' ')[0], state='no_solvable'))
+            marker = re.search(r'^\[TOS\] NO_SOLVABLE=(\S+)', text, re.M)
             named = marker[1].split(',') if marker else []
-            if any(c not in named for c in colours):
-                raise Refused(f'A no-entry sign blocks {",".join(colours)}: the plan must carry NO_SOLVABLE= or FIRST_WAVE_NO= for it. No touch.')
+            result = re.search(r'^\[TOS\] NO_SOLVABLE_RESULT=(\S+) ok\s*$', text, re.M)
+            proven = result[1].split(',') if result else []
+            if any(c not in named or f'{c}:0' not in proven for c in colours):
+                first_only = re.search(r'^\[TOS\] FIRST_WAVE_NO=', text, re.M) and not marker
+                raise Refused(f'A no-entry sign blocks {",".join(colours)}: the plan must carry NO_SOLVABLE= for it and NO_SOLVABLE_RESULT={colours[0]}:0 ok (the colour dissolves in NO batch of the plan). '
+                              + ('FIRST_WAVE_NO= alone is not enough (owner decision of 2026-12-22): a group of the blocked colour could still form in a later batch, and the plan would count on runes '
+                                 'that cannot dissolve. ' if first_only else '') + f'Plan again with --no-solvable={",".join(c[0].lower() if c != "Wood" else "g" for c in colours)}. No touch.')
             after = {}
             for m in re.finditer(r'^\[TOS\] BOARD_AFTER_ROW([0-4])=(.*)$', text, re.M):
                 for x, v in enumerate(m[2].split(',')):
@@ -772,9 +799,12 @@ class PreTouch:
                 self._colour_agrees(frame, cell)
                 known.add(cell)
         if found.locked and flagged & set(found.locked):
-            if not re.search(r'^\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=\d+ ', self.plan_text or '', re.M):
+            counted = re.search(r'^\[TOS\] AVOID_CLEAR_RESULT=\S+ locked_cleared=(\d+) ', self.plan_text or '', re.M)
+            if not counted:
                 raise Refused('Locked runes are on the board: the plan must avoid clearing them (--avoid-clear) and report the count '
                               '(AVOID_CLEAR_RESULT). No touch.')
+            if int(counted[1]) > LOCKED_CLEAR_LIMIT:   # work order 127 (owner decision 2026-12-22, issue #16)
+                raise Refused(locked_refusal(int(counted[1])) + ' No touch.')
             for cell in set(found.locked) & flagged:
                 self._colour_agrees(frame, cell, glow=True)
                 known.add(cell)
@@ -918,6 +948,80 @@ class PreTouch:
             detail = next(s.detail for s in seen.cells[cell] if s.state == 'iced')
             self._note(f'cell {cell[0]},{cell[1]}: {detail}; the user answered iced ({handling}); {ICED_NOTE}')
         return cells
+
+    def _stop_answer(self, state, cells):
+        """The user's answer for a stop state (sticky, shot) must be "do not touch". Work order 127 (owner decision 5 of 2026-12-22): for STICKY the handling is always "do not touch": stored
+        answers that name sticky with the handling normal (alone, or next to a "do not touch" answer) are read as "do not touch", with one note line; the stored answers are not edited."""
+        if state == 'sticky':
+            rules = self._rules()
+            keys = [k for k in rules.by_state if k[1] == ('sticky',)]
+            given = set().union(*(rules.by_state[k] for k in keys), set())
+            if keys and not any(k in rules.conflicts for k in keys) and ORDINARY_HANDLING in given and given <= {'do not touch', ORDINARY_HANDLING}:
+                self._note('rune state sticky: a stored answer has the handling "normal (no special rule)"; the tools read every sticky answer as "do not touch" (owner decision of 2026-12-22)')
+                return 'do not touch'
+        return self._kind_answer(state, cells, 'do not touch')
+
+    def _sticky(self, frame):
+        """Work order 127 (issue #3): the declared sticky cells of this move (STICKY_DECLARED: --sticky of spin.sh; turn.py uses sticky_gate). The operator named the KIND from the enemy text; the cells
+        and their colours were read from the planning capture (marks.sticky_look, marks.sticky_colour). On THIS capture: every declared cell has the glow haze, no other cell has it, no declared
+        cell looks shocked (the white test or lightning: that is another kind with another rule), the ring of each still names the planned colour, the plan letter is that colour, the user answered
+        sticky, and the route never enters one of the cells (a touch stops the move: no start, no pass, no end). Returns the cells (they need no per-pixel answer). Replay-proven only (arena-1214
+        b4w5 and b5w5, relic-run of 2026-12-09); NOT proven on the phone."""
+        if not self.sticky:
+            return set()
+        import marks
+        text = lambda cells: ' '.join(f'{x},{y}' for x, y in sorted(cells, key=lambda c: (c[1], c[0])))   # noqa: E731
+        cells = set(self.sticky)
+        if len(cells) > marks.STICKY_MAX:
+            raise Refused(f'{len(cells)} sticky cells declared, at most {marks.STICKY_MAX} (2 per wave were seen). No touch.')
+        self._stop_answer('sticky', cells)
+        look = marks.sticky_look(frame)
+        lacking = cells - set(look)
+        if lacking:
+            raise Refused(f'Declared sticky but no glow haze on {self._capture}: {text(lacking)}. The cells of a sticky wave are read from the picture: plan again from a new capture. No touch.')
+        extra = set(look) - cells
+        if extra:
+            raise Refused(f'Cells with the glow haze that the plan does not treat as sticky: {text(extra)}. Plan again from a new capture. No touch.')
+        shocked = (marks.find_shocked(frame) | set(marks.halo_cells(frame))) & cells
+        if shocked:
+            raise Refused(f'Declared sticky but the cell looks SHOCKED (white with blue lightning) on {self._capture}: {text(shocked)}. A shocked rune has another rule (--dissolve-later, --shocked-series). No touch. HAND.')
+        for cell in sorted(cells, key=lambda c: (c[1], c[0])):
+            colour, why = marks.sticky_colour(frame, *cell)
+            if colour != self.sticky[cell]:
+                raise Refused(f'The sticky cell {cell[0]},{cell[1]} was planned as {self.sticky[cell]} but on {self._capture} its ring reads {colour or "no colour"} ({why}). No touch.')
+            planned = self.letters.get(cell)
+            if planned is not None and planned != marks.LETTERS[colour]:
+                raise Refused(f'The plan has {planned} at {cell} but the rune under the sticky glow is {colour}. No touch.')
+        if self.route is None:
+            raise Refused(f'Sticky cells at {text(cells)} but no plan route was given. No touch.')
+        entered = cells & set(self.route)
+        if entered:
+            raise Refused(f'The route enters sticky cell(s) {text(entered)} (a touch on a sticky rune stops the move; start, pass and end are all a touch). No touch.')
+        self._note(f'sticky cells {text(cells)}: declared by the operator (--sticky, the enemy text), each shows the glow haze and none looks shocked, the ring colours are the plan colours ('
+                   + ', '.join(f'{x},{y} {self.sticky[(x, y)]}' for x, y in sorted(cells, key=lambda c: (c[1], c[0]))) + '), the user answered sticky (do not touch), the route enters none of them')
+        return cells
+
+    def _sticky_by_answer(self, frame):
+        """Work order 127 (owner decision 5 of 2026-12-22): a cell whose exact pixels have a stored user answer that calls the rune sticky in FREE TEXT ("sticky.", "same as sticky": such answers are held,
+        they open no rule) is treated as a sticky cell: the route must not enter it. Nothing is accepted by this: the cell still needs what it needed before."""
+        if self._sticky_worded is None:
+            self._sticky_worded = sticky_worded(self.review)
+        if not self._sticky_worded:
+            return
+        import hashlib
+        b = layout.load().board()
+        full = upscale(frame)
+        hit = {}
+        for y in range(5):
+            for x in range(6):
+                top, left, cell = b['top'] + b['cell'] * y, b['left'] + b['cell'] * x, b['cell']
+                if hashlib.sha256(full[top:top + cell, left:left + cell].tobytes()).hexdigest() in self._sticky_worded:
+                    hit[(x, y)] = 'sticky (a stored answer of the user calls these pixels sticky)'
+        if hit:
+            if self.route is None or set(hit) & set(self.route):
+                raise Refused('A stored user answer calls the rune at ' + ' '.join(f'{x},{y}' for x, y in sorted(hit)) + ' sticky; the tools treat it as sticky, do not touch (owner decision of '
+                              '2026-12-22), and the route ' + ('is not given' if self.route is None else 'enters it') + '. No touch.')
+            self._note('cell ' + ' '.join(f'{x},{y}' for x, y in sorted(hit)) + ': a stored user answer calls these pixels sticky: treated as sticky, do not touch (owner decision of 2026-12-22); the route keeps out')
 
     def _shocked(self, frame):
         """Work order 89 (item 5): the cells that the plan names as shocked (the enemy skill names 電擊; --shocked of drag.py, up to SHOCKED_MAX). Each named cell must LOOK
@@ -1156,7 +1260,7 @@ class PreTouch:
         explained = set()
         if stop:
             for state in sorted(set(stop.values())):
-                self._kind_answer(state, [c for c, v in stop.items() if v == state], 'do not touch')
+                self._stop_answer(state, [c for c, v in stop.items() if v == state])
             self._stop_route(stop)
             for cell, state in sorted(stop.items(), key=lambda t: (t[0][1], t[0][0])):
                 detail = next(s.detail for s in seen.cells[cell] if s.state == state)
@@ -1479,8 +1583,8 @@ class PreTouch:
 
     def _exception_cells(self, frame):
         """Work order 116 round 2: the marked cells of drag.py --allow-kind purify_mark (both readers already marked exactly these). They need no per-pixel answer. The mark hides the other flags of
-        the node reader on the cell, so its label WITHOUT the mark must be a plain colour, and that colour, the hue of the rune (marks.base_colour) and the plan letter must be the same: a marked
-        rune with a second state, or one misread under a no-entry sign (gods-night/b c44-after.png: Fire for Light), stays refused. Returns the cells."""
+        the node reader on the cell, so its label WITHOUT the mark must be a plain colour, and that colour, the hue of the rune (marks.base_colour) and the plan letter must be the same. Work order 127: a no-entry sign over the marked rune is refused BY RULE (marks.sign_over: the sign dims the rune;
+        gods-night/b c44-after.png, the three cells 3,0 4,0 2,2), no longer by the chance that the reader misreads one of them (Fire for Light). Returns the cells."""
         if not self.allow_marks:
             return set()
         under = self.under(frame)
@@ -1494,6 +1598,10 @@ class PreTouch:
                               'HAND: the commander looks at the frame.')
             if letters[label] != planned:
                 raise Refused(f'The plan has {planned} at {cell} but the reader calls the marked rune {label}. No touch. HAND: the commander looks at the frame.')
+            import marks
+            sign = marks.sign_over(_small(frame), *cell)   # work order 127: a no-entry sign over a marked rune dims it; refused by rule (gods-night/b c44-after.png), not by the chance of a misread colour
+            if sign:
+                raise Refused(f'The marked rune at {where} is not a clean rune: {sign}. --allow-kind purify_mark does not cover a rune with a second mark. No touch. HAND: the commander looks at the frame.')
             self._colour_agrees(frame, cell)
         self._note('exception rule for marks (purify_mark) at ' + ' '.join(f'{x},{y}' for x, y in sorted(self.allow_marks, key=lambda c: (c[1], c[0])))
                    + ': no per-pixel user answer asked for these cells; the plan letter, the reader and the hue agree on each; every other check applies')
@@ -1569,6 +1677,67 @@ def shield_gate(frame, route, plan_text, review=None):
     answer and a plan that names the decision and proves it (module docstring). Returns the log lines; raises Refused."""
     pre = PreTouch(None, review=review, route=route, plan_text=plan_text)
     pre._shield_rule(pre._recognise(frame))
+    return pre.notes
+
+
+def locked_refusal(count):
+    """The text of the stop for a plan that clears COUNT locked runes (work order 127, owner decision of 2026-12-22)."""
+    return (f'The plan clears {count} locked rune(s) (each one costs 20 percent of the team attack). Owner decision of 2026-12-22: a plan never clears a locked rune (limit {LOCKED_CLEAR_LIMIT}) '
+            'until a live wave shows the real cost. HAND: a board that cannot be played without clearing one is a hand-off.')
+
+
+def noentry_answered(colour, review=None, serial=None, rules=None):
+    """(True, '') when the user answered the state no_solvable for COLOUR (a colour name) with the handling MOVABLE_HANDLING, else (False, reason). Work order 127 (issue #6): a rune under the
+    no-entry sign goes to the solver ONLY as far as the stored answer says: its colour (the answer of 2026-12-13 names Water) and "may be moved, does not dissolve"."""
+    rules = rules or PreTouch(None, review=review, serial=serial)._rules()
+    rule = rules.lookup(colour.lower(), 'no_solvable')
+    if rule.handling == MOVABLE_HANDLING:
+        return True, ''
+    if rule.handling:
+        return False, f'the user answered the handling "{rule.handling}" for a {colour} rune under the sign, this check only knows "{MOVABLE_HANDLING}"'
+    known = sorted({k[0] for k in rules.by_state if k[1] == ('no_solvable',)})
+    return False, (f'{rule.reason or "no user answer"} (state no_solvable, colour {colour.lower()}); the stored answers for the sign cover: {", ".join(known) or "no colour"}')
+
+
+def sticky_worded(review=None):
+    """The pixel hashes (sha256 of the 180x180 crop) of the stored user answers whose state is FREE TEXT that names sticky (not the state name `sticky` itself: "sticky.", "same as sticky",
+    "sticky. when drag touched, it will stop"). Work order 127 (owner decision 5 of 2026-12-22): the tools treat such a cell as sticky, do not touch; the answers stay as they are. Read from the
+    review sheet and from the tracked catalogue; an unreadable store gives an empty set (these answers open nothing anyway)."""
+    sys.path.insert(0, str(PHONE/'tools'))
+    out = set()
+    try:
+        import known_states
+        from labelled import catalogue
+        from review_queue import sheet
+        review = Path(review or known_states.REVIEW)
+        named = lambda state: 'sticky' in (state or '').lower() and (state or '').strip().lower() != 'sticky'   # noqa: E731
+        for key, row in sheet(review).items():
+            if row.get('who') == 'user' and named(row.get('state')):
+                crop = review / 'items' / key / 'crop.png'
+                if crop.is_file():
+                    out.add(known_states.crop_hash(crop.read_bytes()))
+        for row in catalogue(review.parent / 'labelled').values():
+            if named(row.get('state')) and row.get('pixel_hash'):
+                out.add(row['pixel_hash'])
+    except (OSError, ValueError, KeyError, TypeError, ImportError):
+        return out
+    return out
+
+
+def sticky_gate(frame, route, plan_text, cells, review=None, capture='this capture'):
+    """Work order 127, for callers that do not run PreTouch (the fast loop of turn.py): the declared sticky cells CELLS {(x, y): colour name} are judged on FRAME exactly as PreTouch._sticky judges
+    them. Returns the log lines; raises Refused."""
+    pre = PreTouch(None, review=review, route=route, plan_text=plan_text, sticky=cells)
+    pre._capture = capture
+    pre._sticky(frame)
+    return pre.notes
+
+
+def shocked_gate(frame, route, plan_text, shocked, series=(), review=None):
+    """Work order 127 (issue #12), for the fast loop of turn.py: the named shocked cells are judged on FRAME exactly as PreTouch._shocked judges them for spin.sh (each looks shocked on this capture or is
+    proven by the series, the series is of this board, no shocked-looking cell is unnamed, the route enters none). Returns the log lines; raises Refused."""
+    pre = PreTouch(None, review=review, route=route, plan_text=plan_text, shocked=shocked, shocked_series=series, sticky={})
+    pre._shocked(frame)
     return pre.notes
 
 

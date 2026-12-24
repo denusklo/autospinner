@@ -19,7 +19,7 @@ import dev.autospinner.client.ui.Windows
  * The app has two ways to a touch: the overlay (a session, a plan and a GO of the PC, above the game) and the test screen (two fixed lists into our own screen, no PC). They never exist at the
  * same time. This class holds the two locks of the settings screen:
  *
- * - The key of the test screen is dead while the overlay runs ([invite]).
+ * - The key of the test screen is dead while the overlay runs, and it opens nothing when the settings screen is not the whole screen or the tap on it is not a proof of that ([invite]).
  * - "Start overlay" is dead while a test screen is open, or its worker has not ended ([whyNoOverlay]).
  *
  * The test screen opens only after a tap on that key in this app process ([enter]): a start by another way, and a screen that Android makes again by itself, end at once.
@@ -28,10 +28,14 @@ class Ways {
     private var invited = false
     private val open = HashSet<Any>()
 
-    /** The key of the settings screen. Null: the test screen may open, one time. Else the reason why the key is dead. */
+    /**
+     * The key of the settings screen. Null: the test screen may open, one time. Else the reason why the key opens nothing.
+     * [notWhole]: why the settings screen is not the whole screen ([Whole]), or why the tap on the key does not prove it ([KeyTap]); null when both say yes.
+     */
     @Synchronized
-    fun invite(overlayRuns: Boolean): String? {
+    fun invite(overlayRuns: Boolean, notWhole: String?): String? {
         if (overlayRuns) return OVERLAY_RUNS
+        if (notWhole != null) return "$SETTINGS_NOT_WHOLE: $notWhole"
         invited = true
         return null
     }
@@ -66,6 +70,7 @@ class Ways {
         /** The one object of the app process. */
         val app = Ways()
         const val OVERLAY_RUNS = "Close overlay first. The test screen and the overlay never run at the same time"
+        const val SETTINGS_NOT_WHOLE = "The test screen opens only from a settings screen that is the whole screen (no floating window, no split screen, no keyboard)"
         const val TEST_OPEN = "Close the test screen first, and wait until its last touch is over. The overlay and the test screen never run at the same time"
     }
 }
@@ -83,10 +88,17 @@ interface Front {
 
     /** The pad of the test screen (a view that no touch can change) covers the whole board rectangle, so no key can be below a point of a list. */
     fun covers(): Boolean
+
+    /**
+     * Null: the window of the test screen IS THE WHOLE SCREEN at this moment, not moved and not scaled ([Whole]). Else the reason.
+     * [covers] alone uses the numbers of the layout, and a window that is shown smaller or at another place can have the layout numbers of a whole screen.
+     */
+    fun whole(): String?
 }
 
 /**
- * The guard in code: nothing is played when the overlay runs, or when the test screen of OUR app is not the screen in front with the window focus. It does not depend on the care of the user.
+ * The guard in code: nothing is played when the overlay runs, when the test screen of OUR app is not the screen in front with the window focus, or when its window is not the whole screen
+ * (a split screen, a floating window, a window that is moved or scaled: the helper touches places of the real display). It does not depend on the care of the user.
  *
  * [why] asks the app side. It waits for nothing, and [Gate] asks it again as the last thing before the root helper gets the list.
  * [why] with a [Device] judges the phone-state check of the root helper (awake, the game, the display). That check costs some `dumpsys` calls, so [Trial] asks it before the windows go away.
@@ -99,8 +111,7 @@ class Guard(private val overlayRuns: () -> Boolean, private val front: Front) {
         !front.resumed() -> NOT_RESUMED
         !front.focused() -> NO_FOCUS
         !front.ours() -> NOT_OURS
-        !front.covers() -> NOT_COVERED
-        else -> null
+        else -> front.whole()?.let { "$NOT_WHOLE: $it" } ?: if (front.covers()) null else NOT_COVERED
     }
 
     fun why(device: Device): String? = when {
@@ -115,6 +126,7 @@ class Guard(private val overlayRuns: () -> Boolean, private val front: Front) {
         const val NO_FOCUS = "The test screen does not have the window focus: a dialog or another window is above it"
         const val NOT_OURS = "Android does not name this app as the app in front"
         const val NOT_COVERED = "The pad of the test screen does not cover the board rectangle"
+        const val NOT_WHOLE = "The test screen is not the whole screen"
         const val ASLEEP = "The root helper says: the screen is off"
         const val GAME = "The root helper says: the game is in front. The test screen never plays there"
         val SCREEN = "${RootHelper.SCREEN.width}x${RootHelper.SCREEN.height}"
@@ -124,22 +136,26 @@ class Guard(private val overlayRuns: () -> Boolean, private val front: Front) {
 /**
  * The last thing before the root helper. It lets through only one of the two constant lists, and only when [Guard.why] is null at this moment: the windows of the app are away then, and the DOWN
  * is the next thing that happens. Everything else is [Played.NotSent], and the helper is not asked.
+ * [still]: the Yes of this play still counts (the screen was not paused after it, [Desk.still]).
  */
-class Gate(private val helper: TouchPlayer, private val guard: Guard) : TouchPlayer {
+class Gate(private val helper: TouchPlayer, private val guard: Guard, private val still: () -> Boolean = { true }) : TouchPlayer {
     override fun play(events: List<TouchEvent>, downBeforeMs: Long): Played {
         if (Lists.entries.none { it.events == events }) return Played.NotSent(NOT_A_LIST)
+        if (!still()) return Played.NotSent(VOID)
         guard.why()?.let { return Played.NotSent(it) }
         return helper.play(events, downBeforeMs)
     }
 
     companion object {
         const val NOT_A_LIST = "This is not one of the two lists of the test screen"
+        const val VOID = "The test screen was paused after this Yes: it does not count any more. Ask again"
     }
 }
 
 /**
- * One question before each play, and one play for one Yes. Main thread only.
+ * One question before each play, and one play for one Yes. Main thread only, but for the answer of [still].
  * Yes takes no tap in the first [KeyRest.DEAD_MS] after the question came: a second tap on the screen must not answer a question that the user did not read.
+ * Each of the two taps (on the list and on Yes) must be a proof that the window is the whole screen ([KeyTap]): a tap that is not one asks nothing and plays nothing, and [why] says it.
  */
 class Desk(private val clock: Clock) {
     /** The list that the open question names. */
@@ -151,9 +167,22 @@ class Desk(private val clock: Clock) {
         private set
     private var since = 0L
 
-    /** False: no question now, a play is under way. */
-    fun ask(list: Lists): Boolean {
+    /** Why the last tap on a list or on Yes did not count as a proof, for the screen. Null: it counted, or it was not judged. */
+    var why: String? = null
+        private set
+
+    @Volatile
+    private var pauses = 0
+
+    /** False: no question now. A play is under way, or [tap] is not a proof ([why]). */
+    fun ask(list: Lists, tap: KeyTap?): Boolean {
+        why = null
         if (busy) return false
+        why = KeyTap.why(tap)
+        if (why != null) {
+            asked = null
+            return false
+        }
         asked = list
         since = clock.now()
         return true
@@ -163,13 +192,31 @@ class Desk(private val clock: Clock) {
         asked = null
     }
 
-    /** The list to play now, or null: no question is open, a play is under way, or the question is too young. */
-    fun yes(): Lists? {
+    /** The screen is not in front any more: the question is gone, and a Yes whose play has not reached the helper does not count any more ([still]). */
+    fun paused() {
+        asked = null
+        pauses++
+    }
+
+    /**
+     * The list to play now, or null: no question is open, a play is under way, the question is too young, or [tap] is not a proof. A tap that is not a proof also ends the question ([why]):
+     * one question has one answer.
+     */
+    fun yes(tap: KeyTap?): Lists? {
+        why = null
         val list = asked ?: return null
         if (busy || clock.now() - since < KeyRest.DEAD_MS) return null
         asked = null
+        why = KeyTap.why(tap)
+        if (why != null) return null
         busy = true
         return list
+    }
+
+    /** Ask it directly after [yes]. The answer says, on any thread and at any later time: the screen was not paused since then. */
+    fun still(): () -> Boolean {
+        val at = pauses
+        return { at == pauses }
     }
 
     /** The play has ended. The next one needs a new question. */
@@ -193,7 +240,9 @@ class Trial(
     private val timing: () -> Timing?,
     private val log: (String) -> Unit,
 ) {
-    private val moves = Moves(windows, fingers, Gate(helpers, guard), clock, { false }, log)
+    @Volatile
+    private var still: () -> Boolean = { true }
+    private val moves = Moves(windows, fingers, Gate(helpers, guard) { still() }, clock, { false }, log)
 
     /** Puts the bar TEST on the display and starts the root helper (the phone can ask for root now). Returns the text for the screen. */
     fun begin(): String {
@@ -212,10 +261,14 @@ class Trial(
         return said(guard.why(device) ?: guard.why() ?: READY)
     }
 
-    /** Plays [list] one time, or nothing. Returns the text for the screen. */
-    fun play(list: Lists): String {
+    /**
+     * Plays [list] one time, or nothing. Returns the text for the screen.
+     * [still]: the Yes still counts. A play can wait behind the start of the helper (the root question); a screen that was paused in that time plays nothing when it is back.
+     */
+    fun play(list: Lists, still: () -> Boolean = { true }): String {
+        this.still = still
         log("play ${list.name}: asked (${list.events.size} events, ${list.ms} ms)")
-        whyNot()?.let { return said("play ${list.name}: $NOTHING: $it") }
+        (if (still()) whyNot() else Gate.VOID)?.let { return said("play ${list.name}: $NOTHING: $it") }
         moves.ready()
         val played = moves.play(list.events, clock.now() + DOWN_WITHIN_MS)
         val times = if (played is Played.NotSent) null else timing() // the helper was asked: its numbers are of this play
@@ -243,8 +296,12 @@ class Trial(
     private fun said(text: String) = text.also(log)
 
     companion object {
-        /** No DOWN later than this after the windows began to go away: then the helper refuses ("too late for the DOWN"). */
-        const val DOWN_WITHIN_MS = 1_000L
+        /**
+         * No DOWN later than this after the windows began to go away: then the helper refuses ("too late for the DOWN"). It is the longest time between the last look of the guard and the
+         * touch. Emulator: the windows were away after 39 to 51 ms, the look of the guard took 1 to 3 ms, and the DOWN was at the screen 46 to 64 ms after the start of this time.
+         * NOT measured on the phone: a phone that needs longer plays nothing and says so ("too late for the DOWN").
+         */
+        const val DOWN_WITHIN_MS = 300L
         const val NOTHING = "nothing was played"
         const val READY = "Ready: the root helper answers. Choose a list"
         const val NO_ANSWER = "The root helper did not answer"

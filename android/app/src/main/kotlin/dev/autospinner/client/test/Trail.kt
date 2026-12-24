@@ -119,12 +119,24 @@ class TestLog(private val file: File, private val clock: Clock) {
     var broken: String? = null
         private set
 
-    /** From any thread. It never throws: a log that cannot be written must not stop the screen. */
+    private var details = 0L
+
+    /**
+     * From any thread. It never throws: a log that cannot be written must not stop the screen.
+     * [detail]: the line of one touch event. A finger that moves writes about 10 KB each second, so above [MOST_DETAIL_BYTES] in one opening of the screen these lines are not written any
+     * more (one line says so). Each other line (a question, a summary of a touch, an answer of the helper) is always written.
+     */
     @Synchronized
-    fun line(text: String) {
+    fun line(text: String, detail: Boolean = false) {
+        if (detail && details > MOST_DETAIL_BYTES) return
         try {
             val writer = out ?: open().also { out = it }
-            writer.write("${clock.now()} ${text.replace('\n', ' ')}\n")
+            val line = "${clock.now()} ${text.replace('\n', ' ')}\n"
+            writer.write(line)
+            if (detail) {
+                details += line.length
+                if (details > MOST_DETAIL_BYTES) writer.write("${clock.now()} $NO_MORE\n")
+            }
             writer.flush()
             broken = null
         } catch (e: IOException) {
@@ -156,5 +168,7 @@ class TestLog(private val file: File, private val clock: Clock) {
     companion object {
         const val NAME = "test-screen.log"
         const val MOST_BYTES = 2L shl 20
+        const val MOST_DETAIL_BYTES = 8L shl 20
+        const val NO_MORE = "the single touch events are not written any more until the test screen is opened again: the log has 8 MB of them. Each other line is still written"
     }
 }

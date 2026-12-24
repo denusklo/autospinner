@@ -125,4 +125,22 @@ class TrailTest {
         assertNotNull(nowhere.broken)
         nowhere.close()
     }
+
+    @Test
+    fun `the log - the lines of single touch events have a limit inside one opening of the screen, each other line is always written`() {
+        val log = TestLog(file, clock)
+        val event = "touch MOVE " + "x".repeat(1_000)
+        val most = (TestLog.MOST_DETAIL_BYTES / (event.length + 8)).toInt() + 1 // the first line that is above the limit is still written
+        repeat(most + 50) { log.line(event, detail = true) }
+        log.line("play LONG: sent")
+        log.line(event, detail = true)
+        log.close()
+        val lines = file.readLines()
+        assertEquals("the events up to the limit, the head line, one line that says it, and the line that is not an event", most + 3, lines.size)
+        assertEquals(most, lines.count { it.endsWith(event) })
+        assertEquals(listOf("123000 ${TestLog.NO_MORE}", "123000 play LONG: sent"), lines.takeLast(2))
+        assertTrue(file.length() < TestLog.MOST_DETAIL_BYTES + 4_096)
+        TestLog(file, clock).run { line(event, detail = true); close() }
+        assertEquals("a new opening of the screen writes events again", "123000 $event", file.readLines().last())
+    }
 }

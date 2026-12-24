@@ -15,8 +15,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import dev.autospinner.client.test.KeyTap
 import dev.autospinner.client.test.TestActivity
 import dev.autospinner.client.test.Ways
+import dev.autospinner.client.test.WindowReader
 import dev.autospinner.client.ui.Form
 import dev.autospinner.client.ui.Health
 import dev.autospinner.client.ui.Root
@@ -38,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var said: TextView
     private lateinit var overlay: Button
     private lateinit var test: Button
+    private lateinit var testTap: () -> KeyTap?
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +61,7 @@ class MainActivity : Activity() {
         button("Overlay permission") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         overlay = button("") { if (OverlayService.running) stopOverlay() else startOverlay() }
         test = button("") { openTest() }
+        testTap = WindowReader.taps(test)
         said = TextView(this).apply { setPadding(40, 24, 40, 24); minLines = 2; setTextColor(Color.YELLOW) } // above the page: the keyboard never hides it
         setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(said); addView(ScrollView(context).apply { addView(page) }) })
     }
@@ -87,10 +91,13 @@ class MainActivity : Activity() {
         return null
     }
 
-    /** The test screen of the root helper (`test/TestActivity`): only from this key, and never while the overlay runs. */
+    /**
+     * The test screen of the root helper (`test/TestActivity`): only from this key, never while the overlay runs, and only when THIS screen is the whole screen and the tap on the key came at
+     * the place where the key is drawn (`test/Whole.kt`). In a floating window or a split screen the key opens nothing.
+     */
     private fun openTest() {
         if (!Settings.canDrawOverlays(this)) return said.setText(R.string.no_permission)
-        Ways.app.invite(OverlayService.running)?.let { return said.setText(it) }
+        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(testTap()))?.let { return said.setText(it) }
         startActivity(Intent(this, TestActivity::class.java))
     }
 

@@ -48,11 +48,13 @@ class TrialTest {
     private var focused = true
     private var ours = true
     private var covers = true
+    private var looks = Glass.full // what Android says about the window of the test screen
     private val front = object : Front {
         override fun ours() = ours
         override fun resumed() = resumed
         override fun focused() = focused
         override fun covers() = covers
+        override fun whole() = Whole.why(looks)
     }
     private val guard = Guard({ overlay }, front)
 
@@ -117,7 +119,7 @@ class TrialTest {
     @Test
     fun `a play goes the way of a real move - the state of the phone, the windows away, the helper, the bar back`() {
         val text = trial.play(Lists.SHORT)
-        assertEquals("the DOWN has 1 s from the moment when the fingers were quiet; the windows took 50 ms of it", listOf("state", "away", "play 950 ms before the limit", "unhide"), log)
+        assertEquals("the DOWN has 0.3 s from the moment when the fingers were quiet; the windows took 50 ms of it", listOf("state", "away", "play 250 ms before the limit", "unhide"), log)
         assertSame("the constant itself goes to the helper", Lists.SHORT.events, played.single())
         assertEquals(
             "play SHORT: sent | helper: planned 1008 ms, real 1008.400 ms, largest lateness 0.391 ms, gaps 7.611 to 8.402 ms, DOWN to UP 1008 ms | at the end: the test screen is still in front",
@@ -214,6 +216,55 @@ class TrialTest {
             assertEquals(why, listOf("state", "away", "unhide"), log)
             onAway = {}
             set(true)
+            clock.pass(Fingers.QUIET_MS)
+        }
+        assertEquals(0, played.size)
+    }
+
+    /** Windows that are not the whole screen, as Android can report them: [Whole] has the reason of each. */
+    private val notWhole = listOf(
+        Glass.full.copy(multiWindow = true), // multi-window: a split screen, a free-form or a floating window
+        Glass.full.copy(pictureInPicture = true),
+        Glass.full.copy(config = Glass.config(mode = "freeform")),
+        Glass.full.copy(config = Glass.config("Rect(0, 0 - 1080, 1137)", "split-screen-primary")),
+        Glass.full.copy(decor = Box(60, 200, 1140, 2540)), // an offset window with the layout numbers of a whole screen
+        Glass.full.copy(visible = Box(60, 266, 1140, 2408)),
+        Glass.full.copy(config = Glass.config("Rect(60, 200 - 1140, 2540)")),
+        Glass.full.copy(appWidth = 648, appHeight = 1404), // a scaled window
+        Glass.full.copy(decor = Box(216, 300, 864, 1704)),
+        Glass.full.copy(density = 1.65f),
+        Glass.full.copy(scaleX = 0.6f, scaleY = 0.6f),
+        Glass.full.copy(displayWidth = 864, displayHeight = 1872),
+        Glass.full.copy(config = "{1.0 port}"), // Android does not say it
+        Glass.full.copy(attached = false),
+    )
+
+    @Test
+    fun `the window is not the whole screen - nothing is played, for a scaled window, an offset window and multi-window`() {
+        for (window in notWhole) {
+            log.clear()
+            looks = window
+            val why = Whole.why(window)!!
+            nothing(trial.play(Lists.SHORT), "${Guard.NOT_WHOLE}: $why")
+            assertEquals(why, emptyList<String>(), log)
+            assertEquals(why, "${Guard.NOT_WHOLE}: $why", trial.begin().also { log.clear() })
+        }
+        assertEquals(0, played.size)
+        looks = Glass.full
+        assertTrue(trial.play(Lists.SHORT).startsWith("play SHORT: sent"))
+    }
+
+    @Test
+    fun `the window stops being the whole screen while the windows of the app go away - the gate refuses directly before the helper`() {
+        for (window in notWhole) {
+            log.clear()
+            onAway = { looks = window }
+            val text = trial.play(Lists.LONG)
+            nothing(text, "${Guard.NOT_WHOLE}: ${Whole.why(window)}", Lists.LONG)
+            assertTrue(text.endsWith("| helper: no times"))
+            assertEquals(listOf("state", "away", "unhide"), log)
+            onAway = {}
+            looks = Glass.full
             clock.pass(Fingers.QUIET_MS)
         }
         assertEquals(0, played.size)
@@ -322,7 +373,7 @@ class TrialTest {
         clock.pass(120)
         assertTrue(trial.play(Lists.SHORT).startsWith("play SHORT: sent"))
         assertEquals("move: waited ${Fingers.QUIET_MS - 120} ms for the fingers", lines[1])
-        assertEquals("the limit for the DOWN counts from the end of this wait", "play 950 ms before the limit", log[2])
+        assertEquals("the limit for the DOWN counts from the end of this wait", "play 250 ms before the limit", log[2])
         log.clear()
         fingers.down()
         nothing(trial.play(Lists.SHORT), Moves.FINGER)
@@ -341,19 +392,39 @@ class TrialTest {
     @Test
     fun `the key of the test screen is dead while the overlay runs`() {
         val ways = Ways()
-        assertEquals(Ways.OVERLAY_RUNS, ways.invite(overlayRuns = true))
+        assertEquals(Ways.OVERLAY_RUNS, ways.invite(overlayRuns = true, notWhole = null))
         assertFalse("and a dead key opens nothing", ways.enter(Any(), overlayRuns = false))
         assertNull(ways.whyNoOverlay())
+    }
+
+    @Test
+    fun `the key of the test screen opens nothing when the settings screen is not the whole screen, or the tap on it is not the proof`() {
+        val whys = listOf(
+            Whole.why(Glass.full.copy(multiWindow = true)), // a split screen or a floating window
+            Whole.why(Glass.full.copy(decor = Box(60, 200, 1140, 2540))), // an offset window
+            Whole.why(Glass.full.copy(appWidth = 648, appHeight = 1404)), // a scaled window
+            Whole.why(Glass.full.copy(visible = Box(0, 66, 1080, 1400))), // the keyboard
+            KeyTap.why(Glass.tap(540f, 2090f, left = 216f, top = 300f, scale = 0.6f)), // a tap at the wrong raw place
+            KeyTap.why(null),
+        )
+        for (why in whys) {
+            val ways = Ways()
+            assertEquals("${Ways.SETTINGS_NOT_WHOLE}: ${why!!}", ways.invite(overlayRuns = false, notWhole = why))
+            assertFalse("a key that was refused opens nothing", ways.enter(Any(), overlayRuns = false))
+            assertNull("and Start overlay stays alive", ways.whyNoOverlay())
+        }
+        assertEquals("the overlay is named first", Ways.OVERLAY_RUNS, Ways().invite(overlayRuns = true, notWhole = whys[0]))
+        assertNull(Whole.why(Glass.full) ?: KeyTap.why(Glass.tap(540f, 2090f)))
     }
 
     @Test
     fun `the test screen opens only after a tap on its key, one time, and never beside the overlay`() {
         val ways = Ways()
         assertFalse("a start by another way, or a screen that Android made again", ways.enter(Any(), overlayRuns = false))
-        assertNull(ways.invite(overlayRuns = false))
+        assertNull(ways.invite(overlayRuns = false, notWhole = null))
         assertTrue(ways.enter("first", overlayRuns = false))
         assertFalse("one tap opens one screen", ways.enter("second", overlayRuns = false))
-        assertNull(ways.invite(overlayRuns = false))
+        assertNull(ways.invite(overlayRuns = false, notWhole = null))
         assertFalse("the overlay came between the tap and the screen", ways.enter("third", overlayRuns = true))
         ways.leave("first")
         assertNull("the screen that was refused is not open", ways.whyNoOverlay())
@@ -363,15 +434,15 @@ class TrialTest {
     fun `Start overlay is dead while the test screen is open or comes, and until its worker has ended`() {
         val ways = Ways()
         assertNull(ways.whyNoOverlay())
-        ways.invite(overlayRuns = false)
+        ways.invite(overlayRuns = false, notWhole = null)
         assertEquals("the key was tapped, the screen comes", Ways.TEST_OPEN, ways.whyNoOverlay())
         ways.lapse()
         assertNull("the settings screen is in front again and no test screen came", ways.whyNoOverlay())
-        ways.invite(overlayRuns = false)
+        ways.invite(overlayRuns = false, notWhole = null)
         assertTrue(ways.enter("a", overlayRuns = false))
         ways.lapse()
         assertEquals(Ways.TEST_OPEN, ways.whyNoOverlay())
-        ways.invite(overlayRuns = false)
+        ways.invite(overlayRuns = false, notWhole = null)
         assertTrue(ways.enter("b", overlayRuns = false))
         ways.leave("a")
         assertEquals("one screen is still open", Ways.TEST_OPEN, ways.whyNoOverlay())
@@ -384,27 +455,115 @@ class TrialTest {
     @Test
     fun `one question before each play - Yes counts one time, not at once, and not during a play`() {
         val desk = Desk(clock)
-        assertNull("no question, no play", desk.yes())
-        assertTrue(desk.ask(Lists.LONG))
+        assertNull("no question, no play", desk.yes(tap))
+        assertTrue(desk.ask(Lists.LONG, tap))
         clock.pass(KeyRest.DEAD_MS - 1)
-        assertNull("a second tap on the screen does not answer a question that nobody read", desk.yes())
+        assertNull("a second tap on the screen does not answer a question that nobody read", desk.yes(tap))
         assertEquals(Lists.LONG, desk.asked)
         clock.pass(1)
-        assertEquals(Lists.LONG, desk.yes())
+        assertEquals(Lists.LONG, desk.yes(tap))
         assertTrue(desk.busy)
-        assertNull("one Yes, one play", desk.yes())
-        assertFalse("no question during a play", desk.ask(Lists.SHORT))
+        assertNull("one Yes, one play", desk.yes(tap))
+        assertFalse("no question during a play", desk.ask(Lists.SHORT, tap))
         assertNull(desk.asked)
         desk.done()
         clock.pass(60_000)
-        assertNull("the next play needs a new question", desk.yes())
-        assertTrue(desk.ask(Lists.SHORT))
-        assertTrue("the last question counts", desk.ask(Lists.LONG))
+        assertNull("the next play needs a new question", desk.yes(tap))
+        assertTrue(desk.ask(Lists.SHORT, tap))
+        assertTrue("the last question counts", desk.ask(Lists.LONG, tap))
         clock.pass(KeyRest.DEAD_MS)
         desk.no()
-        assertNull(desk.yes())
+        assertNull(desk.yes(tap))
         assertFalse(desk.busy)
+        assertNull("each of these taps was a proof", desk.why)
     }
+
+    // ---- the touch itself as the proof of a whole screen
+
+    @Test
+    fun `a tap on a list that is not at the place of its key asks nothing`() {
+        val desk = Desk(clock)
+        val wrong = Glass.tap(270f, 386f, left = 216f, top = 300f, scale = 0.6f) // the key "Short L" in a floating window
+        assertFalse(desk.ask(Lists.SHORT, wrong))
+        assertNull(desk.asked)
+        assertEquals(KeyTap.why(wrong), desk.why)
+        assertTrue(desk.why, desk.why!!.endsWith("this window is moved or scaled"))
+        clock.pass(KeyRest.DEAD_MS)
+        assertNull("no question, so no Yes", desk.yes(tap))
+        assertFalse("a click that is not a touch", desk.ask(Lists.SHORT, null))
+        assertEquals(KeyTap.NOT_A_TOUCH, desk.why)
+        assertTrue(desk.ask(Lists.LONG, tap))
+        assertNull(desk.why)
+        assertFalse("a wrong tap on a list also ends the question that was open", desk.ask(Lists.SHORT, wrong))
+        clock.pass(KeyRest.DEAD_MS)
+        assertNull(desk.yes(tap))
+    }
+
+    @Test
+    fun `a Yes tap at the wrong raw place plays nothing, and the question is gone`() {
+        val taps = listOf(
+            null to KeyTap.NOT_A_TOUCH, // a click that is not a touch
+            Glass.tap(270f, 526f, left = 216f, top = 300f, scale = 0.6f) to "The tap came at 378,615 of the screen, and the key is drawn at 270,526 of a whole screen: this window is moved or scaled",
+            Glass.tap(270f, 526f, top = 1203f) to "The tap came at 270,1729 of the screen, and the key is drawn at 270,526 of a whole screen: this window is moved or scaled",
+            Glass.tap(270f, 526f, left = 3f) to "The tap came at 273,526 of the screen, and the key is drawn at 270,526 of a whole screen: this window is moved or scaled",
+        )
+        for ((wrong, why) in taps) {
+            val desk = Desk(clock)
+            assertTrue(desk.ask(Lists.SHORT, tap))
+            clock.pass(KeyRest.DEAD_MS)
+            assertNull(why, desk.yes(wrong))
+            assertEquals(why, desk.why)
+            assertFalse("no play began", desk.busy)
+            assertNull("one question has one answer: a right tap after it plays nothing", desk.yes(tap))
+            assertNull("and that tap was not judged", desk.why)
+            assertFalse(desk.busy)
+        }
+    }
+
+    // ---- a Yes does not wait for a screen that comes back
+
+    @Test
+    fun `the screen was paused after Yes - the play that waited is void, also when the screen is in front again`() {
+        val desk = Desk(clock)
+        assertTrue(desk.ask(Lists.LONG, tap))
+        clock.pass(KeyRest.DEAD_MS)
+        desk.paused()
+        assertNull("a pause ends the question that is open", desk.asked)
+        assertNull("so a Yes after it plays nothing", desk.yes(tap))
+        assertFalse(desk.busy)
+        desk.ask(Lists.SHORT, tap)
+        clock.pass(KeyRest.DEAD_MS)
+        assertEquals(Lists.SHORT, desk.yes(tap))
+        val still = desk.still()
+        assertTrue(still())
+        desk.paused() // HOME, a dialog of the root question, the screen off: and the screen comes back
+        assertFalse(still())
+        nothing(trial.play(Lists.SHORT, still), Gate.VOID)
+        assertEquals("no question to the helper, no window moves", emptyList<String>(), log)
+        assertEquals(0, starts)
+        desk.done()
+        assertNull("the question is gone too", desk.yes(tap))
+        desk.ask(Lists.SHORT, tap)
+        clock.pass(KeyRest.DEAD_MS)
+        desk.yes(tap)
+        assertTrue("a new Yes after the pause counts", trial.play(Lists.SHORT, desk.still()).startsWith("play SHORT: sent"))
+    }
+
+    @Test
+    fun `the screen is paused while the windows go away - the gate refuses, and a later play without a pause is played`() {
+        val desk = Desk(clock)
+        onAway = { desk.paused() }
+        val text = trial.play(Lists.LONG, desk.still())
+        nothing(text, Gate.VOID, Lists.LONG)
+        assertEquals(listOf("state", "away", "unhide"), log)
+        assertEquals(0, played.size)
+        onAway = {}
+        clock.pass(Fingers.QUIET_MS)
+        assertTrue(trial.play(Lists.LONG, desk.still()).startsWith("play LONG: sent"))
+        assertTrue("a play without the question of a desk (the default) is not void", trial.play(Lists.SHORT).startsWith("play SHORT: sent"))
+    }
+
+    private val tap = Glass.yes // a tap at the place of its key: the proof of a whole screen
 
     private companion object {
         const val START = 70_000L

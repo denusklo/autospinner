@@ -2,6 +2,7 @@ package dev.autospinner.client.test
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -36,6 +37,9 @@ import kotlin.math.roundToInt
  *
  * - Not exported, no intent filter. It opens only after a tap on its key of the settings screen in this app process ([Ways]); each other start ends at once.
  * - Never together with the overlay: the key is dead while the overlay runs, "Start overlay" is dead while this screen is open, and [Guard] asks again directly before each play.
+ * - Only as THE WHOLE SCREEN: the manifest says that it cannot be resized, and directly before each play [Guard] compares the real window with the real display ([Whole], [WindowReader]).
+ *   The first line of the screen says `FULL SCREEN: yes` or why not. The taps on a list and on Yes are a second proof: each must come at the place of the screen where its key was
+ *   drawn ([KeyTap]). In a split screen, in a floating window, in a window that is moved or scaled, nothing is played.
  * - It plays only the two constant lists ([Lists]), inside the board rectangle of the helper, into its own pad: a view that draws the trail and that no touch can change. The keys are above
  *   the rectangle. It has no network call, no token and no list from outside, and it does not know the settings (the stored NO TOUCH box is not read and not changed).
  * - One question on the screen before each play ([Desk]).
@@ -59,12 +63,14 @@ class TestActivity : Activity(), Front {
     private var shown: Lists? = null
     private var answer = "-"
     private var infoAt = 0L
+    private var looked = ""
     @Volatile private var helper: RootHelper? = null
     private lateinit var log: TestLog
     private lateinit var overlay: Overlay
     private lateinit var helpers: Helpers
     private lateinit var trial: Trial
     private lateinit var worker: ExecutorService
+    private lateinit var whole: TextView
     private lateinit var said: TextView
     private lateinit var info: TextView
     private lateinit var pad: Pad
@@ -88,12 +94,14 @@ class TestActivity : Activity(), Front {
         trial = Trial(overlay, fingers, helpers, PhoneClock, Guard({ OverlayService.running }, this), { helper?.lastTiming }, ::say)
 
         said = text(36f).apply { setTextColor(Color.YELLOW); setPadding(24, 8, 24, 8); text = "Starting. Allow root when the phone asks" }
-        lists = Lists.entries.map { list -> key("${list.label}: ${list.ms} ms") { ask(list) } }
-        yes = key("Yes, play it one time") { yes() }
+        whole = text(28f).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 2; setPadding(24, 4, 24, 0); text = "FULL SCREEN: not known yet" }
+        lists = Lists.entries.map { list -> key("${list.label}: ${list.ms} ms") { tap -> ask(list, tap) } }
+        yes = key("Yes, play it one time") { tap -> yes(tap) }
         no = key("No") { desk.no(); said.text = "Choose a list"; refresh() }
         info = text(24f).apply { typeface = Typeface.MONOSPACE; setPadding(24, 8, 24, 0) }
         pad = Pad()
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF101820.toInt()) }
+        page.addView(whole, LinearLayout.LayoutParams(MATCH, WHOLE_PX))
         page.addView(said, LinearLayout.LayoutParams(MATCH, SAID_PX))
         page.addView(row(lists), LinearLayout.LayoutParams(MATCH, KEY_PX))
         page.addView(row(listOf(yes, no)), LinearLayout.LayoutParams(MATCH, KEY_PX))
@@ -109,6 +117,7 @@ class TestActivity : Activity(), Front {
         if (!entered) return
         resumedNow = true
         say("resumed")
+        look()
         if (!Settings.canDrawOverlays(this)) {
             said.text = "Give the overlay permission on the settings screen first. Without the bar TEST nothing is played"
             return
@@ -124,7 +133,7 @@ class TestActivity : Activity(), Front {
         if (!entered) return
         resumedNow = false
         say("paused")
-        desk.no()
+        desk.paused() // also: a Yes that waits for the helper does not count any more
         if (windowsOpen) overlay.close()
         windowsOpen = false
         refresh()
@@ -134,6 +143,19 @@ class TestActivity : Activity(), Front {
         super.onWindowFocusChanged(hasFocus)
         focusNow = hasFocus
         if (entered) say("window focus: $hasFocus")
+        look()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (entered) say("multi-window: $isInMultiWindowMode")
+        look()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (entered) say("picture-in-picture: $isInPictureInPictureMode")
+        look()
     }
 
     /** The helper ends on the worker, after a touch that is under way. Only then "Start overlay" lives again. */
@@ -164,29 +186,64 @@ class TestActivity : Activity(), Front {
 
     override fun covers() = coveredNow
 
+    /** Asked on the worker directly before the helper gets the list: Android is read at this moment, not at the last layout. */
+    override fun whole() = WindowReader.why(this)
+
+    /** The first line of the screen and one line of the log for each change: is this window the whole screen now? Main thread. It decides nothing: [whole] asks again before each play. */
+    private fun look() {
+        if (!entered || !window.decorView.isLaidOut) return
+        val looks = try {
+            WindowReader.looks(this)
+        } catch (_: Throwable) {
+            null
+        }
+        val why = if (looks == null) "Android did not say where this window is" else Whole.why(looks)
+        val text = if (why == null) FULL else "FULL SCREEN: NO: $why. Nothing is played"
+        val line = "$text | ${looks?.line()}"
+        if (line == looked) return
+        looked = line
+        whole.text = text
+        whole.setTextColor(if (why == null) Color.GREEN else Color.RED)
+        say(line)
+    }
+
     // ---- the question and the play
 
-    private fun ask(list: Lists) {
-        if (!desk.ask(list)) return
+    /** A tap on a list or on Yes that did not count: the reason, when the tap was not a proof of the whole screen. */
+    private fun refused() {
+        desk.why?.let {
+            said.text = "$it. Nothing is asked and nothing is played"
+            say("tap: no proof: $it")
+        }
+        look()
+        refresh()
+    }
+
+    private fun ask(list: Lists, tap: KeyTap?) {
+        if (!desk.ask(list, tap)) return refused()
         trail.clear()
         recent.clear()
         shown = list
         answer = "-"
         said.text = "Play the ${list.label} ONE time into THIS screen (${list.events.size} events, ${list.ms} ms)? The bar TEST goes away while the helper plays: hands off until it is back."
-        say("question: ${list.name}")
+        say("question: ${list.name} | the tap was ${tap?.off} px from the place of its key")
+        look()
         refresh()
     }
 
-    private fun yes() {
-        val list = desk.yes() ?: return
+    private fun yes(tap: KeyTap?) {
+        val list = desk.yes(tap) ?: return refused()
+        val still = desk.still()
         said.text = "Playing the ${list.label}. Hands off until the bar TEST is back"
+        say("yes: ${list.name} | the tap was ${tap?.off} px from the place of its key")
         refresh()
         work {
-            val text = trial.play(list)
+            val text = trial.play(list, still)
             main.post {
                 desk.done()
                 answer = text
                 said.text = text.substringBefore(" | ")
+                look()
                 refresh()
             }
         }
@@ -227,7 +284,7 @@ class TestActivity : Activity(), Front {
 
     private fun add(seen: Seen) {
         val line = seen.line()
-        log.line("touch $line")
+        log.line("touch $line", detail = true)
         if (recent.size == RECENT) recent.removeFirst()
         recent.addLast(line)
         val ended = trail.add(seen)
@@ -252,10 +309,12 @@ class TestActivity : Activity(), Front {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
     }
 
-    private fun key(label: String, click: () -> Unit) = text(34f).apply {
+    /** A key. [click] gets the tap that made the click, as the proof of [KeyTap] (null: the click was not a touch). */
+    private fun key(label: String, click: (KeyTap?) -> Unit) = text(34f).apply {
         text = label
         gravity = Gravity.CENTER
-        setOnClickListener { click() }
+        val taps = WindowReader.taps(this)
+        setOnClickListener { click(taps()) }
     }
 
     private fun alive(key: TextView, on: Boolean) {
@@ -279,6 +338,7 @@ class TestActivity : Activity(), Front {
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             super.onLayout(changed, left, top, right, bottom)
             place()
+            main.post { look() } // after the layout: the first line can change
         }
 
         /** Where the pad is on the screen now, and if the whole board rectangle is inside it. */
@@ -319,9 +379,11 @@ class TestActivity : Activity(), Front {
 
     private companion object {
         const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
+        const val FULL = "FULL SCREEN: yes"
+        const val WHOLE_PX = 80 // the first line. The header keeps its height (1,150 pixels): the pad must begin above the board rectangle
         const val SAID_PX = 250
         const val KEY_PX = 140
-        const val INFO_PX = 620
+        const val INFO_PX = 540
         const val MARGIN = 20
         const val RECENT = 6
         const val INFO_MS = 100L

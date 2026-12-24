@@ -30,6 +30,13 @@ class RulesTest {
         val test = elements("activity").single { it.name() == ".test.TestActivity" }
         assertEquals("false", test.getAttribute("android:exported"))
         assertEquals("portrait", test.getAttribute("android:screenOrientation"))
+        assertEquals("no split screen and no free-form window by the rules of Android", "false", test.getAttribute("android:resizeableActivity"))
+        assertEquals(
+            "and the settings screen too: it is the root of the task, and Android 10 asks the root",
+            "false", elements("activity").single { it.name() == ".MainActivity" }.getAttribute("android:resizeableActivity"),
+        )
+        assertFalse("nothing above them permits it again", (manifest.getElementsByTagName("application").item(0) as Element).hasAttribute("android:resizeableActivity"))
+        assertFalse("no picture-in-picture, and no change that the screen handles itself", test.hasAttribute("android:supportsPictureInPicture") || test.hasAttribute("android:configChanges"))
         assertEquals("no intent filter and nothing else inside it", 0, test.getElementsByTagName("*").length)
         assertFalse("it stays in the task of the settings screen", test.hasAttribute("android:taskAffinity") || test.hasAttribute("android:launchMode"))
         assertEquals("only the settings screen can be started from outside", listOf(".MainActivity"), (elements("activity") + elements("service") + elements("receiver") + elements("provider")).filter { it.getAttribute("android:exported") != "false" }.map { it.name() })
@@ -44,9 +51,11 @@ class RulesTest {
         val settings = File(kotlin, "MainActivity.kt").readText().replace("\r\n", "\n")
         assertEquals(1, Regex("""TestActivity::class""").findAll(settings).count())
         assertTrue(
-            "the key: the lock first, then the start",
-            "        Ways.app.invite(OverlayService.running)?.let { return said.setText(it) }\n        startActivity(Intent(this, TestActivity::class.java))\n" in settings,
+            "the key: the lock first (the overlay, the whole screen, the tap as its proof), then the start",
+            "        Ways.app.invite(OverlayService.running, WindowReader.why(this) ?: KeyTap.why(testTap()))?.let { return said.setText(it) }\n" +
+                "        startActivity(Intent(this, TestActivity::class.java))\n" in settings,
         )
+        assertTrue("the tap of the proof is the tap on this key", "        test = button(\"\") { openTest() }\n        testTap = WindowReader.taps(test)\n" in settings)
         assertTrue(
             "Start overlay: the lock is its first line",
             "    private fun startOverlay() {\n        Ways.app.whyNoOverlay()?.let { return said.setText(it) }" in settings,
@@ -61,6 +70,25 @@ class RulesTest {
     }
 
     @Test
+    fun `the whole screen - the screen asks Android at each look, each key gives its tap as the proof, and the reader reads each sign`() {
+        val screen = File(kotlin, "test/TestActivity.kt").readText().replace("\r\n", "\n")
+        assertTrue("the guard asks at the moment of its look, not at the last layout", "    override fun whole() = WindowReader.why(this)\n" in screen)
+        assertTrue("each key of the screen", "        val taps = WindowReader.taps(this)\n        setOnClickListener { click(taps()) }\n" in screen)
+        assertEquals("no key with another click", 1, Regex("""setOnClickListener""").findAll(screen).count())
+        assertTrue("the list key: the tap goes to the desk", "lists = Lists.entries.map { list -> key(\"\${list.label}: \${list.ms} ms\") { tap -> ask(list, tap) } }" in screen)
+        assertTrue("        if (!desk.ask(list, tap)) return refused()\n" in screen)
+        assertTrue("Yes: the tap goes to the desk", "yes = key(\"Yes, play it one time\") { tap -> yes(tap) }" in screen)
+        assertTrue("        val list = desk.yes(tap) ?: return refused()\n        val still = desk.still()\n" in screen)
+        assertTrue("a pause makes a Yes that waits void", "        desk.paused()" in screen && "trial.play(list, still)" in screen)
+        val reader = File(kotlin, "test/WindowReader.kt").readText()
+        for (sign in listOf(
+            "activity.isInMultiWindowMode", "activity.isInPictureInPictureMode", "display::getRealSize", "display::getSize", "display::getRealMetrics", "decor::getLocationOnScreen",
+            "decor::getWindowVisibleDisplayFrame", "decor.isAttachedToWindow", "decor.scaleX", "decor.scaleY", "activity.resources.configuration.toString()", "e.rawX, e.rawY", "key.getLocationInWindow(at)",
+        )) assertTrue(sign, sign in reader)
+        assertTrue("an answer that Android does not give is a no", Regex("""catch \(e: Throwable\) \{\s+"Android did not say""").containsMatchIn(reader))
+    }
+
+    @Test
     fun `the package of the test screen knows no PC, no network, no token and no settings`() {
         val allowed = setOf(
             "dev.autospinner.client.OverlayService", // only its flag `running`
@@ -71,7 +99,7 @@ class RulesTest {
             "dev.autospinner.client.ui.Moves", "dev.autospinner.client.ui.Overlay", "dev.autospinner.client.ui.Tone", "dev.autospinner.client.ui.Windows",
         )
         val files = File(kotlin, "test").listFiles()!!.filter { it.extension == "kt" }
-        assertEquals(listOf("Lists.kt", "TestActivity.kt", "Trail.kt", "Trial.kt"), files.map { it.name }.sorted())
+        assertEquals(listOf("Lists.kt", "TestActivity.kt", "Trail.kt", "Trial.kt", "Whole.kt", "WindowReader.kt"), files.map { it.name }.sorted())
         for (file in files) {
             val lines = file.readLines()
             val imports = lines.filter { it.startsWith("import ") }.map { it.removePrefix("import ").trim() }

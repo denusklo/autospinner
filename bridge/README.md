@@ -30,7 +30,7 @@ It needs only the packages of `requirements.txt`. The server is `http.server` of
 | `memory.py` | the picture readers, asked once for the same pixels |
 | `rules.py` | the flags that the app can set, the HP bars as sub-waves, the text of a refusal without options that the app cannot set |
 | `clock.py` | the ONE clock of every age and time rule, and the list of what stays on the real clock |
-| `wave_look.py`, `counter.py`, `bar_ends.py` | the wave answer of the service: the rule of the tools with better readings of the same frames (the digits of the two counts, an HP bar behind a shield ring), and when another capture can help |
+| `wave_look.py`, `bar_ends.py`, `counter.py` | the wave answer of the service: the rule of the tools with the HP bars as the service reads them (a bar behind a shield ring), and when another capture can help. No second reading decides: the digits of the two counts are a note in the log (review 130) |
 | `phone_texts.py` | the short texts for the phone, by code (with `PHONE` in `core.py`) |
 | `first_live.py` | the kinds of board that no live wave has proven (work order 127 round 2): the plan answer names them, auto-wave stops for such a turn. ONE list; an entry leaves it only after its live proof |
 | `answers.py` | the saved answers of the user, read again only when a file changed |

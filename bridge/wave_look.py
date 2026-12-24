@@ -1,22 +1,25 @@
 """Work order 130 (issue #82): the wave answer of the service, and when another capture can help.
 
-The rule is the one of the tools (wave_change.judge: one signal for the tools and the service, work order 126). It gets the HP bars as the service reads them (bar_ends.py: a bar behind a shield ring is
-read from its two ends; in the arena only what the tools read). On the recorded moves of one wave the rule still says `unsure` for reasons that are no enemy. For three of them the service has a better
-READING of the same two frames. None of them decides about a bar: the HP-bar answer of the rule must be `same`.
+The rule is the one of the tools (wave_change.judge: one signal for the tools and the service, work order 126). The service asks it with the HP bars as IT reads them (bar_ends.py: in a stage a bar
+behind a shield ring is read from its two gold ends; in the arena only what the tools read). That is the only thing the service adds. The bars and the enemy picture are the two witnesses of the rule,
+and the rule alone says `the same wave`: with the same bars AND the same picture.
 
-  counter    the rule says that the chest or coin counter stepped, but its digits are the same (counter.py): only the scene behind the numbers moved. The rule is asked again without that difference.
-  coins      the enemy picture moved (plates that turn, clouds, a glow, a hit effect), every HP bar is readable, at its place and not higher, and the digits of BOTH counters are the same. In a stage
-             each killed enemy steps the coin count, so no enemy died: the same wave. The proof does not use the count: on 160 recorded moves the tools say `another wave` from the bars and the picture alone.
-             The count had stepped on 146 of them, and on the other 14 the pictures show the same enemy (its upper bar ended, or an effect). On 103 moves bars and picture say `same`: it had stepped on none.
-             The count alone is not enough: on 9 of the changes the first capture still had the old one (the coins fly for a moment), and a bar that ends does not step it. That is why every HP bar must say
-             `same` too: a new enemy has a full bar, and a full bar never passes here after a move.
-             Not in the arena and not in a practice stage (they have no such count), and not when the skill icon beside the enemy is known on both frames and another one.
-  icon       two captures with no move between them (the planning frame and the live frame), the picture moved by a share BETWEEN the two limits, every bar the same, and the skill icon is known and
-             equal: the second witness of wave_change.capture_check, with its rule (work order 126).
+NO OTHER READING DECIDES (review 130 round 1, High; the decision of the commander, the strict one). Round 1 of this order let three second readings turn an answer of the rule into `the same wave`:
+the digits of the chest and coin counts where the rule saw a step of a count (`counter`), the same digits where the enemy picture had changed (`coins`), and the skill icon between the two picture
+limits in the arena (`icon`). The reading `coins` gave a GO on ANOTHER enemy: for two captures without a move (the planning frame and the live frame) a full bar before and after is `same` for the
+HP bars, so `the same bar places, every bar full and another enemy picture` (a `yes` of the rule) became `the same wave` whenever the two counts showed the same digits (the review: 10 of 10 pairs
+made of recorded frames, over HTTP). The count was the only witness there, and nobody has proven on the phone that it steps before the next enemy shows. So now:
+  * an `unsure` or a `yes` of the rule is never made `the same wave` by a count, an icon or anything else. Auto-wave stops, or the service asks for another capture, which is judged from zero;
+  * a `yes` of the tools on THEIR bars stays `yes` when the service reads `unsure` (judge_frames);
+  * the digits of the counts are still read (counter.py), but only as a NOTE for the log and for the text of the stop (`note`): `counter` = the rule says that a count stepped and its digits are the
+    same (the scene behind the numbers moved), `coins` = the picture changed, every bar is at its place and not higher, and the digits are the same. is_same never reads the note. After a phone
+    session the two frames of each note can be looked at: that is the evidence that a later order needs before a count may decide anything.
+The cost on the recorded moves of one wave (REPORT, work order 130 round 2): `plan`, `confirm` and `result` all go on for 122 of 238 stage moves (round 1: 140; before this order: 90).
 
-A move that killed an enemy, a bar that ended, a bar that cannot be read and a bar that was full before and after a move are never `same` here: the HP-bar answer is the one of the rule.
-And the readings take nothing away from the tools: where these say `another wave`, the service either has a proof of the same wave (on 37 recorded pairs of frames: a piece of a bar, or a moving picture
-with the same coins), or it says so too. It never turns their `yes` into `unsure`, because only `yes` holds the next plan until the wave step (judge_frames).
+What the bars of the service change in the answer of the rule, and why that is no second reading: where the tools find no bar or a piece of one (an effect in front of an end: they call the piece a
+bar at another place), the rule had nothing to compare or compared the wrong thing. With the whole bar it still needs the same picture (a share of enemy.SAME_SHARE or less) for `the same wave`.
+Measured (round 2): on the recorded pairs of frames of ONE wave the whole bar makes `the same wave` out of a `yes` of the tools on 15 (a heart in front of one end of the bar; the picture changed by a
+share of 0.00 to 0.04), and on none of the 1,099 recorded captures after a real wave change or an ended bar.
 
 `again` names what another capture of the same screen can clear. It decides only if the service ASKS for one; that capture is judged from zero, by the same rule.
 """
@@ -43,44 +46,25 @@ def _fingerprints(frame, arena):
     return plain, dict(plain, bars=[[x0, x1, 0 if lower == '?' else lower] for x0, x1, lower, _ in seen], stack=[[lower, upper] for _, _, lower, upper in seen])
 
 
-def _own(verdict, how, reason):
-    """VERDICT of the tools, turned into `the same wave` by an own reading of the service (HOW)."""
-    out = wave_change.Verdict('no', reason, False, verdict.share, 'same', verdict.sub_wave, verdict.sub_reason)
-    out.own = how
-    return out
-
-
 def judge_frames(before, after, arena=False, moved=True):
-    """wave_change.Verdict of two frames, with `own`: '' for the plain answer of the rule, else the reading of the service that decided (counter, coins, icon). ARENA and MOVED as in wave_change.judge."""
+    """wave_change.Verdict of two frames: the rule of the tools on the HP bars as the service reads them, and nothing else. `note` ('' | 'counter' | 'coins') is what the digits of the two counts would
+    say (the module text); no answer depends on it. ARENA and MOVED as in wave_change.judge."""
     (plain_old, old), (plain_now, now) = _fingerprints(before, arena), _fingerprints(after, arena)
-    verdict = _judge(before, after, old, now, arena, moved)
+    verdict = wave_change.judge(old, now, arena=arena, moved=moved)
     if verdict.changed == 'unsure':   # a bar that only the service calls unreadable (a third one: gods-night/b m42) must not hide that the tools see another wave
         tools = wave_change.judge(plain_old, plain_now, arena=arena, moved=moved)
         if tools.changed == 'yes':
-            tools.own = ''
-            return tools
+            verdict = tools
+    verdict.note = _note(before, after, verdict, arena)
     return verdict
 
 
-def _judge(before, after, old, now, arena, moved):
-    """The rule on the fingerprints OLD and NOW of the service, and the three readings."""
-    verdict = wave_change.judge(old, now, arena=arena, moved=moved)
-    verdict.own = ''
-    if verdict.code == 'counter' and counter.same(before, after):
-        again_ = wave_change.judge(old, dict(now, counter=old['counter']), arena=arena, moved=moved)   # the rest of the rule decides
-        again_.own, again_.reason = 'counter', f'{again_.reason} (the scene behind the chest and coin counter moved, its digits are the same)'
-        return again_
-    if verdict.code not in ('between', 'picture') or verdict.sub_wave != 'same':
-        return verdict
-    if not arena and counter.same(before, after):
-        icons = [wave_change.icon_of(frame) for frame in (before, after)]
-        if not (all(map(wave_change.icon_known, icons)) and icons[0] != icons[1]):
-            return _own(verdict, 'coins', f'the same bars, and the coin count did not step: no enemy died (only the picture changed, share {verdict.share:.2f})')
-    elif arena and not moved and verdict.code == 'between':
-        icons = [wave_change.icon_of(frame) for frame in (before, after)]
-        if wave_change.icon_known(icons[0]) and icons[0] == icons[1]:
-            return _own(verdict, 'icon', f'the same bars and the same skill icon `{icons[0]}` (the picture moved, share {verdict.share:.2f})')
-    return verdict
+def _note(before, after, verdict, arena):
+    """'counter' or 'coins' when the rule does NOT say `the same wave`, the HP-bar answer is `same` and the digits of both counts are the same on the two frames; else ''. A note for the log and for
+    the text of a stop. It is no witness (the module text)."""
+    if arena or verdict.changed != 'unsure' or verdict.sub_wave != 'same' or verdict.code not in ('counter', 'between', 'picture') or not counter.same(before, after):
+        return ''
+    return 'counter' if verdict.code == 'counter' else 'coins'
 
 
 def is_same(verdict):

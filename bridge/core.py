@@ -595,10 +595,14 @@ class Bridge:
         arena = self._arena(s, frame)
         verdict = wave_look.judge_frames(before, frame, arena=arena, moved=False)
         if not wave_look.is_same(verdict):
+            self._note(s, 'bridge', verdict)
             raise Refusal('wave_not_same', f'the enemy is not surely the one of the last frame (wave {verdict.changed}: {verdict.reason}; HP bar {verdict.sub_wave}: {verdict.sub_reason})',
                           look=wave_look.again(rules.stack(rules.bars(before, arena)), rules.stack(now), verdict))
-        if verdict.own:
-            self._log(s, f'bridge | the same enemy by the reading `{verdict.own}` of the service: {verdict.reason}')
+
+    def _note(self, s, name, verdict):
+        """Review 130: the digits of the two counts decide nothing. The log keeps what they said beside an answer that is not `the same wave`, so that the two frames can be looked at afterwards."""
+        if verdict.note:
+            self._log(s, f'{name} | a reading that decides nothing: `{verdict.note}`: the digits of the chest and coin count are the same, and the rule says: wave {verdict.changed}: {verdict.reason}')
 
     def _icon(self, s, reading, merged):
         """The skill icon beside the enemy (READING of defender.py) against the flags. auto-wave refuses what the flags do not cover; preview says it."""
@@ -877,6 +881,7 @@ class Bridge:
             self._log(s, f'{m["name"]} | looks again ({m["looks"]}): {look}: {verdict.reason}; HP bar {verdict.sub_wave}: {verdict.sub_reason}')
             self._stage('judge', began)
             return self._not_yet(s, f'the enemy is not clear: {verdict.reason}', self._again(look, m['looks'], wave_look.AGAIN[look][1]))
+        self._note(s, m['name'], verdict)
         wave = {'no': 'same', 'yes': 'changed', 'unsure': 'unknown'}[verdict.changed]
         sub, why_sub = verdict.sub_wave, verdict.sub_reason
         plan, took = m['plan'], m['took']
@@ -923,7 +928,7 @@ class Bridge:
         if verdict.sub_wave == 'ended':
             return 'bar_ended'
         if verdict.code == 'counter':
-            return 'count_stepped'
+            return 'count_scene' if verdict.note == 'counter' else 'count_stepped'   # the same digits: the text for the phone must not say that an enemy died
         if verdict.code in ('between', 'picture'):
             return 'picture_moved'
         if verdict.sub_wave == 'unknown':

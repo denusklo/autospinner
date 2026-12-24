@@ -3,6 +3,7 @@ import ast
 from pathlib import Path
 import re
 import sys
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -86,6 +87,16 @@ class Clocks(unittest.TestCase):
         self.assertLessEqual(a, b)
         self.assertLess(steady.stamp(), steady.stamp())
         steady.sleep(0)
+
+    def test_the_clock_of_the_service_moves(self):
+        """Review 130 (Low): a Steady whose `monotonic` gave one fixed number passed every test. It is the steady clock of the PC itself, and after its own sleep (the wait of a ticket) it shows a
+        later time. Not a measurement: the test asks only that the clock is not standing still, so a busy machine cannot fail it."""
+        for own, real in ((clock.Steady.monotonic, time.monotonic), (clock.Steady.sleep, time.sleep), (clock.Steady.stamp, time.perf_counter_ns)):
+            self.assertIs(own, real)
+        steady = clock.Steady()
+        began = steady.monotonic()
+        steady.sleep(0.05)
+        self.assertGreater(steady.monotonic(), began)
 
 
 if __name__ == '__main__':

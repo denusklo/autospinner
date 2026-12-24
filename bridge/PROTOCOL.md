@@ -200,15 +200,16 @@ One GO for each plan. If the answer does not arrive, do not touch and do not rep
 
 An HP bar that was full before and after the move is `unknown`: a move without damage and a bar that ended with the next full bar behind it look the same. This is not only a thought: an enemy with THREE bars is recorded (`gods-night/b`, m43), and the tools read the two lower ones only.
 
-**Better readings (work order 130).** The rule is the one of the tools (`wave_change.judge`). In a stage the service gives it better readings of the same two frames:
+**One better reading (work order 130).** The rule is the one of the tools (`wave_change.judge`). In a stage the service gives it the HP bars as the service reads them (`bar_ends.py`). A shield ring or a glow in front of a bar hides it from the reader of the tools for the whole wave, and an effect at one end makes them read a piece of the bar as a bar at another place. The service then reads the bar from its two gold ends. An edge of the fill that something hides, an end without its partner, or a third bar gives no reading. `enemy_hp` of a plan and of a result is this reading. With these bars the rule still needs the same enemy picture for `same`.
 
-1. *The HP bars* (`bar_ends.py`). A shield ring or a glow in front of a bar hides it from the reader of the tools for the whole wave. The service then reads the bar from its two gold ends. An edge of the fill that something hides, an end without its partner, or a third bar gives no reading. `enemy_hp` of a plan and of a result is this reading.
-2. *The chest and coin counts* (`counter.py`). Clouds and rays move behind the numbers, and the rule sees a step of a count. The service compares the digits.
-3. *The coins as a witness* (`wave_look.py`). The enemy picture can change without a new enemy (plates that turn, a frozen enemy). In a stage every killed enemy steps the coin count. So with every HP bar readable and at its place, none higher, and the same digits in both counts, it is the same wave.
+The bars of the service never make `unknown` out of a `changed` of the tools. An enemy with three HP bars has no readable active bar (`?`): auto-wave does not play it.
 
-These readings never make `unknown` out of a `changed` of the tools. The service proves `same`, or it says `changed`. An enemy with three HP bars has no readable active bar (`?`): auto-wave does not play it.
+**No second reading decides (review 130).** `wave: same` is the answer of the rule, from its two witnesses: the HP bars and the enemy picture. Nothing else turns an `unknown` or a `changed` into `same`: not the digits of the chest and coin counts, and not the skill icon beside the enemy. The first version of this order let the digits decide, and a new enemy with a full bar passed as the old one between two captures without a move when the counts still showed the old digits. Now such a frame stops auto-wave, or the service asks for another capture, which is judged from zero.
 
-In the arena only the readings of the tools count, because the run state of the tools opens the next move there. Between two captures without a move the skill icon is a second witness for a moving picture, as in `spin.sh`. `why` and `actions.log` say when a reading of the service decided. The `signal` of an answer with the text of the screen (a stop, the arena) is the line of `status.py`: it can say `unsure` where `wave` says `same`.
+- The service still reads the digits of the two counts (`counter.py`), as a note only. When the rule does not say `same`, every HP bar is at its place and not higher, and the digits are the same, `actions.log` gets a line `a reading that decides nothing` with `counter` (the rule saw a step of a count: the scene behind the numbers moved) or `coins` (the enemy picture changed). After a session, look at the two frames of each line: this is the evidence that is needed before a count may ever decide.
+- A stop after a move has the code `count_scene` in the place of `count_stepped` when the digits are the same: the text for the phone does not say that an enemy died.
+
+In the arena the service has the bars of the tools, so its wave answer is theirs, because the run state of the tools opens the next move there. The `signal` of an answer with the text of the screen (a stop, the arena) is the line of `status.py`.
 
 ### `session/wave` and `session/stop`
 

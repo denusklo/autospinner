@@ -31,6 +31,7 @@ import drag  # noqa: E402
 import enemy  # noqa: E402
 import nodepool  # noqa: E402
 import numpy as np  # noqa: E402
+import phone_texts  # noqa: E402
 import replay_client  # noqa: E402
 import replay_session  # noqa: E402
 import rules  # noqa: E402
@@ -808,8 +809,8 @@ class AutoWave(Http):
 
 
 class Looks(Http):
-    """Work order 130 (issue #82): what stopped auto-wave although the enemy was the same. Another capture where something hides the enemy, with a bound; two better readings of the same frame; and every
-    real change still stops."""
+    """Work order 130 (issue #82): what stopped auto-wave although the enemy was the same. Another capture where something hides the enemy, with a bound; the HP bars behind a shield ring; and every
+    real change still stops. Review 130 round 1: no second reading (the digits of the counts, the skill icon) makes `the same wave` out of another answer of the rule."""
 
     def shot(self, percent, board=PLAIN, **look):
         return raw(filled(percent, **look), board)
@@ -1055,17 +1056,59 @@ class Looks(Http):
         self.assertEqual(self.app.plan(three(PLAIN))['need']['code'], 'bar_hidden')
         self.assertEqual(self.app.plan(*(three(PLAIN) for _ in range(3)))['refused']['code'], 'enemy_bar_unreadable')
 
-    def test_the_scene_behind_the_counts_is_no_step(self):
-        """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the tools say `the chest or coin counter stepped`."""
+    # ---- review 130 round 1 (High): no second reading decides
+    def test_another_enemy_with_the_same_counts_gets_no_go(self):
+        """The High row of review 130. The planning frame shows an enemy with a full bar; the live frame shows ANOTHER enemy with a full bar at the same place (a kill without a move of the service),
+        and the two counts still show the old digits. Round 1 took the same digits as the proof of the same wave: GO, and auto-wave played on. Now the answer is the one of the rule, with any digits."""
+        look = dict(count=(1, 250))
+        for live in (dict(art=200, **look), dict(art=200, count=(1, 375)), dict(art=200)):   # the old digits; the digits of the next wave; no counts (the two controls of the review)
+            with self.subTest(live):
+                self.auto(self.shot(100, **look))
+                plan = self.app.plan(self.shot(100, **look))['plan']
+                answer = self.app.confirm(plan, lambda: self.shot(100, **live))   # noqa: B023
+                self.assertEqual((answer['go'], answer['refused']['code'], answer['refused']['again'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', 'look', None, False), answer)
+                self.assertIn('wave yes: the same bar places, every bar full and another enemy picture', answer['refused']['text'])
+                self.assertEqual(self.app.confirm(plan, lambda: self.shot(100, **look))['refused']['code'], 'plan_gone')   # no second live frame opens it
+                self.assertIsNone(self.session.move)   # no move is open: the result with the new enemy at 60 percent, which round 1 called `same` with `may_continue`, has nothing to judge
+                self.assertEqual(self.app.result(plan, self.shot(60, other_board(), **live))['refused']['code'], 'plan_gone')
+                self.assertEqual(self.app.plan(self.shot(100, **look))['refused']['code'], 'auto_stopped')
+        self.assertNotIn('a reading that decides nothing', self.log())   # a `yes` of the rule has no note
+        self.auto(self.shot(100, **look))   # the control: the same enemy
+        self.assertTrue(self.app.confirm(self.app.plan(self.shot(100, **look))['plan'], lambda: self.shot(100, **look))['go'])
+
+    def test_another_enemy_on_the_next_planning_frame(self):
+        """The same between a result and the next plan (the other caller of the rule without a move): the frame after the move against the next planning frame."""
+        look = dict(count=(1, 250))
+        for percent, wave in ((60, 'unsure'), (100, 'yes')):   # the row `not rated` of the review: another picture behind the same damaged bar (round 1: a plan); and a full bar behind another picture
+            with self.subTest(percent):
+                plan = self.move(80, **look)
+                self.assertTrue(self.after(plan, self.shot(60, other_board(), **look))['auto']['may_continue'])
+                answer = self.app.plan(self.shot(percent, other_board(), art=200, **look))
+                if 'need' in answer:   # a picture that moved is looked at again, once: three more captures of the same enemy change nothing
+                    self.assertEqual((percent, answer['need']['code']), (60, 'picture_moves'), answer)
+                    answer = self.app.plan(*(self.shot(percent, other_board(), art=200, **look) for _ in range(3)))
+                self.assertEqual((answer['refused']['code'], answer['auto']['may_continue']), ('wave_not_same', False), answer)
+                self.assertIn(f'wave {wave}: ', answer['refused']['text'])
+                self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
+
+    def test_the_scene_behind_the_counts_stops(self):
+        """30 of 542 recorded pairs of one still screen: clouds, books or rays moved behind the numbers, and the rule says `the chest or coin counter stepped`. Round 1 let the digits decide (the same
+        digits: the same wave). They decide nothing now: auto-wave stops, with a text that does not say that an enemy died, and the log keeps what the digits said."""
         still, moved = dict(count=(1, 250), sky=45), dict(count=(1, 250), sky=230)
         one, two = (filled(80, **look) for look in (still, moved))
         self.assertEqual(wave_change.judge_frames(one, two, moved=False).code, 'counter')
         self.auto(raw(one))
         plan = self.app.plan(raw(one))['plan']
-        self.assertTrue(self.app.confirm(plan, lambda: raw(two))['go'])
-        self.assertIn('the same enemy by the reading `counter`', self.log())
-        answer = self.after(plan, raw(filled(60, **still), other_board()))
-        self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue']), ('same', 'same', True), answer)
+        answer = self.app.confirm(plan, lambda: raw(two))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer.get('again'), answer['auto']['may_continue']), (False, 'wave_not_same', None, False), answer)
+        self.assertIn('wave unsure: the chest or coin counter stepped', answer['refused']['text'])
+        self.assertIn('bridge | a reading that decides nothing: `counter`', self.log())
+        plan = self.move(80, **still)
+        answer = self.after(plan, self.shot(60, other_board(), **moved))
+        self.assertEqual((answer['wave'], answer['sub_wave'], answer.get('again')), ('unknown', 'same', None), answer)
+        self.assertEqual(answer['auto'], dict(may_continue=False, reason=answer['auto']['reason'], code='count_scene', phone=phone_texts.STOPS['count_scene']), answer)
+        self.assertIn('a reading that decides nothing: `counter`', self.log())
+        self.assertEqual(self.app.plan(self.shot(60, other_board(), **still))['refused']['code'], 'auto_stopped')
 
     def test_a_real_step_of_a_count_stops(self):
         """gods-night/b p1: the next wave had the same two enemies with full bars at the same places. Only the coin count told the two waves apart."""
@@ -1078,20 +1121,33 @@ class Looks(Http):
                 plan = self.app.plan(self.shot(80, count=(1, 250)))['plan']
                 self.assertEqual(self.app.confirm(plan, lambda: self.shot(80, count=count, sky=230))['refused']['code'], 'wave_not_same')   # noqa: B023
 
-    def test_a_moving_picture_with_the_same_counts(self):
-        """Plates that turn, a glow, a frozen enemy: the picture is another one, the bar is lower at its place and no enemy died."""
+    def test_a_moving_picture_with_the_same_counts_stops(self):
+        """Plates that turn, a glow, a frozen enemy: the picture is another one, the bar is lower at its place and the digits of the counts are the same. Round 1 went on by the digits. Now the service
+        looks again (three more captures), and stops when the picture stays another one."""
         look = dict(count=(1, 250))
-        plan = self.move(80, **look)
-        answer = self.after(plan, self.shot(60, other_board(), art=200, **look))
-        self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue']), ('same', 'same', True), answer)
-        self.assertIn('no enemy died', answer['why'][0])
-        for after, code in ((dict(art=200, count=(1, 375)), 'picture_moved'), (dict(art=200), 'picture_moved')):   # an enemy died, or nobody can say it: the count is not there
-            plan = self.move(80, **look)
-            answer = self.judged(plan, self.shot(60, other_board(), **after))
-            self.assertEqual((answer['wave'], answer['auto']['may_continue'], answer['auto']['code']), ('unknown', False, code), answer)
+        for after, note in ((dict(art=200, **look), True), (dict(art=200, count=(1, 375)), False), (dict(art=200), False)):   # the same digits; an enemy died; no count is there
+            with self.subTest(after):
+                plan = self.move(80, **look)
+                answer = self.after(plan, self.shot(60, other_board(), **after))
+                self.assertEqual({k: answer['again'][k] for k in ('code', 'try', 'of')}, dict(code='picture_moves', of=3, **{'try': 1}), answer)
+                answer = self.judged(plan, self.shot(60, other_board(), **after))
+                self.assertEqual((answer['wave'], answer['sub_wave'], answer['auto']['may_continue'], answer['auto']['code']), ('unknown', 'same', False, 'picture_moved'), answer)
+                self.assertEqual('a reading that decides nothing: `coins`' in self.log(), note)
+                self.assertEqual(self.app.plan(self.shot(60, other_board(), **look))['refused']['code'], 'auto_stopped')
         plan = self.move(80, **look)   # a bar that is full again ends a sub-wave, whatever the counts say
         answer = self.judged(plan, self.shot(100, other_board(), art=200, **look))
         self.assertEqual((answer['auto']['may_continue'], answer['sub_wave']), (False, 'ended'), answer)
+
+    def test_a_picture_that_is_back_on_the_next_capture(self):
+        """The way on for a picture that moves: the next capture is judged from zero, by the rule. With the picture of before the touch on it, the rule itself says `the same wave`."""
+        look = dict(count=(1, 250))
+        plan = self.move(80, **look)
+        self.assertEqual(self.after(plan, self.shot(60, other_board(), art=200, **look))['again']['code'], 'picture_moves')
+        self.clock.forward(0.4)
+        answer = self.app.result(plan, self.shot(60, other_board(), **look))
+        self.assertEqual((answer['settled'], answer['wave'], answer['sub_wave'], answer['auto']), (True, 'same', 'same', dict(may_continue=True, reason=None)), answer)
+        self.assertIn('looks again (1): picture_moves', self.log())
+        self.assertNotIn('a reading that decides nothing', self.log())   # the note belongs to the answer that was given
 
 
 class Preview(Http):
@@ -1298,6 +1354,21 @@ class Arena(Http):
         self.assertEqual(self.code(self.app.plan(self.shot(100))), 'auto_stopped')
         self.app.read(self.shot(100))
         self.assertEqual(self.code(self.app.plan(self.other())), 'wave_not_same')   # another enemy than the one that was read
+
+    def test_the_skill_icon_is_no_witness_in_auto_wave(self):
+        """Review 130 (the decision of the commander): round 1 took a known and equal skill icon as the proof of the same defender when the picture of the live frame had moved by a share between the
+        two limits. No second reading decides now: the live frame is refused with any icon, the service asks for another one, and the picture of the planning frame gets the GO."""
+        moved = drag.raw_frame(self.shot(100)).copy()
+        moved[150:212] = 230   # 3 of the 14 rows of the enemy picture
+        self.assertEqual(wave_change.judge_frames(drag.raw_frame(self.shot(100)), moved, arena=True, moved=False).code, 'between')
+        self.begin(mode='auto-wave')
+        self.app.read(self.shot(100))
+        plan = self.app.plan(self.shot(100))['plan']
+        with patch.object(wave_change, 'icon_of', return_value='shock'):
+            answer = self.app.confirm(plan, lambda: raw(moved))
+        self.assertEqual((answer['go'], answer['refused']['code'], answer['again']['code'], answer['auto']['may_continue']), (False, 'wave_not_same', 'picture_moves', False), answer)
+        self.assertIn('between the idle limit', answer['refused']['text'])
+        self.assertTrue(self.app.confirm(plan, lambda: self.shot(100))['go'])
 
     def test_the_text_of_the_screen_decides_as_in_status(self):
         """The pictures say `same`; the text says dialog, banner or result. The state of the run folder and the next plan are those of the tools."""

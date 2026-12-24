@@ -167,39 +167,75 @@ class Ends(unittest.TestCase):
 
 
 class Judge(unittest.TestCase):
+    """Review 130 round 1 (High): the rule of the tools on the HP bars of the service is the whole answer. The digits of the two counts and the skill icon decide nothing."""
+
     def judge(self, before, after, **kw):
         return wave_look.judge_frames(before, after, **kw)
 
-    def test_a_step_of_the_counter_that_is_only_the_scene(self):
-        one, two = shot(80, count=COUNT), shot(60, count=COUNT, sky=230)
-        self.assertEqual((wave_change.judge_frames(one, two).changed, wave_change.judge_frames(one, two).code), ('unsure', 'counter'))
-        verdict = self.judge(one, two)
-        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('no', 'same', 'counter', True))
-        for other in (dict(count=(1, 375)), dict(count=(2, 250)), dict()):   # a real step of one of the two, and a number that is not there
-            verdict = self.judge(one, shot(60, sky=230, **other)) if other else self.judge(base.scene(shot(80), 45), base.scene(shot(60), 230))
-            self.assertEqual((verdict.changed, verdict.code, verdict.own, wave_look.is_same(verdict)), ('unsure', 'counter', '', False), other)
+    def said(self, verdict):
+        return verdict.changed, verdict.code, verdict.sub_wave, verdict.note, wave_look.is_same(verdict)
 
-    def test_the_rest_of_the_rule_still_decides(self):
-        """The counter is taken out of the comparison, nothing else: a bar that is full again is still the next bar."""
-        verdict = self.judge(shot(60, count=COUNT), shot(100, count=COUNT, sky=230))
-        self.assertEqual((verdict.changed, verdict.bar_changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('no', True, 'ended', 'counter', False))
-        verdict = self.judge(shot(100, count=COUNT), shot(100, count=COUNT, sky=230))
-        self.assertEqual((verdict.changed, verdict.sub_wave, wave_look.is_same(verdict)), ('no', 'unknown', False))   # a full bar before and after a move
+    def read_once(self):
+        """Each frame object is read once (the bars and the picture grid of a frame take 50 ms): for a test that compares many pairs of a few frames. Nobody changes a reading, so it is not copied."""
+        def once(real):
+            known = {}
+            return lambda frame, *a: known[(id(frame), *a)] if (id(frame), *a) in known else known.setdefault((id(frame), *a), real(frame, *a))
+        for module, name in ((wave_change, 'fingerprint'), (bar_ends, 'read')):
+            self.enterContext(patch.object(module, name, once(getattr(module, name))))
 
-    def test_a_moving_picture(self):
-        for art, code in ((200, 'picture'), (None, 'between')):
-            one, two = shot(80, count=COUNT), shot(60, count=COUNT, art=200)
-            if art is None:   # the share between the two limits: 3 of the 14 rows of the enemy picture
-                two = shot(60, count=COUNT)
-                two[150:212] = 230
-            self.assertEqual(wave_change.judge_frames(one, two).code, code)
-            verdict = self.judge(one, two)
-            self.assertEqual((verdict.changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('no', 'same', 'coins', True), code)
-            for change in (lambda f: base.counts(f, 1, 375), lambda f: base.counts(f, 1, 251)):
-                self.assertFalse(wave_look.is_same(self.judge(one, change(two.copy()))), code)
-            bare = two.copy()
-            bare[100:135, 34:190] = 45
-            self.assertFalse(wave_look.is_same(self.judge(one, bare)), code)   # no counts: the answer of the tools
+    def between(self, percent, **look):
+        """The picture moved by a share between the two limits: 3 of the 14 rows of the enemy picture."""
+        out = shot(percent, **look)
+        out[150:212] = 230
+        return out
+
+    def test_another_enemy_with_the_same_counts(self):
+        """The High row. Two captures without a move: the same bar place, a full bar before and after, another enemy picture, and the same digits in both counts. Round 1 said `the same wave`."""
+        one, two = shot(100, count=COUNT), shot(100, count=COUNT, art=200)
+        for moved in (False, True):
+            self.assertEqual(self.said(self.judge(one, two, moved=moved)), ('yes', 'picture', 'same' if not moved else 'unknown', '', False), moved)
+        for other in (dict(count=(1, 375)), dict()):   # the two controls of the review: the counts of the next wave, and no counts
+            self.assertEqual(self.said(self.judge(one, shot(100, art=200, **other), moved=False))[::4], ('yes', False), other)
+
+    def test_no_second_reading_turns_unsure_into_same(self):
+        """Every pair on which round 1 let a count decide, with and without a move: the answer is the one of the rule, and the count is only a note."""
+        self.read_once()
+        for before, after, code, note in (
+                (shot(80, count=COUNT), shot(60, count=COUNT, art=200), 'picture', 'coins'),            # a damaged bar that fell, a wholly other picture
+                (shot(80, count=COUNT), shot(80, count=COUNT, art=200), 'picture', 'coins'),            # the same damaged bar (the row `not rated` of the review)
+                (shot(80, count=COUNT), self.between(60, count=COUNT), 'between', 'coins'),
+                (shot(100, count=COUNT), self.between(100, count=COUNT), 'between', 'coins'),           # full and full: `same` for the bars without a move only
+                (shot(80, count=COUNT), shot(60, count=COUNT, sky=230), 'counter', 'counter'),          # the scene behind the digits moved
+                (shot(80, count=COUNT), shot(80, count=COUNT, sky=230), 'counter', 'counter')):
+            for moved in (True, False):
+                verdict = self.judge(before, after, moved=moved)
+                full = moved and enemy.hp_stack(before)[0][2] == 100
+                self.assertEqual(self.said(verdict), ('unsure', code, 'unknown' if full else 'same', '' if full else note, False), (code, moved))
+                tools = wave_change.judge_frames(before, after, moved=moved)   # every bar of these frames is readable for the tools: one answer
+                self.assertEqual((verdict.changed, verdict.code, verdict.reason, verdict.sub_wave, verdict.bar_changed), (tools.changed, tools.code, tools.reason, tools.sub_wave, tools.bar_changed))
+
+    def test_a_note_needs_the_same_digits_and_the_same_bars(self):
+        one = shot(80, count=COUNT)
+        for after in (shot(60, count=(1, 375), art=200), shot(60, count=(1, 251), art=200), shot(60, count=(2, 250), sky=230), shot(60, art=200),   # a real step of a count; no counts
+                      shot(100, count=COUNT, art=200), shot(90, count=COUNT, sky=230), drag.raw_frame(base.frame(bars=None, count=COUNT))):          # a bar that is full again, that rose, that is hidden
+            verdict = self.judge(one, after)
+            self.assertEqual((verdict.note, wave_look.is_same(verdict)), ('', False))
+        verdict = self.judge(base.scene(shot(80), 45), base.scene(shot(60), 230))   # a practice stage: no number is there
+        self.assertEqual(self.said(verdict), ('unsure', 'counter', 'same', '', False))
+        same = self.judge(one, shot(60, count=COUNT))
+        self.assertEqual(self.said(same), ('no', 'same', 'same', '', True))   # the rule itself says it: nothing to note
+
+    def test_the_note_is_no_answer(self):
+        """is_same reads the answer of the rule. A verdict that carries a note, whatever it is, is the same wave only when the rule says so."""
+        refused = self.judge(shot(80, count=COUNT), shot(60, count=COUNT, art=200))
+        self.assertEqual((refused.note, wave_look.is_same(refused)), ('coins', False))
+        for note in ('coins', 'counter', 'icon', ''):
+            refused.note = note
+            self.assertFalse(wave_look.is_same(refused), note)
+        source = Path(wave_look.__file__).read_text(encoding='utf-8')
+        body = source[source.index('def is_same('):source.index('def again(')]
+        self.assertNotIn('note', body.split('"""')[2])
+        self.assertNotIn('icon_of', source)   # the service reads no skill icon for the wave answer
 
     def test_a_bar_behind_a_ring_is_judged_as_any_other(self):
         for before, after, same, sub in ((80, 60, True, 'same'), (80, 80, True, 'same'), (60, 100, False, 'ended'), (100, 100, False, 'unknown'), (60, 75, False, 'unknown'), (60, 0, False, 'ended')):
@@ -207,6 +243,10 @@ class Judge(unittest.TestCase):
             self.assertEqual((wave_look.is_same(verdict), verdict.sub_wave), (same, sub), (before, after))
         verdict = self.judge(veil(shot(100)), veil(shot(100, art=200)))   # another enemy behind the same ring
         self.assertEqual((verdict.changed, wave_look.is_same(verdict)), ('yes', False))
+        for before, after in ((80, 60), (80, 80), (100, 100)):   # the bars of the service give the rule its bars, not its picture: behind a ring too, another picture is never the same wave
+            for count in (None, COUNT):
+                one, two = veil(shot(before, count=count)), veil(shot(after, count=count, art=200))
+                self.assertEqual([wave_look.is_same(self.judge(one, two, moved=moved)) for moved in (True, False)], [False, False], (before, after, count))
         one, two = (veil(shot(p, arena=True)) for p in (80, 60))
         self.assertFalse(wave_look.is_same(self.judge(one, two, arena=True)))   # the arena: the tools cannot read it, so nobody says `same`
 
@@ -215,35 +255,57 @@ class Judge(unittest.TestCase):
         one, three = shot(100), base.three_bars(art=200)
         self.assertEqual(wave_change.judge_frames(one, three).changed, 'yes')
         verdict = self.judge(one, three)
-        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.own, wave_look.is_same(verdict)), ('yes', 'unknown', '', False))
+        self.assertEqual((verdict.changed, verdict.sub_wave, verdict.note, wave_look.is_same(verdict)), ('yes', 'unknown', '', False))
         self.assertIsNone(wave_look.again(*(rules.stack(rules.bars(f)) for f in (one, three)), verdict))
         verdict = self.judge(base.three_bars(), base.three_bars(), moved=False)   # the same picture: the tools say `same`, the service cannot see the active bar
         self.assertEqual((verdict.changed, verdict.sub_wave, wave_look.is_same(verdict)), ('no', 'unknown', False))
 
-    def test_the_counts_say_nothing_about_a_bar(self):
-        for before, after in ((60, 100), (60, 75), (100, 100)):   # full again, risen, full before and after
-            verdict = self.judge(shot(before, count=COUNT), shot(after, count=COUNT, art=200))
-            self.assertEqual((verdict.own, wave_look.is_same(verdict)), ('', False), (before, after))
-        hidden = drag.raw_frame(base.frame(bars=None, count=COUNT))
-        self.assertFalse(wave_look.is_same(self.judge(shot(80, count=COUNT), hidden)))
+    def test_a_skill_icon_decides_nothing(self):
+        """Round 1 took a known and equal skill icon as a second witness for a picture between the two limits (the arena, two captures without a move), and two known and different icons against the
+        count. The service reads no icon here any more: the answer is the one of the rule, whatever the icons are."""
+        stage = shot(80, count=COUNT), shot(60, count=COUNT, art=200)
+        arena = shot(100, arena=True), self.between(100, arena=True)
+        self.read_once()
+        with patch.object(wave_change, 'icon_of', side_effect=AssertionError('no icon is read for the wave answer')):
+            for pair, kw in ((stage, {}), (stage, dict(moved=False)), (arena, dict(arena=True, moved=False)), (arena, dict(arena=True))):
+                verdict = self.judge(*pair, **kw)
+                tools = wave_change.judge_frames(*pair, **kw)
+                self.assertEqual((verdict.changed, verdict.code, wave_look.is_same(verdict)), (tools.changed, tools.code, False), kw)
+        with patch.object(wave_change, 'icon_of', return_value='shock'):   # the pair that the icon opened in round 1: the bars the same, the share between the limits, the icon known and equal
+            verdict = self.judge(*arena, arena=True, moved=False)
+            self.assertEqual((verdict.changed, verdict.code, verdict.sub_wave, wave_look.is_same(verdict)), ('unsure', 'between', 'same', False))
 
-    def test_another_known_icon_is_another_enemy(self):
-        one, two = shot(80, count=COUNT), shot(60, count=COUNT, art=200)
-        for icons, same in ((('shock', 'time_cut'), False), (('shock', 'shock'), True), (('shock', 'unknown'), True), ((None, 'shock'), True)):
-            with patch.object(wave_change, 'icon_of', side_effect=icons):
-                self.assertEqual(wave_look.is_same(self.judge(one, two)), same, icons)
+    def test_the_arena_has_the_answer_of_the_tools(self):
+        """In the arena the service has the bars of the tools, so its answer is theirs for every pair of frames. An arena frame has no note: its numbers are no counts."""
+        looks = [shot(100, arena=True), shot(80, arena=True), shot(60, arena=True), self.between(100, arena=True), self.between(60, arena=True), shot(100, arena=True, art=200), shot(60, arena=True, art=200),
+                 veil(shot(80, arena=True)), shot(60, arena=True, count=COUNT, art=200), shot(80, arena=True, count=COUNT)]
+        self.read_once()
+        for before in looks[:3] + looks[-1:]:
+            for after in looks:
+                for moved in (True, False):
+                    verdict, tools = self.judge(before, after, arena=True, moved=moved), wave_change.judge_frames(before, after, arena=True, moved=moved)
+                    self.assertEqual((verdict.changed, verdict.code, verdict.sub_wave, verdict.bar_changed, verdict.note), (tools.changed, tools.code, tools.sub_wave, tools.bar_changed, ''))
+                    self.assertEqual(wave_look.is_same(verdict), tools.changed == 'no' and not tools.bar_changed and tools.sub_wave == 'same')
 
-    def test_the_arena_has_the_rule_of_the_tools(self):
-        """wave_change.capture_check: between the two picture limits a known and equal icon is the second witness, for two captures without a move. Everything else keeps the answer of the tools."""
-        one, two, other = shot(100, arena=True), shot(100, arena=True), shot(100, arena=True, art=200)
-        two[150:212] = 230
-        for pair, icons, moved, same in (((one, two), ('shock', 'shock'), False, True), ((one, two), ('shock', 'time_cut'), False, False), ((one, two), ('unknown', 'unknown'), False, False),
-                                         ((one, other), ('shock', 'shock'), False, False), ((shot(80, arena=True), np.where(two == 230, two, shot(60, arena=True))), ('shock', 'shock'), True, False)):
-            with patch.object(wave_change, 'icon_of', side_effect=icons):
-                verdict = self.judge(*pair, arena=True, moved=moved)
-                self.assertEqual((wave_look.is_same(verdict), verdict.own), (same, 'icon' if same else ''), (icons, moved))
-        with_counts = shot(60, arena=True, count=COUNT, art=200)   # an arena frame never uses the counts
-        self.assertFalse(wave_look.is_same(self.judge(shot(80, arena=True, count=COUNT), with_counts, arena=True)))
+    def test_same_only_where_the_rule_on_the_bars_of_the_service_says_so(self):
+        """The property behind the fix, on frames of every kind that the fixtures can make (a ring, counts, a moving picture, another picture, the scene behind the counts): `the same wave` is exactly
+        the `no` of wave_change.judge on the fingerprints of the service, with its HP-bar answer `same` and no next bar."""
+        ring = lambda percent, **look: veil(shot(percent, **look))   # noqa: E731
+        afters = [f(percent, **look) for percent in (100, 80, 60) for look in (dict(count=COUNT), dict(count=COUNT, art=200), dict(count=COUNT, sky=230), dict()) for f in (shot, ring)]
+        afters += [self.between(80, count=COUNT), self.between(100, count=COUNT), base.three_bars(count=COUNT)]
+        seen = set()
+        self.read_once()
+        for before in (shot(100, count=COUNT), shot(80, count=COUNT), ring(100, count=COUNT), ring(80, count=COUNT), shot(80)):
+            for after in afters:
+                for moved in (True, False):
+                    verdict = self.judge(before, after, moved=moved)
+                    rule = wave_change.judge(wave_look._fingerprints(before, False)[1], wave_look._fingerprints(after, False)[1], moved=moved)
+                    self.assertEqual(wave_look.is_same(verdict), rule.changed == 'no' and rule.sub_wave == 'same' and not rule.bar_changed)
+                    if wave_look.is_same(verdict):
+                        self.assertLessEqual(verdict.share, enemy.SAME_SHARE)   # never with a picture that moved
+                        self.assertEqual((verdict.code, verdict.note), ('same', ''))
+                    seen.add((verdict.changed, verdict.code, wave_look.is_same(verdict)))
+        self.assertTrue({('no', 'same', True), ('no', 'same', False), ('yes', 'picture', False), ('unsure', 'picture', False), ('unsure', 'counter', False), ('unsure', 'between', False)} <= seen, seen)
 
 
 class Again(unittest.TestCase):

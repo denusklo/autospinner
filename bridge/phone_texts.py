@@ -64,6 +64,7 @@ STOPS = {
     'no_damage': 'The enemy HP bar is still full. Did the move do damage? Look at the game.',
     'picture_moved': 'The enemy picture changed. Is it the same enemy? Look at the game.',
     'count_stepped': 'The coin count went up: an enemy died. Look at the game.',
+    'count_scene': 'The picture behind the coin count moved. Is it the same enemy? Look at the game.',
     'battle_over': 'The battle is over.',
     'no_battle_screen': 'The game does not show the battle. Look at the game.',
     'wave_banner': 'The next wave comes. Read the enemy, then tap Next wave.',
